@@ -1,0 +1,270 @@
+# Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation (proposed)
+
+> **Status:** Proposed · **Last verified:** 2026-12-04 · **Waves:** Q1◻️ Q2◻️ Q3◻️ Q4◻️
+
+**Proposed, nothing built.** The owner asked on 2026-12-04, the day Qwen4-35B-A3B was released,
+whether it could be offered as an option alongside Qwen3.8-Flash-Next, and whether there is a
+newer way to run Flash-Next than the one built in `../plans/FLASH_NEXT_ENGINE_PLAN.md`
+("the Flash-Next plan" below). This doc answers both with one sequence: bump the engine's
+llama.cpp, let the engine serve an owner-selected model, qualify Qwen4 on the box, then measure
+MTP speculative decoding for both models.
+
+Every number marked *estimate* is derived, not measured; Q1, Q3 and Q4 replace them. Two
+independent reviews (one against this codebase, one against upstream sources) shaped this
+revision; §9 records what they changed.
+
+## 1. What changed since the Flash-Next plan
+
+| Change | Source | What it means for us |
+|---|---|---|
+| **Qwen4-35B-A3B released** (2026-12-03/04): 35B MoE with 3B activated, plus a 20B n-gram ("engram"/PLE) table and a 2B MTP layer; text + image + video input; 1M native context; Apache-2.0; reasoning effort `xhigh` / `high` (default) / `low` / `off`, `preserve_thinking` on by default | [model card](https://huggingface.co/Qwen/Qwen4-35B-A3B), [HF blog](https://huggingface.co/blog/qwen4) | Same family as Flash-Next: 40 layers in a 3:1 Gated DeltaNet / QSA layout (10 attention layers, 2 KV heads × 256, 128-wide indexer key), 256 experts (8 routed + 1 shared). No vendor or independent benchmarks published yet. |
+| **llama.cpp support**, [#33626](https://github.com/ggml-org/llama.cpp/pull/33626), merged 2026-12-03 as `74e7f44650e264c311e777cd894e24f9847dc050` | upstream | Maps `Qwen4Moe*` onto the existing `qwen4exp` graph; adds the `qwen4` pre-tokenizer and template. Vision goes through the unmodified Qwen3-VL ViT (no `tools/mtmd` change); video only has a template placeholder. Our flash-next image pins `869034b` (2026-10-01) and cannot load Qwen4 (`unknown pre-tokenizer type: 'qwen4'`, as [kyuz0#148](https://github.com/kyuz0/amd-strix-halo-toolboxes/issues/148) shows for a build 11 minutes before the merge). We build llama.cpp from source, so only our pin moves. |
+| **Open upstream follow-ups** (as of 2026-12-04) | [#33682](https://github.com/ggml-org/llama.cpp/pull/33682), [#33685](https://github.com/ggml-org/llama.cpp/pull/33685), [#33673](https://github.com/ggml-org/llama.cpp/issues/33673) | #33682: with a **quantized KV cache (we serve q8_0)** qwen4exp decode attends over the whole cache, so speed falls with depth — fix measured on CUDA only. #33685: stop quantizing qwen4exp control tensors (`hc_*`, `ssm_beta/alpha`, `ple_conv1d`); Unsloth's UD-Q4_K_XL has them at Q8_0, so a merge likely means re-uploads. #33673: draft-mtp depth ≥ 2 crashes on Qwen4 (CUDA, first seen with `-np 2 -kvu`). |
+| **MTP draft-head speculation**: upstream qwen4exp MTP landed as [#29761](https://github.com/ggml-org/llama.cpp/pull/29761) (2026-10-01), benchmarked only at `-np 1`. Multi-slot drafting exists generally ([#22838](https://github.com/ggml-org/llama.cpp/pull/22838)) but is unvalidated on hybrids. | upstream | The cross-slot contamination report is [#28286](https://github.com/ggml-org/llama.cpp/issues/28286) (draft-mtp with `--parallel 4` on gfx1151: one request's text appeared in another's output), auto-closed stale 2026-10-18, **never fixed**. |
+| **Community Flash-Next MTP on Strix Halo** | [drluoto](https://github.com/drluoto/flash-next-strix-halo) (fork, separate FR-Spec Q5_K draft, n-max 3, 2 slots: 61 tok/s short code; @8k 43 code / 32 prose; @32k 38–49), [Anothers](https://github.com/Anothers/qwen38-flash-next-strix-halo) (mainline + 2 PRs, separate `-md` draft, n-max 5, 1 slot: 13.1 → 27.2 tok/s @52k) | Large gains on code, much smaller on prose. Unsloth's Qwen4 guide: ~1.3× on code, ~1.05× on prose, acceptance ~0.68 at depth 2 ([guide](https://unsloth.ai/docs/models/qwen4)). |
+| **gufo** now lists Flash-Next and Qwen4-35B-A3B | [gufo](https://github.com/gufo-org/gufo) | Still ROCm-first with no tagged release. Stays in the Flash-Next plan's F5, untouched here. |
+
+## 2. The release to use
+
+**`unsloth/Qwen4-35B-A3B-GGUF`, `UD-Q4_K_XL` as the default and `UD-Q8_K_XL` as the quality
+variant, both with `mmproj-F16.gguf`.** Q3 picks the default on measurements.
+
+| Release | Why / why not |
+|---|---|
+| `Qwen/Qwen4-35B-A3B` BF16 and `-FP8` safetensors | For vLLM/SGLang. We run neither, and gfx1151 has no FP8 matmul. |
+| `ggml-org/Qwen4-35B-A3B-GGUF` (Q4_K_M 36.0 GB, Q6_K 51.0, Q8_0 59.4) | Single-file GGUFs (engram inside), only a BF16 projector, MTP as separate files, control tensors kept BF16. Q3's quality reference, not the served build. |
+| **`unsloth/Qwen4-35B-A3B-GGUF`** | Two shards per quant: shard 1 holds the GPU weights **and the MTP head** (`blk.40.nextn.*`), shard 2 holds only `per_layer_token_embd`. Same layout as Flash-Next's repo, so the byte-range page-cache drop and `file_backed_gb` work as today. `mmproj-F16.gguf` (899 MB) is present. An `engram/` folder offers the table at IQ4_NL / Q5_1 / Q8_0 / BF16; Unsloth reports a Q8_0 table cuts UD-Q4_K_XL's KLD ~6%. |
+
+Sizes (shard 1 / shard 2, decimal GB, HF tree 2026-12-04): UD-Q4_K_XL 24.72 / 11.52 (IQ4_NL
+table), UD-Q8_K_XL 40.53 / 21.76 (Q8_0 table). Unsloth KLD: Q8_K_XL 0.0171, Q4_K_XL 0.0375; both
+1.000 on its RULER-style 32k–128k tests.
+
+**Pin the download.** A day-old repo will be re-uploaded (#33685 alone likely triggers one).
+The catalog has no HF revision field today; Q2 adds one (§3.2).
+
+## 3. Shape
+
+### 3.1 Q1 — the pin bump re-qualifies Flash-Next
+
+There is one flash-next image, so moving its llama.cpp rebuilds Flash-Next's engine too, two
+months of upstream later. Q1 is a Flash-Next re-qualification first and Qwen4 enablement second.
+
+- `LLAMA_CPP_COMMIT` is declared twice in `deploy/Dockerfile.flash-next` (the build stage and the
+  runtime stage); both move together, to one full SHA at or after `74e7f44`. Before choosing it,
+  check #33682 / #33685 / #33673 and take a later commit if any has merged. Record the carried
+  PRs in the Dockerfile header, as the current pin does.
+- Re-validate `deploy/patches/0001-server-preserve-checkpoints-across-slot-save-restore.patch`
+  and `deploy/apply-llama-image-floor.sh` against the new commit (both fail hard on drift by
+  design; a drift is fixed in the same PR).
+- Record which tool-call parser the merge wires for qwen4exp (#33626 touches the qwen3-coder
+  parser), and confirm Flash-Next's own still round-trips.
+- The standard `local-llm` image is not touched.
+- **Overlap with the Flash-Next plan.** Its F2 (the soak) and F4 are still open. Q1's 60-minute
+  soak at the new pin closes F2's soak; the Flash-Next plan's F2 line is updated in Q1's PR to
+  say so. F4's open items stay F4's.
+- **Rollback:** revert the pin, Ops → Update.
+
+### 3.2 Q2 — the Flash engine serves a selected model
+
+Today the engine is one model by construction, and more than one function assumes it:
+
+| Where | Assumption | Change |
+|---|---|---|
+| `local_catalog.sole_model` | First catalog entry with the engine. Sync, catalog-only; called from pure code (`engine_effort` :43, :57; the router's remaps ~:258, :278, :791), `engine_switch` (:199, :335), `api/jcode_llm.py` :248 and the CLI renderer (`llama_swap_config._saved_overrides`). | Takes the selected model as an argument (or reads a cached value refreshed beside the effective engine, as `engine_loader` does for the engine). The plan does **not** keep the signature; every caller is touched. |
+| `local_catalog.remap_for_engine` | Returns a name unchanged whenever its model's engine is active. | Remap **any flash-engine name other than the selected model** — stored picks, `debug-connect --spec local:qwen3.8-flash-next` and GrowBot all still name Flash-Next. Without this, `residency` evicts and then fails against a config that does not name it. |
+| `smoketest.py` (~:241–262) | Post-update smoke loads the smallest installed tool-capable model on the engine. | Load the selected model. |
+| `api/debug.py` `_flash_next_model_path` (:4473) | `CATALOG` `entries[0]`, not via `sole_model`. | Takes the selected model (or an explicit `model` field on the perplexity request). |
+| `agent/readtools.py` `CANVAS_MODELS` (~:185), `agent/grounding.py` `_CONVENTIONS` (~:62) | Hardcode `qwen3.8-flash-next`. | Keyed by a catalog capability, so photo markup and grounding keep working while Qwen4 serves. |
+| `growbot/server/serve.py` `PREFERRED_MODELS` (~:274) | Hardcodes the id. | Prefer whatever the flash engine serves. |
+| supervisor `gateway.PERPLEXITY_ARGS` (~:113) | Hardcodes `-ot per_layer_token_embd=CPU`. | Unchanged: the same tensor name holds for Qwen4. Stated so nobody wonders. |
+| `engine_effort` rows | Keyed by engine, not model. | Unchanged; a stored level carries across a model change. Stated in the PWA copy. |
+
+**Settings, not `.env`:** two keys mirroring the engine's pair (`settings_store.py`
+`LLM_LOCAL_ENGINE_KEY` / `LLM_LOCAL_ENGINE_EFFECTIVE_KEY`): desired `llm_local_flash_model` and
+effective `llm_local_flash_model_effective`. Both live in the existing settings table, so there is
+no migration and no new RLS isolation test; the store and route get unit tests. The update
+one-shot and the CLI renderer render the **effective** model.
+
+**A model change is its own orchestration, not an engine switch.** `engine_switch` returns early
+when the target engine is already the only one up, and it never renders config (the flash config
+comes from `deploy/local-models-sync.sh` or the api's `_try_regenerate`, and llama-swap reloads
+it with `--watch-config`). The new orchestration reuses the switch's drain, hold and smoke
+steps: re-render the flash config with the new model, unload, load, smoke, and on failure
+re-render the previous model and reload it. The rendered config only ever names one flash model.
+
+**PWA:** `LocalEngineCard` is a status page today, so the model picker is a new control. The GUI
+gate applies (mock first, `reference/DESIGN.md`). It lists installed flash-engine models with
+their measured footprint; install/uninstall stays in On-box models. The engine label may become
+"Flash" (`engine.py` LABEL, `engineState.ts`); service, image, config file and `engine.FLASH_NEXT`
+identifiers do not change.
+
+**Catalog entries** `qwen4-35b-a3b` (UD-Q4_K_XL) and `qwen4-35b-a3b-q8` (UD-Q8_K_XL), copying the
+Flash-Next entry's shape: `engine=FLASH_NEXT`, `recommended=False`, `supports_vision`,
+`supports_tools`, `supports_video` **only after Q3 verifies it**, `recurrent`, `hybrid_thinking`,
+`reasoning_format`, `sampling` / `sampling_thinking` from the model card (thinking 1.0 / 0.95 /
+20; non-thinking 0.7 / 0.8 / 20, presence 1.5), `kv_pool=FLASH_NEXT_POOL` (same 11 slots, 512k
+cells), `kv_restore_needs_patch=True` (otherwise the recurrent rule makes it ineligible for
+restore), `checkpoint_gb` and `served_ctx_checkpoints` (derived until measured),
+`file_backed_gb` (the engram shard), `size_gb` in **GiB** (Q4: ≈ 33.8 + 0.8 projector), an exact
+`gguf_include` for the quant subdirectory, `mmproj_include="mmproj-F16.gguf"`,
+`image_min_tokens=2048`, and the Flash-Next serving flags (`--load-mode none`,
+`-ot per_layer_token_embd=CPU`, `--lazy-mode on`, q8_0 KV, `-fa 1`, checkpoints) until Q3 shows a
+flag is wrong. The window stays at the pool's per-sequence cap (`FLASH_NEXT_CTX_TRAIN`, 262,144,
+`slot_roles.py`); the model's 1M native context is not used here.
+
+**Effort map:** `QWEN4_EFFORT_LEVELS = {"low": "low", "medium": "high", "high": "xhigh"}`, "none"
+through the hybrid toggle (`off`), `template_default_effort="high"`. `preserves_reasoning` is set
+only after Q3 verifies `preserve_thinking` on the served template (the Flash-Next entry's rule).
+
+**HF revision pin:** a `hf_revision` field on `LocalModel` (it reaches the manifest through
+`asdict`), passed as `--revision` in `deploy/download-local-weights.sh`. The sync's fast path is a
+glob-presence check (`local-models-sync.sh`), so a changed pin would never re-pull files already
+on disk: the download writes a revision stamp beside the weights, and a stamp mismatch counts as
+not installed.
+
+**Derived budget until Q3 measures it** (*estimate*). Flash-Next measured 7.0 GiB per 262,144
+cells with 12 attention layers; Qwen4 has 10 with the same head shapes, so ~5.8 GiB per 262k.
+At 512k cells:
+
+| | GPU weights (shard 1) | KV + indexer | Vision + compute | Resident GTT | + MTP (Q4 only) | File-backed engram |
+|---|---|---|---|---|---|---|
+| UD-Q4_K_XL | ~23.0 GiB | ~11.7 | ~2.5 | **~37** | +2.6–3.3 | 10.7 GiB |
+| UD-Q8_K_XL | ~37.7 GiB | ~11.7 | ~2.5 | **~52** | +2.6–3.3 | 20.3 GiB |
+| Flash-Next (measured, its §3a) | | | | 74–83 | unmeasured | 26.8 GiB |
+
+`kv_gb_per_128k` and `runtime_overhead_gb` are booked at these values with a comment saying they
+are derived, as Flash-Next's were before F2.
+
+### 3.3 Q4 — speculation with a slot pool
+
+Our rules turn MTP off on any multi-slot model, in more than one place:
+`llama_swap_config.py` (~:370–374) drops every `--spec-*` flag when `n_slots > 1`, and
+`LocalModel.serves_speculative` (`local_catalog.py` ~:547) is false above one slot, so
+`MTP_OVERHEAD_GB` (booked only from catalog flags, ~:1594) is never charged for a pool model.
+Both flash models serve an 11-slot pool. (`launch_flags` already allowlists `--spec-*`, and
+`kv_prefix._eligible` takes the `kv_restore_needs_patch` branch first, so neither blocks.)
+
+The slots are prefix caches, not concurrency (Flash-Next plan §4a), so usually one sequence
+decodes at a time. Whether MTP is safe across the pool at the new pin is answered on the box
+before the rule changes:
+
+1. **Memory.** The rollback reserve is **recurrent state, not pool cells**: llama.cpp keeps
+   `1 + spec-draft-n-max` copies of a hybrid's recurrent state per sequence (Jan
+   [#9186](https://github.com/janhq/jan/pull/9186) measured ~600 MiB per slot at 4 rows on their
+   model). For Qwen4 (*estimate*: 30 DeltaNet layers × 32 heads × 128² × f32 ≈ 60 MiB per row):
+   ~+1.4 GiB at n-max 2, ~+2.1 at n-max 3 across 11 slots, plus ~1.2 GiB for the MTP layer's own
+   attention KV over 512k cells. Measured for both models; `MTP_OVERHEAD_GB` becomes per-entry.
+2. **No cross-slot contamination** ([#28286](https://github.com/ggml-org/llama.cpp/issues/28286),
+   unfixed upstream): temperature-0 output on slot A is token-identical with and without
+   concurrent decodes on slots B and C, with MTP on, and identical to MTP off.
+3. **Slot save/restore and checkpoints** still restore a warm prefix with the draft context
+   present, through the sidecar patch.
+4. **The MTP head loads and runs at depth 2.** (#33673 crashes depth ≥ 2 on CUDA; Anothers had to
+   strip a duplicate `nextn.shared_head_norm` from a separate Flash-Next draft.) Either failure is
+   recorded, not patched around.
+5. **Speed**, at 512 / 8k / 32k, n-max 2 and 3, **split by workload**: code, prose, tool-calling
+   agent turns, JSON. Acceptance from `/slots[].speculative` and `/metrics` (never `/props`, per
+   the existing comment).
+
+**The spike needs no terminal.** Q4's first PR adds a debug-token-only override, stored as a
+settings key beside the operator extra-args, that `llama_swap_config` reads to keep `--spec-*` on
+the flash engine's pool; `_try_regenerate` re-renders with it; the overhead is charged from the
+override as well as from catalog flags. The owner's normal path is unchanged until adoption.
+
+**Adoption** is a per-entry catalog flag (`speculative_with_pool=True`); standard-engine entries
+keep today's rule.
+
+## 4. Waves
+
+### Q1 — llama.cpp pin bump, Flash-Next re-qualified ◻️
+§3.1. On the box, through the debug token: the Flash-Next plan's F2 checks at the new pin — first
+decode, decode at 512 / 8k / 32k (watching #33682's depth effect against §3a's numbers), prefix
+reuse, perplexity (vs 3.42 ± 0.05), tool call, JSON, vision through the PWA — plus slot
+save/restore with the sidecar patch and the 60-minute soak. **Exit:** no regression beyond noise
+against the Flash-Next plan's §3a; F2's soak closed. Fail → revert the pin; the plan parks with
+the numbers.
+
+### Q2 — The engine serves a selected model; Qwen4 in the catalog ◻️
+§3.2. **Tests:** a stale flash name remaps to the selected model; the smoke test picks the
+selected model; with two flash models installed the render names only one and residency admits
+only it; effort levels, jcode and debug perplexity follow the selection; canvas/grounding and
+GrowBot follow the served model; the model-change orchestration rolls back on a failed smoke; the
+revision stamp mismatch re-pulls; a box with only Flash-Next installed is byte-identical in its
+rendered config. **Docs reconciled in the same PR:** `reference/SERVICES.md`,
+`reference/PROMPT_CACHE.md`, `runbooks/DEBUG_ACCESS.md`, and the Flash-Next plan's §4c ("single
+model"). **Exit:** CI green; nothing changes for a box that never installs Qwen4.
+
+### Q3 — Qwen4 qualified on the box ◻️
+Install UD-Q4_K_XL (and UD-Q8_K_XL) from the PWA, select it, then the F2 harness: cold-load GTT
+and host free memory against §3.2; decode at 512 / 8k / 32k / 128k; prefill at 8k / 32k;
+perplexity, Q4 vs Q8 vs ggml-org's Q8_0 (no published reference); tool-call round-trip; JSON
+mode; vision at the 2048 floor and the GrowBot 256 floor; `POST /api/debug/grounding` for photo
+markup; a short video (sets `supports_video` or leaves it off); prefix reuse and slot restore;
+effort levels and `preserve_thinking` on the served template; the Q8_0 engram table on UD-Q4_K_XL
+(Unsloth's ~6% KLD gain, file-backed cost only); whether `-ot per_layer_token_embd=CPU` still
+matters at the new pin; 60-minute soak. **Exit:** every check passes; measured footprint
+replaces the derived one; owner picks the default quant and whether Qwen4 becomes the default
+flash model.
+
+### Q4 — MTP with the slot pool ◻️
+§3.3, both models. **Adopt only if:** no contamination, save/restore intact, the measured
+overhead fits, tool-call and JSON checks still pass, and decode at 8k and 32k improves ≥ 1.3× on
+**code and agent turns** with **no regression on prose**. (Prose gains are expected to be small,
+~1.05× on Qwen4 per Unsloth, so a prose ≥ 1.3× gate would reject MTP for the wrong reason.)
+Fail → recorded, rule unchanged.
+
+## 5. Expected speed (*estimate*)
+
+Decode on this box is not purely bandwidth-bound: Flash-Next's measured 23.5 tok/s is ~85 GB/s
+effective, about a third of the SoC's ~256 GB/s. Scaling by weight bytes per token is therefore
+optimistic, but an outside ratio agrees: on DGX Spark, Flash-Next base was 28.4 tok/s (#29761)
+and Qwen4 UD-Q4_K_XL 62.8 (Unsloth), 2.2×. ±30%; the 32k column depends on #33682.
+
+| | Short | ~32k |
+|---|---|---|
+| Flash-Next today | 23.5 (measured) | ~16 |
+| Qwen4 UD-Q8_K_XL | 25–30 | 18–21 |
+| Qwen4 UD-Q4_K_XL | 40–50 | 28–32 |
+| With MTP, if Q4 adopts it | code ×1.3–2; prose ~×1.05 | |
+
+## 6. Risks
+
+- **Day-old model.** No benchmarks; GGUF re-uploads (revision pin + stamp); `qwen4` fixes still
+  landing (#33682, #33685) — Q1's pin may need a second bump before Q3.
+- **Vision and video on mainline Vulkan are unproven for Qwen4.** Images should work via the
+  Qwen3-VL ViT path; video has only a template placeholder. While Qwen4 is selected every local
+  call — vision included — remaps to it, so an image failure blocks selecting it; a video failure
+  only leaves `supports_video` off.
+- **The pin bump re-rolls Flash-Next**, which the box runs today. Q1 is gated on its own
+  re-qualification and reverts cleanly.
+- **Quantized KV.** #33682 (decode slows with depth under quantized KV) and drluoto's report that
+  quantized KV hurt tool calling both touch our q8_0 KV. Our F2 tool-call check passed with q8_0;
+  Q1 and Q3 repeat it and measure depth. f16 KV is the lever if either bites (+~2× KV).
+- **MTP and the pool** may not hold (§3.3; #28286 is unfixed). Then MTP stays off and the plan
+  still delivers Qwen4.
+
+## 7. Decisions for the owner
+
+1. Approve scheduling (moves this doc to `../plans/` with a roadmap slot).
+2. After Q3: Qwen4's default quant, and whether Qwen4 becomes the default flash model.
+3. After Q4: MTP on for one model, both, or neither.
+
+## 8. Not in scope
+
+Renaming the engine's service/image/identifiers; gufo and other custom engines (Flash-Next plan
+F5); vLLM/FP8; Qwen4's 1M context (the pool's per-sequence cap stays 262,144).
+
+## 9. What the reviews changed (2026-12-04)
+
+- **Codebase review:** a model change cannot ride `engine_switch` (early return, never renders);
+  `remap_for_engine` passes stale Flash-Next names through; the smoke test picks the smallest
+  model, not the selected one; `sole_model` is sync and catalog-only, so its signature changes;
+  hardcoded ids in canvas/grounding/GrowBot; `serves_speculative` and `MTP_OVERHEAD_GB` also gate
+  MTP; the catalog field list (restore patch, checkpoints, sampling, GiB sizes, the 262k cap); the
+  revision pin needs a stamp because the sync never re-pulls; both `LLAMA_CPP_COMMIT` lines;
+  overlap with F2's soak; settings-key naming and the no-RLS-test note; docs to reconcile.
+- **Upstream review:** the contamination bug is #28286 (not #27836, the MTP draft PR); MTP's
+  rollback reserve is recurrent state, not pool cells, so the budget gained an MTP column; 3B
+  active, not 3.8B; MTP gains are code-heavy, so Q4's gate is split by workload; open follow-ups
+  #33682 / #33685 / #33673; video is a placeholder only; `preserve_thinking` default; corrected
+  community citations; the speed table's bandwidth caveat and outside 2.2× ratio.
