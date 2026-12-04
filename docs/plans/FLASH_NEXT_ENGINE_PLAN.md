@@ -201,8 +201,8 @@ every other range is dropped; §3a).
   the field is served exactly as before.
 - **MTP: not adopted in v1, pending measurement.** Upstream now has a qwen4exp MTP draft
   context; our one-slot rule for speculation is our own (`llama_swap_config.py`), and the
-  evidence on multi-slot MTP conflicts (#27836 reported cross-slot contamination and a net
-  loss on Vulkan; a fork reported 40→47 tok/s). A later wave can measure it.
+  evidence on multi-slot MTP conflicts (#28286 reported cross-slot contamination — #27836 was
+  the MTP draft-head PR — and a net loss on Vulkan; a fork reported 40→47 tok/s). A later wave can measure it.
 - **Slots:** a catalog `kv_pool` (10 slots since 2026-10-06, 11 since 2026-11-10 when GrowBot's slot was appended — `../plans/GROWBOT_PLAN.md` G1; 512k cells) with `default_slots` equal to its slot count, threaded through `render`, `footprint_gb`,
   `residency._slots` and the served shape. The settings cap `PARALLEL_SLOTS_MAX = 2`
   (`api/llm_settings.py`) becomes per-model.
