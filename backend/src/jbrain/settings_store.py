@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.llm import local_catalog
 from jbrain.llm.engine import Engine
 from jbrain.llm.engine import invalidate_cached as invalidate_engine_cache
 from jbrain.llm.engine import parse as parse_engine
@@ -155,6 +156,12 @@ LLM_LOCAL_ENGINE_KEY = "llm_local_engine"
 # api would refuse every standard load while believing Flash-Next serves. Absent reads as
 # "standard", the engine every box has.
 LLM_LOCAL_ENGINE_EFFECTIVE_KEY = "llm_local_engine_effective"
+
+# Which model the Flash engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2): a catalog id among its
+# entries, written by the switch's model change just before it loads the model (the gateway
+# re-stamps its config from this right before every load) and put back by its rollback when the
+# smoke test fails. Absent reads as Flash-Next.
+LLM_LOCAL_FLASH_MODEL_KEY = "llm_local_flash_model"
 
 # When the effective engine last changed and, if it is not the desired one, why — written
 # with every effective write (the switch, deploy/local-engine.sh via the CLI's --reason):
@@ -1646,7 +1653,13 @@ class SqlSettingsStore:
 
     async def llm_local_engine_effective(self, ctx: SessionContext) -> Engine:
         """The engine actually up, which every load, list and re-stamp keys off; absent or
-        malformed reads as the default."""
+        malformed reads as the default.
+
+        Refreshes this process's Flash-model selection on the way (`local_catalog
+        .set_flash_selection`): every reader of the effective engine — the `ActiveEngine`
+        caches, the settings routes, the switch — then also routes by the model that engine
+        serves, and the two facts can never be read apart."""
+        local_catalog.set_flash_selection(await self.llm_local_flash_model(ctx))
         return parse_engine(await self.get(ctx, LLM_LOCAL_ENGINE_EFFECTIVE_KEY, None))
 
     async def set_llm_local_engine_effective(
@@ -1668,6 +1681,23 @@ class SqlSettingsStore:
         # This process's cached reads see the switch at once; others catch up by TTL.
         invalidate_engine_cache()
         return clean
+
+    async def llm_local_flash_model(self, ctx: SessionContext) -> str:
+        """The catalog id the Flash engine serves; an absent or unknown value reads as the
+        first flash-engine entry (Flash-Next)."""
+        raw = await self.get(ctx, LLM_LOCAL_FLASH_MODEL_KEY, None)
+        model = local_catalog.flash_model(raw if isinstance(raw, str) else "")
+        return model.id if model is not None else ""
+
+    async def set_llm_local_flash_model(self, ctx: SessionContext, model_id: str) -> str:
+        model = local_catalog.flash_model(model_id)
+        if model is None or model.id != model_id:
+            raise ValueError(f"{model_id!r} is not a Flash-engine model")
+        await self.upsert(ctx, LLM_LOCAL_FLASH_MODEL_KEY, model.id)
+        # This process routes by it at once; others catch up with their engine cache's TTL.
+        local_catalog.set_flash_selection(model.id)
+        invalidate_engine_cache()
+        return model.id
 
     async def llm_local_engine_effective_meta(self, ctx: SessionContext) -> dict[str, Any]:
         """`{"since": iso | None, "reason": str | None}` for the effective engine."""

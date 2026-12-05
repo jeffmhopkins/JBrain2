@@ -1,0 +1,340 @@
+"""FLASH_ENGINE_QWEN4_MTP_PLAN: the Flash engine serves ONE selected model (Flash-Next or
+Qwen4-35B-A3B) on the same eleven role-pinned slots. The selection is a settings key that
+routes every local call, narrows the engine's rendered config to that model, and is changed
+by the engine switch's model-change path (drain, unload, select, load, smoke, roll back).
+The supervisor and the gateway are faked; nothing touches docker or a model."""
+
+from __future__ import annotations
+
+import subprocess
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from jbrain.llm import engine as engines
+from jbrain.llm import llama_swap_config, local_catalog, slot_roles
+from jbrain.llm.engine_switch import EngineSwitcher, SwitchRefused
+from jbrain.llm.smoketest import run_smoketest
+from tests.unit import test_engine_switch
+from tests.unit.fakes import FakeLocalGateway, FakeSettingsStore
+from tests.unit.test_engine_switch import _FAST, _deps, _run, _Sup
+
+FN = "qwen3.8-flash-next"
+Q4 = "qwen4-35b-a3b"
+_BOTH = ["gpt-oss-120b", FN, Q4]
+_REPO = Path(__file__).resolve().parents[3]
+# The engine-switch suite's owner app (stubbed supervisor + gateway), shared rather than copied.
+owner_box = test_engine_switch.owner_box
+
+
+# --- the catalog entry ----------------------------------------------------------------------
+
+
+def test_qwen4_is_a_q4_vision_model_on_the_flash_engine_with_flash_nexts_slots() -> None:
+    q4 = local_catalog.get(Q4)
+    fn = local_catalog.get(FN)
+    assert q4 is not None and fn is not None
+    assert engines.parse(q4.engine) == engines.FLASH_NEXT
+    assert q4.quant == "UD-Q4_K_XL" and q4.gguf_include == "*UD-Q4_K_XL*.gguf"
+    assert q4.supports_vision and q4.mmproj_include == "mmproj-F16.gguf"
+    assert len(q4.hf_revision) == 40  # pinned, so a re-quant upstream cannot change the weights
+    # The owner's constraint: the same slots, only the model differs; the pool may grow to 1M.
+    assert q4.kv_pool is not None and fn.kv_pool is not None
+    assert q4.kv_pool.reservations == fn.kv_pool.reservations
+    assert q4.kv_pool.n_ctx == slot_roles.QWEN4_POOL.n_ctx == 1_048_576
+    assert q4.context_window == 1_048_576
+    # Only Q4 is offered (owner, 2026-12-05).
+    assert [m.id for m in local_catalog.flash_models()] == [FN, Q4]
+
+
+def test_the_manifest_carries_the_revision_and_the_download_pins_it() -> None:
+    q4 = local_catalog.get(Q4)
+    assert q4 is not None
+    assert asdict(q4)["hf_revision"] == q4.hf_revision
+    script = (_REPO / "deploy" / "download-local-weights.sh").read_text()
+    assert 'args += ["--revision", m["hf_revision"]]' in script
+
+
+# --- selection and routing ------------------------------------------------------------------
+
+
+def test_the_selection_defaults_to_flash_next_and_ignores_unknown_ids() -> None:
+    assert local_catalog.flash_model().id == FN  # type: ignore[union-attr]
+    local_catalog.set_flash_selection("not-a-model")
+    assert local_catalog.sole_model(engines.FLASH_NEXT).id == FN  # type: ignore[union-attr]
+    local_catalog.set_flash_selection(Q4)
+    assert local_catalog.sole_model(engines.FLASH_NEXT).id == Q4  # type: ignore[union-attr]
+    assert local_catalog.sole_model(engines.STANDARD) is None
+
+
+def test_every_local_name_including_the_other_flash_model_goes_to_the_selection() -> None:
+    local_catalog.set_flash_selection(Q4)
+    assert local_catalog.remap_for_engine("gpt-oss-120b", engines.FLASH_NEXT) == Q4
+    assert local_catalog.remap_for_engine(FN, engines.FLASH_NEXT) == Q4
+    assert local_catalog.remap_for_engine(Q4, engines.FLASH_NEXT) == Q4
+    # Standard has no flash model to map onto, whichever is selected.
+    assert local_catalog.remap_for_engine(Q4, engines.STANDARD) is None
+    local_catalog.set_flash_selection(FN)
+    assert local_catalog.remap_for_engine(Q4, engines.FLASH_NEXT) == FN
+
+
+def test_growbot_and_jcode_list_only_the_served_flash_model() -> None:
+    local_catalog.set_flash_selection(Q4)
+    growbot = local_catalog.growbot_models(True, _BOTH, engines.FLASH_NEXT)
+    assert [m.id for m in growbot] == [Q4]
+    jcode = local_catalog.jcode_models(True, _BOTH, engines.FLASH_NEXT)
+    assert [m.id for m in jcode] == [Q4]
+
+
+@pytest.mark.asyncio
+async def test_the_store_validates_and_stamps_the_selection() -> None:
+    store = FakeSettingsStore()
+    assert await store.llm_local_flash_model(None) == FN
+    with pytest.raises(ValueError):
+        await store.set_llm_local_flash_model(None, "gpt-oss-120b")
+    assert await store.set_llm_local_flash_model(None, Q4) == Q4
+    assert await store.llm_local_flash_model(None) == Q4
+    assert local_catalog.flash_model().id == Q4  # type: ignore[union-attr]
+
+
+# --- the rendered config ----------------------------------------------------------------------
+
+
+def _on_disk(root: Path, model_id: str) -> dict[str, object]:
+    m = local_catalog.get(model_id)
+    assert m is not None
+    shard = root / m.id / m.quant
+    shard.mkdir(parents=True, exist_ok=True)
+    for i in (1, 2):
+        (shard / f"m-{m.quant}-0000{i}-of-00002.gguf").write_bytes(b"\0")
+    (root / m.id / "mmproj-F16.gguf").write_bytes(b"\0")
+    return asdict(m)
+
+
+@pytest.mark.parametrize("pick", [FN, Q4])
+def test_the_flash_config_names_only_the_selected_model(tmp_path: Path, pick: str) -> None:
+    entries = [_on_disk(tmp_path, FN), _on_disk(tmp_path, Q4)]
+    text = llama_swap_config.render(
+        entries, str(tmp_path), engine=engines.FLASH_NEXT, flash_model=pick
+    )
+    models = yaml.safe_load(text)["models"]
+    assert list(models) == [pick]
+    tokens = str(models[pick]["cmd"]).split()
+    # Same slots on either model; vision on either.
+    assert tokens[tokens.index("-np") + 1] == "11"
+    assert tokens[tokens.index("--mmproj") + 1] == f"/models/{pick}/mmproj-F16.gguf"
+
+
+def test_qwen4s_pool_defaults_to_1m_and_flash_nexts_stays_at_512k(tmp_path: Path) -> None:
+    entries = [_on_disk(tmp_path, FN), _on_disk(tmp_path, Q4)]
+    for pick, n_ctx in ((Q4, "1048576"), (FN, "524288")):
+        text = llama_swap_config.render(
+            entries, str(tmp_path), engine=engines.FLASH_NEXT, flash_model=pick
+        )
+        tokens = str(yaml.safe_load(text)["models"][pick]["cmd"]).split()
+        assert tokens[tokens.index("-c") + 1] == n_ctx
+
+
+def test_an_uninstalled_selection_serves_the_first_installed_flash_model(tmp_path: Path) -> None:
+    text = llama_swap_config.render(
+        [_on_disk(tmp_path, Q4)], str(tmp_path), engine=engines.FLASH_NEXT, flash_model=FN
+    )
+    assert list(yaml.safe_load(text)["models"]) == [Q4]
+
+
+# --- the smoke test after an update -----------------------------------------------------------
+
+
+class _SmokeGw:
+    def __init__(self) -> None:
+        self.loaded: list[str] = []
+
+    async def running(self) -> set[str]:
+        return set()
+
+    async def load(self, served_model: str) -> None:
+        self.loaded.append(served_model)
+
+    async def tool_probe(self, served_model: str) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_the_update_smoke_loads_the_served_model_not_the_smallest(tmp_path: Path) -> None:
+    gw = _SmokeGw()
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemAvailable:   200000000 kB\n")
+    await run_smoketest(_BOTH, gw, meminfo_path=meminfo, engine=engines.FLASH_NEXT, served_ids={FN})
+    assert gw.loaded and set(gw.loaded) == {FN}
+
+
+# --- the model change -------------------------------------------------------------------------
+
+
+def _flash_up() -> _Sup:
+    return _Sup({"local-llm": "exited", "flash-next": "running"})
+
+
+@pytest.mark.asyncio
+async def test_a_model_change_keeps_the_engine_up_and_swaps_the_model() -> None:
+    sup = _flash_up()
+    gw = FakeLocalGateway(running={FN})
+    store = FakeSettingsStore()
+    store.values["llm_local_engine_effective"] = "flash-next"
+    deps = _deps(sup, gw, store, local_models=_BOTH)
+    status = await _run(EngineSwitcher(_FAST), deps, engines.FLASH_NEXT, model=Q4)
+
+    assert status["stage"] == "done", status["reason"]
+    assert sup.events == []  # no container restart: only the model changes
+    assert gw.unloaded == [FN] and gw.loaded == [Q4]
+    assert gw.probed == [f"text {Q4}", f"tool {Q4}", f"image {Q4}"]  # type: ignore[attr-defined]
+    assert store.values["llm_local_flash_model"] == Q4
+    assert status["flash_model"] == Q4 and status["flash_model_previous"] == FN
+    assert local_catalog.sole_model(engines.FLASH_NEXT).id == Q4  # type: ignore[union-attr]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_image_probe_puts_the_previous_model_back() -> None:
+    """Vision is a must for the owner: a model that fails the image probe is not kept."""
+    sup = _flash_up()
+    gw = FakeLocalGateway(running={FN})
+    gw.fail_probes = {"image"}  # type: ignore[attr-defined]
+    store = FakeSettingsStore()
+    store.values["llm_local_engine_effective"] = "flash-next"
+    deps = _deps(sup, gw, store, local_models=_BOTH)
+    status = await _run(EngineSwitcher(_FAST), deps, engines.FLASH_NEXT, model=Q4)
+
+    assert status["stage"] == "rolled_back"
+    assert "image probe" in status["reason"] and "was put back" in status["reason"]
+    assert gw.loaded == [Q4, FN] and Q4 in gw.unloaded
+    assert store.values["llm_local_flash_model"] == FN
+    assert local_catalog.sole_model(engines.FLASH_NEXT).id == FN  # type: ignore[union-attr]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_load_keeps_the_previous_selection() -> None:
+    sup = _flash_up()
+    gw = FakeLocalGateway(running={FN}, fail_load=True)
+    store = FakeSettingsStore()
+    store.values["llm_local_engine_effective"] = "flash-next"
+    deps = _deps(sup, gw, store, local_models=_BOTH)
+    status = await _run(EngineSwitcher(_FAST), deps, engines.FLASH_NEXT, model=Q4)
+
+    assert status["stage"] in {"rolled_back", "failed"}
+    assert "did not load" in status["reason"]
+    assert store.values["llm_local_flash_model"] == FN
+
+
+@pytest.mark.asyncio
+async def test_switching_from_standard_onto_qwen4_selects_it_before_the_start() -> None:
+    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    store = FakeSettingsStore()
+    deps = _deps(sup, gw, store, local_models=_BOTH)
+    status = await _run(EngineSwitcher(_FAST), deps, engines.FLASH_NEXT, model=Q4)
+
+    assert status["stage"] == "done", status["reason"]
+    assert sup.events == ["stop local-llm", "start flash-next"]
+    assert gw.loaded == [Q4]
+    assert store.values["llm_local_flash_model"] == Q4
+
+
+@pytest.mark.asyncio
+async def test_a_failed_engine_switch_onto_qwen4_restores_the_selection() -> None:
+    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw.fail_probes = {"tool"}  # type: ignore[attr-defined]
+    store = FakeSettingsStore()
+    deps = _deps(sup, gw, store, local_models=_BOTH)
+    status = await _run(EngineSwitcher(_FAST), deps, engines.FLASH_NEXT, model=Q4)
+
+    assert status["stage"] == "rolled_back"
+    assert store.values["llm_local_flash_model"] == FN
+    assert store.values["llm_local_engine_effective"] == "standard"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("target", "model", "installed", "match"),
+    [
+        (engines.FLASH_NEXT, "gpt-oss-120b", _BOTH, "not a"),
+        (engines.STANDARD, Q4, _BOTH, "not a"),
+        (engines.FLASH_NEXT, Q4, ["gpt-oss-120b", FN], "not installed"),
+    ],
+)
+async def test_a_bad_model_change_is_refused_and_touches_nothing(
+    target: engines.Engine, model: str, installed: list[str], match: str
+) -> None:
+    sup = _flash_up()
+    gw = FakeLocalGateway(running={FN})
+    store = FakeSettingsStore()
+    deps = _deps(sup, gw, store, local_models=installed)
+    with pytest.raises(SwitchRefused, match=match):
+        await EngineSwitcher(_FAST).begin(deps, target, source="owner", model=model)
+    assert sup.events == [] and gw.unloaded == [] and "llm_local_flash_model" not in store.values
+
+
+@pytest.mark.asyncio
+async def test_the_same_model_on_the_running_engine_is_a_no_op() -> None:
+    sup = _flash_up()
+    gw = FakeLocalGateway(running={FN})
+    store = FakeSettingsStore()
+    store.values["llm_local_engine_effective"] = "flash-next"
+    deps = _deps(sup, gw, store, local_models=_BOTH)
+    status = await _run(EngineSwitcher(_FAST), deps, engines.FLASH_NEXT, model=FN)
+    assert status["stage"] == "done" and gw.unloaded == [] and gw.loaded == []
+
+
+# --- the llama.cpp patches at the new pin -----------------------------------------------------
+
+_PATCHES = _REPO / "deploy" / "apply-llama-patches.sh"
+_NATIVE_SERVER = """#include <fstream>
+static void save_slot_checkpoints(server_slot & slot, const std::string & filepath) {}
+void handle_save() {
+                    res->is_save  = true;
+}
+"""
+
+
+def test_native_checkpoints_get_only_the_marker_once(tmp_path: Path) -> None:
+    """At 4066b9d upstream persists checkpoints in the slot file (#26004); the patch then only
+    writes the `.ckpt` marker the api's kv_prefix gate looks for, and a re-run is a no-op."""
+    server = tmp_path / "tools" / "server" / "server-context.cpp"
+    server.parent.mkdir(parents=True)
+    server.write_text(_NATIVE_SERVER)
+    subprocess.run(["bash", str(_PATCHES), str(tmp_path)], check=True, capture_output=True)
+    once = server.read_text()
+    assert once.count("JBrain patch: native checkpoint marker") == 1
+    assert "JBrain patch: persist context checkpoints" not in once
+    assert '".ckpt"' in once
+    subprocess.run(["bash", str(_PATCHES), str(tmp_path)], check=True, capture_output=True)
+    assert server.read_text() == once
+
+
+def test_only_the_selected_flash_model_is_loadable() -> None:
+    fn, q4 = local_catalog.get(FN), local_catalog.get(Q4)
+    assert fn is not None and q4 is not None
+    assert local_catalog.load_blocked_reason(fn, engines.FLASH_NEXT) is None
+    assert "change its model" in str(local_catalog.load_blocked_reason(q4, engines.FLASH_NEXT))
+    local_catalog.set_flash_selection(Q4)
+    assert local_catalog.load_blocked_reason(q4, engines.FLASH_NEXT) is None
+    assert "serving Qwen4" in str(local_catalog.load_blocked_reason(fn, engines.FLASH_NEXT))
+    assert "switch engines" in str(local_catalog.load_blocked_reason(q4, engines.STANDARD))
+
+
+def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
+    owner_box: tuple[Any, Any],
+) -> None:
+    client, _app = owner_box
+    body = client.get("/api/settings/llm/engine").json()
+    assert body["flash_model"] == FN
+    rows = {m["id"]: m for m in body["flash_models"]}
+    assert list(rows) == [FN, Q4]
+    assert rows[FN]["installed"] is True and rows[Q4]["installed"] is False
+    assert rows[Q4]["pool_choices"] == [524288, 1048576] and rows[Q4]["pool_cells"] == 1048576
+    assert rows[Q4]["supports_vision"] is True
+    resp = client.post("/api/settings/llm/engine", json={"engine": "flash-next", "model": Q4})
+    assert resp.status_code == 409 and "not installed" in resp.json()["detail"]

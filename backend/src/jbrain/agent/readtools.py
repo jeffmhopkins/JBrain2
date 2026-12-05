@@ -182,7 +182,10 @@ OPTIONAL_CROP_TOOLS = frozenset({"crop_regions"})
 # (2026-10-04): it is the box's sole engine while it serves, so leaving it out meant
 # no photo markup at all, and its free-text replies already answer in the same Qwen3.8
 # 0-1000 base. A wrong box there is a visible miss the owner can report, not a silent one.
-CANVAS_MODELS = frozenset({"qwen3.8-27b", "qwen3.8-27b-q4", "qwen3.8-flash-next"})
+# Qwen4-35B-A3B joins on the same terms (FLASH_ENGINE_QWEN4_MTP_PLAN Q3 runs its probe): its
+# vision is the same Qwen3-VL ViT through the same projector path (llama.cpp #33626), and while
+# it serves it is the box's sole engine model, as Flash-Next was.
+CANVAS_MODELS = frozenset({"qwen3.8-27b", "qwen3.8-27b-q4", "qwen3.8-flash-next", "qwen4-35b-a3b"})
 
 
 def canvas_hidden_for_model(

@@ -66,7 +66,10 @@ def image(src: str) -> str:
 // {MARK}: set by mtmd_jb_set_image_min_tokens for the request on this thread.
 thread_local int32_t mtmd_jb_image_min_tokens = -1;
 
-static int jb_min_pixels(const clip_hparams & hp) {{
+// A template, not a named type: upstream renamed clip_hparams to mtmd_hparams between the
+// 869034b and 4066b9d pins, and the fields read here are the same on both.
+template <typename HP>
+static int jb_min_pixels(const HP & hp) {{
     if (mtmd_jb_image_min_tokens <= 0 || hp.image_min_pixels <= 0) {{
         return hp.image_min_pixels;
     }}

@@ -46,6 +46,26 @@ class EngineIn(BaseModel):
     # Switch even inside the nightly window or while a workflow run executes. Never overrides
     # a supervisor one-shot or a switch already in flight — those are not judgement calls.
     force: bool = False
+    # Which Flash-engine model to serve (a catalog id; FLASH_ENGINE_QWEN4_MTP_PLAN §3.2). With
+    # the Flash engine already serving it is a model change on the running engine; null keeps
+    # the model that engine serves now.
+    model: str | None = None
+
+
+class FlashModelOut(BaseModel):
+    """One model the Flash engine can serve, for the Engine page's model switcher."""
+
+    id: str
+    label: str
+    quant: str
+    installed: bool
+    # The pool it is served with (tokens) and the sizes it may be set to.
+    pool_cells: int
+    pool_choices: list[int]
+    # Device memory a load books at that pool, GiB — the catalog's figure (measured for
+    # Flash-Next, derived for Qwen4 until it has served on the box).
+    load_gb: float
+    supports_vision: bool
 
 
 class EngineServiceOut(BaseModel):
@@ -107,6 +127,9 @@ class SwitchStatusOut(BaseModel):
     no_engine_up: bool | None = None
     # The engines that were up when the switch began.
     was_up: list[engines.Engine] = []
+    # A Flash-engine model change: the model asked for and the one it replaces.
+    flash_model: str | None = None
+    flash_model_previous: str | None = None
 
 
 class EngineStateOut(BaseModel):
@@ -132,6 +155,9 @@ class EngineStateOut(BaseModel):
     guard: str | None
     # The in-flight switch, else the last one.
     switch: SwitchStatusOut | None
+    # The model the Flash engine serves (catalog id) and every model it can serve.
+    flash_model: str | None = None
+    flash_models: list[FlashModelOut] = []
     # When the effective engine last became effective (ISO), wherever that was written — a
     # switch, or the update's deploy/local-engine.sh. Null before the first record.
     effective_since: str | None = None
@@ -406,7 +432,32 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
         memory=await _memory(request),
         guard=guard,
         switch=SwitchStatusOut.model_validate(last) if last is not None else None,
+        flash_model=await store.llm_local_flash_model(ctx),
+        flash_models=await _flash_models(request, ctx, list(deps.local_models)),
     )
+
+
+async def _flash_models(request: Request, ctx: Any, local_models: list[str]) -> list[FlashModelOut]:
+    windows: dict[str, int] = {}
+    with contextlib.suppress(Exception):
+        windows = await request.app.state.settings_store.llm_local_context_windows(ctx)
+    out: list[FlashModelOut] = []
+    for m in local_catalog.flash_models():
+        pool = local_catalog.effective_pool(m, windows)
+        cells = pool.n_ctx if pool is not None else m.context_window
+        out.append(
+            FlashModelOut(
+                id=m.id,
+                label=m.label,
+                quant=m.quant,
+                installed=m.id in local_models,
+                pool_cells=cells,
+                pool_choices=list(pool.cell_choices) if pool is not None else [],
+                load_gb=round(local_catalog.load_footprint_gb(m, cells), 1),
+                supports_vision=m.supports_vision,
+            )
+        )
+    return out
 
 
 async def begin_switch(
@@ -415,7 +466,11 @@ async def begin_switch(
     """Start (or refuse) a switch — the one entry both surfaces use."""
     try:
         status = await switcher(request).begin(
-            switch_deps(request, ctx), body.engine, source=source, force=body.force
+            switch_deps(request, ctx),
+            body.engine,
+            source=source,
+            force=body.force,
+            model=body.model,
         )
     except SwitchRefused as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc

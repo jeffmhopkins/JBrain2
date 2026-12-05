@@ -913,7 +913,7 @@ def _load_blocked(
         return "Not installed on this box — install it first"
     if not available:
         return "Turned off — switch Available on to load it"
-    return engines.blocked_reason(engines.parse(m.engine), engine)
+    return local_catalog.load_blocked_reason(m, engine)
 
 
 def _local_model_info(
@@ -2220,7 +2220,7 @@ async def _refuse_off_engine(
     # Under the caller's own (owner) context; the system context only for a caller that has
     # none (a CLI), which still reads as the owner's box.
     active = await store.llm_local_engine_effective(ctx or queue.SYSTEM_CTX)
-    blocked = engines.blocked_reason(engines.parse(model.engine), active)
+    blocked = local_catalog.load_blocked_reason(model, active)
     if blocked is not None:
         raise HTTPException(status_code=409, detail=blocked)
 

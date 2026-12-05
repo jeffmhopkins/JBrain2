@@ -342,7 +342,11 @@ async def _local_llm_smoketest(engine: str = "standard") -> int:
         models_dir=settings.local_models_dir,
     )
     ok, messages = await run_smoketest(
-        settings.local_models, gateway, engine=active, pool_cells=_pool_cells
+        settings.local_models,
+        gateway,
+        engine=active,
+        pool_cells=_pool_cells,
+        served_ids=set(_by_id),
     )
     for message in messages:
         print(f"[smoketest] {message}")

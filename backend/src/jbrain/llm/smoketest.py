@@ -51,7 +51,7 @@ from jbrain.llm import local_catalog
 from jbrain.llm.local_gateway import LocalGatewayError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
 # gpt-oss is the served model whose tool-call path a rolling llama.cpp build
 # regressed before (a harmony grammar segfault over the tool union). It is still
@@ -215,6 +215,7 @@ async def run_smoketest(
     meminfo_path: Path | None = None,
     engine: engines.Engine = engines.STANDARD,
     pool_cells: Mapping[str, int] | None = None,
+    served_ids: Collection[str] | None = None,
 ) -> tuple[bool, list[str]]:
     """Smoke-test the gateway's current build against the installed model set.
 
@@ -232,6 +233,9 @@ async def run_smoketest(
     ``engine`` is the engine whose gateway is under test; only its models are tried.
     ``pool_cells`` (catalog id -> served pool size) sizes a pooled model's gate at its served
     pool; the caller reads it from the rendered config.
+    ``served_ids`` (catalog ids the rendered config names) narrows the choice to models the
+    gateway can load: the Flash engine's config names only the model it serves, so "the
+    smallest installed" would otherwise pick an installed flash model it cannot load.
     """
     messages: list[str] = []
     meminfo = meminfo_path if meminfo_path is not None else MEMINFO_PATH
@@ -243,6 +247,8 @@ async def run_smoketest(
         for m in local_catalog.selected(local_models)
         if m.supports_tools and engines.parse(m.engine) == engine
     ]
+    if served_ids:
+        installed = [m for m in installed if m.id in served_ids]
     if not installed:
         messages.append("no installed tool-capable models to smoke-test — treating as pass")
         return True, messages

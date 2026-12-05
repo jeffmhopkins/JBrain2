@@ -1,6 +1,6 @@
 # Flash-Next engine — a switchable second local-LLM stack (Qwen3.8-Flash-Next)
 
-> **Status:** In progress · **Last verified:** 2026-12-04 · **Waves:** F1✅ F2◻️ F3a✅ F3b◻️ F4🟡 F5◻️
+> **Status:** In progress · **Last verified:** 2026-12-05 · **Waves:** F1✅ F2◻️ F3a✅ F3b◻️ F4🟡 F5◻️
 
 Run **Qwen3.8-Flash-Next** (text + image; 125B MoE with ~6B active, plus a 51B n-gram
 "engram" table) on the Strix Halo box as the **only** local LLM, in its own container,
@@ -396,7 +396,9 @@ model, and residency sizes by `get_by_served`, so a request naming `gpt-oss-120b
 evict Flash-Next — the only model loaded — and llama-swap would reload it. Instead, while
 the engine is `flash-next`, every API entry point that turns a spec or served name into a
 load resolves to `qwen3.8-flash-next`, with Flash-Next's own sampling and
-`reasoning_effort` mapping:
+`reasoning_effort` mapping. (Since 2026-12-05 it resolves to the Flash engine's **selected**
+model, Flash-Next or Qwen4-35B-A3B, and a stale name of the other one is remapped too;
+`FLASH_ENGINE_QWEN4_MTP_PLAN.md` §3.2.)
 - `_resolve_live` (including per-call `spec_override`);
 - `primary_local_served_model` / `_followed_primary_model` (warm keeper) and
   `warm_reasoning_effort`;

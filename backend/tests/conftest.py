@@ -4,6 +4,8 @@ import subprocess
 import tempfile
 from typing import TYPE_CHECKING
 
+import pytest
+
 # Off for the WHOLE suite, before any Settings is constructed. The vitals sampler writes a
 # reading into the ring once a second for the life of the process, so any test that seeds
 # the ring and then asserts on it is racing a tick that overwrites the seed with whatever an
@@ -24,6 +26,8 @@ os.environ.setdefault(
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from testcontainers.postgres import PostgresContainer
 
 
@@ -101,3 +105,14 @@ def pgvector_container() -> "PostgresContainer":
     container.ports.clear()
     _free_host_postgres_port()
     return container
+
+
+@pytest.fixture(autouse=True)
+def _reset_flash_selection() -> "Iterator[None]":
+    """The Flash engine's model selection is process-global (a settings read stamps it), so one
+    test's switch to Qwen4 must not reroute the next test's flash calls."""
+    from jbrain.llm import local_catalog
+
+    local_catalog.set_flash_selection(None)
+    yield
+    local_catalog.set_flash_selection(None)
