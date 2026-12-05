@@ -1149,6 +1149,14 @@ button.chip-ask {
   background: var(--surface);
 }
 
+/* A fixed-width, right-aligned figure column so every row's bar starts and ends at the
+   same x: "468k/512k · 91%" and "184k/1M · 18%" differ in length, and a hugging column
+   left the bars ragged. */
+.ctx-slot .ctx-text {
+  width: 16ch;
+  text-align: right;
+}
+
 .ctx-slot-label {
   flex: none;
   width: calc(110px * var(--font-scale));
