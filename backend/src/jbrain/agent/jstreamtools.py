@@ -371,8 +371,8 @@ def build_jstream_handlers(
         action = str(arguments.get("action") or "tools")
         # After a denial, a timeout or a failure, a new prompt in JStream is the owner's
         # call: only an explicit `pair` asks again. `status` never asks.
-        if action == "status" or (state is not None and action != "pair"):
-            prior = f"{_ask_words(state)} " if state is not None else ""
+        if action == "status" or (link.held() and action != "pair"):
+            prior = f"{_ask_words(state)} " if state is not None and link.held() else ""
             return ToolOutput(
                 f'{prior}JBrain is not paired with JStream. Call action="pair" to ask'
                 " JStream to pair, once the owner wants that.",
@@ -416,7 +416,11 @@ def build_jstream_handlers(
         async with link.client(pairing).session() as session:
             return catalog.put(pairing.device_id, await session.tool_definitions())
 
-    async def run(arguments: dict, ctx: ToolContext, pairing: Pairing) -> ToolOutput:
+    async def run(
+        arguments: dict, ctx: ToolContext, pairing: Pairing, *, confirmed: bool = False
+    ) -> ToolOutput:
+        """`confirmed`: this call's yes was already spent, on an attempt that never
+        connected; a retry at JStream's new address must not ask for it again."""
         action = str(arguments.get("action") or "tools")
         tools = await definitions(pairing)
         if action == "tools":
@@ -448,8 +452,12 @@ def build_jstream_handlers(
                 " directly, never through JBrain.",
                 result_brief="refused",
             )
-        if needs_confirm(tool, call_args) and not two_step(
-            ctx, {"tool": name, "arguments": call_args}, arguments.get("confirm") is True
+        if (
+            not confirmed
+            and needs_confirm(tool, call_args)
+            and not two_step(
+                ctx, {"tool": name, "arguments": call_args}, arguments.get("confirm") is True
+            )
         ):
             return ToolOutput(
                 f"Not run: this {name} step can't be undone. Tell the owner exactly what it"
@@ -521,12 +529,13 @@ def build_jstream_handlers(
         except McpError as exc:
             if exc.status == 401:
                 await link.forget(ctx.session)
+                link.hold()
                 return ToolOutput(
                     "JStream no longer accepts JBrain's pairing (revoked, or unused for 30"
-                    " days). Call again to ask JStream to pair.",
+                    ' days). If the owner wants it back, call action="pair" to ask again.',
                     result_brief="pairing revoked",
                 )
-            if exc.status is None and not exc.connect:
+            if exc.refused:
                 # JStream answered, with a JSON-RPC error: an unknown tool (a catalog older
                 # than its upgrade), bad arguments, a body over its limit. Not a reach
                 # problem, so nothing about the pairing changes.
@@ -544,10 +553,16 @@ def build_jstream_handlers(
                     moved = None
                 if moved is not None:
                     try:
-                        return await run(arguments, ctx, moved)
+                        return await run(arguments, ctx, moved, confirmed=True)
                     except McpError as again:
                         exc = again
             log.info("jstream.call_failed", status=exc.status, error=str(exc))
+            if not exc.connect and exc.status is None:
+                return ToolOutput(
+                    f"JStream on {pairing.name!r} stopped answering partway: {exc}. The step"
+                    " may have run; check its state (a query) before trying it again.",
+                    result_brief="JStream stopped answering",
+                )
             return ToolOutput(
                 f"Couldn't reach JStream on {pairing.name!r}: {exc}. Is JStream open with"
                 " network access on? If the owner says JStream renewed its certificate, the"

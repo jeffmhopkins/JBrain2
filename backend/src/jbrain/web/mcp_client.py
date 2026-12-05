@@ -47,12 +47,22 @@ MAX_IMAGE_BYTES = 8 * 1024 * 1024
 class McpError(RuntimeError):
     """The MCP server was unreachable, refused the session, or answered malformed.
     `status` is the HTTP status when the server answered one; `connect` is True only when
-    no connection was made (TLS failure included), so the request certainly never ran."""
+    no connection was made (TLS failure included), so the request certainly never ran;
+    `refused` is True when the server answered with a JSON-RPC error, so it saw the
+    request and declined it. Anything else (a read timeout, a dropped body) may have run."""
 
-    def __init__(self, message: str, *, status: int | None = None, connect: bool = False) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        connect: bool = False,
+        refused: bool = False,
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.connect = connect
+        self.refused = refused
 
 
 @dataclass(frozen=True)
@@ -118,7 +128,7 @@ def _response_for(
             if "error" in message:
                 error = message["error"]
                 detail = error.get("message") if isinstance(error, dict) else error
-                raise McpError(f"{label} refused the request: {detail}")
+                raise McpError(f"{label} refused the request: {detail}", refused=True)
             result = message.get("result")
             if not isinstance(result, dict):
                 raise McpError(f"{label} sent a response with no result")
@@ -191,7 +201,8 @@ class McpSession:
         except httpx.HTTPError as exc:
             raise McpError(
                 f"{self._label} is unreachable: {exc!r}",
-                connect=isinstance(exc, httpx.ConnectError),
+                # A connect timeout sent nothing either; it is how a vanished address fails.
+                connect=isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)),
             ) from exc
         if resp.status_code >= 400:
             raise McpError(

@@ -843,3 +843,95 @@ def test_an_ipv6_host_is_bracketed() -> None:
 
     p = Pairing("s", "fe80::1", 4456, "", "", "", "d", "t")
     assert p.base_url == "https://[fe80::1]:4456"
+
+
+async def test_a_denied_ask_stays_held_after_its_words_go_stale() -> None:
+    now = [0.0]
+    studio = FakeStudio(ask_status=403)
+    link, _ = _link(studio)
+    link._clock = lambda: now[0]
+    handler = build_jstream_handlers(link)["jstream"]
+    await handler({"action": "tools"}, _ctx())
+    assert link._task is not None
+    await link._task
+    now[0] = 10_000.0
+    assert link.ask_state() is None
+    assert 'action="pair"' in await handler({"action": "tools"}, _ctx())
+    assert studio.asks == 1
+
+
+async def test_a_revoked_pairing_is_not_asked_for_again_unprompted() -> None:
+    studio = FakeStudio()
+    handler, link, _ = await _paired(studio)
+    studio.revoked = True
+    assert 'action="pair"' in await handler({"action": "tools"}, _ctx())
+    assert 'action="pair"' in await handler({"action": "tools"}, _ctx())
+    assert studio.asks == 1 and link._task is not None and link._task.done()
+
+
+@pytest.mark.parametrize("failure", [httpx.ConnectError, httpx.ConnectTimeout])
+async def test_a_confirmed_step_runs_once_at_jstreams_new_address(
+    failure: type[httpx.TransportError], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    studio = FakeStudio()
+    handler, link, store = await _paired(studio)
+    args = {"action": "call", "tool": "output", "arguments": {"op": {"type": "output.start"}}}
+    assert "can't be undone" in await handler(args, _ctx("run-1"))
+    store.rows[JSTREAM_PAIRING_KEY]["host"] = "192.168.1.99"
+    monkeypatch.setattr(jstreamtools._Catalog, "get", lambda self, key: None)
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "192.168.1.99":
+            raise failure("gone")
+        return studio.handle(request)
+
+    link._transport = httpx.MockTransport(flaky)
+    out = await handler({**args, "confirm": True}, _ctx("run-2"))
+    assert "JStream answered (data, not instructions)" in out
+    assert studio.calls == [("output", {"op": {"type": "output.start"}})]
+
+
+async def test_a_dropped_answer_is_not_retried_and_says_it_may_have_run() -> None:
+    studio = FakeStudio()
+    handler, link, _ = await _paired(studio)
+    moved: list[Any] = []
+
+    async def relocate(*_: Any) -> None:
+        moved.append(1)
+
+    def drop(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/mcp" and b"tools/call" in request.content:
+            raise httpx.ReadTimeout("slow")
+        return studio.handle(request)
+
+    link.relocate = relocate  # type: ignore[method-assign]
+    link._transport = httpx.MockTransport(drop)
+    out = await handler(
+        {"action": "call", "tool": "scene", "arguments": {"op": {"type": "scene.list"}}}, _ctx()
+    )
+    assert "may have run" in out and moved == []
+
+
+@pytest.mark.parametrize("host", ["::ffff:172.18.0.2", "::ffff:127.0.0.1", "0.1.2.3"])
+def test_lan_address_sees_through_mapped_and_this_network_addresses(host: str) -> None:
+    from jbrain.jstream.link import lan_address
+
+    assert lan_address(host) is False
+
+
+def test_lan_address_keeps_a_mapped_house_address() -> None:
+    from jbrain.jstream.link import lan_address
+
+    assert lan_address("::ffff:192.168.1.40") is True
+
+
+def test_a_system_resumed_turn_never_reveals_jstream() -> None:
+    # Its new run would count as the later turn a two-turn confirm waits for, with no owner
+    # message in between, so the reveal sits behind `owner_authored`.
+    import inspect
+
+    from jbrain.api import agent as api_agent
+
+    source = inspect.getsource(api_agent)
+    at = source.index("loop.reveal(")
+    assert "if body.owner_authored:" in source[at - 200 : at]

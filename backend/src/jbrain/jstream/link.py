@@ -170,6 +170,7 @@ class JStreamLink:
         self._task: asyncio.Task[None] | None = None
         # Bumped by `forget`, so an ask in flight then can never save what it brings back.
         self._generation = 0
+        self._held = False
 
     async def discover(self) -> list[Found]:
         return await self._discover()
@@ -202,6 +203,15 @@ class JStreamLink:
         self._ask = None
         await self._store.upsert(ctx, JSTREAM_PAIRING_KEY, None)
 
+    def held(self) -> bool:
+        """Whether the last ask ended without a pairing (denied, timed out, busy, failed) or
+        JStream revoked the pairing: then only the owner's say-so asks again, however long
+        ago that was. The outcome's words go stale; this doesn't."""
+        return self._held
+
+    def hold(self) -> None:
+        self._held = True
+
     def ask_state(self) -> AskState | None:
         """The latest ask, or None when there is none or its outcome has gone stale."""
         state = self._ask
@@ -220,6 +230,7 @@ class JStreamLink:
         if self.asking() and self._ask is not None:
             return self._ask
         self._ask = AskState(target, "pending", at=self._clock())
+        self._held = False
         self._task = asyncio.create_task(self._run_ask(ctx, target))
         return self._ask
 
@@ -235,6 +246,7 @@ class JStreamLink:
         if generation != self._generation:
             return
         self._ask = AskState(target, status, detail, at=self._clock())
+        self._held = status != "paired"
         log.info("jstream.ask_ended", host=target.host, status=status)
 
     async def _ask_once(
@@ -375,6 +387,11 @@ def lan_address(host: str) -> bool:
         address = ipaddress.ip_address(host)
     except ValueError:
         return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        # `::ffff:172.18.0.2` reaches what `172.18.0.2` does, so it is judged as that.
+        address = address.ipv4_mapped
+    if address in _THIS_NETWORK:
+        return False
     if address.is_loopback or address.is_unspecified or address.is_multicast:
         return False
     if any(address in net for net in _DOCKER_POOLS):
@@ -382,6 +399,7 @@ def lan_address(host: str) -> bool:
     return address.is_private or address.is_link_local
 
 
+_THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
 # Docker's default bridge pools on the box (172.17-31.x.x): the api's own neighbours (db,
 # the model servers) live there, and a house network almost never does.
 _DOCKER_POOLS = tuple(ipaddress.ip_network(f"172.{second}.0.0/16") for second in range(17, 32))
