@@ -258,7 +258,20 @@ renderer now keeps an OPERATOR's `--spec-*` (the existing extra-args route, so
 args to clear) and still drops the catalog's. A pool's slot count was never the operator's to
 trade, so the "a second slot drops speculation" rule had nothing to protect there. Not yet
 charged in the load estimate (`MTP_OVERHEAD_GB` reads catalog flags); the footprint watchdog
-logs the drift, and the measurement sets the per-entry figure. The checks below are pending.
+logs the drift, and the measurement sets the per-entry figure.
+
+**Measured 2026-12-05** on Qwen4 UD-Q4_K_XL, 2M pool, `--spec-draft-n-max 2`: the MTP draft
+context loads from shard 1's `blk.40.nextn` and costs **+18.7 GB** (61.8 -> 80.5 GB GTT), far
+above the plan's 2-4 GB estimate. An 800-token reply took 7.6 s against 9.7 s without (code) and
+7.9 s against 9.9 s (8k prompt), **1.28x and 1.25x**; 46% draft acceptance, 1.86 tokens per step. Slot
+save/restore works (the draft state is appended to the slot file, 110 MiB). Cross-slot check:
+a temperature-0 answer is identical run to run alone, and shifts when two other slots decode at
+once, by the same amount with MTP off, so it is batch-size numerics, not #28286's
+contamination. **Gate: not met** (under 1.3x, and the 32k, agent-turn, prose, tool and JSON
+checks are not run), so the rule stays unchanged and no catalog entry adopts it; the owner chose
+to keep it running through the operator override anyway (2M with MTP, "sounds good",
+2026-12-05). The remaining checks are pending; the +2.6-3.3 GB MTP column in §3.2 and §5's MTP
+row are superseded by the +18.7 GB measured here.
 
 §3.3, both models. **Adopt only if:** no contamination, save/restore intact, the measured
 overhead fits, tool-call and JSON checks still pass, and decode at 8k and 32k improves ≥ 1.3× on
