@@ -546,6 +546,7 @@ class LlmRouter:
                 reasoning_effort=reasoning_effort,
                 role=role,
                 chat_key=chat_key,
+                for_turn=True,
             )
         except Exception:  # noqa: BLE001 — the disk layer must never fail a turn
             log.warning("llm.kv_restore_failed", model=model, exc_info=True)

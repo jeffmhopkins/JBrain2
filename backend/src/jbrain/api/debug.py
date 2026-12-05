@@ -14,11 +14,9 @@ it can read anything yet write nothing.
 
 import asyncio
 import base64
-import contextlib
 import datetime as dt
 import decimal
 import json
-import math
 import re
 import tempfile
 import time
@@ -67,8 +65,14 @@ from jbrain.ingest.ocr import (
 from jbrain.ingest.video import FRAME_CAPTION_TASK as VIDEO_FRAME_TASK
 from jbrain.ingest.video import SUMMARY_TASK as VIDEO_SUMMARY_TASK
 from jbrain.ingest.video import run_video_analysis, transcribe_audio_chunked
-from jbrain.llm import LlmImage, kv_prefix, llama_swap_config, local_catalog, slot_roles
+from jbrain.llm import (
+    LlmImage,
+    llama_swap_config,
+    local_catalog,
+    slot_roles,
+)
 from jbrain.llm import engine as llm_engine
+from jbrain.llm import slot_probe as probe_lib
 from jbrain.llm.errors import LlmError
 from jbrain.llm.local_gateway import LocalGatewayClient, LocalGatewayError
 from jbrain.llm.router import LlmRouter
@@ -4036,17 +4040,10 @@ async def cancel_engine_switch(request: Request, _p: DebugDep) -> engine_api.Swi
 # `/upstream/<model>/…` passthrough — only after checking the model is resident, because
 # reaching that passthrough on a cold model makes llama-swap load it outside the budget.
 
-# A fixed file name: each probe overwrites the last, so repeated runs never accumulate
-# multi-GiB files in the `.kvslots` tree (the kv_prefix budget would evict them, but only
-# after they had displaced real prefixes).
-_SLOT_PROBE_FILE = "debug-slot-probe.bin"
 # Long prompts prefill for minutes on this box; the read waits that long.
 _SLOT_PROBE_TIMEOUT_S = 900.0
 # Tests swap in an httpx.MockTransport here; production uses the default network stack.
 _UPSTREAM_TRANSPORT: httpx.AsyncBaseTransport | None = None
-# ~12 tokens a line on the tokenizers this box serves; numbered so no two lines are equal
-# (a repeated line would let a cache reuse mask a restore that lost state).
-_SYNTH_LINE = "Line {i}: the ledger records {i} quiet observations about river stones.\n"
 
 
 class SlotProbeIn(BaseModel):
@@ -4070,37 +4067,17 @@ class SlotProbeIn(BaseModel):
     tolerance: float = Field(default=0.01, gt=0, le=1.0)
 
 
-class SlotProbeRead(BaseModel):
-    slot: int
-    # Top-n next-token candidates: {"id", "token", "logprob"}, most likely first.
-    top: list[dict[str, Any]]
-    # llama-server's `timings` (prompt_n is how many tokens it actually evaluated — the
-    # number that shows whether a restored slot re-prefilled) and `tokens_cached`.
-    timings: dict[str, Any]
-    tokens_cached: int | None
-
-
-class SlotProbeDiff(BaseModel):
-    # Largest |logprob difference| over the token ids both reads put in their top-n —
-    # reported, not judged: it is dominated by deep-tail noise.
-    max_abs_diff: float | None
-    # Largest |probability difference| over the same candidates — what `tolerance` bounds.
-    max_prob_diff: float | None = None
-    shared: int
-    top1_equal: bool
-
-
 class SlotProbeOut(BaseModel):
     engine: llm_engine.Engine
     model: str
     slot_a: int
     slot_b: int
     prompt_chars: int
-    cold: SlotProbeRead
-    warm: SlotProbeRead
-    restored: SlotProbeRead
-    restored_vs_cold: SlotProbeDiff
-    restored_vs_warm: SlotProbeDiff
+    cold: probe_lib.SlotProbeRead
+    warm: probe_lib.SlotProbeRead
+    restored: probe_lib.SlotProbeRead
+    restored_vs_cold: probe_lib.SlotProbeDiff
+    restored_vs_warm: probe_lib.SlotProbeDiff
     # False when the restored read re-evaluated the whole prompt (prompt_n ≥ the cold
     # read's) — the restore loaded state the server then threw away, which is what a
     # hybrid without its context checkpoints does. None when timings are missing.
@@ -4125,82 +4102,6 @@ class SlotProbeOut(BaseModel):
     restore_ms: float | None
 
 
-def _synth_prompt(tokens: int) -> str:
-    return "".join(_SYNTH_LINE.format(i=i) for i in range(max(1, tokens // 12)))
-
-
-def _top_logprobs(body: dict[str, Any]) -> list[dict[str, Any]]:
-    """The first generated token's candidates, in both shapes llama-server has shipped:
-    `top_logprobs` with log-probabilities (current), or `probs` with probabilities (older),
-    normalised to log space so the two compare."""
-    probs = body.get("completion_probabilities") or []
-    if not probs or not isinstance(probs[0], dict):
-        return []
-    first = probs[0]
-    if isinstance(first.get("top_logprobs"), list):
-        return [
-            {"id": c.get("id"), "token": c.get("token"), "logprob": float(c["logprob"])}
-            for c in first["top_logprobs"]
-            if isinstance(c, dict) and "logprob" in c
-        ]
-    out: list[dict[str, Any]] = []
-    for c in first.get("probs") or []:
-        if isinstance(c, dict) and c.get("prob", 0) > 0:
-            out.append(
-                {"id": c.get("id"), "token": c.get("tok_str"), "logprob": math.log(c["prob"])}
-            )
-    return out
-
-
-def _diff(a: SlotProbeRead, b: SlotProbeRead) -> SlotProbeDiff:
-    def key(c: dict[str, Any]) -> Any:
-        return c["id"] if c.get("id") is not None else c.get("token")
-
-    left = {key(c): c["logprob"] for c in a.top}
-    right = {key(c): c["logprob"] for c in b.top}
-    shared = left.keys() & right.keys()
-    return SlotProbeDiff(
-        max_abs_diff=max((abs(left[k] - right[k]) for k in shared), default=None),
-        max_prob_diff=max(
-            (abs(math.exp(left[k]) - math.exp(right[k])) for k in shared), default=None
-        ),
-        shared=len(shared),
-        top1_equal=bool(a.top and b.top and key(a.top[0]) == key(b.top[0])),
-    )
-
-
-def _restore_effective(cold: SlotProbeRead, restored: SlotProbeRead) -> bool | None:
-    full = cold.timings.get("prompt_n")
-    again = restored.timings.get("prompt_n")
-    if not isinstance(full, int | float) or not isinstance(again, int | float):
-        return None
-    return again < full
-
-
-def _within(diff: SlotProbeDiff, tolerance: float, n_probs: int) -> bool | None:
-    """Whether one comparison is the same distribution within `tolerance`: the top token
-    agrees, at least half the top-n is shared (two reads that share one candidate prove
-    nothing), and no shared candidate's probability moved further. None when nothing was
-    comparable."""
-    if diff.max_prob_diff is None:
-        return None
-    return (
-        diff.top1_equal
-        and diff.shared >= max(1, (n_probs + 1) // 2)
-        and diff.max_prob_diff <= tolerance
-    )
-
-
-def _probe_sidecar_path(models_dir: str, served: str) -> Path | None:
-    """Where the probe save's checkpoint sidecar lands, on the models volume the kv-prefix
-    store also reads, or None when this process cannot see that folder."""
-    model_id = local_catalog.id_for_served(served)
-    if model_id is None:
-        return None
-    folder = Path(models_dir) / llama_swap_config.KVSLOT_DIR / model_id
-    return folder / f"{_SLOT_PROBE_FILE}.ckpt" if folder.is_dir() else None
-
-
 async def _record_restore_gate(
     request: Request,
     models_dir: str,
@@ -4212,32 +4113,12 @@ async def _record_restore_gate(
     detail: dict[str, Any],
 ) -> str | None:
     """Write this run's verdict as the disk prefix cache's restore gate (kv_prefix: restores
-    on a patch-gated model wait for a passing probe against the server running now). Keyed by
-    the launch line and `/props` build_info, so a new image or launch line needs a new run."""
-    model = local_catalog.get_by_served(served)
-    if model is None or not model.kv_restore_needs_patch:
-        return None
-    line = llama_swap_config.launch_line(models_dir, served, engine)
-    save_dir = None if line is None else kv_prefix.save_dir_for(line, models_dir)
-    if line is None or save_dir is None:
-        return None
-    try:
-        build = str((await gateway.props(served)).get("build_info") or "")
-    except LocalGatewayError:
-        return None
-    verdict = "passed" if passed else "failed"
-    record = {
-        "fingerprint": kv_prefix.gate_fingerprint(line, build),
-        "verdict": verdict,
-        "model": served,
-        "build_info": build,
-        "at": dt.datetime.now(dt.UTC).isoformat(),
-        **detail,
-    }
-    if not await asyncio.to_thread(kv_prefix.write_gate_verdict, save_dir, record):
-        return None
+    on a patch-gated model wait for a passing probe against the server running now)."""
+    verdict = await probe_lib.record_gate(
+        models_dir, gateway, engine, served, passed=passed, detail=detail
+    )
     store = getattr(request.app.state, "kv_prefix", None)
-    if store is not None:
+    if verdict is not None and store is not None:
         store.forget_gate(served)
     return verdict
 
@@ -4246,18 +4127,6 @@ def _needs_save_path(resp: httpx.Response) -> bool:
     # llama-server answers every slot action with 501 (ERROR_TYPE_NOT_SUPPORTED) when it was
     # started without --slot-save-path; the message names the flag on every build seen.
     return resp.status_code == 501 or "slot-save-path" in resp.text
-
-
-def _probe_default_slots(served: str, n_slots: int) -> tuple[int, int]:
-    """The last two slots — except that on a pool with a chat pair, the chat slots are never
-    picked by default: the last one is jerv's second chat slot (the warm prefix or the owner's
-    latest chat), so the probe takes the last two OTHER slots."""
-    pool = local_catalog.pool_of(served)
-    if pool is not None and pool.chat_pair is not None and n_slots == pool.n_slots:
-        spare = [i for i in range(n_slots) if not pool.in_pair(pool.by_slot(i).role)]
-        if len(spare) >= 2:
-            return spare[-2], spare[-1]
-    return n_slots - 2, n_slots - 1
 
 
 @router.post("/llm/slot-probe")
@@ -4328,7 +4197,7 @@ async def slot_probe(
             "itself only when there are three or more (it never defaults to slot 0, the "
             "persona slot) — name slot_a and slot_b to use slot 0 deliberately",
         )
-    default_a, default_b = _probe_default_slots(served, n_slots)
+    default_a, default_b = probe_lib.default_slots(served, n_slots)
     slot_a = body.slot_a if body.slot_a is not None else default_a
     slot_b = body.slot_b if body.slot_b is not None else default_b
     if slot_a == slot_b or max(slot_a, slot_b) >= n_slots:
@@ -4336,8 +4205,11 @@ async def slot_probe(
             status_code=400,
             detail=f"slots must be two different ids below {n_slots} (got {slot_a}, {slot_b})",
         )
-    prompt = body.prompt if body.prompt is not None else _synth_prompt(body.synth_tokens or 0)
+    prompt = (
+        body.prompt if body.prompt is not None else probe_lib.synth_prompt(body.synth_tokens or 0)
+    )
     base = f"{settings.local_llm_url.rstrip('/').removesuffix('/v1')}/upstream/{served}"
+    store = getattr(request.app.state, "kv_prefix", None)
 
     async with httpx.AsyncClient(
         timeout=_SLOT_PROBE_TIMEOUT_S, transport=_UPSTREAM_TRANSPORT
@@ -4358,46 +4230,39 @@ async def slot_probe(
                 )
             return cast(dict[str, Any], resp.json())
 
-        async def read(slot: int) -> SlotProbeRead:
+        async def read(slot: int) -> probe_lib.SlotProbeRead:
             resp = await client.post(
-                f"{base}/completion",
-                json={
-                    "prompt": prompt,
-                    "n_predict": 1,
-                    "id_slot": slot,
-                    "cache_prompt": True,
-                    "n_probs": body.n_probs,
-                    "temperature": 0,
-                },
+                f"{base}/completion", json=probe_lib.completion_body(prompt, slot, body.n_probs)
             )
             if resp.status_code >= 400:
                 raise HTTPException(
                     status_code=502,
                     detail=f"completion on slot {slot}: HTTP {resp.status_code} {resp.text[:300]}",
                 )
-            got = cast(dict[str, Any], resp.json())
-            return SlotProbeRead(
-                slot=slot,
-                top=_top_logprobs(got),
-                timings=cast(dict[str, Any], got.get("timings") or {}),
-                tokens_cached=got.get("tokens_cached"),
-            )
+            return probe_lib.read_of(slot, cast(dict[str, Any], resp.json()))
 
-        sidecar_path = _probe_sidecar_path(settings.local_models_dir, served)
-        if sidecar_path is not None:
-            # A previous run's sidecar would otherwise vouch for a build that writes none.
-            with contextlib.suppress(OSError):
-                sidecar_path.unlink(missing_ok=True)
+        sidecar = probe_lib.sidecar_path(settings.local_models_dir, served)
+        if probe_lib.PROBE_LOCK.locked():
+            raise HTTPException(status_code=409, detail="a slot probe is already running")
         try:
-            await action(slot_a, "erase", {})
-            await action(slot_b, "erase", {})
-            cold = await read(slot_a)
-            saved = await action(slot_a, "save", {"filename": _SLOT_PROBE_FILE})
-            restored_meta = await action(slot_b, "restore", {"filename": _SLOT_PROBE_FILE})
-            warm = await read(slot_a)
-            restored = await read(slot_b)
+            async with probe_lib.PROBE_LOCK:
+                run = await probe_lib.run(
+                    action,
+                    read,
+                    slot_a=slot_a,
+                    slot_b=slot_b,
+                    sidecar=sidecar,
+                    n_probs=body.n_probs,
+                    tolerance=body.tolerance,
+                )
         except httpx.HTTPError as exc:
             raise HTTPException(status_code=502, detail=f"upstream: {exc}") from exc
+        finally:
+            await asyncio.to_thread(probe_lib.remove_probe_file, sidecar)
+            if store is not None:
+                # Whatever the probe left in those slots is no role's prefix any more.
+                store.note_slot_erased(served, slot_a)
+                store.note_slot_erased(served, slot_b)
 
     def num(meta: dict[str, Any], *path: str) -> Any:
         cur: Any = meta
@@ -4405,32 +4270,14 @@ async def slot_probe(
             cur = cur.get(part) if isinstance(cur, dict) else None
         return cur
 
-    vs_cold = _diff(restored, cold)
-    vs_warm = _diff(restored, warm)
-    checks = (
-        _within(vs_cold, body.tolerance, body.n_probs),
-        _within(vs_warm, body.tolerance, body.n_probs),
-    )
-    within = None if None in checks else all(checks)
-    effective = _restore_effective(cold, restored)
-    passed = bool(effective) and within is True
-    sidecar = None if sidecar_path is None else sidecar_path.exists()
     gate = await _record_restore_gate(
         request,
         settings.local_models_dir,
         gateway,
         engine,
         served,
-        passed=passed and sidecar is True,
-        detail={
-            "within_tolerance": within,
-            "restore_effective": effective,
-            "sidecar": sidecar,
-            "tolerance": body.tolerance,
-            "max_abs_diff_vs_cold": vs_cold.max_abs_diff,
-            "max_prob_diff_vs_cold": vs_cold.max_prob_diff,
-            "slots": [slot_a, slot_b],
-        },
+        passed=run.passed and run.sidecar is True,
+        detail=run.gate_detail(body.tolerance, (slot_a, slot_b)),
     )
     return SlotProbeOut(
         engine=engine,
@@ -4438,22 +4285,22 @@ async def slot_probe(
         slot_a=slot_a,
         slot_b=slot_b,
         prompt_chars=len(prompt),
-        cold=cold,
-        warm=warm,
-        restored=restored,
-        restored_vs_cold=vs_cold,
-        restored_vs_warm=vs_warm,
-        restore_effective=effective,
+        cold=run.cold,
+        warm=run.warm,
+        restored=run.restored,
+        restored_vs_cold=run.restored_vs_cold,
+        restored_vs_warm=run.restored_vs_warm,
+        restore_effective=run.restore_effective,
         tolerance=body.tolerance,
-        within_tolerance=within,
-        passed=passed,
-        sidecar=sidecar,
+        within_tolerance=run.within_tolerance,
+        passed=run.passed,
+        sidecar=run.sidecar,
         restore_gate=gate,
-        n_saved=num(saved, "n_saved"),
-        n_restored=num(restored_meta, "n_restored"),
-        file_bytes=num(saved, "n_written"),
-        save_ms=num(saved, "timings", "save_ms"),
-        restore_ms=num(restored_meta, "timings", "restore_ms"),
+        n_saved=num(run.saved, "n_saved"),
+        n_restored=num(run.restored_meta, "n_restored"),
+        file_bytes=num(run.saved, "n_written"),
+        save_ms=num(run.saved, "timings", "save_ms"),
+        restore_ms=num(run.restored_meta, "timings", "restore_ms"),
     )
 
 

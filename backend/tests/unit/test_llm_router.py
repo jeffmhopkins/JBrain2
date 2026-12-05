@@ -1093,6 +1093,7 @@ class _RecordingKvStore:
         reasoning_effort: str | None = None,
         role: object = None,
         chat_key: str | None = None,
+        for_turn: bool = False,
     ) -> bool:
         assert not self._dispatched, "restore must run BEFORE the turn is dispatched"
         self.restores.append((served, system, len(list(tools)), reasoning_effort))
