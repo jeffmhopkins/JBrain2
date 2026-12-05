@@ -223,24 +223,26 @@ FLASH_NEXT_POOL: Final = KvPool(
     ),
 )
 
-# Qwen4-35B-A3B on the same engine (FLASH_ENGINE_QWEN4_MTP_PLAN): the SAME eleven slots, roles,
-# roles and eviction order — owner, 2026-12-05: "keep the slots the same as now, just a different
+# Qwen4-35B-A3B on the same engine (FLASH_ENGINE_QWEN4_MTP_PLAN): the SAME eleven slots, roles
+# and eviction order — owner, 2026-12-05: "keep the slots the same as now, just a different
 # model" — over a larger pool, which the owner also asked for ("ok with increasing context since
 # it can do 1M"). Trained to 1M, so no sequence is held to Flash-Next's 262k; its KV per cell is
 # ~5/6 of Flash-Next's (10 attention layers to 12), so 1M cells cost about what Flash-Next's
 # 512k + 1M-choice planning assumed.
 #
 # Then (owner, 2026-12-05, "we have the RAM"): jerv's two chat slots go to the trained 1M, and
-# the pool grows to land the model at 80-90 GB. Measured at 1M cells: 45.9 GB resident, about
-# 21 GB of it per 1M cells, so 3M is ~88 GB. Every choice must exceed 1M: a pool holds its
-# largest cap (KvPool's check), and 1M is also the catalog `context_window`, which the footprint
-# readers pass when nothing is saved (`windows.get(id, context_window)`) — a 1M choice would
-# make an unsaved pool price at 1M while llama-swap serves the 3M default.
+# the pool grows toward 80-90 GB. 2M is the ceiling on this box: a 3M pool aborts at load
+# (2026-12-05, every attempt) on Vulkan with "pre-allocated tensor (cache_idx_k_l3) in a buffer
+# that cannot run the operation (SET_ROWS)" — the sparse-attention indexer's key cache outgrows
+# what one Vulkan buffer can address. Measured: 44.5 GB GTT at 1M cells, 61.8 GB at 2M. The
+# only choice is 2M: a pool holds its largest cap (KvPool's check), and 1M is also the catalog
+# `context_window`, which the footprint readers pass when nothing is saved
+# (`windows.get(id, context_window)`) — a 1M choice would price an unsaved pool at 1M.
 QWEN4_CTX_TRAIN: Final = 1_048_576
-QWEN4_POOL_CELLS: Final = (2_097_152, 3_145_728)
+QWEN4_POOL_CELLS: Final = (2_097_152,)
 QWEN4_POOL: Final = dataclasses.replace(
     FLASH_NEXT_POOL,
-    n_ctx=3_145_728,
+    n_ctx=2_097_152,
     ctx_train=QWEN4_CTX_TRAIN,
     cell_choices=QWEN4_POOL_CELLS,
     reservations=tuple(
