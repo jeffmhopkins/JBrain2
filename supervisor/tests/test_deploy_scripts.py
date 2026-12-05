@@ -3025,6 +3025,9 @@ def test_the_sync_filters_reco_and_records_removals_before_clearing() -> None:
         return next(i for i, ln in enumerate(lines) if needle in ln)
 
     assert at('reco="$(drop_ids "$reco" "$declined")"') < at('union="$(printf')
+    # A retired id still queued for install is not "present", so only this keeps it out.
+    drop_retired = 'requested="$(drop_ids "$requested" "$retired")"'
+    assert at('retired="$(catalog') < at(drop_retired) < at('union="$(printf')
     assert at('write_declined "$declined_file"') < at("local-remove-clear")
 
 

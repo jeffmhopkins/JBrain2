@@ -912,8 +912,7 @@ _BY_ID = {m.id: m for m in CATALOG}
 # /models/qwen3.8-27b-mtp/ that nothing will ever serve and the owner cannot `rm` (CLAUDE.md
 # #10). Listing it is what actually reclaims the disk on the next update.
 # The Dec 2026 cut (owner, 2026-12-05): the box runs the Flash engine for everything, so
-# every standard-engine model but the two small Qwen3.5s went, with the three that were
-# installed off-catalog (never in CATALOG, so no PWA path could remove them).
+# every standard-engine model but the two small Qwen3.5s went.
 RETIRED_IDS: tuple[str, ...] = (
     "qwen3.6-27b",
     "qwen3.6-27b-q4",

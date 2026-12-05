@@ -130,6 +130,9 @@ declined_file="$PWD/.local-models-uninstalled"
 declined="$(read_declined "$declined_file")"
 # shellcheck disable=SC2086  # id lists are deliberately word-split.
 reco="$(drop_ids "$reco" "$declined")"
+# A retired id still in the PWA install queue (queued before the update that retired it) is
+# not "present", so the subtraction below misses it; drop it here so it never reaches .env.
+requested="$(drop_ids "$requested" "$retired")"
 union="$(printf '%s\n%s\n%s\n' "$requested" "$current" "$reco" | grep -v '^[[:space:]]*$' | sort -u)"
 remove_file="$(mktemp)"
 trap 'rm -f "$remove_file"' EXIT

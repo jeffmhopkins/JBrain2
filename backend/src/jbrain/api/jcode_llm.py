@@ -114,13 +114,15 @@ async def _served_on_engine(
     started, so after a switch it keeps naming the other engine's model. While Flash-Next
     serves, any of those names runs on Flash-Next; while Standard serves, a Flash-Next name
     falls back to the configured jcode model (else the first offered one) — never a 400 for a
-    model the owner picked in good faith. A name outside the catalog is returned unchanged
-    and refused by the allow-list."""
+    model the owner picked in good faith. A retired model's name is such a pick too: the box's
+    `.env` and stored settings outlive the catalog cut that dropped it. Any other name outside
+    the catalog is returned unchanged and refused by the allow-list."""
     offered = {m.served_model for m in models}
-    if requested in offered or local_catalog.get_by_served(requested) is None:
+    retired = requested in local_catalog.RETIRED_IDS
+    if requested in offered or (local_catalog.get_by_served(requested) is None and not retired):
         return requested
     mapped = local_catalog.remap_for_engine(requested, await _engine(request))
-    if mapped is not None:
+    if mapped is not None and not (retired and mapped == requested):
         return mapped
     settings = request.app.state.settings
     store = getattr(request.app.state, "settings_store", None)

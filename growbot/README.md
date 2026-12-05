@@ -116,7 +116,7 @@ so away, a phone reused the old script for hours after an update had landed (own
 | `GROWBOT_TTS_URL` | `http://tts-stt:8801` | Kokoro `/tts`. |
 | `GROWBOT_STT_URL` | `http://tts-stt:8080/v1` | whisper `/audio/transcriptions`. |
 | `GROWBOT_TOKEN_FILE` | `/run/jbrain-growbot/growbot.token` | Bearer for the api's `/internal/growbot/*`; re-read per call. |
-| `GROWBOT_DEFAULT_MODEL` | `qwen3-vl-30b` | Lineup fallback while the api lists no models. |
+| `GROWBOT_DEFAULT_MODEL` | `qwen4-35b-a3b-q8e` | Lineup fallback while the api lists no models. |
 | `GROWBOT_TRUSTED_PROXY` | `proxy` | The one peer whose `X-Real-IP` is believed (Caddy's compose name, re-resolved every minute). |
 | `GROWBOT_TRUSTED_TUNNEL` | `cloudflared` | The connector: when Caddy's `X-Real-IP` is it, `Cf-Connecting-IP` names the client. Unresolvable (no tunnel) trusts nothing. |
 

@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from jbrain import box_events, queue
 from jbrain.api.deps import JcodeAccessDep, OwnerDep
 from jbrain.api.engine import refuse_while_switching
+from jbrain.config import Settings
 from jbrain.db import SessionContext, scoped_session
 from jbrain.jcode import JcodeApi, JcodeError
 from jbrain.llm import engine as llm_engine
@@ -37,7 +38,6 @@ from jbrain.settings_store import JCODE_PLANNER_SAME, SqlSettingsStore
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from jbrain.config import Settings
     from jbrain.llm.local_gateway import LocalGateway
 
 log = logging.getLogger(__name__)
@@ -51,6 +51,9 @@ router = APIRouter()
 # boundary so a caller-supplied sid can never carry a `/` or `..` into the control
 # server's URL path (review S2) — even though the base host is pinned.
 _SID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+# The shipped default, for when both the owner's pick and the box's env name a retired model.
+_DEFAULT_JCODE_MODEL: str = Settings.model_fields["jcode_model"].default
 
 
 def _valid_sid(sid: str) -> None:
@@ -85,9 +88,15 @@ async def _resolve_model(request: Request, owner_id: str) -> str:
     The stored id is taken as-is — not re-validated against the currently-installed
     set. If the owner picked a model and later uninstalled it, the turn fails at the
     gateway (same as the default before its weights are provisioned); the settings
-    screen surfaces that via the dropdown's "(not installed)" option."""
+    screen surfaces that via the dropdown's "(not installed)" option. A RETIRED id is the
+    exception: no install path can ever bring it back, so a pick or a box `.env` value that
+    predates the catalog cut falls through to the next choice instead of failing forever."""
     settings = cast("Settings", request.app.state.settings)
-    return (await _store(request).jcode_model(_owner_ctx(owner_id))) or settings.jcode_model
+    stored = await _store(request).jcode_model(_owner_ctx(owner_id))
+    for pick in (stored, settings.jcode_model):
+        if pick and pick not in local_catalog.RETIRED_IDS:
+            return pick
+    return _DEFAULT_JCODE_MODEL
 
 
 def _served_model(model_id: str) -> str:
@@ -119,7 +128,11 @@ async def _resolve_planner_model(request: Request, owner_id: str) -> str:
     stored = await _store(request).jcode_planner_model(_owner_ctx(owner_id))
     if stored == JCODE_PLANNER_SAME:
         return ""
-    return _served_model(stored or settings.jcode_planner_model)
+    if stored in local_catalog.RETIRED_IDS:
+        stored = ""
+    picked = stored or settings.jcode_planner_model
+    # A retired planner can never load; the executor planning too beats a dead `plan` pin.
+    return "" if picked in local_catalog.RETIRED_IDS else _served_model(picked)
 
 
 def _warm_errors(request: Request) -> dict[str, str]:
