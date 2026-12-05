@@ -18,6 +18,8 @@ from jbrain.llm import local_catalog, prefill
 from jbrain.llm.slot_roles import GROWBOT_ROLE
 from tests.unit.test_growbot_llm import _COMPLETIONS, _app, _chat, _Gateway
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 _SYSTEM = "be a small curious robot. " * 800
 # The real check, kept before the autouse fixture stands every model in a pool.
 _REAL_POOLED = prefix.pooled

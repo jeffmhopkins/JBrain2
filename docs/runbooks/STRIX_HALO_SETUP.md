@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-11-10
+> **Status:** Living · **Last verified:** 2026-12-05
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -142,9 +142,10 @@ backstop is off.
 sudo jbrain enable-local-models
 ```
 Builds the gateway (the community-maintained gfx1151 llama.cpp image +
-llama-swap), downloads the recommended set — **Qwen3-VL-30B-A3B Q8 (~32 GB)** +
-**gpt-oss-120b MXFP4 (~59 GB)**, ~91 GB total — generates the llama-swap config,
-and starts the gateway.
+llama-swap), downloads the models you pick in Settings → On-box models (the
+catalog no longer recommends any: since 2026-12-05 it holds the Flash engine's models and the
+two small Qwen3.5s, and an update prunes the retired ones from a box that still has them),
+generates the llama-swap config, and starts the gateway.
 
 **The app is the box's sole model evictor, and it restores.** Every model is a llama-swap
 non-swapping group member, so the gateway never auto-evicts anyone — instead, before a

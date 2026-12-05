@@ -81,6 +81,7 @@ def test_retired_ids_are_gone_from_the_catalog_but_flagged_for_uninstall() -> No
     assert not (set(local_catalog.retired_ids()) & catalog_ids)
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_context_window_reads_the_catalog_then_falls_back() -> None:
     # Every catalog model serves its own window (the same value the setup script
     # stamps into the llama-swap config and the meter divides by).
@@ -97,6 +98,7 @@ def test_context_window_reads_the_catalog_then_falls_back() -> None:
     )
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_max_context_window_is_native_when_known_else_the_served_default() -> None:
     # The override ceiling is the model's native window; never below its served
     # default (the picker must always be able to keep the default selected).
@@ -116,11 +118,13 @@ def test_max_context_window_is_native_when_known_else_the_served_default() -> No
     assert gpt_oss is not None and gpt_oss.max_context_window == 131072
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_selected_keeps_catalog_order_and_drops_unknown() -> None:
     got = local_catalog.selected(["gpt-oss-120b", "nope", "qwen3-vl-30b"])
     assert [m.id for m in got] == ["qwen3-vl-30b", "gpt-oss-120b"]
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_manifest_is_json_with_provisioning_fields() -> None:
     manifest = json.loads(local_catalog._manifest(["qwen3-vl-30b"]))
     (entry,) = manifest
@@ -191,6 +195,7 @@ def test_qwen35_4b_is_a_small_hybrid_reasoner_low_tier() -> None:
     assert m.id not in local_catalog.recommended_ids()
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_footprint_gb_is_weights_plus_kv_scaled_by_window() -> None:
     gpt = local_catalog.get("gpt-oss-120b")
     vl = local_catalog.get("qwen3-vl-30b")
@@ -235,6 +240,7 @@ def test_footprint_gb_is_weights_plus_kv_scaled_by_window() -> None:
     assert local_catalog.footprint_gb(gpt, 131072, slots=1) == 69.57
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_footprint_budgets_the_checkpoints_a_hybrid_actually_pins() -> None:
     """On a hybrid a checkpoint is a full copy of the recurrent state. `footprint_gb` modelled
     none of them, so the residency evictor would co-load a second model against RAM already
@@ -257,6 +263,7 @@ def test_footprint_budgets_the_checkpoints_a_hybrid_actually_pins() -> None:
     assert delta == pytest.approx(0.28 * local_catalog.CTX_CHECKPOINTS, abs=0.01)
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_the_checkpoint_term_is_zero_where_nobody_measured_it() -> None:
     """An attention model's checkpoints are cheap KV bookkeeping, not a state copy — zero is
     correct there. The Nemotron Mamba-2 hybrids ARE recurrent, but their SSM state has a
@@ -314,6 +321,7 @@ def test_the_served_checkpoint_count_has_one_source() -> None:
     assert "--ctx-checkpoints 2" in llama_swap_config.render(manifest, str(root))
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_get_by_served_maps_served_name_to_catalog_entry() -> None:
     m = local_catalog.get_by_served("qwen3-vl-30b-a3b")
     assert m is not None and m.id == "qwen3-vl-30b"
@@ -328,6 +336,7 @@ def _settings(**kw: Any) -> Settings:
     return Settings(database_url="postgresql+asyncpg://nobody@localhost:1/none", **kw)
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_active_local_override_gates_reasoning_effort() -> None:
     # The agent.turn override the update's `local-activate` writes: a reasoning model carries
     # an effort (mirrors the settings PUT's REASONING_DEFAULT), a non-thinking one spec only.
@@ -343,6 +352,7 @@ def test_choices_are_cloud_only_when_local_hosting_off() -> None:
     assert ids == ["grok", "claude"]
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_choices_add_selected_local_models_when_enabled() -> None:
     choices = provider_choices(
         _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"])
@@ -389,6 +399,7 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
     assert all(local_catalog.get(i).hybrid_thinking for i in mapped)  # type: ignore[union-attr]
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_an_explicit_slot_request_wins_and_costs_speculation() -> None:
     """Speculation and parallel slots are mutually exclusive — llama.cpp's speculative paths
     serve ONE sequence. This used to resolve by pinning `-np` to 1 and IGNORING the operator,
@@ -413,6 +424,7 @@ def test_an_explicit_slot_request_wins_and_costs_speculation() -> None:
     assert plain.serves_speculative(1) is False
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_footprint_follows_a_slot_override_on_a_speculative_model() -> None:
     """The residency budget must reserve for the slots the engine will ACTUALLY allocate.
 
@@ -429,6 +441,7 @@ def test_footprint_follows_a_slot_override_on_a_speculative_model() -> None:
     assert two - one == pytest.approx(extra, abs=0.01)
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_qwen38_kv_estimate_reflects_its_hybrid_attention() -> None:
     # Qwen3.8-27B declares full_attention_interval 4: only 16 of its 64 layers are full
     # attention, the rest are Gated DeltaNet carrying a constant state. So its KV grows far
@@ -461,6 +474,7 @@ def test_qwen38_kv_estimate_reflects_its_hybrid_attention() -> None:
         assert model.kv_gb_per_128k != 2.0
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_full_history_doubles_the_kv_term_so_the_budget_stays_honest() -> None:
     """`--swa-full` gives the windowed layers a full-size cache. If `footprint_gb` did not
     count that, the settings meter and the eviction budget would both under-report the model
@@ -476,6 +490,7 @@ def test_full_history_doubles_the_kv_term_so_the_budget_stays_honest() -> None:
     assert delta == pytest.approx(model.kv_gb_per_128k, abs=0.01)
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_halving_the_window_pays_for_full_history() -> None:
     """The knob that makes the flag affordable: KV scales linearly with `-c`, so serving at
     half the window costs the same RAM it did before the flag."""
@@ -596,6 +611,7 @@ def test_a_vision_model_declares_the_RESIDENT_buffer_not_the_warmup_one() -> Non
     )
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_the_declaration_grows_with_the_served_window_and_the_slot_count() -> None:
     """KV is linear in both, and a declaration that ignored either would be the 1.8x-light
     pre-flight all over again — the abliterated 27B served at `-c 262144` against a catalog
@@ -632,6 +648,7 @@ _MEASURED_DEVICE_GB = {
 }
 
 
+@pytest.mark.usefixtures("legacy_models")
 @pytest.mark.parametrize(("key", "measured"), sorted(_MEASURED_DEVICE_GB.items()))
 def test_the_load_prediction_matches_what_the_box_actually_allocated(
     key: tuple[str, int], measured: float
@@ -651,6 +668,7 @@ def test_the_load_prediction_matches_what_the_box_actually_allocated(
     )
 
 
+@pytest.mark.usefixtures("legacy_models")
 @pytest.mark.parametrize("model_id", ["gpt-oss-120b", "qwen3.8-27b-q4"])
 def test_the_prediction_error_does_not_grow_with_the_context_window(model_id: str) -> None:
     """The error must be a flat offset, not proportional to the KV term.
@@ -674,6 +692,7 @@ def test_the_prediction_error_does_not_grow_with_the_context_window(model_id: st
     )
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_every_prediction_errs_on_the_side_of_reserving_too_much() -> None:
     """Sign matters more than size. Over-reserving costs a model that could have fitted;
     under-reserving costs a power cycle, because nothing downstream re-checks the figure once
@@ -735,6 +754,7 @@ def test_qwen35_4b_declares_a_completed_load_not_an_aborted_one() -> None:
     assert four.runtime_overhead_gb < four.size_gb
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_the_overhead_override_does_not_leak_to_models_that_did_not_set_it() -> None:
     """A None override must mean the flat constant, not zero and not somebody else's
     number — gpt-oss's declaration was verified on the box (67.65 measured vs 69.57)

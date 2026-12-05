@@ -21,8 +21,6 @@ from jbrain.agent.readtools import (
     compose_hidden_tools,
 )
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
-
 # The crop tool grounds regions with the same vision path, so it rides the same gate.
 GATED = OPTIONAL_CANVAS_TOOLS | OPTIONAL_CROP_TOOLS
 JERV_LIKE = GATED | {"web_search", "analyze_image"}

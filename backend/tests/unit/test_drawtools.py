@@ -25,8 +25,6 @@ from jbrain.agent.drawtools import (
 from jbrain.agent.loop import ToolCallBudget, ToolContext
 from jbrain.db.session import SessionContext
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
-
 # --- fakes ------------------------------------------------------------------
 
 

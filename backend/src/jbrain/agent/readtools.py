@@ -188,9 +188,7 @@ OPTIONAL_CROP_TOOLS = frozenset({"crop_regions"})
 # Qwen4-35B-A3B joins on the same terms (FLASH_ENGINE_QWEN4_MTP_PLAN Q3 runs its probe): its
 # vision is the same Qwen3-VL ViT through the same projector path (llama.cpp #33626), and while
 # it serves it is the box's sole engine model, as Flash-Next was.
-CANVAS_MODELS = frozenset(
-    {"qwen3.8-flash-next", "qwen4-35b-a3b", "qwen4-35b-a3b-q8e"}
-)
+CANVAS_MODELS = frozenset({"qwen3.8-flash-next", "qwen4-35b-a3b", "qwen4-35b-a3b-q8e"})
 
 
 def canvas_hidden_for_model(
