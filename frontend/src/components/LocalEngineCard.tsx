@@ -6,7 +6,9 @@
 // the inline confirm that states the consequence before anything is sent.
 //
 // Original binding mock: docs/mocks/engine-switch/a-segmented-toggle.html (the progress, notice
-// and confirm registers are still its); the page layout is docs/mocks/ops-launcher/.
+// and confirm registers are still its); the page layout is docs/mocks/ops-launcher/. The Model
+// row and its sheet are docs/mocks/flash-model/a-model-row-sheet.html: the Flash engine serves
+// one model (Flash-Next or Qwen4), changed through the same switch and its inline confirm.
 
 import { useEffect, useRef, useState } from "react";
 import type { EngineId, EngineState, EngineSwitchStatus } from "../api/client";
@@ -28,7 +30,24 @@ import {
   useEnginePolling,
   useEngineSnapshot,
 } from "../engineState";
+import {
+  type FlashModelChoice,
+  FlashModelSheet,
+  poolLabel,
+  shortModelLabel,
+} from "./FlashModelSheet";
 const DASH = "—";
+
+/** The short name of a Flash-engine model id, or the id itself. */
+function modelName(s: EngineState, id: string | null | undefined): string {
+  const m = s.flash_models?.find((x) => x.id === id);
+  return m ? shortModelLabel(m.label) : (id ?? DASH);
+}
+
+/** The switch changed the Flash engine's model (not only the engine). */
+function changesModel(sw: EngineSwitchStatus): boolean {
+  return typeof sw.flash_model === "string" && sw.flash_model !== sw.flash_model_previous;
+}
 
 function fmtGb(v: number | null | undefined): string {
   return v == null ? DASH : `${v.toFixed(1)} GB`;
@@ -194,6 +213,10 @@ export function LocalEngineSection() {
   const [ackedGuard, setAckedGuard] = useState<string | null>(null);
   const [cancelUnsupported, setCancelUnsupported] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [modelSheet, setModelSheet] = useState(false);
+  // The model change the sheet handed back, awaiting the inline confirm.
+  const [modelArm, setModelArm] = useState<FlashModelChoice | null>(null);
+  const [poolNote, setPoolNote] = useState<string | null>(null);
   // A double tap must not send two POSTs: state updates land a render too late to stop it.
   const starting = useRef(false);
   const lastEffective = useRef<EngineId | null>(null);
@@ -221,14 +244,15 @@ export function LocalEngineSection() {
 
   useEffect(holdEngineArm, []);
 
-  async function start(engine: EngineId, force: boolean) {
+  async function start(engine: EngineId, force: boolean, model?: string) {
     if (starting.current) return;
     starting.current = true;
     setPosting(true);
     setPostError(null);
     try {
-      const status = await api.switchEngine(engine, force);
+      const status = await api.switchEngine(engine, force, model);
       armEngineSwitch(null);
+      setModelArm(null);
       setWatched(status.id);
       if (s !== null) {
         setEngineState({
@@ -265,7 +289,35 @@ export function LocalEngineSection() {
   function arm(e: EngineId) {
     if (s === null || inFlight) return;
     setPostError(null);
+    setModelArm(null);
     armEngineSwitch(e);
+  }
+
+  /** The sheet's Continue: save a changed pool size first (it lands on the model's next
+   *  load), then arm the confirm when the model itself changes. */
+  async function chooseModel(choice: FlashModelChoice) {
+    setModelSheet(false);
+    setPostError(null);
+    setPoolNote(null);
+    const m = s?.flash_models?.find((x) => x.id === choice.id);
+    if (s === null || m === undefined) return;
+    if (choice.pool !== m.pool_cells) {
+      try {
+        await api.setLocalContextWindow(choice.id, choice.pool);
+        kickEnginePoll();
+      } catch (err) {
+        setPostError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+    }
+    if (choice.id === (s.flash_model ?? null)) {
+      setPoolNote(
+        `${shortModelLabel(m.label)}'s pool is set to ${poolLabel(choice.pool)}; it applies the next time it loads.`,
+      );
+      return;
+    }
+    armEngineSwitch(null);
+    setModelArm(choice);
   }
 
   return (
@@ -294,12 +346,29 @@ export function LocalEngineSection() {
           onArm={arm}
           onDisarm={() => armEngineSwitch(null)}
           onStart={(e, force) => void start(e, force)}
+          modelArm={modelArm}
+          poolNote={poolNote}
+          onChangeModel={() => {
+            setPoolNote(null);
+            setModelSheet(true);
+          }}
+          onModelCancel={() => setModelArm(null)}
+          onModelStart={(id, force) => void start("flash-next", force, id)}
           onCopy={(text) => {
             void navigator.clipboard?.writeText(text).then(() => {
               setCopied(true);
               setTimeout(() => setCopied(false), 2000);
             });
           }}
+        />
+      )}
+      {modelSheet && s !== null && (
+        <FlashModelSheet
+          models={s.flash_models ?? []}
+          selected={s.flash_model ?? null}
+          serving={s.effective === "flash-next" ? (s.flash_model ?? null) : null}
+          onClose={() => setModelSheet(false)}
+          onContinue={(choice) => void chooseModel(choice)}
         />
       )}
     </section>
@@ -324,6 +393,11 @@ function EngineBody({
   onDisarm,
   onStart,
   onCopy,
+  modelArm,
+  poolNote,
+  onChangeModel,
+  onModelCancel,
+  onModelStart,
 }: {
   s: EngineState;
   /** "HH:MM" of the last good read while the latest read failed, else null. */
@@ -343,6 +417,11 @@ function EngineBody({
   onDisarm: () => void;
   onStart: (e: EngineId, force: boolean) => void;
   onCopy: (text: string) => void;
+  modelArm: FlashModelChoice | null;
+  poolNote: string | null;
+  onChangeModel: () => void;
+  onModelCancel: () => void;
+  onModelStart: (id: string, force: boolean) => void;
 }) {
   const sw = s.switch;
   // The engine the owner chose — the only one this page offers to (re)start.
@@ -363,7 +442,11 @@ function EngineBody({
   let engineHead: string;
   let engineSub: string;
   let engineWarn = false;
-  if (inFlight && sw) {
+  if (inFlight && sw && changesModel(sw)) {
+    engineHead = `Switching to ${modelName(s, sw.flash_model)}`;
+    engineSub = `${modelName(s, sw.flash_model_previous)} → ${modelName(s, sw.flash_model)}`;
+    engineWarn = true;
+  } else if (inFlight && sw) {
     engineHead = `Switching to ${ENGINE_LABEL[sw.target]}`;
     engineSub = `${ENGINE_LABEL[sw.previous]} → ${ENGINE_LABEL[sw.target]}`;
     engineWarn = true;
@@ -401,11 +484,25 @@ function EngineBody({
           />
         )}
 
+        {modelArm !== null && armed === null && !inFlight && (
+          <ModelConfirm
+            s={s}
+            choice={modelArm}
+            posting={posting}
+            acked={s.guard !== null && ackedGuard === s.guard}
+            onAck={(on) => onAckGuard(on ? s.guard : null)}
+            onCancel={onModelCancel}
+            onStart={onModelStart}
+          />
+        )}
+
+        {poolNote !== null && <div className="engine-notice ok">{poolNote}</div>}
+
         {inFlight && sw && <Progress sw={sw} state={s} cancel={cancel} />}
 
         {!inFlight && sw?.stage === "done" && watched === sw.id && (
           <div className="engine-notice ok">
-            {ENGINE_LABEL[sw.target]} is serving{" "}
+            {changesModel(sw) ? modelName(s, sw.flash_model) : ENGINE_LABEL[sw.target]} is serving{" "}
             <span>
               — {sw.smoke.length > 0 ? "smoke test passed" : "smoke test skipped (see the log)"},
               switched in {elapsed(sw.started_at, sw.ended_at)} at {hhmm(sw.ended_at) ?? DASH}.
@@ -509,6 +606,9 @@ function EngineBody({
           <span className={`ops-vsub${engineWarn ? " warn" : ""}`}>{engineSub}</span>
         </div>
       </div>
+      {(s.flash_models?.length ?? 0) > 0 && (
+        <ModelRow s={s} disabled={inFlight || posting} onChange={onChangeModel} />
+      )}
       <div className="ops-vrow">
         <span className="ops-vk">Memory</span>
         <div className="ops-vmid">
@@ -645,6 +745,101 @@ function Confirm({
           onClick={() => onStart(to, guard !== null)}
         >
           {posting ? "Starting…" : `Start ${ENGINE_LABEL[to]}${guard !== null ? " anyway" : ""}`}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function ModelRow({
+  s,
+  disabled,
+  onChange,
+}: {
+  s: EngineState;
+  disabled: boolean;
+  onChange: () => void;
+}) {
+  const m = s.flash_models?.find((x) => x.id === s.flash_model) ?? null;
+  const flashOn = s.effective === "flash-next";
+  return (
+    <div className="ops-vrow">
+      <span className="ops-vk">Model</span>
+      <div className="ops-vmid">
+        <span className="ops-vv">{m ? shortModelLabel(m.label) : DASH}</span>
+        <span className="ops-vsub">
+          {m
+            ? `${m.quant} · ${poolLabel(m.pool_cells)} pool · 11 slots${
+                flashOn ? "" : " · runs when the Flash engine does"
+              }`
+            : "no Flash-engine model reported"}
+        </span>
+      </div>
+      <button type="button" className="engine-btn ghost" disabled={disabled} onClick={onChange}>
+        Change
+      </button>
+    </div>
+  );
+}
+
+function ModelConfirm({
+  s,
+  choice,
+  posting,
+  acked,
+  onAck,
+  onCancel,
+  onStart,
+}: {
+  s: EngineState;
+  choice: FlashModelChoice;
+  posting: boolean;
+  acked: boolean;
+  onAck: (on: boolean) => void;
+  onCancel: () => void;
+  onStart: (id: string, force: boolean) => void;
+}) {
+  const next = modelName(s, choice.id);
+  const flashOn = s.effective === "flash-next";
+  const current = flashOn ? modelName(s, s.flash_model) : ENGINE_LABEL[s.effective];
+  const guard = s.guard;
+  return (
+    <section className="engine-confirm" aria-label="Confirm model change">
+      <div className="engine-confirm-title">Serve {next}?</div>
+      <p>
+        Local calls pause, in-flight work finishes (up to a minute), then{" "}
+        {flashOn ? `${current} unloads` : `${current} stops and the Flash engine starts`} and{" "}
+        <b>{next}</b> loads on the same 11 slots with a <b>{poolLabel(choice.pool)}</b> shared pool.
+        It is smoke-tested (text · tool call · image); if a check fails, {current} comes back by
+        itself.
+      </p>
+      {guard !== null && (
+        <>
+          <p className="engine-guard">
+            Not now: {guard}. Changing stops every local model for minutes. Going ahead overrides
+            that.
+          </p>
+          <label className="engine-ack">
+            <input
+              type="checkbox"
+              checked={acked}
+              onChange={(e) => onAck(e.currentTarget.checked)}
+            />
+            I understand — nightly jobs may fail
+          </label>
+        </>
+      )}
+      <div className="engine-acts">
+        <button type="button" className="engine-btn secondary" onClick={onCancel}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className={`engine-btn ${guard === null ? "primary" : "danger"}`}
+          disabled={posting || (guard !== null && !acked)}
+          onClick={() => onStart(choice.id, guard !== null)}
+        >
+          {posting ? "Starting…" : `Serve it${guard !== null ? " anyway" : ""}`}
         </button>
       </div>
     </section>
