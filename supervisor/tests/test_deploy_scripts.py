@@ -2946,3 +2946,98 @@ def test_own_kvslots_is_a_quiet_no_op_without_a_cache_or_when_already_owned(
         assert got.returncode == 0 and got.stdout.strip() == "done", got.stderr
         kv = tmp_path / "local-models" / ".kvslots" / "qwen4-35b-a3b"
         kv.mkdir(parents=True, exist_ok=True)
+
+
+# --- an uninstalled recommended model stays uninstalled -----------------------
+
+
+def _sync_fns(*names: str) -> str:
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    out = []
+    for name in names:
+        start = text.index(f"{name}() {{")
+        out.append(text[start : text.index("\n}\n", start) + 3])
+    return "".join(out)
+
+
+def _sh(script: str, cwd: Path) -> str:
+    got = subprocess.run(
+        ["sh", "-eu", "-c", script], cwd=cwd, capture_output=True, text=True
+    )
+    assert got.returncode == 0, got.stderr
+    return got.stdout
+
+
+def test_the_recommended_set_skips_a_model_the_owner_uninstalled(
+    tmp_path: Path,
+) -> None:
+    # 2026-12-05: gpt-oss-120b and Qwen3-VL were uninstalled, the queue cleared, and the
+    # next sync re-added both from the recommended set and re-downloaded ~95 GB.
+    fns = _sync_fns("drop_ids", "read_declined", "write_declined")
+    declined = tmp_path / ".local-models-uninstalled"
+    script = (
+        fns
+        + 'write_declined "$F" "gpt-oss-120b qwen3-vl-30b"\n'
+        + 'drop_ids "qwen3-vl-30b gpt-oss-120b new-reco" "$(read_declined "$F")"\n'
+    ).replace("$F", str(declined))
+    assert _sh(script, tmp_path).split() == ["new-reco"]
+    assert declined.read_text().split() == ["gpt-oss-120b", "qwen3-vl-30b"]
+
+
+def test_installing_a_declined_model_again_takes_it_off_the_list(
+    tmp_path: Path,
+) -> None:
+    fns = _sync_fns("drop_ids", "read_declined", "write_declined")
+    declined = tmp_path / ".local-models-uninstalled"
+    declined.write_text("gpt-oss-120b\nqwen3-vl-30b\n")
+    script = (
+        fns
+        + 'kept="$(drop_ids "$(read_declined "$F") coder" "gpt-oss-120b")"\n'
+        + 'write_declined "$F" "$kept"\n'
+    ).replace("$F", str(declined))
+    _sh(script, tmp_path)
+    assert declined.read_text().split() == ["coder", "qwen3-vl-30b"]
+
+
+def test_the_declined_file_lives_where_only_root_writes() -> None:
+    # Root runs the sync and the api owns local-models: a file (or its temp file) there
+    # could be swapped for a link that root then writes through, e.g. onto .env.
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    assert 'declined_file="$PWD/.local-models-uninstalled"' in text
+    assert "local-models/.uninstalled" not in text
+
+
+def test_a_declined_write_keeps_only_catalog_ids(tmp_path: Path) -> None:
+    fns = _sync_fns("drop_ids", "read_declined", "write_declined")
+    declined = tmp_path / ".local-models-uninstalled"
+    script = (fns + 'write_declined "$F" "ok-id ../bad Bad x;y"\n').replace(
+        "$F", str(declined)
+    )
+    _sh(script, tmp_path)
+    assert declined.read_text().split() == ["ok-id"]
+    assert [p.name for p in tmp_path.iterdir()] == [declined.name]
+
+
+def test_the_sync_filters_reco_and_records_removals_before_clearing() -> None:
+    lines = (DEPLOY / "local-models-sync.sh").read_text().splitlines()
+
+    def at(needle: str) -> int:
+        return next(i for i, ln in enumerate(lines) if needle in ln)
+
+    assert at('reco="$(drop_ids "$reco" "$declined")"') < at('union="$(printf')
+    assert at('write_declined "$declined_file"') < at("local-remove-clear")
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+def test_a_retired_model_reaches_the_remove_set_one_id_per_line(tmp_path: Path) -> None:
+    # `retire_present` is " a b"; written as one line it matched no id, so a retired
+    # model still in LOCAL_MODELS was neither subtracted nor pruned (qwen3.8-27b-mtp).
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    start = text.index("{ printf '%s\\n' \"$removing\"")
+    block = text[start : text.index("\n", text.index('> "$remove_file"', start))]
+    script = (
+        "removing='coder'\nretire_present=' a b'\nremove_file=out\n"
+        + block
+        + "\ncat out\n"
+    )
+    assert _sh(script, tmp_path).split() == ["a", "b", "coder"]

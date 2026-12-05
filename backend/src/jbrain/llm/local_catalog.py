@@ -1475,7 +1475,17 @@ _BY_ID = {m.id: m for m in CATALOG}
 # it from the picker; a box that installed it keeps ~16.8 GB of weights under
 # /models/qwen3.8-27b-mtp/ that nothing will ever serve and the owner cannot `rm` (CLAUDE.md
 # #10). Listing it is what actually reclaims the disk on the next update.
-RETIRED_IDS: tuple[str, ...] = ("qwen3.6-27b", "qwen3.6-27b-q4", "qwen3.8-27b-mtp")
+# The last three were never in this catalog at all, yet sat on the box in LOCAL_MODELS with
+# ~210 GB of weights nothing could serve, and no PWA path could remove an id the catalog does
+# not know (owner asked them gone, 2026-12-05).
+RETIRED_IDS: tuple[str, ...] = (
+    "qwen3.6-27b",
+    "qwen3.6-27b-q4",
+    "qwen3.8-27b-mtp",
+    "nemotron-3-super-120b",
+    "qwen3.5-122b-a10b-mtp",
+    "qwen3-next-80b-a3b",
+)
 
 # Served-model names that emit reasoning + honor `reasoning_effort`. The router
 # consults this to decide whether a `local:<served_model>` call may carry an effort
