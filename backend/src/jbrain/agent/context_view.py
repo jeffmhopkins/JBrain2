@@ -158,9 +158,11 @@ def disk_view(
             saved_at = f.get("saved_at")
             conversations.append(
                 DiskConversationOut(
-                    # A file whose chat is gone (deleted, or never the owner's to list) keeps
-                    # its size on the budget, so it still gets a row.
-                    title=(info.title or "Untitled chat") if info is not None else "Deleted chat",
+                    # A file keyed by no listed chat (a deleted one, or a loop like growbot's
+                    # whose key isn't a session id) still costs budget, so it keeps a row.
+                    title=(info.title or "Untitled chat")
+                    if info is not None
+                    else "Other conversation",
                     agent=None if info is None else info.agent,
                     turns=None if info is None else info.turn_count,
                     tokens=tokens,

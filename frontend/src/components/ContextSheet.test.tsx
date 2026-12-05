@@ -57,7 +57,7 @@ const VIEW: SessionContextView = {
         mine: true,
       },
       {
-        title: "Deleted chat",
+        title: "Other conversation",
         agent: null,
         turns: null,
         tokens: 9_216,
@@ -107,7 +107,7 @@ describe("ContextSheet", () => {
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
     await screen.findByText(/reasoning High/);
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
-    expect(screen.getByText("3.0 GB")).toBeInTheDocument();
+    expect(await screen.findByText("3.0 GB")).toBeInTheDocument();
     expect(screen.getByText(/of the 40 GB SSD budget · 3 checkpoints/)).toBeInTheDocument();
     const convs = within(screen.getByRole("list", { name: "Saved conversations" })).getAllByRole(
       "listitem",
@@ -115,7 +115,7 @@ describe("ContextSheet", () => {
     expect(convs[0]).toHaveTextContent("Saturday Afternoon Hello");
     expect(convs[0]).toHaveTextContent("jerv · 14 turns · 152k tokens");
     expect(convs[0]).toHaveTextContent("this chat");
-    expect(convs[1]).toHaveTextContent("Deleted chat");
+    expect(convs[1]).toHaveTextContent("Other conversation");
     const prefixes = within(screen.getByRole("list", { name: "Prompt prefixes" })).getAllByRole(
       "listitem",
     );
@@ -136,7 +136,17 @@ describe("ContextSheet", () => {
     const list = await screen.findByRole("list", { name: "Slots this chat used" });
     expect(within(list).getByText("Plan steps")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
-    expect(screen.getByText("No prompt cache on this box's engine.")).toBeInTheDocument();
+    expect(await screen.findByText("No prompt cache on this box's engine.")).toBeInTheDocument();
+  });
+
+  it("walks the SSD only while the Disk cache tab shows", async () => {
+    const load = vi.fn(async () => VIEW);
+    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={load} />);
+    await screen.findByText(/reasoning High/);
+    expect(load).toHaveBeenLastCalledWith("s", { disk: false });
+    fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
+    await waitFor(() => expect(load).toHaveBeenLastCalledWith("s", { disk: true }));
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "ctxs-tab-disk");
   });
 
   it("says so when the box does not answer", async () => {

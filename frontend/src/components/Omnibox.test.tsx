@@ -332,6 +332,8 @@ describe("Omnibox", () => {
       name: /Context used: 8192 of 32768 tokens \(25%\) — 4096 carried, 4096 this turn/,
     });
     expect(meter).toHaveTextContent("8.2k/33k · 25%");
+    // No chat to read: a plain readout that promises no sheet.
+    expect(meter).not.toHaveAttribute("aria-haspopup");
     // Two-tone: the peak reaches 25%, the solid carried floor (4096) to 13%.
     expect(meter.querySelector(".ctx-fill-peak")).toHaveStyle({ width: "25%" });
     expect(meter.querySelector(".ctx-fill-base")).toHaveStyle({ width: "13%" });
@@ -343,7 +345,7 @@ describe("Omnibox", () => {
       pool: null,
       disk: null,
     });
-    render(
+    const box = (id: string) => (
       <Omnibox
         seg={{ row: "main", mode: "research" }}
         onSegChange={vi.fn()}
@@ -351,14 +353,19 @@ describe("Omnibox", () => {
         onConversation={vi.fn()}
         onOpenLauncher={vi.fn()}
         contextUsage={{ used: 40000, base: 30000, window: 1_000_000 }}
-        contextSessionId="sess-1"
-      />,
+        contextSessionId={id}
+      />
     );
+    const { rerender } = render(box("sess-1"));
     expect(screen.queryByRole("dialog", { name: "Context" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Context used/ }));
     expect(screen.getByRole("dialog", { name: "Context" })).toBeInTheDocument();
-    await waitFor(() => expect(load).toHaveBeenCalledWith("sess-1"));
+    await waitFor(() => expect(load).toHaveBeenCalledWith("sess-1", { disk: false }));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Context" })).not.toBeInTheDocument();
+    // Switching chats closes an open sheet rather than carrying it over.
+    fireEvent.click(screen.getByRole("button", { name: /Context used/ }));
+    rerender(box("sess-2"));
     expect(screen.queryByRole("dialog", { name: "Context" })).not.toBeInTheDocument();
     load.mockRestore();
   });

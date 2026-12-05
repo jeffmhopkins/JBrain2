@@ -4768,14 +4768,27 @@ def test_session_context_reads_the_model_pool_and_disk(
     assert chat["role"] == "interactive" and chat["used"] == 188_000 and chat["mine"] is True
     assert body["disk"]["conversations"][0]["title"] == "Hello"
     assert body["disk"]["conversations"][0]["mine"] is True
+    # The Live tab's poll skips the SSD walk and the title lookup behind the Disk tab.
+    live_only = client.get("/api/sessions/sess-1/context?disk=false").json()
+    assert live_only["disk"] is None and live_only["pool"]["slots"][0]["mine"] is True
 
 
 def test_session_context_is_owner_only_and_404s_an_unknown_chat(
-    client: TestClient, repo: FakeAuthRepo
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert client.get("/api/sessions/sess-1/context").status_code == 401
     login(client, repo)
     assert client.get("/api/sessions/ghost/context").status_code == 404
+
+    # The real repo parses the id as a uuid; a malformed one is a 404, not a 500.
+    async def not_a_uuid(_ctx: object, session_id: str) -> None:
+        raise ValueError(session_id)
+
+    monkeypatch.setattr(sessions_store, "get", not_a_uuid)
+    assert client.get("/api/sessions/not-a-uuid/context").status_code == 404
 
 
 def test_session_context_leaves_the_live_parts_null_when_nothing_is_wired(

@@ -169,6 +169,9 @@ export function Omnibox({
   const [destinations, setDestinations] = useState<Partial<Record<Mode, string>>>({});
   // The Context sheet, opened by a tap on the meter.
   const [slotsOpen, setSlotsOpen] = useState(false);
+  // Another chat (or none) closes the sheet, so it can't pop back open on its own later.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the id change is the trigger
+  useEffect(() => setSlotsOpen(false), [contextSessionId]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const touchStartY = useRef<number | null>(null);
@@ -499,7 +502,7 @@ export function Omnibox({
               <ContextMeter
                 usage={contextUsage}
                 open={slotsOpen}
-                onToggle={() => setSlotsOpen(true)}
+                onToggle={contextSessionId ? () => setSlotsOpen(true) : undefined}
               />
             )}
             {modelLabel && (
@@ -610,7 +613,8 @@ function ContextMeter({
 }: {
   usage: ContextUsage;
   open: boolean;
-  onToggle: () => void;
+  /** Absent with no chat to read: the meter is a plain readout, not a sheet opener. */
+  onToggle?: (() => void) | undefined;
 }): ReactNode {
   const frac = usage.window > 0 ? Math.min(usage.used / usage.window, 1) : 0;
   const pct = Math.round(frac * 100);
@@ -624,9 +628,9 @@ function ContextMeter({
     <button
       type="button"
       className={`ctx-meter${level ? ` ctx-${level}` : ""}`}
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      aria-label={`Context used: ${usage.used} of ${usage.window} tokens (${pct}%) — ${usage.base} carried, ${transient} this turn. Opens the context sheet`}
+      aria-haspopup={onToggle ? "dialog" : undefined}
+      aria-expanded={onToggle ? open : undefined}
+      aria-label={`Context used: ${usage.used} of ${usage.window} tokens (${pct}%) — ${usage.base} carried, ${transient} this turn.${onToggle ? " Opens the context sheet" : ""}`}
       title={`${usage.base.toLocaleString()} carried + ${transient.toLocaleString()} this turn / ${usage.window.toLocaleString()} tokens`}
       onClick={onToggle}
     >

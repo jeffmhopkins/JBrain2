@@ -1192,6 +1192,8 @@ async def test_last_disk_events_keeps_each_roles_latest_save_or_restore(root: Pa
     await store._note("conversation_restored", SERVED, role=SlotRole.INTERACTIVE, tokens=152_000)
     await store._note("restore_skipped_busy", SERVED, role=SlotRole.RESEARCH)
     await store._note("saved", "another-model", role=SlotRole.RESEARCH, tokens=1)
+    # The keeper skipping a busy slot afterwards must not erase the save it already made.
+    await store._note("restore_skipped_busy", SERVED, role=SlotRole.SCHEDULED)
     got = store.last_disk_events(SERVED)
     assert set(got) == {SlotRole.SCHEDULED, SlotRole.INTERACTIVE}
     assert got[SlotRole.SCHEDULED]["kind"] == "saved"

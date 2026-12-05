@@ -7289,8 +7289,13 @@ export const api = {
   /** The composer's Context sheet: the chat's model, every slot of its shared KV pool with
    * live fill (and which hold this chat), and every prompt cache saved on the SSD. Each part
    * is null when its source is down or the route has no pool. */
-  async sessionContext(sessionId: string): Promise<SessionContextView> {
-    const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/context`);
+  async sessionContext(
+    sessionId: string,
+    opts: { disk: boolean } = { disk: true },
+  ): Promise<SessionContextView> {
+    const response = await request(
+      `/api/sessions/${encodeURIComponent(sessionId)}/context?disk=${opts.disk}`,
+    );
     return (await response.json()) as SessionContextView;
   },
 

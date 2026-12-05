@@ -133,7 +133,11 @@ def test_disk_view_names_files_by_their_chat_and_role() -> None:
     out = context_view.disk_view(
         "sess-1", listing, [_info("sess-1", "Saturday", 14), _info("sess-2", "", 3)], QWEN4_POOL
     )
-    assert [c.title for c in out.conversations] == ["Deleted chat", "Saturday", "Untitled chat"]
+    assert [c.title for c in out.conversations] == [
+        "Other conversation",
+        "Saturday",
+        "Untitled chat",
+    ]
     mine = out.conversations[1]
     assert mine.mine and mine.turns == 14 and mine.agent == "jerv" and mine.tokens == 152_000
     assert [p.label for p in out.prefixes] == ["Prompt prefix", "Scheduled tasks prefix"]

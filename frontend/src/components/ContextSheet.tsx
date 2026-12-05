@@ -27,33 +27,44 @@ interface Props {
   usage: ContextUsage;
   onClose: () => void;
   /** Injected in tests; the real read otherwise. */
-  load?: (sessionId: string) => Promise<SessionContextView>;
+  load?: (sessionId: string, opts: { disk: boolean }) => Promise<SessionContextView>;
 }
 
 export function ContextSheet({ sessionId, usage, onClose, load = api.sessionContext }: Props) {
   const [tab, setTab] = useState<Tab>("live");
   const [view, setView] = useState<SessionContextView | null>(null);
   const [failed, setFailed] = useState(false);
+  const [diskRead, setDiskRead] = useState(false);
 
+  // Reads are chained, the next one scheduled only once the last settles, so a slow box
+  // never piles up requests or lets an older answer land over a newer one. The SSD walk and
+  // the chat-title lookup behind it run only while the Disk tab shows; the Live tab keeps
+  // the last disk answer it had.
   useEffect(() => {
     let stale = false;
-    const read = () =>
-      load(sessionId)
+    let timer: number | undefined;
+    const disk = tab === "disk";
+    const read = () => {
+      load(sessionId, { disk })
         .then((v) => {
           if (stale) return;
-          setView(v);
+          setView((prev) => (disk ? v : { ...v, disk: prev?.disk ?? null }));
+          if (disk) setDiskRead(true);
           setFailed(false);
         })
         .catch(() => {
           if (!stale) setFailed(true);
+        })
+        .finally(() => {
+          if (!stale) timer = window.setTimeout(read, REFRESH_MS);
         });
-    void read();
-    const timer = window.setInterval(read, REFRESH_MS);
+    };
+    read();
     return () => {
       stale = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
-  }, [sessionId, load]);
+  }, [sessionId, load, tab]);
 
   return (
     <Sheet title="Context" onClose={onClose}>
@@ -63,6 +74,8 @@ export function ContextSheet({ sessionId, usage, onClose, load = api.sessionCont
             key={t}
             type="button"
             role="tab"
+            id={`ctxs-tab-${t}`}
+            aria-controls="ctxs-panel"
             aria-selected={tab === t}
             className={`seg${tab === t ? " seg-on" : ""}`}
             onClick={() => setTab(t)}
@@ -71,11 +84,13 @@ export function ContextSheet({ sessionId, usage, onClose, load = api.sessionCont
           </button>
         ))}
       </div>
-      {tab === "live" ? (
-        <LiveTab view={view} usage={usage} />
-      ) : (
-        <DiskTab disk={view?.disk ?? null} loading={view === null && !failed} />
-      )}
+      <div id="ctxs-panel" role="tabpanel" aria-labelledby={`ctxs-tab-${tab}`}>
+        {tab === "live" ? (
+          <LiveTab view={view} usage={usage} />
+        ) : (
+          <DiskTab disk={view?.disk ?? null} loading={!diskRead && !failed} />
+        )}
+      </div>
       {failed && view === null && <p className="ctxs-empty">The box didn't answer. Retrying…</p>}
     </Sheet>
   );

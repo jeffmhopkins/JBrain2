@@ -592,6 +592,9 @@ class KvPrefixStore:
         # (served model, role) for the pooled roles.
         self._last_outcome: dict[str, dict[str, object]] = {}
         self._last_role_outcome: dict[tuple[str, str], dict[str, object]] = {}
+        # Kept apart from `_last_role_outcome`, which the keeper's skip-busy ticks overwrite
+        # every few minutes: the Context sheet's checkpoint line would flicker away.
+        self._last_disk_outcome: dict[tuple[str, str], dict[str, object]] = {}
         # The last agent-turn calls and how much of each prompt the engine reused — the check
         # that a follow-up extends the last prompt (docs/reference/PROMPT_CACHE.md). Bounded ring.
         self._turn_reuse: deque[dict[str, object]] = deque(maxlen=TURN_REUSE_HISTORY)
@@ -710,6 +713,8 @@ class KvPrefixStore:
         self._last_outcome[served_model] = record
         if role is not None:
             self._last_role_outcome[(served_model, str(role))] = record
+            if _disk_kind(outcome) is not None:
+                self._last_disk_outcome[(served_model, str(role))] = record
         extra = {} if role is None else {"role": str(role)}
         if warn:
             log.warning(f"kv_prefix.{outcome}", model=served_model, **extra, **fields)
@@ -893,17 +898,13 @@ class KvPrefixStore:
     def last_disk_events(self, served_model: str) -> dict[SlotRole, dict[str, object]]:
         """Each role's most recent trip to or from disk on `served_model`: "restored" (the
         slot was loaded from a file) or "saved" (a file was written from it), with when and
-        how many tokens. A role whose last outcome was neither (a skip, a miss) is left out."""
+        how many tokens. Skips and misses since then don't hide it."""
         out: dict[SlotRole, dict[str, object]] = {}
-        for (served, role_name), record in self._last_role_outcome.items():
+        for (served, role_name), record in self._last_disk_outcome.items():
             if served != served_model:
                 continue
-            outcome = str(record.get("outcome", ""))
-            if "restored" in outcome or outcome == "rewarmed":
-                kind = "restored"
-            elif outcome.endswith("saved"):
-                kind = "saved"
-            else:
+            kind = _disk_kind(str(record.get("outcome", "")))
+            if kind is None:
                 continue
             tokens = record.get("tokens")
             out[SlotRole(role_name)] = {
@@ -2841,6 +2842,15 @@ _process_store: KvPrefixStore | None = None
 def set_process_store(store: KvPrefixStore | None) -> None:
     global _process_store
     _process_store = store
+
+
+def _disk_kind(outcome: str) -> str | None:
+    """Whether an outcome moved a slot to or from disk, and which way."""
+    if "restored" in outcome or outcome == "rewarmed":
+        return "restored"
+    if outcome.endswith("saved"):
+        return "saved"
+    return None
 
 
 def process_store() -> KvPrefixStore | None:
