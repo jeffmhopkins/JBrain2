@@ -427,6 +427,7 @@ class _FakeKvStore:
         self.pair_listeners: list[Any] = []
         self.rewarms = 0
         self.backgrounds: list[bool] = []
+        self.restore_kwargs: list[dict[str, Any]] = []
         # The pair state the keeper reads: where the latest chat is, how long the chat has been
         # quiet, whether a prime may claim its slot — and what it claimed and released.
         self.recent: int | None = 0
@@ -492,7 +493,9 @@ class _FakeKvStore:
         reasoning_effort: str | None = None,
         role: SlotRole | None = None,
         background: bool = False,
+        **kw: Any,
     ) -> bool:
+        self.restore_kwargs.append(kw)
         self._gateway.events.append("kv_restore")
         self.restores.append(served)
         self.roles.append(("restore", role))
@@ -961,3 +964,52 @@ async def test_a_persona_prime_a_chat_took_is_tried_again_later() -> None:
     store.claim_ok = True
     assert await keeper.reconcile_once() is True
     assert len(router.converses) == 1
+
+
+class _FakeGateProbe:
+    def __init__(self, gateway: _FakeGateway, *, verdict: str | None = "passed") -> None:
+        self._gateway = gateway
+        self.verdict = verdict
+        self.raise_error = False
+        self.calls: list[str] = []
+
+    async def maybe_run(self, served: str) -> str | None:
+        self.calls.append(served)
+        self._gateway.events.append("gate_probe")
+        if self.raise_error:
+            raise RuntimeError("probe blew up")
+        return self.verdict
+
+
+async def test_a_settled_tick_opens_the_restore_gate_before_it_restores() -> None:
+    # An update resets the gate; the keeper's probe must run before this tick's restore so a
+    # pass lets it restore at once.
+    keeper, gateway, _router, _store = _kept_with_store(running=("gpt-oss-120b",))
+    probe = _FakeGateProbe(gateway)
+    keeper._gate_probe = probe  # type: ignore[assignment]
+    assert await keeper.reconcile_once() is True  # primes
+    gateway.events.clear()
+    assert await keeper.reconcile_once() is True
+    assert gateway.events[:2] == ["gate_probe", "kv_restore"]
+    assert probe.calls == ["gpt-oss-120b"]
+
+
+async def test_a_raising_gate_probe_never_wedges_the_keeper() -> None:
+    keeper, gateway, _router, _store = _kept_with_store(running=("gpt-oss-120b",))
+    probe = _FakeGateProbe(gateway)
+    probe.raise_error = True
+    keeper._gate_probe = probe  # type: ignore[assignment]
+    assert await keeper.reconcile_once() is True
+    assert await keeper.reconcile_once() is True
+    assert "kv_restore" in gateway.events
+
+
+async def test_the_keepers_scheduled_restore_never_replaces_another_task(tmp_path: Any) -> None:
+    # Only the router, restoring for the request about to run, may replace another identity
+    # in the scheduled slot; the keeper's tick would wipe a running task between its rounds.
+    keeper, _gateway, _router, store = _kept_with_store(
+        "qwen3.8-flash-next", running=("qwen3.8-flash-next",)
+    )
+    assert await keeper.reconcile_once() is True
+    assert await keeper.reconcile_once() is True
+    assert all(not kw.get("for_turn") for kw in store.restore_kwargs)
