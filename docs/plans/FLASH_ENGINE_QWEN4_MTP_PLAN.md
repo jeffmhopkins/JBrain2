@@ -7,8 +7,9 @@ profile against flash"), with one constraint: **the slots stay exactly as they a
 runs on Flash-Next's 11-slot pool unchanged; only the model differs. The owner then allowed the
 pool to grow to 1M cells for Qwen4 ("I am ok with increasing context since it can do 1M"), so
 both models were measured at 1M. After the first profile the owner raised Qwen4 further ("we
-have the RAM"): jerv's two chat slots go to its trained 1M, and the pool to 3M cells (choices
-2M / 3M) to land at 80-90 GB (`slot_roles.QWEN4_POOL`). Flash-Next is unchanged. The owner also asked
+have the RAM"): jerv's two chat slots go to its trained 1M, and the pool to 2M cells (`slot_roles.QWEN4_POOL`), measured at 61.8 GB: a 3M pool,
+aimed at 80-90 GB, aborts at load on Vulkan (`cache_idx_k` cannot run SET_ROWS — the indexer's
+key cache outgrows one Vulkan buffer), so 2M is this box's ceiling. 1M measured 44.5 GB. Flash-Next is unchanged. The owner also asked
 for a Q8 engram: the catalog's `qwen4-35b-a3b-q8e` pairs the Q4 GPU shard with Unsloth's
 `engram/…-Q8_0.gguf_file` through llama.cpp's `--ple` (`LocalModel.ple_include`; never the IQ4_NL
 shard 2), the same GPU memory with ~20 GiB of table served off the SSD; the debug perplexity job

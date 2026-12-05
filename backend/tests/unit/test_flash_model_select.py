@@ -45,15 +45,18 @@ def test_qwen4_is_a_q4_vision_model_on_the_flash_engine_with_flash_nexts_slots()
     assert q4.supports_vision and q4.mmproj_include == "mmproj-F16.gguf"
     assert len(q4.hf_revision) == 40  # pinned, so a re-quant upstream cannot change the weights
     # The owner's constraint: the same slots, only the model differs — except jerv's two chat
-    # slots, which go to the trained 1M over a 3M pool ("we have the RAM", 2026-12-05).
+    # slots, which go to the trained 1M over a 2M pool ("we have the RAM", 2026-12-05; 3M
+    # aborts at load on Vulkan).
     assert q4.kv_pool is not None and fn.kv_pool is not None
     chat = (SlotRole.INTERACTIVE, SlotRole.INTERACTIVE_ALT)
     for mine, theirs in zip(q4.kv_pool.reservations, fn.kv_pool.reservations, strict=True):
         want = 1_048_576 if theirs.role in chat else theirs.cap_tokens
         assert dataclasses.replace(theirs, cap_tokens=want) == mine
-    assert q4.kv_pool.n_ctx == slot_roles.QWEN4_POOL.n_ctx == 3_145_728
+    assert q4.kv_pool.n_ctx == slot_roles.QWEN4_POOL.n_ctx == 2_097_152
     # Every pool size holds a 1M chat; a smaller one would fail KvPool's own check at load.
-    assert q4.kv_pool.cell_choices == (2_097_152, 3_145_728)
+    assert q4.kv_pool.cell_choices == (2_097_152,)
+    # A box that saved the 3M pool before it was found not to load degrades to the 2M default.
+    assert local_catalog.effective_pool(q4, {Q4: 3_145_728}).n_ctx == 2_097_152  # type: ignore[union-attr]
     assert all(q4.kv_pool.resized(c).n_ctx == c for c in q4.kv_pool.cell_choices)
     assert q4.context_window == 1_048_576
     # Only Q4 is offered (owner, 2026-12-05), with its engram at either precision.
@@ -63,12 +66,13 @@ def test_qwen4_is_a_q4_vision_model_on_the_flash_engine_with_flash_nexts_slots()
 def test_an_unsaved_qwen4_pool_is_priced_at_the_size_it_serves() -> None:
     # The footprint readers pass `windows.get(id, context_window)`; with nothing saved that is
     # the catalog's 1M, which must not read as a pool pick, or the load guard and residency
-    # charge ~42 GB less than llama-swap's 3M default allocates.
+    # charge less than llama-swap's 2M default allocates.
     q4 = local_catalog.get(Q4)
     assert q4 is not None and q4.kv_pool is not None
     default = local_catalog.load_footprint_gb(q4, q4.context_window)
-    assert default == local_catalog.load_footprint_gb(q4, 3_145_728)
-    assert default > local_catalog.load_footprint_gb(q4, 2_097_152) + 15
+    assert default == local_catalog.load_footprint_gb(q4, 2_097_152)
+    # Within a few GB of the 61.8 measured at 2M (the estimate adds headroom terms).
+    assert 60 < default < 70
 
 
 def test_the_manifest_carries_the_revision_and_the_download_pins_it() -> None:
@@ -204,9 +208,9 @@ def test_the_flash_config_names_only_the_selected_model(tmp_path: Path, pick: st
     assert tokens[tokens.index("--mmproj") + 1] == f"/models/{pick}/mmproj-F16.gguf"
 
 
-def test_qwen4s_pool_defaults_to_3m_and_flash_nexts_stays_at_512k(tmp_path: Path) -> None:
+def test_qwen4s_pool_defaults_to_2m_and_flash_nexts_stays_at_512k(tmp_path: Path) -> None:
     entries = [_on_disk(tmp_path, FN), _on_disk(tmp_path, Q4)]
-    for pick, n_ctx in ((Q4, "3145728"), (FN, "524288")):
+    for pick, n_ctx in ((Q4, "2097152"), (FN, "524288")):
         text = llama_swap_config.render(
             entries, str(tmp_path), engine=engines.FLASH_NEXT, flash_model=pick
         )
@@ -410,8 +414,8 @@ def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
     rows = {m["id"]: m for m in body["flash_models"]}
     assert list(rows) == [FN, Q4, Q4E]
     assert rows[FN]["installed"] is True and rows[Q4]["installed"] is False
-    assert rows[Q4]["pool_choices"] == [2097152, 3145728]
-    assert rows[Q4]["pool_cells"] == 3145728
+    assert rows[Q4]["pool_choices"] == [2097152]
+    assert rows[Q4]["pool_cells"] == 2097152
     assert rows[Q4]["supports_vision"] is True
     resp = client.post("/api/settings/llm/engine", json={"engine": "flash-next", "model": Q4})
     assert resp.status_code == 409 and "not installed" in resp.json()["detail"]

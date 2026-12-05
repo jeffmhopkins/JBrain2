@@ -1351,9 +1351,10 @@ CATALOG: tuple[LocalModel, ...] = (
 # re-uploaded as llama.cpp fixes land (#33685 keeps qwen4exp control tensors unquantized).
 _QWEN4_HF_REVISION = "85a51187d937d87d799be9a10fa30732ee31432c"
 
-# DERIVED until the box measures it (Q3): Flash-Next's measured 3.5 GiB per 128k cells x 10/12
-# attention layers, the head shapes and QSA indexer key being the same.
-_QWEN4_KV_GB_PER_128K = 2.92
+# MEASURED (2026-12-05, Q3): the resident footprint grew 17.3 from a 1M to a 2M pool (44.5 ->
+# 61.8), 2.16 per 128k cells, booked at 2.25 so the estimate is never under the load. The
+# derived 2.92 (Flash-Next's per-layer cost x 10/12) ran high.
+_QWEN4_KV_GB_PER_128K = 2.25
 # DERIVED: compute buffers and the vision workspace, which Flash-Next's measured fit folded into
 # its fixed term. Booked rather than zero until a cold load replaces it.
 _QWEN4_RUNTIME_OVERHEAD_GB = 2.0
@@ -1435,7 +1436,7 @@ CATALOG = CATALOG + (
         engram_gb=10.73,
         note="35B MoE (~3B active) + a 20B n-gram engram table, text + vision — Flash-Next's "
         "smaller sibling (Dec 2026), served on the Flash engine in place of Flash-Next, on the "
-        "same eleven slots with a 1M-token pool. ~35 GiB on disk; about half Flash-Next's "
+        "same eleven slots with a 2M-token pool. ~35 GiB on disk; about two-thirds Flash-Next's "
         "memory, estimated until it has served on the box.",
     ),
     # The same Q4 weights with the Q8_0 engram table in place of the shipped IQ4_NL one
