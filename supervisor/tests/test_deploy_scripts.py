@@ -2974,7 +2974,7 @@ def test_the_recommended_set_skips_a_model_the_owner_uninstalled(
     # 2026-12-05: gpt-oss-120b and Qwen3-VL were uninstalled, the queue cleared, and the
     # next sync re-added both from the recommended set and re-downloaded ~95 GB.
     fns = _sync_fns("drop_ids", "read_declined", "write_declined")
-    declined = tmp_path / ".uninstalled"
+    declined = tmp_path / ".local-models-uninstalled"
     script = (
         fns
         + 'write_declined "$F" "gpt-oss-120b qwen3-vl-30b"\n'
@@ -2988,7 +2988,7 @@ def test_installing_a_declined_model_again_takes_it_off_the_list(
     tmp_path: Path,
 ) -> None:
     fns = _sync_fns("drop_ids", "read_declined", "write_declined")
-    declined = tmp_path / ".uninstalled"
+    declined = tmp_path / ".local-models-uninstalled"
     declined.write_text("gpt-oss-120b\nqwen3-vl-30b\n")
     script = (
         fns
@@ -2999,22 +2999,23 @@ def test_installing_a_declined_model_again_takes_it_off_the_list(
     assert declined.read_text().split() == ["coder", "qwen3-vl-30b"]
 
 
-def test_the_declined_file_is_never_read_or_written_through_a_link(
-    tmp_path: Path,
-) -> None:
-    # Root runs the sync and the api owns local-models, so a planted link must not let
-    # the api point root's read or write at another file.
+def test_the_declined_file_lives_where_only_root_writes() -> None:
+    # Root runs the sync and the api owns local-models: a file (or its temp file) there
+    # could be swapped for a link that root then writes through, e.g. onto .env.
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    assert 'declined_file="$PWD/.local-models-uninstalled"' in text
+    assert "local-models/.uninstalled" not in text
+
+
+def test_a_declined_write_keeps_only_catalog_ids(tmp_path: Path) -> None:
     fns = _sync_fns("drop_ids", "read_declined", "write_declined")
-    target = tmp_path / "target"
-    target.write_text("gpt-oss-120b\n")
-    link = tmp_path / ".uninstalled"
-    link.symlink_to(target)
-    script = (fns + 'read_declined "$F"\nwrite_declined "$F" "evil"\n').replace(
-        "$F", str(link)
+    declined = tmp_path / ".local-models-uninstalled"
+    script = (fns + 'write_declined "$F" "ok-id ../bad Bad x;y"\n').replace(
+        "$F", str(declined)
     )
-    assert _sh(script, tmp_path) == ""
-    assert target.read_text() == "gpt-oss-120b\n"
-    assert link.is_symlink()
+    _sh(script, tmp_path)
+    assert declined.read_text().split() == ["ok-id"]
+    assert [p.name for p in tmp_path.iterdir()] == [declined.name]
 
 
 def test_the_sync_filters_reco_and_records_removals_before_clearing() -> None:

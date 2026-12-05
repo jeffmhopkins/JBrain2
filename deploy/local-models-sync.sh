@@ -57,19 +57,19 @@ drop_ids() {
   done
 }
 
-# The catalog ids in the declined file $1 (one per line), or nothing. Root reads it, and the
-# api owns its folder, so a link there is refused rather than followed.
+# The catalog ids in the declined file $1 (one per line), or nothing.
 read_declined() {
-  { [ -f "$1" ] && [ ! -L "$1" ]; } || return 0
+  [ -f "$1" ] || return 0
   grep -x '[a-z0-9._-]\{1,\}' "$1" || true
 }
 
-# Replace the declined file $1 with list $2 (whitespace-separated), never through a link: a
-# fresh mktemp file renamed over it. Best-effort; a refused write keeps the old list.
+# Replace the declined file $1 with the catalog ids in list $2 (whitespace-separated): a
+# fresh file renamed over it, so a half-written list is never read. Best-effort; a refused
+# write keeps the old list.
 write_declined() {
-  [ ! -L "$1" ] || return 0
   _tmp="$(mktemp "$1.XXXXXX" 2>/dev/null)" || return 0
-  printf '%s\n' $2 | grep -v '^$' | sort -u > "$_tmp" && mv -f "$_tmp" "$1" || rm -f "$_tmp"
+  printf '%s\n' $2 | grep -x '[a-z0-9._-]\{1,\}' | sort -u > "$_tmp" || true
+  mv -f "$_tmp" "$1" || rm -f "$_tmp"
 }
 
 [ -f .env ] || { say "no .env — skipping model sync"; exit 0; }
@@ -123,7 +123,10 @@ done
 #    only the ids not in the declined file (written at step 8 below). Without it the removal
 #    held only while it sat in the queue, and the NEXT sync re-added it from the recommended
 #    set and re-downloaded it (gpt-oss-120b + Qwen3-VL, ~95 GB, 2026-12-05).
-declined_file="$PWD/local-models/.uninstalled"
+# Kept in the install dir beside .env, which only root writes: the api owns local-models,
+# and there it could swap the file (or the temp file beside it) for a link that root then
+# reads or writes through.
+declined_file="$PWD/.local-models-uninstalled"
 declined="$(read_declined "$declined_file")"
 # shellcheck disable=SC2086  # id lists are deliberately word-split.
 reco="$(drop_ids "$reco" "$declined")"
