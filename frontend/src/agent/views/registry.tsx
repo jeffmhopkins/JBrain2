@@ -727,7 +727,9 @@ function GeneratedImage({ data }: ViewProps): ReactNode {
             ? "drawn on the canvas"
             : provenance === "html"
               ? "rendered page"
-              : "";
+              : provenance === "jstream"
+                ? "from JStream"
+                : "";
   const meta = originLabel
     ? `${width} × ${height} · ${originLabel}`
     : `${width} × ${height}${seed !== null ? ` · seed ${seed}` : ""}${model ? ` · ${model}` : ""}`;
@@ -746,6 +748,39 @@ function GeneratedImage({ data }: ViewProps): ReactNode {
   }
 
   return <GenerateImage src={generatedImageUrl(imageId)} alt={alt} meta={meta} data={data} />;
+}
+
+/** `{caption, images: [{image_id, width, height}]}` — pictures a tool fetched for the
+ * AGENT to look at (a JStream snapshot jerv took to check its work). The working, not the
+ * answer (owner, 2026-12-05: "I don't want to see every image the agent requests"), so it is
+ * a STEP view: the owner finds it by expanding the step, never in the bubble. Data-only: the
+ * component builds each src from the id (invariant #9). */
+function StepImages({ data }: ViewProps): ReactNode {
+  const caption = typeof data.caption === "string" ? data.caption : "";
+  const images = Array.isArray(data.images) ? (data.images as Record<string, unknown>[]) : [];
+  const ids = images.flatMap((i) => (typeof i.image_id === "string" ? [i] : []));
+  if (ids.length === 0) return null;
+  return (
+    <div className="tv-stepimages">
+      {ids.map((image) => {
+        const id = String(image.image_id);
+        const width = asDim(image.width);
+        const height = asDim(image.height);
+        return (
+          <a key={id} href={generatedImageUrl(id)} target="_blank" rel="noreferrer">
+            <img
+              src={generatedImageUrl(id)}
+              alt={caption || "picture the agent looked at"}
+              width={width || undefined}
+              height={height || undefined}
+              loading="lazy"
+            />
+          </a>
+        );
+      })}
+      {caption && <div className="tv-stepimages-caption">{caption}</div>}
+    </div>
+  );
 }
 
 /** `{attachment_id, source, media?, filename, model?, duration_ms?, words: [...]}` —
@@ -3951,6 +3986,7 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   image_set: ImageSet,
   code_run: CodeRun,
   browse_trace: BrowseTrace,
+  step_images: StepImages,
 };
 
 /** Views that render inside their tool's STEP rather than in the bubble.
@@ -3962,7 +3998,7 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
  * (docs/archive/SHOW_THE_WORKING_PLAN.md D2). `browse_trace` is the same kind of thing: what
  * the browser did on the site, opened from the "Browsed a site" step (binding mock
  * docs/mocks/browse-trace/a-timeline.html). */
-export const STEP_VIEWS: ReadonlySet<string> = new Set(["code_run", "browse_trace"]);
+export const STEP_VIEWS: ReadonlySet<string> = new Set(["code_run", "browse_trace", "step_images"]);
 
 export function isKnownView(name: string): boolean {
   return name in REGISTRY;

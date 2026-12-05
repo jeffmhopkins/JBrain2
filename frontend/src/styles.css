@@ -27206,6 +27206,28 @@ button.task-band:active {
   margin-top: 0;
 }
 
+/* Pictures the agent fetched to check its own work (`step_images`), inside the expanded
+   step: small, so a frame sheet doesn't take over the step. */
+.tv-stepimages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tv-stepimages img {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  width: auto;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.tv-stepimages-caption {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
 /* --- `image_set` tool-view (crop_regions) --------------------------------- */
 /* GUI gate settled: variant B — source photo + filmstrip (binding mock
    docs/mocks/image-set-b-filmstrip.html). The source stays visible with each crop's

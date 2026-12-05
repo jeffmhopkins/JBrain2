@@ -56,7 +56,7 @@ from jbrain.agent.reflexion import (
     verify_computed_numbers,
     verify_grounding,
 )
-from jbrain.agent.toolregistry import ToolRegistry
+from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry
 from jbrain.agent.transcript_accumulator import RoundRecord
 from jbrain.agent.tree import TreeState
 from jbrain.agent.url_provenance import SeenSites, seeded, without_echoes
@@ -790,6 +790,7 @@ class AgentLoop:
         # Runtime, per-turn tool exclusion (the model-gated canvas pair today). Awaited
         # once per turn, folded into every schemas_for / allowed_names call.
         self._hidden_tools_provider = hidden_tools_provider
+        self._revealed: frozenset[str] = frozenset()
         # A per-conversation model pick (the omnibox long-press sheet): a "provider:model"
         # spec every model call this loop makes runs on, outranking the task's resolved
         # route. None = the resolved default. Scoped to THIS loop (the /chat turn), so a
@@ -813,17 +814,22 @@ class AgentLoop:
         # pair it keeps a chat's calls in the slot holding its live cache (never written out).
         self._conversation: ConversationPin = conversation_pin(conversation_key, chat_key)
 
+    def reveal(self, names: Collection[str]) -> None:
+        """Offer these on-request tools (`toolregistry.ON_REQUEST`) on this loop's turns."""
+        self._revealed = frozenset(names) & ON_REQUEST
+
     async def _hidden(self) -> Collection[str]:
-        """Tool names hidden this turn by the runtime provider (empty when no provider
-        is wired). Never raises — a provider failure must not break a turn, so it
-        degrades to hiding nothing."""
+        """Tool names hidden this turn: every on-request tool the turn did not reveal, plus
+        the runtime provider's (none when no provider is wired). Never raises — a provider
+        failure must not break a turn, so it degrades to hiding only the on-request tools."""
+        on_request = ON_REQUEST - self._revealed
         if self._hidden_tools_provider is None:
-            return ()
+            return on_request
         try:
-            return await self._hidden_tools_provider()
+            return frozenset(await self._hidden_tools_provider()) | on_request
         except Exception:  # noqa: BLE001 — hiding is best-effort; a provider error hides nothing
             log.warning("agent.hidden_tools_probe_failed", exc_info=True)
-            return ()
+            return on_request
 
     async def _hide_tool_round_text(self, *, keep_narration: bool = False) -> bool:
         """Whether a tool-call round's `content` on THIS route is leaked thinking to hide, not

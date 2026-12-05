@@ -272,6 +272,11 @@ MOLTBOOK_KILL_DEFAULT = False
 # The panel network remembered for a re-flash (api/endpoint.py): {"ssid", "password"}.
 ENDPOINT_WIFI_KEY = "endpoint_wifi"
 
+# The JStream pairing (jbrain.jstream): where the owner's studio listens, the certificate
+# pinned when he pressed Allow, and the device token it issued. The token has JStream's full
+# control power, so the row is a credential.
+JSTREAM_PAIRING_KEY = "jstream_pairing"
+
 # Every row whose value is a credential. Migration 0242's restrictive policy hides these
 # rows from any READ-ONLY transaction — the debug SQL console's — and its integration test
 # walks this set, so a secret added here without the policy learning it fails CI. The Gmail
@@ -287,6 +292,7 @@ SECRET_SETTING_KEYS = frozenset(
         MOLTBOOK_API_KEY_KEY,
         ENDPOINT_WIFI_KEY,
         GMAIL_OAUTH_STATE_KEY,
+        JSTREAM_PAIRING_KEY,
     }
 )
 MOLTBOOK_DISCLOSURE_KEY = "moltbook_disclosure"

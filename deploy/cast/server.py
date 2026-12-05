@@ -23,6 +23,8 @@ long as its cast.
                                       JPEG for a photo the phone drew on); 202
                                       carries the `cast_id` that names it
     POST /tvs/<id>/stop {"cast_id"}   take that cast down now, if still ours
+    GET  /mdns/jstream                every JStream announcing itself on the LAN
+                                      (mdns.py): name, address, port
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from urllib.parse import parse_qs, urlparse
 
 import frame
 import gate
+import mdns
 
 PORT = int(os.environ.get("CAST_PORT", "19190"))
 TOKEN_PATH = os.environ.get("CAST_TOKEN_PATH", "/run/jbrain-internal/cast.token")
@@ -128,6 +131,7 @@ def route(
     token: Callable[[], bytes | None] = read_token,
     address_for: Callable[[str], str] | None = None,
     port: int = PORT,
+    discover: Callable[[], list[mdns.Found]] = mdns.discover,
 ) -> Reply:
     url = urlparse(target)
     path = url.path
@@ -144,6 +148,12 @@ def route(
         return _json(401, {"error": "unauthorized"})
     if method == "GET" and path == "/tvs":
         return _json(200, {"tvs": fleet.snapshot(), "ignored": fleet.ignored()})
+    if method == "GET" and path == "/mdns/jstream":
+        found = [
+            {"name": f.name, "host": f.host, "port": f.port, "hostname": f.hostname}
+            for f in discover()
+        ]
+        return _json(200, {"found": found})
     m = _TV.match(path)
     if not m or not m.group(2):
         return _json(404, {"error": "no such route"})

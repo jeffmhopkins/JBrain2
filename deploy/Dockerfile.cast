@@ -18,11 +18,12 @@ WORKDIR /app
 COPY deploy/cast/gate.py ./gate.py
 COPY deploy/cast/frame.py ./frame.py
 COPY deploy/cast/tvs.py ./tvs.py
+COPY deploy/cast/mdns.py ./mdns.py
 COPY deploy/cast/server.py ./server.py
 
 # Fail the BUILD, not the first probe: the box builds this during Ops -> Update with no
 # terminal to read a traceback with (CLAUDE.md #10). The card is drawn, not just imported.
-RUN python -c "import server, tvs, gate, frame; assert frame.png()[:4] == b'\x89PNG'"
+RUN python -c "import server, tvs, gate, frame, mdns; assert frame.png()[:4] == b'\x89PNG'"
 
 USER cast
 

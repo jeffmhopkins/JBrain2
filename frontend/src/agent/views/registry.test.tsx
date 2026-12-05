@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type ListOut, type PlanOut, api } from "../../api/client";
 import type { ViewPayload } from "../types";
 import { resetLiveLists } from "./liveList";
-import { ToolView, isKnownView, usePlanState } from "./registry";
+import { STEP_VIEWS, ToolView, isKnownView, usePlanState } from "./registry";
 
 // Leaflet needs a real layout engine; mock the hurricane_card map glue so the Track
 // tab's React behaviour (mounting, the legend, the NHC link) is what's under test, and
@@ -776,6 +776,24 @@ describe("ToolView registry", () => {
     expect(fetched.getByText("800 × 800 · fetched from web")).toBeInTheDocument();
     expect(fetched.queryByText(/web_fetch/)).not.toBeInTheDocument();
     fetched.unmount();
+    const studio = render(
+      <ToolView
+        payload={payload({
+          view: "generated_image",
+          data: {
+            image_id: "j1",
+            kind: "generate",
+            width: 1280,
+            height: 720,
+            seed: 0,
+            model: "jstream",
+            provenance: "jstream",
+          },
+        })}
+      />,
+    );
+    expect(studio.getByText("1280 × 720 · from JStream")).toBeInTheDocument();
+    studio.unmount();
     const compare = render(
       <ToolView
         payload={payload({
@@ -1969,5 +1987,39 @@ describe("bar_chart view", () => {
   it("renders a calm empty state when there are no categories", () => {
     render(<ToolView payload={payload({ view: "bar_chart", data: { series: [] } })} />);
     expect(screen.getByText(/No data to plot/)).toBeInTheDocument();
+  });
+});
+
+describe("step_images", () => {
+  it("is a step view, so the pictures an agent fetched for itself never reach the bubble", () => {
+    expect(STEP_VIEWS.has("step_images")).toBe(true);
+    expect(isKnownView("step_images")).toBe(true);
+  });
+
+  it("renders each picture from its id, with the caption", () => {
+    const view = render(
+      <ToolView
+        payload={{
+          view: "step_images",
+          surface: "inline",
+          refs: [],
+          data: {
+            caption: "JStream video on Studio PC",
+            images: [{ image_id: "j1", width: 1280, height: 720 }, { nope: 1 }],
+          },
+        }}
+      />,
+    );
+    const imgs = view.getAllByRole("img");
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0]?.getAttribute("src")).toContain("j1");
+    expect(view.getByText("JStream video on Studio PC")).toBeInTheDocument();
+  });
+
+  it("renders nothing without a picture", () => {
+    const view = render(
+      <ToolView payload={{ view: "step_images", surface: "inline", refs: [], data: {} }} />,
+    );
+    expect(view.queryByRole("img")).toBeNull();
   });
 });

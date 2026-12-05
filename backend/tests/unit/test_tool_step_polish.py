@@ -139,6 +139,7 @@ _AUTHORS_BRIEF = {
     "archivist_memory_write",
     "ask_owner",
     "browse",
+    "jstream",
     "calculate",
     "canvas",
     "chart_measurements",
