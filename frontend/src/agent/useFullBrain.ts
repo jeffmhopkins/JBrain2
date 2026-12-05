@@ -1087,8 +1087,10 @@ export function useFullBrain(
         // Keep the seed window current with what the model actually ran against, so a
         // later fresh chat meters against the live figure rather than the probe's.
         setWindowHint(event.context_window);
+        // A turn still streaming into a chat the owner left must not file its slots under
+        // the chat now on screen (the stored map of that one shows through instead).
         const slot = event.slot;
-        if (slot) {
+        if (slot && activeRef.current?.id === turnSessionId) {
           setLiveSlots((prev) => ({
             ...prev,
             [slot]: {
@@ -1098,7 +1100,11 @@ export function useFullBrain(
           }));
         }
       } else {
-        if (event.type === "subagent_usage" && event.used >= researchPeak) {
+        if (
+          event.type === "subagent_usage" &&
+          event.used >= researchPeak &&
+          activeRef.current?.id === turnSessionId
+        ) {
           researchPeak = event.used;
           setLiveSlots((prev) => ({
             ...prev,
