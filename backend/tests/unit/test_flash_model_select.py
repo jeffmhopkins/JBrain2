@@ -369,3 +369,28 @@ async def test_another_process_learns_the_selection_from_its_engine_read() -> No
     loader = engines.ActiveEngine(lambda: store.llm_local_engine_effective(None), ttl_s=0.0)
     assert await loader.get() == engines.FLASH_NEXT
     assert local_catalog.remap_for_engine("gpt-oss-120b", engines.FLASH_NEXT) == Q4
+
+
+@pytest.mark.parametrize("pick", [FN, Q4])
+def test_a_render_without_an_explicit_model_uses_the_stamped_selection(
+    tmp_path: Path, pick: str
+) -> None:
+    """Every production render (the pre-load re-stamp, boot reconcile, the deploy CLI) passes
+    no `flash_model` and relies on the process selection the settings read stamped."""
+    entries = [_on_disk(tmp_path, FN), _on_disk(tmp_path, Q4)]
+    local_catalog.set_flash_selection(pick)
+    text = llama_swap_config.render(entries, str(tmp_path), engine=engines.FLASH_NEXT)
+    assert list(yaml.safe_load(text)["models"]) == [pick]
+
+
+@pytest.mark.asyncio
+async def test_a_plain_switch_serves_the_fallback_when_the_selection_was_uninstalled() -> None:
+    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    store = FakeSettingsStore()
+    store.values["llm_local_flash_model"] = Q4
+    deps = _deps(sup, gw, store, local_models=["gpt-oss-120b", FN])
+    local_catalog.set_flash_installed(["gpt-oss-120b", FN])
+    status = await _run(EngineSwitcher(_FAST), deps, engines.FLASH_NEXT)
+    assert status["stage"] == "done", status["reason"]
+    assert gw.loaded == [FN]

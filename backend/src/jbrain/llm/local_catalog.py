@@ -1632,7 +1632,9 @@ def served_flash_model(selection: str | None, installed: Collection[str]) -> Loc
     named (nothing installed, or the installed set unknown — empty). The rendered config, the
     remap and the switch all go through it, so a selection whose weights were uninstalled can
     never route calls to a name the config does not carry."""
-    chosen = flash_model(selection or "")
+    # None is this process's selection (the renders pass none and rely on the stamp).
+    pick = _flash_selection if selection is None else selection
+    chosen = flash_model(pick or "")
     if not installed or (chosen is not None and chosen.id in installed):
         return chosen
     for m in flash_models():

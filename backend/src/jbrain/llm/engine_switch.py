@@ -367,11 +367,13 @@ class EngineSwitcher:
             if target == engines.FLASH_NEXT
             else None
         )
-        sole = (
-            local_catalog.flash_model(model or current_model)
-            if target == engines.FLASH_NEXT
-            else local_catalog.sole_model(target)
-        )
+        if target != engines.FLASH_NEXT:
+            sole = local_catalog.sole_model(target)
+        elif model is not None:
+            sole = local_catalog.flash_model(model)
+        else:
+            # What the config will serve: an uninstalled selection falls back like the render.
+            sole = local_catalog.served_flash_model(current_model, deps.local_models)
         if sole is not None and sole.id not in deps.local_models:
             raise SwitchRefused(
                 409,
@@ -676,7 +678,9 @@ class EngineSwitcher:
         with contextlib.suppress(Exception):
             await self._unload_resident(deps, "rolling back a model change")
         await self._restore_flash_model(deps, status)
-        old = local_catalog.flash_model(status.get("flash_model_previous"))
+        old = local_catalog.served_flash_model(
+            status.get("flash_model_previous") or "", deps.local_models
+        )
         if old is None or deps.gateway is None:
             return FAILED, f"{why}; the previous model could not be reloaded (no gateway)"
         try:

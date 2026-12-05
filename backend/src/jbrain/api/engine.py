@@ -432,9 +432,15 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
         memory=await _memory(request),
         guard=guard,
         switch=SwitchStatusOut.model_validate(last) if last is not None else None,
-        flash_model=await store.llm_local_flash_model(ctx),
+        flash_model=_served_id(await store.llm_local_flash_model(ctx), list(deps.local_models)),
         flash_models=await _flash_models(request, ctx, list(deps.local_models)),
     )
+
+
+def _served_id(selection: str, local_models: list[str]) -> str | None:
+    """The model the Flash engine serves — the selection unless it was uninstalled."""
+    served = local_catalog.served_flash_model(selection, local_models)
+    return served.id if served is not None else None
 
 
 async def _flash_models(request: Request, ctx: Any, local_models: list[str]) -> list[FlashModelOut]:
