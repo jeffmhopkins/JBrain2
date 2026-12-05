@@ -6,7 +6,9 @@ Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qw
 profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4
 runs on Flash-Next's 11-slot pool unchanged; only the model differs. The owner then allowed the
 pool to grow to 1M cells for Qwen4 ("I am ok with increasing context since it can do 1M"), so
-both models were measured at 1M. The owner asked on 2026-12-04, the day Qwen4-35B-A3B was released,
+both models were measured at 1M. After the first profile the owner raised Qwen4 further ("we
+have the RAM"): jerv's two chat slots go to its trained 1M, and the pool to 3M cells (choices
+1M / 2M / 3M) to land at 80-90 GB (`slot_roles.QWEN4_POOL`). Flash-Next is unchanged. The owner asked on 2026-12-04, the day Qwen4-35B-A3B was released,
 whether it could be offered as an option alongside Qwen3.8-Flash-Next, and whether there is a
 newer way to run Flash-Next than the one built in `FLASH_NEXT_ENGINE_PLAN.md`
 ("the Flash-Next plan" below). This doc answers both with one sequence: bump the engine's
@@ -295,7 +297,8 @@ estimate.
 ## 8. Not in scope
 
 Renaming the engine's service/image/identifiers; gufo and other custom engines (Flash-Next plan
-F5); vLLM/FP8; Qwen4's 1M context (the pool's per-sequence cap stays 262,144).
+F5); vLLM/FP8; a 1M cap for any slot other than jerv's two chat slots (the rest keep Flash-Next's
+caps).
 
 ## 9. What the reviews changed (2026-12-04)
 

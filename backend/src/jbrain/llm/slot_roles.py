@@ -224,17 +224,29 @@ FLASH_NEXT_POOL: Final = KvPool(
 )
 
 # Qwen4-35B-A3B on the same engine (FLASH_ENGINE_QWEN4_MTP_PLAN): the SAME eleven slots, roles,
-# caps and eviction order — owner, 2026-12-05: "keep the slots the same as now, just a different
+# roles and eviction order — owner, 2026-12-05: "keep the slots the same as now, just a different
 # model" — over a larger pool, which the owner also asked for ("ok with increasing context since
 # it can do 1M"). Trained to 1M, so no sequence is held to Flash-Next's 262k; its KV per cell is
 # ~5/6 of Flash-Next's (10 attention layers to 12), so 1M cells cost about what Flash-Next's
-# 512k + 1M-choice planning assumed. 512k stays selectable in case the measured cost runs high.
+# 512k + 1M-choice planning assumed.
+#
+# Then (owner, 2026-12-05, "we have the RAM"): jerv's two chat slots go to the trained 1M, and
+# the pool grows to land the model at 80-90 GB. Measured at 1M cells: 45.9 GB resident, about
+# 21 GB of it per 1M cells, so 3M is ~88 GB. Every choice is at least the chat cap, which a
+# pool must hold (KvPool's check), so 512k is gone.
 QWEN4_CTX_TRAIN: Final = 1_048_576
+QWEN4_POOL_CELLS: Final = (1_048_576, 2_097_152, 3_145_728)
 QWEN4_POOL: Final = dataclasses.replace(
     FLASH_NEXT_POOL,
-    n_ctx=1_048_576,
+    n_ctx=3_145_728,
     ctx_train=QWEN4_CTX_TRAIN,
-    cell_choices=(524_288, 1_048_576),
+    cell_choices=QWEN4_POOL_CELLS,
+    reservations=tuple(
+        dataclasses.replace(r, cap_tokens=QWEN4_CTX_TRAIN)
+        if r.role in (SlotRole.INTERACTIVE, SlotRole.INTERACTIVE_ALT)
+        else r
+        for r in FLASH_NEXT_POOL.reservations
+    ),
 )
 
 # The role a task lands in when its caller names none. `agent.turn` defaults to the interactive

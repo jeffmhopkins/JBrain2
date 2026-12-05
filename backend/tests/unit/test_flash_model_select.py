@@ -6,6 +6,7 @@ The supervisor and the gateway are faked; nothing touches docker or a model."""
 
 from __future__ import annotations
 
+import dataclasses
 import subprocess
 from dataclasses import asdict
 from pathlib import Path
@@ -17,6 +18,7 @@ import yaml
 from jbrain.llm import engine as engines
 from jbrain.llm import llama_swap_config, local_catalog, slot_roles
 from jbrain.llm.engine_switch import EngineSwitcher, SwitchRefused
+from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.smoketest import run_smoketest
 from tests.unit import test_engine_switch
 from tests.unit.fakes import FakeLocalGateway, FakeSettingsStore
@@ -41,10 +43,17 @@ def test_qwen4_is_a_q4_vision_model_on_the_flash_engine_with_flash_nexts_slots()
     assert q4.quant == "UD-Q4_K_XL" and q4.gguf_include == "*UD-Q4_K_XL*.gguf"
     assert q4.supports_vision and q4.mmproj_include == "mmproj-F16.gguf"
     assert len(q4.hf_revision) == 40  # pinned, so a re-quant upstream cannot change the weights
-    # The owner's constraint: the same slots, only the model differs; the pool may grow to 1M.
+    # The owner's constraint: the same slots, only the model differs — except jerv's two chat
+    # slots, which go to the trained 1M over a 3M pool ("we have the RAM", 2026-12-05).
     assert q4.kv_pool is not None and fn.kv_pool is not None
-    assert q4.kv_pool.reservations == fn.kv_pool.reservations
-    assert q4.kv_pool.n_ctx == slot_roles.QWEN4_POOL.n_ctx == 1_048_576
+    chat = (SlotRole.INTERACTIVE, SlotRole.INTERACTIVE_ALT)
+    for mine, theirs in zip(q4.kv_pool.reservations, fn.kv_pool.reservations, strict=True):
+        want = 1_048_576 if theirs.role in chat else theirs.cap_tokens
+        assert dataclasses.replace(theirs, cap_tokens=want) == mine
+    assert q4.kv_pool.n_ctx == slot_roles.QWEN4_POOL.n_ctx == 3_145_728
+    # Every pool size holds a 1M chat; a smaller one would fail KvPool's own check at load.
+    assert q4.kv_pool.cell_choices == (1_048_576, 2_097_152, 3_145_728)
+    assert all(q4.kv_pool.resized(c).n_ctx == c for c in q4.kv_pool.cell_choices)
     assert q4.context_window == 1_048_576
     # Only Q4 is offered (owner, 2026-12-05).
     assert [m.id for m in local_catalog.flash_models()] == [FN, Q4]
@@ -128,9 +137,9 @@ def test_the_flash_config_names_only_the_selected_model(tmp_path: Path, pick: st
     assert tokens[tokens.index("--mmproj") + 1] == f"/models/{pick}/mmproj-F16.gguf"
 
 
-def test_qwen4s_pool_defaults_to_1m_and_flash_nexts_stays_at_512k(tmp_path: Path) -> None:
+def test_qwen4s_pool_defaults_to_3m_and_flash_nexts_stays_at_512k(tmp_path: Path) -> None:
     entries = [_on_disk(tmp_path, FN), _on_disk(tmp_path, Q4)]
-    for pick, n_ctx in ((Q4, "1048576"), (FN, "524288")):
+    for pick, n_ctx in ((Q4, "3145728"), (FN, "524288")):
         text = llama_swap_config.render(
             entries, str(tmp_path), engine=engines.FLASH_NEXT, flash_model=pick
         )
@@ -334,7 +343,8 @@ def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
     rows = {m["id"]: m for m in body["flash_models"]}
     assert list(rows) == [FN, Q4]
     assert rows[FN]["installed"] is True and rows[Q4]["installed"] is False
-    assert rows[Q4]["pool_choices"] == [524288, 1048576] and rows[Q4]["pool_cells"] == 1048576
+    assert rows[Q4]["pool_choices"] == [1048576, 2097152, 3145728]
+    assert rows[Q4]["pool_cells"] == 3145728
     assert rows[Q4]["supports_vision"] is True
     resp = client.post("/api/settings/llm/engine", json={"engine": "flash-next", "model": Q4})
     assert resp.status_code == 409 and "not installed" in resp.json()["detail"]
