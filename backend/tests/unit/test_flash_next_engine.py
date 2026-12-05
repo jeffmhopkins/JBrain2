@@ -239,9 +239,9 @@ def _coord(engine_now: engine.Engine, gw: FakeLocalGateway) -> ResidencyCoordina
 async def test_residency_refuses_a_model_of_the_engine_that_is_not_running() -> None:
     gw = FakeLocalGateway(running={"gpt-oss-120b"})
     coord = _coord(engine.STANDARD, gw)
-    with pytest.raises(ResidencyError, match="Runs on the Flash engine"):
+    with pytest.raises(ResidencyError, match="Runs on the Pooled engine"):
         await coord.ensure_room(FLASH_ID)
-    with pytest.raises(ResidencyError, match="Runs on the Flash engine"):
+    with pytest.raises(ResidencyError, match="Runs on the Pooled engine"):
         await coord.free_room(FLASH_ID)
     # Refused BEFORE any eviction: the resident model was not touched for a load that fails.
     assert gw.unloaded == []

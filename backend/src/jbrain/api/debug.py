@@ -4321,7 +4321,7 @@ def _flash_next_model_path(models_dir: str) -> str:
     """`/models/<id>/<first shard>` for the catalog's Flash-Next entry, resolved the way the
     gateway config resolves `-m` — so the run reads exactly the file serving would, and no
     shard name is hardcoded anywhere."""
-    # The model the Flash engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2), so the run measures
+    # The model the Pooled engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2), so the run measures
     # the weights that serve rather than whichever flash entry sorts first.
     model = local_catalog.sole_model(llm_engine.FLASH_NEXT)
     if model is None:

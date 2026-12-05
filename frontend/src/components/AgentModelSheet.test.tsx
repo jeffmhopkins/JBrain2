@@ -159,7 +159,7 @@ describe("AgentModelSheet", () => {
         reasoning_default: "low",
         engine_efforts: {
           "flash-next": {
-            label: "Flash",
+            label: "Pooled",
             active: true,
             levels: ["none", "low", "medium", "high"],
             ...(modelDefault === undefined ? {} : { model_default: modelDefault }),

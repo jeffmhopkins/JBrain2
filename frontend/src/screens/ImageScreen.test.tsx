@@ -216,7 +216,7 @@ describe("ImageScreen engine banner", () => {
     act(() =>
       setEngineState(engineState({ switch: switchStatus({ id: "rb", stage: "rolled_back" }) })),
     );
-    expect(screen.getByText("Switch to Flash failed")).toBeInTheDocument();
+    expect(screen.getByText("Switch to Pooled failed")).toBeInTheDocument();
     const nav = container.querySelector(".imgscreen-nav");
     expect(nav?.nextElementSibling?.classList.contains("engine-banners")).toBe(true);
   });

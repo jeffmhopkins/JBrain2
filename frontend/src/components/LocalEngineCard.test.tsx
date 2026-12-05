@@ -13,7 +13,7 @@ import {
   setEngineState,
 } from "../engineState";
 import { LocalEngineSection, engineGlance } from "./LocalEngineCard";
-import { engineState, switchStatus } from "./engineFixtures";
+import { Q8E, engineState, switchStatus } from "./engineFixtures";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -69,7 +69,7 @@ describe("LocalEngineSection", () => {
     expect(await screen.findByText("Standard serving")).toBeInTheDocument();
     // The owner settled on Flash-Next: there is no engine switch to flip.
     expect(screen.queryByRole("group", { name: "Local engine" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Flash/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Pooled/ })).toBeNull();
     expect(screen.getByText("81.9 GB")).toBeInTheDocument();
     expect(screen.getByText(/host free 26\.3 GB/)).toBeInTheDocument();
     // No tok/s from the api and no switch yet → dashes, never a fabricated number.
@@ -80,20 +80,20 @@ describe("LocalEngineSection", () => {
   it("shows a fallback with the reason, and Retry goes through the confirm to the chosen engine", async () => {
     const ctl = stubEngine(fellBack());
     render(<LocalEngineSection />);
-    expect(await screen.findAllByText(/Flash selected · Standard serving/)).not.toHaveLength(0);
+    expect(await screen.findAllByText(/Pooled selected · Standard serving/)).not.toHaveLength(0);
     expect(screen.getAllByText(/weights incomplete — 71 of 95 GB/).length).toBeGreaterThan(0);
     // Keeping the fallback engine is not offered: the chosen engine is the only way forward.
     expect(screen.queryByRole("button", { name: /Keep Standard|Switch to Standard/ })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
     const confirm = screen.getByRole("region", { name: "Confirm engine switch" });
-    expect(within(confirm).getByText("Start Flash?")).toBeInTheDocument();
+    expect(within(confirm).getByText("Start Pooled?")).toBeInTheDocument();
     expect(confirm).toHaveTextContent(/Local AI pauses/);
     expect(confirm).toHaveTextContent(/rolls back to Standard on its own/);
     expect(ctl.posts).toEqual([]);
 
     ctl.current = fellBack({ switching: true, switch: switchStatus({ stage: "draining" }) });
-    fireEvent.click(within(confirm).getByRole("button", { name: "Start Flash" }));
+    fireEvent.click(within(confirm).getByRole("button", { name: "Start Pooled" }));
     await waitFor(() => expect(ctl.posts).toEqual([{ engine: "flash-next", force: false }]));
     expect(await screen.findByText(/Step 1 of 5 · Drain local calls/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Confirm engine switch" })).toBeNull();
@@ -131,6 +131,36 @@ describe("LocalEngineSection", () => {
     expect(screen.getByText(/drain timed out after 60 s/)).toBeInTheDocument();
   });
 
+  it("names the engine and model in the log, never their ids", async () => {
+    const sw = switchStatus({
+      stage: "done",
+      target: "flash-next",
+      source: "debug",
+      ended_at: "2026-10-02T09:44:00Z",
+      stages: [{ stage: "draining", at: "2026-10-02T09:41:05Z" }],
+    });
+    stubEngine(engineState({ switch: sw }));
+    render(<LocalEngineSection />);
+    expect(await screen.findByText(/switch → Pooled \(debug\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/flash-next/)).toBeNull();
+  });
+
+  it("names the build a model change switched to in the log", async () => {
+    const sw = switchStatus({
+      stage: "done",
+      previous: "flash-next",
+      flash_model: Q8E.id,
+      flash_model_previous: "qwen4-35b-a3b",
+      ended_at: "2026-10-02T09:44:00Z",
+      stages: [{ stage: "draining", at: "2026-10-02T09:41:05Z" }],
+    });
+    stubEngine(engineState({ switch: sw, flash_models: [Q8E] }));
+    render(<LocalEngineSection />);
+    expect(
+      await screen.findByText(/switch → Qwen4 35B-A3B Q8 engram \(owner\)/),
+    ).toBeInTheDocument();
+  });
+
   it("after a rollback shows the reason, Try again and Dismiss", async () => {
     const sw = switchStatus({
       stage: "rolled_back",
@@ -148,7 +178,7 @@ describe("LocalEngineSection", () => {
     expect(alert).toHaveTextContent(/Reason: smoke test failed: image probe/);
     expect(screen.getByText("failed")).toBeInTheDocument(); // last smoke
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-    expect(screen.getByText("Start Flash?")).toBeInTheDocument();
+    expect(screen.getByText("Start Pooled?")).toBeInTheDocument();
     fireEvent.click(within(alert).getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(screen.queryByText(/Reason: smoke test failed/)).toBeNull());
   });
@@ -191,7 +221,7 @@ describe("LocalEngineSection", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
     const confirm = screen.getByRole("region", { name: "Confirm engine switch" });
     expect(confirm).toHaveTextContent(/Not now: inside the nightly window/);
-    const anyway = within(confirm).getByRole("button", { name: "Start Flash anyway" });
+    const anyway = within(confirm).getByRole("button", { name: "Start Pooled anyway" });
     expect(anyway).toBeDisabled();
     fireEvent.click(anyway);
     expect(ctl.posts).toEqual([]);
@@ -207,13 +237,13 @@ describe("LocalEngineSection", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
     const button = within(screen.getByRole("region", { name: "Confirm engine switch" })).getByRole(
       "button",
-      { name: "Start Flash" },
+      { name: "Start Pooled" },
     );
     // The next poll brings a guard while the finger is on its way to the button.
     act(() => setEngineState(fellBack({ guard: "a workflow run is executing" })));
     // Same element, now disabled and relabelled — a tap lands on nothing.
     expect(button).toBeDisabled();
-    expect(button).toHaveTextContent("Start Flash anyway");
+    expect(button).toHaveTextContent("Start Pooled anyway");
     fireEvent.click(button);
     expect(ctl.posts).toEqual([]);
     // An acknowledgement belongs to one guard text: a new reason needs a new tick.
@@ -240,7 +270,7 @@ describe("LocalEngineSection", () => {
     const ctl = stubEngine(fellBack());
     render(<LocalEngineSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
-    const button = screen.getByRole("button", { name: "Start Flash" });
+    const button = screen.getByRole("button", { name: "Start Pooled" });
     fireEvent.click(button);
     fireEvent.click(button);
     await waitFor(() => expect(ctl.posts).toHaveLength(1));
@@ -361,10 +391,10 @@ describe("LocalEngineSection", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/No local engine is up — flash-next did not report running/);
     expect(within(alert).queryByRole("button", { name: "Start Standard" })).toBeNull();
-    fireEvent.click(within(alert).getByRole("button", { name: "Start Flash" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Start Pooled" }));
     const confirm = screen.getByRole("region", { name: "Confirm engine switch" });
-    expect(within(confirm).getByText("Start Flash?")).toBeInTheDocument();
-    fireEvent.click(within(confirm).getByRole("button", { name: "Start Flash" }));
+    expect(within(confirm).getByText("Start Pooled?")).toBeInTheDocument();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Start Pooled" }));
     await waitFor(() => expect(ctl.posts).toEqual([{ engine: "flash-next", force: false }]));
   });
 
@@ -406,7 +436,7 @@ describe("LocalEngineSection", () => {
       );
     render(<LocalEngineSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start Flash" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start Pooled" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/one-shot \(update\) is running/);
   });
 
@@ -426,8 +456,8 @@ describe("LocalEngineSection", () => {
         smoke: [{ probe: "text", ok: true, detail: "ok" }],
       }),
     });
-    fireEvent.click(screen.getByRole("button", { name: "Start Flash" }));
-    expect(await screen.findByText(/Flash is serving/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start Pooled" }));
+    expect(await screen.findByText(/Pooled is serving/)).toBeInTheDocument();
     expect(screen.getByText(/smoke test passed/)).toBeInTheDocument();
   });
 
@@ -439,9 +469,9 @@ describe("LocalEngineSection", () => {
         <LocalEngineSection />
       </StrictMode>,
     );
-    expect(await screen.findByText("Start Flash?")).toBeInTheDocument();
+    expect(await screen.findByText("Start Pooled?")).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 10));
-    expect(screen.getByText("Start Flash?")).toBeInTheDocument();
+    expect(screen.getByText("Start Pooled?")).toBeInTheDocument();
     // Leaving the page drops it.
     unmount();
     await waitFor(() => expect(armedNow()).toBeNull());
@@ -467,7 +497,7 @@ describe("engineGlance", () => {
         null,
         none,
       ),
-    ).toEqual({ word: "Flash", tone: "" });
+    ).toEqual({ word: "Pooled", tone: "" });
   });
 
   it("flags a switch, a fallback, a failure and no engine", () => {

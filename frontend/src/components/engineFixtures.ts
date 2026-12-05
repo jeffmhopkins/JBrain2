@@ -1,6 +1,6 @@
 // Shared EngineState fixtures for the engine-switch tests (card, banner, store).
 
-import type { EngineState, EngineSwitchStatus } from "../api/client";
+import type { EngineState, EngineSwitchStatus, FlashModel } from "../api/client";
 
 export function engineState(over: Partial<EngineState> = {}): EngineState {
   return {
@@ -52,3 +52,15 @@ export function switchStatus(over: Partial<EngineSwitchStatus> = {}): EngineSwit
     ...over,
   };
 }
+
+/** The Q8-engram Qwen4 build: the same short label as the plain Q4, told apart by its quant. */
+export const Q8E: FlashModel = {
+  id: "qwen4-35b-a3b-q8e",
+  label: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Pooled engine)",
+  quant: "UD-Q4_K_XL + Q8 engram",
+  installed: true,
+  pool_cells: 2097152,
+  pool_choices: [1048576, 2097152],
+  load_gb: 60,
+  supports_vision: true,
+};

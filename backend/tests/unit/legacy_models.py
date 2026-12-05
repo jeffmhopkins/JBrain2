@@ -1,6 +1,6 @@
 """Standard-engine models retired from the catalog on 2026-12-05, kept as test fixtures.
 
-The owner cut the live catalog to the Flash engine's models and the two small Qwen3.5s, but
+The owner cut the live catalog to the Pooled engine's models and the two small Qwen3.5s, but
 the standard-engine machinery (residency, the footprint model, the prompt cache, llama-swap
 rendering) still serves those, and its tests were written against these entries' MEASURED
 numbers. Keeping the entries here, verbatim, keeps that coverage honest instead of

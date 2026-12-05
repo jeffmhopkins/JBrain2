@@ -215,8 +215,8 @@ local_engine_start() {
   _le_why=''
   LOCAL_ENGINE_STARTED=''
   if [ "$_le_engine" = flash-next ] && [ "$_le_fn" != 1 ]; then
-    _le_why='Flash is selected but not installed or has no image'
-    local_engine_say "Flash is the selected engine but is not installed or has no image — starting the standard engine instead (install it from Settings -> On-box models, then Ops -> Update)"
+    _le_why='Pooled is selected but not installed or has no image'
+    local_engine_say "Pooled is the selected engine but is not installed or has no image — starting the standard engine instead (install it from Settings -> On-box models, then Ops -> Update)"
     _le_engine=standard
   fi
   if [ "$_le_engine" = flash-next ]; then
@@ -226,19 +226,19 @@ local_engine_start() {
     if docker compose --profile flash-next up -d --no-build flash-next; then
       LOCAL_ENGINE_STARTED=flash-next
       local_engine_set_effective flash-next
-      local_engine_say "Flash engine started; the standard gateway is created and stopped"
+      local_engine_say "Pooled engine started; the standard gateway is created and stopped"
       return 0
     fi
-    local_engine_say "WARNING: the Flash engine did not start — falling back to the standard engine"
-    _le_why='the Flash engine did not start on the last update'
+    local_engine_say "WARNING: the Pooled engine did not start — falling back to the standard engine"
+    _le_why='the Pooled engine did not start on the last update'
   fi
   if [ "${1:-standard}" = flash-next ]; then
-    local_engine_say "FALLBACK: Flash stays SELECTED (the next update retries it) but the standard engine serves — the api routes to standard until then"
+    local_engine_say "FALLBACK: Pooled stays SELECTED (the next update retries it) but the standard engine serves — the api routes to standard until then"
   fi
   local_engine_release flash-next
   if [ "$_le_fn" = 1 ]; then
     docker compose --profile flash-next up --no-start --no-build flash-next >/dev/null 2>&1 \
-      || local_engine_say "WARNING: could not create the Flash container (stopped)"
+      || local_engine_say "WARNING: could not create the Pooled container (stopped)"
   fi
   LOCAL_ENGINE_STARTED=standard
   _le_rc=0
@@ -345,7 +345,7 @@ local_engine_select() {
       ;;
   esac
   if [ "$ENGINE" = flash-next ] && [ -z "$FLASH_NEXT_READY" ]; then
-    local_engine_say "Flash is the selected engine but is not installed or has no image — falling back to the standard engine for this update"
+    local_engine_say "Pooled is the selected engine but is not installed or has no image — falling back to the standard engine for this update"
     ENGINE=standard
   fi
   local_engine_say "local engine: $ENGINE (selected: $SELECTED_ENGINE)"

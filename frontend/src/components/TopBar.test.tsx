@@ -69,7 +69,7 @@ describe("the engine banner under the top bar", () => {
     );
     const bar = container.querySelector(".top-bar");
     expect(bar?.nextElementSibling?.classList.contains("engine-banners")).toBe(true);
-    expect(screen.getByText("Switching to Flash")).toBeInTheDocument();
+    expect(screen.getByText("Switching to Pooled")).toBeInTheDocument();
     resetEngineStore();
   });
 });

@@ -314,7 +314,7 @@ describe("JcodeScreen engine banner", () => {
     act(() =>
       setEngineState(engineState({ switching: true, switch: switchStatus({ stage: "starting" }) })),
     );
-    expect(screen.getByText("Switching to Flash")).toBeInTheDocument();
+    expect(screen.getByText("Switching to Pooled")).toBeInTheDocument();
     const bar = container.querySelector(".jcode-bar");
     expect(bar?.nextElementSibling?.classList.contains("engine-banners")).toBe(true);
     resetEngineStore();
