@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-05
+> **Status:** Living · **Last verified:** 2026-12-05 — retired models' files pruned whole; prefixes carry an `.about` description
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
@@ -261,7 +261,18 @@ Both kinds share the **disk budget** (default 40 GiB, Ops → *Prompt cache disk
 so one engine's parked prefixes never evict the other's (owner, 2026-10-05; `store.by_engine`
 in the state read). Within an engine every conversation file is evicted before any role
 prefix, oldest first. A Flash-Next 29k-token prefix
-is ~0.55 GiB; a conversation file grows with its length from there.
+is ~0.55 GiB; a conversation file grows with its length from there. A **retired** model's
+folder (in `RETIRED_IDS` and gone from the catalog) has every file deleted at the next prune, budget
+or not: nothing can load that model, and as the standard engine's its files sat under an
+allowance nothing would push past (owner, 2026-12-05: 61.6 GB read against 40). The prune also
+runs when a prime finds its prefix already on disk, not only after a write, so a box that saves
+nothing new still trims.
+
+Each role prefix carries a small **`.about`** file beside it (model, role, slot, effort, tool
+count, and the first 600 characters of its system prompt), written on save and backfilled the
+next time an older file's prefix is primed. It is description only: nothing restores from it.
+It is billed to its slot file and goes with it. The composer's Context sheet (Disk cache tab,
+`GET /sessions/{id}/context`) lists every file with it and each engine's share of the budget.
 
 One consequence worth knowing before you touch Settings: raising a hybrid's slot count to 2
 strips `--spec-type`, which withholds `--slot-save-path`, which turns the disk layer off for

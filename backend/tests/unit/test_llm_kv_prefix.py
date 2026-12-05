@@ -159,8 +159,11 @@ def _seed_prime(store: KvPrefixStore, system: str, tokens: int = PRIME) -> None:
 
 
 def _slot_files(root: Path) -> list[str]:
+    """The slot state on disk: a prefix's description (`.about`) is not state, only a label."""
     folder = _id_dir(root)
-    return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
+    if not folder.exists():
+        return []
+    return sorted(p.name for p in folder.iterdir() if not p.name.endswith(".about"))
 
 
 def _plant_file(root: Path, store: KvPrefixStore, system: str) -> Path:
@@ -1217,13 +1220,116 @@ async def test_disk_listing_names_each_file_by_its_chat_key_or_its_role(root: Pa
     with open(str(conv) + kv_conversation.META_EXT, "w", encoding="utf-8") as fh:  # noqa: ASYNC230
         fh.write(meta.to_json())
 
+    with open(str(prefix) + ".about", "w", encoding="utf-8") as fh:  # noqa: ASYNC230
+        fh.write(json.dumps({"slot": 2, "tools": 9, "system_head": "You run plans."}))
+
     listing = await store.disk_listing()
     files = {f["kind"]: f for f in listing["files"]}  # type: ignore[union-attr]
     assert files["prefix"]["role"] == "scheduled"
+    assert files["prefix"]["slot"] == 2 and files["prefix"]["tools"] == 9
+    assert files["prefix"]["system_head"] == "You run plans."
+    assert files["prefix"]["retired"] is False
+    assert listing["conversations_enabled"] is False, "the store default: conversations off"
+    assert sum(listing["by_engine"].values()) == listing["total_bytes"]  # type: ignore[union-attr]
     assert files["prefix"]["tokens"] == 31_000
     assert files["conversation"]["key"] == kv_conversation.key_hash("sess-1")
     assert files["conversation"]["tokens"] == 152_000
     assert files["conversation"]["saved_at"] == 1000.0
     assert "path" not in files["conversation"], "the listing never carries a filesystem path"
     assert listing["budget_bytes"] == kv_prefix.MAX_STORE_BYTES
-    assert listing["total_bytes"] == 64 + 128 + len(meta.to_json())
+    assert listing["total_bytes"] == 64 + 128 + len(meta.to_json()) + len(
+        json.dumps({"slot": 2, "tools": 9, "system_head": "You run plans."})
+    )
+
+
+async def test_a_saved_prefix_says_what_it_holds_and_an_older_file_learns_it_on_reuse(
+    root: Path,
+) -> None:
+    # The fingerprint is a one-way hash: without the description every prefix on the owner's
+    # Disk cache tab read "Prompt prefix" after a restart.
+    store, gw = _store(root, writing=True)
+    gw.slot_state = [slot(id=1, n_prompt_tokens=PRIME, is_processing=False)]
+    assert await store.save_after_prime(SERVED, "You are jerv. " * 100, TOOLS, PRIME) is True
+    [about_file] = [p for p in _id_dir(root).iterdir() if p.name.endswith(".about")]
+    about = json.loads(about_file.read_text())
+    assert about["model"] == SERVED and about["tools"] == 1
+    assert about["system_head"].startswith("You are jerv.")
+    assert len(about["system_head"]) == kv_prefix.ABOUT_SYSTEM_CHARS
+    assert about["system_chars"] == len("You are jerv. " * 100)
+
+    # A file saved before descriptions existed: the next prime of its prefix backfills one.
+    about_file.unlink()
+    assert await store.save_after_prime(SERVED, "You are jerv. " * 100, TOOLS, PRIME) is True
+    assert about_file.exists()
+
+
+async def test_a_retired_models_files_go_whatever_the_budget(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Nothing can load a retired model, so its files never restore; as the standard engine's
+    # they sat under an allowance nothing would push past (a 61.6 GB cache on a 40 GB budget).
+    monkeypatch.setattr(local_catalog, "retired_ids", lambda: ("gone-model",))
+    store, _gw = _store(root)
+    dead = root / llama_swap_config.KVSLOT_DIR / "gone-model"
+    dead.mkdir()
+    (dead / "abc.kvslot").write_bytes(b"\0" * 64)
+    (dead / "abc.kvslot.ckpt").write_bytes(b"\0" * 8)
+    (dead / "abc.kvslot.about").write_text("{}")
+    live = _plant_file(root, store, "persona")
+    gone = store._prune_to_budget(keep_path="")
+    assert [os.path.basename(p) for p, _ in gone] == ["abc.kvslot"]
+    assert list(dead.iterdir()) == [], "the slot file goes with its sidecar and description"
+    assert live.exists(), "a live model's file is under budget and stays"
+
+
+async def test_an_already_saved_prefix_still_prunes(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A box whose prefixes are all on disk writes nothing, and prunes ran only after a write.
+    monkeypatch.setattr(local_catalog, "retired_ids", lambda: ("gone-model",))
+    store, gw = _store(root, writing=True)
+    gw.slot_state = [slot(id=1, n_prompt_tokens=PRIME, is_processing=False)]
+    assert await store.save_after_prime(SERVED, "persona", TOOLS, PRIME) is True
+    dead = root / llama_swap_config.KVSLOT_DIR / "gone-model"
+    dead.mkdir()
+    (dead / "abc.kvslot").write_bytes(b"\0" * 64)
+    saves = len(gw.saved)
+    assert await store.save_after_prime(SERVED, "persona", TOOLS, PRIME) is True
+    assert len(gw.saved) == saves, "the file was there: no second write"
+    assert not (dead / "abc.kvslot").exists()
+
+
+def test_a_retired_id_back_in_the_catalog_keeps_its_files(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only a model nothing can load loses its files; one put back in the catalog is live.
+    monkeypatch.setattr(local_catalog, "retired_ids", lambda: (MODEL_ID,))
+    store, _gw = _store(root)
+    live = _plant_file(root, store, "persona")
+    assert store._prune_to_budget(keep_path="") == []
+    assert live.exists()
+
+
+def test_the_prune_sweeps_orphaned_descriptions_and_torn_writes(root: Path) -> None:
+    store, _gw = _store(root)
+    folder = _id_dir(root)
+    (folder / "abc.kvslot.about").write_text("{}")  # its slot file is gone
+    (folder / "def.kvslot.about.123.tmp").write_text("{")  # a write a crash cut short
+    kept = _plant_file(root, store, "persona")
+    Path(str(kept) + ".about").write_text("{}")
+    store._prune_to_budget(keep_path="")
+    assert sorted(p.name for p in folder.iterdir()) == sorted([kept.name, kept.name + ".about"])
+
+
+def test_a_description_of_a_file_that_is_gone_is_never_written(tmp_path: Path) -> None:
+    _kv_prefix_mod._write_about(str(tmp_path / "gone.kvslot"), {"role": "x"}, False)
+    assert list(tmp_path.iterdir()) == []
+
+
+async def test_an_already_saved_prefix_does_not_wait_behind_a_save(root: Path) -> None:
+    # A held save lock is a multi-GiB write in progress: the keeper's re-prime must not stall.
+    store, gw = _store(root, writing=True)
+    gw.slot_state = [slot(id=1, n_prompt_tokens=PRIME, is_processing=False)]
+    assert await store.save_after_prime(SERVED, "persona", TOOLS, PRIME) is True
+    async with store._save_lock:
+        assert await store.save_after_prime(SERVED, "persona", TOOLS, PRIME) is True

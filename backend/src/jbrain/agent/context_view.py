@@ -18,7 +18,8 @@ from pydantic import BaseModel
 
 from jbrain.agent.session import AgentSessionInfo
 from jbrain.agent.slot_usage import holder_of
-from jbrain.llm import kv_conversation
+from jbrain.llm import engine as engines
+from jbrain.llm import kv_conversation, local_catalog
 from jbrain.llm.kv_prefix import KvPrefixStore
 from jbrain.llm.slot_roles import KvPool
 
@@ -66,6 +67,7 @@ class DiskConversationOut(BaseModel):
     bytes: int
     saved_at: float | None = None
     mine: bool = False
+    engine: str | None = None
 
 
 class DiskPrefixOut(BaseModel):
@@ -74,11 +76,33 @@ class DiskPrefixOut(BaseModel):
     tokens: int | None = None
     bytes: int
     last_used: float
+    # What the expanded row shows. The about fields are None for a file saved before the box
+    # wrote descriptions, until its prefix is primed again.
+    model: str
+    engine: str
+    retired: bool = False
+    checkpoints: bool = False
+    slot: int | None = None
+    reasoning_effort: str | None = None
+    tools: int | None = None
+    system_chars: int | None = None
+    system_head: str | None = None
+
+
+class DiskEngineOut(BaseModel):
+    # The budget holds per engine, so each gets its own bar; `current` is the one this chat
+    # runs on, whose share is the headline.
+    engine: str
+    bytes: int
+    budget_bytes: int
+    current: bool = False
 
 
 class ContextDiskOut(BaseModel):
     total_bytes: int
     budget_bytes: int
+    engines: list[DiskEngineOut] = []
+    conversations_enabled: bool = True
     conversations: list[DiskConversationOut]
     prefixes: list[DiskPrefixOut]
 
@@ -143,6 +167,7 @@ def disk_view(
     listing: Mapping[str, Any],
     sessions: Sequence[AgentSessionInfo],
     pool: KvPool | None,
+    engine: str | None = None,
 ) -> ContextDiskOut:
     by_key = {kv_conversation.key_hash(s.id): s for s in sessions}
     mine_key = kv_conversation.key_hash(session_id)
@@ -169,11 +194,13 @@ def disk_view(
                     bytes=size,
                     saved_at=saved_at if isinstance(saved_at, (int, float)) else f.get("mtime"),
                     mine=key == mine_key,
+                    engine=_engine_label(f.get("engine")) if f.get("engine") else None,
                 )
             )
         else:
             role = f.get("role") if isinstance(f.get("role"), str) else None
-            label = labels.get(role, role) if role is not None else None
+            label = labels.get(role, role.replace("_", " ").capitalize()) if role else None
+            retired = bool(f.get("retired"))
             prefixes.append(
                 DiskPrefixOut(
                     label=f"{label} prefix" if label else "Prompt prefix",
@@ -181,14 +208,56 @@ def disk_view(
                     tokens=tokens,
                     bytes=size,
                     last_used=float(f.get("mtime") or time.time()),
+                    model=_model_label(str(f.get("model") or "")),
+                    engine=_engine_label(f.get("engine")),
+                    retired=retired,
+                    checkpoints=bool(f.get("checkpoints")),
+                    slot=_int_or_none(f.get("slot")),
+                    reasoning_effort=_str_or_none(f.get("reasoning_effort")),
+                    tools=_int_or_none(f.get("tools")),
+                    system_chars=_int_or_none(f.get("system_chars")),
+                    system_head=_str_or_none(f.get("system_head")),
                 )
             )
     # Newest first: the file the box would keep longest is the one most recently used.
     conversations.sort(key=lambda c: c.saved_at or 0, reverse=True)
     prefixes.sort(key=lambda p: p.last_used, reverse=True)
+    budget = int(listing.get("budget_bytes") or 0)
+    by_engine = listing.get("by_engine") or {}
+    current = _engine_label(engine) if engine else None
+    engine_rows = [
+        DiskEngineOut(
+            engine=_engine_label(name),
+            bytes=int(b),
+            budget_bytes=budget,
+            current=_engine_label(name) == current,
+        )
+        for name, b in by_engine.items()
+    ]
+    engine_rows.sort(key=lambda e: (not e.current, -e.bytes))
     return ContextDiskOut(
         total_bytes=int(listing.get("total_bytes") or 0),
-        budget_bytes=int(listing.get("budget_bytes") or 0),
+        budget_bytes=budget,
+        engines=engine_rows,
+        conversations_enabled=bool(listing.get("conversations_enabled", True)),
         conversations=conversations,
         prefixes=prefixes,
     )
+
+
+def _model_label(model_id: str) -> str:
+    """A model folder's catalog label; a folder the catalog no longer lists keeps its id."""
+    entry = local_catalog.get(model_id)
+    return entry.label if entry is not None else model_id
+
+
+def _engine_label(engine: object) -> str:
+    return engines.LABEL.get(engines.parse(engine), str(engine))
+
+
+def _int_or_none(v: object) -> int | None:
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _str_or_none(v: object) -> str | None:
+    return v if isinstance(v, str) else None
