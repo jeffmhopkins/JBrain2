@@ -15,9 +15,10 @@ import {
 } from "react";
 import { attachmentKind } from "../agent/attachmentKind";
 import type { AppointmentRef } from "../agent/types";
-import type { ContextUsage, SlotFill } from "../agent/useFullBrain";
+import type { ContextUsage } from "../agent/useFullBrain";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
 import type { SendInput } from "../notes/useNotes";
+import { ContextSheet } from "./ContextSheet";
 import {
   BotIcon,
   ClipIcon,
@@ -87,6 +88,9 @@ interface OmniboxProps {
   /** Live context-window fill for the open chat — rendered as a compact meter in the
    * composer foot. Null/absent hides it (capture modes, or before the first turn). */
   contextUsage?: ContextUsage | null;
+  /** The open chat, whose Context sheet a tap on the meter opens. Absent: the meter is a
+   * readout only. */
+  contextSessionId?: string | null;
   onOpenLauncher: () => void;
   /** Per-segment label overrides. The active research-mode tab reads "Teacher"
    * while a Teacher session is open, otherwise the mode's own label stands. */
@@ -144,6 +148,7 @@ export function Omnibox({
   busy = false,
   onStop,
   contextUsage,
+  contextSessionId,
   onOpenLauncher,
   labels,
   draft,
@@ -162,8 +167,11 @@ export function Omnibox({
   const [files, setFiles] = useState<File[]>([]);
   // Remember the chosen destination per mode so flipping modes keeps it.
   const [destinations, setDestinations] = useState<Partial<Record<Mode, string>>>({});
-  // The context meter, expanded to one row per engine slot the chat engaged (a tap toggles).
+  // The Context sheet, opened by a tap on the meter.
   const [slotsOpen, setSlotsOpen] = useState(false);
+  // Another chat (or none) closes the sheet, so it can't pop back open on its own later.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the id change is the trigger
+  useEffect(() => setSlotsOpen(false), [contextSessionId]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const touchStartY = useRef<number | null>(null);
@@ -482,13 +490,19 @@ export function Omnibox({
 
           {/* Vision off on a conversation mode just hides the paperclip — no stand-in
             line (capture modes always keep their attach). */}
-          {contextUsage && slotsOpen && <ContextSlots usage={contextUsage} />}
+          {contextUsage && slotsOpen && contextSessionId && (
+            <ContextSheet
+              sessionId={contextSessionId}
+              usage={contextUsage}
+              onClose={() => setSlotsOpen(false)}
+            />
+          )}
           <div className="composer-foot">
             {contextUsage && (
               <ContextMeter
                 usage={contextUsage}
                 open={slotsOpen}
-                onToggle={() => setSlotsOpen((v) => !v)}
+                onToggle={contextSessionId ? () => setSlotsOpen(true) : undefined}
               />
             )}
             {modelLabel && (
@@ -583,48 +597,15 @@ function fmtTokens(n: number): string {
   return `${k < 10 ? k.toFixed(1) : Math.round(k)}k`;
 }
 
-// The engine slots a chat can engage, in the order the expanded meter lists them, and
-// what the owner calls each. Both chat-pair members read as the chat: a turn lands in
-// either, and the server names the one it asked for.
-const SLOT_LABELS: ReadonlyArray<readonly [string, string]> = [
-  ["interactive", "Chat"],
-  ["interactive_alt", "Chat"],
-  ["scheduled", "Plan steps"],
-  ["research", "Research agents"],
-  ["browse", "Browser"],
-  ["workshop", "Workshop"],
-  ["jcode", "jcode"],
-];
-
 function fillLevel(frac: number): string {
   return frac >= 0.9 ? "high" : frac >= 0.7 ? "mid" : "";
-}
-
-/** Each slot the chat engaged as a labelled row, known slots first. A chat that has no
- * per-slot record yet (one from before slots were kept) still lists its headline fill as
- * the chat's, so the expanded view is never empty. */
-export function slotRows(usage: ContextUsage): Array<{ key: string; label: string } & SlotFill> {
-  const slots = usage.slots ?? {};
-  const known = new Map(SLOT_LABELS);
-  const rows = Object.entries(slots)
-    .filter(([, fill]) => fill.window > 0)
-    .map(([key, fill]) => ({ key, label: known.get(key) ?? key, ...fill }));
-  const rank = (key: string): number => {
-    const i = SLOT_LABELS.findIndex(([k]) => k === key);
-    return i < 0 ? SLOT_LABELS.length : i;
-  };
-  rows.sort((a, b) => rank(a.key) - rank(b.key) || a.key.localeCompare(b.key));
-  if (rows.length === 0 && usage.window > 0) {
-    rows.push({ key: "interactive", label: "Chat", used: usage.used, window: usage.window });
-  }
-  return rows;
 }
 
 // The live context-usage meter in the composer foot: a thin fill bar plus
 // "used / window" and a percentage, so the owner can see how full the model's
 // context is getting. It tints toward the warning hue as the window fills — calm
-// until it actually matters. Tapping it lists every engine slot the chat engaged
-// (its own, a plan step's, the research agents'), each against that slot's own cap.
+// until it actually matters. Tapping it opens the Context sheet: every slot of the shared
+// KV pool with which hold this chat, and the prompt caches saved on the SSD.
 function ContextMeter({
   usage,
   open,
@@ -632,7 +613,8 @@ function ContextMeter({
 }: {
   usage: ContextUsage;
   open: boolean;
-  onToggle: () => void;
+  /** Absent with no chat to read: the meter is a plain readout, not a sheet opener. */
+  onToggle?: (() => void) | undefined;
 }): ReactNode {
   const frac = usage.window > 0 ? Math.min(usage.used / usage.window, 1) : 0;
   const pct = Math.round(frac * 100);
@@ -646,9 +628,9 @@ function ContextMeter({
     <button
       type="button"
       className={`ctx-meter${level ? ` ctx-${level}` : ""}`}
-      aria-expanded={open}
-      aria-controls="ctx-slots"
-      aria-label={`Context used: ${usage.used} of ${usage.window} tokens (${pct}%) — ${usage.base} carried, ${transient} this turn. Tap to ${open ? "hide" : "show"} every slot this chat uses`}
+      aria-haspopup={onToggle ? "dialog" : undefined}
+      aria-expanded={onToggle ? open : undefined}
+      aria-label={`Context used: ${usage.used} of ${usage.window} tokens (${pct}%) — ${usage.base} carried, ${transient} this turn.${onToggle ? " Opens the context sheet" : ""}`}
       title={`${usage.base.toLocaleString()} carried + ${transient.toLocaleString()} this turn / ${usage.window.toLocaleString()} tokens`}
       onClick={onToggle}
     >
@@ -662,28 +644,5 @@ function ContextMeter({
         {fmtTokens(usage.used)}/{fmtTokens(usage.window)} · {pct}%
       </span>
     </button>
-  );
-}
-
-function ContextSlots({ usage }: { usage: ContextUsage }): ReactNode {
-  return (
-    <ul id="ctx-slots" className="ctx-slots" aria-label="Context by slot">
-      {slotRows(usage).map((row) => {
-        const frac = Math.min(row.used / row.window, 1);
-        const pct = Math.round(frac * 100);
-        const level = fillLevel(frac);
-        return (
-          <li key={row.key} className={`ctx-slot${level ? ` ctx-${level}` : ""}`}>
-            <span className="ctx-slot-label">{row.label}</span>
-            <span className="ctx-bar" aria-hidden="true">
-              <span className="ctx-fill ctx-fill-base" style={{ width: `${pct}%` }} />
-            </span>
-            <span className="ctx-text">
-              {fmtTokens(row.used)}/{fmtTokens(row.window)} · {pct}%
-            </span>
-          </li>
-        );
-      })}
-    </ul>
   );
 }

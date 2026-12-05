@@ -7,6 +7,7 @@ runs as the full-scope owner — the narrowing applies to a session's tool reads
 not to the session list.
 """
 
+import contextlib
 import uuid
 from datetime import datetime
 from typing import Any, cast
@@ -15,12 +16,15 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from jbrain.agent import chat_shares
+from jbrain.agent import chat_shares, context_view
 from jbrain.agent.agents import DEFAULT_AGENT, OWNER_AGENTS, is_owner_agent
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, EngineSessionRescope
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
+from jbrain.llm import engine as engines
+from jbrain.llm import kv_prefix, local_catalog, slot_roles
+from jbrain.llm.router import TASK_DEFAULTS, spec_on_engine
 
 log = structlog.get_logger()
 
@@ -382,3 +386,64 @@ async def revoke_chat_share(request: Request, principal: PrincipalDep, share_id:
         request.app.state.session_maker, ctx_for(principal), share_id
     ):
         raise HTTPException(status_code=404, detail="no such share link")
+
+
+@router.get("/{session_id}/context")
+async def session_context(
+    request: Request, principal: PrincipalDep, session_id: str, disk: bool = True
+) -> context_view.ContextViewOut:
+    """The composer's Context sheet: the model this chat runs on, every slot of its shared KV
+    pool with live fill and which hold this chat, and every prompt cache saved on the SSD.
+    Each part is read best-effort and left null when its source is down. `disk=false` skips
+    the SSD walk and the chat-title lookup: the sheet polls every few seconds and only its
+    Disk tab shows them."""
+    ctx = ctx_for(principal)
+    repo = get_agent_sessions(request)
+    try:
+        found = await repo.get(ctx, session_id)
+    except ValueError:  # not a uuid: no chat by that id either
+        found = None
+    if found is None:
+        raise HTTPException(status_code=404, detail="no such session")
+    state = request.app.state
+    store = kv_prefix.process_store()
+    out = context_view.ContextViewOut()
+    pool: slot_roles.KvPool | None = None
+    try:
+        settings_store = state.settings_store
+        overrides = await settings_store.llm_task_overrides(ctx)
+        spec = (overrides.get("agent.turn") or {}).get("spec") or TASK_DEFAULTS["agent.turn"]
+        engine = await settings_store.llm_local_engine_effective(ctx)
+        spec = spec_on_engine(spec, engine, TASK_DEFAULTS["agent.turn"])
+        provider, _, model = spec.partition(":")
+        effort: str | None = None
+        with contextlib.suppress(Exception):
+            effort = await state.llm_router.effective_reasoning_effort("agent.turn")
+        if provider == local_catalog.LOCAL_PROVIDER:
+            served = local_catalog.remap_for_engine(model, engine) or model
+            model_id = local_catalog.id_for_served(served)
+            entry = local_catalog.get(model_id) if model_id is not None else None
+            out.model = context_view.ContextModelOut(
+                label=entry.label if entry is not None else served,
+                engine=engines.LABEL.get(engine),
+                reasoning_effort=effort,
+            )
+            pool = local_catalog.pool_of(served)
+            if pool is not None:
+                windows = await settings_store.llm_local_context_windows(ctx)
+                pool = pool.resized(windows.get(model_id)) if model_id is not None else pool
+                gateway = getattr(state, "local_gateway", None)
+                out.pool = await context_view.pool_view(
+                    session_id, served, pool, None if gateway is None else gateway.slots, store
+                )
+        else:
+            out.model = context_view.ContextModelOut(label=model, reasoning_effort=effort)
+    except Exception:  # noqa: BLE001 — a routing or settings hiccup blanks the live part only
+        log.warning("sessions.context_live_unread", exc_info=True)
+    if disk and store is not None:
+        try:
+            listing = await store.disk_listing()
+            out.disk = context_view.disk_view(session_id, listing, await repo.list(ctx), pool)
+        except Exception:  # noqa: BLE001 — an unreadable store blanks the Disk tab only
+            log.warning("sessions.context_disk_unread", exc_info=True)
+    return out

@@ -578,6 +578,7 @@ export function HomeScreen({
         // ...and the meter only once there is a window to fill: on Entry a note whose
         // thread has not opened would otherwise read "0/262k · 0%" about nothing.
         contextUsage={conversational && fb.active ? fb.usage : null}
+        contextSessionId={conversational ? (fb.active?.id ?? null) : null}
         onOpenLauncher={onOpenLauncher}
         labels={segLabels}
         // A horizontal swipe across the omnibox, in EVERY conversation mode. The two
