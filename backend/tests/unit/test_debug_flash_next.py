@@ -1307,9 +1307,25 @@ def test_slot_probe_reports_whether_the_save_wrote_its_checkpoint_sidecar(
     patched = _Upstream(sidecar_to=sidecar)
     monkeypatch.setattr(debug, "_UPSTREAM_TRANSPORT", httpx.MockTransport(patched))
     assert _probe(client, key).json()["sidecar"] is True
-    # A stock build writes none; the previous run's sidecar must not vouch for it.
+    # Each run deletes its file and sidecar afterwards: a request that landed in a probe slot
+    # mid-run would otherwise sit on disk.
+    assert not sidecar.exists()
+    # A stock build writes none; a stale sidecar left beside it must not vouch for it.
+    sidecar.write_bytes(b"JBCK")
     monkeypatch.setattr(debug, "_UPSTREAM_TRANSPORT", httpx.MockTransport(_Upstream()))
     assert _probe(client, key).json()["sidecar"] is False
+
+
+async def test_a_second_slot_probe_while_one_runs_is_refused(
+    box: tuple[TestClient, str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, key, _ = box
+    upstream = _Upstream()
+    monkeypatch.setattr(debug, "_UPSTREAM_TRANSPORT", httpx.MockTransport(upstream))
+    async with slot_probe.PROBE_LOCK:
+        resp = _probe(client, key)
+    assert resp.status_code == 409 and "already running" in resp.json()["detail"]
+    assert upstream.calls == []
 
 
 def test_slot_probe_names_any_slot_pair_on_a_pool(

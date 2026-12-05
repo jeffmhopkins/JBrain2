@@ -85,12 +85,12 @@ request landing in a probe slot mid-run fails it for reasons that say nothing ab
 so the gate stays `awaiting_probe` and the keeper tries again 30 minutes later, three times per
 build per api start; after that the hand-run probe decides. It also waits for the catalog's
 own slot layout (an older server's "last two" would be a chat slot), holds the run's cells
-through the pool guard (`gate_auto_probe_no_room` when they do not fit), gives up after 7
-minutes, and records nothing if the server changed under it. Hand-run and automatic probes
+through the pool guard on both probe slots (`gate_auto_probe_no_room` when they do not fit), gives up after 7
+minutes, and records nothing if the server changed under it or a hand-run verdict landed meanwhile. Hand-run and automatic probes
 never overlap (a second hand-run answers 409), and every run deletes `debug-slot-probe.bin` and
 its sidecar afterwards: a request that landed in a probe slot mid-run would otherwise sit on
 disk outside Postgres. The counters say which:
-`gate_auto_probe_passed`, `gate_auto_probe_failed`, `gate_auto_probe_error`.
+`gate_auto_probe_passed`, `gate_auto_probe_failed`, `gate_auto_probe_error`, `gate_auto_probe_no_room` (counted only) and `gate_auto_probe_unrecorded`.
 The api writes that file, so each `.kvslots/<model>` folder must be the api's: the root
 model sync re-owns the folders it creates (`deploy/local-models-sync.sh` `own_kvslots`, on every
 sync), because a root-owned folder made a passing probe record nothing and left the gate shut.

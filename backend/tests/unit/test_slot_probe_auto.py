@@ -14,6 +14,7 @@ import pytest
 from jbrain import box_events
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix, llama_swap_config, slot_probe
+from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.kv_prefix import KvPrefixStore
 from jbrain.llm.local_gateway import LocalGatewayError
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
@@ -112,9 +113,21 @@ class Clock:
         return self.now
 
 
-def _probe(root: Path) -> tuple[slot_probe.AutoGateProbe, KvPrefixStore, FakeServer, Clock]:
+async def _never_erase(_served: str, _slot: int) -> bool:
+    return False
+
+
+def _probe(
+    root: Path, *, guard: bool = False
+) -> tuple[slot_probe.AutoGateProbe, KvPrefixStore, FakeServer, Clock]:
     server = FakeServer(root / llama_swap_config.KVSLOT_DIR / FLASH)
-    store = KvPrefixStore(server, str(root), engine=engines.FLASH_NEXT)  # type: ignore[arg-type]
+    pool_guard = KvPoolGuard(server.slots, _never_erase) if guard else None
+    store = KvPrefixStore(
+        server,  # type: ignore[arg-type]
+        str(root),
+        engine=engines.FLASH_NEXT,
+        pool_guard=pool_guard,
+    )
     clock = Clock()
     auto = slot_probe.AutoGateProbe(
         gateway=server,  # type: ignore[arg-type]
@@ -252,6 +265,7 @@ async def test_a_pool_too_full_for_the_probe_waits(root: Path) -> None:
     assert await auto.maybe_run(FLASH) is None
     assert server.calls == []
     assert store._counters.get("gate_auto_probe_no_room") == 1
+    assert not any(e["outcome"] == "gate_auto_probe_no_room" for e in store._events)
 
 
 async def test_a_hand_run_probe_in_flight_is_never_interleaved(root: Path) -> None:
@@ -289,3 +303,72 @@ async def test_a_server_that_changed_mid_run_gets_no_pass(root: Path) -> None:
     assert await auto.maybe_run(FLASH) is None
     assert _gate_file(root) is None
     assert store._counters.get("gate_auto_probe_error") == 1
+
+
+async def test_both_probe_slots_are_held_by_the_guard_and_released_however_it_ends(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    auto, store, server, clock = _probe(root, guard=True)
+    guard = store._pool_guard
+    assert guard is not None
+    seen: list[tuple[int, int]] = []
+    real_read = server.probe_completion
+
+    async def watching(served: str, body: dict[str, Any], t: float) -> dict[str, Any]:
+        seen.append((guard._pending_on(FLASH, 7), guard._pending_on(FLASH, 8)))
+        return await real_read(served, body, t)
+
+    server.probe_completion = watching  # type: ignore[method-assign]
+    server.drift = 0.3
+    assert await auto.maybe_run(FLASH) == "failed"
+    assert seen and all(held == (29_000, 29_000) for held in seen)
+    assert (guard._pending_on(FLASH, 7), guard._pending_on(FLASH, 8)) == (0, 0)
+    # A run cut off by its budget releases them too.
+    monkeypatch.setattr(slot_probe, "AUTO_TOTAL_TIMEOUT_S", 0.01)
+
+    async def _slow(*_a: object, **_kw: object) -> dict[str, Any]:
+        await asyncio.sleep(1)
+        return {}
+
+    server.probe_completion = _slow  # type: ignore[method-assign]
+    clock.now += slot_probe.AUTO_RETRY_S
+    assert await auto.maybe_run(FLASH) is None
+    assert (guard._pending_on(FLASH, 7), guard._pending_on(FLASH, 8)) == (0, 0)
+
+
+async def test_a_hand_run_that_starts_while_the_auto_probe_prepares_wins(root: Path) -> None:
+    auto, store, server, _ = _probe(root)
+    real_reserve = store.reserve_cells
+    held: list[object] = []
+
+    async def reserve_then_hand_run(served: str, slot: int, need: int) -> Any:
+        got = await real_reserve(served, slot, need)
+        if not held:
+            await slot_probe.PROBE_LOCK.acquire()  # the operator's probe starts here
+            held.append(True)
+        return got
+
+    store.reserve_cells = reserve_then_hand_run  # type: ignore[method-assign]
+    try:
+        assert await auto.maybe_run(FLASH) is None
+    finally:
+        slot_probe.PROBE_LOCK.release()
+    assert server.calls == []
+    assert store._counters.get("gate_auto_probe_no_room") is None
+
+
+async def test_a_verdict_written_during_the_run_is_never_overwritten(root: Path) -> None:
+    auto, _store, server, _ = _probe(root)
+    real_restore = server.restore_slot
+
+    async def hand_verdict(served: str, slot: int, filename: str) -> dict[str, object]:
+        kv_prefix.write_gate_verdict(
+            str(root / llama_swap_config.KVSLOT_DIR / FLASH),
+            {"fingerprint": kv_prefix.gate_fingerprint(LINE, BUILD), "verdict": "failed"},
+        )
+        return await real_restore(served, slot, filename)
+
+    server.restore_slot = hand_verdict  # type: ignore[method-assign]
+    assert await auto.maybe_run(FLASH) is None
+    recorded = _gate_file(root)
+    assert recorded is not None and recorded["verdict"] == "failed"

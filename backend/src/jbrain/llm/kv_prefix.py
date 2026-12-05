@@ -676,6 +676,10 @@ class KvPrefixStore:
         """Record an automatic restore-gate probe's outcome (`slot_probe.AutoGateProbe`)."""
         await self._note(outcome, served_model, probe=fields)
 
+    def count_gate_probe(self, served_model: str, outcome: str) -> None:
+        """Count a probe outcome too frequent for the ring and the log."""
+        self._count(outcome)
+
     def gate_states(self) -> dict[str, RestoreGate]:
         """The last gate state computed per model, without any I/O — for the settings read."""
         return {served: entry[2] for served, entry in sorted(self._gate_cache.items())}

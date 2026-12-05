@@ -287,10 +287,9 @@ async def run(
     tolerance: float,
 ) -> ProbeRun:
     """The probe itself. Overwrites both slots' caches."""
-    if sidecar is not None:
-        # A previous run's sidecar would otherwise vouch for a build that writes none.
-        with contextlib.suppress(OSError):
-            await asyncio.to_thread(sidecar.unlink, missing_ok=True)
+    # A previous run's sidecar would otherwise vouch for a build that writes none, and a save
+    # that finished after a cancelled run's cleanup left its file behind.
+    await asyncio.to_thread(remove_probe_file, sidecar)
     await action(slot_a, "erase", {})
     await action(slot_b, "erase", {})
     cold = await read(slot_a)
@@ -374,16 +373,25 @@ class AutoGateProbe:
         if any(s.get("is_processing") for s in slots):
             return None
         slot_a, slot_b = default_slots(served, len(slots))
-        # Both slots' cells, held through the pool guard for the run, so the probe can never
-        # push the pool past its size under a call that arrives meanwhile.
-        reserved, ticket = await store.reserve_cells(served, slot_a, 2 * AUTO_SYNTH_TOKENS)
-        if not reserved:
-            await store.note_gate_probe(served, "gate_auto_probe_no_room")
-            return None
-        count = self._tries.get(fingerprint, (0, 0.0))[0]
-        self._tries[fingerprint] = (count + 1, self._clock())
+        # Each slot's cells, held through the pool guard for the run, so the probe can never
+        # push the pool past its size under a call that arrives meanwhile, and the guard never
+        # frees either probe slot mid-run.
+        tickets: list[tuple[int, int | None]] = []
         try:
+            for slot in (slot_a, slot_b):
+                reserved, ticket = await store.reserve_cells(served, slot, AUTO_SYNTH_TOKENS)
+                if not reserved:
+                    # Counted, not logged: on a busy box this is every tick.
+                    store.count_gate_probe(served, "gate_auto_probe_no_room")
+                    return None
+                tickets.append((slot, ticket))
+            # Checked again with no await before the acquire: a hand-run probe that started
+            # meanwhile decides, and this tick must not queue behind it.
+            if PROBE_LOCK.locked():
+                return None
             async with PROBE_LOCK:
+                count = self._tries.get(fingerprint, (0, 0.0))[0]
+                self._tries[fingerprint] = (count + 1, self._clock())
                 return await asyncio.wait_for(
                     self._run(served, fingerprint, slot_a, slot_b), AUTO_TOTAL_TIMEOUT_S
                 )
@@ -391,7 +399,8 @@ class AutoGateProbe:
             await store.note_gate_probe(served, "gate_auto_probe_error", error="timed out")
             return None
         finally:
-            store.end_reserve(served, slot_a, ticket)
+            for slot, ticket in tickets:
+                store.end_reserve(served, slot, ticket)
 
     async def _run(self, served: str, fingerprint: str, slot_a: int, slot_b: int) -> str | None:
         store = self._store
@@ -445,9 +454,13 @@ class AutoGateProbe:
         # The server the run tested must still be the one running: an update landing mid-run
         # would otherwise get a pass it never earned.
         store.forget_gate(served)
-        await store.restore_gate(served)
-        if store.gate_fingerprint_of(served) != fingerprint:
-            await store.note_gate_probe(served, "gate_auto_probe_error", error="server changed")
+        if (
+            await store.restore_gate(served) != "awaiting_probe"
+            or store.gate_fingerprint_of(served) != fingerprint
+        ):
+            await store.note_gate_probe(
+                served, "gate_auto_probe_error", error="gate moved during the run"
+            )
             return None
         verdict = await record_gate(
             self._models_dir,
