@@ -728,7 +728,7 @@ up. The registers below are still that mock's.
 - **LLM settings follows the engine**: an off-engine model keeps its **Stage** label but
   is disabled with the server's `blocked_reason` beneath it ("Runs on the Flash
   engine — switch engines to load it"); a remapped pick is marked with its
-  `remap_note` ("→ Flash (engine active)") on the tier head and the task row; a
+  `remap_note` ("→ Pooled (engine active)") on the tier head and the task row; a
   Stage/Load refusal's 409 detail shows under the row instead of failing silently.
 
 The **prompt cache's two owner knobs** (*Keep chats on disk*, *Prompt cache disk*) live on

@@ -114,8 +114,8 @@ reads "change its model to load this one" on its Load button.
 
 **PWA:** `LocalEngineCard` is a status page today, so the model picker is a new control. The GUI
 gate applies (mock first, `reference/DESIGN.md`). It lists installed flash-engine models with
-their measured footprint; install/uninstall stays in On-box models. The engine label may become
-"Flash" (`engine.py` LABEL, `engineState.ts`); service, image, config file and `engine.FLASH_NEXT`
+their measured footprint; install/uninstall stays in On-box models. The engine label is
+"Pooled" (`engine.py` LABEL, `engineState.ts`; owner, 2026-12-05); service, image, config file and `engine.FLASH_NEXT`
 identifiers do not change.
 
 **Catalog entry** `qwen4-35b-a3b` (UD-Q4_K_XL only, per the owner), copying the

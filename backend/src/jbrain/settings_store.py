@@ -1698,7 +1698,7 @@ class SqlSettingsStore:
     async def set_llm_local_flash_model(self, ctx: SessionContext, model_id: str) -> str:
         model = local_catalog.flash_model(model_id)
         if model is None or model.id != model_id:
-            raise ValueError(f"{model_id!r} is not a Flash-engine model")
+            raise ValueError(f"{model_id!r} is not a Pooled-engine model")
         await self.upsert(ctx, LLM_LOCAL_FLASH_MODEL_KEY, model.id)
         # This process routes by it at once; others catch up with their engine cache's TTL.
         local_catalog.set_flash_selection(model.id)

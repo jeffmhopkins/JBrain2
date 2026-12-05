@@ -2181,7 +2181,7 @@ describe("KV pool view (Flash-Next F3b, GUI gate C)", () => {
     render(<LLMSettingsScreen />);
     const row = await poolRow();
     fireEvent.click(within(row).getByRole("button", { name: /View slots/ }));
-    const sheet = await screen.findByRole("dialog", { name: "Pooled KV pool" });
+    const sheet = await screen.findByRole("dialog", { name: "KV pool" });
     expect(within(sheet).getAllByRole("button", { expanded: false })).toHaveLength(8);
     expect(within(sheet).getByText("jerv (chat, omnibox)")).toBeInTheDocument();
     expect(within(sheet).getByText("interactive")).toBeInTheDocument();
@@ -2206,7 +2206,7 @@ describe("KV pool view (Flash-Next F3b, GUI gate C)", () => {
     stubLlmFetch(poolSeed());
     render(<LLMSettingsScreen />);
     fireEvent.click(within(await poolRow()).getByRole("button", { name: /View slots/ }));
-    const sheet = await screen.findByRole("dialog", { name: "Pooled KV pool" });
+    const sheet = await screen.findByRole("dialog", { name: "KV pool" });
 
     fireEvent.click(within(sheet).getByRole("button", { name: /jerv \(chat, omnibox\)/ }));
     expect(within(sheet).getByText("Your chat turns and the omnibox.")).toBeInTheDocument();
@@ -2293,12 +2293,12 @@ describe("KV pool view (Flash-Next F3b, GUI gate C)", () => {
     expect(within(row).getByText("off-engine")).toBeInTheDocument();
     expect(within(row).queryByLabelText("context window")).toBeNull();
     fireEvent.click(within(row).getByRole("button", { name: /View slots/ }));
-    const sheet = await screen.findByRole("dialog", { name: "Pooled KV pool" });
+    const sheet = await screen.findByRole("dialog", { name: "KV pool" });
     expect(within(sheet).getByText(/these are the caps it will use/)).toBeInTheDocument();
     expect(within(sheet).getAllByText("cap")).toHaveLength(8);
   });
 
-  async function openSheet(name = "Pooled KV pool"): Promise<HTMLElement> {
+  async function openSheet(name = "KV pool"): Promise<HTMLElement> {
     fireEvent.click(within(await poolRow()).getByRole("button", { name: /View slots/ }));
     return screen.findByRole("dialog", { name });
   }

@@ -1886,7 +1886,7 @@ export interface EngineSwitchStatus {
   model: string | null;
   smoke: EngineSmokeResult[];
   notes: string[];
-  /** A Flash-engine model change: the model asked for and the one it replaces. Absent from a
+  /** A Pooled-engine model change: the model asked for and the one it replaces. Absent from a
    * server that predates model selection; null on a plain engine switch. */
   flash_model?: string | null | undefined;
   flash_model_previous?: string | null | undefined;
@@ -1994,7 +1994,7 @@ export interface LlmTask {
    * older server. */
   effective_spec?: string | undefined;
   /** True when the active engine remaps this pick, with the owner's sentence for it
-   * ("→ Flash-Next (engine active)"). */
+   * ("→ Pooled (engine active)"). */
   remapped?: boolean | undefined;
   remap_note?: string | null | undefined;
 }

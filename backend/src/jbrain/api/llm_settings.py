@@ -211,7 +211,7 @@ class TaskInfo(BaseModel):
     # Standard serves. The stored pick is never rewritten; this is what to mark beside it.
     effective_spec: str = ""
     # True when `effective_spec` differs from the pick, with the owner's sentence for it
-    # ("→ Flash-Next (engine active)").
+    # ("→ Pooled (engine active)").
     remapped: bool = False
     remap_note: str | None = None
 
@@ -1351,7 +1351,7 @@ async def reconcile_gateway_config(
 
     Reconciles `engine`'s file and evicts only that engine's models: the running gateway is
     the active engine's, and the other engine's names cannot be resident on it. `flash_model`
-    is the stored Flash-engine selection, passed explicitly (see `_regen_gateway_config`)."""
+    is the stored Pooled-engine selection, passed explicitly (see `_regen_gateway_config`)."""
     rejected: dict[str, str] = {}
     try:
         desired = llama_swap_config.render(

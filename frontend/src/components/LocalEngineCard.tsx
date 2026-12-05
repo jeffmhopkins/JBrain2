@@ -39,7 +39,7 @@ import {
 } from "./FlashModelSheet";
 const DASH = "—";
 
-/** The name of a Flash-engine model id, or the id itself. */
+/** The name of a Pooled-engine model id, or the id itself. */
 function modelName(s: EngineState, id: string | null | undefined): string {
   return flashModelName(s.flash_models, id) ?? DASH;
 }
@@ -852,7 +852,7 @@ function ModelRow({
             ? `${m.quant} · ${poolLabel(m.pool_cells)} pool · 11 slots${
                 flashOn ? "" : " · runs when the Pooled engine does"
               }`
-            : "no Flash-engine model reported"}
+            : "no Pooled-engine model reported"}
         </span>
       </div>
       <button type="button" className="engine-btn ghost" disabled={disabled} onClick={onChange}>

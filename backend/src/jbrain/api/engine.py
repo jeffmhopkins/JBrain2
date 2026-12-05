@@ -46,7 +46,7 @@ class EngineIn(BaseModel):
     # Switch even inside the nightly window or while a workflow run executes. Never overrides
     # a supervisor one-shot or a switch already in flight — those are not judgement calls.
     force: bool = False
-    # Which Flash-engine model to serve (a catalog id; FLASH_ENGINE_QWEN4_MTP_PLAN §3.2). With
+    # Which Pooled-engine model to serve (a catalog id; FLASH_ENGINE_QWEN4_MTP_PLAN §3.2). With
     # the Pooled engine already serving it is a model change on the running engine; null keeps
     # the model that engine serves now.
     model: str | None = Field(default=None, max_length=64)
@@ -127,7 +127,7 @@ class SwitchStatusOut(BaseModel):
     no_engine_up: bool | None = None
     # The engines that were up when the switch began.
     was_up: list[engines.Engine] = []
-    # A Flash-engine model change: the model asked for and the one it replaces.
+    # A Pooled-engine model change: the model asked for and the one it replaces.
     flash_model: str | None = None
     flash_model_previous: str | None = None
 

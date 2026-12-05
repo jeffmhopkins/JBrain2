@@ -1157,7 +1157,7 @@ def sole_model(engine: engines.Engine) -> LocalModel | None:
 
 def load_blocked_reason(m: LocalModel, active: engines.Engine) -> str | None:
     """Why a Load of `m` cannot work while `active` serves, or None: another engine's model,
-    or a Flash-engine model other than the selected one (its config names only that one)."""
+    or a Pooled-engine model other than the selected one (its config names only that one)."""
     own = engines.parse(m.engine)
     blocked = engines.blocked_reason(own, active)
     if blocked is not None:

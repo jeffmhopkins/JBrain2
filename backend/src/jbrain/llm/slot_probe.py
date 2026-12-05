@@ -1,7 +1,7 @@
 """The slot save/restore probe, and the restore gate it opens — run by hand from the debug
 console (`POST /api/debug/llm/slot-probe`) and, since 2026-12-05, by the warm keeper on its own.
 
-A patch-gated model (the Flash engine's hybrids) restores nothing from disk until this probe has
+A patch-gated model (the Pooled engine's hybrids) restores nothing from disk until this probe has
 passed against the server running NOW: its launch line and its llama.cpp build (kv_prefix, "THE
 RESTORE GATE"). Every image update changes the build, so every update put the gate back to
 `awaiting_probe` and turned the whole disk layer off — role prefixes, the chat pair's re-warm,
@@ -55,7 +55,7 @@ AUTO_SYNTH_TOKENS = 29_000
 # Attempts per gate fingerprint per api life, and the wait between them.
 AUTO_MAX_TRIES = 3
 AUTO_RETRY_S = 1800.0
-# A 29k prefill takes seconds on the Flash engine, minutes on a contended box.
+# A 29k prefill takes seconds on the Pooled engine, minutes on a contended box.
 AUTO_READ_TIMEOUT_S = 300.0
 # The whole automatic run: it is awaited in the keeper's tick, which re-warms nothing while
 # it waits.
