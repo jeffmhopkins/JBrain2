@@ -10,11 +10,18 @@ handled, and nothing the server sends is ever treated as a request for us to act
 
 Each `McpSession` is one MCP session, which playwright-mcp maps to its own isolated browser
 context, so one browse run never sees another's tabs or cookies.
+
+The owner's JStream studio (`jbrain.jstream`) is the second server: the same four operations,
+plus a bearer token, a pinned TLS context and the full tool definitions, which is why those
+are parameters here rather than a second client.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
+import ssl
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import TracebackType
@@ -31,18 +38,40 @@ _ACCEPT = "application/json, text/event-stream"
 # A tool result larger than this is cut before it reaches anything else. A busy page's
 # accessibility tree can run to hundreds of kilobytes; the caller prunes it further.
 MAX_RESULT_CHARS = 400_000
+# Image blocks kept from one result, and the largest kept: a JStream frame sheet is one PNG
+# whose longest side is at most 1280, far under this.
+MAX_RESULT_IMAGES = 4
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 
 class McpError(RuntimeError):
-    """The MCP server was unreachable, refused the session, or answered malformed."""
+    """The MCP server was unreachable, refused the session, or answered malformed.
+    `status` is the HTTP status when the server answered one."""
+
+    def __init__(self, message: str, *, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+@dataclass(frozen=True)
+class McpImage:
+    """One image block of a tool result, decoded: its declared MIME type and bytes. The
+    bytes are the server's claim; a caller sniffs them before trusting the type."""
+
+    mime_type: str
+    data: bytes
 
 
 @dataclass(frozen=True)
 class McpToolResult:
-    """A tool call's text content and whether the server flagged it as an error."""
+    """A tool call's text content, whether the server flagged it as an error, how many image
+    blocks it carried, and the first `MAX_RESULT_IMAGES` of them decoded (an oversized or
+    undecodable block is counted, not kept)."""
 
     text: str
     is_error: bool
+    images: int = 0
+    image_blocks: tuple[McpImage, ...] = ()
 
 
 def _parse_sse(body: str) -> list[dict[str, Any]]:
@@ -69,7 +98,9 @@ def _parse_sse(body: str) -> list[dict[str, Any]]:
     return messages
 
 
-def _response_for(resp: httpx.Response, request_id: int) -> dict[str, Any]:
+def _response_for(
+    resp: httpx.Response, request_id: int, label: str = "the browser server"
+) -> dict[str, Any]:
     """Pick the JSON-RPC response to `request_id` out of a JSON or SSE reply."""
     content_type = resp.headers.get("content-type", "")
     if "text/event-stream" in content_type:
@@ -78,24 +109,36 @@ def _response_for(resp: httpx.Response, request_id: int) -> dict[str, Any]:
         try:
             parsed = resp.json()
         except ValueError as exc:
-            raise McpError("the browser server answered with something other than JSON") from exc
+            raise McpError(f"{label} answered with something other than JSON") from exc
         messages = parsed if isinstance(parsed, list) else [parsed]
     for message in messages:
         if isinstance(message, dict) and message.get("id") == request_id:
             if "error" in message:
                 error = message["error"]
                 detail = error.get("message") if isinstance(error, dict) else error
-                raise McpError(f"the browser server refused the request: {detail}")
+                raise McpError(f"{label} refused the request: {detail}")
             result = message.get("result")
             if not isinstance(result, dict):
-                raise McpError("the browser server sent a response with no result")
+                raise McpError(f"{label} sent a response with no result")
             return result
-    raise McpError("the browser server sent no response to the request")
+    raise McpError(f"{label} sent no response to the request")
+
+
+def _image(part: Mapping[str, Any]) -> McpImage | None:
+    raw = part.get("data")
+    if not isinstance(raw, str) or len(raw) > MAX_IMAGE_BYTES * 4 // 3 + 4:
+        return None
+    try:
+        data = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    return McpImage(mime_type=str(part.get("mimeType") or ""), data=data) if data else None
 
 
 def _tool_text(result: Mapping[str, Any]) -> McpToolResult:
-    """Flatten a `tools/call` result to its text parts. Images are dropped: the browse loop
-    is text-only, and the sidecar runs with `--image-responses omit` anyway."""
+    """Flatten a `tools/call` result to its text parts and its image blocks. The browse loop
+    reads only the text (its sidecar runs with `--image-responses omit` anyway); JStream's
+    snapshots come back as images."""
     parts = result.get("content") or []
     texts = [
         str(p.get("text", "")) for p in parts if isinstance(p, dict) and p.get("type") == "text"
@@ -103,15 +146,31 @@ def _tool_text(result: Mapping[str, Any]) -> McpToolResult:
     text = "\n".join(texts)
     if len(text) > MAX_RESULT_CHARS:
         text = text[:MAX_RESULT_CHARS]
-    return McpToolResult(text=text, is_error=bool(result.get("isError")))
+    image_parts = [p for p in parts if isinstance(p, dict) and p.get("type") == "image"]
+    decoded = (_image(p) for p in image_parts[:MAX_RESULT_IMAGES])
+    return McpToolResult(
+        text=text,
+        is_error=bool(result.get("isError")),
+        images=len(image_parts),
+        image_blocks=tuple(i for i in decoded if i is not None),
+    )
 
 
 class McpSession:
     """One MCP session: `async with client.session() as s: await s.call_tool(...)`."""
 
-    def __init__(self, http: httpx.AsyncClient, url: str) -> None:
+    def __init__(
+        self,
+        http: httpx.AsyncClient,
+        url: str,
+        *,
+        label: str = "the browser server",
+        client_name: str = "jbrain-browse",
+    ) -> None:
         self._http = http
         self._url = url
+        self._label = label
+        self._client_name = client_name
         self._session_id: str | None = None
         self._next_id = 0
 
@@ -126,9 +185,11 @@ class McpSession:
         try:
             resp = await self._http.post(self._url, json=payload, headers=self._headers())
         except httpx.HTTPError as exc:
-            raise McpError(f"the browser server is unreachable: {exc!r}") from exc
+            raise McpError(f"{self._label} is unreachable: {exc!r}") from exc
         if resp.status_code >= 400:
-            raise McpError(f"the browser server answered HTTP {resp.status_code}")
+            raise McpError(
+                f"{self._label} answered HTTP {resp.status_code}", status=resp.status_code
+            )
         return resp
 
     async def request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -138,7 +199,7 @@ class McpSession:
         if params is not None:
             payload["params"] = params
         resp = await self._post(payload)
-        return _response_for(resp, request_id)
+        return _response_for(resp, request_id, self._label)
 
     async def open(self) -> None:
         self._next_id += 1
@@ -151,18 +212,30 @@ class McpSession:
                 "params": {
                     "protocolVersion": PROTOCOL_VERSION,
                     "capabilities": {},
-                    "clientInfo": {"name": "jbrain-browse", "version": "1"},
+                    "clientInfo": {"name": self._client_name, "version": "1"},
                 },
             }
         )
-        _response_for(resp, request_id)
+        _response_for(resp, request_id, self._label)
         self._session_id = resp.headers.get(_SESSION_HEADER)
         await self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     async def list_tools(self) -> list[str]:
-        result = await self.request("tools/list")
-        tools = result.get("tools") or []
-        return [str(t.get("name")) for t in tools if isinstance(t, dict) and t.get("name")]
+        return [str(t["name"]) for t in await self.tool_definitions()]
+
+    async def tool_definitions(self) -> list[dict[str, Any]]:
+        """Every tool the server offers, as it defines them (name, description, inputSchema,
+        annotations), following `nextCursor` pages."""
+        tools: list[dict[str, Any]] = []
+        cursor: str | None = None
+        for _ in range(50):
+            result = await self.request("tools/list", {"cursor": cursor} if cursor else None)
+            page = result.get("tools") or []
+            tools.extend(t for t in page if isinstance(t, dict) and t.get("name"))
+            cursor = result.get("nextCursor")
+            if not isinstance(cursor, str) or not cursor:
+                break
+        return tools
 
     async def call_tool(self, name: str, arguments: Mapping[str, Any]) -> McpToolResult:
         result = await self.request("tools/call", {"name": name, "arguments": dict(arguments)})
@@ -176,7 +249,7 @@ class McpSession:
         try:
             await self._http.delete(self._url, headers=self._headers())
         except httpx.HTTPError:
-            log.info("browse.mcp_close_failed", exc_info=True)
+            log.info("mcp.close_failed", server=self._label, exc_info=True)
         self._session_id = None
 
 
@@ -189,10 +262,18 @@ class McpHttpClient:
         *,
         timeout: float = 60.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        headers: Mapping[str, str] | None = None,
+        verify: ssl.SSLContext | bool = True,
+        label: str = "the browser server",
+        client_name: str = "jbrain-browse",
     ) -> None:
         self.url = url
         self._timeout = timeout
         self._transport = transport
+        self._headers = dict(headers or {})
+        self._verify = verify
+        self.label = label
+        self.client_name = client_name
 
     @property
     def configured(self) -> bool:
@@ -204,7 +285,13 @@ class McpHttpClient:
     def _http(self) -> httpx.AsyncClient:
         # No proxy from the environment: the sidecar is on the box's own network, and the
         # api's HTTP(S)_PROXY (if any) is for the open web, not for reaching it.
-        return httpx.AsyncClient(timeout=self._timeout, transport=self._transport, trust_env=False)
+        return httpx.AsyncClient(
+            timeout=self._timeout,
+            transport=self._transport,
+            trust_env=False,
+            headers=self._headers,
+            verify=self._verify,
+        )
 
 
 class _SessionScope:
@@ -217,9 +304,14 @@ class _SessionScope:
 
     async def __aenter__(self) -> McpSession:
         if not self._client.configured:
-            raise McpError("no browser server is configured")
+            raise McpError(f"no {self._client.label.removeprefix('the ')} is configured")
         self._http = self._client._http()
-        self._session = McpSession(self._http, self._client.url)
+        self._session = McpSession(
+            self._http,
+            self._client.url,
+            label=self._client.label,
+            client_name=self._client.client_name,
+        )
         try:
             await self._session.open()
         except BaseException:

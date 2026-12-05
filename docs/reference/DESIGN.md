@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-05 — Ops → Engine gains the Flash engine's Model row and model sheet (Flash-Next or Qwen4, with each model's pool). Prior: the vitals detail lists every model call (creature thinks, code mode, background jobs, the assistant) above the box events, and the empty roster stops guessing at an image or a load. Prior: a persona's page gains a *Map* tab, its sketch map of the house. Prior: the Trained walks sheet folds the walks a master learned from under it. Prior: the GrowBot Body tab is redesigned as a remote plus rows (one walk row and sheet, Tap a move | Steer live in place of the second Drive, tricks on one sideways line, Follow me, Body test and Legs as sheets, the robot's key and Who wears in its sheet, developer tools folded away). Prior: the Jobs Runs list keeps spawn order (newest on top) instead of jumping on every update. Prior: the Ops vitals gain a CPU busy % tile, and the load average reads as threads, not a percent. Prior: leaving Jobs returns to the launcher, and its tile dots while a run is live. Prior: the Body tab drives trained walks; picking a launcher tile closes the launcher; the Math tile is now Jobs
+> **Status:** Living · **Last verified:** 2026-12-05 — Pictures an agent fetched to check its own work (`step_images`) render inside the expanded tool step, not the bubble. Prior: Ops → Engine gains the Flash engine's Model row and model sheet (Flash-Next or Qwen4, with each model's pool). Prior: the vitals detail lists every model call (creature thinks, code mode, background jobs, the assistant) above the box events, and the empty roster stops guessing at an image or a load. Prior: a persona's page gains a *Map* tab, its sketch map of the house. Prior: the Trained walks sheet folds the walks a master learned from under it. Prior: the GrowBot Body tab is redesigned as a remote plus rows (one walk row and sheet, Tap a move | Steer live in place of the second Drive, tricks on one sideways line, Follow me, Body test and Legs as sheets, the robot's key and Who wears in its sheet, developer tools folded away). Prior: the Jobs Runs list keeps spawn order (newest on top) instead of jumping on every update. Prior: the Ops vitals gain a CPU busy % tile, and the load average reads as threads, not a percent. Prior: leaving Jobs returns to the launcher, and its tile dots while a run is live. Prior: the Body tab drives trained walks; picking a launcher tile closes the launcher; the Math tile is now Jobs
 
 Binding reference for all UI work. Derived from the owner-supplied JBrain v1
 reference screens (dark composer, knowledge hub, calendar, medical entry).
@@ -2134,6 +2134,12 @@ the step that made it. Not a surface of its own and not a note-screen change: th
   Horizontal scroll, no wrapping, and the font-scale sizing are unchanged; the block's
   `<code>` is now `display: block`, so lines take their own 1.5 pitch — left inline they
   took the bubble's prose strut and every listing read double-spaced.
+- **Pictures an agent fetched for itself sit in its step** (`step_images`, a `STEP_VIEWS`
+  member; owner 2026-12-05: "I don't want to see every image the agent requests", "just in the
+  expanded tool info"). A JStream snapshot Jerv took to check its work renders as small
+  thumbnails (180 px tall at most, each opening the full image) inside the expanded step, never
+  in the bubble. The bubble gets a picture only as an ordinary `generated_image` card, when the
+  agent chose to show it.
 - **A browse step opens onto what the browser did** (`views/browseTrace.tsx`, a `STEP_VIEWS`
   member like `code_run` — binding mock `docs/mocks/browse-trace/a-timeline.html`, owner pick
   2026-10-06, A "timeline" over B "filmstrip" and C "transcript"). Above the step's sources

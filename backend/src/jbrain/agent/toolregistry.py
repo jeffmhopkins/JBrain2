@@ -88,6 +88,13 @@ NEVER_DEFAULT: frozenset[str] = frozenset(
 )
 
 
+# Tools no loop offers unless the turn reveals them (`AgentLoop.reveal`). `jstream` fronts a
+# studio with ~50 tools and hundreds of KB of schema; the owner wants none of it in jerv's
+# context unless a message asks for JStream (agent/jstreamtools.py). Hidden by default means
+# a background run, a sub-agent or any loop built without a reveal can never see it.
+ON_REQUEST: frozenset[str] = frozenset({"jstream"})
+
+
 class ToolRegistryError(ValueError):
     """A sidecar lacks a handler, a handler lacks a sidecar, or a tool name is
     duplicated — raised at startup so a misconfigured tool set never serves."""

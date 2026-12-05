@@ -1761,6 +1761,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             5,
             "3c07831aa78e47cd159e7a95c5a4e90dd9f0ffed2fe891e3cca8383e682d408e",
         ),
+        # jerv's JStream studio over MCP, offered only on request (agent/jstreamtools.py).
+        "jstream.tool": (
+            "jstream",
+            1,
+            "9f000db3631311cd75d89896f6eeb1cb669c7c22a4b2b0559c1d25b8a56cacf9",
+        ),
         "ask_owner.tool": (
             "ask_owner",
             5,

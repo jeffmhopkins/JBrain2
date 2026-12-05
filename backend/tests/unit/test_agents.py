@@ -165,6 +165,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             # Names THIS chat, from inside the turn — replacing the `session.title`
             # completion that evicted jerv's primed prefix to do the same job.
             "name_session",
+            # The owner's JStream studio; ON_REQUEST too, so offered only when asked for.
+            "jstream",
         }
     )
     assert jerv.reads_knowledge_base is False

@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 PROVENANCE_FRAME = "ffmpeg"
 PROVENANCE_FETCHED = "web_fetch"
 PROVENANCE_COMPARE = "compare"
+# A picture the owner's JStream studio returned (a program snapshot, a frame sheet).
+PROVENANCE_JSTREAM = "jstream"
 
 # Bound the DECODED image so a decompression bomb can't OOM the worker — the encoded
 # byte cap (e.g. fetch_image's 2 MB) does not bound this: a flat ~2 MB PNG decodes to

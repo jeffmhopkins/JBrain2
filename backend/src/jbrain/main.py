@@ -42,6 +42,7 @@ from jbrain.agent.jmolt_night import (
     run_jmolt_night_loop,
 )
 from jbrain.agent.jmolt_sweep import JmoltSweep, run_jmolt_sweep_loop
+from jbrain.agent.jstreamtools import build_jstream_handlers
 from jbrain.agent.loop import ToolHandler
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryRepo, MemoryService
@@ -232,6 +233,7 @@ from jbrain.jpanel.sweep import jpanel_retention_loop
 from jbrain.jpet.broadcast import PetBroadcaster
 from jbrain.jpet.repo import SqlJpetRepo
 from jbrain.jpet.scheduler import run_jpet_loop
+from jbrain.jstream.link import JStreamLink, sidecar_discover
 from jbrain.lists.repo import SqlListsRepo
 from jbrain.llm import build_router, drain, engine_switch, gpu_guard
 from jbrain.llm import engine as engine_mod
@@ -1402,6 +1404,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if app.state.browse_agent.configured
             else None
         )
+        # jerv's `jstream` tool (agent/jstreamtools.py): the owner's JStream studio over its
+        # MCP server, found by the host-networked cast sidecar's mDNS query and paired by an
+        # Allow in JStream. No setting: the pairing is stored when the owner allows it.
+        jstream_sidecar = Sidecar(app.state.internal_secrets, settings.cast_url)
+        app.state.jstream_link = JStreamLink(
+            settings_store,
+            sidecar_discover(lambda: jstream_sidecar.call("GET", "/mdns/jstream")),
+        )
+        jstream_handlers = build_jstream_handlers(
+            app.state.jstream_link,
+            maker=maker,
+            blobs=app.state.blob_store,
+            images=app.state.generated_image_repo,
+        )
         # jerv's canvas (docs/plans/AGENT_CANVAS_PLAN.md): mark up the owner's photo,
         # or sketch on a blank sheet, through a retained scene the model edits by id.
         # The `html` op renders through the egress-free htmlrender sidecar; with no
@@ -1500,6 +1516,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             html_handlers=html_handlers,
             python_handlers=python_handlers,
             browse_handlers=browse_handlers,
+            jstream_handlers=jstream_handlers,
             canvas_handlers=canvas_handlers,
             crop_handlers=crop_handlers,
             panel_handlers=panel_handlers,

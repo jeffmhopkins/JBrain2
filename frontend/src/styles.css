@@ -27211,6 +27211,27 @@ button.task-band:active {
    docs/mocks/image-set-b-filmstrip.html). The source stays visible with each crop's
    region boxed on it, because region-finding fails silently and a wrong crop is only
    obvious beside the region it claims to be. */
+/* Pictures the agent fetched to check its own work (`step_images`), inside the expanded
+   step: small, so a frame sheet doesn't take over the step. */
+.tv-stepimages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tv-stepimages img {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  width: auto;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.tv-stepimages-caption {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--text-2);
+}
 .tv-imageset-head {
   display: flex;
   align-items: baseline;

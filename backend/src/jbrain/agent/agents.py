@@ -313,6 +313,10 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # prefix and the real turn behind it paid a ~100 s cold prefill. The handler refuses a
         # chat that already has a name, so this is one-way (jbrain.agent.sessiontools).
         "name_session",
+        # The owner's JStream studio over its MCP server (agent/jstreamtools.py). In
+        # `toolregistry.ON_REQUEST` too, so being allowlisted here is not enough: a /chat turn
+        # offers it only when the owner's words in that chat name JStream.
+        "jstream",
     }
 )
 

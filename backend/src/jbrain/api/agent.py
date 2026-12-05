@@ -65,6 +65,7 @@ from jbrain.agent.inline_video import (
     InlineVideos,
     clip_note,
 )
+from jbrain.agent.jstreamtools import reveal_for
 from jbrain.agent.live_turn import _LiveTurn
 from jbrain.agent.loop import AgentLoop, guardrails_for_effort
 from jbrain.agent.media_results import MediaResults
@@ -1412,6 +1413,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         if replayed is not None
         else body.history
     )
+    # On-request tools (JStream's studio): offered only once the owner's own words in this
+    # chat ask for them, so the rest of the time they cost jerv no context at all.
+    loop.reveal(reveal_for([body.message, *(m.content for m in history_text if m.role == "user")]))
     content = await build_attachment_content(
         get_turn_attachments(request),
         get_blob_store(request),

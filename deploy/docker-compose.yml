@@ -1292,7 +1292,9 @@ services:
   # mDNS multicast, which never reaches a bridge network, and a TV fetches the card from
   # the box's own LAN address. So the control port is on the LAN and takes `cast.token`,
   # which the api mints into `internal_secrets` (mounted read-only here); the api reaches
-  # it through `host.docker.internal`.
+  # it through `host.docker.internal`. Being the stock stack's host-networked sidecar, it also
+  # answers the api's one mDNS question that has nothing to do with TVs: where the owner's
+  # JStream studio is (`GET /mdns/jstream`, docs/runbooks/JSTREAM.md).
   cast:
     logging: *logbound
     image: jbrain2-cast:local
