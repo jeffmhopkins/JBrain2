@@ -262,7 +262,7 @@ so one engine's parked prefixes never evict the other's (owner, 2026-10-05; `sto
 in the state read). Within an engine every conversation file is evicted before any role
 prefix, oldest first. A Flash-Next 29k-token prefix
 is ~0.55 GiB; a conversation file grows with its length from there. A **retired** model's
-folder (in `RETIRED_IDS` and gone from the catalog) is deleted whole at the next prune, budget
+folder (in `RETIRED_IDS` and gone from the catalog) has every file deleted at the next prune, budget
 or not: nothing can load that model, and as the standard engine's its files sat under an
 allowance nothing would push past (owner, 2026-12-05: 61.6 GB read against 40). The prune also
 runs when a prime finds its prefix already on disk, not only after a write, so a box that saves

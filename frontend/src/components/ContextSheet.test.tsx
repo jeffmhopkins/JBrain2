@@ -142,7 +142,7 @@ describe("ContextSheet", () => {
     // The budget holds per engine: the headline is this chat's engine's share, not the sum.
     expect(await screen.findByText("3.0 GB")).toBeInTheDocument();
     expect(
-      screen.getByText(/of the 40 GB Pooled engine budget · 4 checkpoints/),
+      screen.getByText(/of the 40 GB Pooled engine budget · 3 checkpoints/),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/\+ 0.5 GB on the Standard engine, under its own 40 GB budget/),

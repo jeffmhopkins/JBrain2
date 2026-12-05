@@ -1297,3 +1297,39 @@ async def test_an_already_saved_prefix_still_prunes(
     assert await store.save_after_prime(SERVED, "persona", TOOLS, PRIME) is True
     assert len(gw.saved) == saves, "the file was there: no second write"
     assert not (dead / "abc.kvslot").exists()
+
+
+def test_a_retired_id_back_in_the_catalog_keeps_its_files(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only a model nothing can load loses its files; one put back in the catalog is live.
+    monkeypatch.setattr(local_catalog, "retired_ids", lambda: (MODEL_ID,))
+    store, _gw = _store(root)
+    live = _plant_file(root, store, "persona")
+    assert store._prune_to_budget(keep_path="") == []
+    assert live.exists()
+
+
+def test_the_prune_sweeps_orphaned_descriptions_and_torn_writes(root: Path) -> None:
+    store, _gw = _store(root)
+    folder = _id_dir(root)
+    (folder / "abc.kvslot.about").write_text("{}")  # its slot file is gone
+    (folder / "def.kvslot.about.123.tmp").write_text("{")  # a write a crash cut short
+    kept = _plant_file(root, store, "persona")
+    Path(str(kept) + ".about").write_text("{}")
+    store._prune_to_budget(keep_path="")
+    assert sorted(p.name for p in folder.iterdir()) == sorted([kept.name, kept.name + ".about"])
+
+
+def test_a_description_of_a_file_that_is_gone_is_never_written(tmp_path: Path) -> None:
+    _kv_prefix_mod._write_about(str(tmp_path / "gone.kvslot"), {"role": "x"}, False)
+    assert list(tmp_path.iterdir()) == []
+
+
+async def test_an_already_saved_prefix_does_not_wait_behind_a_save(root: Path) -> None:
+    # A held save lock is a multi-GiB write in progress: the keeper's re-prime must not stall.
+    store, gw = _store(root, writing=True)
+    gw.slot_state = [slot(id=1, n_prompt_tokens=PRIME, is_processing=False)]
+    assert await store.save_after_prime(SERVED, "persona", TOOLS, PRIME) is True
+    async with store._save_lock:
+        assert await store.save_after_prime(SERVED, "persona", TOOLS, PRIME) is True

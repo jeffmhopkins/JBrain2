@@ -321,7 +321,9 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
   const prefixBytes = disk.prefixes.filter((p) => ours(p.engine)).reduce((a, p) => a + p.bytes, 0);
   const shown = current ? current.bytes : disk.total_bytes;
   const budget = Math.max(disk.budget_bytes, shown, 1);
-  const count = disk.conversations.length + disk.prefixes.length;
+  const count =
+    disk.conversations.filter((c) => ours(c.engine)).length +
+    disk.prefixes.filter((p) => ours(p.engine)).length;
   const budgetText = fmtGb(disk.budget_bytes).replace(".0 ", " ");
   return (
     <>
@@ -422,15 +424,16 @@ function PrefixRow({ p }: { p: DiskPrefix }) {
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <div className="ctxs-line">
+        {/* Spans, not divs: a button holds phrasing content only. CSS lays them out. */}
+        <span className="ctxs-line">
           <span className="ctxs-name">{p.label}</span>
           <span className="ctxs-figure">{fmtGb(p.bytes)}</span>
-        </div>
-        <div className="ctxs-sub">{meta.filter(Boolean).join(" · ")}</div>
+        </span>
+        <span className="ctxs-sub">{meta.filter(Boolean).join(" · ")}</span>
         {p.retired && (
-          <div className="ctxs-chips">
+          <span className="ctxs-chips">
             <span className="ctxs-chip">retired model: cleared at the next prune</span>
-          </div>
+          </span>
         )}
       </button>
       {open && (

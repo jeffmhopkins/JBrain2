@@ -1651,13 +1651,16 @@ class KvPrefixStore:
             has_sidecar = await asyncio.to_thread(os.path.exists, path + _SIDECAR_EXT)
             if proven and (not model.recurrent or has_sidecar):
                 await asyncio.to_thread(self._touch, path)
-                about = _about(served_model, role, pool, system, tools, reasoning_effort)
-                async with self._save_lock:
-                    await asyncio.to_thread(_write_about, path, about, True)
-                    # Prunes otherwise ran only after a WRITE, and a box whose prefixes are all
-                    # on disk already (conversations off) wrote nothing for days: whatever
-                    # crept past the budget, a retired model's files above all, just stayed.
-                    await self._prune_and_note(served_model, path)
+                # Prunes otherwise ran only after a WRITE, and a box whose prefixes are all on
+                # disk already (conversations off) wrote nothing for days: whatever crept past
+                # the budget, a retired model's files above all, just stayed. Never waited for:
+                # a held lock is a save in progress, which prunes when it lands, and the keeper
+                # must not stall behind a multi-GiB write for a label and a trim.
+                if not self._save_lock.locked():
+                    about = _about(served_model, role, pool, system, tools, reasoning_effort)
+                    async with self._save_lock:
+                        await asyncio.to_thread(_write_about, path, about, True)
+                        await self._prune_and_note(served_model, path)
                 return True
             await self._note("resaving_for_sidecar", served_model, role=role)
         try:
@@ -1890,7 +1893,7 @@ class KvPrefixStore:
         state. Files an operator parked outside the standard tree (a --slot-save-path
         override) are simply not this budget's to manage.
 
-        A retired model's folder goes whole, budget or not: nothing can load that model
+        Every file in a retired model's folder goes, budget or not: nothing can load that model
         again, so its files can never restore, and as the standard engine's they sat inside
         an allowance that nothing saving there would ever push past (owner, 2026-12-05: a
         61.6 GB cache read against a 40 GB budget).
@@ -1910,6 +1913,12 @@ class KvPrefixStore:
             # Retired AND gone from the catalog: a model put back (tests do) is live again.
             dead = model_id in retired and local_catalog.get(model_id) is None
             for name in names:
+                if name.endswith(".tmp") and _SLOT_FILE_SUFFIX + _ABOUT_EXT + "." in name:
+                    # A description write a crash cut short; live ones run under this same
+                    # lock, so whatever is here is litter nothing else would ever bill or sweep.
+                    with contextlib.suppress(OSError):
+                        os.remove(os.path.join(folder, name))
+                    continue
                 for ext in _COMPANION_EXTS:
                     if name.endswith(_SLOT_FILE_SUFFIX + ext):
                         # A sidecar or claim whose slot file is gone (a crash between the
