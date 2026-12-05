@@ -52,6 +52,10 @@ def test_retired_ids_are_gone_from_the_catalog_but_flagged_for_uninstall() -> No
         # the owner cannot delete without a shell. Removing an id from the catalog hides it;
         # only this list reclaims the disk.
         "qwen3.8-27b-mtp",
+        # Installed off-catalog, so only a tombstone here lets an update prune them.
+        "nemotron-3-super-120b",
+        "qwen3.5-122b-a10b-mtp",
+        "qwen3-next-80b-a3b",
     )
     catalog_ids = {m.id for m in local_catalog.CATALOG}
     for rid in local_catalog.retired_ids():
