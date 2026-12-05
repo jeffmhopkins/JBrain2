@@ -44,8 +44,13 @@ const VIEW: SessionContextView = {
     ],
   },
   disk: {
-    total_bytes: 3 * 1024 ** 3,
+    total_bytes: 3.5 * 1024 ** 3,
     budget_bytes: 40 * 1024 ** 3,
+    engines: [
+      { engine: "Pooled", bytes: 3 * 1024 ** 3, budget_bytes: 40 * 1024 ** 3, current: true },
+      { engine: "Standard", bytes: 0.5 * 1024 ** 3, budget_bytes: 40 * 1024 ** 3, current: false },
+    ],
+    conversations_enabled: true,
     conversations: [
       {
         title: "Saturday Afternoon Hello",
@@ -55,6 +60,7 @@ const VIEW: SessionContextView = {
         bytes: 2 * 1024 ** 3,
         saved_at: null,
         mine: true,
+        engine: "Pooled",
       },
       {
         title: "Other conversation",
@@ -64,6 +70,7 @@ const VIEW: SessionContextView = {
         bytes: 0.5 * 1024 ** 3,
         saved_at: null,
         mine: false,
+        engine: "Pooled",
       },
     ],
     prefixes: [
@@ -73,6 +80,31 @@ const VIEW: SessionContextView = {
         tokens: 31_744,
         bytes: 0.5 * 1024 ** 3,
         last_used: 1_765_000_000,
+        model: "Qwen4 35B-A3B",
+        engine: "Pooled",
+        retired: false,
+        checkpoints: true,
+        slot: 2,
+        reasoning_effort: "high",
+        tools: 12,
+        system_chars: 18_000,
+        system_head: "You run the owner's plans.",
+      },
+      {
+        label: "Prompt prefix",
+        role: null,
+        tokens: 7_168,
+        bytes: 0.5 * 1024 ** 3,
+        last_used: 1_764_000_000,
+        model: "gpt-oss-120b",
+        engine: "Standard",
+        retired: true,
+        checkpoints: false,
+        slot: null,
+        reasoning_effort: null,
+        tools: null,
+        system_chars: null,
+        system_head: null,
       },
     ],
   },
@@ -107,8 +139,14 @@ describe("ContextSheet", () => {
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
     await screen.findByText(/reasoning High/);
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
+    // The budget holds per engine: the headline is this chat's engine's share, not the sum.
     expect(await screen.findByText("3.0 GB")).toBeInTheDocument();
-    expect(screen.getByText(/of the 40 GB SSD budget · 3 checkpoints/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/of the 40 GB Pooled engine budget · 4 checkpoints/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/\+ 0.5 GB on the Standard engine, under its own 40 GB budget/),
+    ).toBeInTheDocument();
     const convs = within(screen.getByRole("list", { name: "Saved conversations" })).getAllByRole(
       "listitem",
     );
@@ -120,7 +158,36 @@ describe("ContextSheet", () => {
       "listitem",
     );
     expect(prefixes[0]).toHaveTextContent("Scheduled tasks prefix");
-    expect(prefixes[0]).toHaveTextContent("31k tokens · last used");
+    expect(prefixes[0]).toHaveTextContent("Qwen4 35B-A3B · 31k tokens · last used");
+    expect(prefixes[1]).toHaveTextContent("retired model");
+  });
+
+  it("opens a prefix to show what it holds", async () => {
+    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
+    const list = await screen.findByRole("list", { name: "Prompt prefixes" });
+    const [scheduled, retired] = within(list).getAllByRole("button");
+    expect(scheduled).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(scheduled as HTMLElement);
+    expect(scheduled).toHaveAttribute("aria-expanded", "true");
+    const row = (scheduled as HTMLElement).closest("li") as HTMLElement;
+    expect(row).toHaveTextContent("Slot2");
+    expect(row).toHaveTextContent("ReasoningHigh");
+    expect(row).toHaveTextContent("Tools12");
+    expect(row).toHaveTextContent("System prompt · 18,000 characters");
+    expect(row).toHaveTextContent("You run the owner's plans.…");
+    fireEvent.click(retired as HTMLElement);
+    const old = (retired as HTMLElement).closest("li") as HTMLElement;
+    expect(old).toHaveTextContent("gpt-oss-120b (retired)");
+    expect(old).toHaveTextContent(/Saved before the box described its prefixes/);
+  });
+
+  it("says why there are no saved conversations", async () => {
+    const disk = VIEW.disk as NonNullable<SessionContextView["disk"]>;
+    const off = { ...VIEW, disk: { ...disk, conversations: [], conversations_enabled: false } };
+    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => off} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
+    expect(await screen.findByText(/Keep chats on disk is off/)).toBeInTheDocument();
   });
 
   it("falls back to the chat's own recorded fill when there is no pool to read", async () => {

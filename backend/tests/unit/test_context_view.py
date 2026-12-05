@@ -6,7 +6,7 @@ import pytest
 from jbrain.agent import context_view, slot_usage
 from jbrain.agent.contracts import SubagentUsageEvent, UsageEvent
 from jbrain.agent.session import AgentSessionInfo
-from jbrain.llm import kv_conversation
+from jbrain.llm import kv_conversation, local_catalog
 from jbrain.llm.slot_roles import QWEN4_POOL, SlotRole
 
 NOW = datetime(2026, 12, 5, tzinfo=UTC)
@@ -122,16 +122,38 @@ def test_disk_view_names_files_by_their_chat_and_role() -> None:
             },
             {
                 "kind": "prefix",
+                "model": "qwen4-35b-a3b",
+                "engine": "flash-next",
                 "role": "scheduled",
                 "bytes": 1_000,
                 "tokens": 31_000,
                 "mtime": 500.0,
+                "checkpoints": True,
+                "slot": 2,
+                "tools": 12,
+                "system_head": "You run the owner's plans.",
+                "system_chars": 18_000,
             },
-            {"kind": "prefix", "role": None, "bytes": 1_000, "tokens": None, "mtime": 600.0},
+            {
+                "kind": "prefix",
+                "model": "gpt-oss-120b",
+                "engine": "standard",
+                "retired": True,
+                "role": None,
+                "bytes": 1_000,
+                "tokens": None,
+                "mtime": 600.0,
+            },
         ],
+        "by_engine": {"standard": 1_000, "flash-next": 8_000},
+        "conversations_enabled": False,
     }
     out = context_view.disk_view(
-        "sess-1", listing, [_info("sess-1", "Saturday", 14), _info("sess-2", "", 3)], QWEN4_POOL
+        "sess-1",
+        listing,
+        [_info("sess-1", "Saturday", 14), _info("sess-2", "", 3)],
+        QWEN4_POOL,
+        "flash-next",
     )
     assert [c.title for c in out.conversations] == [
         "Other conversation",
@@ -142,6 +164,17 @@ def test_disk_view_names_files_by_their_chat_and_role() -> None:
     assert mine.mine and mine.turns == 14 and mine.agent == "jerv" and mine.tokens == 152_000
     assert [p.label for p in out.prefixes] == ["Prompt prefix", "Scheduled tasks prefix"]
     assert out.total_bytes == 9_000 and out.budget_bytes == 40_000
+    # The budget holds per engine: this chat's engine leads, each against its own allowance.
+    assert [(e.engine, e.bytes, e.current) for e in out.engines] == [
+        ("Pooled", 8_000, True),
+        ("Standard", 1_000, False),
+    ]
+    assert out.conversations_enabled is False
+    retired, scheduled = out.prefixes
+    assert retired.retired and retired.model == "gpt-oss-120b" and retired.engine == "Standard"
+    assert scheduled.slot == 2 and scheduled.tools == 12 and scheduled.checkpoints
+    assert scheduled.system_head == "You run the owner's plans."
+    assert scheduled.model == local_catalog.get("qwen4-35b-a3b").label  # type: ignore[union-attr]
 
 
 def test_a_tally_with_a_session_notes_it_as_each_slots_holder() -> None:

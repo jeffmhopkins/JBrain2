@@ -2117,6 +2117,7 @@ export interface DiskConversation {
   bytes: number;
   saved_at: number | null;
   mine: boolean;
+  engine: string | null;
 }
 
 export interface DiskPrefix {
@@ -2125,6 +2126,24 @@ export interface DiskPrefix {
   tokens: number | null;
   bytes: number;
   last_used: number;
+  model: string;
+  engine: string;
+  retired: boolean;
+  checkpoints: boolean;
+  /** What the prefix holds; null for a file saved before the box described them. */
+  slot: number | null;
+  reasoning_effort: string | null;
+  tools: number | null;
+  system_chars: number | null;
+  system_head: string | null;
+}
+
+/** One engine's share of the SSD prompt cache: the budget holds per engine. */
+export interface DiskEngine {
+  engine: string;
+  bytes: number;
+  budget_bytes: number;
+  current: boolean;
 }
 
 export interface SessionContextView {
@@ -2133,6 +2152,8 @@ export interface SessionContextView {
   disk: {
     total_bytes: number;
     budget_bytes: number;
+    engines: DiskEngine[];
+    conversations_enabled: boolean;
     conversations: DiskConversation[];
     prefixes: DiskPrefix[];
   } | null;

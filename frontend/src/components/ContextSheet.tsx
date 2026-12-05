@@ -310,17 +310,26 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
       </p>
     );
   }
-  const convBytes = disk.conversations.reduce((a, c) => a + c.bytes, 0);
-  const prefixBytes = disk.prefixes.reduce((a, p) => a + p.bytes, 0);
-  const budget = Math.max(disk.budget_bytes, disk.total_bytes, 1);
+  // The budget holds per engine, so the headline is this chat's engine's share; the others
+  // (a retired model's leftovers are the standard engine's) get a line each beneath it.
+  const current = disk.engines.find((e) => e.current) ?? null;
+  const others = disk.engines.filter((e) => e !== current && e.bytes > 0);
+  const ours = (engine: string | null) => current === null || engine === current.engine;
+  const convBytes = disk.conversations
+    .filter((c) => ours(c.engine))
+    .reduce((a, c) => a + c.bytes, 0);
+  const prefixBytes = disk.prefixes.filter((p) => ours(p.engine)).reduce((a, p) => a + p.bytes, 0);
+  const shown = current ? current.bytes : disk.total_bytes;
+  const budget = Math.max(disk.budget_bytes, shown, 1);
   const count = disk.conversations.length + disk.prefixes.length;
+  const budgetText = fmtGb(disk.budget_bytes).replace(".0 ", " ");
   return (
     <>
       <div className="ctxs-total">
-        <span className="ctxs-total-value">{fmtGb(disk.total_bytes)}</span>
+        <span className="ctxs-total-value">{fmtGb(shown)}</span>
         <span className="ctxs-sub">
-          of the {fmtGb(disk.budget_bytes).replace(".0 ", " ")} SSD budget · {count} checkpoint
-          {count === 1 ? "" : "s"}
+          of the {budgetText} {current ? `${current.engine} engine ` : "SSD "}budget · {count}{" "}
+          checkpoint{count === 1 ? "" : "s"}
         </span>
       </div>
       <div className="ctxs-poolbar" aria-hidden="true">
@@ -335,12 +344,25 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
           <i className="ctxs-key ctxs-key-other" /> Prefixes {fmtGb(prefixBytes)}
         </span>
       </div>
+      {others.map((e) => (
+        <p key={e.engine} className="ctxs-sub ctxs-engine-other">
+          + {fmtGb(e.bytes)} on the {e.engine} engine, under its own {budgetText} budget
+        </p>
+      ))}
       <h3 className="ctxs-head">Saved conversations · {disk.conversations.length}</h3>
-      <ScrollList label="Saved conversations">
-        {disk.conversations.map((c, i) => (
-          <ConversationRow key={`${c.title}-${i}`} c={c} />
-        ))}
-      </ScrollList>
+      {disk.conversations.length === 0 ? (
+        <p className="ctxs-sub">
+          {disk.conversations_enabled
+            ? "None saved yet. A chat is saved when it goes idle."
+            : "Keep chats on disk is off (Ops → Engine)."}
+        </p>
+      ) : (
+        <ScrollList label="Saved conversations">
+          {disk.conversations.map((c, i) => (
+            <ConversationRow key={`${c.title}-${i}`} c={c} />
+          ))}
+        </ScrollList>
+      )}
       <h3 className="ctxs-head">Prompt prefixes · {disk.prefixes.length}</h3>
       <ScrollList label="Prompt prefixes" short>
         {disk.prefixes.map((p, i) => (
@@ -374,18 +396,72 @@ function ConversationRow({ c }: { c: DiskConversation }) {
   );
 }
 
+// Tap to see what a prefix holds: its model and engine, the slot it was saved from, its
+// reasoning level and tools, and the head of its system prompt, which is what tells one
+// persona's prefix from another's.
 function PrefixRow({ p }: { p: DiskPrefix }) {
+  const [open, setOpen] = useState(false);
   const meta = [
+    p.model,
     p.tokens != null && `${fmtCells(p.tokens)} tokens`,
     `last used ${fmtWhen(p.last_used)}`,
   ];
+  const facts: [string, string][] = [
+    ["Model", p.retired ? `${p.model} (retired)` : p.model],
+    ["Engine", p.engine],
+  ];
+  if (p.slot != null) facts.push(["Slot", String(p.slot)]);
+  if (p.reasoning_effort) facts.push(["Reasoning", capitalize(p.reasoning_effort)]);
+  if (p.tools != null) facts.push(["Tools", String(p.tools)]);
+  facts.push(["Checkpoints", p.checkpoints ? "saved with it" : "none"]);
   return (
-    <li className="ctxs-row">
-      <div className="ctxs-line">
-        <span className="ctxs-name">{p.label}</span>
-        <span className="ctxs-figure">{fmtGb(p.bytes)}</span>
-      </div>
-      <div className="ctxs-sub">{meta.filter(Boolean).join(" · ")}</div>
+    <li className={`ctxs-row ctxs-row-tap${p.retired ? " ctxs-dim" : ""}`}>
+      <button
+        type="button"
+        className="ctxs-expand"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <div className="ctxs-line">
+          <span className="ctxs-name">{p.label}</span>
+          <span className="ctxs-figure">{fmtGb(p.bytes)}</span>
+        </div>
+        <div className="ctxs-sub">{meta.filter(Boolean).join(" · ")}</div>
+        {p.retired && (
+          <div className="ctxs-chips">
+            <span className="ctxs-chip">retired model: cleared at the next prune</span>
+          </div>
+        )}
+      </button>
+      {open && (
+        <div className="ctxs-detail">
+          <dl className="ctxs-facts">
+            {facts.map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {p.system_head ? (
+            <>
+              <div className="ctxs-sub">
+                System prompt
+                {p.system_chars != null && ` · ${p.system_chars.toLocaleString()} characters`}
+              </div>
+              <p className="ctxs-prompt">
+                {p.system_head}
+                {p.system_chars != null && p.system_chars > p.system_head.length && "…"}
+              </p>
+            </>
+          ) : (
+            <p className="ctxs-sub">
+              Saved before the box described its prefixes. Its details fill in the next time this
+              prefix is primed.
+            </p>
+          )}
+        </div>
+      )}
     </li>
   );
 }

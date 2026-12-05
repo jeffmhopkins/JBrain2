@@ -409,23 +409,25 @@ async def session_context(
     store = kv_prefix.process_store()
     out = context_view.ContextViewOut()
     pool: slot_roles.KvPool | None = None
+    engine: engines.Engine | None = None
     try:
         settings_store = state.settings_store
         overrides = await settings_store.llm_task_overrides(ctx)
         spec = (overrides.get("agent.turn") or {}).get("spec") or TASK_DEFAULTS["agent.turn"]
-        engine = await settings_store.llm_local_engine_effective(ctx)
-        spec = spec_on_engine(spec, engine, TASK_DEFAULTS["agent.turn"])
+        live: engines.Engine = await settings_store.llm_local_engine_effective(ctx)
+        engine = live
+        spec = spec_on_engine(spec, live, TASK_DEFAULTS["agent.turn"])
         provider, _, model = spec.partition(":")
         effort: str | None = None
         with contextlib.suppress(Exception):
             effort = await state.llm_router.effective_reasoning_effort("agent.turn")
         if provider == local_catalog.LOCAL_PROVIDER:
-            served = local_catalog.remap_for_engine(model, engine) or model
+            served = local_catalog.remap_for_engine(model, live) or model
             model_id = local_catalog.id_for_served(served)
             entry = local_catalog.get(model_id) if model_id is not None else None
             out.model = context_view.ContextModelOut(
                 label=entry.label if entry is not None else served,
-                engine=engines.LABEL.get(engine),
+                engine=engines.LABEL.get(live),
                 reasoning_effort=effort,
             )
             pool = local_catalog.pool_of(served)
@@ -443,7 +445,9 @@ async def session_context(
     if disk and store is not None:
         try:
             listing = await store.disk_listing()
-            out.disk = context_view.disk_view(session_id, listing, await repo.list(ctx), pool)
+            out.disk = context_view.disk_view(
+                session_id, listing, await repo.list(ctx), pool, engine
+            )
         except Exception:  # noqa: BLE001 — an unreadable store blanks the Disk tab only
             log.warning("sessions.context_disk_unread", exc_info=True)
     return out

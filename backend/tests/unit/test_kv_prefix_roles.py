@@ -318,14 +318,14 @@ def _plant(folder: Path, name: str, size: int, age_s: float) -> Path:
 
 
 async def test_an_engine_switch_leaves_the_other_engines_files(root: Path) -> None:
-    gpt = _plant(
-        root / llama_swap_config.KVSLOT_DIR / "gpt-oss-120b", "a" * 32 + ".kvslot", 64, 9e5
+    small = _plant(
+        root / llama_swap_config.KVSLOT_DIR / "qwen3.5-4b", "a" * 32 + ".kvslot", 64, 9e5
     )
     store, gw = _store(root)
     await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
     store.set_engine(engines.STANDARD)  # the switch back: Flash-Next's line is no longer read
     assert store.identity_of(FLASH, "persona", TOOLS, None) is None
-    assert gpt.exists()
+    assert small.exists()
     assert len(list(_folder(root).glob("*.kvslot"))) == 1
 
 
@@ -356,7 +356,7 @@ async def test_each_engine_has_its_own_budget(root: Path) -> None:
     folder = _folder(root)
     flash_old = _plant(folder, "e" * 32 + ".kvslot", 600, 9e5)
     standard = _plant(
-        root / llama_swap_config.KVSLOT_DIR / "gpt-oss-120b", "f" * 32 + ".kvslot", 900, 9e6
+        root / llama_swap_config.KVSLOT_DIR / "qwen3.5-4b", "f" * 32 + ".kvslot", 900, 9e6
     )
     store, gw = _store(root, budget=1000)
     await _prime_and_save(store, gw, SlotRole.INTERACTIVE)

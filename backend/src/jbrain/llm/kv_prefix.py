@@ -153,6 +153,15 @@ _SLOT_FILE_SUFFIX = ".kvslot"
 _SIDECAR_EXT = ".ckpt"
 # A conversation file's claim (kv_conversation.ConversationMeta) lives beside it and goes with it.
 _META_EXT = kv_conversation.META_EXT
+# What a role prefix file holds, for the owner's Disk cache view: model, role, slot, effort,
+# tools and the head of its system prompt. Only description; nothing restores from it. The
+# fingerprint is a one-way hash and the role was in memory only, so after any restart every
+# prefix read as an anonymous "Prompt prefix" (owner, 2026-12-05).
+_ABOUT_EXT = ".about"
+# Every file that lives and dies with its slot file, and is billed to it.
+_COMPANION_EXTS = (_SIDECAR_EXT, _META_EXT, _ABOUT_EXT)
+# How much of the system prompt the about file keeps: enough to tell personas apart.
+ABOUT_SYSTEM_CHARS = 600
 
 # Free disk a save must leave: twice the file it is about to write, and never under this floor.
 # The models volume also holds every model's weights; a prompt cache must not be what fills it.
@@ -946,19 +955,27 @@ class KvPrefixStore:
         return out
 
     async def disk_listing(self) -> dict[str, object]:
-        """Every file in the store, for the owner's Disk cache view: the budget and total, and
-        per file its kind, size, when it was last written or used, its token count, and what it
-        belongs to — a conversation file's hashed key (the owner's read matches it against
-        their own session ids) or the role a prefix file serves."""
+        """Every file in the store, for the owner's Disk cache view: the budget, each engine's
+        total (the budget holds per engine, so the tree's sum can rightly pass it), and per
+        file its kind, model, size, when it was last written or used, its token count, and
+        what it belongs to: a conversation file's hashed key (the owner's read matches it
+        against their own session ids), or what a prefix file holds (`_ABOUT_EXT`)."""
         total, _count, rows = await asyncio.to_thread(self._walk_store, True)
+        retired = set(local_catalog.retired_ids())
+        by_engine: dict[str, int] = {}
         files: list[dict[str, object]] = []
         for row in rows:
             path = str(row["path"])
+            engine = str(row["engine"])
+            by_engine[engine] = by_engine.get(engine, 0) + int(row["bytes"])  # type: ignore[call-overload]
             entry: dict[str, object] = {
                 "model": row["model"],
+                "engine": engine,
+                "retired": row["model"] in retired,
                 "kind": row["kind"],
                 "bytes": row["bytes"],
                 "mtime": row["mtime"],
+                "checkpoints": row["sidecar"],
             }
             if row["kind"] == "conversation":
                 meta = await asyncio.to_thread(_read_meta, path)
@@ -967,14 +984,23 @@ class KvPrefixStore:
                 entry["saved_at"] = None if meta is None else meta.saved_at
             else:
                 fingerprint = str(row["fingerprint"])
+                about = await asyncio.to_thread(_read_about, path) or {}
                 role = self._fingerprint_role.get(fingerprint)
-                entry["role"] = None if role is None else role.value
+                entry["role"] = role.value if role is not None else about.get("role")
                 tokens = self._prime_tokens.get(fingerprint)
                 if tokens is None:
                     tokens = await asyncio.to_thread(_file_token_bound, path)
                 entry["tokens"] = tokens
+                for k in ("slot", "reasoning_effort", "tools", "system_chars", "system_head"):
+                    entry[k] = about.get(k)
             files.append(entry)
-        return {"total_bytes": total, "budget_bytes": self._max_store_bytes, "files": files}
+        return {
+            "total_bytes": total,
+            "budget_bytes": self._max_store_bytes,
+            "by_engine": by_engine,
+            "conversations_enabled": self._conversations,
+            "files": files,
+        }
 
     def _pair_rows(self) -> list[dict[str, object]]:
         """Each chat pair slot of every model this process has pair state for."""
@@ -1052,8 +1078,9 @@ class KvPrefixStore:
                     with contextlib.suppress(OSError):
                         size += os.stat(path + _SIDECAR_EXT).st_size
                         sidecar = True
-                    with contextlib.suppress(OSError):
-                        size += os.stat(path + _META_EXT).st_size
+                    for ext in (_META_EXT, _ABOUT_EXT):
+                        with contextlib.suppress(OSError):
+                            size += os.stat(path + ext).st_size
                     total += size
                     rows.append(
                         {
@@ -1624,6 +1651,13 @@ class KvPrefixStore:
             has_sidecar = await asyncio.to_thread(os.path.exists, path + _SIDECAR_EXT)
             if proven and (not model.recurrent or has_sidecar):
                 await asyncio.to_thread(self._touch, path)
+                about = _about(served_model, role, pool, system, tools, reasoning_effort)
+                async with self._save_lock:
+                    await asyncio.to_thread(_write_about, path, about, True)
+                    # Prunes otherwise ran only after a WRITE, and a box whose prefixes are all
+                    # on disk already (conversations off) wrote nothing for days: whatever
+                    # crept past the budget, a retired model's files above all, just stayed.
+                    await self._prune_and_note(served_model, path)
                 return True
             await self._note("resaving_for_sidecar", served_model, role=role)
         try:
@@ -1660,9 +1694,13 @@ class KvPrefixStore:
             return False
         slot_id = _slot_int(matches[0], "id")
         async with self._save_lock:
-            return await self._save_prime_locked(
+            saved = await self._save_prime_locked(
                 model, served_model, slot_id, fingerprint, path, prime_tokens, role
             )
+            if saved:
+                about = _about(served_model, role, pool, system, tools, reasoning_effort)
+                await asyncio.to_thread(_write_about, path, about, False)
+            return saved
 
     async def _save_prime_locked(
         self,
@@ -1815,7 +1853,7 @@ class KvPrefixStore:
                 if not name.endswith(_SLOT_FILE_SUFFIX):
                     continue
                 path = os.path.join(folder, name)
-                for part in (path, path + _SIDECAR_EXT, path + _META_EXT):
+                for part in (path, *(path + ext for ext in _COMPANION_EXTS)):
                     with contextlib.suppress(OSError):
                         freed += os.stat(part).st_size
                 self._remove_quietly(path)
@@ -1829,7 +1867,7 @@ class KvPrefixStore:
         (deploy/patches/0001), and a conversation file carries its claim beside it; the set
         lives and dies together — a bad slot file's sidecar restores checkpoints for state
         that no longer exists, and an orphaned claim describes a file that is gone."""
-        for part in (path, path + _SIDECAR_EXT, path + _META_EXT):
+        for part in (path, *(path + ext for ext in _COMPANION_EXTS)):
             with contextlib.suppress(OSError):
                 os.remove(part)
 
@@ -1852,6 +1890,11 @@ class KvPrefixStore:
         state. Files an operator parked outside the standard tree (a --slot-save-path
         override) are simply not this budget's to manage.
 
+        A retired model's folder goes whole, budget or not: nothing can load that model
+        again, so its files can never restore, and as the standard engine's they sat inside
+        an allowance that nothing saving there would ever push past (owner, 2026-12-05: a
+        61.6 GB cache read against a 40 GB budget).
+
         The keep-path guard protects only THIS process's save: today that is sound
         because exactly one KvPrefixStore exists (the api's — the worker wires none), but
         a second store pruning concurrently could evict the first's fresh file. If a
@@ -1859,10 +1902,15 @@ class KvPrefixStore:
         root = os.path.join(self._models_root, llama_swap_config.KVSLOT_DIR)
         entries: dict[str, list[tuple[bool, float, int, str]]] = {}
         totals: dict[str, int] = {}
+        evicted: list[tuple[str, int]] = []
+        retired = set(local_catalog.retired_ids())
         for folder, _dirs, names in os.walk(root):
             engine = _engine_of_folder(folder)
+            model_id = os.path.basename(folder)
+            # Retired AND gone from the catalog: a model put back (tests do) is live again.
+            dead = model_id in retired and local_catalog.get(model_id) is None
             for name in names:
-                for ext in (_SIDECAR_EXT, _META_EXT):
+                for ext in _COMPANION_EXTS:
                     if name.endswith(_SLOT_FILE_SUFFIX + ext):
                         # A sidecar or claim whose slot file is gone (a crash between the
                         # paired removes) is unusable and otherwise invisible to this budget.
@@ -1881,14 +1929,17 @@ class KvPrefixStore:
                 with contextlib.suppress(OSError):
                     stat = os.stat(path)
                     size = stat.st_size
-                    for ext in (_SIDECAR_EXT, _META_EXT):
+                    for ext in _COMPANION_EXTS:
                         with contextlib.suppress(OSError):
                             size += os.stat(path + ext).st_size
+                    if dead:
+                        self._remove_quietly(path)
+                        evicted.append((path, size))
+                        continue
                     totals[engine] = totals.get(engine, 0) + size
                     if os.path.abspath(path) != os.path.abspath(keep_path):
                         pinned = not kv_conversation.is_conversation_file(name)
                         entries.setdefault(engine, []).append((pinned, stat.st_mtime, size, path))
-        evicted: list[tuple[str, int]] = []
         for engine, candidates in entries.items():
             total = totals[engine]
             for _pinned, _mtime, size, path in sorted(candidates):
@@ -1896,7 +1947,7 @@ class KvPrefixStore:
                     break
                 with contextlib.suppress(OSError):
                     os.remove(path)
-                    for ext in (_SIDECAR_EXT, _META_EXT):
+                    for ext in _COMPANION_EXTS:
                         with contextlib.suppress(OSError):
                             os.remove(path + ext)
                     total -= size
@@ -2969,7 +3020,7 @@ def _record_judgement(path: str, verdict: kv_conversation.Judgement) -> bool:
     if misses == meta.misses:
         return False
     if misses >= kv_conversation.MISS_LIMIT:
-        for part in (path, path + _SIDECAR_EXT, path + _META_EXT):
+        for part in (path, *(path + ext for ext in _COMPANION_EXTS)):
             with contextlib.suppress(OSError):
                 os.remove(part)
         return True
@@ -2980,6 +3031,56 @@ def _record_judgement(path: str, verdict: kv_conversation.Judgement) -> bool:
 def _bump_misses(path: str) -> None:
     """Runs in a thread, under the store's save lock — a failed restore counts as a miss."""
     _record_judgement(path, "miss")  # a drop here is seen at the next restore: no file
+
+
+def _about(
+    served_model: str,
+    role: SlotRole | None,
+    pool: KvPool | None,
+    system: str,
+    tools: Sequence[LlmTool],
+    reasoning_effort: str | None,
+) -> dict[str, object]:
+    """What a role prefix file holds, in the owner's terms (`_ABOUT_EXT`)."""
+    return {
+        "model": served_model,
+        "role": None if role is None else role.value,
+        "slot": None if pool is None or role is None else pool.slot(role),
+        "reasoning_effort": reasoning_effort,
+        "tools": len(tools),
+        "system_chars": len(system),
+        "system_head": system[:ABOUT_SYSTEM_CHARS],
+        "saved_at": time.time(),
+    }
+
+
+def _write_about(path: str, about: dict[str, object], only_if_missing: bool) -> None:
+    """Runs in a thread — describe a prefix file beside it, atomically. A file saved before
+    descriptions existed gets one the next time its prefix is primed (`only_if_missing`), so
+    the box's older files name themselves without a rewrite of the GiB file itself."""
+    target = path + _ABOUT_EXT
+    if only_if_missing and os.path.exists(target):
+        return
+    if not os.path.exists(path):
+        return  # the slot file went (a prune, a clear): a description of nothing is litter
+    tmp = f"{target}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(about))
+        os.replace(tmp, target)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+
+
+def _read_about(path: str) -> dict[str, object] | None:
+    """Runs in a thread — a prefix file's description, or None (none written yet, or torn)."""
+    try:
+        with open(path + _ABOUT_EXT, encoding="utf-8") as fh:
+            about = json.loads(fh.read())
+    except (OSError, ValueError):
+        return None
+    return about if isinstance(about, dict) else None
 
 
 def _read_meta(path: str) -> ConversationMeta | None:
