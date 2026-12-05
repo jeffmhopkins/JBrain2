@@ -1,0 +1,199 @@
+import type { CSSProperties, ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import "./styles/tokens.css";
+import "./styles.css";
+import { Sheet } from "./components/Sheet";
+
+const tab = new URLSearchParams(location.search).get("tab") ?? "live";
+const POOL = 2_097_152;
+const sub: CSSProperties = { color: "var(--text-3)", fontSize: "0.78rem" };
+const head: CSSProperties = { fontSize: "0.85rem", color: "var(--text-2)", margin: "14px 0 8px", display: "flex" };
+const chip = (on: boolean, c?: string): CSSProperties => ({
+  fontSize: "0.68rem", color: c ?? (on ? "var(--accent)" : "var(--text-3)"),
+  border: `1px solid ${on ? "var(--accent)" : "var(--border)"}`, borderRadius: 999, padding: "0 6px", whiteSpace: "nowrap",
+});
+const k = (n: number) =>
+  n === 0 ? "0" : n >= 999_500 ? `${(n / 1_048_576).toFixed(1).replace(/\.0$/, "")}M` : `${Math.round(n / 1024)}k`;
+const pct = (n: number, d: number) => Math.round((n / d) * 100);
+
+// A list that scrolls inside itself past ~5 rows, with a fade at the bottom edge saying there is more.
+function Scroll({ children, max }: { children: ReactNode; max: number }) {
+  return (
+    <div style={{ position: "relative" }}>
+      <div className="domain-rows" style={{ maxHeight: max, overflowY: "auto" }}>{children}</div>
+      <div style={{ position: "absolute", left: 1, right: 1, bottom: 1, height: 28, pointerEvents: "none",
+        borderRadius: "0 0 var(--r-input) var(--r-input)", background: "linear-gradient(transparent, var(--surface))" }} />
+    </div>
+  );
+}
+
+function Tabs() {
+  return (
+    <div className="seg-row model-effort-row" style={{ marginBottom: 12 }}>
+      <button type="button" className={`seg${tab === "live" ? " seg-on" : ""}`}><span>Live slots</span></button>
+      <button type="button" className={`seg${tab === "disk" ? " seg-on" : ""}`}><span>Disk cache</span></button>
+    </div>
+  );
+}
+
+function Tile({ label, value, sub: s }: { label: string; value: string; sub: string }) {
+  return (
+    <div style={{ flex: 1, border: "1px solid var(--border)", borderRadius: "var(--r-input)", padding: "10px 12px" }}>
+      <div style={{ ...sub, color: "var(--text-2)" }}>{label}</div>
+      <div style={{ fontSize: "1.6rem", fontWeight: 500, fontVariantNumeric: "tabular-nums" }}>{value}</div>
+      <div style={sub}>{s}</div>
+    </div>
+  );
+}
+
+type Disk = { kind: "restored" | "saved"; at: string; size: string };
+type S = { id: number; label: string; used: number; cap: number; mine?: boolean; note?: string; busy?: boolean; disk?: Disk };
+const slots: S[] = [
+  { id: 0, label: "jerv chat A", used: 188_000, cap: 1_048_576, mine: true, note: "latest chat", disk: { kind: "restored", at: "4:31 PM", size: "152k" } },
+  { id: 2, label: "Scheduled tasks", used: 421_000, cap: 1_048_576, mine: true, note: "plan step", disk: { kind: "saved", at: "4:18 PM", size: "411k" } },
+  { id: 3, label: "Research", used: 479_000, cap: 524_288, mine: true, note: "4 sub-agents", busy: true },
+  { id: 1, label: "Ingest and analysis", used: 22_500, cap: 131_072 },
+  { id: 4, label: "jcode", used: 0, cap: 1_048_576 },
+  { id: 5, label: "Wiki, notes, intake", used: 62_000, cap: 131_072 },
+  { id: 6, label: "Kid pet", used: 9_200, cap: 32_768 },
+  { id: 7, label: "Small prompts", used: 4_100, cap: 65_536 },
+  { id: 8, label: "Browser agent", used: 0, cap: 131_072 },
+  { id: 9, label: "jerv chat B", used: 29_600, cap: 1_048_576, note: "warm, ready", disk: { kind: "restored", at: "4:02 PM", size: "29k" } },
+  { id: 10, label: "GrowBot", used: 12_300, cap: 65_536 },
+];
+
+function Live() {
+  const mine = slots.filter((s) => s.mine).reduce((a, s) => a + s.used, 0);
+  const all = slots.reduce((a, s) => a + s.used, 0);
+  return (
+    <>
+      <div style={{ ...sub, marginBottom: 10 }}>Qwen4 35B-A3B · Q8 engram · Flash engine · reasoning High</div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <Tile label="This chat" value={`${pct(mine, POOL)}%`} sub={`${k(mine)} of the pool, in 3 slots`} />
+        <Tile label="Whole KV pool" value={`${pct(all, POOL)}%`} sub={`${k(all)} of ${k(POOL)} in use`} />
+      </div>
+      <div style={{ display: "flex", height: 10, borderRadius: 999, overflow: "hidden", background: "var(--surface-2)", margin: "12px 0 6px" }}>
+        <span style={{ width: `${(mine / POOL) * 100}%`, background: "var(--accent)" }} />
+        <span style={{ width: `${((all - mine) / POOL) * 100}%`, background: "var(--text-3)" }} />
+      </div>
+      <div style={{ ...sub, display: "flex", gap: 14, whiteSpace: "nowrap" }}>
+        <span><span style={{ color: "var(--accent)" }}>■</span> This chat {k(mine)}</span>
+        <span><span style={{ color: "var(--text-3)" }}>■</span> Other work {k(all - mine)}</span>
+        <span>□ Free {k(POOL - all)}</span>
+      </div>
+      <div style={head}><span>All 11 slots</span><span style={{ flex: 1 }} /><span style={sub}>this chat's first</span></div>
+      <Scroll max={360}>
+        {slots.map((s) => {
+          const p = pct(s.used, s.cap);
+          const hue = p >= 90 ? "var(--danger)" : p >= 70 ? "var(--amber)" : s.mine ? "var(--accent)" : "var(--text-3)";
+          return (
+            <div key={s.id} className="domain-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 4, padding: "8px 12px", minHeight: 0, flex: "none", background: s.mine ? "var(--surface-2)" : undefined, opacity: s.used === 0 ? 0.55 : 1 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.85rem" }}>
+                <span style={{ ...sub, width: 16 }}>{s.id}</span>
+                <span style={{ fontWeight: s.mine ? 500 : 400, whiteSpace: "nowrap" }}>{s.label}</span>
+                {s.busy && <span style={{ color: "var(--ok)", fontSize: "0.6rem" }}>●</span>}
+                <span style={{ flex: 1 }} />
+                <span style={{ ...sub, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", color: p >= 70 ? "var(--amber)" : "var(--text-2)" }}>
+                  {s.used === 0 ? `empty / ${k(s.cap)}` : `${k(s.used)} / ${k(s.cap)} · ${p}%`}
+                </span>
+              </div>
+              {(s.mine || s.note) && (
+                <div style={{ display: "flex", gap: 6, paddingLeft: 22 }}>
+                  {s.mine && <span style={chip(true)}>this chat</span>}
+                  {s.note && <span style={chip(false)}>{s.note}</span>}
+                </div>
+              )}
+              <span className="ctx-bar" style={{ display: "block", height: 4, width: "100%", flex: "none" }}>
+                <span className="ctx-fill" style={{ width: `${Math.min(p, 100)}%`, background: hue }} />
+              </span>
+              {s.disk && (
+                <div style={{ ...sub, paddingLeft: 22, color: s.disk.kind === "restored" ? "var(--ok)" : "var(--text-2)" }}>
+                  {s.disk.kind === "restored" ? "⤓ Restored from disk" : "⤒ Checkpoint saved to disk"} · {s.disk.size} · {s.disk.at}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </Scroll>
+    </>
+  );
+}
+
+type C = { title: string; turns: number; tokens: string; gb: number; saved: string; mine?: boolean; restored?: string; agent: string };
+const convs: C[] = [
+  { title: "Saturday Afternoon Hello", agent: "jerv", turns: 14, tokens: "152k", gb: 5.8, saved: "Today 4:31 PM", mine: true, restored: "restored 2×" },
+  { title: "Basement dehumidifier sizing", agent: "jerv", turns: 31, tokens: "286k", gb: 10.9, saved: "Today 1:12 PM" },
+  { title: "Quorra's science fair magnets", agent: "jerv", turns: 9, tokens: "74k", gb: 2.8, saved: "Yesterday 7:48 PM", restored: "restored 1×" },
+  { title: "Inbox cleanup, December", agent: "archivist", turns: 6, tokens: "41k", gb: 1.6, saved: "Thu 9:05 AM" },
+  { title: "Bedrock server lag", agent: "Minecraft_Dave", turns: 22, tokens: "118k", gb: 4.5, saved: "Wed 8:20 PM" },
+  { title: "Tamsin's reading list", agent: "jerv", turns: 5, tokens: "33k", gb: 1.3, saved: "Wed 6:02 PM" },
+  { title: "Furnace filter schedule", agent: "jerv", turns: 4, tokens: "27k", gb: 1.0, saved: "Tue 8:41 AM" },
+];
+type P = { label: string; tokens: string; gb: number; used: string };
+const prefixes: P[] = [
+  { label: "jerv prefix · Qwen4", tokens: "29k", gb: 1.1, used: "Today 4:02 PM" },
+  { label: "Scheduled prefix · Qwen4", tokens: "31k", gb: 1.2, used: "Today 4:18 PM" },
+  { label: "Research prefix · Qwen4", tokens: "18k", gb: 0.7, used: "Today 3:55 PM" },
+  { label: "archivist prefix · Qwen4", tokens: "24k", gb: 0.9, used: "Thu 9:05 AM" },
+  { label: "Minecraft_Dave prefix · Qwen4", tokens: "26k", gb: 1.0, used: "Wed 8:20 PM" },
+  { label: "Workshop prefix · Qwen4", tokens: "12k", gb: 0.5, used: "Wed 2:10 PM" },
+];
+
+function Disk() {
+  const cg = convs.reduce((a, c) => a + c.gb, 0);
+  const pg = prefixes.reduce((a, p) => a + p.gb, 0);
+  return (
+    <>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+        <span style={{ fontSize: "1.6rem", fontWeight: 500 }}>{(cg + pg).toFixed(1)} GB</span>
+        <span style={sub}>of the 40 GB SSD budget · {convs.length + prefixes.length} checkpoints</span>
+      </div>
+      <div style={{ display: "flex", height: 10, borderRadius: 999, overflow: "hidden", background: "var(--surface-2)", margin: "8px 0 6px" }}>
+        <span style={{ width: `${(cg / 40) * 100}%`, background: "var(--accent)" }} />
+        <span style={{ width: `${(pg / 40) * 100}%`, background: "var(--text-3)" }} />
+      </div>
+      <div style={{ ...sub, display: "flex", gap: 14, whiteSpace: "nowrap" }}>
+        <span><span style={{ color: "var(--accent)" }}>■</span> Conversations {cg.toFixed(1)} GB</span>
+        <span><span style={{ color: "var(--text-3)" }}>■</span> Prefixes {pg.toFixed(1)} GB</span>
+      </div>
+      <div style={head}><span>Saved conversations · {convs.length}</span></div>
+      <Scroll max={300}>
+        {convs.map((c) => (
+          <div key={c.title} className="domain-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 3, padding: "10px 12px", minHeight: 0, flex: "none", background: c.mine ? "var(--surface-2)" : undefined }}>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "0.88rem" }}>
+              <span style={{ fontWeight: c.mine ? 500 : 400, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.title}</span>
+              <span style={{ flex: 1 }} />
+              <span style={{ ...sub, color: "var(--text-2)", whiteSpace: "nowrap" }}>{c.gb.toFixed(1)} GB</span>
+            </div>
+            <div style={sub}>{c.agent} · {c.turns} turns · {c.tokens} tokens · saved {c.saved}</div>
+            {(c.mine || c.restored) && (
+              <div style={{ display: "flex", gap: 6 }}>
+                {c.mine && <span style={chip(true)}>this chat</span>}
+                {c.restored && <span style={chip(false, "var(--ok)")}>⤓ {c.restored}</span>}
+              </div>
+            )}
+          </div>
+        ))}
+      </Scroll>
+      <div style={head}><span>Prompt prefixes · {prefixes.length}</span></div>
+      <Scroll max={230}>
+        {prefixes.map((p) => (
+          <div key={p.label} className="domain-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 3, padding: "10px 12px", minHeight: 0, flex: "none" }}>
+            <div style={{ display: "flex", gap: 6, fontSize: "0.88rem" }}>
+              <span>{p.label}</span><span style={{ flex: 1 }} />
+              <span style={{ ...sub, color: "var(--text-2)" }}>{p.gb.toFixed(1)} GB</span>
+            </div>
+            <div style={sub}>{p.tokens} tokens · last used {p.used}</div>
+          </div>
+        ))}
+      </Scroll>
+    </>
+  );
+}
+
+createRoot(document.getElementById("root") as HTMLElement).render(
+  <Sheet title="Context" onClose={() => {}}>
+    <Tabs />
+    {tab === "live" ? <Live /> : <Disk />}
+  </Sheet>,
+);

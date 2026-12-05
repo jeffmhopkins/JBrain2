@@ -1,0 +1,192 @@
+"""What the composer's Context sheet shows: every slot of the engine's shared KV pool with its
+live fill, which of them hold the open chat, each slot's last trip to or from disk, and every
+prompt cache saved on the SSD named by the chat it belongs to.
+
+Assembled from four live sources, each read best-effort so one that is down blanks its part of
+the sheet rather than the sheet: llama-server's `/slots` (fill and busy), the api's disk store
+(the chat pair's holders, the disk events, the file listing), this process's slot holder record
+(`slot_usage.holder_of`), and the owner's own sessions (titles and turn counts, matched to a
+conversation file by hashing each session id the way the store does).
+"""
+
+import time
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from typing import Any
+
+import structlog
+from pydantic import BaseModel
+
+from jbrain.agent.session import AgentSessionInfo
+from jbrain.agent.slot_usage import holder_of
+from jbrain.llm import kv_conversation
+from jbrain.llm.kv_prefix import KvPrefixStore
+from jbrain.llm.slot_roles import KvPool
+
+log = structlog.get_logger()
+
+
+class SlotDiskOut(BaseModel):
+    # "restored": the slot was loaded from a file. "saved": a file was written from it.
+    kind: str
+    at: float | None = None
+    tokens: int | None = None
+
+
+class ContextSlotOut(BaseModel):
+    slot: int
+    role: str
+    label: str
+    cap: int
+    # Tokens the slot holds now (llama-server's cached prompt), or null when `/slots` is down.
+    used: int | None = None
+    busy: bool = False
+    # For a chat pair slot: what it holds ("recent_conversation", "warm_prefix", ...).
+    holds: str | None = None
+    # The slot holds the open chat: its last turn in this slot was the chat's, and it is not empty.
+    mine: bool = False
+    disk: SlotDiskOut | None = None
+
+
+class ContextPoolOut(BaseModel):
+    n_ctx: int
+    slots: list[ContextSlotOut]
+
+
+class ContextModelOut(BaseModel):
+    label: str
+    engine: str | None = None
+    reasoning_effort: str | None = None
+
+
+class DiskConversationOut(BaseModel):
+    title: str
+    agent: str | None = None
+    turns: int | None = None
+    tokens: int | None = None
+    bytes: int
+    saved_at: float | None = None
+    mine: bool = False
+
+
+class DiskPrefixOut(BaseModel):
+    label: str
+    role: str | None = None
+    tokens: int | None = None
+    bytes: int
+    last_used: float
+
+
+class ContextDiskOut(BaseModel):
+    total_bytes: int
+    budget_bytes: int
+    conversations: list[DiskConversationOut]
+    prefixes: list[DiskPrefixOut]
+
+
+class ContextViewOut(BaseModel):
+    model: ContextModelOut | None = None
+    pool: ContextPoolOut | None = None
+    disk: ContextDiskOut | None = None
+
+
+SlotsReader = Callable[[str], Awaitable[list[dict[str, Any]]]]
+
+
+async def pool_view(
+    session_id: str,
+    served_model: str,
+    pool: KvPool,
+    read_slots: SlotsReader | None,
+    store: KvPrefixStore | None,
+) -> ContextPoolOut:
+    live: dict[int, dict[str, Any]] = {}
+    if read_slots is not None:
+        try:
+            for s in await read_slots(served_model):
+                if isinstance(s, dict) and isinstance(s.get("id"), int):
+                    live[s["id"]] = s
+        except Exception:  # noqa: BLE001 — a down engine blanks the fill, not the sheet
+            log.warning("context_view.slots_unread", model=served_model, exc_info=True)
+    holdings = {} if store is None else store.pair_holdings(served_model)
+    pair_holders = {} if store is None else store.pair_holders(served_model)
+    disk_events = {} if store is None else store.last_disk_events(served_model)
+    rows: list[ContextSlotOut] = []
+    for r in pool.reservations:
+        state = live.get(r.slot)
+        used: int | None = None
+        busy = False
+        if state is not None:
+            n = state.get("n_prompt_tokens")
+            used = n if isinstance(n, int) else 0
+            busy = bool(state.get("is_processing"))
+        holder = pair_holders.get(r.role) if pool.in_pair(r.role) else holder_of(r.role.value)
+        event = disk_events.get(r.role)
+        rows.append(
+            ContextSlotOut(
+                slot=r.slot,
+                role=r.role.value,
+                label=r.label,
+                cap=r.cap_tokens,
+                used=used,
+                busy=busy,
+                holds=holdings.get(r.role),
+                # An emptied slot holds nobody's chat, whoever ran in it last.
+                mine=holder == session_id and used != 0,
+                disk=None if event is None else SlotDiskOut.model_validate(event),
+            )
+        )
+    return ContextPoolOut(n_ctx=pool.n_ctx, slots=rows)
+
+
+def disk_view(
+    session_id: str,
+    listing: Mapping[str, Any],
+    sessions: Sequence[AgentSessionInfo],
+    pool: KvPool | None,
+) -> ContextDiskOut:
+    by_key = {kv_conversation.key_hash(s.id): s for s in sessions}
+    mine_key = kv_conversation.key_hash(session_id)
+    labels = {} if pool is None else {r.role.value: r.label for r in pool.reservations}
+    conversations: list[DiskConversationOut] = []
+    prefixes: list[DiskPrefixOut] = []
+    for f in listing.get("files", []):
+        size = int(f.get("bytes") or 0)
+        tokens = f.get("tokens") if isinstance(f.get("tokens"), int) else None
+        if f.get("kind") == "conversation":
+            key = f.get("key")
+            info = by_key.get(key) if isinstance(key, str) else None
+            saved_at = f.get("saved_at")
+            conversations.append(
+                DiskConversationOut(
+                    # A file whose chat is gone (deleted, or never the owner's to list) keeps
+                    # its size on the budget, so it still gets a row.
+                    title=(info.title or "Untitled chat") if info is not None else "Deleted chat",
+                    agent=None if info is None else info.agent,
+                    turns=None if info is None else info.turn_count,
+                    tokens=tokens,
+                    bytes=size,
+                    saved_at=saved_at if isinstance(saved_at, (int, float)) else f.get("mtime"),
+                    mine=key == mine_key,
+                )
+            )
+        else:
+            role = f.get("role") if isinstance(f.get("role"), str) else None
+            label = labels.get(role, role) if role is not None else None
+            prefixes.append(
+                DiskPrefixOut(
+                    label=f"{label} prefix" if label else "Prompt prefix",
+                    role=role,
+                    tokens=tokens,
+                    bytes=size,
+                    last_used=float(f.get("mtime") or time.time()),
+                )
+            )
+    # Newest first: the file the box would keep longest is the one most recently used.
+    conversations.sort(key=lambda c: c.saved_at or 0, reverse=True)
+    prefixes.sort(key=lambda p: p.last_used, reverse=True)
+    return ContextDiskOut(
+        total_bytes=int(listing.get("total_bytes") or 0),
+        budget_bytes=int(listing.get("budget_bytes") or 0),
+        conversations=conversations,
+        prefixes=prefixes,
+    )

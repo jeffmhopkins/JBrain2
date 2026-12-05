@@ -2093,6 +2093,51 @@ export interface LocalModelInfo {
   kv_pool?: KvPool | null | undefined;
 }
 
+/** One slot of the chat's KV pool as the Context sheet shows it: its live fill (null when the
+ * engine's slot read is down), whether it is working now, whether it holds this chat, and its
+ * last trip to ("saved") or from ("restored") the SSD. */
+export interface ContextSlot {
+  slot: number;
+  role: string;
+  label: string;
+  cap: number;
+  used: number | null;
+  busy: boolean;
+  holds: string | null;
+  mine: boolean;
+  disk: { kind: "saved" | "restored"; at: number | null; tokens: number | null } | null;
+}
+
+/** One prompt cache file on the SSD: a saved conversation (named by its chat) or a prefix. */
+export interface DiskConversation {
+  title: string;
+  agent: string | null;
+  turns: number | null;
+  tokens: number | null;
+  bytes: number;
+  saved_at: number | null;
+  mine: boolean;
+}
+
+export interface DiskPrefix {
+  label: string;
+  role: string | null;
+  tokens: number | null;
+  bytes: number;
+  last_used: number;
+}
+
+export interface SessionContextView {
+  model: { label: string; engine: string | null; reasoning_effort: string | null } | null;
+  pool: { n_ctx: number; slots: ContextSlot[] } | null;
+  disk: {
+    total_bytes: number;
+    budget_bytes: number;
+    conversations: DiskConversation[];
+    prefixes: DiskPrefix[];
+  } | null;
+}
+
 /** One role-pinned slot of a shared KV pool: which job it serves and its per-slot token cap. */
 export interface KvPoolSlot {
   slot: number;
@@ -7239,6 +7284,14 @@ export const api = {
       can_analyze_images: boolean;
       context_window: number;
     };
+  },
+
+  /** The composer's Context sheet: the chat's model, every slot of its shared KV pool with
+   * live fill (and which hold this chat), and every prompt cache saved on the SSD. Each part
+   * is null when its source is down or the route has no pool. */
+  async sessionContext(sessionId: string): Promise<SessionContextView> {
+    const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/context`);
+    return (await response.json()) as SessionContextView;
   },
 
   async getTranscript(sessionId: string): Promise<TranscriptTurn[]> {

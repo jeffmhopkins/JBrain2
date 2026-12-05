@@ -185,7 +185,7 @@ class LoopTurnExecutor:
         if acc is None:
             acc = TranscriptAccumulator()
         context_used = 0
-        slot_tally = SlotUsageTally()
+        slot_tally = SlotUsageTally(agent_session_id)
         async for event in loop.run_stream(
             session=read_ctx,
             scopes=read_scopes,

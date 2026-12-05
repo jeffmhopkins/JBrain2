@@ -27,7 +27,16 @@ from jbrain.agent.transcript_store import TurnRecord
 from jbrain.api.agent import _MAX_CONCURRENT_TURNS, SPOKEN_TURN_BLOCK, _LiveTurn
 from jbrain.auth import service
 from jbrain.config import Settings
-from jbrain.llm import FakeLlmClient, LlmClient, LlmRouter, LlmTurn, LlmUsage, TextChunk, ToolCall
+from jbrain.llm import (
+    FakeLlmClient,
+    LlmClient,
+    LlmRouter,
+    LlmTurn,
+    LlmUsage,
+    TextChunk,
+    ToolCall,
+    local_catalog,
+)
 from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
@@ -4684,3 +4693,102 @@ def test_session_live_run_carries_the_owner_s_question(
     )
     live.question = ""
     assert client.get("/api/chat/sessions/sess-1/live-run").json()["question"] == ""
+
+
+class _ContextSettings(FakeSettingsStore):
+    """The three reads the Context sheet makes: the chat's route, the engine, the pool size."""
+
+    async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
+        return {"agent.turn": {"spec": "local:qwen4-35b-a3b"}}
+
+    async def llm_local_engine_effective(self, ctx):  # type: ignore[no-untyped-def]
+        return "flash-next"
+
+    async def llm_local_context_windows(self, ctx):  # type: ignore[no-untyped-def]
+        return {}
+
+
+class _ContextGateway:
+    async def slots(self, served):  # type: ignore[no-untyped-def]
+        return [{"id": 0, "n_prompt_tokens": 188_000, "is_processing": False}]
+
+
+class _ContextStore:
+    def pair_holdings(self, served):  # type: ignore[no-untyped-def]
+        return {}
+
+    def pair_holders(self, served):  # type: ignore[no-untyped-def]
+        from jbrain.llm.slot_roles import SlotRole
+
+        return {SlotRole.INTERACTIVE: "sess-1"}
+
+    def last_disk_events(self, served):  # type: ignore[no-untyped-def]
+        return {}
+
+    async def disk_listing(self):  # type: ignore[no-untyped-def]
+        from jbrain.llm import kv_conversation
+
+        return {
+            "total_bytes": 10,
+            "budget_bytes": 100,
+            "files": [
+                {
+                    "kind": "conversation",
+                    "key": kv_conversation.key_hash("sess-1"),
+                    "bytes": 10,
+                    "tokens": 5,
+                    "saved_at": 1.0,
+                    "mtime": 1.0,
+                }
+            ],
+        }
+
+
+def test_session_context_reads_the_model_pool_and_disk(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.llm import kv_prefix
+
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "Hello", "active", ("general",), (), NOW, NOW))
+    app = client.app
+    app.state.settings_store = _ContextSettings()  # type: ignore[attr-defined]
+    app.state.local_gateway = _ContextGateway()  # type: ignore[attr-defined]
+    monkeypatch.setattr(kv_prefix, "_process_store", _ContextStore())
+    body = client.get("/api/sessions/sess-1/context").json()
+    assert body["model"]["engine"] == "Flash"
+    # The pool is whichever Flash model the engine serves now (the pick is remapped onto it).
+    served = local_catalog.remap_for_engine("qwen4-35b-a3b", "flash-next")
+    pool = local_catalog.pool_of(served or "")
+    assert pool is not None and body["pool"]["n_ctx"] == pool.n_ctx
+    chat = body["pool"]["slots"][0]
+    assert chat["role"] == "interactive" and chat["used"] == 188_000 and chat["mine"] is True
+    assert body["disk"]["conversations"][0]["title"] == "Hello"
+    assert body["disk"]["conversations"][0]["mine"] is True
+
+
+def test_session_context_is_owner_only_and_404s_an_unknown_chat(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    assert client.get("/api/sessions/sess-1/context").status_code == 401
+    login(client, repo)
+    assert client.get("/api/sessions/ghost/context").status_code == 404
+
+
+def test_session_context_leaves_the_live_parts_null_when_nothing_is_wired(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # No engine route or disk store: the sheet still opens, with no rows.
+    from jbrain.llm import kv_prefix
+
+    monkeypatch.setattr(kv_prefix, "_process_store", None)
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "Hello", "active", ("general",), (), NOW, NOW))
+    body = client.get("/api/sessions/sess-1/context").json()
+    assert body["pool"] is None and body["disk"] is None

@@ -6,6 +6,7 @@ headline is the latest turn's fill; this tally is what lets it also list each sl
 touched, against that slot's own cap. Persisted onto `AgentSession.context_slots` at settle.
 """
 
+import time
 from typing import TypedDict
 
 from jbrain.agent.contracts import SubagentUsageEvent, UsageEvent
@@ -17,9 +18,29 @@ class SlotFill(TypedDict):
     window: int
 
 
+# The chat that last ran in each slot (by role), as this process saw it: session id and when.
+# The Context sheet's "this chat" tag reads it. The chat pair's own record lives in the disk
+# store (`KvPrefixStore.pair_holders`), which knows which of the two members a turn landed in;
+# this one covers the single-slot roles a chat reaches (plan steps, research children). Turns
+# the worker runs never land here, so a slot it took over still reads as the last api chat's;
+# the live fill beside it is what keeps that honest. Lost on restart, like the slots themselves.
+_holders: dict[str, tuple[str, float]] = {}
+
+
+def note_holder(slot: str, session_id: str) -> None:
+    _holders[slot] = (session_id, time.time())
+
+
+def holder_of(slot: str) -> str | None:
+    held = _holders.get(slot)
+    return None if held is None else held[0]
+
+
 class SlotUsageTally:
-    def __init__(self) -> None:
+    def __init__(self, session_id: str | None = None) -> None:
         self.slots: dict[str, SlotFill] = {}
+        # The chat this turn belongs to: every slot it fills is noted as that chat's.
+        self._session_id = session_id
 
     def feed(self, event: object) -> None:
         if isinstance(event, UsageEvent):
@@ -29,6 +50,8 @@ class SlotUsageTally:
                     "used": event.input_tokens + event.output_tokens,
                     "window": event.context_window,
                 }
+                if self._session_id is not None:
+                    note_holder(event.slot, self._session_id)
         elif isinstance(event, SubagentUsageEvent):
             # Many children share the research slot, one after another: the slot's figure is
             # the fullest any of them got this turn, the one that came closest to its cap.
@@ -36,3 +59,5 @@ class SlotUsageTally:
             prior = self.slots.get(key)
             if prior is None or event.used >= prior["used"]:
                 self.slots[key] = {"used": event.used, "window": event.context_window}
+            if self._session_id is not None:
+                note_holder(key, self._session_id)
