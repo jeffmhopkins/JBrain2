@@ -50,6 +50,28 @@ own_kvslots() {
     2>/dev/null || true
 }
 
+# The ids of list $1 that are not in list $2, one per line (both whitespace-separated).
+drop_ids() {
+  for _id in $1; do
+    printf '%s\n' $2 | grep -qxF -- "$_id" || printf '%s\n' "$_id"
+  done
+}
+
+# The catalog ids in the declined file $1 (one per line), or nothing. Root reads it, and the
+# api owns its folder, so a link there is refused rather than followed.
+read_declined() {
+  { [ -f "$1" ] && [ ! -L "$1" ]; } || return 0
+  grep -x '[a-z0-9._-]\{1,\}' "$1" || true
+}
+
+# Replace the declined file $1 with list $2 (whitespace-separated), never through a link: a
+# fresh mktemp file renamed over it. Best-effort; a refused write keeps the old list.
+write_declined() {
+  [ ! -L "$1" ] || return 0
+  _tmp="$(mktemp "$1.XXXXXX" 2>/dev/null)" || return 0
+  printf '%s\n' $2 | grep -v '^$' | sort -u > "$_tmp" && mv -f "$_tmp" "$1" || rm -f "$_tmp"
+}
+
 [ -f .env ] || { say "no .env — skipping model sync"; exit 0; }
 grep -q '^LOCAL_LLM_ENABLED=true' .env || { say "hosting off — skipping model sync"; exit 0; }
 
@@ -97,10 +119,22 @@ done
 #    (uninstalling a recommended model like gpt-oss-120b must stick until the operator
 #    re-installs it; a retired id can never come back at all). `grep -vxF` against a temp
 #    file of the remove ids is the set difference (whole-line, fixed-string).
+#    A recommended model the owner uninstalled stays uninstalled: the recommended set offers
+#    only the ids not in the declined file (written at step 8 below). Without it the removal
+#    held only while it sat in the queue, and the NEXT sync re-added it from the recommended
+#    set and re-downloaded it (gpt-oss-120b + Qwen3-VL, ~95 GB, 2026-12-05).
+declined_file="$PWD/local-models/.uninstalled"
+declined="$(read_declined "$declined_file")"
+# shellcheck disable=SC2086  # id lists are deliberately word-split.
+reco="$(drop_ids "$reco" "$declined")"
 union="$(printf '%s\n%s\n%s\n' "$requested" "$current" "$reco" | grep -v '^[[:space:]]*$' | sort -u)"
 remove_file="$(mktemp)"
 trap 'rm -f "$remove_file"' EXIT
-printf '%s\n%s\n' "$removing" "$retire_present" | grep -v '^[[:space:]]*$' | sort -u > "$remove_file"
+# One id per line: `retire_present` is a space-separated list, and as one line (" a b") it
+# matched no whole-line id below, so a retired model was never subtracted or pruned.
+# shellcheck disable=SC2086  # deliberately word-split into one id per line.
+{ printf '%s\n' "$removing"; printf '%s\n' $retire_present; } \
+  | grep -v '^[[:space:]]*$' | sort -u > "$remove_file"
 # Set difference union - removing. Only run `grep -vxF -f` when the remove file is
 # NON-EMPTY: BusyBox grep (this runs in the docker:cli one-shot, Alpine/busybox — not
 # GNU) treats an EMPTY -f pattern file as a pattern that matches EVERY line, so
@@ -363,6 +397,15 @@ fi
 # 8. Clear the queues — everything requested is now provisioned and enabled, and every
 #    uninstall has been applied, so both must stop showing as queued. Best-effort: a
 #    missed clear only leaves stale rows that the next sync would re-apply as a no-op.
+#
+# 8a. Remember the uninstalls (step 3's declined file): this run's removals join it, and a
+#    model installed again from the PWA leaves it. Written before the queues clear, so a
+#    removal is never forgotten in between.
+# shellcheck disable=SC2046  # the remove file is one id per line.
+write_declined "$declined_file" \
+  "$(drop_ids "$declined $(cat "$remove_file")" "$requested")"
+
+# 8b. Clear the queues.
 docker compose run --rm -T api python -m jbrain.cli local-provision-clear || true
 docker compose run --rm -T api python -m jbrain.cli local-remove-clear || true
 say "model sync complete"

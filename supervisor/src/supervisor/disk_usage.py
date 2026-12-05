@@ -52,10 +52,16 @@ DEEP_DIRS = frozenset({"local-models", "comfyui-models", "whisper-models", "back
 # a path never comes from a request. /home goes one deeper than /root so a user's
 # `~/.cache/huggingface` shows under either. /var stays at 2: at 3, `-a` lists every
 # file in /var/lib/docker's layer dirs and the run routinely hit its cap.
+# /var/lib/containerd gets its own deeper listing: with Docker's containerd image
+# store the images live there, not under /var/lib/docker, and at depth 2 the box
+# showed one 457 GB line against the ~75 GB `docker system df` admits to. Depth 3
+# splits it into the content store (compressed layers) and the snapshotter (unpacked
+# layers and container writes).
 HOST_ROOTS: tuple[tuple[str, int], ...] = (
     ("/home", 3),
     ("/root", 2),
     ("/var", 2),
+    ("/var/lib/containerd", 3),
     ("/tmp", 1),
     ("/opt", 1),
     ("/srv", 1),
@@ -64,7 +70,7 @@ HOST_ROOTS: tuple[tuple[str, int], ...] = (
 )
 # Always listed when du printed them, even below the per-root cap: the docker data
 # root on /var's filesystem is the entry this section most often exists to find.
-HOST_PINNED = frozenset({"/var/lib/docker"})
+HOST_PINNED = frozenset({"/var/lib/docker", "/var/lib/containerd"})
 HOST_MOUNT = "/mnt/host"
 # Per root, after sorting: `-a` at depth 3 lists thousands of files under /var.
 TOP_HOST_ENTRIES = 60
