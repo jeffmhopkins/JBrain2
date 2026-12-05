@@ -750,13 +750,34 @@ class LocalGatewayClient:
             raise LocalGatewayError(str(exc)) from exc
         return True
 
+    async def probe_completion(
+        self, served_model: str, body: dict[str, object], read_timeout_s: float
+    ) -> dict[str, object]:
+        """A raw `/completion` on a RESIDENT model — the slot probe's one-token reads, which
+        need `n_probs` and an exact `id_slot` that no chat route sends. `timeout` covers the
+        probe's long prefill. The caller pins the slot itself — the probe's whole point is which
+        slot it reads — and an unpinned body is refused: llama-server's LRU pick would land it
+        on some role's prefix."""
+        if not isinstance(body.get("id_slot"), int):
+            raise LocalGatewayError("a probe completion must name its id_slot")
+        got = await self._upstream_post(
+            served_model, "completion", "/completion", body, read_timeout_s=read_timeout_s
+        )
+        return got if isinstance(got, dict) else {}
+
     async def _upstream_post(
-        self, served_model: str, what: str, path: str, payload: dict
+        self,
+        served_model: str,
+        what: str,
+        path: str,
+        payload: dict,
+        *,
+        read_timeout_s: float | None = None,
     ) -> object:
         await self._require_resident(served_model, what)
         try:
             async with httpx.AsyncClient(
-                timeout=max(self._timeout, 180.0), transport=self._transport
+                timeout=read_timeout_s or max(self._timeout, 180.0), transport=self._transport
             ) as client:
                 resp = await client.post(
                     f"{self._root}/upstream/{served_model}{path}", json=payload

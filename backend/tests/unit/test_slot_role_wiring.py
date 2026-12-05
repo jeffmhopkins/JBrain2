@@ -139,7 +139,11 @@ def test_every_gateway_completion_post_is_pinned() -> None:
             for n in ast.walk(fn)
         )
         pins = any(isinstance(n, ast.Attribute) and n.attr == "_pin_slot" for n in ast.walk(fn))
-        if posts and not pins:
+        # The slot probe's read names its slot itself, and refuses a body that does not.
+        caller_pinned = any(
+            isinstance(n, ast.Constant) and n.value == "id_slot" for n in ast.walk(fn)
+        ) and any(isinstance(n, ast.Raise) for n in ast.walk(fn))
+        if posts and not pins and not caller_pinned:
             unpinned.append(fn.name)
     assert unpinned == []
 

@@ -961,3 +961,41 @@ async def test_a_persona_prime_a_chat_took_is_tried_again_later() -> None:
     store.claim_ok = True
     assert await keeper.reconcile_once() is True
     assert len(router.converses) == 1
+
+
+class _FakeGateProbe:
+    def __init__(self, gateway: _FakeGateway, *, verdict: str | None = "passed") -> None:
+        self._gateway = gateway
+        self.verdict = verdict
+        self.raise_error = False
+        self.calls: list[str] = []
+
+    async def maybe_run(self, served: str) -> str | None:
+        self.calls.append(served)
+        self._gateway.events.append("gate_probe")
+        if self.raise_error:
+            raise RuntimeError("probe blew up")
+        return self.verdict
+
+
+async def test_a_settled_tick_opens_the_restore_gate_before_it_restores() -> None:
+    # An update resets the gate; the keeper's probe must run before this tick's restore so a
+    # pass lets it restore at once.
+    keeper, gateway, _router, _store = _kept_with_store(running=("gpt-oss-120b",))
+    probe = _FakeGateProbe(gateway)
+    keeper._gate_probe = probe  # type: ignore[assignment]
+    assert await keeper.reconcile_once() is True  # primes
+    gateway.events.clear()
+    assert await keeper.reconcile_once() is True
+    assert gateway.events[:2] == ["gate_probe", "kv_restore"]
+    assert probe.calls == ["gpt-oss-120b"]
+
+
+async def test_a_raising_gate_probe_never_wedges_the_keeper() -> None:
+    keeper, gateway, _router, _store = _kept_with_store(running=("gpt-oss-120b",))
+    probe = _FakeGateProbe(gateway)
+    probe.raise_error = True
+    keeper._gate_probe = probe  # type: ignore[assignment]
+    assert await keeper.reconcile_once() is True
+    assert await keeper.reconcile_once() is True
+    assert "kv_restore" in gateway.events

@@ -61,6 +61,7 @@ from jbrain.llm import local_catalog
 from jbrain.llm.kv_prefix import ChatSlotTakenError, KvPrefixStore
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.router import LlmRouter
+from jbrain.llm.slot_probe import AutoGateProbe
 from jbrain.llm.slot_roles import WARM_ROLE, SlotRole, exact_pin
 from jbrain.llm.types import LlmTool, LlmTurn, UserMessage
 
@@ -97,6 +98,7 @@ class WarmKeeper:
         hold_loader: Callable[[], Awaitable[Collection[str]]],
         auto_restore_loader: Callable[[], Awaitable[bool]] | None = None,
         kv_prefix: KvPrefixStore | None = None,
+        gate_probe: AutoGateProbe | None = None,
         interval_ready: float = 60.0,
         interval_wait: float = 5.0,
     ):
@@ -119,6 +121,9 @@ class WarmKeeper:
         # the prime is a ~1 s cache hit instead of a ~60 s prefill, save after priming so
         # the next boot can do the same. Optional — unwired keeps the prior behaviour.
         self._kv_prefix = kv_prefix
+        # Runs the restore-gate probe after an update reset the gate (llm/slot_probe.py), so
+        # the disk layer does not stay off until someone opens a console. None = never.
+        self._gate_probe = gate_probe
         # What we last successfully primed: (served_model, hidden-tool-set, reasoning effort).
         # None until primed (or after the model is found evicted). Re-prime when this no longer
         # matches the desired.
@@ -243,6 +248,7 @@ class WarmKeeper:
             # background task). The store CAN, by reading /slots, and puts it back from
             # disk off-turn — one cheap read per tick when nothing is wrong.
             if self._kv_prefix is not None:
+                await self._open_gate(served)
                 if self._has_pair(served):
                     if not await self._tend_pair(served, system, tools, effort):
                         return False
@@ -362,6 +368,19 @@ class WarmKeeper:
             hidden=sorted(hidden),
         )
         return True
+
+    async def _open_gate(self, served: str) -> None:
+        """Run the restore-gate probe when an update has left it awaiting one — before the
+        pooled tending below, so a pass lets this same tick restore."""
+        if self._gate_probe is None:
+            return
+        try:
+            verdict = await self._gate_probe.maybe_run(served)
+        except Exception:  # noqa: BLE001 — the disk layer must never wedge the keeper
+            log.warning("warm_keeper.gate_probe_failed", model=served, exc_info=True)
+            return
+        if verdict is not None:
+            log.info("warm_keeper.gate_probe", model=served, verdict=verdict)
 
     def _has_pair(self, served: str) -> bool:
         pool = local_catalog.pool_of(served)

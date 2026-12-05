@@ -419,6 +419,16 @@ def write_gate_verdict(save_dir: str, verdict: dict[str, object]) -> bool:
     return True
 
 
+# Pooled roles whose ONE slot several identities take turns in — scheduled tasks as any agent,
+# jerv's plan continuations, the daily briefing — pinned exactly (no overflow in or out), so a
+# turn there overwrites whatever another identity left. A turn of an identity with a saved
+# prefix may therefore restore it over a slot this process KNOWS holds a different identity
+# (`_role_replaceable`): the turn would discard that content anyway, and the restore turns its
+# re-read of jerv's ~44k-token prompt into ~2 s. Seen on the box (2026-12-05): a plan's first
+# step re-read the whole jerv prompt because the slot held the previous task.
+SHARED_IDENTITY_ROLES: frozenset[SlotRole] = frozenset({SlotRole.SCHEDULED})
+
+
 def chat_role(served_model: str, role: SlotRole | None) -> SlotRole | None:
     """`role` when it is one of this model's chat slots — a member of its chat pair, or the
     interactive slot of a pool without one — else None (no pool, or another role)."""
@@ -506,6 +516,9 @@ class KvPrefixStore:
         # plant the same prefix in two slots. (The worker's guard can erase a pooled slot
         # unseen; the memo then holds until that role's next turn, which pays one prefill.)
         self._restored_unused: dict[tuple[str, SlotRole], tuple[str, float]] = {}
+        # The identity (fingerprint) last put in a `SHARED_IDENTITY_ROLES` slot — by a turn or a
+        # restore — while this process has watched it; absent = unknown, never replaced.
+        self._role_holds: dict[tuple[str, SlotRole], str] = {}
         # One restore at a time: a keeper tick and an inbound turn discovering the same
         # loss must not both stream the file into different slots.
         self._lock = asyncio.Lock()
@@ -648,6 +661,20 @@ class KvPrefixStore:
             state = "passed" if verdict.get("verdict") == "passed" else "failed"
         self._gate_cache[served_model] = (time.monotonic(), fingerprint, state)
         return state
+
+    def gate_fingerprint_of(self, served_model: str) -> str | None:
+        """The launch-line-and-build fingerprint the last `restore_gate` read was keyed by, or
+        None when it has not been read or the build was unreadable — what a probe would prove."""
+        cached = self._gate_cache.get(served_model)
+        return (cached[1] or None) if cached is not None else None
+
+    def current_engine(self) -> engines.Engine:
+        """The engine launch lines are read from now."""
+        return self._current_engine()
+
+    async def note_gate_probe(self, served_model: str, outcome: str, **fields: object) -> None:
+        """Record an automatic restore-gate probe's outcome (`slot_probe.AutoGateProbe`)."""
+        await self._note(outcome, served_model, probe=fields)
 
     def gate_states(self) -> dict[str, RestoreGate]:
         """The last gate state computed per model, without any I/O — for the settings read."""
@@ -1030,6 +1057,7 @@ class KvPrefixStore:
             return
         role = pool.by_slot(slot).role
         self._restored_unused.pop((served_model, role), None)
+        self._role_holds.pop((served_model, role), None)
         self._conv_hold.pop((served_model, role), None)
         self._forget_pair_slot(served_model, role)
 
@@ -1271,6 +1299,18 @@ class KvPrefixStore:
         recent = self._recent.get(served_model)
         return recent is not None and recent is not role
 
+    def _role_replaceable(
+        self, served_model: str, role: SlotRole, fingerprint: str, background: bool
+    ) -> bool:
+        """Whether an OCCUPIED `SHARED_IDENTITY_ROLES` slot may be erased for a turn's own prefix
+        `fingerprint`: only for that turn (never a background restore), and only when this
+        process knows the slot holds a DIFFERENT identity — content the turn would overwrite
+        anyway. Holding the same identity, the engine's own cache serves it better."""
+        if background or role not in SHARED_IDENTITY_ROLES:
+            return False
+        held = self._role_holds.get((served_model, role))
+        return held is not None and held != fingerprint
+
     def set_engine(self, engine: engines.Engine) -> None:
         """Pin launch-line resolution to `engine`'s config, for a store built without a live
         source (a source, when given, always wins)."""
@@ -1342,6 +1382,8 @@ class KvPrefixStore:
         its name. What the chat pair held goes too — after a reload its slots hold nothing."""
         for key in [k for k in self._restored_unused if k[0] == served_model]:
             del self._restored_unused[key]
+        for key in [k for k in self._role_holds if k[0] == served_model]:
+            del self._role_holds[key]
         for key in [k for k in self._conv_hold if k[0] == served_model]:
             del self._conv_hold[key]
         for role in self._pair_of(served_model) or ():
@@ -1405,10 +1447,20 @@ class KvPrefixStore:
         a stream the owner STOPS mid-answer never produces a final `LlmTurn`, so every
         post-turn statement in the router is skipped — but the prompt was sent and the slot
         was grown all the same. Left set, the memo makes `restore_if_lost` decline for the
-        rest of the process's life, and the next turn pays a full prefill."""
+        rest of the process's life, and the next turn pays a full prefill.
+
+        In a `SHARED_IDENTITY_ROLES` slot (pinned, so the turn ran exactly there) any identity's
+        turn consumes the restore — it overwrote it — and records what the slot holds now."""
+        key = self._memo_key(served_model, role)
+        if role in SHARED_IDENTITY_ROLES:
+            if fingerprint is None:
+                self._role_holds.pop(key, None)
+            else:
+                self._role_holds[key] = fingerprint
+                self._restored_unused.pop(key, None)
+                return
         if fingerprint is None:
             return
-        key = self._memo_key(served_model, role)
         memo = self._restored_unused.get(key)
         if memo is not None and memo[0] == fingerprint:
             del self._restored_unused[key]
@@ -2004,8 +2056,13 @@ class KvPrefixStore:
         if target is None:
             return False
         replacing = _slot_int(target, "n_prompt_tokens") > 0
-        if replacing and not self._pair_replaceable(
-            served_model, role, chat_key, fingerprint, background
+        over_other = replacing and self._role_replaceable(
+            served_model, role, fingerprint, background
+        )
+        if (
+            replacing
+            and not over_other
+            and not self._pair_replaceable(served_model, role, chat_key, fingerprint, background)
         ):
             # Occupied: the role's own cache, never overwritten. A healthy primed slot lands
             # here every keeper tick, so this is also where its file's LRU clock is kept.
@@ -2038,7 +2095,9 @@ class KvPrefixStore:
             # A warm slot holding ANOTHER prefix's unused restore reports no size, so it is
             # not `replacing` — but a chat bringing its own prefix there is still a switch.
             switch = replacing or (served_model, role) in self._warm
-            if switch:
+            if over_other:
+                outcome = "restored_over_other"
+            elif switch:
                 outcome = "rewarmed" if background else "restored_on_switch"
             return await self._restore_file(
                 served_model, slot_id, fingerprint, path, role=role, outcome=outcome
@@ -2186,6 +2245,7 @@ class KvPrefixStore:
         if role is not None:
             # Whatever the slot held, it holds no conversation after this, verified or not.
             self._forget_pair_slot(served_model, role)
+            self._role_holds.pop((served_model, role), None)
         started = time.perf_counter()
         try:
             resp = await self._gateway.restore_slot(
@@ -2242,6 +2302,8 @@ class KvPrefixStore:
         if self._pool_guard is not None and role is not None:
             self._pool_guard.note_restored(served_model, slot_id, n_restored)
         self._mark_warm(served_model, role, fingerprint)
+        if role is not None and role in SHARED_IDENTITY_ROLES:
+            self._role_holds[(served_model, role)] = fingerprint
         await box_events.record(
             box_events.KV_PREFIX_RESTORED,
             served_model,

@@ -71,6 +71,20 @@ probe writes its verdict as `restore-gate.json` beside the slot files, keyed by 
 of the launch line (minus `--port`) and the llama.cpp build from `/props`; a new image or launch
 line reads as `awaiting_probe` until the probe runs again, and a failed probe keeps restores off.
 Saves are not gated. The state read and Ops show `awaiting_probe | passed | failed`.
+
+**The keeper runs the probe itself** (`llm/slot_probe.AutoGateProbe`, 2026-12-05). Every image
+update moves the build, so every update put the gate back to `awaiting_probe` and turned the
+whole disk layer off until someone ran the probe from a console; one update in 2026-12 did
+exactly that, silently. Now the warm keeper's settled tick runs the same probe (29k synthetic
+tokens, the size the hand-run probes used) when the gate awaits one for a readable build, no
+slot is processing and the chat has been quiet 45 s — before that tick's restores, so a pass
+lets it restore at once. It uses the two non-chat slots cheapest to lose (small prompts and
+browse, 7 and 8 — never a chat slot or the GrowBot creature's). A pass is recorded exactly as
+a hand-run pass is (`"auto": true` in `restore-gate.json`). A failure is NOT recorded — a
+request landing in a probe slot mid-run fails it for reasons that say nothing about the build —
+so the gate stays `awaiting_probe` and the keeper tries again 30 minutes later, three times per
+build per api start; after that the hand-run probe decides. The counters say which:
+`gate_auto_probe_passed`, `gate_auto_probe_failed`, `gate_auto_probe_error`.
 The api writes that file, so each `.kvslots/<model>` folder must be the api's: the root
 model sync re-owns the folders it creates (`deploy/local-models-sync.sh` `own_kvslots`, on every
 sync), because a root-owned folder made a passing probe record nothing and left the gate shut.
@@ -93,12 +107,25 @@ Flash-Next serves eleven role-pinned slots over one shared KV pool
   slots orphaned every prefix and conversation file and put the gate back to awaiting the
   probe. Prefixes re-save on the next prime; restores resume once `POST /llm/slot-probe` passes.
 - A restore goes into the role's own slot only while that slot is idle and **empty**, never
-  over an occupied one — the chat pair's re-warm below is the one exception — and only when the
+  over an occupied one — the chat pair's re-warm below is one exception, the scheduled slot
+  (next bullet) the other — and only when the
   restored tokens fit the pool — judged by the router's
   pool guard under its own lock, with its pending calls, so a restore can never push the pool
   past its cells under a busy request (a full pool fails every busy request). The guard also
   charges what a restore put in a slot that never ran a request (`/slots` reports no size for
   one) until a request uses it or the guard erases it, and tells the store when it does.
+- **The scheduled slot takes turns** (2026-12-05). Scheduled tasks as any agent, jerv's plan
+  continuations and the daily briefing share slot 2, so a plan's first step usually found the
+  previous task there, and the restore declined to overwrite it: the step re-read jerv's whole
+  ~44k-token prompt. The store now remembers which identity last ran in (or was restored into)
+  that slot, and a turn of a DIFFERENT identity that has a saved prefix erases the slot and
+  restores its own (`restored_over_other`, ~2 s) — the turn would have overwritten the slot
+  anyway. Never for the keeper's background restore, never over the same identity (the engine's
+  own cache serves that better), never over a slot this process cannot account for (after a
+  restart). A turn of another identity there also retires the slot's restored-but-unused memo:
+  it overwrote that restore, and the memo used to block the next plan step's restore.
+  `kv_prefix.SHARED_IDENTITY_ROLES` names the roles this applies to; research is not one, since
+  it overflows into the workshop slot.
 - Memos and drift are per (model, role). A restored-but-unused slot is not restored again until
   a request uses it, the model reloads, or this process's pool guard erases it. (The worker's
   guard can erase it unseen; that role's next turn then pays one prefill and resets the memo.)
@@ -359,9 +386,10 @@ Everything else is the owner debug API (`runbooks/DEBUG_ACCESS.md` has the full 
 - `PUT /api/debug/llm/kv-prefix/budget?gb=N` — the disk allowance, 2..500 GiB, live.
 - `PUT /api/debug/llm/kv-prefix/conversations?enabled=` — the conversation cache, live.
 - `POST /api/debug/llm/slot-probe` — save a slot, restore it into another, compare next-token
-  next-token probabilities within a tolerance (0.01 by default — in probability, because a
+  probabilities within a tolerance (0.01 by default — in probability, because a
   same-slot re-read already moves deep-tail logprobs by over a nat); `passed` and `sidecar`
-  are Flash-Next's F4 gate.
+  are Flash-Next's F4 gate. The keeper runs it after an update on its own (above); run it by
+  hand when `gate_auto_probe_failed` shows up three times.
 
 A miss writes no vitals row: most were the keeper skipping a slot in use, shown as a red
 "missed" every five minutes while nothing was wrong (owner, 2026-10-08). The debug read is
@@ -408,6 +436,7 @@ show you when one bites.
 | `llm/kv_prefix.py` | the disk store: fingerprint, save gate, restore gate, per-role slots, conversations, LRU budget |
 | `llm/kv_conversation.py` | conversation file names, claims, the privacy rule, the restore decision and its judging |
 | `llm/warm_keeper.py` | the keep-warm loop: prime, re-prime, the edge triggers |
+| `llm/slot_probe.py` | the slot save/restore probe, the gate verdict it records, and the keeper's automatic run |
 | `agent/priming.py` | the prime's (system, tools) — the same call a real turn makes |
 | `agent/history_replay.py`, `agent/transcript_accumulator.py` | the exact replay of earlier turns, and the per-turn record it reads (`agent_turns.wire`) |
 | `llm/llama_swap_config.py` | `--slot-save-path`, `-np`, `--cache-reuse`, `-cram` |

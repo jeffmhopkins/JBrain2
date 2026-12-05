@@ -20,7 +20,7 @@ from jbrain.api import debug
 from jbrain.api import engine as engine_api
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
-from jbrain.llm import local_catalog
+from jbrain.llm import local_catalog, slot_probe
 from jbrain.llm.engine_switch import EngineSwitcher, Timings
 from jbrain.llm.local_gateway import LocalGatewayError
 from jbrain.main import create_app
@@ -739,18 +739,18 @@ def test_slot_probe_502s_on_an_upstream_failure(
 
 def test_top_logprobs_reads_the_older_probs_shape() -> None:
     old = {"completion_probabilities": [{"probs": [{"tok_str": "A", "prob": 0.5}]}]}
-    assert debug._top_logprobs(old) == [{"id": None, "token": "A", "logprob": math.log(0.5)}]
-    assert debug._top_logprobs({}) == []
+    assert slot_probe.top_logprobs(old) == [{"id": None, "token": "A", "logprob": math.log(0.5)}]
+    assert slot_probe.top_logprobs({}) == []
 
 
 def test_diff_with_nothing_shared_has_no_number() -> None:
-    a = debug.SlotProbeRead(
+    a = slot_probe.SlotProbeRead(
         slot=0, top=[{"id": 1, "logprob": -1.0}], timings={}, tokens_cached=None
     )
-    b = debug.SlotProbeRead(
+    b = slot_probe.SlotProbeRead(
         slot=1, top=[{"id": 2, "logprob": -1.0}], timings={}, tokens_cached=None
     )
-    diff = debug._diff(a, b)
+    diff = slot_probe.diff(a, b)
     assert diff.max_abs_diff is None and diff.shared == 0 and diff.top1_equal is False
 
 
@@ -1191,8 +1191,8 @@ def test_slot_probe_flags_a_restore_the_server_threw_away(
 
 
 def test_restore_effective_is_unknown_without_timings() -> None:
-    bare = debug.SlotProbeRead(slot=0, top=[], timings={}, tokens_cached=None)
-    assert debug._restore_effective(bare, bare) is None
+    bare = slot_probe.SlotProbeRead(slot=0, top=[], timings={}, tokens_cached=None)
+    assert slot_probe.restore_effective(bare, bare) is None
 
 
 def test_perplexity_checks_for_a_oneshot_before_unloading(
@@ -1261,7 +1261,7 @@ def test_slot_probe_passes_a_restore_within_tolerance_and_fails_a_drifted_one(
 def test_slot_probe_judges_probability_not_deep_tail_logprob_noise() -> None:
     """Measured on Flash-Next: a slot re-read with no disk involved moves a p≈0.0001
     candidate by over a nat. That is noise and must pass; moving the likely token must not."""
-    cold = debug.SlotProbeRead(
+    cold = slot_probe.SlotProbeRead(
         slot=6,
         top=[
             {"id": 1, "token": "Line", "logprob": -0.001},
@@ -1280,10 +1280,10 @@ def test_slot_probe_judges_probability_not_deep_tail_logprob_noise() -> None:
             ]
         }
     )
-    diff = debug._diff(noisy, cold)
+    diff = slot_probe.diff(noisy, cold)
     assert diff.max_abs_diff is not None and diff.max_abs_diff > 1.0
     assert diff.max_prob_diff is not None and diff.max_prob_diff < 0.001
-    assert debug._within(diff, 0.01, 3) is True
+    assert slot_probe.within(diff, 0.01, 3) is True
 
     lost = cold.model_copy(
         update={
@@ -1294,7 +1294,7 @@ def test_slot_probe_judges_probability_not_deep_tail_logprob_noise() -> None:
             ]
         }
     )
-    assert debug._within(debug._diff(lost, cold), 0.01, 3) is False
+    assert slot_probe.within(slot_probe.diff(lost, cold), 0.01, 3) is False
 
 
 def test_slot_probe_reports_whether_the_save_wrote_its_checkpoint_sidecar(
@@ -1396,9 +1396,11 @@ async def test_the_probe_records_the_restore_gate_for_the_running_flash_next(
     )
 
 
-def test_the_probe_never_defaults_to_a_chat_pair_slot() -> None:
-    # Flash-Next's slot 9 is jerv's second chat slot: the probe takes the last two others.
-    assert debug._probe_default_slots("qwen3.8-flash-next", 11) == (8, 10)
+def test_the_probe_never_defaults_to_a_chat_pair_or_growbot_slot() -> None:
+    # Slots 0 and 9 are jerv's chat pair and 10 the creature's live conversation: the probe
+    # takes the two cheapest to lose, the small-prompt and browse slots.
+    assert slot_probe.default_slots("qwen3.8-flash-next", 11) == (7, 8)
+    assert slot_probe.default_slots("qwen4-35b-a3b", 11) == (7, 8)
     # A server still on the old layout, or a model without a pool: the last two.
-    assert debug._probe_default_slots("qwen3.8-flash-next", 10) == (8, 9)
-    assert debug._probe_default_slots("gpt-oss-120b", 4) == (2, 3)
+    assert slot_probe.default_slots("qwen3.8-flash-next", 10) == (8, 9)
+    assert slot_probe.default_slots("gpt-oss-120b", 4) == (2, 3)

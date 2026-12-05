@@ -1,0 +1,215 @@
+"""The keeper's automatic restore-gate probe (llm/slot_probe.AutoGateProbe): an image update
+resets the gate to `awaiting_probe`, and without this the disk prefix layer stayed off until
+someone ran `POST /api/debug/llm/slot-probe` by hand. The gateway is faked; files are real."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from jbrain import box_events
+from jbrain.llm import engine as engines
+from jbrain.llm import kv_prefix, llama_swap_config, slot_probe
+from jbrain.llm.kv_prefix import KvPrefixStore
+from jbrain.llm.local_gateway import LocalGatewayError
+from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
+
+FLASH = "qwen3.8-flash-next"
+BUILD = "b9999-869034b"
+LINE = (
+    "llama-server -m /models/qwen3.8-flash-next/x.gguf -c 524288 -np 11 --kv-unified "
+    f"--slot-save-path /models/{llama_swap_config.KVSLOT_DIR}/{FLASH} --port 9001"
+)
+
+
+class FakeServer:
+    """llama-server's slot actions and one-token reads: a save writes the file and (patched) its
+    checkpoint sidecar; a restored slot re-evaluates `restored_prompt_n` tokens and its top
+    candidate's probability is moved by `drift`."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.patched = True
+        self.drift = 0.0
+        self.restored_prompt_n = 1
+        self.processing: set[int] = set()
+        self.calls: list[tuple[str, int]] = []
+        self.restored_slots: set[int] = set()
+        self.erase_error = False
+
+    async def props(self, served: str) -> dict[str, object]:
+        return {"build_info": BUILD}
+
+    async def slots(self, served: str) -> list[dict[str, object]]:
+        return [
+            {"id": i, "is_processing": i in self.processing, "n_prompt_tokens": 0}
+            for i in range(FLASH_NEXT_POOL.n_slots)
+        ]
+
+    async def erase_slot(self, served: str, slot: int) -> bool:
+        if self.erase_error:
+            raise LocalGatewayError("upstream gone")
+        self.calls.append(("erase", slot))
+        self.restored_slots.discard(slot)
+        return True
+
+    async def save_slot(self, served: str, slot: int, filename: str) -> dict[str, object]:
+        self.calls.append(("save", slot))
+        (self.folder / filename).write_bytes(b"\0" * 64)
+        if self.patched:
+            (self.folder / f"{filename}.ckpt").write_bytes(b"JBCK")
+        return {"n_saved": 29_000, "n_written": 64}
+
+    async def restore_slot(self, served: str, slot: int, filename: str) -> dict[str, object]:
+        self.calls.append(("restore", slot))
+        self.restored_slots.add(slot)
+        return {"n_restored": 29_000}
+
+    async def probe_completion(
+        self, served: str, body: dict[str, Any], read_timeout_s: float
+    ) -> dict[str, Any]:
+        slot = int(body["id_slot"])
+        self.calls.append(("read", slot))
+        restored = slot in self.restored_slots
+        top = 0.5 + (self.drift if restored else 0.0)
+        rest = [{"id": i, "token": f"t{i}", "logprob": math.log(0.05)} for i in range(2, 2 + 9)]
+        return {
+            "completion_probabilities": [
+                {"top_logprobs": [{"id": 1, "token": "A", "logprob": math.log(top)}, *rest]}
+            ],
+            "timings": {"prompt_n": self.restored_prompt_n if restored else 29_000},
+        }
+
+
+@pytest.fixture(autouse=True)
+def _quiet_events(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _noop(*_a: object, **_kw: object) -> None:
+        return None
+
+    monkeypatch.setattr(box_events, "record", _noop)
+
+
+@pytest.fixture
+def root(tmp_path: Path) -> Path:
+    (tmp_path / engines.CONFIG_FILE[engines.FLASH_NEXT]).write_text(
+        f"models:\n  {FLASH}:\n    cmd: {LINE}\n"
+    )
+    (tmp_path / llama_swap_config.KVSLOT_DIR / FLASH).mkdir(parents=True)
+    return tmp_path
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _probe(root: Path) -> tuple[slot_probe.AutoGateProbe, KvPrefixStore, FakeServer, Clock]:
+    server = FakeServer(root / llama_swap_config.KVSLOT_DIR / FLASH)
+    store = KvPrefixStore(server, str(root), engine=engines.FLASH_NEXT)  # type: ignore[arg-type]
+    clock = Clock()
+    auto = slot_probe.AutoGateProbe(
+        gateway=server,  # type: ignore[arg-type]
+        store=store,
+        models_dir=str(root),
+        clock=clock,
+    )
+    return auto, store, server, clock
+
+
+def _gate_file(root: Path) -> dict[str, object] | None:
+    return kv_prefix.read_gate_verdict(str(root / llama_swap_config.KVSLOT_DIR / FLASH))
+
+
+async def test_an_awaiting_gate_is_probed_and_a_pass_opens_it(root: Path) -> None:
+    auto, store, server, _ = _probe(root)
+    assert await store.restore_gate(FLASH) == "awaiting_probe"
+    assert await auto.maybe_run(FLASH) == "passed"
+    # The cheapest slots to lose — never a chat slot or the creature's.
+    assert {slot for _, slot in server.calls} == {7, 8}
+    assert await store.restore_gate(FLASH) == "passed"
+    recorded = _gate_file(root)
+    assert recorded is not None and recorded["auto"] is True
+    assert recorded["fingerprint"] == kv_prefix.gate_fingerprint(LINE, BUILD)
+    assert store._counters.get("gate_auto_probe_passed") == 1
+    # Passed: nothing more to do.
+    server.calls.clear()
+    assert await auto.maybe_run(FLASH) is None
+    assert server.calls == []
+
+
+async def test_a_failed_auto_probe_is_never_recorded_and_retries_later(root: Path) -> None:
+    auto, store, server, clock = _probe(root)
+    server.drift = 0.3  # the restored slot computes something else
+    assert await auto.maybe_run(FLASH) == "failed"
+    assert _gate_file(root) is None, "a hand-run probe still decides"
+    assert await store.restore_gate(FLASH) == "awaiting_probe"
+    assert store._counters.get("gate_auto_probe_failed") == 1
+    # Not again at once...
+    assert await auto.maybe_run(FLASH) is None
+    # ...but after the retry wait, a bounded number of times.
+    server.drift = 0.0
+    clock.now += slot_probe.AUTO_RETRY_S
+    assert await auto.maybe_run(FLASH) == "passed"
+
+
+async def test_attempts_are_bounded_per_build(root: Path) -> None:
+    auto, _store, server, clock = _probe(root)
+    server.restored_prompt_n = 29_000  # the restore was thrown away every time
+    results = []
+    for _ in range(slot_probe.AUTO_MAX_TRIES + 2):
+        results.append(await auto.maybe_run(FLASH))
+        clock.now += slot_probe.AUTO_RETRY_S
+    assert results.count("failed") == slot_probe.AUTO_MAX_TRIES
+    assert results[-1] is None
+
+
+async def test_an_unpatched_build_never_passes(root: Path) -> None:
+    auto, store, server, _ = _probe(root)
+    server.patched = False
+    assert await auto.maybe_run(FLASH) == "failed"
+    assert await store.restore_gate(FLASH) == "awaiting_probe"
+
+
+async def test_a_busy_box_or_a_recent_chat_waits(root: Path) -> None:
+    auto, store, server, _ = _probe(root)
+    server.processing = {3}
+    assert await auto.maybe_run(FLASH) is None
+    server.processing = set()
+    store._chat_at[FLASH] = __import__("time").monotonic()  # a chat just ran
+    assert await auto.maybe_run(FLASH) is None
+    assert server.calls == []
+
+
+async def test_a_passed_or_failed_or_ungated_model_is_left_alone(root: Path) -> None:
+    auto, store, server, _ = _probe(root)
+    assert await auto.maybe_run("gpt-oss-120b") is None
+    assert kv_prefix.write_gate_verdict(
+        str(root / llama_swap_config.KVSLOT_DIR / FLASH),
+        {"fingerprint": kv_prefix.gate_fingerprint(LINE, BUILD), "verdict": "failed"},
+    )
+    store.forget_gate()
+    assert await auto.maybe_run(FLASH) is None
+    assert server.calls == []
+
+
+async def test_an_upstream_error_is_counted_and_retried_later(root: Path) -> None:
+    auto, store, server, clock = _probe(root)
+    server.erase_error = True
+    assert await auto.maybe_run(FLASH) is None
+    assert store._counters.get("gate_auto_probe_error") == 1
+    server.erase_error = False
+    clock.now += slot_probe.AUTO_RETRY_S
+    assert await auto.maybe_run(FLASH) == "passed"
+
+
+async def test_the_probe_forgets_what_its_slots_held(root: Path) -> None:
+    auto, store, _server, _ = _probe(root)
+    store._restored_unused[(FLASH, SlotRole.SMALL)] = ("fp", 0.0)
+    assert await auto.maybe_run(FLASH) == "passed"
+    assert (FLASH, SlotRole.SMALL) not in store._restored_unused
