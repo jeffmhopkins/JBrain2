@@ -876,12 +876,12 @@ CATALOG = CATALOG + (
     # projector = 37.14 GB = 34.6 GiB. The engram is 10.73 GiB of it.
     _qwen4(
         model_id="qwen4-35b-a3b",
-        label="Qwen4 35B-A3B · vision + reasoning (Flash engine)",
+        label="Qwen4 35B-A3B · vision + reasoning (Pooled engine)",
         quant="UD-Q4_K_XL",
         size_gb=34.6,
         engram_gb=10.73,
         note="35B MoE (~3B active) + a 20B n-gram engram table, text + vision — Flash-Next's "
-        "smaller sibling (Dec 2026), served on the Flash engine in place of Flash-Next, on the "
+        "smaller sibling (Dec 2026), served on the Pooled engine in place of Flash-Next, on the "
         "same eleven slots with a 2M-token pool. ~35 GiB on disk; about two-thirds Flash-Next's "
         "memory, estimated until it has served on the box.",
     ),
@@ -893,7 +893,7 @@ CATALOG = CATALOG + (
     # GiB: shard 1 24.72 GB + the Q8_0 engram 21.76 GB + the 0.90 GB projector = 47.38 GB.
     _qwen4(
         model_id="qwen4-35b-a3b-q8e",
-        label="Qwen4 35B-A3B · Q8 engram · vision + reasoning (Flash engine)",
+        label="Qwen4 35B-A3B · Q8 engram · vision + reasoning (Pooled engine)",
         quant="UD-Q4_K_XL",
         variant="Q8 engram",
         size_gb=44.1,
@@ -922,7 +922,7 @@ _BY_ID = {m.id: m for m in CATALOG}
 # it from the picker; a box that installed it keeps ~16.8 GB of weights under
 # /models/qwen3.8-27b-mtp/ that nothing will ever serve and the owner cannot `rm` (CLAUDE.md
 # #10). Listing it is what actually reclaims the disk on the next update.
-# The Dec 2026 cut (owner, 2026-12-05): the box runs the Flash engine for everything, so
+# The Dec 2026 cut (owner, 2026-12-05): the box runs the Pooled engine for everything, so
 # every standard-engine model but the two small Qwen3.5s went.
 RETIRED_IDS: tuple[str, ...] = (
     "qwen3.6-27b",
@@ -1074,7 +1074,7 @@ def engine_of(served_model: str) -> engines.Engine:
     return engines.parse(model.engine) if model is not None else engines.STANDARD
 
 
-# Which model the Flash engine serves, as this process last read it from the settings store
+# Which model the Pooled engine serves, as this process last read it from the settings store
 # (`set_flash_selection`, refreshed beside the effective engine — `engine.ActiveEngine`). The
 # engine holds one model at a time, so this is a process-wide fact like the effective engine,
 # and the sync readers below (the remap, effort levels, the switch's smoke pick) must agree with
@@ -1111,7 +1111,7 @@ def _installed_ids() -> frozenset[str]:
 
 
 def flash_models() -> tuple[LocalModel, ...]:
-    """Every catalog entry the Flash engine can serve, Flash-Next first."""
+    """Every catalog entry the Pooled engine can serve, Flash-Next first."""
     return tuple(m for m in CATALOG if engines.parse(m.engine) == engines.FLASH_NEXT)
 
 
@@ -1129,7 +1129,7 @@ def flash_model(selection: str | None = None) -> LocalModel | None:
 
 
 def served_flash_model(selection: str | None, installed: Collection[str]) -> LocalModel | None:
-    """The one place that decides what the Flash engine serves: the selected entry when it is
+    """The one place that decides what the Pooled engine serves: the selected entry when it is
     installed, else the first installed flash entry in catalog order, else the selection as
     named (nothing installed, or the installed set unknown — empty). The rendered config, the
     remap and the switch all go through it, so a selection whose weights were uninstalled can
@@ -1147,7 +1147,7 @@ def served_flash_model(selection: str | None, installed: Collection[str]) -> Loc
 
 def sole_model(engine: engines.Engine) -> LocalModel | None:
     """The one model `engine` serves for every local call, or None for an engine that serves a
-    roster. The Flash engine serves ONE model (plan §4c: every local call remaps to it), chosen
+    roster. The Pooled engine serves ONE model (plan §4c: every local call remaps to it), chosen
     by the owner among its entries; the standard gateway has many, so there is nothing to remap
     onto."""
     if engine == engines.STANDARD:
@@ -1437,7 +1437,7 @@ def jcode_models(
     excluded; empty when local hosting is off (nothing installed to serve).
 
     Only `engine`'s models: the other engine's gateway is down, so offering one of its models
-    would offer a load that cannot be served (FLASH_NEXT_ENGINE_PLAN §4). On the Flash engine,
+    would offer a load that cannot be served (FLASH_NEXT_ENGINE_PLAN §4). On the Pooled engine,
     only the model it serves (`_engine_roster`)."""
     installed = set(local_models)
     return _engine_roster(
@@ -1457,7 +1457,7 @@ def _engine_roster(
     models: tuple[LocalModel, ...], engine: engines.Engine
 ) -> tuple[LocalModel, ...]:
     """`models` as the engine actually serves them: everything on a roster engine, and only the
-    selected model on the Flash engine, whose config names that one alone."""
+    selected model on the Pooled engine, whose config names that one alone."""
     sole = sole_model(engine)
     if sole is None:
         return models

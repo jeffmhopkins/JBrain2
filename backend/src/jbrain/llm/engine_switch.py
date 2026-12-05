@@ -285,7 +285,7 @@ class EngineSwitcher:
         and returns a `done` status without a job.
 
         `model` picks which Flash-engine model serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2). With
-        the Flash engine already up alone it is a MODEL change — drain, unload, load the new
+        the Pooled engine already up alone it is a MODEL change — drain, unload, load the new
         model, smoke, and on a failed smoke the previous model is put back; otherwise the
         engine switch below runs with that model as the one it loads and smoke-tests."""
         if self._lock.locked():
@@ -631,7 +631,7 @@ class EngineSwitcher:
     async def _change_model(
         self, deps: SwitchDeps, status: dict[str, Any]
     ) -> tuple[str, str | None]:
-        """Swap the model the running Flash engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2).
+        """Swap the model the running Pooled engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2).
 
         The engine stays up: drain, unload what is resident, record the new model (the gateway
         re-stamps its config from it before the load, so the file names only that model), load

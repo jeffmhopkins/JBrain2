@@ -1,4 +1,4 @@
-// The Flash engine's model picker (binding mock: docs/mocks/flash-model/a-model-row-sheet.html).
+// The Pooled engine's model picker (binding mock: docs/mocks/flash-model/a-model-row-sheet.html).
 // The engine serves ONE model at a time on the same eleven slots; this sheet picks which, and
 // the shared KV pool size kept per model. Continue hands the choice back to the Engine page,
 // which arms its usual inline confirm — nothing changes from the sheet itself.
@@ -7,14 +7,14 @@ import { useState } from "react";
 import type { FlashModel } from "../api/client";
 import { Sheet } from "./Sheet";
 
-/** "Qwen4 35B-A3B · vision + reasoning (Flash engine)" → "Qwen4 35B-A3B". */
+/** "Qwen4 35B-A3B · vision + reasoning (Pooled engine)" → "Qwen4 35B-A3B". */
 export function shortModelLabel(label: string): string {
   return label.split(" · ")[0] ?? label;
 }
 
-/** A Flash model's name in notices and logs: its short label, plus what sets the build apart
+/** A Pooled-engine model's name in notices and logs: its short label, plus what sets the build apart
  *  ("+ Q8 engram" in its quant) so two builds of one model never read the same. The id itself
- *  when it is not a known Flash model. */
+ *  when it is not a known Pooled-engine model. */
 export function flashModelName(
   models: readonly FlashModel[] | undefined,
   id: string | null | undefined,
@@ -42,8 +42,8 @@ export function FlashModelSheet({
   onContinue,
 }: {
   models: FlashModel[];
-  /** The model the Flash engine is set to serve, and the one it serves now (null while the
-   *  Flash engine is not the one up). */
+  /** The model the Pooled engine is set to serve, and the one it serves now (null while the
+   *  Pooled engine is not the one up). */
   selected: string | null;
   serving: string | null;
   onClose: () => void;
@@ -58,7 +58,7 @@ export function FlashModelSheet({
   const unchanged = chosen === null || (chosen.id === selected && pool === chosen.pool_cells);
 
   return (
-    <Sheet title="Model on the Flash engine" onClose={onClose}>
+    <Sheet title="Model on the Pooled engine" onClose={onClose}>
       <p className="sheet-hint">
         Installed models that run on this engine. Same 11 slots whichever you pick; the pool size is
         kept per model.

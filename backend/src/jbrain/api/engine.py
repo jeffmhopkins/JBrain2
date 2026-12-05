@@ -47,13 +47,13 @@ class EngineIn(BaseModel):
     # a supervisor one-shot or a switch already in flight — those are not judgement calls.
     force: bool = False
     # Which Flash-engine model to serve (a catalog id; FLASH_ENGINE_QWEN4_MTP_PLAN §3.2). With
-    # the Flash engine already serving it is a model change on the running engine; null keeps
+    # the Pooled engine already serving it is a model change on the running engine; null keeps
     # the model that engine serves now.
     model: str | None = Field(default=None, max_length=64)
 
 
 class FlashModelOut(BaseModel):
-    """One model the Flash engine can serve, for the Engine page's model switcher."""
+    """One model the Pooled engine can serve, for the Engine page's model switcher."""
 
     id: str
     label: str
@@ -155,14 +155,14 @@ class EngineStateOut(BaseModel):
     guard: str | None
     # The in-flight switch, else the last one.
     switch: SwitchStatusOut | None
-    # The model the Flash engine serves (catalog id) and every model it can serve.
+    # The model the Pooled engine serves (catalog id) and every model it can serve.
     flash_model: str | None = None
     flash_models: list[FlashModelOut] = []
     # When the effective engine last became effective (ISO), wherever that was written — a
     # switch, or the update's deploy/local-engine.sh. Null before the first record.
     effective_since: str | None = None
     # Why the engine serving is not the one wanted, as recorded by whatever started it (a
-    # deploy fallback: "the Flash engine did not start on the last update"; a failed
+    # deploy fallback: "the Pooled engine did not start on the last update"; a failed
     # switch). Only while desired != effective; null when they agree.
     fallback_reason: str | None = None
     # llama-server's own generation throughput (tokens/s, `llamacpp:predicted_tokens_seconds`
@@ -438,7 +438,7 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
 
 
 def _served_id(selection: str, local_models: list[str]) -> str | None:
-    """The model the Flash engine serves — the selection unless it was uninstalled."""
+    """The model the Pooled engine serves — the selection unless it was uninstalled."""
     served = local_catalog.served_flash_model(selection, local_models)
     return served.id if served is not None else None
 

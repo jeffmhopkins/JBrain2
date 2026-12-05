@@ -62,7 +62,7 @@ describe("engine state helpers", () => {
     expect(switchSteps("standard", "flash-next", null).map((s) => s.label)).toEqual([
       "Drain local calls",
       "Stop Standard",
-      "Start Flash",
+      "Start Pooled",
       "Load the test model",
       "Smoke test",
     ]);

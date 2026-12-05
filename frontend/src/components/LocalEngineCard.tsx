@@ -7,7 +7,7 @@
 //
 // Original binding mock: docs/mocks/engine-switch/a-segmented-toggle.html (the progress, notice
 // and confirm registers are still its); the page layout is docs/mocks/ops-launcher/. The Model
-// row and its sheet are docs/mocks/flash-model/a-model-row-sheet.html: the Flash engine serves
+// row and its sheet are docs/mocks/flash-model/a-model-row-sheet.html: the Pooled engine serves
 // one model (Flash-Next or Qwen4), changed through the same switch and its inline confirm.
 
 import { useEffect, useRef, useState } from "react";
@@ -44,7 +44,7 @@ function modelName(s: EngineState, id: string | null | undefined): string {
   return flashModelName(s.flash_models, id) ?? DASH;
 }
 
-/** The switch changed the model on an already-running Flash engine. From Standard the engine
+/** The switch changed the model on an already-running Pooled engine. From Standard the engine
  *  itself changes, and the engines are what the owner should read. */
 function changesModel(sw: EngineSwitchStatus): boolean {
   return (
@@ -345,7 +345,7 @@ export function LocalEngineSection() {
 
   /** The sheet's Continue. Nothing that interrupts the engine happens here: a model change, or
    *  a resize of the model serving now, arms the inline confirm. Only a pool change that cannot
-   *  touch a running model (the Flash engine is off) is saved straight away. */
+   *  touch a running model (the Pooled engine is off) is saved straight away. */
   async function chooseModel(choice: FlashModelChoice) {
     setModelSheet(false);
     setPostError(null);
@@ -360,7 +360,7 @@ export function LocalEngineSection() {
     if (selected && s.effective !== "flash-next") {
       if (choice.pool !== m.pool_cells && (await savePool(choice.id, choice.pool))) {
         setPoolNote(
-          `${modelName(s, m.id)}'s pool is set to ${poolLabel(choice.pool)}; it applies when the Flash engine next starts.`,
+          `${modelName(s, m.id)}'s pool is set to ${poolLabel(choice.pool)}; it applies when the Pooled engine next starts.`,
         );
       }
       return;
@@ -850,7 +850,7 @@ function ModelRow({
         <span className="ops-vsub">
           {m
             ? `${m.quant} · ${poolLabel(m.pool_cells)} pool · 11 slots${
-                flashOn ? "" : " · runs when the Flash engine does"
+                flashOn ? "" : " · runs when the Pooled engine does"
               }`
             : "no Flash-engine model reported"}
         </span>
@@ -898,7 +898,7 @@ function ModelConfirm({
       ) : (
         <p>
           Local calls pause, in-flight work finishes (up to a minute), then{" "}
-          {flashOn ? `${current} unloads` : `${current} stops and the Flash engine starts`} and{" "}
+          {flashOn ? `${current} unloads` : `${current} stops and the Pooled engine starts`} and{" "}
           <b>{next}</b> loads on the same 11 slots with a <b>{poolLabel(choice.pool)}</b> shared
           pool. It is smoke-tested (text · tool call · image); if a check fails, {current} comes
           back by itself.

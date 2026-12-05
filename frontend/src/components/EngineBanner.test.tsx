@@ -44,7 +44,7 @@ describe("engineBanners", () => {
     );
     expect(b?.tone).toBe("amber");
     expect(b?.live).toBe(true);
-    expect(b?.title).toBe("Switching to Flash");
+    expect(b?.title).toBe("Switching to Pooled");
     expect(b?.detail).toMatch(/stop standard · local AI paused/);
   });
 
@@ -59,7 +59,7 @@ describe("engineBanners", () => {
     const state = engineState({ switch: switchStatus({ id: "sw-7", stage: "rolled_back" }) });
     const [b] = engineBanners(snap({ state }));
     expect(b?.tone).toBe("rose");
-    expect(b?.title).toBe("Switch to Flash failed");
+    expect(b?.title).toBe("Switch to Pooled failed");
     expect(b?.detail).toBe("rolled back to Standard");
     expect(b?.dismiss).toBeDefined();
     expect(engineBanners(snap({ state, dismissed: new Set(["sw-7"]) }))).toEqual([]);
@@ -126,8 +126,8 @@ describe("EngineBanner", () => {
     act(() =>
       setEngineState(engineState({ switch: switchStatus({ id: "sw-8", stage: "rolled_back" }) })),
     );
-    expect(screen.getByText("Switch to Flash failed")).toBeInTheDocument();
+    expect(screen.getByText("Switch to Pooled failed")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(screen.queryByText("Switch to Flash failed")).toBeNull();
+    expect(screen.queryByText("Switch to Pooled failed")).toBeNull();
   });
 });

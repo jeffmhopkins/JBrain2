@@ -1,4 +1,4 @@
-"""FLASH_ENGINE_QWEN4_MTP_PLAN: the Flash engine serves ONE selected model (Flash-Next or
+"""FLASH_ENGINE_QWEN4_MTP_PLAN: the Pooled engine serves ONE selected model (Flash-Next or
 Qwen4-35B-A3B) on the same eleven role-pinned slots. The selection is a settings key that
 routes every local call, narrows the engine's rendered config to that model, and is changed
 by the engine switch's model-change path (drain, unload, select, load, smoke, roll back).

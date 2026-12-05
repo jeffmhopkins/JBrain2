@@ -48,7 +48,7 @@ UP_STATES = frozenset({"running", "paused", "restarting", "removing"})
 
 # What the owner reads for each engine — one spelling for the snapshot, the 409s and the
 # switch's box events.
-LABEL: Mapping[Engine, str] = {STANDARD: "Standard", FLASH_NEXT: "Flash"}
+LABEL: Mapping[Engine, str] = {STANDARD: "Standard", FLASH_NEXT: "Pooled"}
 
 
 def blocked_reason(own: Engine, active: Engine) -> str | None:

@@ -575,7 +575,7 @@ class Settings(BaseSettings):
     # (single-model: planner == executor, no separate pin), or this default, and passes
     # the served name per session as JCODE_GROK_PLAN_MODEL — grok-config.sh omits the pin
     # when it's empty. The standard engine keeps only the small Qwen3.5s now, so both
-    # default to the 4B; the Flash engine routes code mode to its own model either way.
+    # default to the 4B; the Pooled engine routes code mode to its own model either way.
     jcode_planner_model: str = JCODE_DEFAULT_MODEL
     # Host-mode web preview (docs/archive/JCODE_PREVIEW_HOST_PLAN.md): the zone previews hang
     # under, so a session is reachable at https://<slug>-preview.<jcode_preview_base_host>.

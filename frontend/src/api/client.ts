@@ -1895,7 +1895,7 @@ export interface EngineSwitchStatus {
   no_engine_up?: boolean | undefined;
 }
 
-/** One model the Flash engine can serve (Flash-Next, Qwen4 35B-A3B). */
+/** One model the Pooled engine can serve (Flash-Next, Qwen4 35B-A3B). */
 export interface FlashModel {
   id: string;
   label: string;
@@ -1949,7 +1949,7 @@ export interface EngineState {
   effective_since?: string | null | undefined;
   /** The serving engine's last decode rate (tok/s), null while none serves. */
   decode_tps?: number | null | undefined;
-  /** The model the Flash engine serves, and every model it can. Absent from a server that
+  /** The model the Pooled engine serves, and every model it can. Absent from a server that
    * predates model selection. */
   flash_model?: string | null | undefined;
   flash_models?: FlashModel[] | undefined;
@@ -5574,7 +5574,7 @@ export const api = {
    * with the reason as the ApiError message — while a switch or one-shot runs, inside the
    * nightly window without `force`, or when the target isn't installed. */
   async switchEngine(engine: EngineId, force = false, model?: string): Promise<EngineSwitchStatus> {
-    // `model` changes the Flash engine's model (the same switch: drain, load, smoke, roll back).
+    // `model` changes the Pooled engine's model (the same switch: drain, load, smoke, roll back).
     const body = model === undefined ? { engine, force } : { engine, force, model };
     const response = await request("/api/settings/llm/engine", jsonInit("POST", body));
     return (await response.json()) as EngineSwitchStatus;

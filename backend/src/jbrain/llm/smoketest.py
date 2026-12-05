@@ -234,7 +234,7 @@ async def run_smoketest(
     ``pool_cells`` (catalog id -> served pool size) sizes a pooled model's gate at its served
     pool; the caller reads it from the rendered config.
     ``served_ids`` (catalog ids the rendered config names) narrows the choice to models the
-    gateway can load: the Flash engine's config names only the model it serves, so "the
+    gateway can load: the Pooled engine's config names only the model it serves, so "the
     smallest installed" would otherwise pick an installed flash model it cannot load.
     """
     messages: list[str] = []
@@ -248,7 +248,7 @@ async def run_smoketest(
         if m.supports_tools and engines.parse(m.engine) == engine
     ]
     if served_ids or (served_ids is not None and engine == engines.FLASH_NEXT):
-        # On the Flash engine authoritative even when empty: its config names one model, so
+        # On the Pooled engine authoritative even when empty: its config names one model, so
         # with the config unreadable "the smallest installed" could be one it does not carry.
         installed = [m for m in installed if m.id in served_ids]
     if not installed:

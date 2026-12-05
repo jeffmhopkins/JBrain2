@@ -109,7 +109,7 @@ def pgvector_container() -> "PostgresContainer":
 
 @pytest.fixture(autouse=True)
 def _reset_flash_selection() -> "Iterator[None]":
-    """The Flash engine's model selection is process-global (a settings read stamps it), so one
+    """The Pooled engine's model selection is process-global (a settings read stamps it), so one
     test's switch to Qwen4 must not reroute the next test's flash calls."""
     from jbrain.llm import local_catalog
 
