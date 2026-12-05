@@ -4479,6 +4479,13 @@ def _flash_next_model_path(models_dir: str) -> str:
     model = local_catalog.sole_model(llm_engine.FLASH_NEXT)
     if model is None:
         raise HTTPException(status_code=409, detail="this build's catalog has no Flash-Next model")
+    if model.ple_include:
+        # The supervisor's fixed job takes one model path; a swapped-in engram needs `--ple`.
+        raise HTTPException(
+            status_code=409,
+            detail=f"{model.id} serves a separate engram file, which the perplexity job "
+            "cannot pass yet; serve a single-file quant to run it",
+        )
     try:
         rel = llama_swap_config.resolve_weight(models_dir, model.id, model.gguf_include)
     except FileNotFoundError as exc:

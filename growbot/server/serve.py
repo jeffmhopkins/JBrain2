@@ -271,7 +271,13 @@ CHUNK_RE = re.compile(rb"[0-9A-Fa-f]{1,8}")
 
 # A vision-capable lineup makes visual memory work (plan §2 "Models"); the first installed one
 # of these wins, then any vision model, then anything installed.
-PREFERRED_MODELS = ("qwen3-vl-30b", "qwen3.8-27b", "qwen3.8-flash-next", "qwen4-35b-a3b")
+PREFERRED_MODELS = (
+    "qwen3-vl-30b",
+    "qwen3.8-27b",
+    "qwen3.8-flash-next",
+    "qwen4-35b-a3b",
+    "qwen4-35b-a3b-q8e",
+)
 
 # Only what an OpenAI-style local server reads. Upstream's OpenRouter extras (provider pins,
 # reasoning, usage accounting) mean nothing on the box, and some engines reject unknown fields.

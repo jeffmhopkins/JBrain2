@@ -495,6 +495,11 @@ class LocalModel:
     # measured on-disk size when budgeting, because the kernel reclaims those pages under
     # pressure instead of the box running out of memory.
     file_backed_gb: float = 0.0
+    # A separately shipped engram (PLE) table served in place of the one in the quant's last
+    # shard (`llama-server --ple`): Unsloth's `engram/` folder lets any quant take any table
+    # precision. Set, `gguf_include` names only the shards before the engram, and the shard
+    # count `resolve_weight` checks counts this file as the last one.
+    ple_include: str | None = None
     # A catalog-pinned `--ctx-checkpoints` count, 0 for the measured/unmeasured rule in
     # `ctx_checkpoints()`. Set only where a plan fixed the count against a derived cost.
     served_ctx_checkpoints: int = 0
@@ -1372,7 +1377,15 @@ def _without_flag(args: tuple[str, ...], flag: str) -> tuple[str, ...]:
 
 
 def _qwen4(
-    *, model_id: str, label: str, quant: str, size_gb: float, engram_gb: float, note: str
+    *,
+    model_id: str,
+    label: str,
+    quant: str,
+    size_gb: float,
+    engram_gb: float,
+    note: str,
+    gguf_include: str | None = None,
+    ple_include: str | None = None,
 ) -> LocalModel:
     flash_next = _BY_ID_PRE[FLASH_NEXT_ID]
     return dataclasses.replace(
@@ -1382,7 +1395,8 @@ def _qwen4(
         served_model=model_id,
         hf_repo="unsloth/Qwen4-35B-A3B-GGUF",
         hf_revision=_QWEN4_HF_REVISION,
-        gguf_include=f"*{quant}*.gguf",
+        gguf_include=gguf_include or f"*{quant}*.gguf",
+        ple_include=ple_include,
         # Exact name: the repo also ships mmproj-BF16 and -F32, which a glob would pull too.
         mmproj_include="mmproj-F16.gguf",
         quant=quant,
@@ -1423,6 +1437,24 @@ CATALOG = CATALOG + (
         "smaller sibling (Dec 2026), served on the Flash engine in place of Flash-Next, on the "
         "same eleven slots with a 1M-token pool. ~35 GiB on disk; about half Flash-Next's "
         "memory, estimated until it has served on the box.",
+    ),
+    # The same Q4 weights with the Q8_0 engram table in place of the shipped IQ4_NL one
+    # (owner, 2026-12-05): Unsloth measures mean KLD 0.0375 -> 0.0352 on UD-Q4_K_XL, ~6%, and
+    # BF16 no better than Q8_0. The table is served memory-mapped from the SSD, so it costs
+    # page cache for the rows text actually touches, not GPU memory. Its own entry (and folder)
+    # because the two differ in files; shard 2 (the IQ4_NL table) is never downloaded.
+    # GiB: shard 1 24.72 GB + the Q8_0 engram 21.76 GB + the 0.90 GB projector = 47.38 GB.
+    _qwen4(
+        model_id="qwen4-35b-a3b-q8e",
+        label="Qwen4 35B-A3B · Q8 engram · vision + reasoning (Flash engine)",
+        quant="UD-Q4_K_XL",
+        size_gb=44.1,
+        engram_gb=20.27,
+        gguf_include="*UD-Q4_K_XL*-00001-of-00002.gguf",
+        ple_include="*engram-Q8_0.gguf_file",
+        note="Qwen4 35B-A3B Q4 with the Q8_0 engram table swapped in (llama.cpp --ple), "
+        "~6% lower KL divergence than the shipped table. Same GPU memory; the larger table "
+        "is read from the SSD as needed. ~44 GiB on disk.",
     ),
 )
 

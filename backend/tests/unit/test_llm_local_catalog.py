@@ -403,6 +403,7 @@ def test_reasoning_format_is_wired_only_for_the_think_emitters() -> None:
         "qwen3.5-4b",
         "qwen3.8-flash-next",
         "qwen4-35b-a3b",
+        "qwen4-35b-a3b-q8e",
     }
 
 
@@ -663,6 +664,7 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
         "qwen3.8-flash-next",
         # Qwen4 reads the same field (its own levels; QWEN4_EFFORT_LEVELS).
         "qwen4-35b-a3b",
+        "qwen4-35b-a3b-q8e",
     }
     for model_id in mapped:
         model = local_catalog.get(model_id)
@@ -671,7 +673,7 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
         # toggle (thinking off), and "high" means the card's top level, which it spells xhigh.
         expected = (
             {"low": "low", "medium": "high", "high": "xhigh"}  # Qwen4's default level is high
-            if model_id == "qwen4-35b-a3b"
+            if model_id.startswith("qwen4-35b-a3b")
             else {"low": "low", "medium": "medium", "high": "xhigh"}
         )
         assert model.thinking_effort_map == expected

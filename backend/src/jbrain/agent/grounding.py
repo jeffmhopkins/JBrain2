@@ -63,6 +63,7 @@ _CONVENTIONS: dict[str, Convention] = {
     # NOT probed yet — the same terms as Flash-Next (see readtools.CANVAS_MODELS): the Qwen3-VL
     # ViT behind both answers in 0-1000. FLASH_ENGINE_QWEN4_MTP_PLAN Q3 runs the probe.
     "qwen4-35b-a3b": Convention.NORM_1000,
+    "qwen4-35b-a3b-q8e": Convention.NORM_1000,
 }
 
 # `bbox_2d` is [x1, y1, x2, y2] — CORNERS, not [x, y, w, h]. A silent w/h misread

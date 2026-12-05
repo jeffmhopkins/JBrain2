@@ -107,7 +107,9 @@ print(f"== huggingface_hub {huggingface_hub.__version__} ==", flush=True)
 for m in json.loads(os.environ["MANIFEST"]):
     mid = m["id"]
     dest = f"/models/{mid}"
-    includes = [m["gguf_include"]] + ([m["mmproj_include"]] if m["mmproj_include"] else [])
+    includes = [m["gguf_include"]] + [
+        m[k] for k in ("mmproj_include", "ple_include") if m.get(k)
+    ]
     args = ["hf", "download", m["hf_repo"], "--local-dir", dest]
     for inc in includes:
         args += ["--include", inc]

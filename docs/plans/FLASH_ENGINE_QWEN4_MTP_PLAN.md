@@ -8,7 +8,11 @@ runs on Flash-Next's 11-slot pool unchanged; only the model differs. The owner t
 pool to grow to 1M cells for Qwen4 ("I am ok with increasing context since it can do 1M"), so
 both models were measured at 1M. After the first profile the owner raised Qwen4 further ("we
 have the RAM"): jerv's two chat slots go to its trained 1M, and the pool to 3M cells (choices
-2M / 3M) to land at 80-90 GB (`slot_roles.QWEN4_POOL`). Flash-Next is unchanged. The owner asked on 2026-12-04, the day Qwen4-35B-A3B was released,
+2M / 3M) to land at 80-90 GB (`slot_roles.QWEN4_POOL`). Flash-Next is unchanged. The owner also asked
+for a Q8 engram: the catalog's `qwen4-35b-a3b-q8e` pairs the Q4 GPU shard with Unsloth's
+`engram/…-Q8_0.gguf_file` through llama.cpp's `--ple` (`LocalModel.ple_include`; never the IQ4_NL
+shard 2), the same GPU memory with ~20 GiB of table served off the SSD; the debug perplexity job
+refuses it until it can pass `--ple`. The owner asked on 2026-12-04, the day Qwen4-35B-A3B was released,
 whether it could be offered as an option alongside Qwen3.8-Flash-Next, and whether there is a
 newer way to run Flash-Next than the one built in `FLASH_NEXT_ENGINE_PLAN.md`
 ("the Flash-Next plan" below). This doc answers both with one sequence: bump the engine's
