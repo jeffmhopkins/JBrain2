@@ -10,6 +10,8 @@ import pytest
 
 from jbrain.llm import engine, llama_swap_config, local_catalog
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 
 def _manifest() -> list[dict[str, object]]:
     return [

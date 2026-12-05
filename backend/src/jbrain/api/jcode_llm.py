@@ -40,6 +40,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from jbrain import model_calls, queue
 from jbrain.auth.keys import secrets_equal
+from jbrain.config import JCODE_DEFAULT_MODEL
 from jbrain.ingest.imageprep import pdf_page_images
 from jbrain.llm import engine as engines
 from jbrain.llm import gpu_guard, local_catalog
@@ -114,13 +115,15 @@ async def _served_on_engine(
     started, so after a switch it keeps naming the other engine's model. While Flash-Next
     serves, any of those names runs on Flash-Next; while Standard serves, a Flash-Next name
     falls back to the configured jcode model (else the first offered one) — never a 400 for a
-    model the owner picked in good faith. A name outside the catalog is returned unchanged
-    and refused by the allow-list."""
+    model the owner picked in good faith. A retired model's name is such a pick too: the box's
+    `.env` and stored settings outlive the catalog cut that dropped it. Any other name outside
+    the catalog is returned unchanged and refused by the allow-list."""
     offered = {m.served_model for m in models}
-    if requested in offered or local_catalog.get_by_served(requested) is None:
+    retired = requested in local_catalog.RETIRED_IDS
+    if requested in offered or (local_catalog.get_by_served(requested) is None and not retired):
         return requested
     mapped = local_catalog.remap_for_engine(requested, await _engine(request))
-    if mapped is not None:
+    if mapped is not None and not (retired and mapped == requested):
         return mapped
     settings = request.app.state.settings
     store = getattr(request.app.state, "settings_store", None)
@@ -128,7 +131,7 @@ async def _served_on_engine(
     if store is not None:
         with contextlib.suppress(Exception):
             configured = await store.jcode_model(queue.SYSTEM_CTX)
-    configured = configured or getattr(settings, "jcode_model", "")
+    configured = local_catalog.live_pick(configured, getattr(settings, "jcode_model", ""))
     picked = local_catalog.get(configured)
     if picked is not None and picked.served_model in offered:
         return picked.served_model
@@ -158,8 +161,11 @@ async def _role_task(request: Request, requested: str) -> str:
             planner = await store.jcode_planner_model(queue.SYSTEM_CTX)
     if planner == JCODE_PLANNER_SAME:
         return JCODE_EXECUTOR_TASK
-    executor_served = _served(executor or getattr(settings, "jcode_model", ""))
-    planner_served = _served(planner or getattr(settings, "jcode_planner_model", ""))
+    # Resolved as the session was (jcode._resolve_*): a retired pick falls through.
+    executor = local_catalog.live_pick(executor, getattr(settings, "jcode_model", ""))
+    planner = local_catalog.live_pick(planner, getattr(settings, "jcode_planner_model", ""))
+    executor_served = _served(executor or JCODE_DEFAULT_MODEL)
+    planner_served = _served(planner)
     if planner_served and requested == planner_served and planner_served != executor_served:
         return JCODE_PLANNER_TASK
     return JCODE_EXECUTOR_TASK
@@ -210,19 +216,8 @@ def _apply_level(payload: dict[str, Any], level: str) -> None:
 # becomes the alias; the block's `model =` stays the real served name the proxy validates
 # and forwards. A served name with no entry keeps itself as the handle (no collision).
 _ALIASES: dict[str, str] = {
-    "gpt-oss-120b": "oss",
-    "qwen3-coder-next": "qwen",
-    "qwen3-coder-next-q8": "qwen-q8",
-    "qwen3-vl-30b-a3b": "vl",
-    "llama-4-scout-int4": "scout",
-    "nemotron-3.5-lightning-30b": "nemotron-lightning",
-    "qwen3.8-27b": "qwen38",
-    "qwen3.8-27b-q4": "qwen38-q4",
-    "glm-4.5-air": "glm",
-    "qwen3-30b-a3b": "qwen-30b",
     "qwen3.5-0.8b": "qwen-tiny",
     "qwen3.5-4b": "qwen-4b",
-    "llama-3.3-70b": "llama",
 }
 
 

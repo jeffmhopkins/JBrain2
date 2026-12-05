@@ -74,7 +74,7 @@ def test_a_persona_without_the_canvas_hides_nothing() -> None:
 
 @pytest.mark.asyncio
 async def test_resolves_through_the_router() -> None:
-    router = _Router("qwen3.8-27b")
+    router = _Router("qwen3.8-flash-next")
     assert await canvas_hidden_tools(cast(Any, router), None, JERV_LIKE) == frozenset()
 
 
@@ -82,7 +82,7 @@ async def test_resolves_through_the_router() -> None:
 async def test_an_override_onto_a_text_model_hides_it() -> None:
     # The owner steering the conversation onto the fast MTP twin must not leave the
     # model drawing blind.
-    router = _Router("qwen3.8-27b")
+    router = _Router("qwen3.8-flash-next")
     hidden = await canvas_hidden_tools(cast(Any, router), "gpt-oss-120b", JERV_LIKE)
     assert hidden == GATED
 

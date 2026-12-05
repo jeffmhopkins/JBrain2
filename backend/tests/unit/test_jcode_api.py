@@ -269,8 +269,8 @@ def _power_app(
     app.state.settings = SimpleNamespace(
         local_llm_enabled=local_llm_enabled,
         supervisor_token="tok",
-        jcode_model="qwen3-coder-next",
-        jcode_planner_model="gpt-oss-120b",
+        jcode_model="qwen3.5-4b",
+        jcode_planner_model="qwen3.5-0.8b",
     )
     app.state.settings_store = store if store is not None else _FakeStore()
     app.state.supervisor_client = supervisor
@@ -372,7 +372,7 @@ def test_power_off_stops_only_jcode_services_in_reverse_order() -> None:
 
 # The served name the coder resolves to — the resident set is compared against it to decide
 # whether a running turn would be disrupted by swapping in the coder.
-_CODER_SERVED = jcode._served_model("qwen3-coder-next")
+_CODER_SERVED = jcode._served_model("qwen3.5-4b")
 
 
 def _turn_app(
@@ -467,11 +467,11 @@ def test_power_off_unloads_coder_and_rewarms_general_without_stopping_gateway() 
     # The decoupled OFF path: instead of stopping local-llm, free the coder by unloading it
     # from the still-running gateway and re-warm the general hot set (gpt-oss-120b + vision).
     sup = _FakeSupervisor({"local-llm": "running", "jcode": "running"})
-    gw = _FakeGateway(running={"qwen3-coder-next"})
+    gw = _FakeGateway(running={"qwen3.5-4b"})
     res = _FakeResidency()
     client = TestClient(_power_app(OWNER, sup, local_llm_enabled=True, gateway=gw, residency=res))
     client.post("/api/jcode/power", json={"on": False})
-    assert gw.unloaded == ["qwen3-coder-next"]  # the configured coder's served name
+    assert gw.unloaded == ["qwen3.5-4b"]  # the configured coder's served name
     assert res.restores == 1  # general hot set re-warmed so chat/agent is ready
     assert ("stop", "local-llm") not in sup.calls  # gateway never stopped
 
@@ -480,7 +480,7 @@ def test_power_off_skips_model_housekeeping_when_local_hosting_off() -> None:
     # A cloud-only box has no coder to unload: OFF just stops the jcode services and never
     # touches a gateway (there isn't one to hit).
     sup = _FakeSupervisor({"jcode": "running"})
-    gw = _FakeGateway(running={"qwen3-coder-next"})
+    gw = _FakeGateway(running={"qwen3.5-4b"})
     res = _FakeResidency()
     client = TestClient(_power_app(OWNER, sup, local_llm_enabled=False, gateway=gw, residency=res))
     client.post("/api/jcode/power", json={"on": False})

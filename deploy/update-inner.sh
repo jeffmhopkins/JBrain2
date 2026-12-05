@@ -587,7 +587,7 @@ if grep -q '^JCODE_ENABLED=true' .env; then
     printf 'JCODE_TOKEN=%s\n' "$(head -c 32 /dev/urandom | sha256sum | cut -d' ' -f1)" >> .env
   fi
   grep -q '^JCODE_URL=' .env || printf 'JCODE_URL=%s\n' 'http://jcode:9100' >> .env
-  grep -q '^JCODE_MODEL=' .env || printf 'JCODE_MODEL=%s\n' 'qwen3-coder-next' >> .env
+  grep -q '^JCODE_MODEL=' .env || printf 'JCODE_MODEL=%s\n' 'qwen3.5-4b' >> .env
   fi
 
 # Software-defined radio (sdr): opt-in and profile-gated, but enabled by DETECTING THE

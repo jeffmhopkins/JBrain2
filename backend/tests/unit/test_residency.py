@@ -16,6 +16,8 @@ from jbrain.llm.residency import (
 )
 from tests.unit.fakes import FakeLocalGateway
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 # Footprints at default windows (weights + KV) used by these tests, from the catalog:
 #   gpt-oss-120b        = 59.0 + 5.01*2         = 69.02 (kv_full_history: --swa-full)
 #     — the 5.01 was 4.5 until it was MEASURED on the box at four windows and found 11.4%

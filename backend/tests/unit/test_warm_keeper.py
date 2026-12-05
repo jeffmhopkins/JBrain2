@@ -205,11 +205,11 @@ async def test_reprimes_when_the_hidden_tool_set_flips() -> None:
     # model to a canvas-qualified one flips it, so the earlier prime no longer matches a
     # live turn and the keeper re-primes with the new tool set.
     r = _FakeRouter("gpt-oss-120b")  # unqualified: the canvas pair is hidden
-    gw = _FakeGateway(running={"gpt-oss-120b", "qwen3.8-27b"})
+    gw = _FakeGateway(running={"gpt-oss-120b", "qwen3.8-flash-next"})
     keeper = _keeper(router=r, gateway=gw)
     assert await keeper.reconcile_once() is True
     assert len(r.converses) == 1 and len(cast(Sequence, r.converses[0]["tools"])) == 1
-    r._served = "qwen3.8-27b"  # re-routed to a canvas-qualified model: nothing hidden
+    r._served = "qwen3.8-flash-next"  # re-routed to a canvas-qualified model: nothing hidden
     assert await keeper.reconcile_once() is True
     assert len(r.converses) == 2 and len(cast(Sequence, r.converses[1]["tools"])) == 2
 

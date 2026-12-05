@@ -55,6 +55,8 @@ from jbrain.workflow.scheduler import ScheduleWindow, nightly_window_reason
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 from tests.unit.test_debug_flash_next import _Gateway, _Supervisor
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 FN = "qwen3.8-flash-next"
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 _FAST = Timings(

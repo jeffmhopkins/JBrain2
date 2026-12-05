@@ -581,7 +581,7 @@ export function JcodeSessionScreen({
           <span className="jcode-branch">@ {session.work_branch || session.branch}</span>
         </span>
         <span className="jcode-modelchip">
-          {model?.model ?? "qwen3-coder-next"}
+          {model?.model ?? "qwen3.5-4b"}
           {ctxLabel ? ` · ${ctxLabel}` : ""} · on-box
         </span>
         <div className="jcode-tabsinline" role="tablist" aria-label="Session views">

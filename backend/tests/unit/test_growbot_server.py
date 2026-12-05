@@ -912,7 +912,7 @@ def test_config_falls_back_when_the_api_lists_nothing(run: _Running, gb: types.M
     # The session key follows the token; this test is about the api call.
     run.cookie = f"gb_session={run.app.sessions.mint()}"
     cfg = json.loads(run.request("GET", "/api/config").read())
-    assert cfg["fast"] == "qwen3-vl-30b"
+    assert cfg["fast"] == "qwen4-35b-a3b-q8e"
     app = run.app
     assert app.default_model([{"id": "a", "vision": False}]) == "a"
     assert app.default_model([{"id": "a", "vision": False}, {"id": "b", "vision": True}]) == "b"

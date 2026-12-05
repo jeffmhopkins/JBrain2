@@ -25,6 +25,8 @@ from jbrain.llm.local_gateway import LocalGatewayError
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmTool
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 PRIME = 28757  # the measured jerv prefix on gpt-oss-120b — a realistic count
 
 TOOLS = [LlmTool(name="notes", description="read notes", input_schema={"type": "object"})]

@@ -107,7 +107,7 @@ def app_repo() -> Iterator[tuple[FastAPI, FakeAuthRepo]]:
             secure_cookies=False,
             database_url=_DB,
             session_cookie=_COOKIE,
-            jcode_model="qwen3-coder-next",
+            jcode_model="qwen3.5-4b",
             local_llm_url="http://gw:8080/v1",
             jcode_gateway_token="sk-test",
             public_base_url="https://box.example",
@@ -116,7 +116,7 @@ def app_repo() -> Iterator[tuple[FastAPI, FakeAuthRepo]]:
     repo = FakeAuthRepo()
     with TestClient(app):
         app.state.auth_repo = repo
-        app.state.local_gateway = _FakeGateway({"qwen3-coder-next"})
+        app.state.local_gateway = _FakeGateway({"qwen3.5-4b"})
         yield app, repo
 
 
@@ -230,7 +230,7 @@ def test_openai_chat_completions_forwards_pins_and_meters(
     # Forwarded straight to the gateway's OpenAI endpoint, pinned to the on-box coder.
     assert sent["base_url"] == "http://gw:8080/v1"
     assert sent["path"] == "/chat/completions"
-    assert sent["payload"]["model"] == "qwen3-coder-next"  # type: ignore[index]
+    assert sent["payload"]["model"] == "qwen3.5-4b"  # type: ignore[index]
     assert "id_slot" not in sent["payload"]  # type: ignore[operator]  # no pool, no pin
     # OpenAI-shaped usage was metered onto the session.
     listed = owner.get("/api/jcode/external").json()[0]
@@ -365,7 +365,7 @@ def test_openai_models_lists_pinned_coder_and_is_gated(
     # With the bearer → advertises only the pinned coder.
     auth = {"Authorization": f"Bearer {minted['token']}"}
     body = caller.get(f"/api/ext/llm/{minted['id']}/v1/models", headers=auth).json()
-    assert [m["id"] for m in body["data"]] == ["qwen3-coder-next"]
+    assert [m["id"] for m in body["data"]] == ["qwen3.5-4b"]
 
 
 def test_the_owners_public_url_names_the_endpoint(app_repo: tuple[FastAPI, FakeAuthRepo]) -> None:

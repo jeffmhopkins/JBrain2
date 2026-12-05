@@ -22,7 +22,8 @@ from jbrain.agent.grounding import (
     to_pixels,
 )
 
-QWEN = "qwen3.8-27b"
+# The base was measured on Qwen3.8 27B (retired 2026-12-05); Flash-Next is admitted in it.
+QWEN = "qwen3.8-flash-next"
 
 
 def _divisor_for(convention: Convention, values: list[float]) -> float:
@@ -32,13 +33,6 @@ def _divisor_for(convention: Convention, values: list[float]) -> float:
 
 
 # --- the convention table ---------------------------------------------------
-
-
-def test_qualified_models_resolve_to_the_measured_base() -> None:
-    # Measured on the box 2026-08-17 (AGENT_CANVAS_PLAN W0), not assumed: three targets
-    # on one 4080x3072 photo all came back in the 0-1000 base.
-    assert convention_for("qwen3.8-27b") is Convention.NORM_1000
-    assert convention_for("qwen3.8-27b-q4") is Convention.NORM_1000
 
 
 def test_flash_next_is_admitted_in_the_qwen38_base() -> None:
@@ -69,7 +63,7 @@ def test_unknown_model_refuses_rather_than_guessing() -> None:
 
 def test_refusal_names_the_probe_route() -> None:
     # An UNPROBED model, which is the whole point — the refusal has to point at the route that
-    # would qualify it. qwen3.8-27b-q4 is probed (NORM_1000), so it cannot stand in here.
+    # would qualify it. Flash-Next is admitted (NORM_1000), so it cannot stand in here.
     with pytest.raises(UnknownGroundingModel, match="/api/debug/grounding"):
         convention_for("qwen3-vl-30b-a3b")
 

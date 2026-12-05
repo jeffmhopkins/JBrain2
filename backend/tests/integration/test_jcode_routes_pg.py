@@ -194,7 +194,7 @@ async def test_create_does_not_warm_and_warm_endpoint_swaps(
     owner_id = await _owner_id(maker)
     app = _app(maker, owner_id)
     app.state.settings = Settings(secure_cookies=False, local_llm_enabled=True)
-    gw = _FakeGateway(resident={"gpt-oss-120b"})
+    gw = _FakeGateway(resident={"qwen3.5-0.8b"})
     app.state.local_gateway = gw
     transport = ASGITransport(app=app)
 
@@ -206,20 +206,20 @@ async def test_create_does_not_warm_and_warm_endpoint_swaps(
         assert gw.unloaded == [] and gw.loaded == []  # no surprise swap on create
 
         status = (await client.get("/api/jcode/model")).json()
-        assert status["model"] == "qwen3-coder-next"
+        assert status["model"] == "qwen3.5-4b"
         assert status["loaded"] is False
-        assert status["resident"] == ["gpt-oss-120b"]  # names what a swap would evict
+        assert status["resident"] == ["qwen3.5-0.8b"]  # names what a swap would evict
 
         assert (await client.post("/api/jcode/model/warm")).status_code == 200
         # Both halves matter. `warming is False` alone would pass at t=0, before the task
         # has even started; `gw.loaded` alone would pass while the done-callback is still
         # pending. Together they mean the task ran AND settled.
         await _until(
-            lambda: _both(gw.loaded == ["qwen3-coder-next"], _model_is(client, "warming", False)),
+            lambda: _both(gw.loaded == ["qwen3.5-4b"], _model_is(client, "warming", False)),
             what="the background warm task to run and settle",
         )
-        assert gw.unloaded == ["gpt-oss-120b"]  # the other model was evicted
-        assert gw.loaded == ["qwen3-coder-next"]  # the coder was warmed
+        assert gw.unloaded == ["qwen3.5-0.8b"]  # the other model was evicted
+        assert gw.loaded == ["qwen3.5-4b"]  # the coder was warmed
 
         done = (await client.get("/api/jcode/model")).json()
         assert done["loaded"] is True
@@ -335,7 +335,7 @@ async def test_warm_is_a_noop_when_the_coder_is_already_resident(
     owner_id = await _owner_id(maker)
     app = _app(maker, owner_id)
     app.state.settings = Settings(secure_cookies=False, local_llm_enabled=True)
-    gw = _FakeGateway(resident={"qwen3-coder-next"})
+    gw = _FakeGateway(resident={"qwen3.5-4b"})
     app.state.local_gateway = gw
     transport = ASGITransport(app=app)
 
@@ -350,8 +350,8 @@ async def test_warm_is_a_noop_when_the_coder_is_already_resident(
 
         status = (await client.get("/api/jcode/model")).json()
         assert status["loaded"] is True
-        # The served context window is reported so the screen can show it ("256k").
-        assert status["context_window"] == 262144
+        # The served context window is reported so the screen can show it ("32k").
+        assert status["context_window"] == 32768
 
 
 async def test_create_forwards_the_selected_model(maker: async_sessionmaker) -> None:
@@ -364,16 +364,16 @@ async def test_create_forwards_the_selected_model(maker: async_sessionmaker) -> 
 
     async with AsyncClient(transport=transport, base_url="http://t") as client:
         await client.post("/api/jcode/sessions", json={"repo": "r"})
-        assert fake.created_models == ["qwen3-coder-next"]  # the config default
+        assert fake.created_models == ["qwen3.5-4b"]  # the config default
 
         ctx = SessionContext(principal_id=owner_id, principal_kind="owner")
-        await SqlSettingsStore(maker).set_jcode_model(ctx, "gpt-oss-120b")
+        await SqlSettingsStore(maker).set_jcode_model(ctx, "qwen3.5-0.8b")
         await client.post("/api/jcode/sessions", json={"repo": "r2"})
-        assert fake.created_models[-1] == "gpt-oss-120b"
+        assert fake.created_models[-1] == "qwen3.5-0.8b"
 
 
 async def test_create_forwards_the_planner_selection(maker: async_sessionmaker) -> None:
-    # The planner half: no stored selection → the config split default (gpt-oss-120b) is
+    # The planner half: no stored selection → the config split default (qwen3.5-4b) is
     # forwarded as the planner. Picking "same" collapses to single-model (empty planner);
     # picking a specific installed model forwards its served name.
     owner_id = await _owner_id(maker)
@@ -385,7 +385,7 @@ async def test_create_forwards_the_planner_selection(maker: async_sessionmaker) 
 
     async with AsyncClient(transport=transport, base_url="http://t") as client:
         await client.post("/api/jcode/sessions", json={"repo": "r"})
-        assert fake.created_planners == ["gpt-oss-120b"]  # the config split default
+        assert fake.created_planners == ["qwen3.5-4b"]  # the config split default
 
         # "same" → single-model: no separate planner pin reaches the sandbox.
         await store.set_jcode_planner_model(ctx, "same")
@@ -393,6 +393,6 @@ async def test_create_forwards_the_planner_selection(maker: async_sessionmaker) 
         assert fake.created_planners[-1] == ""
 
         # A specific planner id forwards its served name.
-        await store.set_jcode_planner_model(ctx, "gpt-oss-120b")
+        await store.set_jcode_planner_model(ctx, "qwen3.5-0.8b")
         await client.post("/api/jcode/sessions", json={"repo": "r3"})
-        assert fake.created_planners[-1] == "gpt-oss-120b"
+        assert fake.created_planners[-1] == "qwen3.5-0.8b"

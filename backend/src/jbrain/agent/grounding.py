@@ -54,8 +54,6 @@ _CONVENTIONS: dict[str, Convention] = {
     # The Q8 twin is pinned on the SAME evidence — identical weights, repo and projector
     # (local_catalog), differing only in quantization, which does not change the output
     # convention. If that ever stops being true it is a re-probe, not a code change.
-    "qwen3.8-27b": Convention.NORM_1000,
-    "qwen3.8-27b-q4": Convention.NORM_1000,
     # NOT probed — admitted by owner decision 2026-10-04 (see readtools.CANVAS_MODELS).
     # Same Qwen3.8 family, and an unprompted box list it gave on the owner's photo was
     # already 0-1000; a re-probe that disagrees is a one-line change here.

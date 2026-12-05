@@ -169,7 +169,7 @@ services:
       JBRAIN_JCODE_URL: ${JCODE_URL:-}
       JBRAIN_JCODE_ENABLED: ${JCODE_ENABLED:-false}
       JBRAIN_JCODE_TOKEN: ${JCODE_TOKEN:-}
-      JBRAIN_JCODE_MODEL: ${JCODE_MODEL:-qwen3-coder-next}
+      JBRAIN_JCODE_MODEL: ${JCODE_MODEL:-qwen3.5-4b}
       # The job launcher (docs/plans/JLAUNCH_PLAN.md): the api proxies its control server and
       # streams its artifact into the blob store at share time. ON BY DEFAULT (single-user
       # box) — the URL defaults to the in-network control server so the /jlaunch routes and
@@ -759,7 +759,7 @@ services:
       # empty token and the service refuses to start). Shared with the api via
       # JBRAIN_JCODE_TOKEN.
       JCODE_TOKEN: ${JCODE_TOKEN:-}
-      JCODE_MODEL: ${JCODE_MODEL:-qwen3-coder-next}
+      JCODE_MODEL: ${JCODE_MODEL:-qwen3.5-4b}
       # Logged only (the ctl never calls it): grok reaches its models through the api.
       JCODE_MODEL_BASE_URL: ${JCODE_MODEL_URL:-http://api:8000/api/jcode/llm/v1}
       # Grok Build (`grok`, xAI's official CLI) is the session harness. A login-shell hook
@@ -774,7 +774,7 @@ services:
       # the interactive terminal pins it per session with the owner's selection.
       GROK_MODELS_BASE_URL: ${JCODE_GROK_MODELS_URL:-http://api:8000/api/jcode/llm/v1}
       GROK_API_KEY: ${JCODE_GATEWAY_TOKEN:-sk-jcode-local}
-      GROK_MODEL: ${JCODE_MODEL:-qwen3-coder-next}
+      GROK_MODEL: ${JCODE_MODEL:-qwen3.5-4b}
       # The coder's served context window, written into ~/.grok/config.toml — without it
       # Grok Build assumes 200k for a custom model and compacts early. Default 262144 = the
       # coder's native 256k (the gateway serves it at full native context); override if a

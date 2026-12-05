@@ -26,6 +26,8 @@ from jbrain.llm.local_gateway import LocalGatewayError
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 _UP = {"running", "restarting", "paused", "removing"}
 _ENGINE_SERVICES = ("local-llm", "flash-next")

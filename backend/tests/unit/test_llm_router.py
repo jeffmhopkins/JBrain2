@@ -36,6 +36,8 @@ from jbrain.llm.types import (
     UserMessage,
 )
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 
 def _inert_residency() -> LocalAdmitter:
     """A disabled coordinator, for the tests that only care about routing.
