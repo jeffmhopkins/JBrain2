@@ -1605,8 +1605,13 @@ async def test_a_turn_restores_its_prefix_over_another_identitys_scheduled_lefto
     # The daily briefing (another persona) ran last in the scheduled slot.
     gw.slot_state = _slots(s0=PRIME, s2=12_000)
     store.note_agent_turn(FLASH, 12_000, fingerprint="briefing", role=SlotRole.SCHEDULED)
+    # The keeper's tick never replaces it: a running task's cache sits there between rounds.
+    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert gw.erased == []
     # A plan step (jerv's identity) would overwrite it anyway: its prefix comes back from disk.
-    assert await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, for_turn=True
+    )
     assert gw.erased == [2]
     assert [s for s, _ in gw.restored] == [2]
     assert store._counters.get("restored_over_other") == 1
@@ -1620,15 +1625,20 @@ async def test_a_scheduled_slot_holding_the_same_identity_or_unknown_content_is_
     fp = await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
     gw.slot_state = _slots(s2=40_000)
     # Unknown (an api restart): never wiped.
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, for_turn=True
+    )
     # jerv's own earlier plan step: the engine's cache already serves it.
     store.note_agent_turn(FLASH, 40_000, fingerprint=fp, role=SlotRole.SCHEDULED)
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
-    # The keeper's background restore never replaces, whatever the slot holds.
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, for_turn=True
+    )
+    # Only the router's restore for its own request replaces; no other caller does.
     store.note_agent_turn(FLASH, 9_000, fingerprint="briefing", role=SlotRole.SCHEDULED)
     assert not await store.restore_if_lost(
         FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, background=True
     )
+    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
     assert gw.erased == [] and gw.restored == []
 
 
@@ -1642,7 +1652,9 @@ async def test_another_identitys_scheduled_turn_retires_the_restore_memo(root: P
     store.note_agent_turn(FLASH, 9_000, fingerprint="briefing", role=SlotRole.SCHEDULED)
     assert (FLASH, SlotRole.SCHEDULED) not in store._restored_unused
     # The next plan step gets the prefix back instead of re-reading it.
-    assert await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, for_turn=True
+    )
     assert [s for s, _ in gw.restored] == [2, 2]
 
 

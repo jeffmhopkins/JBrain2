@@ -1300,13 +1300,14 @@ class KvPrefixStore:
         return recent is not None and recent is not role
 
     def _role_replaceable(
-        self, served_model: str, role: SlotRole, fingerprint: str, background: bool
+        self, served_model: str, role: SlotRole, fingerprint: str, for_turn: bool
     ) -> bool:
         """Whether an OCCUPIED `SHARED_IDENTITY_ROLES` slot may be erased for a turn's own prefix
-        `fingerprint`: only for that turn (never a background restore), and only when this
-        process knows the slot holds a DIFFERENT identity — content the turn would overwrite
-        anyway. Holding the same identity, the engine's own cache serves it better."""
-        if background or role not in SHARED_IDENTITY_ROLES:
+        `fingerprint`: only by the router for the request about to run there — never the
+        keeper's tick, which would wipe a running task's cache between its tool rounds — and
+        only when this process knows the slot holds a DIFFERENT identity, content that request
+        would overwrite anyway. Holding the same identity, the engine's own cache serves it."""
+        if not for_turn or role not in SHARED_IDENTITY_ROLES:
             return False
         held = self._role_holds.get((served_model, role))
         return held is not None and held != fingerprint
@@ -1840,6 +1841,7 @@ class KvPrefixStore:
         role: SlotRole | None = None,
         chat_key: str | None = None,
         background: bool = False,
+        for_turn: bool = False,
     ) -> bool:
         """Put the prefix back if nothing prefix-sized is cached anywhere and a valid file
         exists. Returns True only when a verified restore happened.
@@ -1860,7 +1862,9 @@ class KvPrefixStore:
         `chat_key`'s own conversation: it is erased first (`_restore_into_role_slot`; the
         module docstring has the measurement that makes that worth it). A `background`
         re-warm gives up at once on a busy slot instead of polling — it never waits on a
-        turn — and on a slot a request was just routed to."""
+        turn — and on a slot a request was just routed to. `for_turn` is the router restoring
+        for the request about to run, the only caller that may replace another identity's
+        content in a `SHARED_IDENTITY_ROLES` slot (`_role_replaceable`)."""
         if self._eligible(served_model) is None:
             return False
         # The lock opens HERE, not at the slots read. It used to sit below the memo check and
@@ -1870,7 +1874,7 @@ class KvPrefixStore:
         # point of a second slot. Reproduced; the comment on `self._lock` always claimed this.
         async with self._lock:
             return await self._restore_locked(
-                served_model, system, tools, reasoning_effort, role, chat_key, background
+                served_model, system, tools, reasoning_effort, role, chat_key, background, for_turn
             )
 
     async def _restore_locked(
@@ -1882,6 +1886,7 @@ class KvPrefixStore:
         role: SlotRole | None = None,
         chat_key: str | None = None,
         background: bool = False,
+        for_turn: bool = False,
     ) -> bool:
         """`restore_if_lost`'s body, with `self._lock` held. Split out only so the lock has
         one acquisition point and cannot be taken twice on one path."""
@@ -1927,7 +1932,7 @@ class KvPrefixStore:
             self._last_identity[identity_key] = identity
         if pool is not None and role is not None:
             return await self._restore_into_role_slot(
-                served_model, pool, role, fingerprint, path, line, chat_key, background
+                served_model, pool, role, fingerprint, path, line, chat_key, background, for_turn
             )
         try:
             slots = await self._gateway.slots(served_model)
@@ -2005,6 +2010,7 @@ class KvPrefixStore:
         line: str,
         chat_key: str | None = None,
         background: bool = False,
+        for_turn: bool = False,
     ) -> bool:
         """The pooled restore: `role`'s own slot, only while it is idle and EMPTY, and only
         when the restored prefix fits the pool beside what every other slot may grow to.
@@ -2056,9 +2062,7 @@ class KvPrefixStore:
         if target is None:
             return False
         replacing = _slot_int(target, "n_prompt_tokens") > 0
-        over_other = replacing and self._role_replaceable(
-            served_model, role, fingerprint, background
-        )
+        over_other = replacing and self._role_replaceable(served_model, role, fingerprint, for_turn)
         if (
             replacing
             and not over_other
@@ -2226,6 +2230,31 @@ class KvPrefixStore:
         cells = _pool_cells(line, pool)
         fits = kv_pool_guard.projected_cells(pool, slots, exclude=slot_id) + need <= cells
         return fits, None
+
+    async def reserve_cells(
+        self, served_model: str, slot_id: int, need: int
+    ) -> tuple[bool, int | None]:
+        """`_reserve` for a writer outside this store — the automatic slot probe — that plants
+        `need` cells in `slot_id` and must not push the pool past its size under a busy call.
+        False when the model has no pool or its layout cannot be read. Release with
+        `end_reserve`."""
+        pool = local_catalog.pool_of(served_model)
+        await self._refresh_engine()
+        line = await asyncio.to_thread(
+            llama_swap_config.launch_line, self._models_root, served_model, self._current_engine()
+        )
+        if pool is None or line is None:
+            return False, None
+        try:
+            slots = [s for s in await self._gateway.slots(served_model) if isinstance(s, dict)]
+        except LocalGatewayError:
+            return False, None
+        if not layout_matches(pool, slots):
+            return False, None
+        return await self._reserve(served_model, pool, slot_id, need, slots, line)
+
+    def end_reserve(self, served_model: str, slot_id: int, ticket: int | None) -> None:
+        self._end_reserve(served_model, slot_id, ticket)
 
     def _end_reserve(self, served_model: str, slot_id: int, ticket: int | None) -> None:
         if self._pool_guard is not None and ticket is not None:

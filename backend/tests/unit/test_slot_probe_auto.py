@@ -4,6 +4,7 @@ someone ran `POST /api/debug/llm/slot-probe` by hand. The gateway is faked; file
 
 from __future__ import annotations
 
+import asyncio
 import math
 from pathlib import Path
 from typing import Any
@@ -39,14 +40,16 @@ class FakeServer:
         self.calls: list[tuple[str, int]] = []
         self.restored_slots: set[int] = set()
         self.erase_error = False
+        self.n_slots = FLASH_NEXT_POOL.n_slots
+        self.held = 0
 
     async def props(self, served: str) -> dict[str, object]:
         return {"build_info": BUILD}
 
     async def slots(self, served: str) -> list[dict[str, object]]:
         return [
-            {"id": i, "is_processing": i in self.processing, "n_prompt_tokens": 0}
-            for i in range(FLASH_NEXT_POOL.n_slots)
+            {"id": i, "is_processing": i in self.processing, "n_prompt_tokens": self.held}
+            for i in range(self.n_slots)
         ]
 
     async def erase_slot(self, served: str, slot: int) -> bool:
@@ -213,3 +216,76 @@ async def test_the_probe_forgets_what_its_slots_held(root: Path) -> None:
     store._restored_unused[(FLASH, SlotRole.SMALL)] = ("fp", 0.0)
     assert await auto.maybe_run(FLASH) == "passed"
     assert (FLASH, SlotRole.SMALL) not in store._restored_unused
+
+
+def _probe_files(root: Path) -> list[str]:
+    folder = root / llama_swap_config.KVSLOT_DIR / FLASH
+    return sorted(p.name for p in folder.iterdir() if p.name.startswith(slot_probe.PROBE_FILE))
+
+
+async def test_the_probe_file_is_deleted_whatever_the_verdict(root: Path) -> None:
+    # A request landing in a probe slot mid-run would be saved in it, on disk outside Postgres.
+    auto, _store, server, clock = _probe(root)
+    assert await auto.maybe_run(FLASH) == "passed"
+    assert _probe_files(root) == []
+    _store.forget_gate()
+    kv_prefix.write_gate_verdict(
+        str(root / llama_swap_config.KVSLOT_DIR / FLASH), {"fingerprint": "old"}
+    )
+    server.drift = 0.3
+    clock.now += slot_probe.AUTO_RETRY_S
+    assert await auto.maybe_run(FLASH) == "failed"
+    assert _probe_files(root) == []
+
+
+async def test_a_server_on_another_layout_is_never_probed(root: Path) -> None:
+    # The "last two" fallback would pick slot 9, jerv's second chat slot.
+    auto, _store, server, _ = _probe(root)
+    server.n_slots = 10
+    assert await auto.maybe_run(FLASH) is None
+    assert server.calls == []
+
+
+async def test_a_pool_too_full_for_the_probe_waits(root: Path) -> None:
+    auto, store, server, _ = _probe(root)
+    server.held = 50_000  # eleven slots of 50k: no room for 58k more in a 524k pool
+    assert await auto.maybe_run(FLASH) is None
+    assert server.calls == []
+    assert store._counters.get("gate_auto_probe_no_room") == 1
+
+
+async def test_a_hand_run_probe_in_flight_is_never_interleaved(root: Path) -> None:
+    auto, _store, server, _ = _probe(root)
+    async with slot_probe.PROBE_LOCK:
+        assert await auto.maybe_run(FLASH) is None
+    assert server.calls == []
+
+
+async def test_a_run_that_outlives_its_budget_gives_up(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    auto, store, server, _ = _probe(root)
+    monkeypatch.setattr(slot_probe, "AUTO_TOTAL_TIMEOUT_S", 0.01)
+
+    async def _slow(*_a: object, **_kw: object) -> dict[str, Any]:
+        await asyncio.sleep(1)
+        return {}
+
+    server.probe_completion = _slow  # type: ignore[method-assign]
+    assert await auto.maybe_run(FLASH) is None
+    assert store._counters.get("gate_auto_probe_error") == 1
+    assert not slot_probe.PROBE_LOCK.locked()
+
+
+async def test_a_server_that_changed_mid_run_gets_no_pass(root: Path) -> None:
+    auto, store, server, _ = _probe(root)
+    real_props = server.props
+
+    async def _newer(served: str) -> dict[str, object]:
+        got = await real_props(served)
+        return {**got, "build_info": "b10000-newer"} if server.calls else got
+
+    server.props = _newer  # type: ignore[method-assign]
+    assert await auto.maybe_run(FLASH) is None
+    assert _gate_file(root) is None
+    assert store._counters.get("gate_auto_probe_error") == 1

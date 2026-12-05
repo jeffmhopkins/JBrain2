@@ -83,7 +83,13 @@ browse, 7 and 8 — never a chat slot or the GrowBot creature's). A pass is reco
 a hand-run pass is (`"auto": true` in `restore-gate.json`). A failure is NOT recorded — a
 request landing in a probe slot mid-run fails it for reasons that say nothing about the build —
 so the gate stays `awaiting_probe` and the keeper tries again 30 minutes later, three times per
-build per api start; after that the hand-run probe decides. The counters say which:
+build per api start; after that the hand-run probe decides. It also waits for the catalog's
+own slot layout (an older server's "last two" would be a chat slot), holds the run's cells
+through the pool guard (`gate_auto_probe_no_room` when they do not fit), gives up after 7
+minutes, and records nothing if the server changed under it. Hand-run and automatic probes
+never overlap (a second hand-run answers 409), and every run deletes `debug-slot-probe.bin` and
+its sidecar afterwards: a request that landed in a probe slot mid-run would otherwise sit on
+disk outside Postgres. The counters say which:
 `gate_auto_probe_passed`, `gate_auto_probe_failed`, `gate_auto_probe_error`.
 The api writes that file, so each `.kvslots/<model>` folder must be the api's: the root
 model sync re-owns the folders it creates (`deploy/local-models-sync.sh` `own_kvslots`, on every
@@ -120,7 +126,8 @@ Flash-Next serves eleven role-pinned slots over one shared KV pool
   ~44k-token prompt. The store now remembers which identity last ran in (or was restored into)
   that slot, and a turn of a DIFFERENT identity that has a saved prefix erases the slot and
   restores its own (`restored_over_other`, ~2 s) — the turn would have overwritten the slot
-  anyway. Never for the keeper's background restore, never over the same identity (the engine's
+  anyway. Only the router does this, for the request about to run (`for_turn`); never the
+  keeper's tick, which would wipe a running task's cache between its tool rounds, never over the same identity (the engine's
   own cache serves that better), never over a slot this process cannot account for (after a
   restart). A turn of another identity there also retires the slot's restored-but-unused memo:
   it overwrote that restore, and the memo used to block the next plan step's restore.

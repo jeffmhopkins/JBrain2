@@ -36,6 +36,7 @@ from pydantic import BaseModel
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix, llama_swap_config, local_catalog
 from jbrain.llm.local_gateway import LocalGatewayClient, LocalGatewayError
+from jbrain.llm.slot_roles import layout_matches
 
 log = structlog.get_logger()
 
@@ -55,7 +56,14 @@ AUTO_SYNTH_TOKENS = 29_000
 AUTO_MAX_TRIES = 3
 AUTO_RETRY_S = 1800.0
 # A 29k prefill takes seconds on the Flash engine, minutes on a contended box.
-AUTO_READ_TIMEOUT_S = 900.0
+AUTO_READ_TIMEOUT_S = 300.0
+# The whole automatic run: it is awaited in the keeper's tick, which re-warms nothing while
+# it waits.
+AUTO_TOTAL_TIMEOUT_S = 420.0
+
+# One probe at a time, hand-run or automatic: both use the same slots and the same file, and an
+# interleaving could write a `failed` gate that stops the automatic retries.
+PROBE_LOCK = asyncio.Lock()
 
 
 class SlotProbeRead(BaseModel):
@@ -176,6 +184,17 @@ def default_slots(served: str, n_slots: int) -> tuple[int, int]:
             a, b = sorted((spare[0].slot, spare[1].slot))
             return a, b
     return n_slots - 2, n_slots - 1
+
+
+def remove_probe_file(sidecar: Path | None) -> None:
+    """Runs in a thread — delete the probe's slot file and sidecar once judged. A request that
+    landed in a probe slot mid-run is in that file (a pet turn or a triage of a firewalled
+    note), and nothing else ever deletes it: it is not a fingerprint-named prefix."""
+    if sidecar is None:
+        return
+    for path in (sidecar, sidecar.with_suffix("")):
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
 
 
 def sidecar_path(models_dir: str, served: str) -> Path | None:
@@ -333,6 +352,8 @@ class AutoGateProbe:
     async def maybe_run(self, served: str) -> str | None:
         """The verdict recorded (`passed`), `failed` for a run that did not pass (not
         recorded), or None when no run was due or possible."""
+        if PROBE_LOCK.locked():
+            return None  # a hand-run probe is under way
         store = self._store
         if await store.restore_gate(served) != "awaiting_probe":
             return None
@@ -341,17 +362,41 @@ class AutoGateProbe:
             return None
         if store.chat_quiet_s(served) < kv_prefix.PRIME_QUIET_S:
             return None
+        pool = local_catalog.pool_of(served)
         try:
             slots = [s for s in await self._gateway.slots(served) if isinstance(s, dict)]
         except LocalGatewayError:
             return None
-        if len(slots) < 3 or any(s.get("is_processing") for s in slots):
+        # Only on the catalog's own layout: a server still on another one would make the
+        # "last two" fallback pick a chat slot, and unattended that wipes a live chat.
+        if pool is None or not layout_matches(pool, slots):
+            return None
+        if any(s.get("is_processing") for s in slots):
             return None
         slot_a, slot_b = default_slots(served, len(slots))
+        # Both slots' cells, held through the pool guard for the run, so the probe can never
+        # push the pool past its size under a call that arrives meanwhile.
+        reserved, ticket = await store.reserve_cells(served, slot_a, 2 * AUTO_SYNTH_TOKENS)
+        if not reserved:
+            await store.note_gate_probe(served, "gate_auto_probe_no_room")
+            return None
         count = self._tries.get(fingerprint, (0, 0.0))[0]
         self._tries[fingerprint] = (count + 1, self._clock())
-        prompt = synth_prompt(AUTO_SYNTH_TOKENS)
+        try:
+            async with PROBE_LOCK:
+                return await asyncio.wait_for(
+                    self._run(served, fingerprint, slot_a, slot_b), AUTO_TOTAL_TIMEOUT_S
+                )
+        except TimeoutError:
+            await store.note_gate_probe(served, "gate_auto_probe_error", error="timed out")
+            return None
+        finally:
+            store.end_reserve(served, slot_a, ticket)
+
+    async def _run(self, served: str, fingerprint: str, slot_a: int, slot_b: int) -> str | None:
+        store = self._store
         gateway = self._gateway
+        prompt = synth_prompt(AUTO_SYNTH_TOKENS)
 
         async def action(slot: int, verb: str, payload: dict[str, Any]) -> dict[str, Any]:
             if verb == "erase":
@@ -369,6 +414,7 @@ class AutoGateProbe:
             )
             return read_of(slot, body)
 
+        sidecar = sidecar_path(self._models_dir, served)
         started = self._clock()
         try:
             result = await run(
@@ -376,7 +422,7 @@ class AutoGateProbe:
                 read,
                 slot_a=slot_a,
                 slot_b=slot_b,
-                sidecar=sidecar_path(self._models_dir, served),
+                sidecar=sidecar,
                 n_probs=DEFAULT_N_PROBS,
                 tolerance=DEFAULT_TOLERANCE,
             )
@@ -387,6 +433,7 @@ class AutoGateProbe:
             # Whatever the probe left in those slots is not any role's prefix.
             store.note_slot_erased(served, slot_a)
             store.note_slot_erased(served, slot_b)
+            await asyncio.to_thread(remove_probe_file, sidecar)
         passed = result.passed and result.sidecar is True
         detail = {**result.gate_detail(DEFAULT_TOLERANCE, (slot_a, slot_b)), "auto": True}
         elapsed_ms = round((self._clock() - started) * 1000)
@@ -395,6 +442,13 @@ class AutoGateProbe:
                 served, "gate_auto_probe_failed", elapsed_ms=elapsed_ms, **detail
             )
             return "failed"
+        # The server the run tested must still be the one running: an update landing mid-run
+        # would otherwise get a pass it never earned.
+        store.forget_gate(served)
+        await store.restore_gate(served)
+        if store.gate_fingerprint_of(served) != fingerprint:
+            await store.note_gate_probe(served, "gate_auto_probe_error", error="server changed")
+            return None
         verdict = await record_gate(
             self._models_dir,
             gateway,

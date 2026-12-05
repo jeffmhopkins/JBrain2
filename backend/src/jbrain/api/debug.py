@@ -4241,19 +4241,24 @@ async def slot_probe(
                 )
             return probe_lib.read_of(slot, cast(dict[str, Any], resp.json()))
 
+        sidecar = probe_lib.sidecar_path(settings.local_models_dir, served)
+        if probe_lib.PROBE_LOCK.locked():
+            raise HTTPException(status_code=409, detail="a slot probe is already running")
         try:
-            run = await probe_lib.run(
-                action,
-                read,
-                slot_a=slot_a,
-                slot_b=slot_b,
-                sidecar=probe_lib.sidecar_path(settings.local_models_dir, served),
-                n_probs=body.n_probs,
-                tolerance=body.tolerance,
-            )
+            async with probe_lib.PROBE_LOCK:
+                run = await probe_lib.run(
+                    action,
+                    read,
+                    slot_a=slot_a,
+                    slot_b=slot_b,
+                    sidecar=sidecar,
+                    n_probs=body.n_probs,
+                    tolerance=body.tolerance,
+                )
         except httpx.HTTPError as exc:
             raise HTTPException(status_code=502, detail=f"upstream: {exc}") from exc
         finally:
+            await asyncio.to_thread(probe_lib.remove_probe_file, sidecar)
             if store is not None:
                 # Whatever the probe left in those slots is no role's prefix any more.
                 store.note_slot_erased(served, slot_a)
