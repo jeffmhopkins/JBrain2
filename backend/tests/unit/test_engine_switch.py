@@ -1521,7 +1521,7 @@ def test_effective_since_and_the_fallback_reason(owner_box: tuple[TestClient, An
         )
     )
     body = client.get("/api/settings/llm/engine").json()
-    assert body["effective_since"] and body["fallback_reason"].startswith("the Flash-Next")
+    assert body["effective_since"] and body["fallback_reason"].startswith("the Flash engine")
     store.values["llm_local_engine"] = "standard"
     assert client.get("/api/settings/llm/engine").json()["fallback_reason"] is None
 
