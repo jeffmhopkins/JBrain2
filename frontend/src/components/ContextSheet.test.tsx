@@ -19,7 +19,7 @@ function slot(over: Partial<ContextSlot>): ContextSlot {
 }
 
 const VIEW: SessionContextView = {
-  model: { label: "Qwen4 35B-A3B", engine: "Flash", reasoning_effort: "high" },
+  model: { label: "Qwen4 35B-A3B", engine: "Pooled", reasoning_effort: "high" },
   pool: {
     n_ctx: 2_097_152,
     slots: [
@@ -83,7 +83,7 @@ const USAGE = { used: 40_000, base: 30_000, window: 1_048_576 };
 describe("ContextSheet", () => {
   it("shows this chat's share and the whole pool's, with this chat's slots first", async () => {
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
-    await screen.findByText("Qwen4 35B-A3B · Flash engine · reasoning High");
+    await screen.findByText("Qwen4 35B-A3B · Pooled engine · reasoning High");
     // This chat: 184k + 478k of the 2M pool = 32%; everything: 700k = 33%.
     expect(screen.getByText("This chat").parentElement).toHaveTextContent("32%");
     expect(screen.getByText("This chat").parentElement).toHaveTextContent("in 2 slots");

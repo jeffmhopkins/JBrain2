@@ -20,7 +20,7 @@ import { isForeground, onForegroundSignals } from "./visibility";
 
 export const ENGINE_LABEL: Record<EngineId, string> = {
   standard: "Standard",
-  "flash-next": "Flash",
+  "flash-next": "Pooled",
 };
 
 export const OTHER_ENGINE: Record<EngineId, EngineId> = {

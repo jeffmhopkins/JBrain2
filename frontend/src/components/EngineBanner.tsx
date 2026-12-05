@@ -19,6 +19,7 @@ import {
   switchSteps,
   useEngineSnapshot,
 } from "../engineState";
+import { flashModelName } from "./FlashModelSheet";
 import { XIcon } from "./icons";
 
 export interface EngineBannerItem {
@@ -38,7 +39,8 @@ export function engineBanners(snap: EngineSnapshot): EngineBannerItem[] {
   const sw = s.switch;
   const details = { label: "Details", run: () => openEngineCard() };
   if (switchInFlight(s) && sw !== null) {
-    const step = switchSteps(sw.previous, sw.target, sw.model).find((x) => x.stage === sw.stage);
+    const loads = flashModelName(s.flash_models, sw.model);
+    const step = switchSteps(sw.previous, sw.target, loads).find((x) => x.stage === sw.stage);
     out.push({
       key: "switching",
       tone: "amber",

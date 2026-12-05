@@ -4761,8 +4761,8 @@ def test_session_context_reads_the_model_pool_and_disk(
     app.state.local_gateway = _ContextGateway()  # type: ignore[attr-defined]
     monkeypatch.setattr(kv_prefix, "_process_store", _ContextStore())
     body = client.get("/api/sessions/sess-1/context").json()
-    assert body["model"]["engine"] == "Flash"
-    # The pool is whichever Flash model the engine serves now (the pick is remapped onto it).
+    assert body["model"]["engine"] == "Pooled"
+    # The pool is whichever model the pooled engine serves now (the pick is remapped onto it).
     served = local_catalog.remap_for_engine("qwen4-35b-a3b", "flash-next")
     pool = local_catalog.pool_of(served or "")
     assert pool is not None and body["pool"]["n_ctx"] == pool.n_ctx

@@ -333,7 +333,7 @@ def render(
     window and slot overrides from reaching the gateway. Each such model's reason is added to
     `rejected` (catalog id -> reason) when the caller passes a dict to collect them.
 
-    The Flash engine's file names ONE model — the selected one (`flash_model`, else this
+    The Pooled engine's file names ONE model — the selected one (`flash_model`, else this
     process's selection, `local_catalog.flash_model`) when it is installed, else the first
     installed flash-engine entry — because the engine holds one model at a time and the remap
     sends every local call to it (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2)."""

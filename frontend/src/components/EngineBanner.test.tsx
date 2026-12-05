@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type EngineSnapshot, resetEngineStore, setEngineState } from "../engineState";
 import { EngineBanner, engineBanners } from "./EngineBanner";
-import { engineState, switchStatus } from "./engineFixtures";
+import { Q8E, engineState, switchStatus } from "./engineFixtures";
 
 function snap(over: Partial<EngineSnapshot> = {}): EngineSnapshot {
   return {
@@ -44,15 +44,22 @@ describe("engineBanners", () => {
     );
     expect(b?.tone).toBe("amber");
     expect(b?.live).toBe(true);
-    expect(b?.title).toBe("Switching to Flash");
+    expect(b?.title).toBe("Switching to Pooled");
     expect(b?.detail).toMatch(/stop standard · local AI paused/);
+  });
+
+  it("names the build it is loading, not its id", () => {
+    const sw = switchStatus({ stage: "loading", model: Q8E.id });
+    const state = engineState({ switching: true, switch: sw, flash_models: [Q8E] });
+    const [b] = engineBanners(snap({ state }));
+    expect(b?.detail).toBe("load qwen4 35b-a3b q8 engram · local AI paused");
   });
 
   it("is rose after a rollback until that switch is dismissed", () => {
     const state = engineState({ switch: switchStatus({ id: "sw-7", stage: "rolled_back" }) });
     const [b] = engineBanners(snap({ state }));
     expect(b?.tone).toBe("rose");
-    expect(b?.title).toBe("Switch to Flash failed");
+    expect(b?.title).toBe("Switch to Pooled failed");
     expect(b?.detail).toBe("rolled back to Standard");
     expect(b?.dismiss).toBeDefined();
     expect(engineBanners(snap({ state, dismissed: new Set(["sw-7"]) }))).toEqual([]);
@@ -119,8 +126,8 @@ describe("EngineBanner", () => {
     act(() =>
       setEngineState(engineState({ switch: switchStatus({ id: "sw-8", stage: "rolled_back" }) })),
     );
-    expect(screen.getByText("Switch to Flash failed")).toBeInTheDocument();
+    expect(screen.getByText("Switch to Pooled failed")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(screen.queryByText("Switch to Flash failed")).toBeNull();
+    expect(screen.queryByText("Switch to Pooled failed")).toBeNull();
   });
 });

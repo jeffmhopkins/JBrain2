@@ -157,7 +157,7 @@ LLM_LOCAL_ENGINE_KEY = "llm_local_engine"
 # "standard", the engine every box has.
 LLM_LOCAL_ENGINE_EFFECTIVE_KEY = "llm_local_engine_effective"
 
-# Which model the Flash engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2): a catalog id among its
+# Which model the Pooled engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2): a catalog id among its
 # entries, written by the switch's model change just before it loads the model (the gateway
 # re-stamps its config from this right before every load) and put back by its rollback when the
 # smoke test fails. Absent reads as Flash-Next.
@@ -1689,7 +1689,7 @@ class SqlSettingsStore:
         return clean
 
     async def llm_local_flash_model(self, ctx: SessionContext) -> str:
-        """The catalog id the Flash engine serves; an absent or unknown value reads as the
+        """The catalog id the Pooled engine serves; an absent or unknown value reads as the
         first flash-engine entry (Flash-Next)."""
         raw = await self.get(ctx, LLM_LOCAL_FLASH_MODEL_KEY, None)
         model = local_catalog.flash_model(raw if isinstance(raw, str) else "")
@@ -1698,7 +1698,7 @@ class SqlSettingsStore:
     async def set_llm_local_flash_model(self, ctx: SessionContext, model_id: str) -> str:
         model = local_catalog.flash_model(model_id)
         if model is None or model.id != model_id:
-            raise ValueError(f"{model_id!r} is not a Flash-engine model")
+            raise ValueError(f"{model_id!r} is not a Pooled-engine model")
         await self.upsert(ctx, LLM_LOCAL_FLASH_MODEL_KEY, model.id)
         # This process routes by it at once; others catch up with their engine cache's TTL.
         local_catalog.set_flash_selection(model.id)

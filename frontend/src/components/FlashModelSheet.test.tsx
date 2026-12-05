@@ -24,7 +24,7 @@ const FN: FlashModel = {
 };
 const Q4: FlashModel = {
   id: "qwen4-35b-a3b",
-  label: "Qwen4 35B-A3B · vision + reasoning (Flash engine)",
+  label: "Qwen4 35B-A3B · vision + reasoning (Pooled engine)",
   quant: "UD-Q4_K_XL",
   installed: true,
   pool_cells: 1048576,
@@ -75,7 +75,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("Flash engine model switcher", () => {
+describe("Pooled engine model switcher", () => {
   it("shows the served model and changes it through the sheet and the confirm", async () => {
     const calls = stub(flashServing());
     render(<LocalEngineSection />);
@@ -152,7 +152,7 @@ describe("Flash engine model switcher", () => {
     expect(screen.getByRole("region", { name: "Confirm model change" })).toBeInTheDocument();
   });
 
-  it("saves a pool change quietly while the Flash engine is off", async () => {
+  it("saves a pool change quietly while the Pooled engine is off", async () => {
     const calls = stub(
       engineState({ flash_model: FN.id, flash_models: [FN, Q4] }), // Standard serving
     );
@@ -165,7 +165,7 @@ describe("Flash engine model switcher", () => {
     fireEvent.click(within(fnPool).getByRole("button", { name: "1M" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
     expect(
-      await screen.findByText(/applies when the Flash engine next starts/),
+      await screen.findByText(/applies when the Pooled engine next starts/),
     ).toBeInTheDocument();
     expect(calls.puts).toHaveLength(1);
     expect(screen.queryByRole("region", { name: "Confirm model change" })).toBeNull();
@@ -214,7 +214,7 @@ describe("Flash engine model switcher", () => {
   it("has no Model row on a server that predates model selection", async () => {
     stub(flashServing({ flash_models: undefined, flash_model: undefined }));
     render(<LocalEngineSection />);
-    expect(await screen.findByText("Flash serving")).toBeInTheDocument();
+    expect(await screen.findByText("Pooled serving")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
   });
 });

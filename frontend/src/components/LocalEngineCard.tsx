@@ -7,7 +7,7 @@
 //
 // Original binding mock: docs/mocks/engine-switch/a-segmented-toggle.html (the progress, notice
 // and confirm registers are still its); the page layout is docs/mocks/ops-launcher/. The Model
-// row and its sheet are docs/mocks/flash-model/a-model-row-sheet.html: the Flash engine serves
+// row and its sheet are docs/mocks/flash-model/a-model-row-sheet.html: the Pooled engine serves
 // one model (Flash-Next or Qwen4), changed through the same switch and its inline confirm.
 
 import { useEffect, useRef, useState } from "react";
@@ -33,18 +33,18 @@ import {
 import {
   type FlashModelChoice,
   FlashModelSheet,
+  flashModelName,
   poolLabel,
   shortModelLabel,
 } from "./FlashModelSheet";
 const DASH = "—";
 
-/** The short name of a Flash-engine model id, or the id itself. */
+/** The name of a Pooled-engine model id, or the id itself. */
 function modelName(s: EngineState, id: string | null | undefined): string {
-  const m = s.flash_models?.find((x) => x.id === id);
-  return m ? shortModelLabel(m.label) : (id ?? DASH);
+  return flashModelName(s.flash_models, id) ?? DASH;
 }
 
-/** The switch changed the model on an already-running Flash engine. From Standard the engine
+/** The switch changed the model on an already-running Pooled engine. From Standard the engine
  *  itself changes, and the engines are what the owner should read. */
 function changesModel(sw: EngineSwitchStatus): boolean {
   return (
@@ -97,10 +97,12 @@ export function blockedReason(s: EngineState, to: EngineId): Blocked | null {
   return null;
 }
 
-function logLines(sw: EngineSwitchStatus): string[] {
+function logLines(s: EngineState, sw: EngineSwitchStatus): string[] {
+  // Named as the notices name it (the model on a model change), never the raw engine id.
+  const to = switchTarget(s, sw);
   const lines = sw.stages.map(
     (st) =>
-      `${hhmmss(st.at) ?? ""} ${st.stage.replace("_", " ")}${st.stage === "draining" ? ` · switch → ${sw.target} (${sw.source}${sw.force ? ", forced" : ""})` : ""}`,
+      `${hhmmss(st.at) ?? ""} ${st.stage.replace("_", " ")}${st.stage === "draining" ? ` · switch → ${to} (${sw.source}${sw.force ? ", forced" : ""})` : ""}`,
   );
   for (const sm of sw.smoke)
     lines.push(
@@ -133,7 +135,8 @@ function Progress({
   /** Present only while the server is believed to offer a cancel route. */
   cancel: { run: () => void; busy: boolean } | null;
 }) {
-  const steps = switchSteps(sw.previous, sw.target, sw.model);
+  const loads = sw.model ? modelName(state, sw.model) : sw.model;
+  const steps = switchSteps(sw.previous, sw.target, loads);
   const at = new Map(sw.stages.map((x) => [x.stage, x.at]));
   // A terminal stage can show for a beat while the api still holds its lock (it waits out
   // the other processes' engine caches before releasing): every step is then behind it.
@@ -144,7 +147,7 @@ function Progress({
     draining: "calls in flight finish first · new local calls wait",
     stopping: `unloading ${ENGINE_LABEL[sw.previous]} · GTT ${fmtGb(state.memory.gtt_used_gb)}`,
     starting: `waiting for ${ENGINE_LABEL[sw.target]} to report running`,
-    loading: sw.model ? `loading ${sw.model}` : "loading the test model",
+    loading: loads ? `loading ${loads}` : "loading the test model",
     smoke: "text · tool call · image",
   };
   return (
@@ -342,7 +345,7 @@ export function LocalEngineSection() {
 
   /** The sheet's Continue. Nothing that interrupts the engine happens here: a model change, or
    *  a resize of the model serving now, arms the inline confirm. Only a pool change that cannot
-   *  touch a running model (the Flash engine is off) is saved straight away. */
+   *  touch a running model (the Pooled engine is off) is saved straight away. */
   async function chooseModel(choice: FlashModelChoice) {
     setModelSheet(false);
     setPostError(null);
@@ -357,7 +360,7 @@ export function LocalEngineSection() {
     if (selected && s.effective !== "flash-next") {
       if (choice.pool !== m.pool_cells && (await savePool(choice.id, choice.pool))) {
         setPoolNote(
-          `${shortModelLabel(m.label)}'s pool is set to ${poolLabel(choice.pool)}; it applies when the Flash engine next starts.`,
+          `${modelName(s, m.id)}'s pool is set to ${poolLabel(choice.pool)}; it applies when the Pooled engine next starts.`,
         );
       }
       return;
@@ -385,7 +388,7 @@ export function LocalEngineSection() {
       if (choice.id === (s.flash_model ?? null)) {
         setModelArm(null);
         setPoolNote(
-          `${shortModelLabel(m.label)} was unloaded and reloads with a ${poolLabel(choice.pool)} pool on its next call.`,
+          `${modelName(s, m.id)} was unloaded and reloads with a ${poolLabel(choice.pool)} pool on its next call.`,
         );
         return;
       }
@@ -503,7 +506,7 @@ function EngineBody({
   const chosen = s.desired;
   const chosenStartable = blockedReason(s, chosen) === null;
 
-  const logs = sw ? logLines(sw) : [];
+  const logs = sw ? logLines(s, sw) : [];
   const gttPct =
     s.memory.gtt_used_gb != null && s.memory.gtt_total_gb
       ? Math.min(100, (s.memory.gtt_used_gb / s.memory.gtt_total_gb) * 100)
@@ -847,9 +850,9 @@ function ModelRow({
         <span className="ops-vsub">
           {m
             ? `${m.quant} · ${poolLabel(m.pool_cells)} pool · 11 slots${
-                flashOn ? "" : " · runs when the Flash engine does"
+                flashOn ? "" : " · runs when the Pooled engine does"
               }`
-            : "no Flash-engine model reported"}
+            : "no Pooled-engine model reported"}
         </span>
       </div>
       <button type="button" className="engine-btn ghost" disabled={disabled} onClick={onChange}>
@@ -895,7 +898,7 @@ function ModelConfirm({
       ) : (
         <p>
           Local calls pause, in-flight work finishes (up to a minute), then{" "}
-          {flashOn ? `${current} unloads` : `${current} stops and the Flash engine starts`} and{" "}
+          {flashOn ? `${current} unloads` : `${current} stops and the Pooled engine starts`} and{" "}
           <b>{next}</b> loads on the same 11 slots with a <b>{poolLabel(choice.pool)}</b> shared
           pool. It is smoke-tested (text · tool call · image); if a check fails, {current} comes
           back by itself.

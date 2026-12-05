@@ -1581,7 +1581,7 @@ const ENGINE_STATE: EngineState = {
     },
     {
       id: "qwen4-35b-a3b",
-      label: "Qwen4 35B-A3B · vision + reasoning (Flash engine)",
+      label: "Qwen4 35B-A3B · vision + reasoning (Pooled engine)",
       quant: "UD-Q4_K_XL",
       installed: true,
       pool_cells: 2097152,
@@ -1802,7 +1802,7 @@ const LLM_SETTINGS: LlmSettings = {
       keep_loaded: false,
       engine: "flash-next",
       loadable_now: false,
-      blocked_reason: "Runs on the Flash engine — switch engines to load it",
+      blocked_reason: "Runs on the Pooled engine — switch engines to load it",
       kv_pool: {
         n_ctx: 524288,
         slots: [
@@ -1946,7 +1946,7 @@ function mockEngineEfforts(): Record<string, EngineEffortInfo> {
     tier === "high" || tier === "low" ? tier : null;
   return {
     "flash-next": {
-      label: "Flash",
+      label: "Pooled",
       active,
       levels: ["none", "low", "medium", "high"],
       // Qwen3.8's template thinks hard when no level is sent.
@@ -2012,7 +2012,7 @@ function applyMockEngineEfforts(body: {
   ] as const) {
     for (const [key, level] of Object.entries(entries)) {
       if (level !== null && !levels.includes(level))
-        return json({ detail: `Flash takes ${levels.join(", ")}; not '${level}'` }, 422);
+        return json({ detail: `Pooled takes ${levels.join(", ")}; not '${level}'` }, 422);
       changes.push([rows, key, level]);
     }
   }
