@@ -1008,7 +1008,7 @@ def test_snapshot_marks_loadable_and_the_remap(owner_box: tuple[TestClient, Any]
     models = {m["id"]: m for m in body["local_models"]}
     assert models["gpt-oss-120b"]["loadable_now"] is True
     assert models[FN]["loadable_now"] is False
-    blocked = "Runs on the Flash-Next engine — switch engines to load it"
+    blocked = "Runs on the Flash engine — switch engines to load it"
     assert models[FN]["blocked_reason"] == blocked
     assert models["llama-3.3-70b"]["blocked_reason"].startswith("Not installed")
     tasks = {t["id"]: t for t in body["tasks"]}
@@ -1016,7 +1016,7 @@ def test_snapshot_marks_loadable_and_the_remap(owner_box: tuple[TestClient, Any]
     assert tasks["agent.turn"]["effective_spec"] == "local:gpt-oss-120b"
     assert tasks["wiki.rewrite"]["remapped"] is True
     assert tasks["wiki.rewrite"]["effective_spec"] == "xai:grok-4.3"
-    assert tasks["wiki.rewrite"]["remap_note"] == "→ task default (Flash-Next is off)"
+    assert tasks["wiki.rewrite"]["remap_note"] == "→ task default (Flash is off)"
     # The Load button's 409 carries the snapshot's own sentence.
     resp = client.post(f"/api/settings/llm/local-models/{FN}/load")
     assert resp.status_code == 409 and resp.json()["detail"] == blocked
@@ -1030,7 +1030,7 @@ def test_snapshot_marks_loadable_and_the_remap(owner_box: tuple[TestClient, Any]
     )
     tasks = {t["id"]: t for t in body["tasks"]}
     assert tasks["agent.turn"]["effective_spec"] == f"local:{FN}"
-    assert tasks["agent.turn"]["remap_note"] == "→ Flash-Next (engine active)"
+    assert tasks["agent.turn"]["remap_note"] == "→ Flash (engine active)"
     assert tasks["fact.adjudicate"]["remapped"] is False  # a cloud route is never remapped
 
     store.values["llm_local_admission"] = drain.closed_row("s", ttl_s=600, now=time.time())

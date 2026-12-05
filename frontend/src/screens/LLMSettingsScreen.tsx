@@ -1892,7 +1892,7 @@ function AutoRestoreControl({
         {enabled
           ? "displaced models come back when a turn ends"
           : keptLoaded
-            ? "off — Flash-Next still stays loaded (the only model on its engine)"
+            ? "off — the Flash model still stays loaded (the only model on its engine)"
             : "off — models load only when a turn needs one"}
       </span>
     </div>
@@ -2614,7 +2614,7 @@ function LlmModelRow({
       {m.kv_pool ? (
         <KvPoolLine
           pool={m.kv_pool}
-          title={m.engine === "flash-next" ? "Flash-Next KV pool" : "KV pool"}
+          title={m.engine === "flash-next" ? "Flash KV pool" : "KV pool"}
           engine={m.engine}
           loaded={m.loaded}
           blockedReason={m.blocked_reason}

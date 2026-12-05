@@ -1802,7 +1802,7 @@ const LLM_SETTINGS: LlmSettings = {
       keep_loaded: false,
       engine: "flash-next",
       loadable_now: false,
-      blocked_reason: "Runs on the Flash-Next engine — switch engines to load it",
+      blocked_reason: "Runs on the Flash engine — switch engines to load it",
       kv_pool: {
         n_ctx: 524288,
         slots: [
@@ -1946,7 +1946,7 @@ function mockEngineEfforts(): Record<string, EngineEffortInfo> {
     tier === "high" || tier === "low" ? tier : null;
   return {
     "flash-next": {
-      label: "Flash-Next",
+      label: "Flash",
       active,
       levels: ["none", "low", "medium", "high"],
       // Qwen3.8's template thinks hard when no level is sent.
@@ -2012,7 +2012,7 @@ function applyMockEngineEfforts(body: {
   ] as const) {
     for (const [key, level] of Object.entries(entries)) {
       if (level !== null && !levels.includes(level))
-        return json({ detail: `Flash-Next takes ${levels.join(", ")}; not '${level}'` }, 422);
+        return json({ detail: `Flash takes ${levels.join(", ")}; not '${level}'` }, 422);
       changes.push([rows, key, level]);
     }
   }

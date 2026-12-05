@@ -981,9 +981,9 @@ describe("OpsScreen engine", () => {
       engineState({ desired: "flash-next", effective: "flash-next", running: ["flash-next"] }),
     );
     render(<OpsScreen />);
-    expect(await screen.findByRole("button", { name: /^Engine: Flash-Next/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Engine: Flash/ })).toBeInTheDocument();
     await openTile("Engine");
-    expect(await screen.findByText("Flash-Next serving")).toBeInTheDocument();
+    expect(await screen.findByText("Flash serving")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Local engine" })).toBeNull();
   });
 
