@@ -1,10 +1,12 @@
 # Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation
 
-> **Status:** In progress · **Last verified:** 2026-12-05 · **Waves:** Q1🟡 Q2🟡 Q3◻️ Q4◻️
+> **Status:** In progress · **Last verified:** 2026-12-05 · **Waves:** Q1🟡 Q2🟡 Q3🟡 Q4◻️
 
 Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qwen4 model and
 profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4
-runs on Flash-Next's 11-slot, 512k pool unchanged; only the model differs. The owner asked on 2026-12-04, the day Qwen4-35B-A3B was released,
+runs on Flash-Next's 11-slot pool unchanged; only the model differs. The owner then allowed the
+pool to grow to 1M cells for Qwen4 ("I am ok with increasing context since it can do 1M"), so
+both models were measured at 1M. The owner asked on 2026-12-04, the day Qwen4-35B-A3B was released,
 whether it could be offered as an option alongside Qwen3.8-Flash-Next, and whether there is a
 newer way to run Flash-Next than the one built in `FLASH_NEXT_ENGINE_PLAN.md`
 ("the Flash-Next plan" below). This doc answers both with one sequence: bump the engine's
@@ -146,7 +148,8 @@ At 512k cells:
 | Flash-Next (measured, its §3a) | | | | 74–83 | unmeasured | 26.8 GiB |
 
 `kv_gb_per_128k` and `runtime_overhead_gb` are booked at these values with a comment saying they
-are derived, as Flash-Next's were before F2.
+are derived, as Flash-Next's were before F2. **Measured 2026-12-05 at 1M cells:** Qwen4
+UD-Q4_K_XL 44.5 GB GTT, Flash-Next 85.9 GB (Q1, Q3).
 
 ### 3.3 Q4 — speculation with a slot pool
 
@@ -192,8 +195,11 @@ keep today's rule.
 ### Q1 — llama.cpp pin bump, Flash-Next re-qualified 🟡
 **Built 2026-12-05:** pin `4066b9d406ec1dd4f82809cd735f515adca607ce` (master of that date; #33682 and #33685
 not yet merged). Both patch scripts apply once and re-run as no-ops, and `llama-server` and
-`llama-perplexity` build with them applied (CPU build; the Vulkan build is the image's). The
-on-box re-qualification below is pending.
+`llama-perplexity` build with them applied (CPU build; the Vulkan build is the image's).
+**Measured on the box 2026-12-05** (debug token, Flash-Next at a 1M pool): decode 25 / 26 / 25
+tok/s at short / 8k / 32k prompts (no depth regression against 23.5), prefill 560 tok/s at 8k
+and 480 at 32k, 85.9 GB GTT; tool call, JSON schema, photo caption and screenshot OCR pass.
+Still open: perplexity, prefix reuse, slot save/restore, the 60-minute soak.
 
 §3.1. On the box, through the debug token: the Flash-Next plan's F2 checks at the new pin — first
 decode, decode at 512 / 8k / 32k (watching #33682's depth effect against §3a's numbers), prefix
@@ -216,7 +222,17 @@ rendered config. **Docs reconciled in the same PR:** `reference/SERVICES.md`,
 `reference/PROMPT_CACHE.md`, `runbooks/DEBUG_ACCESS.md`, and the Flash-Next plan's §4c ("single
 model"). **Exit:** CI green; nothing changes for a box that never installs Qwen4.
 
-### Q3 — Qwen4 qualified on the box ◻️
+### Q3 — Qwen4 qualified on the box 🟡
+**Partly measured 2026-12-05** with the same harness as Q1 (UD-Q4_K_XL, 1M pool, 11 slots): the
+model change took 34 s with all three smoke probes passing; GTT 44.5 GB at a 1M pool, under the
+catalog's 49.5 GB load estimate (§3.2's ~37 GiB table is at 512k; 1M adds ~11.7 GiB of KV,
+so the measurement sits a little below it); decode 47 / 43 / 39 tok/s at short / 8k / 32k, about 1.7× Flash-Next;
+prefill 1,200 tok/s at 8k and 1,000 at 32k, about 2×; tool call, JSON schema, photo caption and
+screenshot OCR match Flash-Next. Qwen4 reasons longer: a 600-token cap on OCR returned only
+reasoning, so callers with tight `max_tokens` need headroom. The owner kept Qwen4 serving for
+real use. Still open: 128k decode, perplexity, the GrowBot 256 floor, grounding, video,
+prefix reuse and slot restore, the soak, and the default-model decision.
+
 Install UD-Q4_K_XL (and UD-Q8_K_XL) from the PWA, select it, then the F2 harness: cold-load GTT
 and host free memory against §3.2; decode at 512 / 8k / 32k / 128k; prefill at 8k / 32k;
 perplexity, Q4 vs Q8 vs ggml-org's Q8_0 (no published reference); tool-call round-trip; JSON
@@ -248,6 +264,11 @@ and Qwen4 UD-Q4_K_XL 62.8 (Unsloth), 2.2×. ±30%; the 32k column depends on #33
 | Qwen4 UD-Q8_K_XL | 25–30 | 18–21 |
 | Qwen4 UD-Q4_K_XL | 40–50 | 28–32 |
 | With MTP, if Q4 adopts it | code ×1.3–2; prose ~×1.05 | |
+
+**Measured 2026-12-05** (Q1, Q3; same prompts, 1M pool, at the new pin): Flash-Next 25 short and
+25 at ~32k; Qwen4 UD-Q4_K_XL 47 short and 39 at ~32k. The pin bump removed most of the depth
+penalty the ~32k column assumed, so the measured ratio is ~1.6-1.9×, inside the short-prompt
+estimate.
 
 ## 6. Risks
 
