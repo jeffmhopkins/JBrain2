@@ -349,7 +349,13 @@ class PlanContinuationRunner:
                 window = getattr(executed, "context_window", 0)
                 if self.sessions is not None and used and window:
                     with contextlib.suppress(Exception):
-                        await self.sessions.record_context(owner_ctx, sid, used, window)
+                        await self.sessions.record_context(
+                            owner_ctx,
+                            sid,
+                            used,
+                            window,
+                            slots=getattr(executed, "context_slots", None),
+                        )
             except asyncio.CancelledError:
                 # The owner hit Stop: the cancel endpoint cancelled THIS turn's task (a different
                 # task from the sweep). HALT the plan — mark it awaiting-owner, which clears any

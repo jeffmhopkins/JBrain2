@@ -205,13 +205,15 @@ export interface JobEnqueuedEvent {
 /** Live context-window accounting — rides after each model turn (every ReAct step)
  * so the composer can show a "context used" meter. `input_tokens` is the prompt the
  * model just consumed (the fullest the context has been this turn); `context_window`
- * is the resolved model's total window (a local model's gateway `-c`). Display only,
- * never persisted. */
+ * is the resolved model's total window (a local model's gateway `-c`). `slot` names the
+ * engine slot the turn ran in ("interactive" for the chat, "scheduled" for a plan step), so
+ * the meter's expanded list files the fill under it. Display only. */
 export interface UsageEvent {
   type: "usage";
   input_tokens: number;
   output_tokens: number;
   context_window: number;
+  slot?: string;
 }
 export interface DoneEvent {
   type: "done";
@@ -468,6 +470,8 @@ export interface AgentSession {
    * until a turn reports usage). */
   context_tokens?: number | null;
   context_window?: number | null;
+  /** Each engine slot the chat engaged → its latest fill: the meter's tap-to-expand list. */
+  context_slots?: Record<string, { used: number; window: number }>;
 }
 
 export interface SessionCreate {

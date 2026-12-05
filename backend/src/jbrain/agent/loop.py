@@ -81,6 +81,7 @@ from jbrain.llm.slot_roles import (
     SlotPin,
     SlotRole,
     conversation_pin,
+    role_for,
     slot_pin,
 )
 
@@ -807,6 +808,8 @@ class AgentLoop:
         # in jerv's slot and evict its prefix. None keeps the task's default (interactive) and
         # the router call exactly as it was, so a caller that names no role changes nothing.
         self._slot_pin: SlotPin = slot_pin(slot_role)
+        # The role named on every UsageEvent, so the meter knows which slot this fill is.
+        self._slot_name: str = role_for(task, slot_role).value
         # The chat conversation this loop's turns belong to, named so the disk store can save
         # it when the interactive slot moves on and restore it when it speaks again. Only the
         # owner's chat passes one; every other caller's turns stay exactly as they were.
@@ -1435,6 +1438,7 @@ class AgentLoop:
                             input_tokens=last_real_input,
                             output_tokens=streamed_chars // _CHARS_PER_TOKEN,
                             context_window=context_window,
+                            slot=self._slot_name,
                         )
             if turn is not None and hide_tool_round_text and round_text:
                 # Classify this round now that its stop_reason is known. Its content already
@@ -1489,6 +1493,7 @@ class AgentLoop:
                     input_tokens=turn.usage.input_tokens,
                     output_tokens=turn.usage.output_tokens,
                     context_window=context_window,
+                    slot=self._slot_name,
                 )
 
             if turn.stop_reason != "tool_use" or not turn.tool_calls:
@@ -1900,6 +1905,7 @@ class AgentLoop:
                         input_tokens=turn.usage.input_tokens,
                         output_tokens=turn.usage.output_tokens,
                         context_window=context_window,
+                        slot=self._slot_name,
                     )
                 )
             if turn.reasoning:

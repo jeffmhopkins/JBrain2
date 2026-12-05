@@ -81,6 +81,7 @@ from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, is_unnamed, read_context
 from jbrain.agent.sessiontools import UNNAMED_CHAT_BLOCK
+from jbrain.agent.slot_usage import SlotUsageTally
 from jbrain.agent.tool_artifacts import ToolArtifactRepo
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
@@ -1778,6 +1779,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # The fullest context the turn reached (last usage event's prompt + output),
         # persisted on the session at settle so reopening the chat restores the meter.
         last_context_used: int | None = None
+        # Each slot the turn engaged (chat, research children), for the meter's expanded list.
+        slot_tally = SlotUsageTally()
         # Wall-display LLM streaming (opt-in, gated on the brain_llm_stream setting): the
         # owner's message streams IN along a tendril now; the answer streams OUT at settle
         # with a fade-out popup. Real owner text on the on-box display, so it fires only
@@ -1898,6 +1901,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                         if event.type == "usage":
                             # The latest usage event is the fullest the context has been.
                             last_context_used = event.input_tokens + event.output_tokens
+                        slot_tally.feed(event)
                         if event.type == "done":
                             stop_reason, status = event.stop_reason, "done"
                         # A reflexion `verdict` rides after `done` (Loop 1's annotation of a
@@ -1947,7 +1951,11 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                 if last_context_used is not None:
                     with contextlib.suppress(Exception):
                         await sessions.record_context(
-                            owner_ctx, session.id, last_context_used, context_window
+                            owner_ctx,
+                            session.id,
+                            last_context_used,
+                            context_window,
+                            slots=slot_tally.slots,
                         )
                 persisted = True
                 # Plan auto-continuation (JERV_PLANNING_TOOL_PLAN.md): if this jerv turn

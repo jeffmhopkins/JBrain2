@@ -76,6 +76,15 @@ export interface ContextUsage {
   used: number;
   base: number;
   window: number;
+  /** Each engine slot the chat engaged (the chat's own, the scheduled slot a plan step ran
+   * in, the research slot its sub-agents shared) → its latest fill against that slot's cap.
+   * The meter lists them when tapped. */
+  slots?: Record<string, SlotFill>;
+}
+
+export interface SlotFill {
+  used: number;
+  window: number;
 }
 
 /** Thrown when a chat-attachment upload fails mid-send: the turn is aborted
@@ -501,6 +510,9 @@ export function useFullBrain(
   // Live context-window fill from the stream's `usage` events; cleared when the
   // open chat changes (a different session has its own context).
   const [usage, setUsage] = useState<ContextUsage | null>(null);
+  // This chat's per-slot fill seen live, laid over the session's stored map; cleared with
+  // `usage` when the open chat changes.
+  const [liveSlots, setLiveSlots] = useState<Record<string, SlotFill>>({});
   // The agent.turn model's total window, learned from the capabilities probe (and
   // refreshed by each live usage event). It lets the meter render a near-empty bar in
   // a fresh chat — the window is known before the first turn even though the fill isn't.
@@ -728,6 +740,9 @@ export function useFullBrain(
     // A different chat has its own context — drop the prior meter until this one's
     // first turn reports usage (token counts aren't part of the stored transcript).
     setUsage(null);
+    // Kept as-is when already empty: a fresh `{}` would re-render on every pass of this
+    // effect even with nothing to clear.
+    setLiveSlots((prev) => (Object.keys(prev).length === 0 ? prev : {}));
     getTranscript(activeId)
       .then((turns) => {
         if (!stale) setSessionMessages(activeId, () => turns.map(fromTurn));
@@ -1055,6 +1070,9 @@ export function useFullBrain(
     // new message, no tools yet); later steps in the same turn only stack transient
     // tool I/O on top. Captured once so the meter can shade base vs. transient.
     let turnBase: number | null = null;
+    // The fullest research child this turn: children share one slot, so the slot's figure
+    // is the one that came closest to its cap (the server files the same peak).
+    let researchPeak = -1;
     // Fold one server event into the turn's own chat buffer (not whatever chat is on
     // screen — the owner may be viewing another session while this one streams). Usage
     // rides the whole conversation, so it's tracked apart from the transcript reducer.
@@ -1069,7 +1087,24 @@ export function useFullBrain(
         // Keep the seed window current with what the model actually ran against, so a
         // later fresh chat meters against the live figure rather than the probe's.
         setWindowHint(event.context_window);
+        const slot = event.slot;
+        if (slot) {
+          setLiveSlots((prev) => ({
+            ...prev,
+            [slot]: {
+              used: event.input_tokens + event.output_tokens,
+              window: event.context_window,
+            },
+          }));
+        }
       } else {
+        if (event.type === "subagent_usage" && event.used >= researchPeak) {
+          researchPeak = event.used;
+          setLiveSlots((prev) => ({
+            ...prev,
+            research: { used: event.used, window: event.context_window },
+          }));
+        }
         // Weigh generated text for the top bar's rate — the owner's own answer and
         // thinking, plus any running sub-agent's, so a deep-research fan (parent idle
         // for minutes, children streaming) still reads as the box working.
@@ -1460,7 +1495,10 @@ export function useFullBrain(
   // `restored` (a populated chat's persisted fill) is preferred over the empty seed so
   // it doesn't depend on the transcript finishing its async load; only a session with
   // no stored fill falls through to the near-empty fresh-chat bar.
-  const displayUsage: ContextUsage | null = usage ?? restored ?? freshSeed;
+  const headline: ContextUsage | null = usage ?? restored ?? freshSeed;
+  const displayUsage: ContextUsage | null = headline
+    ? { ...headline, slots: { ...(active?.context_slots ?? {}), ...liveSlots } }
+    : null;
 
   // The active chat's model pick (or null for the default route); scoped to the open
   // session so switching chats shows each one's own pick.

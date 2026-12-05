@@ -1063,6 +1063,13 @@ button.chip-ask {
   font-variant-numeric: tabular-nums;
   /* The fill hue; thresholds below warm it, both fill segments derive from it. */
   --ctx-hue: var(--steel);
+  /* A tap target (it opens the per-slot list) that still reads as a quiet readout. */
+  background: none;
+  border: 0;
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .ctx-bar {
@@ -1113,6 +1120,47 @@ button.chip-ask {
 .ctx-meter.ctx-high {
   --ctx-hue: var(--danger);
   color: var(--amber);
+}
+
+/* The meter, tapped open: one row per engine slot the chat engaged, each its own bar
+   against that slot's cap — label left, bar between, "used/cap · %" right. Sits above
+   the foot so the meter you tapped stays put under it. */
+.ctx-slots {
+  list-style: none;
+  margin: 0 0 calc(6px * var(--font-scale));
+  padding: calc(8px * var(--font-scale)) calc(10px * var(--font-scale));
+  display: grid;
+  gap: calc(6px * var(--font-scale));
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ctx-slot {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  --ctx-hue: var(--steel);
+}
+
+.ctx-slot .ctx-bar {
+  background: var(--surface);
+}
+
+.ctx-slot-label {
+  flex: none;
+  width: calc(110px * var(--font-scale));
+  color: var(--text-2);
+}
+
+.ctx-slot.ctx-mid {
+  --ctx-hue: var(--amber);
+}
+
+.ctx-slot.ctx-high {
+  --ctx-hue: var(--danger);
 }
 
 /* ===== Toast ===== */

@@ -438,13 +438,16 @@ class UsageEvent(BaseModel):
     model just consumed (the whole conversation + tools fed in this step), so the
     latest event reflects the fullest the context has been; `output_tokens` is what
     that step generated. `context_window` is the resolved model's total window (for
-    a local model the gateway's configured `-c`), the meter's denominator. Display
-    only — never persisted, never part of the answer."""
+    a local model the gateway's configured `-c`), the meter's denominator. `slot` is the
+    pooled-engine role the turn ran in ("interactive" for the chat, "scheduled" for a plan
+    step), so the meter can list each slot a chat engaged with its own cap; empty from a
+    caller that names none. Display only — never part of the answer."""
 
     type: Literal["usage"] = "usage"
     input_tokens: int
     output_tokens: int
     context_window: int
+    slot: str = ""
 
 
 class SubagentSpawnedEvent(BaseModel):

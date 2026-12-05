@@ -41,6 +41,7 @@ class FakeAgentSessions:
         self._by_id: dict[str, AgentSessionInfo] = {}
         # The last (session_id, tokens, window) the chat handler persisted at settle.
         self.recorded_context: tuple[str, int, int] | None = None
+        self.recorded_slots: dict[str, dict[str, int]] = {}
 
     def add(self, info: AgentSessionInfo) -> None:
         self._by_id[info.id] = info
@@ -83,8 +84,9 @@ class FakeAgentSessions:
         if info is not None:
             self._by_id[session_id] = replace(info, title=title)
 
-    async def record_context(self, ctx, session_id, tokens, window):  # type: ignore[no-untyped-def]
+    async def record_context(self, ctx, session_id, tokens, window, slots=None):  # type: ignore[no-untyped-def]
         self.recorded_context = (session_id, tokens, window)
+        self.recorded_slots = dict(slots or {})
         info = self._by_id.get(session_id)
         if info is not None:
             self._by_id[session_id] = replace(info, context_tokens=tokens, context_window=window)
@@ -344,7 +346,13 @@ def test_chat_streams_text_then_done(
     assert events == [
         {"type": "text_delta", "text": "hi "},
         {"type": "text_delta", "text": "there"},
-        {"type": "usage", "input_tokens": 7, "output_tokens": 3, "context_window": 256_000},
+        {
+            "type": "usage",
+            "input_tokens": 7,
+            "output_tokens": 3,
+            "context_window": 256_000,
+            "slot": "interactive",
+        },
         {"type": "done", "stop_reason": "end_turn"},
     ]
     # The run was opened, the session touched, and the run closed with its summary.
@@ -588,6 +596,8 @@ def test_chat_persists_the_turns_context_fill(
     assert resp.status_code == 200
     _ = resp.text  # drain the stream so the detached turn settles
     assert sessions_store.recorded_context == ("sess-1", 10, 256_000)
+    # The same fill is filed under the slot the turn ran in, for the meter's expanded list.
+    assert sessions_store.recorded_slots == {"interactive": {"used": 10, "window": 256_000}}
 
 
 def test_chat_persists_the_exchange_to_the_transcript(
