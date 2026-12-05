@@ -59,7 +59,7 @@ from jbrain.llm import launch_flags, local_catalog, slot_roles
 UPSTREAM_PORT_BASE = 9100
 
 
-def resolve_weight(root: str, model_id: str, pattern: str) -> str:
+def resolve_weight(root: str, model_id: str, pattern: str, *, external_shards: int = 0) -> str:
     """The weight path (RELATIVE to the model dir) for a model's glob — the first
     shard for a multi-part GGUF (llama.cpp follows it to the rest). Raises if
     nothing matches or a shard set is incomplete, so a partial download fails here,
@@ -69,7 +69,10 @@ def resolve_weight(root: str, model_id: str, pattern: str) -> str:
     quant subdirectory, so `hf download` saves them under `<id>/<quant>/`. The
     return value is relative to `<root>/<id>` (a bare filename at the top level, or
     `<quant>/<file>` when nested) so the gateway's `-m /models/<id>/<rel>` resolves
-    either way. hf's `.cache/` download-staging dir is skipped."""
+    either way. hf's `.cache/` download-staging dir is skipped.
+
+    `external_shards` counts shards served from another file (an engram swapped in with
+    `--ple`), which the set is complete without."""
     base = os.path.join(root, model_id)
     matches = sorted(
         m
@@ -85,12 +88,16 @@ def resolve_weight(root: str, model_id: str, pattern: str) -> str:
     if shards:
         first = shards[0]
         total = int(os.path.basename(first).split("-of-")[1].split(".gguf")[0])
-        if len(matches) != total:
+        if len(matches) + external_shards != total:
             raise FileNotFoundError(
                 f"{model_id}: expected {total} shards for {pattern!r}, found {len(matches)}"
             )
         return first
     return rels[0]
+
+
+def _external_shards(m: Mapping[str, object]) -> int:
+    return 1 if m.get("ple_include") else 0
 
 
 def unresolved_ids(root: str, models: Sequence[Mapping[str, object]]) -> tuple[str, ...]:
@@ -113,9 +120,11 @@ def unresolved_ids(root: str, models: Sequence[Mapping[str, object]]) -> tuple[s
         globs = [str(m["gguf_include"])]
         if m.get("mmproj_include"):
             globs.append(str(m["mmproj_include"]))
+        if m.get("ple_include"):
+            globs.append(str(m["ple_include"]))
         for pattern in globs:
             try:
-                resolve_weight(root, model_id, pattern)
+                resolve_weight(root, model_id, pattern, external_shards=_external_shards(m))
             except FileNotFoundError:
                 missing.append(model_id)
                 break
@@ -342,7 +351,9 @@ def render(
     for i, m in enumerate(models):
         port = UPSTREAM_PORT_BASE + i
         model_id = str(m["id"])
-        gguf = resolve_weight(root, model_id, str(m["gguf_include"]))
+        gguf = resolve_weight(
+            root, model_id, str(m["gguf_include"]), external_shards=_external_shards(m)
+        )
         # A pooled entry's shape is the pool, whatever window or slot count is saved for it:
         # an override from before the pool (F2 stored some for Flash-Next) would otherwise
         # re-split the cells and break the role-to-slot pinning the router relies on. The one
@@ -589,6 +600,9 @@ def render(
         reasoning_format = str(m.get("reasoning_format") or "")
         if reasoning_format:
             cmd += ["--reasoning-format", reasoning_format]
+        ple = m.get("ple_include")
+        if ple:
+            cmd += ["--ple", f"/models/{model_id}/{resolve_weight(root, model_id, str(ple))}"]
         mmproj = m.get("mmproj_include")
         if mmproj:
             cmd += ["--mmproj", f"/models/{model_id}/{resolve_weight(root, model_id, str(mmproj))}"]

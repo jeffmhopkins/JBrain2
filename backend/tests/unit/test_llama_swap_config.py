@@ -147,11 +147,12 @@ def test_every_recurrent_catalog_entry_is_served_without_cache_reuse(tmp_path: P
         "nemotron-3.5-lightning-30b",
         "qwen3.8-flash-next",
         "qwen4-35b-a3b",
+        "qwen4-35b-a3b-q8e",
     }
     for model in recurrent:
         (tmp_path / model.id).mkdir(exist_ok=True)
         (tmp_path / model.id / "w.gguf").write_bytes(b"\0")
-        entry = dict(asdict(model), gguf_include="*.gguf", mmproj_include=None)
+        entry = dict(asdict(model), gguf_include="*.gguf", mmproj_include=None, ple_include=None)
         text = llama_swap_config.render([entry], str(tmp_path), engine=engine.parse(model.engine))
         assert model.served_model in text
         assert "--cache-reuse" not in text

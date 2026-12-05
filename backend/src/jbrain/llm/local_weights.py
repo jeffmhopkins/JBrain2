@@ -34,6 +34,11 @@ _BYTES_PER_GIB = 1024**3
 _PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
 
 
+# A swapped-in engram table ships as `*.gguf_file` (Unsloth's `engram/` folder): still a GGUF,
+# still weights the model serves, so it is sized, dropped and range-parsed like a shard.
+_LLM_WEIGHT_SUFFIXES = (".gguf", ".gguf_file")
+
+
 def weights_size_gb(models_dir: str, model_id: str) -> float | None:
     """Summed size of the `*.gguf` weights (model shards + the vision projector)
     for one provisioned model, in GiB — or None when its directory is missing or
@@ -50,7 +55,7 @@ def weights_size_gb(models_dir: str, model_id: str) -> float | None:
         if ".cache" in os.path.relpath(dirpath, root).split(os.sep):
             continue
         for name in files:
-            if name.endswith(".gguf"):
+            if name.endswith(_LLM_WEIGHT_SUFFIXES):
                 with contextlib.suppress(OSError):
                     total += os.path.getsize(os.path.join(dirpath, name))
                     found = True
@@ -139,7 +144,7 @@ def drop_weights_page_cache(models_dir: str, model_id: str) -> float | None:
     resident set) uses `drop_weights_page_cache_except_mapped` then. Once the model is unloaded
     its cache is residue like any other — up to ~88 GiB that `host_metrics.read_memory_gb`
     counts as used — and this drops all of it."""
-    return _drop_page_cache(os.path.join(models_dir, model_id), (".gguf",))
+    return _drop_page_cache(os.path.join(models_dir, model_id), _LLM_WEIGHT_SUFFIXES)
 
 
 def drop_weights_page_cache_except_mapped(models_dir: str, model_id: str) -> float | None:
@@ -168,13 +173,13 @@ def drop_weights_page_cache_except_mapped(models_dir: str, model_id: str) -> flo
     patterns = local_catalog.cpu_mapped_tensor_patterns(model) if model is not None else ()
     root = os.path.join(models_dir, model_id)
     if not patterns:
-        return _drop_page_cache(root, (".gguf",))
+        return _drop_page_cache(root, _LLM_WEIGHT_SUFFIXES)
     if not os.path.isdir(root):
         return None
     keep = [re.compile(p) for p in patterns]
     freed_pages = 0
     measured = False
-    for path in _weight_files(root, (".gguf",)):
+    for path in _weight_files(root, _LLM_WEIGHT_SUFFIXES):
         # Anything at all going wrong with one shard leaves THAT shard's cache alone: it costs
         # memory, and evicting the engram by mistake would cost every token a disk read.
         try:

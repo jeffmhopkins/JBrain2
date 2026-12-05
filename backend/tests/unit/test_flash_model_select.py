@@ -26,6 +26,7 @@ from tests.unit.test_engine_switch import _FAST, _deps, _run, _Sup
 
 FN = "qwen3.8-flash-next"
 Q4 = "qwen4-35b-a3b"
+Q4E = "qwen4-35b-a3b-q8e"
 _BOTH = ["gpt-oss-120b", FN, Q4]
 _REPO = Path(__file__).resolve().parents[3]
 # The engine-switch suite's owner app (stubbed supervisor + gateway), shared rather than copied.
@@ -54,6 +55,9 @@ def test_qwen4_is_a_q4_vision_model_on_the_flash_engine_with_flash_nexts_slots()
     # Every pool size holds a 1M chat; a smaller one would fail KvPool's own check at load.
     assert q4.kv_pool.cell_choices == (2_097_152, 3_145_728)
     assert all(q4.kv_pool.resized(c).n_ctx == c for c in q4.kv_pool.cell_choices)
+    assert q4.context_window == 1_048_576
+    # Only Q4 is offered (owner, 2026-12-05), with its engram at either precision.
+    assert [m.id for m in local_catalog.flash_models()] == [FN, Q4, Q4E]
 
 
 def test_an_unsaved_qwen4_pool_is_priced_at_the_size_it_serves() -> None:
@@ -65,9 +69,6 @@ def test_an_unsaved_qwen4_pool_is_priced_at_the_size_it_serves() -> None:
     default = local_catalog.load_footprint_gb(q4, q4.context_window)
     assert default == local_catalog.load_footprint_gb(q4, 3_145_728)
     assert default > local_catalog.load_footprint_gb(q4, 2_097_152) + 15
-    assert q4.context_window == 1_048_576
-    # Only Q4 is offered (owner, 2026-12-05).
-    assert [m.id for m in local_catalog.flash_models()] == [FN, Q4]
 
 
 def test_the_manifest_carries_the_revision_and_the_download_pins_it() -> None:
@@ -132,6 +133,61 @@ def _on_disk(root: Path, model_id: str) -> dict[str, object]:
         (shard / f"m-{m.quant}-0000{i}-of-00002.gguf").write_bytes(b"\0")
     (root / m.id / "mmproj-F16.gguf").write_bytes(b"\0")
     return asdict(m)
+
+
+def _q8e_on_disk(root: Path, *, engram: bool = True) -> dict[str, object]:
+    # Unsloth's layout: the quant's first shard only (shard 2, the IQ4_NL table, is never
+    # pulled) plus the Q8_0 table from the `engram/` folder.
+    m = local_catalog.get(Q4E)
+    assert m is not None
+    (root / m.id / m.quant).mkdir(parents=True, exist_ok=True)
+    (root / m.id / m.quant / f"Qwen4-{m.quant}-00001-of-00002.gguf").write_bytes(b"\0")
+    (root / m.id / "mmproj-F16.gguf").write_bytes(b"\0")
+    if engram:
+        (root / m.id / "engram").mkdir(exist_ok=True)
+        (root / m.id / "engram" / "Qwen4-35B-A3B-engram-Q8_0.gguf_file").write_bytes(b"\0")
+    return asdict(m)
+
+
+def test_the_q8_engram_entry_serves_shard_one_with_the_swapped_table(tmp_path: Path) -> None:
+    entry = _q8e_on_disk(tmp_path)
+    text = llama_swap_config.render(
+        [entry], str(tmp_path), engine=engines.FLASH_NEXT, flash_model=Q4E
+    )
+    tokens = str(yaml.safe_load(text)["models"][Q4E]["cmd"]).split()
+    assert (
+        tokens[tokens.index("-m") + 1]
+        == f"/models/{Q4E}/UD-Q4_K_XL/Qwen4-UD-Q4_K_XL-00001-of-00002.gguf"
+    )
+    assert tokens[tokens.index("--ple") + 1] == (
+        f"/models/{Q4E}/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file"
+    )
+    # Still CPU-pinned and served off the file, like the shipped table.
+    assert "per_layer_token_embd=CPU" in tokens
+    assert llama_swap_config.unresolved_ids(str(tmp_path), [entry]) == ()
+
+
+def test_the_q8_engram_entry_is_incomplete_without_its_table(tmp_path: Path) -> None:
+    entry = _q8e_on_disk(tmp_path, engram=False)
+    assert llama_swap_config.unresolved_ids(str(tmp_path), [entry]) == (Q4E,)
+    # Never downloads (or counts on) the quant's own engram shard.
+    q8e, q4 = local_catalog.get(Q4E), local_catalog.get(Q4)
+    assert q8e is not None and q4 is not None
+    assert "-00002-of-" not in q8e.gguf_include
+    # The same GPU weights as the shipped Q4, so the same resident cost.
+    assert local_catalog.load_footprint_gb(q8e) == pytest.approx(
+        local_catalog.load_footprint_gb(q4), abs=0.3
+    )
+
+
+def test_a_swapped_engram_is_sized_as_weights(tmp_path: Path) -> None:
+    from jbrain.llm import local_weights
+
+    _q8e_on_disk(tmp_path)
+    with open(tmp_path / Q4E / "engram" / "Qwen4-35B-A3B-engram-Q8_0.gguf_file", "wb") as fh:
+        fh.truncate(1 << 30)  # sparse: 1 GiB of size, no disk
+    got = local_weights.weights_size_gb(str(tmp_path), Q4E)
+    assert got is not None and got >= 1.0
 
 
 @pytest.mark.parametrize("pick", [FN, Q4])
@@ -352,7 +408,7 @@ def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
     body = client.get("/api/settings/llm/engine").json()
     assert body["flash_model"] == FN
     rows = {m["id"]: m for m in body["flash_models"]}
-    assert list(rows) == [FN, Q4]
+    assert list(rows) == [FN, Q4, Q4E]
     assert rows[FN]["installed"] is True and rows[Q4]["installed"] is False
     assert rows[Q4]["pool_choices"] == [2097152, 3145728]
     assert rows[Q4]["pool_cells"] == 3145728
