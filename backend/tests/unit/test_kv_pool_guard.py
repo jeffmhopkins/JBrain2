@@ -317,6 +317,50 @@ async def test_a_prefilling_slot_is_charged_its_cap_and_a_decoding_one_its_budge
         assert placed.slot == POOL.slot(SlotRole.JCODE)
 
 
+async def test_a_prefill_in_a_1m_slot_is_charged_the_planned_262k_not_its_cap() -> None:
+    # Qwen4's agent slots cap at 1M on a 2M pool. Charged at their caps, a scheduled and a
+    # research prefill seen from the other process would fill the pool on paper and refuse a
+    # small chat turn; charged 262k each (what those slots capped at before), it fits.
+    pool = dataclasses.replace(
+        FLASH_NEXT_POOL,
+        n_ctx=2_097_152,
+        ctx_train=1_048_576,
+        cell_choices=(2_097_152,),
+        reservations=tuple(
+            dataclasses.replace(r, cap_tokens=1_048_576)
+            if r.role
+            in (
+                SlotRole.INTERACTIVE,
+                SlotRole.INTERACTIVE_ALT,
+                SlotRole.SCHEDULED,
+                SlotRole.RESEARCH,
+            )
+            else r
+            for r in FLASH_NEXT_POOL.reservations
+        ),
+    )
+    background = (pool.slot(SlotRole.SCHEDULED), pool.slot(SlotRole.RESEARCH))
+    slots = [
+        _slot(i, 5_000, busy=True, remain=1_000) if i in background else _slot(i)
+        for i in range(pool.n_slots)
+    ]
+    async with _guard(_Gateway(slots), wait_s=0.0).placed(
+        MODEL, pool, SlotRole.INTERACTIVE, prompt_tokens=40_000, max_tokens=8_000
+    ) as placed:
+        assert placed.slot == pool.slot(SlotRole.INTERACTIVE)
+    # A foreign prompt already past 262k is charged what it holds, so a chat that would
+    # overrun the pool beside two of them still waits.
+    huge = [
+        _slot(i, 900_000, busy=True, remain=1_000) if i in background else _slot(i)
+        for i in range(pool.n_slots)
+    ]
+    with pytest.raises(KvPoolBusyError):
+        async with _guard(_Gateway(huge), wait_s=0.0).placed(
+            MODEL, pool, SlotRole.INTERACTIVE, prompt_tokens=300_000, max_tokens=8_000
+        ):
+            pass
+
+
 async def test_an_erase_that_fails_or_stalls_moves_on_to_the_next_candidate() -> None:
     # SMALL's erase raises and PET's never returns (the slot turned busy and llama-server
     # deferred it); neither counts as freed, and WORKSHOP is erased instead.
