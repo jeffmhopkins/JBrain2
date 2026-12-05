@@ -398,7 +398,8 @@ def render(
         speculative = _is_speculative(catalog_args + operator_args)
         if speculative and n_slots > 1:
             catalog_args = tuple(_drop_speculative(catalog_args))
-            if pool is None:
+            if pool is None or not _is_speculative(operator_args):
+                # (A tuning flag left with no mode is one llama-server rejects.)
                 operator_args = tuple(_drop_speculative(operator_args))
             # A pool's slot count is not the operator's to trade (it is the pool's), so the
             # reasoning above does not apply: an operator who sets `--spec-*` on a pooled model

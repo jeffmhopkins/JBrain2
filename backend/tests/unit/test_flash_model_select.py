@@ -545,3 +545,6 @@ def test_operator_mtp_flags_survive_on_the_flash_pool_and_catalog_ones_do_not(
     assert "--spec-type" not in cmd({})
     catalog_spec = dict(entry, extra_server_args=[*entry["extra_server_args"], *spec])  # type: ignore[misc]
     assert "--spec-type" not in cmd({}, catalog_spec)
+    # Catalog mode dropped, operator tuning alone: no mode is left, so no tuning either.
+    tuning = cmd({Q4: ["--spec-draft-n-max", "2"]}, catalog_spec)
+    assert "--spec-type" not in tuning and "--spec-draft-n-max" not in tuning
