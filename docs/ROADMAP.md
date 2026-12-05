@@ -709,7 +709,9 @@ sub-agent; the fast-loop plan makes it a generic tool a local model finishes in 
 
 **In progress:** Qwen4-35B-A3B on the Flash engine (build plan: `docs/plans/FLASH_ENGINE_QWEN4_MTP_PLAN.md`) —
 the newer, smaller sibling of Flash-Next as an owner-selected model on the same engine and slot pool, profiled
-against Flash-Next on the box; then MTP speculation measured across the pool. Q1 (the llama.cpp pin bump) is built.
+against Flash-Next on the box; then MTP speculation measured across the pool. Q1 (the pin bump) and Q2 (model selection, PWA Model row) are
+built; first on-box profile 2026-12-05: Qwen4 decodes ~1.7x and prefills ~2x Flash-Next in half the memory, and
+now serves while the rest of Q3 runs.
 
 **In progress:** Flash-Next engine (build plan: `docs/plans/FLASH_NEXT_ENGINE_PLAN.md`) — Qwen3.8-Flash-Next
 (text + image) as a switchable second local-LLM engine in its own container, either/or with the standard
