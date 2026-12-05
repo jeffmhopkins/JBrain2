@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-11-19
+> **Status:** Living · **Last verified:** 2026-12-05
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
@@ -71,6 +71,9 @@ probe writes its verdict as `restore-gate.json` beside the slot files, keyed by 
 of the launch line (minus `--port`) and the llama.cpp build from `/props`; a new image or launch
 line reads as `awaiting_probe` until the probe runs again, and a failed probe keeps restores off.
 Saves are not gated. The state read and Ops show `awaiting_probe | passed | failed`.
+The api writes that file, so each `.kvslots/<model>` folder must be the api's: the root
+model sync re-owns the folders it creates (`deploy/local-models-sync.sh` `own_kvslots`, on every
+sync), because a root-owned folder made a passing probe record nothing and left the gate shut.
 
 ## On Flash-Next: one prefix per role, and conversation files (F4)
 
