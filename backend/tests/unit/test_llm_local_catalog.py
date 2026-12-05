@@ -402,6 +402,7 @@ def test_reasoning_format_is_wired_only_for_the_think_emitters() -> None:
         "qwen3.5-0.8b",
         "qwen3.5-4b",
         "qwen3.8-flash-next",
+        "qwen4-35b-a3b",
     }
 
 
@@ -660,13 +661,20 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
         "qwen3.8-27b-q4",
         "qwen3.8-27b-abliterated",
         "qwen3.8-flash-next",
+        # Qwen4 reads the same field (its own levels; QWEN4_EFFORT_LEVELS).
+        "qwen4-35b-a3b",
     }
     for model_id in mapped:
         model = local_catalog.get(model_id)
         assert model is not None
         # Our four settings levels onto the card's three: "none" is absent because it is the
         # toggle (thinking off), and "high" means the card's top level, which it spells xhigh.
-        assert model.thinking_effort_map == {"low": "low", "medium": "medium", "high": "xhigh"}
+        expected = (
+            {"low": "low", "medium": "high", "high": "xhigh"}  # Qwen4's default level is high
+            if model_id == "qwen4-35b-a3b"
+            else {"low": "low", "medium": "medium", "high": "xhigh"}
+        )
+        assert model.thinking_effort_map == expected
         assert "none" not in model.thinking_effort_map
     # A level map is only meaningful for a hybrid — every model carrying one must gate on it.
     assert all(local_catalog.get(i).hybrid_thinking for i in mapped)  # type: ignore[union-attr]

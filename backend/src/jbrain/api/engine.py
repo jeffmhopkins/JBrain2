@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from jbrain.api.deps import OwnerDep
 from jbrain.api.notes import ctx_for
@@ -49,7 +49,7 @@ class EngineIn(BaseModel):
     # Which Flash-engine model to serve (a catalog id; FLASH_ENGINE_QWEN4_MTP_PLAN §3.2). With
     # the Flash engine already serving it is a model change on the running engine; null keeps
     # the model that engine serves now.
-    model: str | None = None
+    model: str | None = Field(default=None, max_length=64)
 
 
 class FlashModelOut(BaseModel):

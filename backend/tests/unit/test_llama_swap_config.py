@@ -146,6 +146,7 @@ def test_every_recurrent_catalog_entry_is_served_without_cache_reuse(tmp_path: P
         "qwen3.8-27b-abliterated",
         "nemotron-3.5-lightning-30b",
         "qwen3.8-flash-next",
+        "qwen4-35b-a3b",
     }
     for model in recurrent:
         (tmp_path / model.id).mkdir(exist_ok=True)

@@ -21,7 +21,7 @@ operator enables local hosting and selects it.
 import dataclasses
 import json
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 
 from jbrain.llm import engine as engines
@@ -1357,6 +1357,20 @@ _QWEN4_RUNTIME_OVERHEAD_GB = 2.0
 _QWEN4_CHECKPOINT_GB = 0.07
 
 
+def _without_flag(args: tuple[str, ...], flag: str) -> tuple[str, ...]:
+    """`args` minus `flag` and the value after it."""
+    out: list[str] = []
+    skip = False
+    for a in args:
+        if skip:
+            skip = False
+        elif a == flag:
+            skip = True
+        else:
+            out.append(a)
+    return tuple(out)
+
+
 def _qwen4(
     *, model_id: str, label: str, quant: str, size_gb: float, engram_gb: float, note: str
 ) -> LocalModel:
@@ -1376,6 +1390,8 @@ def _qwen4(
         note=note,
         # #33626 gives video only a template placeholder; set once Q3 has sent a clip.
         supports_video=False,
+        # No video is sent to it yet, so no server-wide video rate either.
+        extra_server_args=_without_flag(flash_next.extra_server_args, "--video-fps"),
         thinking_effort_map=dict(QWEN4_EFFORT_LEVELS),
         template_default_effort=QWEN4_TEMPLATE_DEFAULT_EFFORT,
         # The official template turns `preserve_thinking` on by default; set once Q3 has read
@@ -1563,11 +1579,33 @@ def engine_of(served_model: str) -> engines.Engine:
 # the async refresh that set it. None, or an id that is not a flash-engine entry, reads as the
 # first flash-engine entry — Flash-Next — which is what every box served before Qwen4.
 _flash_selection: str | None = None
+# This process's installed catalog ids (LOCAL_MODELS), read once: a selection that is not
+# installed is not what the engine serves — its config falls back to the first installed flash
+# model (`served_flash_model`), so the remap and every reader here must fall back the same way.
+_flash_installed: frozenset[str] | None = None
 
 
 def set_flash_selection(model_id: object) -> None:
     global _flash_selection
     _flash_selection = model_id if isinstance(model_id, str) and model_id else None
+
+
+def set_flash_installed(model_ids: Sequence[str] | None) -> None:
+    """Pin the installed set (tests); None re-reads it from the settings on next use."""
+    global _flash_installed
+    _flash_installed = frozenset(model_ids) if model_ids is not None else None
+
+
+def _installed_ids() -> frozenset[str]:
+    global _flash_installed
+    if _flash_installed is None:
+        try:
+            from jbrain.config import get_settings  # lazy: config is heavier than the catalog
+
+            _flash_installed = frozenset(get_settings().local_models)
+        except Exception:  # noqa: BLE001 — no settings (a bare script): filter nothing
+            _flash_installed = frozenset()
+    return _flash_installed
 
 
 def flash_models() -> tuple[LocalModel, ...]:
@@ -1576,14 +1614,31 @@ def flash_models() -> tuple[LocalModel, ...]:
 
 
 def flash_model(selection: str | None = None) -> LocalModel | None:
-    """The flash-engine entry `selection` names (this process's selection when None), falling
-    back to the first one when it names none."""
-    pick = selection if selection is not None else _flash_selection
+    """The flash-engine entry `selection` names, falling back to the first one when it names
+    none. With no argument: the model the engine actually SERVES in this process — the
+    selection, unless it is not installed (`served_flash_model`)."""
+    if selection is None:
+        return served_flash_model(_flash_selection, _installed_ids())
     models = flash_models()
     for m in models:
-        if m.id == pick:
+        if m.id == selection:
             return m
     return models[0] if models else None
+
+
+def served_flash_model(selection: str | None, installed: Collection[str]) -> LocalModel | None:
+    """The one place that decides what the Flash engine serves: the selected entry when it is
+    installed, else the first installed flash entry in catalog order, else the selection as
+    named (nothing installed, or the installed set unknown — empty). The rendered config, the
+    remap and the switch all go through it, so a selection whose weights were uninstalled can
+    never route calls to a name the config does not carry."""
+    chosen = flash_model(selection or "")
+    if not installed or (chosen is not None and chosen.id in installed):
+        return chosen
+    for m in flash_models():
+        if m.id in installed:
+            return m
+    return chosen
 
 
 def sole_model(engine: engines.Engine) -> LocalModel | None:

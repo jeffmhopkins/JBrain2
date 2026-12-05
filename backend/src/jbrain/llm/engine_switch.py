@@ -488,7 +488,12 @@ class EngineSwitcher:
                     box_events.ENGINE_SWITCH,
                     target,
                     detail=(
-                        f"switched from {previous} to {target}"
+                        (
+                            f"switched from {previous} ({status['flash_model_previous']}) to "
+                            f"{target} ({status['flash_model']})"
+                            if _changes_model(status)
+                            else f"switched from {previous} to {target}"
+                        )
                         if outcome == DONE
                         else f"{outcome.replace('_', ' ')}: {reason}"
                     ),
@@ -586,6 +591,10 @@ class EngineSwitcher:
             with contextlib.suppress(Exception):
                 primary = await deps.primary_model()
         model = smoke_model(target, deps.local_models, primary)
+        if _changes_model(status):
+            # From the switch's own record, not the process-global a concurrent settings read
+            # may have just re-stamped with the old value.
+            model = local_catalog.flash_model(status["flash_model"])
         if model is None:
             status["notes"].append(f"no installed tool-capable {target} model — smoke test skipped")
         elif deps.gateway is None:

@@ -282,15 +282,10 @@ def _is_mtp_speculative(extra_server_args: Sequence[str]) -> bool:
 def _flash_roster(
     models: Sequence[Mapping[str, object]], selection: str | None
 ) -> list[Mapping[str, object]]:
-    chosen = local_catalog.flash_model(selection)
-    picked = [m for m in models if chosen is not None and m.get("id") == chosen.id]
-    if picked:
-        return picked
-    # The selection is not installed (uninstalled, or a box that never had it): serve the first
-    # installed flash entry in catalog order, which is what the remap falls back to as well.
-    order = {m.id: i for i, m in enumerate(local_catalog.flash_models())}
-    rest = sorted(models, key=lambda m: order.get(str(m.get("id")), len(order)))
-    return rest[:1]
+    # The same decision the remap makes (`served_flash_model`), so the config always names the
+    # model every local call is routed to.
+    served = local_catalog.served_flash_model(selection, {str(m.get("id")) for m in models})
+    return [m for m in models if served is not None and m.get("id") == served.id][:1]
 
 
 def render(

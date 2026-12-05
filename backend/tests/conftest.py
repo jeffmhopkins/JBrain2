@@ -114,5 +114,7 @@ def _reset_flash_selection() -> "Iterator[None]":
     from jbrain.llm import local_catalog
 
     local_catalog.set_flash_selection(None)
+    local_catalog.set_flash_installed(())
     yield
     local_catalog.set_flash_selection(None)
+    local_catalog.set_flash_installed(())

@@ -338,3 +338,34 @@ def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
     assert rows[Q4]["supports_vision"] is True
     resp = client.post("/api/settings/llm/engine", json={"engine": "flash-next", "model": Q4})
     assert resp.status_code == 409 and "not installed" in resp.json()["detail"]
+
+
+def test_an_uninstalled_selection_routes_where_the_config_points(tmp_path: Path) -> None:
+    """Qwen4 selected, then uninstalled: the config falls back to Flash-Next, so the remap, the
+    Load gate and the roster must too — never route every call to a name nothing serves."""
+    local_catalog.set_flash_installed(["gpt-oss-120b", FN])
+    local_catalog.set_flash_selection(Q4)
+    fn = local_catalog.get(FN)
+    assert fn is not None
+    assert local_catalog.remap_for_engine("gpt-oss-120b", engines.FLASH_NEXT) == FN
+    assert local_catalog.load_blocked_reason(fn, engines.FLASH_NEXT) is None
+    text = llama_swap_config.render(
+        [_on_disk(tmp_path, FN)], str(tmp_path), engine=engines.FLASH_NEXT, flash_model=Q4
+    )
+    assert list(yaml.safe_load(text)["models"]) == [FN]
+    # And the mirror: Flash-Next uninstalled with no selection ever made serves Qwen4.
+    local_catalog.set_flash_installed(["gpt-oss-120b", Q4])
+    local_catalog.set_flash_selection(None)
+    assert local_catalog.remap_for_engine("gpt-oss-120b", engines.FLASH_NEXT) == Q4
+
+
+@pytest.mark.asyncio
+async def test_another_process_learns_the_selection_from_its_engine_read() -> None:
+    """The worker never writes the key; its effective-engine read is what stamps it."""
+    store = FakeSettingsStore()
+    store.values["llm_local_flash_model"] = Q4
+    store.values["llm_local_engine_effective"] = "flash-next"
+    assert local_catalog.remap_for_engine("gpt-oss-120b", engines.FLASH_NEXT) == FN
+    loader = engines.ActiveEngine(lambda: store.llm_local_engine_effective(None), ttl_s=0.0)
+    assert await loader.get() == engines.FLASH_NEXT
+    assert local_catalog.remap_for_engine("gpt-oss-120b", engines.FLASH_NEXT) == Q4
