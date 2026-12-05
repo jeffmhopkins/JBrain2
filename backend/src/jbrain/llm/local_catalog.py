@@ -1950,7 +1950,7 @@ def _engine_roster(
     sole = sole_model(engine)
     if sole is None:
         return models
-    return tuple(m for m in models if m.id == sole.id) or models[:1]
+    return tuple(m for m in models if m.id == sole.id)
 
 
 def growbot_models(

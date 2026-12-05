@@ -403,6 +403,13 @@ class EngineSwitcher:
             "flash_model": model,
             "flash_model_previous": current_model,
         }
+        if target == engines.FLASH_NEXT and current_model:
+            # Compare against what is SERVED: with the stored pick uninstalled the engine runs
+            # the fallback, and asking for that model again changes nothing.
+            served = local_catalog.served_flash_model(current_model, deps.local_models)
+            if served is not None:
+                current_model = served.id
+                status["flash_model_previous"] = current_model
         changes_model = model is not None and model != current_model
         if target in up and all(e == target for e in up) and not changes_model:
             await deps.store.set_llm_local_engine(deps.ctx, target)

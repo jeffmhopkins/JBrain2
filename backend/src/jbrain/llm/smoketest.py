@@ -247,7 +247,9 @@ async def run_smoketest(
         for m in local_catalog.selected(local_models)
         if m.supports_tools and engines.parse(m.engine) == engine
     ]
-    if served_ids:
+    if served_ids or (served_ids is not None and engine == engines.FLASH_NEXT):
+        # On the Flash engine authoritative even when empty: its config names one model, so
+        # with the config unreadable "the smallest installed" could be one it does not carry.
         installed = [m for m in installed if m.id in served_ids]
     if not installed:
         messages.append("no installed tool-capable models to smoke-test — treating as pass")

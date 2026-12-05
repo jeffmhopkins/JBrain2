@@ -394,3 +394,37 @@ async def test_a_plain_switch_serves_the_fallback_when_the_selection_was_uninsta
     status = await _run(EngineSwitcher(_FAST), deps, engines.FLASH_NEXT)
     assert status["stage"] == "done", status["reason"]
     assert gw.loaded == [FN]
+
+
+@pytest.mark.asyncio
+async def test_the_pre_load_restamp_renders_the_stored_selection_not_the_global(
+    tmp_path: Path,
+) -> None:
+    """Another request's settings read can re-stamp the process-global with an old value
+    mid-switch; the re-stamp before a load must render the model the store holds."""
+    from jbrain.api import llm_settings
+    from jbrain.config import Settings
+
+    _on_disk(tmp_path, FN)
+    _on_disk(tmp_path, Q4)
+    store = FakeSettingsStore()
+    store.values["llm_local_engine_effective"] = "flash-next"
+    store.values["llm_local_flash_model"] = Q4
+    settings = Settings(
+        database_url="postgresql+asyncpg://nobody@localhost:1/none",
+        local_llm_enabled=True,
+        local_models=[FN, Q4],
+        local_models_dir=str(tmp_path),
+    )
+
+    real_read = store.llm_local_flash_model
+
+    async def _stale_global_after_read(ctx: object) -> str:
+        value = await real_read(ctx)
+        local_catalog.set_flash_selection(FN)  # a racing reader stamps the old pick
+        return value
+
+    store.llm_local_flash_model = _stale_global_after_read  # type: ignore[method-assign]
+    await llm_settings._regen_gateway_config(settings, store)  # type: ignore[arg-type]
+    rendered = yaml.safe_load((tmp_path / engines.CONFIG_FILE[engines.FLASH_NEXT]).read_text())
+    assert list(rendered["models"]) == [Q4]
