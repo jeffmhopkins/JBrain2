@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
 import type { SegState } from "../notes/modes";
 import { Omnibox } from "./Omnibox";
 
@@ -331,68 +332,42 @@ describe("Omnibox", () => {
       name: /Context used: 8192 of 32768 tokens \(25%\) — 4096 carried, 4096 this turn/,
     });
     expect(meter).toHaveTextContent("8.2k/33k · 25%");
+    // No chat to read: a plain readout that promises no sheet.
+    expect(meter).not.toHaveAttribute("aria-haspopup");
     // Two-tone: the peak reaches 25%, the solid carried floor (4096) to 13%.
     expect(meter.querySelector(".ctx-fill-peak")).toHaveStyle({ width: "25%" });
     expect(meter.querySelector(".ctx-fill-base")).toHaveStyle({ width: "13%" });
   });
 
-  it("lists every slot the chat engaged when the meter is tapped", () => {
-    render(
+  it("opens the Context sheet when the meter is tapped", async () => {
+    const load = vi.spyOn(api, "sessionContext").mockResolvedValue({
+      model: { label: "Qwen4", engine: "Pooled", reasoning_effort: "high" },
+      pool: null,
+      disk: null,
+    });
+    const box = (id: string) => (
       <Omnibox
         seg={{ row: "main", mode: "research" }}
         onSegChange={vi.fn()}
         onSend={vi.fn()}
         onConversation={vi.fn()}
         onOpenLauncher={vi.fn()}
-        contextUsage={{
-          used: 40000,
-          base: 30000,
-          window: 1_000_000,
-          slots: {
-            research: { used: 480_000, window: 512_000 },
-            scheduled: { used: 120_000, window: 1_000_000 },
-            interactive: { used: 40000, window: 1_000_000 },
-          },
-        }}
-      />,
+        contextUsage={{ used: 40000, base: 30000, window: 1_000_000 }}
+        contextSessionId={id}
+      />
     );
-    expect(screen.queryByRole("list", { name: "Context by slot" })).not.toBeInTheDocument();
-    const meter = screen.getByRole("button", { name: /Context used/ });
-    expect(meter).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(meter);
-    expect(meter).toHaveAttribute("aria-expanded", "true");
-    const rows = screen.getAllByRole("listitem");
-    // Chat first, then plan steps, then the research agents, each against its own cap.
-    expect(rows.map((r) => r.querySelector(".ctx-slot-label")?.textContent)).toEqual([
-      "Chat",
-      "Plan steps",
-      "Research agents",
-    ]);
-    expect(rows[0]).toHaveTextContent("40k/1M · 4%");
-    expect(rows[1]).toHaveTextContent("120k/1M · 12%");
-    expect(rows[2]).toHaveTextContent("480k/512k · 94%");
-    // A slot near its own cap warms on its own, though the chat's headline is calm.
-    expect(rows[2]).toHaveClass("ctx-high");
-    fireEvent.click(meter);
-    expect(screen.queryByRole("list", { name: "Context by slot" })).not.toBeInTheDocument();
-  });
-
-  it("lists the headline fill as the chat's when no per-slot record exists yet", () => {
-    render(
-      <Omnibox
-        seg={{ row: "main", mode: "fullbrain" }}
-        onSegChange={vi.fn()}
-        onSend={vi.fn()}
-        onConversation={vi.fn()}
-        onOpenLauncher={vi.fn()}
-        contextUsage={{ used: 8192, base: 4096, window: 32768 }}
-      />,
-    );
+    const { rerender } = render(box("sess-1"));
+    expect(screen.queryByRole("dialog", { name: "Context" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Context used/ }));
-    const rows = screen.getAllByRole("listitem");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveTextContent("Chat");
-    expect(rows[0]).toHaveTextContent("8.2k/33k · 25%");
+    expect(screen.getByRole("dialog", { name: "Context" })).toBeInTheDocument();
+    await waitFor(() => expect(load).toHaveBeenCalledWith("sess-1", { disk: false }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Context" })).not.toBeInTheDocument();
+    // Switching chats closes an open sheet rather than carrying it over.
+    fireEvent.click(screen.getByRole("button", { name: /Context used/ }));
+    rerender(box("sess-2"));
+    expect(screen.queryByRole("dialog", { name: "Context" })).not.toBeInTheDocument();
+    load.mockRestore();
   });
 
   it("warms the context meter toward warning as the window fills", () => {

@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-05 — The engine is named "Pooled" everywhere it is named (the owner: Qwen4 isn't Flash), its log names engines and models rather than ids, and the Model row tells the Qwen4 builds apart ("UD-Q4_K_XL + Q8 engram"). Prior: Tapping the composer's context meter lists every engine slot the chat engaged (chat, plan steps, research agents), each against its own cap ("Conversation-surface foot"). Prior: The engine reads "Flash" everywhere it is named (it serves Flash-Next or Qwen4, so the old "Flash-Next" label misnamed it). Prior: Pictures an agent fetched to check its own work (`step_images`) render inside the expanded tool step, not the bubble. Prior: Ops → Engine gains the Pooled engine's Model row and model sheet (Flash-Next or Qwen4, with each model's pool). Prior: the vitals detail lists every model call (creature thinks, code mode, background jobs, the assistant) above the box events, and the empty roster stops guessing at an image or a load. Prior: a persona's page gains a *Map* tab, its sketch map of the house. Prior: the Trained walks sheet folds the walks a master learned from under it. Prior: the GrowBot Body tab is redesigned as a remote plus rows (one walk row and sheet, Tap a move | Steer live in place of the second Drive, tricks on one sideways line, Follow me, Body test and Legs as sheets, the robot's key and Who wears in its sheet, developer tools folded away). Prior: the Jobs Runs list keeps spawn order (newest on top) instead of jumping on every update. Prior: the Ops vitals gain a CPU busy % tile, and the load average reads as threads, not a percent. Prior: leaving Jobs returns to the launcher, and its tile dots while a run is live. Prior: the Body tab drives trained walks; picking a launcher tile closes the launcher; the Math tile is now Jobs
+> **Status:** Living · **Last verified:** 2026-12-05 — Tapping the composer's context meter opens the Context sheet: Live slots (this chat vs whole KV pool, every slot, checkpoint saves/restores) and Disk cache (saved conversations and prefixes) ("Conversation-surface foot"). Prior: The engine is named "Pooled" everywhere it is named (the owner: Qwen4 isn't Flash), its log names engines and models rather than ids, and the Model row tells the Qwen4 builds apart ("UD-Q4_K_XL + Q8 engram"). Prior: Tapping the composer's context meter lists every engine slot the chat engaged (chat, plan steps, research agents), each against its own cap ("Conversation-surface foot"). Prior: The engine reads "Flash" everywhere it is named (it serves Flash-Next or Qwen4, so the old "Flash-Next" label misnamed it). Prior: Pictures an agent fetched to check its own work (`step_images`) render inside the expanded tool step, not the bubble. Prior: Ops → Engine gains the Pooled engine's Model row and model sheet (Flash-Next or Qwen4, with each model's pool). Prior: the vitals detail lists every model call (creature thinks, code mode, background jobs, the assistant) above the box events, and the empty roster stops guessing at an image or a load. Prior: a persona's page gains a *Map* tab, its sketch map of the house. Prior: the Trained walks sheet folds the walks a master learned from under it. Prior: the GrowBot Body tab is redesigned as a remote plus rows (one walk row and sheet, Tap a move | Steer live in place of the second Drive, tricks on one sideways line, Follow me, Body test and Legs as sheets, the robot's key and Who wears in its sheet, developer tools folded away). Prior: the Jobs Runs list keeps spawn order (newest on top) instead of jumping on every update. Prior: the Ops vitals gain a CPU busy % tile, and the load average reads as threads, not a percent. Prior: leaving Jobs returns to the launcher, and its tile dots while a run is live. Prior: the Body tab drives trained walks; picking a launcher tile closes the launcher; the Math tile is now Jobs
 
 Binding reference for all UI work. Derived from the owner-supplied JBrain v1
 reference screens (dark composer, knowledge hub, calendar, medical entry).
@@ -1628,13 +1628,19 @@ local append with an amber "pending sync" chip until the outbox clears.
   meter fills the foot's left, with the action icons hard right. When the open
   conversation has a **per-conversation model pick** (below), a small mode-tinted
   model chip sits beside the meter as a reminder the turn isn't on the default route.
-  **Tapping the meter lists every engine slot the chat engaged** (owner, 2026-12-05):
-  one row each for the chat's own slot, the scheduled slot its plan steps ran in, and
-  the research slot its sub-agents and deep-research children shared (the fullest
-  child), each a bar against that slot's own cap with *used/cap · %*, warming on its
-  own thresholds. Rows come from each `usage` event's `slot` and the chat's stored
-  `context_slots` (migration 0277), so they survive a reopen; a chat with no per-slot
-  record yet lists its headline fill as *Chat*. A second tap folds it away.
+  **Tapping the meter opens the Context sheet** (owner, 2026-12-05; binding mock
+  `docs/mocks/context-sheet/`): a bottom sheet with two tabs. **Live slots** names the
+  model, engine and reasoning level, then two tiles: *This chat* (cells the slots this
+  chat holds are using) and *Whole KV pool* (every slot's fill against the shared
+  pool), over a stacked pool bar. Below it lists **all** the engine's slots, this
+  chat's first and marked *this chat*, each with fill/cap, a busy dot while it works,
+  and a disk line when the slot last restored from or saved a checkpoint to the SSD
+  prompt cache. **Disk cache** shows the SSD cache's size against its budget, then
+  scrolling lists of saved conversations (title, agent, turns, tokens, size, date) and
+  prompt prefixes. It reads `GET /sessions/{id}/context` every 3 s; a cloud chat or an
+  unreachable engine falls back to the chat's recorded per-slot fills
+  (`context_slots`). Work run by the worker process shows as other work, not this
+  chat's.
 - **Per-conversation model pick** (long-press a conversation tab): long-pressing
   (or right-clicking) the **Research** or **Full Brain** tab opens a bottom sheet
   listing the on-box models **currently loaded**, plus an **Automatic** row that

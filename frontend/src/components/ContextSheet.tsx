@@ -1,0 +1,422 @@
+// The composer's Context sheet (DESIGN.md "Conversation-surface foot"), opened by tapping the
+// context meter. Live slots: the chat's model, two shares of the shared KV pool (what this chat
+// holds, what everything holds), and every slot with its live fill, which hold this chat, and
+// its last trip to or from the SSD. Disk cache: every prompt cache saved on the SSD, named by
+// the chat it belongs to. Binding mock: docs/mocks/context-sheet/ (owner-approved v4).
+
+import { type ReactNode, useEffect, useState } from "react";
+import type { ContextUsage } from "../agent/useFullBrain";
+import {
+  type ContextSlot,
+  type DiskConversation,
+  type DiskPrefix,
+  type SessionContextView,
+  api,
+} from "../api/client";
+import { Sheet } from "./Sheet";
+
+// How often the open sheet re-reads the pool: slots fill and empty while the owner watches.
+const REFRESH_MS = 3000;
+
+type Tab = "live" | "disk";
+
+interface Props {
+  sessionId: string;
+  /** The chat's own recorded per-slot fill: what the Live tab lists when the route has no
+   * shared pool to read (a cloud model), or before the first read lands. */
+  usage: ContextUsage;
+  onClose: () => void;
+  /** Injected in tests; the real read otherwise. */
+  load?: (sessionId: string, opts: { disk: boolean }) => Promise<SessionContextView>;
+}
+
+export function ContextSheet({ sessionId, usage, onClose, load = api.sessionContext }: Props) {
+  const [tab, setTab] = useState<Tab>("live");
+  const [view, setView] = useState<SessionContextView | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [diskRead, setDiskRead] = useState(false);
+
+  // Reads are chained, the next one scheduled only once the last settles, so a slow box
+  // never piles up requests or lets an older answer land over a newer one. The SSD walk and
+  // the chat-title lookup behind it run only while the Disk tab shows; the Live tab keeps
+  // the last disk answer it had.
+  useEffect(() => {
+    let stale = false;
+    let timer: number | undefined;
+    const disk = tab === "disk";
+    const read = () => {
+      load(sessionId, { disk })
+        .then((v) => {
+          if (stale) return;
+          setView((prev) => (disk ? v : { ...v, disk: prev?.disk ?? null }));
+          if (disk) setDiskRead(true);
+          setFailed(false);
+        })
+        .catch(() => {
+          if (!stale) setFailed(true);
+        })
+        .finally(() => {
+          if (!stale) timer = window.setTimeout(read, REFRESH_MS);
+        });
+    };
+    read();
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [sessionId, load, tab]);
+
+  return (
+    <Sheet title="Context" onClose={onClose}>
+      <div className="seg-row ctxs-tabs" role="tablist" aria-label="Context view">
+        {(["live", "disk"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            id={`ctxs-tab-${t}`}
+            aria-controls="ctxs-panel"
+            aria-selected={tab === t}
+            className={`seg${tab === t ? " seg-on" : ""}`}
+            onClick={() => setTab(t)}
+          >
+            <span>{t === "live" ? "Live slots" : "Disk cache"}</span>
+          </button>
+        ))}
+      </div>
+      <div id="ctxs-panel" role="tabpanel" aria-labelledby={`ctxs-tab-${tab}`}>
+        {tab === "live" ? (
+          <LiveTab view={view} usage={usage} />
+        ) : (
+          <DiskTab disk={view?.disk ?? null} loading={!diskRead && !failed} />
+        )}
+      </div>
+      {failed && view === null && <p className="ctxs-empty">The box didn't answer. Retrying…</p>}
+    </Sheet>
+  );
+}
+
+// ---- formatting -------------------------------------------------------------------------
+
+// Pool sizes and caps are powers of two, so k and M are binary here: a 2^21 pool reads "2M".
+export function fmtCells(n: number): string {
+  if (n <= 0) return "0";
+  if (n >= 1_048_576 * 0.95) return `${(n / 1_048_576).toFixed(1).replace(/\.0$/, "")}M`;
+  return `${Math.max(1, Math.round(n / 1024))}k`;
+}
+
+export function fmtGb(bytes: number): string {
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+}
+
+/** "Today 4:31 PM", "Yesterday 7:48 PM", "Wed 8:20 PM", or a date past a week. */
+export function fmtWhen(epochS: number, now: Date = new Date()): string {
+  const d = new Date(epochS * 1000);
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((startOf(now) - startOf(d)) / 86_400_000);
+  if (days <= 0) return `Today ${time}`;
+  if (days === 1) return `Yesterday ${time}`;
+  if (days < 7) return `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+const HOLDS: Record<string, string> = {
+  recent_conversation: "latest chat",
+  warm_prefix: "warm, ready",
+  older_conversation: "older chat",
+};
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function pct(n: number, d: number): number {
+  return d > 0 ? Math.round(Math.min(n / d, 1) * 100) : 0;
+}
+
+function level(p: number): string {
+  return p >= 90 ? " ctx-high" : p >= 70 ? " ctx-mid" : "";
+}
+
+// ---- Live slots -------------------------------------------------------------------------
+
+function LiveTab({ view, usage }: { view: SessionContextView | null; usage: ContextUsage }) {
+  const model = view?.model;
+  const pool = view?.pool;
+  return (
+    <>
+      {model && (
+        <p className="ctxs-model">
+          {[
+            model.label,
+            model.engine && `${model.engine} engine`,
+            model.reasoning_effort && `reasoning ${capitalize(model.reasoning_effort)}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
+      {pool ? <PoolView pool={pool} /> : <RecordedSlots usage={usage} />}
+    </>
+  );
+}
+
+function PoolView({ pool }: { pool: { n_ctx: number; slots: ContextSlot[] } }) {
+  const used = (s: ContextSlot) => s.used ?? 0;
+  const mine = pool.slots.filter((s) => s.mine);
+  const mineCells = mine.reduce((a, s) => a + used(s), 0);
+  const allCells = pool.slots.reduce((a, s) => a + used(s), 0);
+  const other = Math.max(allCells - mineCells, 0);
+  const free = Math.max(pool.n_ctx - allCells, 0);
+  // This chat's slots first, so what the owner opened the sheet for needs no scrolling.
+  const ordered = [...pool.slots].sort(
+    (a, b) => Number(b.mine) - Number(a.mine) || a.slot - b.slot,
+  );
+  const s = mine.length === 1 ? "" : "s";
+  return (
+    <>
+      <div className="ctxs-tiles">
+        <Tile
+          label="This chat"
+          value={`${pct(mineCells, pool.n_ctx)}%`}
+          sub={`${fmtCells(mineCells)} of the pool, in ${mine.length} slot${s}`}
+        />
+        <Tile
+          label="Whole KV pool"
+          value={`${pct(allCells, pool.n_ctx)}%`}
+          sub={`${fmtCells(allCells)} of ${fmtCells(pool.n_ctx)} in use`}
+        />
+      </div>
+      <div className="ctxs-poolbar" aria-hidden="true">
+        <span className="ctxs-seg-mine" style={{ width: `${(mineCells / pool.n_ctx) * 100}%` }} />
+        <span className="ctxs-seg-other" style={{ width: `${(other / pool.n_ctx) * 100}%` }} />
+      </div>
+      <div className="ctxs-legend">
+        <span>
+          <i className="ctxs-key ctxs-key-mine" /> This chat {fmtCells(mineCells)}
+        </span>
+        <span>
+          <i className="ctxs-key ctxs-key-other" /> Other work {fmtCells(other)}
+        </span>
+        <span>
+          <i className="ctxs-key" /> Free {fmtCells(free)}
+        </span>
+      </div>
+      <h3 className="ctxs-head">All {pool.slots.length} slots</h3>
+      <ScrollList label="All slots">
+        {ordered.map((slot) => (
+          <SlotRow key={slot.slot} slot={slot} />
+        ))}
+      </ScrollList>
+    </>
+  );
+}
+
+function SlotRow({ slot }: { slot: ContextSlot }) {
+  const empty = slot.used === 0;
+  const p = slot.used === null ? 0 : pct(slot.used, slot.cap);
+  const holds = slot.holds ? HOLDS[slot.holds] : undefined;
+  const figure =
+    slot.used === null
+      ? `— / ${fmtCells(slot.cap)}`
+      : empty
+        ? `empty / ${fmtCells(slot.cap)}`
+        : `${fmtCells(slot.used)} / ${fmtCells(slot.cap)} · ${p}%`;
+  return (
+    <li
+      className={`ctxs-row${slot.mine ? " ctxs-mine" : ""}${empty ? " ctxs-dim" : ""}${level(p)}`}
+    >
+      <div className="ctxs-line">
+        <span className="ctxs-slotid">{slot.slot}</span>
+        <span className="ctxs-name">{slot.label}</span>
+        {slot.busy && (
+          <span className="ctxs-busy" role="img" aria-label="working now">
+            ●
+          </span>
+        )}
+        <span className="ctxs-figure">{figure}</span>
+      </div>
+      {(slot.mine || holds) && (
+        <div className="ctxs-chips">
+          {slot.mine && <span className="ctxs-chip ctxs-chip-mine">this chat</span>}
+          {holds && <span className="ctxs-chip">{holds}</span>}
+        </div>
+      )}
+      <span className="ctxs-bar" aria-hidden="true">
+        <span className="ctxs-fill" style={{ width: `${p}%` }} />
+      </span>
+      {slot.disk && (
+        <div className={`ctxs-disk ctxs-disk-${slot.disk.kind}`}>
+          {slot.disk.kind === "restored" ? "⤓ Restored from disk" : "⤒ Checkpoint saved to disk"}
+          {slot.disk.tokens != null && ` · ${fmtCells(slot.disk.tokens)}`}
+          {slot.disk.at != null && ` · ${fmtWhen(slot.disk.at)}`}
+        </div>
+      )}
+    </li>
+  );
+}
+
+// The chat's own recorded fill per slot, for a route with no shared pool to read.
+const RECORDED_LABELS: Record<string, string> = {
+  interactive: "Chat",
+  interactive_alt: "Chat",
+  scheduled: "Plan steps",
+  research: "Research agents",
+  browse: "Browser",
+  workshop: "Workshop",
+  jcode: "jcode",
+};
+
+function RecordedSlots({ usage }: { usage: ContextUsage }) {
+  const entries = Object.entries(usage.slots ?? {}).filter(([, f]) => f.window > 0);
+  const rows = entries.length
+    ? entries
+    : usage.window > 0
+      ? [["interactive", { used: usage.used, window: usage.window }] as const]
+      : [];
+  return (
+    <>
+      <h3 className="ctxs-head">Slots this chat used</h3>
+      <ScrollList label="Slots this chat used">
+        {rows.map(([key, fill]) => {
+          const p = pct(fill.used, fill.window);
+          return (
+            <li key={key} className={`ctxs-row ctxs-mine${level(p)}`}>
+              <div className="ctxs-line">
+                <span className="ctxs-name">{RECORDED_LABELS[key] ?? key}</span>
+                <span className="ctxs-figure">
+                  {fmtCells(fill.used)} / {fmtCells(fill.window)} · {p}%
+                </span>
+              </div>
+              <span className="ctxs-bar" aria-hidden="true">
+                <span className="ctxs-fill" style={{ width: `${p}%` }} />
+              </span>
+            </li>
+          );
+        })}
+      </ScrollList>
+    </>
+  );
+}
+
+// ---- Disk cache -------------------------------------------------------------------------
+
+function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading: boolean }) {
+  if (!disk) {
+    return (
+      <p className="ctxs-empty">
+        {loading ? "Reading the SSD…" : "No prompt cache on this box's engine."}
+      </p>
+    );
+  }
+  const convBytes = disk.conversations.reduce((a, c) => a + c.bytes, 0);
+  const prefixBytes = disk.prefixes.reduce((a, p) => a + p.bytes, 0);
+  const budget = Math.max(disk.budget_bytes, disk.total_bytes, 1);
+  const count = disk.conversations.length + disk.prefixes.length;
+  return (
+    <>
+      <div className="ctxs-total">
+        <span className="ctxs-total-value">{fmtGb(disk.total_bytes)}</span>
+        <span className="ctxs-sub">
+          of the {fmtGb(disk.budget_bytes).replace(".0 ", " ")} SSD budget · {count} checkpoint
+          {count === 1 ? "" : "s"}
+        </span>
+      </div>
+      <div className="ctxs-poolbar" aria-hidden="true">
+        <span className="ctxs-seg-mine" style={{ width: `${(convBytes / budget) * 100}%` }} />
+        <span className="ctxs-seg-other" style={{ width: `${(prefixBytes / budget) * 100}%` }} />
+      </div>
+      <div className="ctxs-legend">
+        <span>
+          <i className="ctxs-key ctxs-key-mine" /> Conversations {fmtGb(convBytes)}
+        </span>
+        <span>
+          <i className="ctxs-key ctxs-key-other" /> Prefixes {fmtGb(prefixBytes)}
+        </span>
+      </div>
+      <h3 className="ctxs-head">Saved conversations · {disk.conversations.length}</h3>
+      <ScrollList label="Saved conversations">
+        {disk.conversations.map((c, i) => (
+          <ConversationRow key={`${c.title}-${i}`} c={c} />
+        ))}
+      </ScrollList>
+      <h3 className="ctxs-head">Prompt prefixes · {disk.prefixes.length}</h3>
+      <ScrollList label="Prompt prefixes" short>
+        {disk.prefixes.map((p, i) => (
+          <PrefixRow key={`${p.label}-${i}`} p={p} />
+        ))}
+      </ScrollList>
+    </>
+  );
+}
+
+function ConversationRow({ c }: { c: DiskConversation }) {
+  const meta = [
+    c.agent,
+    c.turns != null && `${c.turns} turn${c.turns === 1 ? "" : "s"}`,
+    c.tokens != null && `${fmtCells(c.tokens)} tokens`,
+    c.saved_at != null && `saved ${fmtWhen(c.saved_at)}`,
+  ].filter(Boolean);
+  return (
+    <li className={`ctxs-row${c.mine ? " ctxs-mine" : ""}`}>
+      <div className="ctxs-line">
+        <span className="ctxs-name ctxs-title">{c.title}</span>
+        <span className="ctxs-figure">{fmtGb(c.bytes)}</span>
+      </div>
+      <div className="ctxs-sub">{meta.join(" · ")}</div>
+      {c.mine && (
+        <div className="ctxs-chips">
+          <span className="ctxs-chip ctxs-chip-mine">this chat</span>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function PrefixRow({ p }: { p: DiskPrefix }) {
+  const meta = [
+    p.tokens != null && `${fmtCells(p.tokens)} tokens`,
+    `last used ${fmtWhen(p.last_used)}`,
+  ];
+  return (
+    <li className="ctxs-row">
+      <div className="ctxs-line">
+        <span className="ctxs-name">{p.label}</span>
+        <span className="ctxs-figure">{fmtGb(p.bytes)}</span>
+      </div>
+      <div className="ctxs-sub">{meta.filter(Boolean).join(" · ")}</div>
+    </li>
+  );
+}
+
+// ---- shared -----------------------------------------------------------------------------
+
+function Tile({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <div className="ctxs-tile">
+      <div className="ctxs-tile-label">{label}</div>
+      <div className="ctxs-tile-value">{value}</div>
+      <div className="ctxs-sub">{sub}</div>
+    </div>
+  );
+}
+
+// A list that scrolls inside itself once it passes about five rows, so the sheet holds one
+// height however much the box has saved. Its scroll shadow (CSS) shows only while there is
+// more to scroll to.
+function ScrollList({
+  label,
+  short,
+  children,
+}: {
+  label: string;
+  short?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <ul className={`ctxs-list${short ? " ctxs-list-short" : ""}`} aria-label={label}>
+      {children}
+    </ul>
+  );
+}

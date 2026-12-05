@@ -526,6 +526,10 @@ class KvPrefixStore:
         # or a restore/resolve that found one) — what identity_drift diffs against. Per
         # (served model, role): a research turn's prompt is not jerv's prompt drifting.
         self._last_identity: dict[tuple[str, SlotRole], dict[str, str]] = {}
+        # Which role a prefix file was saved or restored for, so the owner's disk listing can
+        # name a file by the slot it serves instead of by its digest. Unknown until this process
+        # has touched the file.
+        self._fingerprint_role: dict[str, SlotRole] = {}
         # Served models whose running build failed the patch proof (a save wrote no checkpoint
         # sidecar). Out of the disk layer until the api restarts — which every Update does.
         self._patch_absent: set[str] = set()
@@ -601,6 +605,9 @@ class KvPrefixStore:
         # (served model, role) for the pooled roles.
         self._last_outcome: dict[str, dict[str, object]] = {}
         self._last_role_outcome: dict[tuple[str, str], dict[str, object]] = {}
+        # Kept apart from `_last_role_outcome`, which the keeper's skip-busy ticks overwrite
+        # every few minutes: the Context sheet's checkpoint line would flicker away.
+        self._last_disk_outcome: dict[tuple[str, str], dict[str, object]] = {}
         # The last agent-turn calls and how much of each prompt the engine reused — the check
         # that a follow-up extends the last prompt (docs/reference/PROMPT_CACHE.md). Bounded ring.
         self._turn_reuse: deque[dict[str, object]] = deque(maxlen=TURN_REUSE_HISTORY)
@@ -737,6 +744,8 @@ class KvPrefixStore:
         self._last_outcome[served_model] = record
         if role is not None:
             self._last_role_outcome[(served_model, str(role))] = record
+            if _disk_kind(outcome) is not None:
+                self._last_disk_outcome[(served_model, str(role))] = record
         extra = {} if role is None else {"role": str(role)}
         if warn:
             log.warning(f"kv_prefix.{outcome}", model=served_model, **extra, **fields)
@@ -909,6 +918,64 @@ class KvPrefixStore:
                 out[role] = "unknown"
         return out
 
+    def pair_holders(self, served_model: str) -> dict[SlotRole, str]:
+        """The chat (its `chat_key`, the session id) each chat pair slot last ran, as far as
+        this process knows. Empty without a pair."""
+        pair = self._pair_of(served_model)
+        if pair is None:
+            return {}
+        return {r: k for r in pair if (k := self._slot_holder.get((served_model, r))) is not None}
+
+    def last_disk_events(self, served_model: str) -> dict[SlotRole, dict[str, object]]:
+        """Each role's most recent trip to or from disk on `served_model`: "restored" (the
+        slot was loaded from a file) or "saved" (a file was written from it), with when and
+        how many tokens. Skips and misses since then don't hide it."""
+        out: dict[SlotRole, dict[str, object]] = {}
+        for (served, role_name), record in self._last_disk_outcome.items():
+            if served != served_model:
+                continue
+            kind = _disk_kind(str(record.get("outcome", "")))
+            if kind is None:
+                continue
+            tokens = record.get("tokens")
+            out[SlotRole(role_name)] = {
+                "kind": kind,
+                "at": record.get("at"),
+                "tokens": tokens if isinstance(tokens, int) else None,
+            }
+        return out
+
+    async def disk_listing(self) -> dict[str, object]:
+        """Every file in the store, for the owner's Disk cache view: the budget and total, and
+        per file its kind, size, when it was last written or used, its token count, and what it
+        belongs to — a conversation file's hashed key (the owner's read matches it against
+        their own session ids) or the role a prefix file serves."""
+        total, _count, rows = await asyncio.to_thread(self._walk_store, True)
+        files: list[dict[str, object]] = []
+        for row in rows:
+            path = str(row["path"])
+            entry: dict[str, object] = {
+                "model": row["model"],
+                "kind": row["kind"],
+                "bytes": row["bytes"],
+                "mtime": row["mtime"],
+            }
+            if row["kind"] == "conversation":
+                meta = await asyncio.to_thread(_read_meta, path)
+                entry["key"] = None if meta is None else meta.key
+                entry["tokens"] = None if meta is None else meta.n_tokens
+                entry["saved_at"] = None if meta is None else meta.saved_at
+            else:
+                fingerprint = str(row["fingerprint"])
+                role = self._fingerprint_role.get(fingerprint)
+                entry["role"] = None if role is None else role.value
+                tokens = self._prime_tokens.get(fingerprint)
+                if tokens is None:
+                    tokens = await asyncio.to_thread(_file_token_bound, path)
+                entry["tokens"] = tokens
+            files.append(entry)
+        return {"total_bytes": total, "budget_bytes": self._max_store_bytes, "files": files}
+
     def _pair_rows(self) -> list[dict[str, object]]:
         """Each chat pair slot of every model this process has pair state for."""
         served_models = (
@@ -964,7 +1031,7 @@ class KvPrefixStore:
             return None
         return (st.st_size, st.st_mtime)
 
-    def _walk_store(self) -> tuple[int, int, list[dict[str, object]]]:
+    def _walk_store(self, with_paths: bool = False) -> tuple[int, int, list[dict[str, object]]]:
         """Runs in a thread — (total bytes, file count, per-file rows) for the whole tree.
 
         Shares its accounting rules with `_prune_to_budget`: a sidecar is billed to its slot
@@ -1001,6 +1068,7 @@ class KvPrefixStore:
                             "bytes": size,
                             "mtime": stat.st_mtime,
                             "sidecar": sidecar,
+                            **({"path": path} if with_paths else {}),
                         }
                     )
         rows.sort(key=lambda r: r["mtime"], reverse=True)  # type: ignore[arg-type,return-value]
@@ -1536,6 +1604,8 @@ class KvPrefixStore:
             self._warm[(served_model, role)] = fingerprint
         self._prime_tokens[fingerprint] = prime_tokens
         self._last_identity[self._identity_key(served_model, role)] = identity
+        if role is not None:
+            self._fingerprint_role[fingerprint] = role
         path = os.path.join(save_dir, f"{fingerprint}{_SLOT_FILE_SUFFIX}")
         if await asyncio.to_thread(os.path.exists, path):
             # This exact prefix is already on disk — skip the 2 GiB write, but the prime
@@ -1934,6 +2004,8 @@ class KvPrefixStore:
             # A chat's switch restore may be another persona's identity; the drift record is
             # jerv's, kept by the keeper's own (background) restores and primes.
             self._last_identity[identity_key] = identity
+        if role is not None:
+            self._fingerprint_role[fingerprint] = role
         if pool is not None and role is not None:
             return await self._restore_into_role_slot(
                 served_model, pool, role, fingerprint, path, line, chat_key, background, for_turn
@@ -2865,6 +2937,20 @@ _process_store: KvPrefixStore | None = None
 def set_process_store(store: KvPrefixStore | None) -> None:
     global _process_store
     _process_store = store
+
+
+def _disk_kind(outcome: str) -> str | None:
+    """Whether an outcome moved a slot to or from disk, and which way."""
+    if "restored" in outcome or outcome == "rewarmed":
+        return "restored"
+    if outcome.endswith("saved"):
+        return "saved"
+    return None
+
+
+def process_store() -> KvPrefixStore | None:
+    """This process's registered store (the api's), or None."""
+    return _process_store
 
 
 def chat_pair_holdings(served_model: str) -> dict[SlotRole, str]:

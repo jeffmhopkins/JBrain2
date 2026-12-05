@@ -1122,53 +1122,265 @@ button.chip-ask {
   color: var(--amber);
 }
 
-/* The meter, tapped open: one row per engine slot the chat engaged, each its own bar
-   against that slot's cap — label left, bar between, "used/cap · %" right. Sits above
-   the foot so the meter you tapped stays put under it. */
-.ctx-slots {
-  list-style: none;
-  margin: 0 0 calc(6px * var(--font-scale));
-  padding: calc(8px * var(--font-scale)) calc(10px * var(--font-scale));
-  display: grid;
-  gap: calc(6px * var(--font-scale));
-  border-radius: var(--r-input);
-  background: var(--surface-2);
-  font-size: var(--fs-micro);
+/* The Context sheet (tap the meter): Live slots / Disk cache tabs over the shared Sheet.
+   Binding mock: docs/mocks/context-sheet/. */
+.ctxs-tabs {
+  margin-bottom: 12px;
+}
+
+.ctxs-model,
+.ctxs-sub {
   color: var(--text-3);
+  font-size: var(--fs-head);
+}
+
+.ctxs-model {
+  margin: 0 0 10px;
+}
+
+.ctxs-empty {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+.ctxs-tiles {
+  display: flex;
+  gap: 8px;
+}
+
+.ctxs-tile {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 10px 12px;
+}
+
+.ctxs-tile-label {
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+
+.ctxs-tile-value,
+.ctxs-total-value {
+  font-size: var(--fs-hero);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
-.ctx-slot {
+.ctxs-total {
   display: flex;
-  align-items: center;
-  gap: calc(8px * var(--font-scale));
-  --ctx-hue: var(--steel);
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.ctx-slot .ctx-bar {
-  background: var(--surface);
+/* The pool (or SSD budget) as one bar: this chat's share in the accent, the rest of the box's
+   work in a neutral, free space as the bare track. */
+.ctxs-poolbar {
+  display: flex;
+  height: 10px;
+  margin: 12px 0 6px;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: var(--surface-2);
 }
 
-/* A fixed-width, right-aligned figure column so every row's bar starts and ends at the
-   same x: "468k/512k · 91%" and "184k/1M · 18%" differ in length, and a hugging column
-   left the bars ragged. */
-.ctx-slot .ctx-text {
-  width: 16ch;
-  text-align: right;
+.ctxs-seg-mine {
+  background: var(--accent);
 }
 
-.ctx-slot-label {
-  flex: none;
-  width: calc(110px * var(--font-scale));
+.ctxs-seg-other {
+  background: var(--text-3);
+}
+
+.ctxs-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--text-3);
+  font-size: var(--fs-head);
+  white-space: nowrap;
+}
+
+.ctxs-key {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--text-3);
+  vertical-align: baseline;
+}
+
+.ctxs-key-mine {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.ctxs-key-other {
+  background: var(--text-3);
+}
+
+.ctxs-head {
+  margin: 16px 0 8px;
   color: var(--text-2);
+  font-size: var(--fs-secondary);
+  font-weight: 400;
 }
 
-.ctx-slot.ctx-mid {
+/* About five rows tall, then it scrolls inside itself. The two-layer background is a scroll
+   shadow: the surface-coloured covers ride the content (local) and hide the shadows (scroll)
+   at either end, so a shadow shows only where there is more to scroll to. */
+.ctxs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 360px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background:
+    linear-gradient(var(--surface), var(--surface)) top / 100% 24px no-repeat local,
+    linear-gradient(var(--surface), var(--surface)) bottom / 100% 24px no-repeat local,
+    linear-gradient(color-mix(in srgb, var(--text) 14%, transparent), transparent) top / 100% 12px
+    no-repeat scroll,
+    linear-gradient(transparent, color-mix(in srgb, var(--text) 14%, transparent)) bottom / 100%
+    12px no-repeat scroll;
+}
+
+.ctxs-list-short {
+  max-height: 260px;
+}
+
+.ctxs-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  --ctx-hue: var(--text-3);
+}
+
+.ctxs-row + .ctxs-row {
+  border-top: 1px solid var(--border);
+}
+
+.ctxs-mine {
+  background: var(--surface-2);
+  --ctx-hue: var(--accent);
+}
+
+.ctxs-dim {
+  opacity: 0.55;
+}
+
+.ctxs-row.ctx-mid {
   --ctx-hue: var(--amber);
 }
 
-.ctx-slot.ctx-high {
+.ctxs-row.ctx-high {
   --ctx-hue: var(--danger);
+}
+
+.ctxs-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-note);
+}
+
+.ctxs-slotid {
+  width: 16px;
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+
+.ctxs-name {
+  white-space: nowrap;
+}
+
+.ctxs-mine .ctxs-name {
+  font-weight: 500;
+}
+
+.ctxs-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ctxs-busy {
+  color: var(--ok);
+  font-size: var(--fs-micro);
+}
+
+.ctxs-figure {
+  margin-left: auto;
+  flex: none;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: var(--fs-head);
+  font-variant-numeric: tabular-nums;
+}
+
+.ctxs-row.ctx-mid .ctxs-figure,
+.ctxs-row.ctx-high .ctxs-figure {
+  color: var(--amber);
+}
+
+.ctxs-chips {
+  display: flex;
+  gap: 6px;
+  padding-left: 22px;
+}
+
+.ctxs-chips:first-child,
+.ctxs-line + .ctxs-sub + .ctxs-chips {
+  padding-left: 0;
+}
+
+.ctxs-chip {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+}
+
+.ctxs-chip-mine {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ctxs-bar {
+  position: relative;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.ctxs-row:not(.ctxs-mine) .ctxs-bar {
+  background: var(--surface-2);
+}
+
+.ctxs-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--r-pill);
+  background: var(--ctx-hue);
+  transition: width 200ms ease-out;
+}
+
+.ctxs-disk {
+  padding-left: 22px;
+  color: var(--text-2);
+  font-size: var(--fs-head);
+}
+
+.ctxs-disk-restored {
+  color: var(--ok);
 }
 
 /* ===== Toast ===== */

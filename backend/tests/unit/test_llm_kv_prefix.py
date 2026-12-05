@@ -19,7 +19,7 @@ import pytest
 
 import jbrain.llm.kv_prefix as _kv_prefix_mod
 from jbrain import box_events
-from jbrain.llm import kv_prefix, llama_swap_config, local_catalog
+from jbrain.llm import kv_conversation, kv_prefix, llama_swap_config, local_catalog
 from jbrain.llm.kv_prefix import MIN_PREFIX_TOKENS, KvPrefixStore
 from jbrain.llm.local_gateway import LocalGatewayError
 from jbrain.llm.slot_roles import SlotRole
@@ -1182,3 +1182,48 @@ async def test_a_slot_that_frees_into_a_conversation_is_left_alone(
 
     assert await store.restore_if_lost(SERVED, "persona", TOOLS) is False
     assert gw.restored == [], "a freed slot holding a conversation is not a landing site"
+
+
+# ---- the owner's Context sheet ------------------------------------------------------------
+
+
+async def test_last_disk_events_keeps_each_roles_latest_save_or_restore(root: Path) -> None:
+    # The sheet tags a slot with its last trip to or from disk; a skip or a miss is no trip.
+    store, _gw = _store(root)
+    await store._note("saved", SERVED, role=SlotRole.SCHEDULED, tokens=411_000)
+    await store._note("conversation_restored", SERVED, role=SlotRole.INTERACTIVE, tokens=152_000)
+    await store._note("restore_skipped_busy", SERVED, role=SlotRole.RESEARCH)
+    await store._note("saved", "another-model", role=SlotRole.RESEARCH, tokens=1)
+    # The keeper skipping a busy slot afterwards must not erase the save it already made.
+    await store._note("restore_skipped_busy", SERVED, role=SlotRole.SCHEDULED)
+    got = store.last_disk_events(SERVED)
+    assert set(got) == {SlotRole.SCHEDULED, SlotRole.INTERACTIVE}
+    assert got[SlotRole.SCHEDULED]["kind"] == "saved"
+    assert got[SlotRole.SCHEDULED]["tokens"] == 411_000
+    assert got[SlotRole.INTERACTIVE]["kind"] == "restored"
+    assert isinstance(got[SlotRole.INTERACTIVE]["at"], float)
+
+
+async def test_disk_listing_names_each_file_by_its_chat_key_or_its_role(root: Path) -> None:
+    store, _gw = _store(root)
+    prefix = _plant_file(root, store, "persona")
+    store._fingerprint_role[prefix.name.removesuffix(".kvslot")] = SlotRole.SCHEDULED
+    store._prime_tokens[prefix.name.removesuffix(".kvslot")] = 31_000
+    conv = _id_dir(root) / kv_conversation.file_name("base", "sess-1")
+    conv.write_bytes(b"\0" * 128)
+    meta = kv_conversation.ConversationMeta(
+        base="base", key=kv_conversation.key_hash("sess-1"), n_tokens=152_000, saved_at=1000.0
+    )
+    with open(str(conv) + kv_conversation.META_EXT, "w", encoding="utf-8") as fh:  # noqa: ASYNC230
+        fh.write(meta.to_json())
+
+    listing = await store.disk_listing()
+    files = {f["kind"]: f for f in listing["files"]}  # type: ignore[union-attr]
+    assert files["prefix"]["role"] == "scheduled"
+    assert files["prefix"]["tokens"] == 31_000
+    assert files["conversation"]["key"] == kv_conversation.key_hash("sess-1")
+    assert files["conversation"]["tokens"] == 152_000
+    assert files["conversation"]["saved_at"] == 1000.0
+    assert "path" not in files["conversation"], "the listing never carries a filesystem path"
+    assert listing["budget_bytes"] == kv_prefix.MAX_STORE_BYTES
+    assert listing["total_bytes"] == 64 + 128 + len(meta.to_json())
