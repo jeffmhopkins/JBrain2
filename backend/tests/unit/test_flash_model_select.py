@@ -44,19 +44,19 @@ def test_qwen4_is_a_q4_vision_model_on_the_flash_engine_with_flash_nexts_slots()
     assert q4.quant == "UD-Q4_K_XL" and q4.gguf_include == "*UD-Q4_K_XL*.gguf"
     assert q4.supports_vision and q4.mmproj_include == "mmproj-F16.gguf"
     assert len(q4.hf_revision) == 40  # pinned, so a re-quant upstream cannot change the weights
-    # The owner's constraint: the same slots, only the model differs — except the agent turns
-    # (jerv's pair, a chat's plan steps in the scheduled slot, research, code mode), which go
-    # to the trained 1M over a 2M pool ("we have the RAM", 2026-12-05; 3M aborts on Vulkan).
+    # The owner's constraint: the same slots, only the model differs — except the agent turns:
+    # jerv's pair, a chat's plan steps (scheduled) and code mode at the trained 1M, research at
+    # 512k, over a 2M pool ("we have the RAM", 2026-12-05; 3M aborts on Vulkan).
     assert q4.kv_pool is not None and fn.kv_pool is not None
-    agents = {
-        SlotRole.INTERACTIVE,
-        SlotRole.INTERACTIVE_ALT,
-        SlotRole.SCHEDULED,
-        SlotRole.RESEARCH,
-        SlotRole.JCODE,
+    caps = {
+        SlotRole.INTERACTIVE: 1_048_576,
+        SlotRole.INTERACTIVE_ALT: 1_048_576,
+        SlotRole.SCHEDULED: 1_048_576,
+        SlotRole.JCODE: 1_048_576,
+        SlotRole.RESEARCH: 524_288,
     }
     for mine, theirs in zip(q4.kv_pool.reservations, fn.kv_pool.reservations, strict=True):
-        want = 1_048_576 if theirs.role in agents else theirs.cap_tokens
+        want = caps.get(theirs.role, theirs.cap_tokens)
         assert dataclasses.replace(theirs, cap_tokens=want) == mine
     assert q4.kv_pool.n_ctx == slot_roles.QWEN4_POOL.n_ctx == 2_097_152
     # Every pool size holds a 1M chat; a smaller one would fail KvPool's own check at load.
