@@ -1019,7 +1019,7 @@ fi
 # standard image is left as it is, last vetted, ready for a switch back.
 if [ -n "$LOCAL_LLM_RUNNING" ] && [ "$ENGINE" = flash-next ] \
     && { [ -n "$AUTO_UPDATE_ON" ] || [ -n "$PATCH_ON" ]; }; then
-  echo "[update] Flash-Next is the selected engine — not rebuilding or smoke-testing the standard gateway this update"
+  echo "[update] Flash is the selected engine — not rebuilding or smoke-testing the standard gateway this update"
 fi
 
 if [ -n "$LOCAL_LLM_RUNNING" ] && [ "$ENGINE" = standard ] \

@@ -1517,7 +1517,7 @@ def test_effective_since_and_the_fallback_reason(owner_box: tuple[TestClient, An
     store.values["llm_local_engine"] = "flash-next"
     asyncio.run(
         store.set_llm_local_engine_effective(
-            None, "standard", reason="the Flash-Next engine did not start on the last update"
+            None, "standard", reason="the Flash engine did not start on the last update"
         )
     )
     body = client.get("/api/settings/llm/engine").json()
