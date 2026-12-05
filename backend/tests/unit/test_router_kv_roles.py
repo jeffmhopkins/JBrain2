@@ -153,6 +153,8 @@ async def test_a_model_without_a_pool_never_reaches_the_conversation_layer() -> 
             "reasoning_effort": None,
             "role": SlotRole.INTERACTIVE,
             "chat_key": None,
+            # The router restores for the request about to run.
+            "for_turn": True,
         },
     )
 

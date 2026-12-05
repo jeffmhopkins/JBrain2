@@ -32,6 +32,8 @@ from jbrain.llm.residency import ResidencyCoordinator, ResidencyError, Residency
 from tests.unit.fakes import FakeLocalGateway
 from tests.unit.test_llm_settings_api import _authed_client, _cloud_settings
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 FLASH_ID = "qwen3.8-flash-next"
 # A catalog model the prompt cache saves for, so its fingerprint is not gated off.
 SAVER = "qwen3-vl-30b-a3b"

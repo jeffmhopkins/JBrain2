@@ -20,6 +20,8 @@ from jbrain import model_calls
 from jbrain.llm import FakeLlmClient, LlmRouter
 from jbrain.llm.types import UserMessage
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 Writes = list[tuple[str, dict[str, Any]]]
 
 

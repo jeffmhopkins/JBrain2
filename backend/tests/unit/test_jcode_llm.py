@@ -23,6 +23,8 @@ from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.openai_slot_fit import DEFAULT_OUTPUT_TOKENS
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, JCODE_ROLE
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 _AUTH = {"Authorization": "Bearer sk-test"}
 
 
@@ -108,10 +110,10 @@ def test_empty_configured_token_fails_closed() -> None:
 
 
 def test_models_lists_installed_tool_capable() -> None:
-    client = TestClient(_app(models=("gpt-oss-120b", "qwen3-coder-next")))
+    client = TestClient(_app(models=("qwen3.5-4b", "qwen3.5-0.8b")))
     data = client.get(_MODELS, headers=_AUTH).json()
     # JSON `id` is the real served name (the API model id).
-    assert {m["id"] for m in data["data"]} == {"gpt-oss-120b", "qwen3-coder-next"}
+    assert {m["id"] for m in data["data"]} == {"qwen3.5-4b", "qwen3.5-0.8b"}
     # The shell-friendly form: alias|served|label|window per line, one config.toml block each.
     lines = client.get(f"{_MODELS}?format=lines", headers=_AUTH).text.strip().splitlines()
     by_served = {}
@@ -120,7 +122,7 @@ def test_models_lists_installed_tool_capable() -> None:
         assert alias and served and label and window.isdigit()
         by_served[served] = alias
     # Short `/model` handles map onto the real served names.
-    assert by_served == {"gpt-oss-120b": "oss", "qwen3-coder-next": "qwen"}
+    assert by_served == {"qwen3.5-4b": "qwen-4b", "qwen3.5-0.8b": "qwen-tiny"}
 
 
 def test_models_empty_when_hosting_off() -> None:
@@ -653,7 +655,8 @@ def test_under_flash_next_the_config_keeps_a_block_for_each_standard_coder() -> 
     lines = TestClient(_coder_app({})).get(f"{_MODELS}?format=lines", headers=_AUTH).text
     rows = [ln.split("|") for ln in lines.strip().splitlines()]
     assert [r[1] for r in rows] == [_FLASH, "gpt-oss-120b", "qwen3-coder-next"]
-    assert [r[0] for r in rows[1:]] == ["oss", "qwen"]
+    # Names with no short handle keep their served name as the handle.
+    assert [r[0] for r in rows[1:]] == ["gpt-oss-120b", "qwen3-coder-next"]
     flash_label = rows[0][2]
     assert all(r[2] == flash_label and r[3] == str(_JCODE_CAP) for r in rows)
     # The JSON list is still the engine's own models only.

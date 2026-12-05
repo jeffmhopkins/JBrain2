@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import httpx
+import pytest
 
 from jbrain.llm import (
     AssistantMessage,
@@ -21,6 +22,8 @@ from jbrain.llm import (
     ToolResultMessage,
     UserMessage,
 )
+
+pytestmark = pytest.mark.usefixtures("legacy_models")
 
 SEARCH = LlmTool(name="search", description="find", input_schema={"type": "object"})
 

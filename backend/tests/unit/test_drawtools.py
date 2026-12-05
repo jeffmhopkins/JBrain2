@@ -101,7 +101,7 @@ class _Images:
 
 class _Router:
     def __init__(
-        self, text: str = "the box is around the heater", model: str = "qwen3.8-27b"
+        self, text: str = "the box is around the heater", model: str = "qwen3.8-flash-next"
     ) -> None:
         self.text = text
         self.model = model

@@ -22,6 +22,8 @@ import pytest
 from jbrain.llm import gpu_guard, local_catalog, local_gateway, local_weights
 from jbrain.llm.local_gateway import STATE_READY, LocalGatewayClient
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 _SRC = pathlib.Path(__file__).resolve().parents[2] / "src" / "jbrain"
 
 

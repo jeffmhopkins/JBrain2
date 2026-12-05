@@ -10,7 +10,11 @@ re-recorded, never a side effect of the second engine.
 from dataclasses import asdict
 from pathlib import Path
 
+import pytest
+
 from jbrain.llm import engine, llama_swap_config, local_catalog
+
+pytestmark = pytest.mark.usefixtures("legacy_models")
 
 _GOLDEN = Path(__file__).parent / "fixtures" / "llama_swap_standard.golden.yaml"
 

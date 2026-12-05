@@ -248,6 +248,7 @@ from jbrain.llm.residency import (
     pg_box_lock,
     pg_box_try_lock,
 )
+from jbrain.llm.slot_probe import AutoGateProbe
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.warm_keeper import WarmKeeper
 from jbrain.locations import SqlLocationRepo
@@ -1887,6 +1888,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # Restore-before-prime and save-after-prime: the same store the router uses
             # inline, so a boot re-prime is ~1 s off a saved slot instead of a ~60 s prefill.
             kv_prefix=app.state.kv_prefix,
+            # Each image update resets the restore gate; the keeper re-runs its probe.
+            gate_probe=(
+                None
+                if app.state.kv_prefix is None
+                else AutoGateProbe(
+                    gateway=app.state.local_gateway,
+                    store=app.state.kv_prefix,
+                    models_dir=settings.local_models_dir,
+                )
+            ),
         )
         warm_keeper_task = asyncio.create_task(app.state.warm_keeper.run())
         # Stopping a service is a synchronous `docker stop` on the supervisor — up to

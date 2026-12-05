@@ -26,6 +26,8 @@ from tests.integration.test_rls import database_url  # noqa: F401
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
+    # The load path sizes a charge from the catalog; these were measured on the retired VL.
+    pytest.mark.usefixtures("legacy_models"),
 ]
 
 MODEL = "qwen3-vl-30b-a3b"

@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 from jbrain import model_calls, public_base
 from jbrain.api.deps import AuthRepoDep, OwnerDep, SettingsDep
 from jbrain.auth import service
-from jbrain.config import Settings
+from jbrain.config import JCODE_DEFAULT_MODEL, Settings
 from jbrain.llm import local_catalog
 from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.llm.openai_slot_fit import (
@@ -153,6 +153,12 @@ async def revoke_external(sid: str, _owner: OwnerDep, repo: AuthRepoDep) -> None
 # --- The public, token-gated proxy (NO owner gate — the bearer is the credential) ---
 
 
+def _coder(settings: object) -> str:
+    """The configured coder's catalog id; a box `.env` still naming a retired model gets the
+    shipped default, not a 503 on every call for a model that can never load."""
+    return local_catalog.live_pick(getattr(settings, "jcode_model", "")) or JCODE_DEFAULT_MODEL
+
+
 def _served_model(model_id: str) -> str:
     """The gateway's served-model name for a catalog id (they match for the coder, but
     resolve via the catalog to be correct)."""
@@ -220,7 +226,7 @@ async def _proxy(request: Request, sid: str, upstream_path: str, *, meter: bool)
         raise HTTPException(status_code=401, detail="invalid or disabled external session")
 
     # 2. The coder must be resident — never trigger an on-demand load for a remote caller.
-    served = _served_model(getattr(settings, "jcode_model", ""))
+    served = _served_model(_coder(settings))
     gateway = getattr(request.app.state, "local_gateway", None)
     gateway_url = getattr(settings, "local_llm_url", "") or ""
     if gateway is None or not gateway_url:
@@ -311,7 +317,7 @@ async def proxy_models(sid: str, request: Request) -> dict[str, object]:
     principal = await service.authenticate_external_llm(repo, _bearer(request))
     if principal is None or principal.id != sid:
         raise HTTPException(status_code=401, detail="invalid or disabled external session")
-    served = _served_model(getattr(settings, "jcode_model", ""))
+    served = _served_model(_coder(settings))
     return {
         "object": "list",
         "data": [{"id": served, "object": "model", "created": 0, "owned_by": "jbrain"}],

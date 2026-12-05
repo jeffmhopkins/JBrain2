@@ -43,7 +43,7 @@ class Settings(BaseSettings):
 
     # The served model name the gateway resolves (llama-swap id). Local-only. Pins the
     # terminal's ``grok`` CLI to the on-box coder.
-    model: str = "qwen3-coder-next"
+    model: str = "qwen3.5-4b"
 
     # Outbound hosts the sandbox may reach for git/package work (no LLM egress —
     # the model is on-box). The declared intent; full enforcement is the opt-in

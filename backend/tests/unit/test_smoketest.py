@@ -11,6 +11,8 @@ import pytest
 from jbrain.llm import local_catalog, smoketest
 from jbrain.llm.local_gateway import LocalGatewayError
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 
 def _meminfo(tmp_path, available_gb: float | None, name: str = "meminfo"):
     """A /proc/meminfo stand-in, in FREE-memory terms. `None` omits MemFree, which is how a

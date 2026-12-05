@@ -19,6 +19,8 @@ from jbrain.llm.local_gateway import (
     _parse_running,
 )
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 
 async def _resolved(value: set[str]) -> set[str]:
     """`running()` as a coroutine, for the tests that stub residency."""
@@ -1253,3 +1255,35 @@ async def test_a_failing_after_warm_never_fails_the_load() -> None:
         raise RuntimeError("disk full")
 
     await _client(handle).load("qwen3-vl-30b-a3b", after_warm=_save)  # must not raise
+
+
+async def test_probe_completion_posts_the_raw_body_to_a_resident_model() -> None:
+    seen: list[tuple[str, bytes]] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/running":
+            return httpx.Response(200, json={"running": [{"model": "m", "state": "ready"}]})
+        seen.append((req.url.path, req.content))
+        return httpx.Response(200, json={"timings": {"prompt_n": 3}})
+
+    got = await _client(handle).probe_completion("m", {"id_slot": 7, "n_probs": 10}, 900.0)
+    assert got == {"timings": {"prompt_n": 3}}
+    assert seen[0][0] == "/upstream/m/completion"
+    assert b'"id_slot":7' in seen[0][1].replace(b" ", b"")
+
+
+async def test_probe_completion_refuses_a_cold_model() -> None:
+    def handle(req: httpx.Request) -> httpx.Response:
+        assert req.url.path == "/running"
+        return httpx.Response(200, json={"running": []})
+
+    with pytest.raises(LocalGatewayError):
+        await _client(handle).probe_completion("m", {"id_slot": 7}, 900.0)
+
+
+async def test_probe_completion_refuses_an_unpinned_body() -> None:
+    def handle(req: httpx.Request) -> httpx.Response:
+        raise AssertionError("nothing may be sent")
+
+    with pytest.raises(LocalGatewayError, match="id_slot"):
+        await _client(handle).probe_completion("m", {"prompt": "x"}, 900.0)

@@ -24,6 +24,9 @@ from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, GROWBOT_ROLE
 from jbrain.storage import FsInternalSecrets
+from tests.unit.legacy_models import LEGACY
+
+pytestmark = pytest.mark.usefixtures("legacy_models")
 
 _MODELS = "/internal/growbot/llm/v1/models"
 _COMPLETIONS = "/internal/growbot/llm/v1/chat/completions"
@@ -31,8 +34,7 @@ _VL = "qwen3-vl-30b-a3b"
 _FLASH = "qwen3.8-flash-next"
 _IMAGE = {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}
 # What the adapter sends Qwen3.8's template for our "high": its own scale differs.
-_QWEN38 = local_catalog.get("qwen3.8-27b")
-assert _QWEN38 is not None
+_QWEN38 = next(m for m in LEGACY if m.id == "qwen3.8-27b")
 _QWEN38_HIGH = _QWEN38.thinking_effort_map["high"]
 
 

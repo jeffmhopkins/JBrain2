@@ -272,8 +272,6 @@ CHUNK_RE = re.compile(rb"[0-9A-Fa-f]{1,8}")
 # A vision-capable lineup makes visual memory work (plan §2 "Models"); the first installed one
 # of these wins, then any vision model, then anything installed.
 PREFERRED_MODELS = (
-    "qwen3-vl-30b",
-    "qwen3.8-27b",
     "qwen3.8-flash-next",
     "qwen4-35b-a3b",
     "qwen4-35b-a3b-q8e",
@@ -389,7 +387,7 @@ class Config:
     stt_url: str
     token_file: Path
     session_file: Path | None = None
-    default_model: str = "qwen3-vl-30b"
+    default_model: str = "qwen4-35b-a3b-q8e"
     # The one peer whose X-Real-IP is believed (Caddy sets it from the client it saw).
     trusted_proxy: str = "proxy"
     # The tunnel connector: when Caddy saw it, Cloudflare's Cf-Connecting-IP names the client.
@@ -413,7 +411,7 @@ class Config:
             session_file=Path(
                 env("GROWBOT_SESSION_FILE", "/run/jbrain-growbot/growbot-session.token")
             ),
-            default_model=env("GROWBOT_DEFAULT_MODEL", "qwen3-vl-30b"),
+            default_model=env("GROWBOT_DEFAULT_MODEL", "qwen4-35b-a3b-q8e"),
             trusted_proxy=env("GROWBOT_TRUSTED_PROXY", "proxy"),
             trusted_tunnel=env("GROWBOT_TRUSTED_TUNNEL", "cloudflared"),
             pwa_host=env("GROWBOT_PWA_HOST", ""),

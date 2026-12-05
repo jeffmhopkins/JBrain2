@@ -12,6 +12,8 @@ import pytest
 from jbrain import cli
 from tests.unit.fakes import FakeSettingsStore
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 
 def _overrides(store: FakeSettingsStore) -> dict[str, dict[str, str]]:
     """The stored llm_task_overrides, typed for indexing (values is dict[str, object])."""
