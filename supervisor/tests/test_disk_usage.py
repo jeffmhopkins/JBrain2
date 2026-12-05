@@ -773,6 +773,7 @@ def test_default_host_roots_are_the_fixed_allowlist() -> None:
         "/home": 3,
         "/root": 2,
         "/var": 2,
+        "/var/lib/containerd": 3,
         "/tmp": 1,
         "/opt": 1,
         "/srv": 1,
