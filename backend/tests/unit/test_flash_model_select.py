@@ -423,6 +423,8 @@ def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
     assert rows[Q4]["pool_choices"] == [2097152]
     assert rows[Q4]["pool_cells"] == 2097152
     assert rows[Q4]["supports_vision"] is True
+    # The display quant, so the page can tell the two Qwen4 builds apart.
+    assert rows[Q4]["quant"] == "UD-Q4_K_XL" and rows[Q4E]["quant"] == "UD-Q4_K_XL + Q8 engram"
     resp = client.post("/api/settings/llm/engine", json={"engine": "flash-next", "model": Q4})
     assert resp.status_code == 409 and "not installed" in resp.json()["detail"]
 

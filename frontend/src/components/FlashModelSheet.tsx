@@ -12,6 +12,19 @@ export function shortModelLabel(label: string): string {
   return label.split(" · ")[0] ?? label;
 }
 
+/** A Flash model's name in notices and logs: its short label, plus what sets the build apart
+ *  ("+ Q8 engram" in its quant) so two builds of one model never read the same. The id itself
+ *  when it is not a known Flash model. */
+export function flashModelName(
+  models: readonly FlashModel[] | undefined,
+  id: string | null | undefined,
+): string | null {
+  const m = models?.find((x) => x.id === id);
+  if (!m) return id ?? null;
+  const variant = m.quant.split(" + ")[1];
+  return variant ? `${shortModelLabel(m.label)} ${variant}` : shortModelLabel(m.label);
+}
+
 export function poolLabel(cells: number): string {
   return cells >= 1_048_576 ? `${Math.round(cells / 1_048_576)}M` : `${Math.round(cells / 1024)}k`;
 }

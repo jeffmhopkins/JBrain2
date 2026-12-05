@@ -33,15 +33,15 @@ import {
 import {
   type FlashModelChoice,
   FlashModelSheet,
+  flashModelName,
   poolLabel,
   shortModelLabel,
 } from "./FlashModelSheet";
 const DASH = "—";
 
-/** The short name of a Flash-engine model id, or the id itself. */
+/** The name of a Flash-engine model id, or the id itself. */
 function modelName(s: EngineState, id: string | null | undefined): string {
-  const m = s.flash_models?.find((x) => x.id === id);
-  return m ? shortModelLabel(m.label) : (id ?? DASH);
+  return flashModelName(s.flash_models, id) ?? DASH;
 }
 
 /** The switch changed the model on an already-running Flash engine. From Standard the engine
@@ -360,7 +360,7 @@ export function LocalEngineSection() {
     if (selected && s.effective !== "flash-next") {
       if (choice.pool !== m.pool_cells && (await savePool(choice.id, choice.pool))) {
         setPoolNote(
-          `${shortModelLabel(m.label)}'s pool is set to ${poolLabel(choice.pool)}; it applies when the Flash engine next starts.`,
+          `${modelName(s, m.id)}'s pool is set to ${poolLabel(choice.pool)}; it applies when the Flash engine next starts.`,
         );
       }
       return;
@@ -388,7 +388,7 @@ export function LocalEngineSection() {
       if (choice.id === (s.flash_model ?? null)) {
         setModelArm(null);
         setPoolNote(
-          `${shortModelLabel(m.label)} was unloaded and reloads with a ${poolLabel(choice.pool)} pool on its next call.`,
+          `${modelName(s, m.id)} was unloaded and reloads with a ${poolLabel(choice.pool)} pool on its next call.`,
         );
         return;
       }

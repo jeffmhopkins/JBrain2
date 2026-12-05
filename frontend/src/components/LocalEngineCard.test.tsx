@@ -13,7 +13,7 @@ import {
   setEngineState,
 } from "../engineState";
 import { LocalEngineSection, engineGlance } from "./LocalEngineCard";
-import { engineState, switchStatus } from "./engineFixtures";
+import { Q8E, engineState, switchStatus } from "./engineFixtures";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -143,6 +143,22 @@ describe("LocalEngineSection", () => {
     render(<LocalEngineSection />);
     expect(await screen.findByText(/switch → Flash \(debug\)/)).toBeInTheDocument();
     expect(screen.queryByText(/flash-next/)).toBeNull();
+  });
+
+  it("names the build a model change switched to in the log", async () => {
+    const sw = switchStatus({
+      stage: "done",
+      previous: "flash-next",
+      flash_model: Q8E.id,
+      flash_model_previous: "qwen4-35b-a3b",
+      ended_at: "2026-10-02T09:44:00Z",
+      stages: [{ stage: "draining", at: "2026-10-02T09:41:05Z" }],
+    });
+    stubEngine(engineState({ switch: sw, flash_models: [Q8E] }));
+    render(<LocalEngineSection />);
+    expect(
+      await screen.findByText(/switch → Qwen4 35B-A3B Q8 engram \(owner\)/),
+    ).toBeInTheDocument();
   });
 
   it("after a rollback shows the reason, Try again and Dismiss", async () => {
