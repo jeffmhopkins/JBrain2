@@ -232,10 +232,12 @@ FLASH_NEXT_POOL: Final = KvPool(
 #
 # Then (owner, 2026-12-05, "we have the RAM"): jerv's two chat slots go to the trained 1M, and
 # the pool grows to land the model at 80-90 GB. Measured at 1M cells: 45.9 GB resident, about
-# 21 GB of it per 1M cells, so 3M is ~88 GB. Every choice is at least the chat cap, which a
-# pool must hold (KvPool's check), so 512k is gone.
+# 21 GB of it per 1M cells, so 3M is ~88 GB. Every choice must exceed 1M: a pool holds its
+# largest cap (KvPool's check), and 1M is also the catalog `context_window`, which the footprint
+# readers pass when nothing is saved (`windows.get(id, context_window)`) — a 1M choice would
+# make an unsaved pool price at 1M while llama-swap serves the 3M default.
 QWEN4_CTX_TRAIN: Final = 1_048_576
-QWEN4_POOL_CELLS: Final = (1_048_576, 2_097_152, 3_145_728)
+QWEN4_POOL_CELLS: Final = (2_097_152, 3_145_728)
 QWEN4_POOL: Final = dataclasses.replace(
     FLASH_NEXT_POOL,
     n_ctx=3_145_728,

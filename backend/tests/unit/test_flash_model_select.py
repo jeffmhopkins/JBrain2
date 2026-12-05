@@ -52,8 +52,19 @@ def test_qwen4_is_a_q4_vision_model_on_the_flash_engine_with_flash_nexts_slots()
         assert dataclasses.replace(theirs, cap_tokens=want) == mine
     assert q4.kv_pool.n_ctx == slot_roles.QWEN4_POOL.n_ctx == 3_145_728
     # Every pool size holds a 1M chat; a smaller one would fail KvPool's own check at load.
-    assert q4.kv_pool.cell_choices == (1_048_576, 2_097_152, 3_145_728)
+    assert q4.kv_pool.cell_choices == (2_097_152, 3_145_728)
     assert all(q4.kv_pool.resized(c).n_ctx == c for c in q4.kv_pool.cell_choices)
+
+
+def test_an_unsaved_qwen4_pool_is_priced_at_the_size_it_serves() -> None:
+    # The footprint readers pass `windows.get(id, context_window)`; with nothing saved that is
+    # the catalog's 1M, which must not read as a pool pick, or the load guard and residency
+    # charge ~42 GB less than llama-swap's 3M default allocates.
+    q4 = local_catalog.get(Q4)
+    assert q4 is not None and q4.kv_pool is not None
+    default = local_catalog.load_footprint_gb(q4, q4.context_window)
+    assert default == local_catalog.load_footprint_gb(q4, 3_145_728)
+    assert default > local_catalog.load_footprint_gb(q4, 2_097_152) + 15
     assert q4.context_window == 1_048_576
     # Only Q4 is offered (owner, 2026-12-05).
     assert [m.id for m in local_catalog.flash_models()] == [FN, Q4]
@@ -343,7 +354,7 @@ def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
     rows = {m["id"]: m for m in body["flash_models"]}
     assert list(rows) == [FN, Q4]
     assert rows[FN]["installed"] is True and rows[Q4]["installed"] is False
-    assert rows[Q4]["pool_choices"] == [1048576, 2097152, 3145728]
+    assert rows[Q4]["pool_choices"] == [2097152, 3145728]
     assert rows[Q4]["pool_cells"] == 3145728
     assert rows[Q4]["supports_vision"] is True
     resp = client.post("/api/settings/llm/engine", json={"engine": "flash-next", "model": Q4})

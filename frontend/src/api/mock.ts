@@ -1585,7 +1585,7 @@ const ENGINE_STATE: EngineState = {
       quant: "UD-Q4_K_XL",
       installed: true,
       pool_cells: 3145728,
-      pool_choices: [1048576, 2097152, 3145728],
+      pool_choices: [2097152, 3145728],
       load_gb: 96.3,
       supports_vision: true,
     },
