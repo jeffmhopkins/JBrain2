@@ -18,7 +18,8 @@ guard also remembers what it has itself just placed (`_pending`): a request is n
 otherwise each see the other's slot as empty. The OTHER process's placements are not in it:
 between that process's read and the moment llama-server starts its request, the slot still
 reads idle and empty here. That window (one HTTP round trip) is the residual race this wave
-accepts; a busy slot still prefilling is charged its whole cap to cover the rest of it —
+accepts; a busy slot still prefilling is charged its cap (to `PREFILL_CHARGE_TOKENS`) to cover
+the rest of it —
 unless this process placed a call there, whose size it knows.
 
 The same `/slots` read is the layout check (`slot_roles.layout_matches`). A server still on a
@@ -124,18 +125,27 @@ def _held(slot: Mapping[str, object]) -> int:
     return _int(slot.get("n_prompt_tokens"))
 
 
+# What a prefilling slot is charged at least, when its cap is larger. Qwen4's agent slots cap at
+# 1M on a 2M pool, so charging each foreign prefill its cap let two background prefills (each
+# process sees the other's only as `/slots`) fill the whole pool on paper and refuse a small
+# chat turn after its wait. 262k is the cap those slots had before, which the pool was planned
+# around; a prompt past it shows in `n_prompt_tokens` as it grows, and is charged that.
+PREFILL_CHARGE_TOKENS: Final = 262_144
+
+
 def _projected(slot: Mapping[str, object], cap: int) -> int:
     """Cells the slot will hold at most. A busy one grows by what it may still generate,
     bounded by its cap; an unbounded generation (`n_remain` < 0) is charged the whole cap.
 
-    A slot still PREFILLING (busy, nothing decoded) is charged at least its cap: there
-    `n_prompt_tokens` grows a batch at a time and says nothing about the prompt's real size."""
+    A slot still PREFILLING (busy, nothing decoded) is charged at least its cap, up to
+    `PREFILL_CHARGE_TOKENS`: there `n_prompt_tokens` grows a batch at a time and says nothing
+    about the prompt's real size."""
     if not _busy(slot):
         return _held(slot)
     token = _next_token(slot)
     remain = token.get("n_remain")
     if _prefilling(slot):
-        return max(_held(slot) + _int(remain), cap)
+        return max(_held(slot) + _int(remain), min(cap, PREFILL_CHARGE_TOKENS))
     if not isinstance(remain, int) or remain < 0:
         return cap
     return min(_held(slot) + remain, cap)
