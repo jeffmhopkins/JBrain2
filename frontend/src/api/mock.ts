@@ -1567,6 +1567,29 @@ const ENGINE_STATE: EngineState = {
   },
   guard: null,
   switch: null,
+  flash_model: "qwen3.8-flash-next",
+  flash_models: [
+    {
+      id: "qwen3.8-flash-next",
+      label: "Qwen3.8 Flash-Next · vision + reasoning (own engine)",
+      quant: "UD-IQ4_XS",
+      installed: true,
+      pool_cells: 524288,
+      pool_choices: [524288, 1048576],
+      load_gb: 84,
+      supports_vision: true,
+    },
+    {
+      id: "qwen4-35b-a3b",
+      label: "Qwen4 35B-A3B · vision + reasoning (Flash engine)",
+      quant: "UD-Q4_K_XL",
+      installed: true,
+      pool_cells: 1048576,
+      pool_choices: [524288, 1048576],
+      load_gb: 49.5,
+      supports_vision: true,
+    },
+  ],
 };
 
 // Per-task LLM routing fixture (GET/PUT /api/settings/llm). Only grok carries
@@ -6552,9 +6575,15 @@ export const mockFetch: typeof fetch = async (input, init) => {
   // idle/serving states and the global banner can be exercised without a box.
   if (path === "/api/settings/llm/engine" && method === "GET") return json(ENGINE_STATE);
   if (path === "/api/settings/llm/engine" && method === "POST") {
-    const body = JSON.parse(String(init?.body)) as { engine: EngineId; force?: boolean };
+    const body = JSON.parse(String(init?.body)) as {
+      engine: EngineId;
+      force?: boolean;
+      model?: string;
+    };
     const now = new Date().toISOString();
     const previous = ENGINE_STATE.effective;
+    const previousModel = ENGINE_STATE.flash_model ?? null;
+    if (body.model !== undefined) ENGINE_STATE.flash_model = body.model;
     ENGINE_STATE.desired = body.engine;
     ENGINE_STATE.effective = body.engine;
     ENGINE_STATE.running = [body.engine];
@@ -6573,6 +6602,8 @@ export const mockFetch: typeof fetch = async (input, init) => {
       model: null,
       smoke: [],
       notes: ["mock: switched instantly"],
+      flash_model: body.model ?? null,
+      flash_model_previous: body.model !== undefined ? previousModel : null,
     };
     return json(ENGINE_STATE.switch, 202);
   }

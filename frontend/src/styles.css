@@ -30400,6 +30400,110 @@ button.wf-sigpill {
   cursor: not-allowed;
 }
 
+/* The Flash engine's model sheet (docs/mocks/flash-model/a-model-row-sheet.html). */
+.fmodel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+.fmodel-opt {
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 10px 12px;
+}
+
+.fmodel-opt.sel {
+  border-color: var(--steel);
+  background: var(--steel-tint);
+}
+
+.fmodel-opt.off {
+  color: var(--text-3);
+}
+
+.fmodel-head {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  align-items: start;
+  justify-items: start;
+  gap: 10px;
+  min-height: 44px;
+  text-align: left;
+}
+
+.fmodel-head input {
+  margin-top: 3px;
+}
+
+.fmodel-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.fmodel-name b {
+  font-weight: 500;
+}
+
+.fmodel-name small {
+  flex-basis: 100%;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+.fmodel-opt.off .fmodel-name small {
+  color: var(--text-3);
+}
+
+.fmodel-chip {
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+.fmodel-chip.on {
+  background: var(--steel-tint);
+  color: var(--steel);
+}
+
+.fmodel-pool {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0 26px;
+}
+
+.fmodel-pl {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  margin-right: 4px;
+}
+
+.fmodel-pool button {
+  min-height: 44px;
+  min-width: 56px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+}
+
+.fmodel-pool button[aria-pressed="true"] {
+  border-color: var(--steel);
+  background: var(--steel-tint);
+  color: var(--steel);
+}
+
 .engine-prog {
   border: 1px solid var(--border);
   border-radius: var(--r-input);

@@ -203,7 +203,8 @@ against the Flash-Next plan's §3a; F2's soak closed. Fail → revert the pin; t
 the numbers.
 
 ### Q2 — The engine serves a selected model; Qwen4 in the catalog 🟡
-**Built 2026-12-05** (backend; the PWA picker follows the owner's mock choice). Tests in
+**Built 2026-12-05**, backend and PWA: the Ops → Engine *Model* row and sheet (owner picked
+mock A, `../mocks/flash-model/`). Tests in
 `backend/tests/unit/test_flash_model_select.py`.
 
 §3.2. **Tests:** a stale flash name remaps to the selected model; the smoke test picks the
