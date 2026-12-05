@@ -417,10 +417,12 @@ def build_jstream_handlers(
             return catalog.put(pairing.device_id, await session.tool_definitions())
 
     async def run(
-        arguments: dict, ctx: ToolContext, pairing: Pairing, *, confirmed: bool = False
+        arguments: dict, ctx: ToolContext, pairing: Pairing, progress: dict[str, bool]
     ) -> ToolOutput:
-        """`confirmed`: this call's yes was already spent, on an attempt that never
-        connected; a retry at JStream's new address must not ask for it again."""
+        """`progress` says how far an attempt got, for the caller's retry: "gated" once the
+        call passed its confirm gate (its yes, if it needed one, is then spent, so a retry
+        at JStream's new address must not ask again), "sent" once the call itself went out
+        (a failure after that may have run it)."""
         action = str(arguments.get("action") or "tools")
         tools = await definitions(pairing)
         if action == "tools":
@@ -453,7 +455,7 @@ def build_jstream_handlers(
                 result_brief="refused",
             )
         if (
-            not confirmed
+            not progress.get("gated")
             and needs_confirm(tool, call_args)
             and not two_step(
                 ctx, {"tool": name, "arguments": call_args}, arguments.get("confirm") is True
@@ -466,7 +468,9 @@ def build_jstream_handlers(
                 " in this same turn is refused.",
                 result_brief="needs the owner's yes",
             )
+        progress["gated"] = True
         async with link.client(pairing).session() as session:
+            progress["sent"] = True
             result = await session.call_tool(name, call_args)
         text = result.text
         cut = len(text) > MAX_RESULT_CHARS
@@ -524,8 +528,9 @@ def build_jstream_handlers(
                 " matches the one JStream shows in Settings › Devices.",
                 result_brief="paired",
             )
+        progress: dict[str, bool] = {}
         try:
-            return await run(arguments, ctx, pairing)
+            return await run(arguments, ctx, pairing, progress)
         except McpError as exc:
             if exc.status == 401:
                 await link.forget(ctx.session)
@@ -553,11 +558,15 @@ def build_jstream_handlers(
                     moved = None
                 if moved is not None:
                     try:
-                        return await run(arguments, ctx, moved, confirmed=True)
+                        # Only a gate this call already passed carries over: a failure
+                        # while fetching the catalog leaves `gated` unset, and the retry
+                        # still needs its yes.
+                        progress.pop("sent", None)
+                        return await run(arguments, ctx, moved, progress)
                     except McpError as again:
                         exc = again
             log.info("jstream.call_failed", status=exc.status, error=str(exc))
-            if not exc.connect and exc.status is None:
+            if progress.get("sent") and not exc.connect and exc.status is None:
                 return ToolOutput(
                     f"JStream on {pairing.name!r} stopped answering partway: {exc}. The step"
                     " may have run; check its state (a query) before trying it again.",

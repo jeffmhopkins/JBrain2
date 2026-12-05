@@ -935,3 +935,37 @@ def test_a_system_resumed_turn_never_reveals_jstream() -> None:
     source = inspect.getsource(api_agent)
     at = source.index("loop.reveal(")
     assert "if body.owner_authored:" in source[at - 200 : at]
+
+
+async def test_a_catalog_fetch_that_fails_never_spends_a_yes_on_the_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    studio = FakeStudio()
+    handler, link, store = await _paired(studio)
+    store.rows[JSTREAM_PAIRING_KEY]["host"] = "192.168.1.99"
+    monkeypatch.setattr(jstreamtools._Catalog, "get", lambda self, key: None)
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "192.168.1.99":
+            raise httpx.ConnectError("gone")
+        return studio.handle(request)
+
+    link._transport = httpx.MockTransport(flaky)
+    args = {"action": "call", "tool": "output", "arguments": {"op": {"type": "output.start"}}}
+    assert "can't be undone" in await handler(args, _ctx())
+    assert studio.calls == []
+
+
+async def test_a_failed_listing_does_not_say_a_step_may_have_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    studio = FakeStudio()
+    handler, link, _ = await _paired(studio)
+    monkeypatch.setattr(jstreamtools._Catalog, "get", lambda self, key: None)
+
+    def drop(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow")
+
+    link._transport = httpx.MockTransport(drop)
+    out = await handler({"action": "tools"}, _ctx())
+    assert "Couldn't reach JStream" in out and "may have run" not in out
