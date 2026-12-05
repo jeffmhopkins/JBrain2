@@ -240,15 +240,26 @@ FLASH_NEXT_POOL: Final = KvPool(
 # (`windows.get(id, context_window)`) — a 1M choice would price an unsaved pool at 1M.
 QWEN4_CTX_TRAIN: Final = 1_048_576
 QWEN4_POOL_CELLS: Final = (2_097_152,)
+# The agent turns the owner reads get Qwen4's larger windows: the chat pair, the scheduled slot
+# (a chat's plan steps continue there, so a 1M chat showed a 262k meter the moment its plan took
+# over, owner 2026-12-05) and code mode at the trained 1M; the research sub-agents at 512k
+# (owner: "make research slots 500k"), since a fan runs several at once. A cap only bounds one
+# sequence; none reserves cells, and the pool guard frees slots in eviction order when the 2M
+# runs short.
+QWEN4_SLOT_CAPS: Final[Mapping[SlotRole, int]] = {
+    SlotRole.INTERACTIVE: QWEN4_CTX_TRAIN,
+    SlotRole.INTERACTIVE_ALT: QWEN4_CTX_TRAIN,
+    SlotRole.SCHEDULED: QWEN4_CTX_TRAIN,
+    SlotRole.JCODE: QWEN4_CTX_TRAIN,
+    SlotRole.RESEARCH: 524_288,
+}
 QWEN4_POOL: Final = dataclasses.replace(
     FLASH_NEXT_POOL,
     n_ctx=2_097_152,
     ctx_train=QWEN4_CTX_TRAIN,
     cell_choices=QWEN4_POOL_CELLS,
     reservations=tuple(
-        dataclasses.replace(r, cap_tokens=QWEN4_CTX_TRAIN)
-        if r.role in (SlotRole.INTERACTIVE, SlotRole.INTERACTIVE_ALT)
-        else r
+        dataclasses.replace(r, cap_tokens=QWEN4_SLOT_CAPS.get(r.role, r.cap_tokens))
         for r in FLASH_NEXT_POOL.reservations
     ),
 )

@@ -7,7 +7,7 @@ profile against flash"), with one constraint: **the slots stay exactly as they a
 runs on Flash-Next's 11-slot pool unchanged; only the model differs. The owner then allowed the
 pool to grow to 1M cells for Qwen4 ("I am ok with increasing context since it can do 1M"), so
 both models were measured at 1M. After the first profile the owner raised Qwen4 further ("we
-have the RAM"): jerv's two chat slots go to its trained 1M, and the pool to 2M cells (`slot_roles.QWEN4_POOL`), measured at 61.8 GB: a 3M pool,
+have the RAM"): jerv's two chat slots go to its trained 1M (then the scheduled and jcode slots too, so a chat's plan steps are not held to 262k, and research to 512k), and the pool to 2M cells (`slot_roles.QWEN4_POOL`), measured at 61.8 GB: a 3M pool,
 aimed at 80-90 GB, aborts at load on Vulkan (`cache_idx_k` cannot run SET_ROWS — the indexer's
 key cache outgrows one Vulkan buffer), so 2M is this box's ceiling. 1M measured 44.5 GB. Flash-Next is unchanged. The owner also asked
 for a Q8 engram: the catalog's `qwen4-35b-a3b-q8e` pairs the Q4 GPU shard with Unsloth's
@@ -323,8 +323,8 @@ estimate.
 ## 8. Not in scope
 
 Renaming the engine's service/image/identifiers; gufo and other custom engines (Flash-Next plan
-F5); vLLM/FP8; a 1M cap for any slot other than jerv's two chat slots (the rest keep Flash-Next's
-caps).
+F5); vLLM/FP8; a 1M cap for the background slots (ingest, workshop, pet, small, browse, GrowBot keep
+Flash-Next's caps).
 
 ## 9. What the reviews changed (2026-12-04)
 
