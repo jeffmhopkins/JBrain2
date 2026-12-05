@@ -40,6 +40,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from jbrain import model_calls, queue
 from jbrain.auth.keys import secrets_equal
+from jbrain.config import JCODE_DEFAULT_MODEL
 from jbrain.ingest.imageprep import pdf_page_images
 from jbrain.llm import engine as engines
 from jbrain.llm import gpu_guard, local_catalog
@@ -130,7 +131,7 @@ async def _served_on_engine(
     if store is not None:
         with contextlib.suppress(Exception):
             configured = await store.jcode_model(queue.SYSTEM_CTX)
-    configured = configured or getattr(settings, "jcode_model", "")
+    configured = local_catalog.live_pick(configured, getattr(settings, "jcode_model", ""))
     picked = local_catalog.get(configured)
     if picked is not None and picked.served_model in offered:
         return picked.served_model
@@ -160,8 +161,11 @@ async def _role_task(request: Request, requested: str) -> str:
             planner = await store.jcode_planner_model(queue.SYSTEM_CTX)
     if planner == JCODE_PLANNER_SAME:
         return JCODE_EXECUTOR_TASK
-    executor_served = _served(executor or getattr(settings, "jcode_model", ""))
-    planner_served = _served(planner or getattr(settings, "jcode_planner_model", ""))
+    # Resolved as the session was (jcode._resolve_*): a retired pick falls through.
+    executor = local_catalog.live_pick(executor, getattr(settings, "jcode_model", ""))
+    planner = local_catalog.live_pick(planner, getattr(settings, "jcode_planner_model", ""))
+    executor_served = _served(executor or JCODE_DEFAULT_MODEL)
+    planner_served = _served(planner)
     if planner_served and requested == planner_served and planner_served != executor_served:
         return JCODE_PLANNER_TASK
     return JCODE_EXECUTOR_TASK

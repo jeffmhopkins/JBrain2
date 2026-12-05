@@ -13,8 +13,9 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-from jbrain.api import jcode, jcode_llm
+from jbrain.api import external_llm, jcode, jcode_llm
 from jbrain.llm import engine, local_catalog
+from jbrain.llm.router import JCODE_EXECUTOR_TASK
 
 _AUTH = {"Authorization": "Bearer sk-test"}
 _RETIRED = "qwen3-coder-next"
@@ -134,3 +135,20 @@ def test_a_session_still_naming_the_retired_coder_is_served_not_refused(
     else:
         # Standard: the configured model is retired too, so the first offered coder runs it.
         assert model == served
+
+
+def test_the_external_endpoint_pins_the_shipped_coder_not_a_retired_one() -> None:
+    # A retired JCODE_MODEL would 503 every external call ("coder not loaded") forever.
+    assert external_llm._coder(SimpleNamespace(jcode_model=_RETIRED)) == "qwen3.5-4b"
+    assert external_llm._coder(SimpleNamespace(jcode_model="qwen3.5-0.8b")) == "qwen3.5-0.8b"
+
+
+async def test_a_retired_executor_pick_does_not_make_the_executor_read_as_the_planner() -> None:
+    # The session's executor fell back to the 4B, which is also the planner pick: one model,
+    # so every request is the executor's, not the planner's level.
+    state = SimpleNamespace(
+        settings=SimpleNamespace(jcode_model=_RETIRED, jcode_planner_model=""),
+        settings_store=_Store(model=_RETIRED, planner="qwen3.5-4b"),
+    )
+    req = cast("Request", SimpleNamespace(app=SimpleNamespace(state=state)))
+    assert await jcode_llm._role_task(req, "qwen3.5-4b") == JCODE_EXECUTOR_TASK

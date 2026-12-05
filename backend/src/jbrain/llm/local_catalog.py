@@ -1392,6 +1392,15 @@ def recommended_ids() -> tuple[str, ...]:
     return tuple(m.id for m in CATALOG if m.recommended)
 
 
+def live_pick(*picks: str) -> str:
+    """The first non-empty pick that is not a retired id, else "".
+
+    A model pick outlives the catalog cut that retired it — in stored settings and in a box
+    `.env` (update-inner.sh only appends a missing key) — and no install path can bring it
+    back, so it must fall through to the next choice rather than fail every call."""
+    return next((p for p in picks if p and p not in RETIRED_IDS), "")
+
+
 def retired_ids() -> tuple[str, ...]:
     """Decommissioned model ids the sync must force-uninstall + prune on the next update
     (RETIRED_IDS). These are no longer in CATALOG, so they can never be re-selected — the

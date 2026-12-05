@@ -270,7 +270,7 @@ def _power_app(
         local_llm_enabled=local_llm_enabled,
         supervisor_token="tok",
         jcode_model="qwen3.5-4b",
-        jcode_planner_model="gpt-oss-120b",
+        jcode_planner_model="qwen3.5-0.8b",
     )
     app.state.settings_store = store if store is not None else _FakeStore()
     app.state.supervisor_client = supervisor

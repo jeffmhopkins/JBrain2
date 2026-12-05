@@ -1,5 +1,9 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Code mode's shipped executor/planner, and the fallback when a stored pick or the box's
+# JCODE_MODEL names a model a catalog cut retired (local_catalog.live_pick).
+JCODE_DEFAULT_MODEL = "qwen3.5-4b"
+
 
 class Settings(BaseSettings):
     # env_ignore_empty: an unset compose var arrives as "" (e.g. ${FOO:-});
@@ -563,7 +567,7 @@ class Settings(BaseSettings):
     jcode_url: str = ""
     jcode_enabled: bool = False
     jcode_token: str = ""
-    jcode_model: str = "qwen3.5-4b"
+    jcode_model: str = JCODE_DEFAULT_MODEL
     # The planner model for code mode's grok `plan` subagent (routed to
     # `[subagents.models] plan`). Split from jcode_model so the owner can run a separate
     # reasoner for planning while the coder executes — the second half of the jcode LLM
@@ -572,7 +576,7 @@ class Settings(BaseSettings):
     # the served name per session as JCODE_GROK_PLAN_MODEL — grok-config.sh omits the pin
     # when it's empty. The standard engine keeps only the small Qwen3.5s now, so both
     # default to the 4B; the Flash engine routes code mode to its own model either way.
-    jcode_planner_model: str = "qwen3.5-4b"
+    jcode_planner_model: str = JCODE_DEFAULT_MODEL
     # Host-mode web preview (docs/archive/JCODE_PREVIEW_HOST_PLAN.md): the zone previews hang
     # under, so a session is reachable at https://<slug>-preview.<jcode_preview_base_host>.
     # The preview proxy enforces this in-process (the request Host must be exactly

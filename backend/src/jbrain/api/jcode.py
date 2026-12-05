@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from jbrain import box_events, queue
 from jbrain.api.deps import JcodeAccessDep, OwnerDep
 from jbrain.api.engine import refuse_while_switching
-from jbrain.config import Settings
+from jbrain.config import JCODE_DEFAULT_MODEL, Settings
 from jbrain.db import SessionContext, scoped_session
 from jbrain.jcode import JcodeApi, JcodeError
 from jbrain.llm import engine as llm_engine
@@ -51,9 +51,6 @@ router = APIRouter()
 # boundary so a caller-supplied sid can never carry a `/` or `..` into the control
 # server's URL path (review S2) — even though the base host is pinned.
 _SID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-
-# The shipped default, for when both the owner's pick and the box's env name a retired model.
-_DEFAULT_JCODE_MODEL: str = Settings.model_fields["jcode_model"].default
 
 
 def _valid_sid(sid: str) -> None:
@@ -93,10 +90,7 @@ async def _resolve_model(request: Request, owner_id: str) -> str:
     predates the catalog cut falls through to the next choice instead of failing forever."""
     settings = cast("Settings", request.app.state.settings)
     stored = await _store(request).jcode_model(_owner_ctx(owner_id))
-    for pick in (stored, settings.jcode_model):
-        if pick and pick not in local_catalog.RETIRED_IDS:
-            return pick
-    return _DEFAULT_JCODE_MODEL
+    return local_catalog.live_pick(stored, settings.jcode_model) or JCODE_DEFAULT_MODEL
 
 
 def _served_model(model_id: str) -> str:
@@ -128,11 +122,9 @@ async def _resolve_planner_model(request: Request, owner_id: str) -> str:
     stored = await _store(request).jcode_planner_model(_owner_ctx(owner_id))
     if stored == JCODE_PLANNER_SAME:
         return ""
-    if stored in local_catalog.RETIRED_IDS:
-        stored = ""
-    picked = stored or settings.jcode_planner_model
     # A retired planner can never load; the executor planning too beats a dead `plan` pin.
-    return "" if picked in local_catalog.RETIRED_IDS else _served_model(picked)
+    picked = local_catalog.live_pick(stored, settings.jcode_planner_model)
+    return _served_model(picked) if picked else ""
 
 
 def _warm_errors(request: Request) -> dict[str, str]:

@@ -50,7 +50,7 @@ fi
 # The served model id jcode asks the gateway for — also the catalog id whose GGUF
 # the gateway provisions (see backend/src/jbrain/llm/local_catalog.py). Resolved
 # once here so the .env key and the provisioning below can never drift.
-JCODE_MODEL="${JCODE_MODEL:-qwen3-coder-next}"
+JCODE_MODEL="${JCODE_MODEL:-qwen3.5-4b}"
 
 set_env JCODE_ENABLED true
 set_env JCODE_URL "http://jcode:9100"
@@ -58,7 +58,7 @@ set_env JCODE_MODEL "$JCODE_MODEL"
 
 if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
   # Provision the on-box coder model jcode talks to (catalog id == JCODE_MODEL ==
-  # served name "qwen3-coder-next") and put it in LOCAL_MODELS so the gateway serves
+  # served name "qwen3.5-4b") and put it in LOCAL_MODELS so the gateway serves
   # it AND every future update's model sync (deploy/local-models-sync.sh) keeps it.
   # local-llm-setup REPLACES LOCAL_MODELS with exactly its args, so pass the UNION of
   # the current selection + the coder id — never just the coder, or a re-run would
@@ -72,7 +72,7 @@ if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
   JBRAIN_INSTALL_DIR="$INSTALL_DIR" bash "$INSTALL_DIR/src/scripts/local-llm-setup.sh" $UNION_IDS
 else
   say "WARNING: the local-llm gateway isn't enabled — jcode has no model to talk to."
-  say "         run 'jbrain enable-local-models qwen3-coder-next' (or scripts/local-llm-setup.sh)"
+  say "         run 'jbrain enable-local-models qwen3.5-4b' (or scripts/local-llm-setup.sh)"
   say "         to provision the coder model, then re-run this script."
 fi
 
