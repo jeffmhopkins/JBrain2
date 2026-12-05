@@ -1765,7 +1765,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "jstream.tool": (
             "jstream",
             1,
-            "9f000db3631311cd75d89896f6eeb1cb669c7c22a4b2b0559c1d25b8a56cacf9",
+            "038b1e2f478124f5252425aedec499d69f0ae429f7a41b4fd0d6c719e458be34",
         ),
         "ask_owner.tool": (
             "ask_owner",

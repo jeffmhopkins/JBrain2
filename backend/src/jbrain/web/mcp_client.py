@@ -46,11 +46,13 @@ MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 class McpError(RuntimeError):
     """The MCP server was unreachable, refused the session, or answered malformed.
-    `status` is the HTTP status when the server answered one."""
+    `status` is the HTTP status when the server answered one; `connect` is True only when
+    no connection was made (TLS failure included), so the request certainly never ran."""
 
-    def __init__(self, message: str, *, status: int | None = None) -> None:
+    def __init__(self, message: str, *, status: int | None = None, connect: bool = False) -> None:
         super().__init__(message)
         self.status = status
+        self.connect = connect
 
 
 @dataclass(frozen=True)
@@ -166,11 +168,13 @@ class McpSession:
         *,
         label: str = "the browser server",
         client_name: str = "jbrain-browse",
+        max_response_bytes: int | None = None,
     ) -> None:
         self._http = http
         self._url = url
         self._label = label
         self._client_name = client_name
+        self._max_response_bytes = max_response_bytes
         self._session_id: str | None = None
         self._next_id = 0
 
@@ -185,11 +189,16 @@ class McpSession:
         try:
             resp = await self._http.post(self._url, json=payload, headers=self._headers())
         except httpx.HTTPError as exc:
-            raise McpError(f"{self._label} is unreachable: {exc!r}") from exc
+            raise McpError(
+                f"{self._label} is unreachable: {exc!r}",
+                connect=isinstance(exc, httpx.ConnectError),
+            ) from exc
         if resp.status_code >= 400:
             raise McpError(
                 f"{self._label} answered HTTP {resp.status_code}", status=resp.status_code
             )
+        if self._max_response_bytes is not None and len(resp.content) > self._max_response_bytes:
+            raise McpError(f"{self._label} answered with more than the client accepts")
         return resp
 
     async def request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -266,8 +275,10 @@ class McpHttpClient:
         verify: ssl.SSLContext | bool = True,
         label: str = "the browser server",
         client_name: str = "jbrain-browse",
+        max_response_bytes: int | None = None,
     ) -> None:
         self.url = url
+        self.max_response_bytes = max_response_bytes
         self._timeout = timeout
         self._transport = transport
         self._headers = dict(headers or {})
@@ -311,6 +322,7 @@ class _SessionScope:
             self._client.url,
             label=self._client.label,
             client_name=self._client.client_name,
+            max_response_bytes=self._client.max_response_bytes,
         )
         try:
             await self._session.open()

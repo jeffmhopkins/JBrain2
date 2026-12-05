@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import ipaddress
 import ssl
 import time
 from collections.abc import Awaitable, Callable
@@ -49,6 +50,11 @@ ASK_WAIT_S = 130.0
 CERT_READ_TIMEOUT_S = 5.0
 # An outcome is kept this long, so the next tool call can say "denied" or "nobody answered".
 OUTCOME_TTL_S = 15 * 60
+# JStream's whole `tools/list` is well under 1 MB and its frames under 8 MB; anything past
+# this is not JStream.
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+# An instance name is shown to the model and the owner: one DNS label at most, printable.
+MAX_NAME_CHARS = 63
 
 
 @dataclass(frozen=True)
@@ -162,6 +168,8 @@ class JStreamLink:
         self._clock = clock
         self._ask: AskState | None = None
         self._task: asyncio.Task[None] | None = None
+        # Bumped by `forget`, so an ask in flight then can never save what it brings back.
+        self._generation = 0
 
     async def discover(self) -> list[Found]:
         return await self._discover()
@@ -188,6 +196,10 @@ class JStreamLink:
         await self._store.upsert(ctx, JSTREAM_PAIRING_KEY, asdict(pairing))
 
     async def forget(self, ctx: SessionContext) -> None:
+        self._generation += 1
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+        self._ask = None
         await self._store.upsert(ctx, JSTREAM_PAIRING_KEY, None)
 
     def ask_state(self) -> AskState | None:
@@ -212,15 +224,22 @@ class JStreamLink:
         return self._ask
 
     async def _run_ask(self, ctx: SessionContext, target: Found) -> None:
+        generation = self._generation
         try:
-            status, detail = await self._ask_once(ctx, target)
+            status, detail = await self._ask_once(ctx, target, generation)
         except Exception as exc:  # noqa: BLE001 - the outcome is reported on the next call
-            log.warning("jstream.ask_failed", host=target.host, exc_info=True)
-            status, detail = "failed", repr(exc)
+            # The type only: a driver's message can quote a bound value, and the value being
+            # saved here is the pairing, token included.
+            log.warning("jstream.ask_failed", host=target.host, error=type(exc).__name__)
+            status, detail = "failed", type(exc).__name__
+        if generation != self._generation:
+            return
         self._ask = AskState(target, status, detail, at=self._clock())
         log.info("jstream.ask_ended", host=target.host, status=status)
 
-    async def _ask_once(self, ctx: SessionContext, target: Found) -> tuple[str, str]:
+    async def _ask_once(
+        self, ctx: SessionContext, target: Found, generation: int
+    ) -> tuple[str, str]:
         der = await self._cert_reader(target.host, target.port)
         pem = ssl.DER_cert_to_PEM_cert(der)
         url = f"https://{_host_for_url(target.host)}:{target.port}{PAIR_ASK_PATH}"
@@ -251,6 +270,9 @@ class JStreamLink:
             return "failed", "JStream's answer had no device token"
         if not token:
             return "failed", "JStream's answer had no device token"
+        if generation != self._generation:
+            # Forgotten while JStream waited for the owner: an Allow after that pairs nothing.
+            return "failed", "forgotten before JStream answered"
         await self.save(
             ctx,
             Pairing(
@@ -276,6 +298,7 @@ class JStreamLink:
             verify=pinned_context(pairing.cert_pem),
             label="JStream",
             client_name=DEVICE_NAME,
+            max_response_bytes=MAX_RESPONSE_BYTES,
         )
 
     async def relocate(self, ctx: SessionContext, pairing: Pairing) -> Pairing | None:
@@ -324,16 +347,41 @@ def sidecar_discover(
             if not isinstance(entry, dict):
                 continue
             try:
-                found.append(
-                    Found(
-                        name=str(entry["name"]),
-                        host=str(entry["host"]),
-                        port=int(entry["port"]),
-                        hostname=str(entry.get("hostname") or ""),
-                    )
-                )
+                host = str(entry["host"])
+                port = int(entry["port"])
+                name = clean_name(str(entry["name"]))
             except (KeyError, TypeError, ValueError):
                 continue
+            if not lan_address(host) or not 0 < port < 65536 or not name:
+                continue
+            found.append(Found(name, host, port, clean_name(str(entry.get("hostname") or ""))))
         return found
 
     return discover
+
+
+def clean_name(raw: str) -> str:
+    """An announced name as it may be shown: printable, one label's length. It came off the
+    network, so whoever answered the query chose it."""
+    printable = "".join(c for c in raw if c.isprintable())
+    return " ".join(printable.split())[:MAX_NAME_CHARS]
+
+
+def lan_address(host: str) -> bool:
+    """Whether `host` is an address a JStream on the house network could have: a private
+    or link-local IP literal, never loopback or unspecified. A forged answer could
+    otherwise point the api's TLS connection at a service inside the box."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if address.is_loopback or address.is_unspecified or address.is_multicast:
+        return False
+    if any(address in net for net in _DOCKER_POOLS):
+        return False
+    return address.is_private or address.is_link_local
+
+
+# Docker's default bridge pools on the box (172.17-31.x.x): the api's own neighbours (db,
+# the model servers) live there, and a house network almost never does.
+_DOCKER_POOLS = tuple(ipaddress.ip_network(f"172.{second}.0.0/16") for second in range(17, 32))

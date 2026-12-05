@@ -16,8 +16,11 @@ pair, and the owner presses Allow in JStream.
 3. Press **Allow** within two minutes, then tell Jerv to carry on.
 
 JBrain is then listed under JStream's **Paired devices**. Revoking it there (or 30 days
-unused) makes the next call drop the pairing and ask again. Asking Jerv to forget the
-pairing drops it on JBrain's side only.
+unused) makes the next call drop the pairing and ask again. If a request is denied or
+times out, Jerv doesn't ask again on its own; it asks only when told to (`action="pair"`).
+Asking Jerv to forget the pairing takes two turns, like a step that can't be undone, and
+drops it on JBrain's side only. Jerv's status answer gives the full certificate
+fingerprint, which should match the one JStream shows.
 
 ## How it works
 
@@ -39,7 +42,9 @@ pairing drops it on JBrain's side only.
   JStream's tools by operation, `describe` returns one operation's schema with only the
   definitions it uses, `call` runs it.
 - **Guards.** A step JStream marks as one that can't be undone (an output going live, a
-  show playing) needs the owner's yes (`confirm`). Stream keys and pairing operations are
+  show playing) takes two turns: the first call is refused and remembered, and the same
+  call with `confirm` runs only in a later turn of the same chat, once, so the owner's
+  message sits in between. Stream keys and pairing operations are
   refused outright: keys are set in JStream, never through an agent.
 - **Pictures.** Snapshots and frame sheets are kept as chat images (provenance `jstream`)
   that Jerv looks at by id with `analyze_image`. They appear in the expanded tool step
@@ -54,4 +59,4 @@ pairing drops it on JBrain's side only.
   JStream renewed its certificate (`--lan-renew`, or new addresses), ask Jerv to forget the
   pairing and pair again.
 - **Pairing keeps timing out.** The Allow prompt shows in the JStream window; answer it
-  within two minutes.
+  within two minutes, then tell Jerv to ask JStream to pair again.

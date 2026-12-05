@@ -12,7 +12,7 @@ from typing import Any, cast
 from jbrain.agent.agents import AGENTS
 from jbrain.agent.priming import jerv_prime_spec
 from jbrain.agent.readtools import CANVAS_MODELS, OPTIONAL_CANVAS_TOOLS, OPTIONAL_CROP_TOOLS
-from jbrain.agent.toolregistry import ToolRegistry
+from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry
 from jbrain.llm.openai_compat import openai_tools
 from jbrain.llm.types import LlmTool
 
@@ -67,7 +67,7 @@ async def test_jerv_prime_spec_uses_the_persona_and_a_real_turns_tool_query() ->
     # named for this prime.
     (scopes, allow, extra, hidden) = reg.calls[0]
     assert scopes == () and allow == profile.tools and extra == tuple(profile.extra_tools)
-    assert set(hidden) == GATED
+    assert set(hidden) == GATED | ON_REQUEST
     assert primed == openai_tools(tools)
 
 
@@ -76,7 +76,8 @@ async def test_jerv_prime_spec_shows_the_canvas_pair_on_a_qualified_model() -> N
     # the turn a real canvas-capable route would send.
     reg = _RecordingRegistry([])
     await jerv_prime_spec(cast(ToolRegistry, reg), next(iter(CANVAS_MODELS)))
-    assert set(reg.calls[0][3]) == set()
+    # Only the on-request tools (jstream), which a real turn hides too until named.
+    assert set(reg.calls[0][3]) == set(ON_REQUEST)
 
 
 async def test_jerv_prime_spec_hides_the_canvas_pair_on_an_unqualified_model() -> None:
@@ -84,7 +85,7 @@ async def test_jerv_prime_spec_hides_the_canvas_pair_on_an_unqualified_model() -
     # as a turn routed to it would.
     reg = _RecordingRegistry([])
     await jerv_prime_spec(cast(ToolRegistry, reg), "gpt-oss-120b")
-    assert set(reg.calls[0][3]) == GATED
+    assert set(reg.calls[0][3]) == GATED | ON_REQUEST
 
 
 # ---- every agent.turn caller must hide what the prime hides -------------------------------

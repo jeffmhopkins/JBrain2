@@ -23,7 +23,7 @@ from typing import Any
 
 from jbrain.agent.agents import AGENTS
 from jbrain.agent.readtools import canvas_hidden_for_model
-from jbrain.agent.toolregistry import ToolRegistry
+from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry
 from jbrain.llm.openai_compat import openai_tools
 from jbrain.llm.types import LlmTool
 
@@ -64,7 +64,9 @@ async def prime_inputs(
     # the tools block onward. The warm path knows WHICH model it is loading, so the gate
     # is answered exactly rather than guessed; `hidden` is returned so the keeper
     # re-primes if the answer ever flips.
-    hidden = canvas_hidden_for_model(served_model, profile.tools or frozenset())
+    # ON_REQUEST tools (jstream) are hidden until a turn names them, exactly as
+    # AgentLoop._hidden() does, so the primed prefix matches an ordinary turn's.
+    hidden = canvas_hidden_for_model(served_model, profile.tools or frozenset()) | ON_REQUEST
     tools = registry.schemas_for((), profile.tools, profile.extra_tools, hidden)
     return profile.prompt, tools, hidden
 

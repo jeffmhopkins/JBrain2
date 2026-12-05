@@ -124,37 +124,53 @@ def parse(packet: bytes) -> list[Record]:
 class Collector:
     """Pieces answers together across datagrams, as the Stream Deck plugin does: a PTR names
     an instance, its SRV gives the port and target, an A record the target's address; an
-    instance whose address never arrives uses the address its answer came from."""
+    instance whose address never arrives uses the address its answer came from.
+
+    Everything is keyed by the SENDER as well: anyone on the LAN can answer, so two senders
+    claiming one name are listed as two (the api then asks the owner which), and an A
+    record counts only from the host that sent the SRV it resolves. Without that, a forged
+    A record or a later SRV could quietly point the real JStream's name somewhere else."""
 
     def __init__(self) -> None:
-        self._instances: set[str] = set()
-        self._srv: dict[str, tuple[int, str, str]] = {}
-        self._addresses: dict[str, str] = {}
+        self._instances: set[tuple[str, str]] = set()
+        self._display: dict[str, str] = {}
+        self._srv: dict[tuple[str, str], tuple[int, str]] = {}
+        self._addresses: dict[tuple[str, str], str] = {}
 
     def add(self, records: list[Record], sender: str) -> None:
         suffix = "." + SERVICE
         for r in records:
             name = r.name.lower()
             if r.rtype == TYPE_PTR and name == SERVICE and isinstance(r.data, str):
-                self._instances.add(r.data)
+                self._display.setdefault(r.data.lower(), r.data)
+                self._instances.add((r.data.lower(), sender))
             elif r.rtype == TYPE_SRV and name.endswith(suffix):
                 port, target = r.data  # type: ignore[misc]
-                self._srv[r.name] = (int(port), str(target), sender)
-                self._instances.add(r.name)
+                self._display.setdefault(name, r.name)
+                self._srv[(name, sender)] = (int(port), str(target))
+                self._instances.add((name, sender))
             elif r.rtype == TYPE_A and isinstance(r.data, str):
-                self._addresses[name] = r.data
+                self._addresses[(name, sender)] = r.data
 
     def found(self) -> list[Found]:
         out: dict[tuple[str, str, int], Found] = {}
-        for instance in self._instances:
-            srv = self._srv.get(instance)
+        for instance, sender in self._instances:
+            srv = self._srv.get((instance, sender))
             if srv is None or srv[0] <= 0:
                 continue
-            port, target, sender = srv
-            host = self._addresses.get(target.lower(), sender)
-            label = instance.removesuffix("." + SERVICE)
-            out[(label, host, port)] = Found(label, host, port, target)
+            port, target = srv
+            host = self._addresses.get((target.lower(), sender), sender)
+            label = label_of(self._display.get(instance, instance))
+            out[(label, host, port)] = Found(label, host, port, label_of(target))
         return sorted(out.values(), key=lambda f: (f.name.lower(), f.host, f.port))
+
+
+def label_of(name: str) -> str:
+    """A name as it may be shown: the service suffix off, printable, one label's length.
+    Whoever answered the query chose it."""
+    bare = name.removesuffix("." + SERVICE)
+    printable = "".join(c for c in bare if c.isprintable())
+    return " ".join(printable.split())[:63]
 
 
 def discover(wait_s: float = 2.5, sock: socket.socket | None = None) -> list[Found]:

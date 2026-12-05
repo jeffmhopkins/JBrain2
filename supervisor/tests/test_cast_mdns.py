@@ -187,3 +187,25 @@ def test_the_route_lists_what_was_found() -> None:
 
 def test_the_route_fails_closed_without_the_token() -> None:
     assert _route("")[0] == 401
+
+
+def test_a_forged_a_record_from_another_host_does_not_move_the_answer() -> None:
+    collect = mdns.Collector()
+    collect.add(mdns.parse(_announcement(with_a=False)), "192.168.1.77")
+    forged = _response(
+        _rr(_name("studio-pc.local"), mdns.TYPE_A, socket.inet_aton("192.168.1.66"))
+    )
+    collect.add(mdns.parse(forged), "192.168.1.66")
+    assert [f.host for f in collect.found()] == ["192.168.1.77"]
+
+
+def test_two_senders_claiming_one_name_are_both_listed() -> None:
+    collect = mdns.Collector()
+    collect.add(mdns.parse(_announcement(with_a=False)), "192.168.1.77")
+    collect.add(mdns.parse(_announcement(with_a=False)), "192.168.1.66")
+    assert sorted(f.host for f in collect.found()) == ["192.168.1.66", "192.168.1.77"]
+
+
+def test_a_shown_name_is_one_printable_label() -> None:
+    assert mdns.label_of("Studio\x07 PC\n._jstream._tcp.local") == "Studio PC"
+    assert len(mdns.label_of("x" * 500)) == 63
