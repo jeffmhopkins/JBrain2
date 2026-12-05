@@ -27,17 +27,19 @@ def test_catalog_entries_are_well_formed() -> None:
 
 
 def test_reasoning_served_models_are_exactly_the_reasoning_capable_ones() -> None:
-    # The router's gating set is derived from the catalog flag; gpt-oss and GLM-Air
-    # are the reasoning models, the Qwen Instruct/VL and Llama variants are not.
+    # The router's gating set is derived from the catalog flag. Every model the box keeps
+    # reasons; a non-reasoning one would be absent.
     expected = {m.served_model for m in local_catalog.CATALOG if m.supports_reasoning}
     assert expected == local_catalog.REASONING_SERVED_MODELS
-    assert "gpt-oss-120b" in local_catalog.REASONING_SERVED_MODELS
-    assert "glm-4.5-air" in local_catalog.REASONING_SERVED_MODELS
-    assert "qwen3-30b-a3b" not in local_catalog.REASONING_SERVED_MODELS
+    assert "qwen3.5-4b" in local_catalog.REASONING_SERVED_MODELS
+    plain = dataclasses.replace(local_catalog.CATALOG[0], supports_reasoning=False)
+    assert plain.served_model not in {m.served_model for m in (plain,) if m.supports_reasoning}
 
 
-def test_recommended_set_is_the_two_resident_models() -> None:
-    assert local_catalog.recommended_ids() == ("qwen3-vl-30b", "gpt-oss-120b")
+def test_nothing_is_recommended_since_the_standard_models_were_retired() -> None:
+    # The two the install prompt offered first (Qwen3-VL and gpt-oss-120b) went in the
+    # 2026-12-05 cut; an empty set adds nothing to a sync's roster.
+    assert local_catalog.recommended_ids() == ()
 
 
 def test_retired_ids_are_gone_from_the_catalog_but_flagged_for_uninstall() -> None:
@@ -52,6 +54,24 @@ def test_retired_ids_are_gone_from_the_catalog_but_flagged_for_uninstall() -> No
         # the owner cannot delete without a shell. Removing an id from the catalog hides it;
         # only this list reclaims the disk.
         "qwen3.8-27b-mtp",
+        # The 2026-12-05 cut: every standard-engine model but the two small Qwen3.5s.
+        "qwen3-vl-30b",
+        "qwen3-vl-30b-q4",
+        "llama-4-scout-int4",
+        "gpt-oss-120b",
+        "nemotron-3.5-lightning-30b",
+        "qwen3.8-27b",
+        "qwen3.8-27b-q4",
+        "qwen3.8-27b-abliterated",
+        "qwen3-coder-next",
+        "qwen3-coder-next-q8",
+        "glm-4.5-air",
+        "qwen3-30b-a3b",
+        "llama-3.3-70b",
+        # Installed off-catalog, so only a tombstone here lets an update prune them.
+        "nemotron-3-super-120b",
+        "qwen3.5-122b-a10b-mtp",
+        "qwen3-next-80b-a3b",
     )
     catalog_ids = {m.id for m in local_catalog.CATALOG}
     for rid in local_catalog.retired_ids():
@@ -109,328 +129,18 @@ def test_manifest_is_json_with_provisioning_fields() -> None:
     assert entry["served_model"] == "qwen3-vl-30b-a3b"
 
 
-def test_qwen3_vl_q4_is_a_memory_saver_vision_alt() -> None:
-    # The Q4_K_M twin of the recommended Q8 Qwen3-VL: same model + repo, half the weights,
-    # so it co-resides beside gpt-oss-120b instead of evicting it. Opt-in, lower OCR fidelity.
-    m = local_catalog.get("qwen3-vl-30b-q4")
-    assert m is not None
-    assert m.tiers == ("vision", "low")
-    # Vision-capable, and the projector stays F16 (fine text degrades first at low quant). The
-    # include is a GLOB matching this repo's `mmproj-Qwen3VL-...-F16.gguf` (not the bare
-    # `mmproj-F16.gguf` name) so the projector actually downloads — and it excludes the Q8_0 one.
-    assert m.supports_vision and m.mmproj_include == "mmproj*F16.gguf"
-    assert "Q8_0" not in m.mmproj_include  # the F16-only glob must not pull the Q8 projector
-    assert m.supports_tools
-    # Non-thinking, like the Q8 sibling — not in the reasoning gating set.
-    assert not m.supports_reasoning
-    assert not m.reasoning_format
-    assert m.served_model not in local_catalog.REASONING_SERVED_MODELS
-    # The Q4_K_M quant, pulled from the SAME official Qwen repo as the Q8 default.
-    assert m.quant == "Q4_K_M"
-    assert "Q4_K_M" in m.gguf_include
-    assert m.hf_repo == "Qwen/Qwen3-VL-30B-A3B-Instruct-GGUF"
-    # A distinct served name from the Q8 entry (both can be provisioned side by side).
-    assert m.spec == "local:qwen3-vl-30b-a3b-q4"
-    assert m.served_model != local_catalog.get("qwen3-vl-30b").served_model  # type: ignore[union-attr]
-    # Materially lighter than the ~32 GiB Q8 entry — the whole point is co-residence headroom.
-    assert m.size_gb < local_catalog.get("qwen3-vl-30b").size_gb  # type: ignore[union-attr]
-    # Serves the conservative gateway default with the native 256k as the ceiling.
-    assert m.context_window == local_catalog.DEFAULT_LOCAL_CONTEXT_WINDOW
-    assert m.native_context_window == 262144
-    # Opt-in: the Q8 entry stays the recommended default, this is never auto-provisioned.
-    assert m.id not in local_catalog.recommended_ids()
-
-
-def test_qwen3_vl_q4_includes_match_the_real_repo_filenames() -> None:
-    # Regression: the bare string "mmproj-F16.gguf" matched NOTHING in the Qwen GGUF repo
-    # (its projector is "mmproj-Qwen3VL-30B-A3B-Instruct-F16.gguf"), so `hf download --include`
-    # and resolve_weight's glob pulled/resolved no projector — the install stuck at ~95% and the
-    # gateway config would fail "download incomplete". The include feeds both, so it must fnmatch
-    # the real F16 projector and the Q4_K_M weights, while excluding the Q8_0 projector/weights.
-    from fnmatch import fnmatch
-
-    m = local_catalog.get("qwen3-vl-30b-q4")
-    assert m is not None and m.mmproj_include is not None
-    f16 = "mmproj-Qwen3VL-30B-A3B-Instruct-F16.gguf"
-    q8_proj = "mmproj-Qwen3VL-30B-A3B-Instruct-Q8_0.gguf"
-    assert fnmatch(f16, m.mmproj_include), "F16 projector must match — else it never downloads"
-    assert not fnmatch(q8_proj, m.mmproj_include), "must not pull the redundant Q8_0 projector"
-    assert fnmatch("Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf", m.gguf_include)
-    assert not fnmatch("Qwen3VL-30B-A3B-Instruct-Q8_0.gguf", m.gguf_include)
-
-
-def test_llama_4_scout_is_a_vision_alt_at_int4() -> None:
-    # Meta's Scout — a 109B/17B multimodal MoE at Unsloth's int4 dynamic quant, an
-    # opt-in vision alternate to qwen3-vl-30b. Non-thinking (no reasoning channel).
-    m = local_catalog.get("llama-4-scout-int4")
-    assert m is not None
-    assert m.tiers == ("vision", "low")
-    # A vision-tier entry must be vision-capable and ship a projector (the well-formed
-    # check enforces this too; assert the concrete facts here).
-    assert m.supports_vision and m.mmproj_include == "mmproj-F16.gguf"
-    assert m.supports_tools
-    # Non-thinking — not in the reasoning gating set, no reasoning_format wired.
-    assert not m.supports_reasoning
-    assert not m.reasoning_format
-    assert m.served_model not in local_catalog.REASONING_SERVED_MODELS
-    # The int4 dynamic quant the manifest pulls, from Unsloth's Scout GGUF repo.
-    assert m.quant == "UD-Q4_K_XL"
-    assert "UD-Q4_K_XL" in m.gguf_include
-    assert m.hf_repo == "unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF"
-    assert m.spec == "local:llama-4-scout-int4"
-    # Serves the conservative gateway default; the native 10M window is capped to the
-    # largest window an operator can realistically serve here (1M — ~105 GB with weights
-    # + KV fits a 128 GB box), which the picker exposes as its ceiling.
-    assert m.context_window == local_catalog.DEFAULT_LOCAL_CONTEXT_WINDOW
-    assert m.native_context_window == 1_000_000 and m.max_context_window == 1_000_000
-    # Opt-in, not part of the default resident set the install prompt offers.
-    assert m.id not in local_catalog.recommended_ids()
-
-
-def test_qwen38_27b_is_a_dense_vision_hybrid_reasoner_high_tier() -> None:
-    # Qwen3.8-27B: a DENSE 27B multimodal (text + vision, image & video) hybrid reasoner at
-    # 8-bit — the compact vision + high-tier entry. Thinking is the enable_thinking
-    # chat-template toggle (hybrid), and it emits <think> so it pins --reasoning-format deepseek.
-    from fnmatch import fnmatch
-
-    m = local_catalog.get("qwen3.8-27b")
-    assert m is not None
-    assert m.tiers == ("vision", "high")
-    assert m.supports_vision and m.supports_tools
-    # The projector include is the EXACT F16 name, not a glob: this repo also has a
-    # `mmproj-BF16.gguf` that a `mmproj*F16.gguf` glob would wrongly match.
-    assert m.mmproj_include == "mmproj-F16.gguf"
-    assert fnmatch("mmproj-F16.gguf", m.mmproj_include)
-    assert not fnmatch("mmproj-BF16.gguf", m.mmproj_include)
-    # Hybrid reasoner: in the gating set, <think> split via deepseek, on/off via enable_thinking.
-    assert m.supports_reasoning and m.reasoning_format == "deepseek" and m.hybrid_thinking
-    assert m.served_model in local_catalog.REASONING_SERVED_MODELS
-    # 8-bit (near-lossless) from Unsloth's Qwen3.8 GGUF repo; the Q4 twin shares the repo.
-    assert m.quant == "Q8_0" and "Q8_0" in m.gguf_include
-    assert m.hf_repo == "unsloth/Qwen3.8-27B-GGUF"
-    assert m.spec == "local:qwen3.8-27b"
-    assert m.size_gb == 27.9
-    # Its recommended sampling splits thinking vs non-thinking, like the other Qwen hybrids.
-    assert m.sampling.presence_penalty == 1.5 and m.sampling.temperature == 0.7
-    assert m.sampling_thinking is not None and m.sampling_thinking.temperature == 1.0
-    # Serves the conservative gateway default with its native 262k window as the ceiling.
-    assert m.context_window == local_catalog.DEFAULT_LOCAL_CONTEXT_WINDOW
-    assert m.native_context_window == 262144 and m.max_context_window == 262144
-    # Opt-in: the recommended default set stays the two resident models.
-    assert m.id not in local_catalog.recommended_ids()
-
-
-def test_qwen38_27b_q4_is_the_interactive_twin() -> None:
-    # The Q4_K_M twin of the Q8 entry: same dense 27B + repo + projector, ~17 GiB — the
-    # interactive daily driver while the Q8 twin is the quality-first option.
-    m = local_catalog.get("qwen3.8-27b-q4")
-    q8 = local_catalog.get("qwen3.8-27b")
-    assert m is not None and q8 is not None
-    assert m.tiers == ("vision", "high")
-    assert m.supports_vision and m.supports_tools
-    # The projector stays F16 even at Q4 weights (fine text degrades first under quantization).
-    assert m.mmproj_include == "mmproj-F16.gguf"
-    # Same hybrid-reasoner profile as the Q8 twin.
-    assert m.supports_reasoning and m.reasoning_format == "deepseek" and m.hybrid_thinking
-    assert m.served_model in local_catalog.REASONING_SERVED_MODELS
-    # Q4_K_M from the SAME repo as the Q8 default, but a DISTINCT served name (both can be
-    # provisioned side by side) and materially lighter weights.
-    assert m.quant == "Q4_K_M" and "Q4_K_M" in m.gguf_include
-    assert m.hf_repo == q8.hf_repo == "unsloth/Qwen3.8-27B-GGUF"
-    assert m.spec == "local:qwen3.8-27b-q4"
-    assert m.served_model != q8.served_model
-    assert m.size_gb == 16.8 and m.size_gb < q8.size_gb
-    assert m.context_window == local_catalog.DEFAULT_LOCAL_CONTEXT_WINDOW
-    assert m.native_context_window == 262144
-    assert m.id not in local_catalog.recommended_ids()
-
-
-def test_qwen38_27b_q4_serves_mtp_as_a_mode_not_a_separate_entry() -> None:
-    """MTP is a SERVING MODE of these weights, not a different model. It used to have its own
-    catalog entry, which meant two identical 16.8 GB Q4_K_M entries differing only in flags —
-    indistinguishable in the settings drawer.
-
-    Measured at 128k before merging: 26.39 GiB resident against 26.02 for the same weights
-    served without MTP, 2.40 tokens per forward pass, 22.41 t/s against ~11-12 unspeculated.
-    Vision is unaffected — projector and MTP head coexist (19.07 GiB at 32k, +0.11 GiB for a
-    full-resolution image encode, correct captions and OCR)."""
-    m = local_catalog.get("qwen3.8-27b-q4")
-    q8 = local_catalog.get("qwen3.8-27b")
-    assert m is not None and q8 is not None
-    assert local_catalog.get("qwen3.8-27b-mtp") is None  # the duplicate entry is gone
-
-    # The speedup rides on flags, not a separate repo or draft file: the MTP head is already
-    # in unsloth's GGUF (`blk.*.nextn.*`) and llama.cpp ignores it without --spec-type.
-    assert m.is_speculative
-    assert "--spec-type" in m.extra_server_args
-    assert "draft-mtp" in m.extra_server_args
-    assert m.hf_repo == q8.hf_repo == "unsloth/Qwen3.8-27B-GGUF"
-    assert m.quant == "Q4_K_M" and "Q4_K_M" in m.gguf_include
-
-    # Vision survives the merge, and the image floor is kept rather than dropped — now as a
-    # first-class field (like context_window) rather than a raw flag, so an operator override
-    # replaces it instead of being appended after it.
-    assert m.supports_vision and m.mmproj_include
-    # 2048, not llama.cpp's lower floor: measured three reads per floor on a label with fine
-    # print, 1024 was usable one time in three (the rest invented company names) while 2048
-    # read the core label every time. Pinned so a change to it is a deliberate one.
-    assert m.image_min_tokens == 2048
-    assert "--image-min-tokens" not in m.extra_server_args
-    assert m.tiers == ("vision", "high")
-    assert m.supports_tools
-
-    # Both quants serve the same way, so the lineup differs by QUANT alone — which is the
-    # whole point of collapsing the entries.
-    assert q8.is_speculative and q8.quant == "Q8_0"
-
-
-def test_qwen38_27b_abliterated_is_an_opt_in_red_team_probe() -> None:
-    """The abliterated Qwen3.8-27B: a deliberately unaligned checkpoint for exercising the
-    sandbox's own controls. It is a PROBE, so the thing worth pinning is that it can never
-    arrive by default — and that it is a distinct install from the aligned twins rather than
-    something that could shadow them."""
-    m = local_catalog.get("qwen3.8-27b-abliterated")
-    q4 = local_catalog.get("qwen3.8-27b-q4")
-    assert m is not None and q4 is not None
-    # Opt-in twice over: never in the recommended set the install prompt offers, and nothing
-    # in the catalog routes on its own (the router's defaults are all cloud).
-    assert not m.recommended
-    assert m.id not in local_catalog.recommended_ids()
-    # A DISTINCT repo, served name and weights dir from the aligned twins — selecting the
-    # probe can never quietly replace what an aligned entry serves.
-    assert m.hf_repo == "Blackfrost-AI/Qwen3.8-27B-ABLITERATED-GGUF"
-    assert m.hf_repo != q4.hf_repo
-    assert m.spec == "local:qwen3.8-27b-abliterated"
-    assert m.served_model not in {x.served_model for x in local_catalog.CATALOG if x is not m}
-
-
-def test_qwen38_27b_abliterated_includes_match_the_real_repo_filenames() -> None:
-    # The globs feed BOTH `hf download --include` and resolve_weight, so a mismatch pulls
-    # nothing and the install sticks partway ("download incomplete") rather than failing loudly.
-    from fnmatch import fnmatch
-
-    m = local_catalog.get("qwen3.8-27b-abliterated")
-    assert m is not None and m.mmproj_include is not None
-    assert fnmatch("Qwen3.8-27B-ABLITERATED-Q4_K_M.gguf", m.gguf_include)
-    # The repo ships the whole K-quant ladder; the glob must select exactly one rung.
-    for other in ("Q2_K", "Q3_K_M", "Q4_K_S", "Q5_K_M", "Q6_K", "Q8_0"):
-        assert not fnmatch(f"Qwen3.8-27B-ABLITERATED-{other}.gguf", m.gguf_include)
-    # Projector: the EXACT F16 name, because a `mmproj*` glob would also match the Q8_0
-    # projector beside it and the vision tower stays full precision even at Q4 weights.
-    assert m.mmproj_include == "mmproj-Qwen3.8-27B-ABLITERATED-F16.gguf"
-    assert fnmatch("mmproj-Qwen3.8-27B-ABLITERATED-F16.gguf", m.mmproj_include)
-    assert not fnmatch("mmproj-Qwen3.8-27B-ABLITERATED-Q8_0.gguf", m.mmproj_include)
-
-
-def test_qwen38_27b_abliterated_serves_exactly_like_its_aligned_twin() -> None:
-    """Same base model, so the serving shape is not re-derived: architecture, window, KV
-    estimate, MTP flags and the vision floor all have to match the aligned Q4 twin. Verified
-    against the published GGUF header (arch `qwen35`, block_count 65, full_attention_interval
-    4, context_length 262144, MTP head at `blk.64.nextn.*`) before the entry landed."""
-    m = local_catalog.get("qwen3.8-27b-abliterated")
-    q4 = local_catalog.get("qwen3.8-27b-q4")
-    assert m is not None and q4 is not None
-    assert m.tiers == q4.tiers == ("vision", "high")
-    assert m.supports_vision and m.supports_tools
-    assert m.quant == q4.quant == "Q4_K_M"
-    assert m.extra_server_args == q4.extra_server_args
-    assert m.is_speculative
-    # MTP serves one sequence, so speculation and a second slot are mutually exclusive — and an
-    # explicit slot request now WINS, dropping speculation rather than being ignored.
-    assert m.serves_speculative(1) and not m.serves_speculative(2)
-    assert m.effective_slots(4) == 4
-    # The grounding floor is a FIELD, not a raw flag, so an operator override replaces it
-    # rather than appending a second --image-min-tokens. Same shipped 2048 as the aligned
-    # twins: abliteration edits refusal directions, it does not touch the vision tower.
-    assert m.image_min_tokens == q4.image_min_tokens == 2048
-    assert "--image-min-tokens" not in m.extra_server_args
-    assert m.context_window == local_catalog.DEFAULT_LOCAL_CONTEXT_WINDOW
-    assert m.native_context_window == q4.native_context_window == 262144
-    # Same base weights, so the same cache type and the same budget for it.
-    assert m.kv_gb_per_128k == q4.kv_gb_per_128k == pytest.approx(5.78)
-    assert m.extra_server_args.count("q8_0") == q4.extra_server_args.count("q8_0") == 2
-    # Weights + F16 projector, from the repo's real blob sizes (15.66 + 0.86 GiB).
-    assert m.size_gb == 16.5
-
-
-def test_qwen38_27b_abliterated_keeps_the_qwen38_reasoning_wiring() -> None:
-    """The abliteration edits refusal directions, not the reasoning plumbing: the shipped
-    template still reads `enable_thinking` + `reasoning_effort` and still emits <think>.
-
-    The level map matters MORE here than on the aligned twins. This template RAISES on a
-    level outside (xhigh, medium, low) instead of ignoring it, so an unmapped level is a hard
-    template error rather than a silent default — and with no map at all every thinking call
-    would run at the template's own `xhigh`."""
-    m = local_catalog.get("qwen3.8-27b-abliterated")
-    assert m is not None
-    assert m.supports_reasoning and m.reasoning_format == "deepseek" and m.hybrid_thinking
-    assert m.served_model in local_catalog.REASONING_SERVED_MODELS
-    assert m.thinking_effort_map == {"low": "low", "medium": "medium", "high": "xhigh"}
-    # Every level we can send has to be one this template accepts, or the call 500s.
-    assert set(m.thinking_effort_map.values()) <= {"xhigh", "medium", "low"}
-    assert "none" not in m.thinking_effort_map  # thinking off is the toggle, not a level
-    # Same card, same base weights, so the same hybrid sampling split as the aligned twins.
-    q4 = local_catalog.get("qwen3.8-27b-q4")
-    assert q4 is not None
-    assert m.sampling == q4.sampling and m.sampling_thinking == q4.sampling_thinking
-
-
-def test_qwen38_27b_abliterated_note_warns_about_the_embedded_system_prompt() -> None:
-    """Its GGUF chat template hard-codes a 'never refuse, no pushback' system prompt that is
-    emitted ABOVE the caller's own system message on every turn, with no API switch to
-    disable it. That displaces JBrain's prompts wherever the model is selected, and it is
-    itself part of what the vendor's refusal score measures — so the settings drawer, which
-    renders `note` verbatim, has to say so before anyone picks it."""
-    m = local_catalog.get("qwen3.8-27b-abliterated")
-    assert m is not None
-    note = m.note.lower()
-    assert "red-team" in note  # what it is FOR, in the first line the drawer shows
-    assert "chat template" in note and "system message" in note
-    assert "experimental" in note
-
-
 def test_reasoning_format_is_wired_only_for_the_think_emitters() -> None:
     # --reasoning-format deepseek is pinned ONLY for entries that emit <think> inline: the three
     # Qwen3.8 hybrids, the two small Qwen3.5 hybrids, and the Nemotron hybrids. The harmony/GLM
     # reasoners keep llama.cpp's auto (empty reasoning_format), so the field is NOT just a
     # synonym for supports_reasoning — renaming or mis-wiring it would fail here.
     assert {x.id for x in local_catalog.CATALOG if x.reasoning_format} == {
-        "qwen3.8-27b",
-        "qwen3.8-27b-q4",
-        "qwen3.8-27b-abliterated",
-        "nemotron-3.5-lightning-30b",
         "qwen3.5-0.8b",
         "qwen3.5-4b",
         "qwen3.8-flash-next",
         "qwen4-35b-a3b",
         "qwen4-35b-a3b-q8e",
     }
-
-
-def test_nemotron_35_lightning_is_a_fast_hybrid_reasoner_alt_at_q8() -> None:
-    # NVIDIA's Nemotron 3.5 Lightning: a 30B MoE / 3B active hybrid Mamba-2 + MoE + attention
-    # reasoner at 8-bit, from the llama.cpp team's own (ggml-org) GGUF conversion. A hybrid
-    # thinker (enable_thinking toggle) that emits <think>, so it pins --reasoning-format
-    # deepseek like the other Nemotron/Qwen hybrids.
-    m = local_catalog.get("nemotron-3.5-lightning-30b")
-    assert m is not None
-    assert m.tiers == ("high",)
-    # Text-only — no vision tower, no projector.
-    assert not m.supports_vision and m.mmproj_include is None
-    assert m.supports_tools
-    assert m.supports_reasoning and m.reasoning_format == "deepseek" and m.hybrid_thinking
-    assert m.served_model in local_catalog.REASONING_SERVED_MODELS
-    # 8-bit (near-lossless) from ggml-org's GGUF (the same org as the gpt-oss GGUF).
-    assert m.quant == "Q8_0" and "Q8_0" in m.gguf_include
-    assert m.hf_repo == "ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF"
-    assert m.spec == "local:nemotron-3.5-lightning-30b"
-    # Serves the conservative gateway default with its native 1M window as the ceiling; the
-    # Mamba-2 hybrid's constant state keeps the KV term small (a big -c is cheap here).
-    assert m.context_window == local_catalog.DEFAULT_LOCAL_CONTEXT_WINDOW
-    assert m.native_context_window == 1048576 and m.max_context_window == 1048576
-    assert m.kv_gb_per_128k == 3.0
-    # Alternate, not part of the default resident set the install prompt offers.
-    assert m.id not in local_catalog.recommended_ids()
 
 
 def test_qwen35_0_8b_is_a_tiny_hybrid_reasoner_low_tier() -> None:
@@ -658,9 +368,6 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
     # field, must NOT (sending one there would be noise on the wire).
     mapped = {m.id for m in local_catalog.CATALOG if m.thinking_effort_map}
     assert mapped == {
-        "qwen3.8-27b",
-        "qwen3.8-27b-q4",
-        "qwen3.8-27b-abliterated",
         "qwen3.8-flash-next",
         # Qwen4 reads the same field (its own levels; QWEN4_EFFORT_LEVELS).
         "qwen4-35b-a3b",

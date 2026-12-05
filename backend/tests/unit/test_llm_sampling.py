@@ -15,6 +15,8 @@ from jbrain.llm.anthropic import AnthropicClient
 from jbrain.llm.openai_compat import REASONING_BUDGET_MESSAGE, OpenAiCompatClient
 from jbrain.llm.types import Sampling
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 # --- the Sampling value object ---------------------------------------------
 
 

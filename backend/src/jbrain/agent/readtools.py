@@ -189,7 +189,7 @@ OPTIONAL_CROP_TOOLS = frozenset({"crop_regions"})
 # vision is the same Qwen3-VL ViT through the same projector path (llama.cpp #33626), and while
 # it serves it is the box's sole engine model, as Flash-Next was.
 CANVAS_MODELS = frozenset(
-    {"qwen3.8-27b", "qwen3.8-27b-q4", "qwen3.8-flash-next", "qwen4-35b-a3b", "qwen4-35b-a3b-q8e"}
+    {"qwen3.8-flash-next", "qwen4-35b-a3b", "qwen4-35b-a3b-q8e"}
 )
 
 

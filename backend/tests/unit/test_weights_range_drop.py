@@ -15,6 +15,8 @@ import pytest
 from jbrain.llm import local_catalog, local_weights
 from jbrain.llm.local_weights import GgufError, _tensor_ranges, drop_ranges
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 FLASH_ID = "qwen3.8-flash-next"
 
 

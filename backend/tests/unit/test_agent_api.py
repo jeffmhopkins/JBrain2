@@ -32,6 +32,8 @@ from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 NOW = datetime(2026, 6, 12, tzinfo=UTC)
 
 

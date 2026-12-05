@@ -8,6 +8,8 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from jbrain.api.llm_settings import (
     reconcile_gateway_config,
     reconcile_gateway_windows_on_boot,
@@ -15,6 +17,8 @@ from jbrain.api.llm_settings import (
 from jbrain.db.session import SessionContext
 from jbrain.llm import llama_swap_config
 from jbrain.llm.local_gateway import LocalGatewayError
+
+pytestmark = pytest.mark.usefixtures("legacy_models")
 
 CTX = SessionContext(principal_kind="owner")
 

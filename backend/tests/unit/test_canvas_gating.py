@@ -21,6 +21,8 @@ from jbrain.agent.readtools import (
     compose_hidden_tools,
 )
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 # The crop tool grounds regions with the same vision path, so it rides the same gate.
 GATED = OPTIONAL_CANVAS_TOOLS | OPTIONAL_CROP_TOOLS
 JERV_LIKE = GATED | {"web_search", "analyze_image"}
@@ -74,7 +76,7 @@ def test_a_persona_without_the_canvas_hides_nothing() -> None:
 
 @pytest.mark.asyncio
 async def test_resolves_through_the_router() -> None:
-    router = _Router("qwen3.8-27b")
+    router = _Router("qwen3.8-flash-next")
     assert await canvas_hidden_tools(cast(Any, router), None, JERV_LIKE) == frozenset()
 
 
@@ -82,7 +84,7 @@ async def test_resolves_through_the_router() -> None:
 async def test_an_override_onto_a_text_model_hides_it() -> None:
     # The owner steering the conversation onto the fast MTP twin must not leave the
     # model drawing blind.
-    router = _Router("qwen3.8-27b")
+    router = _Router("qwen3.8-flash-next")
     hidden = await canvas_hidden_tools(cast(Any, router), "gpt-oss-120b", JERV_LIKE)
     assert hidden == GATED
 

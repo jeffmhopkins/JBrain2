@@ -210,19 +210,8 @@ def _apply_level(payload: dict[str, Any], level: str) -> None:
 # becomes the alias; the block's `model =` stays the real served name the proxy validates
 # and forwards. A served name with no entry keeps itself as the handle (no collision).
 _ALIASES: dict[str, str] = {
-    "gpt-oss-120b": "oss",
-    "qwen3-coder-next": "qwen",
-    "qwen3-coder-next-q8": "qwen-q8",
-    "qwen3-vl-30b-a3b": "vl",
-    "llama-4-scout-int4": "scout",
-    "nemotron-3.5-lightning-30b": "nemotron-lightning",
-    "qwen3.8-27b": "qwen38",
-    "qwen3.8-27b-q4": "qwen38-q4",
-    "glm-4.5-air": "glm",
-    "qwen3-30b-a3b": "qwen-30b",
     "qwen3.5-0.8b": "qwen-tiny",
     "qwen3.5-4b": "qwen-4b",
-    "llama-3.3-70b": "llama",
 }
 
 

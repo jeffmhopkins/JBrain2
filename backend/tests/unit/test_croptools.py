@@ -27,7 +27,7 @@ class _Row:
 
 
 class _Router:
-    def __init__(self, text: str = "[]", model: str = "qwen3.8-27b") -> None:
+    def __init__(self, text: str = "[]", model: str = "qwen3.8-flash-next") -> None:
         self.text = text
         self.model = model
         self.calls: list[dict] = []
@@ -377,7 +377,7 @@ async def test_a_conversation_model_override_still_crops(monkeypatch) -> None:
     crop, persisted = _build(monkeypatch, source=_photo(), router=router)
 
     async def _spec(_router, override):
-        return "local:qwen3.8-27b-q4"
+        return "local:qwen4-35b-a3b"
 
     monkeypatch.setattr("jbrain.agent.croptools.vision_read_spec", _spec)
     out = await crop({"source_attachment_id": "a", "target": "each bottle"}, _ctx())

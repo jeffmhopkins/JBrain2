@@ -19,6 +19,8 @@ from jbrain.llm.local_gateway import (
     _parse_running,
 )
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 
 async def _resolved(value: set[str]) -> set[str]:
     """`running()` as a coroutine, for the tests that stub residency."""

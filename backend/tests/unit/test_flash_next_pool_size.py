@@ -19,6 +19,8 @@ from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 from tests.unit.fakes import FakeLocalGateway
 from tests.unit.test_llm_settings_api import _authed_client, _cloud_settings
 
+pytestmark = pytest.mark.usefixtures("legacy_models")
+
 FLASH_ID = "qwen3.8-flash-next"
 ONE_M = 1_048_576
 HALF_M = 524_288
