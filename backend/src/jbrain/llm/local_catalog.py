@@ -508,6 +508,14 @@ class LocalModel:
     # the context window or slot count — is the served shape, and `default_slots` equals its
     # slot count.
     kv_pool: slot_roles.KvPool | None = None
+    # What sets this build apart from a sibling with the same quant (the Q8 engram table), for
+    # display beside the quant. `quant` itself names files on disk, so it can't carry this.
+    variant: str = ""
+
+    @property
+    def quant_label(self) -> str:
+        """The quant as the screens show it: two builds of one model must not read the same."""
+        return f"{self.quant} + {self.variant}" if self.variant else self.quant
 
     @property
     def spec(self) -> str:
@@ -823,6 +831,7 @@ def _qwen4(
     note: str,
     gguf_include: str | None = None,
     ple_include: str | None = None,
+    variant: str = "",
 ) -> LocalModel:
     flash_next = _BY_ID_PRE[FLASH_NEXT_ID]
     return dataclasses.replace(
@@ -837,6 +846,7 @@ def _qwen4(
         # Exact name: the repo also ships mmproj-BF16 and -F32, which a glob would pull too.
         mmproj_include="mmproj-F16.gguf",
         quant=quant,
+        variant=variant,
         size_gb=size_gb,
         note=note,
         # #33626 gives video only a template placeholder; set once Q3 has sent a clip.
@@ -885,6 +895,7 @@ CATALOG = CATALOG + (
         model_id="qwen4-35b-a3b-q8e",
         label="Qwen4 35B-A3B · Q8 engram · vision + reasoning (Flash engine)",
         quant="UD-Q4_K_XL",
+        variant="Q8 engram",
         size_gb=44.1,
         engram_gb=20.27,
         gguf_include="*UD-Q4_K_XL*-00001-of-00002.gguf",

@@ -558,3 +558,12 @@ def test_operator_mtp_flags_survive_on_the_flash_pool_and_catalog_ones_do_not(
     # Catalog mode dropped, operator tuning alone: no mode is left, so no tuning either.
     tuning = cmd({Q4: ["--spec-draft-n-max", "2"]}, catalog_spec)
     assert "--spec-type" not in tuning and "--spec-draft-n-max" not in tuning
+
+
+def test_the_two_qwen4_builds_read_differently_on_the_engine_page() -> None:
+    # The page shows the label's first part, which is the same for both builds, so the quant
+    # line is all that says which one serves.
+    q8e, q4 = local_catalog.get(Q4E), local_catalog.get(Q4)
+    assert q8e is not None and q4 is not None
+    assert q8e.label.split(" · ")[0] == q4.label.split(" · ")[0]
+    assert q8e.quant_label == "UD-Q4_K_XL + Q8 engram" and q4.quant_label == "UD-Q4_K_XL"

@@ -973,7 +973,7 @@ def _local_model_info(
         supports_tools=m.supports_tools,
         supports_reasoning=m.supports_reasoning,
         tiers=list(m.tiers),
-        quant=m.quant,
+        quant=m.quant_label,
         size_gb=m.size_gb,
         disk_gb=disk_gb,
         download_gb=_download_gb(settings, m.id),

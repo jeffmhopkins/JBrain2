@@ -97,10 +97,12 @@ export function blockedReason(s: EngineState, to: EngineId): Blocked | null {
   return null;
 }
 
-function logLines(sw: EngineSwitchStatus): string[] {
+function logLines(s: EngineState, sw: EngineSwitchStatus): string[] {
+  // Named as the notices name it (the model on a model change), never the raw engine id.
+  const to = switchTarget(s, sw);
   const lines = sw.stages.map(
     (st) =>
-      `${hhmmss(st.at) ?? ""} ${st.stage.replace("_", " ")}${st.stage === "draining" ? ` · switch → ${sw.target} (${sw.source}${sw.force ? ", forced" : ""})` : ""}`,
+      `${hhmmss(st.at) ?? ""} ${st.stage.replace("_", " ")}${st.stage === "draining" ? ` · switch → ${to} (${sw.source}${sw.force ? ", forced" : ""})` : ""}`,
   );
   for (const sm of sw.smoke)
     lines.push(
@@ -133,7 +135,8 @@ function Progress({
   /** Present only while the server is believed to offer a cancel route. */
   cancel: { run: () => void; busy: boolean } | null;
 }) {
-  const steps = switchSteps(sw.previous, sw.target, sw.model);
+  const loads = sw.model ? modelName(state, sw.model) : sw.model;
+  const steps = switchSteps(sw.previous, sw.target, loads);
   const at = new Map(sw.stages.map((x) => [x.stage, x.at]));
   // A terminal stage can show for a beat while the api still holds its lock (it waits out
   // the other processes' engine caches before releasing): every step is then behind it.
@@ -144,7 +147,7 @@ function Progress({
     draining: "calls in flight finish first · new local calls wait",
     stopping: `unloading ${ENGINE_LABEL[sw.previous]} · GTT ${fmtGb(state.memory.gtt_used_gb)}`,
     starting: `waiting for ${ENGINE_LABEL[sw.target]} to report running`,
-    loading: sw.model ? `loading ${sw.model}` : "loading the test model",
+    loading: loads ? `loading ${loads}` : "loading the test model",
     smoke: "text · tool call · image",
   };
   return (
@@ -503,7 +506,7 @@ function EngineBody({
   const chosen = s.desired;
   const chosenStartable = blockedReason(s, chosen) === null;
 
-  const logs = sw ? logLines(sw) : [];
+  const logs = sw ? logLines(s, sw) : [];
   const gttPct =
     s.memory.gtt_used_gb != null && s.memory.gtt_total_gb
       ? Math.min(100, (s.memory.gtt_used_gb / s.memory.gtt_total_gb) * 100)

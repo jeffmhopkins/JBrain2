@@ -131,6 +131,20 @@ describe("LocalEngineSection", () => {
     expect(screen.getByText(/drain timed out after 60 s/)).toBeInTheDocument();
   });
 
+  it("names the engine and model in the log, never their ids", async () => {
+    const sw = switchStatus({
+      stage: "done",
+      target: "flash-next",
+      source: "debug",
+      ended_at: "2026-10-02T09:44:00Z",
+      stages: [{ stage: "draining", at: "2026-10-02T09:41:05Z" }],
+    });
+    stubEngine(engineState({ switch: sw }));
+    render(<LocalEngineSection />);
+    expect(await screen.findByText(/switch → Flash \(debug\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/flash-next/)).toBeNull();
+  });
+
   it("after a rollback shows the reason, Try again and Dismiss", async () => {
     const sw = switchStatus({
       stage: "rolled_back",

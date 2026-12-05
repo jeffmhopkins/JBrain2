@@ -455,7 +455,7 @@ async def _flash_models(request: Request, ctx: Any, local_models: list[str]) -> 
             FlashModelOut(
                 id=m.id,
                 label=m.label,
-                quant=m.quant,
+                quant=m.quant_label,
                 installed=m.id in local_models,
                 pool_cells=cells,
                 pool_choices=list(pool.cell_choices) if pool is not None else [],
