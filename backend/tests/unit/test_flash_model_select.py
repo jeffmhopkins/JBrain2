@@ -428,3 +428,19 @@ async def test_the_pre_load_restamp_renders_the_stored_selection_not_the_global(
     await llm_settings._regen_gateway_config(settings, store)  # type: ignore[arg-type]
     rendered = yaml.safe_load((tmp_path / engines.CONFIG_FILE[engines.FLASH_NEXT]).read_text())
     assert list(rendered["models"]) == [Q4]
+
+
+@pytest.mark.asyncio
+async def test_asking_for_the_fallback_already_served_is_a_no_op() -> None:
+    """Qwen4 picked, then uninstalled: Flash-Next serves, so picking it changes nothing and
+    the owner's stored pick is left alone for a reinstall."""
+    sup = _flash_up()
+    gw = FakeLocalGateway(running={FN})
+    store = FakeSettingsStore()
+    store.values["llm_local_engine_effective"] = "flash-next"
+    store.values["llm_local_flash_model"] = Q4
+    local_catalog.set_flash_installed(["gpt-oss-120b", FN])
+    deps = _deps(sup, gw, store, local_models=["gpt-oss-120b", FN])
+    status = await _run(EngineSwitcher(_FAST), deps, engines.FLASH_NEXT, model=FN)
+    assert status["stage"] == "done" and gw.unloaded == [] and gw.loaded == []
+    assert store.values["llm_local_flash_model"] == Q4

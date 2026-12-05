@@ -1350,7 +1350,8 @@ async def reconcile_gateway_config(
     Best-effort — a render/glob miss or a down gateway is logged, never raised into boot.
 
     Reconciles `engine`'s file and evicts only that engine's models: the running gateway is
-    the active engine's, and the other engine's names cannot be resident on it."""
+    the active engine's, and the other engine's names cannot be resident on it. `flash_model`
+    is the stored Flash-engine selection, passed explicitly (see `_regen_gateway_config`)."""
     rejected: dict[str, str] = {}
     try:
         desired = llama_swap_config.render(

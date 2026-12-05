@@ -406,11 +406,11 @@ class EngineSwitcher:
         if target == engines.FLASH_NEXT and current_model:
             # Compare against what is SERVED: with the stored pick uninstalled the engine runs
             # the fallback, and asking for that model again changes nothing.
+            # The stored pick stays in `flash_model_previous` so a rollback restores the
+            # owner's choice, not the fallback.
             served = local_catalog.served_flash_model(current_model, deps.local_models)
-            if served is not None:
-                current_model = served.id
-                status["flash_model_previous"] = current_model
-        changes_model = model is not None and model != current_model
+            status["flash_model_served"] = served.id if served is not None else current_model
+        changes_model = _changes_model(status)
         if target in up and all(e == target for e in up) and not changes_model:
             await deps.store.set_llm_local_engine(deps.ctx, target)
             await deps.store.set_llm_local_engine_effective(deps.ctx, target)
@@ -964,7 +964,8 @@ class EngineSwitcher:
 
 def _changes_model(status: dict[str, Any]) -> bool:
     model = status.get("flash_model")
-    return isinstance(model, str) and bool(model) and model != status.get("flash_model_previous")
+    current = status.get("flash_model_served") or status.get("flash_model_previous")
+    return isinstance(model, str) and bool(model) and model != current
 
 
 def _log_task_failure(task: asyncio.Task[None]) -> None:
