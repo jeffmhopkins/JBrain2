@@ -858,3 +858,61 @@ describe("useFullBrain — a turn started elsewhere shows up live", () => {
     expect(sessionLiveRun).not.toHaveBeenCalled();
   });
 });
+
+describe("useFullBrain — the meter's per-slot fill", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("lays the turn's live slots over the chat's stored ones", async () => {
+    async function* chat(): AsyncGenerator<ChatEvent> {
+      yield { type: "run", run_id: "r1" };
+      yield {
+        type: "subagent_usage",
+        tool_call_id: "c1",
+        child_id: "k1",
+        used: 90_000,
+        context_window: 512_000,
+      };
+      // A later, smaller child does not lower the research slot's figure for this turn.
+      yield {
+        type: "subagent_usage",
+        tool_call_id: "c1",
+        child_id: "k2",
+        used: 30_000,
+        context_window: 512_000,
+      };
+      yield {
+        type: "usage",
+        input_tokens: 40_000,
+        output_tokens: 500,
+        context_window: 1_000_000,
+        slot: "interactive",
+      };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const stored = session({
+      id: "A",
+      context_tokens: 20_000,
+      context_window: 1_000_000,
+      context_slots: {
+        interactive: { used: 20_000, window: 1_000_000 },
+        scheduled: { used: 70_000, window: 1_000_000 },
+      },
+    });
+    const d = deps({ chat, listSessions: vi.fn(async () => [stored]) });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    // Reopened: the stored slots ride the restored headline.
+    await waitFor(() => expect(result.current.usage?.slots?.scheduled?.used).toBe(70_000));
+
+    await act(async () => {
+      await result.current.send("research this");
+    });
+    await waitFor(() =>
+      expect(result.current.usage?.slots).toEqual({
+        interactive: { used: 40_500, window: 1_000_000 },
+        scheduled: { used: 70_000, window: 1_000_000 },
+        research: { used: 90_000, window: 512_000 },
+      }),
+    );
+  });
+});

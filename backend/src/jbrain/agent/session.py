@@ -9,15 +9,18 @@ not by the tools (docs/reference/ASSISTANT.md "Session capabilities").
 
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import column, delete, exists, func, select, table, update
+from sqlalchemy import cast, column, delete, exists, func, select, table, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from jbrain.agent.agents import ENGINE_ONLY_PERSONAS, agent_for
 from jbrain.agent.contracts import DEFAULT_OWNER_POLICY, PermissionClass, PolicyOutcome
+from jbrain.agent.slot_usage import SlotFill
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import AgentSession, AgentTurn, Run
 from jbrain.models.plan import AgentSessionPlan
@@ -67,6 +70,8 @@ class AgentSessionInfo:
     # stored transcript). None until a turn reports usage, or for a pre-feature chat.
     context_tokens: int | None = None
     context_window: int | None = None
+    # Each engaged slot's latest fill ({role: {used, window}}); empty until a turn reports one.
+    context_slots: dict[str, Any] = field(default_factory=dict)
     # This chat's plan status (not_approved | approved | in_work), for the Chats-card
     # planning badge (JERV_PLANNING_TOOL_PLAN.md). None when the chat has no plan.
     plan_status: str | None = None
@@ -126,6 +131,7 @@ def _info(
         last_run_status=last_run_status,
         context_tokens=row.context_tokens,
         context_window=row.context_window,
+        context_slots=dict(row.context_slots or {}),
         plan_status=plan_status,
         origin=row.origin,
         shared=shared,
@@ -451,17 +457,29 @@ class AgentSessionRepo:
             )
 
     async def record_context(
-        self, ctx: SessionContext, session_id: str, tokens: int, window: int
+        self,
+        ctx: SessionContext,
+        session_id: str,
+        tokens: int,
+        window: int,
+        slots: Mapping[str, SlotFill] | None = None,
     ) -> None:
         """Persist the just-finished turn's context fill (`tokens` = its fullest step's
         prompt + output) and the `window` it ran against, so the meter restores when the
-        chat is reopened. Best-effort at the call site — it must never block settling a
-        turn (the transcript is the source of truth; this is only the meter's seed)."""
+        chat is reopened. `slots` is the turn's per-slot fill (`SlotUsageTally`), merged over
+        the stored map so a slot this turn skipped keeps its last figure. Best-effort at the
+        call site — it must never block settling a turn (the transcript is the source of
+        truth; this is only the meter's seed)."""
+        values: dict[str, Any] = {"context_tokens": tokens, "context_window": window}
+        if slots:
+            values["context_slots"] = AgentSession.context_slots.op("||")(
+                cast({k: dict(v) for k, v in slots.items()}, JSONB)
+            )
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 update(AgentSession)
                 .where(AgentSession.id == uuid.UUID(session_id))
-                .values(context_tokens=tokens, context_window=window)
+                .values(**values)
             )
 
     async def delete(self, ctx: SessionContext, session_id: str) -> None:

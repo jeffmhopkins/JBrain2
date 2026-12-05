@@ -44,7 +44,9 @@ class _FakeLoop:
         _FakeLoop.seen_kwargs = kwargs
         yield _Ev("text_delta")
         # A real UsageEvent so run_turn's isinstance check captures the fill.
-        yield UsageEvent(input_tokens=1200, output_tokens=300, context_window=5000)
+        yield UsageEvent(
+            input_tokens=1200, output_tokens=300, context_window=5000, slot="scheduled"
+        )
         yield _Ev("done")
 
 
@@ -142,6 +144,8 @@ async def test_run_turn_passes_the_window_and_returns_the_context_fill(
     # (the continuation) to persist via record_context.
     assert executed.context_used == 1500
     assert executed.context_window == 5000
+    # …filed under the slot the step ran in, for the meter's expanded list.
+    assert executed.context_slots == {"scheduled": {"used": 1500, "window": 5000}}
 
 
 @pytest.mark.asyncio

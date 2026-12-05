@@ -953,7 +953,11 @@ class NoteConverseRunner:
         if executed.context_window and executed.context_used:
             with contextlib.suppress(Exception):
                 await self.sessions.record_context(
-                    owner_ctx, session_id, executed.context_used, executed.context_window
+                    owner_ctx,
+                    session_id,
+                    executed.context_used,
+                    executed.context_window,
+                    slots=executed.context_slots,
                 )
 
 

@@ -74,6 +74,10 @@ class AgentSession(Base):
     replay_floor_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     context_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     context_window: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The latest fill of each KV slot the chat engaged ({role: {used, window}}, migration
+    # 0277), so tapping the meter lists the chat slot, the plan steps' scheduled slot and the
+    # research slot apart. Merged per turn: a slot a later turn skips keeps its last figure.
+    context_slots: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     # Selected read scope: domain codes and subject ids the session may read.
     domain_scopes: Mapped[list[str]] = mapped_column(ARRAY(Text))
     subject_ids: Mapped[list[uuid.UUID]] = mapped_column(

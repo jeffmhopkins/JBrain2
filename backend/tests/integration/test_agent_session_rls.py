@@ -210,6 +210,43 @@ async def test_record_context_round_trips(maker: async_sessionmaker) -> None:
     assert listed.context_tokens == 9000 and listed.context_window == 131072
 
 
+async def test_record_context_merges_each_slots_fill(maker: async_sessionmaker) -> None:
+    # Each turn files its slots' fill over the stored map: a slot a later turn skipped (the
+    # research children of an earlier turn) keeps its last figure, a repeated one is replaced.
+    owner = await _owner_ctx(maker)
+    repo = AgentSessionRepo(maker)
+    info = await repo.create(owner, domain_scopes=["general"], title="chat")
+    fresh = await repo.get(owner, info.id)
+    assert fresh is not None and fresh.context_slots == {}
+
+    await repo.record_context(
+        owner,
+        info.id,
+        9000,
+        1_000_000,
+        slots={
+            "interactive": {"used": 9000, "window": 1_000_000},
+            "research": {"used": 80_000, "window": 512_000},
+        },
+    )
+    await repo.record_context(
+        owner,
+        info.id,
+        12_000,
+        1_000_000,
+        slots={"scheduled": {"used": 12_000, "window": 1_000_000}},
+    )
+    await repo.record_context(owner, info.id, 15_000, 1_000_000)
+    got = await repo.get(owner, info.id)
+    assert got is not None
+    assert got.context_tokens == 15_000
+    assert got.context_slots == {
+        "interactive": {"used": 9000, "window": 1_000_000},
+        "research": {"used": 80_000, "window": 512_000},
+        "scheduled": {"used": 12_000, "window": 1_000_000},
+    }
+
+
 async def test_set_scopes_rescopes_and_is_owner_only(maker: async_sessionmaker) -> None:
     owner = await _owner_ctx(maker)
     repo = AgentSessionRepo(maker)

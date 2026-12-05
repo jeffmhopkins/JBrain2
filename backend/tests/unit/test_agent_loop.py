@@ -63,6 +63,7 @@ from jbrain.llm import (
     ToolResultMessage,
     UserMessage,
 )
+from jbrain.llm.slot_roles import SlotRole
 from jbrain.models.note_conversation import state_for_stop
 
 OWNER = SessionContext(principal_kind="owner")
@@ -889,9 +890,27 @@ async def test_run_stream_emits_usage_when_a_context_window_is_given() -> None:
     ]
     usage = [e for e in events if isinstance(e, UsageEvent)]
     assert usage == [
-        UsageEvent(input_tokens=1000, output_tokens=50, context_window=32768),
-        UsageEvent(input_tokens=1800, output_tokens=20, context_window=32768),
+        UsageEvent(input_tokens=1000, output_tokens=50, context_window=32768, slot="interactive"),
+        UsageEvent(input_tokens=1800, output_tokens=20, context_window=32768, slot="interactive"),
     ]
+
+
+async def test_usage_names_the_slot_the_loop_is_pinned_to() -> None:
+    # A plan step's loop runs in the scheduled slot; its usage says so, so the meter files the
+    # fill under that slot instead of the chat's.
+    turns = [LlmTurn("done", (), "end_turn", LlmUsage(500, 5))]
+    router, _ = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(), slot_role=SlotRole.SCHEDULED)
+    events = [
+        event
+        async for event in loop.run_stream(
+            session=OWNER,
+            scopes=("general",),
+            conversation=[UserMessage(text="next step")],
+            context_window=1_000_000,
+        )
+    ]
+    assert [e.slot for e in events if isinstance(e, UsageEvent)] == ["scheduled"]
 
 
 async def test_run_stream_emits_a_live_running_estimate_while_it_streams(
@@ -926,7 +945,9 @@ async def test_run_stream_emits_a_live_running_estimate_while_it_streams(
     # estimate, and never dipping below it), output is a running count. The exact end-of-step
     # event still closes and corrects both to the real 1234/7.
     assert len(usage) >= 2
-    assert usage[-1] == UsageEvent(input_tokens=1234, output_tokens=7, context_window=32768)
+    assert usage[-1] == UsageEvent(
+        input_tokens=1234, output_tokens=7, context_window=32768, slot="interactive"
+    )
     live = usage[0]
     assert live.context_window == 32768
     assert live.input_tokens == 1000  # the seeded real base, held until the exact event lands

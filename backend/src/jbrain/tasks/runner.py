@@ -25,6 +25,7 @@ from jbrain.agent.loop import AgentLoop, AgentResult, guardrails_for_effort
 from jbrain.agent.readtools import canvas_hidden_tools, compose_hidden_tools
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionRepo, read_context
+from jbrain.agent.slot_usage import SlotFill, SlotUsageTally
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.agent.transcript_store import AgentTranscript
@@ -73,6 +74,8 @@ class ExecutedTurn:
     # live path already streams the UsageEvents to a reattached client.
     context_used: int = 0
     context_window: int = 0
+    # Each slot the turn engaged → its fill (`SlotUsageTally`), persisted beside the headline.
+    context_slots: dict[str, SlotFill] = field(default_factory=dict)
 
 
 class TurnExecutor(Protocol):
@@ -182,6 +185,7 @@ class LoopTurnExecutor:
         if acc is None:
             acc = TranscriptAccumulator()
         context_used = 0
+        slot_tally = SlotUsageTally()
         async for event in loop.run_stream(
             session=read_ctx,
             scopes=read_scopes,
@@ -205,6 +209,7 @@ class LoopTurnExecutor:
             # caller can persist the meter seed (the live client already sees the stream).
             if isinstance(event, UsageEvent):
                 context_used = event.input_tokens + event.output_tokens
+            slot_tally.feed(event)
             if on_event is not None:
                 on_event(event)
         result = AgentResult(
@@ -219,6 +224,7 @@ class LoopTurnExecutor:
             reasoning=acc.reasoning_text,
             context_used=context_used,
             context_window=context_window,
+            context_slots=slot_tally.slots,
         )
 
 
@@ -347,7 +353,11 @@ class TaskRunner:
                     # Seed the meter for the session this task created, so reopening it shows the
                     # turn's real context fill instead of an empty meter (best-effort).
                     await self._sessions.record_context(
-                        owner_ctx, session.id, executed.context_used, executed.context_window
+                        owner_ctx,
+                        session.id,
+                        executed.context_used,
+                        executed.context_window,
+                        slots=executed.context_slots,
                     )
             with contextlib.suppress(Exception):
                 # Record the tool steps and reasoning trace the turn produced, so the
