@@ -226,6 +226,10 @@ export function LocalEngineSection() {
   const [modelSheet, setModelSheet] = useState(false);
   // The model change the sheet handed back, awaiting the inline confirm.
   const [modelArm, setModelArm] = useState<FlashModelChoice | null>(null);
+  // Read after the pool PUT's await: a confirm dropped meanwhile (a switch started, the served
+  // model moved) must not go on to act on the box it was armed against.
+  const modelArmRef = useRef<FlashModelChoice | null>(null);
+  modelArmRef.current = modelArm;
   const [poolNote, setPoolNote] = useState<string | null>(null);
   // A double tap must not send two POSTs: state updates land a render too late to stop it.
   const starting = useRef(false);
@@ -269,6 +273,15 @@ export function LocalEngineSection() {
   async function start(engine: EngineId, force: boolean, model?: string) {
     if (starting.current) return;
     starting.current = true;
+    try {
+      await post(engine, force, model);
+    } finally {
+      starting.current = false;
+    }
+  }
+
+  /** The switch POST itself; callers hold `starting`. */
+  async function post(engine: EngineId, force: boolean, model?: string) {
     setPosting(true);
     setPostError(null);
     try {
@@ -287,7 +300,6 @@ export function LocalEngineSection() {
     } catch (err) {
       setPostError(err instanceof Error ? err.message : String(err));
     } finally {
-      starting.current = false;
       setPosting(false);
     }
   }
@@ -336,7 +348,11 @@ export function LocalEngineSection() {
     setPostError(null);
     setPoolNote(null);
     const m = s?.flash_models?.find((x) => x.id === choice.id);
-    if (s === null || m === undefined || posting || switchInFlight(s)) return;
+    if (s === null || m === undefined) return;
+    if (posting || switchInFlight(s)) {
+      setPostError("A switch is running; choose the model again once it has finished.");
+      return;
+    }
     const selected = choice.id === (s.flash_model ?? null);
     if (selected && s.effective !== "flash-next") {
       if (choice.pool !== m.pool_cells && (await savePool(choice.id, choice.pool))) {
@@ -356,21 +372,27 @@ export function LocalEngineSection() {
     if (s === null || starting.current) return;
     const m = s.flash_models?.find((x) => x.id === choice.id);
     if (m === undefined) return;
+    // Held across the PUT and the switch, so a double tap sends neither twice.
+    starting.current = true;
     setPostError(null);
-    if (choice.pool !== m.pool_cells) {
-      setPosting(true);
-      const ok = await savePool(choice.id, choice.pool);
-      setPosting(false);
-      if (!ok) return;
+    try {
+      if (choice.pool !== m.pool_cells) {
+        setPosting(true);
+        const ok = await savePool(choice.id, choice.pool);
+        setPosting(false);
+        if (!ok || modelArmRef.current !== choice) return;
+      }
+      if (choice.id === (s.flash_model ?? null)) {
+        setModelArm(null);
+        setPoolNote(
+          `${shortModelLabel(m.label)} was unloaded and reloads with a ${poolLabel(choice.pool)} pool on its next call.`,
+        );
+        return;
+      }
+      await post("flash-next", force, choice.id);
+    } finally {
+      starting.current = false;
     }
-    if (choice.id === (s.flash_model ?? null)) {
-      setModelArm(null);
-      setPoolNote(
-        `${shortModelLabel(m.label)} was unloaded and reloads with a ${poolLabel(choice.pool)} pool on its next call.`,
-      );
-      return;
-    }
-    await start("flash-next", force, choice.id);
   }
 
   return (
@@ -594,8 +616,10 @@ function EngineBody({
             {sw.stage === "rolled_back" ? (
               <>
                 Switch to {switchTarget(s, sw)} failed — <b>rolled back</b>;{" "}
-                {changesModel(sw) ? modelName(s, s.flash_model) : ENGINE_LABEL[s.effective]} is
-                serving again.
+                {changesModel(sw)
+                  ? modelName(s, sw.flash_model_previous)
+                  : ENGINE_LABEL[s.effective]}{" "}
+                is serving again.
               </>
             ) : (
               <>

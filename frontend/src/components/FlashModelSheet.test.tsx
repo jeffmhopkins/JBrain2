@@ -126,6 +126,32 @@ describe("Flash engine model switcher", () => {
     expect(calls.posts).toEqual([]);
   });
 
+  it("sends one resize for a double tap, and keeps the confirm open when it fails", async () => {
+    const calls = stub(flashServing());
+    const fetchMock = vi.mocked(fetch);
+    const base = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/context-window")) {
+        calls.puts.push({ path: String(input), body: JSON.parse(String(init?.body)) });
+        return json({ detail: "pool refused" }, 409);
+      }
+      return (base as typeof fetch)(input, init);
+    });
+    render(<LocalEngineSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    const sheet = await screen.findByRole("dialog");
+    const fnPool = within(sheet).getByRole("group", { name: "Qwen3.8 Flash-Next pool" });
+    fireEvent.click(within(fnPool).getByRole("button", { name: "1M" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+    const confirm = await screen.findByRole("region", { name: "Confirm model change" });
+    const resize = within(confirm).getByRole("button", { name: "Resize it" });
+    fireEvent.click(resize);
+    fireEvent.click(resize);
+    expect(await screen.findByText("pool refused")).toBeInTheDocument();
+    expect(calls.puts).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Confirm model change" })).toBeInTheDocument();
+  });
+
   it("saves a pool change quietly while the Flash engine is off", async () => {
     const calls = stub(
       engineState({ flash_model: FN.id, flash_models: [FN, Q4] }), // Standard serving

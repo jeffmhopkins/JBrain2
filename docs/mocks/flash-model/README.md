@@ -17,5 +17,5 @@ Qwen4 35B-A3B; one at a time, on the same eleven slots) and sets that model's sh
 | C `c-model-table.html` | Both models in a table with memory and a Switch per row | The most information, but a dense table on a phone for a choice made rarely |
 
 As built, the sheet shows only the catalog's Q4 entry (the owner dropped Q8), an uninstalled
-model is listed but disabled with a pointer to On-box models, and a pool change on the
-selected model is saved without a reload (it lands on the next load).
+model is listed but disabled with a pointer to On-box models, and resizing the model that is
+serving goes through the same inline confirm (the api unloads it to resize).

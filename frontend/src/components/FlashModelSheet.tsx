@@ -86,11 +86,7 @@ export function FlashModelSheet({
                 </span>
               </label>
               {m.installed && m.pool_choices.length > 1 && (
-                <div
-                  className="fmodel-pool"
-                  role="group"
-                  aria-label={`${shortModelLabel(m.label)} pool`}
-                >
+                <fieldset className="fmodel-pool" aria-label={`${shortModelLabel(m.label)} pool`}>
                   <span className="fmodel-pl">Pool</span>
                   {m.pool_choices.map((c) => (
                     <button
@@ -105,7 +101,7 @@ export function FlashModelSheet({
                       {poolLabel(c)}
                     </button>
                   ))}
-                </div>
+                </fieldset>
               )}
             </div>
           );

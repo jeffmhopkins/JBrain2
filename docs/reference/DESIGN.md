@@ -693,10 +693,15 @@ up. The registers below are still that mock's.
   record in its README) names the model the Flash engine serves — Flash-Next or Qwen4 —
   with its quant, pool and slots, and *Change* opens the shared Sheet: installed flash models
   as radios (an uninstalled one disabled, pointing at On-box models), each with its own
-  512k / 1M pool buttons. *Continue* never acts from the sheet; a model change **arms the same
-  inline confirm** (*"Serve {model}?"*, with the guard and its tick as above), and a pool-only
-  change on the selected model is saved with a quiet note that it lands on the next load.
-  While a model change runs the head reads *"Switching to {model}"*, not the engine.
+  512k / 1M pool buttons. *Continue* never acts on a running engine from the sheet: a model
+  change **arms the same inline confirm** (*"Serve {model}?"*), and a resize of the model
+  serving now arms *"Resize {model}'s pool to {N}?"* / *Resize it*, which says it **unloads
+  now** and reloads on its next call — both with the guard and its tick as above. A pool is
+  saved only from the confirm (a Cancel leaves it as it was); with the Flash engine off, a
+  resize of the selected model is saved directly, with a note that it applies when the engine
+  next starts. A model confirm is dropped when a switch starts or the served model changes.
+  While a model change runs, and in its done and rollback notices, the models are named, not
+  the engine.
 - **Cancel only while draining** (*"Cancel — nothing has stopped yet"*,
   `POST /api/settings/llm/engine/cancel`), and only while the server offers the route; a
   server without it (404) stops being offered it. A cancelled switch ends **neutral** —
