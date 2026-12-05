@@ -279,6 +279,15 @@ def _is_mtp_speculative(extra_server_args: Sequence[str]) -> bool:
         return False
 
 
+def _flash_roster(
+    models: Sequence[Mapping[str, object]], selection: str | None
+) -> list[Mapping[str, object]]:
+    # The same decision the remap makes (`served_flash_model`), so the config always names the
+    # model every local call is routed to.
+    served = local_catalog.served_flash_model(selection, {str(m.get("id")) for m in models})
+    return [m for m in models if served is not None and m.get("id") == served.id][:1]
+
+
 def render(
     models: Sequence[Mapping[str, object]],
     root: str,
@@ -289,6 +298,7 @@ def render(
     image_min_tokens: Mapping[str, int] | None = None,
     engine: engines.Engine = engines.STANDARD,
     rejected: dict[str, str] | None = None,
+    flash_model: str | None = None,
 ) -> str:
     """The full llama-swap.yaml text for `models` (catalog manifest dicts). `root`
     is the host path to the weights (globbed to resolve filenames); `windows` maps
@@ -312,8 +322,15 @@ def render(
     A model whose stored operator flags fail validation is rendered WITHOUT them (catalog flags
     only) rather than failing the whole file: one bad row must not stop every other model's
     window and slot overrides from reaching the gateway. Each such model's reason is added to
-    `rejected` (catalog id -> reason) when the caller passes a dict to collect them."""
+    `rejected` (catalog id -> reason) when the caller passes a dict to collect them.
+
+    The Flash engine's file names ONE model — the selected one (`flash_model`, else this
+    process's selection, `local_catalog.flash_model`) when it is installed, else the first
+    installed flash-engine entry — because the engine holds one model at a time and the remap
+    sends every local call to it (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2)."""
     models = engines.models_for(engine, models)
+    if engine == engines.FLASH_NEXT:
+        models = _flash_roster(models, flash_model)
     windows = windows or {}
     slots = slots or {}
     extra_args = extra_args or {}
@@ -634,6 +651,7 @@ def write(
     image_min_tokens: Mapping[str, int] | None = None,
     engine: engines.Engine = engines.STANDARD,
     rejected: dict[str, str] | None = None,
+    flash_model: str | None = None,
 ) -> str:
     """Render and atomically write `engine`'s config ({root}/llama-swap.yaml for the standard
     gateway; engine.CONFIG_FILE) — temp + rename so the gateway's --watch-config never sees a
@@ -672,6 +690,7 @@ def write(
         image_min_tokens=image_min_tokens,
         engine=engine,
         rejected=rejected,
+        flash_model=flash_model,
     )
     path = engines.config_path(root, engine)
     # llama-server does not create its --slot-save-path, and a save into a missing
@@ -882,6 +901,10 @@ def _saved_overrides() -> tuple[
             engine = create_async_engine(get_settings().database_url)
             try:
                 store = SqlSettingsStore(async_sessionmaker(engine, expire_on_commit=False))
+                # Sets this process's Flash-model selection too, so the render below names
+                # the model the engine serves (`render`'s default) — the deploy re-stamp would
+                # otherwise put Flash-Next back under a box serving Qwen4.
+                local_catalog.set_flash_selection(await store.llm_local_flash_model(SYSTEM_CTX))
                 return (
                     await store.llm_local_context_windows(SYSTEM_CTX),
                     await store.llm_local_parallel_slots(SYSTEM_CTX),

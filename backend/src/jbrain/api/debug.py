@@ -4474,12 +4474,11 @@ def _flash_next_model_path(models_dir: str) -> str:
     """`/models/<id>/<first shard>` for the catalog's Flash-Next entry, resolved the way the
     gateway config resolves `-m` — so the run reads exactly the file serving would, and no
     shard name is hardcoded anywhere."""
-    entries = [
-        m for m in local_catalog.CATALOG if llm_engine.parse(m.engine) == llm_engine.FLASH_NEXT
-    ]
-    if not entries:
+    # The model the Flash engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2), so the run measures
+    # the weights that serve rather than whichever flash entry sorts first.
+    model = local_catalog.sole_model(llm_engine.FLASH_NEXT)
+    if model is None:
         raise HTTPException(status_code=409, detail="this build's catalog has no Flash-Next model")
-    model = entries[0]
     try:
         rel = llama_swap_config.resolve_weight(models_dir, model.id, model.gguf_include)
     except FileNotFoundError as exc:
@@ -4518,6 +4517,7 @@ async def start_perplexity(
     409 when the weights are absent, the flash-next container was never provisioned, or
     another one-shot (update, refresh, a previous run) is running."""
     engine_api.refuse_while_switching(request, "run perplexity")
+    local_catalog.set_flash_selection(await _store(request).llm_local_flash_model(_OWNER_CTX))
     model_path = _flash_next_model_path(settings.local_models_dir)
     request.state.debug_detail = f"perplexity {model_path} (chunks {body.chunks or 'default'})"
     # Checked BEFORE unloading: refusing after would have evicted the owner's models for a

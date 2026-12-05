@@ -18,9 +18,10 @@ providers (jbrain.llm.router.TASK_DEFAULTS). A model is reachable only after an
 operator enables local hosting and selects it.
 """
 
+import dataclasses
 import json
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 
 from jbrain.llm import engine as engines
@@ -40,6 +41,12 @@ LOCAL_PROVIDER = "local"
 QWEN38_EFFORT_LEVELS: dict[str, str] = {"low": "low", "medium": "medium", "high": "xhigh"}
 # The level that template applies when a call sends none (see above).
 QWEN38_TEMPLATE_DEFAULT_EFFORT = "xhigh"
+
+# Qwen4's template takes `reasoning_effort` in xhigh / high / low / off and applies `high` when a
+# call sends none (model card, 2026-12-04). "none" is the hybrid toggle (`off`), so it never
+# appears here; our medium is its default.
+QWEN4_EFFORT_LEVELS: dict[str, str] = {"low": "low", "medium": "high", "high": "xhigh"}
+QWEN4_TEMPLATE_DEFAULT_EFFORT = "high"
 
 # Qwen3.8-27B is NOT a plain dense transformer: its config declares `full_attention_interval:
 # 4`, so of 64 layers only 16 are full attention and the other 48 are Gated DeltaNet (linear
@@ -290,6 +297,12 @@ class LocalModel:
     quant: str
     size_gb: float
     note: str = ""
+    # The HF commit the files are pulled at (`hf download --revision`), or "" for the repo's
+    # head. Set on a release young enough to be re-uploaded under the same names (Qwen4, whose
+    # GGUFs were expected to change as llama.cpp fixes landed), so every box pulls the files
+    # that were qualified. The sync's fast path only checks that files exist, so a changed
+    # pin reaches a box that already holds the model through uninstall + install.
+    hf_revision: str = ""
     # Emits a `reasoning_content` channel and honors a reasoning setting (gpt-oss
     # harmony effort / GLM thinking / a Qwen hybrid think toggle). Drives the settings
     # effort control and lets the router send a level to this model; default False
@@ -1321,6 +1334,98 @@ CATALOG: tuple[LocalModel, ...] = (
     ),
 )
 
+
+# Qwen4-35B-A3B (FLASH_ENGINE_QWEN4_MTP_PLAN Q2): the Flash-Next family at about a third of the
+# size — 40 layers, the same 3:1 Gated DeltaNet / QSA layout (10 attention layers, 2 KV heads x
+# 256), 256 experts with ~3B active, and a 20.5B-parameter engram table in the same
+# `per_layer_token_embd` tensor. So it runs on Flash-Next's engine with Flash-Next's serving
+# flags (load mode, the engram pinned to CPU, lazy mode, q8_0 KV, video fps) and its slots, and
+# the engine serves ONE of them at a time (`sole_model`). Unsloth's two-shard layout keeps the
+# engram alone in shard 2, as Flash-Next's repo does, so the page-cache drop and the file-backed
+# booking work unchanged. Pinned to the HF commit they were picked at: a day-old repo is
+# re-uploaded as llama.cpp fixes land (#33685 keeps qwen4exp control tensors unquantized).
+_QWEN4_HF_REVISION = "85a51187d937d87d799be9a10fa30732ee31432c"
+
+# DERIVED until the box measures it (Q3): Flash-Next's measured 3.5 GiB per 128k cells x 10/12
+# attention layers, the head shapes and QSA indexer key being the same.
+_QWEN4_KV_GB_PER_128K = 2.92
+# DERIVED: compute buffers and the vision workspace, which Flash-Next's measured fit folded into
+# its fixed term. Booked rather than zero until a cold load replaces it.
+_QWEN4_RUNTIME_OVERHEAD_GB = 2.0
+# DERIVED: one context checkpoint is the recurrent state, 30 DeltaNet layers x 32 heads x
+# 128 x 128 x f32 (~60 MiB), plus the conv rows.
+_QWEN4_CHECKPOINT_GB = 0.07
+
+
+def _without_flag(args: tuple[str, ...], flag: str) -> tuple[str, ...]:
+    """`args` minus `flag` and the value after it."""
+    out: list[str] = []
+    skip = False
+    for a in args:
+        if skip:
+            skip = False
+        elif a == flag:
+            skip = True
+        else:
+            out.append(a)
+    return tuple(out)
+
+
+def _qwen4(
+    *, model_id: str, label: str, quant: str, size_gb: float, engram_gb: float, note: str
+) -> LocalModel:
+    flash_next = _BY_ID_PRE[FLASH_NEXT_ID]
+    return dataclasses.replace(
+        flash_next,
+        id=model_id,
+        label=label,
+        served_model=model_id,
+        hf_repo="unsloth/Qwen4-35B-A3B-GGUF",
+        hf_revision=_QWEN4_HF_REVISION,
+        gguf_include=f"*{quant}*.gguf",
+        # Exact name: the repo also ships mmproj-BF16 and -F32, which a glob would pull too.
+        mmproj_include="mmproj-F16.gguf",
+        quant=quant,
+        size_gb=size_gb,
+        note=note,
+        # #33626 gives video only a template placeholder; set once Q3 has sent a clip.
+        supports_video=False,
+        # No video is sent to it yet, so no server-wide video rate either.
+        extra_server_args=_without_flag(flash_next.extra_server_args, "--video-fps"),
+        thinking_effort_map=dict(QWEN4_EFFORT_LEVELS),
+        template_default_effort=QWEN4_TEMPLATE_DEFAULT_EFFORT,
+        # The official template turns `preserve_thinking` on by default; set once Q3 has read
+        # it off the served template, the Flash-Next entry's rule.
+        preserves_reasoning=False,
+        context_window=slot_roles.QWEN4_CTX_TRAIN,
+        native_context_window=slot_roles.QWEN4_CTX_TRAIN,
+        kv_gb_per_128k=_QWEN4_KV_GB_PER_128K,
+        runtime_overhead_gb=_QWEN4_RUNTIME_OVERHEAD_GB,
+        checkpoint_gb=_QWEN4_CHECKPOINT_GB,
+        kv_pool=slot_roles.QWEN4_POOL,
+        default_slots=slot_roles.QWEN4_POOL.n_slots,
+        file_backed_gb=engram_gb,
+    )
+
+
+FLASH_NEXT_ID = "qwen3.8-flash-next"
+_BY_ID_PRE = {m.id: m for m in CATALOG}
+CATALOG = CATALOG + (
+    # GiB, the catalog's unit: shard 1 24.72 GB + the IQ4_NL engram 11.52 GB + the 0.90 GB
+    # projector = 37.14 GB = 34.6 GiB. The engram is 10.73 GiB of it.
+    _qwen4(
+        model_id="qwen4-35b-a3b",
+        label="Qwen4 35B-A3B · vision + reasoning (Flash engine)",
+        quant="UD-Q4_K_XL",
+        size_gb=34.6,
+        engram_gb=10.73,
+        note="35B MoE (~3B active) + a 20B n-gram engram table, text + vision — Flash-Next's "
+        "smaller sibling (Dec 2026), served on the Flash engine in place of Flash-Next, on the "
+        "same eleven slots with a 1M-token pool. ~35 GiB on disk; about half Flash-Next's "
+        "memory, estimated until it has served on the box.",
+    ),
+)
+
 _BY_ID = {m.id: m for m in CATALOG}
 
 # DECOMMISSIONED model ids — entries removed from the catalog above that must be
@@ -1467,13 +1572,101 @@ def engine_of(served_model: str) -> engines.Engine:
     return engines.parse(model.engine) if model is not None else engines.STANDARD
 
 
+# Which model the Flash engine serves, as this process last read it from the settings store
+# (`set_flash_selection`, refreshed beside the effective engine — `engine.ActiveEngine`). The
+# engine holds one model at a time, so this is a process-wide fact like the effective engine,
+# and the sync readers below (the remap, effort levels, the switch's smoke pick) must agree with
+# the async refresh that set it. None, or an id that is not a flash-engine entry, reads as the
+# first flash-engine entry — Flash-Next — which is what every box served before Qwen4.
+_flash_selection: str | None = None
+# This process's installed catalog ids (LOCAL_MODELS), read once: a selection that is not
+# installed is not what the engine serves — its config falls back to the first installed flash
+# model (`served_flash_model`), so the remap and every reader here must fall back the same way.
+_flash_installed: frozenset[str] | None = None
+
+
+def set_flash_selection(model_id: object) -> None:
+    global _flash_selection
+    _flash_selection = model_id if isinstance(model_id, str) and model_id else None
+
+
+def set_flash_installed(model_ids: Sequence[str] | None) -> None:
+    """Pin the installed set (tests); None re-reads it from the settings on next use."""
+    global _flash_installed
+    _flash_installed = frozenset(model_ids) if model_ids is not None else None
+
+
+def _installed_ids() -> frozenset[str]:
+    global _flash_installed
+    if _flash_installed is None:
+        try:
+            from jbrain.config import get_settings  # lazy: config is heavier than the catalog
+
+            _flash_installed = frozenset(get_settings().local_models)
+        except Exception:  # noqa: BLE001 — no settings (a bare script): filter nothing
+            _flash_installed = frozenset()
+    return _flash_installed
+
+
+def flash_models() -> tuple[LocalModel, ...]:
+    """Every catalog entry the Flash engine can serve, Flash-Next first."""
+    return tuple(m for m in CATALOG if engines.parse(m.engine) == engines.FLASH_NEXT)
+
+
+def flash_model(selection: str | None = None) -> LocalModel | None:
+    """The flash-engine entry `selection` names, falling back to the first one when it names
+    none. With no argument: the model the engine actually SERVES in this process — the
+    selection, unless it is not installed (`served_flash_model`)."""
+    if selection is None:
+        return served_flash_model(_flash_selection, _installed_ids())
+    models = flash_models()
+    for m in models:
+        if m.id == selection:
+            return m
+    return models[0] if models else None
+
+
+def served_flash_model(selection: str | None, installed: Collection[str]) -> LocalModel | None:
+    """The one place that decides what the Flash engine serves: the selected entry when it is
+    installed, else the first installed flash entry in catalog order, else the selection as
+    named (nothing installed, or the installed set unknown — empty). The rendered config, the
+    remap and the switch all go through it, so a selection whose weights were uninstalled can
+    never route calls to a name the config does not carry."""
+    # None is this process's selection (the renders pass none and rely on the stamp).
+    pick = _flash_selection if selection is None else selection
+    chosen = flash_model(pick or "")
+    if not installed or (chosen is not None and chosen.id in installed):
+        return chosen
+    for m in flash_models():
+        if m.id in installed:
+            return m
+    return chosen
+
+
 def sole_model(engine: engines.Engine) -> LocalModel | None:
     """The one model `engine` serves for every local call, or None for an engine that serves a
-    roster. Flash-Next is a single model (plan §4c: every local call remaps to it); the
-    standard gateway has many, so there is nothing to remap onto."""
+    roster. The Flash engine serves ONE model (plan §4c: every local call remaps to it), chosen
+    by the owner among its entries; the standard gateway has many, so there is nothing to remap
+    onto."""
     if engine == engines.STANDARD:
         return None
-    return next((m for m in CATALOG if engines.parse(m.engine) == engine), None)
+    return flash_model()
+
+
+def load_blocked_reason(m: LocalModel, active: engines.Engine) -> str | None:
+    """Why a Load of `m` cannot work while `active` serves, or None: another engine's model,
+    or a Flash-engine model other than the selected one (its config names only that one)."""
+    own = engines.parse(m.engine)
+    blocked = engines.blocked_reason(own, active)
+    if blocked is not None:
+        return blocked
+    sole = sole_model(active)
+    if own == engines.FLASH_NEXT and sole is not None and sole.id != m.id:
+        return (
+            f"The {engines.LABEL[own]} engine is serving {sole.label} — change its model "
+            "to load this one"
+        )
+    return None
 
 
 def remap_for_engine(served_model: str, active: engines.Engine) -> str | None:
@@ -1483,10 +1676,14 @@ def remap_for_engine(served_model: str, active: engines.Engine) -> str | None:
     has one (Flash-Next on: every local call goes to it); None when the active engine has a
     roster and the name is not on it (a Flash-Next pick while Standard serves) — the caller
     then falls back to its own default instead of refusing. Stored picks are never rewritten;
-    this is applied per call (FLASH_NEXT_ENGINE_PLAN §4c)."""
-    if engine_of(served_model) == active:
-        return served_model
+    this is applied per call (FLASH_NEXT_ENGINE_PLAN §4c). A flash name other than the selected
+    flash model is remapped too (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2)."""
     sole = sole_model(active)
+    if engine_of(served_model) == active and (sole is None or served_model == sole.served_model):
+        return served_model
+    # Another flash model's name (a stored pick, a GrowBot preference or a debug spec still
+    # naming Flash-Next while Qwen4 serves) goes to the one that is served: the engine's config
+    # names only it, so the name as given would evict and then fail to load.
     return sole.served_model if sole is not None else None
 
 
@@ -1729,16 +1926,31 @@ def jcode_models(
     excluded; empty when local hosting is off (nothing installed to serve).
 
     Only `engine`'s models: the other engine's gateway is down, so offering one of its models
-    would offer a load that cannot be served (FLASH_NEXT_ENGINE_PLAN §4)."""
+    would offer a load that cannot be served (FLASH_NEXT_ENGINE_PLAN §4). On the Flash engine,
+    only the model it serves (`_engine_roster`)."""
     installed = set(local_models)
-    return tuple(
-        m
-        for m in CATALOG
-        if local_llm_enabled
-        and m.id in installed
-        and m.supports_tools
-        and engines.parse(m.engine) == engine
+    return _engine_roster(
+        tuple(
+            m
+            for m in CATALOG
+            if local_llm_enabled
+            and m.id in installed
+            and m.supports_tools
+            and engines.parse(m.engine) == engine
+        ),
+        engine,
     )
+
+
+def _engine_roster(
+    models: tuple[LocalModel, ...], engine: engines.Engine
+) -> tuple[LocalModel, ...]:
+    """`models` as the engine actually serves them: everything on a roster engine, and only the
+    selected model on the Flash engine, whose config names that one alone."""
+    sole = sole_model(engine)
+    if sole is None:
+        return models
+    return tuple(m for m in models if m.id == sole.id)
 
 
 def growbot_models(
@@ -1750,10 +1962,13 @@ def growbot_models(
     allow-list of its proxy (api.growbot_llm). A chat with no tools, so unlike `jcode_models`
     no tool support is required; `supports_vision` says which can see the camera."""
     installed = set(local_models)
-    return tuple(
-        m
-        for m in CATALOG
-        if local_llm_enabled and m.id in installed and engines.parse(m.engine) == engine
+    return _engine_roster(
+        tuple(
+            m
+            for m in CATALOG
+            if local_llm_enabled and m.id in installed and engines.parse(m.engine) == engine
+        ),
+        engine,
     )
 
 

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<title>Flash model · B — segmented control</title><style>
+:root{--bg:#0E0F11;--surface:#17181B;--surface-2:#1E2024;--border:#26282C;--text:#E6E7E9;--text-2:#9A9DA3;--text-3:#5C5F66;
+--steel:#7FA7C9;--green:#8FBC9A;--amber:#C9A36A;--rose:#CF8A8F;--violet:#A493C9;
+--steel-tint:rgba(127,167,201,.13);--green-tint:rgba(143,188,154,.13);--amber-tint:rgba(201,163,106,.13);--rose-tint:rgba(207,138,143,.13);--violet-tint:rgba(164,147,201,.13);
+--r-input:12px;--r-card:16px;--fs-micro:12px;--fs-secondary:14px;--fs-body:16px;--fs-title:18px;--fs-screen:22px;
+font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:#000;color:var(--text);display:flex;flex-direction:column;align-items:center;gap:12px;padding:18px 0 40px;min-height:100vh;line-height:1.4}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+.caption{max-width:390px;padding:0 16px;color:var(--text-2);font-size:13px;line-height:1.55}
+.caption b{color:var(--text);font-weight:500}
+.caption .tag{display:inline-block;background:var(--steel-tint);color:var(--steel);font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:6px}
+.sim{max-width:390px;width:100%;padding:10px 12px;background:var(--surface);border:1px dashed var(--border);border-radius:14px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sim .sl{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin-right:4px}
+.sim button{appearance:none;border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);font-size:11.5px;padding:5px 10px;border-radius:999px;cursor:pointer}
+.sim button[aria-pressed="true"]{background:var(--steel-tint);border-color:transparent;color:var(--steel);font-weight:600}
+.phone{width:390px;height:820px;background:var(--bg);border:1px solid #2a2c30;border-radius:34px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.bar{height:56px;display:flex;align-items:center;gap:6px;padding:0 14px 0 4px;border-bottom:1px solid var(--border);flex:none}
+.bar .back{width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--text-2);font-size:20px}
+.bar .ttl{font-size:var(--fs-screen);font-weight:500}
+.body{flex:1;overflow-y:auto;padding:12px 14px 28px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:4px 14px}
+.row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--border)}
+.row:last-child{border-bottom:none}
+.k{width:78px;flex:none;color:var(--text-2);font-size:var(--fs-secondary);padding-top:1px}
+.v{flex:1;min-width:0;font-size:var(--fs-body)}
+.v small{display:block;color:var(--text-2);font-size:var(--fs-micro);margin-top:2px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:999px;background:var(--green);margin-right:7px;vertical-align:1px}
+.link{appearance:none;background:none;border:none;color:var(--steel);font-size:var(--fs-secondary);font-weight:600;cursor:pointer;min-height:44px;padding:0 4px;margin:-12px 0}
+.meter{height:6px;border-radius:999px;background:var(--surface-2);margin-top:6px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--steel);border-radius:999px}
+.notice{border-radius:var(--r-input);padding:12px 14px;font-size:var(--fs-secondary);line-height:1.45}
+.notice.warn{background:var(--amber-tint);color:var(--text)}
+.notice.ok{background:var(--green-tint)}
+.notice b{font-weight:600}
+.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+.btn{appearance:none;border:none;border-radius:999px;min-height:44px;padding:0 16px;font-size:var(--fs-secondary);font-weight:600;cursor:pointer}
+.btn.primary{background:var(--steel);color:#0E0F11}
+.btn.ghost{background:none;color:var(--text-2)}
+.btn.secondary{background:var(--surface-2);color:var(--text)}
+.hidden{display:none!important}
+.steps{list-style:none;display:flex;flex-direction:column;gap:6px;margin-top:10px;font-size:var(--fs-secondary)}
+.steps li{display:flex;gap:8px;align-items:center;color:var(--text-2)}
+.steps li.done{color:var(--text)}
+.steps li.now{color:var(--amber)}
+.steps .t{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--text-3);font-size:var(--fs-micro)}
+.section-h{font-size:var(--fs-micro);letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin:4px 2px 0}
+.cmp{width:100%;border-collapse:collapse;font-size:var(--fs-secondary);font-variant-numeric:tabular-nums}
+.cmp th{font-weight:500;color:var(--text-2);text-align:right;padding:6px 0 6px 8px;font-size:var(--fs-micro)}
+.cmp th:first-child,.cmp td:first-child{text-align:left}
+.cmp td{text-align:right;padding:7px 0 7px 8px;white-space:nowrap;border-top:1px solid var(--border)}
+.cmp td.dash{color:var(--text-3)}
+.chip{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:var(--surface-2);color:var(--text-2);margin-left:6px;vertical-align:2px}
+.chip.on{background:var(--green-tint);color:var(--green)}
+.pool{display:flex;gap:6px;margin-top:8px}.pool button{appearance:none;border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);border-radius:999px;min-height:36px;padding:0 12px;font-size:var(--fs-micro);cursor:pointer}.pool button[aria-pressed="true"]{background:var(--steel-tint);border-color:transparent;color:var(--steel);font-weight:600}.pool .pl{color:var(--text-3);font-size:var(--fs-micro);align-self:center;margin-right:2px}
+.chip.vision{background:var(--amber-tint);color:var(--amber)}
+</style></head><body>
+<div class="caption"><span class="tag">B · segmented control</span><br/>A segmented control at the top of the Engine page, one segment per installed flash-engine model. Tapping another segment arms the inline confirm; a second control sets the pool size for the selected model. Fast and obvious; gets crowded past three models.</div>
+<div class="sim"><span class="sl">State</span>
+<button aria-pressed="true" onclick="pressGroup(this);show('confirm',false);show('prog',false)">Idle</button>
+<button aria-pressed="false" onclick="pressGroup(this);show('confirm',true)">Confirm</button>
+<button aria-pressed="false" onclick="pressGroup(this);show('confirm',false);show('prog',true)">Switching</button></div>
+<div class="phone">
+<div class="bar"><span class="back" aria-hidden="true">‹</span><span class="ttl">Engine</span></div>
+<div class="body">
+<div class="card" style="padding:14px">
+ <p class="section-h" style="margin:0 0 8px">Model</p>
+ <div class="seg" role="radiogroup">
+  <button role="radio" aria-checked="true">Flash-Next</button>
+  <button role="radio" aria-checked="false" onclick="show('confirm',true)">Qwen4 Q4</button>
+  <button role="radio" aria-checked="false" onclick="show('confirm',true)">Qwen4 Q8</button>
+ </div>
+ <p class="section-h" style="margin:14px 0 8px">Pool</p>
+ <div class="seg" role="radiogroup"><button role="radio" aria-checked="true">512k</button><button role="radio" aria-checked="false">1M</button></div>
+ <p class="segnote">Same 11 slots on every model. The pool size is kept per model; changing it reloads the engine. Flash-Next at 1M is close to the memory limit, Qwen4 at 1M is ~49 GB.</p>
+</div>
+
+<div class="notice warn hidden" id="confirm">
+  <b>Serve <span class="tgt">Qwen4 35B-A3B</span>?</b> Local calls pause, in-flight work finishes, then Flash-Next unloads and <span class="tgt">Qwen4 35B-A3B</span> loads on the same 11 slots with a <b>1M</b> shared pool. If its smoke test fails, Flash-Next comes back by itself. About a minute. Saved prompt caches for Flash-Next stay on disk.
+  <div class="acts"><button class="btn ghost" onclick="show('confirm',false)">Cancel</button><button class="btn primary" onclick="show('confirm',false);show('prog',true)">Serve it</button></div>
+</div>
+
+<div class="notice warn hidden" id="prog">
+  <b>Switching to <span class="tgt">Qwen4 35B-A3B</span>…</b> Loading the model
+  <ol class="steps">
+    <li class="done">✓ Drain <span class="t">06:14:02</span></li>
+    <li class="done">✓ Unload Flash-Next <span class="t">06:14:09</span></li>
+    <li class="now">● Load <span class="tgt">Qwen4 35B-A3B</span> <span class="t">06:14:10</span></li>
+    <li>○ Smoke test</li>
+  </ol>
+  <div class="acts"><button class="btn ghost" onclick="show('prog',false)">Close</button></div>
+</div>
+
+<div class="card">
+<div class="row"><span class="k">Engine</span><div class="v"><span class="dot"></span>Flash-Next<small>serving since 06:02</small></div></div>
+<div class="row"><span class="k">Memory</span><div class="v">74.2 GB GTT · host free 25.8 GB<div class="meter"><i style="width:62%"></i></div></div></div>
+<div class="row"><span class="k">Decode</span><div class="v">23.5 tok/s<small>last smoke 06:03 · tools ✓ JSON ✓ vision ✓</small></div></div>
+</div><style>.seg{display:flex;background:var(--surface-2);border-radius:999px;padding:3px}
+.seg button{flex:1;appearance:none;border:none;background:none;border-radius:999px;min-height:40px;font-size:var(--fs-secondary);color:var(--text-2);cursor:pointer}
+.seg button[aria-checked="true"]{background:var(--steel-tint);color:var(--steel);font-weight:600}
+.segnote{color:var(--text-3);font-size:var(--fs-micro);margin-top:8px}</style></div></div>
+<script>
+function show(id,on){document.getElementById(id).classList.toggle('hidden',!on)}
+function pressGroup2(btn){btn.parentElement.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b===btn?"true":"false"))}
+function pressGroup(btn){btn.parentElement.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===btn?'true':'false'))}
+</script></body></html>

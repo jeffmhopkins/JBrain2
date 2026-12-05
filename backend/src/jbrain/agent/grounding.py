@@ -60,6 +60,9 @@ _CONVENTIONS: dict[str, Convention] = {
     # Same Qwen3.8 family, and an unprompted box list it gave on the owner's photo was
     # already 0-1000; a re-probe that disagrees is a one-line change here.
     "qwen3.8-flash-next": Convention.NORM_1000,
+    # NOT probed yet — the same terms as Flash-Next (see readtools.CANVAS_MODELS): the Qwen3-VL
+    # ViT behind both answers in 0-1000. FLASH_ENGINE_QWEN4_MTP_PLAN Q3 runs the probe.
+    "qwen4-35b-a3b": Convention.NORM_1000,
 }
 
 # `bbox_2d` is [x1, y1, x2, y2] — CORNERS, not [x, y, w, h]. A silent w/h misread

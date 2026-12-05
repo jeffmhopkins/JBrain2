@@ -1090,8 +1090,12 @@ class FakeSettingsStore:
         return clean
 
     async def llm_local_engine_effective(self, ctx: object) -> str:
+        from jbrain.llm import local_catalog
         from jbrain.llm.engine import parse
 
+        # Mirrors the real store: every effective-engine read stamps the flash selection, which
+        # is how a process that never wrote it (the worker) learns it.
+        local_catalog.set_flash_selection(await self.llm_local_flash_model(ctx))
         return parse(self.values.get("llm_local_engine_effective"))
 
     async def set_llm_local_engine_effective(
@@ -1110,6 +1114,23 @@ class FakeSettingsStore:
         self.values["llm_local_engine_effective_meta"] = {"since": since, "reason": reason}
         invalidate_cached()
         return clean
+
+    async def llm_local_flash_model(self, ctx: object) -> str:
+        from jbrain.llm import local_catalog
+
+        raw = self.values.get("llm_local_flash_model")
+        model = local_catalog.flash_model(raw if isinstance(raw, str) else "")
+        return model.id if model is not None else ""
+
+    async def set_llm_local_flash_model(self, ctx: object, model_id: str) -> str:
+        from jbrain.llm import local_catalog
+
+        model = local_catalog.flash_model(model_id)
+        if model is None or model.id != model_id:
+            raise ValueError(f"{model_id!r} is not a Flash-engine model")
+        self.values["llm_local_flash_model"] = model.id
+        local_catalog.set_flash_selection(model.id)
+        return model.id
 
     async def llm_local_engine_effective_meta(self, ctx: object) -> dict[str, object]:
         value = self.values.get("llm_local_engine_effective_meta")

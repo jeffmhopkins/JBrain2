@@ -16,6 +16,8 @@
 # `std::move(restored)` restore anchor each match once, a second run skips both, and the
 # patched server-context.cpp compiles (-fsyntax-only); the on-box restore check is the debug
 # slot probe (FLASH_NEXT_ENGINE_PLAN F4).
+# At 4066b9d (2026-12-05) upstream persists checkpoints itself (#26004), so only the marker
+# below is applied (see `native`); it applies once, a re-run skips it, and llama-server builds.
 set -euo pipefail
 
 SRC="${1:?usage: apply-llama-patches.sh <llama.cpp source dir>}"
@@ -166,7 +168,41 @@ restore = {
                         // --- end JBrain patch ---''',
 }
 
-for ins in (save, restore):
+# --- llama.cpp that persists checkpoints itself ------------------------------------
+# Upstream #26004 (2026-10-08) appends the slot's context checkpoints to the slot file and
+# restores them, which is this patch's whole purpose; its checkpoint list also became
+# shared_ptrs, so the blocks above no longer compile there. On such a tree only a MARKER is
+# applied: every save still writes `<slot file>.ckpt` (magic JBCK, version 2, zero
+# checkpoints — "the slot file carries them"), because the api's disk prefix store
+# (jbrain.llm.kv_prefix) admits a hybrid model only while each save proves checkpoints
+# persist by leaving that sidecar. Nothing reads it on restore; upstream does the restoring.
+native = {
+    "name": "native-checkpoint sidecar marker",
+    "marker": "JBrain patch: native checkpoint marker",
+    "anchors": ["res->is_save  = true;"],
+    "block": '''
+                    // --- JBrain patch: native checkpoint marker ---
+                    // Upstream appends this slot's checkpoints to the slot file itself; the
+                    // sidecar only tells the api's disk store that they persist.
+                    {
+                        std::ofstream ck(filepath + ".ckpt", std::ios::binary | std::ios::trunc);
+                        if (ck) {
+                            const char ck_magic[4] = {'J','B','C','K'};
+                            const uint32_t ck_ver = 2;
+                            const uint32_t ck_count = 0;
+                            ck.write(ck_magic, 4);
+                            ck.write((const char *) &ck_ver, sizeof(ck_ver));
+                            ck.write((const char *) &ck_count, sizeof(ck_count));
+                        }
+                        SLT_INF(*slot, "wrote native checkpoint marker %s (%zu checkpoint(s) in the slot file)\\n",
+                            (filepath + ".ckpt").c_str(), slot->prompt.checkpoints.size());
+                    }
+                    // --- end JBrain patch ---
+''',
+}
+inserts = (native,) if "save_slot_checkpoints(" in src else (save, restore)
+
+for ins in inserts:
     if ins["marker"] in src:
         print(f"[llama-patch] {ins['name']}: already applied — skipping")
         continue

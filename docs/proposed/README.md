@@ -15,13 +15,6 @@ given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
 
 ## Contents
 
-- `FLASH_ENGINE_QWEN4_MTP_PLAN.md` — **Qwen4-35B-A3B as a second Flash-engine model, and MTP
-  speculation.** Released 2026-12-03/04: the Flash-Next family at about a third of the size,
-  text + image + video. Bump the flash-next image's llama.cpp pin (re-qualifying Flash-Next), let
-  the engine serve an owner-selected model instead of the first catalog entry, qualify Unsloth's
-  UD-Q4_K_XL / UD-Q8_K_XL on the box, then measure MTP against the 11-slot pool that today forces
-  speculation off.
-
 - `GMAIL_MCP_MIGRATION_PLAN.md` — **contingency only:** what to do if Google ever forces AI
   agents onto its Workspace MCP servers instead of the Gmail REST API (Google's Oct 2026
   `is_agentic` OAuth-client change). Gmail stays on REST by owner decision. The plan swaps
@@ -129,3 +122,5 @@ is in progress (W1 landed).
 `../plans/` on 2026-10-10 when M0a (the debug-driven server rig, on by default) was built.
 `SDR_RADIO_PLAN.md` was scoped with the owner (seven decisions, a closed GUI gate for the omnibox
 tuner), promoted to `../plans/`, and is in progress (S0a — the debug USB probe — landed).)_
+`FLASH_ENGINE_QWEN4_MTP_PLAN.md` was scheduled by the owner on 2026-12-05 and promoted to
+`../plans/` (In progress — Q1 built).

@@ -1,10 +1,12 @@
-# Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation (proposed)
+# Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation
 
-> **Status:** Proposed · **Last verified:** 2026-12-04 · **Waves:** Q1◻️ Q2◻️ Q3◻️ Q4◻️
+> **Status:** In progress · **Last verified:** 2026-12-05 · **Waves:** Q1🟡 Q2🟡 Q3◻️ Q4◻️
 
-**Proposed, nothing built.** The owner asked on 2026-12-04, the day Qwen4-35B-A3B was released,
+Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qwen4 model and
+profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4
+runs on Flash-Next's 11-slot, 512k pool unchanged; only the model differs. The owner asked on 2026-12-04, the day Qwen4-35B-A3B was released,
 whether it could be offered as an option alongside Qwen3.8-Flash-Next, and whether there is a
-newer way to run Flash-Next than the one built in `../plans/FLASH_NEXT_ENGINE_PLAN.md`
+newer way to run Flash-Next than the one built in `FLASH_NEXT_ENGINE_PLAN.md`
 ("the Flash-Next plan" below). This doc answers both with one sequence: bump the engine's
 llama.cpp, let the engine serve an owner-selected model, qualify Qwen4 on the box, then measure
 MTP speculative decoding for both models.
@@ -26,8 +28,8 @@ revision; §9 records what they changed.
 
 ## 2. The release to use
 
-**`unsloth/Qwen4-35B-A3B-GGUF`, `UD-Q4_K_XL` as the default and `UD-Q8_K_XL` as the quality
-variant, both with `mmproj-F16.gguf`.** Q3 picks the default on measurements.
+**`unsloth/Qwen4-35B-A3B-GGUF`, `UD-Q4_K_XL` with `mmproj-F16.gguf`.** The owner asked for Q4
+only (2026-12-05), so the Q8 variant below is reference, not a catalog entry.
 
 | Release | Why / why not |
 |---|---|
@@ -55,7 +57,12 @@ months of upstream later. Q1 is a Flash-Next re-qualification first and Qwen4 en
   PRs in the Dockerfile header, as the current pin does.
 - Re-validate `deploy/patches/0001-server-preserve-checkpoints-across-slot-save-restore.patch`
   and `deploy/apply-llama-image-floor.sh` against the new commit (both fail hard on drift by
-  design; a drift is fixed in the same PR).
+  design; a drift is fixed in the same PR). **As built:** upstream #26004 now writes the context
+  checkpoints into the slot file itself, so `apply-llama-patches.sh` detects
+  `save_slot_checkpoints(` and inserts only a marker that writes an empty `<file>.ckpt` beside a
+  save; the api's `kv_prefix` admits a hybrid only when a save leaves that sidecar, so the gate
+  keeps working without a sidecar format of our own. The image-floor helper became a template
+  because `clip_hparams` was renamed `mtmd_hparams`.
 - Record which tool-call parser the merge wires for qwen4exp (#33626 touches the qwen3-coder
   parser), and confirm Flash-Next's own still round-trips.
 - The standard `local-llm` image is not touched.
@@ -79,18 +86,22 @@ Today the engine is one model by construction, and more than one function assume
 | supervisor `gateway.PERPLEXITY_ARGS` (~:113) | Hardcodes `-ot per_layer_token_embd=CPU`. | Unchanged: the same tensor name holds for Qwen4. Stated so nobody wonders. |
 | `engine_effort` rows | Keyed by engine, not model. | Unchanged; a stored level carries across a model change. Stated in the PWA copy. |
 
-**Settings, not `.env`:** two keys mirroring the engine's pair (`settings_store.py`
-`LLM_LOCAL_ENGINE_KEY` / `LLM_LOCAL_ENGINE_EFFECTIVE_KEY`): desired `llm_local_flash_model` and
-effective `llm_local_flash_model_effective`. Both live in the existing settings table, so there is
-no migration and no new RLS isolation test; the store and route get unit tests. The update
-one-shot and the CLI renderer render the **effective** model.
+**Settings, not `.env` — as built, one key.** `llm_local_flash_model` in the existing settings
+table (no migration, no new RLS test). One key is enough because the gateway re-stamps its config
+from the store immediately before every load, so the value written just before the load is what
+gets rendered; the switch writes the previous id back on any rollback. Every read of the
+effective engine also stamps the selection into the process (`local_catalog.set_flash_selection`),
+so `sole_model` stays sync for its pure callers.
 
-**A model change is its own orchestration, not an engine switch.** `engine_switch` returns early
-when the target engine is already the only one up, and it never renders config (the flash config
-comes from `deploy/local-models-sync.sh` or the api's `_try_regenerate`, and llama-swap reloads
-it with `--watch-config`). The new orchestration reuses the switch's drain, hold and smoke
-steps: re-render the flash config with the new model, unload, load, smoke, and on failure
-re-render the previous model and reload it. The rendered config only ever names one flash model.
+**A model change runs inside `EngineSwitcher`** (`POST /api/settings/llm/engine` with
+`{"engine": "flash-next", "model": "qwen4-35b-a3b"}`), so it shares the one-switch-at-a-time
+lock, the supervisor hold, the drain and the smoke. With the Flash engine already the only one
+up and a different model asked for, it drains, unloads, writes the selection, loads, smoke-tests
+text, tool and **image**, and on a failed load or probe unloads it, writes the previous id back
+and reloads that. From Standard, the selection is written before the Flash container starts.
+Admission stays closed until other processes' engine caches (which carry the selection) expire.
+The rendered config only ever names one flash model, and a flash model that is not selected
+reads "change its model to load this one" on its Load button.
 
 **PWA:** `LocalEngineCard` is a status page today, so the model picker is a new control. The GUI
 gate applies (mock first, `reference/DESIGN.md`). It lists installed flash-engine models with
@@ -98,19 +109,21 @@ their measured footprint; install/uninstall stays in On-box models. The engine l
 "Flash" (`engine.py` LABEL, `engineState.ts`); service, image, config file and `engine.FLASH_NEXT`
 identifiers do not change.
 
-**Catalog entries** `qwen4-35b-a3b` (UD-Q4_K_XL) and `qwen4-35b-a3b-q8` (UD-Q8_K_XL), copying the
+**Catalog entry** `qwen4-35b-a3b` (UD-Q4_K_XL only, per the owner), copying the
 Flash-Next entry's shape: `engine=FLASH_NEXT`, `recommended=False`, `supports_vision`,
 `supports_tools`, `supports_video` **only after Q3 verifies it**, `recurrent`, `hybrid_thinking`,
 `reasoning_format`, `sampling` / `sampling_thinking` from the model card (thinking 1.0 / 0.95 /
-20; non-thinking 0.7 / 0.8 / 20, presence 1.5), `kv_pool=FLASH_NEXT_POOL` (same 11 slots, 512k
-cells), `kv_restore_needs_patch=True` (otherwise the recurrent rule makes it ineligible for
+20; non-thinking 0.7 / 0.8 / 20, presence 1.5), `kv_pool=QWEN4_POOL` (Flash-Next's 11 slots
+and caps unchanged, but a 1M-cell pool with a 512k choice, since the owner accepts the larger
+context and the model trains at 1M), `kv_restore_needs_patch=True` (otherwise the recurrent rule makes it ineligible for
 restore), `checkpoint_gb` and `served_ctx_checkpoints` (derived until measured),
 `file_backed_gb` (the engram shard), `size_gb` in **GiB** (Q4: ≈ 33.8 + 0.8 projector), an exact
 `gguf_include` for the quant subdirectory, `mmproj_include="mmproj-F16.gguf"`,
 `image_min_tokens=2048`, and the Flash-Next serving flags (`--load-mode none`,
 `-ot per_layer_token_embd=CPU`, `--lazy-mode on`, q8_0 KV, `-fa 1`, checkpoints) until Q3 shows a
-flag is wrong. The window stays at the pool's per-sequence cap (`FLASH_NEXT_CTX_TRAIN`, 262,144,
-`slot_roles.py`); the model's 1M native context is not used here.
+flag is wrong. The window is the model's 1M (`QWEN4_CTX_TRAIN`, `slot_roles.py`); per-slot caps
+are Flash-Next's. The pool size is set per model from the PWA through the existing
+`PUT /api/settings/llm/local-models/{id}/context-window` route.
 
 **Effort map:** `QWEN4_EFFORT_LEVELS = {"low": "low", "medium": "high", "high": "xhigh"}`, "none"
 through the hybrid toggle (`off`), `template_default_effort="high"`. `preserves_reasoning` is set
@@ -119,8 +132,8 @@ only after Q3 verifies `preserve_thinking` on the served template (the Flash-Nex
 **HF revision pin:** a `hf_revision` field on `LocalModel` (it reaches the manifest through
 `asdict`), passed as `--revision` in `deploy/download-local-weights.sh`. The sync's fast path is a
 glob-presence check (`local-models-sync.sh`), so a changed pin would never re-pull files already
-on disk: the download writes a revision stamp beside the weights, and a stamp mismatch counts as
-not installed.
+on disk. The revision stamp that would force a re-pull is **deferred**: it matters only once the
+pin moves, and the first install is pinned either way.
 
 **Derived budget until Q3 measures it** (*estimate*). Flash-Next measured 7.0 GiB per 262,144
 cells with 12 attention layers; Qwen4 has 10 with the same head shapes, so ~5.8 GiB per 262k.
@@ -176,7 +189,12 @@ keep today's rule.
 
 ## 4. Waves
 
-### Q1 — llama.cpp pin bump, Flash-Next re-qualified ◻️
+### Q1 — llama.cpp pin bump, Flash-Next re-qualified 🟡
+**Built 2026-12-05:** pin `4066b9d406ec1dd4f82809cd735f515adca607ce` (master of that date; #33682 and #33685
+not yet merged). Both patch scripts apply once and re-run as no-ops, and `llama-server` and
+`llama-perplexity` build with them applied (CPU build; the Vulkan build is the image's). The
+on-box re-qualification below is pending.
+
 §3.1. On the box, through the debug token: the Flash-Next plan's F2 checks at the new pin — first
 decode, decode at 512 / 8k / 32k (watching #33682's depth effect against §3a's numbers), prefix
 reuse, perplexity (vs 3.42 ± 0.05), tool call, JSON, vision through the PWA — plus slot
@@ -184,7 +202,10 @@ save/restore with the sidecar patch and the 60-minute soak. **Exit:** no regress
 against the Flash-Next plan's §3a; F2's soak closed. Fail → revert the pin; the plan parks with
 the numbers.
 
-### Q2 — The engine serves a selected model; Qwen4 in the catalog ◻️
+### Q2 — The engine serves a selected model; Qwen4 in the catalog 🟡
+**Built 2026-12-05** (backend; the PWA picker follows the owner's mock choice). Tests in
+`backend/tests/unit/test_flash_model_select.py`.
+
 §3.2. **Tests:** a stale flash name remaps to the selected model; the smoke test picks the
 selected model; with two flash models installed the render names only one and residency admits
 only it; effort levels, jcode and debug perplexity follow the selection; canvas/grounding and
@@ -245,7 +266,7 @@ and Qwen4 UD-Q4_K_XL 62.8 (Unsloth), 2.2×. ±30%; the 32k column depends on #33
 
 ## 7. Decisions for the owner
 
-1. Approve scheduling (moves this doc to `../plans/` with a roadmap slot).
+1. ~~Approve scheduling~~ — approved 2026-12-05.
 2. After Q3: Qwen4's default quant, and whether Qwen4 becomes the default flash model.
 3. After Q4: MTP on for one model, both, or neither.
 

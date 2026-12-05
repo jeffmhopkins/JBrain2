@@ -32,16 +32,20 @@ RUN GOBIN=/out go install "github.com/mostlygeek/llama-swap@${LLAMA_SWAP_VERSION
 # llama.cpp at a PINNED master commit, built inside the base so it uses the base's gfx1151
 # Vulkan toolchain.
 #
-# Current pin (2026-10-01): 869034b4bb93 — llama.cpp master of that date ("llama : fix
-# invalid assert in recurrent memory", #29799). It carries everything the plan requires:
-#   - #27742  qwen4exp support (GDN hybrid, 512-expert MoE, QSA sparse attention, PLE)
-#   - #27941  seq_cp / block-position keying / mtmd input fixes — vision + multi-slot
-#   - #28123  recurrent-state rollback (context checkpoints on this hybrid)
-#   - #28956  Vulkan: wrong results when a mul_mat reads a slice of a larger cache
-#   - #29751  "llama: fix qwen4exp", the latest model fix at pin time
-# Whether the Vulkan full-offload abort (#29028, "tensor read out of bounds" at first decode)
-# is fixed at this commit is NOT confirmed — the issue closed without naming its fix. F2's
-# first check is exactly that, on the box; a failure there is a pin bump, not a code change.
+# Current pin (2026-12-05): 4066b9d406ec — llama.cpp master of that date (#33659). Moved from
+# 869034b (2026-10-01) to reach Qwen4-35B-A3B (docs/plans/FLASH_ENGINE_QWEN4_MTP_PLAN.md Q1).
+# On top of everything the old pin carried (#27742 qwen4exp, #27941 vision + multi-slot,
+# #28123 recurrent rollback, #28956 Vulkan slice reads, #29751; #29028's full-offload abort was
+# confirmed fixed on the box at the old pin), it adds:
+#   - #29761  qwen4exp MTP draft head (not turned on here: speculation stays off on the pool)
+#   - #33626  "model: qwen4" — Qwen4Moe onto the qwen4exp graph, the `qwen4` pre-tokenizer
+#   - #33702, #33778  qwen4exp MTP fixes; #33705 Vulkan rms_norm_mul_rope OOB clamp
+#   - #33683  Vulkan FA tuning for RDNA3/4 large ubatch; #33701 qwen3-coder tool_choice
+#   - #26004  the server persists context checkpoints in the slot file itself, so the sidecar
+#             patch below applies only its marker on this pin (deploy/apply-llama-patches.sh)
+# Not yet merged at pin time, and worth a second bump when they land: #33682 (quantized-KV
+# decode attends the whole cache on qwen4exp) and #33685 (keep qwen4exp control tensors
+# unquantized). Flash-Next is re-qualified on the box at this pin before Qwen4 is tried.
 #
 # A full 40-character SHA, never a branch: a floating ref would let the engine change under
 # the box on any rebuild, with nothing in the diff to point at.
@@ -54,13 +58,16 @@ RUN GOBIN=/out go install "github.com/mostlygeek/llama-swap@${LLAMA_SWAP_VERSION
 #
 # The checkpoint-sidecar patch (deploy/patches/0001, applied by anchor) is ON (F4): a slot
 # restore otherwise clears the slot's context checkpoints and this hybrid re-prefills from zero,
-# so the disk prefix cache is useless without it. Anchors re-validated against this pin on
-# 2026-10-04 (both apply once, a re-run is a no-op, server-context.cpp compiles). They fail hard
-# on drift, by design — a pin bump re-validates them. FLASH_NEXT_PATCH_RESTORE_CHECKPOINT=0
+# so the disk prefix cache is useless without it. Anchors were re-validated against 869034b on
+# 2026-10-04. They fail hard
+# on drift, by design — a pin bump re-validates them. At 4066b9d (2026-12-05) upstream #26004
+# persists the checkpoints itself, so the script applies only a marker that keeps writing the
+# sidecar the api's disk store looks for; both scripts apply once, re-run as no-ops, and
+# llama-server builds with them. FLASH_NEXT_PATCH_RESTORE_CHECKPOINT=0
 # builds stock; the api then sees no sidecar on its first save and keeps Flash-Next out of the
 # disk layer (jbrain.llm.kv_prefix).
 FROM ${FLASH_NEXT_BASE} AS llama-build
-ARG LLAMA_CPP_COMMIT=869034b4bb93a425ea989d30fc3d000f5a461d58
+ARG LLAMA_CPP_COMMIT=4066b9d406ec1dd4f82809cd735f515adca607ce
 ARG PATCH_RESTORE_CHECKPOINT=1
 COPY deploy/ensure-build-tools.sh /ensure-build-tools.sh
 COPY deploy/apply-llama-patches.sh /apply-llama-patches.sh
@@ -117,7 +124,7 @@ RUN set -eux; \
     echo "${WIKITEXT_TEST_SHA256}  /out/wiki.test.raw" | sha256sum -c -
 
 FROM ${FLASH_NEXT_BASE}
-ARG LLAMA_CPP_COMMIT=869034b4bb93a425ea989d30fc3d000f5a461d58
+ARG LLAMA_CPP_COMMIT=4066b9d406ec1dd4f82809cd735f515adca607ce
 
 COPY --from=swap /out/llama-swap /usr/local/bin/llama-swap
 
