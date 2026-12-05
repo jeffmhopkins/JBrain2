@@ -521,3 +521,27 @@ async def test_asking_for_the_fallback_already_served_is_a_no_op() -> None:
     status = await _run(EngineSwitcher(_FAST), deps, engines.FLASH_NEXT, model=FN)
     assert status["stage"] == "done" and gw.unloaded == [] and gw.loaded == []
     assert store.values["llm_local_flash_model"] == Q4
+
+
+def test_operator_mtp_flags_survive_on_the_flash_pool_and_catalog_ones_do_not(
+    tmp_path: Path,
+) -> None:
+    # FLASH_ENGINE_QWEN4_MTP_PLAN §3.3's spike: on a pooled model the slot count is the pool's,
+    # so an operator's `--spec-*` (the extra-args route, debug-operable) is kept, not traded
+    # away for slots as on a standard multi-slot model.
+    entry = _on_disk(tmp_path, Q4)
+    spec = ["--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
+
+    def cmd(extra: dict[str, list[str]], m: dict[str, object] = entry) -> list[str]:
+        text = llama_swap_config.render(
+            [m], str(tmp_path), engine=engines.FLASH_NEXT, flash_model=Q4, extra_args=extra
+        )
+        return str(yaml.safe_load(text)["models"][Q4]["cmd"]).split()
+
+    on = cmd({Q4: spec})
+    assert on[on.index("--spec-type") + 1] == "draft-mtp"
+    assert on[on.index("--spec-draft-n-max") + 1] == "2"
+    assert on[on.index("-np") + 1] == "11" and "--kv-unified" in on
+    assert "--spec-type" not in cmd({})
+    catalog_spec = dict(entry, extra_server_args=[*entry["extra_server_args"], *spec])  # type: ignore[misc]
+    assert "--spec-type" not in cmd({}, catalog_spec)

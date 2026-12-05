@@ -398,8 +398,14 @@ def render(
         speculative = _is_speculative(catalog_args + operator_args)
         if speculative and n_slots > 1:
             catalog_args = tuple(_drop_speculative(catalog_args))
-            operator_args = tuple(_drop_speculative(operator_args))
-            speculative = False
+            if pool is None:
+                operator_args = tuple(_drop_speculative(operator_args))
+            # A pool's slot count is not the operator's to trade (it is the pool's), so the
+            # reasoning above does not apply: an operator who sets `--spec-*` on a pooled model
+            # is asking for speculation across the pool, the Q4 spike of
+            # FLASH_ENGINE_QWEN4_MTP_PLAN §3.3, set and cleared through the extra-args route
+            # (no terminal). The catalog's own flags still come out until an entry adopts it.
+            speculative = _is_speculative(operator_args)
         cmd = [
             "llama-server",
             "--host",
