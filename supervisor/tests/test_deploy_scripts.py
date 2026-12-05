@@ -2920,12 +2920,18 @@ def test_sync_hands_kvslot_folders_back_to_the_api_on_every_path() -> None:
     lines = (DEPLOY / "local-models-sync.sh").read_text().splitlines()
     calls = [i for i, ln in enumerate(lines) if ln.strip() == "own_kvslots"]
     fast_exit = next(i for i, ln in enumerate(lines) if "skipping re-download" in ln)
-    render = max(i for i, ln in enumerate(lines) if "llama_swap_config --engine" in ln)
+    render = max(
+        i
+        for i, ln in enumerate(lines)
+        if "llama_swap_config" in ln and "--check" not in ln
+    )
     assert any(fast_exit < c < fast_exit + 3 for c in calls), "fast path must repair"
     assert any(c > render for c in calls), "the full sync must repair after its render"
     fn = _own_kvslots_fn()
     # Folders only, one level: llama-server's slot files are never re-owned.
     assert "-maxdepth 1 -type d" in fn
+    # Root never follows an api-controlled link (the api owns these paths).
+    assert "chown -h" in fn and '[ ! -L "$kv" ]' in fn and 'cd "$kv"' in fn
 
 
 def test_own_kvslots_is_a_quiet_no_op_without_a_cache_or_when_already_owned(

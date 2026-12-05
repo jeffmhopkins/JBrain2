@@ -37,12 +37,17 @@ say() { printf '\n[local-llm] %s\n' "$*"; }
 # (Qwen4, 2026-12-05). Only the folders, matched to the models dir's owner (the api's uid,
 # `scripts/local-llm-setup.sh`); llama-server's files inside stay as they are. Runs on every
 # sync, the no-change one included, so an Update repairs a box that already has one.
+# The api owns these paths and can swap any of them for a symlink, so root never follows one:
+# neither path may be a link, the work runs from inside the real folder (a later swap of the
+# path no longer reaches it), and `chown -h` changes a swapped-in link, not its target.
 own_kvslots() {
-  kv="$PWD/local-models/.kvslots"
-  [ -d "$kv" ] || return 0
-  owner="$(stat -c %u "$PWD/local-models" 2>/dev/null)" || return 0
+  models="$PWD/local-models"
+  kv="$models/.kvslots"
+  { [ -d "$kv" ] && [ ! -L "$kv" ] && [ ! -L "$models" ]; } || return 0
+  owner="$(stat -c %u "$models" 2>/dev/null)" || return 0
   [ "$owner" != 0 ] || return 0
-  find "$kv" -maxdepth 1 -type d ! -user "$owner" -exec chown "$owner" {} + 2>/dev/null || true
+  (cd "$kv" && find . -maxdepth 1 -type d ! -user "$owner" -exec chown -h "$owner" {} +) \
+    2>/dev/null || true
 }
 
 [ -f .env ] || { say "no .env — skipping model sync"; exit 0; }
