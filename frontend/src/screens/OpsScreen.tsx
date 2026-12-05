@@ -341,7 +341,7 @@ function PromptCacheControls() {
         <button
           type="button"
           role="switch"
-          aria-label="Keep chats on disk (Flash-Next conversation cache)"
+          aria-label="Keep chats on disk (Flash conversation cache)"
           aria-checked={conversations ?? false}
           className={`settings-switch${conversations ? " on" : ""}`}
           disabled={conversations === null}

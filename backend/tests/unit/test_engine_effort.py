@@ -354,7 +354,7 @@ def test_the_snapshot_reports_levels_tiers_and_tasks(
     }
     flash = _flash(client.get("/api/settings/llm").json())
     assert set(client.get("/api/settings/llm").json()["engine_efforts"]) == {"flash-next"}
-    assert flash["label"] == "Flash-Next" and flash["active"] is False
+    assert flash["label"] == "Flash" and flash["active"] is False
     assert flash["levels"] == ["none", "low", "medium", "high"]
     # Unset sends no level, and Qwen3.8's template then thinks at xhigh — our "high".
     assert flash["model_default"] == "high"

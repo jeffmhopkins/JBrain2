@@ -214,7 +214,7 @@ describe("Flash engine model switcher", () => {
   it("has no Model row on a server that predates model selection", async () => {
     stub(flashServing({ flash_models: undefined, flash_model: undefined }));
     render(<LocalEngineSection />);
-    expect(await screen.findByText("Flash-Next serving")).toBeInTheDocument();
+    expect(await screen.findByText("Flash serving")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
   });
 });

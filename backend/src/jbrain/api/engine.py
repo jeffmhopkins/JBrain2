@@ -162,7 +162,7 @@ class EngineStateOut(BaseModel):
     # switch, or the update's deploy/local-engine.sh. Null before the first record.
     effective_since: str | None = None
     # Why the engine serving is not the one wanted, as recorded by whatever started it (a
-    # deploy fallback: "the Flash-Next engine did not start on the last update"; a failed
+    # deploy fallback: "the Flash engine did not start on the last update"; a failed
     # switch). Only while desired != effective; null when they agree.
     fallback_reason: str | None = None
     # llama-server's own generation throughput (tokens/s, `llamacpp:predicted_tokens_seconds`
