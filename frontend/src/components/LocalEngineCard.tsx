@@ -44,9 +44,19 @@ function modelName(s: EngineState, id: string | null | undefined): string {
   return m ? shortModelLabel(m.label) : (id ?? DASH);
 }
 
-/** The switch changed the Flash engine's model (not only the engine). */
+/** The switch changed the model on an already-running Flash engine. From Standard the engine
+ *  itself changes, and the engines are what the owner should read. */
 function changesModel(sw: EngineSwitchStatus): boolean {
-  return typeof sw.flash_model === "string" && sw.flash_model !== sw.flash_model_previous;
+  return (
+    sw.previous === "flash-next" &&
+    typeof sw.flash_model === "string" &&
+    sw.flash_model !== sw.flash_model_previous
+  );
+}
+
+/** What a switch is called in its notices: the model on a model change, else the engine. */
+function switchTarget(s: EngineState, sw: EngineSwitchStatus): string {
+  return changesModel(sw) ? modelName(s, sw.flash_model) : ENGINE_LABEL[sw.target];
 }
 
 function fmtGb(v: number | null | undefined): string {
@@ -235,12 +245,24 @@ export function LocalEngineSection() {
   useEffect(() => {
     const prev = lastEffective.current;
     lastEffective.current = effective;
-    if (prev !== null && effective !== null && prev !== effective) armEngineSwitch(null);
+    if (prev !== null && effective !== null && prev !== effective) {
+      armEngineSwitch(null);
+      setModelArm(null);
+    }
   }, [effective]);
+
+  // The same for a model confirm: a switch starting anywhere, or the served model changing by
+  // another route, leaves it describing a change that no longer applies.
+  const servingModel = s?.flash_model ?? null;
+  useEffect(() => {
+    if (inFlight) setModelArm(null);
+  }, [inFlight]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: drop only when the served model moves
+  useEffect(() => setModelArm(null), [servingModel]);
 
   // Each arming starts unacknowledged.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on every new arm
-  useEffect(() => setAckedGuard(null), [armed]);
+  useEffect(() => setAckedGuard(null), [armed, modelArm]);
 
   useEffect(holdEngineArm, []);
 
@@ -293,31 +315,62 @@ export function LocalEngineSection() {
     armEngineSwitch(e);
   }
 
-  /** The sheet's Continue: save a changed pool size first (it lands on the model's next
-   *  load), then arm the confirm when the model itself changes. */
+  /** Save a model's pool size. The api unloads that model if it is resident (it reloads at
+   *  the new size on its next call), so a serving model's resize goes through the confirm. */
+  async function savePool(id: string, pool: number): Promise<boolean> {
+    try {
+      await api.setLocalContextWindow(id, pool);
+      kickEnginePoll();
+      return true;
+    } catch (err) {
+      setPostError(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }
+
+  /** The sheet's Continue. Nothing that interrupts the engine happens here: a model change, or
+   *  a resize of the model serving now, arms the inline confirm. Only a pool change that cannot
+   *  touch a running model (the Flash engine is off) is saved straight away. */
   async function chooseModel(choice: FlashModelChoice) {
     setModelSheet(false);
     setPostError(null);
     setPoolNote(null);
     const m = s?.flash_models?.find((x) => x.id === choice.id);
-    if (s === null || m === undefined) return;
-    if (choice.pool !== m.pool_cells) {
-      try {
-        await api.setLocalContextWindow(choice.id, choice.pool);
-        kickEnginePoll();
-      } catch (err) {
-        setPostError(err instanceof Error ? err.message : String(err));
-        return;
+    if (s === null || m === undefined || posting || switchInFlight(s)) return;
+    const selected = choice.id === (s.flash_model ?? null);
+    if (selected && s.effective !== "flash-next") {
+      if (choice.pool !== m.pool_cells && (await savePool(choice.id, choice.pool))) {
+        setPoolNote(
+          `${shortModelLabel(m.label)}'s pool is set to ${poolLabel(choice.pool)}; it applies when the Flash engine next starts.`,
+        );
       }
-    }
-    if (choice.id === (s.flash_model ?? null)) {
-      setPoolNote(
-        `${shortModelLabel(m.label)}'s pool is set to ${poolLabel(choice.pool)}; it applies the next time it loads.`,
-      );
       return;
     }
     armEngineSwitch(null);
     setModelArm(choice);
+  }
+
+  /** The model confirm's action: the pool first (the new load is sized by it), then the
+   *  switch — or, for a resize of the serving model, the pool alone. */
+  async function confirmModel(choice: FlashModelChoice, force: boolean) {
+    if (s === null || starting.current) return;
+    const m = s.flash_models?.find((x) => x.id === choice.id);
+    if (m === undefined) return;
+    setPostError(null);
+    if (choice.pool !== m.pool_cells) {
+      setPosting(true);
+      const ok = await savePool(choice.id, choice.pool);
+      setPosting(false);
+      if (!ok) return;
+    }
+    if (choice.id === (s.flash_model ?? null)) {
+      setModelArm(null);
+      setPoolNote(
+        `${shortModelLabel(m.label)} was unloaded and reloads with a ${poolLabel(choice.pool)} pool on its next call.`,
+      );
+      return;
+    }
+    await start("flash-next", force, choice.id);
   }
 
   return (
@@ -353,7 +406,7 @@ export function LocalEngineSection() {
             setModelSheet(true);
           }}
           onModelCancel={() => setModelArm(null)}
-          onModelStart={(id, force) => void start("flash-next", force, id)}
+          onModelStart={(choice, force) => void confirmModel(choice, force)}
           onCopy={(text) => {
             void navigator.clipboard?.writeText(text).then(() => {
               setCopied(true);
@@ -421,7 +474,7 @@ function EngineBody({
   poolNote: string | null;
   onChangeModel: () => void;
   onModelCancel: () => void;
-  onModelStart: (id: string, force: boolean) => void;
+  onModelStart: (choice: FlashModelChoice, force: boolean) => void;
 }) {
   const sw = s.switch;
   // The engine the owner chose — the only one this page offers to (re)start.
@@ -502,7 +555,7 @@ function EngineBody({
 
         {!inFlight && sw?.stage === "done" && watched === sw.id && (
           <div className="engine-notice ok">
-            {changesModel(sw) ? modelName(s, sw.flash_model) : ENGINE_LABEL[sw.target]} is serving{" "}
+            {switchTarget(s, sw)} is serving{" "}
             <span>
               — {sw.smoke.length > 0 ? "smoke test passed" : "smoke test skipped (see the log)"},
               switched in {elapsed(sw.started_at, sw.ended_at)} at {hhmm(sw.ended_at) ?? DASH}.
@@ -540,13 +593,13 @@ function EngineBody({
           <div className="engine-notice err" role="alert">
             {sw.stage === "rolled_back" ? (
               <>
-                Switch to {ENGINE_LABEL[sw.target]} failed — <b>rolled back</b>;{" "}
-                {ENGINE_LABEL[s.effective]} is serving again.
+                Switch to {switchTarget(s, sw)} failed — <b>rolled back</b>;{" "}
+                {changesModel(sw) ? modelName(s, s.flash_model) : ENGINE_LABEL[s.effective]} is
+                serving again.
               </>
             ) : (
               <>
-                Switch to {ENGINE_LABEL[sw.target]} <b>failed</b> and could not be rolled back
-                cleanly.
+                Switch to {switchTarget(s, sw)} <b>failed</b> and could not be rolled back cleanly.
               </>
             )}
             {sw.reason && <span className="engine-reason">Reason: {sw.reason}</span>}
@@ -797,22 +850,33 @@ function ModelConfirm({
   acked: boolean;
   onAck: (on: boolean) => void;
   onCancel: () => void;
-  onStart: (id: string, force: boolean) => void;
+  onStart: (choice: FlashModelChoice, force: boolean) => void;
 }) {
   const next = modelName(s, choice.id);
+  // A resize of the model serving now: no switch, but the api unloads it to resize.
+  const resize = choice.id === (s.flash_model ?? null);
   const flashOn = s.effective === "flash-next";
   const current = flashOn ? modelName(s, s.flash_model) : ENGINE_LABEL[s.effective];
   const guard = s.guard;
   return (
     <section className="engine-confirm" aria-label="Confirm model change">
-      <div className="engine-confirm-title">Serve {next}?</div>
-      <p>
-        Local calls pause, in-flight work finishes (up to a minute), then{" "}
-        {flashOn ? `${current} unloads` : `${current} stops and the Flash engine starts`} and{" "}
-        <b>{next}</b> loads on the same 11 slots with a <b>{poolLabel(choice.pool)}</b> shared pool.
-        It is smoke-tested (text · tool call · image); if a check fails, {current} comes back by
-        itself.
-      </p>
+      <div className="engine-confirm-title">
+        {resize ? `Resize ${next}'s pool to ${poolLabel(choice.pool)}?` : `Serve ${next}?`}
+      </div>
+      {resize ? (
+        <p>
+          {next} <b>unloads now</b> — calls in flight are cut off — and reloads with a{" "}
+          <b>{poolLabel(choice.pool)}</b> shared pool on its next call, which waits for the load.
+        </p>
+      ) : (
+        <p>
+          Local calls pause, in-flight work finishes (up to a minute), then{" "}
+          {flashOn ? `${current} unloads` : `${current} stops and the Flash engine starts`} and{" "}
+          <b>{next}</b> loads on the same 11 slots with a <b>{poolLabel(choice.pool)}</b> shared
+          pool. It is smoke-tested (text · tool call · image); if a check fails, {current} comes
+          back by itself.
+        </p>
+      )}
       {guard !== null && (
         <>
           <p className="engine-guard">
@@ -837,9 +901,11 @@ function ModelConfirm({
           type="button"
           className={`engine-btn ${guard === null ? "primary" : "danger"}`}
           disabled={posting || (guard !== null && !acked)}
-          onClick={() => onStart(choice.id, guard !== null)}
+          onClick={() => onStart(choice, guard !== null)}
         >
-          {posting ? "Starting…" : `Serve it${guard !== null ? " anyway" : ""}`}
+          {posting
+            ? "Starting…"
+            : `${resize ? "Resize it" : "Serve it"}${guard !== null ? " anyway" : ""}`}
         </button>
       </div>
     </section>

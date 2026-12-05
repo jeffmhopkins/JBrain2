@@ -30485,7 +30485,7 @@ button.wf-sigpill {
 }
 
 .fmodel-pool button {
-  min-height: 36px;
+  min-height: 44px;
   min-width: 56px;
   border: 1px solid var(--border);
   border-radius: var(--r-input);

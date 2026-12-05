@@ -100,21 +100,23 @@ describe("Flash engine model switcher", () => {
     );
   });
 
-  it("saves a pool change on the served model without reloading it", async () => {
+  it("resizes the serving model's pool only through the confirm, which says it unloads", async () => {
     const calls = stub(flashServing());
     render(<LocalEngineSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Change" }));
     const sheet = await screen.findByRole("dialog");
-    const fnOpt = within(sheet)
-      .getByRole("radio", { name: /Flash-Next/ })
-      .closest(".fmodel-opt");
-    expect(fnOpt).not.toBeNull();
-    fireEvent.click(within(fnOpt as HTMLElement).getByRole("button", { name: "1M" }));
+    const fnPool = within(sheet).getByRole("group", { name: "Qwen3.8 Flash-Next pool" });
+    fireEvent.click(within(fnPool).getByRole("button", { name: "1M" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
 
+    const confirm = await screen.findByRole("region", { name: "Confirm model change" });
     expect(
-      await screen.findByText(/pool is set to 1M; it applies the next time it loads/),
+      within(confirm).getByText("Resize Qwen3.8 Flash-Next's pool to 1M?"),
     ).toBeInTheDocument();
+    expect(confirm).toHaveTextContent("unloads now");
+    expect(calls.puts).toEqual([]); // nothing sent from the sheet
+    fireEvent.click(within(confirm).getByRole("button", { name: "Resize it" }));
+    expect(await screen.findByText(/was unloaded and reloads with a 1M pool/)).toBeInTheDocument();
     expect(calls.puts).toEqual([
       {
         path: `/api/settings/llm/local-models/${encodeURIComponent(FN.id)}/context-window`,
@@ -122,6 +124,38 @@ describe("Flash engine model switcher", () => {
       },
     ]);
     expect(calls.posts).toEqual([]);
+  });
+
+  it("saves a pool change quietly while the Flash engine is off", async () => {
+    const calls = stub(
+      engineState({ flash_model: FN.id, flash_models: [FN, Q4] }), // Standard serving
+    );
+    render(<LocalEngineSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("selected")).toBeInTheDocument();
+    expect(within(sheet).queryByText("serving")).toBeNull();
+    const fnPool = within(sheet).getByRole("group", { name: "Qwen3.8 Flash-Next pool" });
+    fireEvent.click(within(fnPool).getByRole("button", { name: "1M" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+    expect(
+      await screen.findByText(/applies when the Flash engine next starts/),
+    ).toBeInTheDocument();
+    expect(calls.puts).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: "Confirm model change" })).toBeNull();
+  });
+
+  it("saves the new model's pool only when the change is confirmed", async () => {
+    const calls = stub(flashServing());
+    render(<LocalEngineSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    const sheet = await screen.findByRole("dialog");
+    const q4Pool = within(sheet).getByRole("group", { name: "Qwen4 35B-A3B pool" });
+    fireEvent.click(within(q4Pool).getByRole("button", { name: "512k" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+    const confirm = await screen.findByRole("region", { name: "Confirm model change" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(calls.puts).toEqual([]);
   });
 
   it("offers an uninstalled model only as a pointer to On-box models", async () => {

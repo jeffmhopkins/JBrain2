@@ -50,7 +50,7 @@ export function FlashModelSheet({
         Installed models that run on this engine. Same 11 slots whichever you pick; the pool size is
         kept per model.
       </p>
-      <div className="fmodel-list" role="radiogroup" aria-label="Flash engine model">
+      <div className="fmodel-list">
         {models.map((m) => {
           const sel = m.id === picked;
           const cells = pools[m.id] ?? m.pool_cells;
@@ -78,7 +78,7 @@ export function FlashModelSheet({
                   )}
                   <small>
                     {m.installed
-                      ? `~${Math.round(m.load_gb)} GB at ${poolLabel(m.pool_cells)}${
+                      ? `now ${poolLabel(m.pool_cells)} pool, ~${Math.round(m.load_gb)} GB${
                           m.supports_vision ? " · vision" : ""
                         }`
                       : "Not installed — install it under On-box models"}
@@ -86,7 +86,11 @@ export function FlashModelSheet({
                 </span>
               </label>
               {m.installed && m.pool_choices.length > 1 && (
-                <div className="fmodel-pool">
+                <div
+                  className="fmodel-pool"
+                  role="group"
+                  aria-label={`${shortModelLabel(m.label)} pool`}
+                >
                   <span className="fmodel-pl">Pool</span>
                   {m.pool_choices.map((c) => (
                     <button
