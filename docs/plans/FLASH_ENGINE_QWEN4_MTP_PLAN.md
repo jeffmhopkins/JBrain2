@@ -1,6 +1,6 @@
 # Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation
 
-> **Status:** In progress · **Last verified:** 2026-12-05 · **Waves:** Q1🟡 Q2🟡 Q3🟡 Q4◻️
+> **Status:** In progress · **Last verified:** 2026-12-05 · **Waves:** Q1🟡 Q2🟡 Q3🟡 Q4🟡
 
 Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qwen4 model and
 profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4
@@ -250,7 +250,15 @@ matters at the new pin; 60-minute soak. **Exit:** every check passes; measured f
 replaces the derived one; owner picks the default quant and whether Qwen4 becomes the default
 flash model.
 
-### Q4 — MTP with the slot pool ◻️
+### Q4 — MTP with the slot pool 🟡
+**Spike switch built 2026-12-05**, simpler than §3.3's separate settings key: on a pooled model the
+renderer now keeps an OPERATOR's `--spec-*` (the existing extra-args route, so
+`debug-connect.sh extra-args qwen4-35b-a3b --spec-type draft-mtp --spec-draft-n-max 2`, and no
+args to clear) and still drops the catalog's. A pool's slot count was never the operator's to
+trade, so the "a second slot drops speculation" rule had nothing to protect there. Not yet
+charged in the load estimate (`MTP_OVERHEAD_GB` reads catalog flags); the footprint watchdog
+logs the drift, and the measurement sets the per-entry figure. The checks below are pending.
+
 §3.3, both models. **Adopt only if:** no contamination, save/restore intact, the measured
 overhead fits, tool-call and JSON checks still pass, and decode at 8k and 32k improves ≥ 1.3× on
 **code and agent turns** with **no regression on prose**. (Prose gains are expected to be small,
