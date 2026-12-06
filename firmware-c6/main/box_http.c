@@ -6,7 +6,7 @@
 #include <strings.h>
 
 #include "dbg_core.h"
-#include "esp_crt_bundle.h"
+#include "tls_trust.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -59,11 +59,7 @@ static esp_err_t on_http(esp_http_client_event_t *e)
    Never both: pinning one root is the stronger guarantee and is free on the LAN path. */
 static void trust(esp_http_client_config_t *hc)
 {
-    if (s_cfg->ca != NULL && s_cfg->ca[0] != '\0') {
-        hc->cert_pem = s_cfg->ca;
-        return;
-    }
-    hc->crt_bundle_attach = esp_crt_bundle_attach;
+    hc->crt_bundle_attach = tls_trust_attach(); /* tls_trust.c applies the rule above */
 }
 
 static bool client(void)

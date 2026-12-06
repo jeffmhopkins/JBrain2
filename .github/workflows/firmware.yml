@@ -41,7 +41,9 @@ concurrency:
 
 jobs:
   firmware:
-    runs-on: ubuntu-latest
+    # Pinned: the browser bench needs Ubuntu's clang-18 by name, and `ubuntu-latest` moved to
+    # 26.04, which does not ship it (the run failed with `clang-18: not found`).
+    runs-on: ubuntu-24.04
     timeout-minutes: 30  # toolchain pull dominates; no baseline measured yet
     permissions:
       contents: read
@@ -197,7 +199,7 @@ jobs:
   # rule: `firmware-c6/dist/` is what the box flashes, so it must be what this source builds.
   # No srmodels.bin (ESP-SR does not support the C6, so there is no model partition).
   firmware-c6:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # pinned for the same toolchain reason as `firmware`
     timeout-minutes: 30
     permissions:
       contents: read

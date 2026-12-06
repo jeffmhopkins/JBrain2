@@ -1,6 +1,6 @@
 # Room endpoint firmware — ESP32-S3-Touch-AMOLED-1.8
 
-> **Status:** Living · **Last verified:** 2026-11-08
+> **Status:** Living · **Last verified:** 2026-12-06
 
 The firmware for the two Waveshare panels, one per twin. Plan:
 `../docs/plans/ROOM_ENDPOINT_PLAN.md` (§10 is the bring-up design this implements).
@@ -876,7 +876,7 @@ Per-unit configuration is an NVS blob the box writes at flash time, in the `jbra
 | `ssid` / `pass` | the house network. **2.4 GHz only** — this radio has no 5 GHz. |
 | `api` | base URL, e.g. `https://jbrain.local/api`, no trailing slash |
 | `token` | the device credential, sent as `Authorization: Bearer …` |
-| `ca` | PEM of the box's Caddy internal-CA root. **Optional** — present only when the panel is pointed at the box's LAN name, whose certificate that root signs. Absent means the box was reached at a public hostname, and the firmware validates against the compiled-in public-CA bundle instead. Never both. |
+| `ca` | PEM of the box's Caddy internal-CA root. **Optional** — present only when the panel is pointed at the box's LAN name, whose certificate that root signs. Absent means the box was reached at a public hostname, and the firmware validates against the compiled-in public-CA bundle instead. Never both. Since 0.4.22 both paths go through `main/tls_trust.c`, which also offers P-384 key exchange first (then X25519, P-256): the box's LAN site accepts P-384, so a recorded session no longer rests on a 256-bit curve (NSA PQC advisory, December 2026). A P-384 handshake costs more CPU than X25519; a server without P-384 falls back with one extra round trip. |
 | `name` | which twin's endpoint this is (optional) |
 
 An OTA rewrites only the app slot, so all of it survives every update. The one path that

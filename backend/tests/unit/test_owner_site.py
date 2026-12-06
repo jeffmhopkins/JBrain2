@@ -390,6 +390,19 @@ def test_no_site_lets_a_client_choose_its_headers(stack: _Stack, tmp_path: Path)
     assert (owner["x-jbrain-ingress"], owner["x-jbrain-device"]) == ("owner-tunnel", signed[2])
 
 
+@pytest.mark.parametrize("group", ["secp384r1", "X25519", "prime256v1"])
+def test_lan_site_takes_p384_and_still_takes_the_256_bit_groups(stack: _Stack, group: str) -> None:
+    # The room panels offer P-384 alone first (firmware tls_trust.c), which Caddy's default
+    # groups do not include; the 256-bit groups stay so no panel or browser is cut off.
+    stack.start()
+    lan_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    lan_tls.check_hostname = False
+    lan_tls.verify_mode = ssl.CERT_NONE
+    lan_tls.set_ecdh_curve(group)
+    lan = stack.get("lan", f"jbrain.local:{stack.ports['lan']}", tls=lan_tls)
+    assert lan["x-jbrain-ingress"] == "lan"
+
+
 def test_owner_site_refuses_a_client_without_an_enrolled_cert(
     stack: _Stack, tmp_path: Path
 ) -> None:

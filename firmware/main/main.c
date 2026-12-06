@@ -36,6 +36,7 @@
 #include "vocab.h"
 #include "speech.h"
 #include "talk.h"
+#include "tls_trust.h"
 #include "pmu.h"
 #include "stream.h"
 
@@ -795,6 +796,7 @@ void app_main(void)
         ESP_LOGE(TAG, "no provisioning in NVS — flash this unit from the box (Ops > Endpoints)");
         return;
     }
+    tls_trust_init(cfg.ca);
 
     /* NO WI-FI IS NOT A REASON TO STOP BEING A ROBOT, and until 0.2.32 it was. This call
        used to sit AFTER the network block's early `return`, so a panel that missed its
