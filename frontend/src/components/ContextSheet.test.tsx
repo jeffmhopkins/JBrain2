@@ -229,6 +229,115 @@ describe("ContextSheet", () => {
   });
 });
 
+describe("compaction card", () => {
+  const LEVELS = { window: 1_048_576, suggest: 393_216, force: 524_288, keep: 262_144 };
+  const at = (prompt: number): SessionContextView => ({
+    ...VIEW,
+    compaction: { ...LEVELS, prompt },
+  });
+
+  it("marks both levels quietly while the chat is under the suggest level", async () => {
+    render(
+      <ContextSheet
+        sessionId="c1"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => at(184_000)}
+      />,
+    );
+    const card = await screen.findByRole("region", { name: "Compaction" });
+    expect(card).toHaveTextContent("This chat's prompt");
+    expect(card).toHaveTextContent("suggest 384k");
+    expect(card).toHaveTextContent("auto 512k");
+    expect(card).not.toHaveClass("ctxs-compact-due");
+    expect(within(card).queryByRole("button")).toBeNull();
+  });
+
+  it("offers Compact now past the suggest level and asks for it", async () => {
+    const onRequest = vi.fn();
+    render(
+      <ContextSheet
+        sessionId="c2"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => at(400_000)}
+        onCompactRequest={onRequest}
+      />,
+    );
+    const card = await screen.findByRole("region", { name: "Compaction" });
+    expect(card).toHaveTextContent("Time to compact");
+    expect(card).toHaveTextContent("trimmed to about 256k");
+    fireEvent.click(within(card).getByRole("button", { name: "Compact now" }));
+    expect(onRequest).toHaveBeenCalledWith(true);
+  });
+
+  it("hides the suggestion on Later until the chat grows another 64k", async () => {
+    localStorage.removeItem("jbrain.compactLater.c3");
+    const { unmount } = render(
+      <ContextSheet
+        sessionId="c3"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => at(400_000)}
+        onCompactRequest={vi.fn()}
+      />,
+    );
+    const card = await screen.findByRole("region", { name: "Compaction" });
+    fireEvent.click(within(card).getByRole("button", { name: "Later" }));
+    expect(card).not.toHaveClass("ctxs-compact-due");
+    unmount();
+    render(
+      <ContextSheet
+        sessionId="c3"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => at(400_000 + 65_536)}
+        onCompactRequest={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: "Compact now" })).toBeTruthy();
+  });
+
+  it("says the next message compacts once asked, and lets the owner cancel", async () => {
+    const onRequest = vi.fn();
+    render(
+      <ContextSheet
+        sessionId="c4"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => at(400_000)}
+        compactRequested
+        onCompactRequest={onRequest}
+      />,
+    );
+    const card = await screen.findByRole("region", { name: "Compaction" });
+    expect(card).toHaveTextContent("Compacts with your next message");
+    fireEvent.click(within(card).getByRole("button", { name: "Cancel" }));
+    expect(onRequest).toHaveBeenCalledWith(false);
+  });
+
+  it("past the force level says it will compact, with nothing to press", async () => {
+    render(
+      <ContextSheet
+        sessionId="c5"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => at(530_000)}
+        onCompactRequest={vi.fn()}
+      />,
+    );
+    const card = await screen.findByRole("region", { name: "Compaction" });
+    expect(card).toHaveTextContent("Compacts with your next message");
+    expect(within(card).queryByRole("button")).toBeNull();
+  });
+
+  it("is absent on a route without levels", async () => {
+    render(<ContextSheet sessionId="c6" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
+    await screen.findByText(/reasoning High/);
+    expect(screen.queryByRole("region", { name: "Compaction" })).toBeNull();
+  });
+});
+
 describe("formatting", () => {
   it("reads cells in binary k and M", () => {
     expect(fmtCells(2_097_152)).toBe("2M");

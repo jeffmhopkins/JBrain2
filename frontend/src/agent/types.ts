@@ -549,6 +549,8 @@ export interface ChatRequest {
    * (a full analyze_stream analysis): `message` is the server-authored summary + transcript,
    * framed as a data report so jerv acknowledges the finished work and can quote it. */
   deferred_outcome?: boolean;
+  /** The owner pressed Compact now: this turn trims the chat to its keep level first. */
+  compact?: boolean;
 }
 
 // --- Proposals (the review inbox; /api/proposals) ---

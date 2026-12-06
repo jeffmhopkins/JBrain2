@@ -438,6 +438,13 @@ async def session_context(
                 out.pool = await context_view.pool_view(
                     session_id, served, pool, None if gateway is None else gateway.slots, store
                 )
+            # The chat slot's cap, as `LlmRouter.context_window` resolves it for a chat turn.
+            window = (
+                pool.cap(slot_roles.SlotRole.INTERACTIVE)
+                if pool is not None
+                else local_catalog.context_window(served)
+            )
+            out.compaction = context_view.compaction_view(found, window)
         else:
             out.model = context_view.ContextModelOut(label=model, reasoning_effort=effort)
     except Exception:  # noqa: BLE001 — a routing or settings hiccup blanks the live part only

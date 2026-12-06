@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-05 — retired models' files pruned whole; prefixes carry an `.about` description
+> **Status:** Living · **Last verified:** 2026-12-06 — compaction suggests, then forces, at per-window levels
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
@@ -317,9 +317,18 @@ nearly the whole chat. Measured on the box (2026-10-08): a 176k-token chat moved
 the next call re-read 99,160 tokens from zero, ~5½ minutes. The R1 marks (64k of replayed bulk,
 compacting to 48k) left only 16k between them, so a page-heavy chat paid that every couple of
 research turns. The exact path therefore measures the **whole prompt, in real tokens**, against
-the turn's context window (the slot cap, `router.context_window`; 262,144 for the Flash-Next
-chat slot): compact when it reaches **80%** (`EXACT_COMPACT_AT`, ~209.7k tokens), down to
-**50%** (`EXACT_COMPACT_TO`, ~131k) — one re-read per ~80k tokens of growth instead of per ~16k.
+the turn's context window (the slot cap, `router.context_window`) at three levels
+(`history_replay.compact_levels`, owner 2026-12-06): past **suggest** the Context sheet offers
+*Compact now*, past **force** the next turn compacts by itself, and either trims to **keep**.
+They are 60% / 80% / 50% of the window, held to 384k / 512k / 256k: a 262,144 Flash-Next chat
+slot suggests at ~157k, forces at ~209.7k and keeps ~131k (one re-read per ~80k tokens of
+growth instead of per ~16k); Qwen4's 1M chat slot suggests at 384k, forces at 512k and keeps
+the newest 256k, since the re-read after a move grows with what is kept and no recall past 128k
+is published for it. *Compact now* rides the owner's next message (`ChatRequest.compact`) and
+trims to keep whatever the size. The PWA's meter turns amber at suggest and red at force
+(`frontend/src/agent/compaction.ts` mirrors the rule; both sides pin the same values).
+`scripts/haystack-bench.py` measures recall and prefill at growing sizes on the box, the
+evidence for moving these levels.
 
 *Real counts.* Each recorded turn keeps its last model call's engine-reported size
 (`wire.usage`: the prompt it read and what it wrote, off the call's `usage`). The newest turn

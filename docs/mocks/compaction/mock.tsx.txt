@@ -1,0 +1,121 @@
+import type { CSSProperties } from "react";
+import { createRoot } from "react-dom/client";
+import "./styles/tokens.css";
+import "./styles.css";
+import { Sheet } from "./components/Sheet";
+
+const state = new URLSearchParams(location.search).get("state") ?? "ok";
+const WIN = 1_048_576;
+const SUGGEST = 262_144;
+const FORCE = 524_288;
+const TARGET = 131_072;
+const used = state === "ok" ? 184_000 : state === "suggest" ? 318_000 : 0;
+const k = (n: number) => `${Math.round(n / 1024)}k`;
+const sub: CSSProperties = { color: "var(--text-3)", fontSize: "var(--fs-head)" };
+const btn: CSSProperties = {
+  minHeight: 44, borderRadius: "var(--r-input)", padding: "0 16px", fontSize: "var(--fs-secondary)",
+  border: "1px solid var(--warn)", background: "var(--amber-tint)", color: "var(--warn)", fontWeight: 500,
+};
+const ghost: CSSProperties = { ...btn, border: "1px solid var(--border)", background: "none", color: "var(--text-2)" };
+
+function Track() {
+  const tick = (at: number, color: string, label: string) => (
+    <span style={{ position: "absolute", left: `${(at / WIN) * 100}%`, top: -4, bottom: -18 }}>
+      <span style={{ position: "absolute", top: 0, height: 14, borderLeft: `2px solid ${color}` }} />
+      <span style={{ position: "absolute", top: 16, transform: "translateX(-50%)", whiteSpace: "nowrap", fontSize: "var(--fs-micro)", color }}>{label}</span>
+    </span>
+  );
+  const fill = state === "suggest" ? "var(--warn)" : "var(--accent)";
+  return (
+    <div style={{ position: "relative", height: 6, background: "var(--surface-2)", borderRadius: 3, margin: "10px 0 26px" }}>
+      <span style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${(used / WIN) * 100}%`, background: fill, borderRadius: 3 }} />
+      {tick(SUGGEST, "var(--warn)", `suggest ${k(SUGGEST)}`)}
+      {tick(FORCE, "var(--danger)", `auto ${k(FORCE)}`)}
+    </div>
+  );
+}
+
+function Compaction() {
+  if (state === "ok") {
+    return (
+      <div className="ctxs-tile" style={{ marginBottom: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between" }}>
+          <span style={{ ...sub, color: "var(--text-2)" }}>This chat's prompt</span>
+          <span style={{ ...sub, color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{k(used)} / 1M</span>
+        </div>
+        <Track />
+        <div style={sub}>Jerv suggests compacting at {k(SUGGEST)} and compacts by itself at {k(FORCE)}.</div>
+      </div>
+    );
+  }
+  return (
+    <div className="ctxs-tile" style={{ marginBottom: 12, borderColor: "var(--warn)", background: "var(--amber-tint)" }}>
+      <div style={{ display: "flex", justifyContent: "space-between" }}>
+        <span style={{ fontSize: "var(--fs-secondary)", color: "var(--warn)", fontWeight: 500 }}>Time to compact</span>
+        <span style={{ ...sub, color: "var(--warn)", fontVariantNumeric: "tabular-nums" }}>{k(used)} / 1M</span>
+      </div>
+      <Track />
+      <div style={{ ...sub, color: "var(--text-2)", lineHeight: 1.45 }}>
+        Older turns get trimmed to about {k(TARGET)}. Your next message waits for one re-read
+        (about 6 min), then replies stay fast. If you don't, Jerv compacts by itself at {k(FORCE)}.
+      </div>
+      <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+        <button type="button" style={{ ...btn, flex: 1 }}>Compact now</button>
+        <button type="button" style={ghost}>Later</button>
+      </div>
+    </div>
+  );
+}
+
+function Row({ id, label, u, cap, mine, hold }: { id: number; label: string; u: number; cap: number; mine?: boolean; hold?: string }) {
+  const p = Math.round((u / cap) * 100);
+  return (
+    <li className={`ctxs-row${mine ? " ctxs-mine" : ""}`}>
+      <div className="ctxs-line">
+        <span className="ctxs-slotid">{id}</span>
+        <span className="ctxs-name">{label}</span>
+        <span className="ctxs-figure">{k(u)} / {cap >= WIN ? "1M" : k(cap)} · {p}%</span>
+      </div>
+      {(mine || hold) && (
+        <div className="ctxs-chips">
+          {mine && <span className="ctxs-chip ctxs-chip-mine">this chat</span>}
+          {hold && <span className="ctxs-chip">{hold}</span>}
+        </div>
+      )}
+      <span className="ctxs-bar" aria-hidden="true"><span className="ctxs-fill" style={{ width: `${p}%` }} /></span>
+    </li>
+  );
+}
+
+function App() {
+  const pool = 2_097_152;
+  const other = 136_000;
+  return (
+    <div style={{ minHeight: "100dvh", background: "var(--bg)" }}>
+      <Sheet title="Context" onClose={() => {}}>
+        <div className="seg-row ctxs-tabs" role="tablist">
+          <button type="button" className="seg seg-on"><span>Live slots</span></button>
+          <button type="button" className="seg"><span>Disk cache</span></button>
+        </div>
+        <p className="ctxs-model">Qwen4 35B-A3B · Q8 engram · Flash engine · reasoning High</p>
+        <Compaction />
+        <div className="ctxs-tiles">
+          <div className="ctxs-tile"><div className="ctxs-tile-label">This chat</div><div className="ctxs-tile-value">{Math.round((used / pool) * 100)}%</div><div className="ctxs-sub">{k(used)} of the pool, in 1 slot</div></div>
+          <div className="ctxs-tile"><div className="ctxs-tile-label">Whole KV pool</div><div className="ctxs-tile-value">{Math.round(((used + other) / pool) * 100)}%</div><div className="ctxs-sub">{k(used + other)} of 2M in use</div></div>
+        </div>
+        <div className="ctxs-poolbar" aria-hidden="true">
+          <span className="ctxs-seg-mine" style={{ width: `${(used / pool) * 100}%` }} />
+          <span className="ctxs-seg-other" style={{ width: `${(other / pool) * 100}%` }} />
+        </div>
+        <h3 className="ctxs-head">All 11 slots</h3>
+        <ul className="ctxs-list">
+          <Row id={0} label="jerv chat A" u={used} cap={WIN} mine hold="latest chat" />
+          <Row id={1} label="Ingest and analysis" u={22_000} cap={131_072} />
+          <Row id={5} label="Wiki, notes, intake" u={61_000} cap={131_072} />
+        </ul>
+      </Sheet>
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root") as HTMLElement).render(<App />);

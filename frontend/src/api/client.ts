@@ -2146,6 +2146,16 @@ export interface DiskEngine {
   current: boolean;
 }
 
+/** Where the chat stands against its compaction levels; local routes only. */
+export interface CompactionView {
+  window: number;
+  /** The chat slot's fill after the last turn. */
+  prompt: number;
+  suggest: number;
+  force: number;
+  keep: number;
+}
+
 export interface SessionContextView {
   model: { label: string; engine: string | null; reasoning_effort: string | null } | null;
   pool: { n_ctx: number; slots: ContextSlot[] } | null;
@@ -2157,6 +2167,7 @@ export interface SessionContextView {
     conversations: DiskConversation[];
     prefixes: DiskPrefix[];
   } | null;
+  compaction?: CompactionView | null;
 }
 
 /** One role-pinned slot of a shared KV pool: which job it serves and its per-slot token cap. */

@@ -253,6 +253,12 @@ def _chat(n: int, first: int = 1, **kw: int) -> list[TurnRecord]:
     return [t for i in range(n) for t in _research(first + 2 * i, **kw)]
 
 
+_LEVELS = hr.compact_levels(hr.EXACT_CONTEXT_WINDOW)
+# The default window's levels as fractions of it, the unit `_estimate` reads in.
+FORCE_AT = _LEVELS.force / hr.EXACT_CONTEXT_WINDOW
+KEEP_TO = _LEVELS.keep / hr.EXACT_CONTEXT_WINDOW
+
+
 def _estimate(turns: list[TurnRecord], floor: int) -> float:
     """The whole prompt as the exact path sizes it, as a fraction of the default window."""
     kept = sum(
@@ -267,17 +273,17 @@ def test_the_exact_path_stays_put_under_80_percent_of_the_window() -> None:
     # 12 × 40k chars of bulk is ~120k tokens: far past the cloud path's 64k budget on its
     # thinking alone, but the whole prompt is still under 80% of the window.
     turns = _chat(12)
-    assert hr.EXACT_COMPACT_TO < _estimate(turns, 0) <= hr.EXACT_COMPACT_AT
+    assert KEEP_TO < _estimate(turns, 0) <= FORCE_AT
     assert hr.advance_floor(turns, 0, exact=True) == 0
 
 
 def test_over_80_percent_the_exact_path_compacts_to_half_the_window() -> None:
     turns = _chat(17)
-    assert _estimate(turns, 0) > hr.EXACT_COMPACT_AT
+    assert _estimate(turns, 0) > FORCE_AT
     floor = hr.advance_floor(turns, 0, exact=True)
-    assert floor > 0 and _estimate(turns, floor) <= hr.EXACT_COMPACT_TO
+    assert floor > 0 and _estimate(turns, floor) <= KEEP_TO
     # Deep, not a nibble: the move stops at the first turn that gets it under half.
-    assert _estimate(turns, floor - 2) > hr.EXACT_COMPACT_TO
+    assert _estimate(turns, floor - 2) > KEEP_TO
 
 
 def test_after_a_compaction_growth_does_not_move_it_again_until_80_percent() -> None:
@@ -287,7 +293,7 @@ def test_after_a_compaction_growth_does_not_move_it_again_until_80_percent() -> 
     seq = turns[-1].seq + 1
     while True:
         nxt = [*grown, *_research(seq)]
-        if _estimate(nxt, floor) > hr.EXACT_COMPACT_AT:
+        if _estimate(nxt, floor) > FORCE_AT:
             break
         grown, seq = nxt, seq + 2
         assert hr.advance_floor(grown, floor, exact=True) == floor
@@ -328,10 +334,10 @@ def test_the_exact_path_never_compacts_the_newest_research_turn() -> None:
         TurnRecord(role="assistant", content="You're welcome.", seq=12, wire=thanks),
     ]
     room = 1 - hr.OUTPUT_ROOM_TOKENS / hr.EXACT_CONTEXT_WINDOW
-    assert hr.EXACT_COMPACT_AT < _estimate(turns, 0) <= room
+    assert FORCE_AT < _estimate(turns, 0) <= room
     floor = hr.advance_floor(turns, 0, exact=True)
     assert floor == 9  # everything before the research turn, and not the research turn
-    assert _estimate(turns, floor) > hr.EXACT_COMPACT_TO  # it held, though it costs the target
+    assert _estimate(turns, floor) > KEEP_TO  # it held, though it costs the target
 
 
 def test_the_newest_research_turn_yields_only_when_keeping_it_would_overflow_the_slot() -> None:
@@ -339,7 +345,7 @@ def test_the_newest_research_turn_yields_only_when_keeping_it_would_overflow_the
     turns = [*_chat(2), *_research(5, results=1_000_000)]
     assert _estimate(turns, 4) > 1 - hr.OUTPUT_ROOM_TOKENS / hr.EXACT_CONTEXT_WINDOW
     floor = hr.advance_floor(turns, 0, exact=True)
-    assert floor == 7 and _estimate(turns, floor) <= hr.EXACT_COMPACT_TO
+    assert floor == 7 and _estimate(turns, floor) <= KEEP_TO
 
 
 # ---- review follow-ups: what the exact path must not do
@@ -416,13 +422,13 @@ W = hr.EXACT_CONTEXT_WINDOW
 def test_an_undercounted_chat_compacts_on_its_real_size() -> None:
     # By characters the chat is well under 80% — but the engine read 85% of the window.
     turns = _chat(12)
-    assert _estimate(turns, 0) < hr.EXACT_COMPACT_AT
+    assert _estimate(turns, 0) < FORCE_AT
     assert hr.advance_floor(_measured(turns, int(W * 0.85)), 0, exact=True) > 0
 
 
 def test_an_overcounted_chat_holds_on_its_real_size() -> None:
     turns = _chat(17)
-    assert _estimate(turns, 0) > hr.EXACT_COMPACT_AT
+    assert _estimate(turns, 0) > FORCE_AT
     assert hr.advance_floor(_measured(turns, int(W * 0.6)), 0, exact=True) == 0
 
 
@@ -465,7 +471,7 @@ def test_a_small_local_window_keeps_the_stepped_bulk_rule() -> None:
     # compact on every turn. The 64k/48k bulk rule holds instead — and a run of research turns
     # after a move does not move it again each time.
     small = 65_536
-    assert small * hr.EXACT_COMPACT_TO < hr.EXACT_OVERHEAD_TOKENS
+    assert small * KEEP_TO < hr.EXACT_OVERHEAD_TOKENS
     turns = _chat(16, results=16_000, thinking=4_000)  # 320k chars of bulk: over 64k tokens
     floor = hr.advance_floor(turns, 0, exact=True, context_window=small)
     kept = sum(hr._turn_chars(t, exact=True) for t in turns if t.seq >= floor)
@@ -475,3 +481,41 @@ def test_a_small_local_window_keeps_the_stepped_bulk_rule() -> None:
         turns = [*turns, *_research(seq, results=4_000, thinking=1_000)]
         seq += 2
         assert hr.advance_floor(turns, floor, exact=True, context_window=small) == floor
+
+
+def test_compaction_levels_are_fractions_of_a_262k_window_and_capped_on_a_1m_one() -> None:
+    assert hr.compact_levels(262_144) == hr.CompactLevels(
+        suggest=157_286, force=209_715, keep=131_072
+    )
+    assert hr.compact_levels(1_048_576) == hr.CompactLevels(
+        suggest=393_216, force=524_288, keep=262_144
+    )
+    small = hr.compact_levels(32_768)
+    assert small.keep < small.suggest < small.force < 32_768
+
+
+def test_compact_now_trims_to_the_keep_level_below_the_force_level() -> None:
+    turns = _chat(12)
+    assert KEEP_TO < _estimate(turns, 0) <= FORCE_AT
+    assert hr.advance_floor(turns, 0, exact=True) == 0
+    floor = hr.advance_floor(turns, 0, exact=True, compact_now=True)
+    assert floor > 0 and _estimate(turns, floor) <= KEEP_TO
+    assert _estimate(turns, floor - 2) > KEEP_TO
+
+
+def test_compact_now_leaves_the_cloud_path_to_its_own_budget() -> None:
+    turns = _chat(12)
+    assert hr.advance_floor(turns, 0, compact_now=True) == hr.advance_floor(turns, 0)
+
+
+def test_a_1m_window_compacts_at_512k_and_keeps_256k() -> None:
+    window = 1_048_576
+    big = _chat(50)
+    size, _ = hr.prompt_tokens(big, 0)
+    assert size > 524_288
+    floor = hr.advance_floor(big, 0, exact=True, context_window=window)
+    kept, _ = hr.prompt_tokens(big, floor)
+    assert floor > 0 and kept <= 262_144
+    under = _chat(30)
+    assert 262_144 < hr.prompt_tokens(under, 0)[0] < 524_288
+    assert hr.advance_floor(under, 0, exact=True, context_window=window) == 0

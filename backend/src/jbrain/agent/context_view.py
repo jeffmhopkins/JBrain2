@@ -16,12 +16,13 @@ from typing import Any
 import structlog
 from pydantic import BaseModel
 
+from jbrain.agent.history_replay import compact_levels
 from jbrain.agent.session import AgentSessionInfo
 from jbrain.agent.slot_usage import holder_of
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_conversation, local_catalog
 from jbrain.llm.kv_prefix import KvPrefixStore
-from jbrain.llm.slot_roles import KvPool
+from jbrain.llm.slot_roles import KvPool, SlotRole
 
 log = structlog.get_logger()
 
@@ -107,10 +108,41 @@ class ContextDiskOut(BaseModel):
     prefixes: list[DiskPrefixOut]
 
 
+class CompactionOut(BaseModel):
+    """Where this chat stands against its compaction levels (`history_replay.compact_levels`):
+    past `suggest` the sheet offers Compact now, past `force` the next turn compacts anyway,
+    and either trims to `keep`. `prompt` is the chat slot's fill after its last turn."""
+
+    window: int
+    prompt: int
+    suggest: int
+    force: int
+    keep: int
+
+
 class ContextViewOut(BaseModel):
     model: ContextModelOut | None = None
     pool: ContextPoolOut | None = None
     disk: ContextDiskOut | None = None
+    # Local routes only: the cloud path replays against its own fixed budget instead.
+    compaction: CompactionOut | None = None
+
+
+def compaction_view(session: AgentSessionInfo, window: int) -> CompactionOut:
+    """The chat's own slot fill against the levels for `window`. The interactive figure is the
+    chat's own prompt; a plan step or a research child filling another slot is not what
+    compaction trims. A chat stored before per-slot fill falls back to its headline."""
+    levels = compact_levels(window)
+    fill = session.context_slots.get(SlotRole.INTERACTIVE.value)
+    used = fill.get("used") if isinstance(fill, dict) else None
+    prompt = used if isinstance(used, int) else (session.context_tokens or 0)
+    return CompactionOut(
+        window=window,
+        prompt=prompt,
+        suggest=levels.suggest,
+        force=levels.force,
+        keep=levels.keep,
+    )
 
 
 SlotsReader = Callable[[str], Awaitable[list[dict[str, Any]]]]

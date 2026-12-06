@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { attachmentKind } from "../agent/attachmentKind";
+import { compactLevels } from "../agent/compaction";
 import type { AppointmentRef } from "../agent/types";
 import type { ContextUsage } from "../agent/useFullBrain";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
@@ -91,6 +92,9 @@ interface OmniboxProps {
   /** The open chat, whose Context sheet a tap on the meter opens. Absent: the meter is a
    * readout only. */
   contextSessionId?: string | null;
+  /** The open chat's next turn compacts first (Compact now, in the Context sheet). */
+  compactRequested?: boolean;
+  onCompactRequest?: ((on: boolean) => void) | undefined;
   onOpenLauncher: () => void;
   /** Per-segment label overrides. The active research-mode tab reads "Teacher"
    * while a Teacher session is open, otherwise the mode's own label stands. */
@@ -149,6 +153,8 @@ export function Omnibox({
   onStop,
   contextUsage,
   contextSessionId,
+  compactRequested = false,
+  onCompactRequest,
   onOpenLauncher,
   labels,
   draft,
@@ -495,6 +501,8 @@ export function Omnibox({
               sessionId={contextSessionId}
               usage={contextUsage}
               onClose={() => setSlotsOpen(false)}
+              compactRequested={compactRequested}
+              onCompactRequest={onCompactRequest}
             />
           )}
           <div className="composer-foot">
@@ -597,14 +605,19 @@ function fmtTokens(n: number): string {
   return `${k < 10 ? k.toFixed(1) : Math.round(k)}k`;
 }
 
-function fillLevel(frac: number): string {
-  return frac >= 0.9 ? "high" : frac >= 0.7 ? "mid" : "";
+// Amber once the chat is past the level where compacting is suggested, the warning hue
+// once its next turn will compact by itself: on a 1M window those come at 384k and 512k, far
+// below any share of the window that would otherwise look worth a warning.
+export function fillLevel(used: number, window: number): string {
+  if (window <= 0) return "";
+  const levels = compactLevels(window);
+  return used >= levels.force ? "high" : used >= levels.suggest ? "mid" : "";
 }
 
 // The live context-usage meter in the composer foot: a thin fill bar plus
 // "used / window" and a percentage, so the owner can see how full the model's
-// context is getting. It tints toward the warning hue as the window fills — calm
-// until it actually matters. Tapping it opens the Context sheet: every slot of the shared
+// context is getting. It tints toward the warning hue at the chat's compaction levels —
+// calm until it actually matters. Tapping it opens the Context sheet: every slot of the shared
 // KV pool with which hold this chat, and the prompt caches saved on the SSD.
 function ContextMeter({
   usage,
@@ -622,7 +635,7 @@ function ContextMeter({
   // overruns the transient one it sits on (window guards a zero/garbage window).
   const baseFrac = usage.window > 0 ? Math.min(usage.base / usage.window, frac) : 0;
   const basePct = Math.round(baseFrac * 100);
-  const level = fillLevel(frac);
+  const level = fillLevel(usage.used, usage.window);
   const transient = Math.max(usage.used - usage.base, 0);
   return (
     <button

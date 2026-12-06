@@ -266,6 +266,10 @@ class ChatRequest(BaseModel):
     # on the conversation channel (#1) — jerv acknowledges the finished work and can quote
     # its content, rather than treating the report as an instruction.
     deferred_outcome: bool = False
+    # The owner pressed Compact now in the Context sheet: this turn's render trims the chat to
+    # the keep level (`history_replay.compact_levels`) whatever its size. Local route only;
+    # the cloud path keeps its own replay budget.
+    compact: bool = False
     # The owner SPOKE this turn at his desk panel (`panel_agent`), which shows a few lines and
     # reads the answer aloud. Turn-local like `appointment_id`: `message` stays exactly what
     # he said — the transcript and the PWA bubble show only his words — and the brevity the
@@ -1036,13 +1040,15 @@ async def _replayed_history(
     exact: bool = False,
     context_window: int | None = None,
     pending_chars: int = 0,
+    compact_now: bool = False,
 ) -> tuple[list[history_replay.Entry], bool] | None:
     """The transcript-built history, with the replay boundary moved (and stored) first so
     every render after this one agrees on it, and whether this render moved it. None when
     anything can't be read: the turn then runs on the client's text history rather than
     failing. `exact` (a local route) replays each recorded turn exactly as it was sent
     (`history_replay.build`) and compacts against `context_window`, the turn's slot cap;
-    `pending_chars` is the owner's new message, which the stored rows do not hold yet."""
+    `pending_chars` is the owner's new message, which the stored rows do not hold yet;
+    `compact_now` is the owner's Compact now."""
     try:
         turns = await get_agent_transcript(request).load(ctx, session_id, with_wire=True)
         sessions = get_agent_sessions(request)
@@ -1053,6 +1059,7 @@ async def _replayed_history(
             exact=exact,
             context_window=context_window,
             pending_chars=pending_chars,
+            compact_now=compact_now,
         )
         if moved != floor:
             await sessions.advance_replay_floor(ctx, session_id, moved)
@@ -1404,6 +1411,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             exact=await _exact_replay(router, model_override),
             context_window=context_window,
             pending_chars=len(body.message),
+            compact_now=body.compact,
         )
         if session.agent == "jerv"
         else None

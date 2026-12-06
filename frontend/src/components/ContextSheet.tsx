@@ -2,11 +2,13 @@
 // context meter. Live slots: the chat's model, two shares of the shared KV pool (what this chat
 // holds, what everything holds), and every slot with its live fill, which hold this chat, and
 // its last trip to or from the SSD. Disk cache: every prompt cache saved on the SSD, named by
-// the chat it belongs to. Binding mock: docs/mocks/context-sheet/ (owner-approved v4).
+// the chat it belongs to. Binding mock: docs/mocks/context-sheet/ (owner-approved v4). Above
+// the tiles, the chat's compaction card: docs/mocks/compaction/ (owner-approved 2026-12-06).
 
 import { type ReactNode, useEffect, useState } from "react";
 import type { ContextUsage } from "../agent/useFullBrain";
 import {
+  type CompactionView,
   type ContextSlot,
   type DiskConversation,
   type DiskPrefix,
@@ -28,9 +30,19 @@ interface Props {
   onClose: () => void;
   /** Injected in tests; the real read otherwise. */
   load?: (sessionId: string, opts: { disk: boolean }) => Promise<SessionContextView>;
+  /** The chat's next turn compacts first; the card's Compact now and Cancel set it. */
+  compactRequested?: boolean;
+  onCompactRequest?: ((on: boolean) => void) | undefined;
 }
 
-export function ContextSheet({ sessionId, usage, onClose, load = api.sessionContext }: Props) {
+export function ContextSheet({
+  sessionId,
+  usage,
+  onClose,
+  load = api.sessionContext,
+  compactRequested = false,
+  onCompactRequest,
+}: Props) {
   const [tab, setTab] = useState<Tab>("live");
   const [view, setView] = useState<SessionContextView | null>(null);
   const [failed, setFailed] = useState(false);
@@ -86,7 +98,20 @@ export function ContextSheet({ sessionId, usage, onClose, load = api.sessionCont
       </div>
       <div id="ctxs-panel" role="tabpanel" aria-labelledby={`ctxs-tab-${tab}`}>
         {tab === "live" ? (
-          <LiveTab view={view} usage={usage} />
+          <LiveTab
+            view={view}
+            usage={usage}
+            compaction={
+              view?.compaction ? (
+                <CompactionCard
+                  sessionId={sessionId}
+                  c={view.compaction}
+                  requested={compactRequested}
+                  onRequest={onCompactRequest}
+                />
+              ) : null
+            }
+          />
         ) : (
           <DiskTab disk={view?.disk ?? null} loading={!diskRead && !failed} />
         )}
@@ -141,7 +166,15 @@ function level(p: number): string {
 
 // ---- Live slots -------------------------------------------------------------------------
 
-function LiveTab({ view, usage }: { view: SessionContextView | null; usage: ContextUsage }) {
+function LiveTab({
+  view,
+  usage,
+  compaction,
+}: {
+  view: SessionContextView | null;
+  usage: ContextUsage;
+  compaction: ReactNode;
+}) {
   const model = view?.model;
   const pool = view?.pool;
   return (
@@ -157,8 +190,109 @@ function LiveTab({ view, usage }: { view: SessionContextView | null; usage: Cont
             .join(" · ")}
         </p>
       )}
+      {compaction}
       {pool ? <PoolView pool={pool} /> : <RecordedSlots usage={usage} />}
     </>
+  );
+}
+
+// ---- Compaction -------------------------------------------------------------------------
+
+// "Later" hides the suggestion until the chat grows this much more, so it comes back while
+// there is still room before the force level, rather than never or on every turn.
+const LATER_GROWTH = 64 * 1024;
+const laterKey = (sessionId: string) => `jbrain.compactLater.${sessionId}`;
+
+function laterAt(sessionId: string): number | null {
+  try {
+    const raw = localStorage.getItem(laterKey(sessionId));
+    return raw === null ? null : Number(raw);
+  } catch {
+    return null;
+  }
+}
+
+function CompactionCard({
+  sessionId,
+  c,
+  requested,
+  onRequest,
+}: {
+  sessionId: string;
+  c: CompactionView;
+  requested: boolean;
+  onRequest: ((on: boolean) => void) | undefined;
+}) {
+  const [later, setLater] = useState(() => laterAt(sessionId));
+  const forced = c.prompt >= c.force;
+  const due = c.prompt >= c.suggest && (later === null || c.prompt >= later + LATER_GROWTH);
+  const pending = forced || requested;
+  const loud = pending || due;
+  const pctOf = (n: number) => `${Math.min((n / c.window) * 100, 100)}%`;
+  const dismiss = () => {
+    try {
+      localStorage.setItem(laterKey(sessionId), String(c.prompt));
+    } catch {
+      // Private mode: the card simply comes back next time the sheet opens.
+    }
+    setLater(c.prompt);
+  };
+  const title = pending ? "Compacts with your next message" : due ? "Time to compact" : null;
+  return (
+    <section
+      className={`ctxs-tile ctxs-compact${loud ? " ctxs-compact-due" : ""}`}
+      aria-label="Compaction"
+    >
+      <div className="ctxs-compact-head">
+        {title ? (
+          <span className="ctxs-compact-title">{title}</span>
+        ) : (
+          <span>This chat's prompt</span>
+        )}
+        <span>
+          {fmtCells(c.prompt)} / {fmtCells(c.window)}
+        </span>
+      </div>
+      <div className="ctxs-compact-track" aria-hidden="true">
+        <span className="ctxs-compact-fill" style={{ width: pctOf(c.prompt) }} />
+        <span
+          className="ctxs-compact-tick"
+          style={{ left: pctOf(c.suggest), ["--tick" as string]: "var(--warn)" }}
+        >
+          <span>suggest {fmtCells(c.suggest)}</span>
+        </span>
+        <span
+          className="ctxs-compact-tick ctxs-compact-tick-force"
+          style={{ left: pctOf(c.force), ["--tick" as string]: "var(--danger)" }}
+        >
+          <span>auto {fmtCells(c.force)}</span>
+        </span>
+      </div>
+      <p className="ctxs-compact-text">
+        {pending
+          ? `Before it answers, Jerv trims older turns to about ${fmtCells(c.keep)} and re-reads what is left.`
+          : due
+            ? `Older turns get trimmed to about ${fmtCells(c.keep)}. Your next message waits for one re-read, then replies stay fast. If you don't, Jerv compacts by itself at ${fmtCells(c.force)}.`
+            : `Jerv suggests compacting at ${fmtCells(c.suggest)} and compacts by itself at ${fmtCells(c.force)}.`}
+      </p>
+      {onRequest && requested && !forced && (
+        <div className="ctxs-compact-actions">
+          <button type="button" onClick={() => onRequest(false)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {onRequest && due && !pending && (
+        <div className="ctxs-compact-actions">
+          <button type="button" className="ctxs-compact-go" onClick={() => onRequest(true)}>
+            Compact now
+          </button>
+          <button type="button" onClick={dismiss}>
+            Later
+          </button>
+        </div>
+      )}
+    </section>
   );
 }
 
