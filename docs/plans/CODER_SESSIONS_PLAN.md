@@ -578,8 +578,8 @@ builds?) before anything else is built. No model, no egress, no gateway.
   path, and that `pids_limit` holds inside. Labelled `jbrain.coder.kind=probe`; it removes
   its own containers. The helper image is pinned by digest here.
 - Debug API: `POST /api/debug/coder/probe` (debug scope `coder.probe`, a job: 202, then
-  poll) and `GET /api/debug/coder/runtime`, documented in `DEBUG_ACCESS.md`; Ops shows the
-  runtime line.
+  poll) and `GET /api/debug/coder/runtime`, documented in `DEBUG_ACCESS.md`. (The Ops "Sandbox
+  runtime" line is a GUI change and lands with C4's screens.)
 - **Two Ops → Updates** to deploy (§4), then the probe.
 - **Gate (owner decision):** if gVisor's build slowdown is unacceptable, stop and decide
   with the owner before C1 (§9 on Kata).
