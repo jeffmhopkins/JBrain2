@@ -148,6 +148,9 @@ no longer cut at 16k characters (it was sent whole). The rule, its causes and th
 an exact extension of the last prompt". R2's prefill measurement reads that same field.
 
 ### R2, first move: compact the exact path rarely and deeply (2026-10-08)
+> Since 2026-12-06 the single 80% → 50% rule is three per-window levels (suggest, force, keep;
+> `history_replay.compact_levels`), unchanged for a 262k slot — see `reference/PROMPT_CACHE.md`.
+
 Measured on the box: with the exact replay every follow-up extended the last prompt — except
 when the floor moved, and at 64k/48k it moved every couple of research turns; one move in a
 176k-token chat re-read 99,160 tokens from zero (~5½ min). On the exact (local) path the marks

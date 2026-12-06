@@ -13,6 +13,7 @@ from typing import Any, cast
 import pytest
 from fastapi.testclient import TestClient
 
+from jbrain.agent import history_replay
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.clock import _CLOCK_FRAME
 from jbrain.agent.contracts import EntityRef, NoteSource, ProposalRef, ToolSpec, ViewPayload
@@ -38,6 +39,7 @@ from jbrain.llm import (
     local_catalog,
 )
 from jbrain.llm.kv_pool_guard import KvPoolBusyError
+from jbrain.llm.slot_roles import SlotRole
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
@@ -4539,9 +4541,18 @@ def test_a_local_turn_sizes_its_compaction_against_its_own_slot(
     frames = [_json.loads(f[6:]) for f in resp.text.split("\n\n") if f.startswith("data: ")]
     window = next(f["context_window"] for f in frames if f["type"] == "usage")
     assert seen == [
-        {"exact": True, "context_window": window, "pending_chars": len("and the five?")}
+        {
+            "exact": True,
+            "context_window": window,
+            "pending_chars": len("and the five?"),
+            "compact_now": False,
+        }
     ]
     assert window == 262_144
+    # The owner's Compact now rides the next turn and reaches the rule.
+    seen.clear()
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "go", "compact": True})
+    assert seen[0]["compact_now"] is True
 
 
 def test_a_cloud_route_keeps_the_prose_replay_even_with_a_record(
@@ -4755,7 +4766,9 @@ def test_session_context_reads_the_model_pool_and_disk(
     from jbrain.llm import kv_prefix
 
     login(client, repo)
-    sessions_store.add(AgentSessionInfo("sess-1", "Hello", "active", ("general",), (), NOW, NOW))
+    sessions_store.add(
+        AgentSessionInfo("sess-1", "Hello", "active", ("general",), (), NOW, NOW, agent="jerv")
+    )
     app = client.app
     app.state.settings_store = _ContextSettings()  # type: ignore[attr-defined]
     app.state.local_gateway = _ContextGateway()  # type: ignore[attr-defined]
@@ -4770,9 +4783,61 @@ def test_session_context_reads_the_model_pool_and_disk(
     assert chat["role"] == "interactive" and chat["used"] == 188_000 and chat["mine"] is True
     assert body["disk"]["conversations"][0]["title"] == "Hello"
     assert body["disk"]["conversations"][0]["mine"] is True
+    # Compaction levels against the chat slot's cap; a chat with no recorded fill reads 0.
+    cap = pool.cap(SlotRole.INTERACTIVE)
+    levels = history_replay.compact_levels(cap)
+    assert body["compaction"] == {
+        "window": cap,
+        "prompt": 0,
+        "suggest": levels.suggest,
+        "force": levels.force,
+        "keep": levels.keep,
+    }
     # The Live tab's poll skips the SSD walk and the title lookup behind the Disk tab.
     live_only = client.get("/api/sessions/sess-1/context?disk=false").json()
     assert live_only["disk"] is None and live_only["pool"]["slots"][0]["mine"] is True
+
+
+class _CloudContextSettings(_ContextSettings):
+    async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
+        return {"agent.turn": {"spec": "anthropic:claude-opus-5-5"}}
+
+
+class _SmallLocalSettings(_ContextSettings):
+    """A model with no shared pool, its window saved per model."""
+
+    async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
+        return {"agent.turn": {"spec": "local:qwen3.5-4b"}}
+
+    async def llm_local_engine_effective(self, ctx):  # type: ignore[no-untyped-def]
+        return "standard"
+
+    async def llm_local_context_windows(self, ctx):  # type: ignore[no-untyped-def]
+        return {"qwen3.5-4b": 200_000}
+
+
+def test_session_context_compaction_follows_the_route(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.llm import kv_prefix
+
+    login(client, repo)
+    sessions_store.add(
+        AgentSessionInfo("sess-1", "Hello", "active", ("general",), (), NOW, NOW, agent="jerv")
+    )
+    monkeypatch.setattr(kv_prefix, "_process_store", _ContextStore())
+    app = client.app
+    # A cloud route keeps its own replay budget: no card.
+    app.state.settings_store = _CloudContextSettings()  # type: ignore[attr-defined]
+    assert client.get("/api/sessions/sess-1/context?disk=false").json()["compaction"] is None
+    # A local model without a pool reads its saved window, as the router does.
+    app.state.settings_store = _SmallLocalSettings()  # type: ignore[attr-defined]
+    body = client.get("/api/sessions/sess-1/context?disk=false").json()
+    assert body["pool"] is None
+    assert body["compaction"]["window"] == 200_000
 
 
 def test_session_context_is_owner_only_and_404s_an_unknown_chat(

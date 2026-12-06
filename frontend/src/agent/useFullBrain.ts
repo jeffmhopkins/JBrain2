@@ -438,6 +438,11 @@ export interface FullBrain {
   /** Set (or clear, with null) the active chat's reasoning-effort pick. A no-op when no
    * chat is open. */
   setEffortOverride: (effort: ReasoningEffort | null) => void;
+  /** The owner pressed Compact now on the open chat: its next turn trims the history to the
+   * keep level before it runs. Cleared once that turn is sent. */
+  compactRequested: boolean;
+  /** Ask (or stop asking) for the open chat to compact on its next turn. */
+  setCompactRequested: (on: boolean) => void;
   /** Whether the agent's model can accept images — gates the chat attach
    * affordance. Defaults to false until the capability check answers (the safe
    * default: never offer an attach the model would reject; the paperclip simply
@@ -547,6 +552,9 @@ export function useFullBrain(
   // applies it only when the turn's resolved model is reasoning-capable. In-memory only,
   // same "this conversation, this app session" scope as the model pick.
   const [effortOverrides, setEffortOverrides] = useState<Record<string, ReasoningEffort>>({});
+  // Chats whose next turn compacts first (Compact now in the Context sheet), by session id.
+  // In-memory like the picks above: a reload before the next message drops the request.
+  const [compactRequests, setCompactRequests] = useState<Record<string, true>>({});
   // A note thread's half-answered question block, per session: question id -> the answer
   // the owner has picked or typed but not yet sent (§3b I6). Turn-local like the two
   // picks above — the block is INERT, so this draft is the only thing a tap changes, and
@@ -980,6 +988,10 @@ export function useFullBrain(
     runIdRef.current = null;
     const pick = modelOverrides[turnSessionId];
     const effort = effortOverrides[turnSessionId];
+    const compact = compactRequests[turnSessionId] === true;
+    if (compact) {
+      setCompactRequests(({ [turnSessionId]: _sent, ...rest }) => rest);
+    }
     const body: ChatRequest = {
       session_id: turnSessionId,
       message: text,
@@ -996,6 +1008,7 @@ export function useFullBrain(
       // backend drops a reasoning level a non-reasoning resolved model can't use).
       ...(pick ? { model: pick.id } : {}),
       ...(effort ? { reasoning_effort: effort } : {}),
+      ...(compact ? { compact: true } : {}),
       // A Proposal enact outcome the owner produced inline — framed server-side as a
       // data report so the assistant follows up (not owner prose).
       ...(opts?.proposalOutcome ? { proposal_outcome: true } : {}),
@@ -1225,6 +1238,11 @@ export function useFullBrain(
           spentAnswers !== undefined &&
           runIdRef.current === null &&
           unsent(messagesRef.current[turnSessionId]);
+        // Compact now rode a turn that never reached the server: ask again on the next one,
+        // by the same proof (no run id) the answers above come back by.
+        if (body.compact && runIdRef.current === null) {
+          setCompactRequests((prev) => ({ ...prev, [turnSessionId]: true }));
+        }
         setSessionMessages(turnSessionId, (ms) =>
           neverLeft
             ? ms.slice(0, -2)
@@ -1538,6 +1556,17 @@ export function useFullBrain(
     });
   }, []);
 
+  const compactRequested = activeId !== null && compactRequests[activeId] === true;
+  const setCompactRequested = useCallback((on: boolean) => {
+    const id = activeRef.current?.id;
+    if (!id) return;
+    setCompactRequests((prev) => {
+      if (on) return { ...prev, [id]: true };
+      const { [id]: _cleared, ...rest } = prev;
+      return rest;
+    });
+  }, []);
+
   // The thread's open question set, derived from the transcript rather than stored: the
   // questions ARE the `ask_owner` step's recorded args, so a reopened thread needs no
   // extra wire and no answer state that lives only in a component (§3b I9).
@@ -1588,6 +1617,8 @@ export function useFullBrain(
     setModelOverride,
     effortOverride,
     setEffortOverride,
+    compactRequested,
+    setCompactRequested,
     create,
     startFresh,
     open,
