@@ -761,7 +761,7 @@ jcode sandbox. R0–R4 shipped; R5 (on-box sign-off against the live sidecar) op
 
 **Scheduled:** Coder sessions (build plan: `docs/plans/CODER_SESSIONS_PLAN.md`) — replace jcode
 with OpenCode over ACP in a per-session gVisor container, rendered like a jerv chat; local models
-only. C0 (gVisor via Ops → Update + on-box smoke) first; C4 retires jcode.
+only. C0 (gVisor via Ops → Update + a build-speed probe) first, then C1 (model path + on-box smoke); C5 retires jcode.
 
 **In progress:** jcode grok internet (build plan: `docs/plans/JCODE_GROK_INTERNET_PLAN.md`) —
 SearXNG-bridged `web-search`/`web-fetch` shell helpers for the sandbox CLIs plus the discovery

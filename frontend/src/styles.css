@@ -1111,8 +1111,8 @@ button.chip-ask {
   flex: none;
 }
 
-/* Past ~70% the meter warms to amber; past ~90% it goes full warning, so a context
-   about to overflow reads at a glance without nagging earlier. */
+/* Past the suggest level the meter warms to amber; past the force level it goes full
+   warning (agent/compaction.ts), so a chat about to compact reads at a glance. */
 .ctx-meter.ctx-mid {
   --ctx-hue: var(--amber);
 }
@@ -1124,6 +1124,117 @@ button.chip-ask {
 
 /* The Context sheet (tap the meter): Live slots / Disk cache tabs over the shared Sheet.
    Binding mock: docs/mocks/context-sheet/. */
+
+/* The chat's compaction card: a quiet track with the suggest and force levels marked, which
+   turns amber with Compact now once the chat is past the suggest level.
+   Binding mock: docs/mocks/compaction/. */
+.ctxs-compact {
+  margin-bottom: 12px;
+}
+
+.ctxs-compact-due {
+  border-color: var(--warn);
+  background: var(--amber-tint);
+}
+
+.ctxs-compact-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+.ctxs-compact-due .ctxs-compact-head {
+  color: var(--warn);
+}
+
+.ctxs-compact-title {
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+}
+
+.ctxs-compact-track {
+  position: relative;
+  height: 6px;
+  margin: 10px 0 26px;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+
+.ctxs-compact-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.ctxs-compact-due .ctxs-compact-fill {
+  background: var(--warn);
+}
+
+.ctxs-compact-tick {
+  position: absolute;
+  top: -4px;
+  height: 14px;
+  border-left: 2px solid var(--tick, var(--warn));
+}
+
+/* The two levels can sit close (384k and 512k of 1M), so each label hangs away from the
+   other: the suggest label ends at its tick, the force label starts at its own. */
+.ctxs-compact-tick span {
+  position: absolute;
+  top: 16px;
+  right: 2px;
+  white-space: nowrap;
+  color: var(--tick, var(--warn));
+  font-size: var(--fs-micro);
+}
+
+.ctxs-compact-tick-force span {
+  right: auto;
+  left: 2px;
+}
+
+.ctxs-compact-text {
+  color: var(--text-3);
+  font-size: var(--fs-head);
+  line-height: 1.45;
+}
+
+.ctxs-compact-due .ctxs-compact-tick-force span {
+  right: auto;
+  left: 2px;
+}
+
+.ctxs-compact-text {
+  color: var(--text-2);
+}
+
+.ctxs-compact-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ctxs-compact-actions button {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r-input);
+  font-size: var(--fs-secondary);
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text-2);
+}
+
+.ctxs-compact-actions .ctxs-compact-go {
+  flex: 1;
+  border-color: var(--warn);
+  background: var(--amber-tint);
+  color: var(--warn);
+  font-weight: 500;
+}
 .ctxs-tabs {
   margin-bottom: 12px;
 }

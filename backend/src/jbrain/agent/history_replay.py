@@ -55,10 +55,39 @@ REPLAY_LOW_WATER_TOKENS = 48 * 1024
 # The exact (local) path compacts rarely and deeply instead (owner, 2026-10-08). A move there
 # re-reads nearly the whole chat — measured: 99,160 tokens from zero, ~5½ minutes — and the
 # 64k/48k marks, only 16k apart, had a page-heavy chat paying that every couple of research
-# turns. Measured against the whole prompt and the window instead, in REAL tokens: compact when
-# the prompt reaches 80% of the window, down to 50% — one re-read per ~80k tokens of growth.
-EXACT_COMPACT_AT = 0.80
-EXACT_COMPACT_TO = 0.50
+# turns. Measured against the whole prompt and the window instead, in REAL tokens.
+#
+# Two levels, not one (owner, 2026-12-06): past `suggest` the Context sheet offers Compact now,
+# past `force` the next turn compacts by itself, and either trims to `keep`. Fractions of the
+# window for a 262k chat slot (Flash-Next: 157k / 210k / 131k), held to absolute ceilings for a
+# 1M one (Qwen4: 384k / 512k / 256k): the re-read after a move grows with what is kept — ~8 min
+# for 256k at the box's measured prefill — and no recall past 128k is published for Qwen4.
+# The PWA's meter mirrors this rule (frontend/src/agent/compaction.ts).
+SUGGEST_FRACTION = 0.60
+FORCE_FRACTION = 0.80
+KEEP_FRACTION = 0.50
+SUGGEST_CEILING_TOKENS = 384 * 1024
+FORCE_CEILING_TOKENS = 512 * 1024
+KEEP_CEILING_TOKENS = 256 * 1024
+
+
+@dataclass(frozen=True)
+class CompactLevels:
+    """Prompt sizes, in tokens, for one context window."""
+
+    suggest: int
+    force: int
+    keep: int
+
+
+def compact_levels(window: int) -> CompactLevels:
+    return CompactLevels(
+        suggest=min(int(window * SUGGEST_FRACTION), SUGGEST_CEILING_TOKENS),
+        force=min(int(window * FORCE_FRACTION), FORCE_CEILING_TOKENS),
+        keep=min(int(window * KEEP_FRACTION), KEEP_CEILING_TOKENS),
+    )
+
+
 # The window when the caller cannot name one: the local chat slot's cap.
 EXACT_CONTEXT_WINDOW = 262_144
 # What every prompt carries besides the history: the system prompt, the tool array and this
@@ -239,6 +268,7 @@ def advance_floor(
     context_window: int | None = None,
     overhead_tokens: int = EXACT_OVERHEAD_TOKENS,
     pending_chars: int = 0,
+    compact_now: bool = False,
 ) -> int:
     """The boundary this render uses: `floor`, moved forward by whole turns when the bulk
     it keeps exceeds the budget, until it is under the low water mark. The newest turn with
@@ -251,17 +281,21 @@ def advance_floor(
 
     `exact` sizes the whole prompt against `context_window` instead (`_whole_prompt`), unless
     the window is too small for that to leave the history any room. `pending_chars` is the
-    message this render adds, which no stored row holds yet."""
+    message this render adds, which no stored row holds yet. `compact_now` is the owner's
+    Compact now: on the exact path it trims to the keep level whatever the size."""
     kept = [
         t for t in turns if t.role == "assistant" and t.seq >= floor and _turn_chars(t, exact=exact)
     ]
     if not kept:
         return floor
     window = context_window or EXACT_CONTEXT_WINDOW
-    if exact and overhead_tokens <= window * EXACT_COMPACT_TO:
-        return _whole_prompt(turns, kept, floor, window, overhead_tokens, pending_chars)
+    levels = compact_levels(window)
+    if exact and overhead_tokens <= levels.keep:
+        return _whole_prompt(
+            turns, kept, floor, levels, window, overhead_tokens, pending_chars, compact_now
+        )
     # The cloud path; and a small local window (a 32k or 64k model), whose fixed overhead alone
-    # is past the 50% target — the whole-prompt rule would compact it on every turn.
+    # is past the keep level — the whole-prompt rule would compact it on every turn.
     total = sum(_turn_chars(t, exact=exact) for t in kept)
     if total <= REPLAY_BUDGET_TOKENS * CHARS_PER_TOKEN:
         return floor
@@ -281,46 +315,62 @@ def _protected(kept: Sequence[TurnRecord]) -> int:
     return with_results[-1] if with_results else kept[-1].seq
 
 
-def _whole_prompt(
+def prompt_tokens(
     turns: Sequence[TurnRecord],
-    kept: Sequence[TurnRecord],
     floor: int,
-    window: int,
-    overhead_tokens: int,
-    pending_chars: int,
-) -> int:
-    """The exact path's rule, in real tokens. The newest turn that carries the engine's own
-    count of its last call anchors the size; what came after it — later turns stored without a
-    count, results that call never read, and this render's new message — is estimated from its
-    characters at the chat's OWN ratio, measured off that same render, so a code- or JSON-heavy
-    chat is not undercounted. A pasted document or an image on the new message is not in that
-    estimate; everything already in the history is, by the count. A chat with no count at all
-    falls back to the fixed overhead and 4 characters a token.
-
-    Compacts when the prompt reaches `EXACT_COMPACT_AT` of the window — or regardless, when the
-    newest turn ended `full` (it overflowed, or came within reach of the window) — down to
-    `EXACT_COMPACT_TO`. The newest research turn yields only when keeping it would leave less
-    than `OUTPUT_ROOM_TOKENS` of the window to answer in."""
+    *,
+    overhead_tokens: int = EXACT_OVERHEAD_TOKENS,
+    pending_chars: int = 0,
+) -> tuple[float, float]:
+    """The exact path's estimate of the next prompt, in real tokens, and the characters per
+    token it was measured at. The newest turn that carries the engine's own count of its last
+    call anchors the size; what came after it — later turns stored without a count, results
+    that call never read, and this render's new message — is estimated from its characters at
+    the chat's OWN ratio, measured off that same render, so a code- or JSON-heavy chat is not
+    undercounted. A pasted document or an image on the new message is not in that estimate;
+    everything already in the history is, by the count. A chat with no count at all falls back
+    to the fixed overhead and 4 characters a token."""
 
     def bulk(t: TurnRecord) -> int:
         return _turn_chars(t, exact=True) if t.role == "assistant" and t.seq >= floor else 0
 
     anchor = next((i for i in range(len(turns) - 1, -1, -1) if _measured(turns[i])), None)
     if anchor is None:
-        ratio = float(CHARS_PER_TOKEN)
         chars = overhead_tokens * CHARS_PER_TOKEN
         chars += sum(_prose_chars(t) + bulk(t) for t in turns) + pending_chars
-        size = chars / ratio
-    else:
-        real = _measured(turns[anchor]) or 0
-        unread = _unread_results(turns[anchor])
-        rendered = overhead_tokens * CHARS_PER_TOKEN
-        rendered += sum(_prose_chars(t) + bulk(t) for t in turns[: anchor + 1]) - unread
-        low, high = MEASURED_CHARS_PER_TOKEN
-        ratio = min(high, max(low, rendered / real))
-        since = sum(_prose_chars(t) + bulk(t) for t in turns[anchor + 1 :])
-        size = real + (unread + since + pending_chars) / ratio
-    if size < window * EXACT_COMPACT_AT and not _ended_full(turns):
+        return chars / CHARS_PER_TOKEN, float(CHARS_PER_TOKEN)
+    real = _measured(turns[anchor]) or 0
+    unread = _unread_results(turns[anchor])
+    rendered = overhead_tokens * CHARS_PER_TOKEN
+    rendered += sum(_prose_chars(t) + bulk(t) for t in turns[: anchor + 1]) - unread
+    low, high = MEASURED_CHARS_PER_TOKEN
+    ratio = min(high, max(low, rendered / real))
+    since = sum(_prose_chars(t) + bulk(t) for t in turns[anchor + 1 :])
+    return real + (unread + since + pending_chars) / ratio, ratio
+
+
+def _whole_prompt(
+    turns: Sequence[TurnRecord],
+    kept: Sequence[TurnRecord],
+    floor: int,
+    levels: CompactLevels,
+    window: int,
+    overhead_tokens: int,
+    pending_chars: int,
+    compact_now: bool,
+) -> int:
+    """The exact path's rule, in real tokens (`prompt_tokens`). Compacts when the prompt
+    reaches the force level, when the owner asked (`compact_now`), or regardless when the
+    newest turn ended `full` (it overflowed, or came within reach of the window) — down to the
+    keep level. The newest research turn yields only when keeping it would leave less than
+    `OUTPUT_ROOM_TOKENS` of the window to answer in."""
+    size, ratio = prompt_tokens(
+        turns, floor, overhead_tokens=overhead_tokens, pending_chars=pending_chars
+    )
+    if size < levels.force and not compact_now and not _ended_full(turns):
+        return floor
+    if compact_now and size <= levels.keep and not _ended_full(turns):
+        # Already as small as a compaction would leave it: moving now buys a re-read for nothing.
         return floor
     protected = _protected(kept)
     for turn in kept:
@@ -328,7 +378,7 @@ def _whole_prompt(
             break
         size -= _turn_chars(turn, exact=True) / ratio
         floor = turn.seq + 1
-        if size <= window * EXACT_COMPACT_TO:
+        if size <= levels.keep:
             break
     return floor
 

@@ -10,7 +10,13 @@ step that does not happen on their machine. `update-inner.sh` must apply the sam
 from its containerized branch, which is the one the PWA's Update button runs.
 """
 
+import hashlib
+import io
+import json
+import os
 import re
+import subprocess
+import tarfile
 from pathlib import Path
 
 _DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
@@ -192,3 +198,378 @@ def test_the_model_release_ceiling_accommodates_the_client_unload_timeout() -> N
         f"the release ceiling covers only {models_covered:.0f} sequential unloads at "
         f"{per_model.group(1)}s each — a fuller box gets killed mid-release"
     )
+
+
+# --- the Coder runtime step (deploy/coder-runtime.sh, CODER_SESSIONS_PLAN.md §4) ----------
+#
+# The step installs gVisor onto the host from an update the owner starts from the PWA, so a
+# mistake in it is a host change nobody can undo from a terminal. These run the REAL script
+# and the REAL host helpers in their host branch (HOST_UPDATE), with every host path pointed
+# at a temporary tree and the commands that would touch a real host (docker, systemctl, the
+# download) replaced by fakes that record what they were asked to do.
+
+_CODER_RUNTIME = _DEPLOY / "coder-runtime.sh"
+_HOST_HELPERS = _DEPLOY / "host-helpers.sh"
+
+_FAKE_RUNSC = """#!/bin/sh
+# Stands in for `runsc install`: merges itself into the config the way runsc does, keeping
+# every other key, and leaves runsc's own `~` backup beside it.
+[ "$1" = install ] || exit 1
+shift
+conf=""
+while [ $# -gt 0 ]; do
+  case "$1" in --config_file=*) conf="${1#*=}" ;; --) shift; break ;; esac
+  shift
+done
+cp "$conf" "$conf~"
+python3 - "$conf" "$0" "$@" <<'PY'
+import json, sys
+conf, path, *args = sys.argv[1:]
+data = json.load(open(conf))
+runtime = {"path": path}
+if args:
+    runtime["runtimeArgs"] = args
+data.setdefault("runtimes", {})["runsc"] = runtime
+open(conf, "w").write(json.dumps(data, indent=4))
+PY
+"""
+
+_FAKE_DOCKER = """#!/bin/sh
+echo "docker $*" >> "$FAKE_LOG"
+case "$1" in
+  info)
+    case "$*" in
+      *CgroupDriver*) echo "${FAKE_DRIVER:-systemd}" ;;
+      *CgroupVersion*) echo "${FAKE_CGV:-2}" ;;
+      *Runtimes*)
+        if grep -q '"runsc"' "$FAKE_DIR/live.json" 2>/dev/null; then
+          echo '{"runc":{},"runsc":{}}'
+        else
+          echo '{"runc":{}}'
+        fi ;;
+    esac ;;
+  run) echo cid123 ;;
+  exec) echo "[    0.000000] Starting ${FAKE_KERNEL:-gVisor}..." ;;
+  inspect) echo 4242 ;;
+esac
+exit 0
+"""
+
+# `reload docker` is the moment the daemon takes the config, so the fake snapshots it then:
+# `docker info` lists runsc only once a reload has happened after it was written.
+_FAKE_SYSTEMCTL = """#!/bin/sh
+echo "systemctl $*" >> "$FAKE_LOG"
+case "$*" in
+  --version) echo "systemd ${FAKE_SYSTEMD:-255} (255.4-1ubuntu8)" ;;
+  "reload docker")
+    [ -n "${FAKE_RELOAD_FAIL:-}" ] && exit 1
+    [ -n "${FAKE_RELOAD_REJECT:-}" ] && exit 0
+    cp "$CODER_DAEMON_JSON" "$FAKE_DIR/live.json" ;;
+esac
+exit 0
+"""
+
+_FAKE_CURL = """#!/bin/sh
+echo "curl $*" >> "$FAKE_LOG"
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; esac
+  shift
+done
+cp "$FAKE_TARBALL" "$out"
+"""
+
+
+class _Box:
+    """A fake host: temp paths for everything coder-runtime.sh touches, plus the fakes."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.bin = root / "usr-local-bin"
+        self.units = root / "units"
+        self.state = root / "state"
+        self.daemon_json = root / "etc-docker" / "daemon.json"
+        self.log = root / "calls.log"
+        fakes = root / "fakes"
+        for d in (self.bin, self.units, fakes, root / "proc" / "4242"):
+            d.mkdir(parents=True)
+        self.cgroup = root / "proc" / "4242" / "cgroup"
+        self.cgroup.write_text("0::/jbrain.slice/jbrain-coder.slice/docker-cid123.scope\n")
+        for name, text in (
+            ("docker", _FAKE_DOCKER),
+            ("systemctl", _FAKE_SYSTEMCTL),
+            ("curl", _FAKE_CURL),
+            ("uname", "#!/bin/sh\necho x86_64\n"),
+        ):
+            (fakes / name).write_text(text)
+            (fakes / name).chmod(0o755)
+        self.fakes = fakes
+
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:bz2") as tar:
+            for member, body, mode in (
+                ("runsc", _FAKE_RUNSC.encode(), 0o755),
+                ("containerd-shim-runsc-v1", b"shim", 0o755),
+                ("gvisor-bin/gvisor_sentry", b"sentry", 0o755),
+            ):
+                info = tarfile.TarInfo(member)
+                info.size, info.mode = len(body), mode
+                tar.addfile(info, io.BytesIO(body))
+        self.tarball = root / "gvisor.tar.bz2"
+        self.tarball.write_bytes(buf.getvalue())
+        self.sha512 = hashlib.sha512(buf.getvalue()).hexdigest()
+
+    def run(self, sha512: str | None = None, **env: str) -> subprocess.CompletedProcess[str]:
+        script = (
+            f"CODER_RUNTIME_SOURCED=1; . {_CODER_RUNTIME}; "
+            f"RUNSC_SHA512={sha512 or self.sha512}; coder_runtime_main"
+        )
+        full_env = {
+            **os.environ,
+            "PATH": f"{self.fakes}:{os.environ['PATH']}",
+            "JBRAIN_HOST_UPDATE": "1",
+            "CODER_SRC": str(_DEPLOY.parent),
+            "CODER_STATE_DIR": str(self.state),
+            "CODER_BIN_DIR": str(self.bin),
+            "CODER_DAEMON_JSON": str(self.daemon_json),
+            "CODER_UNIT_DIR": str(self.units),
+            "CODER_PROC_DIR": str(self.root / "proc"),
+            "FAKE_DIR": str(self.root),
+            "FAKE_LOG": str(self.log),
+            "FAKE_TARBALL": str(self.tarball),
+            **env,
+        }
+        self.log.write_text("")
+        return subprocess.run(
+            ["sh", "-c", script], env=full_env, capture_output=True, text=True, timeout=60
+        )
+
+    def calls(self) -> str:
+        return self.log.read_text()
+
+
+def _runtime(box: _Box) -> dict[str, object]:
+    return json.loads(box.daemon_json.read_text())["runtimes"]["runsc"]
+
+
+def test_coder_runtime_fresh_install(tmp_path: Path) -> None:
+    box = _Box(tmp_path)
+    result = box.run()
+
+    assert result.returncode == 0, result.stderr
+    assert "[coder] runtime ok" in result.stdout, result.stdout + result.stderr
+    # The whole archive's runtime half lands next to runsc: it will not start without the
+    # Sentry in gvisor-bin/.
+    assert (box.bin / "runsc").exists()
+    assert (box.bin / "gvisor-bin" / "gvisor_sentry").read_bytes() == b"sentry"
+    assert not list(box.bin.glob(".jbrain-stage*")), "the staging dir was left behind"
+    assert _runtime(box) == {"path": str(box.bin / "runsc"), "runtimeArgs": ["--systemd-cgroup"]}
+    calls = box.calls()
+    assert "systemctl reload docker" in calls
+    assert "restart jbrain-coder.slice" not in calls, "a slice restart stops what runs in it"
+    assert "systemctl daemon-reload" in calls
+    assert "systemctl enable jbrain-coder-input.service" in calls
+    assert "systemctl start jbrain-coder.slice" in calls
+    assert "--runtime=runsc" in calls and "--cgroup-parent jbrain-coder.slice" in calls
+    assert "docker build -q -t jbrain2-coder:local" in calls
+
+
+def test_coder_runtime_rerun_is_a_no_op(tmp_path: Path) -> None:
+    box = _Box(tmp_path)
+    assert "[coder] runtime ok" in box.run().stdout
+    config = box.daemon_json.read_text()
+    units = {p.name: p.read_text() for p in box.units.iterdir()}
+    stamp_mtime = next(box.bin.glob(".jbrain-*.sha512")).stat().st_mtime_ns
+
+    result = box.run()
+
+    assert "[coder] runtime ok" in result.stdout, result.stdout
+    calls = box.calls()
+    assert "curl" not in calls, "the pinned archive was downloaded twice"
+    assert "reload docker" not in calls and "daemon-reload" not in calls
+    assert "restart" not in calls
+    assert box.daemon_json.read_text() == config
+    assert not list(box.daemon_json.parent.glob("daemon.json.jbrain-*")), "a no-op backed up"
+    assert {p.name: p.read_text() for p in box.units.iterdir()} == units
+    assert next(box.bin.glob(".jbrain-*.sha512")).stat().st_mtime_ns == stamp_mtime
+    assert "installed runsc" not in result.stdout and "registered" not in result.stdout
+
+
+def test_coder_runtime_keeps_the_other_daemon_keys(tmp_path: Path) -> None:
+    box = _Box(tmp_path)
+    box.daemon_json.parent.mkdir()
+    before = {"log-opts": {"max-size": "10m"}, "runtimes": {"nvidia": {"path": "/x"}}}
+    box.daemon_json.write_text(json.dumps(before))
+
+    assert "[coder] runtime ok" in box.run().stdout
+    after = json.loads(box.daemon_json.read_text())
+    assert after["log-opts"] == before["log-opts"]
+    assert after["runtimes"]["nvidia"] == {"path": "/x"}
+    backups = list(box.daemon_json.parent.glob("daemon.json.jbrain-*"))
+    assert len(backups) == 1 and json.loads(backups[0].read_text()) == before
+    assert not list(box.daemon_json.parent.glob("*jbrain-new*")), "the work copy leaked"
+
+
+def test_coder_runtime_restores_a_config_dockerd_rejects(tmp_path: Path) -> None:
+    # A reload is only a HUP and "succeeds" even when dockerd rejects the file; left in
+    # place, that file would stop dockerd at the next boot, with no terminal to fix it.
+    box = _Box(tmp_path)
+    box.daemon_json.parent.mkdir()
+    before = {"log-opts": {"max-size": "10m"}}
+    box.daemon_json.write_text(json.dumps(before))
+
+    result = box.run(FAKE_RELOAD_REJECT="1", CODER_RELOAD_WAIT_S="0")
+    assert result.returncode == 0
+    assert "previous daemon.json was restored" in result.stdout
+    assert json.loads(box.daemon_json.read_text()) == before
+
+
+def test_coder_runtime_removes_a_rejected_config_it_created(tmp_path: Path) -> None:
+    box = _Box(tmp_path)
+    result = box.run(FAKE_RELOAD_REJECT="1", CODER_RELOAD_WAIT_S="0")
+    assert "previous daemon.json was restored" in result.stdout
+    assert not box.daemon_json.exists()
+
+
+def test_coder_runtime_bad_download_checksum_changes_nothing(tmp_path: Path) -> None:
+    box = _Box(tmp_path)
+    result = box.run(sha512="0" * 128)
+
+    assert result.returncode == 0
+    assert "[coder] runtime missing (runsc checksum mismatch in the download)" in result.stdout
+    assert list(box.bin.iterdir()) == []
+    assert not box.daemon_json.exists()
+    assert list(box.units.iterdir()) == []
+    assert not list(box.state.glob("*")), "a failed download was kept"
+    assert "systemctl" not in box.calls().replace("systemctl --version", "")
+
+
+def test_host_binary_install_rechecks_the_checksum(tmp_path: Path) -> None:
+    """The archive waits in a host folder between the updater's check and the install, so
+    the helper checks again, and a mismatch there changes nothing either."""
+    box = _Box(tmp_path)
+    box.state.mkdir()
+    (box.state / "g.tar.bz2").write_bytes(box.tarball.read_bytes())
+
+    def install(sha: str) -> int:
+        script = (
+            f". {_HOST_HELPERS}; host_binary_install {box.state} g.tar.bz2 {sha} "
+            f"{box.bin} gvisor-bin runsc"
+        )
+        env = {**os.environ, "JBRAIN_HOST_UPDATE": "1"}
+        return subprocess.run(["sh", "-c", script], env=env, check=False).returncode
+
+    assert install("f" * 128) == 2
+    assert list(box.bin.iterdir()) == []
+    assert install(box.sha512) == 0
+    assert install(box.sha512) == 3, "a re-install of the same archive touched the host"
+
+
+def test_coder_runtime_flag_follows_the_cgroup_driver(tmp_path: Path) -> None:
+    """runsc needs --systemd-cgroup to honour --cgroup-parent under the systemd driver, and
+    must not get it under cgroupfs. With cgroupfs the slice's MemoryMax would never bind,
+    so runsc is installed but Coder is reported missing."""
+    box = _Box(tmp_path)
+    result = box.run(FAKE_DRIVER="cgroupfs")
+
+    assert _runtime(box) == {"path": str(box.bin / "runsc")}
+    assert (
+        "[coder] runtime missing (docker cgroup driver is cgroupfs, not systemd)" in result.stdout
+    )
+    assert "docker run" not in box.calls(), "verified a runtime it already knew was unusable"
+    assert "docker build" not in box.calls()
+
+
+def test_coder_runtime_reports_an_old_systemd(tmp_path: Path) -> None:
+    result = _Box(tmp_path).run(FAKE_SYSTEMD="243")
+    assert "[coder] runtime missing (systemd 243 is older than 244)" in result.stdout
+
+
+def test_coder_runtime_reports_a_failed_reload_and_retries_it(tmp_path: Path) -> None:
+    box = _Box(tmp_path)
+    result = box.run(FAKE_RELOAD_FAIL="1")
+    assert result.returncode == 0
+    assert "[coder] runtime missing (docker reload failed)" in result.stdout
+
+    # The config is already right on the next run, but the daemon never took it: the
+    # reload must happen anyway, or the gap outlives every later update.
+    result = box.run()
+    assert "systemctl reload docker" in box.calls()
+    assert "[coder] runtime ok" in result.stdout
+
+
+def test_coder_runtime_verifies_the_nested_cgroup_and_gvisor(tmp_path: Path) -> None:
+    box = _Box(tmp_path)
+    box.cgroup.write_text("0::/system.slice/docker-cid123.scope\n")
+    result = box.run()
+    assert "is not under jbrain.slice/jbrain-coder.slice" in result.stdout
+    assert "docker rm -f cid123" in box.calls(), "the verify container was left running"
+
+    box.cgroup.write_text("0::/jbrain.slice/jbrain-coder.slice/docker-cid123.scope\n")
+    result = box.run(FAKE_KERNEL="Linux")
+    assert "dmesg does not name gVisor" in result.stdout
+
+
+def test_coder_slice_and_input_rule_units(tmp_path: Path) -> None:
+    box = _Box(tmp_path)
+    box.run()
+    slice_unit = (box.units / "jbrain-coder.slice").read_text()
+    for line in ("[Slice]", "MemoryMax=16G", "MemorySwapMax=0", "CPUWeight=20"):
+        assert line in slice_unit
+
+    rule = (box.units / "jbrain-coder-input.service").read_text()
+    assert "Before=docker.service" in rule
+    assert "Type=oneshot" in rule and "RemainAfterExit=yes" in rule
+    assert "WantedBy=multi-user.target" in rule
+    # Both families, checked before inserted so a restart never stacks a duplicate, and
+    # `$$` because systemd would expand a bare `$t` to nothing.
+    assert "for t in iptables ip6tables" in rule
+    assert "$$t -w 5 -C INPUT -i jbc+ -j DROP" in rule
+    assert "$$t -w 5 -I INPUT 1 -i jbc+ -j DROP" in rule
+
+
+def test_coder_runtime_never_fails_the_update(tmp_path: Path) -> None:
+    box = _Box(tmp_path)
+    result = box.run(CODER_SRC=str(tmp_path / "nowhere"))
+    assert result.returncode == 0
+    assert "[coder] runtime missing (host helpers not found)" in result.stdout
+
+    plain = subprocess.run(
+        ["sh", str(_CODER_RUNTIME)],
+        env={
+            **os.environ,
+            "PATH": f"{box.fakes}:{os.environ['PATH']}",
+            "CODER_SRC": str(tmp_path / "nowhere"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert plain.returncode == 0 and "[coder] runtime missing" in plain.stdout
+
+
+def test_the_container_path_reaches_the_host_through_a_pinned_helper() -> None:
+    """The PWA path cannot be run here, so its shape is pinned: a digest-pinned image, the
+    host's own binaries through PID 1's namespaces, and the archive mounted read-only."""
+    helpers = _HOST_HELPERS.read_text()
+    image = re.search(r'^HELPER_IMAGE="\$\{JBRAIN_UPDATER_IMAGE:-([^}]+)\}"', helpers, re.M)
+    assert image and "@sha256:" in image.group(1), "the privileged helper image is unpinned"
+
+    start = helpers.index("host_exec() {")
+    host_exec = helpers[start : helpers.index("\n}", start)]
+    assert "--privileged --pid=host --network none" in host_exec
+    assert "nsenter -t 1 -m -u -i -n -p" in host_exec
+
+    start = helpers.index("host_binary_install() {")
+    install = helpers[start : helpers.index("\n}", start)]
+    assert ':/src:ro"' in install and "--network none" in install
+
+
+def test_the_update_runs_the_coder_step_after_the_stack_is_up() -> None:
+    text = _UPDATE.read_text()
+    live = "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
+    call = live.index("sh src/deploy/coder-runtime.sh ||")
+    assert live.rindex("up -d", 0, call) > live.index("[update] restarting stack")
+    assert live.index("sh src/deploy/local-models-sync.sh") < call
+    # The helpers come from the tree the update just pulled, not the script's own copy.
+    assert live.index(". src/deploy/host-helpers.sh") > live.index("git -C src reset --hard")
+    assert "host_file_write() {" not in live, "the helpers are defined in two places again"

@@ -49,6 +49,11 @@ ONESHOT_SCRIPTS = [
     # Sourced by update-inner.sh and local-models-sync.sh (the one-engine helpers), so
     # it runs in the same bash-less updater.
     "local-engine.sh",
+    # The privileged host helpers, sourced by update-inner.sh and coder-runtime.sh.
+    "host-helpers.sh",
+    # The Coder runtime step (gVisor, its slice and INPUT rule, the coder image), which
+    # update-inner.sh runs by path on every update.
+    "coder-runtime.sh",
 ]
 
 
@@ -1148,7 +1153,8 @@ def test_blacklist_is_conditional_on_a_live_claim() -> None:
 def test_module_unload_reaches_the_host_from_the_container_path() -> None:
     # modprobe -r inside the updater container is a no-op on the host's modules;
     # it has to go through PID 1's namespaces, like the systemctl restart above it.
-    body = UPDATE.read_text()
+    # The helper lives in host-helpers.sh, which update-inner.sh sources after the pull.
+    body = (DEPLOY / "host-helpers.sh").read_text()
     start = body.index("host_module_unload() {")
     fn = body[start : body.index("\n}", start)]
     assert "nsenter -t 1" in fn
@@ -3044,3 +3050,117 @@ def test_a_retired_model_reaches_the_remove_set_one_id_per_line(tmp_path: Path) 
         + "\ncat out\n"
     )
     assert _sh(script, tmp_path).split() == ["a", "b", "coder"]
+
+
+# --- coder-probe (deploy/coder/coder_probe.py, CODER_SESSIONS_PLAN.md C0) -----------
+#
+# The supervisor parses ONLY the probe's last stdout line, as untrusted JSON, so that
+# line's shape is a contract between the image and the supervisor. These run the real
+# script with a fake `npm` that lays down a fake `vite`: no network, no Node.
+
+CODER_PROBE = DEPLOY / "coder" / "coder_probe.py"
+PROBE_KEYS = {
+    "ok",
+    "npm_ci_s",
+    "build_s",
+    "dmesg_head",
+    "cgroup",
+    "pids_limit_held",
+    "error",
+}
+
+
+def _probe(
+    tmp_path: Path, npm_rc: int = 0, vite_rc: int = 0, pids: str = "0"
+) -> list[str]:
+    fixture, cache, fakes = tmp_path / "fixture", tmp_path / "cache", tmp_path / "fakes"
+    for d in (fixture, cache, fakes):
+        d.mkdir()
+    (fixture / "package.json").write_text("{}")
+    (cache / "index").write_text("x")
+    npm = fakes / "npm"
+    # Proves the offline flag and the copied cache reach npm, then lays down vite.
+    npm.write_text(
+        "#!/bin/sh\n"
+        'echo "npm noise" >&2\n'
+        '[ "$1 $2" = "ci --offline" ] || exit 9\n'
+        '[ -f "$npm_config_cache/index" ] || exit 8\n'
+        "mkdir -p node_modules/.bin\n"
+        f"printf '#!/bin/sh\\necho built\\nexit {vite_rc}\\n' "
+        "> node_modules/.bin/vite\n"
+        "chmod +x node_modules/.bin/vite\n"
+        f"exit {npm_rc}\n"
+    )
+    npm.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{fakes}:{os.environ['PATH']}",
+        "CODER_PROBE_FIXTURE": str(fixture),
+        "CODER_PROBE_NPM_CACHE": str(cache),
+        "CODER_PROBE_PIDS": pids,
+    }
+    result = subprocess.run(
+        ["python3", "-I", str(CODER_PROBE)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert "npm noise" in result.stderr and "npm noise" not in result.stdout
+    return result.stdout.splitlines()
+
+
+def test_coder_probe_prints_exactly_one_json_line(tmp_path: Path) -> None:
+    import json
+
+    lines = _probe(tmp_path)
+    assert len(lines) == 1, "anything but the result belongs on stderr"
+    result = json.loads(lines[0])
+    assert set(result) == PROBE_KEYS
+    assert result["ok"] is True and result["error"] is None
+    assert isinstance(result["npm_ci_s"], float) and isinstance(
+        result["build_s"], float
+    )
+    assert result["pids_limit_held"] is None, "CODER_PROBE_PIDS=0 skips the check"
+
+
+def test_coder_probe_reports_a_failed_step(tmp_path: Path) -> None:
+    import json
+
+    result = json.loads(_probe(tmp_path, npm_rc=1)[-1])
+    assert result["ok"] is False and result["error"] == "npm exited 1"
+    assert result["npm_ci_s"] is None and result["build_s"] is None
+
+
+def test_coder_probe_reports_a_failed_build(tmp_path: Path) -> None:
+    import json
+
+    result = json.loads(_probe(tmp_path, vite_rc=2)[-1])
+    assert result["ok"] is False and result["error"] == "vite exited 2"
+    assert isinstance(result["npm_ci_s"], float) and result["build_s"] is None
+
+
+def test_coder_probe_with_no_pids_limit_says_it_did_not_hold(tmp_path: Path) -> None:
+    import json
+
+    # Unlimited here, so all eight spawn: the probe must say the limit did NOT hold
+    # rather than claim a containment it never saw.
+    result = json.loads(_probe(tmp_path, pids="8")[-1])
+    assert result["pids_limit_held"] is False
+
+
+def test_coder_image_installs_the_probe_where_the_supervisor_runs_it() -> None:
+    dockerfile = (DEPLOY / "Dockerfile.coder").read_text()
+    assert "COPY deploy/coder/coder_probe.py /usr/local/bin/coder-probe" in dockerfile
+    assert "/opt/coder/fixture" in dockerfile
+    # Every base and copied image is pinned by digest, and OpenCode by checksum.
+    refs = re.findall(r"^(?:ARG BASE=|COPY --from=)(\S+)", dockerfile, re.M)
+    images = [r for r in refs if ":" in r]  # `--from=opencode` is a build stage
+    assert len(images) >= 2
+    for ref in images:
+        assert "@sha256:" in ref, f"{ref} is not pinned by digest"
+    assert re.search(r"^ARG OPENCODE_SHA256=[0-9a-f]{64}$", dockerfile, re.M)
+    assert "sha256sum -c" in dockerfile
+    lock = (DEPLOY / "coder" / "fixture" / "package-lock.json").read_text()
+    assert '"lockfileVersion": 3' in lock, "npm ci needs the lockfile it was built from"

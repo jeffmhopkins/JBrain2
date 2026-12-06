@@ -7,7 +7,7 @@
 #include "box_http.h"
 #include "cJSON.h"
 #include "esp_app_desc.h"
-#include "esp_crt_bundle.h"
+#include "tls_trust.h"
 #include "esp_http_client.h"
 #include "esp_https_ota.h"
 #include "esp_log.h"
@@ -23,13 +23,9 @@ static const char *TAG = "ota";
 #define HTTP_TIMEOUT_MS 15000
 
 /* The download's half of box_http.c's trust rule: the box's own root, or the public bundle. */
-static void trust(esp_http_client_config_t *hc, const cfg_t *cfg)
+static void trust(esp_http_client_config_t *hc)
 {
-    if (cfg->ca != NULL && cfg->ca[0] != '\0') {
-        hc->cert_pem = cfg->ca;
-        return;
-    }
-    hc->crt_bundle_attach = esp_crt_bundle_attach;
+    hc->crt_bundle_attach = tls_trust_attach(); /* tls_trust.c applies the rule above */
 }
 
 static char *bearer(const cfg_t *cfg)
@@ -140,7 +136,7 @@ esp_err_t ota_apply(const cfg_t *cfg, const char *url, const ota_hooks_t *hooks)
         .keep_alive_enable = true,
         .user_data = auth,
     };
-    trust(&hc, cfg);
+    trust(&hc);
     esp_https_ota_config_t oc = {
         .http_config = &hc,
         .http_client_init_cb = attach_auth,

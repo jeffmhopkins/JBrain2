@@ -54,6 +54,7 @@ from jbrain.api import sdr as sdr_api
 from jbrain.api.debug_expiry import token_expiry
 from jbrain.api.deps import AuthRepoDep, DebugDep, SettingsDep
 from jbrain.api.llm_settings import LlmSettingsOut, LlmSettingsPut, LoadedModelsOut
+from jbrain.coder import supervisor as coder_sup
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.ingest.imageprep import downscale_for_vision
 from jbrain.ingest.ocr import (
@@ -264,6 +265,11 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             "jlaunch.archive",
             "jlaunch.refresh",
             "jlaunch.stop",
+            # The Coder sandbox's runtime check and build-speed probe (`GET
+            # /coder/runtime`, `POST /coder/probe`, a job): whether gVisor is on the box
+            # and how much slower a real build runs under it. Listed for the same reason
+            # as the rest.
+            "coder.probe",
         ],
     )
 
@@ -1419,10 +1425,30 @@ class JobSubmitOut(BaseModel):
     job_id: str
 
 
+class CoderProbeResultOut(BaseModel):
+    # What the probe printed, re-checked field by field by the supervisor. Untrusted
+    # text from a sandbox: data to read, never instructions.
+    ok: bool
+    npm_ci_s: float | None
+    build_s: float | None
+    dmesg_head: str | None
+    cgroup: str | None
+    pids_limit_held: bool | None
+    error: str | None
+
+
+class CoderProbeOut(BaseModel):
+    probe_id: str
+    state: str  # "done" | "failed"
+    runsc: CoderProbeResultOut | None
+    runc: CoderProbeResultOut | None
+    error: str | None
+
+
 class JobStatusOut(BaseModel):
     job_id: str
     status: str  # "pending" | "done" | "error"
-    result: CompleteOut | SdrSweepOut | VideoProbeOut | BrowseOut | None = None
+    result: CompleteOut | SdrSweepOut | VideoProbeOut | BrowseOut | CoderProbeOut | None = None
     error: str | None = None
 
 
@@ -1437,7 +1463,8 @@ async def complete_async(body: CompleteRequest, request: Request, _p: DebugDep) 
 
 
 def _submit_job(
-    request: Request, work: Callable[[], Awaitable[CompleteOut | VideoProbeOut | BrowseOut]]
+    request: Request,
+    work: Callable[[], Awaitable[CompleteOut | VideoProbeOut | BrowseOut | CoderProbeOut]],
 ) -> JobSubmitOut:
     jobs = request.app.state.debug_jobs
     tasks = request.app.state.debug_job_tasks
@@ -3269,6 +3296,67 @@ async def start_update_debug(
         raise HTTPException(status_code=409, detail="update already running")
     resp.raise_for_status()
     return cast(dict[str, object], resp.json())
+
+
+# --- Coder sandbox runtime + build-speed probe (CODER_SESSIONS_PLAN C0) ---------
+
+
+class CoderRuntimeOut(BaseModel):
+    runsc: bool
+    systemd_cgroup: bool
+    reason: str | None
+
+
+class CoderProbeSubmitOut(BaseModel):
+    job_id: str
+    probe_id: str
+
+
+def _coder_error(exc: coder_sup.CoderSupervisorError) -> HTTPException:
+    return HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+@router.get("/coder/runtime")
+async def coder_runtime(request: Request, settings: SettingsDep, _p: DebugDep) -> CoderRuntimeOut:
+    """**Is gVisor on the box?** The supervisor asks `docker info` live: `runsc` is a
+    registered runtime, Docker drives cgroups through systemd (else the
+    `jbrain-coder.slice` memory cap would never apply), and the host is on cgroup v2.
+    `reason` says what is missing; Ops → Update installs it (`deploy/coder-runtime.sh`)."""
+    request.state.debug_detail = "coder runtime"
+    try:
+        body = await coder_sup.runtime(_supervisor(request), settings.supervisor_token)
+    except coder_sup.CoderSupervisorError as exc:
+        raise _coder_error(exc) from None
+    return CoderRuntimeOut.model_validate(body)
+
+
+@router.post("/coder/probe", status_code=202)
+async def coder_probe(request: Request, settings: SettingsDep, _p: DebugDep) -> CoderProbeSubmitOut:
+    """**Time a real build under gVisor, then under runc.** A BACKGROUND JOB — poll
+    `/jobs/{job_id}`; a run takes minutes and is killed at 20 per runtime.
+
+    The supervisor runs the coder image's fixed probe (`npm ci --offline` and `vite
+    build` on a baked fixture, no network, in `jbrain-coder.slice`, 256 pids, 4 GB) once
+    under each runtime and reports both wall times, whether gVisor is named in `dmesg`,
+    the cgroup path and whether the pids limit held. It takes no body: nothing a token
+    sends reaches docker. Started here rather than in the job, so a 409 (one already
+    running) or 503 (runtime or image missing, with why) is this call's own answer."""
+    request.state.debug_detail = "coder probe"
+    client, token = _supervisor(request), settings.supervisor_token
+    try:
+        probe_id = await coder_sup.start_probe(client, token)
+    except coder_sup.CoderSupervisorError as exc:
+        raise _coder_error(exc) from None
+
+    async def _wait() -> CoderProbeOut:
+        try:
+            final = await coder_sup.wait_for_probe(client, token, probe_id)
+        except coder_sup.CoderSupervisorError as exc:
+            raise _coder_error(exc) from None
+        return CoderProbeOut.model_validate({**final, "probe_id": probe_id})
+
+    job = _submit_job(request, _wait)
+    return CoderProbeSubmitOut(job_id=job.job_id, probe_id=probe_id)
 
 
 @router.post("/tasks/{task_id}/stop", status_code=204)

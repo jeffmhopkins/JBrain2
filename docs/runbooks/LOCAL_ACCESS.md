@@ -1,6 +1,6 @@
 # Local-network access (sign in when the internet is down)
 
-> **Status:** Living · **Last verified:** 2026-11-10
+> **Status:** Living · **Last verified:** 2026-12-06
 
 The Cloudflare Tunnel (`docs/runbooks/CLOUDFLARE_TUNNEL.md`) is how you reach JBrain from
 *outside* your house. But it depends on the internet: a power blip that takes the
@@ -35,6 +35,8 @@ Local access is **on by default** at `https://jbrain.local`
   CA** (`tls internal`) — a cert minted locally, no Let's Encrypt and no inbound
   reachability. The proxy entrypoint renders this site from `JBRAIN_LAN_ADDR` at
   container start (`deploy/proxy-lan-conf.sh`), reusing the public site's handlers.
+  It accepts P-384 key exchange on top of Caddy's defaults, which the room panels
+  offer first (their TLS has no post-quantum option); browsers still get ML-KEM.
 - **mDNS** (`avahi-daemon`) makes `jbrain.local` resolve on the LAN with zero
   per-client config and no internet. avahi only auto-advertises the box's *system*
   hostname, so rather than rename the box, a small service publishes `jbrain.local`

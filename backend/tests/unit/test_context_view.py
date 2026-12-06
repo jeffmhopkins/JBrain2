@@ -202,3 +202,49 @@ def test_a_tally_with_a_session_notes_it_as_each_slots_holder() -> None:
     assert slot_usage.holder_of("scheduled") == "sess-9"
     assert slot_usage.holder_of("research") == "sess-9"
     assert slot_usage.holder_of("jcode") is None
+
+
+def test_compaction_reads_the_chat_slot_against_the_levels_for_its_window() -> None:
+    from dataclasses import replace
+
+    from jbrain.agent.history_replay import compact_levels
+
+    info = AgentSessionInfo(
+        "s",
+        "t",
+        "active",
+        (),
+        (),
+        NOW,
+        NOW,
+        agent="jerv",
+        context_tokens=500_000,
+        context_slots={
+            "interactive": {"used": 400_000, "window": 1_048_576},
+            "research": {"used": 450_000, "window": 524_288},
+        },
+    )
+    out = context_view.compaction_view(info, 1_048_576)
+    assert out is not None
+    levels = compact_levels(1_048_576)
+    assert (out.prompt, out.suggest, out.force, out.keep) == (
+        400_000,
+        levels.suggest,
+        levels.force,
+        levels.keep,
+    )
+    # A chat stored before per-slot fill falls back to its headline figure.
+    bare = replace(info, context_slots={})
+    fallback = context_view.compaction_view(bare, 1_048_576)
+    assert fallback is not None and fallback.prompt == 500_000
+
+
+def test_a_small_window_has_no_compaction_card() -> None:
+    info = AgentSessionInfo("s", "t", "active", (), (), NOW, NOW, agent="jerv")
+    assert context_view.compaction_view(info, 65_536) is None
+    assert context_view.compaction_view(info, 262_144) is not None
+
+
+def test_only_a_jerv_chat_has_a_compaction_card() -> None:
+    info = AgentSessionInfo("s", "t", "active", (), (), NOW, NOW, agent="curator")
+    assert context_view.compaction_view(info, 1_048_576) is None

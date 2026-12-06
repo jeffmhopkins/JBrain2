@@ -474,6 +474,26 @@ describe("useFullBrain — per-conversation model override", () => {
     });
   }
 
+  it("sends Compact now on the next turn only", async () => {
+    const bodies: ChatRequest[] = [];
+    const d = deps({ chat: recordingChat(bodies) });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    act(() => result.current.setCompactRequested(true));
+    expect(result.current.compactRequested).toBe(true);
+    await act(async () => {
+      await result.current.send("go on");
+    });
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]?.compact).toBe(true);
+    expect(result.current.compactRequested).toBe(false);
+    await act(async () => {
+      await result.current.send("and then");
+    });
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]?.compact).toBeUndefined();
+  });
+
   it("rides the chosen model on every send, and clears back to the default", async () => {
     const bodies: ChatRequest[] = [];
     const d = deps({ chat: recordingChat(bodies) });

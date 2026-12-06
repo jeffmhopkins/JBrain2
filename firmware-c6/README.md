@@ -1,6 +1,6 @@
 # Jeff's jpanel firmware — ESP32-C6-Touch-AMOLED-2.16
 
-> **Status:** Living · **Last verified:** 2026-10-15
+> **Status:** Living · **Last verified:** 2026-12-06
 
 Plan: `../docs/plans/JPANEL_C6_PLAN.md` — the waves, and the app-module architecture every
 later image follows (§1). Approved screens: `../docs/mocks/jpanel-c6/`.
@@ -2484,7 +2484,10 @@ The same protocol as the S3 panels, so the box needs no new route for it:
   survives every update.
 - **Auth** is the unit's `device_key`, sent as `Authorization: Bearer …`.
 - **TLS** trusts exactly one thing: the box's Caddy root when `ca` is present (LAN name), the
-  public CA bundle when it is absent (public hostname). Never both.
+  public CA bundle when it is absent (public hostname). Never both. Since 0.0.27 both go
+  through `main/tls_trust.c`, which offers P-384 key exchange first (then X25519, P-256); the
+  box's LAN site accepts it, so recorded traffic does not rest on a 256-bit curve. P-384 runs
+  in software here (the C6's ECC unit does only P-192/P-256), so a handshake costs more.
 - **`GET {api}/endpoint/firmware?board=c6-amoled-216`** is the manifest and the health signal,
   and since 0.0.8 the panel's clock: its reply's `Date` header sets the time ("What 0.0.8 adds").
   The image URL it returns carries the same board id and is fetched exactly as given. The id is

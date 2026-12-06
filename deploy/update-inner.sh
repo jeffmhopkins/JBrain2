@@ -132,73 +132,9 @@ mem_available_gb() {
        END { if (!f) printf "?" }' /proc/meminfo 2>/dev/null || echo "?"
 }
 
-# Image for the privileged one-shots below. On the PWA path this IS the image we are
-# running in, so it is always present locally and never needs a pull.
-HELPER_IMAGE="${JBRAIN_UPDATER_IMAGE:-docker:cli}"
-
-# Write a host kernel knob (a path under /proc/sys), from either caller.
-#
-# The vm.* knobs are not namespaced — there is one set per kernel — so a privileged
-# container writes exactly what the host would. That is what finally gives the
-# containerized (PWA) caller a route to them: it is the path that rebuilds the gateway
-# and loads a model, and until now it did that with none of the host's protection.
-# Best-effort: a daemon that refuses --privileged just leaves the knob as it was.
-host_kernel_write() {
-  if [ -n "$HOST_UPDATE" ]; then
-    echo "$2" > "/proc/sys/$1" 2>/dev/null
-  else
-    docker run --rm --privileged --network none "$HELPER_IMAGE" \
-      sh -c "echo $2 > /proc/sys/$1" >/dev/null 2>&1
-  fi
-}
-
-# Write a host file the owner cannot reach, from either caller, and optionally restart the
-# unit that reads it.
-#
-# The containerized (PWA) branch is the point. `host_kernel_write` above already proved a
-# privileged container writes the host's /proc/sys exactly as the host would; a bind mount
-# extends that to a host FILE, and `nsenter` into PID 1's namespaces reaches the host's
-# systemd to make a daemon re-read it. Without this, anything living in /etc is applied only
-# by the host script — which the owner, who runs this box from the PWA with no terminal
-# (CLAUDE.md #10), cannot invoke. That is how earlyoom's thresholds sat unapplied.
-#
-# Best-effort in three independent steps: the write can fail (no --privileged), the restart
-# can fail (no nsenter, no systemd) without undoing the write, and a failed restart still
-# leaves the file correct for the next boot. $1 = absolute host path, $2 = contents,
-# $3 = optional unit to restart.
-host_file_write() {
-  _dir="$(dirname "$1")"
-  if [ -n "$HOST_UPDATE" ]; then
-    printf '%s\n' "$2" > "$1" 2>/dev/null || return 1
-    [ -n "${3:-}" ] && systemctl restart "$3" >/dev/null 2>&1
-    return 0
-  fi
-  docker run --rm --privileged --network none -v "$_dir:/hostdir" "$HELPER_IMAGE" \
-    sh -c "printf '%s\n' \"\$1\" > /hostdir/\"\$2\"" -- "$2" "$(basename "$1")" \
-    >/dev/null 2>&1 || return 1
-  # The restart needs the HOST's systemd, which lives in PID 1's namespaces.
-  [ -n "${3:-}" ] && docker run --rm --privileged --pid=host --network none "$HELPER_IMAGE" \
-    nsenter -t 1 -m -u -i -n -p systemctl restart "$3" >/dev/null 2>&1
-  return 0
-}
-
-# Unload a host kernel module, from either caller.
-#
-# The sibling of host_file_write for the other half of a blacklist: the drop-in stops
-# the module being AUTOLOADED next time, but it does not evict the copy already bound
-# to a device. Without this an owner with no terminal (CLAUDE.md #10) would have to
-# reboot the box to finish the job.
-#
-# Best-effort by design: a daemon that refuses --privileged, a missing nsenter, or a
-# module genuinely in use all leave the drop-in in place, so the next boot gets it.
-host_module_unload() {
-  if [ -n "$HOST_UPDATE" ]; then
-    modprobe -r "$1" >/dev/null 2>&1
-  else
-    docker run --rm --privileged --pid=host --network none "$HELPER_IMAGE" \
-      nsenter -t 1 -m -u -i -n -p modprobe -r "$1" >/dev/null 2>&1
-  fi
-}
+# The privileged one-shot helpers (HELPER_IMAGE, host_kernel_write, host_file_write,
+# host_module_unload, host_exec, host_binary_install) live in host-helpers.sh, sourced
+# fresh from src/ right after the pull below. Nothing above that point calls them.
 
 # Detach every device a USB driver holds, so the module can then be unloaded.
 #
@@ -538,6 +474,10 @@ git config --global --add safe.directory "$PWD/src"
 git -C src remote prune origin || true
 git -C src fetch --prune origin "+refs/heads/main:refs/remotes/origin/main"
 git -C src reset --hard "@{u}"
+
+# The host helpers, from the tree just pulled rather than this script's own copy, so a
+# fix to them takes one update, not two.
+. src/deploy/host-helpers.sh
 
 # Refresh host helper scripts from the updated tree (mv keeps any running
 # reader on its old inode).
@@ -1167,6 +1107,13 @@ unquiesce_stack
 # never abort the update — the queue persists and the next update retries.
 echo "[update] syncing local models"
 sh src/deploy/local-models-sync.sh || echo "[update] local-model sync skipped (will retry next update)"
+
+# The Coder sandbox runtime (gVisor, its host slice and INPUT rule, and the coder image):
+# docs/plans/CODER_SESSIONS_PLAN.md §4. Its own script, called by path, so a change to it
+# lands in the update that pulls it. After `up -d` and the unquiesce, beside the model sync,
+# because nothing in it needs the stack down. It reports "[coder] runtime missing (reason)"
+# and exits 0 on any failure; the `||` is for a script that cannot even start.
+sh src/deploy/coder-runtime.sh || echo "[update] coder runtime step skipped (will retry next update)"
 
 # On-box image generation (host-only): re-sync its models so an update that adds newly
 # recommended ones pulls them with no separate manual step. We provision the UNION of the

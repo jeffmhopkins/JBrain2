@@ -14,7 +14,7 @@
 #include <strings.h>
 
 #include "esp_attr.h"
-#include "esp_crt_bundle.h"
+#include "tls_trust.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -443,13 +443,7 @@ static bool connect_once(uint32_t timeout_ms)
         .ping_interval_sec = WSP_HEARTBEAT_MS / 1000,
         .pingpong_timeout_sec = WSP_DEAD_MS / 1000,
     };
-    /* The same trust rule as every other request (`ota.c`'s `trust`): the box's own pinned root
-       on the LAN, the public bundle otherwise, never both. */
-    if (s_cfg->ca != NULL && s_cfg->ca[0] != '\0') {
-        wc.cert_pem = s_cfg->ca;
-    } else {
-        wc.crt_bundle_attach = esp_crt_bundle_attach;
-    }
+    wc.crt_bundle_attach = tls_trust_attach();
     esp_websocket_client_handle_t h = esp_websocket_client_init(&wc);
     if (h == NULL) {
         snprintf(s_err, sizeof(s_err), "ws-init (internal free %u)",
@@ -958,11 +952,7 @@ static link_res_t http_request(run_t *x)
             .event_handler = http_event,
             .user_data = (void *)r,
         };
-        if (s_cfg->ca != NULL && s_cfg->ca[0] != '\0') {
-            hc.cert_pem = s_cfg->ca;
-        } else {
-            hc.crt_bundle_attach = esp_crt_bundle_attach;
-        }
+        hc.crt_bundle_attach = tls_trust_attach();
         c = esp_http_client_init(&hc);
         if (c == NULL) {
             res.err = "client-init";
