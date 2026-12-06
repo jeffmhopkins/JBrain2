@@ -25,11 +25,17 @@ HELPER_IMAGE="${JBRAIN_UPDATER_IMAGE:-docker:29.10.1-cli@sha256:4e60c31615e83523
 # Every helper sends its output to /dev/null, so a failed pull would silently skip them
 # all. Pull once, loudly, and fall back to the updater's own local image rather than lose
 # the host knobs for this update.
-if [ -z "$HOST_UPDATE" ] && ! docker image inspect "$HELPER_IMAGE" >/dev/null 2>&1 \
+# coder-runtime.sh sources this again in its own process: the exported decision spares it a
+# second registry timeout.
+if [ -n "${JBRAIN_HELPER_IMAGE_RESOLVED:-}" ]; then
+  HELPER_IMAGE="$JBRAIN_HELPER_IMAGE_RESOLVED"
+elif [ -z "$HOST_UPDATE" ] && ! docker image inspect "$HELPER_IMAGE" >/dev/null 2>&1 \
     && ! docker pull -q "$HELPER_IMAGE" >/dev/null 2>&1; then
   echo "[update] helper image pull failed; using the local docker:cli for host steps"
   HELPER_IMAGE=docker:cli
 fi
+JBRAIN_HELPER_IMAGE_RESOLVED="$HELPER_IMAGE"
+export JBRAIN_HELPER_IMAGE_RESOLVED
 
 # Write a host kernel knob (a path under /proc/sys), from either caller.
 #
