@@ -325,7 +325,7 @@ slot suggests at ~157k, forces at ~209.7k and keeps ~131k (one re-read per ~80k 
 growth instead of per ~16k); Qwen4's 1M chat slot suggests at 384k, forces at 512k and keeps
 the newest 256k, since the re-read after a move grows with what is kept and no recall past 128k
 is published for it. *Compact now* rides the owner's next message (`ChatRequest.compact`) and
-trims to keep whatever the size. The PWA's meter turns amber at suggest and red at force
+trims to keep from any size above it (Jerv chats only). The PWA's meter turns amber at suggest and red at force
 (`frontend/src/agent/compaction.ts` mirrors the rule; both sides pin the same values).
 `scripts/haystack-bench.py` measures recall and prefill at growing sizes on the box, the
 evidence for moving these levels.

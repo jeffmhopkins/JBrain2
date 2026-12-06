@@ -243,6 +243,7 @@ describe("compaction card", () => {
         usage={USAGE}
         onClose={vi.fn()}
         load={async () => at(184_000)}
+        onCompactRequest={vi.fn()}
       />,
     );
     const card = await screen.findByRole("region", { name: "Compaction" });
@@ -363,8 +364,27 @@ describe("compaction card", () => {
     expect(within(card).queryByRole("button")).toBeNull();
   });
 
-  it("is absent on a route without levels", async () => {
-    render(<ContextSheet sessionId="c6" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
+  it("is absent on a route without levels, and for a chat on a picked model", async () => {
+    const { unmount } = render(
+      <ContextSheet
+        sessionId="c6"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => VIEW}
+        onCompactRequest={vi.fn()}
+      />,
+    );
+    await screen.findByText(/reasoning High/);
+    expect(screen.queryByRole("region", { name: "Compaction" })).toBeNull();
+    unmount();
+    render(
+      <ContextSheet
+        sessionId="c6"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => at(400_000)}
+      />,
+    );
     await screen.findByText(/reasoning High/);
     expect(screen.queryByRole("region", { name: "Compaction" })).toBeNull();
   });

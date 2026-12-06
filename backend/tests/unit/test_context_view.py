@@ -199,6 +199,7 @@ def test_compaction_reads_the_chat_slot_against_the_levels_for_its_window() -> N
         (),
         NOW,
         NOW,
+        agent="jerv",
         context_tokens=500_000,
         context_slots={
             "interactive": {"used": 400_000, "window": 1_048_576},
@@ -221,5 +222,11 @@ def test_compaction_reads_the_chat_slot_against_the_levels_for_its_window() -> N
 
 
 def test_a_small_window_has_no_compaction_card() -> None:
-    info = AgentSessionInfo("s", "t", "active", (), (), NOW, NOW)
+    info = AgentSessionInfo("s", "t", "active", (), (), NOW, NOW, agent="jerv")
     assert context_view.compaction_view(info, 65_536) is None
+    assert context_view.compaction_view(info, 262_144) is not None
+
+
+def test_only_a_jerv_chat_has_a_compaction_card() -> None:
+    info = AgentSessionInfo("s", "t", "active", (), (), NOW, NOW, agent="curator")
+    assert context_view.compaction_view(info, 1_048_576) is None

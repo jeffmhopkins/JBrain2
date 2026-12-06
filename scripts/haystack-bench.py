@@ -46,6 +46,9 @@ NEEDLE_EVERY = 16_000
 MAX_STEP_TOKENS = 131_072
 SLOT_ROLE = "jcode"
 JCODE_SLOT = 4
+# Jobs the bench submitted and has not seen finish. The console has no cancel, so an interrupted
+# call runs on in the slot; the cleanup waits for it before it clears the slot behind it.
+INFLIGHT: list[str] = []
 # What the bench may hold in its slot while it waits for the box to go quiet.
 SMALL_HOLD = 4_096
 
@@ -150,6 +153,14 @@ class Watch:
         self.held = 0
 
     def release(self) -> None:
+        for job in list(INFLIGHT):
+            print("  waiting for the call still running on the box", file=sys.stderr)
+            for _ in range(720):
+                if self.box.call("GET", f"/api/debug/jobs/{job}").get("status") != "pending":
+                    break
+                time.sleep(5)
+            INFLIGHT.remove(job)
+            self.held = max(self.held, SMALL_HOLD + 1)
         if self.held:
             clear_slot(self.box)
             self.held = 0
@@ -249,14 +260,17 @@ def run_one(box: Box, prompt: str, max_tokens: int) -> dict:
         "max_tokens": max_tokens,
     }
     job = box.call("POST", "/api/debug/complete-async", body)["job_id"]
+    INFLIGHT.append(job)
     started = time.time()
     while True:
         time.sleep(10)
         out = box.call("GET", f"/api/debug/jobs/{job}")
         if out.get("status") == "done":
+            INFLIGHT.remove(job)
             out["wall_s"] = round(time.time() - started, 1)
             return out
         if out.get("status") in ("error", "failed"):
+            INFLIGHT.remove(job)
             return {**out, "wall_s": round(time.time() - started, 1)}
         if time.time() - started > 3600:
             return {"status": "timeout", "job": job}
@@ -270,7 +284,7 @@ def clear_slot(box: Box) -> None:
         "/api/debug/complete-async",
         {"user_text": "ok", "task": "agent.turn", "slot_role": SLOT_ROLE, "max_tokens": 8},
     )["job_id"]
-    for _ in range(60):
+    for _ in range(240):
         time.sleep(5)
         if box.call("GET", f"/api/debug/jobs/{job}").get("status") != "pending":
             return
@@ -296,6 +310,12 @@ def main() -> None:
     args = ap.parse_args()
     box = Box(*decode_token(args.token))
     sizes = [int(s) * 1024 for s in args.sizes.split(",")]
+    # `agent.turn` routes wherever the owner points it: a cloud route would bill a 768k prompt,
+    # and another local model's slots are not the ones watched here. Checked before any call.
+    tasks = box.call("GET", "/api/debug/llm").get("tasks", [])
+    spec = next((t.get("effective_spec") for t in tasks if t.get("id") == "agent.turn"), None)
+    if spec != f"local:{args.model}":
+        raise SystemExit(f"agent.turn runs on {spec}, not local:{args.model}")
     jcode = next((s for s in box.slots(args.model) if s["id"] == JCODE_SLOT), {})
     if (jcode.get("n_prompt_tokens") or 0) > SMALL_HOLD and not args.force:
         raise SystemExit("the jcode slot holds a warm cache; pass --force to overwrite it")
@@ -315,12 +335,6 @@ def bench(box: Box, watch: Watch, sizes: list[int], args: argparse.Namespace) ->
     watch.wait(8_192)
     cal = run_one(box, probe + "\n\nReply with the word ok.", 256).get("result") or {}
     watch.held = cal.get("input_tokens") or 0
-    if cal.get("provider") != "local" or cal.get("model") != args.model:
-        # `agent.turn` routes wherever the owner points it: a cloud route would bill a 768k
-        # prompt, and another local model's slots are not the ones being watched.
-        raise SystemExit(
-            f"agent.turn runs on {cal.get('provider')}:{cal.get('model')}, not local:{args.model}"
-        )
     cpt = len(probe) / cal["input_tokens"] if cal.get("input_tokens") else 4.0
     print(f"  {cpt:.2f} characters per token", file=sys.stderr)
     doc, needles = build_document(int(sizes[-1] * 1.05), cpt, args.seed)

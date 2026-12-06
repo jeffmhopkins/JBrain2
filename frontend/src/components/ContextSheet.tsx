@@ -30,7 +30,8 @@ interface Props {
   onClose: () => void;
   /** Injected in tests; the real read otherwise. */
   load?: (sessionId: string, opts: { disk: boolean }) => Promise<SessionContextView>;
-  /** The chat's next turn compacts first; the card's Compact now and Cancel set it. */
+  /** The chat's next turn compacts first; the card's Compact now and Cancel set it. Absent:
+   * no compaction card (a chat on a picked model, whose levels the sheet cannot read). */
   compactRequested?: boolean;
   onCompactRequest?: ((on: boolean) => void) | undefined;
 }
@@ -102,7 +103,7 @@ export function ContextSheet({
             view={view}
             usage={usage}
             compaction={
-              view?.compaction ? (
+              view?.compaction && onCompactRequest ? (
                 <CompactionCard
                   key={sessionId}
                   sessionId={sessionId}
@@ -227,7 +228,7 @@ function CompactionCard({
   sessionId: string;
   c: CompactionView;
   requested: boolean;
-  onRequest: ((on: boolean) => void) | undefined;
+  onRequest: (on: boolean) => void;
 }) {
   const [stored, setLater] = useState(() => laterAt(sessionId));
   const later = stored !== null && c.prompt >= stored ? stored : null;
@@ -292,14 +293,14 @@ function CompactionCard({
             ? `Older turns get trimmed to about ${fmtCells(c.keep)}. Your next message waits for one re-read, then replies stay fast. If you don't, Jerv compacts by itself at ${fmtCells(c.force)}.`
             : `Jerv suggests compacting at ${fmtCells(c.suggest)} and compacts by itself at ${fmtCells(c.force)}.`}
       </p>
-      {onRequest && requested && !forced && (
+      {requested && !forced && (
         <div className="ctxs-compact-actions">
           <button type="button" onClick={() => onRequest(false)}>
             Cancel
           </button>
         </div>
       )}
-      {onRequest && due && !pending && (
+      {due && !pending && (
         <div className="ctxs-compact-actions">
           <button type="button" className="ctxs-compact-go" onClick={() => onRequest(true)}>
             Compact now
