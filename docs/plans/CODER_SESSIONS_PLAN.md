@@ -1,0 +1,925 @@
+# Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
+
+> **Status:** Scheduled · **Last verified:** 2026-12-06 · **Waves:** C0◻️ C1◻️ C2◻️ C3◻️ C4◻️
+
+Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
+its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
+updates translated into the chat events the PWA already renders for jerv. The owner asked on
+2026-12-06 for three things: a **real sandbox**, a **modern harness we do not build**, and an
+interface **very close to the jerv agent display**, and it must work well with the box's
+local **Flash-Next** model. He chose OpenCode the same day, with no fallback harness:
+Qwen Code and Grok Build are both ruled out.
+
+## 1. Decisions taken with the owner
+
+| Decision | Choice |
+|---|---|
+| Harness | **OpenCode**, pinned by version and checksum, run as `opencode acp`. The api speaks ACP, an open standard, rather than OpenCode's own server API, so the UI and sandbox are not tied to one harness's private interface. **No fallback harness is planned** (the owner ruled out Qwen Code and Grok Build). |
+| Sandbox | **One container per session under gVisor (`runsc`)**, on its own network whose only other member is that session's **gateway** (§3). **Fail closed**: no silent fallback to plain `runc` (§4). Kata is the upgrade path, as a runtime swap. |
+| Session type | A new **Coder** session beside jerv chats, stored as a chat transcript, rendered by `FullBrainSurface`. |
+| Model | The box's local models only, through the api's residency-aware code proxy on the **jcode slot role**. All live Coder sessions use one model at a time, on a pooled engine (Flash-Next or Qwen4 today). Nothing leaves the box for inference. |
+| Defaults (owner may override) | Chat is the main view and the terminal a tab · runs continue while the PWA is closed · **no GitHub push in v1** · a jerv hand-off tool comes after C4. |
+| jcode | Retired in C4, after the Coder path has been signed off on the box. Both run side by side until then. |
+
+## 2. Today, and what changes
+
+jcode (`../reference/SERVICES.md`, the `jcode` row) is one shared container on the fenced
+`jcode_fenced` network running a root control server (`jcode/src/jcode_ctl/`) that gives each
+session its own uid, checkout and pty; the owner drives xAI's Grok Build CLI in an xterm.
+Its isolation is a uid in a shared kernel and filesystem: cross-session reads are a
+documented residual, and the per-session network namespace was parked
+(`JCODE_SESSION_ISOLATION_PLAN.md`) because it needed `CAP_SYS_ADMIN` in that shared
+container.
+
+| Concern | jcode today | Coder |
+|---|---|---|
+| Isolation | uid per session, shared container, shared kernel | container per session, gVisor user-space kernel, own network, own fixed-size disk |
+| Harness | Grok Build in a terminal | OpenCode over ACP; terminal is a secondary tab |
+| UI | xterm-first `JcodeSessionScreen` | `FullBrainSurface` (tool rows, grouped Worked rows, context meter) + Terminal and Preview tabs |
+| What the sandbox can reach | the api's whole surface on `jcode_fenced`, `egress` | only its own gateway, which forwards an exact allowlist (§3) |
+| Model credential | the shared jcode gateway token, in every session | none in the sandbox: the gateway adds a per-session token |
+| Preview | port pool `5173–5199` (one loopback) | every session binds its own ports; the gateway forwards the preview |
+| Web search / fetch / OCR | `web-search`/`web-fetch` shell helpers and OCR over the api bridge | search and fetch as an **MCP server** through the gateway, with its own capped fetcher (§5 C2); no OCR in v1 |
+
+## 3. How it fits together
+
+```
+ PWA ──▶ api ══ coder_core (internal) ══▶ gateway jbc-<sid>-gw ── jbc<sid> (internal) ──▶ sandbox (gVisor)
+          ▲                                  │                                         OpenCode + coder-relay
+          │                                  └──▶ coder-egress (Squid) ── coder_out ──▶ internet (80/443)
+          └── /api/coder/llm, /api/coder/mcp ◀── gateway adds the session token
+```
+
+1. The PWA creates a Coder session (repo URL, branch, model). The repo URL must be
+   `https://` with **no username, password, query or fragment** (tested); v1 clones
+   **public repos only**, because a credential pasted into the URL would sit in the hostile
+   sandbox's `.git/config` and could leave through egress. Private repos need their own
+   design in which no credential enters the sandbox (§9). The api writes the
+   chat row (`agent = "coder"`) and a `coder_sandboxes` row with a fresh sandbox id `sid`
+   (11 random characters from `[a-z0-9]`, its own column, unrelated to the chat's UUID),
+   mints the session's two secrets, and asks the supervisor to create the sandbox. The
+   **model token** is random and stored only as a hash (the api only ever verifies it). The
+   **relay secret** is the api's own credential towards the gateway, so it is **derived, not
+   stored**: HMAC-SHA256 of `sid` and a per-session generation counter under a key the api
+   keeps in its own `coder_secrets` volume, mounted by the api alone (`internal_secrets` is
+   mounted by other services, two of them host-networked). Only the generation is in the db; stop bumps it,
+   which revokes the old secret, and the api can re-derive the current one after a restart.
+2. The **supervisor** (it already holds the Docker socket behind a fixed command set) runs a
+   new fixed command `coder.create`. Its only inputs are `sid` (validated
+   `^[a-z0-9]{11}$`), the two secrets (each validated as 43 url-safe base64 characters) and
+   the model name (its format validated here; the api has already checked it is on the
+   proxy's list). Everything else is fixed in
+   supervisor code: the images (stable local tags `jbrain2-coder:local` and
+   `jbrain2-coder-gw:local`, built by an explicit `docker build` step in `deploy/coder-runtime.sh` (§4),
+   since they are not compose services; `coder.create` fails closed when either is missing), the
+   runtime, the caps, the cgroup parent, the disk, the addresses, the labels and the
+   networks. The api never gets the socket and never names an image, mount or capability.
+3. `coder.create` makes, in order: the session's disk (§3 Disk), the network `jbc<sid>`
+   (`internal: true`, `enable_ipv6: false`, bridge interface named `jbc<sid>`, a /28 from the
+   reserved range `10.231.0.0/16` with the gateway container at a fixed address in it), the
+   **gateway** container `jbc-<sid>-gw` (on `jbc<sid>` and on `coder_core`), then the
+   **sandbox** container `jbc-<sid>` (on `jbc<sid>` only), with `--add-host gw:<gateway ip>`
+   and no working DNS resolver, since gVisor's network stack cannot reach Docker's embedded
+   DNS and the sandbox needs no names but `gw` (the proxy resolves everything else). All of
+   these are created by the supervisor, not compose, so an Ops → Update recreating `api`
+   never strips their networks. Coder containers have restart policy `no`.
+4. The compose network **`coder_core` is `internal: true`**; its members are `api`,
+   `coder-egress` and the gateways. `coder-egress` (Squid with the same refusal lists as
+   `egress`) is the only member with an outward network (`coder_out`), so no gateway has a
+   route off the box even if its code were wrong.
+5. The **gateway** is a small fixed image of trusted code, run read-only with
+   `cap_drop: ALL` and `no-new-privileges`, binding each listener to one interface:
+   - **Sandbox side (`gw:8080`, `gw:3128`):** an **exact allowlist** of
+     `POST /llm/v1/chat/completions`, `GET /llm/v1/models` and `POST`/`GET /mcp`. The
+     upstream URL is built from constants, never by joining the request path; any request
+     with dot segments, `%2e`, `%2f`, `%5c` or a backslash is refused; every inbound
+     credential and forwarding header (`Authorization`, `Cookie`, `X-Real-IP`,
+     `X-Forwarded-*`, `X-JBrain-*`) is dropped and the session's model token added. Bodies
+     are capped at 8 MiB for `/llm` (well above any prompt that fits the jcode slot, so a
+     larger one could never succeed anyway) and 256 KiB for `/mcp`; the api enforces the
+     same caps itself, before parsing, and parses Coder bodies off the event loop, so a
+     crafted body cannot exhaust the api's memory or stall it (C2 tests an oversized
+     flat-object body). **One `/llm` request is in flight per session, at most 4 more
+     wait, and the next gets 429**; `/mcp` is capped the same way. Port 3128 is a forward
+     proxy that only ever dials `coder-egress:3128`, passing CONNECT and absolute-URI
+     requests through without resolving or dialing the target itself, with a per-session
+     connection cap.
+   - **`coder_core` side:** `/relay`, `/pty` and `/preview/<port>` (ports 5173–5199
+     only), all forwarded to the sandbox's `coder-relay` on port 7000, which serves the
+     preview itself (below). Every request must
+     carry the session's **relay secret**; the gateway is the only place it is checked, and
+     it never enters the sandbox (the relay checks nothing: only its own gateway can reach
+     it). Preview requests are stripped of `Cookie`, `Authorization`, `Referer`,
+     `X-Real-IP`, `X-Forwarded-*`, `Cf-*` and `X-JBrain-*` before they reach the sandbox.
+   - While the api is unreachable, or answers 503 marked `X-Coder-Hold: update` (the api
+     sets it while the supervisor reports an Ops → Update running, which can last the
+     90-minute weekly base refresh), `X-Coder-Hold: reattach` (the runner not yet back,
+     C2) or `X-Coder-Hold: busy` (below), the gateway **holds** an `/llm` request and retries every 5 s, with a 3-hour
+     backstop. Any other 503 is held for 2 minutes at most. OpenCode sees a slow completion
+     rather than an error. A hold covers only requests not yet started, and an update unloads
+     models (`release_models`) while the api is still up, which would cut a stream in
+     flight; so the api closes Coder admission (`update` hold) the moment the supervisor
+     reports an update, and C2 puts, inside `jbrain.cli local-llm-unload` (the pooled
+     engine's inline unload, which every update runs while the api is still up; Coder runs
+     only on pooled engines, where `release_models` is never called), a bounded
+     wait (at most 5 minutes) on an api endpoint reporting in-flight Coder streams (an update
+     runs its old script, so this applies from the update after C2's). A stream cut anyway
+     ends OpenCode's turn early, and the runner then re-prompts the session to continue;
+     C0's delay-and-fail hook includes a mid-stream cut to see what OpenCode does. OpenCode's
+     provider timeout is disabled (`timeout: false`). The coder route makes this possible by
+     doing all of its admission **before it sends any response header**: it takes the swap
+     lock, runs `ensure_room`, the KV pool-guard placement and the slot fit, and only then
+     starts the response. The lock is held by a custom `Response.__call__` (a try/finally
+     around the whole ASGI send), **not** by the body generator, whose `finally` never runs
+     if the client leaves before the first chunk; today's proxy avoids pre-header locking
+     for exactly that reason, and the lock is box-wide (jcode and GrowBot share it). The
+     sandbox's read speed must never set how long the lock is held, so the **gateway** (trusted
+     code) reads the api's response at full speed into its 32 MiB buffer whatever the sandbox
+     does, and the api frees the lock when the upstream stream ends, not when the client has
+     read it all; a sandbox that reads slower than 64 KiB/s, or has not finished reading 30 s
+     after the upstream ended, is cut off by the gateway. So a sandbox that opens a completion
+     and never reads it, or reads a few bytes at a time, cannot hold the box's models,
+     and a turn's close or budget expiry aborts the session's in-flight upstream stream from
+     the api side rather than relying on ACP `session/cancel`. C2 tests a disconnect before
+     the first chunk, a reader that never reads, a slow reader (lock freed at upstream end), and a budget expiring mid-stream. Every
+     transient refusal there (model server down, residency or pool busy, a switch in
+     progress) answers `503 X-Coder-Hold: busy`; a refusal that will not clear on its own,
+     such as jcode's code-mode hold (while jcode is on, `ensure_room` refuses every model
+     outside its held set), answers a hard error the PWA shows ("jcode code mode is holding
+     the box"), never a held 503. The non-model admission entry respects that hold too, and
+     both are tested. The transient ones are held by the gateway like `update`, instead
+     of today's proxy behaviour of a 200 followed by an error in the body, which no client
+     could retry. C2 tests a pool-busy refusal and a model switch arriving mid-request.
+   - Responses the gateway relays (preview, `/llm`) are streamed without decoding, with a
+     32 MiB cap, so a compressed bomb cannot balloon it.
+   - `GET /mcp` (the MCP client's long-lived stream) has its own cap of one, separate from
+     tool-call `POST`s.
+   - The gateway container: `mem_limit` 256m, `pids_limit` 128, `cpus` 1.
+   The gateway's request handling is a security path held to 100% coverage.
+6. The sandbox starts **`coder-relay`** (stdlib asyncio, in the image), which starts one
+   long-lived `opencode acp` child. The relay is a transport with a **replay buffer**: it
+   numbers every line OpenCode writes (an explicit 8 MiB line limit, well above asyncio's
+   64 KiB default, since an ACP diff carries whole files) and keeps the last 128 MiB, more
+   than twice the 48 MiB per-turn raw cap (C2), so a reconnecting client can replay a whole
+   turn. It also serves `/pty`, and `/preview/<port>`, which it proxies to the dev server on
+   the sandbox's own loopback, trying `127.0.0.1` then `[::1]` (ported from jcode's
+   `preview_proxy.py`), because a default `npm run dev` listens on loopback only and would
+   be unreachable from the gateway's side of the network.
+   Because OpenCode's ACP session lives in the sandbox, not in the api, an api restart does
+   not end a turn (§5 C2).
+7. The api's **Coder runner** is the ACP client. It connects through the gateway, runs
+   `initialize` advertising `fs.readTextFile: false`, `fs.writeTextFile: false` and
+   `terminal: false` (so every tool runs inside the sandbox), then `session/new` or
+   `session/load`, sends each owner message as `session/prompt`, and translates every
+   `session/update` into the PWA's chat events (§7). It refuses every agent-to-client method
+   except `session/update` and `session/request_permission`. Outside a turn the runner
+   **stops reading** the relay (it resumes from the relay's sequence at the next turn), and
+   the gateway enforces a per-session byte and frame budget on `/relay` whatever the
+   runner does, so an agent cannot flood the api between turns; frames over 1 MiB are
+   parsed off the event loop. C2 tests an agent that floods after its turn ends. Turns ride the chat run
+   machinery (`live_turns`, the run bus, the frame buffer, `GET /chat/runs/{id}/stream?after=N`,
+   the `live-run` snapshot, and cancel → ACP `session/cancel`) through a runner interface C2
+   extracts from the `/chat` handler, with **its own turn budget** so Coder sessions never
+   take jerv's `_MAX_CONCURRENT_TURNS` slots. All three places that count `live_turns`
+   against that limit (the `/chat` handler, `continuation.py`'s plan continuations, and the
+   `max_concurrent` wiring in `main.py`) filter out Coder turns.
+8. OpenCode's model calls reach `/api/coder/llm/v1` through the gateway. The route reuses the
+   `jcode_llm` proxy core (residency eviction, the box-wide swap lock, `fit_openai_request`
+   onto the jcode slot role, the Flash-Next remap and the executor role's effort) and adds:
+   - the token resolves to its session; any model but the session's own, or the alias
+     `coder-small` mapped onto that same model, is refused;
+   - completions are accepted **only while the session has an open turn**, a durable
+     state in `coder_sandboxes` (`turn_open_until`, set when a turn starts, cleared when it
+     ends, plus a 2-minute grace for OpenCode's after-turn title call), so a turn that
+     outlives an api restart is still admitted once the runner reattaches; between turns
+     the sandbox gets nothing, and a request that arrives before the reattach gets 503,
+     which the gateway retries;
+   - a session's completions are **queued, one at a time**, not refused (OpenCode's title
+     and sub-agent calls arrive alongside the main one); the queue is bounded by the
+     gateway's own (above);
+   - the route sizes a Coder request itself rather than trusting today's estimate: the pool
+     guard's prompt size is characters ÷ 3.7 (`llm/prefill.py`), which CJK, emoji or digit
+     runs beat by 2–4×, and a pool that runs dry mid-decode makes llama-server fail every
+     busy slot, jerv's live answer included (`kv_pool_guard.py`). So the prompt is sized by
+     an exact count (llama-server `/apply-template` then `/tokenize`, run under the lock
+     once `ensure_room` has the model resident, with a 2 s timeout, since tokenizing uses no
+     slot; if it fails the request is answered `busy`, never sized by the guess), Coder usage is never fed to
+     `prefill.calibrate`, and `max_tokens` is capped at `CODER_MAX_TOKENS` (default 32,768)
+     before the fit, as GrowBot caps its own, so one request cannot reserve the whole slot
+     and wipe jerv's warm context on every call. Placement uses `wait_s=0`: the route never
+     waits on the pool while holding the swap lock, it answers `busy` and the gateway
+     retries. C2 tests a CJK/emoji prompt that fits the ÷3.7 guess but not its real count,
+     a huge `max_tokens`, and that a busy pool releases the lock at once;
+   - only the OpenAI chat-completion fields pass (`model`, `messages`, `tools`,
+     `tool_choice`, `stream`, `stream_options`, `temperature`, `top_p`, `max_tokens`,
+     `stop`, `reasoning_effort`); llama-server extras such as `grammar`, `json_schema`,
+     `lora`, `n_keep`, `ignore_eos` and `n_probs` are dropped. `tools` is the one field a
+     sandbox could still use against the shared model server, since llama-server compiles
+     each tool's `parameters` schema into a grammar, and schema bounds alone leave too many
+     ways to make that blow up. So tools are **allowlisted by name and schema**: each tool's
+     name plus its canonicalized `parameters` schema (what llama-server compiles) must match
+     one recorded from the pinned OpenCode version, the box's MCP tools included **as
+     OpenCode actually sends them** (prefixed names, rewritten schemas), captured at build
+     time by C0's recorder and checked into the repo with the version pin. Descriptions are not matched,
+     only capped at 8 KiB each, because OpenCode writes repo content into some of them (the
+     skills list, the `task` tool's agent list), so a repo with its own skills or agents
+     still works. A repo that adds a tool or MCP server of its own gets no completions,
+     which the PWA reports; bumping OpenCode re-records the set, and since an update keeps
+     running sandboxes on their old image, both images carry a `jbrain.coder.build` label, a
+     hash of their build inputs (Dockerfiles, `deploy/coder/` sources, the OpenCode pin and
+     the recorded tool set), and the sweep stops a session (sandbox, gateway and network)
+     when **either** container's label differs from the current image's (the PWA says it was stopped for an update and
+     offers a restart on the same disk), so a gateway security fix reaches live sessions and
+     a rebuild that changed nothing (a pruned build cache gives a new image ID) stops
+     nothing. Size caps (64 tools, 256 KiB) stay as a cheap
+     first check. This is a security path at 100%, and C0's smoke confirms a tool with
+     thousands of optional properties is refused and llama-server stays up, and that a
+     fixture repo with `.claude/skills` and `.opencode/agent` still gets completions; inside `messages`, **any
+     content part but `text` is refused** in v1. An `http(s)` image URL would be fetched by
+     llama-server itself from an unfenced network, bypassing `coder-egress`, and even an
+     inline image would feed hostile bytes to the image decoder in a model server that sits
+     on `internal` beside `db`;
+   - a per-turn budget (`CODER_TURN_MAX_COMPLETIONS`, default 200; `CODER_TURN_MAX_MINUTES`,
+     default 60, counted on time not held for `update` or `reattach`, so a turn waiting out
+     an update is not cancelled for it; `busy` holds **do** count, so a sandbox cannot keep
+     a turn open forever on a busy pool), after which the runner cancels the turn; `turn_open_until` is
+     extended while a hold is in force and when the runner reattaches;
+   - `stream_options.include_usage` upstream, the final SSE chunk parsed for usage and handed
+     to the live run; what goes back to the sandbox has llama-server's `timings` and the
+     cached-token fields (`prompt_tokens_details`) stripped, since live sessions share one
+     slot's prompt cache and those numbers would let one session probe another's prompts;
+     first-token latency alone reveals how much of a guessed prompt is already cached, so
+     the coder route **never forwards an unpinned completion**: Coder is offered only on a
+     pooled engine (Flash-Next or Qwen4 today; on the Standard engine Coder says it needs
+     one), and when the pool guard returns no slot (`Placement(None)`, e.g. `/slots`
+     unreadable after a cold load) the route answers `503 X-Coder-Hold: busy` rather than
+     let llama-server pick a slot, possibly jerv's, by prefix. Whether to erase the jcode
+     slot (also used by jcode's proxy, the owner's remote-coder proxy and the router's own
+     fallback) is decided from the live `/slots` state, not from a record kept by callers:
+     at the end of each Coder completion the route stores that slot's `id_task` and
+     `n_prompt_tokens`, and before the session's next completion it erases the slot unless
+     both are unchanged. That check-then-send is only atomic if **every** user of the jcode
+     slot holds the box-wide swap lock for its whole request, so C2 makes the remote-coder
+     proxy (`external_llm.py`, which pins to that slot without the lock today) and any
+     router fallback onto that slot take it. C2 tests that they do, a non-pooled model, an unreadable slot layout, and another
+     caller using the slot between two Coder completions; OpenCode's `small_model` is configured as the alias `coder-small`,
+     served by the same model but left off the context meter;
+   - a stopped or deleted session's token is refused, and the route answers only a request
+     whose peer is a gateway's address on `coder_core` (never the bridge's host-side
+     address, which host-networked services share); Caddy 404s `/api/coder/llm*` and `/api/coder/mcp*` from
+     outside, as it does `/api/jcode/llm*`.
+9. **One model at a time:** a session whose model differs from another live Coder session's
+   cannot start (the PWA says which session holds which model), so two sessions never force
+   alternating cold swaps that would also stall jerv.
+10. Stop removes the sandbox, its gateway and its network, revokes both secrets and keeps
+    the disk. The next turn re-creates all three with **fresh secrets** (there is no
+    `coder.start`). Delete marks the row `deleting` and the sweep removes the disk.
+
+### Isolation, memory and disk (fixed in supervisor code)
+
+- **Sandbox container:** `runtime: runsc` · non-root user `coder` · `cap_drop: ALL` ·
+  `no-new-privileges` · `pids_limit` 1024 · `cpus` 6 · `mem_limit` 6g, no swap ·
+  `oom_score_adj` 1000 · `--cgroup-parent jbrain-coder.slice` · read-only image root, tmpfs
+  `/tmp` · the session disk at `/home/coder` (checkout under `~/work`, OpenCode's state under
+  `~/.local/share/opencode`) · environment `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`,
+  `https_proxy` all `http://gw:3128`, `NO_PROXY`/`no_proxy=gw`, `NODE_USE_ENV_PROXY=1` (curl
+  and git read only the lowercase forms, Node's fetch none without that flag), **no secrets** · no device, no published port · json-file logs capped at 3 × 10 MiB ·
+  label `jbrain.coder=<sid>`. The gateway gets the same labels, log cap and cgroup parent.
+- **Memory budget:** every coder container sits under the host slice `jbrain-coder.slice`
+  whose `MemoryMax` is the owner's Coder memory budget (default 16 GB), and which also
+  sets a low `CPUWeight` and `IOWeight` and `IOReadBandwidthMax`/`IOWriteBandwidthMax` on
+  the device backing the disk images, so sandboxes cannot starve the api, Postgres or
+  llama-server of CPU or disk. Models are admitted through
+  the reservation ledger (`../plans/LOCAL_MODEL_LEDGER_PLAN.md`; `residency.py` uses
+  `admission.admit` over the ledger's pools in both the api and the worker), so the coder
+  memory is a **ledger reservation**, not a new memory reader: **the api** (the ledger is a
+  Postgres table the supervisor cannot reach) reserves the sandbox's and gateway's
+  `mem_limit` (6.25 GB) in the ledger's host and device pools (memory is unified) before it
+  asks for `coder.create`, and releases it after stop. Each row's `served_model` is
+  `coder:<sid>`, a name no model can have, and every ledger and residency lookup by
+  `served_model` (drain, discharge, the eviction simulation) skips the `coder` kind. The
+  charge goes through residency admission like a model load: when models fill memory,
+  idle ones are evicted by the normal policy. That needs one addition to residency: today
+  its planner treats a name outside the model catalog as fitting with nothing to evict, so
+  C0 adds an admission entry that takes a declared host and device size for a non-model
+  reservation, with a test that an idle resident model is evicted to admit a sandbox. The
+  normal policy ranks the biggest idle model first, which on a pooled engine is the engine
+  model itself (Coder's and jerv's), and the next `ensure_room` could never reload it
+  beside an unevictable reservation; so the non-model entry **never picks the active
+  engine's model, or a model a live Coder session holds**, as a victim, and refuses
+  instead ("not enough memory beside <model>"), tested with Flash-Next as the only resident
+  model. If
+  the charge is still deferred, create refuses and the PWA shows why. The ledger's `source` names the
+  writing process, not a kind, and its reconcile deletes any resident row llama-swap does
+  not list, so C0's migration adds an explicit **reservation kind** column (`model`, the
+  default, or `coder`) that the reconcile and the time-based expiry both skip; the
+  bookkeeping sweep reconciles them **both ways**: it re-creates a missing `coder` row for
+  a running sandbox, and deletes any `coder:<sid>` row with no running labelled container
+  (lost after a reboot, stopped, a failed create after the reserve, or no session row).
+  A coder row is written **PLANNED** before `coder.create` (or the smoke's start) and moved to
+  **RESIDENT** once the sandbox and gateway are running (when create returns, or when the
+  smoke's start call does), and any sid with a live smoke job counts as running, so the
+  sweep never deletes its row or waits on its lock, as model loads are (`ledger.py` treats PLANNED and
+  STARTING with nothing running as a load in progress); the sweep's delete touches only
+  RESIDENT rows, and PLANNED rows older than the create timeout, and runs under the same per-sid lock as create, so it cannot drop the
+  reservation of a sandbox still being built (tested with that interleaving).
+  For ledger rows a **successful** list is authoritative even when empty (that is exactly
+  the state after a cut-short smoke or a failed lone create); only a failed list leaves
+  them alone. The empty-list guard below applies to removing containers and disks only.
+  Tests prove reconcile, expiry and a worker restart leave a live reservation in place, and
+  that a reboot (lost sandbox) and a create that fails after the reserve both free it. The slice's
+  `MemoryMax` is the ceiling those reservations can never pass. The owner changes the
+  budget in Settings; the api applies it through a fixed supervisor command
+  (`coder.set_budget`, `systemctl set-property` via `nsenter`) **before** saving it, and the
+  supervisor refuses a budget below what live sessions already hold. The other limits the
+  supervisor enforces (live-session cap, disk size, disk total) reach it the same way, by a
+  fixed `coder.set_limits` command the api calls when the owner saves them, each value
+  validated against a hard ceiling in supervisor code; `coder.create` itself still takes no
+  limit fields. It enforces the live cap and the budget under one lock, so two concurrent
+  creates cannot race past either. The update's quiesce leaves
+  sandboxes running because their memory is already reserved. A runaway sandbox is
+  OOM-killed inside its own limit first, then its slice.
+- **Disk:** each session gets a **fully allocated** (`fallocate`, not sparse) ext4 image of
+  `CODER_DISK_GB` (default 20) under `/var/lib/jbrain/coder/img/<sid>.img`; `coder.create`
+  refuses when all images plus a 50 GB reserve would not fit the host filesystem's free
+  space, or would pass `CODER_DISK_TOTAL_GB` (default 100). The supervisor's fixed commands
+  create (`mkfs.ext4 -E root_owner=<coder uid>:<coder gid>`, so the non-root user owns
+  its home), `mount -o nosuid,nodev` (in the host's mount namespace, `nsenter -t 1 -m`, so the
+  mount outlives the helper) and unmount it through the update's privileged-helper pattern.
+  The mount point `/var/lib/jbrain/coder/mnt/<sid>` is created root-owned mode 000, and
+  `coder.create` re-mounts when needed and **refuses to start the container unless the path
+  is the mountpoint of that exact image**, so a lost mount after a reboot can never let a
+  sandbox write to the host's root filesystem.
+- **Host steps from the supervisor:** the supervisor itself stays unprivileged and on
+  `internal`. Every host-touching step (`fallocate`, `mkfs.ext4`, `mount`, the mountpoint
+  check with `findmnt`, `systemctl set-property`, the firewall re-assert) runs **with the
+  host's own binaries** through `nsenter -t 1` from a privileged helper container started
+  through the Docker socket with `--pid=host` and a fixed command line, as
+  `update-inner.sh`'s helpers do; the helper image is pinned by digest (today's helpers use
+  the floating `docker:cli`, which C0 pins for these commands, since `coder.smoke` already runs them). The `coder-egress` ACL write
+  goes to a volume only that helper and `coder-egress` mount. No request field reaches a
+  helper's command line except a validated `sid`.
+- **Host reachability:** an `internal` bridge still has an address on the host, and several
+  services listen on host ports (Caddy, the wall, cast, minecraft, adguard). A host rule
+  drops all INPUT arriving on interfaces `jbc+`, in both `iptables` and `ip6tables`, using
+  the same backend (nft or legacy) Docker uses. It is installed by Ops → Update as a
+  systemd oneshot ordered before `docker.service`, so it survives a reboot, re-asserted by
+  every `coder.create`, and checked by the bookkeeping sweep: if it is missing the sweep
+  re-asserts it, and if that fails it stops every sandbox. C0's smoke proves it.
+- **Egress:** `coder-egress` is dedicated (its own 256m limit, `maxconn` per client, an
+  access log rotated at 50 MiB), with **bandwidth caps** both ways (`delay_pools` for
+  downloads and `client_delay_pools` for uploads, per client and in total; defaults leave
+  most of the home line free, owner-tunable in Settings and pushed through
+  `coder.egress_acl`), so hostile code cannot saturate the uplink that `cloudflared`, and so
+  the owner's Stop button, depends on; C0's smoke checks a bulk upload and a bulk download
+  are both throttled. A busy sandbox cannot starve jerv's `web_fetch` either, and the
+  smoke can read what left. Its config starts with `http_access deny manager`, so one
+  session cannot read another's in-flight URLs from Squid's cache manager. Besides
+  `egress`'s refusal lists it refuses the **box's own
+  public address**, which the api looks up through `coder-egress` (before the smoke in C0, then on the 60 s cadence below) and hands to a fixed
+  supervisor command (`coder.egress_acl`) that writes `coder-egress`'s ACL file and runs
+  `squid -k reconfigure`, so NAT loopback cannot reach port-forwarded LAN services. It also
+  refuses the box's own public hostnames **as suffixes** (the site's host, the owner
+  tunnel's host, and every subdomain of `JCODE_PREVIEW_BASE_HOST`, since Caddy's preview
+  site is a wildcard that answers any name under it), so sandbox traffic cannot reach the owner's own
+  sites from the owner's home address and spend his rate-limit buckets; because a name
+  check alone is bypassed by `CONNECT <edge IP>:443` with the owner's name in SNI, it
+  refuses **IP-literal destinations** outright, refuses any plain-HTTP request whose `Host`
+  header names an owner hostname or differs from the URL's host (Squid forwards the client's
+  `Host` unchanged, and Cloudflare routes by it), and peeks at the TLS SNI (`ssl_bump peek` at
+  step 1, never decrypting) to refuse the owner's hostnames there too, and terminates any
+  ClientHello whose outer name is an Encrypted Client Hello public name
+  (`cloudflare-ech.com`, plus any C0 finds), since ECH hides the real name from the peek.
+  That needs a Squid built with OpenSSL, which Ubuntu's `ubuntu/squid` image used by
+  `egress` likely is not, so `coder-egress` gets its own `deploy/Dockerfile.coder-egress`
+  (digest-pinned base, the `squid-openssl` package, a build-time certificate the bump port
+  requires but never uses to decrypt) whose build asserts `squid -v` shows `--with-openssl`
+  and runs `squid -k parse`. The
+  address is looked up by one dedicated api task every 60 s (separate from the 10-minute
+  sweep) and at each `coder.create`; while it is unknown, no session starts, and when a
+  lookup fails or the address changes, `coder.egress_acl` first writes a deny-all for
+  sandbox traffic, lifted once the new address is in the ACL (C0 tests a simulated address
+  change). It is the **only** way anything a sandbox asks for leaves the box: the
+  MCP `web_fetch` also goes out through it (C2). `coder-egress` is added to the update's
+  `QUIESCE_KEEP`, so running sandboxes keep their internet through an Ops → Update.
+- **Owner-set limits:** the live-session cap, memory budget, disk size and total, and the
+  idle, lifetime and per-turn limits named in this plan as `CODER_*` are **Settings** the
+  owner changes in the PWA (with the defaults given here), never `.env` flags, per
+  CLAUDE.md #10.
+- **Bookkeeping:** the api owns it, as a background task **in the api process** (the
+  worker is on `internal` only, cannot reach `coder-egress`, and is stopped by the update's
+  quiesce, while the api stays up through it). The sweep (every 10 minutes, and once at api start)
+  asks the supervisor for every `jbrain.coder` labelled container, network and disk
+  (`coder.list`). It removes containers and networks only for sessions whose row says
+  stopped or deleting, removes a disk **only** when its row exists in state `deleting`
+  (never because a row is missing), caps removals at 5 per sweep, and marks a session lost
+  when its container has exited. Smoke containers carry `jbrain.coder.kind=smoke` and are left to the smoke job, which
+  removes its own, unless no smoke job is live. A labelled container whose `sid` has **no row** at all
+  (an Ops Import or Reset wiped the table under a running sandbox) has its container and
+  network stopped and removed, but its disk is never deleted automatically: such disks are
+  listed in Ops as orphaned, with an owner-confirmed delete through a fixed
+  `coder.delete_disk` command, so they never silently fill the disk total. Ops Reset
+  (`reset-inner.sh`), which is meant to wipe, removes every coder sandbox, network and disk
+  itself. If the api cannot reach the
+  supervisor, or a list fails or comes back empty while rows say running, no container,
+  network or disk is removed (ledger rows follow the rule above). Every sweep, and every create, first pushes the owner's limits to the supervisor
+  (`coder.set_limits`), because the supervisor keeps them in memory and an update that
+  rebuilds it would otherwise fall back to code defaults; `coder.create` refuses until
+  limits have been pushed since the supervisor started. Idle stop
+  (`CODER_IDLE_STOP_H`, default 12) counts **owner activity only**, never model calls, and a
+  sandbox is stopped after `CODER_MAX_LIFETIME_H` (default 72) whatever its activity; the
+  disk stays.
+
+## 4. gVisor on the box, without a terminal
+
+`deploy/update-inner.sh` gains an idempotent `coder_runtime` step built from the existing
+host helpers, on both its paths (the PWA's containerized update and `JBRAIN_HOST_UPDATE`).
+An update runs the copy of `update-inner.sh` it started with, from before its own
+`git reset` (the supervisor execs it before the pull; `ROADMAP.md` already notes that new
+update steps take two updates), so the step lives in its own script,
+`deploy/coder-runtime.sh`, which `update-inner.sh` calls **by path after the stack's `up -d`**, beside
+`local-models-sync.sh` (after the reset, and after the old api has left `jcode_fenced`,
+which C4's removal needs). Everything coder-related an update
+does (this step, the `docker build` of the coder images, the slice and INPUT-rule units,
+the owner-hostname suffixes, and C4's jcode removal) goes in that script, so after the
+first deploy every later change to it takes effect in one update. The very first one
+cannot: **C0's sign-off needs two Ops → Updates**, the first landing the new
+`update-inner.sh` with the call, the second running it. The step:
+
+1. In the updater container (which has network; the privileged helpers run
+   `--network none`), download `runsc` from gVisor's dated release bucket at a **pinned
+   release** into the install's host-mounted state folder (`/opt/jbrain2/state/coder/`,
+   root-owned and mounted by no other container; C0 confirms the updater sees it), and
+   verify it against a pinned SHA-512. A miss stops the step and leaves the host untouched.
+2. A new helper, `host_binary_install`, runs in a privileged container with that folder
+   mounted read-only, **re-checks the SHA-512** and copies the file to the host's
+   `/usr/local/bin/runsc` (nothing is fetched twice). It then runs `runsc install` through
+   `nsenter` into PID 1, which merges the `runsc` runtime into `/etc/docker/daemon.json`
+   after a dated backup. When `docker info` reports the systemd cgroup driver it runs
+   `runsc install -- --systemd-cgroup`, which runsc needs to honour `--cgroup-parent` there.
+3. `systemctl reload docker` through `nsenter`. `runtimes` is a live-reloadable daemon option
+   (gVisor's own install docs use this), so **no container restarts**, which matters because
+   the update runs in one. Never `restart`.
+4. The same step writes `jbrain-coder.slice` and the host INPUT rule's oneshot unit with
+   `host_file_write`, then `daemon-reload` and starts them.
+5. Verify: `docker info --format '{{json .Runtimes}}'` lists runsc; a throwaway
+   `docker run --rm --runtime=runsc --cgroup-parent jbrain-coder.slice <helper>` names gVisor
+   in `dmesg` and shows its cgroup under the nested path `jbrain.slice/jbrain-coder.slice`
+   (systemd nests a dashed slice name). The step requires Docker's systemd cgroup driver,
+   cgroup v2 and systemd 244 or later; without them it reports "missing (reason)" and Coder
+   stays off, since with the cgroupfs driver the slice's `MemoryMax` would never apply. The result goes to the update log.
+   The api does not read the state folder (nothing but the updater mounts it); it asks the
+   supervisor's fixed `coder.runtime` query (C0), which checks `docker info` runtimes and
+   the slice live, so Ops shows "Sandbox runtime: gVisor ✓" or "missing (reason)".
+
+Fail closed: when the runtime is missing, Coder sessions refuse to start and say so.
+
+## 5. Waves
+
+Each wave is one PR, reviewed per `../reference/PROCESS.md`, deployed by the owner with
+**Ops → Update**, and signed off through the debug API (`../runbooks/DEBUG_ACCESS.md`)
+before the next starts. Every PR runs the full gate set of each package it touches:
+`backend` and `supervisor` each `ruff check .`, `ruff format --check .`, `pyright`, `pytest`;
+`frontend` lint, typecheck and tests. New code under `deploy/coder/` (the relay, the
+gateway) is added to `supervisor/pyproject.toml`'s pyright `include` and tested by
+`supervisor`'s pytest, as `deploy/sdr/` is. The `supervisor` CI job's path filter gains
+`deploy/coder/**`, `deploy/Dockerfile.coder`, `deploy/Dockerfile.coder-gw` and
+`deploy/Dockerfile.coder-egress`, `deploy/reset-inner.sh`, `deploy/coder-runtime.sh` and
+`deploy/update-inner.sh` (`coder-runtime.sh` joins `test_deploy_scripts.py`'s
+`ONESHOT_SCRIPTS`, since the update runs it under busybox `sh`), and the `backend` job's
+filter gains the same two update scripts and the `coder-egress` config (the runtime
+step's host tests live in `test_host_hardening.py`), so a PR that touches only those
+scripts still runs the tests that cover them. The supervisor job runs `pytest --cov` with `--cov-fail-under=100` on the
+gateway's request-handling modules (`pytest-cov` joins `supervisor`'s dev extra and
+`uv.lock` in C0), and `docker build`s the three images, as it does for the sdr and
+minecraft sidecars. Any new
+dependency or tool lands in `scripts/dev-setup.sh` in the same PR. **Each wave documents
+what it ships** (CLAUDE.md #9): `SERVICES.md` gets the new services, networks, the api's
+network list, the host slice and rule, and the supervisor commands as they land (C0, C1);
+`DEBUG_ACCESS.md` gets each new debug scope (`coder.smoke` in C0, `coder.read` in C1);
+`DESIGN.md` gets the Coder screen in C3; this plan's wave markers are ticked in the same
+PR.
+
+### C0 — the runtime, the images, and a smoke on the box
+
+- The `coder_runtime` update step (§4) and its tests in the existing host-hardening harness
+  (`backend/tests/unit/test_host_hardening.py`): fresh install, re-run is a no-op, an
+  existing `daemon.json` keeps its other keys, a bad checksum (in the updater or the
+  helper) changes nothing, the systemd-cgroup flag follows the driver, a failed reload is
+  reported.
+- `deploy/Dockerfile.coder` (base image pinned by digest; Node LTS, Python 3, uv, git and
+  ripgrep pinned by version; the OpenCode release binary pinned by SHA-256; `coder-relay`)
+  and `deploy/Dockerfile.coder-gw` (base pinned by digest, the gateway written against the
+  Python standard library only, since it holds every session's secrets), both built by the
+  explicit update step under their stable tags.
+- OpenCode's config: one provider (`@ai-sdk/openai-compatible` at `http://gw:8080/llm/v1`),
+  the session's model and `coder-small`, the MCP server at `http://gw:8080/mcp`,
+  `autoupdate: false`, `share: "disabled"`, `modalities: {input: ["text"], output:
+  ["text"]}` and `attachment: false` on both models (so reading an image never puts an
+  image part into the history, which the coder route would refuse on every later call;
+  the smoke has the agent read a PNG in the fixture and checks completions continue), every permission `allow` (the sandbox is the
+  boundary, §6), and the switches that stop start-up downloads
+  (`OPENCODE_DISABLE_MODELS_FETCH`, `OPENCODE_DISABLE_LSP_DOWNLOAD` if the pinned version has
+  them; C0 records which exist). These are **not** security controls: a repo's own
+  `opencode.json` can override them, and the gateway is what holds the line.
+- The `coder-egress` service and the `coder_core` and `coder_out` networks.
+- **The C0 slice of later waves, built only as far as the smoke needs, then hardened in
+  place by C1 and C2:** the supervisor's create/delete primitives (the full container,
+  gateway, network and disk shape of §3, behind a fixed `coder.smoke` command that
+  removes everything when the smoke ends). The smoke outlives the api's 30 s supervisor
+  timeout, so it is a **detached supervisor one-shot** like the perplexity job
+  (`gateway.py`'s labelled container plus reaper): a start call that returns once the
+  gateway and sandbox are running, and a status/result poll the api's job reads, the gateway with its sandbox-side allowlist, and
+  `/api/coder/llm/v1` with token auth, the field allowlist, the one-model rule, the body
+  caps and the **tool allowlist** (open-turn gating, holds and usage come in C2), plus a
+  **stub `/api/coder/mcp`** that already serves C2's final tool list and schemas
+  (`web_search`, `web_fetch`) but answers every call "not available yet", so the set the
+  build-time recorder captures is the one C2 ships and C2 needs no re-record. Both coder routes
+  get their outer fences in C0, not later: the `coder_core` peer check, and Caddy's 404
+  for `/api/coder/llm*` and `/api/coder/mcp*` beside the existing `/api/jcode/llm*` rule
+  (`deploy/Caddyfile`). C0 also lands the egress self-refusal the smoke checks: the
+  public-address lookup through `coder-egress`, the fixed `coder.egress_acl` command and
+  `coder-egress`'s ACL volume, with the owner-hostname suffixes written from `.env` at
+  update time. The tool set is **recorded at build time, not on the box**, so no unchecked
+  schema ever reaches the shared llama-server and C0 stays one PR: `scripts/coder-record-tools.sh`
+  runs the pinned OpenCode binary (with the C0 config and the stub MCP server) against a
+  fake OpenAI-compatible endpoint that only captures the request's `tools`, and the result
+  is reviewed and checked in beside the version pin; a CI test fails if the pin changes
+  without a re-recorded set. The box smoke then runs everything below, including the
+  hostile-schema and skills-repo probes, against that set. The smoke's token is minted by the smoke route and revoked
+  when it ends. **The memory reservation lands here too**, not in C1: the ledger's
+  reservation-kind column, the reconcile and expiry skip, and residency's admission entry
+  for a declared non-model size (§3 Memory budget), so the smoke route reserves 6.25 GB
+  before `coder.smoke` and releases it after, and refuses to run if the charge is deferred;
+  the orphan-delete half of the bookkeeping sweep (any `coder:<sid>` row with no running
+  labelled container, at api start and every 10 minutes) also lands in C0, with a minimal
+  read-only `coder.list` for it, so a smoke cut
+  short by an api restart or an update cannot leave 6.25 GB charged forever;
+  a 6 GB sandbox running `npm ci` beside Flash-Next must never be invisible to admission.
+- `coder-smoke`, a scripted ACP driver in the image: it runs `opencode acp` against a
+  fixture repo baked into the image, plays a fixed two-turn script, and writes every ACP
+  frame plus its own checks as JSON lines to stdout, which the supervisor's result poll returns. It runs
+  inside the sandbox, so its report is treated as untrusted data: shown, never acted on.
+- `POST /api/debug/coder/smoke` (debug scope `coder.smoke`) starts it as a **job** (202,
+  then `GET` the job until done, the same pattern as the debug API's other long runs, since
+  the smoke takes many minutes and the tunnel drops a response after about 100 s) and
+  reports:
+  - the sandbox runs under gVisor, sits in `jbrain-coder.slice`, and `pids_limit` holds for
+    processes inside it;
+  - `gw` resolves and external names do not;
+  - from inside the sandbox nothing answers on `db`, `api`, `supervisor`, the model
+    servers, `coder_core` addresses, the network's host-side address, the host's LAN
+    address on 80/443/8444/8800/19180/19190/3053/53 over IPv4 and IPv6 (including
+    link-local), or a LAN host; the gateway answers only its allowlist, refuses traversal
+    attempts, and does not serve `/relay`, `/pty` or `/preview` on its sandbox side;
+  - egress works, and `coder-egress`'s log shows only the git host and package registries;
+  - every tool call parsed (count, failures); reasoning arrived as `agent_thought_chunk`;
+    turn 2 hit the jcode slot's prefix cache (llama.cpp's reported cached tokens);
+  - `npm ci` and `vite build` on the fixture under gVisor vs. `runc`, and wall time per turn;
+  - what OpenCode does when a completion is held for 6 minutes (past the 5-minute default
+    timeout some versions use), and when one fails (its retry behaviour), using a fixed
+    delay-and-fail hook on the smoke token only, since real holds arrive in C2;
+  - the box's own public address and hostnames, and a port-forwarded LAN service, are
+    refused through `coder-egress`;
+  - a port-80 request to another Cloudflare-proxied name with the owner's hostname in
+    `Host` is refused, and so is a random subdomain of the preview base host;
+  - whether Cloudflare serves the owner's site to a domain-fronted request (another
+    Cloudflare name in SNI, the owner's host in the `Host` header); if it does, that is
+    written into §6 as a residual, since the SNI peek cannot see the header;
+  - an IP-literal `CONNECT`, a `CONNECT` to a Cloudflare-proxied name carrying the
+    owner's hostname in SNI, and an ECH ClientHello whose inner name is the owner's (sent by
+    an ECH-capable client in the smoke image), are all refused;
+  - the slice's CPU and I/O limits are in force (`systemctl show jbrain-coder.slice`);
+  - a completion whose message carries any `image_url` part is refused by the coder route;
+  - `coder-egress` refuses Squid cache-manager requests (`cache_object://…`);
+  - a second run with a **hostile repo config** (a project `opencode.json` that sets another
+    provider URL, enables sharing and adds an MCP server) shows what OpenCode does with it
+    and that nothing beyond `coder-egress`'s public reach was possible;
+  - whether the pinned OpenCode supports `session/load`.
+  The recorded ACP frames are saved as C2's test fixtures.
+- **Gate (owner decision, not automatic):** if gVisor's build slowdown or Flash-Next's
+  tool-call failure rate is unacceptable, stop and decide with the owner (Kata or plain
+  Docker for the sandbox; for the harness, OpenCode configuration and prompting) before C1. The smoke's numbers are written into this plan.
+
+### C1 — sandbox lifecycle
+
+- The **minimal relay and control path**, since the clone at create needs them: `coder-relay`
+  with a one-shot command endpoint (the clone) and `/pty`, and the gateway's `coder_core`
+  listener with the relay-secret check (a security path at 100%). The relay's ACP bridge,
+  replay buffer and preview proxy come in C2, which adds a `coder.write` debug turn route
+  (a job that drives one prompt and returns the translated events) and a debug preview
+  probe, and whose sign-off checks that a default `vite`
+  dev server (loopback only) is reachable through the gateway and relay preview path. The relay runs as the same user as
+  model-written code, so anything can answer on port 7000: the `/pty` bridge is **not** a
+  port of jcode's (`jcode_terminal.py` opens its upstream with `max_size=None`). The api
+  side sets `max_size` 1 MiB and a bounded `max_queue`, caps open pty sockets per session
+  at 4, and the gateway enforces the same frame cap and a per-session byte rate on every
+  `coder_core` upgrade, so the limit holds even if the api's regresses. Tests cover an
+  oversized frame and a flood, and the bridge is not excluded from coverage.
+
+- Supervisor commands `coder.create`, `coder.stop`, `coder.delete`, `coder.list`,
+  `coder.status` (state, disk used from the image's own `statfs`, no tree walk),
+  `coder.set_budget`, `coder.set_limits` and `coder.delete_disk` (`coder.egress_acl`
+  landed in C0), with security-path tests at 100%: malformed sid, secret, model or
+  budget; a sid whose container label does not match; any extra field refused; nothing
+  unlabelled is ever touched; a container is never started on a path that is not its
+  image's mountpoint.
+- Migration: `coder_sandboxes` (`sid` unique, `session_id` FK to the chat session, `state`,
+  `repo_url`, `branch`, `model`, `model_token_hash`, `relay_generation`, `acp_session_id`,
+  `turn_start_seq`, `turn_open_until`, `created_at`, `last_owner_activity_at`, `started_at`,
+  `stopped_reason`),
+  owner-scoped under RLS with its isolation test (the lookups that run before any owner is
+  known, the model-token check, the sweep and the reattach, go through `SECURITY DEFINER`
+  functions as `0068_pairing_codes.py` does); and the `CHECK (agent IN (…))` constraints
+  on `app.agent_sessions` and `app.tasks` widened to admit `coder` (last widened by
+  `0226_minecraft_dave.py`) and the run-log `kind` CHECK widened for the Coder run kind
+  (`agent/runlog.py`; C2's reapers skip it), each with a downgrade. (The ledger's
+  reservation-kind column already landed in C0.)
+- The `coder` persona: registered as **not runnable by `AgentLoop`** (the turn route sends
+  it to the Coder runner), **KB-blind** (no domain scopes; create refuses any), excluded
+  from sub-agent spawning and from history replay into jerv.
+- api: `jbrain/coder/` with the supervisor client, routes to create / list / stop / delete,
+  the live cap, the one-model rule, the memory-budget setting, the clone at create (the
+  relay's one-shot `git clone` over https through the gateway's proxy), and the bookkeeping
+  sweep (§3).
+- `reset-inner.sh` removes every coder sandbox, gateway, network and disk (§3
+  Bookkeeping), with a test in the existing reset harness.
+- Compose: the api-only `coder_secrets` volume holding the relay-secret key (§3 step 3),
+  mounted by no other service, with a test over the rendered compose file that only `api`
+  mounts it.
+- Debug API: `GET /api/debug/coder/sandboxes` (`coder.read`), and create, stop and delete
+  under a new `coder.write` scope, run as jobs (202, then poll), so C1 can be signed off on
+  the box before the PWA exists in C3; documented in `DEBUG_ACCESS.md`.
+
+### C2 — the bridge
+
+- The rest of `coder-relay` (§3 step 6: the ACP bridge, the replay buffer, the preview
+  proxy) and of the gateway (§3 step 5: holds, queues, caps), each tested in CI against a
+  fake agent process, the gateway's allowlist, traversal refusals and header scrubbing at
+  100%.
+- **The wall stays jerv's:** today the `/chat` handler sends the prompt and the answer to
+  the in-home wall display (`brain_emit("llm_input"/"llm_output")`, `brain_text_enabled`),
+  which shows them and can speak them through `tts-stt`. Those stay in jerv's handler, not
+  the shared driver, so sandbox-steered text never reaches the wall or the speech sidecar;
+  C2 tests that a Coder turn with `brain_llm_stream` on emits no brain events.
+- **Runner refactor first:** extract the turn driver behind an interface from the `/chat`
+  handler, with jerv's behaviour unchanged and its existing tests green, then add the Coder
+  runner on it with its own turn budget.
+- The ACP client: the capabilities and refusals of §3 step 7 (security-path tests at 100%);
+  every frame schema-validated and refused above 8 MiB; diff and terminal content **cut down
+  in translation** (a diff to its changed hunks, at most 256 KiB; terminal output to its
+  last 64 KiB), never rejected for size. Hunks are computed off the event loop with a time
+  budget, and only when each side is under 1 MiB; a larger edit shows "N lines changed, too
+  large to show", so a crafted diff cannot stall the api; **per-turn caps** of 20,000 frames, 48 MiB raw and
+  8 MiB translated, after which the turn is cancelled and marked truncated; unknown update
+  kinds logged and skipped, never forwarded raw.
+- **Survives an api restart:** each turn records the relay sequence it started at
+  (`turn_start_seq`), taken **after** any load or resume response, so a history replay is
+  never part of a turn. On api start the runner reconnects to every session whose run was
+  live, replays the relay from `turn_start_seq` into a **fresh accumulator** (the relay holds
+  more than twice the per-turn raw cap, so the whole turn is there), and continues under a
+  new run id that the PWA's existing `live-run` lookup finds; the old run is closed as
+  "resumed". If the sandbox died meanwhile, the turn is closed as "interrupted" with what
+  was replayed. Two existing behaviours would defeat this and change for Coder turns:
+  - the api's shutdown cancels every entry in `live_turns`; a Coder turn gets its own
+    shutdown path that stops only the local task (no ACP `session/cancel`, no run close, no
+    change to `turn_open_until`), with a test that a lifespan shutdown leaves the ACP turn
+    running;
+  - the boot-time and periodic stranded-run reapers would mark the run failed (the periodic
+    one after about an hour, while a held turn can last hours); Coder runs carry their own
+    run kind that both reapers skip, and the Coder sweep closes any Coder run whose
+    sandbox is gone.
+- The ACP → chat-event translator (§7), tested on C0's recorded frames.
+- `/api/coder/llm/v1/*` per §3 step 8, with the grok planner/executor aliases dropped for
+  this route. The proxy core it shares with jcode (residency, the swap lock, the slot fit,
+  the Flash-Next remap, role effort) **moves out of `api/jcode_llm.py` into a neutral
+  module** (`jbrain/llm/code_proxy.py`) that both import, so C4 can delete jcode's thin
+  layer without breaking Coder.
+- `/api/coder/mcp` (streamable HTTP):
+  - `web_search` on the box's SearXNG with per-session (100/day) and Coder-wide (300/day)
+    caps;
+  - `web_fetch` on **its own fetcher instance**: the direct tier only, sent **through
+    `coder-egress`** (so the sandbox has one egress path and one log), ports 80/443 only.
+    Today's fetcher pins its own transport (`netguard.PinnedTransport`, which by design
+    takes no proxy, and httpx ignores proxy variables when a transport is passed), so the
+    Coder instance gets a transport that can only dial `coder-egress:3128`, set in its
+    constructor and used on every path including redirect hops; C2 tests that it refuses the
+    owner's hostnames and the box's public address, and fails on every path while
+    `coder-egress` is down;
+    it takes **HTML and plain text only**: the media type is parsed exactly (`text/html` or
+    `text/plain`, nothing else), and the fetcher gets a constructor flag that disables its
+    PDF branch on every path, because today it hands a body to PyMuPDF, inside the api
+    process, whenever "pdf" appears anywhere in `Content-Type`; C2 tests `text/html; x=pdf`
+    and `text/plain-pdf` bodies that start with `%PDF-`,
+    **no reader, byparr or Tavily** (no paid calls, no URLs sent to a third party, no load
+    on jerv's renderers), and no writes to the learned per-host routing jerv uses; capped
+    like search;
+  - **no `ocr` in v1**: it would feed sandbox-written image bytes to the shared `rapidocr`
+    sidecar, an OpenCV decoder on `internal` beside `db` (jcode's bridge offers it today; a
+    hardened, separately-networked OCR instance is an open question, §9).
+- Resume: the runner prefers ACP `session/resume`, which OpenCode advertises and which
+  restores a session **without** replaying it. Only when resume is not advertised does it
+  use `session/load`, and then it consumes the replayed history (`user_message_chunk` and
+  the replayed agent updates) outside any turn, never re-emitting it, under the same frame
+  and byte caps as a turn plus a 60-second limit; past any of them it abandons the load and
+  takes the fresh-session path below. Either
+  way it passes the session's original `cwd`, `/home/coder/work`, which OpenCode requires.
+  If neither works, the turn opens a fresh ACP session whose first prompt carries the last
+  turns of the stored transcript, and the PWA shows "Resumed with a summary".
+- Permission requests are answered `allow`; any that arrive are logged so a config gap shows.
+
+### C3 — the PWA
+
+- Mocks first, under `../mocks/coder-session/`, per `../reference/DESIGN.md`.
+- A **Coder** entry in the new-chat flow: repo URL, branch, model (from the proxy's list;
+  the model a live session already holds is preselected and the others disabled, with the
+  reason). Coder sessions sit in the Chats list with a code glyph and the sandbox state
+  (running, stopped, starting, lost).
+- The session screen is `FullBrainSurface` on the translated stream, plus: the **diff
+  view** (a `tool_view` with a diff payload, rendered with the existing code-block renderer
+  and added/removed line marks), the **plan card** (the new `plan` event, §7), and
+  **Terminal** and **Preview** tabs. Terminal is the existing xterm wired through the
+  gateway to `/pty`. Preview moves the jcode host-preview scheme (an unguessable slug under
+  the box's own tunnel, rotate-on-revoke) into the api and dials the gateway's
+  `/preview/<port>`. The Coder preview gets its **own host label**
+  (`<slug>-coder.<JCODE_PREVIEW_BASE_HOST>`, still under the egress suffix refusal) and its
+  own path prefix, because the preview site maps every `<slug>-preview` host to
+  `/__jcode_preview` (`proxy-preview-conf.sh`) and a host is the only thing Caddy can route
+  on; both are served until C4, which removes jcode's. They are added together to the
+  api, `SameSiteGuard`'s preview exemption (`same_site.py`), the Caddyfile's internal 404
+  and the preview site config (`deploy/proxy-preview-conf.sh`, still keyed on the `.env`
+  key `JCODE_PREVIEW_BASE_HOST`, which **keeps its name** after C4 because GrowBot's
+  away-from-home site reads it too);
+  `jcode_preview.py`'s tests are carried over, but not its WebSocket bridge as written
+  (`max_size=None`, `# pragma: no cover`): the preview's live-reload sockets get
+  `max_size` 4 MiB, a bounded `max_queue`, at most 8 open per session, and the gateway's
+  frame cap and byte rate from C1, with oversized-frame and flood tests in coverage. The preview runs sandbox-written JavaScript in
+  the owner's browser, and the sandbox can read its own preview host, so it is hardened
+  beyond jcode's:
+  - it is **off until the owner turns it on** for a session, and off again at stop;
+  - it is **frame-only**: the api answers 404 to any preview request whose
+    `Sec-Fetch-Dest` is `document` (or that is a navigation without `Sec-Fetch-Dest`),
+    allowing only `iframe` and subresource loads, because a partitioned cookie is still
+    sent when the owner opens a preview link directly from the main-domain PWA (same site,
+    same partition); C3 tests this from both the main-domain PWA and the owner-tunnel
+    origin;
+  - it is **tied to the owner**, not just to the slug: turning it on mints a one-time token
+    the PWA exchanges for an HttpOnly `__Host-` cookie on the preview origin, which the api
+    checks on every request and strips before forwarding; a request without it gets 404,
+    so the page is not public on the owner's domain. There are **no preview share links in
+    v1** (a recipient would open the page full-screen, outside the frame and its banner);
+  - the cookie is `Secure; HttpOnly; SameSite=None; Partitioned`, because the PWA (for
+    example on the owner tunnel's own origin) frames the preview cross-site, where an
+    unpartitioned third-party cookie is blocked; C3 tests it from the owner-tunnel origin.
+    There is **no top-level fallback**: where a browser refuses the cookie, the Preview tab
+    says so and offers nothing else, since a full-screen sandbox page on the owner's domain
+    would lose the frame's restrictions and the banner;
+  - every preview response also carries `Content-Security-Policy: sandbox allow-scripts
+    allow-same-origin allow-forms`, so the restrictions hold even if the page is ever opened
+    on its own, and `Set-Cookie` from the sandbox is dropped (as `jcode_preview.py` does);
+  - a request carrying `Service-Worker: script` gets 404, so preview script cannot install a
+    service worker that would answer later requests without the api's CSP; turning the
+    preview on or off sends `Clear-Site-Data: "storage"`;
+  - the api's preview proxy streams responses without decoding them, capped at 32 MiB
+    (jcode's reads the whole decoded body into memory), and asks upstream for
+    `Accept-Encoding: identity`, so a compressing dev server still renders (tested with a
+    gzip-by-default upstream);
+  - `Origin` and `Host` are rewritten towards the sandbox (`localhost:<port>`), on top of
+    the headers the gateway strips;
+  - only an **allowlist of response headers** passes back (`Content-Type`,
+    `Content-Length`, `Vary`, and a `Location` validated to stay on the preview host), and
+    the api sets `Cache-Control: private, no-store` and `CDN-Cache-Control: no-store` on
+    every preview response, its own 404s and the cookie exchange included, because the
+    previews are served through Cloudflare, whose edge would otherwise cache a static-looking
+    file (`.js`, `.svg`) by URL alone and serve it to anyone without the cookie; C3 tests the
+    headers, and the on-box sign-off checks that a cookieless second request for a fetched
+    `.js` gets 404; because the preview host shares the owner's
+    registrable domain, where a sandbox's `Clear-Site-Data: "cookies"` would log the owner
+    out and `Report-To`/`NEL` would send reports off the box; tests prove those four and
+    `Alt-Svc` are dropped;
+  - the api replaces any upstream CSP with its own (`default-src 'self'`, `script-src` and
+    `style-src` `'self' 'unsafe-inline'` because dev servers such as Vite inject inline
+    scripts and styles, `connect-src 'self'` plus the preview's own `wss:`, `img-src 'self'
+    data:`, `form-action 'self'`, `frame-ancestors` the PWA only; the leak protection is in
+    `connect-src`, `img-src` and `form-action`, which inline script does not loosen) and sets `Referrer-Policy: no-referrer`;
+  - the PWA's iframe sandbox drops `allow-modals`, `allow-popups`,
+    `allow-popups-to-escape-sandbox` and `allow-downloads`;
+  - a persistent banner over it reads "Untrusted page from the sandbox", and preview-host
+    links in the chat are labelled "sandbox".
+- Stop and Delete in the session's menu; the context meter fed from the proxy's usage.
+- A link the agent writes is shown with its host beside it, so a convincing https link
+  cannot pass as a box link.
+- The new-session sheet states the residual (§6) in one line: don't paste secrets here.
+- Chat share links work for the transcript, and `TranscriptAccumulator` and the share
+  renderer handle the new events. Neither jcode's guest terminal share nor its preview share
+  is carried over in v1.
+
+### C4 — retire jcode
+
+- Remove the `jcode` service, `jcode/`, `scripts/jcode-setup.sh`, the `jcode_work` volume,
+  the `jcode_fenced` network, `api/jcode*.py`, `jbrain/jcode/`, the grok-specific proxy
+  branches, the jcode screens and share app, and the jcode launcher tile (replaced by Coder).
+  **The External LLM feature survives**: today its token management (`ExternalSessionScreen`)
+  lives only on the jcode screen and its model comes from `settings.jcode_model`, so C4
+  moves both the screen and that model selector into Settings, keeps
+  `/api/jcode/external` working (renaming it only with a redirect), and the sign-off checks
+  the owner can still list, disable and delete those tokens from the PWA.
+  The preview-host setup (the `JCODE_PREVIEW_BASE_HOST` key and the preview site config)
+  **stays**, since the Coder preview and GrowBot's away-from-home site both use it; only
+  jcode's own path prefix is removed from it. `deploy/jcode-preview-setup.sh` is shell-only
+  and refuses unless jcode is enabled, so C4 replaces it with a PWA Setting for the base
+  host, written into `.env` by the next update as the owner-hostname suffixes are
+  (CLAUDE.md #10). `api/jshare.py` imports `jcode_share` and moves with the share app.
+- Docs: the jcode rows and references removed from `SERVICES.md`, `ARCHITECTURE.md`,
+  `DESIGN.md` and `DEBUG_ACCESS.md` (each earlier wave already documented what it shipped,
+  below); `JCODE_SESSION_ISOLATION_PLAN.md` and
+  `JCODE_GROK_INTERNET_PLAN.md` flipped to Superseded by this plan and archived; this plan
+  archived as Shipped with its residuals carried into `../ROADMAP.md`.
+- CI and setup: the `jcode` job and its `jcode/**` path filter in `.github/workflows/ci.yml`
+  (else deleting `jcode/` triggers a job whose `working-directory` no longer exists),
+  `scripts/dev-setup.sh`'s jcode lines, and the package count in CLAUDE.md #11 and
+  `DEVELOPMENT.md` "Verifying a change".
+- An idempotent step in `deploy/coder-runtime.sh` (run after the update's reset, §4) removes the `jcode_work` volume and the
+  `jcode_fenced` network (compose leaves orphaned volumes and networks, and the owner has
+  no terminal to remove them).
+- On-box sign-off: after an Ops → Update no jcode container, volume or network remains.
+
+## 6. Threat model
+
+The agent runs model-written code with internet access, so **everything inside the sandbox
+is hostile**, including OpenCode, the relay, a cloned repo's config and anything they print.
+
+| Asset | Protection |
+|---|---|
+| The host kernel | gVisor's Sentry intercepts every syscall; no capabilities, devices or host mounts beyond its own disk image; `no-new-privileges`. |
+| The host's own listeners | The INPUT drop on `jbc+` for IPv4 and IPv6, ordered before Docker and re-asserted per create; IPv6 off on session networks; proven by C0's smoke. |
+| Other sessions | Own container, own network, own disk; the gateways' control side needs each session's relay secret. |
+| The api and box services | Not reachable: the sandbox's only peer is its gateway, whose exact allowlist builds upstream URLs from constants. The coder routes accept only a coder token from a `coder_core` peer, and Caddy 404s them from outside. `coder_core` is internal, so a gateway bug still has no route off the box. |
+| Model capacity | Completions only during a live run, one queue per session, per-turn budgets, one model across live sessions, the jcode slot role only. |
+| Box memory, disk I/O, CPU | Coder memory reserved in the model ledger before a sandbox starts, under the slice's ceiling; the gateway's own memory, pid and request caps; fully allocated, capped disk images that refuse to start unmounted; the slice's I/O bandwidth caps and low CPU and I/O weights; CPU and pid caps; `CODER_MAX_LIVE`; maximum lifetime; log caps; per-turn frame and byte caps. |
+| Egress and search capacity | A dedicated `coder-egress` that refuses IP literals and the owner's own hostnames by name and by SNI, the only way out for anything the sandbox asks for (the MCP `web_fetch` included), with per-client connection caps and the box's own public address refused; the MCP tools' daily caps; no Tavily, reader or byparr. |
+| The wall display and `tts-stt` | Not reached: brain events stay in jerv's turn handler, and C2 tests a Coder turn emits none. |
+| The owner's PWA | Sandbox text reaches it only through the translator, as data: markdown through the untrusted-model-text renderer, titles and paths as plain text, diffs size-capped, no HTML, links through `safeHref` with their host shown. The preview runs on its own unguessable host, never the PWA's origin. |
+| Secrets | The sandbox holds none. The model token lives in the gateway and only as a hash in the db. The relay secret lives in the gateway and is re-derived by the api from a key in the api-only `coder_secrets` volume; the db holds only its generation. Both are per session and revoked on stop and delete. |
+| The owner's browser, via Preview | Off by default; reachable only with the owner's partitioned cookie on the preview origin; the api's own CSP (no off-origin fetches, images or form posts) with service workers refused and site storage cleared on toggle; no referrer, no modals, popups or downloads; rewritten `Origin`/`Host`; streamed, capped responses; a persistent untrusted banner. |
+| The api process and sidecars | The runner advertises no file-system or terminal capability and refuses every agent-to-client method but two; frames are validated and capped; the MCP `web_fetch` takes no PDFs or other binary types, and there is no OCR tool, so no sandbox-written document or image is parsed by the api or a shared sidecar. |
+| Model servers | The coder route passes text content only, so llama-server never fetches a URL the sandbox named or decodes an image it wrote; and only the OpenAI chat fields reach it. |
+
+**Residuals, accepted and stated to the owner in the new-session sheet:** gVisor is not a VM,
+so a Sentry escape is a host compromise. The sandbox can reach any public site, so it can
+send out anything it holds: the cloned repo, the owner's prompts in that session, the
+summary a resume carries, and the results of its web calls. Its `web_search` queries
+go to the engines SearXNG asks, as jerv's do. With Preview on, sandbox-written JavaScript runs
+in the owner's browser on the home network. The CSP stops its fetches, images and form
+posts, but not a navigation it triggers (CSP does not cover `location` changes), so it can
+still send data out in a URL it navigates to, or make a GET navigation to a device on the
+home network. Because the preview shares the app's registrable domain and keeps
+`allow-same-origin` (Vite's modules and HMR need it), its script can also write cookies on
+the parent domain, so a hostile preview can log the owner out by flooding the cookie jar
+or break the domain in that browser with oversized cookies until site data is cleared;
+it cannot read or forge the session (`session_cookie.py`). A browser bug, or an owner who
+types a secret into a page there, is outside what the box can fence.
+
+## 7. ACP → chat events
+
+| ACP | Chat event | Renders as |
+|---|---|---|
+| `agent_message_chunk` (text) | `text_delta` | the answer, paced |
+| `agent_thought_chunk` | `reasoning_delta` | the reasoning fold |
+| `tool_call` (`kind`: read, edit, delete, move, search, execute, think, fetch, switch_mode, other) | `tool_call` (name `coder.<kind>`, arguments = title + locations) | a tool row; runs of one kind fold into one Worked row (`stepGroups.ts`) |
+| `tool_call_update` changing title, kind or input | **new** `tool_call_patch` (by call id) | the row's label updates in place |
+| `tool_call_update` with status completed/failed | `tool_result` (`ok` from status, summary from text content) | the row's result |
+| …with diff content | `tool_view` with a **new** `diff` payload (path, old, new; capped) | the diff view |
+| …with terminal content | `tool_result` summary = the output's tail | the row's result |
+| `plan` | **new** `plan` event (entries with status) | the plan card |
+| `user_message_chunk` (only during `session/load`), `available_commands_update`, `current_mode_update` | none (consumed, logged) | — |
+| `session/prompt` result `stopReason` | `done` | end of turn; `refusal`/`max_tokens` shown as the turn's note |
+| proxy usage (not ACP) | `usage` | context meter and sheet |
+
+The three new events land in both unions (`backend/src/jbrain/agent/contracts.py`,
+`frontend/src/agent/types.ts`), in `TranscriptAccumulator` and in the share renderer, in C2
+and C3. `toolSummary.ts` gains labels for the `coder.*` kinds ("Read 4 files", "Ran 3
+commands", "Edited 2 files") so grouped rows read like jerv's.
+
+## 8. Flash-Next fit — what C0 must show
+
+No published tool-calling numbers exist for Flash-Next under any harness; OpenCode has one
+published fully local run on it. C0 measures, on the pinned versions:
+
+- **Tool calls**: OpenCode sends native OpenAI tool calls; llama.cpp's Qwen chat template
+  (`deploy/chat-templates/`) parses them. Target: no malformed calls across the scripted
+  session.
+- **Reasoning**: `reasoning_content` streamed and surfaced as `agent_thought_chunk`.
+- **Prefix cache**: OpenCode's system prompt and tool list stay byte-stable across turns, so
+  the jcode slot's cache hits from turn 2. Measured, not assumed.
+- **Concurrency**: live Coder sessions share one model and the jcode slot role, and the
+  proxy serializes completions, so two busy sessions alternate and evict each other's
+  prefix (but never swap models). Acceptable for one owner; `CODER_MAX_LIVE` bounds it.
+
+## 9. Open questions
+
+- Private repos and GitHub push from a session, designed so no credential enters the
+  sandbox — deferred past v1.
+- A jerv `delegate_to_coder` tool that starts a Coder session as a sub-agent — after C4.
+- OCR for Coder sessions, on a hardened OCR instance on its own network, PNG/JPEG only — after C4.
+- Kata instead of gVisor, if C0's build timings disappoint.
