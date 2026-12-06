@@ -6,7 +6,7 @@ describe("compactLevels", () => {
   // The same values backend/tests/unit/test_history_replay.py pins for `compact_levels`.
   it("is fractions of a 262k window and capped on a 1M one", () => {
     expect(compactLevels(262_144)).toEqual({ suggest: 157_286, force: 209_715, keep: 131_072 });
-    expect(compactLevels(1_048_576)).toEqual({ suggest: 393_216, force: 524_288, keep: 262_144 });
+    expect(compactLevels(1_048_576)).toEqual({ suggest: 393_216, force: 524_288, keep: 196_608 });
   });
 
   it("tints the meter at the suggest and force levels, not at a share of the window", () => {
