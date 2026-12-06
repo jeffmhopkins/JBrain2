@@ -3,6 +3,7 @@
 import docker
 
 from supervisor.app import create_app
+from supervisor.coder import CoderProbes
 from supervisor.config import Settings
 from supervisor.disk_cleanup import DiskCleanup
 from supervisor.disk_usage import DiskUsage
@@ -20,4 +21,6 @@ cleanup = DiskCleanup(
     settings.project_dir,
     on_applied=disk.invalidate,
 )
-app = create_app(settings, gateway, disk=disk, cleanup=cleanup)
+app = create_app(
+    settings, gateway, disk=disk, cleanup=cleanup, coder=CoderProbes(gateway)
+)

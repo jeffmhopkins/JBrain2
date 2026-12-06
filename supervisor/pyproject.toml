@@ -26,6 +26,9 @@ dev = [
     "PyChromecast==14.0.10",
     "pyright>=1.1",
     "pytest>=8",
+    # Coverage of the Coder request-handling code, held at 100% in CI
+    # (CODER_SESSIONS_PLAN §5).
+    "pytest-cov>=5.0",
     "pytest-asyncio>=0.24",
     "ruff>=0.6",
 ]
@@ -58,6 +61,7 @@ include = [
     "../deploy/endpoint",
     "../deploy/minecraft",
     "../deploy/cast",
+    "../deploy/coder",
 ]
 typeCheckingMode = "standard"
 pythonVersion = "3.11"
