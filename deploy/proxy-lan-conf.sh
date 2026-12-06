@@ -18,9 +18,15 @@ mkdir -p "$dir"
 rm -f "$dir"/*.caddy
 [ -n "${JBRAIN_LAN_ADDR:-}" ] || exit 0
 
+# P-384 is added to Caddy's default groups for the room panels: their TLS stack has no ML-KEM,
+# so they offer P-384 first (firmware tls_trust.c) and Caddy takes it, rather than a 256-bit
+# curve (NSA PQC advisory, December 2026). Browsers still send an ML-KEM share and get the
+# hybrid group; a group only adds an option, so no client that connected before is refused.
 cat > "$dir/lan.caddy" <<EOF
 ${JBRAIN_LAN_ADDR} {
-	tls internal
+	tls internal {
+		curves x25519mlkem768 x25519 secp256r1 secp384r1
+	}
 	import app lan ""
 }
 EOF

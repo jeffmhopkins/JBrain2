@@ -1,7 +1,7 @@
 # `mbedtls` is here for esp_crt_bundle.h: the public-CA bundle lives in that component, and
 # without it the header is off the include path even with the bundle enabled in sdkconfig.
 idf_component_register(
-    SRCS "main.c" "cfg.c" "net.c" "ota.c" "box_http.c" "dbg_link.c" "talk_link.c" "sib_link.c"
+    SRCS "main.c" "cfg.c" "net.c" "ota.c" "tls_trust.c" "box_http.c" "dbg_link.c" "talk_link.c" "sib_link.c"
          "alarm_link.c" "convo_link.c" "post_link.c" "notice_link.c" "set_link.c"
          "ui_task.c"
          "apps.c"

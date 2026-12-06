@@ -19,6 +19,7 @@
 #include "alarm_link.h"
 #include "box_http.h"
 #include "cfg.h"
+#include "tls_trust.h"
 #include "convo_link.h"
 #include "dbg_core.h"
 #include "dbg_link.h"
@@ -397,6 +398,7 @@ void app_main(void)
     /* Before the gate on purpose: the kept session is how the manifest travels now, so the gate
        proves it. Its first request is a fresh session, exactly 0.0.8's, and any later request
        that fails on a kept one is retried on a fresh one — at worst this is 0.0.8's transport. */
+    tls_trust_init(cfg.ca);
     box_http_init(&cfg);
 
     /* A failed join is a retry, not an exit: returning here would end the update loop, and a
