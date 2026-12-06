@@ -976,7 +976,8 @@ async def test_a_failed_listing_does_not_say_a_step_may_have_run(
 
 def test_one_describe_covers_operations_across_tools() -> None:
     tools = {t["name"]: t for t in TOOLS}
-    text = jstreamtools.describe_ops(tools, ["scene.create", "scene.switch", "nope.make"])
+    text, cut = jstreamtools.describe_ops(tools, ["scene.create", "scene.switch", "nope.make"])
+    assert not cut
     assert "scene / scene.create" in text and "scene / scene.switch" in text
     assert "no tool 'nope'" in text
     # The tool's description rides once, not once per operation.
@@ -986,7 +987,7 @@ def test_one_describe_covers_operations_across_tools() -> None:
 def test_describe_ops_is_bounded() -> None:
     tools = {t["name"]: t for t in TOOLS}
     many = ["scene.list"] * (jstreamtools.MAX_DESCRIBE_OPS + 3)
-    text = jstreamtools.describe_ops(tools, many)
+    text, _ = jstreamtools.describe_ops(tools, many)
     assert text.count("scene / scene.list") == jstreamtools.MAX_DESCRIBE_OPS
     assert "3 more not described" in text
 
@@ -1088,7 +1089,7 @@ async def test_a_batch_that_loses_jstream_partway_says_what_ran() -> None:
     out = await handler({"action": "call", "calls": calls}, _ctx())
     # Never retried elsewhere: the first call already ran, and a retry would run it twice.
     assert moved == [] and len(studio.calls) == 1
-    assert "[1] scene scene.list: JStream answered" in out and "may have run" in out
+    assert "[1] scene scene.list: JStream answered" in out and "did not run" in out
     assert out.result_brief == "2 of 3 calls · error at 2"
 
 
@@ -1113,3 +1114,142 @@ async def test_a_batch_without_image_storage_counts_its_pictures() -> None:
     snap = {"tool": "video", "arguments": {"op": {"type": "video.snapshot"}}}
     out = await handler({"action": "call", "calls": [snap, snap]}, _ctx())
     assert "2 picture(s) came back and could not be kept" in out
+
+
+def test_a_long_describe_says_it_was_cut() -> None:
+    big = {
+        "name": "big",
+        "description": "x",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "op": {
+                    "oneOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "type": {"const": "big.make"},
+                                "pad": {"enum": ["y" * 50_000]},
+                            },
+                        }
+                    ]
+                }
+            },
+        },
+    }
+    text, cut = jstreamtools.describe_ops({"big": big}, ["big.make"])
+    assert cut and text.endswith("[cut]")
+
+
+async def test_blank_ops_ask_for_an_operation() -> None:
+    handler, _, _ = await _paired(FakeStudio())
+    out = await handler({"action": "describe", "ops": ["", " "]}, _ctx())
+    assert "names no operation" in out
+
+
+async def test_a_batch_keeps_its_pictures_in_one_gallery(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def persist(*args: Any, **kw: Any) -> Row:
+        return Row(uuid.uuid4())
+
+    monkeypatch.setattr(jstreamtools, "persist_chat_image", persist)
+    studio = FakeStudio(image=_png())
+    handler, _, _ = await _paired(studio, maker=object(), blobs=object(), images=object())
+    snap = {"tool": "video", "arguments": {"op": {"type": "video.snapshot"}}}
+    out = await handler({"action": "call", "calls": [snap, snap]}, _ctx())
+    assert out.view is not None and out.view.view == "step_images"
+    assert len(out.view.data["images"]) == 2
+
+
+async def test_a_batch_shares_one_calls_budget() -> None:
+    studio = FakeStudio()
+    handler, link, _ = await _paired(studio)
+    original = studio.handle
+
+    def long_answers(request: httpx.Request) -> httpx.Response:
+        reply = original(request)
+        if b"tools/call" in request.content:
+            body = json.loads(reply.content)
+            body["result"]["content"] = [{"type": "text", "text": "z" * 30_000}]
+            return httpx.Response(200, json=body)
+        return reply
+
+    link._transport = httpx.MockTransport(long_answers)
+    calls = [{"tool": "scene", "arguments": {"op": {"type": "scene.list"}}}] * 4
+    out = await handler({"action": "call", "calls": calls}, _ctx())
+    assert out.truncated and len(out) < jstreamtools.MAX_RESULT_CHARS + 2_000
+
+
+def _fail_call(studio: FakeStudio, at: int, reply: Any) -> Any:
+    seen = {"n": 0}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if b"tools/call" in request.content:
+            seen["n"] += 1
+            if seen["n"] == at:
+                if isinstance(reply, type) and issubclass(reply, Exception):
+                    raise reply("boom")
+                return reply(request)
+        return studio.handle(request)
+
+    return httpx.MockTransport(handle)
+
+
+async def test_a_refusal_partway_drops_the_catalog_and_says_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    studio = FakeStudio()
+    handler, link, _ = await _paired(studio)
+    dropped: list[int] = []
+    monkeypatch.setattr(jstreamtools._Catalog, "drop", lambda self: dropped.append(1))
+
+    def rpc_error(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        error = {"code": -32602, "message": "bad op"}
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "error": error})
+
+    link._transport = _fail_call(studio, 2, rpc_error)
+    calls = [{"tool": "scene", "arguments": {"op": {"type": "scene.list"}}}] * 3
+    out = await handler({"action": "call", "calls": calls}, _ctx())
+    assert "JStream refused the request" in out and "may have run" not in out
+    assert dropped == [1] and len(studio.calls) == 1
+
+
+async def test_a_revoked_pairing_partway_is_dropped() -> None:
+    studio = FakeStudio()
+    handler, link, store = await _paired(studio)
+    link._transport = _fail_call(studio, 2, lambda request: httpx.Response(401))
+    calls = [{"tool": "scene", "arguments": {"op": {"type": "scene.list"}}}] * 3
+    out = await handler({"action": "call", "calls": calls}, _ctx())
+    assert "no longer accepts" in out
+    assert store.rows.get(JSTREAM_PAIRING_KEY) is None
+
+
+async def test_a_dropped_first_answer_says_the_rest_did_not_run() -> None:
+    studio = FakeStudio()
+    handler, link, _ = await _paired(studio)
+    link._transport = _fail_call(studio, 1, httpx.ReadTimeout)
+    calls = [{"tool": "scene", "arguments": {"op": {"type": "scene.list"}}}] * 3
+    out = await handler({"action": "call", "calls": calls}, _ctx())
+    assert "may have run" in out and "the 2 after it did not run" in out
+
+
+async def test_a_batch_that_never_started_runs_once_at_jstreams_new_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    studio = FakeStudio()
+    handler, link, store = await _paired(studio)
+    store.rows[JSTREAM_PAIRING_KEY]["host"] = "192.168.1.99"
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "192.168.1.99":
+            raise httpx.ConnectError("gone")
+        return studio.handle(request)
+
+    link._transport = httpx.MockTransport(flaky)
+    calls = [
+        {"tool": "scene", "arguments": {"op": {"type": "scene.create", "name": "A"}}},
+        {"tool": "scene", "arguments": {"op": {"type": "scene.list"}}},
+    ]
+    out = await handler({"action": "call", "calls": calls}, _ctx())
+    assert out.result_brief == "2 calls · ok"
+    assert studio.calls == [(c["tool"], c["arguments"]) for c in calls]
