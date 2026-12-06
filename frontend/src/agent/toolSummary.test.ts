@@ -328,3 +328,44 @@ describe("the entities a step touched, each once", () => {
     expect(step.entities).toEqual([first]);
   });
 });
+
+describe("jstream inline", () => {
+  const inline = (args: Record<string, unknown>) =>
+    toolStep(tool({ name: "jstream", args })).inline;
+
+  it("names a call by the JStream operation it ran, not its tool and action", () => {
+    expect(
+      inline({ action: "call", tool: "scene", arguments: { op: { type: "scene.create" } } }),
+    ).toBe("scene.create");
+    expect(
+      inline({ action: "call", tool: "scene", arguments: { edits: [{ type: "item.add" }, {}] } }),
+    ).toBe("item.add +1");
+    expect(inline({ action: "call", tool: "events", arguments: {} })).toBe("events");
+  });
+
+  it("marks schema look-ups and the catalog", () => {
+    expect(inline({ action: "describe", tool: "source", op: "source.create" })).toBe(
+      "schema · source.create",
+    );
+    expect(inline({ action: "describe", ops: ["scene.create", "item.add"] })).toBe(
+      "schema · scene.create, item.add",
+    );
+    expect(inline({ action: "describe" })).toBe("schema");
+    expect(inline({ action: "tools" })).toBe("list tools");
+    expect(inline({})).toBe("list tools");
+    expect(inline({ action: "status" })).toBe("status");
+  });
+
+  it("counts a batch and lists what it ran", () => {
+    const calls = [
+      { tool: "scene", arguments: { op: { type: "scene.create" } } },
+      { tool: "source", arguments: { op: { type: "source.create" } } },
+      { tool: "item", arguments: { op: { type: "item.add" } } },
+      { tool: "events" },
+    ];
+    expect(inline({ action: "call", calls })).toBe(
+      "4 calls · scene.create, source.create, item.add +1",
+    );
+    expect(inline({ action: "call", calls: [null] })).toBe("1 calls");
+  });
+});

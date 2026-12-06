@@ -535,8 +535,43 @@ function inlinePiece(v: unknown): string | undefined {
   return named.length > INLINE_BATCH ? `${shown} +${named.length - INLINE_BATCH}` : shown;
 }
 
+// The JStream operation a call names: `op.type`, or the first of JStream's own `edits` batch.
+function jstreamOp(args: unknown): string | undefined {
+  if (args === null || typeof args !== "object") return undefined;
+  const a = args as Record<string, unknown>;
+  const op = a.op as Record<string, unknown> | undefined;
+  if (op && typeof op.type === "string") return op.type;
+  const edits = Array.isArray(a.edits) ? a.edits : [];
+  const first = edits[0] as Record<string, unknown> | undefined;
+  return first && typeof first.type === "string" ? `${first.type} +${edits.length - 1}` : undefined;
+}
+
+// `jstream` is one umbrella over JStream's ~50 tools, so "scene · call" (its tool and
+// action) said nothing about what a call did. The operation does: "scene.create",
+// "schema · source.create", "3 calls · item.add, item.transform +1".
+function jstreamInline(args: Record<string, unknown>): string | undefined {
+  const action = typeof args.action === "string" ? args.action : "tools";
+  if (action === "tools") return "list tools";
+  if (action === "describe") {
+    const ops = Array.isArray(args.ops) ? args.ops : [];
+    const named = inlinePiece(ops.length > 0 ? ops : (args.op ?? args.tool));
+    return named ? `schema · ${named}` : "schema";
+  }
+  if (action === "call" && Array.isArray(args.calls)) {
+    const ops = args.calls.map((c) => {
+      const call = (c ?? {}) as Record<string, unknown>;
+      return jstreamOp(call.arguments) ?? scalarPiece(call.tool);
+    });
+    const listed = inlinePiece(ops.filter(Boolean));
+    return listed ? `${args.calls.length} calls · ${listed}` : `${args.calls.length} calls`;
+  }
+  if (action === "call") return jstreamOp(args.arguments) ?? scalarPiece(args.tool);
+  return action;
+}
+
 function inlineArg(name: string, args: Record<string, unknown> | undefined): string | undefined {
   if (!args || NO_INLINE.has(name)) return undefined;
+  if (name === "jstream") return jstreamInline(args);
   const keys = INLINE_ARGS[name];
   const pieces: string[] = [];
   for (const key of keys ?? []) {

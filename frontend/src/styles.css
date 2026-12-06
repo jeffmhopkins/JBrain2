@@ -11776,7 +11776,7 @@ button.small {
   flex: none;
   color: var(--steel);
 }
-.fb-shell .fb-step.err .fb-step-row .tw-ic {
+.fb-shell .fb-step.err > .fb-step-row .tw-ic {
   color: var(--rose);
 }
 /* the fallback dot for a tool with no dedicated glyph — a small centered mark,
@@ -12541,6 +12541,44 @@ button.small {
 .fb-shell .fb-step-cnt.fbl-bad {
   color: var(--rose);
 }
+/* A run of one tool folded into one row (stepGroups.ts; mock
+   docs/mocks/tool-groups/a-grouped-run.html). The group's label carries the weight; its
+   calls hang off a rule, indented under the glyph, each led by what it did. */
+.fb-shell .fb-step-group > .fb-step-row .fb-step-lab {
+  font-weight: 600;
+}
+.fb-shell .fb-step-kids {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0 0 calc(4px * var(--font-scale)) calc(15px * var(--font-scale));
+  padding-left: calc(9px * var(--font-scale));
+  border-left: 1px solid var(--border);
+}
+.fb-shell .fb-step.kid > .fb-step-row {
+  min-height: calc(32px * var(--font-scale));
+  padding-top: calc(3px * var(--font-scale));
+  padding-bottom: calc(3px * var(--font-scale));
+}
+.fb-shell .fb-step-op {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: calc(11.5px * var(--font-scale));
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-step.kid.quiet > .fb-step-row {
+  opacity: 0.55;
+}
+.fb-shell .fb-step.kid.failed {
+  background: var(--rose-tint);
+}
+.fb-shell .fb-step.kid.failed .fb-step-op {
+  color: var(--text);
+}
 .fb-shell .fb-step-caret {
   width: calc(14px * var(--font-scale));
   height: calc(14px * var(--font-scale));
@@ -12548,7 +12586,7 @@ button.small {
   color: var(--text-2);
   transition: transform 0.16s ease-out;
 }
-.fb-shell .fb-step.open .fb-step-caret {
+.fb-shell .fb-step.open > .fb-step-row .fb-step-caret {
   transform: rotate(90deg);
 }
 .fb-shell .fb-step-detail {
@@ -12556,14 +12594,14 @@ button.small {
   grid-template-rows: 0fr;
   transition: grid-template-rows 0.16s ease-out;
 }
-.fb-shell .fb-step.open .fb-step-detail {
+.fb-shell .fb-step.open > .fb-step-detail {
   grid-template-rows: 1fr;
 }
 .fb-shell .fb-step-di {
   min-height: 0;
   overflow: hidden;
 }
-.fb-shell .fb-step.open .fb-step-di {
+.fb-shell .fb-step.open > .fb-step-detail > .fb-step-di {
   padding-bottom: calc(6px * var(--font-scale));
 }
 
