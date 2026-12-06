@@ -11,15 +11,16 @@
 
 static const char *TAG = "tls";
 
-/* Order is the point. mbedTLS sends its key share for the first group only, and the box's
- * Caddy takes a group it was sent a share for over one it would have to ask for, so P-384 is
- * what the box negotiates once it accepts P-384 (proxy-lan-conf.sh). A server that does not
- * falls back to X25519 with one extra round trip rather than failing: a panel that cannot
- * connect cannot take the OTA that would fix it. */
+/* Order is the point. The box's Caddy (Go) takes the first group the client lists that it
+ * also accepts, so P-384 is what the box negotiates once it accepts P-384 (proxy-lan-conf.sh).
+ * A server without it gets X25519 instead of a failure: a panel that cannot connect cannot
+ * take the OTA that would fix it. P-521 is last only because under TLS 1.2 this list also
+ * bounds the curves a server's certificate may use, and the bundle path must not lose any. */
 static const uint16_t s_groups[] = {
     MBEDTLS_SSL_IANA_TLS_GROUP_SECP384R1,
     MBEDTLS_SSL_IANA_TLS_GROUP_X25519,
     MBEDTLS_SSL_IANA_TLS_GROUP_SECP256R1,
+    MBEDTLS_SSL_IANA_TLS_GROUP_SECP521R1,
     MBEDTLS_SSL_IANA_TLS_GROUP_NONE,
 };
 
