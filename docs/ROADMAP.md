@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-11-18
+> **Status:** Living · **Last verified:** 2026-12-06
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -648,7 +648,7 @@ enrolls by scanning a one-time QR on the box's own screen, then reaches Caddy ov
 tunnelled inside the Cloudflare tunnel; Cloudflare carries only ciphertext. Sideloaded beside the
 public PWA first; debug access moves into the tunnel (E) before public owner access is retired (F).
 S0 ✅: the spike APK (`android/spike/`) passed on the owner's phone, so the box's CA is the
-WebView's only trust anchor for the owner host (StrongBox client key, service workers work).
+WebView's only trust anchor for the owner host (hardware-backed client key, service workers work).
 
 **Shipped:** Kokoro TTS consolidation (build record: `docs/archive/KOKORO_TTS_CONSOLIDATION_PLAN.md`,
 PR #1068) — standardized read-aloud on **Kokoro only** (removed Piper across box/backend/frontend/wall/

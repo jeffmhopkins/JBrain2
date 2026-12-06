@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 import yaml
 from cryptography import x509
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
 from jbrain import cli
@@ -38,6 +39,34 @@ def test_first_run_makes_everything(files: FsOwnerKeyFiles) -> None:
     assert keys.ensure(files, NOW) == ["owner CA", "enrollment CA", "owner site certificate"]
     for name in ("owner-ca.key", "owner-ca.crt", "enroll-ca.key", "enroll-ca.crt"):
         assert files.read(name) is not None
+
+
+def _curve(files: FsOwnerKeyFiles, name: str) -> ec.EllipticCurve:
+    key = _cert(files, name).public_key()
+    assert isinstance(key, ec.EllipticCurvePublicKey)
+    return key.curve
+
+
+def test_every_key_is_p384_signed_with_sha384(files: FsOwnerKeyFiles) -> None:
+    keys.ensure(files, NOW)
+    for name in ("owner-ca.crt", "enroll-ca.crt", "site.crt"):
+        assert isinstance(_curve(files, name), ec.SECP384R1), name
+        assert isinstance(_cert(files, name).signature_hash_algorithm, hashes.SHA384), name
+
+
+def test_a_p256_set_from_the_first_build_is_replaced_whole(
+    files: FsOwnerKeyFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Boxes that ran the first build hold valid, unexpired P-256 CAs. The update after this
+    # change must replace them rather than keep them for their 20 years.
+    with monkeypatch.context() as m:
+        m.setattr(keys, "CURVE", ec.SECP256R1)
+        m.setattr(keys, "_HASH", hashes.SHA256)
+        keys.ensure(files, NOW)
+    assert isinstance(_curve(files, "owner-ca.crt"), ec.SECP256R1)
+    assert keys.ensure(files, NOW) == ["owner CA", "enrollment CA", "owner site certificate"]
+    assert isinstance(_curve(files, "owner-ca.crt"), ec.SECP384R1)
+    _cert(files, "site.crt").verify_directly_issued_by(_cert(files, "owner-ca.crt"))
 
 
 def test_second_run_changes_nothing(files: FsOwnerKeyFiles) -> None:

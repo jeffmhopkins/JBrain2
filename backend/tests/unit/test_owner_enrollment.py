@@ -225,13 +225,13 @@ def files(tmp_path: Path) -> FsOwnerKeyFiles:
 
 
 def _csr(key: Any = None, *, extensions: bool = False) -> tuple[bytes, ec.EllipticCurvePrivateKey]:
-    key = key or ec.generate_private_key(ec.SECP256R1())
+    key = key or ec.generate_private_key(ec.SECP384R1())
     builder = x509.CertificateSigningRequestBuilder().subject_name(
         x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "evil.example")])
     )
     if extensions:
         builder = builder.add_extension(x509.BasicConstraints(ca=True, path_length=None), True)
-    csr = builder.sign(key, hashes.SHA256())
+    csr = builder.sign(key, hashes.SHA384())
     return csr.public_bytes(serialization.Encoding.PEM), key
 
 
@@ -253,19 +253,20 @@ def test_a_phone_request_is_signed_as_a_client_cert_and_nothing_else(
     assert cert.not_valid_after_utc - cert.not_valid_before_utc > dt.timedelta(days=9 * 365)
 
 
-def test_a_request_must_be_p256_and_self_signed() -> None:
+def test_a_request_must_be_p384_and_self_signed() -> None:
     with pytest.raises(ValueError):
         keys.parse_device_csr(b"not a csr")
-    p384, _ = _csr(ec.generate_private_key(ec.SECP384R1()))
-    with pytest.raises(ValueError, match="P-256"):
-        keys.parse_device_csr(p384)
+    # P-256 is what the phone's StrongBox makes; the box no longer accepts it.
+    p256, _ = _csr(ec.generate_private_key(ec.SECP256R1()))
+    with pytest.raises(ValueError, match="P-384"):
+        keys.parse_device_csr(p256)
     rsa_pem, _ = _csr(rsa.generate_private_key(public_exponent=65537, key_size=2048))
-    with pytest.raises(ValueError, match="P-256"):
+    with pytest.raises(ValueError, match="P-384"):
         keys.parse_device_csr(rsa_pem)
     # Another key's signature over this request: whoever sent it does not hold the key.
     good, _ = _csr()
     forged = x509.load_pem_x509_csr(good)
-    other = ec.generate_private_key(ec.SECP256R1())
+    other = ec.generate_private_key(ec.SECP384R1())
     resigned = (
         x509.CertificateSigningRequestBuilder()
         .subject_name(forged.subject)
