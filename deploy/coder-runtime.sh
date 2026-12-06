@@ -1,0 +1,320 @@
+#!/bin/sh
+# The Coder sandbox runtime on the host: gVisor's runsc as a Docker runtime, the host slice
+# every coder container is capped by, the host INPUT rule for coder bridges, and the coder
+# image. docs/plans/CODER_SESSIONS_PLAN.md §4, wave C0.
+#
+# Called by update-inner.sh after the stack is back up, from the freshly pulled tree, on both
+# update paths (the PWA's containerized one and `jbrain update`). Everything coder-related an
+# update does belongs in THIS file, so a change to it takes one update rather than two.
+#
+# It never fails the update. Coder is optional and fails closed: when any step fails this
+# prints "[coder] runtime missing (reason)" and exits 0, the supervisor's `coder.runtime`
+# check then reports the same gap, and Coder sessions refuse to start. Idempotent: a re-run
+# against a host that already has this release changes nothing and reloads nothing.
+#
+# Runs from the install dir (/opt/jbrain2), which the updater mounts at its real host path,
+# so a path under it names the same file inside the updater and on the host.
+set -u
+
+# gVisor's point release 20261130.0 (published 2026-12-02), from the dated release bucket.
+# The SHA-512 is of the x86_64 gvisor.tar.bz2, which carries runsc and the gvisor-bin/
+# sidecars it executes at run time (the Sentry among them) and must sit next to it. bz2
+# rather than zstd: the updater's busybox tar reads bzip2 and has no zstd. x86_64 only: the
+# box is x86_64, and an architecture with no pin must not fetch anything.
+RUNSC_RELEASE=20261130.0
+RUNSC_SHA512=8f8f9763dc3dc7df0962ad1cd694d06542154f9b56bfc5d385d94efb698a55e5bef9835841840f173725c3a8f029c33d786f6902225dbd05edeb5984fa2c2a55
+RUNSC_URL_BASE="https://storage.googleapis.com/gvisor/releases/release"
+RUNSC_ARCHIVE="gvisor-$RUNSC_RELEASE-x86_64.tar.bz2"
+
+CODER_IMAGE="jbrain2-coder:local"
+CODER_SLICE="jbrain-coder.slice"
+# systemd nests a dashed slice name under its prefix's slice, so this is where Docker's
+# `--cgroup-parent jbrain-coder.slice` puts a container.
+CODER_SLICE_PATH="jbrain.slice/jbrain-coder.slice"
+CODER_INPUT_UNIT="jbrain-coder-input.service"
+# The slice's memory cap until the owner sets a Coder budget (the supervisor applies that
+# with `systemctl set-property`, whose drop-in outranks this file): two sessions at 6.25 GB.
+CODER_MEMORY_MAX=16G
+# runsc needs this or newer to honour `--cgroup-parent` with the systemd cgroup driver.
+MIN_SYSTEMD=244
+
+# Overridable so the tests can point every host path at a temporary tree, the same
+# injectable-paths convention as SDR_DRIVER_DIR in update-inner.sh.
+CODER_SRC="${CODER_SRC:-src}"
+CODER_STATE_DIR="${CODER_STATE_DIR:-$PWD/state/coder}"
+CODER_BIN_DIR="${CODER_BIN_DIR:-/usr/local/bin}"
+CODER_DAEMON_JSON="${CODER_DAEMON_JSON:-/etc/docker/daemon.json}"
+CODER_UNIT_DIR="${CODER_UNIT_DIR:-/etc/systemd/system}"
+CODER_PROC_DIR="${CODER_PROC_DIR:-/proc}"
+
+# The slice every Coder container (sandbox and gateway) runs in: the memory budget, no
+# swap, and a low CPU and IO weight so a sandbox build cannot starve the api, Postgres or
+# llama-server. The per-device IO bandwidth caps join it in C2, with the disk images.
+CODER_SLICE_UNIT="# Written by JBrain (deploy/coder-runtime.sh); rewritten by every update.
+[Unit]
+Description=JBrain Coder sandboxes
+Before=slices.target
+
+[Slice]
+MemoryAccounting=yes
+MemoryMax=$CODER_MEMORY_MAX
+MemorySwapMax=0
+CPUWeight=20
+IOWeight=20"
+
+# Drop everything a coder bridge (interface jbc+) sends to the HOST itself. An internal
+# bridge still has a host address, and several services listen on host ports. Both
+# families, with the host's own iptables/ip6tables, which resolve to the same backend (nft
+# or legacy) Docker's own rules use. A oneshot ordered before docker.service so it holds
+# from boot, and `-C` first so restarting it never stacks a duplicate rule. `$$` because
+# systemd expands `$t` itself.
+CODER_INPUT_UNIT_TEXT="# Written by JBrain (deploy/coder-runtime.sh); rewritten by every update.
+[Unit]
+Description=JBrain: drop host INPUT from Coder sandbox bridges (jbc+)
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for t in iptables ip6tables; do \$\$t -C INPUT -i jbc+ -j DROP 2>/dev/null || \$\$t -I INPUT 1 -i jbc+ -j DROP || exit 1; done'
+
+[Install]
+WantedBy=multi-user.target"
+
+# Merge runsc into Docker's daemon config, on the host. runsc's own `install` does the merge
+# (other keys and runtimes survive it); running it against a COPY is what makes a re-run a
+# no-op: the live file is replaced, after a dated backup, only when the result differs.
+# Exits 0 changed, 3 unchanged, 1 failed (the live file untouched).
+_RUNSC_INSTALL='
+set -u
+runsc="$1"; conf="$2"; shift 2
+tmp="$conf.jbrain-new"
+mkdir -p "$(dirname "$conf")" || exit 1
+if [ -f "$conf" ]; then cp "$conf" "$tmp" || exit 1; else printf "{}\n" > "$tmp" || exit 1; fi
+if ! "$runsc" install --config_file="$tmp" "$@" >/dev/null 2>&1; then
+  rm -f "$tmp" "$tmp~"; exit 1
+fi
+rm -f "$tmp~"
+if [ -f "$conf" ] && cmp -s "$conf" "$tmp"; then rm -f "$tmp"; exit 3; fi
+if [ -f "$conf" ]; then cp -p "$conf" "$conf.jbrain-$(date +%Y%m%d%H%M%S)" || exit 1; fi
+mv "$tmp" "$conf"
+'
+
+missing() {
+  echo "[coder] runtime missing ($1)"
+}
+
+# Fetch a URL to a file with whichever client this side has: the updater's busybox has
+# wget and no curl; a host usually has both.
+fetch() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 2 -o "$2" "$1"
+  else
+    wget -q -O "$2" "$1"
+  fi
+}
+
+# Step 1, in the updater (which has network): the pinned archive into the state folder,
+# checked. A miss deletes the download and leaves the host untouched.
+runsc_download() {
+  _archive="$CODER_STATE_DIR/$RUNSC_ARCHIVE"
+  if [ -f "$_archive" ] \
+      && echo "$RUNSC_SHA512  $_archive" | sha512sum -c - >/dev/null 2>&1; then
+    return 0
+  fi
+  # Root-owned and private: what sits here is about to be installed as root.
+  mkdir -p "$CODER_STATE_DIR" && chmod 700 "$CODER_STATE_DIR" || return 1
+  rm -f "$_archive" "$_archive.part"
+  if ! fetch "$RUNSC_URL_BASE/$RUNSC_RELEASE/x86_64/gvisor.tar.bz2" "$_archive.part"; then
+    rm -f "$_archive.part"
+    REASON="runsc download failed"
+    return 1
+  fi
+  if ! echo "$RUNSC_SHA512  $_archive.part" | sha512sum -c - >/dev/null 2>&1; then
+    rm -f "$_archive.part"
+    REASON="runsc checksum mismatch in the download"
+    return 1
+  fi
+  mv "$_archive.part" "$_archive"
+}
+
+runsc_listed() {
+  case "$(docker info --format '{{json .Runtimes}}' 2>/dev/null)" in
+    *'"runsc"'*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Write a unit file only when its text changed, so a re-run reloads nothing. Sets
+# UNITS_CHANGED when it wrote.
+unit_sync() {
+  _current="$(host_exec cat "$CODER_UNIT_DIR/$1" 2>/dev/null)"
+  [ "$_current" = "$2" ] && return 0
+  host_file_write "$CODER_UNIT_DIR/$1" "$2" || return 1
+  UNITS_CHANGED=1
+}
+
+# Step 5: start a throwaway container the way the supervisor will, and read where it really
+# landed. dmesg needs CAP_SYSLOG even under gVisor, so only this check gets it. The cgroup
+# is read from the HOST's /proc for the container's pid: inside gVisor, /proc/self/cgroup is
+# gVisor's own view and names no host path.
+runtime_verify() {
+  for _old in $(docker ps -aq --filter label=jbrain.coder.kind=verify 2>/dev/null); do
+    docker rm -f "$_old" >/dev/null 2>&1
+  done
+  _cid="$(docker run -d --runtime=runsc --network none --cap-add SYSLOG \
+    --cgroup-parent "$CODER_SLICE" --label jbrain.coder.kind=verify \
+    --entrypoint sleep "$HELPER_IMAGE" 120 2>/dev/null)"
+  if [ -z "$_cid" ]; then
+    REASON="a runsc container would not start"
+    return 1
+  fi
+  _dmesg="$(docker exec "$_cid" dmesg 2>/dev/null | head -n 3)"
+  _pid="$(docker inspect -f '{{.State.Pid}}' "$_cid" 2>/dev/null)"
+  _cgroup="$(host_exec cat "$CODER_PROC_DIR/$_pid/cgroup" 2>/dev/null)"
+  docker rm -f "$_cid" >/dev/null 2>&1
+  case "$_dmesg" in
+    *gVisor*) ;;
+    *) REASON="the runsc container's dmesg does not name gVisor"; return 1 ;;
+  esac
+  case "$_cgroup" in
+    *"$CODER_SLICE_PATH"/*) ;;
+    *) REASON="the runsc container is not under $CODER_SLICE_PATH"; return 1 ;;
+  esac
+}
+
+coder_runtime_main() {
+  REASON=""
+  UNITS_CHANGED=""
+
+  if [ ! -f "$CODER_SRC/deploy/host-helpers.sh" ]; then
+    missing "host helpers not found"
+    return 0
+  fi
+  . "$CODER_SRC/deploy/host-helpers.sh"
+
+  _arch="$(uname -m)"
+  if [ "$_arch" != x86_64 ]; then
+    missing "no gVisor pin for $_arch"
+    return 0
+  fi
+
+  # What the host needs for the slice to bind at all. Recorded, not fatal yet: runsc is
+  # still installed (with the cgroup flag matching the driver), so fixing the host later
+  # needs no reinstall, but Coder stays off and the verify is skipped.
+  _driver="$(docker info --format '{{.CgroupDriver}}' 2>/dev/null)"
+  _cgv="$(docker info --format '{{.CgroupVersion}}' 2>/dev/null)"
+  _sd="$(host_exec systemctl --version 2>/dev/null | head -n 1 | awk '{print $2}')"
+  _sd="${_sd%%[!0-9]*}"
+  _prereq=""
+  if [ "$_driver" != systemd ]; then
+    _prereq="docker cgroup driver is ${_driver:-unknown}, not systemd"
+  elif [ "$_cgv" != 2 ]; then
+    _prereq="cgroup v${_cgv:-?}, not v2"
+  elif [ -z "$_sd" ] || [ "$_sd" -lt "$MIN_SYSTEMD" ]; then
+    _prereq="systemd ${_sd:-unknown} is older than $MIN_SYSTEMD"
+  fi
+
+  if ! runsc_download; then
+    missing "${REASON:-runsc download failed}"
+    return 0
+  fi
+
+  # Step 2: onto the host, re-checked. gvisor-bin first, so a new runsc never starts
+  # against the old Sentry.
+  host_binary_install "$CODER_STATE_DIR" "$RUNSC_ARCHIVE" "$RUNSC_SHA512" \
+    "$CODER_BIN_DIR" gvisor-bin runsc
+  case $? in
+    0) echo "[coder] installed runsc $RUNSC_RELEASE" ;;
+    3) ;;
+    2) missing "runsc checksum mismatch on the host"; return 0 ;;
+    *) missing "runsc install onto the host failed"; return 0 ;;
+  esac
+
+  if [ "$_driver" = systemd ]; then
+    host_exec sh -c "$_RUNSC_INSTALL" -- "$CODER_BIN_DIR/runsc" "$CODER_DAEMON_JSON" \
+      -- --systemd-cgroup
+  else
+    host_exec sh -c "$_RUNSC_INSTALL" -- "$CODER_BIN_DIR/runsc" "$CODER_DAEMON_JSON"
+  fi
+  case $? in
+    0) echo "[coder] registered runsc in $CODER_DAEMON_JSON"; _reload=1 ;;
+    3) _reload="" ;;
+    *) missing "runsc install into the docker config failed"; return 0 ;;
+  esac
+  # Also when the config was already right but the daemon never took it (a past run whose
+  # reload failed), or that run's gap would outlive every later update.
+  runsc_listed || _reload=1
+  # Step 3: `runtimes` is live-reloadable, so a reload takes it with no container restart,
+  # which matters because this runs inside one. Never `restart`.
+  if [ -n "$_reload" ] && ! host_exec systemctl reload docker >/dev/null 2>&1; then
+    missing "docker reload failed"
+    return 0
+  fi
+
+  # Step 4: the slice and the INPUT rule.
+  if ! unit_sync "$CODER_SLICE" "$CODER_SLICE_UNIT" \
+      || ! unit_sync "$CODER_INPUT_UNIT" "$CODER_INPUT_UNIT_TEXT"; then
+    missing "could not write the coder systemd units"
+    return 0
+  fi
+  # The slice is only ever STARTED: restarting a slice stops every unit in it, which
+  # from C2 means live sessions, and daemon-reload already re-applies a changed limit to
+  # an active slice. The rule's oneshot is restarted when its text changed, to re-run it.
+  _rule=start
+  if [ -n "$UNITS_CHANGED" ]; then
+    if ! host_exec systemctl daemon-reload >/dev/null 2>&1; then
+      missing "systemd daemon-reload failed"
+      return 0
+    fi
+    _rule=restart
+  fi
+  # Every run, not only on a change: a no-op when already enabled, and a past run that
+  # wrote the unit but failed here must not leave it off at boot for good.
+  if ! host_exec systemctl enable "$CODER_INPUT_UNIT" >/dev/null 2>&1; then
+    missing "the INPUT rule unit could not be enabled for boot"
+    return 0
+  fi
+  if ! host_exec systemctl start "$CODER_SLICE" >/dev/null 2>&1 \
+      || ! host_exec systemctl "$_rule" "$CODER_INPUT_UNIT" >/dev/null 2>&1; then
+    missing "the coder slice or INPUT rule did not start"
+    return 0
+  fi
+
+  # Step 5: verify. A reload is a SIGHUP the daemon handles after systemctl returns, so the
+  # new runtime may take a moment to show.
+  _tries=0
+  until runsc_listed || [ "$_tries" -ge 10 ]; do
+    _tries=$((_tries + 1))
+    sleep 1
+  done
+  if ! runsc_listed; then
+    missing "docker does not list the runsc runtime"
+    return 0
+  fi
+  if [ -n "$_prereq" ]; then
+    missing "$_prereq"
+    return 0
+  fi
+  if ! runtime_verify; then
+    missing "$REASON"
+    return 0
+  fi
+  echo "[coder] runtime ok (gVisor $RUNSC_RELEASE, cgroup $CODER_SLICE_PATH)"
+
+  # The image last: it is only useful on a host that can run it. Bounded, because an
+  # update that stalls here stalls with the stack up but the log still open.
+  if timeout 1800 docker build -q -t "$CODER_IMAGE" \
+      -f "$CODER_SRC/deploy/Dockerfile.coder" "$CODER_SRC" >/dev/null; then
+    echo "[coder] image $CODER_IMAGE built"
+  else
+    echo "[coder] image $CODER_IMAGE build failed (will retry next update)"
+  fi
+  return 0
+}
+
+# Sourced by the tests to drive the steps against a temporary tree; run, by the update.
+if [ -z "${CODER_RUNTIME_SOURCED:-}" ]; then
+  coder_runtime_main
+  exit 0
+fi

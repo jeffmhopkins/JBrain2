@@ -121,6 +121,13 @@ jobs:
               - 'deploy/proxy-*.sh'
               - 'deploy/Dockerfile.proxy'
               - '.github/actions/setup-caddy/**'
+              # The update's host steps: test_host_hardening.py runs the Coder runtime step
+              # (gVisor onto the host) against a fake host and pins the update's OOM
+              # hardening, so a PR touching only these scripts still runs them.
+              - 'deploy/update-inner.sh'
+              - 'deploy/host-helpers.sh'
+              - 'deploy/coder-runtime.sh'
+              - 'deploy/coder-egress/**'
               - '.github/workflows/ci.yml'
             supervisor:
               - 'supervisor/**'
@@ -159,6 +166,17 @@ jobs:
               # nothing said so until an unrelated PR happened to touch `supervisor/`.
               - 'firmware/dist/**'
               - 'firmware/partitions.csv'
+              # Coder (CODER_SESSIONS_PLAN.md §5): its sidecar code is tested here by path
+              # and its images are built on the box, the sdr reason again; and the update
+              # scripts run under busybox sh, which test_deploy_scripts.py checks.
+              - 'deploy/coder/**'
+              - 'deploy/Dockerfile.coder'
+              - 'deploy/Dockerfile.coder-gw'
+              - 'deploy/Dockerfile.coder-egress'
+              - 'deploy/reset-inner.sh'
+              - 'deploy/update-inner.sh'
+              - 'deploy/host-helpers.sh'
+              - 'deploy/coder-runtime.sh'
               - '.github/workflows/ci.yml'
             jcode:
               - 'jcode/**'
@@ -411,7 +429,7 @@ jobs:
   supervisor:
     needs: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 20  # ~20s of checks, plus a few minutes for the sdr image build
+    timeout-minutes: 30  # ~20s of checks, plus a few minutes each for the sidecar image builds
     defaults:
       run:
         working-directory: supervisor
@@ -430,8 +448,9 @@ jobs:
         run: uv run ruff format --check .
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
         run: uv run pyright
+      # The Coder runtime and probe handling is a security path: held at 100% line coverage.
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run pytest
+        run: uv run pytest --cov=supervisor.coder --cov-report=term-missing --cov-fail-under=100
       # The sdr sidecar's image, built (not pushed) as a PR gate. It belongs here rather
       # than in `images`, which is `if: github.event_name == 'push'` and so post-merge
       # only — and post-merge is too late for the one image the box builds itself. The
@@ -455,6 +474,12 @@ jobs:
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
         working-directory: .
         run: docker build -f deploy/Dockerfile.adguard .
+      # The Coder sandbox image: built on the box by coder-runtime.sh, and its build runs
+      # coder-probe's offline install and Vite build, so a cache that would need the
+      # network on the box fails here first.
+      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
+        working-directory: .
+        run: docker build -f deploy/Dockerfile.coder .
 
   # The jcode control server (opt-in code mode) — a Python service tested like the
   # supervisor: its unit tests run against fakes (no SDK, no model, no network), so

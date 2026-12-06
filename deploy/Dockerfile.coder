@@ -1,0 +1,80 @@
+# The Coder sandbox image (docs/plans/CODER_SESSIONS_PLAN.md): OpenCode and the toolchain a
+# coding session needs, run per session under gVisor. Built ON THE BOX by
+# deploy/coder-runtime.sh as `jbrain2-coder:local`, and in CI by the supervisor job.
+#
+# C0 ships it only to measure: `coder-probe` builds a baked Vite fixture with no network so
+# the same build can be timed under runsc and under runc. Nothing secret is ever baked in
+# here or mounted in later (invariant 1); everything below is public and pinned.
+#
+# Build context: the repo root (`docker build -f deploy/Dockerfile.coder .`), like the
+# other on-box sidecars.
+#
+# Every pin is exact, so the box builds what CI built. The apt versions are the trixie
+# ones as of the base digest; when Debian retires one (a security update replaces it on
+# the mirror) the build fails in CI and on the box's Update, which reports "coder image
+# build failed" without failing the update, and the fix is to bump the version here.
+
+# Node 26 is the Active LTS line (26.14.0, 2026-11-30); the digest is the multi-arch index.
+ARG BASE=node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
+
+# --- OpenCode, fetched and checked in its own stage so curl never ships in the sandbox.
+FROM ${BASE} AS opencode
+# The GitHub release asset for linux x64 (glibc, AVX2), v1.19.6 (2026-11-17), and its
+# SHA-256. x86_64 only: the box is x86_64, and an unpinned arch must fail, not fetch.
+ARG OPENCODE_VERSION=1.19.6
+ARG OPENCODE_SHA256=47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057
+# curl alone is unpinned: it never reaches the final image, and what it fetches is checked
+# against the SHA-256 above, so its version cannot change what ships.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates=20250419+deb13u1 curl \
+ && rm -rf /var/lib/apt/lists/*
+RUN test "$(uname -m)" = x86_64 \
+ && curl -fsSL -o /tmp/opencode.tar.gz \
+      "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-x64.tar.gz" \
+ && echo "${OPENCODE_SHA256}  /tmp/opencode.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/opencode.tar.gz -C /usr/local/bin opencode \
+ && /usr/local/bin/opencode --version
+
+# --- the sandbox itself.
+FROM ${BASE}
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates=20250419+deb13u1 \
+      git=1:2.47.3-0+deb13u1 \
+      python3=3.13.5-1 \
+      ripgrep=14.1.1-1+b4 \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af /uv /uvx /usr/local/bin/
+COPY --from=opencode /usr/local/bin/opencode /usr/local/bin/opencode
+
+# The base ships uid 1000 as `node`; the plan names the sandbox user `coder`, and keeping
+# uid 1000 keeps file ownership on a session disk stable across image rebuilds.
+RUN groupmod -n coder node \
+ && usermod -l coder -d /home/coder -m node
+
+COPY deploy/coder/coder_probe.py /usr/local/bin/coder-probe
+COPY deploy/coder/fixture /opt/coder/fixture
+RUN chmod 0755 /usr/local/bin/coder-probe \
+ && node /opt/coder/fixture/gen.mjs \
+ && install -d -o coder -g coder /opt/coder/npm-cache
+
+# Populate the npm cache ONLINE, at build time, then throw node_modules away: what ships
+# is the cache, which is all `npm ci --offline` needs. The lockfile pins every package and
+# the install resolves this platform's native bindings (vite's rolldown), so the cache
+# holds exactly what the box's offline install will ask for.
+USER coder
+RUN cp -r /opt/coder/fixture /tmp/fixture \
+ && cd /tmp/fixture \
+ && npm ci --cache /opt/coder/npm-cache --no-audit --no-fund \
+ && rm -rf /tmp/fixture /home/coder/.npm
+
+# The image proves its own probe works before it can be tagged: an offline install and a
+# build from the baked cache. CODER_PROBE_PIDS=0 skips the pids check, which needs the
+# limit the supervisor sets at run time.
+RUN CODER_PROBE_PIDS=0 coder-probe | tail -n 1 | grep -q '"ok": true'
+
+WORKDIR /home/coder
+ENTRYPOINT []
+CMD ["coder-probe"]

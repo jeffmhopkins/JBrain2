@@ -7,6 +7,7 @@ daemon, no real token in the environment.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import re
 import threading
@@ -21,6 +22,7 @@ from fastapi import (
     FastAPI,
     Header,
     HTTPException,
+    Path,
     Query,
     Request,
 )
@@ -28,6 +30,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from supervisor import host_metrics, usb_devices, watchdog
+from supervisor.coder import CoderProbes, ProbeBusyError, ProbeUnavailableError
 from supervisor.disk_cleanup import (
     CleanupAction,
     CleanupBusyError,
@@ -236,6 +239,33 @@ class OneshotStartResponse(BaseModel):
     oneshot: str
 
 
+class CoderRuntimeResponse(BaseModel):
+    runsc: bool
+    systemd_cgroup: bool
+    reason: str | None
+
+
+class CoderProbeStartResponse(BaseModel):
+    probe_id: str
+
+
+class CoderProbeResult(BaseModel):
+    ok: bool
+    npm_ci_s: float | None
+    build_s: float | None
+    dmesg_head: str | None
+    cgroup: str | None
+    pids_limit_held: bool | None
+    error: str | None
+
+
+class CoderProbeStatusResponse(BaseModel):
+    state: str  # "running" | "done" | "failed"
+    runsc: CoderProbeResult | None
+    runc: CoderProbeResult | None
+    error: str | None
+
+
 class ImportStartRequest(BaseModel):
     archive: str
 
@@ -284,13 +314,14 @@ def create_app(
     watch_api: bool = True,
     disk: DiskUsage | None = None,
     cleanup: DiskCleanup | None = None,
+    coder: CoderProbes | None = None,
 ) -> FastAPI:
     """Build the supervisor app around an injected gateway.
 
     `watch_api` off is for tests: the watchdog is a background task that probes over the
     network, which a route test has no business starting. `disk` is the cached disk
     breakdown; without one `/disk` answers 503, and without `cleanup` so does
-    `/disk/cleanup`."""
+    `/disk/cleanup`, and without `coder` the `/coder/*` routes."""
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -300,6 +331,10 @@ def create_app(
         # here
         # adds no externally reachable surface and no new credential.
         task = watchdog.start(gateway) if watch_api else None
+        if coder is not None:
+            # A probe's thread dies with this process; its container would run on
+            # with nobody to read or remove it.
+            await asyncio.to_thread(coder.cleanup_leftovers)
         try:
             yield
         finally:
@@ -848,6 +883,42 @@ def create_app(
         return UpdateStatusResponse(
             state=status.state, exit_code=status.exit_code, log_tail=status.log_tail
         )
+
+    def _coder() -> CoderProbes:
+        if coder is None:
+            raise HTTPException(status_code=503, detail="coder probe not configured")
+        return coder
+
+    @authed.get("/coder/runtime")
+    def coder_runtime() -> CoderRuntimeResponse:
+        # Asked live of the daemon every time: the update installs runsc, and the
+        # answer must follow it without a supervisor restart.
+        check = _coder().runtime()
+        return CoderRuntimeResponse(
+            runsc=check.runsc, systemd_cgroup=check.systemd_cgroup, reason=check.reason
+        )
+
+    @authed.post("/coder/probe", status_code=202)
+    def start_coder_probe() -> CoderProbeStartResponse:
+        # No body: the probe's image, command, runtimes and limits are constants.
+        probes = _coder()
+        try:
+            return CoderProbeStartResponse(probe_id=probes.start())
+        except ProbeBusyError:
+            raise HTTPException(
+                status_code=409, detail="a coder probe is already running"
+            ) from None
+        except ProbeUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+
+    @authed.get("/coder/probe/{probe_id}")
+    def coder_probe_status(
+        probe_id: Annotated[str, Path(max_length=64)],
+    ) -> CoderProbeStatusResponse:
+        status = _coder().status(probe_id)
+        if status is None:
+            raise HTTPException(status_code=404, detail="unknown probe")
+        return CoderProbeStatusResponse.model_validate(status)
 
     @authed.get("/logs/{service}", response_class=PlainTextResponse)
     def logs(

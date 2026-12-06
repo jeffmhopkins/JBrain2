@@ -8,15 +8,17 @@ and so tests can substitute a fake without a docker daemon.
 from __future__ import annotations
 
 import contextlib
+import re
 import shlex
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from docker.errors import ImageNotFound
 from docker.types import LogConfig, Mount
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
     import docker
     from docker.models.containers import Container
@@ -220,6 +222,29 @@ DISK_HELPER_PREFIX = "jbrain-diskprobe-"
 DISK_HELPER_STALE_S = 600.0
 
 
+# The Coder build-speed probe (CODER_SESSIONS_PLAN C0). Every value that reaches the
+# daemon is a constant here except the probe id, which the supervisor mints itself and
+# re-checks against CODER_PROBE_ID_RE, and the runtime, one of CODER_PROBE_RUNTIMES.
+# The image is built by the update's deploy/coder-runtime.sh under this stable tag.
+CODER_IMAGE = "jbrain2-coder:local"
+CODER_PROBE_ENTRYPOINT = "/usr/local/bin/coder-probe"
+# `jbrain.coder` carries the probe (later the session) id; the kind label is what the
+# startup sweep removes by, so a session container is never mistaken for a probe.
+CODER_LABEL = "jbrain.coder"
+CODER_KIND_LABEL = "jbrain.coder.kind"
+CODER_PROBE_KIND = "probe"
+CODER_SLICE = "jbrain-coder.slice"
+# gVisor first, then the same build under runc as the baseline it is judged against.
+CODER_PROBE_RUNTIMES = ("runsc", "runc")
+CODER_PROBE_PIDS = 256
+CODER_PROBE_MEM = "4g"
+CODER_PROBE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+# The probe's output is untrusted (it ran a build of third-party packages), so no more
+# than this is ever read back from either stream.
+CODER_PROBE_LOG_CAP = 64 * 1024
+CODER_PROBE_STDERR_TAIL = 1024
+
+
 # Docker reports this zero-value timestamp for containers that never started.
 _NEVER_STARTED = "0001-01-01T00:00:00Z"
 
@@ -241,6 +266,18 @@ class HelperRun:
     exit_code: int | None
     stdout: str
     stderr: str
+
+
+@dataclass(frozen=True, slots=True)
+class ProbeRun:
+    """What one probe container left behind. `exit_code` is None when it did not
+    finish inside its timeout (it was killed). `stdout` is at most CODER_PROBE_LOG_CAP
+    bytes; `stdout_truncated` says the stream held more."""
+
+    exit_code: int | None
+    stdout: bytes
+    stdout_truncated: bool
+    stderr_tail: str
 
 
 class UnknownServiceError(LookupError):
@@ -631,6 +668,98 @@ class ComposeDockerGateway:
         """`docker volume rm`, never forced: the daemon refuses a volume in use."""
         self._client.volumes.get(name).remove(force=False)
 
+    def docker_info(self) -> dict[str, Any]:
+        return cast("dict[str, Any]", self._client.info())
+
+    def image_present(self, ref: str) -> bool:
+        try:
+            self._client.images.get(ref)
+        except ImageNotFound:
+            return False
+        return True
+
+    def run_coder_probe(
+        self, probe_id: str, runtime: str, timeout_s: float
+    ) -> ProbeRun:
+        """Run the coder image's fixed probe once under `runtime`, with no network,
+        inside the coder slice, and read back a capped slice of what it printed.
+
+        Re-checks both caller-derived values here, so this boundary stays fixed even
+        if a new caller forgets. Created then started inside the try, and removed
+        explicitly rather than with auto_remove, so the logs are still there to read
+        and a container whose start or wait fails is still removed."""
+        if not CODER_PROBE_ID_RE.fullmatch(probe_id):
+            raise ValueError("bad probe id")
+        if runtime not in CODER_PROBE_RUNTIMES:
+            raise ValueError(f"not a probe runtime: {runtime!r}")
+        container = self._client.containers.create(
+            CODER_IMAGE,
+            entrypoint=[CODER_PROBE_ENTRYPOINT],
+            name=f"jbrain-coder-probe-{probe_id}-{runtime}",
+            labels={CODER_LABEL: probe_id, CODER_KIND_LABEL: CODER_PROBE_KIND},
+            runtime=runtime,
+            network_mode="none",
+            cgroup_parent=CODER_SLICE,
+            pids_limit=CODER_PROBE_PIDS,
+            mem_limit=CODER_PROBE_MEM,
+            # Equal to mem_limit: no swap, so a runaway build is OOM-killed inside its
+            # own limit rather than paging the box.
+            memswap_limit=CODER_PROBE_MEM,
+            environment={"CODER_PROBE_PIDS": str(CODER_PROBE_PIDS)},
+            cap_drop=["ALL"],
+            # gVisor's dmesg is its own virtual log and needs CAP_SYSLOG to read; under
+            # runc the same cap would read the host kernel's log, so only runsc gets it.
+            cap_add=["SYSLOG"] if runtime == "runsc" else [],
+            security_opt=["no-new-privileges"],
+            log_config=LogConfig(type=LogConfig.types.JSON, config={"max-size": "10m"}),
+        )
+        try:
+            container.start()
+            try:
+                result = cast("dict[str, Any]", container.wait(timeout=timeout_s))
+                exit_code: int | None = int(result.get("StatusCode", -1))
+            except Exception:
+                exit_code = None
+                with contextlib.suppress(Exception):
+                    container.kill()
+            # tail bounds the lines the daemon sends, the cap the bytes: one huge
+            # line would otherwise pass any line count. follow off explicitly, since
+            # docker-py follows a stream by default.
+            stdout, truncated = _read_capped(
+                container.logs(
+                    stdout=True, stderr=False, stream=True, follow=False, tail=4
+                )
+            )
+            stderr, _ = _read_capped(
+                container.logs(
+                    stdout=False, stderr=True, stream=True, follow=False, tail=40
+                )
+            )
+            return ProbeRun(
+                exit_code=exit_code,
+                stdout=stdout,
+                stdout_truncated=truncated,
+                stderr_tail=stderr[-CODER_PROBE_STDERR_TAIL:].decode(
+                    "utf-8", errors="replace"
+                ),
+            )
+        finally:
+            with contextlib.suppress(Exception):
+                container.remove(force=True)
+
+    def remove_coder_probes(self) -> int:
+        """Force-remove every probe container, however it was left (a supervisor
+        restart mid-probe leaves its container running with nobody to read it).
+        Only the probe kind: a Coder session's containers are never touched here."""
+        removed = 0
+        for stale in self._client.containers.list(
+            all=True, filters={"label": f"{CODER_KIND_LABEL}={CODER_PROBE_KIND}"}
+        ):
+            with contextlib.suppress(Exception):
+                stale.remove(force=True)
+                removed += 1
+        return removed
+
     def _run_oneshot(self, prefix: str, labels: dict[str, str], command: str) -> str:
         if self._oneshot_running():
             raise UpdateInProgressError
@@ -768,6 +897,26 @@ def _readonly_bind(host: str, inside: str) -> Mount:
     mount = Mount(target=inside, source=host, type="bind", read_only=True)
     mount["BindOptions"] = {"NonRecursive": True}
     return mount
+
+
+def _read_capped(
+    chunks: Iterable[bytes], cap: int = CODER_PROBE_LOG_CAP
+) -> tuple[bytes, bool]:
+    """At most `cap` bytes of a log stream, and whether it held more. Stops reading
+    (and closes the stream) at the cap, so a probe that floods its output costs the
+    supervisor no more than the cap in memory."""
+    buffer = b""
+    truncated = False
+    for chunk in chunks:
+        buffer += chunk
+        if len(buffer) > cap:
+            buffer, truncated = buffer[:cap], True
+            break
+    close = getattr(chunks, "close", None)
+    if callable(close):
+        with contextlib.suppress(Exception):
+            close()
+    return buffer, truncated
 
 
 def _to_info(service: str, container: Container) -> ContainerInfo:
