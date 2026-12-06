@@ -690,7 +690,8 @@ def build_jstream_handlers(
             if failed_at is None
             else f"{ran} of {len(planned)} calls · error at {failed_at}"
         )
-        # Every kept picture is reachable from the one step: one gallery for the batch.
+        # One gallery for the batch, so no call's pictures hide behind another's; a shown
+        # card wins, as for a single call, and the rest stay reachable by their ids.
         view = card or (
             ViewPayload(
                 view=STEP_IMAGES_VIEW,
