@@ -969,3 +969,147 @@ async def test_a_failed_listing_does_not_say_a_step_may_have_run(
     link._transport = httpx.MockTransport(drop)
     out = await handler({"action": "tools"}, _ctx())
     assert "Couldn't reach JStream" in out and "may have run" not in out
+
+
+# --- fewer round trips ---------------------------------------------------------------
+
+
+def test_one_describe_covers_operations_across_tools() -> None:
+    tools = {t["name"]: t for t in TOOLS}
+    text = jstreamtools.describe_ops(tools, ["scene.create", "scene.switch", "nope.make"])
+    assert "scene / scene.create" in text and "scene / scene.switch" in text
+    assert "no tool 'nope'" in text
+    # The tool's description rides once, not once per operation.
+    assert text.count("About scene:") == 1
+
+
+def test_describe_ops_is_bounded() -> None:
+    tools = {t["name"]: t for t in TOOLS}
+    many = ["scene.list"] * (jstreamtools.MAX_DESCRIBE_OPS + 3)
+    text = jstreamtools.describe_ops(tools, many)
+    assert text.count("scene / scene.list") == jstreamtools.MAX_DESCRIBE_OPS
+    assert "3 more not described" in text
+
+
+async def test_describe_with_ops_needs_no_tool() -> None:
+    handler, _, _ = await _paired(FakeStudio())
+    out = await handler({"action": "describe", "ops": ["scene.create", "scene.list"]}, _ctx())
+    assert "scene / scene.create" in out and "scene / scene.list" in out
+    assert out.result_brief == "2 schemas"
+
+
+async def test_a_batch_runs_its_calls_in_order_in_one_step() -> None:
+    studio = FakeStudio()
+    handler, _, _ = await _paired(studio)
+    calls = [
+        {"tool": "scene", "arguments": {"op": {"type": "scene.create", "name": "A"}}},
+        {"tool": "scene", "arguments": {"op": {"type": "scene.list"}}},
+    ]
+    out = await handler({"action": "call", "calls": calls}, _ctx())
+    assert studio.calls == [(c["tool"], c["arguments"]) for c in calls]
+    assert "[1] scene scene.create: JStream answered" in out and "[2] scene scene.list" in out
+    assert out.result_brief == "2 calls · ok"
+
+
+async def test_a_batch_stops_at_the_first_refusal() -> None:
+    studio = FakeStudio()
+    handler, link, _ = await _paired(studio)
+    answers = iter([False, True, False])
+    original = studio.handle
+
+    def refuse_second(request: httpx.Request) -> httpx.Response:
+        reply = original(request)
+        if b"tools/call" in request.content and next(answers):
+            body = json.loads(reply.content)
+            body["result"]["isError"] = True
+            return httpx.Response(200, json=body)
+        return reply
+
+    link._transport = httpx.MockTransport(refuse_second)
+    calls = [{"tool": "scene", "arguments": {"op": {"type": "scene.list"}}}] * 3
+    out = await handler({"action": "call", "calls": calls}, _ctx())
+    assert len(studio.calls) == 2
+    assert "Stopped at call 2; the 1 after it did not run" in out
+    assert out.result_brief == "2 of 3 calls · error at 2"
+
+
+@pytest.mark.parametrize(
+    ("calls", "words"),
+    [
+        ([{"tool": "output", "arguments": {"op": {"type": "output.start"}}}], "own"),
+        ([{"tool": "scene", "arguments": {"edits": [{"type": "output.set_key"}]}}], "Refused"),
+        ([{"tool": "nope", "arguments": {}}], "needs a JStream `tool`"),
+        ([{"tool": "scene", "arguments": [1]}], "needs a JStream `tool`"),
+        (["scene"], "needs a JStream `tool`"),
+        ([], "must be a list"),
+        ("scene", "must be a list"),
+    ],
+)
+async def test_a_bad_batch_runs_nothing(calls: Any, words: str) -> None:
+    studio = FakeStudio()
+    handler, _, _ = await _paired(studio)
+    ok = {"tool": "scene", "arguments": {"op": {"type": "scene.list"}}}
+    batch = [ok, *calls] if isinstance(calls, list) and calls else calls
+    out = await handler({"action": "call", "calls": batch, "confirm": True}, _ctx())
+    assert words in out
+    assert studio.calls == []
+
+
+async def test_a_batch_is_capped() -> None:
+    studio = FakeStudio()
+    handler, _, _ = await _paired(studio)
+    ok = {"tool": "scene", "arguments": {"op": {"type": "scene.list"}}}
+    out = await handler(
+        {"action": "call", "calls": [ok] * (jstreamtools.MAX_BATCH_CALLS + 1)}, _ctx()
+    )
+    assert "split it" in out and studio.calls == []
+
+
+async def test_a_batch_that_loses_jstream_partway_says_what_ran() -> None:
+    studio = FakeStudio()
+    handler, link, _ = await _paired(studio)
+    moved: list[Any] = []
+
+    async def relocate(*_: Any) -> None:
+        moved.append(1)
+
+    seen = {"n": 0}
+
+    def drop_second(request: httpx.Request) -> httpx.Response:
+        if b"tools/call" in request.content:
+            seen["n"] += 1
+            if seen["n"] == 2:
+                raise httpx.ConnectError("gone")
+        return studio.handle(request)
+
+    link.relocate = relocate  # type: ignore[method-assign]
+    link._transport = httpx.MockTransport(drop_second)
+    calls = [{"tool": "scene", "arguments": {"op": {"type": "scene.list"}}}] * 3
+    out = await handler({"action": "call", "calls": calls}, _ctx())
+    # Never retried elsewhere: the first call already ran, and a retry would run it twice.
+    assert moved == [] and len(studio.calls) == 1
+    assert "[1] scene scene.list: JStream answered" in out and "may have run" in out
+    assert out.result_brief == "2 of 3 calls · error at 2"
+
+
+async def test_a_batch_keeps_every_picture_and_shows_only_the_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def persist(*args: Any, **kw: Any) -> Row:
+        return Row(uuid.uuid4())
+
+    monkeypatch.setattr(jstreamtools, "persist_chat_image", persist)
+    studio = FakeStudio(image=_png())
+    handler, _, _ = await _paired(studio, maker=object(), blobs=object(), images=object())
+    snap = {"tool": "video", "arguments": {"op": {"type": "video.snapshot"}}}
+    out = await handler({"action": "call", "calls": [snap, snap], "show": True}, _ctx())
+    assert out.view is not None and out.view.view == "generated_image"
+    assert "2 picture(s)" in out and out.result_brief == "2 calls · ok · 2 picture(s)"
+
+
+async def test_a_batch_without_image_storage_counts_its_pictures() -> None:
+    studio = FakeStudio(image=_png())
+    handler, _, _ = await _paired(studio)
+    snap = {"tool": "video", "arguments": {"op": {"type": "video.snapshot"}}}
+    out = await handler({"action": "call", "calls": [snap, snap]}, _ctx())
+    assert "2 picture(s) came back and could not be kept" in out

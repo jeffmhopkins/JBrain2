@@ -1,6 +1,6 @@
 # JStream — Jerv driving the owner's live-video studio
 
-> **Status:** Living · **Last verified:** 2026-12-05
+> **Status:** Living · **Last verified:** 2026-12-06
 
 JStream (the owner's separate project, `jeffmhopkins/JStream`) is a live-video studio with a
 built-in MCP server. Jerv reaches it over that server with one tool, `jstream`, on request
@@ -39,8 +39,12 @@ fingerprint, which should match the one JStream shows.
   `toolregistry.ON_REQUEST`: every agent loop hides it unless the turn reveals it, and a chat
   turn reveals it only when the owner's own messages in that chat name JStream. Background
   runs and sub-agents never see it. Even then Jerv sees one small tool: `tools` lists
-  JStream's tools by operation, `describe` returns one operation's schema with only the
-  definitions it uses, `call` runs it.
+  JStream's tools by operation, `describe` returns an operation's schema with only the
+  definitions it uses, `call` runs it. To keep a job to a few steps (one "hello world" scene
+  took 20 round trips before), `describe` takes `ops`, a whole plan's operations across tools
+  in one look-up, and `call` takes `calls`, up to 12 calls run in order in one step that stop
+  at the first JStream refuses. Everything in a batch is checked before any of it runs, and a
+  step that can't be undone never rides in one.
 - **Guards.** A step JStream marks as one that can't be undone (an output going live, a
   show playing) takes two turns: the first call is refused and remembered, and the same
   call with `confirm` runs only in a later turn of the same chat, once, so the owner's

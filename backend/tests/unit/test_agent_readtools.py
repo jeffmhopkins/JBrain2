@@ -1762,10 +1762,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "3c07831aa78e47cd159e7a95c5a4e90dd9f0ffed2fe891e3cca8383e682d408e",
         ),
         # jerv's JStream studio over MCP, offered only on request (agent/jstreamtools.py).
+        # v2: `ops` describes a plan's schemas at once and `calls` batches its steps.
         "jstream.tool": (
             "jstream",
-            1,
-            "038b1e2f478124f5252425aedec499d69f0ae429f7a41b4fd0d6c719e458be34",
+            2,
+            "5e10262d1aceff0b016c01bbb5336b85f09bbdef15728b1f70be6f8280a01cbd",
         ),
         "ask_owner.tool": (
             "ask_owner",
