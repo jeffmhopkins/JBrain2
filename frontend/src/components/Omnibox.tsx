@@ -607,7 +607,9 @@ function fmtTokens(n: number): string {
 
 // Amber once the chat is past the level where compacting is suggested, the warning hue
 // once its next turn will compact by itself: on a 1M window those come at 384k and 512k, far
-// below any share of the window that would otherwise look worth a warning.
+// below any share of the window that would otherwise look worth a warning. A cloud chat tints
+// at the same 60% / 80% (it was 70% / 90%) though its replay budget is its own: the meter has
+// no route to tell them apart, and on a cloud window that is still just "getting full".
 export function fillLevel(used: number, window: number): string {
   if (window <= 0) return "";
   const levels = compactLevels(window);

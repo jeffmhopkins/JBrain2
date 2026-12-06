@@ -369,6 +369,9 @@ def _whole_prompt(
     )
     if size < levels.force and not compact_now and not _ended_full(turns):
         return floor
+    if compact_now and size <= levels.keep and not _ended_full(turns):
+        # Already as small as a compaction would leave it: moving now buys a re-read for nothing.
+        return floor
     protected = _protected(kept)
     for turn in kept:
         if turn.seq >= protected and size <= window - OUTPUT_ROOM_TOKENS:

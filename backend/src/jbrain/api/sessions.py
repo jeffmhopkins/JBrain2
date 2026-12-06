@@ -438,12 +438,16 @@ async def session_context(
                 out.pool = await context_view.pool_view(
                     session_id, served, pool, None if gateway is None else gateway.slots, store
                 )
-            # The chat slot's cap, as `LlmRouter.context_window` resolves it for a chat turn.
-            window = (
-                pool.cap(slot_roles.SlotRole.INTERACTIVE)
-                if pool is not None
-                else local_catalog.context_window(served)
-            )
+            # The chat slot's cap, as `LlmRouter.context_window` resolves it for a chat turn:
+            # the pool's, else a saved per-model window, else the catalog's. Like the rest of
+            # the sheet it reads the default route; a per-chat model pick lives in the PWA.
+            if pool is not None:
+                window = pool.cap(slot_roles.SlotRole.INTERACTIVE)
+            else:
+                saved = await settings_store.llm_local_context_windows(ctx)
+                window = (saved.get(model_id) if model_id is not None else None) or (
+                    local_catalog.context_window(served)
+                )
             out.compaction = context_view.compaction_view(found, window)
         else:
             out.model = context_view.ContextModelOut(label=model, reasoning_effort=effort)

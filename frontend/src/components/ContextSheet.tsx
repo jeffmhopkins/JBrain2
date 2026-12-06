@@ -104,6 +104,7 @@ export function ContextSheet({
             compaction={
               view?.compaction ? (
                 <CompactionCard
+                  key={sessionId}
                   sessionId={sessionId}
                   c={view.compaction}
                   requested={compactRequested}
@@ -198,9 +199,14 @@ function LiveTab({
 
 // ---- Compaction -------------------------------------------------------------------------
 
-// "Later" hides the suggestion until the chat grows this much more, so it comes back while
-// there is still room before the force level, rather than never or on every turn.
+// "Later" hides the suggestion until the chat grows half the way from there to the force level
+// (64k at most), so it comes back before the chat compacts by itself, rather than never or on
+// every turn. A Later from before a compaction is void once the chat is back under it.
 const LATER_GROWTH = 64 * 1024;
+
+function laterGrowth(c: CompactionView): number {
+  return Math.min(LATER_GROWTH, Math.floor((c.force - c.suggest) / 2));
+}
 const laterKey = (sessionId: string) => `jbrain.compactLater.${sessionId}`;
 
 function laterAt(sessionId: string): number | null {
@@ -223,9 +229,20 @@ function CompactionCard({
   requested: boolean;
   onRequest: ((on: boolean) => void) | undefined;
 }) {
-  const [later, setLater] = useState(() => laterAt(sessionId));
+  const [stored, setLater] = useState(() => laterAt(sessionId));
+  const later = stored !== null && c.prompt >= stored ? stored : null;
+  useEffect(() => {
+    if (stored !== null && later === null) {
+      try {
+        localStorage.removeItem(laterKey(sessionId));
+      } catch {
+        // Nothing to clean up where storage is unavailable.
+      }
+      setLater(null);
+    }
+  }, [stored, later, sessionId]);
   const forced = c.prompt >= c.force;
-  const due = c.prompt >= c.suggest && (later === null || c.prompt >= later + LATER_GROWTH);
+  const due = c.prompt >= c.suggest && (later === null || c.prompt >= later + laterGrowth(c));
   const pending = forced || requested;
   const loud = pending || due;
   const pctOf = (n: number) => `${Math.min((n / c.window) * 100, 100)}%`;

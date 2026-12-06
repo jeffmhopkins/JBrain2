@@ -298,6 +298,38 @@ describe("compaction card", () => {
     expect(await screen.findByRole("button", { name: "Compact now" })).toBeTruthy();
   });
 
+  it("brings a Later back before the force level on a 262k window, and drops it after a compaction", async () => {
+    const small = { window: 262_144, suggest: 157_286, force: 209_715, keep: 131_072 };
+    localStorage.setItem("jbrain.compactLater.c7", "160000");
+    const view = (prompt: number): SessionContextView => ({
+      ...VIEW,
+      compaction: { ...small, prompt },
+    });
+    const { unmount } = render(
+      <ContextSheet
+        sessionId="c7"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => view(190_000)}
+        onCompactRequest={vi.fn()}
+      />,
+    );
+    // Half the 52k between the levels past the Later: back before the chat compacts itself.
+    expect(await screen.findByRole("button", { name: "Compact now" })).toBeTruthy();
+    unmount();
+    render(
+      <ContextSheet
+        sessionId="c7"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => view(140_000)}
+        onCompactRequest={vi.fn()}
+      />,
+    );
+    await screen.findByRole("region", { name: "Compaction" });
+    await waitFor(() => expect(localStorage.getItem("jbrain.compactLater.c7")).toBeNull());
+  });
+
   it("says the next message compacts once asked, and lets the owner cancel", async () => {
     const onRequest = vi.fn();
     render(

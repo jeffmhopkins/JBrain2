@@ -1238,6 +1238,11 @@ export function useFullBrain(
           spentAnswers !== undefined &&
           runIdRef.current === null &&
           unsent(messagesRef.current[turnSessionId]);
+        // Compact now rode a turn that never reached the server: ask again on the next one,
+        // by the same proof (no run id) the answers above come back by.
+        if (body.compact && runIdRef.current === null) {
+          setCompactRequests((prev) => ({ ...prev, [turnSessionId]: true }));
+        }
         setSessionMessages(turnSessionId, (ms) =>
           neverLeft
             ? ms.slice(0, -2)

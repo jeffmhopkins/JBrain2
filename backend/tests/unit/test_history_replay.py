@@ -519,3 +519,23 @@ def test_a_1m_window_compacts_at_512k_and_keeps_256k() -> None:
     under = _chat(30)
     assert 262_144 < hr.prompt_tokens(under, 0)[0] < 524_288
     assert hr.advance_floor(under, 0, exact=True, context_window=window) == 0
+
+
+def test_compact_now_below_the_keep_level_moves_nothing() -> None:
+    turns = _chat(4)
+    assert _estimate(turns, 0) <= KEEP_TO
+    assert hr.advance_floor(turns, 0, exact=True, compact_now=True) == 0
+
+
+def test_compact_now_still_spares_the_newest_research_turn() -> None:
+    turns = [*_chat(10), *_research(21, results=200_000)]
+    floor = hr.advance_floor(turns, 0, exact=True, compact_now=True)
+    assert 0 < floor <= 21
+
+
+def test_compact_now_on_a_small_window_keeps_the_replay_budget_rule() -> None:
+    turns = _chat(12)
+    small = 65_536
+    assert hr.advance_floor(
+        turns, 0, exact=True, context_window=small, compact_now=True
+    ) == hr.advance_floor(turns, 0, exact=True, context_window=small)

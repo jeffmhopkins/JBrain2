@@ -12,14 +12,17 @@ is asked for three of them, near 10%, 50% and 90% of the prompt, and scored on e
 That is what decides how far a chat can grow before recall drops — the compaction levels in
 `agent/history_replay.py`.
 
-Runs in the jcode slot (empty unless code mode is in use) and never disturbs other work: before
-each call it waits until no slot has been busy for `--quiet` seconds (owner, 2026-12-06: two
-minutes) and until the pool has room for the prompt without evicting another slot. Afterwards it
-replaces the slot's huge prompt with a tiny one, so the pool guard never has to free someone
-else's cache to make room.
+Runs in the jcode slot (empty unless code mode is in use) and stays out of other work's way:
+before each call it waits until no slot has been busy for `--quiet` seconds (owner, 2026-12-06:
+two minutes) and until the pool has room for the prompt and its output without the guard
+freeing another slot. While it waits, any other slot turning busy makes it give its held prompt
+back at once (and re-read it later in steps); it gives it back on any exit too. A call already
+running when other work starts is not interrupted: that work shares the engine until it ends.
+It refuses a route that is not `local:--model`, and a jcode slot holding a warm cache unless
+`--force`.
 
-  scripts/haystack-bench.py --model qwen4-35b-a3b-q8e --sizes 64,128,256,384,512,640,768
-  scripts/haystack-bench.py --model qwen3.8-flash-next --sizes 32,64,128,192,240
+  scripts/haystack-bench.py --model qwen4-35b-a3b-q8e --pool 2097152 --sizes 64,128,256,384,512
+  scripts/haystack-bench.py --model qwen3.8-flash-next --pool 524288 --sizes 32,64,128,192,240
 
 Token source as scripts/debug-connect.sh: --token, $JBRAIN_DEBUG_TOKEN, or ./.jbrain-debug-token.
 Prints one tab-separated line per size and appends the raw results to --out as JSON lines.
@@ -43,6 +46,8 @@ NEEDLE_EVERY = 16_000
 MAX_STEP_TOKENS = 131_072
 SLOT_ROLE = "jcode"
 JCODE_SLOT = 4
+# What the bench may hold in its slot while it waits for the box to go quiet.
+SMALL_HOLD = 4_096
 
 CITIES = (
     "Lisbon Oslo Quito Hanoi Dakar Perth Riga Lima Tunis Accra Bergen Cusco Davos Galway Hobart "
@@ -132,31 +137,53 @@ class Box:
         return self.call("GET", f"/api/debug/llm/local-models/{model}/slots")["slots"]
 
 
-def wait_for_quiet(box: Box, model: str, need_tokens: int, pool: int, quiet_s: int) -> None:
-    """Block until no slot has been busy for `quiet_s` and the pool can hold `need_tokens` more
-    without the guard freeing anyone's cache. Our own slot's tokens count as free: our prompt
-    replaces them."""
-    quiet_since: float | None = None
-    last_note = 0.0
-    while True:
-        slots = box.slots(model)
-        busy = [s["id"] for s in slots if s.get("is_processing")]
-        used = sum(s.get("n_prompt_tokens") or 0 for s in slots if s["id"] != JCODE_SLOT)
-        if any(s["id"] == JCODE_SLOT and s.get("is_processing") for s in slots):
-            sys.exit("the jcode slot is busy: code mode is running, so this bench must not use it")
-        room = pool - used >= need_tokens + 8_192
-        now = time.time()
-        if busy or not room:
-            quiet_since = None
-        elif quiet_since is None:
-            quiet_since = now
-        if quiet_since is not None and now - quiet_since >= quiet_s:
-            return
-        if now - last_note > 60:
-            why = f"busy slots {busy}" if busy else ("no room" if not room else "quiet so far")
-            print(f"  waiting: {why}; pool in use {used:,} of {pool:,}", file=sys.stderr)
-            last_note = now
-        time.sleep(10)
+class Watch:
+    """The bench's hold on the box: how many tokens its slot keeps between calls, and the waits
+    that keep it from ever costing other work. While the bench sits on a large prompt and
+    anything else starts, it gives the prompt back at once — the pool guard frees slots by
+    rank, and jcode's comes after the small, browse, pet and workshop slots, so a held prompt
+    would otherwise cost THEIR caches the room."""
+
+    def __init__(self, box: Box, model: str, pool: int, quiet_s: int, margin: int) -> None:
+        self.box, self.model, self.pool = box, model, pool
+        self.quiet_s, self.margin = quiet_s, margin
+        self.held = 0
+
+    def release(self) -> None:
+        if self.held:
+            clear_slot(self.box)
+            self.held = 0
+
+    def wait(self, need_tokens: int) -> None:
+        """Block until no slot has been busy for `quiet_s` and the pool can hold `need_tokens`
+        more (plus the output the guard charges) without the guard freeing anyone's cache. The
+        bench's own slot counts as free: its next prompt replaces what it holds."""
+        quiet_since: float | None = None
+        last_note = 0.0
+        while True:
+            slots = self.box.slots(self.model)
+            if any(s["id"] == JCODE_SLOT and s.get("is_processing") for s in slots):
+                self.held = 0
+                raise SystemExit("the jcode slot is busy: code mode started, so the bench stops")
+            busy = [s["id"] for s in slots if s.get("is_processing")]
+            if busy and self.held > SMALL_HOLD:
+                print("  other work started: giving the held prompt back", file=sys.stderr)
+                self.release()
+            others = [s for s in slots if s["id"] != JCODE_SLOT]
+            used = sum(s.get("n_prompt_tokens") or 0 for s in others)
+            room = self.pool - used >= need_tokens + self.margin
+            now = time.time()
+            if busy or not room:
+                quiet_since = None
+            elif quiet_since is None:
+                quiet_since = now
+            if quiet_since is not None and now - quiet_since >= self.quiet_s:
+                return
+            if now - last_note > 60:
+                why = f"busy slots {busy}" if busy else ("no room" if not room else "quiet")
+                print(f"  waiting: {why}; others hold {used:,} of {self.pool:,}", file=sys.stderr)
+                last_note = now
+            time.sleep(10)
 
 
 def build_document(total_tokens: int, chars_per_token: float, seed: int) -> tuple[str, list]:
@@ -236,13 +263,18 @@ def run_one(box: Box, prompt: str, max_tokens: int) -> dict:
 
 
 def clear_slot(box: Box) -> None:
-    """Replace the jcode slot's huge prompt with a tiny one, so its cells are free again and
-    the pool guard never evicts another slot to make room for a test leftover."""
-    box.call(
+    """Replace the jcode slot's huge prompt with a tiny one, so its cells are free again, and
+    wait until that has happened."""
+    job = box.call(
         "POST",
         "/api/debug/complete-async",
         {"user_text": "ok", "task": "agent.turn", "slot_role": SLOT_ROLE, "max_tokens": 8},
-    )
+    )["job_id"]
+    for _ in range(60):
+        time.sleep(5)
+        if box.call("GET", f"/api/debug/jobs/{job}").get("status") != "pending":
+            return
+    print("  warning: the slot clear did not finish; check the jcode slot", file=sys.stderr)
 
 
 def main() -> None:
@@ -250,60 +282,105 @@ def main() -> None:
     ap.add_argument("--token")
     ap.add_argument("--model", required=True, help="catalog id of the served model")
     ap.add_argument("--sizes", default="64,128,256,384,512,640,768", help="k tokens, ascending")
-    ap.add_argument("--pool", type=int, default=2_097_152, help="the engine's pool cells")
+    ap.add_argument(
+        "--pool",
+        type=int,
+        required=True,
+        help="the engine's pool cells (2097152 for Qwen4, 524288 for Flash-Next)",
+    )
     ap.add_argument("--quiet", type=int, default=120, help="seconds every slot must be idle")
     ap.add_argument("--max-tokens", type=int, default=8192)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--out", default="haystack-results.jsonl")
+    ap.add_argument("--force", action="store_true", help="overwrite a warm jcode cache")
     args = ap.parse_args()
     box = Box(*decode_token(args.token))
     sizes = [int(s) * 1024 for s in args.sizes.split(",")]
+    jcode = next((s for s in box.slots(args.model) if s["id"] == JCODE_SLOT), {})
+    if (jcode.get("n_prompt_tokens") or 0) > SMALL_HOLD and not args.force:
+        raise SystemExit("the jcode slot holds a warm cache; pass --force to overwrite it")
+    # The guard charges a call its prompt plus its output cap; the rest is slack for prefixes
+    # the disk store restores into idle slots, which `/slots` does not count.
+    watch = Watch(box, args.model, args.pool, args.quiet, args.max_tokens + 32_768)
+    try:
+        bench(box, watch, sizes, args)
+    finally:
+        watch.release()
 
+
+def bench(box: Box, watch: Watch, sizes: list[int], args: argparse.Namespace) -> None:
     # Calibrate characters per token on a short read first, so each size lands near its target
     # and every size after it is an exact extension of the one before.
     probe, _ = build_document(8_192, 4.0, args.seed + 1)
-    wait_for_quiet(box, args.model, 8_192, args.pool, args.quiet)
-    cal = (run_one(box, probe + "\n\nReply with the word ok.", 256).get("result") or {})
+    watch.wait(8_192)
+    cal = run_one(box, probe + "\n\nReply with the word ok.", 256).get("result") or {}
+    watch.held = cal.get("input_tokens") or 0
+    if cal.get("provider") != "local" or cal.get("model") != args.model:
+        # `agent.turn` routes wherever the owner points it: a cloud route would bill a 768k
+        # prompt, and another local model's slots are not the ones being watched.
+        raise SystemExit(
+            f"agent.turn runs on {cal.get('provider')}:{cal.get('model')}, not local:{args.model}"
+        )
     cpt = len(probe) / cal["input_tokens"] if cal.get("input_tokens") else 4.0
     print(f"  {cpt:.2f} characters per token", file=sys.stderr)
     doc, needles = build_document(int(sizes[-1] * 1.05), cpt, args.seed)
     print("size_k\tprompt_tokens\tnew_tokens\tttft_s\tprefill_tok_s\trecall\tanswers", flush=True)
-    prev_tokens = 0
     for size in sizes:
-        if size - prev_tokens > MAX_STEP_TOKENS:
-            print(f"  note: the step to {size // 1024}k prefills {size - prev_tokens:,} new "
-                  "tokens; it may outlast the gateway's read timeout", file=sys.stderr)
         chars = min(int(size * cpt), len(doc))
         q, picks = question(needles, chars)
-        wait_for_quiet(box, args.model, size, args.pool, args.quiet)
+        # Re-read up to this size in steps the gateway's read timeout allows, from whatever the
+        # slot still holds (nothing, after other work made the bench give its prompt back).
+        while True:
+            watch.wait(size)
+            held = watch.held
+            if size - held <= MAX_STEP_TOKENS:
+                break
+            step = int((held + MAX_STEP_TOKENS) * cpt)
+            warm = run_one(box, doc[:step], 1).get("result") or {}
+            watch.held = warm.get("input_tokens") or 0
+            if not watch.held:
+                raise SystemExit("a warm-up read failed; stopping")
         out = run_one(box, doc[:chars] + q, args.max_tokens)
         result = out.get("result") or {}
         text = result.get("text") or ""
         hits = sum(1 for _, _, code in picks if code in text)
         tokens = result.get("input_tokens") or 0
         ttft = (result.get("ttft_ms") or 0) / 1000
-        # The engine re-reads only what follows the last prompt's shared prefix.
-        new = max(tokens - prev_tokens, 0)
+        # The engine re-reads only what follows the prefix the slot already held.
+        new = max(tokens - held, 0)
         rate = round(new / ttft) if ttft else 0
         answers = " | ".join(
             f"{c}={'ok' if code in text else 'MISS'}@{round(100 * off / chars)}%"
             for off, c, code in picks
         )
-        print(f"{size // 1024}\t{tokens}\t{new}\t{ttft:.0f}\t{rate}\t{hits}/3\t{answers}",
-              flush=True)
+        print(
+            f"{size // 1024}\t{tokens}\t{new}\t{ttft:.0f}\t{rate}\t{hits}/3\t{answers}",
+            flush=True,
+        )
         with open(args.out, "a") as f:
             row = {
-                "model": args.model, "size": size, "prompt_tokens": tokens, "new_tokens": new,
-                "ttft_s": ttft, "wall_s": out.get("wall_s"), "status": out.get("status"),
-                "picks": picks, "hits": hits, "text": text[-2000:], "error": out.get("error"),
+                "model": args.model,
+                "size": size,
+                "prompt_tokens": tokens,
+                "new_tokens": new,
+                "ttft_s": ttft,
+                "wall_s": out.get("wall_s"),
+                "status": out.get("status"),
+                "picks": picks,
+                "hits": hits,
+                "text": text[-2000:],
+                "error": out.get("error"),
             }
             f.write(json.dumps(row) + "\n")
         if not tokens:
-            print(f"  {size // 1024}k failed: {out.get('error') or out.get('status')}",
-                  file=sys.stderr)
-            break
-        prev_tokens = tokens
-    clear_slot(box)
+            print(
+                f"  {size // 1024}k failed: {out.get('error') or out.get('status')}",
+                file=sys.stderr,
+            )
+            return
+        # The question and answer sit after the document, so the next size shares the
+        # document's prefix only; counting the whole prompt as held overstates it a little.
+        watch.held = tokens
 
 
 if __name__ == "__main__":

@@ -206,6 +206,7 @@ def test_compaction_reads_the_chat_slot_against_the_levels_for_its_window() -> N
         },
     )
     out = context_view.compaction_view(info, 1_048_576)
+    assert out is not None
     levels = compact_levels(1_048_576)
     assert (out.prompt, out.suggest, out.force, out.keep) == (
         400_000,
@@ -215,4 +216,10 @@ def test_compaction_reads_the_chat_slot_against_the_levels_for_its_window() -> N
     )
     # A chat stored before per-slot fill falls back to its headline figure.
     bare = replace(info, context_slots={})
-    assert context_view.compaction_view(bare, 1_048_576).prompt == 500_000
+    fallback = context_view.compaction_view(bare, 1_048_576)
+    assert fallback is not None and fallback.prompt == 500_000
+
+
+def test_a_small_window_has_no_compaction_card() -> None:
+    info = AgentSessionInfo("s", "t", "active", (), (), NOW, NOW)
+    assert context_view.compaction_view(info, 65_536) is None
