@@ -41,8 +41,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 NEEDLE_EVERY = 16_000
-# Each call may prefill at most this much new text, so the slowest step still answers inside the
-# gateway's read timeout (600 s at ~400 tok/s deep in a 1M prompt).
+# Each call may prefill at most this much new text by default, so the slowest step still answers
+# inside the gateway's 600 s read timeout: measured 2026-12-06, Qwen4 read 125k new tokens at
+# 390-520k depth in 581 s (~216 tok/s), so deeper than that a step must be smaller (`--step`).
 MAX_STEP_TOKENS = 131_072
 SLOT_ROLE = "jcode"
 JCODE_SLOT = 4
@@ -151,6 +152,8 @@ class Watch:
         self.box, self.model, self.pool = box, model, pool
         self.quiet_s, self.margin = quiet_s, margin
         self.held = 0
+        self.quiet_since: float | None = None
+        self.last_note = 0.0
 
     def release(self) -> None:
         for job in list(INFLIGHT):
@@ -165,35 +168,34 @@ class Watch:
             clear_slot(self.box)
             self.held = 0
 
+    def observe(self, need_tokens: int, *, may_release: bool = True) -> bool:
+        """One read of the slots: whether the box has been quiet for `quiet_s` with room for
+        `need_tokens`. Only OTHER work resets the quiet clock — the bench's own reads do not
+        (owner, 2026-12-06: wait for the agents to be done two minutes, not for this test)."""
+        slots = self.box.slots(self.model)
+        busy = [s["id"] for s in slots if s.get("is_processing") and s["id"] != JCODE_SLOT]
+        if may_release and busy and self.held > SMALL_HOLD:
+            print("  other work started: giving the held prompt back", file=sys.stderr)
+            self.release()
+        others = [s for s in slots if s["id"] != JCODE_SLOT]
+        used = sum(s.get("n_prompt_tokens") or 0 for s in others)
+        room = self.pool - used >= need_tokens + self.margin
+        now = time.time()
+        if busy or not room:
+            self.quiet_since = None
+        elif self.quiet_since is None:
+            self.quiet_since = now
+        if now - self.last_note > 60:
+            why = f"busy slots {busy}" if busy else ("no room" if not room else "quiet")
+            print(f"  {why}; others hold {used:,} of {self.pool:,}", file=sys.stderr)
+            self.last_note = now
+        return self.quiet_since is not None and now - self.quiet_since >= self.quiet_s
+
     def wait(self, need_tokens: int) -> None:
-        """Block until no slot has been busy for `quiet_s` and the pool can hold `need_tokens`
-        more (plus the output the guard charges) without the guard freeing anyone's cache. The
-        bench's own slot counts as free: its next prompt replaces what it holds."""
-        quiet_since: float | None = None
-        last_note = 0.0
-        while True:
-            slots = self.box.slots(self.model)
-            if any(s["id"] == JCODE_SLOT and s.get("is_processing") for s in slots):
-                self.held = 0
-                raise SystemExit("the jcode slot is busy: code mode started, so the bench stops")
-            busy = [s["id"] for s in slots if s.get("is_processing")]
-            if busy and self.held > SMALL_HOLD:
-                print("  other work started: giving the held prompt back", file=sys.stderr)
-                self.release()
-            others = [s for s in slots if s["id"] != JCODE_SLOT]
-            used = sum(s.get("n_prompt_tokens") or 0 for s in others)
-            room = self.pool - used >= need_tokens + self.margin
-            now = time.time()
-            if busy or not room:
-                quiet_since = None
-            elif quiet_since is None:
-                quiet_since = now
-            if quiet_since is not None and now - quiet_since >= self.quiet_s:
-                return
-            if now - last_note > 60:
-                why = f"busy slots {busy}" if busy else ("no room" if not room else "quiet")
-                print(f"  waiting: {why}; others hold {used:,} of {self.pool:,}", file=sys.stderr)
-                last_note = now
+        """Block until no other slot has been busy for `quiet_s` and the pool can hold
+        `need_tokens` more (plus the output the guard charges) without the guard freeing
+        anyone's cache. The bench's own slot counts as free: its next prompt replaces it."""
+        while not self.observe(need_tokens):
             time.sleep(10)
 
 
@@ -250,7 +252,7 @@ def question(needles: list, size_chars: int) -> tuple[str, list]:
     return q, picks
 
 
-def run_one(box: Box, prompt: str, max_tokens: int) -> dict:
+def run_one(box: Box, prompt: str, max_tokens: int, watch: "Watch | None" = None) -> dict:
     body = {
         "user_text": prompt,
         "system": "You answer questions about a long document precisely.",
@@ -264,6 +266,9 @@ def run_one(box: Box, prompt: str, max_tokens: int) -> dict:
     started = time.time()
     while True:
         time.sleep(10)
+        if watch is not None:
+            # Other work starting mid-call still resets the quiet clock for the next call.
+            watch.observe(0, may_release=False)
         out = box.call("GET", f"/api/debug/jobs/{job}")
         if out.get("status") == "done":
             INFLIGHT.remove(job)
@@ -307,6 +312,7 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--out", default="haystack-results.jsonl")
     ap.add_argument("--force", action="store_true", help="overwrite a warm jcode cache")
+    ap.add_argument("--step", type=int, default=MAX_STEP_TOKENS // 1024, help="k tokens per read")
     args = ap.parse_args()
     box = Box(*decode_token(args.token))
     sizes = [int(s) * 1024 for s in args.sizes.split(",")]
@@ -333,7 +339,7 @@ def bench(box: Box, watch: Watch, sizes: list[int], args: argparse.Namespace) ->
     # and every size after it is an exact extension of the one before.
     probe, _ = build_document(8_192, 4.0, args.seed + 1)
     watch.wait(8_192)
-    cal = run_one(box, probe + "\n\nReply with the word ok.", 256).get("result") or {}
+    cal = run_one(box, probe + "\n\nReply with the word ok.", 256, watch).get("result") or {}
     watch.held = cal.get("input_tokens") or 0
     cpt = len(probe) / cal["input_tokens"] if cal.get("input_tokens") else 4.0
     print(f"  {cpt:.2f} characters per token", file=sys.stderr)
@@ -347,14 +353,33 @@ def bench(box: Box, watch: Watch, sizes: list[int], args: argparse.Namespace) ->
         while True:
             watch.wait(size)
             held = watch.held
-            if size - held <= MAX_STEP_TOKENS:
+            if size - held <= args.step * 1024:
                 break
-            step = int((held + MAX_STEP_TOKENS) * cpt)
-            warm = run_one(box, doc[:step], 1).get("result") or {}
+            step = int((held + args.step * 1024) * cpt)
+            warm = run_one(box, doc[:step], 1, watch).get("result") or {}
             watch.held = warm.get("input_tokens") or 0
             if not watch.held:
                 raise SystemExit("a warm-up read failed; stopping")
-        out = run_one(box, doc[:chars] + q, args.max_tokens)
+            secs = (warm.get("ttft_ms") or 0) / 1000
+            new = watch.held - held
+            print(
+                f"  read {held // 1024}k->{watch.held // 1024}k: {new:,} tokens in {secs:.0f} s"
+                f" ({round(new / secs) if secs else 0} tok/s)",
+                file=sys.stderr,
+            )
+            with open(args.out, "a") as f:
+                f.write(
+                    json.dumps(
+                        {
+                            "model": args.model,
+                            "warm_from": held,
+                            "warm_to": watch.held,
+                            "ttft_s": secs,
+                        }
+                    )
+                    + "\n"
+                )
+        out = run_one(box, doc[:chars] + q, args.max_tokens, watch)
         result = out.get("result") or {}
         text = result.get("text") or ""
         hits = sum(1 for _, _, code in picks if code in text)
