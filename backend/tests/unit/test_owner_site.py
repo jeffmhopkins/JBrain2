@@ -327,7 +327,7 @@ def _client_cert(signer_key: bytes, signer_cert: bytes) -> tuple[bytes, bytes, s
     ca_key = serialization.load_pem_private_key(signer_key, None)
     assert isinstance(ca_key, ec.EllipticCurvePrivateKey)
     ca = x509.load_pem_x509_certificate(signer_cert)
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     now = dt.datetime.now(dt.UTC)
     cert = (
         x509.CertificateBuilder()
@@ -337,7 +337,7 @@ def _client_cert(signer_key: bytes, signer_cert: bytes) -> tuple[bytes, bytes, s
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - dt.timedelta(hours=1))
         .not_valid_after(now + dt.timedelta(days=1))
-        .sign(ca_key, hashes.SHA256())
+        .sign(ca_key, hashes.SHA384())
     )
     key_pem = key.private_bytes(
         serialization.Encoding.PEM,
@@ -454,10 +454,26 @@ def test_owner_site_refuses_tls12(stack: _Stack, tmp_path: Path) -> None:
         stack.request("owner", keys.OWNER_HOST, tls=ctx)
 
 
+@pytest.mark.parametrize("group", ["X25519", "prime256v1"])
+def test_owner_site_refuses_a_classical_key_exchange(
+    stack: _Stack, tmp_path: Path, group: str
+) -> None:
+    # Only the hybrid post-quantum group is offered: a client that cannot do it, even an
+    # enrolled one on P-384, is refused at the handshake rather than downgraded.
+    stack.start()
+    signed = _client_cert(
+        stack.files.read("enroll-ca.key") or b"", stack.files.read("enroll-ca.crt") or b""
+    )
+    ctx = _owner_client(stack, tmp_path, (signed[0], signed[1]))
+    ctx.set_ecdh_curve(group)
+    with pytest.raises((ssl.SSLError, ConnectionError)):
+        stack.request("owner", keys.OWNER_HOST, tls=ctx)
+
+
 def test_a_mismatched_owner_pair_fails_validation(stack: _Stack) -> None:
     # What the entrypoint's validate-and-drop guards against: a site key that is not the
     # certificate's would stop Caddy loading every site, not just the owner one.
-    other = ec.generate_private_key(ec.SECP256R1()).private_bytes(
+    other = ec.generate_private_key(ec.SECP384R1()).private_bytes(
         serialization.Encoding.PEM,
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),

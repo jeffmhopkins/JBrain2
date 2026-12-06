@@ -1,6 +1,6 @@
 # Owner tunnel — the Android app reaches the box end to end, Cloudflare carries only ciphertext (proposed)
 
-> **Status:** In progress · **Last verified:** 2026-10-19 · **Waves:** S0✅ A◻️ B◻️ C◻️ D◻️ E◻️ F◻️
+> **Status:** In progress · **Last verified:** 2026-12-06 · **Waves:** S0✅ A◻️ B◻️ C◻️ D◻️ E◻️ F◻️
 
 **Scheduled 2026-10-17 (owner: "Go").** Revised after a four-lens review (§9). S0 passed on the
 owner's phone (§5): the `network_security_config` trust anchor is the trust mechanism. The owner's ask, 2026-10-17:
@@ -87,7 +87,14 @@ and remote are one code path, and owner access keeps working when the internet i
 - **Backups and restore:** both CAs are in the box backup. A box restored without them has new
   CAs: every phone re-enrolls at the screen and the app build carrying the old owner CA is
   replaced (§3.6).
-- New backend dependency `cryptography` (CSR signing, ECDSA P-256), added to `pyproject.toml`
+- **Curves: P-384 and SHA-384 throughout** (owner decision, 2026-12-06, after the NSA's
+  December 2026 PQC advisory left 256-bit curves off its approved list). Both CAs, the site
+  leaf and every phone key are ECDSA P-384; `ensure` treats a key on any other curve as
+  unusable, so the first update after the change replaces the P-256 set A1 made and any
+  enrolled phone re-enrolls once. The owner site accepts only the hybrid post-quantum key
+  exchange `x25519mlkem768` (§3.2), so recorded owner traffic does not rest on a 256-bit curve.
+  ML-DSA replaces P-384 once Go, Caddy and Android Keystore support it.
+- New backend dependency `cryptography` (CSR signing, ECDSA), added to `pyproject.toml`
   and `scripts/dev-setup.sh` (#8).
 
 ### 3.2 The owner site (Caddy)
@@ -96,7 +103,9 @@ A new site on `:8443` with `tls` from the owner-site files and `client_auth`
 `require_and_verify` against the enrollment CA. The `:8443` listener sets `strict_sni_host on`
 (so a cert-less handshake under another name cannot ask for the owner host) and HTTP/1.1 and 2
 only; the proxy entrypoint drops the site if its files do not load, and an update that makes
-new owner keys restarts the proxy so Caddy reads them.
+new owner keys restarts the proxy so Caddy reads them. The site speaks TLS 1.3 with `curves
+x25519mlkem768` alone, so a client without hybrid post-quantum key exchange is refused, not
+downgraded (WebView has offered it since Chromium 131; Python on OpenSSL 3.5 does too).
 
 - **mTLS is the gate, not the network.** `:8443` is not published to the host, but cloudflared,
   the api and the proxy share the `edge` network, and a stolen tunnel token's remote config
@@ -250,8 +259,10 @@ are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebVi
   callback always cancels for the owner host: proceeding there would bypass the pin. (The
   `onReceivedSslError` SPKI-pin fallback is dropped: S0 showed Chromium refuses the service
   worker on that origin, as expected.)
-- **Client cert:** `onReceivedClientCertRequest` answers with the Keystore key (EC P-256,
-  StrongBox where present); `clearClientCertPreferences()` on revoke.
+- **Client cert:** `onReceivedClientCertRequest` answers with the Keystore key: EC P-384 with
+  `DIGEST_SHA384` (TLS 1.3 pairs a P-384 key with `ecdsa_secp384r1_sha384`), in the **TEE, not
+  StrongBox**, because StrongBox makes only P-256 keys and the box refuses those (§3.1). The key
+  stays non-exportable. `clearClientCertPreferences()` on revoke.
 - **Tunnel service.** A foreground-capable `Service`, not the activity, runs the loopback
   CONNECT proxy and the gateway client. Two consumers:
   - the WebView, through androidx.webkit `ProxyController` with a **reverse-bypass** rule so
@@ -398,6 +409,9 @@ cookie).
 
 ## 6. Owner decisions
 
+- **Phone key: P-384 in the TEE, not P-256 in StrongBox (owner decision, 2026-12-06).** Taken
+  after the NSA's December 2026 PQC advisory: P-256 is the curve it points away from, and a TEE
+  key is still non-exportable. See §3.1 and §3.6.
 - **Break-glass when away from home: none (owner decision, 2026-10-17: *"No remote recovery
   needed"*).** If every enrolled device is lost or the app breaks while away, owner access waits
   until the owner is home: re-enroll at the box's screen, or sign in at `jbrain.local`. No
@@ -417,7 +431,8 @@ home subnet and the retirement toggle (#10).
 
 - ~~Does WebView honour `pin-set` as well as the trust anchor for the domain?~~ Yes (S0).
 - ~~StrongBox handshake latency on the owner's phone.~~ StrongBox present; 67 ms per client-cert
-  handshake (S0). TEE stays the fallback for phones without it.
+  handshake (S0). Superseded by the move to P-384 (§3.1): the key now lives in the TEE, whose
+  handshake latency Wave C measures.
 - Is the single uvicorn worker enough for the doubled hop, or does the pump get its own
   container?
 

@@ -10,6 +10,10 @@
 # public and LAN sites run exactly as before: a missing key can never take them down (and
 # the entrypoint drops a site whose files are present but do not load).
 #
+# Key exchange is hybrid post-quantum only (X25519MLKEM768): a client that cannot do it is
+# refused rather than downgraded, so owner traffic recorded today cannot be decrypted later
+# by an attack on 256-bit curves alone (NSA PQC advisory, December 2026).
+#
 # Split out from the entrypoint so it can be exercised against a throwaway output dir.
 set -eu
 
@@ -26,6 +30,7 @@ cat > "$dir/owner.caddy" <<CADDY
 https://owner.jbrain.home.arpa:8443 {
 	tls $tls/site.crt $tls/site.key {
 		protocols tls1.3
+		curves x25519mlkem768
 		client_auth {
 			mode require_and_verify
 			trust_pool file $tls/enroll-ca.crt

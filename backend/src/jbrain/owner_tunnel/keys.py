@@ -10,6 +10,11 @@ Two CAs, both made here and never anywhere else:
 `ensure` is idempotent and runs on every update (`python -m jbrain.cli owner-keys ensure`), so
 the leaf renews itself with no terminal step. It keeps whatever is valid and replaces only what
 is missing, mismatched or due.
+
+Every key is ECDSA P-384 signed with SHA-384, never P-256: the NSA's December 2026 advisory
+(CNSA 2.0) leaves 256-bit curves off its list, and these CAs live for decades. A key on any
+other curve, including the P-256 the first build made, counts as unusable, so the next update
+replaces it and the phones re-enroll once.
 """
 
 import base64
@@ -35,6 +40,8 @@ LEAF_RENEW_BEFORE = dt.timedelta(days=60)
 # A phone's certificate outlives the phone. Revocation is the api's job (§3.4), not expiry's,
 # and a phone must never be locked out because nobody renewed it.
 DEVICE_LIFETIME = dt.timedelta(days=10 * 365)
+CURVE = ec.SECP384R1
+_HASH = hashes.SHA384
 # A certificate's notBefore is backdated so a phone whose clock runs a little slow accepts it.
 _CLOCK_SKEW = dt.timedelta(hours=1)
 
@@ -70,8 +77,14 @@ def _same_key(a: ec.EllipticCurvePublicKey, b: object) -> bool:
     return isinstance(b, ec.EllipticCurvePublicKey) and public_key_sha256(a) == public_key_sha256(b)
 
 
+def _on_curve(key: object) -> bool:
+    return isinstance(key, ec.EllipticCurvePublicKey | ec.EllipticCurvePrivateKey) and isinstance(
+        key.curve, CURVE
+    )
+
+
 def _new_key() -> ec.EllipticCurvePrivateKey:
-    return ec.generate_private_key(ec.SECP256R1())
+    return ec.generate_private_key(CURVE())
 
 
 def _key_pem(key: ec.EllipticCurvePrivateKey) -> bytes:
@@ -93,7 +106,7 @@ def _load_key(data: bytes | None) -> ec.EllipticCurvePrivateKey | None:
         key = serialization.load_pem_private_key(data, password=None)
     except ValueError:
         return None
-    return key if isinstance(key, ec.EllipticCurvePrivateKey) else None
+    return key if isinstance(key, ec.EllipticCurvePrivateKey) and _on_curve(key) else None
 
 
 def _load_certs(data: bytes | None) -> list[x509.Certificate]:
@@ -153,7 +166,7 @@ def _make_ca(common_name: str, now: dt.datetime, permitted_dns: str | None) -> _
             ),
             critical=True,
         )
-    return _Ca(key, builder.sign(key, hashes.SHA256()))
+    return _Ca(key, builder.sign(key, _HASH()))
 
 
 def _ensure_ca(
@@ -209,7 +222,7 @@ def _issue_leaf(owner_ca: _Ca, now: dt.datetime) -> tuple[ec.EllipticCurvePrivat
             x509.AuthorityKeyIdentifier.from_issuer_public_key(owner_ca.key.public_key()),
             critical=False,
         )
-        .sign(owner_ca.key, hashes.SHA256())
+        .sign(owner_ca.key, _HASH())
     )
     return key, _cert_pem(leaf) + _cert_pem(owner_ca.cert)
 
@@ -247,14 +260,14 @@ class IssuedDevice:
 
 def parse_device_csr(csr_pem: bytes) -> x509.CertificateSigningRequest:
     """A phone's certificate request, or ValueError. Its self-signature proves the phone holds
-    the key, and the key must be P-256: that is what the phone's secure hardware makes, and
-    `public_key_sha256` is defined on it."""
+    the key, and the key must be P-384 (made in the phone's TEE: StrongBox only does P-256,
+    which this box no longer accepts)."""
     csr = x509.load_pem_x509_csr(csr_pem)
     if not csr.is_signature_valid:
         raise ValueError("the request's signature does not verify")
     key = csr.public_key()
-    if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
-        raise ValueError("the request's key is not P-256")
+    if not _on_curve(key):
+        raise ValueError("the request's key is not P-384")
     return csr
 
 
@@ -305,7 +318,7 @@ def issue_device(
             x509.AuthorityKeyIdentifier.from_issuer_public_key(enroll_ca.key.public_key()),
             critical=False,
         )
-        .sign(enroll_ca.key, hashes.SHA256())
+        .sign(enroll_ca.key, _HASH())
     )
     return IssuedDevice(
         key_hash=public_key_sha256(key),
