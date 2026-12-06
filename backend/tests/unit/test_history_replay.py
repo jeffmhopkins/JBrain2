@@ -488,7 +488,7 @@ def test_compaction_levels_are_fractions_of_a_262k_window_and_capped_on_a_1m_one
         suggest=157_286, force=209_715, keep=131_072
     )
     assert hr.compact_levels(1_048_576) == hr.CompactLevels(
-        suggest=393_216, force=524_288, keep=262_144
+        suggest=393_216, force=524_288, keep=196_608
     )
     small = hr.compact_levels(32_768)
     assert small.keep < small.suggest < small.force < 32_768
@@ -508,16 +508,16 @@ def test_compact_now_leaves_the_cloud_path_to_its_own_budget() -> None:
     assert hr.advance_floor(turns, 0, compact_now=True) == hr.advance_floor(turns, 0)
 
 
-def test_a_1m_window_compacts_at_512k_and_keeps_256k() -> None:
+def test_a_1m_window_compacts_at_512k_and_keeps_192k() -> None:
     window = 1_048_576
     big = _chat(50)
     size, _ = hr.prompt_tokens(big, 0)
     assert size > 524_288
     floor = hr.advance_floor(big, 0, exact=True, context_window=window)
     kept, _ = hr.prompt_tokens(big, floor)
-    assert floor > 0 and kept <= 262_144
+    assert floor > 0 and kept <= 196_608
     under = _chat(30)
-    assert 262_144 < hr.prompt_tokens(under, 0)[0] < 524_288
+    assert 196_608 < hr.prompt_tokens(under, 0)[0] < 524_288
     assert hr.advance_floor(under, 0, exact=True, context_window=window) == 0
 
 

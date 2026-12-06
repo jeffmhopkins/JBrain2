@@ -320,11 +320,13 @@ research turns. The exact path therefore measures the **whole prompt, in real to
 the turn's context window (the slot cap, `router.context_window`) at three levels
 (`history_replay.compact_levels`, owner 2026-12-06): past **suggest** the Context sheet offers
 *Compact now*, past **force** the next turn compacts by itself, and either trims to **keep**.
-They are 60% / 80% / 50% of the window, held to 384k / 512k / 256k: a 262,144 Flash-Next chat
+They are 60% / 80% / 50% of the window, held to 384k / 512k / 192k: a 262,144 Flash-Next chat
 slot suggests at ~157k, forces at ~209.7k and keeps ~131k (one re-read per ~80k tokens of
 growth instead of per ~16k); Qwen4's 1M chat slot suggests at 384k, forces at 512k and keeps
-the newest 256k, since the re-read after a move grows with what is kept and no recall past 128k
-is published for it. *Compact now* rides the owner's next message (`ChatRequest.compact`) and
+the newest 192k. Measured on the box (2026-12-06, `scripts/haystack-bench.py`): Qwen4 recalled
+every needle at 64k-512k, so prefill speed sets the keep level, not recall. Prefill falls with
+depth (~510 tok/s near the start, ~400 by 128k, ~216 at 390-520k), so a 256k keep re-reads in
+~9-11 min, past the local call's 600 s read timeout; 192k takes ~6-7. *Compact now* rides the owner's next message (`ChatRequest.compact`) and
 trims to keep from any size above it (Jerv chats only). The PWA's meter turns amber at suggest and red at force
 (`frontend/src/agent/compaction.ts` mirrors the rule; both sides pin the same values).
 `scripts/haystack-bench.py` measures recall and prefill at growing sizes on the box, the

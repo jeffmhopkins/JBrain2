@@ -16,6 +16,6 @@ export function compactLevels(window: number): CompactLevels {
   return {
     suggest: Math.min(Math.floor(window * 0.6), 384 * KB),
     force: Math.min(Math.floor(window * 0.8), 512 * KB),
-    keep: Math.min(Math.floor(window * 0.5), 256 * KB),
+    keep: Math.min(Math.floor(window * 0.5), 192 * KB),
   };
 }

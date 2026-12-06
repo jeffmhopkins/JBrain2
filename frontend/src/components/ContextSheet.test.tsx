@@ -230,7 +230,7 @@ describe("ContextSheet", () => {
 });
 
 describe("compaction card", () => {
-  const LEVELS = { window: 1_048_576, suggest: 393_216, force: 524_288, keep: 262_144 };
+  const LEVELS = { window: 1_048_576, suggest: 393_216, force: 524_288, keep: 196_608 };
   const at = (prompt: number): SessionContextView => ({
     ...VIEW,
     compaction: { ...LEVELS, prompt },
@@ -267,7 +267,7 @@ describe("compaction card", () => {
     );
     const card = await screen.findByRole("region", { name: "Compaction" });
     expect(card).toHaveTextContent("Time to compact");
-    expect(card).toHaveTextContent("trimmed to about 256k");
+    expect(card).toHaveTextContent("trimmed to about 192k");
     fireEvent.click(within(card).getByRole("button", { name: "Compact now" }));
     expect(onRequest).toHaveBeenCalledWith(true);
   });
