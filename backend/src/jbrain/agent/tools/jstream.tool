@@ -1,6 +1,6 @@
 ---
 name: jstream
-version: 1
+version: 2
 permission: web
 side_effecting: true
 params:
@@ -16,9 +16,25 @@ params:
     op:
       type: string
       description: For describe on a grouped tool, the operation whose schema you need, e.g. "scene.switch".
+    ops:
+      type: array
+      items:
+        type: string
+      description: For describe, several operations' schemas at once, across tools (at most 12), e.g. ["scene.create", "source.create", "item.add"]. Each names its own tool, so `tool` is not needed.
     arguments:
       type: object
       description: For call, the tool's arguments exactly as its schema says, e.g. {"op":{"type":"scene.list"}}.
+    calls:
+      type: array
+      items:
+        type: object
+        properties:
+          tool:
+            type: string
+          arguments:
+            type: object
+        required: [tool, arguments]
+      description: For call, several calls run in order in one step (at most 12), each {"tool", "arguments"} as for a single call. It stops at the first one JStream refuses. Steps that can't be undone never go in a batch.
     confirm:
       type: boolean
       description: True ONLY when the owner said yes, in a message after the refusal, to this exact step that can't be undone (going live, starting or stopping an output, playing a show) or to forgetting the pairing. It works only in a later turn than the refusal, with the same arguments. Never set it on your own judgment.
@@ -36,10 +52,15 @@ check the program picture's state. You are offered this tool only because the ow
 about JStream; use it for that and nothing else.
 
 Work in this order. Call action="tools" once to see JStream's tools and their operations.
-Then action="describe" with the tool (and `op`, for a grouped tool) to read the exact
-argument schema before you call it. Then action="call" with `tool` and `arguments`. Read
-before you write: list scenes or sources to get their ids rather than guessing them. Edits
-are undoable in JStream (the `history` tool undoes your own); actions are not.
+Then read the exact argument schemas before you call: plan the whole job first and fetch
+every operation it needs in ONE describe with `ops` (e.g. ["scene.create",
+"source.create", "item.add"]), not a describe per operation. Then action="call" with
+`tool` and `arguments`, or, for several steps whose arguments you already know, one call
+with `calls` (a list of {"tool", "arguments"}) that runs them in order and stops at the
+first JStream refuses. Each of these is a step the owner sees, so fewer, fuller steps are
+better. Read before you write: list scenes or sources to get their ids rather than
+guessing them. Edits are undoable in JStream (the `history` tool undoes your own); actions
+are not.
 
 The first time, JBrain is not yet paired with JStream: any action finds JStream on the
 network and asks it to pair, and JStream shows "JBrain wants to connect". Tell the owner to
