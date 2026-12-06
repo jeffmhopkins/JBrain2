@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Tool groups · A · a run of one tool folds into one row</title>
+<style>
+  :root{
+    --bg:#0e0f11; --surface:#17181b; --surface-2:#1e2024; --border:#26282c;
+    --text:#e6e7e9; --text-2:#9a9da3; --text-3:#5c5f66;
+    --steel:#7fa7c9; --green:#8fbc9a; --amber:#c9a36a; --rose:#cf8a8f; --violet:#a493c9;
+    --steel-tint:rgba(127,167,201,.13); --green-tint:rgba(143,188,154,.13);
+    --rose-tint:rgba(207,138,143,.13); --violet-tint:rgba(164,147,201,.16);
+    --font-mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  body{background:#000;color:var(--text);display:flex;flex-wrap:wrap;justify-content:center;gap:22px;padding:22px 14px 60px;min-height:100vh;}
+  svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}
+  button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;}
+  .col{display:flex;flex-direction:column;gap:10px;width:392px;max-width:94vw;}
+  .caption{padding:0 6px;color:var(--text-2);font-size:12.5px;line-height:1.55;}
+  .caption b{color:var(--text);font-weight:600;}
+  .caption .tag{display:inline-block;font-size:11px;padding:2px 9px;border-radius:999px;margin-bottom:6px;background:var(--violet-tint);color:var(--violet);}
+  .caption .tag.old{background:var(--rose-tint);color:var(--rose);}
+  .phone{background:var(--bg);border:1px solid #2a2c30;border-radius:28px;overflow:hidden;padding:14px;}
+  .ai{background:var(--surface);border:1px solid var(--border);border-radius:16px;border-bottom-left-radius:5px;padding:11px 14px;font-size:15px;line-height:1.52;}
+  .ai code{font-family:var(--font-mono);font-size:13px;background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:0 4px;}
+  .foot{margin-top:10px;border-top:1px solid var(--border);padding-top:8px;}
+  .strip{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--text-2);}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid transparent;}
+  .chip.work.on{background:var(--steel-tint);border-color:rgba(127,167,201,.35);color:var(--steel);}
+  .chip .n{color:var(--text-3);} .chip.on .n{color:var(--steel);opacity:.8}
+  .chip .bad{color:var(--rose);}
+  .steps{display:flex;flex-direction:column;gap:2px;padding-top:4px;}
+  .row{display:flex;align-items:center;gap:8px;width:100%;min-height:38px;padding:5px 8px;color:var(--text-2);text-align:left;border-radius:10px;}
+  .ic{width:15px;height:15px;flex:none;color:var(--steel);}
+  .bullet{width:7px;height:7px;margin:0 4px;border-radius:999px;background:var(--steel);flex:none;}
+  .lab{font-size:12.5px;color:var(--text);flex:0 0 auto;}
+  .arg{flex:1;min-width:0;font-family:var(--font-mono);font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .mark{width:7px;height:7px;border-radius:999px;background:var(--green);flex:none;}
+  .mark.bad{background:var(--rose);}
+  .cnt{flex:none;font-size:10.5px;color:var(--text-3);font-family:var(--font-mono);}
+  .cnt.res{color:var(--green);} .cnt.badt{color:var(--rose);}
+  .caret{width:12px;height:12px;flex:none;color:var(--text-3);transition:transform .15s;}
+  .grp.open > .row .caret{transform:rotate(90deg);}
+  .grp > .row .lab{font-weight:600;}
+  .kids{display:none;flex-direction:column;gap:1px;margin:0 0 4px 15px;padding-left:9px;border-left:1px solid var(--border);}
+  .grp.open > .kids{display:flex;}
+  .kid{min-height:32px;padding:3px 8px;}
+  .kid .op{flex:1;min-width:0;font-family:var(--font-mono);font-size:11.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .kid .op .v{color:var(--text-3);}
+  .kid.err{background:var(--rose-tint);}
+  .kid.err .op{color:var(--text);}
+  .errline{font-size:11.5px;color:var(--rose);padding:0 8px 6px 23px;font-family:var(--font-mono);}
+  .dim{opacity:.55}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="tv" viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11.5V14"/></symbol>
+  <symbol id="chev" viewBox="0 0 12 12"><path d="M4.5 2.5 8 6l-3.5 3.5"/></symbol>
+  <symbol id="eye" viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="2"/></symbol>
+  <symbol id="gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></symbol>
+</svg>
+
+<!-- ============ TODAY ============ -->
+<div class="col">
+  <div class="caption"><span class="tag old">Today</span><br>
+    Every JStream call is its own row with the same label, and the inline text only says
+    which tool and <i>call/describe</i>, not what it did. 20 rows for one scene.</div>
+  <div class="phone"><div class="ai">
+    Done: the <b>JBrain</b> scene exists with <code>hello world</code> centered on it.
+    <div class="foot">
+      <div class="strip"><span class="chip">Thought for 2m 54s</span>
+        <span class="chip work on"><svg class="ic"><use href="#gear"/></svg>Worked <span class="n">· 20 steps · 1 failed</span></span></div>
+      <div class="steps" id="today"></div>
+    </div>
+  </div></div>
+</div>
+
+<!-- ============ PROPOSED, CLOSED ============ -->
+<div class="col">
+  <div class="caption"><span class="tag">Proposed</span><br>
+    Back-to-back calls to the <b>same tool</b> fold into one row: the label once, then
+    <b>how many calls</b> and <b>how many failed</b>. A different tool in between (here
+    <i>Analyzed an image</i>) ends the run, so the order still reads true.
+    Applies to any tool run 3+ times in a row, not only JStream.</div>
+  <div class="phone"><div class="ai">
+    Done: the <b>JBrain</b> scene exists with <code>hello world</code> centered on it.
+    <div class="foot">
+      <div class="strip"><span class="chip">Thought for 2m 54s</span>
+        <span class="chip work on"><svg class="ic"><use href="#gear"/></svg>Worked <span class="n">· 20 steps · <span class="bad">1 failed</span></span></span></div>
+      <div class="steps">
+        <div class="grp" data-g="1">
+          <button class="row" onclick="this.parentNode.classList.toggle('open')">
+            <svg class="ic"><use href="#tv"/></svg><span class="lab">Worked in JStream</span>
+            <span class="arg">18 calls</span><span class="mark bad"></span><span class="cnt badt">1 error</span>
+            <svg class="caret"><use href="#chev"/></svg></button>
+          <div class="kids" id="kidsA"></div>
+        </div>
+        <div class="row"><svg class="ic"><use href="#eye"/></svg><span class="lab">Analyzed an image</span><span class="arg">is the text centered?</span><span class="mark"></span><span class="cnt">centered, white</span><svg class="caret"><use href="#chev"/></svg></div>
+        <div class="row"><svg class="ic"><use href="#tv"/></svg><span class="lab">Worked in JStream</span><span class="arg">scene.list</span><span class="mark"></span><span class="cnt res">ok</span><svg class="caret"><use href="#chev"/></svg></div>
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<!-- ============ PROPOSED, OPEN ============ -->
+<div class="col">
+  <div class="caption"><span class="tag">Proposed · tapped open</span><br>
+    Opened, the group lists each call by <b>what it did</b>: the JStream operation
+    (<i>scene.create</i>, <i>source.update</i>), with schema look-ups shown dimmer
+    as <i>schema ·</i>. A failed call is tinted and shows its error inline, and the
+    group opens by itself if one fails while you watch. Each line still taps open to its
+    arguments and raw result, exactly like a step today.</div>
+  <div class="phone"><div class="ai">
+    Done: the <b>JBrain</b> scene exists with <code>hello world</code> centered on it.
+    <div class="foot">
+      <div class="strip"><span class="chip">Thought for 2m 54s</span>
+        <span class="chip work on"><svg class="ic"><use href="#gear"/></svg>Worked <span class="n">· 20 steps · <span class="bad">1 failed</span></span></span></div>
+      <div class="steps">
+        <div class="grp open">
+          <button class="row" onclick="this.parentNode.classList.toggle('open')">
+            <svg class="ic"><use href="#tv"/></svg><span class="lab">Worked in JStream</span>
+            <span class="arg">18 calls</span><span class="mark bad"></span><span class="cnt badt">1 error</span>
+            <svg class="caret"><use href="#chev"/></svg></button>
+          <div class="kids" id="kidsB"></div>
+        </div>
+        <div class="row"><svg class="ic"><use href="#eye"/></svg><span class="lab">Analyzed an image</span><span class="arg">is the text centered?</span><span class="mark"></span><span class="cnt">centered, white</span><svg class="caret"><use href="#chev"/></svg></div>
+        <div class="row"><svg class="ic"><use href="#tv"/></svg><span class="lab">Worked in JStream</span><span class="arg">scene.list</span><span class="mark"></span><span class="cnt res">ok</span><svg class="caret"><use href="#chev"/></svg></div>
+      </div>
+    </div>
+  </div></div>
+</div>
+
+<script>
+const calls = [
+  ["tools", "list tools", "48 tools"],
+  ["describe", "scene.create", "schema"],
+  ["call", "scene.create", "ok"],
+  ["describe", "source.create", "schema"],
+  ["call", "source.create", "error", "op.settings.font: expected object"],
+  ["describe", "source.create", "schema"],
+  ["call", "source.create", "ok"],
+  ["call", "source.list", "ok"],
+  ["describe", "item.add", "schema"],
+  ["call", "item.add", "ok"],
+  ["describe", "item.transform", "schema"],
+  ["call", "item.transform", "ok"],
+  ["call", "source.update", "ok"],
+  ["call", "source.update", "ok"],
+  ["call", "item.list", "ok"],
+  ["describe", "video.snapshot", "schema"],
+  ["call", "scene.list", "ok"],
+  ["call", "video.snapshot", "ok · 1 picture"],
+];
+const today = document.getElementById("today");
+for (const [a, op, r] of calls.slice(0, 8)) {
+  const tool = op.split(".")[0];
+  const bad = r === "error";
+  today.insertAdjacentHTML("beforeend",
+    `<div class="row"><span class="bullet"></span><span class="lab">Worked in JStream</span>` +
+    `<span class="arg">${a === "tools" ? "tools" : tool + " · " + a}</span>` +
+    `<span class="mark ${bad ? "bad" : ""}"></span><span class="cnt ${bad ? "badt" : "res"}">${a === "describe" ? tool + " schema" : a === "tools" ? r : tool + " · " + r}</span>` +
+    `<svg class="caret"><use href="#chev"/></svg></div>`);
+}
+today.insertAdjacentHTML("beforeend", `<div class="row dim"><span class="arg" style="text-align:center">… 12 more rows like these</span></div>`);
+for (const id of ["kidsA", "kidsB"]) {
+  const box = document.getElementById(id);
+  for (const [a, op, r, err] of calls) {
+    const bad = r === "error";
+    const opText = a === "describe" ? `<span class="v">schema ·</span> ${op}` : a === "tools" ? `<span class="v">${op}</span>` : op;
+    box.insertAdjacentHTML("beforeend",
+      `<div class="row kid${bad ? " err" : ""}${a !== "call" ? " dim" : ""}"><span class="op">${opText}</span>` +
+      `<span class="mark ${bad ? "bad" : ""}"></span><span class="cnt ${bad ? "badt" : a === "call" ? "res" : ""}">${a === "describe" ? "" : r}</span>` +
+      `<svg class="caret"><use href="#chev"/></svg></div>` + (bad ? `<div class="errline">${err}</div>` : ""));
+  }
+}
+</script>
+</body>
+</html>

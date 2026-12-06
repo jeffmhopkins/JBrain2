@@ -1510,6 +1510,82 @@ describe("FullBrainSurface", () => {
     await waitFor(() => expect(pane.scrollTop).toBe(900));
   });
 
+  it("folds a run of JStream calls into one row that names each call by its operation", async () => {
+    const s = scriptedStream();
+    render(<Harness d={deps({ chat: s.chat })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "jstream hi" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    act(() => s.push({ type: "text_delta", text: "Building." }));
+    const calls: [string, Record<string, unknown>, string][] = [
+      ["c1", { action: "describe", tool: "scene", op: "scene.create" }, "scene schema"],
+      [
+        "c2",
+        { action: "call", tool: "scene", arguments: { op: { type: "scene.create" } } },
+        "scene · ok",
+      ],
+    ];
+    for (const [id, args, brief] of calls) {
+      act(() => s.push({ type: "tool_call", id, name: "jstream", arguments: args }));
+      act(() =>
+        s.push({
+          type: "tool_result",
+          tool_call_id: id,
+          ok: true,
+          summary: "x",
+          result_brief: brief,
+        }),
+      );
+    }
+    // Two in a row are still rows of their own.
+    await waitFor(() => expect(document.querySelectorAll(".fb-step")).toHaveLength(2));
+    expect(document.querySelector(".fb-step-group")).toBeNull();
+
+    const args = { action: "call", tool: "source", arguments: { op: { type: "source.create" } } };
+    act(() => s.push({ type: "tool_call", id: "c3", name: "jstream", arguments: args }));
+    act(() =>
+      s.push({
+        type: "tool_result",
+        tool_call_id: "c3",
+        ok: true,
+        summary: "bad font",
+        result_brief: "source · error",
+      }),
+    );
+    const group = await waitFor(() => {
+      const g = document.querySelector(".fb-step-group");
+      if (!g) throw new Error("no group");
+      return g as HTMLElement;
+    });
+    const row = group.querySelector(".fb-step-row") as HTMLElement;
+    expect(row.textContent).toContain("Worked in JStream");
+    expect(row.textContent).toContain("3 calls");
+    expect(row.textContent).toContain("1 error");
+    // A refusal while the owner watches opens the group to show it.
+    await waitFor(() => expect(group).toHaveClass("open"));
+    const kids = [...group.querySelectorAll(".fb-step.kid")];
+    expect(kids.map((k) => k.querySelector(".fb-step-op")?.textContent)).toEqual([
+      "schema · scene.create",
+      "scene.create",
+      "source.create",
+    ]);
+    expect(kids.map((k) => k.querySelector(".fb-step-cnt")?.textContent ?? null)).toEqual([
+      null,
+      "ok",
+      "error",
+    ]);
+    expect(kids[0]).toHaveClass("quiet");
+    expect(kids[2]).toHaveClass("failed");
+    expect(kids[2]?.querySelector(".fb-step-cnt")).toHaveClass("fbl-bad");
+    // Its error shows without a tap, and the header's failed count agrees with the group's.
+    expect(kids[2]).toHaveClass("open");
+    expect(document.querySelector(".fb-act-work")?.textContent).toContain("1 failed");
+    // The owner can fold it away again.
+    fireEvent.click(row);
+    expect(group).not.toHaveClass("open");
+    expect(group.querySelector(".fb-step.kid")).toBeNull();
+  });
+
   it("keeps the trace open for a tool called inside a thinking phase", async () => {
     // Spec #3 is only for a tool with no thinking in front of it — the trace already
     // interleaves a call made mid-thought, so Worked stays closed.
@@ -3178,9 +3254,9 @@ describe("inline tool marks", () => {
       // A group opens every step it stands for, and the tint moves with the tap.
       fireEvent.click(screen.getByRole("button", { name: /Searched the web ×2/ }));
       expect(mark).not.toHaveClass("on");
-      const searches = [...document.querySelectorAll(".fb-step")].filter((s) =>
-        s.textContent?.startsWith("Searched the web"),
-      );
+      // Three searches in a row fold into one group row, which the tap opens to reach them.
+      expect(document.querySelector(".fb-step-group")).toHaveClass("open");
+      const searches = [...document.querySelectorAll(".fb-step.kid")];
       expect(searches.map((s) => s.classList.contains("open"))).toEqual([false, true, true]);
       expect(worked).toHaveAttribute("aria-expanded", "true");
 

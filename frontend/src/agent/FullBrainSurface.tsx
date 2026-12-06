@@ -67,6 +67,7 @@ import {
   modelLoadStatus,
   planWaitingStatus,
 } from "./status";
+import { groupSteps, groupSummary, groupedResult, stepFailed } from "./stepGroups";
 import { stepLedger } from "./stepLedger";
 import { type ToolMarkGroup, toolMarks } from "./toolMarks";
 import { type SourceRef, type ToolStep, toolStep } from "./toolSummary";
@@ -1682,7 +1683,8 @@ function ActivityLine({
   const hasReasoning = reasoning !== "";
   const steps = tools.map(toolStep);
   const sourceCount = steps.reduce((n, s) => n + s.sources.length, 0);
-  const failCount = steps.filter((s) => s.ok === false).length;
+  // A JStream call the studio refused is a failure too, so the header agrees with a group's count.
+  const failCount = steps.filter(stepFailed).length;
   const writeSummary = turnWriteSummary(steps);
   const ledger = ledgerRows(steps);
   // Settled: the whole turn's time. Live: the reasoning time so far (the status line carries
@@ -1798,16 +1800,29 @@ function ActivityLine({
             {tools.length > 0 && (
               <div className={`fb-act-view${open === "work" ? " show" : ""}`}>
                 <div className="fb-steps" ref={stepsRef}>
-                  {steps.map((s) => (
-                    <StepRow
-                      key={s.id}
-                      step={s}
-                      onOpenNote={onOpenNote}
-                      onOpenEntity={onOpenEntity}
-                      focusNonce={focus?.ids.includes(s.id) ? focus.nonce : undefined}
-                      scrollOnFocus={focus?.ids[0] === s.id}
-                    />
-                  ))}
+                  {groupSteps(steps).map((item) =>
+                    item.kind === "step" ? (
+                      <StepRow
+                        key={item.step.id}
+                        step={item.step}
+                        onOpenNote={onOpenNote}
+                        onOpenEntity={onOpenEntity}
+                        focusNonce={focus?.ids.includes(item.step.id) ? focus.nonce : undefined}
+                        scrollOnFocus={focus?.ids[0] === item.step.id}
+                      />
+                    ) : (
+                      <StepGroup
+                        key={item.id}
+                        name={item.name}
+                        label={item.label}
+                        steps={item.steps}
+                        live={streaming}
+                        onOpenNote={onOpenNote}
+                        onOpenEntity={onOpenEntity}
+                        focus={focus}
+                      />
+                    ),
+                  )}
                 </div>
               </div>
             )}
@@ -2343,6 +2358,82 @@ function EntityChips({
   );
 }
 
+// A run of calls to one tool, folded into one row (stepGroups.ts; binding mock
+// docs/mocks/tool-groups/a-grouped-run.html): the label once, how many calls, how many
+// failed. Tapped, it lists each call as a grouped StepRow, each still its own pulldown.
+function StepGroup({
+  name,
+  label,
+  steps,
+  live,
+  onOpenNote,
+  onOpenEntity,
+  focus,
+}: {
+  name: string;
+  label: string;
+  steps: ToolStep[];
+  /** The turn is still streaming: a call failing now opens the group to show it. */
+  live: boolean;
+  onOpenNote?: ((noteId: string) => void) | undefined;
+  onOpenEntity?: ((entityId: string) => void) | undefined;
+  focus: MarkFocus | null | undefined;
+}): ReactNode {
+  const { calls, errors, live: running } = groupSummary(steps);
+  const focused = focus != null && steps.some((s) => focus.ids.includes(s.id));
+  const [open, setOpen] = useState(false);
+  // A tapped inline mark pointing inside the group has to land on a visible step; the
+  // nonce re-opens it when the same mark is tapped again after the owner closed it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new tap is the trigger
+  useEffect(() => {
+    if (focused) setOpen(true);
+  }, [focused, focus?.nonce]);
+  // A failure while the owner watches is news; one found on reopening a settled chat was
+  // already recovered from, and opening the group for it would rebuild the wall of rows.
+  useEffect(() => {
+    if (live && errors > 0) setOpen(true);
+  }, [live, errors]);
+  const mark = errors > 0 ? "bad" : running ? "live" : "";
+  return (
+    <div className={`fb-step fb-step-group${open ? " open" : ""}`}>
+      <button
+        type="button"
+        className="fb-step-row has-arg"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <StepGlyph name={name} />
+        <span className="fb-step-lab">{label}</span>
+        <span className="fb-step-arg">{calls} calls</span>
+        <span className={`fb-step-mark ${mark}`} aria-hidden="true" />
+        {errors > 0 ? (
+          <span className="fb-step-cnt fbl-bad">
+            {errors} error{errors === 1 ? "" : "s"}
+          </span>
+        ) : (
+          !running && <span className="fb-step-cnt fbl-res">ok</span>
+        )}
+        <ChevronGlyph className="fb-step-caret" />
+      </button>
+      {open && (
+        <div className="fb-step-kids">
+          {steps.map((s) => (
+            <StepRow
+              key={s.id}
+              step={s}
+              grouped
+              onOpenNote={onOpenNote}
+              onOpenEntity={onOpenEntity}
+              focusNonce={focus?.ids.includes(s.id) ? focus.nonce : undefined}
+              scrollOnFocus={focus?.ids[0] === s.id}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // One tool step, itself a pulldown: tap the row to reveal its arguments-in and
 // result-out; a failed step opens by default with its error text. Search/read
 // steps that surfaced source cards also offer a "raw result" rung for the
@@ -2353,8 +2444,12 @@ function StepRow({
   onOpenEntity,
   focusNonce,
   scrollOnFocus = false,
+  grouped = false,
 }: {
   step: ToolStep;
+  /** Inside a StepGroup: the group's row already carries the glyph and label, so this row
+   * leads with its target ("source.create") and a shorter result. */
+  grouped?: boolean;
   onOpenNote?: ((noteId: string) => void) | undefined;
   onOpenEntity?: ((entityId: string) => void) | undefined;
   /** Bumped when an inline tool mark pointing here is tapped: open, light briefly. */
@@ -2363,7 +2458,8 @@ function StepRow({
   scrollOnFocus?: boolean;
 }): ReactNode {
   const isErr = step.ok === false;
-  const [open, setOpen] = useState(isErr);
+  // Inside a group a refused call opens like a failed one: its error is why the owner opened it.
+  const [open, setOpen] = useState(isErr || (grouped && stepFailed(step)));
   const [flash, setFlash] = useState(false);
   const rowRef = useRef<HTMLDivElement | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new tap is the only trigger
@@ -2419,7 +2515,11 @@ function StepRow({
   // already is the summary. Entity steps especially: the raw text carries bare ids
   // we'd rather not parade, so the links are the result and the ids hide behind "raw".
   const rawText = hasSources || hasEntities || hasWebSources ? summary : undefined;
-  const mark = isErr ? "bad" : step.ok === undefined ? "live" : "";
+  const mark = isErr || (grouped && stepFailed(step)) ? "bad" : step.ok === undefined ? "live" : "";
+  const result = ledger && grouped ? groupedResult(step, ledger.text) : ledger?.text;
+  // A JStream schema look-up or catalog listing is the agent reading the manual, not doing
+  // the work: inside a group it steps back so the calls that changed something lead.
+  const quiet = grouped && step.name === "jstream" && step.args?.action !== "call";
   // Every tool carries its target inline on the row — the searched query, the
   // fetched url, the action it ran (toolSummary.ts INLINE_ARGS) — so the call reads
   // at a glance without expanding it. It truncates with an ellipsis rather than
@@ -2429,7 +2529,7 @@ function StepRow({
   return (
     <div
       ref={rowRef}
-      className={`fb-step${isErr ? " err" : ""}${open ? " open" : ""}${flash ? " flash" : ""}`}
+      className={`fb-step${isErr ? " err" : ""}${open ? " open" : ""}${flash ? " flash" : ""}${grouped ? " kid" : ""}${quiet ? " quiet" : ""}${grouped && stepFailed(step) ? " failed" : ""}`}
     >
       <button
         type="button"
@@ -2437,20 +2537,32 @@ function StepRow({
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <StepGlyph name={step.name} />
-        <span className="fb-step-lab">{step.label}</span>
-        {inline && (
-          <span className="fb-step-arg" title={inline}>
-            {inline}
+        {grouped ? (
+          <span className="fb-step-op" title={inline ?? step.label}>
+            {inline ?? step.label}
           </span>
+        ) : (
+          <>
+            <StepGlyph name={step.name} />
+            <span className="fb-step-lab">{step.label}</span>
+            {inline && (
+              <span className="fb-step-arg" title={inline}>
+                {inline}
+              </span>
+            )}
+          </>
         )}
         <span className={`fb-step-mark ${mark}`} aria-hidden="true" />
         {/* What came back, in one phrase — for EVERY tool, not the four that used to be
             named here (`stepLedger` decides; a write keeps its own D3 wording, a resolve
             its cast, and a tool that authored an answer wins over any count). A row with
             nothing on its right is a row the owner cannot check. */}
-        {ledger !== undefined && (
-          <span className={`fb-step-cnt ${ledger.cls}`.trimEnd()}>{ledger.text}</span>
+        {ledger !== undefined && result !== undefined && (
+          <span
+            className={`fb-step-cnt ${grouped && stepFailed(step) ? "fbl-bad" : ledger.cls}`.trimEnd()}
+          >
+            {result}
+          </span>
         )}
         <ChevronGlyph className="fb-step-caret" />
       </button>
