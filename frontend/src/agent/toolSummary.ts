@@ -543,7 +543,8 @@ function jstreamOp(args: unknown): string | undefined {
   if (op && typeof op.type === "string") return op.type;
   const edits = Array.isArray(a.edits) ? a.edits : [];
   const first = edits[0] as Record<string, unknown> | undefined;
-  return first && typeof first.type === "string" ? `${first.type} +${edits.length - 1}` : undefined;
+  if (!first || typeof first.type !== "string") return undefined;
+  return edits.length > 1 ? `${first.type} +${edits.length - 1}` : first.type;
 }
 
 // `jstream` is one umbrella over JStream's ~50 tools, so "scene · call" (its tool and
@@ -563,7 +564,9 @@ function jstreamInline(args: Record<string, unknown>): string | undefined {
       return jstreamOp(call.arguments) ?? scalarPiece(call.tool);
     });
     const listed = inlinePiece(ops.filter(Boolean));
-    return listed ? `${args.calls.length} calls · ${listed}` : `${args.calls.length} calls`;
+    const n = args.calls.length;
+    const count = `${n} call${n === 1 ? "" : "s"}`;
+    return listed ? `${count} · ${listed}` : count;
   }
   if (action === "call") return jstreamOp(args.arguments) ?? scalarPiece(args.tool);
   return action;

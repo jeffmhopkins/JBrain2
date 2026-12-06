@@ -366,6 +366,9 @@ describe("jstream inline", () => {
     expect(inline({ action: "call", calls })).toBe(
       "4 calls · scene.create, source.create, item.add +1",
     );
-    expect(inline({ action: "call", calls: [null] })).toBe("1 calls");
+    expect(inline({ action: "call", calls: [null] })).toBe("1 call");
+    expect(
+      inline({ action: "call", tool: "item", arguments: { edits: [{ type: "item.add" }] } }),
+    ).toBe("item.add");
   });
 });

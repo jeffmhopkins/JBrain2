@@ -1683,7 +1683,8 @@ function ActivityLine({
   const hasReasoning = reasoning !== "";
   const steps = tools.map(toolStep);
   const sourceCount = steps.reduce((n, s) => n + s.sources.length, 0);
-  const failCount = steps.filter((s) => s.ok === false).length;
+  // A JStream call the studio refused is a failure too, so the header agrees with a group's count.
+  const failCount = steps.filter(stepFailed).length;
   const writeSummary = turnWriteSummary(steps);
   const ledger = ledgerRows(steps);
   // Settled: the whole turn's time. Live: the reasoning time so far (the status line carries
@@ -2457,7 +2458,8 @@ function StepRow({
   scrollOnFocus?: boolean;
 }): ReactNode {
   const isErr = step.ok === false;
-  const [open, setOpen] = useState(isErr);
+  // Inside a group a refused call opens like a failed one: its error is why the owner opened it.
+  const [open, setOpen] = useState(isErr || (grouped && stepFailed(step)));
   const [flash, setFlash] = useState(false);
   const rowRef = useRef<HTMLDivElement | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new tap is the only trigger
@@ -2556,7 +2558,11 @@ function StepRow({
             its cast, and a tool that authored an answer wins over any count). A row with
             nothing on its right is a row the owner cannot check. */}
         {ledger !== undefined && result !== undefined && (
-          <span className={`fb-step-cnt ${ledger.cls}`.trimEnd()}>{result}</span>
+          <span
+            className={`fb-step-cnt ${grouped && stepFailed(step) ? "fbl-bad" : ledger.cls}`.trimEnd()}
+          >
+            {result}
+          </span>
         )}
         <ChevronGlyph className="fb-step-caret" />
       </button>

@@ -11993,7 +11993,7 @@ button.small {
 /* A step whose trace is open lifts the Worked pane's cap: a six-rung trace cannot be read
    through a 320px slot inside a 320px slot, and a scroll pane inside a scroll pane is the
    thing the cap was meant to prevent. */
-.fb-shell .fb-steps:has(.fb-step.open .bt) {
+.fb-shell .fb-steps:has(.fb-step.open > .fb-step-detail .bt) {
   max-height: none;
 }
 .fb-shell .bt {

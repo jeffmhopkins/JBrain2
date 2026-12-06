@@ -1576,6 +1576,10 @@ describe("FullBrainSurface", () => {
     ]);
     expect(kids[0]).toHaveClass("quiet");
     expect(kids[2]).toHaveClass("failed");
+    expect(kids[2]?.querySelector(".fb-step-cnt")).toHaveClass("fbl-bad");
+    // Its error shows without a tap, and the header's failed count agrees with the group's.
+    expect(kids[2]).toHaveClass("open");
+    expect(document.querySelector(".fb-act-work")?.textContent).toContain("1 failed");
     // The owner can fold it away again.
     fireEvent.click(row);
     expect(group).not.toHaveClass("open");
