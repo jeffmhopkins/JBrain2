@@ -261,7 +261,12 @@ container.
      both are unchanged. That check-then-send is only atomic if **every** user of the jcode
      slot holds the box-wide swap lock for its whole request, so C2 makes the remote-coder
      proxy (`external_llm.py`, which pins to that slot without the lock today) and any
-     router fallback onto that slot take it. C2 tests that they do, a non-pooled model, an unreadable slot layout, and another
+     router fallback onto that slot take it, **with the coder route's design, not a bare
+     `async with`**: admission before any response header, the lock held by the custom
+     `Response.__call__`, the upstream read at full speed into a capped buffer, and the lock
+     freed when the upstream ends, so an external-token client reading slowly over the
+     tunnel, or leaving before the first chunk, cannot hold the box-wide lock. C2 tests
+     that they do, a slow reader and an early disconnect on `/api/ext/llm`, a non-pooled model, an unreadable slot layout, and another
      caller using the slot between two Coder completions; OpenCode's `small_model` is configured as the alias `coder-small`,
      served by the same model but left off the context meter;
    - a stopped or deleted session's token is refused, and the route answers only a request
@@ -378,7 +383,7 @@ container.
   `egress`'s refusal lists it refuses the **box's own
   public address**, which the api looks up through `coder-egress` (before the smoke in C0, then on the 60 s cadence below) and hands to a fixed
   supervisor command (`coder.egress_acl`) that writes `coder-egress`'s ACL file and runs
-  `squid -k reconfigure`, so NAT loopback cannot reach port-forwarded LAN services. It also
+  `squid -k reconfigure` (starting `coder-egress` if it is not running), so NAT loopback cannot reach port-forwarded LAN services. It also
   refuses the box's own public hostnames **as suffixes** (the site's host, the owner
   tunnel's host, and every subdomain of `JCODE_PREVIEW_BASE_HOST`, since Caddy's preview
   site is a wildcard that answers any name under it), so sandbox traffic cannot reach the owner's own
@@ -433,7 +438,10 @@ container.
 ## 4. gVisor on the box, without a terminal
 
 `deploy/update-inner.sh` gains an idempotent `coder_runtime` step built from the existing
-host helpers, on both its paths (the PWA's containerized update and `JBRAIN_HOST_UPDATE`).
+host helpers (`host_file_write`, `HELPER_IMAGE` and the `HOST_UPDATE` branch move out of
+`update-inner.sh` into `deploy/host-helpers.sh`, which both scripts source fresh from
+`src/`, so a helper fix also takes one update; it joins `ONESHOT_SCRIPTS` and the CI
+filters), on both its paths (the PWA's containerized update and `JBRAIN_HOST_UPDATE`).
 An update runs the copy of `update-inner.sh` it started with, from before its own
 `git reset` (the supervisor execs it before the pull; `ROADMAP.md` already notes that new
 update steps take two updates), so the step lives in its own script,
@@ -522,7 +530,13 @@ PR.
   (`OPENCODE_DISABLE_MODELS_FETCH`, `OPENCODE_DISABLE_LSP_DOWNLOAD` if the pinned version has
   them; C0 records which exist). These are **not** security controls: a repo's own
   `opencode.json` can override them, and the gateway is what holds the line.
-- The `coder-egress` service and the `coder_core` and `coder_out` networks.
+- The `coder-egress` service and the `coder_core` and `coder_out` networks. Compose's
+  `up -d` starts it before anything has written its ACL files (on the first update, and
+  on every later one, since `coder-runtime.sh` runs after `up -d`), so its entrypoint
+  creates any missing ACL file as a **deny-all for the gateways' source range**, leaving
+  the api's own address lookup able to go out; Squid always starts, and sandbox traffic is
+  refused until the real ACL lands. Tested: a fresh ACL volume starts and refuses
+  sandbox traffic.
 - **The C0 slice of later waves, built only as far as the smoke needs, then hardened in
   place by C1 and C2:** the supervisor's create/delete primitives (the full container,
   gateway, network and disk shape of §3, behind a fixed `coder.smoke` command that
@@ -698,7 +712,10 @@ PR.
 - `/api/coder/mcp` (streamable HTTP):
   - `web_search` on the box's SearXNG with per-session (100/day) and Coder-wide (300/day)
     caps;
-  - `web_fetch` on **its own fetcher instance**: the direct tier only, sent **through
+  - `web_fetch` on **its own fetcher instance**: the direct tier only, its HTML extraction
+    run in a worker thread with a wall-time budget and a 1 MiB body cap (today's
+    `_extract_html` runs on the event loop at up to 5 MB, so pathological HTML would stall
+    every api stream; C2 tests a slow extraction does not block a concurrent request), sent **through
     `coder-egress`** (so the sandbox has one egress path and one log), ports 80/443 only.
     Today's fetcher pins its own transport (`netguard.PinnedTransport`, which by design
     takes no proxy, and httpx ignores proxy variables when a transport is passed), so the
