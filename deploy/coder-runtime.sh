@@ -76,7 +76,7 @@ Before=docker.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/sh -c 'for t in iptables ip6tables; do \$\$t -C INPUT -i jbc+ -j DROP 2>/dev/null || \$\$t -I INPUT 1 -i jbc+ -j DROP || exit 1; done'
+ExecStart=/bin/sh -c 'for t in iptables ip6tables; do \$\$t -w 5 -C INPUT -i jbc+ -j DROP 2>/dev/null || \$\$t -w 5 -I INPUT 1 -i jbc+ -j DROP || exit 1; done'
 
 [Install]
 WantedBy=multi-user.target"
@@ -96,8 +96,13 @@ if ! "$runsc" install --config_file="$tmp" "$@" >/dev/null 2>&1; then
 fi
 rm -f "$tmp~"
 if [ -f "$conf" ] && cmp -s "$conf" "$tmp"; then rm -f "$tmp"; exit 3; fi
-if [ -f "$conf" ]; then cp -p "$conf" "$conf.jbrain-$(date +%Y%m%d%H%M%S)" || exit 1; fi
-mv "$tmp" "$conf"
+bak=none
+if [ -f "$conf" ]; then
+  bak="$conf.jbrain-$(date +%Y%m%d%H%M%S)"
+  cp -p "$conf" "$bak" || exit 1
+fi
+mv "$tmp" "$conf" || exit 1
+echo "$bak"
 '
 
 missing() {
@@ -108,7 +113,7 @@ missing() {
 # wget and no curl; a host usually has both.
 fetch() {
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --retry 2 -o "$2" "$1"
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 -o "$2" "$1"
   else
     wget -q -O "$2" "$1"
   fi
@@ -143,6 +148,17 @@ runsc_listed() {
     *'"runsc"'*) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+# A reload is asynchronous: give dockerd a few seconds to take the new config.
+runsc_listed_soon() {
+  _i=0
+  while [ "$_i" -lt "${CODER_RELOAD_WAIT_S:-10}" ]; do
+    runsc_listed && return 0
+    sleep 1
+    _i=$((_i + 1))
+  done
+  return 1
 }
 
 # Write a unit file only when its text changed, so a re-run reloads nothing. Sets
@@ -232,10 +248,11 @@ coder_runtime_main() {
   esac
 
   if [ "$_driver" = systemd ]; then
-    host_exec sh -c "$_RUNSC_INSTALL" -- "$CODER_BIN_DIR/runsc" "$CODER_DAEMON_JSON" \
-      -- --systemd-cgroup
+    _bak=$(host_exec sh -c "$_RUNSC_INSTALL" -- "$CODER_BIN_DIR/runsc" \
+      "$CODER_DAEMON_JSON" -- --systemd-cgroup)
   else
-    host_exec sh -c "$_RUNSC_INSTALL" -- "$CODER_BIN_DIR/runsc" "$CODER_DAEMON_JSON"
+    _bak=$(host_exec sh -c "$_RUNSC_INSTALL" -- "$CODER_BIN_DIR/runsc" \
+      "$CODER_DAEMON_JSON")
   fi
   case $? in
     0) echo "[coder] registered runsc in $CODER_DAEMON_JSON"; _reload=1 ;;
@@ -249,6 +266,23 @@ coder_runtime_main() {
   # which matters because this runs inside one. Never `restart`.
   if [ -n "$_reload" ] && ! host_exec systemctl reload docker >/dev/null 2>&1; then
     missing "docker reload failed"
+    return 0
+  fi
+  if [ -n "$_reload" ] && ! runsc_listed_soon; then
+    # A reload is only a HUP: it "succeeds" even when dockerd rejects the new file, and
+    # that file would then stop dockerd from starting at the next boot, which the owner
+    # cannot repair without a terminal. Put back what this run replaced.
+    if [ -n "${_bak:-}" ]; then
+      if [ "$_bak" = none ]; then
+        host_exec rm -f "$CODER_DAEMON_JSON"
+      else
+        host_exec cp -p "$_bak" "$CODER_DAEMON_JSON"
+      fi
+      host_exec systemctl reload docker >/dev/null 2>&1
+      missing "docker rejected the runsc config; the previous daemon.json was restored"
+    else
+      missing "docker does not list the runsc runtime after a reload"
+    fi
     return 0
   fi
 

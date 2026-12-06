@@ -263,6 +263,7 @@ case "$*" in
   --version) echo "systemd ${FAKE_SYSTEMD:-255} (255.4-1ubuntu8)" ;;
   "reload docker")
     [ -n "${FAKE_RELOAD_FAIL:-}" ] && exit 1
+    [ -n "${FAKE_RELOAD_REJECT:-}" ] && exit 0
     cp "$CODER_DAEMON_JSON" "$FAKE_DIR/live.json" ;;
 esac
 exit 0
@@ -408,6 +409,27 @@ def test_coder_runtime_keeps_the_other_daemon_keys(tmp_path: Path) -> None:
     assert not list(box.daemon_json.parent.glob("*jbrain-new*")), "the work copy leaked"
 
 
+def test_coder_runtime_restores_a_config_dockerd_rejects(tmp_path: Path) -> None:
+    # A reload is only a HUP and "succeeds" even when dockerd rejects the file; left in
+    # place, that file would stop dockerd at the next boot, with no terminal to fix it.
+    box = _Box(tmp_path)
+    box.daemon_json.parent.mkdir()
+    before = {"log-opts": {"max-size": "10m"}}
+    box.daemon_json.write_text(json.dumps(before))
+
+    result = box.run(FAKE_RELOAD_REJECT="1", CODER_RELOAD_WAIT_S="0")
+    assert result.returncode == 0
+    assert "previous daemon.json was restored" in result.stdout
+    assert json.loads(box.daemon_json.read_text()) == before
+
+
+def test_coder_runtime_removes_a_rejected_config_it_created(tmp_path: Path) -> None:
+    box = _Box(tmp_path)
+    result = box.run(FAKE_RELOAD_REJECT="1", CODER_RELOAD_WAIT_S="0")
+    assert "previous daemon.json was restored" in result.stdout
+    assert not box.daemon_json.exists()
+
+
 def test_coder_runtime_bad_download_checksum_changes_nothing(tmp_path: Path) -> None:
     box = _Box(tmp_path)
     result = box.run(sha512="0" * 128)
@@ -501,8 +523,8 @@ def test_coder_slice_and_input_rule_units(tmp_path: Path) -> None:
     # Both families, checked before inserted so a restart never stacks a duplicate, and
     # `$$` because systemd would expand a bare `$t` to nothing.
     assert "for t in iptables ip6tables" in rule
-    assert "$$t -C INPUT -i jbc+ -j DROP" in rule
-    assert "$$t -I INPUT 1 -i jbc+ -j DROP" in rule
+    assert "$$t -w 5 -C INPUT -i jbc+ -j DROP" in rule
+    assert "$$t -w 5 -I INPUT 1 -i jbc+ -j DROP" in rule
 
 
 def test_coder_runtime_never_fails_the_update(tmp_path: Path) -> None:

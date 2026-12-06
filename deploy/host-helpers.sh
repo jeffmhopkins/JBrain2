@@ -22,6 +22,14 @@ HOST_UPDATE="${HOST_UPDATE-${JBRAIN_HOST_UPDATE:-}}"
 # reviewed, not whatever the floating `docker:cli` tag points at today. The multi-arch index
 # digest of docker:29.10.1-cli. The first update after a bump pulls it once.
 HELPER_IMAGE="${JBRAIN_UPDATER_IMAGE:-docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25}"
+# Every helper sends its output to /dev/null, so a failed pull would silently skip them
+# all. Pull once, loudly, and fall back to the updater's own local image rather than lose
+# the host knobs for this update.
+if [ -z "$HOST_UPDATE" ] && ! docker image inspect "$HELPER_IMAGE" >/dev/null 2>&1 \
+    && ! docker pull -q "$HELPER_IMAGE" >/dev/null 2>&1; then
+  echo "[update] helper image pull failed; using the local docker:cli for host steps"
+  HELPER_IMAGE=docker:cli
+fi
 
 # Write a host kernel knob (a path under /proc/sys), from either caller.
 #
@@ -114,27 +122,33 @@ host_exec() {
 _HOST_BINARY_INSTALL='
 set -u
 archive="$1"; sum="$2"; dest="$3"; shift 3
-echo "$sum  $archive" | sha512sum -c - >/dev/null 2>&1 || exit 2
 stamp="$dest/.jbrain-$(basename "$archive").sha512"
 unchanged=1
 [ "$(cat "$stamp" 2>/dev/null)" = "$sum" ] || unchanged=""
 for m in "$@"; do [ -e "$dest/$m" ] || unchanged=""; done
 [ -n "$unchanged" ] && exit 3
 stage="$dest/.jbrain-stage.$$"
-rm -rf "$stage" && mkdir -p "$stage" || exit 1
-if ! tar -xjf "$archive" -C "$stage"; then rm -rf "$stage"; exit 1; fi
+rm -rf "$stage" && mkdir -p "$stage/x" || exit 1
+trap '"'"'rm -rf "$stage"'"'"' EXIT
+# Check and extract the SAME private copy, so the bytes checked are the bytes installed.
+cp "$archive" "$stage/a.tbz2" || exit 1
+echo "$sum  $stage/a.tbz2" | sha512sum -c - >/dev/null 2>&1 || exit 2
+tar -xjf "$stage/a.tbz2" -C "$stage/x" || exit 1
+for m in "$@"; do [ -e "$stage/x/$m" ] || exit 1; done
 for m in "$@"; do
-  [ -e "$stage/$m" ] || { rm -rf "$stage"; exit 1; }
-  if [ -d "$stage/$m" ]; then
+  if [ -d "$stage/x/$m" ]; then
     rm -rf "$dest/.jbrain-old.$m"
     if [ -e "$dest/$m" ]; then mv "$dest/$m" "$dest/.jbrain-old.$m" || exit 1; fi
-    mv "$stage/$m" "$dest/$m" || exit 1
+    if ! mv "$stage/x/$m" "$dest/$m"; then
+      # Put the old tree back: runsc without its gvisor-bin cannot start at all.
+      [ -e "$dest/.jbrain-old.$m" ] && mv "$dest/.jbrain-old.$m" "$dest/$m"
+      exit 1
+    fi
     rm -rf "$dest/.jbrain-old.$m"
   else
-    mv -f "$stage/$m" "$dest/$m" || exit 1
+    mv -f "$stage/x/$m" "$dest/$m" || exit 1
   fi
 done
-rm -rf "$stage"
 printf "%s\n" "$sum" > "$stamp" || exit 1
 '
 
