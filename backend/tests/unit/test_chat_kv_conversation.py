@@ -128,15 +128,12 @@ async def _now_time(arguments: Any, ctx: Any) -> ToolOutput:
 
 
 def _displace(client: TestClient, app: Any, gw: Any, a_tokens: int = 40_299) -> None:
-    """Two more chats after sess-A, so A's slot is reused. Flash-Next's chat has two slots
-    (the chat pair): the first other chat lands in the second slot and A stays live in slot 0;
-    only the next one takes slot 0, and A's conversation is saved off it first."""
-    _jerv(app, "sess-B")
-    _jerv(app, "sess-C")
+    """sess-A ran in slot 0 (the first free slot of a fresh map) and has been idle past the
+    owner's timeout: the keeper's tick saves its conversation off the slot and frees it."""
+    store = app.state.kv_prefix
     gw.slot_state = _slots(s0=a_tokens)
-    _chat(client, "sess-B", "two", [])  # slot 9
-    gw.slot_state = _slots(s0=a_tokens, s9=31_299)
-    _chat(client, "sess-C", "three", [])  # slot 0: A is saved as C takes it
+    assert client.portal is not None
+    client.portal.call(lambda: store.release_idle_conversations(FLASH, timeout_s=0.0))
 
 
 def test_two_real_chat_turns_restore_the_conversation_on_the_second(
@@ -152,18 +149,15 @@ def test_two_real_chat_turns_restore_the_conversation_on_the_second(
         [
             _tool_turn("current_time", 39_000),  # turn 1 of A runs a tool, then answers
             _final("it is noon", 40_000),
-            _final("hello B", 31_000),
-            _final("hello C", 32_000),
             _final("still noon", 41_000, cached=40_100),
         ],
     )
     _chat(client, "sess-A", "what time is it?", [])
-    # B lands in the chat pair's other slot (A stays live); C takes A's slot: A is saved first.
+    # A goes quiet past the timeout: saved, and its slot freed.
     _displace(client, app, gw)
     names = [n for _, n in gw.saved]
     assert len(names) == 1 and kv_conversation.is_conversation_file(names[0])
-    # Slot 0 now holds C (the latest chat), slot 9 B: A comes back into slot 9, saving B.
-    gw.slot_state = _slots(s0=32_299, s9=31_299)
+    assert gw.erased == [0]
     gw.restore_n = 40_299
     # Turn 2 of A: a different message list than turn 1 sent (history, no tool steps, fresh
     # volatile blocks) — restored anyway, on identity.
@@ -176,7 +170,7 @@ def test_two_real_chat_turns_restore_the_conversation_on_the_second(
             {"role": "assistant", "content": "it is noon"},
         ],
     )
-    assert gw.restored and gw.restored[-1] == (9, names[0])
+    assert gw.restored and gw.restored[-1] == (0, names[0])
     assert store._counters.get("conversation_restore_hit") == 1
 
 
@@ -193,8 +187,6 @@ def test_a_chat_that_ran_a_location_tool_never_reaches_disk(
         [
             _tool_turn("current_location", 39_000),
             _final("you are home", 40_000),
-            _final("hello B", 31_000),
-            _final("hello C", 32_000),
             _final("hello A", 41_000),
         ],
     )
@@ -204,7 +196,7 @@ def test_a_chat_that_ran_a_location_tool_never_reaches_disk(
     assert gw.saved == [], "a conversation in which a location tool ran is never saved"
     _chat(client, "sess-A", "and now?", [{"role": "user", "content": "where am I?"}])
     assert gw.restored == []
-    # A's return displaced B (saved, as any clean chat is); nothing on disk is A's.
+    # Nothing on disk is A's.
     claims = [
         kv_conversation.ConversationMeta.from_json(m.read_text())
         for m in folder.glob("c-*.kvslot.meta")

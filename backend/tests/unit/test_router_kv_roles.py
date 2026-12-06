@@ -21,27 +21,30 @@ STANDARD = "gpt-oss-120b"
 
 
 class RecordingStore:
-    def __init__(
-        self, *, restores_conversation: bool = False, picks: SlotRole | None = None
-    ) -> None:
+    """The disk store as the router sees it: the placer (`place`/`release`) and the disk
+    hooks, every call recorded in order."""
+
+    def __init__(self, *, restores_conversation: bool = False, slot: int | None = 9) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self._restores_conversation = restores_conversation
-        # What `pick_chat_role` answers: the chat pair member a chat turn is routed to.
-        self._picks = picks or SlotRole.INTERACTIVE_ALT
-        self.released: list[SlotRole] = []
+        # Where `place` puts every call: the slot map's answer.
+        self.slot = slot
+        self.released: list[int] = []
         # The last check before an exact-slot prime is sent.
         self.prime_free = True
 
-    def prime_target_free(self, model: str, role: SlotRole | None) -> bool:
-        self.calls.append(("prime_check", {"model": model, "role": role}))
+    async def place(
+        self, model: str, role: SlotRole, key: str | None, *, wait_s: float
+    ) -> int | None:
+        self.calls.append(("place", {"model": model, "role": role, "key": key}))
+        return self.slot
+
+    async def release(self, model: str, slot: int) -> None:
+        self.released.append(slot)
+
+    def prime_target_free(self, model: str, slot: int | None) -> bool:
+        self.calls.append(("prime_check", {"model": model, "slot": slot}))
         return self.prime_free
-
-    def pick_chat_role(self, model: str, chat_key: str | None) -> SlotRole:
-        self.calls.append(("pick", {"model": model, "chat_key": chat_key}))
-        return self._picks
-
-    def release_chat_role(self, model: str, role: SlotRole) -> None:
-        self.released.append(role)
 
     async def prepare_conversation(
         self,
@@ -52,8 +55,9 @@ class RecordingStore:
         effort: str | None,
         *,
         role: SlotRole | None = None,
+        slot: int | None = None,
     ) -> tuple[bool, int]:
-        self.calls.append(("prepare", {"model": model, "key": key, "role": role}))
+        self.calls.append(("prepare", {"model": model, "key": key, "role": role, "slot": slot}))
         return self._restores_conversation, 7
 
     async def restore_if_lost(self, model: str, system: str, tools: Any, **kw: Any) -> bool:
@@ -93,15 +97,18 @@ def _kinds(store: RecordingStore) -> list[str]:
     return [k for k, _ in store.calls]
 
 
-async def test_a_background_turn_restores_into_its_own_role_and_touches_no_conversation() -> None:
-    store = RecordingStore()
-    router, _ = _router(store)
+async def test_a_background_turn_restores_into_its_slot_and_touches_no_conversation() -> None:
+    store = RecordingStore(slot=4)
+    router, fake = _router(store)
     await router.converse(
         "agent.turn", system="s", messages=[UserMessage("hi")], slot_role=SlotRole.SCHEDULED
     )
-    assert _kinds(store) == ["restore", "turn"]
+    assert _kinds(store) == ["place", "restore", "turn"]
     assert store.calls[0][1]["role"] is SlotRole.SCHEDULED
-    assert store.calls[1][1]["role"] is SlotRole.SCHEDULED
+    assert store.calls[1][1]["role"] is SlotRole.SCHEDULED and store.calls[1][1]["slot"] == 4
+    assert store.calls[2][1]["slot"] == 4
+    assert fake.converse_calls[0]["id_slot"] == 4
+    assert store.released == [4]
 
 
 async def test_an_interactive_turn_prepares_its_conversation_then_records_it() -> None:
@@ -114,19 +121,23 @@ async def test_an_interactive_turn_prepares_its_conversation_then_records_it() -
         messages=msgs,
         slot_role=SlotRole.INTERACTIVE,
         conversation_key="chat-1",
+        chat_key="session-1",
     )
-    assert _kinds(store) == ["pick", "prepare", "restore", "turn", "conversation_turn"]
+    assert _kinds(store) == ["place", "prepare", "restore", "turn", "conversation_turn"]
+    assert store.calls[0][1]["key"] == "session-1"
     assert store.calls[1][1] == {
         "model": FLASH,
         "key": "chat-1",
-        "role": SlotRole.INTERACTIVE_ALT,
+        "role": SlotRole.INTERACTIVE,
+        "slot": 9,
     }
     recorded = store.calls[4][1]
-    assert recorded["key"] == "chat-1"
+    assert recorded["key"] == "chat-1" and recorded["slot"] == 9
     assert (recorded["input_tokens"], recorded["output_tokens"]) == (500, 40)
     assert recorded["fingerprint"] == "fp"
     # The prepare's sequence rides back so a superseded turn cannot claim the slot.
     assert recorded["seq"] == 7
+    assert store.released == [9]
 
 
 async def test_a_restored_conversation_is_not_overwritten_by_the_persona() -> None:
@@ -138,13 +149,25 @@ async def test_a_restored_conversation_is_not_overwritten_by_the_persona() -> No
     assert "restore" not in _kinds(store)
 
 
+async def test_an_unpinned_turn_restores_nothing() -> None:
+    # The placer had no slot (no map, or unreachable): there is no slot to restore into.
+    store = RecordingStore(slot=None)
+    router, fake = _router(store)
+    await router.converse(
+        "agent.turn", system="s", messages=[UserMessage("hi")], conversation_key="chat-1"
+    )
+    assert _kinds(store) == ["place", "turn"]
+    assert fake.converse_calls[0]["id_slot"] is None
+    assert store.released == []
+
+
 async def test_a_model_without_a_pool_never_reaches_the_conversation_layer() -> None:
     store = RecordingStore()
     router, _ = _router(store, STANDARD)
     await router.converse(
         "agent.turn", system="s", messages=[UserMessage("hi")], conversation_key="chat-1"
     )
-    assert "prepare" not in _kinds(store)
+    assert "prepare" not in _kinds(store) and "place" not in _kinds(store)
     # The store itself ignores a conversation on a model with no pool; the router still reports.
     assert store.calls[0] == (
         "restore",
@@ -152,7 +175,7 @@ async def test_a_model_without_a_pool_never_reaches_the_conversation_layer() -> 
             "model": STANDARD,
             "reasoning_effort": None,
             "role": SlotRole.INTERACTIVE,
-            "chat_key": None,
+            "slot": None,
             # The router restores for the request about to run.
             "for_turn": True,
         },
@@ -163,67 +186,43 @@ async def test_an_abandoned_interactive_stream_drops_the_conversation_claim() ->
     store = RecordingStore()
     router, _ = _router(store)
     stream = router.converse_stream(
-        "agent.turn", system="s", messages=[UserMessage("hi")], conversation_key="chat-1"
+        "agent.turn",
+        system="s",
+        messages=[UserMessage("hi")],
+        conversation_key="chat-1",
+        chat_key="session-2",
     )
     async for _part in stream:
         break
     await stream.aclose()  # type: ignore[attr-defined]
-    assert "abandoned" in _kinds(store)
+    abandoned = dict(store.calls)["abandoned"]
+    assert abandoned["chat_key"] == "session-2" and abandoned["slot"] == 9
     assert "conversation_turn" not in _kinds(store)
+    assert store.released == [9], "a stopped stream releases its slot"
 
 
-# ---- the chat pair: routing a chat turn to its slot --------------------------------------
+# ---- placement around the call ---------------------------------------------------------------
 
 
-async def test_a_chat_turn_is_routed_to_the_pair_slot_the_store_picks_end_to_end() -> None:
-    store = RecordingStore(picks=SlotRole.INTERACTIVE_ALT)
+async def test_an_exact_pin_skips_placement() -> None:
+    store = RecordingStore()
     router, fake = _router(store)
     await router.converse(
         "agent.turn",
         system="s",
         messages=[UserMessage("hi")],
         slot_role=SlotRole.INTERACTIVE,
-        conversation_key="chat-1",
-        chat_key="session-1",
+        exact_slot=5,
     )
-    assert store.calls[0] == ("pick", {"model": FLASH, "chat_key": "session-1"})
-    restore = dict(store.calls)["restore"]
-    assert restore["role"] is SlotRole.INTERACTIVE_ALT and restore["chat_key"] == "session-1"
-    turn = dict(store.calls)["turn"]
-    assert turn["role"] is SlotRole.INTERACTIVE_ALT and turn["chat_key"] == "session-1"
-    assert dict(store.calls)["conversation_turn"]["role"] is SlotRole.INTERACTIVE_ALT
-    # The pick reaches the engine as the slot id of the member it chose.
-    assert fake.converse_calls[0]["id_slot"] == 9
-    # The claim covers the whole call and goes when it ends.
-    assert store.released == [SlotRole.INTERACTIVE_ALT]
-
-
-async def test_a_turn_naming_no_chat_is_still_routed_never_pinned_to_slot_0() -> None:
-    store = RecordingStore(picks=SlotRole.INTERACTIVE_ALT)
-    router, fake = _router(store)
-    await router.converse("agent.turn", system="s", messages=[UserMessage("hi")])
-    assert store.calls[0] == ("pick", {"model": FLASH, "chat_key": None})
-    assert fake.converse_calls[0]["id_slot"] == 9
-
-
-async def test_an_exact_pin_skips_the_pick() -> None:
-    store = RecordingStore(picks=SlotRole.INTERACTIVE_ALT)
-    router, fake = _router(store)
-    await router.converse(
-        "agent.turn",
-        system="s",
-        messages=[UserMessage("hi")],
-        slot_role=SlotRole.INTERACTIVE,
-        exact_slot=True,
-    )
-    assert "pick" not in _kinds(store)
-    assert fake.converse_calls[0]["id_slot"] == 0
+    assert "place" not in _kinds(store)
+    assert fake.converse_calls[0]["id_slot"] == 5
     # Checked after the prepare (whose save can stream for seconds), right before dispatch.
     assert _kinds(store).index("prime_check") > _kinds(store).index("restore")
-    assert store.released == [], "an exact call took no chat claim, so it releases none"
+    assert dict(store.calls)["prime_check"]["slot"] == 5
+    assert store.released == [], "an exact call was not placed, so it releases nothing"
 
 
-async def test_an_exact_prime_whose_slot_a_chat_took_is_never_sent() -> None:
+async def test_an_exact_prime_whose_slot_a_call_took_is_never_sent() -> None:
     store = RecordingStore()
     store.prime_free = False
     router, fake = _router(store)
@@ -232,8 +231,8 @@ async def test_an_exact_prime_whose_slot_a_chat_took_is_never_sent() -> None:
             "agent.turn",
             system="s",
             messages=[UserMessage("warmup")],
-            slot_role=SlotRole.INTERACTIVE_ALT,
-            exact_slot=True,
+            slot_role=SlotRole.INTERACTIVE,
+            exact_slot=5,
         )
     assert fake.converse_calls == []
     with pytest.raises(kv_prefix.ChatSlotTakenError):
@@ -241,35 +240,16 @@ async def test_an_exact_prime_whose_slot_a_chat_took_is_never_sent() -> None:
             "agent.turn",
             system="s",
             messages=[UserMessage("warmup")],
-            slot_role=SlotRole.INTERACTIVE_ALT,
-            exact_slot=True,
+            slot_role=SlotRole.INTERACTIVE,
+            exact_slot=5,
         ):
             pass
     assert fake.stream_calls == []
     assert store.released == []
 
 
-async def test_background_roles_and_other_tasks_are_never_routed() -> None:
+async def test_a_placed_call_that_fails_releases_its_slot() -> None:
     store = RecordingStore()
-    router, _ = _router(store)
-    await router.converse(
-        "agent.turn", system="s", messages=[UserMessage("hi")], slot_role=SlotRole.SCHEDULED
-    )
-    await router.converse(
-        "agent.turn", system="s", messages=[UserMessage("hi")], slot_role=SlotRole.BROWSE
-    )
-    assert "pick" not in _kinds(store)
-
-
-async def test_a_model_without_a_pair_is_never_routed() -> None:
-    store = RecordingStore()
-    router, _ = _router(store, STANDARD)
-    await router.converse("agent.turn", system="s", messages=[UserMessage("hi")], chat_key="x")
-    assert "pick" not in _kinds(store)
-
-
-async def test_a_routed_call_that_fails_releases_its_claim() -> None:
-    store = RecordingStore(picks=SlotRole.INTERACTIVE_ALT)
     router, fake = _router(store)
 
     async def boom(**_kw: Any) -> LlmTurn:
@@ -280,13 +260,12 @@ async def test_a_routed_call_that_fails_releases_its_claim() -> None:
         await router.converse(
             "agent.turn", system="s", messages=[UserMessage("hi")], chat_key="session-1"
         )
-    assert store.released == [SlotRole.INTERACTIVE_ALT]
+    assert store.released == [9]
 
 
-async def test_a_stream_that_never_starts_releases_its_claim_and_a_stopped_one_notes_it() -> None:
-    store = RecordingStore(picks=SlotRole.INTERACTIVE_ALT)
+async def test_a_stream_that_never_starts_releases_its_slot() -> None:
+    store = RecordingStore()
     router, fake = _router(store)
-    stream_ok = fake.converse_stream
 
     async def dead(**_kw: Any) -> Any:
         raise RuntimeError("engine fell over")
@@ -298,28 +277,21 @@ async def test_a_stream_that_never_starts_releases_its_claim_and_a_stopped_one_n
             "agent.turn", system="s", messages=[UserMessage("hi")], chat_key="session-1"
         ):
             pass
-    assert store.released == [SlotRole.INTERACTIVE_ALT]
-    fake.converse_stream = stream_ok  # type: ignore[method-assign]
-    stream = router.converse_stream(
-        "agent.turn", system="s", messages=[UserMessage("hi")], chat_key="session-2"
-    )
-    async for _part in stream:
-        break
-    await stream.aclose()  # type: ignore[attr-defined]
-    abandoned = dict(store.calls)["abandoned"]
-    assert abandoned["chat_key"] == "session-2" and abandoned["role"] is SlotRole.INTERACTIVE_ALT
-    assert store.released == [SlotRole.INTERACTIVE_ALT] * 2, "a stopped stream releases too"
+    assert store.released == [9]
 
 
-async def test_a_stream_routes_like_a_turn() -> None:
-    store = RecordingStore(picks=SlotRole.INTERACTIVE_ALT)
-    router, _ = _router(store)
+async def test_a_stream_is_placed_and_noted_like_a_turn() -> None:
+    store = RecordingStore()
+    router, fake = _router(store)
     async for _part in router.converse_stream(
         "agent.turn", system="s", messages=[UserMessage("hi")], chat_key="session-1"
     ):
         pass
+    assert dict(store.calls)["place"]["key"] == "session-1"
     turn = dict(store.calls)["turn"]
-    assert turn["role"] is SlotRole.INTERACTIVE_ALT and turn["chat_key"] == "session-1"
+    assert turn["slot"] == 9 and turn["chat_key"] == "session-1"
+    assert fake.stream_calls[0]["id_slot"] == 9
+    assert store.released == [9]
 
 
 async def test_the_chat_loop_names_its_conversation_on_every_call() -> None:

@@ -1,6 +1,6 @@
 # Warm slot pool: 20 slots, a warm prefix per role, conversations kept oldest-first
 
-> **Status:** Scheduled · **Last verified:** 2026-12-06 · **Waves:** S1◻️ S2◻️ S3◻️
+> **Status:** In progress · **Last verified:** 2026-12-06 · **Waves:** S1a✅ S1b◻️ S2◻️ S3◻️
 
 The owner asked on 2026-12-06 to stop treating the pooled engine's slots as eleven fixed
 roles. In his words: increase slots to 20; "as soon as we start a conversation in one of the
@@ -63,9 +63,21 @@ it.
 **Re-warm.** For a stable-prefix role whose warm slot was claimed, the warm keeper restores
 R's prefix file (~2 s) into a free slot, or failing that the oldest idle conversation slot.
 Stable-prefix roles: jerv (chat), GrowBot, workshop, ingest and the pet where their prefix
-clears the save floor (`warm_keeper.py`, `DISK_RESTORED_ROLES`). Scheduled, research, browse,
-jcode/Coder and small vary their prefix per caller, so they get no standing warm slot: their
-calls start in a free or reclaimed slot and the router's per-identity restore applies.
+clears the save floor (`warm_keeper.py`, `DISK_RESTORED_ROLES`). Research, browse, jcode/Coder
+and small vary their prefix per caller, so they get no standing warm slot: their calls start in
+a free or reclaimed slot and the router's per-identity restore applies.
+
+*As built (S1a):* **scheduled stays a stable-prefix role**, and the keeper re-warms jerv's own
+file into a scheduled warm slot. Plan steps and the daily briefing send jerv's prompt from the
+worker, which has no store and so runs no restore before its turns; without a standing warm
+slot every plan step would re-read jerv's ~44k-token prompt. Scheduled's other identities
+take turns in that slot exactly as before (`restored_over_other`). The keeper re-warms only
+jerv and scheduled from disk; ingest, workshop, the pet and GrowBot get their warm slot from
+their first keyless call, which leaves its prompt there. Two more as-built rules: the role
+overflow (pet → small, research → workshop) is gone — a busy slot of a role is simply another
+slot, and the map places the call elsewhere; and after an api restart every slot reads as
+**unknown content**, which the keeper's re-warms and primes never pick or erase until a
+`/slots` read shows the slot empty (a turn placed there may still overwrite it).
 
 **Freeing cells.** When a projected turn would overrun the pool (`kv_pool_guard`), idle slots
 are freed in this order until the turn fits: conversation slots oldest-first by last use, then
@@ -75,7 +87,9 @@ the pool.
 
 **Idle timeout.** A conversation slot idle longer than the owner's timeout (default 30
 minutes, set in the PWA) is saved if dirty and erased by the keeper's settled tick, beside
-`save_idle_conversation`. Warm slots never time out.
+`save_idle_conversation`. Warm slots never time out. *As built (S1a):* the setting is
+`llm_slot_idle_timeout_min` (1..1440) on `GET/PUT /api/settings` and `PUT
+/api/debug/llm/kv-prefix/slot-idle-timeout`; the PWA control lands with S2.
 
 **Caps follow the occupant.** A slot's cap is its current role's cap, so the compaction levels
 of PR 1988 (`history_replay.compact_levels`, per window) read the same window whichever slot a
@@ -92,12 +106,21 @@ call goes unpinned (llama-server picks by prefix), the same fallback a layout mi
 
 ## 4. Waves
 
-- **S1 — backend (one PR).** `KvPool` separates slot count (20) from roles; a `SlotMap` in the
-  store with the three states and the placement rule; the chat pair folded into it (jerv
-  becomes the first stable-prefix role, `pick_chat_role` retired); guard eviction order
-  rewritten as above; idle timeout in the keeper with a settings key and a debug-API setter;
-  worker placement through the api; `-np 20`; footprint and descriptions; the Context view's
-  slot rows carry state, role, key-owner and last-used. Tests replace the fixed-id ones.
+- **S1a — backend: the floating pool (one PR) ✅.** `KvPool` separates slot count (20) from
+  roles; `llm/slot_map.py` with the three states and placement rules 1-5, kept by the store;
+  the chat pair and `interactive_alt` folded into it (`pick_chat_role` retired); guard
+  eviction order from the map's `SlotView` (the worker's from the broker's last placement);
+  re-warm by the keeper; idle timeout in the keeper with a settings key and a debug-API
+  setter; worker placement through the api (`llm/slot_broker.py`, `POST
+  /internal/llm/slots/{place,release,erased}`, unpinned when unreachable); `-np 20`; footprint
+  (8 checkpoints x 20 slots) and descriptions; the Context view's rows one per slot with
+  state, owner and last-used; the settings pool sheet keeps its per-role rows (new fields
+  only) for S2. Keyed placement covers jerv's chats (`chat_key`); every other caller places
+  keyless.
+- **S1b — backend: keys for every continuing caller.** Scheduled tasks, research and browse
+  sub-agents name their run id as the conversation key, and the GrowBot relay names its
+  conversation, so each keeps its own slot across rounds instead of sharing its role's warm
+  slot; the worker's broker already carries the key.
 - **S2 — PWA (GUI gate).** The Context sheet's Live slots tab and the LLM settings pool sheet
   for 20 floating slots, from the mock the owner picks in `../mocks/warm-slot-pool/`, plus the
   timeout control.

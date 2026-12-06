@@ -3753,8 +3753,8 @@ async def set_parallel_slots(
     """Set one model's served slot count (llama-server `-np`), the PWA control mirrored here.
 
     The other half of the window knob: `-c` is slots × window on a standard model. Flash-Next
-    serves a fixed shared pool, so for it this accepts only a no-op (null or 8) and answers 409
-    otherwise, exactly as the owner route does."""
+    serves a fixed shared pool, so for it this accepts only a no-op (null or the pool's slot
+    count) and answers 409 otherwise, exactly as the owner route does."""
     request.state.debug_detail = f"{model_id}: {body.slots}"
     return await llm_settings.set_local_parallel_slots_value(
         model_id, body.slots, settings, _store(request), _OWNER_CTX, _gateway(request)
@@ -3914,6 +3914,25 @@ async def kv_prefix_conversations(
         _store(request),
         _OWNER_CTX,
         enabled=enabled,
+        kv_prefix=getattr(request.app.state, "kv_prefix", None),
+    )
+
+
+@router.put("/llm/kv-prefix/slot-idle-timeout")
+async def kv_slot_idle_timeout(
+    request: Request,
+    _p: DebugDep,
+    minutes: Annotated[int, Query()],
+) -> dict[str, object]:
+    """Set how long a pooled engine's conversation slot may sit idle before the keeper saves it
+    (when dirty) and frees it (docs/plans/WARM_SLOT_POOL_PLAN.md §2), in minutes. Warm role
+    prefixes never time out. The owner's twin is the settings field (`PUT /api/settings`,
+    `llm_slot_idle_timeout_min`). Stored and applied live."""
+    request.state.debug_detail = f"slot idle timeout {minutes} min"
+    return await llm_settings.set_slot_idle_timeout(
+        _store(request),
+        _OWNER_CTX,
+        minutes=minutes,
         kv_prefix=getattr(request.app.state, "kv_prefix", None),
     )
 

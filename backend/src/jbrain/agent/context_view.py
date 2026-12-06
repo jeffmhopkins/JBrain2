@@ -4,7 +4,8 @@ prompt cache saved on the SSD named by the chat it belongs to.
 
 Assembled from four live sources, each read best-effort so one that is down blanks its part of
 the sheet rather than the sheet: llama-server's `/slots` (fill and busy), the api's disk store
-(the chat pair's holders, the disk events, the file listing), this process's slot holder record
+(its slot map — each slot's state, role, conversation and last use — the disk events, the file
+listing), this process's slot holder record
 (`slot_usage.holder_of`), and the owner's own sessions (titles and turn counts, matched to a
 conversation file by hashing each session id the way the store does).
 """
@@ -35,17 +36,27 @@ class SlotDiskOut(BaseModel):
 
 class ContextSlotOut(BaseModel):
     slot: int
+    # The role occupying the slot now ("free" when none: slots float).
     role: str
     label: str
+    # The occupant role's cap (the pool's largest for a free slot).
     cap: int
     # Tokens the slot holds now (llama-server's cached prompt), or null when `/slots` is down.
     used: int | None = None
     busy: bool = False
-    # For a chat pair slot: what it holds ("recent_conversation", "warm_prefix", ...).
+    # What it holds: "warm_prefix", "recent_conversation" (the newest conversation slot),
+    # "older_conversation", or null for a free slot.
     holds: str | None = None
-    # The slot holds the open chat: its last turn in this slot was the chat's, and it is not empty.
+    # The slot holds the open chat: its conversation is this chat's (or, for a one-shot role's
+    # warm slot, the chat ran there last), and it is not empty.
     mine: bool = False
     disk: SlotDiskOut | None = None
+    # The slot map's state: "free", "warm" or "conversation".
+    state: str = "free"
+    # Wall-clock seconds of its last use, or null when unused since the api started.
+    last_used: float | None = None
+    # Whose conversation it holds: "this chat", "another chat", or null (warm, free, keyless).
+    owner: str | None = None
 
 
 class ContextPoolOut(BaseModel):
@@ -131,35 +142,61 @@ async def pool_view(
                     live[s["id"]] = s
         except Exception:  # noqa: BLE001 — a down engine blanks the fill, not the sheet
             log.warning("context_view.slots_unread", model=served_model, exc_info=True)
-    holdings = {} if store is None else store.pair_holdings(served_model)
-    pair_holders = {} if store is None else store.pair_holders(served_model)
-    disk_events = {} if store is None else store.last_disk_events(served_model)
+    slot_rows = [] if store is None else store.slot_rows(served_model)
+    by_slot = {slot: r for r in slot_rows if isinstance(slot := r.get("slot"), int)}
+    labels = {r.role.value: r for r in pool.reservations}
+    conversations = [r for r in slot_rows if r.get("state") == "conversation"]
+    newest = max(conversations, key=_last_used, default=None)
     rows: list[ContextSlotOut] = []
-    for r in pool.reservations:
-        state = live.get(r.slot)
+    for i in range(pool.n_slots):
+        state = live.get(i)
         used: int | None = None
         busy = False
         if state is not None:
             n = state.get("n_prompt_tokens")
             used = n if isinstance(n, int) else 0
             busy = bool(state.get("is_processing"))
-        holder = pair_holders.get(r.role) if pool.in_pair(r.role) else holder_of(r.role.value)
-        event = disk_events.get(r.role)
+        mapped = by_slot.get(i, {})
+        role = mapped.get("role")
+        reservation = labels.get(role) if isinstance(role, str) else None
+        slot_state = str(mapped.get("state") or "free")
+        key = mapped.get("key")
+        holds: str | None = None
+        owner: str | None = None
+        if slot_state == "warm":
+            holds = "warm_prefix"
+            mine = holder_of(str(role)) == session_id and used != 0
+        elif slot_state == "conversation":
+            holds = "recent_conversation" if mapped is newest else "older_conversation"
+            # An emptied slot holds nobody's chat, whoever ran in it last.
+            mine = key == session_id and used != 0
+            owner = "this chat" if key == session_id else "another chat"
+        else:
+            mine = False
+        disk = mapped.get("disk")
+        last_used = mapped.get("last_used")
         rows.append(
             ContextSlotOut(
-                slot=r.slot,
-                role=r.role.value,
-                label=r.label,
-                cap=r.cap_tokens,
+                slot=i,
+                role=reservation.role.value if reservation is not None else "free",
+                label=reservation.label if reservation is not None else "Free",
+                cap=reservation.cap_tokens if reservation is not None else pool.max_cap,
                 used=used,
                 busy=busy,
-                holds=holdings.get(r.role),
-                # An emptied slot holds nobody's chat, whoever ran in it last.
-                mine=holder == session_id and used != 0,
-                disk=None if event is None else SlotDiskOut.model_validate(event),
+                holds=holds,
+                mine=mine,
+                disk=SlotDiskOut.model_validate(disk) if isinstance(disk, dict) else None,
+                state=slot_state,
+                last_used=float(last_used) if isinstance(last_used, (int, float)) else None,
+                owner=owner,
             )
         )
     return ContextPoolOut(n_ctx=pool.n_ctx, slots=rows)
+
+
+def _last_used(row: Mapping[str, object]) -> float:
+    value = row.get("last_used")
+    return float(value) if isinstance(value, (int, float)) else 0.0
 
 
 def disk_view(

@@ -1414,11 +1414,22 @@ async def test_the_probe_records_the_restore_gate_for_the_running_flash_next(
     )
 
 
-def test_the_probe_never_defaults_to_a_chat_pair_or_growbot_slot() -> None:
-    # Slots 0 and 9 are jerv's chat pair and 10 the creature's live conversation: the probe
-    # takes the two cheapest to lose, the small-prompt and browse slots.
-    assert slot_probe.default_slots("qwen3.8-flash-next", 11) == (7, 8)
-    assert slot_probe.default_slots("qwen4-35b-a3b", 11) == (7, 8)
+def test_the_probe_never_defaults_to_a_warm_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    # With the api's slot map: two slots it can spare, never a warm prefix.
+    from jbrain.llm import engine as engines
+    from jbrain.llm import kv_prefix
+    from jbrain.llm.slot_roles import SlotRole
+
+    store = kv_prefix.KvPrefixStore(
+        FakeLocalGateway(),  # type: ignore[arg-type]
+        "/nonexistent",
+        engine=engines.FLASH_NEXT,
+    )
+    monkeypatch.setattr(kv_prefix, "_process_store", store)
+    slot_map = store._map_of("qwen3.8-flash-next")
+    assert slot_map is not None
+    slot_map.note_prefix(0, SlotRole.INTERACTIVE, "jerv")
+    assert slot_probe.default_slots("qwen3.8-flash-next", 20) == (1, 2)
     # A server still on the old layout, or a model without a pool: the last two.
-    assert slot_probe.default_slots("qwen3.8-flash-next", 10) == (8, 9)
+    assert slot_probe.default_slots("qwen3.8-flash-next", 11) == (9, 10)
     assert slot_probe.default_slots("gpt-oss-120b", 4) == (2, 3)

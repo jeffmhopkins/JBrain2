@@ -835,6 +835,14 @@ class FakeSettingsStore:
         # Default ON when unset; anything but a real True reads as off (mirrors the SQL store).
         return self.values.get("llm_kv_conversation_cache", True) is True
 
+    async def llm_slot_idle_timeout_min(self, ctx: object) -> int:
+        stored = self.values.get("llm_slot_idle_timeout_min", 30)
+        return stored if isinstance(stored, int) and 1 <= stored <= 1440 else 30
+
+    async def set_llm_slot_idle_timeout_min(self, ctx: object, minutes: int) -> int:
+        self.values["llm_slot_idle_timeout_min"] = minutes
+        return minutes
+
     async def llm_kv_conversation_excluded(self, ctx: object) -> frozenset[str]:
         stored = self.values.get("llm_kv_conversation_excluded_sessions", [])
         return frozenset(stored) if isinstance(stored, list) else frozenset({"*"})
@@ -1297,3 +1305,22 @@ class FakeComfyUiGateway:
         if self.fail_free:
             raise ComfyUiGatewayError("simulated gateway failure")
         self.frees.append((unload_models, free_memory))
+
+
+@dataclass
+class FakeSlotPlacer:
+    """A `SlotPlacer` that hands out one fixed slot and records every place and release, so a
+    test can assert which role and key a call was placed as without a slot map."""
+
+    slot: int | None = 3
+    placed: list[tuple[str, object, str | None]] = field(default_factory=list)
+    released: list[tuple[str, int]] = field(default_factory=list)
+
+    async def place(
+        self, served_model: str, role: object, key: str | None, *, wait_s: float
+    ) -> int | None:
+        self.placed.append((served_model, role, key))
+        return self.slot
+
+    async def release(self, served_model: str, slot: int) -> None:
+        self.released.append((served_model, slot))

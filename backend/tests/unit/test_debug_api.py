@@ -998,8 +998,8 @@ def test_slots_route_sets_and_bounds_a_local_models_slot_count() -> None:
             resp = client.put(url, headers=_auth(key), json={"slots": change})
             assert resp.status_code == 409 and "slot count is fixed" in resp.json()["detail"]
         assert store.values["llm_local_parallel_slots"] == {"gpt-oss-120b": 2}
-        resp = client.put(url, headers=_auth(key), json={"slots": 11})
-        assert {m["id"]: m for m in resp.json()["local_models"]}[flash]["parallel_slots"] == 11
+        resp = client.put(url, headers=_auth(key), json={"slots": 20})
+        assert {m["id"]: m for m in resp.json()["local_models"]}[flash]["parallel_slots"] == 20
         window = f"/api/debug/llm/local-models/{flash}/context-window"
         resp = client.put(window, headers=_auth(key), json={"context_window": 65536})
         assert resp.status_code == 409 and "context window is fixed" in resp.json()["detail"]
@@ -2223,6 +2223,32 @@ def test_the_kv_prefix_write_routes_need_the_token(debug_client: tuple[TestClien
     client, _ = debug_client
     assert client.delete("/api/debug/llm/kv-prefix").status_code == 401
     assert client.put("/api/debug/llm/kv-prefix/budget", params={"gb": 40}).status_code == 401
+    assert (
+        client.put("/api/debug/llm/kv-prefix/slot-idle-timeout", params={"minutes": 30})
+    ).status_code == 401
+
+
+def test_the_slot_idle_timeout_is_stored_bounded_and_applied_live(
+    debug_client: tuple[TestClient, str], tmp_path: Any
+) -> None:
+    """WARM_SLOT_POOL_PLAN §2: the owner's no-terminal knob for how long an idle conversation
+    keeps its slot on the pooled engine."""
+    from jbrain.llm.kv_prefix import KvPrefixStore
+
+    client, key = debug_client
+    url = "/api/debug/llm/kv-prefix/slot-idle-timeout"
+    _state(client).kv_prefix = None
+    resp = client.put(url, params={"minutes": 45}, headers=_auth(key))
+    assert resp.status_code == 200
+    assert resp.json() == {"idle_timeout_min": 45, "applies": "on the next api restart"}
+    store = KvPrefixStore(_state(client).local_gateway, str(tmp_path))
+    _state(client).kv_prefix = store
+    resp = client.put(url, params={"minutes": 10}, headers=_auth(key))
+    assert resp.status_code == 200 and "now" in resp.json()["applies"]
+    assert store._idle_timeout_s == 600.0
+    for bad in (0, 1441):
+        assert client.put(url, params={"minutes": bad}, headers=_auth(key)).status_code == 422
+    assert store._idle_timeout_s == 600.0
 
 
 def test_auto_restore_is_settable_from_the_debug_surface(

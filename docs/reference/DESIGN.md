@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-06 — The Context sheet's Disk cache tab reads per engine, and its prefixes expand to show what they hold ("Conversation-surface foot"). Prior: Tapping the composer's context meter opens the Context sheet: Live slots (this chat vs whole KV pool, every slot, checkpoint saves/restores) and Disk cache (saved conversations and prefixes) ("Conversation-surface foot"). Prior: The engine is named "Pooled" everywhere it is named (the owner: Qwen4 isn't Flash), its log names engines and models rather than ids, and the Model row tells the Qwen4 builds apart ("UD-Q4_K_XL + Q8 engram"). Prior: Tapping the composer's context meter lists every engine slot the chat engaged (chat, plan steps, research agents), each against its own cap ("Conversation-surface foot"). Prior: The engine reads "Flash" everywhere it is named (it serves Flash-Next or Qwen4, so the old "Flash-Next" label misnamed it). Prior: Pictures an agent fetched to check its own work (`step_images`) render inside the expanded tool step, not the bubble. Prior: Ops → Engine gains the Pooled engine's Model row and model sheet (Flash-Next or Qwen4, with each model's pool). Prior: the vitals detail lists every model call (creature thinks, code mode, background jobs, the assistant) above the box events, and the empty roster stops guessing at an image or a load. Prior: a persona's page gains a *Map* tab, its sketch map of the house. Prior: the Trained walks sheet folds the walks a master learned from under it. Prior: the GrowBot Body tab is redesigned as a remote plus rows (one walk row and sheet, Tap a move | Steer live in place of the second Drive, tricks on one sideways line, Follow me, Body test and Legs as sheets, the robot's key and Who wears in its sheet, developer tools folded away). Prior: the Jobs Runs list keeps spawn order (newest on top) instead of jumping on every update. Prior: the Ops vitals gain a CPU busy % tile, and the load average reads as threads, not a percent. Prior: leaving Jobs returns to the launcher, and its tile dots while a run is live. Prior: the Body tab drives trained walks; picking a launcher tile closes the launcher; the Math tile is now Jobs
+> **Status:** Living · **Last verified:** 2026-12-06 — The pooled engine's slots float (warm slot pool S1a): the KV pool sheet's rows are per role until S2, and the Context sheet's slot rows carry state, owner and last use. Prior: The Context sheet's Disk cache tab reads per engine, and its prefixes expand to show what they hold ("Conversation-surface foot"). Prior: Tapping the composer's context meter opens the Context sheet: Live slots (this chat vs whole KV pool, every slot, checkpoint saves/restores) and Disk cache (saved conversations and prefixes) ("Conversation-surface foot"). Prior: The engine is named "Pooled" everywhere it is named (the owner: Qwen4 isn't Flash), its log names engines and models rather than ids, and the Model row tells the Qwen4 builds apart ("UD-Q4_K_XL + Q8 engram"). Prior: Tapping the composer's context meter lists every engine slot the chat engaged (chat, plan steps, research agents), each against its own cap ("Conversation-surface foot"). Prior: The engine reads "Flash" everywhere it is named (it serves Flash-Next or Qwen4, so the old "Flash-Next" label misnamed it). Prior: Pictures an agent fetched to check its own work (`step_images`) render inside the expanded tool step, not the bubble. Prior: Ops → Engine gains the Pooled engine's Model row and model sheet (Flash-Next or Qwen4, with each model's pool). Prior: the vitals detail lists every model call (creature thinks, code mode, background jobs, the assistant) above the box events, and the empty roster stops guessing at an image or a load. Prior: a persona's page gains a *Map* tab, its sketch map of the house. Prior: the Trained walks sheet folds the walks a master learned from under it. Prior: the GrowBot Body tab is redesigned as a remote plus rows (one walk row and sheet, Tap a move | Steer live in place of the second Drive, tricks on one sideways line, Follow me, Body test and Legs as sheets, the robot's key and Who wears in its sheet, developer tools folded away). Prior: the Jobs Runs list keeps spawn order (newest on top) instead of jumping on every update. Prior: the Ops vitals gain a CPU busy % tile, and the load average reads as threads, not a percent. Prior: leaving Jobs returns to the launcher, and its tile dots while a run is live. Prior: the Body tab drives trained walks; picking a launcher tile closes the launcher; the Math tile is now Jobs
 
 Binding reference for all UI work. Derived from the owner-supplied JBrain v1
 reference screens (dark composer, knowledge hub, calendar, medical entry).
@@ -741,9 +741,15 @@ checkpoint sidecar Flash-Next's restore gate relies on).
 Sheet**; binding mock `docs/mocks/kv-pool/c-slot-sheet.html`, rivals A "summary that
 expands to a table" and B "stacked bar of caps" kept beside it with the round record in
 `docs/mocks/kv-pool/README.md`; behaviour `docs/plans/FLASH_NEXT_ENGINE_PLAN.md` F3b).
-Flash-Next serves **one shared KV pool** (`kv_pool.n_ctx`, 512k tokens) across **eleven
-role-pinned slots**, each with a per-slot cap. Its window and slot count are the engine's,
-and the server refuses changes to them (409), so the per-model selects were a lie for it.
+Flash-Next serves **one shared KV pool** (`kv_pool.n_ctx`, 512k tokens) across **twenty
+floating slots** (warm slot pool S1a, 2026-12-06; eleven role-pinned slots before it), each
+call capped by its role. Its window and slot count are the engine's, and the server refuses
+changes to them (409), so the per-model selects were a lie for it. **Until S2 redesigns this
+sheet** (`docs/plans/WARM_SLOT_POOL_PLAN.md`, mocks in `docs/mocks/warm-slot-pool/`) the API
+keeps the shape below with one row per **role**, not per slot: `slot` is the row's index,
+`overflow` is always null and `chat_pair` false, `holds` reads *warm, ready* while that role
+has a warm slot; the per-slot truth is in the new `kv_pool.live` rows, which no screen reads
+yet.
 
 - **Pool models only** (`kv_pool` non-null): the *context window* and *slots* selects give
   way to one line — *KV pool · **512k** shared · 11 slots*, a strip of **one tick per slot**,
@@ -1643,7 +1649,9 @@ local append with an amber "pending sync" chip until the outbox clears.
   it, and the head of its system prompt; a retired model's prefix is dimmed and tagged. It reads `GET /sessions/{id}/context` every 3 s; a cloud chat or an
   unreachable engine falls back to the chat's recorded per-slot fills
   (`context_slots`). Work run by the worker process shows as other work, not this
-  chat's.
+  chat's. Since the warm slot pool (S1a) each row is one of the twenty floating
+  slots, labelled by its occupant's role (*Free* when it holds nothing); the rows also carry
+  `state`, `owner` and `last_used`, which S2's redesign draws.
 - **Per-conversation model pick** (long-press a conversation tab): long-pressing
   (or right-clicking) the **Research** or **Full Brain** tab opens a bottom sheet
   listing the on-box models **currently loaded**, plus an **Automatic** row that

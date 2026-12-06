@@ -67,6 +67,7 @@ from jbrain.llm.residency import (
     pg_box_lock,
     pg_box_try_lock,
 )
+from jbrain.llm.slot_broker import SlotBroker
 from jbrain.llm.slot_roles import SlotCapError
 from jbrain.log_capture import LogScope, configure_logging
 from jbrain.schema import get_registry
@@ -755,6 +756,17 @@ async def run() -> None:
             admission_gate=worker_admission.wait_open,
         ),
     )
+    # The api's slot map places this process's pooled calls (jbrain.llm.slot_broker): two
+    # placers would hand out the same free slot. Its guard frees cells in the order the api
+    # sends back with each placement, and reports what it erases.
+    slot_broker = SlotBroker(settings.internal_api_url, settings.supervisor_token)
+    worker_pool_guard = KvPoolGuard(
+        llm_gateway.slots,
+        llm_gateway.erase_slot,
+        windows_loader=lambda: worker_settings_store.llm_local_context_windows(queue.SYSTEM_CTX),
+    )
+    worker_pool_guard.set_slot_view(slot_broker.view)
+    worker_pool_guard.add_erase_listener(slot_broker.note_erased)
     router = build_router(
         settings,
         recorder=SqlUsageRecorder(maker),
@@ -767,15 +779,10 @@ async def run() -> None:
         # prompt evaluation exactly like a chat turn, and the worker's are the loads nobody is
         # watching a screen for — a slow prefill there is invisible until the job is late.
         slots_probe=llm_gateway.slots,
-        # Frees a pooled model's idle slots in our eviction order before a job's call would
+        # Frees a pooled model's idle slots in the slot map's order before a job's call would
         # overrun the shared KV pool. Per process; `/slots` is what the api and worker share.
-        pool_guard=KvPoolGuard(
-            llm_gateway.slots,
-            llm_gateway.erase_slot,
-            windows_loader=lambda: worker_settings_store.llm_local_context_windows(
-                queue.SYSTEM_CTX
-            ),
-        ),
+        pool_guard=worker_pool_guard,
+        slot_placer=slot_broker,
         # The same engine read and drain gate as this process's coordinator, so a nightly
         # job's `local:gpt-oss-120b` runs on Flash-Next while it serves instead of being
         # refused (FLASH_NEXT_ENGINE_PLAN §4c).

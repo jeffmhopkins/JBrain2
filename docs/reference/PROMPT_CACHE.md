@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-05 — retired models' files pruned whole; prefixes carry an `.about` description
+> **Status:** Living · **Last verified:** 2026-12-06 — twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
@@ -78,13 +78,13 @@ whole disk layer off until someone ran the probe from a console; one update in 2
 exactly that, silently. Now the warm keeper's settled tick runs the same probe (29k synthetic
 tokens, the size the hand-run probes used) when the gate awaits one for a readable build, no
 slot is processing and the chat has been quiet 45 s — before that tick's restores, so a pass
-lets it restore at once. It uses the two non-chat slots cheapest to lose (small prompts and
-browse, 7 and 8 — never a chat slot or the GrowBot creature's). A pass is recorded exactly as
+lets it restore at once. It claims two slots the slot map can spare (free ones, else the
+oldest idle conversations — never a warm prefix) and tends them until it ends. A pass is recorded exactly as
 a hand-run pass is (`"auto": true` in `restore-gate.json`). A failure is NOT recorded — a
 request landing in a probe slot mid-run fails it for reasons that say nothing about the build —
 so the gate stays `awaiting_probe` and the keeper tries again 30 minutes later, three times per
 build per api start; after that the hand-run probe decides. It also waits for the catalog's
-own slot layout (an older server's "last two" would be a chat slot), holds the run's cells
+own slot layout (an older server would wrap a slot id onto another slot), holds the run's cells
 through the pool guard on both probe slots (`gate_auto_probe_no_room` when they do not fit), gives up after 7
 minutes, and records nothing if the server changed under it or a hand-run verdict landed meanwhile. Hand-run and automatic probes
 never overlap (a second hand-run answers 409), and every run deletes `debug-slot-probe.bin` and
@@ -95,98 +95,102 @@ The api writes that file, so each `.kvslots/<model>` folder must be the api's: t
 model sync re-owns the folders it creates (`deploy/local-models-sync.sh` `own_kvslots`, on every
 sync), because a root-owned folder made a passing probe record nothing and left the gate shut.
 
-## On Flash-Next: one prefix per role, and conversation files (F4)
+## On the pooled engine: one prefix per role, floating slots, conversation files (F4)
 
-Flash-Next serves eleven role-pinned slots over one shared KV pool
-(`../plans/FLASH_NEXT_ENGINE_PLAN.md` §4a), so the store works per **role**:
+The pooled engine (Flash-Next, Qwen4) serves **twenty floating slots** over one shared KV pool
+(`../plans/WARM_SLOT_POOL_PLAN.md`, S1a, 2026-12-06; before it, eleven slots each pinned to one
+role). No slot belongs to a role. The api's disk store keeps a **slot map**
+(`llm/slot_map.py`) saying what each slot holds, and it is the only placer: the worker asks it
+over the internal network (`llm/slot_broker.py`, a bearer derived from the supervisor token)
+and sends the call unpinned when the api cannot be reached. Each slot is:
 
-- jerv's prime is saved from a chat slot and restored into the chat slots (the chat pair,
-  below). The keeper also restores the
-  same file into the **scheduled-task** slot (2) when it is empty — scheduled turns send jerv's
-  persona, tools and effort, so it is their identity too. Ingest, research, browse and the pet
-  are not primed: their stable prefixes are a few hundred tokens or do not exist. Any role's
-  turn still restores into its own slot on demand if a file of its identity exists. The browse
-  slot, 8, is the ninth and newest: its cache matters only within a run, where the sub-agent's
-  strictly append-only prompt lets the end-of-prompt checkpoint cover each step
-  (`../plans/BROWSER_AGENT_PLAN.md` B1). It was appended so slots 0-7 kept their ids — but NOT
-  their saved files: `-np` is in the fingerprint and the restore gate's key, so going to nine
-  slots orphaned every prefix and conversation file and put the gate back to awaiting the
-  probe. Prefixes re-save on the next prime; restores resume once `POST /llm/slot-probe` passes.
-- A restore goes into the role's own slot only while that slot is idle and **empty**, never
-  over an occupied one — the chat pair's re-warm below is one exception, the scheduled slot
-  (next bullet) the other — and only when the
-  restored tokens fit the pool — judged by the router's
-  pool guard under its own lock, with its pending calls, so a restore can never push the pool
+- **free** — nothing anyone needs (erased, never used, a one-shot's leftovers, or — after an
+  api restart — content this process knows nothing about);
+- **warm** — a role's bare prefix, ready for that role's next call;
+- **conversation** — one conversation key's live context (today the chat's session id), with
+  its role and when it was last used.
+
+**Placing a call** (role R, key K; `SlotMap.place`): the slot already holding K's
+conversation; else an idle warm slot of R (a keyed call claims it as its conversation, and a
+stable-prefix R is due a **re-warm**; a keyless call just runs there); else an idle free slot,
+known-empty first and unknown content last; else the oldest idle conversation slot, whose
+conversation is saved first when dirty; else every slot is busy and the call waits
+(`DEFAULT_WAIT_S`, chat `INTERACTIVE_WAIT_S`), then fails transiently. The claim lasts until the
+call ends (a lost release lapses after `CLAIM_TTL_S`). This is what the chat pair (2026-10-06,
+slots 0 and 9) did for jerv alone, now for every role over every slot.
+
+- **Stable-prefix roles** (`KvPool.stable`): jerv's chat, ingest, scheduled, workshop, the pet
+  and GrowBot. When a conversation claims one's warm slot, the store wakes the keeper, whose
+  tick restores that role's prefix file (with its sidecar) into another slot — an idle free one
+  whose content is known, else the oldest idle conversation, saved first — once jerv's chat has
+  been quiet 10 s (the wake comes between tool rounds, when `/slots` reads idle). A role no
+  restore can serve (no file, the gate not passed) is primed by the keeper instead, after 45 s
+  of quiet, never while a jerv slot is busy; the prime is pinned to the slot the store claimed
+  for it, and the router drops it at dispatch if a call took the slot meanwhile. The keeper
+  primes and re-warms jerv; it re-warms scheduled from jerv's own file
+  (`warm_keeper.DISK_RESTORED_ROLES`: plan steps and the daily briefing send jerv's prompt
+  from the worker, which runs no router restore of its own). The others get their warm slot
+  from their first keyless call, which leaves its prompt there.
+- **The keeper never guesses.** After an api restart every slot reads as unknown content (the
+  engine may still hold a conversation from before): the keeper's re-warms and primes go only
+  to a slot a `/slots` read shows empty, or one this process has since seen used. A turn the
+  map places in such a slot overwrites it anyway, so the router may restore there first.
+- A restore goes into the call's own slot only while it is idle and either **empty** or
+  holding content the call would overwrite anyway (`SlotMap.replaceable`): free content (known
+  leftovers in the background; unknown content only for the turn placed there), a
+  conversation claimed over stale content and not yet used, or a warm prefix of a different
+  known identity — the last two only for the router's own turn, never the keeper's tick. A
+  conversation that has run is never replaced. Every restore fits the pool first — judged by
+  the pool guard under its own lock, with its pending calls — so it can never push the pool
   past its cells under a busy request (a full pool fails every busy request). The guard also
   charges what a restore put in a slot that never ran a request (`/slots` reports no size for
   one) until a request uses it or the guard erases it, and tells the store when it does.
-- **The scheduled slot takes turns** (2026-12-05). Scheduled tasks as any agent, jerv's plan
-  continuations and the daily briefing share slot 2, so a plan's first step usually found the
-  previous task there, and the restore declined to overwrite it: the step re-read jerv's whole
-  ~44k-token prompt. The store now remembers which identity last ran in (or was restored into)
-  that slot, and a turn of a DIFFERENT identity that has a saved prefix erases the slot and
-  restores its own (`restored_over_other`, ~2 s) — the turn would have overwritten the slot
-  anyway. Only the router does this, for the request about to run (`for_turn`); never the
-  keeper's tick, which would wipe a running task's cache between its tool rounds, never over the same identity (the engine's
-  own cache serves that better), never over a slot this process cannot account for (after a
-  restart). A turn of another identity there also retires the slot's restored-but-unused memo:
-  it overwrote that restore, and the memo used to block the next plan step's restore.
-  `kv_prefix.SHARED_IDENTITY_ROLES` names the roles this applies to; research is not one, since
-  it overflows into the workshop slot.
-- Memos and drift are per (model, role). A restored-but-unused slot is not restored again until
-  a request uses it, the model reloads, or this process's pool guard erases it. (The worker's
-  guard can erase it unseen; that role's next turn then pays one prefill and resets the memo.)
+- **Freeing cells** (`kv_pool_guard`): when a projected turn would overrun the pool, idle slots
+  go in the map's order (`SlotMap.eviction_order`) until the turn fits — free slots that still
+  hold something, then conversations oldest-first by last use, then warm slots by role
+  `eviction_rank` (jerv's last). Claimed and tended slots are never offered; busy ones never
+  erased. The turn's own projection decides how much, never a role's cap. A busy slot is
+  charged its occupant's cap (the largest role cap when the map does not know). The worker's
+  guard gets the order and caps with each placement; with none fresh it frees the smaller
+  cache first.
+- **Idle timeout** (owner setting `llm_slot_idle_timeout_min`, default 30 minutes; `PUT
+  /api/settings` and `PUT /api/debug/llm/kv-prefix/slot-idle-timeout`): the keeper's settled
+  tick saves (when dirty) and erases every conversation slot idle longer, oldest first, through
+  the guard's idle check. Warm slots never time out.
+- **Scheduled turns take turns in their warm slot** (2026-12-05). Scheduled tasks as any agent,
+  jerv's plan continuations and the daily briefing share the scheduled role, so a plan's first
+  step usually found the previous task there. The store remembers which identity last ran in
+  (or was restored into) a slot, and a turn of a DIFFERENT identity that has a saved prefix
+  erases it and restores its own (`restored_over_other`, ~2 s) — the turn would have
+  overwritten the slot anyway. Only the router does this, for the request about to run
+  (`for_turn`); never over the same identity, never over a slot this process cannot account
+  for. A turn of another identity there also retires the slot's restored-but-unused memo.
+  `kv_prefix.SHARED_IDENTITY_ROLES` names the roles this applies to.
+- **Another persona's new chat (the archivist, 2026-10-31).** jerv's warm prefix differs from
+  the archivist's prompt at the first token, so the keeper primes each persona in
+  `agent/priming.DISK_PRIMED_PERSONAS` once into a free slot, saves it as a role prefix file
+  (prompt and schemas only, no owner data — the same as jerv's) and frees the slot; it waits for
+  ten minutes of chat quiet and jerv's warm slot, and tries each identity once per api start. A
+  new archivist chat placed in jerv's warm slot then restores its own prefix there before its
+  request (`restored_on_switch`, ~2 s), and jerv is re-warmed elsewhere. Personas whose system
+  prompt carries per-chat text (the note persona, Minecraft_Dave) or whose tools follow the
+  session's scopes (the curator) are not on the list.
+- **Slot count and saved files.** `-np` is in the fingerprint and the restore gate's key, so
+  each change of the slot count (8 → 9 → 11 → 20) orphans every saved prefix and conversation
+  file once and puts the gate back to awaiting its probe; prefixes re-save on the next prime,
+  and restores resume once the keeper's automatic probe (or `POST /llm/slot-probe`) passes.
+  More slots are not more speed: what a slot costs is its context checkpoints' host memory,
+  booked in the residency footprint (`local_catalog`).
+- Memos are per (model, slot) and drift per (model, role). A restored-but-unused slot is not
+  restored again until a request uses it, the model reloads, or a pool guard erases it (the
+  worker's guard reports its erases to the api's map).
 - Every save deletes the old `.ckpt` sidecar first, so a sidecar after the save proves the
   running build is patched; a patch-gated role prefix is re-saved once per api start for the
   same reason, even when its file exists.
 - No save leaves the models volume with less than 20 GiB free, or less than twice the file
   about to be written (`save_skipped_low_disk`); saves and prunes run one at a time.
 
-### The chat pair: the latest chat, and a warm prefix (2026-10-06)
-
-jerv's chat has TWO slots, 0 and 9 (`KvPool.chat_pair`), because one was not enough: measured
-on the box, every new chat re-prefilled the whole ~47k-token jerv prompt (~2 min, the owner's
-"Reading your prompt 38%") — the hybrid reuses a cached prefix only from a context checkpoint,
-a chat of eight or more model calls evicts the one at the persona boundary (eight checkpoints,
-oldest first), and the store would not restore over the occupied slot. Now:
-
-- **One slot holds the most recent conversation**, the other **only jerv's prefix, warm**. The
-  router asks the store which slot a chat turn goes to (`pick_chat_role`) by its `chat_key`
-  (the session id, in RAM only — every chat has one, Brain chats included): the slot holding
-  that chat's live cache, else the warm one. A new chat, an older chat returning, or a request
-  naming no chat never lands on the latest chat's slot.
-- **Re-warm.** When a chat lands on the warm slot, the slot it left (the previous chat) is due:
-  the store wakes the keeper, whose tick saves that slot's conversation first (when conversation
-  files are on), then erases it through the pool guard and restores jerv's prefix file with its
-  sidecar — only while the slot is idle, no request was just routed to it, the gate is open, the
-  sidecar exists and the pool guard reserves the cells — and only once the chat has been quiet
-  10 s, because the wake comes between the new chat's tool rounds, when `/slots` reads idle. A
-  slot no restore can serve (no file, the gate not passed) is primed by the keeper instead,
-  after 45 s of quiet, never while a chat slot is busy; the prime claims its slot, and the
-  router drops it at dispatch if a chat took the slot meanwhile.
-- **Another persona's new chat (the archivist, 2026-10-31).** The warm slot holds jerv's prefix,
-  and the archivist's prompt differs from it at the first token, so every new archivist chat
-  used to re-read its whole persona and Gmail tool set (roughly 8k tokens by character count; at
-  the hybrid's measured prefill rate, most of a minute) — the "session start is never cached"
-  the owner saw. Now the keeper primes each
-  persona in `agent/priming.DISK_PRIMED_PERSONAS` once into the warm slot, saves it as a role
-  prefix file (prompt and schemas only, no owner data — the same as jerv's), and hands the slot
-  straight back for jerv's re-warm; it waits for ten minutes of chat quiet (the prime holds the
-  warm slot for its whole prefill) and an idle pair, and tries each identity once per api start. A new archivist chat routed to the warm
-  slot then restores its own prefix there before its request (`restored_on_switch`, ~2 s): the
-  request would overwrite that slot anyway, and jerv's prefix comes back to the slot the
-  previous chat leaves. Only a chat request does this — a background re-warm never replaces a
-  warm prefix — and only when the store knows which prefix the warm slot holds. Personas whose
-  system prompt carries per-chat text (the note persona, Minecraft_Dave) or whose tools follow
-  the session's scopes (the curator) are not on the list.
-- **Never erased:** the latest chat, the warm prefix (save the case above), a slot whose own chat is the incoming one,
-  or — after an api restart — any slot while this process does not know where the latest chat
-  is (it would otherwise guess, and might wipe the owner's live conversation).
-- The pool guard frees the warm slot before the latest chat's, whichever id holds which: the
-  first comes back from disk in ~2 s, the second only by re-reading the conversation. The
-  worker's guard has no store to ask, so it keeps the chat slot with the larger cache last.
-
-The chat slots also carry **conversation files** (`llm/kv_conversation.py`, toggle
+jerv's conversation slots also carry **conversation files** (`llm/kv_conversation.py`, toggle
 *Keep chats on disk*, default ON) — for **research-type chats only**. A slot file holds the
 conversation's token ids on disk, outside Postgres, where the domain firewalls (health, finance,
 location) cannot reach it, so a chat gets one only when it cannot hold firewalled or private
@@ -203,7 +207,7 @@ data:
   that off the transcript before each turn; a turn that runs one deletes the conversation's
   files at once and it is never saved again.
 
-**The GrowBot creature's slot (10) also keeps a conversation file** (owner, 2026-11-19: "when
+**The GrowBot creature's warm slot also keeps a conversation file** (owner, 2026-11-19: "when
 that slot has sat there inactive ... disk cache that KV, and just hard load it from the hard
 drive next time it looks"). The creature relay forwards no tools, but **brain access**
 (`api/growbot_brain.py`) lets his page look up the owner's notes in every domain and put the
@@ -218,7 +222,7 @@ The creature lane saves it itself, a little over 10 minutes after his last turn
 which the creature's engine need not be). A turn's claim counts the whole prompt the slot
 holds, read and reused (`prompt_n + cache_n`: the page streams without usage). A turn after
 more than 5 quiet minutes restores it before the prefix-only restore. When the store has no
-claim on slot 10 it restores only into an empty one (`only_into_empty`): after an api restart
+claim on his slot it restores only into an empty one (`only_into_empty`): after an api restart
 the engine survived, a slot holding anything holds his live conversation, newer than the file
 and, after a dream, possibly shorter. A slot the store knew held another persona's
 conversation is saved and then taken. The lane's save holds the creature's lock, so no turn
@@ -239,12 +243,12 @@ no `.meta`. It can never be restored — a file without a readable claim is neve
 it is the first thing the budget evicts; any forget or clear also deletes it, since a claimless
 conversation file cannot say whose it is.
 
-When another conversation, the keeper's prime or a re-warm is about to take a chat slot, the
-conversation it holds is saved first — only if `/slots` still reads as that conversation's cache (between its
+When another conversation, the keeper's prime, a re-warm or the idle timeout is about to take
+a conversation slot, the conversation it holds is saved first — only if `/slots` still reads as that conversation's cache (between its
 last prompt and prompt + answer) and the server saves exactly that many tokens. The save streams
 outside the store's main lock. A conversation idle for 10 minutes is saved by the keeper's tick.
-When a conversation speaks again and neither chat slot holds it, its file is restored into the
-slot it was routed to (the warm one) before the request on **identity alone** — same conversation key, same base identity (launch line, persona,
+When a conversation speaks again and no slot holds it, its file is restored into the slot it
+was placed in (jerv's warm one, a free one, or the oldest idle conversation's) before the request on **identity alone** — same conversation key, same base identity (launch line, persona,
 tools, effort). The store compares no messages: a follow-up is built to extend the last prompt
 exactly (below), but a compaction, a model change or an older turn without a record still moves
 it, so llama-server compares TOKENS after the
@@ -317,8 +321,8 @@ nearly the whole chat. Measured on the box (2026-10-08): a 176k-token chat moved
 the next call re-read 99,160 tokens from zero, ~5½ minutes. The R1 marks (64k of replayed bulk,
 compacting to 48k) left only 16k between them, so a page-heavy chat paid that every couple of
 research turns. The exact path therefore measures the **whole prompt, in real tokens**, against
-the turn's context window (the slot cap, `router.context_window`; 262,144 for the Flash-Next
-chat slot): compact when it reaches **80%** (`EXACT_COMPACT_AT`, ~209.7k tokens), down to
+the turn's context window (the role's cap, `router.context_window`; 262,144 for a Flash-Next
+chat): compact when it reaches **80%** (`EXACT_COMPACT_AT`, ~209.7k tokens), down to
 **50%** (`EXACT_COMPACT_TO`, ~131k) — one re-read per ~80k tokens of growth instead of per ~16k.
 
 *Real counts.* Each recorded turn keeps its last model call's engine-reported size

@@ -94,7 +94,7 @@ def test_render_stamps_the_saved_pool_size(tmp_path: Path) -> None:
     assert f" -c {ONE_M} " in _render(tmp_path, {FLASH_ID: ONE_M})
     # A stale per-sequence override is still ignored.
     assert f" -c {HALF_M} " in _render(tmp_path, {FLASH_ID: 65_536})
-    assert " -np 11 --kv-unified " in _render(tmp_path, {FLASH_ID: ONE_M})
+    assert " -np 20 --kv-unified " in _render(tmp_path, {FLASH_ID: ONE_M})
 
 
 def test_flash_next_loads_with_load_mode_none_and_keeps_the_engram_lazy_on_cpu(
@@ -108,9 +108,9 @@ def test_flash_next_loads_with_load_mode_none_and_keeps_the_engram_lazy_on_cpu(
 
 def test_pool_shape_honours_only_a_listed_saved_size() -> None:
     manifest = dataclasses.asdict(_flash())
-    assert slot_roles.pool_shape(manifest) == (HALF_M, 11)
-    assert slot_roles.pool_shape(manifest, ONE_M) == (ONE_M, 11)
-    assert slot_roles.pool_shape(manifest, 131_072) == (HALF_M, 11)
+    assert slot_roles.pool_shape(manifest) == (HALF_M, 20)
+    assert slot_roles.pool_shape(manifest, ONE_M) == (ONE_M, 20)
+    assert slot_roles.pool_shape(manifest, 131_072) == (HALF_M, 20)
 
 
 # --- the settings routes -------------------------------------------------------------------
@@ -137,7 +137,9 @@ def test_the_owner_route_sets_1m_and_reverts_to_512k() -> None:
     assert resp.status_code == 200, resp.text
     assert store.values["llm_local_context_windows"] == {FLASH_ID: ONE_M}
     row = _row(resp.json())
-    assert row["kv_pool"]["n_ctx"] == ONE_M and len(row["kv_pool"]["slots"]) == 11
+    assert row["kv_pool"]["n_ctx"] == ONE_M and len(row["kv_pool"]["slots"]) == len(
+        FLASH_NEXT_POOL.reservations
+    )
     assert row["kv_gb"] == pytest.approx(before["kv_gb"] + 14.0, abs=0.05)
     # The served pool is allocated at load, so a resident model is unloaded to re-stamp it.
     assert gw.unloaded == [FLASH_ID]
@@ -188,7 +190,7 @@ def test_a_standard_model_still_rejects_a_pool_sized_window_by_range() -> None:
 
 async def test_props_report_the_saved_pool_size() -> None:
     settings = _cloud_settings(local_llm_enabled=True, local_models=[FLASH_ID])
-    gw = FakeLocalGateway(props_payload={"n_ctx": 262144, "total_slots": 11})
+    gw = FakeLocalGateway(props_payload={"n_ctx": 262144, "total_slots": 20})
     props = await llm_settings.gateway_props(
         FLASH_ID,
         settings,
@@ -208,11 +210,11 @@ def _slots(held: int, cleared: frozenset[int] = frozenset()) -> list[dict[str, o
             "id": i,
             "n_ctx": 262_144,
             "is_processing": False,
-            # Slots 1-8 hold it; the chat pair (0 and 9) is empty.
+            # Slots 1-8 hold it; the call's own slot (0) and the rest are empty.
             "n_prompt_tokens": held if 0 < i < 9 and i not in cleared else 0,
             "next_token": [{"n_remain": 0, "n_decoded": 0}],
         }
-        for i in range(11)
+        for i in range(FLASH_NEXT_POOL.n_slots)
     ]
 
 
@@ -243,6 +245,7 @@ async def _erased_for(windows: dict[str, int] | None) -> list[int]:
         FLASH_ID,
         FLASH_NEXT_POOL,
         SlotRole.INTERACTIVE,
+        slot=0,
         prompt_tokens=190_000,
         max_tokens=10_000,
     ):
@@ -351,7 +354,7 @@ def test_the_rendered_config_reports_the_served_pool(tmp_path: Path) -> None:
     }
     # The per-sequence shape is unchanged: a slot still cannot pass the training length.
     assert llama_swap_config.served_shape_from_config(str(tmp_path), engines.FLASH_NEXT) == {
-        FLASH_ID: (262_144, 11)
+        FLASH_ID: (262_144, 20)
     }
     assert llama_swap_config.served_pool_cells_from_config(str(tmp_path / "nope")) == {}
 

@@ -521,7 +521,14 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                 # Judged on the model actually sent, after admission, as jcode's proxy does.
                 _apply_level(payload, level, model)
                 async with (
-                    pinned_request(pool_guard, model, payload, prompt_tokens, GROWBOT_ROLE),
+                    pinned_request(
+                        pool_guard,
+                        model,
+                        payload,
+                        prompt_tokens,
+                        GROWBOT_ROLE,
+                        placer=getattr(state, "kv_prefix", None),
+                    ),
                     model_calls.track(
                         model_calls.CREATURE,
                         "replay" if replay else "warm-up" if warmup else "think",

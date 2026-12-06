@@ -24,6 +24,7 @@ from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, GROWBOT_ROLE
 from jbrain.storage import FsInternalSecrets
+from tests.unit.fakes import FakeSlotPlacer
 from tests.unit.legacy_models import LEGACY
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
@@ -96,6 +97,9 @@ class _Gateway:
         self.closed += 1
 
 
+_GROWBOT_SLOT = 10
+
+
 def _app(
     tmp_path: Path,
     *,
@@ -112,6 +116,8 @@ def _app(
         local_llm_enabled=enabled, local_models=list(models), local_llm_url=gateway_url
     )
     app.state.residency = residency
+    # The api's slot map, faked: every pooled request is placed in the same slot.
+    app.state.kv_prefix = FakeSlotPlacer(slot=_GROWBOT_SLOT)
     gw = gateway or _Gateway()
     app.state.growbot_llm_client_factory = gw
     secrets = FsInternalSecrets(tmp_path)
@@ -348,7 +354,7 @@ def test_while_flash_next_serves_a_standard_name_runs_on_it(tmp_path: Path) -> N
     sent = gw.sent[0]["json"]
     assert sent["model"] == _FLASH
     # Pooled: held to the GrowBot slot and pinned there, never a slot the client names.
-    assert sent["id_slot"] == FLASH_NEXT_POOL.slot(GROWBOT_ROLE)
+    assert sent["id_slot"] == _GROWBOT_SLOT
 
 
 def test_the_client_cannot_pick_a_slot(tmp_path: Path) -> None:
@@ -356,7 +362,7 @@ def test_the_client_cannot_pick_a_slot(tmp_path: Path) -> None:
     body = _chat(_FLASH, id_slot=0, slot_id=0, n_predict=-1, max_tokens=50)
     assert TestClient(app).post(_COMPLETIONS, json=body, headers=auth).status_code == 200
     sent = gw.sent[0]["json"]
-    assert sent["id_slot"] == FLASH_NEXT_POOL.slot(GROWBOT_ROLE)
+    assert sent["id_slot"] == _GROWBOT_SLOT
     assert "slot_id" not in sent and "n_predict" not in sent and sent["max_tokens"] == 50
 
 
@@ -383,7 +389,7 @@ def test_a_live_guard_pins_the_growbot_slot(tmp_path: Path) -> None:
     app, auth, gw = _app(tmp_path, models=(_FLASH,), active="flash-next")
     app.state.kv_pool_guard = guard = KvPoolGuard(idle, erase)
     assert TestClient(app).post(_COMPLETIONS, json=_chat(_FLASH), headers=auth).status_code == 200
-    assert gw.sent[0]["json"]["id_slot"] == FLASH_NEXT_POOL.slot(GROWBOT_ROLE)
+    assert gw.sent[0]["json"]["id_slot"] == _GROWBOT_SLOT
     assert guard._pending == {}
 
 
@@ -446,7 +452,7 @@ def test_the_admitted_model_is_the_one_sent(tmp_path: Path) -> None:
     assert TestClient(app).post(_COMPLETIONS, json=_chat(), headers=auth).status_code == 200
     sent = gw.sent[0]["json"]
     assert sent["model"] == _FLASH
-    assert sent["id_slot"] == FLASH_NEXT_POOL.slot(GROWBOT_ROLE)
+    assert sent["id_slot"] == _GROWBOT_SLOT
 
 
 @pytest.mark.parametrize("stream", [False, True])

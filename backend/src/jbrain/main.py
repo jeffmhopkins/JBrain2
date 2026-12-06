@@ -280,6 +280,7 @@ from jbrain.search.service import SearchService
 from jbrain.settings_store import (
     LLM_KV_CONVERSATION_CACHE_DEFAULT,
     LLM_KV_PREFIX_BUDGET_GB_DEFAULT,
+    LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT,
     SqlSettingsStore,
 )
 from jbrain.storage import FsBackupShelf, FsBlobStore, FsInternalSecrets, InternalSecrets
@@ -781,6 +782,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         kv_conversations = LLM_KV_CONVERSATION_CACHE_DEFAULT
         with suppress(Exception):
             kv_conversations = await settings_store.llm_kv_conversation_cache(SYSTEM_CTX)
+        # The conversation-slot idle timeout (WARM_SLOT_POOL_PLAN §2); a hiccup keeps its
+        # default.
+        slot_idle_min = LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT
+        with suppress(Exception):
+            slot_idle_min = await settings_store.llm_slot_idle_timeout_min(SYSTEM_CTX)
         app.state.kv_prefix = KvPrefixStore(
             app.state.local_gateway,
             settings.local_models_dir,
@@ -792,8 +798,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # Restores into a pool are fitted under the same guard every pinned call uses.
             pool_guard=getattr(app.state, "kv_pool_guard", None),
         )
-        # The settings read shows what each chat pair slot holds off this store.
+        app.state.kv_prefix.configure(idle_timeout_s=slot_idle_min * 60.0)
+        # The settings read shows what each slot holds off this store, and the gateway's
+        # direct requests (probes, manual primes) are pinned where its slot map says.
         set_process_store(app.state.kv_prefix)
+        app.state.local_gateway.set_slot_picker(app.state.kv_prefix.peek_slot)
         app.state.llm_router = build_router(
             settings,
             recorder=SqlUsageRecorder(maker),

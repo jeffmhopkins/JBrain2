@@ -22,7 +22,7 @@ from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 FLASH = "qwen3.8-flash-next"
 BUILD = "b9999-869034b"
 LINE = (
-    "llama-server -m /models/qwen3.8-flash-next/x.gguf -c 524288 -np 11 --kv-unified "
+    "llama-server -m /models/qwen3.8-flash-next/x.gguf -c 524288 -np 20 --kv-unified "
     f"--slot-save-path /models/{llama_swap_config.KVSLOT_DIR}/{FLASH} --port 9001"
 )
 
@@ -146,8 +146,8 @@ async def test_an_awaiting_gate_is_probed_and_a_pass_opens_it(root: Path) -> Non
     auto, store, server, _ = _probe(root)
     assert await store.restore_gate(FLASH) == "awaiting_probe"
     assert await auto.maybe_run(FLASH) == "passed"
-    # The cheapest slots to lose — never a chat slot or the creature's.
-    assert {slot for _, slot in server.calls} == {7, 8}
+    # Two slots the map can spare: free ones, never a warm prefix.
+    assert {slot for _, slot in server.calls} == {0, 1}
     assert await store.restore_gate(FLASH) == "passed"
     recorded = _gate_file(root)
     assert recorded is not None and recorded["auto"] is True
@@ -226,9 +226,21 @@ async def test_an_upstream_error_is_counted_and_retried_later(root: Path) -> Non
 
 async def test_the_probe_forgets_what_its_slots_held(root: Path) -> None:
     auto, store, _server, _ = _probe(root)
-    store._restored_unused[(FLASH, SlotRole.SMALL)] = ("fp", 0.0)
+    store._restored_unused[(FLASH, 0)] = ("fp", 0.0)
     assert await auto.maybe_run(FLASH) == "passed"
-    assert (FLASH, SlotRole.SMALL) not in store._restored_unused
+    assert (FLASH, 0) not in store._restored_unused
+
+
+async def test_the_probe_never_takes_a_warm_slot(root: Path) -> None:
+    auto, store, server, _ = _probe(root)
+    slot_map = store._map_of(FLASH)
+    assert slot_map is not None
+    slot_map.note_prefix(0, SlotRole.INTERACTIVE, "jerv")
+    slot_map.note_prefix(1, SlotRole.GROWBOT, "creature")
+    assert await auto.maybe_run(FLASH) == "passed"
+    assert {slot for _, slot in server.calls} == {2, 3}
+    assert slot_map.warm_slot(SlotRole.INTERACTIVE) == 0
+    assert slot_map.warm_slot(SlotRole.GROWBOT) == 1
 
 
 def _probe_files(root: Path) -> list[str]:
@@ -252,7 +264,7 @@ async def test_the_probe_file_is_deleted_whatever_the_verdict(root: Path) -> Non
 
 
 async def test_a_server_on_another_layout_is_never_probed(root: Path) -> None:
-    # The "last two" fallback would pick slot 9, jerv's second chat slot.
+    # A wrapped `id_slot` on another layout could land in any slot, a warm one included.
     auto, _store, server, _ = _probe(root)
     server.n_slots = 10
     assert await auto.maybe_run(FLASH) is None
@@ -261,7 +273,7 @@ async def test_a_server_on_another_layout_is_never_probed(root: Path) -> None:
 
 async def test_a_pool_too_full_for_the_probe_waits(root: Path) -> None:
     auto, store, server, _ = _probe(root)
-    server.held = 50_000  # eleven slots of 50k: no room for 58k more in a 524k pool
+    server.held = 50_000  # twenty slots of 50k: no room for 58k more in a 524k pool
     assert await auto.maybe_run(FLASH) is None
     assert server.calls == []
     assert store._counters.get("gate_auto_probe_no_room") == 1
@@ -315,14 +327,14 @@ async def test_both_probe_slots_are_held_by_the_guard_and_released_however_it_en
     real_read = server.probe_completion
 
     async def watching(served: str, body: dict[str, Any], t: float) -> dict[str, Any]:
-        seen.append((guard._pending_on(FLASH, 7), guard._pending_on(FLASH, 8)))
+        seen.append((guard._pending_on(FLASH, 0), guard._pending_on(FLASH, 1)))
         return await real_read(served, body, t)
 
     server.probe_completion = watching  # type: ignore[method-assign]
     server.drift = 0.3
     assert await auto.maybe_run(FLASH) == "failed"
     assert seen and all(held == (29_000, 29_000) for held in seen)
-    assert (guard._pending_on(FLASH, 7), guard._pending_on(FLASH, 8)) == (0, 0)
+    assert (guard._pending_on(FLASH, 0), guard._pending_on(FLASH, 1)) == (0, 0)
     # A run cut off by its budget releases them too.
     monkeypatch.setattr(slot_probe, "AUTO_TOTAL_TIMEOUT_S", 0.01)
 
@@ -333,7 +345,7 @@ async def test_both_probe_slots_are_held_by_the_guard_and_released_however_it_en
     server.probe_completion = _slow  # type: ignore[method-assign]
     clock.now += slot_probe.AUTO_RETRY_S
     assert await auto.maybe_run(FLASH) is None
-    assert (guard._pending_on(FLASH, 7), guard._pending_on(FLASH, 8)) == (0, 0)
+    assert (guard._pending_on(FLASH, 0), guard._pending_on(FLASH, 1)) == (0, 0)
 
 
 async def test_a_hand_run_that_starts_while_the_auto_probe_prepares_wins(root: Path) -> None:

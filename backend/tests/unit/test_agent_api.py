@@ -4716,13 +4716,17 @@ class _ContextGateway:
 
 
 class _ContextStore:
-    def pair_holdings(self, served):  # type: ignore[no-untyped-def]
-        return {}
-
-    def pair_holders(self, served):  # type: ignore[no-untyped-def]
-        from jbrain.llm.slot_roles import SlotRole
-
-        return {SlotRole.INTERACTIVE: "sess-1"}
+    def slot_rows(self, served):  # type: ignore[no-untyped-def]
+        return [
+            {
+                "slot": 0,
+                "state": "conversation",
+                "role": "interactive",
+                "key": "sess-1",
+                "last_used": 1.0,
+                "disk": None,
+            }
+        ]
 
     def last_disk_events(self, served):  # type: ignore[no-untyped-def]
         return {}

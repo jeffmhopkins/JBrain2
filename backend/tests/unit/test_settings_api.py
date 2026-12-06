@@ -69,6 +69,7 @@ def test_get_settings_defaults_to_full_analysis(
         "local_llm_patch_restore_checkpoint": False,
         "llm_kv_prefix_budget_gb": 40,
         "llm_kv_conversation_cache": True,
+        "llm_slot_idle_timeout_min": 30,
         "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
@@ -98,6 +99,7 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "local_llm_patch_restore_checkpoint": False,
         "llm_kv_prefix_budget_gb": 40,
         "llm_kv_conversation_cache": True,
+        "llm_slot_idle_timeout_min": 30,
         "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
@@ -122,6 +124,7 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "local_llm_patch_restore_checkpoint": False,
         "llm_kv_prefix_budget_gb": 40,
         "llm_kv_conversation_cache": True,
+        "llm_slot_idle_timeout_min": 30,
         "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
@@ -146,6 +149,7 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "local_llm_patch_restore_checkpoint": False,
         "llm_kv_prefix_budget_gb": 40,
         "llm_kv_conversation_cache": True,
+        "llm_slot_idle_timeout_min": 30,
         "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
@@ -177,6 +181,7 @@ def test_put_settings_round_trips_the_timezone(
         "local_llm_patch_restore_checkpoint": False,
         "llm_kv_prefix_budget_gb": 40,
         "llm_kv_conversation_cache": True,
+        "llm_slot_idle_timeout_min": 30,
         "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
@@ -400,6 +405,7 @@ def test_put_settings_with_empty_patch_changes_nothing(
         "local_llm_patch_restore_checkpoint": False,
         "llm_kv_prefix_budget_gb": 40,
         "llm_kv_conversation_cache": True,
+        "llm_slot_idle_timeout_min": 30,
         "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
@@ -525,6 +531,14 @@ def test_the_prompt_cache_budget_and_conversation_toggle_round_trip_and_apply_li
     ]
     assert c.put("/api/settings", json={"llm_kv_prefix_budget_gb": 1}).status_code == 422
     assert c.put("/api/settings", json={"llm_kv_prefix_budget_gb": 501}).status_code == 422
+    # The conversation-slot idle timeout (WARM_SLOT_POOL_PLAN §2): stored, applied live, bounded.
+    live.applied.clear()
+    got = c.put("/api/settings", json={"llm_slot_idle_timeout_min": 45}).json()
+    assert got["llm_slot_idle_timeout_min"] == 45
+    assert store.values["llm_slot_idle_timeout_min"] == 45
+    assert live.applied == [{"idle_timeout_s": 45 * 60.0}]
+    assert c.put("/api/settings", json={"llm_slot_idle_timeout_min": 0}).status_code == 422
+    assert c.put("/api/settings", json={"llm_slot_idle_timeout_min": 1441}).status_code == 422
 
 
 def test_put_settings_round_trips_the_browse_loop(

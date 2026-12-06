@@ -13,12 +13,42 @@ import pytest
 
 from jbrain.llm.kv_pool_guard import LAYOUT_TTL_S, NO_ERASE_TTL_S, KvPoolBusyError, KvPoolGuard
 from jbrain.llm.local_gateway import LocalGatewayClient, LocalGatewayError
-from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotCapError, SlotRole
+from jbrain.llm.slot_map import SlotView
+from jbrain.llm.slot_roles import FLASH_NEXT_POOL, KvPool, SlotCapError, SlotRole
 
 # The guard's arithmetic is pinned to a fixed 1M pool so these numbers don't move when the
 # shipped pool is resized.
 POOL = dataclasses.replace(FLASH_NEXT_POOL, n_ctx=1_048_576)
 MODEL = "qwen3.8-flash-next"
+
+# Where each role's call is placed in these tests. Which slot the map picks is test_slot_map's
+# business; the guard only frees room for the slot it is given. The ids are the eleven-slot
+# layout these numbers were first written against, so the arithmetic below still reads off it;
+# slot 9 holds a second jerv conversation, and slots 11-19 sit empty.
+AT = {
+    SlotRole.INTERACTIVE: 0,
+    SlotRole.INGEST: 1,
+    SlotRole.SCHEDULED: 2,
+    SlotRole.RESEARCH: 3,
+    SlotRole.JCODE: 4,
+    SlotRole.WORKSHOP: 5,
+    SlotRole.PET: 6,
+    SlotRole.SMALL: 7,
+    SlotRole.BROWSE: 8,
+    SlotRole.GROWBOT: 10,
+}
+_OCCUPANT = {**{slot: role for role, slot in AT.items()}, 9: SlotRole.INTERACTIVE}
+
+
+def _view(pool: KvPool = POOL) -> SlotView:
+    """The slot map's view of that layout: the empty slots, then the occupants by role rank
+    (the second jerv slot last), each charged its occupant's cap."""
+    ranked = sorted(_OCCUPANT, key=lambda s: (pool.reservation(_OCCUPANT[s]).eviction_rank, s == 0))
+    return SlotView(
+        order=(*range(11, pool.n_slots), *ranked),
+        caps={s: pool.cap(r) for s, r in _OCCUPANT.items()},
+        roles={s: r.value for s, r in _OCCUPANT.items()},
+    )
 
 
 def _slot(
@@ -86,9 +116,11 @@ class _Clock:
         self.now += seconds
 
 
-def _guard(gw: _Gateway, *, wait_s: float = 10.0, clock: _Clock | None = None) -> KvPoolGuard:
+def _guard(
+    gw: _Gateway, *, wait_s: float = 10.0, clock: _Clock | None = None, pool: KvPool = POOL
+) -> KvPoolGuard:
     clock = clock or _Clock()
-    return KvPoolGuard(
+    guard = KvPoolGuard(
         gw.read,
         gw.erase,
         wait_s=wait_s,
@@ -97,14 +129,22 @@ def _guard(gw: _Gateway, *, wait_s: float = 10.0, clock: _Clock | None = None) -
         sleep=clock.sleep,
         clock=clock,
     )
+    view = _view(pool)
+    guard.set_slot_view(lambda _m: view)
+    return guard
 
 
 async def test_a_call_that_fits_is_pinned_to_its_roles_slot_and_erases_nothing() -> None:
     gw = _Gateway(_layout(s0=_slot(0, 30_000)))
     async with _guard(gw).placed(
-        MODEL, POOL, SlotRole.RESEARCH, prompt_tokens=10_000, max_tokens=4_000
+        MODEL,
+        POOL,
+        SlotRole.RESEARCH,
+        slot=AT[SlotRole.RESEARCH],
+        prompt_tokens=10_000,
+        max_tokens=4_000,
     ) as placed:
-        assert placed.slot == POOL.slot(SlotRole.RESEARCH)
+        assert placed.slot == AT[SlotRole.RESEARCH]
         assert placed.max_tokens == 4_000
     assert gw.erased == []
 
@@ -125,7 +165,12 @@ async def test_idle_slots_are_freed_in_eviction_order_never_the_target_or_a_busy
         )
     )
     async with _guard(gw).placed(
-        MODEL, POOL, SlotRole.INTERACTIVE, prompt_tokens=190_000, max_tokens=10_000
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=190_000,
+        max_tokens=10_000,
     ) as placed:
         assert placed.slot == 0
     assert gw.erased == [7, 5]
@@ -141,7 +186,12 @@ async def test_busy_slots_holding_the_pool_make_the_call_wait_then_fail_transien
     gw = _Gateway(_busy_pool())
     with pytest.raises(KvPoolBusyError):
         async with _guard(gw, wait_s=10.0).placed(
-            MODEL, POOL, SlotRole.INTERACTIVE, prompt_tokens=50_000, max_tokens=10_000
+            MODEL,
+            POOL,
+            SlotRole.INTERACTIVE,
+            slot=AT[SlotRole.INTERACTIVE],
+            prompt_tokens=50_000,
+            max_tokens=10_000,
         ):
             pytest.fail("must not be placed")
     assert gw.erased == []
@@ -152,7 +202,12 @@ async def test_a_busy_slot_that_finishes_inside_the_wait_lets_the_call_through()
     settled = _layout(**{f"s{i}": _slot(i, 20_000) for i in range(1, 6)})
     gw = _Gateway(_busy_pool(), _busy_pool(), _busy_pool(), settled)
     async with _guard(gw).placed(
-        MODEL, POOL, SlotRole.INTERACTIVE, prompt_tokens=50_000, max_tokens=10_000
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=50_000,
+        max_tokens=10_000,
     ) as placed:
         assert placed.slot == 0
     assert gw.reads == 4 and gw.erased == []
@@ -165,7 +220,12 @@ async def test_an_unbounded_busy_generation_is_charged_its_whole_cap() -> None:
     gw = _Gateway(_layout(**{f"s{i}": s for i, s in busy.items()}))
     with pytest.raises(KvPoolBusyError):
         async with _guard(gw, wait_s=0.0).placed(
-            MODEL, POOL, SlotRole.WORKSHOP, prompt_tokens=1_000, max_tokens=1_000
+            MODEL,
+            POOL,
+            SlotRole.WORKSHOP,
+            slot=AT[SlotRole.WORKSHOP],
+            prompt_tokens=1_000,
+            max_tokens=1_000,
         ):
             pass
 
@@ -176,7 +236,12 @@ async def test_a_server_that_cannot_erase_is_logged_once_and_let_through() -> No
     guard = _guard(gw)
     for _ in range(2):
         async with guard.placed(
-            MODEL, POOL, SlotRole.INTERACTIVE, prompt_tokens=100_000, max_tokens=10_000
+            MODEL,
+            POOL,
+            SlotRole.INTERACTIVE,
+            slot=AT[SlotRole.INTERACTIVE],
+            prompt_tokens=100_000,
+            max_tokens=10_000,
         ) as placed:
             assert placed.slot == 0
     assert gw.erased == [7]  # tried once; the second call does not ask again
@@ -186,7 +251,7 @@ async def test_a_live_layout_that_does_not_match_the_pool_goes_unpinned() -> Non
     # A pre-pool config still serving four slots would wrap id_slot 4..7 onto the wrong slot.
     gw = _Gateway([_slot(i) for i in range(4)])
     async with _guard(gw).placed(
-        MODEL, POOL, SlotRole.PET, prompt_tokens=1_000, max_tokens=500
+        MODEL, POOL, SlotRole.PET, slot=AT[SlotRole.PET], prompt_tokens=1_000, max_tokens=500
     ) as placed:
         assert placed.slot is None
     assert gw.erased == []
@@ -196,7 +261,7 @@ async def test_the_cap_still_holds_when_the_layout_does_not() -> None:
     gw = _Gateway([_slot(i) for i in range(4)])
     with pytest.raises(SlotCapError):
         async with _guard(gw).placed(
-            MODEL, POOL, SlotRole.PET, prompt_tokens=40_000, max_tokens=500
+            MODEL, POOL, SlotRole.PET, slot=AT[SlotRole.PET], prompt_tokens=40_000, max_tokens=500
         ):
             pass
 
@@ -209,7 +274,7 @@ async def test_an_unreadable_slots_endpoint_degrades_to_unpinned() -> None:
         raise AssertionError("nothing to erase")
 
     async with KvPoolGuard(boom, never).placed(
-        MODEL, POOL, SlotRole.SMALL, prompt_tokens=100, max_tokens=100
+        MODEL, POOL, SlotRole.SMALL, slot=AT[SlotRole.SMALL], prompt_tokens=100, max_tokens=100
     ) as placed:
         assert placed.slot is None
 
@@ -217,33 +282,14 @@ async def test_an_unreadable_slots_endpoint_degrades_to_unpinned() -> None:
 async def test_output_is_clamped_to_what_the_slot_has_left() -> None:
     gw = _Gateway(_layout())
     async with _guard(gw).placed(
-        MODEL, POOL, SlotRole.INGEST, prompt_tokens=120_000, max_tokens=20_000
+        MODEL,
+        POOL,
+        SlotRole.INGEST,
+        slot=AT[SlotRole.INGEST],
+        prompt_tokens=120_000,
+        max_tokens=20_000,
     ) as placed:
         assert placed.max_tokens == POOL.cap(SlotRole.INGEST) - 120_000
-
-
-async def test_the_pet_overflows_to_the_small_slot_when_its_own_is_busy() -> None:
-    gw = _Gateway(_layout(s6=_slot(6, 5_000, busy=True, remain=100)))
-    async with _guard(gw).placed(
-        MODEL, POOL, SlotRole.PET, prompt_tokens=2_000, max_tokens=500
-    ) as placed:
-        assert placed.slot == POOL.slot(SlotRole.SMALL)
-        assert placed.role is SlotRole.SMALL
-
-
-async def test_the_pet_stays_put_when_small_is_busy_too_or_its_own_slot_is_idle() -> None:
-    both = _Gateway(
-        _layout(s6=_slot(6, 5_000, busy=True), s7=_slot(7, 5_000, busy=True, remain=100))
-    )
-    async with _guard(both).placed(
-        MODEL, POOL, SlotRole.PET, prompt_tokens=2_000, max_tokens=500
-    ) as placed:
-        assert placed.slot == POOL.slot(SlotRole.PET)
-    idle = _Gateway(_layout())
-    async with _guard(idle).placed(
-        MODEL, POOL, SlotRole.PET, prompt_tokens=2_000, max_tokens=500
-    ) as placed:
-        assert placed.slot == POOL.slot(SlotRole.PET)
 
 
 async def test_calls_placed_but_not_yet_running_count_against_the_pool() -> None:
@@ -253,21 +299,31 @@ async def test_calls_placed_but_not_yet_running_count_against_the_pool() -> None
     guard = _guard(gw, wait_s=0.0)
     big: dict[str, Any] = {"prompt_tokens": 252_000, "max_tokens": 10_000}
     async with (
-        guard.placed(MODEL, POOL, SlotRole.RESEARCH, **big),
-        guard.placed(MODEL, POOL, SlotRole.JCODE, **big),
-        guard.placed(MODEL, POOL, SlotRole.SCHEDULED, **big),
-        guard.placed(MODEL, POOL, SlotRole.INTERACTIVE, **big),
+        guard.placed(MODEL, POOL, SlotRole.RESEARCH, slot=AT[SlotRole.RESEARCH], **big),
+        guard.placed(MODEL, POOL, SlotRole.JCODE, slot=AT[SlotRole.JCODE], **big),
+        guard.placed(MODEL, POOL, SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED], **big),
+        guard.placed(MODEL, POOL, SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE], **big),
     ):
         with pytest.raises(KvPoolBusyError):
             async with guard.placed(
-                MODEL, POOL, SlotRole.SMALL, prompt_tokens=50_000, max_tokens=10_000
+                MODEL,
+                POOL,
+                SlotRole.SMALL,
+                slot=AT[SlotRole.SMALL],
+                prompt_tokens=50_000,
+                max_tokens=10_000,
             ):
                 pass
     # Released on the way out: the same call fits an empty pool.
     async with guard.placed(
-        MODEL, POOL, SlotRole.SMALL, prompt_tokens=50_000, max_tokens=10_000
+        MODEL,
+        POOL,
+        SlotRole.SMALL,
+        slot=AT[SlotRole.SMALL],
+        prompt_tokens=50_000,
+        max_tokens=10_000,
     ) as placed:
-        assert placed.slot == POOL.slot(SlotRole.SMALL)
+        assert placed.slot == AT[SlotRole.SMALL]
 
 
 async def test_the_gateway_erases_through_llama_swaps_upstream_passthrough() -> None:
@@ -305,60 +361,26 @@ async def test_a_prefilling_slot_is_charged_its_cap_and_a_decoding_one_its_budge
     )
     with pytest.raises(KvPoolBusyError):
         async with _guard(_Gateway(prefilling), wait_s=0.0).placed(
-            MODEL, POOL, SlotRole.JCODE, prompt_tokens=250_000, max_tokens=10_000
+            MODEL,
+            POOL,
+            SlotRole.JCODE,
+            slot=AT[SlotRole.JCODE],
+            prompt_tokens=250_000,
+            max_tokens=10_000,
         ):
             pass
     decoding = _layout(
         **{f"s{i}": _slot(i, 5_000, busy=True, remain=1_000, decoded=10) for i in (0, 2, 3)}
     )
     async with _guard(_Gateway(decoding), wait_s=0.0).placed(
-        MODEL, POOL, SlotRole.JCODE, prompt_tokens=250_000, max_tokens=10_000
+        MODEL,
+        POOL,
+        SlotRole.JCODE,
+        slot=AT[SlotRole.JCODE],
+        prompt_tokens=250_000,
+        max_tokens=10_000,
     ) as placed:
-        assert placed.slot == POOL.slot(SlotRole.JCODE)
-
-
-async def test_a_prefill_in_a_1m_slot_is_charged_the_planned_262k_not_its_cap() -> None:
-    # Qwen4's agent slots cap at 1M on a 2M pool. Charged at their caps, a scheduled and a
-    # research prefill seen from the other process would fill the pool on paper and refuse a
-    # small chat turn; charged 262k each (what those slots capped at before), it fits.
-    pool = dataclasses.replace(
-        FLASH_NEXT_POOL,
-        n_ctx=2_097_152,
-        ctx_train=1_048_576,
-        cell_choices=(2_097_152,),
-        reservations=tuple(
-            dataclasses.replace(r, cap_tokens=1_048_576)
-            if r.role
-            in (
-                SlotRole.INTERACTIVE,
-                SlotRole.INTERACTIVE_ALT,
-                SlotRole.SCHEDULED,
-                SlotRole.RESEARCH,
-            )
-            else r
-            for r in FLASH_NEXT_POOL.reservations
-        ),
-    )
-    background = (pool.slot(SlotRole.SCHEDULED), pool.slot(SlotRole.RESEARCH))
-    slots = [
-        _slot(i, 5_000, busy=True, remain=1_000) if i in background else _slot(i)
-        for i in range(pool.n_slots)
-    ]
-    async with _guard(_Gateway(slots), wait_s=0.0).placed(
-        MODEL, pool, SlotRole.INTERACTIVE, prompt_tokens=40_000, max_tokens=8_000
-    ) as placed:
-        assert placed.slot == pool.slot(SlotRole.INTERACTIVE)
-    # A foreign prompt already past 262k is charged what it holds, so a chat that would
-    # overrun the pool beside two of them still waits.
-    huge = [
-        _slot(i, 900_000, busy=True, remain=1_000) if i in background else _slot(i)
-        for i in range(pool.n_slots)
-    ]
-    with pytest.raises(KvPoolBusyError):
-        async with _guard(_Gateway(huge), wait_s=0.0).placed(
-            MODEL, pool, SlotRole.INTERACTIVE, prompt_tokens=300_000, max_tokens=8_000
-        ):
-            pass
+        assert placed.slot == AT[SlotRole.JCODE]
 
 
 async def test_an_erase_that_fails_or_stalls_moves_on_to_the_next_candidate() -> None:
@@ -366,7 +388,12 @@ async def test_an_erase_that_fails_or_stalls_moves_on_to_the_next_candidate() ->
     # deferred it); neither counts as freed, and WORKSHOP is erased instead.
     gw = _Gateway(_crowded(), refuse=frozenset({7}), stall=frozenset({6}))
     async with _guard(gw).placed(
-        MODEL, POOL, SlotRole.INTERACTIVE, prompt_tokens=190_000, max_tokens=10_000
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=190_000,
+        max_tokens=10_000,
     ) as placed:
         assert placed.slot == 0
     assert gw.erased == [7, 6, 5]
@@ -386,8 +413,15 @@ async def test_cells_freed_are_what_the_server_reports_after_the_erase() -> None
         return ok
 
     guard = KvPoolGuard(gw.read, erase_without_effect, wait_s=10.0)
+    view = _view()
+    guard.set_slot_view(lambda _m: view)
     async with guard.placed(
-        MODEL, POOL, SlotRole.INTERACTIVE, prompt_tokens=190_000, max_tokens=10_000
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=190_000,
+        max_tokens=10_000,
     ):
         pass
     assert gw.erased == [7, 6]
@@ -398,30 +432,21 @@ async def test_a_501_is_retried_once_the_ttl_lapses() -> None:
     gw = _Gateway(_crowded(), erase_ok=False)
     guard = _guard(gw, clock=clock)
     call: dict[str, Any] = {"prompt_tokens": 190_000, "max_tokens": 10_000}
-    async with guard.placed(MODEL, POOL, SlotRole.INTERACTIVE, **call):
+    async with guard.placed(
+        MODEL, POOL, SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE], **call
+    ):
         pass
-    async with guard.placed(MODEL, POOL, SlotRole.INTERACTIVE, **call):
+    async with guard.placed(
+        MODEL, POOL, SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE], **call
+    ):
         pass
     assert gw.erased == [7]
     clock.now += NO_ERASE_TTL_S + 1
-    async with guard.placed(MODEL, POOL, SlotRole.INTERACTIVE, **call):
+    async with guard.placed(
+        MODEL, POOL, SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE], **call
+    ):
         pass
     assert gw.erased == [7, 7]
-
-
-async def test_the_pet_stays_put_when_the_call_is_too_big_for_the_small_slot() -> None:
-    pool = dataclasses.replace(
-        POOL,
-        reservations=tuple(
-            dataclasses.replace(r, cap_tokens=8_192) if r.role is SlotRole.SMALL else r
-            for r in POOL.reservations
-        ),
-    )
-    gw = _Gateway(_layout(s6=_slot(6, 5_000, busy=True)))
-    async with _guard(gw).placed(
-        MODEL, pool, SlotRole.PET, prompt_tokens=20_000, max_tokens=10_000
-    ) as placed:
-        assert placed.slot == pool.slot(SlotRole.PET)
 
 
 async def test_two_contending_calls_do_not_both_count_the_same_free_cells() -> None:
@@ -434,7 +459,7 @@ async def test_two_contending_calls_do_not_both_count_the_same_free_cells() -> N
 
     async def hold(role: SlotRole, **call: Any) -> str:
         try:
-            async with guard.placed(MODEL, POOL, role, **call):
+            async with guard.placed(MODEL, POOL, role, slot=AT[role], **call):
                 await release.wait()
         except KvPoolBusyError:
             return "busy"
@@ -482,7 +507,7 @@ async def test_a_slots_read_that_hangs_is_bounded_and_reads_as_unreadable() -> N
     gw.fail = True
     guard = KvPoolGuard(gw.read, gw.erase, read_timeout_s=0.01)
     async with guard.placed(
-        MODEL, POOL, SlotRole.SMALL, prompt_tokens=100, max_tokens=100
+        MODEL, POOL, SlotRole.SMALL, slot=AT[SlotRole.SMALL], prompt_tokens=100, max_tokens=100
     ) as placed:
         assert placed.slot is None  # never seen a matching layout: nothing to trust
 
@@ -492,17 +517,23 @@ async def test_an_unreadable_read_after_a_recent_match_stays_pinned_until_the_tt
     gw = _FlakyReads(_layout())
     guard = KvPoolGuard(gw.read, gw.erase, sleep=clock.sleep, clock=clock)
     call: dict[str, Any] = {"prompt_tokens": 1_000, "max_tokens": 500}
-    async with guard.placed(MODEL, POOL, SlotRole.RESEARCH, **call) as placed:
-        assert placed.slot == POOL.slot(SlotRole.RESEARCH)
+    async with guard.placed(
+        MODEL, POOL, SlotRole.RESEARCH, slot=AT[SlotRole.RESEARCH], **call
+    ) as placed:
+        assert placed.slot == AT[SlotRole.RESEARCH]
     gw.fail = True
     clock.now += LAYOUT_TTL_S - 1
-    async with guard.placed(MODEL, POOL, SlotRole.RESEARCH, **call) as placed:
+    async with guard.placed(
+        MODEL, POOL, SlotRole.RESEARCH, slot=AT[SlotRole.RESEARCH], **call
+    ) as placed:
         # Pinned off the recent match, and recorded so the next decision counts it.
-        assert placed.slot == POOL.slot(SlotRole.RESEARCH)
-        assert guard._pending_on(MODEL, POOL.slot(SlotRole.RESEARCH)) == 1_500
+        assert placed.slot == AT[SlotRole.RESEARCH]
+        assert guard._pending_on(MODEL, AT[SlotRole.RESEARCH]) == 1_500
     assert gw.erased == []
     clock.now += 2
-    async with guard.placed(MODEL, POOL, SlotRole.RESEARCH, **call) as placed:
+    async with guard.placed(
+        MODEL, POOL, SlotRole.RESEARCH, slot=AT[SlotRole.RESEARCH], **call
+    ) as placed:
         assert placed.slot is None
 
 
@@ -510,13 +541,13 @@ async def test_a_mismatched_read_forgets_the_last_good_layout() -> None:
     gw = _FlakyReads(_layout())
     guard = KvPoolGuard(gw.read, gw.erase)
     call: dict[str, Any] = {"prompt_tokens": 1_000, "max_tokens": 500}
-    async with guard.placed(MODEL, POOL, SlotRole.SMALL, **call) as placed:
-        assert placed.slot == POOL.slot(SlotRole.SMALL)
+    async with guard.placed(MODEL, POOL, SlotRole.SMALL, slot=AT[SlotRole.SMALL], **call) as placed:
+        assert placed.slot == AT[SlotRole.SMALL]
     gw.body = [_slot(i) for i in range(4)]
-    async with guard.placed(MODEL, POOL, SlotRole.SMALL, **call) as placed:
+    async with guard.placed(MODEL, POOL, SlotRole.SMALL, slot=AT[SlotRole.SMALL], **call) as placed:
         assert placed.slot is None
     gw.fail = True
-    async with guard.placed(MODEL, POOL, SlotRole.SMALL, **call) as placed:
+    async with guard.placed(MODEL, POOL, SlotRole.SMALL, slot=AT[SlotRole.SMALL], **call) as placed:
         assert placed.slot is None
 
 
@@ -526,7 +557,12 @@ async def test_a_slot_that_turns_busy_before_its_erase_is_skipped() -> None:
     now_busy = {**_crowded()[7], "is_processing": True, "next_token": [{"n_decoded": 5}]}
     gw = _Gateway(_crowded(), [*_crowded()[:7], now_busy, *_crowded()[8:]])
     async with _guard(gw).placed(
-        MODEL, POOL, SlotRole.INTERACTIVE, prompt_tokens=190_000, max_tokens=10_000
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=190_000,
+        max_tokens=10_000,
     ) as placed:
         assert placed.slot == 0
     assert gw.erased == [6]
@@ -543,13 +579,23 @@ async def test_jervs_slot_is_erased_only_off_a_read_taken_just_before() -> None:
     gw = _Gateway(_jerv_last_resort(jerv_busy=False), _jerv_last_resort(jerv_busy=True))
     with pytest.raises(KvPoolBusyError):
         async with _guard(gw, wait_s=0.0).placed(
-            MODEL, POOL, SlotRole.SMALL, prompt_tokens=50_000, max_tokens=10_000
+            MODEL,
+            POOL,
+            SlotRole.SMALL,
+            slot=AT[SlotRole.SMALL],
+            prompt_tokens=50_000,
+            max_tokens=10_000,
         ):
             pass
     assert gw.erased == []
     idle = _Gateway(_jerv_last_resort(jerv_busy=False))
     async with _guard(idle).placed(
-        MODEL, POOL, SlotRole.SMALL, prompt_tokens=50_000, max_tokens=10_000
+        MODEL,
+        POOL,
+        SlotRole.SMALL,
+        slot=AT[SlotRole.SMALL],
+        prompt_tokens=50_000,
+        max_tokens=10_000,
     ):
         pass
     assert idle.erased == [0]
@@ -569,21 +615,15 @@ async def test_an_unreadable_pool_erases_nothing() -> None:
     guard = KvPoolGuard(once_then_down, gw.erase, wait_s=10.0, sleep=clock.sleep, clock=clock)
     with pytest.raises(KvPoolBusyError):
         async with guard.placed(
-            MODEL, POOL, SlotRole.SMALL, prompt_tokens=50_000, max_tokens=10_000
+            MODEL,
+            POOL,
+            SlotRole.SMALL,
+            slot=AT[SlotRole.SMALL],
+            prompt_tokens=50_000,
+            max_tokens=10_000,
         ):
             pass
     assert gw.erased == []
-
-
-async def test_the_pet_overflows_when_its_own_slot_holds_a_call_this_process_placed() -> None:
-    # The first call reads idle until llama-server picks it up; the second must not queue
-    # behind it in the same slot.
-    guard = _guard(_Gateway(_layout()))
-    call: dict[str, Any] = {"prompt_tokens": 2_000, "max_tokens": 500}
-    async with guard.placed(MODEL, POOL, SlotRole.PET, **call) as first:
-        assert first.slot == POOL.slot(SlotRole.PET)
-        async with guard.placed(MODEL, POOL, SlotRole.PET, **call) as second:
-            assert second.slot == POOL.slot(SlotRole.SMALL)
 
 
 async def test_a_call_of_ours_still_prefilling_is_charged_its_own_size_not_the_cap() -> None:
@@ -598,12 +638,24 @@ async def test_a_call_of_ours_still_prefilling_is_charged_its_own_size_not_the_c
     gw = _Gateway(_layout(), crowded)
     guard = _guard(gw, wait_s=0.0)
     async with (
-        guard.placed(MODEL, POOL, SlotRole.JCODE, prompt_tokens=20_000, max_tokens=10_000),
         guard.placed(
-            MODEL, POOL, SlotRole.INGEST, prompt_tokens=100_000, max_tokens=10_000
+            MODEL,
+            POOL,
+            SlotRole.JCODE,
+            slot=AT[SlotRole.JCODE],
+            prompt_tokens=20_000,
+            max_tokens=10_000,
+        ),
+        guard.placed(
+            MODEL,
+            POOL,
+            SlotRole.INGEST,
+            slot=AT[SlotRole.INGEST],
+            prompt_tokens=100_000,
+            max_tokens=10_000,
         ) as placed,
     ):
-        assert placed.slot == POOL.slot(SlotRole.INGEST)
+        assert placed.slot == AT[SlotRole.INGEST]
     assert gw.erased == []
 
 
@@ -615,6 +667,7 @@ async def test_a_per_call_wait_overrides_the_guards_default() -> None:
             MODEL,
             POOL,
             SlotRole.INTERACTIVE,
+            slot=AT[SlotRole.INTERACTIVE],
             prompt_tokens=50_000,
             max_tokens=10_000,
             wait_s=4.0,
@@ -635,7 +688,14 @@ async def test_a_restore_fits_only_beside_the_calls_this_process_has_placed() ->
     gw = _Gateway(_layout(s1=_slot(1, 100_000)))
     guard = _guard(gw)
     assert await guard.fits(MODEL, POOL, 2, 100_000)
-    async with guard.placed(MODEL, POOL, SlotRole.RESEARCH, prompt_tokens=200_000, max_tokens=4):
+    async with guard.placed(
+        MODEL,
+        POOL,
+        SlotRole.RESEARCH,
+        slot=AT[SlotRole.RESEARCH],
+        prompt_tokens=200_000,
+        max_tokens=4,
+    ):
         # The placed research call is not running yet (it reads idle), but it is counted.
         assert not await guard.fits(MODEL, POOL, 2, 800_000)
         assert await guard.fits(MODEL, POOL, 2, 100_000)
@@ -652,7 +712,9 @@ async def test_a_restored_never_run_slot_is_charged_until_it_reports_or_is_erase
     # 700k + the 300k restored into slot 2 leaves no room for 100k more.
     assert not await guard.fits(MODEL, POOL, 3, 100_000)
     # A call that needs the room frees the restored slot like any idle one, and says so.
-    async with guard.placed(MODEL, POOL, SlotRole.SMALL, prompt_tokens=50_000, max_tokens=1_000):
+    async with guard.placed(
+        MODEL, POOL, SlotRole.SMALL, slot=AT[SlotRole.SMALL], prompt_tokens=50_000, max_tokens=1_000
+    ):
         pass
     assert 2 in gw.erased and (MODEL, 2) in erased
     assert await guard.fits(MODEL, POOL, 3, 100_000)
@@ -705,70 +767,127 @@ async def test_a_server_that_cannot_erase_is_remembered() -> None:
     assert not await _guard(refused).erase_for_restore(MODEL, POOL, 0, 1)
 
 
-async def test_the_pool_frees_the_latest_chat_last_whichever_pair_slot_holds_it() -> None:
-    guard = _guard(_Gateway(_layout()))
-    guard.set_keep_last(lambda _m: 0)
-    assert guard._eviction_order(MODEL, POOL)[-2:] == [9, 0]
+async def test_a_call_runs_in_the_slot_it_was_placed_in_beside_a_busy_one_of_its_role() -> None:
+    # No role overflows to another's slot any more: the map already placed the call in an idle
+    # slot, so a busy slot of the same role is simply another slot.
+    gw = _Gateway(_layout(s6=_slot(6, 5_000, busy=True, remain=100)))
+    async with _guard(gw).placed(
+        MODEL, POOL, SlotRole.PET, slot=12, prompt_tokens=2_000, max_tokens=500
+    ) as placed:
+        assert (placed.slot, placed.role) == (12, SlotRole.PET)
 
-    def broken(_m: str) -> int | None:
+
+async def test_a_prefill_in_a_1m_slot_is_charged_the_planned_262k_not_its_cap() -> None:
+    # Qwen4's agent roles cap at 1M on a 2M pool. Charged at their caps, a scheduled and a
+    # research prefill seen from the other process would fill the pool on paper and refuse a
+    # small chat turn; charged 262k each (what those slots capped at before), it fits.
+    pool = dataclasses.replace(
+        FLASH_NEXT_POOL,
+        n_ctx=2_097_152,
+        ctx_train=1_048_576,
+        cell_choices=(2_097_152,),
+        reservations=tuple(
+            dataclasses.replace(r, cap_tokens=1_048_576)
+            if r.role in (SlotRole.INTERACTIVE, SlotRole.SCHEDULED, SlotRole.RESEARCH)
+            else r
+            for r in FLASH_NEXT_POOL.reservations
+        ),
+    )
+    background = (AT[SlotRole.SCHEDULED], AT[SlotRole.RESEARCH])
+    slots = [
+        _slot(i, 5_000, busy=True, remain=1_000) if i in background else _slot(i)
+        for i in range(pool.n_slots)
+    ]
+    async with _guard(_Gateway(slots), wait_s=0.0, pool=pool).placed(
+        MODEL, pool, SlotRole.INTERACTIVE, slot=0, prompt_tokens=40_000, max_tokens=8_000
+    ) as placed:
+        assert placed.slot == 0
+    # A foreign prompt already past 262k is charged what it holds, so a chat that would
+    # overrun the pool beside two of them still waits.
+    huge = [
+        _slot(i, 900_000, busy=True, remain=1_000) if i in background else _slot(i)
+        for i in range(pool.n_slots)
+    ]
+    with pytest.raises(KvPoolBusyError):
+        async with _guard(_Gateway(huge), wait_s=0.0, pool=pool).placed(
+            MODEL, pool, SlotRole.INTERACTIVE, slot=0, prompt_tokens=300_000, max_tokens=8_000
+        ):
+            pass
+
+
+async def test_no_slot_sends_the_call_unpinned_without_reading_the_pool() -> None:
+    # The placer had no slot to give (no map, or the api unreachable from the worker).
+    gw = _Gateway(_layout())
+    async with _guard(gw).placed(
+        MODEL, POOL, SlotRole.RESEARCH, slot=None, prompt_tokens=1_000, max_tokens=500
+    ) as placed:
+        assert placed.slot is None and placed.max_tokens == 500
+    assert gw.reads == 0
+    with pytest.raises(SlotCapError):
+        async with _guard(gw).placed(
+            MODEL, POOL, SlotRole.PET, slot=None, prompt_tokens=40_000, max_tokens=500
+        ):
+            pass
+
+
+# ---- the slot map's eviction order -------------------------------------------------------
+
+
+async def test_idle_slots_are_freed_in_the_slot_maps_order() -> None:
+    # The map says: the older conversation (slot 4) goes before the newer one (slot 2), and
+    # jerv's warm slot (0) last. Each holds 300k; the call needs ~300k freed.
+    gw = _Gateway(_layout(s0=_slot(0, 300_000), s2=_slot(2, 300_000), s4=_slot(4, 300_000)))
+    guard = _guard(gw)
+    view = SlotView(order=(4, 2, 0), caps={}, roles={0: "interactive", 2: "jcode", 4: "jcode"})
+    guard.set_slot_view(lambda _m: view)
+    async with guard.placed(
+        MODEL, POOL, SlotRole.RESEARCH, slot=3, prompt_tokens=250_000, max_tokens=4_000
+    ):
+        pass
+    assert gw.erased == [4]
+
+
+async def test_a_slot_the_map_leaves_out_is_never_freed() -> None:
+    # A claimed or tending slot is missing from the map's order: it stays whatever it holds.
+    gw = _Gateway(_layout(s0=_slot(0, 700_000), s2=_slot(2, 300_000)))
+    guard = _guard(gw, wait_s=0.0)
+    view = SlotView(order=(2,), caps={}, roles={})
+    guard.set_slot_view(lambda _m: view)
+    with pytest.raises(KvPoolBusyError):
+        async with guard.placed(
+            MODEL, POOL, SlotRole.RESEARCH, slot=3, prompt_tokens=250_000, max_tokens=4_000
+        ):
+            pass
+    assert 0 not in gw.erased
+
+
+async def test_without_a_map_the_smaller_cache_goes_first() -> None:
+    """The worker before its first brokered placement, or a map that raises: the larger cache
+    is the costlier loss (a conversation grown past its prefix), so it is freed last."""
+    layout = _layout(s0=_slot(0, 700_000), s9=_slot(9, 100_000))
+    gw = _Gateway(layout)
+    guard = KvPoolGuard(gw.read, gw.erase)
+    assert guard._eviction_order(MODEL, POOL, layout)[-2:] == [9, 0]
+
+    def broken(_m: str) -> SlotView | None:
         raise RuntimeError("store gone")
 
-    guard.set_keep_last(broken)
-    assert guard._eviction_order(MODEL, POOL) == POOL.eviction_order()
-
-
-async def test_an_eviction_spares_the_latest_chat_until_the_warm_slot_is_gone() -> None:
-    # Only the two chat slots hold anything, and the call needs one of them gone. Whichever
-    # holds the latest chat stays; the other — the warm prefix, restorable from disk — goes.
-    gw = _Gateway(_layout(s0=_slot(0, 520_000), s9=_slot(9, 520_000)))
-    guard = _guard(gw)
-    guard.set_keep_last(lambda _m: 0)
-    async with guard.placed(MODEL, POOL, SlotRole.RESEARCH, prompt_tokens=40_000, max_tokens=4_000):
+    guard.set_slot_view(broken)
+    assert guard._eviction_order(MODEL, POOL, layout)[-2:] == [9, 0]
+    async with guard.placed(
+        MODEL, POOL, SlotRole.RESEARCH, slot=3, prompt_tokens=250_000, max_tokens=4_000
+    ):
         pass
     assert gw.erased == [9]
-    gw2 = _Gateway(_layout(s0=_slot(0, 520_000), s9=_slot(9, 520_000)))
-    guard2 = _guard(gw2)
-    guard2.set_keep_last(lambda _m: 9)
-    async with guard2.placed(
-        MODEL, POOL, SlotRole.RESEARCH, prompt_tokens=40_000, max_tokens=4_000
-    ):
-        pass
-    assert gw2.erased == [0]
 
 
-async def test_with_no_store_the_larger_chat_cache_is_kept_last() -> None:
-    """The worker's guard has no store to say which chat slot holds the latest conversation.
-    The conversation is the one grown past the prefix, so the smaller chat slot goes first —
-    whichever id it has; by static rank alone slot 0 would go first even holding the chat."""
-    conversation_in_a = _Gateway(_layout(s0=_slot(0, 700_000), s9=_slot(9, 100_000)))
-    guard = _guard(conversation_in_a)
-    assert guard._eviction_order(MODEL, POOL, conversation_in_a._reads[0])[-2:] == [9, 0]
-    async with guard.placed(
-        MODEL, POOL, SlotRole.RESEARCH, prompt_tokens=250_000, max_tokens=4_000
-    ):
-        pass
-    assert conversation_in_a.erased[-1] == 9, "the warm prefix goes; the conversation stays"
-    assert 0 not in conversation_in_a.erased
-
-    conversation_in_b = _Gateway(_layout(s0=_slot(0, 100_000), s9=_slot(9, 700_000)))
-    guard_b = _guard(conversation_in_b)
-    assert guard_b._eviction_order(MODEL, POOL, conversation_in_b._reads[0])[-2:] == [0, 9]
-    async with guard_b.placed(
-        MODEL, POOL, SlotRole.RESEARCH, prompt_tokens=250_000, max_tokens=4_000
-    ):
-        pass
-    assert conversation_in_b.erased[-1] == 0
-    assert 9 not in conversation_in_b.erased
-
-
-async def test_equal_or_empty_chat_slots_keep_the_static_order() -> None:
-    guard = _guard(_Gateway(_layout()))
-    assert guard._eviction_order(MODEL, POOL, _layout()) == POOL.eviction_order()
-    assert guard._eviction_order(MODEL, POOL) == POOL.eviction_order()
-
-
-async def test_a_store_that_knows_beats_the_size_guess() -> None:
-    layout = _layout(s0=_slot(0, 700_000), s9=_slot(9, 100_000))
-    guard = _guard(_Gateway(layout))
-    guard.set_keep_last(lambda _m: 9)
-    assert guard._eviction_order(MODEL, POOL, layout)[-1] == 9
+async def test_an_occupied_slot_is_charged_its_occupants_cap_or_the_largest() -> None:
+    # A busy prefill (no output budget known) is charged its cap: the view's for a known
+    # occupant, the pool's largest role cap for one the map does not know.
+    prefilling = _layout(s5=_slot(5, 5_000, busy=True, remain=-1))
+    guard = _guard(_Gateway(prefilling))
+    total, _ = guard._occupancy(MODEL, POOL, prefilling, 0, 0)
+    assert total == POOL.cap(SlotRole.WORKSHOP)
+    bare = KvPoolGuard(_Gateway(prefilling).read, _Gateway(prefilling).erase)
+    total, _ = bare._occupancy(MODEL, POOL, prefilling, 0, 0)
+    assert total == POOL.max_cap
