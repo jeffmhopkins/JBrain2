@@ -91,7 +91,8 @@ and remote are one code path, and owner access keeps working when the internet i
   December 2026 PQC advisory left 256-bit curves off its approved list). Both CAs, the site
   leaf and every phone key are ECDSA P-384; `ensure` treats a key on any other curve as
   unusable, so the first update after the change replaces the P-256 set A1 made and any
-  enrolled phone re-enrolls once. The owner site accepts only the hybrid post-quantum key
+  enrolled phone re-enrolls once (its old row in Settings → Devices can no longer pass mTLS;
+  revoke it there). The owner site accepts only the hybrid post-quantum key
   exchange `x25519mlkem768` (§3.2), so recorded owner traffic does not rest on a 256-bit curve.
   ML-DSA replaces P-384 once Go, Caddy and Android Keystore support it.
 - New backend dependency `cryptography` (CSR signing, ECDSA), added to `pyproject.toml`

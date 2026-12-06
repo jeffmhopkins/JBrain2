@@ -11,8 +11,8 @@ Two CAs, both made here and never anywhere else:
 the leaf renews itself with no terminal step. It keeps whatever is valid and replaces only what
 is missing, mismatched or due.
 
-Every key is ECDSA P-384 signed with SHA-384, never P-256: the NSA's December 2026 advisory
-(CNSA 2.0) leaves 256-bit curves off its list, and these CAs live for decades. A key on any
+Every key is ECDSA P-384 signed with SHA-384, never P-256: the NSA's December 2026 PQC
+advisory leaves 256-bit curves off its list, and these CAs live for decades. A key on any
 other curve, including the P-256 the first build made, counts as unusable, so the next update
 replaces it and the phones re-enroll once.
 """
