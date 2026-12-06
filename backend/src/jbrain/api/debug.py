@@ -4171,8 +4171,10 @@ async def slot_probe(
     shared candidate's probability differs by more; `passed` adds `restore_effective` — F4's
     gate. `sidecar` says whether the save wrote the checkpoint sidecar, i.e. whether the
     patched engine is running.
-    Any slot pair may be named, slot 0 included (Flash-Next's slots are role-pinned: name ones
-    whose prefix you can afford to lose — 7 and 8 by default, never a chat pair slot).
+    Any slot pair may be named, slot 0 included. On a pooled model the default is the two
+    slots the api's slot map can spare (free ones, else the oldest idle conversations, never a
+    warm prefix), else the last two; both are tended for the run, so no call is placed in
+    them and the keeper leaves them alone.
 
     **Overwrites both slots' caches** — pick slots no live workload is pinned to (on
     Flash-Next, not slot 0's persona). 409 when no model is resident (this never loads one),
@@ -4263,6 +4265,9 @@ async def slot_probe(
         sidecar = probe_lib.sidecar_path(settings.local_models_dir, served)
         if probe_lib.PROBE_LOCK.locked():
             raise HTTPException(status_code=409, detail="a slot probe is already running")
+        if store is not None:
+            store.tend(served, slot_a)
+            store.tend(served, slot_b)
         try:
             async with probe_lib.PROBE_LOCK:
                 run = await probe_lib.run(
@@ -4282,6 +4287,8 @@ async def slot_probe(
                 # Whatever the probe left in those slots is no role's prefix any more.
                 store.note_slot_erased(served, slot_a)
                 store.note_slot_erased(served, slot_b)
+                store.release_prime(served, slot_a)
+                store.release_prime(served, slot_b)
 
     def num(meta: dict[str, Any], *path: str) -> Any:
         cur: Any = meta

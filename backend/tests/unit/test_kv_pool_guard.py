@@ -891,3 +891,102 @@ async def test_an_occupied_slot_is_charged_its_occupants_cap_or_the_largest() ->
     bare = KvPoolGuard(_Gateway(prefilling).read, _Gateway(prefilling).erase)
     total, _ = bare._occupancy(MODEL, POOL, prefilling, 0, 0)
     assert total == POOL.max_cap
+
+
+# ---- the worker's view: kept across a pass, fetched afresh before each erase ----------------
+
+
+def _two_victim_layout() -> list[dict[str, object]]:
+    """An old conversation (4), a newer one (2) and jerv's warm prefix (0, the smallest), with
+    busy calls in 6 and 8: a 250k turn into slot 3 needs two of them freed."""
+    return _layout(
+        s0=_slot(0, 100_000),
+        s2=_slot(2, 300_000),
+        s4=_slot(4, 300_000),
+        s6=_slot(6, 260_000, busy=True, decoded=5),
+        s8=_slot(8, 150_000, busy=True, decoded=5),
+    )
+
+
+def _brokered_guard(
+    gw: _Gateway, view_answers: list[httpx.Response]
+) -> tuple[KvPoolGuard, Any, list[str]]:
+    """A worker guard wired as `worker.py` wires it, to a broker whose api placed the call in
+    slot 3 with the order [old conversation, newer conversation, warm jerv]."""
+    from jbrain.llm.slot_broker import SlotBroker
+
+    paths: list[str] = []
+    placed_view = {"order": [4, 2, 0], "caps": {}, "roles": {"0": "interactive"}}
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        paths.append(req.url.path)
+        if req.url.path.endswith("/place"):
+            return httpx.Response(
+                200, json={"slot": 3, "pooled": True, "claim": "c-1", "view": placed_view}
+            )
+        if req.url.path.endswith("/view"):
+            return view_answers.pop(0) if view_answers else httpx.Response(503)
+        return httpx.Response(200, json={"ok": True})
+
+    broker = SlotBroker("http://api:8000", "sek", transport=httpx.MockTransport(handle))
+    guard = KvPoolGuard(gw.read, gw.erase, wait_s=10.0, poll_s=2.0, erase_timeout_s=0.05)
+    guard.set_slot_view(broker.view, broker.refresh_view)
+    guard.add_erase_listener(broker.note_erased)
+    return guard, broker, paths
+
+
+async def test_one_erase_keeps_the_rest_of_the_order_for_the_same_pass() -> None:
+    """The api is unreachable for the refreshes: the pass still follows the order it had
+    (the newer conversation next), never the smallest-first fallback that would take jerv's
+    warm slot."""
+    gw = _Gateway(_two_victim_layout())
+    guard, broker, paths = _brokered_guard(gw, [])
+    slot = await broker.place(MODEL, SlotRole.SCHEDULED, None, wait_s=1.0)
+    assert slot == 3
+    async with guard.placed(
+        MODEL, POOL, SlotRole.SCHEDULED, slot=slot, prompt_tokens=250_000, max_tokens=4_000
+    ):
+        pass
+    assert gw.erased == [4, 2]
+    assert "/internal/llm/slots/view" in paths, "the view is asked for before each erase"
+    await broker.release(MODEL, slot)
+    await asyncio.gather(*broker._tasks)
+
+
+async def test_a_slot_the_api_placed_a_call_in_since_is_spared() -> None:
+    """Between the worker's placement and its erase the api placed a returning chat in slot 4
+    (its turn still restoring, so `/slots` reads idle). The fresh view leaves 4 out."""
+    gw = _Gateway(_two_victim_layout())
+    after = {"order": [2, 0], "caps": {}, "roles": {"0": "interactive"}}
+    guard, broker, _paths = _brokered_guard(gw, [httpx.Response(200, json={"view": after})] * 4)
+    slot = await broker.place(MODEL, SlotRole.SCHEDULED, None, wait_s=1.0)
+    assert slot == 3
+    async with guard.placed(
+        MODEL, POOL, SlotRole.SCHEDULED, slot=slot, prompt_tokens=250_000, max_tokens=4_000
+    ):
+        pass
+    assert 4 not in gw.erased and gw.erased[0] == 2
+    await broker.release(MODEL, slot)
+    await asyncio.gather(*broker._tasks)
+
+
+async def test_a_fresh_read_says_which_slots_placement_must_skip() -> None:
+    clock = _Clock()
+    gw = _Gateway(_layout(s6=_slot(6, 20_000, busy=True, decoded=5)))
+    guard = _guard(gw, clock=clock)
+    assert guard.recent_busy(MODEL) == frozenset(), "no read yet: nothing to go on"
+    assert await guard.fits(MODEL, POOL, 3, 1_000)
+    assert guard.recent_busy(MODEL) == frozenset({6})
+    from jbrain.llm.kv_pool_guard import BUSY_READ_TTL_S
+
+    clock.now += BUSY_READ_TTL_S + 1
+    assert guard.recent_busy(MODEL) == frozenset(), "a stale read steers nothing"
+
+
+async def test_a_restore_erase_asks_its_caller_last_thing_before_erasing() -> None:
+    gw = _Gateway(_layout(s4=_slot(4, 47_000)))
+    guard = _guard(gw)
+    assert not await guard.erase_for_restore(MODEL, POOL, 4, None, still=lambda: False)
+    assert gw.erased == []
+    assert await guard.erase_for_restore(MODEL, POOL, 4, None, still=lambda: True)
+    assert gw.erased == [4]

@@ -758,14 +758,15 @@ async def run() -> None:
     )
     # The api's slot map places this process's pooled calls (jbrain.llm.slot_broker): two
     # placers would hand out the same free slot. Its guard frees cells in the order the api
-    # sends back with each placement, and reports what it erases.
+    # sends back with each placement, asks for that order afresh before each erase, and
+    # reports what it erases.
     slot_broker = SlotBroker(settings.internal_api_url, settings.supervisor_token)
     worker_pool_guard = KvPoolGuard(
         llm_gateway.slots,
         llm_gateway.erase_slot,
         windows_loader=lambda: worker_settings_store.llm_local_context_windows(queue.SYSTEM_CTX),
     )
-    worker_pool_guard.set_slot_view(slot_broker.view)
+    worker_pool_guard.set_slot_view(slot_broker.view, slot_broker.refresh_view)
     worker_pool_guard.add_erase_listener(slot_broker.note_erased)
     router = build_router(
         settings,

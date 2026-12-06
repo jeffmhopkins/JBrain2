@@ -9,7 +9,7 @@ import dataclasses
 
 import pytest
 
-from jbrain.llm.slot_map import CLAIM_TTL_S, SlotMap, SlotState, SlotView
+from jbrain.llm.slot_map import BROKERED_CLAIM_TTL_S, SlotMap, SlotState, SlotView
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 
 JERV, S, R = SlotRole.INTERACTIVE, SlotRole.SCHEDULED, SlotRole.RESEARCH
@@ -22,12 +22,12 @@ def _map(*, empty: bool = True) -> SlotMap:
     slots = SlotMap(POOL)
     if empty:
         for i in range(POOL.n_slots):
-            slots.note_read_empty(i)
+            slots.note_read_empty(i, 0.0)
     return slots
 
 
 def _warm(slots: SlotMap, slot: int, role: SlotRole, fp: str = "fp") -> None:
-    slots.note_prefix(slot, role, fp)
+    slots.note_prefix(slot, role, fp, 0.0)
 
 
 def _done(slots: SlotMap, slot: int, now: float) -> None:
@@ -79,7 +79,7 @@ def test_rule_2_skips_a_warm_slot_another_call_holds() -> None:
 
 def test_rule_3_a_free_slot_known_empty_first() -> None:
     slots = _map(empty=False)
-    slots.note_read_empty(7)
+    slots.note_read_empty(7, 0.0)
     placed = slots.place(R, "run-1", 1.0)
     assert placed is not None and (placed.slot, placed.came_from) == (7, "free")
     assert not slots.entries[7].prior_stale, "an empty slot holds nothing to overwrite"
@@ -136,12 +136,85 @@ def test_rule_5_every_slot_busy_places_nothing() -> None:
     assert slots.place(JERV, "chat", 1.0) is None
 
 
-def test_a_claim_nothing_released_lapses_after_its_ttl() -> None:
+def test_a_worker_claim_nothing_released_lapses_after_its_ttl() -> None:
+    slots = _map()
+    for n in range(POOL.n_slots):
+        assert slots.place(R, f"run-{n}", 1.0, ttl_s=BROKERED_CLAIM_TTL_S) is not None
+    assert slots.place(JERV, "chat", 1.0 + BROKERED_CLAIM_TTL_S - 1) is None
+    assert slots.place(JERV, "chat", 1.0 + BROKERED_CLAIM_TTL_S + 1) is not None
+
+
+def test_an_api_claim_never_lapses_it_is_released_in_a_finally() -> None:
     slots = _map()
     for n in range(POOL.n_slots):
         assert slots.place(R, f"run-{n}", 1.0) is not None
-    assert slots.place(JERV, "chat", 1.0 + CLAIM_TTL_S - 1) is None
-    assert slots.place(JERV, "chat", 1.0 + CLAIM_TTL_S + 1) is not None
+    assert slots.place(JERV, "chat", 1.0 + 10 * BROKERED_CLAIM_TTL_S) is None
+
+
+def test_a_renewed_worker_claim_outlives_its_ttl_while_the_call_runs() -> None:
+    slots = _map()
+    placed = slots.place(R, "run-1", 0.0, ttl_s=BROKERED_CLAIM_TTL_S)
+    assert placed is not None
+    step = BROKERED_CLAIM_TTL_S / 2
+    for n in range(1, 10):
+        assert slots.renew([placed.claim, "not-ours"], BROKERED_CLAIM_TTL_S, n * step) == 1
+    assert slots.entries[placed.slot].claimed(10 * step)
+    # A long generation keeps its slot: a second call for another key goes elsewhere.
+    other = slots.place(R, "run-2", 10 * step)
+    assert other is not None and other.slot != placed.slot
+    # A lapsed claim cannot be renewed back to life.
+    assert slots.renew([placed.claim], BROKERED_CLAIM_TTL_S, 100 * step) == 0
+
+
+def test_a_release_ends_only_the_claim_it_names() -> None:
+    slots = _map()
+    first = slots.place(JERV, "chat-1", 1.0, ttl_s=BROKERED_CLAIM_TTL_S)
+    assert first is not None
+    second = slots.place(JERV, "chat-1", 1.0)  # an api call in the same conversation
+    assert second is not None and second.slot == first.slot
+    assert first.claim and second.claim and first.claim != second.claim
+    # A late release from before an api restart, or a repeated one: ignored.
+    assert not slots.release(first.slot, 2.0, "from-before-the-restart")
+    assert slots.release(first.slot, 2.0, first.claim)
+    assert not slots.release(first.slot, 2.0, first.claim), "a repeat changes nothing"
+    assert slots.entries[first.slot].claimed(2.0), "the api call's claim is untouched"
+    assert slots.holds_claim(second.claim, 2.0) and not slots.holds_claim(first.claim, 2.0)
+    # The api's own release names no claim: it ends one of its own, never a worker's.
+    third = slots.place(JERV, "chat-1", 3.0, ttl_s=BROKERED_CLAIM_TTL_S)
+    assert third is not None and third.slot == first.slot
+    assert slots.release(first.slot, 4.0)
+    assert not slots.release(first.slot, 4.0), "no api claim is left to end"
+    assert slots.holds_claim(third.claim, 4.0)
+
+
+def test_placement_skips_a_slot_a_fresh_read_shows_processing() -> None:
+    slots = _map()
+    _warm(slots, 2, R)
+    placed = slots.place(R, None, 1.0, busy={2})
+    assert placed is not None and placed.slot != 2, "a lapsed claim's call still runs there"
+    free = slots.place(SlotRole.BROWSE, None, 1.0, busy={0, 1, 3})
+    assert free is not None and free.slot not in {0, 1, 2, 3}
+    held = slots.place(R, "run-1", 1.0)
+    assert held is not None
+    _done(slots, held.slot, 1.0)
+    again = slots.place(R, "run-1", 2.0, busy={held.slot})
+    assert again is not None and again.slot == held.slot, "a conversation keeps its slot"
+
+
+def test_a_returning_key_is_handed_its_tended_slot_and_the_tender_sees_it() -> None:
+    slots = _map()
+    placed = slots.place(JERV, "chat-1", 1.0)
+    assert placed is not None
+    _done(slots, placed.slot, 2.0)
+    entry = slots.entries[placed.slot]
+    key, used = entry.key, entry.last_used
+    slots.begin_tending(placed.slot)
+    assert slots.untouched(placed.slot, key, used, 3.0)
+    again = slots.place(JERV, "chat-1", 4.0)
+    assert again is not None and again.slot == placed.slot
+    assert not slots.untouched(placed.slot, key, used, 5.0), "claimed: the tender backs off"
+    _done(slots, placed.slot, 6.0)
+    assert not slots.untouched(placed.slot, key, used, 7.0), "used since: still backs off"
 
 
 def test_tending_slots_are_never_placed_into() -> None:
@@ -178,7 +251,7 @@ def test_a_role_keeps_one_warm_slot() -> None:
 def test_the_rewarm_target_is_a_known_free_slot_else_the_oldest_idle_conversation() -> None:
     slots = _map(empty=False)
     assert slots.rewarm_target(1.0) is None, "never content nobody knows"
-    slots.note_read_empty(9)
+    slots.note_read_empty(9, 0.0)
     assert slots.rewarm_target(1.0) == 9
     slots = _map()
     for n in range(POOL.n_slots):
@@ -193,7 +266,7 @@ def test_a_prefix_landing_in_a_claimed_conversation_keeps_the_claim() -> None:
     slots = _map()
     placed = slots.place(JERV, "chat-1", 1.0)
     assert placed is not None
-    slots.note_prefix(placed.slot, JERV, "jerv")
+    slots.note_prefix(placed.slot, JERV, "jerv", 1.0)
     entry = slots.entries[placed.slot]
     assert entry.state is SlotState.CONVERSATION and entry.fingerprint == "jerv"
 
@@ -275,7 +348,7 @@ def test_a_warm_prefix_is_replaced_only_for_a_turn_of_another_known_identity() -
     assert not slots.replaceable(3, "archivist", background=True)
     assert not slots.replaceable(3, "jerv", background=False)
     assert slots.replaceable(3, "archivist", background=False)
-    slots.note_content_unknown(3)
+    slots.note_content_unknown(3, 0.0)
     assert not slots.replaceable(3, "archivist", background=False), "unknown is never guessed"
 
 
@@ -301,12 +374,78 @@ def test_a_claimed_conversation_over_stale_content_is_replaceable() -> None:
 
 def test_an_erase_or_reload_makes_slots_known_and_empty() -> None:
     slots = _map(empty=False)
-    slots.note_erased(4)
+    slots.note_erased(4, 0.0)
     assert slots.entries[4].empty and not slots.entries[4].unknown
     placed = slots.place(JERV, "chat-1", 1.0)
     assert placed is not None and placed.slot == 4
-    slots.note_reloaded()
+    slots.note_reloaded(1.0)
     assert slots.entries[4].state is SlotState.CONVERSATION, "a claim outlives a reload"
     assert all(e.empty for e in slots.entries)
     _done(slots, 4, 2.0)
     assert slots.rewarm_target(3.0) is not None
+
+
+# ---- a lapsed claim is no claim --------------------------------------------------------------
+
+
+def _lapsed(slots: SlotMap, role: SlotRole, key: str | None) -> int:
+    """A worker's call placed at 1.0 that died without releasing: its claim has lapsed by the
+    time the tests below look."""
+    placed = slots.place(role, key, 1.0, ttl_s=BROKERED_CLAIM_TTL_S)
+    assert placed is not None
+    return placed.slot
+
+
+LATER = 1.0 + BROKERED_CLAIM_TTL_S + 1
+
+
+def test_an_erase_frees_a_slot_whose_only_claim_has_lapsed() -> None:
+    slots = _map()
+    slot = _lapsed(slots, R, "run-1")
+    slots.note_erased(slot, LATER)
+    assert slots.entries[slot].state is SlotState.FREE and slots.entries[slot].key is None
+
+
+def test_a_reload_frees_a_slot_whose_only_claim_has_lapsed() -> None:
+    slots = _map()
+    slot = _lapsed(slots, R, "run-1")
+    slots.note_reloaded(LATER)
+    assert slots.entries[slot].state is SlotState.FREE
+
+
+def test_a_new_warm_prefix_frees_a_stale_warm_slot_whose_claim_has_lapsed() -> None:
+    slots = _map()
+    _warm(slots, 2, JERV, "old")
+    assert _lapsed(slots, JERV, None) == 2
+    slots.note_prefix(6, JERV, "new", LATER)
+    assert slots.entries[2].state is SlotState.FREE and slots.warm_slot(JERV) == 6
+
+
+def test_a_lapsed_claim_does_not_keep_unknown_or_unread_content_from_being_learnt() -> None:
+    slots = _map(empty=False)
+    slot = _lapsed(slots, SlotRole.BROWSE, None)
+    slots.free_slot(slot)
+    slots.note_content_unknown(slot, LATER)
+    assert slots.entries[slot].unknown
+    slots.note_read_empty(slot, LATER)
+    assert slots.entries[slot].empty and not slots.entries[slot].unknown
+
+
+def test_a_persona_prime_slot_goes_back_to_free_once_its_claim_has_lapsed() -> None:
+    slots = _map()
+    _warm(slots, 3, SlotRole.BROWSE, "archivist")
+    assert _lapsed(slots, SlotRole.BROWSE, None) == 3
+    slots.release_warm(3, "archivist", LATER)
+    assert slots.entries[3].state is SlotState.FREE
+
+
+def test_known_free_never_offers_a_conversation_or_unknown_content() -> None:
+    slots = _map(empty=False)
+    assert slots.known_free(1.0) is None
+    slots = _map()
+    for n in range(POOL.n_slots):
+        placed = slots.place(R, f"run-{n}", float(n))
+        assert placed is not None
+        _done(slots, placed.slot, float(n))
+    assert slots.known_free(50.0) is None, "every slot holds a conversation"
+    assert slots.rewarm_target(50.0) is not None, "a re-warm, unlike a persona prime, may"

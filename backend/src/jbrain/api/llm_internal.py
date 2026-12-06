@@ -64,7 +64,13 @@ async def regen_gateway_config(request: Request, settings: SettingsDep) -> Regen
 #
 # Slots float on the pooled engine and the api's slot map is the only placer, so the worker
 # asks here for each pooled call's slot (docs/plans/WARM_SLOT_POOL_PLAN.md §3). Gated on their
-# own derived bearer: a caller that holds it can claim and release slots, nothing else.
+# own derived bearer: a caller that holds it can claim and release slots, nothing else. Beyond
+# the bearer, a release, renewal or erase report counts only for a claim id the api handed out
+# and that is still live, so even a holder of the bearer cannot end or wipe another call's slot
+# without its claim.
+
+# A claim id is `secrets.token_hex(16)`; anything longer is not one of ours.
+ClaimId = Annotated[str, Field(min_length=1, max_length=64)]
 
 
 class SlotPlaceIn(BaseModel):
@@ -79,6 +85,8 @@ class SlotPlaceOut(BaseModel):
     # The claimed slot, or null: not pooled (send it unpinned) or every slot busy (ask again).
     slot: int | None
     pooled: bool
+    # The placement's claim: the release, renewals and erase reports name it.
+    claim: str | None = None
     # The pool guard's order and caps (`slot_map.SlotView.to_json`), or null off a pool.
     view: dict[str, object] | None = None
 
@@ -88,6 +96,20 @@ class SlotIn(BaseModel):
 
     model: Annotated[str, Field(max_length=200)]
     slot: Annotated[int, Field(ge=0, lt=1024)]
+    claim: ClaimId
+
+
+class SlotRenewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model: Annotated[str, Field(max_length=200)]
+    claims: Annotated[list[ClaimId], Field(max_length=256)]
+
+
+class SlotViewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model: Annotated[str, Field(max_length=200)]
 
 
 async def _require_broker(request: Request, settings: SettingsDep) -> None:
@@ -114,23 +136,47 @@ async def place_slot(body: SlotPlaceIn, request: Request, _auth: BrokerDep) -> S
     store = _slot_store(request)
     if store is None or local_catalog.pool_of(body.model) is None:
         return SlotPlaceOut(slot=None, pooled=False)
-    slot = store.place_now(body.model, body.role, body.key)
+    placed = store.place_brokered(body.model, body.role, body.key)
     view = store.slot_view(body.model)
-    return SlotPlaceOut(slot=slot, pooled=True, view=None if view is None else view.to_json())
+    return SlotPlaceOut(
+        slot=None if placed is None else placed[0],
+        pooled=True,
+        claim=None if placed is None else placed[1],
+        view=None if view is None else view.to_json(),
+    )
 
 
 @router.post("/slots/release")
 async def release_slot(body: SlotIn, request: Request, _auth: BrokerDep) -> dict[str, bool]:
+    """End one worker claim. An unknown or lapsed claim (a repeat, one from before an api
+    restart) is ignored: `ok` says whether it counted."""
     store = _slot_store(request)
-    if store is not None:
-        store.release_slot(body.model, body.slot)
-    return {"ok": True}
+    ok = store is not None and store.release_slot(body.model, body.slot, body.claim)
+    return {"ok": ok}
+
+
+@router.post("/slots/renew")
+async def renew_slots(body: SlotRenewIn, request: Request, _auth: BrokerDep) -> dict[str, int]:
+    """The worker's calls holding these claims still run: push their lapse back."""
+    store = _slot_store(request)
+    return {"renewed": 0 if store is None else store.renew_claims(body.model, body.claims)}
+
+
+@router.post("/slots/view")
+async def slot_view(body: SlotViewIn, request: Request, _auth: BrokerDep) -> dict[str, object]:
+    """The map's current order and caps, which the worker's guard asks for right before an
+    erase."""
+    store = _slot_store(request)
+    view = None if store is None else store.slot_view(body.model)
+    return {"view": None if view is None else view.to_json()}
 
 
 @router.post("/slots/erased")
 async def slot_erased(body: SlotIn, request: Request, _auth: BrokerDep) -> dict[str, bool]:
-    """The worker's pool guard erased a slot: the map forgets what it held."""
+    """The worker's pool guard erased a slot: the map forgets what it held. Only a worker
+    holding a live claim on the model is heard (`ok`)."""
     store = _slot_store(request)
-    if store is not None:
-        store.note_slot_erased(body.model, body.slot)
+    if store is None or not store.holds_claim(body.model, body.claim):
+        return {"ok": False}
+    store.note_slot_erased(body.model, body.slot)
     return {"ok": True}

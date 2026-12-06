@@ -436,6 +436,7 @@ class _FakeKvStore:
         # How long jerv's chat has been quiet, and what claims were made and released.
         self.quiet = float("inf")
         self.claims: list[tuple[SlotRole | None, bool]] = []  # (role, reuse_warm)
+        self.free_only: list[bool] = []
         self.released: list[int] = []
         # Other personas' prefixes (`_tend_personas`): off unless a test names identities, so
         # the jerv-only tests above see the keeper they always did.
@@ -458,10 +459,16 @@ class _FakeKvStore:
         return self.quiet
 
     async def claim_for_prime(
-        self, served: str, role: SlotRole | None, *, reuse_warm: bool = False
+        self,
+        served: str,
+        role: SlotRole | None,
+        *,
+        reuse_warm: bool = False,
+        free_only: bool = False,
     ) -> int | None:
         if self.claim_slot is not None:
             self.claims.append((role, reuse_warm))
+            self.free_only.append(free_only)
         return self.claim_slot
 
     def release_prime(self, served: str, slot: int) -> None:
@@ -907,6 +914,7 @@ async def _settled_pool() -> tuple[WarmKeeper, _FakeRouter, _FakeKvStore]:
     router.pinned.clear()
     store.roles.clear()
     store.claims.clear()
+    store.free_only.clear()
     store.released.clear()
     store.save_kwargs.clear()
     store.identities = True
@@ -920,6 +928,7 @@ async def test_a_settled_pool_primes_the_archivists_prefix_once_into_a_free_slot
     assert [c["system"] for c in router.converses] == [AGENTS["archivist"].prompt]
     assert router.pinned == [(SlotRole.INTERACTIVE, 9)]
     assert store.claims == [(SlotRole.INTERACTIVE, False)], "never jerv's own warm slot"
+    assert store.free_only == [True], "never a conversation's slot: a known-free one only"
     assert ("save", SlotRole.INTERACTIVE) in store.roles
     assert store.save_kwargs == [{"slot": 9, "warm": False}], "the slot goes back to free"
     assert store.released == [9]

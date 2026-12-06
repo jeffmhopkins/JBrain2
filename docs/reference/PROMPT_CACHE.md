@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-06 — twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
+> **Status:** Living · **Last verified:** 2026-12-06 — slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
@@ -115,9 +115,17 @@ conversation; else an idle warm slot of R (a keyed call claims it as its convers
 stable-prefix R is due a **re-warm**; a keyless call just runs there); else an idle free slot,
 known-empty first and unknown content last; else the oldest idle conversation slot, whose
 conversation is saved first when dirty; else every slot is busy and the call waits
-(`DEFAULT_WAIT_S`, chat `INTERACTIVE_WAIT_S`), then fails transiently. The claim lasts until the
-call ends (a lost release lapses after `CLAIM_TTL_S`). This is what the chat pair (2026-10-06,
-slots 0 and 9) did for jerv alone, now for every role over every slot.
+(`DEFAULT_WAIT_S`, chat `INTERACTIVE_WAIT_S`), then fails transiently. Rules 2-4 skip a slot a
+fresh `/slots` read (under 5 s, the guard's own) shows processing. Each placement is a claim
+with its own id, and a release, renewal or erase report names it — an unknown or lapsed id is
+ignored, so a late release (one from before an api restart) never ends another call's claim.
+The api's own claims last until the call's `finally`; a worker's lapses
+`BROKERED_CLAIM_TTL_S` (2 min) after it was placed or last renewed, and the worker's broker
+renews every claim it holds each 30 s while its calls run. Rule 1 hands a returning
+conversation its slot even while the keeper tends it (saving it to release or reclaim it);
+the tender re-checks after each await and backs off once the slot is claimed or used again.
+This is what the chat pair (2026-10-06, slots 0 and 9) did for jerv alone, now for every role
+over every slot.
 
 - **Stable-prefix roles** (`KvPool.stable`): jerv's chat, ingest, scheduled, workshop, the pet
   and GrowBot. When a conversation claims one's warm slot, the store wakes the keeper, whose
@@ -151,8 +159,10 @@ slots 0 and 9) did for jerv alone, now for every role over every slot.
   `eviction_rank` (jerv's last). Claimed and tended slots are never offered; busy ones never
   erased. The turn's own projection decides how much, never a role's cap. A busy slot is
   charged its occupant's cap (the largest role cap when the map does not know). The worker's
-  guard gets the order and caps with each placement; with none fresh it frees the smaller
-  cache first.
+  guard gets the order and caps with each placement and asks the api for them afresh right
+  before each erase, so a slot the api placed a call in meanwhile is spared; an erase takes
+  only that slot out of its order, and a failed refresh keeps the last one. With no view at
+  all (before its first placement) it frees the smaller cache first.
 - **Idle timeout** (owner setting `llm_slot_idle_timeout_min`, default 12 hours, 6 to 24; `PUT
   /api/settings` and `PUT /api/debug/llm/kv-prefix/slot-idle-timeout`): the keeper's settled
   tick saves (when dirty) and erases every conversation slot idle longer, oldest first, through
@@ -168,7 +178,8 @@ slots 0 and 9) did for jerv alone, now for every role over every slot.
   `kv_prefix.SHARED_IDENTITY_ROLES` names the roles this applies to.
 - **Another persona's new chat (the archivist, 2026-10-31).** jerv's warm prefix differs from
   the archivist's prompt at the first token, so the keeper primes each persona in
-  `agent/priming.DISK_PRIMED_PERSONAS` once into a free slot, saves it as a role prefix file
+  `agent/priming.DISK_PRIMED_PERSONAS` once into a known-free slot (never a conversation's:
+  with none free it waits for a later tick), saves it as a role prefix file
   (prompt and schemas only, no owner data — the same as jerv's) and frees the slot; it waits for
   ten minutes of chat quiet and jerv's warm slot, and tries each identity once per api start. A
   new archivist chat placed in jerv's warm slot then restores its own prefix there before its

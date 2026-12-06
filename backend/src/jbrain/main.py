@@ -1924,7 +1924,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             engine_api.HttpSupervisor(app.state.supervisor_client, settings.supervisor_token),
         )
         yield
-        # The settings read stops reading this app's chat pair state once it is torn down.
+        # The settings read stops reading this app's slot map once it is torn down.
         set_process_store(None)
         # Finalize a recording that is still running, before anything else is torn down.
         # An Ops → Update while the tape deck is going would otherwise take the clip's

@@ -39,9 +39,11 @@ def _clear_holders(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def test_pool_view_marks_the_slots_holding_this_chat() -> None:
-    # A conversation slot is this chat's when its key is; a warm slot when this chat's turn
-    # was the role's last. An emptied slot holds nobody's chat.
+    # A conversation slot is this chat's when its key is. A warm slot is never this chat's,
+    # even when this chat's turn was the role's last (jerv's warm slot holds the bare prefix
+    # for the NEXT chat). An emptied slot holds nobody's chat.
     slot_usage.note_holder("scheduled", "sess-1")
+    slot_usage.note_holder("interactive", "sess-1")
     disk = {"kind": "saved", "at": 1000.0, "tokens": 411_000}
     rows = [
         {"slot": 0, "state": "warm", "role": "interactive", "key": None, "last_used": 5.0},
@@ -69,7 +71,7 @@ async def test_pool_view_marks_the_slots_holding_this_chat() -> None:
         },
         {"slot": 4, "state": "conversation", "role": "jcode", "key": "sess-1", "last_used": 1.0},
     ]
-    held = {1: 188_000, 2: 479_000, 3: 421_000}
+    held = {0: 44_000, 1: 188_000, 2: 479_000, 3: 421_000}
     out = await context_view.pool_view(
         "sess-1",
         SERVED,
@@ -80,11 +82,12 @@ async def test_pool_view_marks_the_slots_holding_this_chat() -> None:
     by_slot = {r.slot: r for r in out.slots}
     assert out.n_ctx == QWEN4_POOL.n_ctx
     assert len(out.slots) == QWEN4_POOL.n_slots
-    assert {i for i, r in by_slot.items() if r.mine} == {1, 3}
+    assert {i for i, r in by_slot.items() if r.mine} == {1}
     assert by_slot[1].holds == "recent_conversation" and by_slot[1].owner == "this chat"
     assert by_slot[2].holds == "older_conversation" and by_slot[2].owner == "another chat"
     assert by_slot[2].busy and by_slot[2].used == 479_000 and by_slot[2].role == "research"
-    assert by_slot[0].holds == "warm_prefix" and not by_slot[0].mine
+    assert by_slot[0].holds == "warm_prefix" and not by_slot[0].mine, "jerv's warm slot"
+    assert by_slot[0].owner is None and not by_slot[3].mine
     assert by_slot[3].disk is not None and by_slot[3].disk.kind == "saved"
     assert not by_slot[4].mine, "an emptied slot holds nobody's chat"
     assert by_slot[5].state == "free" and by_slot[5].role == "free" and by_slot[5].holds is None

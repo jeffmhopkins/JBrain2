@@ -521,7 +521,9 @@ class WarmKeeper:
                 continue
             if await self._chat_busy(served):
                 return
-            slot = await store.claim_for_prime(served, WARM_ROLE)
+            # A known-free slot only: this prime is a convenience for a later chat and must
+            # never cost a conversation its slot. None free: the next tick tries again.
+            slot = await store.claim_for_prime(served, WARM_ROLE, free_only=True)
             if slot is None:
                 return
             generation = self._generation

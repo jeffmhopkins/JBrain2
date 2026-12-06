@@ -1298,7 +1298,7 @@ def _warm_at(store: KvPrefixStore, role: SlotRole) -> int:
     keyless call would, and return it."""
     slots = store._map_of(FLASH)
     assert slots is not None
-    slots.note_prefix(AT[role], role, None)
+    slots.note_prefix(AT[role], role, None, time.monotonic())
     return AT[role]
 
 
@@ -1426,3 +1426,143 @@ async def test_the_gate_fingerprint_is_what_the_last_read_was_keyed_by(root: Pat
     store.forget_gate()
     assert await store.restore_gate(FLASH) == "awaiting_probe"
     assert store.gate_fingerprint_of(FLASH) is None
+
+
+# ---- a returning turn and the keeper's tenders (warm slot pool review) ----------------------
+
+
+class _Gate:
+    """Holds one awaited gateway call open until the test lets it go."""
+
+    def __init__(self) -> None:
+        self.entered = asyncio.Event()
+        self.go = asyncio.Event()
+
+    async def wait(self) -> None:
+        self.entered.set()
+        await self.go.wait()
+
+
+def _full_of_conversations(store: KvPrefixStore, gw: FakeGateway) -> list[int]:
+    """Every slot an idle jerv conversation, oldest first; each dirty (saved on leaving)."""
+    placed = []
+    for n in range(FLASH_NEXT_POOL.n_slots):
+        slot = store.place_now(FLASH, SlotRole.INTERACTIVE, f"chat-{n}")
+        assert slot is not None
+        _chat_turn(store, gw, slot, f"chat-{n}", 20_000)
+        placed.append(slot)
+    for slot in placed:
+        store.release_slot(FLASH, slot)
+    return placed
+
+
+async def test_a_rewarm_reclaiming_a_conversation_yields_when_its_key_returns(root: Path) -> None:
+    """The re-warm took the oldest conversation and is saving it; the chat's next turn comes
+    back (rule 1 hands it the slot). The re-warm must not then free the slot under it."""
+    store, gw = _store(root)
+    oldest = _full_of_conversations(store, gw)[0]
+    gate = _Gate()
+    save = gw.save_slot
+
+    async def slow_save(served: str, slot_id: int, filename: str) -> dict[str, object]:
+        await gate.wait()
+        return await save(served, slot_id, filename)
+
+    gw.save_slot = slow_save  # type: ignore[method-assign]
+    task = asyncio.create_task(store.claim_for_prime(FLASH, SlotRole.INTERACTIVE))
+    await gate.entered.wait()
+    assert store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-0") == oldest
+    gate.go.set()
+    assert await task is None, "the re-warm yields to the returning turn"
+    slots = store._map_of(FLASH)
+    assert slots is not None
+    entry = slots.entries[oldest]
+    assert entry.key == "chat-0" and entry.claimed(time.monotonic()) and not entry.tending
+    assert (FLASH, oldest) in store._conv_hold, "the turn still finds its conversation held"
+
+
+async def test_an_idle_release_never_erases_a_slot_whose_turn_came_back(root: Path) -> None:
+    """The keeper's idle release is saving a conversation when its chat returns: the turn is
+    in `prepare_conversation`, with nothing pending at the guard yet. No erase."""
+    store, gw = _store(root)
+    slot = store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1")
+    assert slot is not None
+    _chat_turn(store, gw, slot, "chat-1", 40_000)
+    store.release_slot(FLASH, slot)
+    gate = _Gate()
+    save = gw.save_slot
+
+    async def slow_save(served: str, slot_id: int, filename: str) -> dict[str, object]:
+        await gate.wait()
+        return await save(served, slot_id, filename)
+
+    gw.save_slot = slow_save  # type: ignore[method-assign]
+    task = asyncio.create_task(store.release_idle_conversations(FLASH, timeout_s=0.0))
+    await gate.entered.wait()
+    assert store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1") == slot
+    gate.go.set()
+    assert await task == 0
+    assert gw.erased == []
+    # The turn ran and ended meanwhile: the slot was used since, so still no erase.
+    store.release_slot(FLASH, slot)
+    assert store._map_of(FLASH).entries[slot].key == "chat-1"  # type: ignore[union-attr]
+
+
+async def test_an_idle_release_checks_again_under_the_guards_read(root: Path) -> None:
+    """No save to wait on: the only await before the erase is the guard's fresh `/slots`
+    read. A turn placed inside it must still stop the erase."""
+    gw = FakeGateway(_folder(root))
+    guard = KvPoolGuard(lambda m: gw.slots(m), gw.erase_slot)
+    store = KvPrefixStore(
+        gw,  # type: ignore[arg-type]
+        str(root),
+        engine=engines.FLASH_NEXT,
+        conversations=False,
+        pool_guard=guard,
+    )
+    gw.slot_state = _slots()
+    slot = store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1")
+    assert slot is not None
+    store.note_agent_turn(FLASH, 40_000, role=SlotRole.INTERACTIVE, chat_key="chat-1", slot=slot)
+    store.release_slot(FLASH, slot)
+    gate = _Gate()
+    read = gw.slots
+
+    async def slow_read(served: str) -> list[dict[str, object]]:
+        await gate.wait()
+        return await read(served)
+
+    gw.slots = slow_read  # type: ignore[method-assign]
+    task = asyncio.create_task(store.release_idle_conversations(FLASH, timeout_s=0.0))
+    await gate.entered.wait()
+    assert store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1") == slot
+    gate.go.set()
+    assert await task == 0 and gw.erased == []
+
+
+async def test_a_persona_prime_claims_only_a_known_free_slot(root: Path) -> None:
+    store, gw = _store(root)
+    _full_of_conversations(store, gw)
+    assert await store.claim_for_prime(FLASH, SlotRole.INTERACTIVE, free_only=True) is None
+    assert gw.saved == [], "no conversation was saved to make room for it"
+    slots = store._map_of(FLASH)
+    assert slots is not None
+    assert all(e.state.value == "conversation" and not e.tending for e in slots.entries)
+
+
+async def test_placement_skips_a_slot_the_guards_fresh_read_shows_busy(root: Path) -> None:
+    """A worker call whose claim lapsed (or an unpinned one) still runs in slot 0: a new call
+    placed there would queue behind it in llama-server."""
+    gw = FakeGateway(_folder(root))
+    guard = KvPoolGuard(gw.slots, gw.erase_slot)
+    store = KvPrefixStore(
+        gw,  # type: ignore[arg-type]
+        str(root),
+        engine=engines.FLASH_NEXT,
+        pool_guard=guard,
+    )
+    gw.slot_state = _slots()
+    for s in gw.slot_state:
+        s["is_processing"] = s["id"] in (0, 1)
+    await guard.fits(FLASH, FLASH_NEXT_POOL, 5, 1_000)  # a read, as any pinned call makes
+    assert store.place_now(FLASH, SlotRole.RESEARCH, "run-1") not in (0, 1, None)

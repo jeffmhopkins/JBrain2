@@ -2,12 +2,12 @@
 live fill, which of them hold the open chat, each slot's last trip to or from disk, and every
 prompt cache saved on the SSD named by the chat it belongs to.
 
-Assembled from four live sources, each read best-effort so one that is down blanks its part of
+Assembled from three live sources, each read best-effort so one that is down blanks its part of
 the sheet rather than the sheet: llama-server's `/slots` (fill and busy), the api's disk store
 (its slot map — each slot's state, role, conversation and last use — the disk events, the file
-listing), this process's slot holder record
-(`slot_usage.holder_of`), and the owner's own sessions (titles and turn counts, matched to a
-conversation file by hashing each session id the way the store does).
+listing), and the owner's own sessions (titles and turn counts, matched to a conversation file
+by hashing each session id the way the store does). A slot is this chat's only when it holds
+this chat's conversation: a warm slot is the next conversation's, never this one's.
 """
 
 import time
@@ -18,7 +18,6 @@ import structlog
 from pydantic import BaseModel
 
 from jbrain.agent.session import AgentSessionInfo
-from jbrain.agent.slot_usage import holder_of
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_conversation, local_catalog
 from jbrain.llm.kv_prefix import KvPrefixStore
@@ -47,8 +46,8 @@ class ContextSlotOut(BaseModel):
     # What it holds: "warm_prefix", "recent_conversation" (the newest conversation slot),
     # "older_conversation", or null for a free slot.
     holds: str | None = None
-    # The slot holds the open chat: its conversation is this chat's (or, for a one-shot role's
-    # warm slot, the chat ran there last), and it is not empty.
+    # The slot holds the open chat: its conversation is this chat's and it is not empty. A
+    # warm slot never is.
     mine: bool = False
     disk: SlotDiskOut | None = None
     # The slot map's state: "free", "warm" or "conversation".
@@ -164,8 +163,10 @@ async def pool_view(
         holds: str | None = None
         owner: str | None = None
         if slot_state == "warm":
+            # A warm slot holds a role's bare prefix, ready for the NEXT conversation: it is
+            # nobody's chat, whichever chat ran the role last.
             holds = "warm_prefix"
-            mine = holder_of(str(role)) == session_id and used != 0
+            mine = False
         elif slot_state == "conversation":
             holds = "recent_conversation" if mapped is newest else "older_conversation"
             # An emptied slot holds nobody's chat, whoever ran in it last.

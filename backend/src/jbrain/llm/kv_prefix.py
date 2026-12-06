@@ -124,7 +124,9 @@ from jbrain.llm.errors import LlmError
 from jbrain.llm.kv_conversation import ConversationHold, ConversationMeta
 from jbrain.llm.local_gateway import LocalGatewayClient, LocalGatewayError
 from jbrain.llm.slot_map import (
+    BROKERED_CLAIM_TTL_S,
     DEFAULT_IDLE_TIMEOUT_S,
+    Placement,
     SlotMap,
     SlotState,
     SlotView,
@@ -1131,7 +1133,7 @@ class KvPrefixStore:
         self._restored_unused.pop((served_model, slot), None)
         self._role_holds.pop((served_model, slot), None)
         self._conv_hold.pop((served_model, slot), None)
-        self._map(served_model, pool).note_erased(slot)
+        self._map(served_model, pool).note_erased(slot, time.monotonic())
 
     # ---- the slot map --------------------------------------------------------------------
 
@@ -1163,14 +1165,46 @@ class KvPrefixStore:
         return None if slots is None else slots.view(time.monotonic())
 
     def place_now(self, served_model: str, role: SlotRole, key: str | None) -> int | None:
-        """One placement attempt (`SlotMap.place`), claiming the slot: its index, or None when
-        every slot is busy. A model without a pool raises `KeyError`."""
+        """One placement attempt (`SlotMap.place`) for one of this process's calls, claiming
+        the slot until `release`: its index, or None when every slot is busy. A model without
+        a pool raises `KeyError`."""
+        placed = self._place(served_model, role, key, ttl_s=None)
+        return None if placed is None else placed.slot
+
+    def place_brokered(
+        self, served_model: str, role: SlotRole, key: str | None
+    ) -> tuple[int, str] | None:
+        """`place_now` for a worker call (`jbrain.api.llm_internal`): (slot, claim id), the
+        claim lapsing unless the worker renews it (`renew_claims`) and ended only by a release
+        naming it."""
+        placed = self._place(served_model, role, key, ttl_s=BROKERED_CLAIM_TTL_S)
+        return None if placed is None else (placed.slot, placed.claim)
+
+    def renew_claims(self, served_model: str, claims: Sequence[str]) -> int:
+        """The worker's calls holding `claims` are still running: push their lapse back."""
+        slots = self._map_of(served_model)
+        if slots is None:
+            return 0
+        return slots.renew(claims, BROKERED_CLAIM_TTL_S, time.monotonic())
+
+    def holds_claim(self, served_model: str, claim: str) -> bool:
+        slots = self._map_of(served_model)
+        return slots is not None and slots.holds_claim(claim, time.monotonic())
+
+    def _place(
+        self, served_model: str, role: SlotRole, key: str | None, *, ttl_s: float | None
+    ) -> Placement | None:
         pool = local_catalog.pool_of(served_model)
         if pool is None:
             raise KeyError(served_model)
         slots = self._map(served_model, pool)
         now = time.monotonic()
-        placed = slots.place(role, key, now)
+        busy = (
+            frozenset[int]()
+            if self._pool_guard is None
+            else self._pool_guard.recent_busy(served_model)
+        )
+        placed = slots.place(role, key, now, ttl_s=ttl_s, busy=busy)
         if placed is None:
             return None
         if role is SlotRole.INTERACTIVE:
@@ -1185,7 +1219,7 @@ class KvPrefixStore:
             self._restored_unused.pop((served_model, placed.slot), None)
         if placed.rewarm:
             self._wake_rewarm(served_model)
-        return placed.slot
+        return placed
 
     async def _save_leaving(
         self, served_model: str, pool: KvPool, slot: int, hold: ConversationHold
@@ -1222,14 +1256,17 @@ class KvPrefixStore:
     async def release(self, served_model: str, slot: int) -> None:
         self.release_slot(served_model, slot)
 
-    def release_slot(self, served_model: str, slot: int) -> None:
-        """A placed call ended, however it ended: its claim goes."""
+    def release_slot(self, served_model: str, slot: int, claim: str | None = None) -> bool:
+        """A placed call ended, however it ended: its claim goes — `claim` (a worker call's),
+        or one of this process's own on the slot. An unknown claim is ignored (False)."""
         slots = self._map_of(served_model)
         if slots is None or not 0 <= slot < len(slots.entries):
-            return
+            return False
+        if not slots.release(slot, time.monotonic(), claim):
+            return False
         if slots.entries[slot].role is SlotRole.INTERACTIVE:
             self._chat_at[served_model] = time.monotonic()
-        slots.release(slot, time.monotonic())
+        return True
 
     def peek_slot(self, served_model: str, role: SlotRole) -> int | None:
         """Where a keyless call of `role` would go now, without claiming it — for callers that
@@ -1256,13 +1293,20 @@ class KvPrefixStore:
         return float("inf") if at is None else now - at
 
     async def claim_for_prime(
-        self, served_model: str, role: SlotRole | None, *, reuse_warm: bool = False
+        self,
+        served_model: str,
+        role: SlotRole | None,
+        *,
+        reuse_warm: bool = False,
+        free_only: bool = False,
     ) -> int | None:
         """Claim a slot for a re-warm or a keeper prime of `role`'s prefix: with `reuse_warm`
         the role's own idle warm slot when it has one (a re-prime of a changed identity), else
-        the re-warm target (an idle free slot, else the oldest idle conversation, whose dirty
-        conversation is saved first). The slot is tended — never placed into — until
-        `release_prime`, whatever the outcome. None when no slot is idle."""
+        the re-warm target (an idle free slot, else — unless `free_only` — the oldest idle
+        conversation, whose dirty conversation is saved first). The slot is tended — never
+        placed into — until `release_prime`, whatever the outcome. None when no slot is idle,
+        or when the conversation it was taking came back during its save (rule 1 hands a
+        returning key its slot even while tended; the prime yields)."""
         pool = local_catalog.pool_of(served_model)
         if pool is None:
             return None
@@ -1273,13 +1317,19 @@ class KvPrefixStore:
         if warm is not None and slots.entries[warm].idle(now):
             slots.begin_tending(warm, role)
             return warm
-        target = slots.rewarm_target(now)
+        target = slots.known_free(now) if free_only else slots.rewarm_target(now)
         if target is None:
             return None
+        entry = slots.entries[target]
+        key, used = entry.key, entry.last_used
         slots.begin_tending(target, role)
         hold = self._conv_hold.get((served_model, target))
         if self._conversations and hold is not None and hold.dirty:
             await self._save_leaving(served_model, pool, target, hold)
+            if not slots.untouched(target, key, used, time.monotonic()):
+                slots.end_tending(target)
+                self._count("prime_yielded_to_turn")
+                return None
         self._conv_hold.pop((served_model, target), None)
         self._restored_unused.pop((served_model, target), None)
         self._role_holds.pop((served_model, target), None)
@@ -1301,12 +1351,19 @@ class KvPrefixStore:
         for s in _empty_idle(live):
             sid = s.get("id")
             if isinstance(sid, int) and 0 <= sid < len(slots.entries):
-                slots.note_read_empty(sid)
+                slots.note_read_empty(sid, time.monotonic())
 
     def release_prime(self, served_model: str, slot: int) -> None:
         slots = self._map_of(served_model)
         if slots is not None and 0 <= slot < len(slots.entries):
             slots.end_tending(slot)
+
+    def tend(self, served_model: str, slot: int) -> None:
+        """Hold `slot` out of placement and the keeper's work while something outside the map
+        overwrites it (a hand-run slot probe), until `release_prime`."""
+        slots = self._map_of(served_model)
+        if slots is not None and 0 <= slot < len(slots.entries):
+            slots.begin_tending(slot)
 
     def prime_target_free(self, served_model: str, slot: int | None) -> bool:
         """The router's last check before an exact-slot prime is sent: no call was placed in
@@ -1344,7 +1401,7 @@ class KvPrefixStore:
         it: the slot goes back to free unless a call took it meanwhile."""
         slots = self._map_of(served_model)
         if slots is not None and 0 <= slot < len(slots.entries):
-            slots.release_warm(slot, fingerprint)
+            slots.release_warm(slot, fingerprint, time.monotonic())
 
     def _note_holder(
         self, served_model: str, slot: int | None, key: str | None, fingerprint: str | None
@@ -1458,7 +1515,7 @@ class KvPrefixStore:
             del self._conv_hold[key]
         slots = self._maps.get(served_model)
         if slots is not None:
-            slots.note_reloaded()
+            slots.note_reloaded(time.monotonic())
         # A reload may be a new image or a resized pool: the gate is read afresh.
         self.forget_gate(served_model)
         if self._pool_guard is not None:
@@ -1598,7 +1655,7 @@ class KvPrefixStore:
             and warm
             and slots.entries[slot].state is not SlotState.CONVERSATION
         ):
-            slots.note_prefix(slot, role, None)
+            slots.note_prefix(slot, role, None, time.monotonic())
         model = self._eligible(served_model)
         if model is None or prime_tokens < MIN_PREFIX_TOKENS:
             return False
@@ -2320,15 +2377,21 @@ class KvPrefixStore:
         freed = 0
         for slot in slots.idle_conversations(timeout, time.monotonic()):
             entry = slots.entries[slot]
-            key = entry.key
+            key, used = entry.key, entry.last_used
+
+            def untouched(slot: int = slot, key: str | None = key, used: float = used) -> bool:
+                # Rule 1 hands a returning key its slot even while tended: its turn may sit in
+                # `prepare_conversation` with nothing pending at the guard yet.
+                return slots.untouched(slot, key, used, time.monotonic())
+
             slots.begin_tending(slot)
             try:
                 hold = self._conv_hold.get((served_model, slot))
                 if self._conversations and hold is not None and hold.dirty:
                     await self._save_leaving(served_model, pool, slot, hold)
-                if entry.state is not SlotState.CONVERSATION or entry.key != key:
+                if entry.state is not SlotState.CONVERSATION or not untouched():
                     continue
-                if not await self._erase_idle(served_model, pool, slot):
+                if not await self._erase_idle(served_model, pool, slot, untouched):
                     continue
                 self.note_slot_erased(served_model, slot)
                 freed += 1
@@ -2338,9 +2401,16 @@ class KvPrefixStore:
             await self._note("conversation_slots_released", served_model, slots=freed)
         return freed
 
-    async def _erase_idle(self, served_model: str, pool: KvPool, slot: int) -> bool:
+    async def _erase_idle(
+        self, served_model: str, pool: KvPool, slot: int, still: Callable[[], bool]
+    ) -> bool:
+        """Erase an idle conversation slot, checking `still` last thing before the erase."""
         if self._pool_guard is not None:
-            return await self._pool_guard.erase_for_restore(served_model, pool, slot, None)
+            return await self._pool_guard.erase_for_restore(
+                served_model, pool, slot, None, still=still
+            )
+        if not still():
+            return False
         try:
             return await self._gateway.erase_slot(served_model, slot)
         except LocalGatewayError:
@@ -2513,7 +2583,7 @@ class KvPrefixStore:
             self._pool_guard.note_restored(served_model, slot_id, n_restored)
         slots = self._map_of(served_model) if pooled else None
         if slots is not None:
-            slots.note_prefix(slot_id, role, fingerprint)
+            slots.note_prefix(slot_id, role, fingerprint, time.monotonic())
         if pooled and role in SHARED_IDENTITY_ROLES:
             self._role_holds[(served_model, slot_id)] = fingerprint
         await box_events.record(
@@ -2534,7 +2604,7 @@ class KvPrefixStore:
     def _content_unknown(self, served_model: str, slot: int) -> None:
         slots = self._maps.get(served_model)
         if slots is not None and 0 <= slot < len(slots.entries):
-            slots.note_content_unknown(slot)
+            slots.note_content_unknown(slot, time.monotonic())
 
     # ---- conversations (pooled chat slots) ----------------------------------------------
 
@@ -2737,7 +2807,7 @@ class KvPrefixStore:
         if slots is not None:
             # A keyless caller's restore (the creature's) makes the slot its role's warm one; a
             # placed conversation keeps its claim.
-            slots.note_prefix(slot_id, role, None)
+            slots.note_prefix(slot_id, role, None, time.monotonic())
         self._conv_hold[(served_model, slot_id)] = ConversationHold(
             key=conversation_key,
             base=base,

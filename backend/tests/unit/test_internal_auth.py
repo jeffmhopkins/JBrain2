@@ -150,6 +150,8 @@ _OWN_BEARER = {
     "/internal/llm/slots/place",
     "/internal/llm/slots/release",
     "/internal/llm/slots/erased",
+    "/internal/llm/slots/renew",
+    "/internal/llm/slots/view",
 }
 
 

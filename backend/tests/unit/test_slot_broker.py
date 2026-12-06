@@ -16,11 +16,11 @@ from fastapi.testclient import TestClient
 
 from jbrain.config import Settings
 from jbrain.llm import engine as engines
-from jbrain.llm import gateway_regen, slot_broker
+from jbrain.llm import gateway_regen, kv_prefix, slot_broker
 from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.llm.kv_prefix import KvPrefixStore
 from jbrain.llm.slot_broker import SlotBroker, broker_token
-from jbrain.llm.slot_map import SlotView
+from jbrain.llm.slot_map import BROKERED_CLAIM_TTL_S, SlotView
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 from jbrain.main import create_app
 from tests.unit.fakes import FakeLocalGateway, FakeSettingsStore
@@ -56,7 +56,7 @@ def _auth(token: str = "sek") -> dict[str, str]:
 # ---- the routes ------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path", ["place", "release", "erased"])
+@pytest.mark.parametrize("path", ["place", "release", "erased", "renew", "view"])
 @pytest.mark.parametrize(
     "headers",
     [
@@ -100,16 +100,74 @@ def test_place_claims_a_slot_in_the_apis_map_and_release_frees_it(
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["pooled"] is True and isinstance(body["slot"], int)
-    slot = body["slot"]
+    slot, claim = body["slot"], body["claim"]
+    assert isinstance(claim, str) and claim
     view = SlotView.from_json(body["view"])
     assert view is not None and slot not in view.order, "a claimed slot is never offered"
     rows = {r["slot"]: r for r in store.slot_rows(FLASH)}
     assert rows[slot]["claimed"] and rows[slot]["key"] == "run-1"
     resp = client.post(
-        "/internal/llm/slots/release", headers=_auth(), json={"model": FLASH, "slot": slot}
+        "/internal/llm/slots/release",
+        headers=_auth(),
+        json={"model": FLASH, "slot": slot, "claim": claim},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 200 and resp.json() == {"ok": True}
     assert not {r["slot"]: r for r in store.slot_rows(FLASH)}[slot]["claimed"]
+
+
+def test_a_release_naming_no_live_claim_ends_nobodys(
+    api: tuple[TestClient, KvPrefixStore],
+) -> None:
+    """A late release from before an api restart (or a repeat, or a guess by a holder of the
+    bearer) must not end another call's claim on the same slot."""
+    client, store = api
+    slot = store.place_now(FLASH, SlotRole.RESEARCH, "run-1")  # the api's own call
+    assert slot is not None
+    for claim in ("from-before-the-restart", "0" * 32):
+        resp = client.post(
+            "/internal/llm/slots/release",
+            headers=_auth(),
+            json={"model": FLASH, "slot": slot, "claim": claim},
+        )
+        assert resp.status_code == 200 and resp.json() == {"ok": False}
+    assert {r["slot"]: r for r in store.slot_rows(FLASH)}[slot]["claimed"]
+
+
+def test_a_worker_claim_lapses_unless_renewed(
+    api: tuple[TestClient, KvPrefixStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, store = api
+    now = [1000.0]
+    monkeypatch.setattr(kv_prefix.time, "monotonic", lambda: now[0])
+    body = client.post(
+        "/internal/llm/slots/place",
+        headers=_auth(),
+        json={"model": FLASH, "role": "research", "key": "run-1"},
+    ).json()
+    slot, claim = body["slot"], body["claim"]
+    for _ in range(5):
+        now[0] += BROKERED_CLAIM_TTL_S / 2
+        resp = client.post(
+            "/internal/llm/slots/renew",
+            headers=_auth(),
+            json={"model": FLASH, "claims": [claim, "not-a-claim"]},
+        )
+        assert resp.json() == {"renewed": 1}
+    assert {r["slot"]: r for r in store.slot_rows(FLASH)}[slot]["claimed"]
+    now[0] += BROKERED_CLAIM_TTL_S + 1
+    assert not {r["slot"]: r for r in store.slot_rows(FLASH)}[slot]["claimed"]
+
+
+def test_the_view_route_answers_the_maps_current_order(
+    api: tuple[TestClient, KvPrefixStore],
+) -> None:
+    client, store = api
+    slot = store.place_now(FLASH, SlotRole.RESEARCH, "run-1")
+    resp = client.post("/internal/llm/slots/view", headers=_auth(), json={"model": FLASH})
+    view = SlotView.from_json(resp.json()["view"])
+    assert view is not None and slot not in view.order
+    resp = client.post("/internal/llm/slots/view", headers=_auth(), json={"model": "gpt-oss-120b"})
+    assert resp.json() == {"view": None}
 
 
 def test_a_model_without_a_pool_is_not_placed(api: tuple[TestClient, KvPrefixStore]) -> None:
@@ -119,7 +177,7 @@ def test_a_model_without_a_pool_is_not_placed(api: tuple[TestClient, KvPrefixSto
         headers=_auth(),
         json={"model": "gpt-oss-120b", "role": "research"},
     )
-    assert resp.json() == {"slot": None, "pooled": False, "view": None}
+    assert resp.json() == {"slot": None, "pooled": False, "claim": None, "view": None}
 
 
 def test_a_full_pool_answers_no_slot_at_once(api: tuple[TestClient, KvPrefixStore]) -> None:
@@ -139,22 +197,47 @@ def test_an_erase_the_worker_reports_frees_the_slot_in_the_map(
     slot = store.place_now(FLASH, SlotRole.RESEARCH, "run-1")
     assert slot is not None
     store.release_slot(FLASH, slot)
+    # The worker is running a call of its own (whose room the erase made): its claim is the
+    # report's credential.
+    placed = store.place_brokered(FLASH, SlotRole.SCHEDULED, None)
+    assert placed is not None
     resp = client.post(
-        "/internal/llm/slots/erased", headers=_auth(), json={"model": FLASH, "slot": slot}
+        "/internal/llm/slots/erased",
+        headers=_auth(),
+        json={"model": FLASH, "slot": slot, "claim": placed[1]},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 200 and resp.json() == {"ok": True}
     row = {r["slot"]: r for r in store.slot_rows(FLASH)}[slot]
     assert row["state"] == "free" and row["empty"] is True
 
 
+def test_an_erase_report_without_a_live_claim_is_not_heard(
+    api: tuple[TestClient, KvPrefixStore],
+) -> None:
+    client, store = api
+    slot = store.place_now(FLASH, SlotRole.RESEARCH, "run-1")
+    assert slot is not None
+    store.release_slot(FLASH, slot)
+    resp = client.post(
+        "/internal/llm/slots/erased",
+        headers=_auth(),
+        json={"model": FLASH, "slot": slot, "claim": "made-up"},
+    )
+    assert resp.json() == {"ok": False}
+    row = {r["slot"]: r for r in store.slot_rows(FLASH)}[slot]
+    assert row["state"] == "conversation" and row["key"] == "run-1"
+
+
 def test_a_malformed_body_is_refused(api: tuple[TestClient, KvPrefixStore]) -> None:
     client, _store = api
-    for body in (
-        {"model": FLASH, "role": "nope"},
-        {"model": FLASH, "role": "research", "extra": 1},
-        {"model": FLASH, "slot": -1},
+    for path, body in (
+        ("place", {"model": FLASH, "role": "nope"}),
+        ("place", {"model": FLASH, "role": "research", "extra": 1}),
+        ("release", {"model": FLASH, "slot": -1, "claim": "c"}),
+        ("release", {"model": FLASH, "slot": 1}),
+        ("erased", {"model": FLASH, "slot": 1, "claim": "c" * 65}),
+        ("renew", {"model": FLASH, "claims": ["c"] * 257}),
     ):
-        path = "release" if "slot" in body else "place"
         resp = client.post(f"/internal/llm/slots/{path}", headers=_auth(), json=body)
         assert resp.status_code == 422
 
@@ -200,9 +283,13 @@ def _broker(
 _VIEW = {"order": [3, 1], "caps": {"1": 65536, "3": 262144}, "roles": {"3": "interactive"}}
 
 
-async def test_the_client_places_releases_and_keeps_the_view() -> None:
+def _placed(slot: int, claim: str = "c-1", view: object = _VIEW) -> dict[str, object]:
+    return {"slot": slot, "pooled": True, "claim": claim, "view": view}
+
+
+async def test_the_client_places_releases_its_claim_and_keeps_the_view() -> None:
     seen: list[tuple[str, dict[str, Any]]] = []
-    broker, clock = _broker([{"slot": 5, "pooled": True, "view": _VIEW}, {"ok": True}], seen)
+    broker, clock = _broker([_placed(5), {"ok": True}], seen)
     assert await broker.place(FLASH, SlotRole.SCHEDULED, "run-1", wait_s=10.0) == 5
     assert seen[0] == (
         slot_broker.PLACE_PATH,
@@ -211,9 +298,56 @@ async def test_the_client_places_releases_and_keeps_the_view() -> None:
     view = broker.view(FLASH)
     assert view is not None and view.order == (3, 1) and view.caps[3] == 262144
     await broker.release(FLASH, 5)
-    assert seen[1] == (slot_broker.RELEASE_PATH, {"model": FLASH, "slot": 5})
-    clock.now += slot_broker.VIEW_TTL_S + 1
-    assert broker.view(FLASH) is None, "a stale order is no order"
+    assert seen[1] == (slot_broker.RELEASE_PATH, {"model": FLASH, "slot": 5, "claim": "c-1"})
+    await broker.release(FLASH, 5)
+    assert len(seen) == 2, "a second release has no claim left to send"
+    clock.now += 3600
+    assert broker.view(FLASH) == view, "an old order still beats the smallest-first fallback"
+
+
+@pytest.mark.parametrize("slot", [-1, FLASH_NEXT_POOL.n_slots, 10_000])
+async def test_a_slot_outside_the_layout_sends_the_call_unpinned(slot: int) -> None:
+    """llama-server wraps an out-of-range `id_slot` onto another slot without an error."""
+    seen: list[tuple[str, dict[str, Any]]] = []
+    broker, _clock = _broker([_placed(slot)], seen)
+    assert await broker.place(FLASH, SlotRole.RESEARCH, None, wait_s=10.0) is None
+    await broker.release(FLASH, slot)
+    assert [p for p, _ in seen] == [slot_broker.PLACE_PATH]
+
+
+async def test_an_answer_without_a_claim_sends_the_call_unpinned() -> None:
+    broker, _clock = _broker([{"slot": 4, "pooled": True, "view": None}], [])
+    assert await broker.place(FLASH, SlotRole.RESEARCH, None, wait_s=10.0) is None
+
+
+async def test_held_claims_are_renewed_while_the_calls_run() -> None:
+    seen: list[tuple[str, dict[str, Any]]] = []
+    answers = [_placed(5, "c-1"), _placed(7, "c-2")] + [{"renewed": 2}] * 50
+    clock = _Clock()
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        seen.append((req.url.path, json.loads(req.content)))
+        return httpx.Response(200, json=answers.pop(0))
+
+    broker = SlotBroker(
+        "http://api:8000",
+        "sek",
+        transport=httpx.MockTransport(handle),
+        sleep=clock.sleep,
+        clock=clock,
+        renew_s=0.01,
+    )
+    assert await broker.place(FLASH, SlotRole.RESEARCH, "run-1", wait_s=1.0) == 5
+    assert await broker.place(FLASH, SlotRole.RESEARCH, "run-2", wait_s=1.0) == 7
+    await asyncio.sleep(0.05)
+    renewals = [body for path, body in seen if path == slot_broker.RENEW_PATH]
+    assert renewals and sorted(renewals[-1]["claims"]) == ["c-1", "c-2"]
+    renewer = broker._renewer
+    await broker.release(FLASH, 5)
+    await broker.release(FLASH, 7)
+    assert renewer is not None
+    await asyncio.wait_for(renewer, 1.0)  # nothing held: the renewer stops on its own
+    assert renewer.done()
 
 
 async def test_a_busy_pool_is_polled_then_reported_busy() -> None:
@@ -227,7 +361,7 @@ async def test_a_busy_pool_is_polled_then_reported_busy() -> None:
 async def test_a_slot_freed_while_polling_is_taken() -> None:
     seen: list[tuple[str, dict[str, Any]]] = []
     busy = {"slot": None, "pooled": True, "view": None}
-    broker, _clock = _broker([busy, busy, {"slot": 2, "pooled": True, "view": None}], seen)
+    broker, _clock = _broker([busy, busy, _placed(2, view=None)], seen)
     assert await broker.place(FLASH, SlotRole.RESEARCH, None, wait_s=10.0) == 2
     assert len(seen) == 3
 
@@ -258,14 +392,35 @@ async def test_no_secret_means_unpinned_not_an_unauthenticated_call() -> None:
     assert seen == []
 
 
-async def test_an_erase_is_reported_off_the_callers_path_and_drops_the_view() -> None:
+async def test_an_erase_is_reported_with_a_claim_and_keeps_the_rest_of_the_view() -> None:
+    """One erase must not drop the whole order: the same eviction pass's next victim still
+    follows the api's order (old conversations before warm jerv and scheduled slots), not the
+    smallest-cache-first fallback."""
     seen: list[tuple[str, dict[str, Any]]] = []
-    broker, _clock = _broker([{"slot": 5, "pooled": True, "view": _VIEW}, {"ok": True}], seen)
+    view = {"order": [3, 1, 6], "caps": {"1": 65536, "3": 262144}, "roles": {"6": "interactive"}}
+    broker, _clock = _broker([_placed(5, "c-1", view), {"ok": True}], seen)
     await broker.place(FLASH, SlotRole.SCHEDULED, None, wait_s=1.0)
     broker.note_erased(FLASH, 3)
-    assert broker.view(FLASH) is None
+    kept = broker.view(FLASH)
+    assert kept is not None and kept.order == (1, 6) and kept.caps[1] == 65536
     await asyncio.gather(*broker._tasks)
-    assert seen[-1] == (slot_broker.ERASED_PATH, {"model": FLASH, "slot": 3})
+    assert seen[-1] == (slot_broker.ERASED_PATH, {"model": FLASH, "slot": 3, "claim": "c-1"})
+
+
+async def test_a_refreshed_view_replaces_the_last_and_a_failed_refresh_keeps_it() -> None:
+    seen: list[tuple[str, dict[str, Any]]] = []
+    fresh = {"order": [6], "caps": {}, "roles": {}}
+    broker, _clock = _broker([_placed(5), {"view": fresh}, {"view": "garbage"}], seen)
+    await broker.place(FLASH, SlotRole.SCHEDULED, None, wait_s=1.0)
+    await broker.refresh_view(FLASH)
+    assert seen[-1] == (slot_broker.VIEW_PATH, {"model": FLASH})
+    view = broker.view(FLASH)
+    assert view is not None and view.order == (6,)
+    await broker.refresh_view(FLASH)
+    assert broker.view(FLASH) == view, "an unreadable answer keeps the last view"
+    down, _clock = _broker(httpx.ConnectError("api down"), [])
+    await down.refresh_view(FLASH)
+    assert down.view(FLASH) is None
 
 
 def test_an_erase_with_no_running_loop_is_dropped_quietly() -> None:

@@ -9,6 +9,14 @@ goes unpinned — llama-server picks a slot by prefix — the same fallback a la
 A slot the worker's guard erases is reported back, so the api's map does not believe it still
 holds what it held.
 
+Each placement is a claim with an id the api chose; the release names it, and so does an erase
+report (a live claim of this worker's is what entitles it to have the map forget a slot), so a
+late release after an api restart or a repeated one can never end another call's claim. A
+worker claim lapses on the api `slot_map.BROKERED_CLAIM_TTL_S` after it was last renewed, and
+while the worker holds any it renews them all every `RENEW_EVERY_S`: a generation however long
+keeps its slot, and a worker that died mid-call frees it within that TTL. (A fixed, long TTL
+would have to outlast the longest generation and would hold a dead worker's slot for as long.)
+
 The bearer is DERIVED from the supervisor token both processes already hold, as the re-stamp
 route's is (`gateway_regen`), under its own context: knowing it lets a caller claim and release
 slots, nothing else.
@@ -17,6 +25,8 @@ slots, nothing else.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import dataclasses
 import hashlib
 import hmac
 import time
@@ -26,8 +36,9 @@ from typing import Final
 import httpx
 import structlog
 
+from jbrain.llm import local_catalog
 from jbrain.llm.kv_pool_guard import DEFAULT_POLL_S, KvPoolBusyError
-from jbrain.llm.slot_map import SlotView
+from jbrain.llm.slot_map import BROKERED_CLAIM_TTL_S, SlotView
 from jbrain.llm.slot_roles import SlotRole
 
 log = structlog.get_logger()
@@ -37,13 +48,15 @@ log = structlog.get_logger()
 PLACE_PATH: Final = "/internal/llm/slots/place"
 RELEASE_PATH: Final = "/internal/llm/slots/release"
 ERASED_PATH: Final = "/internal/llm/slots/erased"
+RENEW_PATH: Final = "/internal/llm/slots/renew"
+VIEW_PATH: Final = "/internal/llm/slots/view"
 
 # One placement is an in-memory decision in the api; anything slower is an api in trouble, and
 # the call is better sent unpinned than held.
 BROKER_TIMEOUT_S: Final = 5.0
-# How long the view a placement brought back is trusted for the worker guard's decisions. The
-# guard asks right after its own placement, so this only bounds a stale order after a gap.
-VIEW_TTL_S: Final = 30.0
+# How often the worker's live claims are renewed: four chances inside one TTL, so a blip in
+# the api does not cost a running call its slot.
+RENEW_EVERY_S: Final = BROKERED_CLAIM_TTL_S / 4
 
 _CONTEXT = b"jbrain:internal:llm-slot-broker"
 
@@ -68,6 +81,7 @@ class SlotBroker:
         poll_s: float = DEFAULT_POLL_S,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
+        renew_s: float = RENEW_EVERY_S,
     ) -> None:
         self._base = api_url.rstrip("/")
         self._token = broker_token(supervisor_token)
@@ -76,8 +90,13 @@ class SlotBroker:
         self._poll_s = poll_s
         self._sleep = sleep
         self._clock = clock
-        # Per served model: (received at, the view the api sent with its last placement).
-        self._views: dict[str, tuple[float, SlotView]] = {}
+        self._renew_s = renew_s
+        # Per served model: the last view the api sent, with a placement or on a refresh. Kept
+        # when a refresh fails: an older order still beats the smallest-first fallback.
+        self._views: dict[str, SlotView] = {}
+        # (served model, slot) -> the ids of this worker's live claims there, one per call.
+        self._held: dict[tuple[str, int], list[str]] = {}
+        self._renewer: asyncio.Task[None] | None = None
         # Erase reports in flight, held so they are not collected mid-send.
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -115,10 +134,10 @@ class SlotBroker:
                 return None
             view = SlotView.from_json(data.get("view"))
             if view is not None:
-                self._views[served_model] = (self._clock(), view)
-            slot = data.get("slot")
+                self._views[served_model] = view
+            slot, claim = data.get("slot"), data.get("claim")
             if isinstance(slot, int) and not isinstance(slot, bool):
-                return slot
+                return self._take(served_model, slot, claim)
             if not data.get("pooled"):
                 return None
             if self._clock() >= deadline:
@@ -127,27 +146,85 @@ class SlotBroker:
                 )
             await self._sleep(self._poll_s)
 
+    def _take(self, served_model: str, slot: int, claim: object) -> int | None:
+        """Hold the api's claim on `slot` — or, for a slot outside this model's layout or an
+        answer without a claim, send the call unpinned: the slot becomes `id_slot`, and
+        llama-server wraps an out-of-range one onto another slot without an error."""
+        pool = local_catalog.pool_of(served_model)
+        if pool is None or not 0 <= slot < pool.n_slots or not isinstance(claim, str):
+            log.warning("llm.slot_broker_bad_placement", model=served_model, slot=slot)
+            return None
+        self._held.setdefault((served_model, slot), []).append(claim)
+        if self._renewer is None or self._renewer.done():
+            with contextlib.suppress(RuntimeError):
+                self._renewer = asyncio.get_running_loop().create_task(self._renew_loop())
+        return slot
+
     async def release(self, served_model: str, slot: int) -> None:
+        held = self._held.get((served_model, slot))
+        if not held:
+            return
+        claim = held.pop()
+        if not held:
+            del self._held[(served_model, slot)]
         try:
-            await self._post(RELEASE_PATH, {"model": served_model, "slot": slot})
+            await self._post(RELEASE_PATH, {"model": served_model, "slot": slot, "claim": claim})
         except Exception as exc:  # noqa: BLE001 — the claim lapses on the api's TTL instead
             log.warning("llm.slot_broker_release_failed", model=served_model, error=str(exc))
 
+    async def _renew_loop(self) -> None:
+        """Renew every claim this worker holds until it holds none."""
+        while True:
+            await asyncio.sleep(self._renew_s)
+            by_model: dict[str, list[str]] = {}
+            for (model, _slot), claims in self._held.items():
+                by_model.setdefault(model, []).extend(claims)
+            if not by_model:
+                return
+            for model, claims in by_model.items():
+                try:
+                    await self._post(RENEW_PATH, {"model": model, "claims": claims})
+                except Exception as exc:  # noqa: BLE001 — the next round tries again
+                    log.warning("llm.slot_broker_renew_failed", model=model, error=str(exc))
+
     def view(self, served_model: str) -> SlotView | None:
-        """The pool guard's order and caps (`KvPoolGuard.set_slot_view`), while fresh."""
-        held = self._views.get(served_model)
-        if held is None or self._clock() - held[0] > VIEW_TTL_S:
-            return None
-        return held[1]
+        """The pool guard's order and caps (`KvPoolGuard.set_slot_view`): the last the api
+        sent, however old — the guard refreshes it (`refresh_view`) before every erase."""
+        return self._views.get(served_model)
+
+    async def refresh_view(self, served_model: str) -> None:
+        """Ask the api for its current view (the guard's `refresh`, right before an erase), so
+        a slot it placed a call in since is spared. A failed ask keeps the last view."""
+        try:
+            data = await self._post(VIEW_PATH, {"model": served_model})
+        except Exception as exc:  # noqa: BLE001 — the last view stands
+            log.warning("llm.slot_broker_view_failed", model=served_model, error=str(exc))
+            return
+        view = SlotView.from_json(data.get("view"))
+        if view is not None:
+            self._views[served_model] = view
 
     def note_erased(self, served_model: str, slot: int) -> None:
-        """The worker's guard erased `slot` (an erase listener): tell the api's map, off the
-        guard's lock. Best-effort; a lost report costs the next call there one restore."""
-        self._views.pop(served_model, None)
+        """The worker's guard erased `slot` (an erase listener): take it out of the cached
+        order — it holds nothing now — and tell the api's map, off the guard's lock. The rest
+        of the view stands, so the pass's next victim still follows the map's order. The report
+        carries one of this worker's live claims on the model, which the api checks.
+        Best-effort; a lost report costs the next call there one restore."""
+        view = self._views.get(served_model)
+        if view is not None:
+            self._views[served_model] = dataclasses.replace(
+                view, order=tuple(s for s in view.order if s != slot)
+            )
+        claim = next(
+            (c[-1] for (model, _s), c in self._held.items() if model == served_model and c),
+            None,
+        )
+        if claim is None:
+            return
 
         async def report() -> None:
             try:
-                await self._post(ERASED_PATH, {"model": served_model, "slot": slot})
+                await self._post(ERASED_PATH, {"model": served_model, "slot": slot, "claim": claim})
             except Exception as exc:  # noqa: BLE001
                 log.warning("llm.slot_broker_erase_unreported", model=served_model, error=str(exc))
 

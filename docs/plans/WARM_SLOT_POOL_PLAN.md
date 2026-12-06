@@ -79,6 +79,20 @@ slot, and the map places the call elsewhere; and after an api restart every slot
 **unknown content**, which the keeper's re-warms and primes never pick or erase until a
 `/slots` read shows the slot empty (a turn placed there may still overwrite it).
 
+*As built (S1a review fixes, 2026-12-06):* every placement is a **claim with an id**; a
+release, renewal or erase report names it, and an unknown or lapsed id is ignored, so a worker
+release from before an api restart cannot end another call's claim. The api's own claims have
+no TTL (released in a `finally`); a worker's lapse two minutes after placement unless renewed,
+and the broker renews them all every 30 s while its calls run (a fixed long TTL would have to
+outlast the longest generation and would hold a dead worker's slot as long). Placement skips a
+slot a fresh `/slots` read shows processing. Rule 1 hands a returning conversation its slot
+even while the keeper tends it; the tender (idle release, a re-warm reclaiming it) re-checks
+after each await, and once more under the guard's lock right before the erase, and backs off.
+The keeper's persona primes take only a known-free slot. The worker's guard keeps its view
+across an erase (dropping only that slot) and fetches it afresh from the api (`POST
+/internal/llm/slots/view`) before each erase, so a slot the api placed a call in meanwhile is
+spared. Warm slots are never "this chat" in the Context view.
+
 **Freeing cells.** When a projected turn would overrun the pool (`kv_pool_guard`), idle slots
 are freed in this order until the turn fits: conversation slots oldest-first by last use, then
 warm slots by `eviction_rank`. Busy slots are never touched (unchanged). The turn's own
@@ -112,7 +126,7 @@ call goes unpinned (llama-server picks by prefix), the same fallback a layout mi
   eviction order from the map's `SlotView` (the worker's from the broker's last placement);
   re-warm by the keeper; idle timeout in the keeper with a settings key and a debug-API
   setter; worker placement through the api (`llm/slot_broker.py`, `POST
-  /internal/llm/slots/{place,release,erased}`, unpinned when unreachable); `-np 20`; footprint
+  /internal/llm/slots/{place,release,renew,view,erased}`, unpinned when unreachable); `-np 20`; footprint
   (8 checkpoints x 20 slots) and descriptions; the Context view's rows one per slot with
   state, owner and last-used; the settings pool sheet keeps its per-role rows (new fields
   only) for S2. Keyed placement covers jerv's chats (`chat_key`); every other caller places

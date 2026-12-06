@@ -235,8 +235,8 @@ async def test_the_probe_never_takes_a_warm_slot(root: Path) -> None:
     auto, store, server, _ = _probe(root)
     slot_map = store._map_of(FLASH)
     assert slot_map is not None
-    slot_map.note_prefix(0, SlotRole.INTERACTIVE, "jerv")
-    slot_map.note_prefix(1, SlotRole.GROWBOT, "creature")
+    slot_map.note_prefix(0, SlotRole.INTERACTIVE, "jerv", 0.0)
+    slot_map.note_prefix(1, SlotRole.GROWBOT, "creature", 0.0)
     assert await auto.maybe_run(FLASH) == "passed"
     assert {slot for _, slot in server.calls} == {2, 3}
     assert slot_map.warm_slot(SlotRole.INTERACTIVE) == 0

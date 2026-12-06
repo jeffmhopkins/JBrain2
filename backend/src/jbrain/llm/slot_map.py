@@ -10,12 +10,25 @@ serves `KvPool.n_slots` slots over one shared KV pool, and no role owns a slot i
 
 Placing a call for role R and key K, in order (`SlotMap.place`):
 
-1. a slot already holding K's conversation takes it;
+1. a slot already holding K's conversation takes it — even while the keeper tends it: a tender
+   (an idle release, a re-warm reclaiming it) re-checks after every await and backs off once
+   the slot is claimed or used again (`untouched`);
 2. else an idle warm slot of R: a keyed call claims it as K's conversation, and a stable-prefix
    R is due a re-warm in another slot; a keyless call just runs there;
 3. else an idle free slot, known-empty ones first;
 4. else the oldest idle conversation slot is reclaimed (its holder saves it first when dirty);
 5. else every slot is busy: the caller waits (`None`).
+
+Rules 2-4 also skip a slot a fresh `/slots` read shows processing (`busy`): a call the map
+holds no claim for (a lapsed claim, an unpinned call) is still running there, and a request
+placed on it would queue behind that call in llama-server.
+
+**Claims.** Each placement is one claim with its own id (`Placement.claim`), and a release
+names the claim it ends, so a late or repeated release — a worker's after an api restart —
+can never end someone else's. The api's own calls release in a `finally` and their claims
+never lapse; a worker's claim (`BROKERED_CLAIM_TTL_S`) lapses unless the worker renews it
+while its call runs (`jbrain.llm.slot_broker`), so a worker that dies mid-call frees its slot
+within minutes and a long generation keeps its slot for as long as it runs.
 
 This generalises the chat pair (owner, 2026-10-06), which did exactly this for jerv with two
 fixed slots. When the pool guard needs cells it frees idle slots in `eviction_order`: free
@@ -35,18 +48,20 @@ never interleaved with another.
 
 from __future__ import annotations
 
+import secrets
 import time
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final, Literal, Protocol
 
 from jbrain.llm.slot_roles import KvPool, SlotRole
 
-# A claim nothing released (a worker that died mid-call, a lost release) stops counting after
-# this. Long, because a brokered worker call holds its claim for the whole generation; a claim
-# released in a `finally` never needs it.
-CLAIM_TTL_S: Final = 900.0
+# A worker's claim stops counting this long after it was placed or last renewed. The worker
+# renews every claim it holds well inside this (`slot_broker.RENEW_EVERY_S`), so only a worker
+# that died mid-call, or one cut off from the api, lets one lapse. The api's own claims are
+# released in a `finally` and carry no TTL.
+BROKERED_CLAIM_TTL_S: Final = 120.0
 
 # A conversation slot idle this long is saved (when dirty) and freed by the keeper's tick. The
 # owner's setting (`settings_store.LLM_SLOT_IDLE_TIMEOUT_MIN_KEY`) overrides it.
@@ -79,15 +94,18 @@ class SlotEntry:
     prior_stale: bool = False
     last_used: float = 0.0
     used_at: float | None = None
-    claims: int = 0
-    claimed_at: float = 0.0
+    # Live claims: claim id -> when it lapses (monotonic), None for one that never does.
+    claims: dict[str, float | None] = field(default_factory=dict)
     # The keeper is re-warming, priming or releasing it: never placed into, never
     # re-targeted. `tending_for` is the role a re-warm is putting there.
     tending: bool = False
     tending_for: SlotRole | None = None
 
     def claimed(self, now: float) -> bool:
-        return self.claims > 0 and now - self.claimed_at < CLAIM_TTL_S
+        return any(until is None or until > now for until in self.claims.values())
+
+    def prune(self, now: float) -> None:
+        self.claims = {c: u for c, u in self.claims.items() if u is None or u > now}
 
     def idle(self, now: float) -> bool:
         return not self.claimed(now) and not self.tending
@@ -100,6 +118,8 @@ PlacedFrom = Literal["held", "warm", "free", "reclaimed"]
 class Placement:
     slot: int
     came_from: PlacedFrom
+    # This placement's claim, which its release names.
+    claim: str = ""
     # A stable-prefix role's warm slot became a conversation: that role is due a re-warm.
     rewarm: bool = False
     # The conversation a reclaimed slot held (rule 4), for its holder to save.
@@ -161,28 +181,37 @@ class SlotMap:
 
     # ---- placement ---------------------------------------------------------------------
 
-    def place(self, role: SlotRole, key: str | None, now: float) -> Placement | None:
-        """Choose and claim a slot for a call (rules 1-5 in the module docstring)."""
+    def place(
+        self,
+        role: SlotRole,
+        key: str | None,
+        now: float,
+        *,
+        ttl_s: float | None = None,
+        busy: Collection[int] = (),
+    ) -> Placement | None:
+        """Choose and claim a slot for a call (rules 1-5 in the module docstring). `ttl_s`
+        makes the claim lapse unless renewed (a worker's); `busy` are the slots a fresh
+        `/slots` read shows processing."""
         if key is not None:
             held = self._holding(key)
             if held is not None:
                 entry = self.entries[held]
                 entry.role = role
-                self._claim(entry, now)
-                return Placement(held, "held")
+                return Placement(held, "held", claim=self._claim(entry, now, ttl_s))
         stable = self.pool.stable(role)
-        warm = self._idle_warm(role, now)
+        warm = self._idle_warm(role, now, busy)
         if warm is not None:
             entry = self.entries[warm]
             if key is not None:
                 self._to_conversation(entry, role, key, prior_fp=entry.fingerprint, stale=False)
-            self._claim(entry, now)
-            return Placement(warm, "warm", rewarm=key is not None and stable)
+            claim = self._claim(entry, now, ttl_s)
+            return Placement(warm, "warm", claim=claim, rewarm=key is not None and stable)
         came_from: PlacedFrom = "free"
         reclaimed_key: str | None = None
-        slot = self._idle_free(now)
+        slot = self._idle_free(now, avoid=busy)
         if slot is None:
-            slot = self._oldest_idle_conversation(now)
+            slot = self._oldest_idle_conversation(now, busy)
             if slot is None:
                 return None
             came_from = "reclaimed"
@@ -199,26 +228,56 @@ class SlotMap:
         else:
             self._reset(entry, SlotState.FREE, role)
             entry.empty = False
-        self._claim(entry, now)
-        return Placement(slot, came_from, rewarm=False, reclaimed_key=reclaimed_key)
+        claim = self._claim(entry, now, ttl_s)
+        return Placement(slot, came_from, claim=claim, reclaimed_key=reclaimed_key)
 
-    def claim_exact(self, slot: int, now: float) -> None:
-        """A call pinned to a slot it did not get from `place` (the keeper's prime)."""
-        self._claim(self.entries[slot], now)
+    def claim_exact(self, slot: int, now: float) -> str:
+        """A call pinned to a slot it did not get from `place`: its claim."""
+        return self._claim(self.entries[slot], now, None)
 
-    def release(self, slot: int, now: float) -> None:
+    def release(self, slot: int, now: float, claim: str | None = None) -> bool:
+        """End `claim` on `slot`, or with no claim one of the slot's never-lapsing ones (an
+        api call's: they are interchangeable). An unknown or lapsed claim — a repeated
+        release, one from before an api restart — changes nothing and returns False."""
         entry = self.entries[slot]
-        entry.claims = max(0, entry.claims - 1)
+        entry.prune(now)
+        if claim is None:
+            claim = next((c for c, until in entry.claims.items() if until is None), None)
+        if claim is None or claim not in entry.claims:
+            return False
+        del entry.claims[claim]
         entry.last_used = now
         entry.used_at = time.time()
+        return True
 
-    def _claim(self, entry: SlotEntry, now: float) -> None:
+    def renew(self, claims: Iterable[str], ttl_s: float, now: float) -> int:
+        """Push back the lapse of each live, lapsing claim in `claims`; how many were."""
+        wanted = set(claims)
+        renewed = 0
+        for entry in self.entries:
+            for claim, until in entry.claims.items():
+                if claim in wanted and until is not None and until > now:
+                    entry.claims[claim] = now + ttl_s
+                    renewed += 1
+        return renewed
+
+    def holds_claim(self, claim: str, now: float) -> bool:
+        """Whether `claim` is live on any slot."""
+        for entry in self.entries:
+            if claim in entry.claims:
+                until = entry.claims[claim]
+                return until is None or until > now
+        return False
+
+    def _claim(self, entry: SlotEntry, now: float, ttl_s: float | None) -> str:
         # The call overwrites whatever was there: from here on this process knows the slot.
         entry.unknown = False
-        entry.claims = (entry.claims if entry.claimed(now) else 0) + 1
-        entry.claimed_at = now
+        entry.prune(now)
+        claim = secrets.token_hex(16)
+        entry.claims[claim] = None if ttl_s is None else now + ttl_s
         entry.last_used = now
         entry.used_at = time.time()
+        return claim
 
     def _holding(self, key: str) -> int | None:
         return next(
@@ -230,21 +289,26 @@ class SlotMap:
             None,
         )
 
-    def _idle_warm(self, role: SlotRole, now: float) -> int | None:
+    def _idle_warm(self, role: SlotRole, now: float, avoid: Collection[int] = ()) -> int | None:
         return next(
             (
                 i
                 for i, e in enumerate(self.entries)
-                if e.state is SlotState.WARM and e.role is role and e.idle(now)
+                if e.state is SlotState.WARM and e.role is role and e.idle(now) and i not in avoid
             ),
             None,
         )
 
-    def _idle_free(self, now: float, *, known_only: bool = False) -> int | None:
+    def _idle_free(
+        self, now: float, *, known_only: bool = False, avoid: Collection[int] = ()
+    ) -> int | None:
         free = [
             i
             for i, e in enumerate(self.entries)
-            if e.state is SlotState.FREE and e.idle(now) and not (known_only and e.unknown)
+            if e.state is SlotState.FREE
+            and e.idle(now)
+            and not (known_only and e.unknown)
+            and i not in avoid
         ]
         # Known-empty first: a restore into one needs no erase, and nothing is lost. Content
         # nobody knows goes last: it may be a conversation from before an api restart.
@@ -254,11 +318,11 @@ class SlotMap:
             default=None,
         )
 
-    def _oldest_idle_conversation(self, now: float) -> int | None:
+    def _oldest_idle_conversation(self, now: float, avoid: Collection[int] = ()) -> int | None:
         idle = [
             i
             for i, e in enumerate(self.entries)
-            if e.state is SlotState.CONVERSATION and e.idle(now)
+            if e.state is SlotState.CONVERSATION and e.idle(now) and i not in avoid
         ]
         return min(idle, key=lambda i: self.entries[i].last_used, default=None)
 
@@ -299,7 +363,9 @@ class SlotMap:
         elif entry.state is SlotState.WARM and key is None:
             entry.fingerprint = fingerprint
 
-    def note_prefix(self, slot: int, role: SlotRole | None, fingerprint: str | None) -> None:
+    def note_prefix(
+        self, slot: int, role: SlotRole | None, fingerprint: str | None, now: float
+    ) -> None:
         """A prefix was restored or primed into `slot`. A claimed conversation keeps its claim
         and now holds that prefix; anything else becomes `role`'s warm slot, and any other
         warm slot of that role goes back to free, so a role keeps one."""
@@ -314,12 +380,17 @@ class SlotMap:
             self._reset(entry, SlotState.FREE, None)
             return
         for other, e in enumerate(self.entries):
-            if other != slot and e.state is SlotState.WARM and e.role is role and not e.claims:
+            if (
+                other != slot
+                and e.state is SlotState.WARM
+                and e.role is role
+                and not e.claimed(now)
+            ):
                 self._reset(e, SlotState.FREE, role)
         self._reset(entry, SlotState.WARM, role)
         entry.fingerprint = fingerprint
 
-    def note_content_unknown(self, slot: int) -> None:
+    def note_content_unknown(self, slot: int, now: float) -> None:
         """What the slot holds is no longer known (a failed or partial restore)."""
         entry = self.entries[slot]
         entry.empty = False
@@ -327,46 +398,52 @@ class SlotMap:
             entry.prior_stale = True
         elif entry.state is SlotState.WARM:
             entry.fingerprint = None
-        elif entry.state is SlotState.FREE and not entry.claims:
+        elif entry.state is SlotState.FREE and not entry.claimed(now):
             entry.unknown = True
 
-    def note_read_empty(self, slot: int) -> None:
+    def note_read_empty(self, slot: int, now: float) -> None:
         """A `/slots` read shows the slot idle and holding nothing: a slot of unknown content
         (an api restart) is known-empty after all, and background work may use it."""
         entry = self.entries[slot]
-        if entry.state is SlotState.FREE and entry.unknown and not entry.claims:
+        if entry.state is SlotState.FREE and entry.unknown and not entry.claimed(now):
             entry.unknown = False
             entry.empty = True
 
-    def note_erased(self, slot: int) -> None:
+    def note_erased(self, slot: int, now: float) -> None:
         """The slot was erased. A call claiming it keeps its claim and its conversation (a
-        restore erases the slot it is about to fill); otherwise the slot is free."""
+        restore erases the slot it is about to fill); otherwise — a lapsed claim included —
+        the slot is free."""
         entry = self.entries[slot]
         entry.empty = True
         entry.unknown = False
-        if entry.claims:
+        if entry.claimed(now):
             entry.prior_stale = False
             if entry.state is SlotState.CONVERSATION:
                 entry.fingerprint = None
             return
         self._reset(entry, SlotState.FREE, None)
 
-    def note_reloaded(self) -> None:
-        """The model was reloaded: every slot is empty. Claims stay until their calls end."""
+    def note_reloaded(self, now: float) -> None:
+        """The model was reloaded: every slot is empty. Live claims stay until their calls
+        end."""
         for entry in self.entries:
             entry.unknown = False
-            if entry.claims:
+            if entry.claimed(now):
                 entry.empty = True
                 entry.prior_stale = False
                 continue
             self._reset(entry, SlotState.FREE, None)
             entry.empty = True
 
-    def release_warm(self, slot: int, fingerprint: str | None) -> None:
+    def release_warm(self, slot: int, fingerprint: str | None, now: float) -> None:
         """The keeper primed another persona's prefix into `slot` only to save it: free it,
         unless something claimed the slot since."""
         entry = self.entries[slot]
-        if entry.state is SlotState.WARM and entry.fingerprint == fingerprint and not entry.claims:
+        if (
+            entry.state is SlotState.WARM
+            and entry.fingerprint == fingerprint
+            and not entry.claimed(now)
+        ):
             self._reset(entry, SlotState.FREE, None)
 
     def free_slot(self, slot: int) -> None:
@@ -399,6 +476,18 @@ class SlotMap:
         content: background work does not guess what a slot from before a restart holds."""
         free = self._idle_free(now, known_only=True)
         return free if free is not None else self._oldest_idle_conversation(now)
+
+    def known_free(self, now: float) -> int | None:
+        """An idle free slot whose content is known, or None: where work that must not cost
+        anyone a conversation (the keeper's persona prime) may go."""
+        return self._idle_free(now, known_only=True)
+
+    def untouched(self, slot: int, key: str | None, last_used: float, now: float) -> bool:
+        """For a tender back from an await: the slot is unclaimed, holds the same key, and
+        nothing used it since `last_used` — so what it was about to save, erase or overwrite
+        is still nobody's live work. A returning turn (rule 1) fails this."""
+        entry = self.entries[slot]
+        return not entry.claimed(now) and entry.key == key and entry.last_used == last_used
 
     def free_target(self, now: float) -> int | None:
         """Where a keyless direct request would land now: an idle free slot, unknown content
