@@ -836,8 +836,8 @@ class FakeSettingsStore:
         return self.values.get("llm_kv_conversation_cache", True) is True
 
     async def llm_slot_idle_timeout_min(self, ctx: object) -> int:
-        stored = self.values.get("llm_slot_idle_timeout_min", 30)
-        return stored if isinstance(stored, int) and 1 <= stored <= 1440 else 30
+        stored = self.values.get("llm_slot_idle_timeout_min", 720)
+        return stored if isinstance(stored, int) and 360 <= stored <= 1440 else 720
 
     async def set_llm_slot_idle_timeout_min(self, ctx: object, minutes: int) -> int:
         self.values["llm_slot_idle_timeout_min"] = minutes

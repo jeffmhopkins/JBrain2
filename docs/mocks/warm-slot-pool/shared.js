@@ -20,7 +20,7 @@ const SLOTS = [
   {id:15, state:"conv", role:"Research", label:"Sub-agent · Strix Halo GTT", used:88*K, cap:512*K, age:1},
   {id:16, state:"free"},{id:17, state:"free"},{id:18, state:"free"},{id:19, state:"free"},
 ];
-const TIMEOUT_MIN = 30;
+const TIMEOUT_MIN = 720;
 function fmt(n){ if(n<=0) return "0"; if(n>=1048576*0.95) return (n/1048576).toFixed(1).replace(/\.0$/,"")+"M"; return Math.max(1,Math.round(n/K))+"k"; }
 function pct(n,d){ return d>0?Math.round(Math.min(n/d,1)*100):0; }
 function ago(m){ return m===0?"now":m+" min ago"; }
@@ -53,7 +53,7 @@ function detail(s){
   ${s.saved?`<div style="color:var(--green)">⤒ Saved to disk, comes back in a few seconds</div>`:""}`;
 }
 function timeoutControl(){
-  return `<div class="timeout"><span>Release idle conversations after</span><select><option>10 min</option><option selected>30 min</option><option>1 hour</option><option>4 hours</option></select></div>`;
+  return `<div class="timeout"><span>Release idle conversations after</span><select><option>6 hours</option><option selected>12 hours</option><option>24 hours</option></select></div>`;
 }
 function wireRows(root){
   root.querySelectorAll(".row").forEach(r=>r.addEventListener("click",()=>r.classList.toggle("open")));

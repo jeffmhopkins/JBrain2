@@ -50,7 +50,7 @@ CLAIM_TTL_S: Final = 900.0
 
 # A conversation slot idle this long is saved (when dirty) and freed by the keeper's tick. The
 # owner's setting (`settings_store.LLM_SLOT_IDLE_TIMEOUT_MIN_KEY`) overrides it.
-DEFAULT_IDLE_TIMEOUT_S: Final = 1800.0
+DEFAULT_IDLE_TIMEOUT_S: Final = 12 * 3600.0
 
 
 class SlotState(StrEnum):

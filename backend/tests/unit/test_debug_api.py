@@ -2238,17 +2238,17 @@ def test_the_slot_idle_timeout_is_stored_bounded_and_applied_live(
     client, key = debug_client
     url = "/api/debug/llm/kv-prefix/slot-idle-timeout"
     _state(client).kv_prefix = None
-    resp = client.put(url, params={"minutes": 45}, headers=_auth(key))
+    resp = client.put(url, params={"minutes": 450}, headers=_auth(key))
     assert resp.status_code == 200
-    assert resp.json() == {"idle_timeout_min": 45, "applies": "on the next api restart"}
+    assert resp.json() == {"idle_timeout_min": 450, "applies": "on the next api restart"}
     store = KvPrefixStore(_state(client).local_gateway, str(tmp_path))
     _state(client).kv_prefix = store
-    resp = client.put(url, params={"minutes": 10}, headers=_auth(key))
+    resp = client.put(url, params={"minutes": 400}, headers=_auth(key))
     assert resp.status_code == 200 and "now" in resp.json()["applies"]
-    assert store._idle_timeout_s == 600.0
-    for bad in (0, 1441):
+    assert store._idle_timeout_s == 24000.0
+    for bad in (359, 1441):
         assert client.put(url, params={"minutes": bad}, headers=_auth(key)).status_code == 422
-    assert store._idle_timeout_s == 600.0
+    assert store._idle_timeout_s == 24000.0
 
 
 def test_auto_restore_is_settable_from_the_debug_surface(

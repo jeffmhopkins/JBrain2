@@ -474,8 +474,8 @@ LLM_KV_CONVERSATION_CACHE_DEFAULT = True
 # it (when dirty) and frees it for other work (docs/plans/WARM_SLOT_POOL_PLAN.md §2; owner,
 # 2026-12-06). Warm role prefixes never time out. Applied live.
 LLM_SLOT_IDLE_TIMEOUT_MIN_KEY = "llm_slot_idle_timeout_min"
-LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT = 30
-LLM_SLOT_IDLE_TIMEOUT_MIN_MIN = 1
+LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT = 12 * 60
+LLM_SLOT_IDLE_TIMEOUT_MIN_MIN = 6 * 60
 LLM_SLOT_IDLE_TIMEOUT_MIN_MAX = 24 * 60
 
 # Chat sessions that may never have a conversation file, whatever their scope says NOW: any

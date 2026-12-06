@@ -85,10 +85,10 @@ warm slots by `eviction_rank`. Busy slots are never touched (unchanged). The tur
 projection decides how much, never the role's cap: on Qwen4 the caps add up to several times
 the pool.
 
-**Idle timeout.** A conversation slot idle longer than the owner's timeout (default 30
-minutes, set in the PWA) is saved if dirty and erased by the keeper's settled tick, beside
+**Idle timeout.** A conversation slot idle longer than the owner's timeout (default 12
+hours, settable from 6 to 24, owner 2026-12-06) is saved if dirty and erased by the keeper's settled tick, beside
 `save_idle_conversation`. Warm slots never time out. *As built (S1a):* the setting is
-`llm_slot_idle_timeout_min` (1..1440) on `GET/PUT /api/settings` and `PUT
+`llm_slot_idle_timeout_min` (360..1440) on `GET/PUT /api/settings` and `PUT
 /api/debug/llm/kv-prefix/slot-idle-timeout`; the PWA control lands with S2.
 
 **Caps follow the occupant.** A slot's cap is its current role's cap, so the compaction levels
@@ -122,7 +122,7 @@ call goes unpinned (llama-server picks by prefix), the same fallback a layout mi
   conversation, so each keeps its own slot across rounds instead of sharing its role's warm
   slot; the worker's broker already carries the key.
 - **S2 — PWA (GUI gate).** The Context sheet's Live slots tab and the LLM settings pool sheet
-  for 20 floating slots, from the mock the owner picks in `../mocks/warm-slot-pool/`, plus the
+  for 20 floating slots, from the owner's pick, `../mocks/warm-slot-pool/c-queue.html` (the release queue), plus the
   timeout control.
 - **S3 — Coder sessions on their own slots.** Coder completions name their session as the
   key (`CODER_SESSIONS_PLAN.md` C2 pins them all to the jcode role and erases between

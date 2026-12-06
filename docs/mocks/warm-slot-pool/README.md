@@ -9,4 +9,5 @@ idle-timeout control. Three directions over the same data (`shared.js`):
 - `c-queue.html` — the release queue itself, oldest at the top, with each idle conversation's
   time left before the timeout.
 
-Status: awaiting the owner's pick.
+Status: the owner chose **C, the release queue** (2026-12-06). It is the binding spec for S2;
+its timeout control offers 6, 12 and 24 hours (default 12).

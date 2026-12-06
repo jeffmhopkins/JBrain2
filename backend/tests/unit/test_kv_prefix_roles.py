@@ -757,7 +757,7 @@ async def test_the_state_read_shows_roles_conversations_and_hit_counts(root: Pat
     assert by_slot[(FLASH, 2)]["state"] == "warm" and by_slot[(FLASH, 2)]["role"] == "scheduled"
     assert by_slot[(FLASH, 2)]["restored_unused"] is True
     assert by_slot[(FLASH, 0)]["conversation"] is None, "the turn named no chat"
-    assert state["slot_idle_timeout_s"] == 1800
+    assert state["slot_idle_timeout_s"] == 12 * 3600
     conv = state["conversations"]
     assert conv["enabled"] is True
     assert conv["held"][0]["unsaved"] is True

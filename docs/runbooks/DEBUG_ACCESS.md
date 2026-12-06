@@ -247,7 +247,7 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
   but 20 (or null) is a 409 — the api's slot map places every call in one of them.
 - `PUT /api/debug/llm/kv-prefix/slot-idle-timeout?minutes=` — how long a pooled engine's
   conversation slot may sit idle before the keeper saves it (when dirty) and frees it
-  (1..1440, default 30; warm role prefixes never time out). Stored and applied live; the
+  (360..1440, default 720; warm role prefixes never time out). Stored and applied live; the
   owner's twin is `llm_slot_idle_timeout_min` on `PUT /api/settings`.
 - `GET /api/debug/llm/local-models/{id}/props` — `build_info` (the only build identity available
   over HTTP, and this box rebuilds llama.cpp on master by default), real `n_ctx`, `total_slots`.

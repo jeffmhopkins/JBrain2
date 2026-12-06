@@ -153,7 +153,7 @@ slots 0 and 9) did for jerv alone, now for every role over every slot.
   charged its occupant's cap (the largest role cap when the map does not know). The worker's
   guard gets the order and caps with each placement; with none fresh it frees the smaller
   cache first.
-- **Idle timeout** (owner setting `llm_slot_idle_timeout_min`, default 30 minutes; `PUT
+- **Idle timeout** (owner setting `llm_slot_idle_timeout_min`, default 12 hours, 6 to 24; `PUT
   /api/settings` and `PUT /api/debug/llm/kv-prefix/slot-idle-timeout`): the keeper's settled
   tick saves (when dirty) and erases every conversation slot idle longer, oldest first, through
   the guard's idle check. Warm slots never time out.
