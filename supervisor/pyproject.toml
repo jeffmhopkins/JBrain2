@@ -62,6 +62,7 @@ include = [
     "../deploy/minecraft",
     "../deploy/cast",
     "../deploy/coder",
+    "../deploy/mtpgraft",
 ]
 typeCheckingMode = "standard"
 pythonVersion = "3.11"

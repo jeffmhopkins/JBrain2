@@ -192,10 +192,35 @@ incomplete_ids() {
     api python -m jbrain.llm.llama_swap_config --check /data/local-models 2>/dev/null || true
 }
 
+# Bring an MTP head already on disk up to the catalog's pinned release (deploy/mtpgraft):
+# the download step never re-hashes a present shard, so an upstream MTP-only update (Qwen4,
+# 2026-12-07) would otherwise reach fresh installs but never this box. Patches ~0.6 GB in place,
+# writing only once the patched file's sha256 equals the new release's; a no-op once verified.
+# Only while no engine runs: a live llama-server has the shard mapped, and a PWA install runs
+# this sync without the update's engine stop, so that path leaves it to the next Ops → Update.
+# Best-effort: a refusal is logged and the head on disk keeps serving.
+graft_mtp() {
+  case "$manifest" in *'"mtp_graft_from": "'[0-9a-f]*) ;; *) return 0 ;; esac
+  # By label, not `compose ps`: both engines sit behind profiles, which `ps` may not see. One
+  # query per service, because docker ANDs label filters.
+  for svc in local-llm flash-next; do
+    if [ -n "$(docker ps -q --filter "label=com.docker.compose.service=$svc" 2>/dev/null)" ]; then
+      say "$svc is running — MTP graft deferred to the next update"
+      return 0
+    fi
+  done
+  docker rm -f jbrain-mtp-graft >/dev/null 2>&1 || true
+  docker run --rm --name jbrain-mtp-graft -e MANIFEST="$manifest" \
+    -v "$PWD/local-models:/models" -v "$PWD/src/deploy/mtpgraft:/graft:ro" \
+    python:3.11-slim python -I /graft/graft.py /models \
+    || say "MTP graft did not finish (any refusal is logged above); the next update retries"
+}
+
 if [ -z "$requested_ids" ] && [ ! -s "$remove_file" ] && [ "$union" = "$current_ids" ]; then
   missing="$(incomplete_ids | tr '\n' ' ' | sed 's/ *$//')"
   if [ -z "$missing" ]; then
     say "roster unchanged and weights present — skipping re-download ($ids)"
+    graft_mtp
     own_kvslots
     exit 0
   fi
@@ -280,6 +305,7 @@ print(int(sum(m.get("size_gb") or 0 for m in json.load(sys.stdin))) + 10)' 2>/de
   else
     say "all roster weights already present — no downloads needed"
   fi
+  graft_mtp
 
   # 5. Re-stamp llama-swap.yaml for the new set (the api re-renders it, resolving
   #    each glob to a real downloaded filename). Every model is a non-swapping group
