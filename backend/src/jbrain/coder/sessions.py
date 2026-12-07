@@ -454,7 +454,12 @@ async def launch(deps: CoderDeps, ctx: SessionContext, prepared: Prepared) -> di
     instance: str | None = None
     built = False
     try:
-        async with deps.registry.sid_lock(sid):
+        async with deps.registry.holding(sid):
+            # A stop that landed before this launch took the lock: build nothing (no
+            # reservation, so no idle model is evicted for it).
+            current = await deps.repo.get(ctx, sid)
+            if current is None or current.state != "creating":
+                raise CoderRefused(409, "the session was stopped before it was created")
             try:
                 instance = await deps.residency.admit_reservation(
                     f"coder:{sid}", host_gb=RESERVE_GB, device_gb=RESERVE_GB
@@ -572,11 +577,20 @@ async def stop(
     waits for it and then removes what it built, rather than racing it."""
     if not SID_RE.fullmatch(sid):
         raise CoderRefused(404, "no such Coder session")
-    try:
-        async with deps.registry.sid_lock(sid):
-            return await stop_locked(deps, ctx, sid, reason=reason, state=state)
-    finally:
-        deps.registry.drop_sid_lock(sid)
+    # Revoke at once, before waiting out a create that may take minutes: both secrets die
+    # now, and the launch, finding its row no longer `creating`, tears down what it built.
+    await _revoke_live(deps, ctx, sid, reason=reason, state=state)
+    async with deps.registry.holding(sid):
+        return await stop_locked(deps, ctx, sid, reason=reason, state=state)
+
+
+async def _revoke_live(
+    deps: CoderDeps, ctx: SessionContext, sid: str, *, reason: str, state: str
+) -> None:
+    row = await deps.repo.get(ctx, sid)
+    if row is not None and row.state in LIVE_STATES:
+        await deps.repo.revoke(ctx, sid, state=state, reason=reason)
+        deps.registry.forget(sid)
 
 
 async def stop_locked(
@@ -608,14 +622,12 @@ async def delete(deps: CoderDeps, ctx: SessionContext, sid: str) -> SandboxRow:
     sid's lock, like `stop`."""
     if not SID_RE.fullmatch(sid):
         raise CoderRefused(404, "no such Coder session")
-    try:
-        async with deps.registry.sid_lock(sid):
-            row = await stop_locked(deps, ctx, sid, reason="deleted")
-            if row.state != "deleted":
-                await deps.repo.set_state(ctx, sid, "deleting")
-            found = await deps.repo.get(ctx, sid)
-    finally:
-        deps.registry.drop_sid_lock(sid)
+    await _revoke_live(deps, ctx, sid, reason="deleted", state="stopped")
+    async with deps.registry.holding(sid):
+        row = await stop_locked(deps, ctx, sid, reason="deleted")
+        if row.state != "deleted":
+            await deps.repo.set_state(ctx, sid, "deleting")
+        found = await deps.repo.get(ctx, sid)
     assert found is not None
     return found
 

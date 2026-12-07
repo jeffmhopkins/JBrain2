@@ -241,6 +241,25 @@ async def test_a_container_whose_launch_holds_its_lock_is_not_an_orphan() -> Non
     assert done["orphans"] == [] and sup.calls("POST", "/stop") == []
 
 
+async def test_a_row_that_changed_since_the_read_is_skipped() -> None:
+    """The owner stopped it between the sweep's read and its lock: no `lost` over `stopped`."""
+    deps, _, repo = _setup([], [_c("bbbbbbbbbbb", state="exited")])
+    repo.rows["aaaaaaaaaaa"] = _row("stopped", sid="aaaaaaaaaaa")
+    repo.sweep = [_sweep_row("aaaaaaaaaaa", "running"), _sweep_row("bbbbbbbbbbb", "running")]
+    repo.rows["bbbbbbbbbbb"] = _row("running", sid="bbbbbbbbbbb")
+    done = await bookkeeping.sweep_sessions(deps, now=NOW)
+    assert done["lost"] == ["bbbbbbbbbbb"] and repo.rows["aaaaaaaaaaa"].state == "stopped"
+    assert deps.registry._sid_locks == {}
+
+
+async def test_an_orphan_sweep_leaves_no_lock_behind() -> None:
+    reg = CoderRegistry()
+    deps, sup, _ = _setup([], [_c("aaaaaaaaaaa"), _c("bbbbbbbbbbb")], registry=reg)
+    done = await bookkeeping.sweep_sessions(deps, now=NOW)
+    assert done["orphans"] == ["aaaaaaaaaaa", "bbbbbbbbbbb"]
+    assert reg._sid_locks == {} and reg._sid_users == {}
+
+
 async def test_an_unknown_disk_list_is_not_an_empty_one() -> None:
     """`disks: null` (the supervisor's disk helper failed) leaves the container work intact."""
     rows = [_sweep_row("aaaaaaaaaaa", "running"), _sweep_row("bbbbbbbbbbb", "running")]

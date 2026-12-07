@@ -74,10 +74,9 @@ async def sweep_orphans(
     released: list[str] = []
     for row in await ledger.coder_rows():
         sid = row.served_model.removeprefix(PREFIX)
-        lock = registry.sid_lock(sid)
-        if lock.locked():
+        if registry.sid_locked(sid):
             continue
-        async with lock:
+        async with registry.holding(sid):
             if sid in running or sid in registry.live_smokes:
                 continue
             stale_plan = row.phase is Phase.PLANNED and now - row.phase_at > CREATE_TIMEOUT
@@ -136,11 +135,15 @@ async def sweep_sessions(
     for row in rows:
         if row.started_at is not None and row.started_at > listed_at:
             continue
-        lock = deps.registry.sid_lock(row.sid)
-        if lock.locked():
+        if deps.registry.sid_locked(row.sid):
             continue
         ctx = coder_sessions.owner_ctx(row.owner_id)
-        async with lock:
+        async with deps.registry.holding(row.sid):
+            # The rows were read before the list; an owner's stop or delete since must not
+            # be overwritten (a `deleting` row turned `lost` would keep its disk forever).
+            fresh = await deps.repo.get(ctx, row.sid)
+            if fresh is None or fresh.state != row.state:
+                continue
             if row.state == "running" and row.sid not in running:
                 await deps.repo.revoke(ctx, row.sid, state="lost", reason="the sandbox exited")
                 deps.registry.forget(row.sid)
@@ -183,7 +186,7 @@ async def sweep_sessions(
     for sid in sorted(candidates):
         if budget <= 0:
             break
-        if deps.registry.sid_lock(sid).locked():
+        if deps.registry.sid_locked(sid):
             continue
         budget -= 1
         log.warning("coder sweep: stopping %s, which has no session row (its disk stays)", sid)

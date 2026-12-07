@@ -570,7 +570,7 @@ async def test_stop_revokes_before_teardown_and_releases() -> None:
     assert sid not in reg._by_sid
 
 
-async def test_stop_waits_for_an_in_flight_launch_then_tears_it_down() -> None:
+async def test_stop_revokes_at_once_and_the_in_flight_launch_tears_down() -> None:
     gate = asyncio.Event()
     sup, ledger, repo, gw = Sup(), Ledger(), FakeRepo(), Gateway()
     deps = make_deps(sup, repo=repo, ledger=ledger, residency=Residency(gate=gate), gateway=gw)
@@ -581,18 +581,21 @@ async def test_stop_waits_for_an_in_flight_launch_then_tears_it_down() -> None:
     stopping = asyncio.create_task(cs.stop(deps, CTX, sid, reason="owner"))
     for _ in range(5):
         await asyncio.sleep(0)
-    # The launch holds the sid's lock while it builds: the stop has revoked nothing yet.
-    assert not stopping.done() and repo.events == [("insert", sid)]
+    # Both secrets die at once; the teardown waits for the launch's lock.
+    assert not stopping.done() and repo.events == [("insert", sid), ("revoke", sid)]
     gate.set()
+    with pytest.raises(cs.CoderRefused) as info:
+        await launching
+    assert info.value.status == 409
     row = await stopping
-    await launching
     assert row.state == "stopped" and row.stopped_reason == "owner"
-    assert repo.events[:3] == [("insert", sid), ("running", sid), ("revoke", sid)]
-    assert len(sup.calls("POST", "/stop")) == 1
-    assert deps.registry._sid_locks == {}
+    assert ("running", sid) not in repo.events and gw.seen == []
+    assert sup.calls("POST", "/stop")
+    assert ledger.events == [("advance", Phase.RESIDENT), ("discharge", "inst-1")]
+    assert deps.registry._sid_locks == {} and deps.registry._sid_users == {}
 
 
-async def test_a_launch_whose_row_was_stopped_first_tears_down_and_skips_the_clone() -> None:
+async def test_a_launch_whose_row_was_stopped_first_builds_nothing() -> None:
     sup, gw, repo, ledger = Sup(), Gateway(), FakeRepo(), Ledger()
     deps = make_deps(sup, repo=repo, ledger=ledger, gateway=gw)
     prepared = await _prepared(deps)
@@ -603,30 +606,32 @@ async def test_a_launch_whose_row_was_stopped_first_tears_down_and_skips_the_clo
     with pytest.raises(cs.CoderRefused) as info:
         await cs.launch(deps, CTX, prepared)
     assert info.value.status == 409
-    assert [r.url.path for r in sup.seen] == [
-        "/coder/limits",
-        "/coder/session",
-        f"/coder/session/{sid}/stop",
-    ]
-    assert sup.calls("DELETE") == [] and gw.seen == []
-    assert ledger.events == [("advance", Phase.RESIDENT), ("discharge", "inst-1")]
+    # No reservation (so no idle model evicted), no supervisor call, no clone.
+    assert sup.seen == [] and gw.seen == [] and ledger.events == []
     assert repo.rows[sid].state == "stopped" and repo.rows[sid].stopped_reason == "owner"
     assert deps.registry._sid_locks == {}
 
 
-async def test_a_stopped_first_launch_whose_teardown_fails_keeps_the_charge() -> None:
+async def test_a_launch_stopped_mid_build_whose_teardown_fails_keeps_the_charge() -> None:
+    gate = asyncio.Event()
     sup, ledger, repo = Sup(), Ledger(), FakeRepo()
-    deps = make_deps(sup, repo=repo, ledger=ledger)
+    deps = make_deps(sup, repo=repo, ledger=ledger, residency=Residency(gate=gate))
     prepared = await _prepared(deps)
-    await cs.stop(deps, CTX, prepared.row.sid, reason="owner")
-    ledger.events.clear()
+    launching = asyncio.create_task(cs.launch(deps, CTX, prepared))
+    await asyncio.sleep(0)
     sup.stop = httpx.Response(502, json={"detail": "docker down"})
+    stopping = asyncio.create_task(cs.stop(deps, CTX, prepared.row.sid, reason="owner"))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    gate.set()
     with pytest.raises(cs.CoderRefused):
-        await cs.launch(deps, CTX, prepared)
+        await launching
+    await stopping
+    # Nothing proved the sandbox gone, so the sweep keeps owning the charge.
     assert ledger.events == [("advance", Phase.RESIDENT)]
 
 
-async def test_delete_waits_for_an_in_flight_launch() -> None:
+async def test_delete_revokes_at_once_and_waits_for_an_in_flight_launch() -> None:
     gate = asyncio.Event()
     repo = FakeRepo()
     deps = make_deps(repo=repo, residency=Residency(gate=gate))
@@ -636,11 +641,37 @@ async def test_delete_waits_for_an_in_flight_launch() -> None:
     deleting = asyncio.create_task(cs.delete(deps, CTX, prepared.row.sid))
     for _ in range(5):
         await asyncio.sleep(0)
-    assert not deleting.done()
+    assert not deleting.done() and ("revoke", prepared.row.sid) in repo.events
     gate.set()
     assert (await deleting).state == "deleting"
-    await launching
+    with pytest.raises(cs.CoderRefused):
+        await launching
     assert deps.registry._sid_locks == {}
+
+
+async def test_a_released_lock_with_a_waiter_is_not_dropped() -> None:
+    reg = deps_registry = make_deps().registry
+    first = asyncio.Event()
+    order: list[str] = []
+
+    async def holder(name: str, wait: asyncio.Event | None) -> None:
+        async with reg.holding("abcdefghijk"):
+            order.append(name)
+            if wait is not None:
+                await wait.wait()
+
+    a = asyncio.create_task(holder("a", first))
+    await asyncio.sleep(0)
+    b = asyncio.create_task(holder("b", None))
+    await asyncio.sleep(0)
+    assert reg.sid_locked("abcdefghijk")
+    first.set()
+    await asyncio.sleep(0)
+    # a released with b queued: a third caller must get the same lock, not a fresh one.
+    reg.drop_sid_lock("abcdefghijk")
+    assert "abcdefghijk" in deps_registry._sid_locks
+    await asyncio.gather(a, b)
+    assert order == ["a", "b"] and reg._sid_locks == {} and not reg.sid_locked("abcdefghijk")
 
 
 async def test_stop_when_the_supervisor_fails_still_revokes() -> None:
