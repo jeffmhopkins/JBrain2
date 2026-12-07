@@ -73,11 +73,12 @@ def test_only_coder_egress_is_a_compose_member_of_coder_core() -> None:
 def _one_off_services() -> set[str]:
     """Every service a deploy script starts with `docker compose run`."""
     found: set[str] = set()
-    for script in _DEPLOY.glob("*.sh"):
-        for tail in re.findall(r"compose run (.*)", script.read_text()):
+    for script in [*_DEPLOY.glob("*.sh"), _DEPLOY / "jbrain"]:
+        text = script.read_text().replace("\\\n", " ")
+        for tail in re.findall(r"compose run (.*)", text):
             words = iter(tail.split())
             for word in words:
-                if word in ("-e", "--entrypoint", "-u", "-w"):
+                if word in ("-e", "--entrypoint", "-u", "--user", "-w"):
                     next(words, None)
                 elif not word.startswith("-"):
                     found.add(word)

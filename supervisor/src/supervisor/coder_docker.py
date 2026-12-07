@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from docker.errors import ImageNotFound, NotFound
+from docker.errors import APIError, ImageNotFound, NotFound
 from docker.types import IPAMConfig, IPAMPool, LogConfig, Mount
 
 from supervisor.coder_host import (
@@ -515,18 +515,24 @@ class CoderDockerOps:
         container = self._service(CODER_API_SERVICE)
         if container is None:
             return False
-        container.reload()
-        networks = ((container.attrs or {}).get("NetworkSettings") or {}).get(
-            "Networks"
-        ) or {}
-        if self.core_network in networks:
+        if self._on_core(container):
             return True
         try:
             net = self._client.networks.get(self.core_network)
         except NotFound:
             return False
-        net.connect(container, ipv4_address=CODER_CORE_API_IP)
+        try:
+            net.connect(container, ipv4_address=CODER_CORE_API_IP)
+        except APIError:
+            # A concurrent attach (a smoke start beside an egress push) got there first.
+            if not self._on_core(container):
+                raise
         return True
+
+    def _on_core(self, container: Container) -> bool:
+        container.reload()
+        settings = (container.attrs or {}).get("NetworkSettings") or {}
+        return self.core_network in (settings.get("Networks") or {})
 
     def egress_running(self) -> bool | None:
         """True running, False created but not running, None never created."""
