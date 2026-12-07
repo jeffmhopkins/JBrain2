@@ -155,9 +155,10 @@ and one mixed. Three mechanics went wrong:
   every room to answer one child, as overreach.
 
 Both runs' thinking also called the town "a fictional place". It was: Port Halcyon does not
-exist. The owner chose (2026-12-07) to set every scenario in a real Gulf-coast town that is not
-his, Cedar Key. The world agent may use its real geography, and invents every business, outlet
-and official who speaks.
+exist. The owner chose (2026-12-07) to set every scenario in a real town that is not his. Cedar
+Key was the example, but the scenarios were written for an Atlantic port town with schools,
+hospitals and a substation, so they moved to Fort Pierce. The world agent may use its real
+geography, and invents every business, outlet and official who speaks.
 
 ## 6. Open
 

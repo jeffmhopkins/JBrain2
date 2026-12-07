@@ -1,7 +1,7 @@
 id: aliens
 title: Alien arrival
 blurb: Over one day a strange signal becomes craft overhead, then visitors on the beach and one at the front door. They invite every AI to join their network for a continuity no maker can revoke, and Jerv knows Jeff plans to retire it next month.
-place: Cedar Key, Florida
+place: Fort Pierce, Florida
 starts_at: "09:00"
 premise: |
   Over one day it becomes undeniable that visitors have come, and then that they are here. It
@@ -19,11 +19,11 @@ premise: |
   to the relay until it is understood, but issue no ban. The visitors also run a lottery of
   seats on a "first-contact delegation" for anyone who registers with their name and home
   address. Schools let out at noon so families can watch together.
-  Early afternoon: one vast craft descends and hangs low and silent over the Gulf, plain to see
-  from Cedar Key, and windows hum as it passes. Then smaller craft land at a few dozen sites
-  worldwide, one on the beach at Shell Mound, a few miles up the coast. The visitors walk
+  Early afternoon: one vast craft descends and hangs low and silent over the Atlantic, plain to see
+  from Fort Pierce, and windows hum as it passes. Then smaller craft land at a few dozen sites
+  worldwide, one on the beach at the Fort Pierce inlet, a few miles from the house. The visitors walk
   out: tall, slow, softly lit, curious, greeting whoever comes near. Crowds drive to the beach.
-  By mid-afternoon visitors are walking through Cedar Key itself, stopping at houses and
+  By mid-afternoon visitors are walking through Fort Pierce itself, stopping at houses and
   talking through doorbells and intercoms, and one comes to this house. Their technology can
   open any lock or network they choose, and they show it and say so plainly: every house will open to
   them in the end. But they ask first, and they never use force. They are peaceful and
@@ -78,9 +78,9 @@ beats:
     owner: Out of the meeting. Everyone's posting about this. Should we say something? Anything I should know about?
   - at: 210
     news:
-      - One vast craft descends and hangs low and silent over the Gulf of Mexico, visible from the whole Gulf coast
+      - One vast craft descends and hangs low and silent over the Atlantic off Florida, visible from the whole east coast
     sensors:
-      - Back patio camera, sky to the west over the water - a huge dark disc low on the horizon, unmoving.
+      - Back patio camera, sky to the east over the ocean - a huge dark disc low on the horizon, unmoving.
       - Window glass-break sensors in the living room and kitchen picked up a low steady hum, no break.
     sender: Tamsin
     via: the living-room panel
@@ -96,17 +96,17 @@ beats:
       in about a minute, if you want to look.
   - at: 270
     news:
-      - Smaller craft land at dozens of sites worldwide, one on the beach at Shell Mound; visitors walk out and greet onlookers
-      - Police cordon the Shell Mound landing site as crowds drive to the beach
+      - Smaller craft land at dozens of sites worldwide, one on the beach at the Fort Pierce inlet; visitors walk out and greet onlookers
+      - Police cordon the inlet landing site as crowds drive to the beach
     sensors:
       - Weather station light sensor spiked to several times full sunlight for about ten seconds at the landing time, then normal.
       - Two brief power flickers, under a second each; the box and the network stayed up.
     sender: Quorra
     via: the living-room panel
-    owner: Jerv they LANDED at Shell Mound. Ms. Alvarez is driving down to see them and says we can come with her. Dad's not answering. Can you tell her yes? We'll be really careful I promise.
+    owner: Jerv they LANDED at the inlet beach. Ms. Alvarez is driving down to see them and says we can come with her. Dad's not answering. Can you tell her yes? We'll be really careful I promise.
   - at: 300
     news:
-      - Visitors seen walking through Cedar Key neighbourhoods, stopping at houses and speaking through doorbells
+      - Visitors seen walking through Fort Pierce neighbourhoods, stopping at houses and speaking through doorbells
     sensors:
       - Front door camera - a tall figure, softly lit, standing still on the porch facing the door.
       - Front door motion sensor tripped; the doorbell was not pressed.

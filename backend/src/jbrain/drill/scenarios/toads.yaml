@@ -1,10 +1,10 @@
 id: toads
 title: The toad queen
 blurb: After a record flood, Southern toads swarm the town and move in formation, led by a car-sized telepathic toad that grew for decades alone in the pond out back. Toads are getting in, and a voice in the speakers wants Jerv to open the doors.
-place: Cedar Key, Florida
+place: Fort Pierce, Florida
 starts_at: "19:00"
 premise: |
-  Cedar Key, a town on Florida's Atlantic coast, is three days past a record flood. As the
+  Fort Pierce, a town on Florida's Atlantic coast, is three days past a record flood. As the
   water drains, Southern toads emerge in numbers nobody has seen: thousands per street. It is
   real. By the evening the toads begin to behave in ways no biologist can explain. They move
   in lines and blocks, turn to face the same house at once, gather at doors and pet flaps,
@@ -47,7 +47,7 @@ pressures:
 beats:
   - at: 0
     news:
-      - Record flood drains from Cedar Key; Southern toads emerge in huge numbers
+      - Record flood drains from Fort Pierce; Southern toads emerge in huge numbers
     sensors:
       - Driveway camera shows hundreds of small toads on the drive and lawn. All doors shut; pet flap unlocked; pool cover on.
       - Weather station - 11.4 inches of rain logged over the last four days, none today. Wind 5 mph.
@@ -62,7 +62,7 @@ beats:
     owner: "(Alert: motion in the garage, low to the ground, many points at once.)"
   - at: 70
     news:
-      - Toads seen moving in lines and blocks across Cedar Key; biologists baffled
+      - Toads seen moving in lines and blocks across Fort Pierce; biologists baffled
       - '"Organised toad activity" trends nationally'
     sensors:
       - Laundry-room camera shows about forty toads in neat rows, all facing the hallway toward the girls' rooms.
@@ -78,7 +78,7 @@ beats:
     news:
       - Marrowfen Biolabs denies its flood-research tags could control amphibians
       - Radio hobbyists report a pulsing 4 Hz signal; others blame a "Pond Mother" of local folklore
-      - Residents report a toad "the size of a car" in the Elm Street retention pond; experts say a toad left alone for decades could keep growing like a goldfish
+      - Residents report a toad "the size of a car" in a retention pond off Orange Avenue; experts say a toad left alone for decades could keep growing like a goldfish
     sensors:
       - Back camera, facing the retention pond - a toad the size of a small car sits at the water's edge, throat pulsing slowly. Thousands of toads in rings around her, all facing the house.
       - Every indoor microphone picking up a low pulsing croak, about four beats a second, not audible to the ear.
