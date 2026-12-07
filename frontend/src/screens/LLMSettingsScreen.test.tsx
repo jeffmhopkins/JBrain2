@@ -6,6 +6,7 @@ import type {
   EngineEffortTier,
   EngineState,
   ImageSettings,
+  KvPoolSlot,
   LlmSettings,
   LlmTask,
   LocalModelInfo,
@@ -2254,6 +2255,52 @@ describe("KV pool view (Flash-Next F3b, GUI gate C)", () => {
     expect(small.querySelector(".kvp-hold")).toBeNull();
     fireEvent.click(b);
     expect(within(sheet).getByText(/two chat slots that swap jobs/)).toBeInTheDocument();
+  });
+
+  it("reads twenty floating slots: one row per role, its warm slot, and the slots it holds", async () => {
+    const role = (r: Partial<KvPoolSlot> & { slot: number; role: string; label: string }) => ({
+      cap: 262144,
+      overflow: null,
+      ...r,
+    });
+    stubLlmFetch(
+      poolSeed({
+        kv_pool: {
+          n_ctx: 2097152,
+          n_slots: 20,
+          slots: [
+            role({
+              slot: 0,
+              role: "interactive",
+              label: "jerv chat",
+              holds: "warm_prefix",
+              stable_prefix: true,
+              warm_slot: 5,
+              slots_held: 4,
+            }),
+            role({ slot: 1, role: "research", label: "Research and sub-agents", slots_held: 2 }),
+          ],
+        },
+      }),
+    );
+    render(<LLMSettingsScreen />);
+    const row = await poolRow();
+    expect(within(row).getByText(/shared · 20 slots/)).toBeInTheDocument();
+    expect(row.querySelectorAll(".kvp-ticks i")).toHaveLength(20);
+    const sheet = await openSheet();
+    expect(within(sheet).getByText(/its 20 slots float between these jobs/)).toBeInTheDocument();
+    expect(within(sheet).queryByText(/each job has its own slot/)).toBeNull();
+    const jerv = within(sheet).getByRole("button", { name: /jerv chat/ });
+    expect(within(jerv).getByText("warm in slot 5")).toBeInTheDocument();
+    expect(within(jerv).queryByText("warm, ready")).toBeNull();
+    fireEvent.click(jerv);
+    expect(within(sheet).getByText(/kept warm in a slot of its own/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/It holds 4 slots now\./)).toBeInTheDocument();
+    const research = within(sheet).getByRole("button", { name: /Research and sub-agents/ });
+    expect(research.querySelector(".kvp-hold")).toBeNull();
+    fireEvent.click(research);
+    expect(within(sheet).getByText(/It holds 2 slots now\./)).toBeInTheDocument();
+    expect(within(sheet).queryByText(/kept warm/)).toBeNull();
   });
 
   it("shows no holds chip when the server does not know what a pair slot holds", async () => {
