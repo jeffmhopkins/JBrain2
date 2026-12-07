@@ -1054,6 +1054,7 @@ async def run() -> None:
             reservations=worker_reservations,
         )
     finally:
+        await slot_broker.aclose()
         if supervisor_client is not None:
             await supervisor_client.aclose()
         await engine.dispose()

@@ -255,7 +255,7 @@ class KvPoolGuard:
         self._view: Callable[[str], SlotView | None] | None = None
         # Fetches a fresh view before an erase (the worker's, from the api); None when the
         # view is always live (the api's own map).
-        self._view_refresh: Callable[[str], Awaitable[None]] | None = None
+        self._view_refresh: Callable[[str], Awaitable[bool]] | None = None
         # Model -> (read at, the slots that read processing): see `recent_busy`.
         self._busy_seen: dict[str, tuple[float, frozenset[int]]] = {}
 
@@ -413,16 +413,19 @@ class KvPoolGuard:
     def set_slot_view(
         self,
         source: Callable[[str], SlotView | None],
-        refresh: Callable[[str], Awaitable[None]] | None = None,
+        refresh: Callable[[str], Awaitable[bool]] | None = None,
     ) -> None:
         self._view = source
         self._view_refresh = refresh
 
-    async def _refresh_view(self, model: str) -> None:
+    async def _refresh_view(self, model: str) -> bool:
+        """True when the view is fresh enough to erase by (or there is no remote view)."""
         if self._view_refresh is None:
-            return
-        with contextlib.suppress(Exception):  # the last view stands; never a failed call
-            await self._view_refresh(model)
+            return True
+        try:
+            return await self._view_refresh(model)
+        except Exception:  # noqa: BLE001 — no erase this pass; never a failed call
+            return False
 
     def _spared_by_view(self, model: str, slot: int) -> bool:
         """The (fresh) view leaves `slot` out of its order: a call claims it or the keeper
@@ -652,7 +655,8 @@ class KvPoolGuard:
             if slot is None or self._clock() >= deadline:
                 return False
             tried.add(slot)
-            await self._refresh_view(model)
+            if not await self._refresh_view(model):
+                return False
             fresh = await self._layout(model, pool)
             if fresh is None:
                 return False

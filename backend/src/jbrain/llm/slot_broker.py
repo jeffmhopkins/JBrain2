@@ -57,6 +57,12 @@ BROKER_TIMEOUT_S: Final = 5.0
 # How often the worker's live claims are renewed: four chances inside one TTL, so a blip in
 # the api does not cost a running call its slot.
 RENEW_EVERY_S: Final = BROKERED_CLAIM_TTL_S / 4
+# The view is fetched under the worker guard's lock, right before an erase, so an api that is
+# hung (not refusing) must not hold every pooled worker call for the full broker timeout.
+VIEW_TIMEOUT_S: Final = 1.0
+# After a failed view fetch the guard erases nothing for this long, instead of asking again for
+# every candidate in the pass.
+VIEW_BACKOFF_S: Final = 5.0
 
 _CONTEXT = b"jbrain:internal:llm-slot-broker"
 
@@ -99,17 +105,34 @@ class SlotBroker:
         self._renewer: asyncio.Task[None] | None = None
         # Erase reports in flight, held so they are not collected mid-send.
         self._tasks: set[asyncio.Task[None]] = set()
+        self._view_failed_at: float | None = None
 
     def _http(self) -> httpx.AsyncClient:
         if self._client is None:
             self._client = httpx.AsyncClient(timeout=BROKER_TIMEOUT_S, transport=self._transport)
         return self._client
 
-    async def _post(self, path: str, body: dict[str, object]) -> dict[str, object]:
+    async def aclose(self) -> None:
+        """Stop renewing and close the client (the worker's shutdown)."""
+        if self._renewer is not None:
+            self._renewer.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._renewer
+            self._renewer = None
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    async def _post(
+        self, path: str, body: dict[str, object], *, http_timeout_s: float | None = None
+    ) -> dict[str, object]:
         if not self._token:
             raise RuntimeError("no supervisor token to authenticate the slot broker with")
         resp = await self._http().post(
-            f"{self._base}{path}", json=body, headers={"Authorization": f"Bearer {self._token}"}
+            f"{self._base}{path}",
+            json=body,
+            headers={"Authorization": f"Bearer {self._token}"},
+            timeout=http_timeout_s if http_timeout_s is not None else BROKER_TIMEOUT_S,
         )
         resp.raise_for_status()
         data = resp.json()
@@ -175,7 +198,7 @@ class SlotBroker:
     async def _renew_loop(self) -> None:
         """Renew every claim this worker holds until it holds none."""
         while True:
-            await asyncio.sleep(self._renew_s)
+            await self._sleep(self._renew_s)
             by_model: dict[str, list[str]] = {}
             for (model, _slot), claims in self._held.items():
                 by_model.setdefault(model, []).extend(claims)
@@ -183,26 +206,49 @@ class SlotBroker:
                 return
             for model, claims in by_model.items():
                 try:
-                    await self._post(RENEW_PATH, {"model": model, "claims": claims})
+                    data = await self._post(RENEW_PATH, {"model": model, "claims": claims})
                 except Exception as exc:  # noqa: BLE001 — the next round tries again
                     log.warning("llm.slot_broker_renew_failed", model=model, error=str(exc))
+                    continue
+                renewed = data.get("renewed")
+                if isinstance(renewed, int) and renewed < len(claims):
+                    # The api forgot them (a restart, or an outage past the TTL): the calls
+                    # run on, but the api may place another call behind them. Said, so a
+                    # stalled turn after an api restart has a cause on record.
+                    log.warning(
+                        "llm.slot_broker_claims_lost",
+                        model=model,
+                        sent=len(claims),
+                        renewed=renewed,
+                    )
 
     def view(self, served_model: str) -> SlotView | None:
         """The pool guard's order and caps (`KvPoolGuard.set_slot_view`): the last the api
         sent, however old — the guard refreshes it (`refresh_view`) before every erase."""
         return self._views.get(served_model)
 
-    async def refresh_view(self, served_model: str) -> None:
+    async def refresh_view(self, served_model: str) -> bool:
         """Ask the api for its current view (the guard's `refresh`, right before an erase), so
-        a slot it placed a call in since is spared. A failed ask keeps the last view."""
+        a slot it placed a call in since is spared. False when no fresh view came back: the
+        guard then erases nothing this pass, since the last view may predate a placement."""
+        now = self._clock()
+        if self._view_failed_at is not None and now - self._view_failed_at < VIEW_BACKOFF_S:
+            return False
         try:
-            data = await self._post(VIEW_PATH, {"model": served_model})
-        except Exception as exc:  # noqa: BLE001 — the last view stands
+            data = await self._post(
+                VIEW_PATH, {"model": served_model}, http_timeout_s=VIEW_TIMEOUT_S
+            )
+        except Exception as exc:  # noqa: BLE001 — no erase this pass, never a failed call
+            self._view_failed_at = self._clock()
             log.warning("llm.slot_broker_view_failed", model=served_model, error=str(exc))
-            return
+            return False
         view = SlotView.from_json(data.get("view"))
-        if view is not None:
-            self._views[served_model] = view
+        if view is None:
+            self._view_failed_at = self._clock()
+            return False
+        self._view_failed_at = None
+        self._views[served_model] = view
+        return True
 
     def note_erased(self, served_model: str, slot: int) -> None:
         """The worker's guard erased `slot` (an erase listener): take it out of the cached

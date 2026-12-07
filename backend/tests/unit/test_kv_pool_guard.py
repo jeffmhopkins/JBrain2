@@ -936,11 +936,13 @@ def _brokered_guard(
 
 
 async def test_one_erase_keeps_the_rest_of_the_order_for_the_same_pass() -> None:
-    """The api is unreachable for the refreshes: the pass still follows the order it had
-    (the newer conversation next), never the smallest-first fallback that would take jerv's
-    warm slot."""
+    """After the first erase the pass still follows the api's order (the newer conversation
+    next), never the smallest-first fallback that would take jerv's warm slot."""
     gw = _Gateway(_two_victim_layout())
-    guard, broker, paths = _brokered_guard(gw, [])
+    views = [{"order": [4, 2, 0], "caps": {}, "roles": {"0": "interactive"}}] * 4
+    guard, broker, paths = _brokered_guard(
+        gw, [httpx.Response(200, json={"view": v}) for v in views]
+    )
     slot = await broker.place(MODEL, SlotRole.SCHEDULED, None, wait_s=1.0)
     assert slot == 3
     async with guard.placed(
@@ -951,6 +953,23 @@ async def test_one_erase_keeps_the_rest_of_the_order_for_the_same_pass() -> None
     assert "/internal/llm/slots/view" in paths, "the view is asked for before each erase"
     await broker.release(MODEL, slot)
     await asyncio.gather(*broker._tasks)
+
+
+async def test_no_fresh_view_means_no_erase_this_pass() -> None:
+    """The api cannot say what it placed since: the last view may predate a returning chat's
+    restore, so the worker erases nothing and waits, rather than wiping it."""
+    gw = _Gateway(_two_victim_layout())
+    guard, broker, paths = _brokered_guard(gw, [])
+    guard._wait_s, guard._poll_s = 0.2, 0.05
+    slot = await broker.place(MODEL, SlotRole.SCHEDULED, None, wait_s=1.0)
+    with pytest.raises(KvPoolBusyError):
+        async with guard.placed(
+            MODEL, POOL, SlotRole.SCHEDULED, slot=slot, prompt_tokens=250_000, max_tokens=4_000
+        ):
+            pass
+    assert gw.erased == []
+    assert paths.count("/internal/llm/slots/view") == 1
+    await broker.release(MODEL, slot)
 
 
 async def test_a_slot_the_api_placed_a_call_in_since_is_spared() -> None:

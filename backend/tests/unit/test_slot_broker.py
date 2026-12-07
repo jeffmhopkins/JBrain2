@@ -254,6 +254,8 @@ class _Clock:
 
     async def sleep(self, seconds: float) -> None:
         self.now += seconds
+        # Yield, as a real sleep does: the renewer would otherwise starve the loop.
+        await asyncio.sleep(0)
 
 
 def _broker(
@@ -404,7 +406,7 @@ async def test_an_erase_is_reported_with_a_claim_and_keeps_the_rest_of_the_view(
     kept = broker.view(FLASH)
     assert kept is not None and kept.order == (1, 6) and kept.caps[1] == 65536
     await asyncio.gather(*broker._tasks)
-    assert seen[-1] == (slot_broker.ERASED_PATH, {"model": FLASH, "slot": 3, "claim": "c-1"})
+    assert (slot_broker.ERASED_PATH, {"model": FLASH, "slot": 3, "claim": "c-1"}) in seen
 
 
 async def test_a_refreshed_view_replaces_the_last_and_a_failed_refresh_keeps_it() -> None:
@@ -412,15 +414,41 @@ async def test_a_refreshed_view_replaces_the_last_and_a_failed_refresh_keeps_it(
     fresh = {"order": [6], "caps": {}, "roles": {}}
     broker, _clock = _broker([_placed(5), {"view": fresh}, {"view": "garbage"}], seen)
     await broker.place(FLASH, SlotRole.SCHEDULED, None, wait_s=1.0)
-    await broker.refresh_view(FLASH)
+    assert await broker.refresh_view(FLASH)
     assert seen[-1] == (slot_broker.VIEW_PATH, {"model": FLASH})
     view = broker.view(FLASH)
     assert view is not None and view.order == (6,)
-    await broker.refresh_view(FLASH)
+    assert not await broker.refresh_view(FLASH), "an unreadable answer is no fresh view"
     assert broker.view(FLASH) == view, "an unreadable answer keeps the last view"
-    down, _clock = _broker(httpx.ConnectError("api down"), [])
-    await down.refresh_view(FLASH)
+    down, clock = _broker(httpx.ConnectError("api down"), [])
+    assert not await down.refresh_view(FLASH)
     assert down.view(FLASH) is None
+
+
+async def test_a_failed_view_backs_off_instead_of_asking_per_candidate() -> None:
+    seen: list[tuple[str, dict[str, Any]]] = []
+    broker, clock = _broker([{"view": {"order": [6], "caps": {}, "roles": {}}}], seen)
+    broker._view_failed_at = clock.now
+    assert not await broker.refresh_view(FLASH)
+    assert seen == [], "inside the backoff the api is not asked"
+    clock.now += slot_broker.VIEW_BACKOFF_S
+    assert await broker.refresh_view(FLASH)
+
+
+async def test_aclose_stops_the_renewer() -> None:
+    answers = [_placed(5, "c-1")] + [{"renewed": 1}] * 1000
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=answers.pop(0) if answers else {"renewed": 1})
+
+    async def slow(_s: float) -> None:
+        await asyncio.sleep(0.001)
+
+    broker = SlotBroker("http://api:8000", "sek", transport=httpx.MockTransport(handle), sleep=slow)
+    assert await broker.place(FLASH, SlotRole.RESEARCH, "run-1", wait_s=1.0) == 5
+    renewer = broker._renewer
+    await broker.aclose()
+    assert renewer is not None and renewer.done()
 
 
 def test_an_erase_with_no_running_loop_is_dropped_quietly() -> None:
