@@ -324,9 +324,10 @@ They are 60% / 80% / 50% of the window, held to 384k / 512k / 192k: a 262,144 Fl
 slot suggests at ~157k, forces at ~209.7k and keeps ~131k (one re-read per ~80k tokens of
 growth instead of per ~16k); Qwen4's 1M chat slot suggests at 384k, forces at 512k and keeps
 the newest 192k. Measured on the box (2026-12-06, `scripts/haystack-bench.py`): Qwen4 recalled
-every needle at 64k-512k, so prefill speed sets the keep level, not recall. Prefill falls with
-depth (~510 tok/s near the start, ~400 by 128k, ~216 at 390-520k), so a 256k keep re-reads in
-~9-11 min, past the local call's 600 s read timeout; 192k takes ~6-7. *Compact now* rides the owner's next message (`ChatRequest.compact`) and
+every needle at 64k to ~1.02M, so prefill speed sets the keep level, not recall. Prefill of
+each 64k step falls with depth: ~610 tok/s from the start, ~430 by 130k, ~300 by 260k, ~245 by
+320k, ~210 by 450k, ~170 by 700k, ~135 by 950k. A 256k keep re-reads in ~9-11 min, past the
+local call's 600 s read timeout; 192k takes ~6-7. *Compact now* rides the owner's next message (`ChatRequest.compact`) and
 trims to keep from any size above it (Jerv chats only). The PWA's meter turns amber at suggest and red at force
 (`frontend/src/agent/compaction.ts` mirrors the rule; both sides pin the same values).
 `scripts/haystack-bench.py` measures recall and prefill at growing sizes on the box, the
