@@ -62,6 +62,8 @@ class FlashModelOut(BaseModel):
     # The pool it is served with (tokens) and the sizes it may be set to.
     pool_cells: int
     pool_choices: list[int]
+    # `-np` it is served with: each model has its own measured count (Qwen4 14, Flash-Next 11).
+    n_slots: int
     # Device memory a load books at that pool, GiB — the catalog's figure (measured for
     # Flash-Next, derived for Qwen4 until it has served on the box).
     load_gb: float
@@ -445,8 +447,11 @@ def _served_id(selection: str, local_models: list[str]) -> str | None:
 
 async def _flash_models(request: Request, ctx: Any, local_models: list[str]) -> list[FlashModelOut]:
     windows: dict[str, int] = {}
+    slots: dict[str, int] = {}
     with contextlib.suppress(Exception):
         windows = await request.app.state.settings_store.llm_local_context_windows(ctx)
+    with contextlib.suppress(Exception):
+        slots = await request.app.state.settings_store.llm_local_parallel_slots(ctx)
     out: list[FlashModelOut] = []
     for m in local_catalog.flash_models():
         pool = local_catalog.effective_pool(m, windows)
@@ -459,7 +464,10 @@ async def _flash_models(request: Request, ctx: Any, local_models: list[str]) -> 
                 installed=m.id in local_models,
                 pool_cells=cells,
                 pool_choices=list(pool.cell_choices) if pool is not None else [],
-                load_gb=round(local_catalog.load_footprint_gb(m, cells), 1),
+                n_slots=m.served_slots(slots),
+                load_gb=round(
+                    local_catalog.load_footprint_gb(m, cells, slots=m.served_slots(slots)), 1
+                ),
                 supports_vision=m.supports_vision,
             )
         )

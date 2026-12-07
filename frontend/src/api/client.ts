@@ -1907,6 +1907,8 @@ export interface FlashModel {
   /** The pool it is served with (tokens) and the sizes it may be set to. */
   pool_cells: number;
   pool_choices: number[];
+  /** Its served slot count (`-np`); each model has its own. */
+  n_slots: number;
   /** Device memory a load books at that pool, GiB (estimated until it has served). */
   load_gb: number;
   supports_vision: boolean;
