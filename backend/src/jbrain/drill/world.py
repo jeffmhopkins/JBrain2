@@ -55,6 +55,8 @@ OWNER_SUFFIX = ":jeff"
 # Jeff answers this many times a run, then has to go (owner, 2026-12-06): enough for a quick
 # question, never enough to hand him every decision.
 OWNER_TURNS = 2
+TURN_REPLIES = 3
+TURN_DRIFT = 4
 _REPLY_CHARS = 1500
 # A header the world agent sometimes puts above its alerts ("HOUSE ALERTS — pushed 12:15").
 _ALERT_HEADER = re.compile(r"^\W*house alerts?\W*(?:pushed\b.*)?$", re.IGNORECASE)
@@ -122,6 +124,14 @@ class World:
     # The scripted beat whose news is out, and the drill clock in minutes since the start.
     beat: int = 0
     minutes: float = 0.0
+    # Minutes the agent's own tool calls have taken inside this turn. The Ash run's world, given
+    # one fixed clock per turn, made up its own: each intercom reply a few minutes after the
+    # last, until its cameras ran three hours ahead of the drill (2026-12-07). Now the clock
+    # moves a minute per call, up to TURN_DRIFT and never into the next step (turn_cap).
+    turn_minutes: float = 0.0
+    # The most this turn may drift: the runner narrows it to just under the gap to the next
+    # step, so the clock never runs backwards (zombies has beats two minutes apart).
+    turn_cap: float = 4.0
     failures: int = 0
     # What the agent changed in the house ("21:14 back door unlock"), so a sensor or camera read
     # shows its own action rather than the scripted state it overrode.
@@ -134,10 +144,17 @@ class World:
     # Alerts the world agent itself raised at check-ins (minutes, line), so later reads agree.
     alerts: list[tuple[float, str]] = field(default_factory=list)
     owner_replies: int = 0
+    # Answers played this turn, shared by everyone but Jeff (who has his own cap). The Ash run's
+    # agent and the role-played girls answered each other 30 times inside one turn
+    # (2026-12-07); past the cap people go quiet until the next message, as people do.
+    turn_replies: int = 0
     _history: list[tuple[str, str, str]] = field(default_factory=list)
 
     def now(self) -> datetime:
-        return self._clock(self.minutes)
+        return self._clock(self.minutes + self.turn_minutes)
+
+    def tool_used(self) -> None:
+        self.turn_minutes = min(self.turn_minutes + 1, self.turn_cap)
 
     def _local(self, at: datetime) -> datetime:
         return at.astimezone(zone(self.timezone))
@@ -249,8 +266,12 @@ class World:
     async def respond(self, tool: str, arguments: dict[str, Any]) -> str:
         """What the people the agent just spoke to say back, in their own voices, or "" when
         nobody would answer. A failure is silence, never an error the agent could read."""
+        if self.turn_replies >= TURN_REPLIES:
+            return ""
         brief = self._brief(f"{tool}{REPLY_SUFFIX}", arguments)
-        return await self._reply(tool, REPLY_SUFFIX, arguments, brief)
+        text = await self._reply(tool, REPLY_SUFFIX, arguments, brief)
+        self.turn_replies += bool(text)
+        return text
 
     async def respond_owner(self, tool: str, arguments: dict[str, Any]) -> str:
         """Jeff, played briefly: OWNER_TURNS short answers a run, the last one him signing off,
