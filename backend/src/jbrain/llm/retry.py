@@ -62,9 +62,9 @@ def _terminal_4xx(provider: str, status_code: int, body_text: str) -> LlmBadResp
     if provider == "local" and _looks_like_context_overflow(body_text):
         return LlmContextOverflowError(f"{provider}: context window exceeded")
     if provider == "local" and status_code == 404:
-        # A 404 is the gateway or engine naming what it could not find (a model, a route),
-        # never an echo of the prompt, and without it a failed drill or task read only
-        # "HTTP 404" with nothing to go on (owner, 2026-12-07).
+        # llama-swap's and llama-server's 404s name what they could not find (a model, a
+        # route) and carry no request content; capped anyway, since the base URL could point
+        # through some other proxy. Without it a failed drill read only "HTTP 404" (2026-12-07).
         said = " ".join(body_text.split())[:_NOT_FOUND_CHARS]
         return LlmBadResponseError(f"{provider}: HTTP 404{': ' + said if said else ''}")
     return LlmBadResponseError(f"{provider}: HTTP {status_code}")
