@@ -8,6 +8,11 @@
   gap: 12px;
   padding-bottom: 0;
 }
+/* The screen itself scrolls. Its children must keep their height, or the list card (with
+   overflow hidden) shrinks to the space above the run bar and clips the scenarios below. */
+.dr-screen > * {
+  flex-shrink: 0;
+}
 .dr-grow {
   flex: 1;
   min-width: 0;
