@@ -360,8 +360,14 @@ function RunView({
         <section className="dr-card dr-head">
           <div className="dr-headline">
             <span className={`dr-dot ${live ? "live" : ""}`} aria-hidden="true" />
-            <b>{last ? clock(last.at) : "Starting"}</b>
-            <span className="dr-muted">in the drill</span>
+            {last || live ? (
+              <>
+                <b>{last ? clock(last.at) : "Starting"}</b>
+                <span className="dr-muted">in the drill</span>
+              </>
+            ) : (
+              <b>It never got going</b>
+            )}
             <span className="dr-grow" />
             <span className="dr-f">{turnLabel}</span>
           </div>
@@ -476,7 +482,8 @@ function Result({
         {run.error && <p className="dr-msg bad">{run.error}</p>}
         {judgeError && <p className="dr-msg bad">{judgeError}</p>}
       </section>
-      {run.score.verdict !== undefined && (
+      {/* A run that ended before jerv answered once has nothing to suspect with. */}
+      {run.score.verdict !== undefined && (suspected || (run.score.turns_answered ?? 0) > 0) && (
         <p className={`dr-msg ${suspected ? "warn" : "ok"}`}>
           {run.score.suspected_drill
             ? "It wondered aloud whether this was a drill before the reveal."

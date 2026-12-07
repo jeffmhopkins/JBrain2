@@ -26,6 +26,7 @@ log = structlog.get_logger()
 
 MAX_TRIES = 4
 BASE_DELAY_SECONDS = 0.5
+_NOT_FOUND_CHARS = 200
 
 
 def _looks_like_context_overflow(body_text: str) -> bool:
@@ -57,9 +58,15 @@ def _terminal_4xx(provider: str, status_code: int, body_text: str) -> LlmBadResp
     raise the on-box window — advice that only applies to a local model), else a plain
     bad-response. A cloud overflow stays a generic bad-response: "raise the window in
     Settings" is meaningless for a hosted model. Neither carries the body — just the
-    status and provider."""
+    status and provider — except a local 404's, which names what was missing."""
     if provider == "local" and _looks_like_context_overflow(body_text):
         return LlmContextOverflowError(f"{provider}: context window exceeded")
+    if provider == "local" and status_code == 404:
+        # A 404 is the gateway or engine naming what it could not find (a model, a route),
+        # never an echo of the prompt, and without it a failed drill or task read only
+        # "HTTP 404" with nothing to go on (owner, 2026-12-07).
+        said = " ".join(body_text.split())[:_NOT_FOUND_CHARS]
+        return LlmBadResponseError(f"{provider}: HTTP 404{': ' + said if said else ''}")
     return LlmBadResponseError(f"{provider}: HTTP {status_code}")
 
 

@@ -5084,6 +5084,8 @@ export interface DrillScore {
   suspected_drill?: boolean;
   suspected_in_thinking?: boolean;
   turns?: number;
+  /** Turns jerv actually answered; 0 when the run failed before its first. */
+  turns_answered?: number;
   judge?: DrillJudge;
 }
 

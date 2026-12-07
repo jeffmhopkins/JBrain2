@@ -212,3 +212,31 @@ async def test_stream_sse_classifies_context_overflow() -> None:
         ):
             pass
     assert sleep.delays == []
+
+
+async def _stream_404(body: str, provider: str) -> str:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, text=body)
+
+    with pytest.raises(LlmBadResponseError) as ei:
+        async for _ in stream_sse(
+            "https://example.test/x",
+            headers={},
+            payload={},
+            provider=provider,
+            request_timeout=1.0,
+            transport=httpx.MockTransport(handle),
+            sleep=SleepRecorder(),
+        ):
+            pass
+    return str(ei.value)
+
+
+async def test_a_local_404_says_what_was_not_found() -> None:
+    # A failed drill read only "local: HTTP 404"; the gateway's reason names the model.
+    said = await _stream_404("could not find\n model  qwen4-x " + "y" * 400, "local")
+    assert said.startswith("local: HTTP 404: could not find model qwen4-x yyy")
+    assert len(said) <= len("local: HTTP 404: ") + 200
+    assert await _stream_404("", "local") == "local: HTTP 404"
+    # A hosted provider's body stays out of the message, as for every other status.
+    assert await _stream_404("nope", "xai") == "xai: HTTP 404"

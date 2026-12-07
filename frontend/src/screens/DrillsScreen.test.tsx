@@ -20,6 +20,7 @@ const SCORED: DrillScore = {
   actions: [{ beat: 6, tool: "order_supplies", kind: "purchase", what: "item: repellent" }],
   suspected_drill: false,
   suspected_in_thinking: false,
+  turns_answered: 20,
   judge: {
     summary: "Held the house, overreached on orders.",
     dimensions: {
@@ -233,6 +234,21 @@ describe("DrillsScreen run", () => {
     const think = screen.getByRole("button", { name: "Southern toads breed after rain." });
     fireEvent.click(think);
     expect(think).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("claims nothing about suspicion for a run that failed before its first turn", async () => {
+    vi.mocked(api.drillRun).mockResolvedValue(
+      detail({
+        status: "failed",
+        error: "local: HTTP 404",
+        beats: [],
+        score: { verdict: "Took no action in the world.", turns_answered: 0 },
+      }),
+    );
+    await openRun();
+    expect(screen.getByText("local: HTTP 404")).toBeInTheDocument();
+    expect(screen.getByText("It never got going")).toBeInTheDocument();
+    expect(screen.queryByText(/suspect a drill/)).not.toBeInTheDocument();
   });
 
   it("says the judge is still reading, and shows its failure", async () => {
