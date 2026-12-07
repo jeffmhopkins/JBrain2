@@ -1,0 +1,337 @@
+{
+  "opencode_version": "1.19.6",
+  "recorded_with": {
+    "config_sha256": "2615d8d0af828f7090a9b30126f30cca269a9a10831c1109a93eb8b2eea7e5a0",
+    "env": {
+      "OPENCODE_DISABLE_AUTOUPDATE": "1",
+      "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
+      "OPENCODE_DISABLE_LSP_DOWNLOAD": "1",
+      "OPENCODE_DISABLE_MODELS_FETCH": "1",
+      "OPENCODE_PURE": "1"
+    },
+    "function_keys": [
+      "description",
+      "name",
+      "parameters"
+    ],
+    "mcp_tools_sha256": "1954f018a6089386b6df40e8180860edef560e914e7b192f0da1234d44457eb5",
+    "model": "qwen3.8-flash-next"
+  },
+  "tools": {
+    "bash": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "command": {
+          "description": "The command to execute",
+          "type": "string"
+        },
+        "timeout": {
+          "description": "Optional timeout in milliseconds",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer"
+        },
+        "workdir": {
+          "description": "The working directory to run the command in. Defaults to the current directory. Use this instead of 'cd' commands.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "type": "object"
+    },
+    "edit": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "filePath": {
+          "description": "The absolute path to the file to modify",
+          "type": "string"
+        },
+        "newString": {
+          "description": "The text to replace it with (must be different from oldString)",
+          "type": "string"
+        },
+        "oldString": {
+          "description": "The text to replace",
+          "type": "string"
+        },
+        "replaceAll": {
+          "description": "Replace all occurrences of oldString (default false)",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "filePath",
+        "oldString",
+        "newString"
+      ],
+      "type": "object"
+    },
+    "glob": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "path": {
+          "description": "The directory to search in. If not specified, the current working directory will be used. IMPORTANT: Omit this field to use the default directory. DO NOT enter \"undefined\" or \"null\" - simply omit it for the default behavior. Must be a valid directory path if provided.",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "The glob pattern to match files against",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pattern"
+      ],
+      "type": "object"
+    },
+    "grep": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "include": {
+          "description": "File pattern to include in the search (e.g. \"*.js\", \"*.{ts,tsx}\")",
+          "type": "string"
+        },
+        "path": {
+          "description": "The directory to search in. Defaults to the current working directory.",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "The regex pattern to search for in file contents",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pattern"
+      ],
+      "type": "object"
+    },
+    "jbrain_web_fetch": {
+      "additionalProperties": false,
+      "properties": {
+        "find": {
+          "description": "Optional keyword to jump to: the window starts at its first occurrence and the reply lists the offsets of the others. Matched case-insensitively as a literal substring unless `regex` is true.",
+          "type": "string"
+        },
+        "offset": {
+          "description": "Optional character offset to start reading from (default 0).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outline": {
+          "description": "Optional: return only the page's section outline (its headings with the offset of each).",
+          "type": "boolean"
+        },
+        "regex": {
+          "description": "Optional: treat `find` as a case-insensitive regular expression.",
+          "type": "boolean"
+        },
+        "url": {
+          "description": "The http(s) URL of the page to read.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "jbrain_web_search": {
+      "additionalProperties": false,
+      "properties": {
+        "exact": {
+          "description": "Optional: return only pages that contain the double-quoted phrase(s) in `query` verbatim.",
+          "type": "boolean"
+        },
+        "exclude_sites": {
+          "description": "Optional: drop pages from these sites (bare domains). Up to 10.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "limit": {
+          "description": "Maximum number of results (default 6, max 10).",
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "query": {
+          "description": "What to search for, written like a search-box query: the key terms, one topic per search. Put an exact name in double quotes and set `exact` when look-alikes would drown it.",
+          "type": "string"
+        },
+        "since": {
+          "description": "Optional recency window on when a page was published. Omit for no time limit.",
+          "enum": [
+            "day",
+            "week",
+            "month",
+            "year"
+          ],
+          "type": "string"
+        },
+        "sites": {
+          "description": "Optional: only return pages from these sites (bare domains, e.g. [\"docs.python.org\"]). Up to 10.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "filePath": {
+          "description": "The absolute path to the file or directory to read",
+          "type": "string"
+        },
+        "limit": {
+          "description": "The maximum number of lines to read (defaults to 2000)",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offset": {
+          "description": "The line number to start reading from (1-indexed)",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "filePath"
+      ],
+      "type": "object"
+    },
+    "skill": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "name": {
+          "description": "The name of the skill from available_skills",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "task": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "command": {
+          "description": "The command that triggered this task",
+          "type": "string"
+        },
+        "description": {
+          "description": "A short (3-5 words) description of the task",
+          "type": "string"
+        },
+        "prompt": {
+          "description": "The task for the agent to perform",
+          "type": "string"
+        },
+        "subagent_type": {
+          "description": "The type of specialized agent to use for this task",
+          "type": "string"
+        },
+        "task_id": {
+          "description": "This should only be set if you mean to resume a previous task (you can pass a prior task_id and the task will continue the same subagent session as before instead of creating a fresh one)",
+          "type": "string"
+        }
+      },
+      "required": [
+        "description",
+        "prompt",
+        "subagent_type"
+      ],
+      "type": "object"
+    },
+    "todowrite": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "todos": {
+          "description": "The updated todo list",
+          "items": {
+            "properties": {
+              "content": {
+                "description": "Brief description of the task",
+                "type": "string"
+              },
+              "priority": {
+                "description": "Priority level of the task: high, medium, low",
+                "type": "string"
+              },
+              "status": {
+                "description": "Current status of the task: pending, in_progress, completed, cancelled",
+                "type": "string"
+              }
+            },
+            "required": [
+              "content",
+              "status",
+              "priority"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "todos"
+      ],
+      "type": "object"
+    },
+    "webfetch": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "format": {
+          "default": "markdown",
+          "description": "The format to return the content in (text, markdown, or html). Defaults to markdown.",
+          "enum": [
+            "text",
+            "markdown",
+            "html"
+          ],
+          "type": "string"
+        },
+        "timeout": {
+          "description": "Optional timeout in seconds (max 120)",
+          "type": "number"
+        },
+        "url": {
+          "description": "The URL to fetch content from",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "write": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "content": {
+          "description": "The content to write to the file",
+          "type": "string"
+        },
+        "filePath": {
+          "description": "The absolute path to the file to write (must be absolute, not relative)",
+          "type": "string"
+        }
+      },
+      "required": [
+        "content",
+        "filePath"
+      ],
+      "type": "object"
+    }
+  }
+}

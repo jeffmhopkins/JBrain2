@@ -13,7 +13,7 @@ import re
 import threading
 import time
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from fastapi import (
     APIRouter,
@@ -31,6 +31,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from supervisor import host_metrics, usb_devices, watchdog
 from supervisor.coder import CoderProbes, ProbeBusyError, ProbeUnavailableError
+from supervisor.coder_smoke import (
+    CoderSmokes,
+    EgressAclError,
+    SmokeBusyError,
+    SmokeFailedError,
+    SmokeUnavailableError,
+)
 from supervisor.disk_cleanup import (
     CleanupAction,
     CleanupBusyError,
@@ -243,6 +250,88 @@ class CoderRuntimeResponse(BaseModel):
     runsc: bool
     systemd_cgroup: bool
     reason: str | None
+    # The host half (C1): the jbc INPUT rule in both families, and the slice running.
+    input_rule: bool = False
+    slice: bool = False
+
+
+class CoderSmokeRequest(BaseModel):
+    """Everything a caller may say about a smoke. The sid, the token and the model are
+    re-checked at the docker boundary too; nothing else in it reaches docker."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sid: str = Field(pattern=r"^[a-z0-9]{11}$")
+    model_token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+    variant: Literal["normal", "hostile"] = "normal"
+
+
+# A sandbox id in a path: the same shape the body's `sid` must have.
+CoderSid = Annotated[str, Path(pattern=r"^[a-z0-9]{11}$")]
+
+
+class CoderSmokeStartResponse(BaseModel):
+    sid: str
+
+
+class CoderSmokeHost(BaseModel):
+    runtime: str
+    cgroup: str | None
+    slice: dict[str, str] | None
+    pids_limit: int
+    # From the sandbox's report and exit code (coder_smoke.pids_limit_verdict); null
+    # when the report does not say.
+    pids_limit_held: bool | None = None
+
+
+class CoderSmokeStatusResponse(BaseModel):
+    state: str  # "starting" | "running" | "done" | "failed"
+    # The sandbox's own JSON lines: untrusted data, passed through, never acted on.
+    report: list[dict[str, Any]]
+    report_truncated: bool
+    exit_code: int | None
+    host: CoderSmokeHost | None
+    egress_log: list[str]
+    error: str | None
+
+
+class CoderSmokeDeleteResponse(BaseModel):
+    sid: str
+    removed: bool
+
+
+class CoderListContainer(BaseModel):
+    sid: str
+    kind: str
+    role: str
+    state: str
+    started_at: str | None
+
+
+class CoderListNetwork(BaseModel):
+    sid: str
+    name: str
+    subnet: str | None
+
+
+class CoderListResponse(BaseModel):
+    containers: list[CoderListContainer]
+    networks: list[CoderListNetwork]
+
+
+class CoderEgressAclRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    public_ips: list[Annotated[str, Field(max_length=64)]] = Field(
+        default_factory=list, max_length=8
+    )
+    open: bool
+
+
+class CoderEgressAclResponse(BaseModel):
+    public_ips: list[str]
+    open: bool
 
 
 class CoderProbeStartResponse(BaseModel):
@@ -315,13 +404,15 @@ def create_app(
     disk: DiskUsage | None = None,
     cleanup: DiskCleanup | None = None,
     coder: CoderProbes | None = None,
+    smokes: CoderSmokes | None = None,
 ) -> FastAPI:
     """Build the supervisor app around an injected gateway.
 
     `watch_api` off is for tests: the watchdog is a background task that probes over the
     network, which a route test has no business starting. `disk` is the cached disk
     breakdown; without one `/disk` answers 503, and without `cleanup` so does
-    `/disk/cleanup`, and without `coder` the `/coder/*` routes."""
+    `/disk/cleanup`, and without `coder` the `/coder/*` routes (without `smokes`,
+    the C1 smoke, list and egress ACL routes)."""
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -335,6 +426,9 @@ def create_app(
             # A probe's thread dies with this process; its container would run on
             # with nobody to read or remove it.
             await asyncio.to_thread(coder.cleanup_leftovers)
+        if smokes is not None:
+            # Same for a smoke: its thread is gone, so its pieces are orphans.
+            await asyncio.to_thread(smokes.cleanup_leftovers)
         try:
             yield
         finally:
@@ -894,8 +988,13 @@ def create_app(
         # Asked live of the daemon every time: the update installs runsc, and the
         # answer must follow it without a supervisor restart.
         check = _coder().runtime()
+        host = smokes.host_check() if smokes is not None else None
         return CoderRuntimeResponse(
-            runsc=check.runsc, systemd_cgroup=check.systemd_cgroup, reason=check.reason
+            runsc=check.runsc,
+            systemd_cgroup=check.systemd_cgroup,
+            reason=check.reason,
+            input_rule=host.input_rule if host else False,
+            slice=host.slice_active if host else False,
         )
 
     @authed.post("/coder/probe", status_code=202)
@@ -919,6 +1018,70 @@ def create_app(
         if status is None:
             raise HTTPException(status_code=404, detail="unknown probe")
         return CoderProbeStatusResponse.model_validate(status)
+
+    def _smokes() -> CoderSmokes:
+        if smokes is None:
+            raise HTTPException(status_code=503, detail="coder smoke not configured")
+        return smokes
+
+    @authed.post("/coder/smoke", status_code=202)
+    def start_coder_smoke(body: CoderSmokeRequest) -> CoderSmokeStartResponse:
+        try:
+            _smokes().start(body.sid, body.model_token, body.model, body.variant)
+        except SmokeBusyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except SmokeUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+        except SmokeFailedError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return CoderSmokeStartResponse(sid=body.sid)
+
+    @authed.get("/coder/smoke/{sid}")
+    def coder_smoke_status(
+        sid: CoderSid,
+    ) -> CoderSmokeStatusResponse:
+        status = _smokes().status(sid)
+        if status is None:
+            raise HTTPException(status_code=404, detail="unknown smoke")
+        return CoderSmokeStatusResponse.model_validate(status)
+
+    @authed.delete("/coder/smoke/{sid}")
+    def delete_coder_smoke(
+        sid: CoderSid,
+    ) -> CoderSmokeDeleteResponse:
+        try:
+            removed = _smokes().delete(sid)
+        except SmokeBusyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except SmokeFailedError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from None
+        return CoderSmokeDeleteResponse(sid=sid, removed=removed)
+
+    @authed.get("/coder/list")
+    def coder_list() -> CoderListResponse:
+        # A failed list must read as a failure, never as "nothing running": the api's
+        # sweep deletes ledger rows on a successful empty list.
+        try:
+            listing = _smokes().listing()
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503, detail=f"coder list failed ({type(exc).__name__})"
+            ) from None
+        return CoderListResponse.model_validate(listing)
+
+    @authed.post("/coder/egress_acl")
+    def coder_egress_acl(body: CoderEgressAclRequest) -> CoderEgressAclResponse:
+        try:
+            ips = _smokes().egress_acl(body.public_ips, body.open)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        except EgressAclError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+        return CoderEgressAclResponse(public_ips=ips, open=body.open)
 
     @authed.get("/logs/{service}", response_class=PlainTextResponse)
     def logs(

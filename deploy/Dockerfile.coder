@@ -2,9 +2,11 @@
 # coding session needs, run per session under gVisor. Built ON THE BOX by
 # deploy/coder-runtime.sh as `jbrain2-coder:local`, and in CI by the supervisor job.
 #
-# C0 ships it only to measure: `coder-probe` builds a baked Vite fixture with no network so
-# the same build can be timed under runsc and under runc. Nothing secret is ever baked in
-# here or mounted in later (invariant 1); everything below is public and pinned.
+# C0's `coder-probe` builds a baked Vite fixture with no network so the same build can be
+# timed under runsc and under runc; C1's `coder-smoke` drives OpenCode over ACP against
+# the same fixture and probes the sandbox's network fence from inside. Nothing secret is
+# ever baked in here or mounted in later (invariant 1); everything below is public and
+# pinned.
 #
 # Build context: the repo root (`docker build -f deploy/Dockerfile.coder .`), like the
 # other on-box sidecars.
@@ -55,8 +57,10 @@ RUN groupmod -n coder node \
  && usermod -l coder -d /home/coder -m node
 
 COPY deploy/coder/coder_probe.py /usr/local/bin/coder-probe
+COPY deploy/coder/coder_smoke.py /usr/local/bin/coder-smoke
+COPY deploy/coder/opencode.json /opt/coder/opencode.json
 COPY deploy/coder/fixture /opt/coder/fixture
-RUN chmod 0755 /usr/local/bin/coder-probe \
+RUN chmod 0755 /usr/local/bin/coder-probe /usr/local/bin/coder-smoke \
  && node /opt/coder/fixture/gen.mjs \
  && install -d -o coder -g coder /opt/coder/npm-cache
 
@@ -74,6 +78,26 @@ RUN cp -r /opt/coder/fixture /tmp/fixture \
 # build from the baked cache. CODER_PROBE_PIDS=0 skips the pids check, which needs the
 # limit the supervisor sets at run time.
 RUN CODER_PROBE_PIDS=0 coder-probe | tail -n 1 | grep -q '"ok": true'
+
+# OpenCode's config lives in the image, not on the session disk, and names the model
+# through `{env:CODER_MODEL}`. These switches, like the config, only stop start-up
+# downloads and phone-home; a repo's own opencode.json can still override the config, and
+# the gateway and coder-egress are what hold the line. scripts/coder-record-tools.sh reads
+# these ENV lines, so the recorded tool set is the one the sandbox sends. OpenCode still
+# npm-installs `@opencode-ai/plugin` into each config directory at start (no switch
+# turns that off in 1.19.6); it goes out through coder-egress to registry.npmjs.org.
+ENV OPENCODE_CONFIG=/opt/coder/opencode.json
+ENV OPENCODE_DISABLE_AUTOUPDATE=1
+ENV OPENCODE_DISABLE_MODELS_FETCH=1
+ENV OPENCODE_DISABLE_LSP_DOWNLOAD=1
+ENV OPENCODE_DISABLE_DEFAULT_PLUGINS=1
+ENV OPENCODE_PURE=1
+
+# The config must resolve, with the model taken from the environment, before the image
+# can be tagged: a typo here would otherwise surface only as a failed smoke on the box.
+RUN CODER_MODEL=build-check opencode debug config \
+      | grep -q '"model": "jbrain/build-check"' \
+ && rm -rf /home/coder/.config /home/coder/.local /home/coder/.cache
 
 WORKDIR /home/coder
 ENTRYPOINT []

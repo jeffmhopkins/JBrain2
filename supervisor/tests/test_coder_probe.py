@@ -574,6 +574,9 @@ def test_runtime_route(
         "runsc": True,
         "systemd_cgroup": True,
         "reason": None,
+        # No smoke holder wired here, so the host half reads as not ready.
+        "input_rule": False,
+        "slice": False,
     }
     fake.info = {**GOOD_INFO, "CgroupDriver": "cgroupfs"}
     body = client.get("/coder/runtime", headers=AUTH).json()

@@ -54,6 +54,16 @@
 		respond 404
 	}
 
+	# The Coder model and MCP routes, for the per-session gateways alone: they reach the api
+	# over `coder_core`, and the api refuses any other peer. Never routed publicly, so a
+	# leaked session token is worthless from outside the box (CODER_SESSIONS_PLAN.md C1).
+	handle /api/coder/llm* {
+		respond 404
+	}
+	handle /api/coder/mcp* {
+		respond 404
+	}
+
 	handle /api/* {
 		# The credential-exchange POSTs answer anyone, so cap their bodies here: an
 		# unauthenticated caller could otherwise stream an unbounded JSON body into the api.

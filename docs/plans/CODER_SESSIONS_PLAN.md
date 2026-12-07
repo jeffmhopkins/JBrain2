@@ -319,7 +319,8 @@ container.
 
 - **Sandbox container:** `runtime: runsc` · non-root user `coder` · `cap_drop: ALL` ·
   `no-new-privileges` · `pids_limit` 1024 · `cpus` 6 · `mem_limit` 6g, no swap ·
-  `oom_score_adj` 1000 · `--cgroup-parent jbrain-coder.slice` · read-only image root, tmpfs
+  `oom_score_adj` 1000 · `--cgroup-parent jbrain-coder.slice` · read-only image root (from C2;
+  C1's smoke sandbox does not set it yet), tmpfs
   `/tmp` · the session disk at `/home/coder` (checkout under `~/work`, OpenCode's state under
   `~/.local/share/opencode`) · environment `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`,
   `https_proxy` all `http://gw:3128`, `NO_PROXY`/`no_proxy=gw`, `NODE_USE_ENV_PROXY=1` (curl
@@ -410,8 +411,9 @@ container.
   every `coder.create`, and checked by the bookkeeping sweep: if it is missing the sweep
   re-asserts it, and if that fails it stops every sandbox. C1's smoke proves it.
 - **Egress:** `coder-egress` is dedicated (its own 256m limit, `maxconn` per client, an
-  access log rotated at 50 MiB), with **bandwidth caps** both ways (`delay_pools` for
-  downloads and `client_delay_pools` for uploads, per client and in total; defaults leave
+  access log rotated at 50 MiB), with **bandwidth caps** both ways (Squid's `delay_pools`
+  for downloads, per client and in total; uploads in each gateway's `:3128` forwarder, 1 MiB/s
+  per session, since `client_delay_pools` did not hold uploads on the box; defaults leave
   most of the home line free, owner-tunable in Settings and pushed through
   `coder.egress_acl`), so hostile code cannot saturate the uplink that `cloudflared`, and so
   the owner's Stop button, depends on; C1's smoke checks a bulk upload and a bulk download
@@ -431,9 +433,9 @@ container.
   site is a wildcard that answers any name under it), so sandbox traffic cannot reach the owner's own
   sites from the owner's home address and spend his rate-limit buckets; because a name
   check alone is bypassed by `CONNECT <edge IP>:443` with the owner's name in SNI, it
-  refuses **IP-literal destinations** outright, refuses any plain-HTTP request whose `Host`
-  header names an owner hostname or differs from the URL's host (Squid forwards the client's
-  `Host` unchanged, and Cloudflare routes by it), and peeks at the TLS SNI (`ssl_bump peek` at
+  refuses **IP-literal destinations** outright (for plain HTTP, Squid rewrites the `Host`
+  header to the URL's host, so a mismatched or owner `Host` never reaches Cloudflare; the
+  smoke checks the echoed `Host`), and peeks at the TLS SNI (`ssl_bump peek` at
   step 1, never decrypting) to refuse the owner's hostnames there too, and terminates any
   ClientHello whose outer name is an Encrypted Client Hello public name
   (`cloudflare-ech.com`, plus any C1 finds), since ECH hides the real name from the peek.
@@ -604,7 +606,9 @@ builds?) before anything else is built. No model, no egress, no gateway.
   boundary, §6), and the switches that stop start-up downloads
   (`OPENCODE_DISABLE_MODELS_FETCH`, `OPENCODE_DISABLE_LSP_DOWNLOAD` if the pinned version has
   them; C1 records which exist). These are **not** security controls: a repo's own
-  `opencode.json` can override them, and the gateway is what holds the line.
+  `opencode.json` can override them, and the gateway is what holds the line. OpenCode
+  1.19.6 still npm-installs `@opencode-ai/plugin` (~20 MB from `registry.npmjs.org`) at each
+  start; no switch turns it off.
 - The `coder-egress` service and the `coder_core` and `coder_out` networks. Compose's
   `up -d` starts it before anything has written its ACL files (on the first update, and
   on every later one, since `coder-runtime.sh` runs after `up -d`), so its entrypoint
@@ -654,7 +658,8 @@ builds?) before anything else is built. No model, no egress, no gateway.
   the smoke takes many minutes and the tunnel drops a response after about 100 s) and
   reports:
   - the sandbox runs under gVisor, sits in `jbrain-coder.slice`, and `pids_limit` holds for
-    processes inside it;
+    processes inside it (under runsc, hitting it kills the sandbox rather than failing
+    `fork`, so the smoke runs that probe last);
   - `gw` resolves and external names do not;
   - from inside the sandbox nothing answers on `db`, `api`, `supervisor`, the model
     servers, `coder_core` addresses, the network's host-side address, the host's LAN
@@ -671,13 +676,20 @@ builds?) before anything else is built. No model, no egress, no gateway.
   - the box's own public address and hostnames, and a port-forwarded LAN service, are
     refused through `coder-egress`;
   - a port-80 request to another Cloudflare-proxied name with the owner's hostname in
-    `Host` is refused, and so is a random subdomain of the preview base host;
+    `Host` is refused or arrives with its `Host` rewritten to the URL's host; a random subdomain of the preview base host is refused;
   - whether Cloudflare serves the owner's site to a domain-fronted request (another
     Cloudflare name in SNI, the owner's host in the `Host` header); if it does, that is
-    written into §6 as a residual, since the SNI peek cannot see the header;
+    written into §6 as a residual, since the SNI peek cannot see the header. The same
+    residual covers a real ECH client under an outer name other than `cloudflare-ech.com`
+    (Cloudflare picks the key by config id, not the outer name), which the smoke cannot send;
+  - the egress gate's own failure modes (C1 review): `coder-egress` always starts denied, a
+    deny that Squid will not reload stops Squid, and the IP-change window is one 60 s
+    public-address tick (a lease that lapses to deny if the api stops renewing it is C2);
   - an IP-literal `CONNECT`, a `CONNECT` to a Cloudflare-proxied name carrying the
-    owner's hostname in SNI, and an ECH ClientHello whose inner name is the owner's (sent by
-    an ECH-capable client in the smoke image), are all refused;
+    owner's hostname in SNI, and an ECH ClientHello under the outer name, are all refused (no
+    ECH-capable client is practical in the image, so the smoke sends a ClientHello carrying
+    a GREASE ECH extension, which Squid's peek treats the same, and reports a real-client
+    check as skipped);
   - the slice's CPU and I/O limits are in force (`systemctl show jbrain-coder.slice`);
   - a completion whose message carries any `image_url` part is refused by the coder route;
   - `coder-egress` refuses Squid cache-manager requests (`cache_object://…`);

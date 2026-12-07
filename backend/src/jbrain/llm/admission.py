@@ -65,6 +65,14 @@ class Reservation:
     phase: Phase
     host_gb: float
     device_gb: float
+    # `model` or `coder` (a sandbox's declared memory). Admission counts every kind the same;
+    # only the model reconcile and the TTL expiry tell them apart.
+    kind: str = "model"
+
+
+# The reservation kinds (`model_reservations.kind`).
+KIND_MODEL = "model"
+KIND_CODER = "coder"
 
 
 class Layer(enum.StrEnum):

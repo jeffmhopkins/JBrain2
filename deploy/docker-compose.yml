@@ -307,8 +307,23 @@ services:
     # egress-free claim true — `test_pysandbox_server.py` asserts it. `browser` is the
     # fenced network the headless browser sits on (BROWSER_AGENT_PLAN.md §2): the api drives
     # it over MCP, and `test_browser_compose.py` asserts nothing else but the egress proxy
-    # joins it.
-    networks: [edge, internal, jcode_fenced, jlaunch, render, radio, sandbox, panel, browser, fetchers, growbot_lane]
+    # joins it. `coder_core` (CODER_SESSIONS_PLAN.md §3) at a FIXED address: the coder
+    # routes' peer check and coder-egress's ACL both key on 10.230.0.3 being the api, and the
+    # gateways take dynamic addresses from a range that never includes it.
+    networks:
+      edge:
+      internal:
+      jcode_fenced:
+      jlaunch:
+      render:
+      radio:
+      sandbox:
+      panel:
+      browser:
+      fetchers:
+      growbot_lane:
+      coder_core:
+        ipv4_address: 10.230.0.3
     # `host.docker.internal` -> the host, for the host-networked Minecraft sidecar.
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -1119,6 +1134,36 @@ services:
     security_opt: [no-new-privileges:true]
     networks: [browser, fetchers, jcode_fenced, browser_out]
 
+  # Coder sessions' only route off the box (docs/plans/CODER_SESSIONS_PLAN.md §3 Egress): a
+  # Squid of its own, built with OpenSSL so it can peek at TLS SNI. On `coder_core` with the
+  # api and the per-session gateways (which the supervisor attaches, not compose), and on
+  # `coder_out` to reach the internet. Beyond `egress`'s refusal lists it refuses the box's
+  # public address, the owner's hostnames (by name and SNI), IP literals and ECH outer
+  # names, and caps connections and download bandwidth per client
+  # (deploy/coder-egress/squid.conf). The ACL lives in the `coder_egress_acl` volume, written
+  # only through `coder-acl` by `docker exec` (the supervisor, coder-runtime.sh); a fresh
+  # volume starts as deny for every gateway, the api's public-address lookup excepted.
+  # Stock stack, no profile: it only ever carries traffic for sandboxes, which fail closed
+  # until the runtime and the ACL are in place. Kept running through an update's quiesce.
+  coder-egress:
+    logging: *logbound
+    image: jbrain2-coder-egress:local
+    build:
+      context: ./src
+      dockerfile: deploy/Dockerfile.coder-egress
+    restart: unless-stopped
+    mem_limit: 256m
+    # Squid starts as root and drops to the `proxy` user; those two are all it needs.
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - coder_egress_acl:/etc/squid/coder-acl
+    networks:
+      coder_core:
+        ipv4_address: 10.230.0.2
+      coder_out:
+
   # Deterministic CPU OCR (docs/plans/RAPIDOCR_PLAN.md): a RapidOCR (PP-OCR / ONNX) sidecar,
   # the swap-free counterpart to the VLM `vision.ocr` path. The api reaches it at
   # http://rapidocr:8000 (JBRAIN_RAPIDOCR_URL default) to cross-validate the model's text
@@ -1480,6 +1525,20 @@ networks:
   # The egress proxy's internet side. Only `egress` joins it, so nothing else gains a route
   # out through it and the proxy itself has no route to `internal`.
   browser_out:
+  # Coder (CODER_SESSIONS_PLAN.md §3): the api, coder-egress and the supervisor-created
+  # per-session gateways. No gateway, so a gateway has no route off the box but through
+  # coder-egress. Fixed addresses: .1 the bridge, .2 coder-egress, .3 the api; Docker hands
+  # out dynamic addresses (the gateways) only from .32/27, so a gateway can never take .2
+  # or .3, which the api's peer check and coder-egress's ACL both rely on.
+  coder_core:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.230.0.0/24
+          ip_range: 10.230.0.32/27
+          gateway: 10.230.0.1
+  # coder-egress's internet side. Only coder-egress joins it.
+  coder_out:
 
 volumes:
   blobs:
@@ -1512,3 +1571,6 @@ volumes:
   # The Minecraft server, its worlds and its snapshots. Kept OUT of the box backups by the
   # owner's decision — Minecraft backups are their own (.mcworld snapshots, M3).
   minecraft:
+  # coder-egress's ACL (the box's public address, the owner's hostname suffixes, open or
+  # deny). Rewritten from live state by the api and every update; nothing to back up.
+  coder_egress_acl:
