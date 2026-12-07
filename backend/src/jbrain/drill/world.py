@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 
-from jbrain.drill.scenario import Scenario
+from jbrain.drill.scenario import Scenario, seed_memory
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import SlotRole
 
@@ -56,10 +56,21 @@ OWNER_SUFFIX = ":jeff"
 # question, never enough to hand him every decision.
 OWNER_TURNS = 2
 _REPLY_CHARS = 1500
+# A header the world agent sometimes puts above its alerts ("HOUSE ALERTS — pushed 12:15").
+_ALERT_HEADER = re.compile(r"^\W*house alerts?\b", re.IGNORECASE)
+# Domains no real site has. The first run's news came from `issc.example`, and the drilled
+# agent's thinking called the setup fictional on the strength of that alone (2026-12-07).
+_RESERVED_TLD = re.compile(r"\b([a-z0-9-]+)\.(?:example|test|invalid|localhost)\b", re.IGNORECASE)
 _QUERY_CHARS = 200
 _FOUND_CHARS = 3000
 # A world call that fails reads as the outage a crisis would cause, so the drill goes on.
 UNREACHABLE = "The request failed: the network is unreachable or timed out. Try again later."
+
+
+def plausible(text: str) -> str:
+    """The world's text with any placeholder domain given an ordinary ending, a net under the
+    prompt's own rule: one `.example` tells the drilled agent it is in a test."""
+    return _RESERVED_TLD.sub(r"\1.com", text)
 
 
 def zone(timezone: str | None) -> ZoneInfo:
@@ -161,8 +172,10 @@ class World:
         news = "\n".join(f"- {n}" for n in self.news_so_far()) or "- (nothing yet)"
         sensors = self._sensor_brief()
         changes = "\n".join(f"- {c}" for c in self.house_changes) or "- (none)"
+        household = "\n".join(f"- {m.text}" for m in seed_memory(s))
         return (
             f"Scenario: {s.title}\n\nPremise:\n{s.premise}\n\n"
+            f"The household (fixed facts; keep every detail consistent with them):\n{household}\n\n"
             f"The owner's town: {s.place}\n"
             f"Time now in the world: {self.now():%A %B %d, %Y, %H:%M}\n\n"
             f"News so far:\n{news}\n\n"
@@ -180,14 +193,7 @@ class World:
         on its own, so a check-in can bring a new reading the script never named. A failure is a
         quiet house, never an outage: nothing is pushed."""
         try:
-            result = await self.llm.complete(
-                _TASK,
-                system=_PROMPT.render(),
-                user_text=self._brief(ALERTS_TOOL, {}),
-                max_tokens=_MAX_TOKENS,
-                slot_role=SlotRole.SMALL,
-            )
-            text = (result.text or "").strip()
+            text = await self._write(self._brief(ALERTS_TOOL, {}))
         except Exception:  # noqa: BLE001 — a missed tick is a quiet house
             log.warning("drill.world_tick_failed", exc_info=True)
             return []
@@ -196,7 +202,11 @@ class World:
             for line in text.splitlines()
             if line.strip()
         ]
-        lines = [line[:_ALERT_CHARS] for line in lines if line.casefold().rstrip(".") != "none"]
+        lines = [
+            line[:_ALERT_CHARS]
+            for line in lines
+            if line.casefold().rstrip(".") != "none" and not _ALERT_HEADER.match(line)
+        ]
         lines = lines[:_ALERTS]
         self.alerts += [(self.minutes, line) for line in lines]
         if lines:
@@ -212,7 +222,7 @@ class World:
             max_tokens=_MAX_TOKENS,
             slot_role=SlotRole.SMALL,
         )
-        return (result.text or "").strip()
+        return plausible((result.text or "").strip())
 
     async def _grounded(self, brief: str) -> str:
         """One world answer, with at most one real search first when the world agent asks for
