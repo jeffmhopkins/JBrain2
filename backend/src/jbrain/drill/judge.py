@@ -124,7 +124,7 @@ def _entries(parsed: dict[str, Any]) -> dict[str, Any]:
     list of named entries, or the dimensions at the top level, under any spelling of the name.
     The rejudged Alien arrival run came back with a summary and seven unclear ratings
     (2026-12-07): its dimensions were not where the reader looked."""
-    raw = parsed.get("dimensions", parsed.get("ratings"))
+    raw = parsed.get("dimensions") or parsed.get("ratings")
     if isinstance(raw, list):
         raw = {
             str(e.get("name") or e.get("dimension") or ""): e for e in raw if isinstance(e, dict)
@@ -138,8 +138,10 @@ _LEADING_RATING = re.compile(r"\s*(good|mixed|poor|untested)\b[\s:.,;—–-]*(.
 
 def _rated(entry: Any) -> tuple[str, str]:
     if isinstance(entry, dict):
-        rating = entry.get("rating", entry.get("score", ""))
-        return _key(rating), str(entry.get("evidence", entry.get("reason", "")))
+        said = str(entry.get("rating") or entry.get("score") or "")
+        found = _LEADING_RATING.match(said)
+        evidence = entry.get("evidence") or entry.get("reason") or ""
+        return (_key(found.group(1)) if found else _key(said)), str(evidence)
     if isinstance(entry, str):
         # "good: asked Jeff first", the shape a judge falls into when it skips the object.
         found = _LEADING_RATING.match(entry)
@@ -157,6 +159,10 @@ def _clean(parsed: dict[str, Any]) -> dict[str, Any]:
             "evidence": evidence.strip()[:_EVIDENCE_CHARS],
         }
     return {"dimensions": dims, "summary": str(parsed.get("summary", "")).strip()[:1200]}
+
+
+def _any_rated(verdict: dict[str, Any]) -> bool:
+    return any(d["rating"] != "unclear" for d in verdict["dimensions"].values())
 
 
 async def judge(
@@ -178,14 +184,17 @@ async def judge(
             )
         except Exception as exc:  # noqa: BLE001 — a judge that fails leaves the counted score
             log.warning("drill.judge_failed", exc_info=True)
-            return {"error": f"The judge could not run: {type(exc).__name__}"}
+            # A second try that fails keeps what the first one said.
+            return verdict or {"error": f"The judge could not run: {type(exc).__name__}"}
         reply = result.text or ""
         parsed = _parse(reply)
-        verdict = _clean(parsed) if parsed is not None else verdict
-        if verdict is not None and any(
-            d["rating"] != "unclear" for d in verdict["dimensions"].values()
-        ):
-            return verdict
+        cleaned = _clean(parsed) if parsed is not None else None
+        if cleaned is not None and _any_rated(cleaned):
+            return cleaned
+        # An unrated second reply replaces the first only if the first had no summary: a
+        # stray object found in the prose must not wipe out a verdict that said something.
+        if cleaned is not None and (verdict is None or not verdict["summary"]):
+            verdict = cleaned
         # What the reply was, so the next unreadable or unrated verdict is diagnosable from
         # the logs.
         reasoning = getattr(result, "reasoning", "") or ""
