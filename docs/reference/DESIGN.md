@@ -753,7 +753,7 @@ the role's prompt is kept warm and how many slots it holds. An older server's ro
 slots, no `n_slots`) still read as the bullets below describe.
 
 - **Pool models only** (`kv_pool` non-null): the *context window* and *slots* selects give
-  way to one line — *KV pool · **512k** shared · 11 slots* (`n_slots`), a strip of **one tick
+  way to one line — *KV pool · **512k** shared · 11 slots* (14 on Qwen4) (`n_slots`), a strip of **one tick
   per slot**,
   and **View slots →**. Standard rows keep their selects; *keep loaded* and *image detail*
   are unchanged on both.

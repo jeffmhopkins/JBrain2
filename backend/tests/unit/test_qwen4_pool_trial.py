@@ -35,20 +35,21 @@ def _q4() -> local_catalog.LocalModel:
 def test_a_slot_choice_must_add_slots() -> None:
     """Fewer live slots than the router places in would wrap a pinned id onto another slot."""
     with pytest.raises(ValueError, match="above the pool's slot count"):
-        dataclasses.replace(QWEN4_POOL, slot_choices=(10, 20))
+        dataclasses.replace(QWEN4_POOL, slot_choices=(12, 20))
     with pytest.raises(ValueError, match="above the pool's slot count"):
         dataclasses.replace(QWEN4_POOL, slot_choices=(QWEN4_POOL.n_slots,))
 
 
 def test_served_slots_honours_only_a_listed_count() -> None:
     assert QWEN4_POOL.served_slots(20) == 20
-    for other in (None, 11, 13, 8, 64):
+    for other in (None, 11, 14, 13, 8, 64):
         assert QWEN4_POOL.served_slots(other) == QWEN4_POOL.n_slots
 
 
 def test_a_trial_layout_matches_but_a_smaller_or_unlisted_one_does_not() -> None:
     assert slot_roles.layout_matches(QWEN4_POOL, [{}] * 25)
-    assert not slot_roles.layout_matches(QWEN4_POOL, [{}] * 8)
+    assert slot_roles.layout_matches(QWEN4_POOL, [{}] * 14)
+    assert not slot_roles.layout_matches(QWEN4_POOL, [{}] * 11)
     assert not slot_roles.layout_matches(QWEN4_POOL, [{}] * 13)
     # A pool with no trials keeps the exact rule.
     assert not slot_roles.layout_matches(slot_roles.FLASH_NEXT_POOL, [{}] * 20)
@@ -56,9 +57,9 @@ def test_a_trial_layout_matches_but_a_smaller_or_unlisted_one_does_not() -> None
 
 def test_pool_shape_reads_both_saved_values() -> None:
     manifest = dataclasses.asdict(_q4())
-    assert slot_roles.pool_shape(manifest) == (TWO_M, 11)
+    assert slot_roles.pool_shape(manifest) == (TWO_M, 14)
     assert slot_roles.pool_shape(manifest, THREE_M, 20) == (THREE_M, 20)
-    assert slot_roles.pool_shape(manifest, 4 * 1_048_576, 13) == (TWO_M, 11)
+    assert slot_roles.pool_shape(manifest, 4 * 1_048_576, 13) == (TWO_M, 14)
 
 
 def test_the_footprint_books_a_trials_checkpoints() -> None:
@@ -67,7 +68,7 @@ def test_the_footprint_books_a_trials_checkpoints() -> None:
     eleven = local_catalog.footprint_gb(m, TWO_M, slots=11)
     twenty = local_catalog.footprint_gb(m, TWO_M, slots=20)
     assert twenty > eleven
-    assert m.served_slots({Q4: 20}) == 20 and m.served_slots({Q4: 13}) == 11
+    assert m.served_slots({Q4: 20}) == 20 and m.served_slots({Q4: 13}) == 14
 
 
 def test_render_stamps_the_trial_shape(tmp_path: Path) -> None:
@@ -82,7 +83,7 @@ def test_render_stamps_the_trial_shape(tmp_path: Path) -> None:
     t = tokens({Q4: THREE_M}, {Q4: 25})
     assert t[t.index("-c") + 1] == str(THREE_M) and t[t.index("-np") + 1] == "25"
     t = tokens({}, {Q4: 13})
-    assert t[t.index("-c") + 1] == str(TWO_M) and t[t.index("-np") + 1] == "11"
+    assert t[t.index("-c") + 1] == str(TWO_M) and t[t.index("-np") + 1] == "14"
 
 
 # --- the routes -----------------------------------------------------------------------------
@@ -116,7 +117,7 @@ def test_a_trial_count_is_saved_unloads_and_reverts_with_null() -> None:
     resp = c.put(url, json={"slots": None})
     assert resp.status_code == 200
     assert store.values["llm_local_parallel_slots"] == {}
-    assert _row(resp.json())["parallel_slots"] == 11
+    assert _row(resp.json())["parallel_slots"] == 14
     assert gw.unloaded == [Q4, Q4]
 
 

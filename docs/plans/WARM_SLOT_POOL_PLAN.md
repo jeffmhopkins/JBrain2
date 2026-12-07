@@ -1,6 +1,6 @@
 # Warm slot pool: 20 slots, a warm prefix per role, conversations kept oldest-first
 
-> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** S1a✅ S1b◻️ S2✅ S3◻️ · **Slot count: 11 until measured** (see §1)
+> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** S1a✅ S1b◻️ S2✅ S3◻️ · **Slot count: 14 on Qwen4, 11 on Flash-Next** (measured, see §1)
 
 The owner asked on 2026-12-06 to stop treating the pooled engine's slots as eleven fixed
 roles. In his words: increase slots to 20; "as soon as we start a conversation in one of the
@@ -49,6 +49,11 @@ state (~0.07 GiB) stays inside its fixed runtime overhead, measured at eleven, s
 is priced about 1 GiB light. A trial count only adds slots
 past the eleven the router places in (`layout_matches` takes it, since no placed id can wrap), so
 it answers "does it load", and a count that loads is adopted by raising `POOL_SLOTS`.
+
+**Measured, 2026-12-07** (debug console, the Q8 engram build): 2M x 11, 2M x 14 (87 GB GTT) and
+2.5M x 11 (94 GB) load; 2M x 16, 2M x 20, 3M x 11 and 3M x 20 abort with the same SET_ROWS error.
+The limit is cells times slots, somewhere between 28M and 32M, so 3M with 20 is out of reach on
+this driver. The owner took 2M x 14 (`slot_roles.QWEN4_POOL_SLOTS`); Flash-Next stays at 11.
 
 ## 2. The model
 
