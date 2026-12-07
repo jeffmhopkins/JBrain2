@@ -152,7 +152,7 @@ export function DrillsScreen({ onOpenModels }: { onOpenModels?: () => void }) {
   const pickedTitle = scenarios?.find((s) => s.id === picked)?.title ?? "";
 
   return (
-    <main className="screen-body dr-screen">
+    <main className="screen-body dr-screen dr-home">
       {liveRun && (
         <button type="button" className="dr-live" onClick={() => setOpen(liveRun.number)}>
           <span className="dr-dot live" aria-hidden="true" />
