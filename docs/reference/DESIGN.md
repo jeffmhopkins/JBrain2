@@ -753,7 +753,7 @@ the role's prompt is kept warm and how many slots it holds. An older server's ro
 slots, no `n_slots`) still read as the bullets below describe.
 
 - **Pool models only** (`kv_pool` non-null): the *context window* and *slots* selects give
-  way to one line — *KV pool · **512k** shared · 20 slots* (`n_slots`), a strip of **one tick
+  way to one line — *KV pool · **512k** shared · 11 slots* (`n_slots`), a strip of **one tick
   per slot**,
   and **View slots →**. Standard rows keep their selects; *keep loaded* and *image detail*
   are unchanged on both.
@@ -765,7 +765,7 @@ slots, no `n_slots`) still read as the bullets below describe.
   where it spills when full, naming the target's label from the pool, and links to it: the
   link selects, scrolls to and focuses that slot. The slot's `overflow` field is the
   source; a server without it falls back to the engine's pet → small rule.
-- **Floating slots** (`n_slots` present): the lede reads *its 20 slots float between these
+- **Floating slots** (`n_slots` present): the lede reads *its 11 slots float between these
   jobs*; a role row's number is its **warm slot** (blank when it has none) with a neutral
   *warm in slot N* chip; tapping it adds, for a stable-prefix role, that its prompt is kept
   warm in a slot of its own and re-warmed when a conversation takes it, and how many slots it

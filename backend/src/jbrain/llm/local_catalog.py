@@ -187,7 +187,7 @@ _FLASH_NEXT_RUNTIME_OVERHEAD_GB = 0.0
 #
 #   88.1 on disk - 28.4 = 59.7 weights + 0.47 vision = 60.2 fixed (the fit's)
 #   + 14.0 KV for the 512k pool (3.5 x 4)             = 74.2 device (the fit's 74.2)
-#   + 17.6 host-only checkpoints (8 per slot x 20 x 0.11) = 91.8 footprint (eviction and meter)
+#   + 9.7 host-only checkpoints (8 per slot x 11 x 0.11)  = 83.9 footprint (eviction and meter)
 #
 # A load is admitted on the device figure alone — see `_lazy_checkpoints` — so with the 6 GiB
 # floor it needs ~80 GiB free.
@@ -707,7 +707,7 @@ CATALOG: tuple[LocalModel, ...] = (
         note="125B MoE (~6B active) + a 51B n-gram engram table, text + vision — a hybrid "
         "reasoner meant to replace the gpt-oss-120b + Qwen3.8-27B pair on its own engine "
         "(FLASH_NEXT_ENGINE_PLAN). Served from the separate Flash-Next container as one shared "
-        "512k-token pool across twenty floating slots (warm role prefixes and live "
+        "512k-token pool across eleven floating slots (warm role prefixes and live "
         "conversations); never co-resident with the standard gateway. ~88 GiB on disk; booked at "
         "the measured ~74 GiB on the GPU plus up to ~18 GiB of host-side prompt checkpoints "
         "(~92 GiB in all), and a load needs ~80 GiB free.",
@@ -883,7 +883,7 @@ CATALOG = CATALOG + (
         engram_gb=10.73,
         note="35B MoE (~3B active) + a 20B n-gram engram table, text + vision — Flash-Next's "
         "smaller sibling (Dec 2026), served on the Pooled engine in place of Flash-Next, on the "
-        "same twenty slots with a 2M-token pool. ~35 GiB on disk; about two-thirds Flash-Next's "
+        "same eleven slots with a 2M-token pool. ~35 GiB on disk; about two-thirds Flash-Next's "
         "memory, estimated until it has served on the box.",
     ),
     # The same Q4 weights with the Q8_0 engram table in place of the shipped IQ4_NL one

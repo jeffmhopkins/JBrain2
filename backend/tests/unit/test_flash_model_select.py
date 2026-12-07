@@ -209,7 +209,7 @@ def test_the_flash_config_names_only_the_selected_model(tmp_path: Path, pick: st
     assert list(models) == [pick]
     tokens = str(models[pick]["cmd"]).split()
     # Same slots on either model; vision on either.
-    assert tokens[tokens.index("-np") + 1] == "20"
+    assert tokens[tokens.index("-np") + 1] == "11"
     assert tokens[tokens.index("--mmproj") + 1] == f"/models/{pick}/mmproj-F16.gguf"
 
 
@@ -552,7 +552,7 @@ def test_operator_mtp_flags_survive_on_the_flash_pool_and_catalog_ones_do_not(
     on = cmd({Q4: spec})
     assert on[on.index("--spec-type") + 1] == "draft-mtp"
     assert on[on.index("--spec-draft-n-max") + 1] == "2"
-    assert on[on.index("-np") + 1] == "20" and "--kv-unified" in on
+    assert on[on.index("-np") + 1] == "11" and "--kv-unified" in on
     assert "--spec-type" not in cmd({})
     catalog_spec = dict(entry, extra_server_args=[*entry["extra_server_args"], *spec])  # type: ignore[misc]
     assert "--spec-type" not in cmd({}, catalog_spec)

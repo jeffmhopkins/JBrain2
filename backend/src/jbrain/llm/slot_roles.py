@@ -130,13 +130,15 @@ class KvPool:
         return dataclasses.replace(self, n_ctx=cells)
 
 
-# Twenty floating slots (owner, 2026-12-06: "increase slots to 20"), up from eleven role-pinned
-# ones. A slot reserves no cells: the pool's size is `n_ctx` whatever the count, and F2
-# measured the count moving GTT by noise — what one more costs is, lazily, its context
-# checkpoints (host-only, booked per slot in `local_catalog._checkpoints_gb`). `-np` is in the
-# disk store's fingerprint, so the change orphans every saved prefix and conversation file
-# once; they re-save themselves.
-POOL_SLOTS: Final = 20
+# Floating slots over one shared pool (WARM_SLOT_POOL_PLAN). A slot reserves no cells: the pool's
+# size is `n_ctx` whatever the count, and its context checkpoints are host-only (booked per slot
+# in `local_catalog._checkpoints_gb`). The owner asked for 20 (2026-12-06), but on the box
+# (2026-12-07) Qwen4's 2M pool aborted at load with `-np 20` — "pre-allocated tensor
+# (cache_idx_k_l3) in a buffer (Vulkan0) that cannot run the operation (SET_ROWS)", the same
+# sparse-attention indexer buffer limit a 3M pool hits at 11 — so the count stays at the eleven
+# that load until a larger one is measured on the box. `-np` is in the disk store's
+# fingerprint, so any change orphans saved prefix and conversation files once.
+POOL_SLOTS: Final = 11
 # 512k cells by default, not the 1M first shipped: a unified pool allocates all its cells at
 # load, and on the box the 1M load drove host free memory to 5.3 GB, under the load guard's
 # 6 GB floor, so it was aborted every time. 512k is the 2 x 262k size F2 measured loading cleanly

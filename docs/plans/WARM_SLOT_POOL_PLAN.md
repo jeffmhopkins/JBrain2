@@ -1,6 +1,6 @@
 # Warm slot pool: 20 slots, a warm prefix per role, conversations kept oldest-first
 
-> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** S1a✅ S1b◻️ S2✅ S3◻️
+> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** S1a✅ S1b◻️ S2✅ S3◻️ · **Slot count: 11 until measured** (see §1)
 
 The owner asked on 2026-12-06 to stop treating the pooled engine's slots as eleven fixed
 roles. In his words: increase slots to 20; "as soon as we start a conversation in one of the
@@ -32,6 +32,14 @@ over a shared set of 20 slots.
 - **More slots are not more speed.** Turns decoding together share the GPU, and speculation
   (`FLASH_ENGINE_QWEN4_MTP_PLAN.md` Q4) accepts fewer drafts as sequences rise. The point of
   20 slots is that more conversations stay warm, not that more run at once.
+
+**On the box, 2026-12-07: 20 slots do not load on Qwen4.** The first update to serve `-np 20`
+aborted Qwen4's 2M pool at load with "pre-allocated tensor (cache_idx_k_l3) in a buffer (Vulkan0)
+that cannot run the operation (SET_ROWS)", the sparse-attention indexer's Vulkan buffer limit that
+a 3M pool also hits at 11 slots. So `slot_roles.POOL_SLOTS` is back to 11 and everything else in
+this plan stands: the slots still float, keep warm prefixes and release oldest-first. A larger
+count is to be measured on the box (a load at 12, 14, 16 through the debug console) before it is
+raised; "20" below reads as "the pool's slot count".
 
 ## 2. The model
 
