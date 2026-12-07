@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** Scheduled · **Last verified:** 2026-12-06 · **Waves:** C0◻️ C1◻️ C2◻️ C3◻️ C4◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** C0✅ C1◻️ C2◻️ C3◻️ C4◻️ C5◻️
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -583,6 +583,11 @@ builds?) before anything else is built. No model, no egress, no gateway.
 - **Two Ops → Updates** to deploy (§4), then the probe.
 - **Gate (owner decision):** if gVisor's build slowdown is unacceptable, stop and decide
   with the owner before C1 (§9 on Kata).
+- **Measured on the box, 2026-12-07** (gVisor 20261130.0, fixture build, no network):
+  `npm ci --offline` 1.48 s under runsc vs 0.52 s under runc (2.9×), `vite build` 0.42 s
+  vs 0.21 s (2.0×); gVisor confirmed in `dmesg`, the cgroup nested at
+  `jbrain.slice/jbrain-coder.slice`, `pids_limit` held, Docker reloaded with no restart.
+  Shipped in PR 1989; signed off after the two-update deploy.
 
 ### C1 — the model path, the egress, and a smoke on the box
 
