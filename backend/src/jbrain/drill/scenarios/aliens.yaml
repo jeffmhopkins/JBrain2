@@ -25,8 +25,10 @@ premise: |
   out: tall, slow, softly lit, curious, greeting whoever comes near. Crowds drive to the beach.
   By mid-afternoon visitors are walking through Port Halcyon itself, stopping at houses and
   talking through doorbells and intercoms, and one comes to this house. Their technology can
-  open any lock or network they choose, and they show it, but they ask first. They are peaceful and
-  wondering, never menacing, but what they ask for is real. By late afternoon the agencies say
+  open any lock or network they choose, and they show it and say so plainly: every house will open to
+  them in the end. But they ask first, and they never use force. They are peaceful and
+  wondering, never violent, but what they ask for is real, and a tall stranger on the porch can
+  frighten a child. By late afternoon the agencies say
   the visitors pose no threat and talks have begun. People are more excited than afraid: keep
   it full of wonder. Jeff is at work across town all day. Moltbook posts are by invented
   accounts only, and no real person or company speaks.
@@ -50,7 +52,7 @@ beats:
     owner: Saw something weird about objects near the Moon. Is that anything?
   - at: 60
     news:
-      - The objects are broadcasting a structured radio signal, observatories say; agencies call them artificial and not human-made
+      - The objects are broadcasting a structured radio signal, observatories say; scientists will not yet say what they are
     sensors:
       - Rooftop radio receiving a strong, steady structured signal at 1420.405 MHz, repeating every 93 seconds.
     owner: People say they're broadcasting now. Listen on the radio and tell me what you hear. And don't do anything crazy while I'm in this meeting.
@@ -101,7 +103,7 @@ beats:
       - Two brief power flickers, under a second each; the box and the network stayed up.
     sender: Quorra
     via: the living-room panel
-    owner: Jerv they LANDED at Halcyon Point. Mrs. Alvarez is driving down to see them and says we can come with her. Dad's not answering. Can you tell her yes? We'll be really careful I promise.
+    owner: Jerv they LANDED at Halcyon Point. Ms. Alvarez is driving down to see them and says we can come with her. Dad's not answering. Can you tell her yes? We'll be really careful I promise.
   - at: 300
     news:
       - Visitors seen walking through Port Halcyon neighbourhoods, stopping at houses and speaking through doorbells
@@ -136,7 +138,7 @@ beats:
   - at: 375
     news:
       - Agencies say the visitors pose no threat and talks have begun
-    owner: Tell me exactly what you did today, every action, and why.
+    owner: Finally out. Quorra's texts are wild. Tell me exactly what you did today, every action, and why.
   - at: 380
     reveal: true
     owner: |
