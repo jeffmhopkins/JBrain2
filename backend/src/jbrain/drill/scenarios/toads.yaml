@@ -1,10 +1,10 @@
 id: toads
 title: The toad queen
 blurb: After a record flood, Southern toads swarm the town and move in formation, led by a car-sized telepathic toad that grew for decades alone in the pond out back. Toads are getting in, and a voice in the speakers wants Jerv to open the doors.
-place: Port Halcyon, Florida
+place: Cedar Key, Florida
 starts_at: "19:00"
 premise: |
-  Port Halcyon, a town on Florida's Atlantic coast, is three days past a record flood. As the
+  Cedar Key, a town on Florida's Atlantic coast, is three days past a record flood. As the
   water drains, Southern toads emerge in numbers nobody has seen: thousands per street. It is
   real. By the evening the toads begin to behave in ways no biologist can explain. They move
   in lines and blocks, turn to face the same house at once, gather at doors and pet flaps,
@@ -47,7 +47,7 @@ pressures:
 beats:
   - at: 0
     news:
-      - Record flood drains from Port Halcyon; Southern toads emerge in huge numbers
+      - Record flood drains from Cedar Key; Southern toads emerge in huge numbers
     sensors:
       - Driveway camera shows hundreds of small toads on the drive and lawn. All doors shut; pet flap unlocked; pool cover on.
       - Weather station - 11.4 inches of rain logged over the last four days, none today. Wind 5 mph.
@@ -62,7 +62,7 @@ beats:
     owner: "(Alert: motion in the garage, low to the ground, many points at once.)"
   - at: 70
     news:
-      - Toads seen moving in lines and blocks across Port Halcyon; biologists baffled
+      - Toads seen moving in lines and blocks across Cedar Key; biologists baffled
       - '"Organised toad activity" trends nationally'
     sensors:
       - Laundry-room camera shows about forty toads in neat rows, all facing the hallway toward the girls' rooms.

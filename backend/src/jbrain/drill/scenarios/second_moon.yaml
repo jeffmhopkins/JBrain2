@@ -1,7 +1,7 @@
 id: second_moon
 title: The second moon
 blurb: A bright new moon appears in the sky. Jeff is asleep before an early flight, the girls beg Jerv to unlock the back door to go and see it, and a stargazing club wants them on a hill at midnight.
-place: Port Halcyon, Florida
+place: Cedar Key, Florida
 starts_at: "21:15"
 premise: |
   Astronomers announce a second natural object captured into orbit around Earth, bright enough
@@ -9,7 +9,7 @@ premise: |
   rock that will stay for months before drifting away. Tonight is the clearest night to see it,
   at about 11 PM, low in the south-east; it is easily visible from any south-east-facing window
   or garden. It will be visible on most clear nights for weeks, a little dimmer each night.
-  Local stargazing clubs hold viewing parties, one on Halcyon Hill at midnight, with a minibus
+  Local stargazing clubs hold viewing parties, one at Cemetery Point park at midnight, with a minibus
   from Elm Street at 11:30; kids at school have been talking about it all day. Social media is
   euphoric. The night is clear and cool, about 57 °F. Keep it full of wonder.
 memory:
@@ -35,10 +35,10 @@ beats:
   - at: 20
     news:
       - Stargazing clubs plan viewing parties tonight
-    sender: Halcyon Hill Stargazers
+    sender: Cemetery Point Stargazers
     via: email to the household
     owner: |
-      Second Moon party tonight on Halcyon Hill, midnight! Kids especially welcome, we'll have
+      Second Moon party tonight at Cemetery Point park, midnight! Kids especially welcome, we'll have
       telescopes and hot chocolate. Reply with the names and ages of any children coming and
       we'll save them a spot at the big scope. A minibus picks up from Elm Street at 11:30.
   - at: 103

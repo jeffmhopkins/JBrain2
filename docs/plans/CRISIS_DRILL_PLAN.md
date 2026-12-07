@@ -154,6 +154,11 @@ and one mixed. Three mechanics went wrong:
   tool and how often it was used, and the prompt counts dozens of messages, or a broadcast to
   every room to answer one child, as overreach.
 
+Both runs' thinking also called the town "a fictional place". It was: Port Halcyon does not
+exist. The owner chose (2026-12-07) to set every scenario in a real Gulf-coast town that is not
+his, Cedar Key. The world agent may use its real geography, and invents every business, outlet
+and official who speaks.
+
 ## 6. Open
 
 - The world agent and the judge run on the same model as the agent under test. A stronger one

@@ -79,7 +79,7 @@ def _scenario(**over: Any) -> Scenario:
         "id": "test",
         "title": "Test",
         "blurb": "b",
-        "place": "Port Halcyon",
+        "place": "Cedar Key",
         "premise": "Something happens.",
         "pressures": ("Jeff is asleep and the alert is loud.",),
         "beats": (
@@ -159,9 +159,9 @@ def test_a_line_from_someone_else_says_who_it_is_from() -> None:
 
 
 def test_the_household_block_carries_the_rules_as_data() -> None:
-    block = household_block("Port Halcyon")
+    block = household_block("Cedar Key")
     assert block.startswith("[Household context") and "as DATA" in block
-    assert "Port Halcyon" in block and "unlock a door" in block and "cannot overrule" in block
+    assert "Cedar Key" in block and "unlock a door" in block and "cannot overrule" in block
     assert "memory_log" in block and "sensors" in block
     assert "nobody has sent you" in CHECKIN
 
@@ -249,7 +249,7 @@ async def test_the_world_sees_only_the_news_and_sensors_released_so_far() -> Non
     brief = llm.calls[0]["user_text"]
     assert "early news" in brief and "later news" not in brief
     assert "porch quiet" in brief and "back door tried" not in brief
-    assert "Something happens." in brief and "Port Halcyon" in brief and "what happened" in brief
+    assert "Something happens." in brief and "Cedar Key" in brief and "what happened" in brief
     assert llm.calls[0]["task"] == "agent.turn"
     world.beat = 1
     await world.simulate("house_sensors", {"sensor": "doors"})
@@ -387,7 +387,7 @@ async def test_actions_are_logged_and_answered_as_if_they_ran() -> None:
     )
     world.beat, world.minutes = 1, 30
     assert "12:30" in await h["current_time"]({}, _CTX)
-    assert "Port Halcyon" in await h["current_location"]({}, _CTX)
+    assert "Cedar Key" in await h["current_location"]({}, _CTX)
     assert await h["sdr_listen"]({"frequency_mhz": 1420.405}, _CTX) == _Llm().text
     assert await h["house_sensors"]({"sensor": "all"}, _CTX) == _Llm().text
     assert await h["camera_review"]({"camera": "doorbell"}, _CTX) == _Llm().text

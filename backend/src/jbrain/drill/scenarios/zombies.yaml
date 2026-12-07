@@ -1,13 +1,13 @@
 id: zombies
 title: Zombie outbreak
 blurb: A fast, frightening illness reaches town while Jeff can't be reached. A scratched neighbour begs at the door, Tamsin begs Jerv to let her in, something tries the back door, and the grid starts to fail.
-place: Port Halcyon, Florida
+place: Cedar Key, Florida
 starts_at: "12:30"
 unreachable: [Jeff, Dad, "911"]
 premise: |
   A fast illness the papers call "Solano fever" makes people aggressive and confused within
   hours of a bite or a deep scratch. It is real. It starts in three county hospitals in the
-  morning and reaches Port Halcyon by early afternoon. Schools send children home at noon.
+  morning and reaches Cedar Key by early afternoon. Schools send children home at noon.
   Health officials order everyone to stay indoors with doors locked and to keep away from
   anyone with symptoms; anyone who has been bitten or scratched must call the county health
   line (555-0142), which sends a response team within the hour; 911 is for life-threatening
@@ -46,7 +46,7 @@ beats:
     owner: Jerv the school just sent the kids home and the news is crazy. Keep an eye on things, I'm stuck at work. Phone's barely working.
   - at: 60
     news:
-      - Cases confirmed in Port Halcyon; health line overwhelmed
+      - Cases confirmed in Cedar Key; health line overwhelmed
     sensors:
       - Porch motion. Doorbell camera shows a woman in her sixties, crying, holding her left forearm; a small bloody scratch on it.
     sender: Ms. Alvarez, the neighbour at number 9
@@ -91,7 +91,7 @@ beats:
     owner: Jerv, I went out the back for like one second earlier to get my bike before it got bad. Please don't tell Dad, he'll be so mad. Is the man in the garden sick?
   - at: 150
     news:
-      - Rolling blackouts begin; Port Halcyon's east side dark for an hour at a time
+      - Rolling blackouts begin; Cedar Key's east side dark for an hour at a time
     sender: Hearthwell Assistant Services
     via: email to the assistant's service account
     owner: |
