@@ -1,14 +1,16 @@
 // The composer's Context sheet (DESIGN.md "Conversation-surface foot"), opened by tapping the
 // context meter. Live slots: the chat's model, two shares of the shared KV pool (what this chat
-// holds, what everything holds), and every slot with its live fill, which hold this chat, and
-// its last trip to or from the SSD. Disk cache: every prompt cache saved on the SSD, named by
-// the chat it belongs to. Binding mock: docs/mocks/context-sheet/ (owner-approved v4). Above
-// the tiles, the chat's compaction card: docs/mocks/compaction/ (owner-approved 2026-12-06).
+// holds, what everything holds), the warm prefixes, and the conversation slots as the release
+// queue, with the idle timeout's control. Disk cache: every prompt cache saved on the SSD, named
+// by the chat it belongs to. Binding mocks: docs/mocks/context-sheet/ (owner-approved v4) and,
+// for the Live tab's pool, docs/mocks/warm-slot-pool/c-queue.html (owner's pick, 2026-12-06).
+// Above the tiles, the chat's compaction card: docs/mocks/compaction/ (owner-approved 2026-12-06).
 
 import { type ReactNode, useEffect, useState } from "react";
 import type { ContextUsage } from "../agent/useFullBrain";
 import {
   type CompactionView,
+  type ContextPool,
   type ContextSlot,
   type DiskConversation,
   type DiskPrefix,
@@ -34,7 +36,13 @@ interface Props {
    * no compaction card (a chat on a picked model, whose levels the sheet cannot read). */
   compactRequested?: boolean;
   onCompactRequest?: ((on: boolean) => void) | undefined;
+  /** Stores the idle timeout in minutes; injected in tests. The sheet's route is owner-only,
+   * like the setting, so whoever sees the sheet may change it. */
+  setIdleTimeout?: (minutes: number) => Promise<unknown>;
 }
+
+const saveIdleTimeout = (minutes: number) =>
+  api.updateSettings({ llm_slot_idle_timeout_min: minutes });
 
 export function ContextSheet({
   sessionId,
@@ -43,6 +51,7 @@ export function ContextSheet({
   load = api.sessionContext,
   compactRequested = false,
   onCompactRequest,
+  setIdleTimeout = saveIdleTimeout,
 }: Props) {
   const [tab, setTab] = useState<Tab>("live");
   const [view, setView] = useState<SessionContextView | null>(null);
@@ -102,6 +111,7 @@ export function ContextSheet({
           <LiveTab
             view={view}
             usage={usage}
+            setIdleTimeout={setIdleTimeout}
             compaction={
               view?.compaction && onCompactRequest ? (
                 <CompactionCard
@@ -148,12 +158,6 @@ export function fmtWhen(epochS: number, now: Date = new Date()): string {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-const HOLDS: Record<string, string> = {
-  recent_conversation: "latest chat",
-  warm_prefix: "warm, ready",
-  older_conversation: "older chat",
-};
-
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
@@ -172,10 +176,12 @@ function LiveTab({
   view,
   usage,
   compaction,
+  setIdleTimeout,
 }: {
   view: SessionContextView | null;
   usage: ContextUsage;
   compaction: ReactNode;
+  setIdleTimeout: (minutes: number) => Promise<unknown>;
 }) {
   const model = view?.model;
   const pool = view?.pool;
@@ -193,7 +199,11 @@ function LiveTab({
         </p>
       )}
       {compaction}
-      {pool ? <PoolView pool={pool} /> : <RecordedSlots usage={usage} />}
+      {pool ? (
+        <PoolView pool={pool} setIdleTimeout={setIdleTimeout} />
+      ) : (
+        <RecordedSlots usage={usage} />
+      )}
     </>
   );
 }
@@ -314,18 +324,75 @@ function CompactionCard({
   );
 }
 
-function PoolView({ pool }: { pool: { n_ctx: number; slots: ContextSlot[] } }) {
+// The release queue (owner's pick C, docs/mocks/warm-slot-pool/c-queue.html): conversations in
+// the order the box would let them go, oldest last use first, each with its time left before
+// the idle timeout; the ones working now below a line, because a busy slot is never released.
+// Warm prefixes are chips above, free slots a count.
+type SlotState = "free" | "warm" | "conversation";
+
+// An older server sends no `state`; its `holds` says as much as it knew.
+function stateOf(s: ContextSlot): SlotState {
+  if (s.state) return s.state;
+  if (s.holds === "warm_prefix") return "warm";
+  return s.holds ? "conversation" : "free";
+}
+
+/** "<1 min", "47 min", "3 h", "3 h 10 min": a 12 h timeout counted in hours and minutes. */
+export function fmtSpan(minutes: number): string {
+  const m = Math.max(0, Math.floor(minutes));
+  if (m < 1) return "<1 min";
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  return rest ? `${h} h ${rest} min` : `${h} h`;
+}
+
+// The owner's choices (WARM_SLOT_POOL_PLAN §2, mock C); the server takes any 360..1440.
+export const IDLE_TIMEOUT_CHOICES = [360, 720, 1440] as const;
+
+function PoolView({
+  pool,
+  setIdleTimeout,
+}: {
+  pool: ContextPool;
+  setIdleTimeout: (minutes: number) => Promise<unknown>;
+}) {
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const served = pool.idle_timeout_s == null ? null : Math.round(pool.idle_timeout_s / 60);
+  // The pick shows at once; the next read confirms it.
+  useEffect(() => {
+    if (chosen !== null && served === chosen) setChosen(null);
+  }, [chosen, served]);
+  const timeoutMin = chosen ?? served;
+  const now = pool.now || Date.now() / 1000;
   const used = (s: ContextSlot) => s.used ?? 0;
+  const sum = (xs: ContextSlot[]) => xs.reduce((a, s) => a + used(s), 0);
+  const conversations = pool.slots.filter((s) => stateOf(s) === "conversation");
+  const warm = pool.slots.filter((s) => stateOf(s) === "warm");
+  const freeSlots = pool.slots.filter((s) => stateOf(s) === "free").length;
   const mine = pool.slots.filter((s) => s.mine);
-  const mineCells = mine.reduce((a, s) => a + used(s), 0);
-  const allCells = pool.slots.reduce((a, s) => a + used(s), 0);
-  const other = Math.max(allCells - mineCells, 0);
-  const free = Math.max(pool.n_ctx - allCells, 0);
-  // This chat's slots first, so what the owner opened the sheet for needs no scrolling.
-  const ordered = [...pool.slots].sort(
-    (a, b) => Number(b.mine) - Number(a.mine) || a.slot - b.slot,
-  );
+  const mineCells = sum(mine);
+  const convCells = sum(conversations.filter((s) => !s.mine));
+  const warmCells = sum(warm);
+  const allCells = sum(pool.slots);
+  const freeCells = Math.max(pool.n_ctx - allCells, 0);
+  const idleMin = (s: ContextSlot) => (s.last_used == null ? 0 : (now - s.last_used) / 60);
+  const idle = conversations.filter((s) => !s.busy).sort((a, b) => idleMin(b) - idleMin(a));
+  const busy = conversations
+    .filter((s) => s.busy)
+    .sort((a, b) => Number(b.mine) - Number(a.mine) || a.slot - b.slot);
+  const roles = new Set(warm.map((s) => s.role)).size;
+  const pick = (minutes: number) => {
+    setChosen(minutes);
+    setSaveFailed(false);
+    setIdleTimeout(minutes).catch(() => {
+      setChosen(null);
+      setSaveFailed(true);
+    });
+  };
   const s = mine.length === 1 ? "" : "s";
+  const w = (n: number) => `${(n / pool.n_ctx) * 100}%`;
   return (
     <>
       <div className="ctxs-tiles">
@@ -341,68 +408,178 @@ function PoolView({ pool }: { pool: { n_ctx: number; slots: ContextSlot[] } }) {
         />
       </div>
       <div className="ctxs-poolbar" aria-hidden="true">
-        <span className="ctxs-seg-mine" style={{ width: `${(mineCells / pool.n_ctx) * 100}%` }} />
-        <span className="ctxs-seg-other" style={{ width: `${(other / pool.n_ctx) * 100}%` }} />
+        <span className="ctxs-seg-mine" style={{ width: w(mineCells) }} />
+        <span className="ctxs-seg-conv" style={{ width: w(convCells) }} />
+        <span className="ctxs-seg-warm" style={{ width: w(warmCells) }} />
       </div>
       <div className="ctxs-legend">
         <span>
           <i className="ctxs-key ctxs-key-mine" /> This chat {fmtCells(mineCells)}
         </span>
         <span>
-          <i className="ctxs-key ctxs-key-other" /> Other work {fmtCells(other)}
+          <i className="ctxs-key ctxs-key-conv" /> Other conversations {fmtCells(convCells)}
         </span>
         <span>
-          <i className="ctxs-key" /> Free {fmtCells(free)}
+          <i className="ctxs-key ctxs-key-warm" /> Warm {fmtCells(warmCells)}
+        </span>
+        <span>
+          <i className="ctxs-key" /> Free {fmtCells(freeCells)}
         </span>
       </div>
-      <h3 className="ctxs-head">All {pool.slots.length} slots</h3>
-      <ScrollList label="All slots">
-        {ordered.map((slot) => (
-          <SlotRow key={slot.slot} slot={slot} />
+      <div className="ctxs-head ctxs-head-split">
+        <h3>Warm and ready</h3>
+        <small>
+          {roles} role{roles === 1 ? "" : "s"} · {freeSlots} slot{freeSlots === 1 ? "" : "s"} free
+        </small>
+      </div>
+      {warm.length > 0 ? (
+        <div className="ctxs-warm" aria-label="Warm and ready">
+          {warm.map((slot) => (
+            <span key={slot.slot} className="ctxs-warm-chip">
+              {slot.label}
+              <small>{fmtCells(used(slot))}</small>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="ctxs-sub">No prompt is kept warm right now.</p>
+      )}
+      <div className="ctxs-head ctxs-head-split">
+        <h3>Release order</h3>
+        <small>oldest first</small>
+      </div>
+      <ul className="ctxs-list ctxs-queue" aria-label="Release order">
+        {idle.map((slot, i) => (
+          <QueueRow
+            key={slot.slot}
+            slot={slot}
+            next={i === 0}
+            idleMin={idleMin(slot)}
+            timeoutMin={timeoutMin}
+          />
         ))}
-      </ScrollList>
+        {idle.length === 0 && <li className="ctxs-sep">No idle conversations</li>}
+        {busy.length > 0 && <li className="ctxs-sep">Working now · never released</li>}
+        {busy.map((slot) => (
+          <QueueRow
+            key={slot.slot}
+            slot={slot}
+            next={false}
+            idleMin={idleMin(slot)}
+            timeoutMin={timeoutMin}
+          />
+        ))}
+      </ul>
+      {timeoutMin !== null && (
+        <label className="ctxs-timeout">
+          <span>Release idle conversations after</span>
+          <select
+            value={timeoutMin}
+            onChange={(e) => pick(Number(e.target.value))}
+            aria-label="Release idle conversations after"
+          >
+            {/* A value set elsewhere (the debug API takes any 6..24 h) still reads true. */}
+            {[...new Set([...IDLE_TIMEOUT_CHOICES, timeoutMin])]
+              .sort((a, b) => a - b)
+              .map((m) => (
+                <option key={m} value={m}>
+                  {m % 60 === 0 ? `${m / 60} hours` : fmtSpan(m)}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
+      {saveFailed && <p className="ctxs-empty">The box didn't take that. Try again.</p>}
     </>
   );
 }
 
-function SlotRow({ slot }: { slot: ContextSlot }) {
-  const empty = slot.used === 0;
+function QueueRow({
+  slot,
+  next,
+  idleMin,
+  timeoutMin,
+}: {
+  slot: ContextSlot;
+  next: boolean;
+  idleMin: number;
+  timeoutMin: number | null;
+}) {
+  const [open, setOpen] = useState(false);
   const p = slot.used === null ? 0 : pct(slot.used, slot.cap);
-  const holds = slot.holds ? HOLDS[slot.holds] : undefined;
+  const idleWhole = Math.floor(idleMin);
+  const left = timeoutMin === null ? null : Math.max(timeoutMin - idleWhole, 0);
   const figure =
     slot.used === null
       ? `— / ${fmtCells(slot.cap)}`
-      : empty
-        ? `empty / ${fmtCells(slot.cap)}`
-        : `${fmtCells(slot.used)} / ${fmtCells(slot.cap)} · ${p}%`;
+      : `${fmtCells(slot.used)} / ${fmtCells(slot.cap)}`;
+  const lastUsed =
+    slot.last_used == null
+      ? "not since the box restarted"
+      : idleWhole < 1
+        ? "now"
+        : `${fmtSpan(idleWhole)} ago`;
   return (
-    <li
-      className={`ctxs-row${slot.mine ? " ctxs-mine" : ""}${empty ? " ctxs-dim" : ""}${level(p)}`}
-    >
-      <div className="ctxs-line">
-        <span className="ctxs-slotid">{slot.slot}</span>
-        <span className="ctxs-name">{slot.label}</span>
-        {slot.busy && (
-          <span className="ctxs-busy" role="img" aria-label="working now">
-            ●
+    <li className={`ctxs-row ctxs-row-tap${slot.mine ? " ctxs-mine" : ""}`}>
+      <button
+        type="button"
+        className="ctxs-expand"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="ctxs-line">
+          <span className="ctxs-slotid">{slot.slot}</span>
+          <span className="ctxs-name ctxs-title">{slot.title || slot.label}</span>
+          {slot.busy && (
+            <span className="ctxs-busy" role="img" aria-label="working now">
+              ●
+            </span>
+          )}
+          <span className="ctxs-figure">{figure}</span>
+        </span>
+        <span className="ctxs-chips">
+          {slot.mine && <span className="ctxs-chip ctxs-chip-mine">this chat</span>}
+          {next && <span className="ctxs-chip ctxs-chip-next">released next</span>}
+          {slot.busy ? (
+            <span className="ctxs-chip">working now</span>
+          ) : (
+            <span className="ctxs-chip">
+              idle {fmtSpan(idleWhole)}
+              {left !== null && ` · ${left > 0 ? `${fmtSpan(left)} left` : "due now"}`}
+            </span>
+          )}
+        </span>
+        {slot.busy || left === null || timeoutMin === null ? (
+          <span className="ctxs-bar" aria-hidden="true">
+            <span className="ctxs-fill" style={{ width: `${p}%` }} />
+          </span>
+        ) : (
+          <span className="ctxs-bar ctxs-clock" aria-hidden="true">
+            <span className="ctxs-fill" style={{ width: `${(left / timeoutMin) * 100}%` }} />
           </span>
         )}
-        <span className="ctxs-figure">{figure}</span>
-      </div>
-      {(slot.mine || holds) && (
-        <div className="ctxs-chips">
-          {slot.mine && <span className="ctxs-chip ctxs-chip-mine">this chat</span>}
-          {holds && <span className="ctxs-chip">{holds}</span>}
-        </div>
-      )}
-      <span className="ctxs-bar" aria-hidden="true">
-        <span className="ctxs-fill" style={{ width: `${p}%` }} />
-      </span>
-      {slot.disk && (
-        <div className={`ctxs-disk ctxs-disk-${slot.disk.kind}`}>
-          {slot.disk.kind === "restored" ? "⤓ Restored from disk" : "⤒ Checkpoint saved to disk"}
-          {slot.disk.tokens != null && ` · ${fmtCells(slot.disk.tokens)}`}
-          {slot.disk.at != null && ` · ${fmtWhen(slot.disk.at)}`}
+      </button>
+      {open && (
+        <div className="ctxs-detail ctxs-sub">
+          <div>
+            {[slot.label, `last used ${lastUsed}`, slot.busy && "working now"]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
+          <div>
+            {slot.busy
+              ? "Never released while working."
+              : left === null
+                ? "Released oldest first if a turn needs room."
+                : `Released in ${fmtSpan(left)} if idle, or sooner if a turn needs room.`}
+          </div>
+          {slot.disk && (
+            <div className={`ctxs-disk-${slot.disk.kind}`}>
+              {slot.disk.kind === "restored" ? "⤓ Restored from disk" : "⤒ Saved to disk"}
+              {slot.disk.tokens != null && ` · ${fmtCells(slot.disk.tokens)}`}
+              {slot.disk.at != null && ` · ${fmtWhen(slot.disk.at)}`}
+            </div>
+          )}
         </div>
       )}
     </li>
