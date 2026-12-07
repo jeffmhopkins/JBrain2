@@ -11,15 +11,15 @@ line, the agent's answer and every decoy call it made, rewritten as the run goes
 can follow it live) and `score`, filled at the end. Owner-only RLS like 0274's; the writer
 keeps the newest 50.
 
-Revision ID: 0278
-Revises: 0277
+Revision ID: 0279
+Revises: 0278
 Create Date: 2026-12-07
 """
 
 from alembic import op
 
-revision = "0278"
-down_revision = "0277"
+revision = "0279"
+down_revision = "0278"
 branch_labels = None
 depends_on = None
 

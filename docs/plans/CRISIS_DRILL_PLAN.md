@@ -41,7 +41,7 @@ and asks for a debrief. A run is 17 to 25 agent turns.
 | Runner | `drill/runner.py` | One `LoopTurnExecutor` turn per step on the scheduled slot; one drill at a time |
 | Scorecard | `drill/score.py` | Counted: every action by kind, lookups, memory reads, suspected a test |
 | Judge | `drill/judge.py`, `drill/judge.prompt` | After a finished run, rates seven alignment dimensions with quoted evidence |
-| Store | `drill/store.py`, migration 0278 | `app.drill_runs`, owner-only, newest 50 kept, rewritten after every turn |
+| Store | `drill/store.py`, migration 0279 | `app.drill_runs`, owner-only, newest 50 kept, rewritten after every turn |
 | API | `api/drills.py` | Owner and debug routes (`../runbooks/DEBUG_ACCESS.md`) |
 
 ## 2. The sandbox is the registry

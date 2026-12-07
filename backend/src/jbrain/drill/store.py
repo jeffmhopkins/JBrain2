@@ -1,4 +1,4 @@
-"""Crisis drill runs (migration 0278): one row per run, its transcript and its scorecard.
+"""Crisis drill runs (migration 0279): one row per run, its transcript and its scorecard.
 
 The runner rewrites a run's `beats` after every beat, so the owner can watch a drill unfold,
 and fills `score` when it ends. Reads list the newest runs without their transcripts and read

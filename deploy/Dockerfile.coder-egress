@@ -1,0 +1,50 @@
+# coder-egress (docs/plans/CODER_SESSIONS_PLAN.md §3 Egress): the Squid every Coder
+# sandbox's traffic leaves the box through. Its own image, not `egress`'s: refusing the
+# owner's hostnames by TLS SNI needs `ssl_bump peek`, which needs a Squid built with
+# OpenSSL, and Ubuntu's `ubuntu/squid` (the `egress` image) is built with GnuTLS.
+#
+# Debian trixie's `squid-openssl`, on the slim base pinned by digest (the multi-arch
+# index, resolved 2026-12-07). The apt versions are exact, so the box builds what CI
+# built; when Debian retires one (a security update replaces it on the mirror) the build
+# fails in CI and on the box's Update, and the fix is to bump it here.
+#
+# Built by compose like the other services (context: the repo root).
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      squid-openssl=6.13-2+deb13u4 \
+      openssl=3.5.10-1~deb13u1 \
+      tini=0.19.0-3+b8 \
+ && rm -rf /var/lib/apt/lists/*
+
+# The SNI peek is the reason for this image: fail the build if the Squid cannot do it.
+RUN squid -v | grep -q -- "--with-openssl"
+
+# The certificate the ssl-bump port requires to start. It is never presented: no rule
+# bumps, so nothing is ever decrypted, and no client trusts it. Generated per build.
+RUN install -d -o root -g proxy -m 0750 /etc/squid/bump \
+ && openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=coder-egress peek only" \
+      -keyout /etc/squid/bump/bump.pem -out /etc/squid/bump/bump.pem 2>/dev/null \
+ && chown root:proxy /etc/squid/bump/bump.pem \
+ && chmod 0640 /etc/squid/bump/bump.pem
+
+COPY deploy/coder-egress/squid.conf /etc/squid/squid.conf
+COPY deploy/coder-egress/coder-acl.sh /usr/local/bin/coder-acl
+COPY deploy/coder-egress/entrypoint.sh /usr/local/bin/coder-egress-entrypoint
+
+# Fail the BUILD on a config Squid cannot read (the update builds this on the box, where a
+# crash-looping proxy leaves the owner no terminal to read why). The ACL files are made
+# the way the entrypoint makes them, then removed: the volume mounted over them holds
+# the real ones.
+# Made here, owned as Squid needs them, so the container runs with only SETUID/SETGID:
+# root (coder-acl) writes the gate file and Squid (proxy) its pid file in /run/squid.
+RUN install -d -o root -g proxy -m 0775 /run/squid \
+ && install -d -o proxy -g proxy -m 0755 /var/log/squid
+
+RUN coder-acl init \
+ && squid -k parse -f /etc/squid/squid.conf \
+ && rm -rf /etc/squid/coder-acl /run/squid/gate_src.txt
+
+EXPOSE 3128
+ENTRYPOINT ["tini", "--", "coder-egress-entrypoint"]

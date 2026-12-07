@@ -632,6 +632,12 @@ class KvPrefixStore:
                 self._conv_hold.clear()
                 self._conv_epoch += 1
 
+    @property
+    def idle_timeout_s(self) -> float:
+        """The owner's idle timeout as applied now: the Context sheet counts each idle
+        conversation slot's time left against it."""
+        return self._idle_timeout_s
+
     # ---- the restore gate ------------------------------------------------------------
 
     async def restore_gate(self, served_model: str) -> RestoreGate | None:

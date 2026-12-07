@@ -1,0 +1,28 @@
+# The per-session Coder gateway, `jbc-<sid>-gw` (docs/plans/CODER_SESSIONS_PLAN.md §3
+# step 5). Built ON THE BOX by deploy/coder-runtime.sh as `jbrain2-coder-gw:local`, and in
+# CI by the supervisor job; the supervisor starts one per session.
+#
+# It holds the session's model token, so it is one standard-library Python file and
+# nothing else: no pip, no apt. The supervisor runs it read-only, `cap_drop: ALL`,
+# `no-new-privileges`, as the unprivileged uid below; both its ports are above 1024 and
+# it writes nothing, so it needs no capability and no writable path.
+#
+# Build context: the repo root (`docker build -f deploy/Dockerfile.coder-gw .`).
+
+# python:3.13-slim-trixie (3.13.18); the digest is the multi-arch index.
+ARG BASE=python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+FROM ${BASE}
+
+RUN useradd --system --uid 10001 --user-group --no-create-home --home-dir /nonexistent \
+      --shell /usr/sbin/nologin coder-gw
+
+WORKDIR /app
+COPY deploy/coder/gateway/gateway.py ./gateway.py
+# Bytecode compiled now, root-owned: the root fs is read-only at run time. The import
+# fails the BUILD, not the first session, if the file does not load.
+RUN python -m compileall -q /app && python -I -c "import sys; sys.path.insert(0, '/app'); import gateway"
+
+USER 10001:10001
+# -I: ignore PYTHON* env and the user site, so nothing but the five CODER_* inputs can
+# change what runs.
+ENTRYPOINT ["python", "-I", "/app/gateway.py"]

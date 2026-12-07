@@ -1,0 +1,458 @@
+"""`/api/coder/llm/v1`: a Coder sandbox's model calls, as its gateway forwards them
+(CODER_SESSIONS_PLAN §3 steps 5 and 8, C1 slice).
+
+It reuses the jcode proxy's core — `ensure_room` under the box-wide swap lock, the jcode
+slot role, the executor's engine effort — and differs where a hostile caller makes it:
+
+- **Admission happens before any response header.** The custom response's `__call__` runs
+  one producer task that takes the session's queue lock and the swap lock, admits (residency,
+  exact sizing, pool placement), opens the upstream, and only then hands the status to the
+  sender. The lock is held by that task, not by a body generator (whose `finally` never runs
+  when the client leaves before the first chunk), and is released when the UPSTREAM ends:
+  the producer reads llama-server at full speed into a capped buffer whatever the reader
+  does, so a slow or stalled sandbox can never set how long the box's models are held.
+- **Every transient refusal is `503 X-Coder-Hold: busy`** (the hold that
+  retries it is C3; in C1 OpenCode sees the 503 and the smoke counts it); a
+  refusal that will not clear by itself (code mode holding the box, a non-pooled model) is a
+  plain error the owner sees.
+- **The prompt is sized exactly** (llama-server `/apply-template` then `/tokenize`, 2 s, under
+  the lock once the model is resident), never by the characters/3.7 guess a CJK or emoji
+  prompt beats; a failed count is `busy`. The pool guard places with `wait_s=0` and a call it
+  cannot pin is `busy`, never sent unpinned to land on jerv's slot by prefix.
+- **What goes back has `timings` and the cached-token fields stripped**: live sessions share
+  one slot's prompt cache, and those numbers would let one probe another's prompts.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any, Final
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+from starlette.types import Receive, Scope, Send
+
+from jbrain.api.jcode_llm import _apply_level, _engine_efforts, _engine_level
+from jbrain.coder.registry import MAX_USAGE_ROWS, CoderRegistry, CoderSession
+from jbrain.coder.request_check import (
+    LLM_BODY_CAP,
+    SMALL_ALIAS,
+    Checked,
+    Refused,
+    bearer,
+    check_completion,
+    parse_object,
+    peer_allowed,
+    read_capped,
+    recorded_tools,
+)
+from jbrain.llm import gpu_guard, local_catalog
+from jbrain.llm.drain import LocalAdmissionClosedError
+from jbrain.llm.kv_pool_guard import KvPoolBusyError
+from jbrain.llm.openai_slot_fit import context_length_exceeded, strip_client_overrides
+from jbrain.llm.residency import ResidencyError
+from jbrain.llm.router import JCODE_EXECUTOR_TASK
+from jbrain.llm.slot_roles import JCODE_ROLE, SlotCapError
+
+log = logging.getLogger(__name__)
+
+router = APIRouter()
+
+HOLD_HEADER: Final = "X-Coder-Hold"
+# One completion is bounded by CODER_MAX_TOKENS, far below this; the cap stops a runaway
+# upstream from growing the api's buffer while the sender drains it.
+RESPONSE_CAP: Final = 32 * 1024 * 1024
+# The upstream error body passed back to the sandbox, at most.
+_ERROR_CAP: Final = 64 * 1024
+TOKENIZE_TIMEOUT_S: Final = 2.0
+_TIMEOUT: Final = httpx.Timeout(600.0)
+
+# (served model, payload) -> exact prompt tokens. Injectable on app.state for tests.
+Tokenizer = Callable[[str, dict[str, Any]], Awaitable[int]]
+
+
+class Busy(Exception):
+    """A transient refusal: answered `503 X-Coder-Hold: busy` (held and retried from C3)."""
+
+
+def registry(request: Request) -> CoderRegistry:
+    reg = getattr(request.app.state, "coder_registry", None)
+    if not isinstance(reg, CoderRegistry):
+        raise HTTPException(status_code=404)
+    return reg
+
+
+def gate(request: Request) -> CoderSession:
+    """The outer fences, in order: a gateway peer (else 403; Caddy already 404s these paths
+    from outside), then a live token (else 401). Neither reads a cookie."""
+    if not peer_allowed(request.client.host if request.client else None):
+        raise HTTPException(status_code=403, detail="forbidden")
+    session = registry(request).lookup(bearer(request))
+    if session is None:
+        raise HTTPException(status_code=401, detail="unauthorized")
+    return session
+
+
+def _count_refusal(session: CoderSession, exc: Refused) -> None:
+    if exc.kind == "tool_schema":
+        session.stats.tool_schema_refusals += 1
+    elif exc.kind == "image":
+        session.stats.image_refusals += 1
+    else:
+        session.stats.other_refusals += 1
+
+
+@router.get("/coder/llm/v1/models")
+async def list_models(request: Request) -> JSONResponse:
+    session = gate(request)
+    data = [
+        {"id": name, "object": "model", "created": 0, "owned_by": "jbrain"}
+        for name in (session.model, SMALL_ALIAS)
+    ]
+    return JSONResponse({"object": "list", "data": data})
+
+
+@router.post("/coder/llm/v1/chat/completions")
+async def chat_completions(request: Request) -> Response:
+    session = gate(request)
+    try:
+        raw = await read_capped(request, LLM_BODY_CAP)
+        payload = await parse_object(raw)
+        allowed = getattr(request.app.state, "coder_tools", None) or recorded_tools()
+        checked = check_completion(payload, session.model, allowed)
+    except Refused as exc:
+        _count_refusal(session, exc)
+        return JSONResponse(status_code=exc.status, content=exc.body())
+    session.stats.completions += 1
+    number = session.stats.completions
+    hooks = session.hooks
+    if hooks is not None and hooks.fail_completion == number:
+        session.stats.failed = {"completion": number, "status": 500}
+        return JSONResponse(
+            status_code=500,
+            content={"error": {"message": "smoke: injected failure", "type": "server_error"}},
+        )
+    hold_s = hooks.hold_s if hooks is not None and hooks.hold_completion == number else 0.0
+    return CoderCompletion(request, session, checked, number=number, hold_s=hold_s)
+
+
+async def exact_prompt_tokens(gateway_url: str, model: str, payload: dict[str, Any]) -> int:
+    """llama-server's own count: the chat template applied, then tokenized as a completion
+    is. Runs through llama-swap's `/upstream/<model>/` passthrough, which would load a cold
+    model — so it is called only once `ensure_room` has the model resident, under the lock."""
+    root = gateway_url.rstrip("/").removesuffix("/v1")
+    body = {k: v for k, v in payload.items() if k not in ("stream", "stream_options")}
+    async with httpx.AsyncClient(timeout=TOKENIZE_TIMEOUT_S) as client:
+        resp = await client.post(f"{root}/upstream/{model}/apply-template", json=body)
+        resp.raise_for_status()
+        prompt = resp.json()["prompt"]
+        resp = await client.post(
+            f"{root}/upstream/{model}/tokenize",
+            json={"content": prompt, "add_special": True, "parse_special": True},
+        )
+        resp.raise_for_status()
+        tokens = resp.json()["tokens"]
+    if not isinstance(tokens, list):
+        raise ValueError("tokenize returned no token list")
+    return len(tokens)
+
+
+@dataclass(frozen=True)
+class _Head:
+    status: int
+    media_type: str
+    body: bytes | None = None
+    hold: bool = False
+
+
+def _error(status: int, message: str, code: str) -> _Head:
+    body = {"error": {"message": message, "type": "server_error", "code": code}}
+    return _Head(status, "application/json", json.dumps(body).encode(), hold=code == "busy")
+
+
+def scrub(chunk: dict[str, Any], usage_out: dict[str, Any]) -> None:
+    """Strip what would let one session read another's prompt cache, keeping the numbers
+    for this session's own report."""
+    timings = chunk.pop("timings", None)
+    if isinstance(timings, dict) and isinstance(timings.get("cache_n"), int):
+        usage_out["cached_tokens"] = timings["cache_n"]
+    usage = chunk.get("usage")
+    if isinstance(usage, dict):
+        details = usage.pop("prompt_tokens_details", None)
+        if isinstance(details, dict) and isinstance(details.get("cached_tokens"), int):
+            usage_out["cached_tokens"] = details["cached_tokens"]
+        for key in ("prompt_tokens", "completion_tokens"):
+            if isinstance(usage.get(key), int):
+                usage_out[key] = usage[key]
+
+
+def scrub_sse_line(line: bytes, usage_out: dict[str, Any]) -> bytes:
+    if not line.startswith(b"data:"):
+        return line
+    data = line[5:].strip()
+    try:
+        chunk = json.loads(data)
+    except ValueError:
+        return line
+    if not isinstance(chunk, dict):
+        return line
+    scrub(chunk, usage_out)
+    return b"data: " + json.dumps(chunk, separators=(",", ":")).encode()
+
+
+class CoderCompletion(Response):
+    """The response whose `__call__` does the admission; see the module docstring."""
+
+    def __init__(
+        self,
+        request: Request,
+        session: CoderSession,
+        checked: Checked,
+        *,
+        number: int,
+        hold_s: float = 0.0,
+    ) -> None:
+        super().__init__()
+        self._request = request
+        self._state = request.app.state
+        self._session = session
+        self._checked = checked
+        self._number = number
+        self._hold_s = hold_s
+        self._buffered = 0
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        queue: asyncio.Queue[_Head | bytes | None] = asyncio.Queue()
+        producer = asyncio.create_task(self._produce(queue))
+
+        left = False
+
+        async def watch() -> None:
+            # A client that leaves aborts the upstream (and so frees the lock) at once.
+            nonlocal left
+            while (await receive())["type"] != "http.disconnect":
+                pass
+            left = True
+            producer.cancel()
+
+        watcher = asyncio.create_task(watch())
+        started = False
+        try:
+            while (item := await queue.get()) is not None:
+                if isinstance(item, _Head):
+                    started = True
+                    headers = [(b"content-type", item.media_type.encode())]
+                    if item.hold:
+                        headers.append((HOLD_HEADER.lower().encode(), b"busy"))
+                    await send(
+                        {"type": "http.response.start", "status": item.status, "headers": headers}
+                    )
+                    if item.body is not None:
+                        await send({"type": "http.response.body", "body": item.body})
+                        return
+                    continue
+                self._buffered -= len(item)
+                await send({"type": "http.response.body", "body": item, "more_body": True})
+            if started:
+                await send({"type": "http.response.body", "body": b""})
+            elif not left:
+                # The producer died before a head (an unexpected error): answer, never hang.
+                head = _error(502, "the model call failed before it started", "upstream")
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": head.status,
+                        "headers": [(b"content-type", head.media_type.encode())],
+                    }
+                )
+                await send({"type": "http.response.body", "body": head.body or b""})
+        finally:
+            watcher.cancel()
+            producer.cancel()
+            try:
+                await producer
+            except asyncio.CancelledError:
+                pass
+            except Exception:  # noqa: BLE001 — already answered 502 above; keep the cause
+                log.exception("coder-llm call failed sid=%s", self._session.sid)
+
+    def _put(self, queue: asyncio.Queue[_Head | bytes | None], data: bytes) -> bool:
+        """Queue a chunk for the sender; False once the buffer passes its cap."""
+        if not data:
+            return True
+        self._buffered += len(data)
+        if self._buffered > RESPONSE_CAP:
+            log.warning("coder-llm response over its buffer cap sid=%s", self._session.sid)
+            return False
+        queue.put_nowait(data)
+        return True
+
+    async def _produce(self, queue: asyncio.Queue[_Head | bytes | None]) -> None:
+        session = self._session
+        try:
+            async with session.lock:
+                if self._hold_s:
+                    session.stats.held = {"completion": self._number, "held_s": self._hold_s}
+                    await asyncio.sleep(self._hold_s)
+                    session.stats.held["served"] = True
+                lock = getattr(self._state, "jcode_llm_swap_lock", None)
+                if lock is None:
+                    queue.put_nowait(_error(503, "the model lock is not wired", "busy"))
+                    return
+                async with lock, contextlib.AsyncExitStack() as stack:
+                    try:
+                        upstream = await self._admit(stack)
+                    except Busy as exc:
+                        session.stats.busy += 1
+                        queue.put_nowait(_error(503, str(exc), "busy"))
+                        return
+                    except Refused as exc:
+                        queue.put_nowait(
+                            _Head(exc.status, "application/json", json.dumps(exc.body()).encode())
+                        )
+                        return
+                    except httpx.TransportError as exc:
+                        # llama-swap restarting or mid-swap is transient, like any busy.
+                        session.stats.busy += 1
+                        log.warning("coder-llm upstream unreachable: %s", exc)
+                        queue.put_nowait(_error(503, "upstream unreachable", "busy"))
+                        return
+                    await self._relay(upstream, queue)
+        finally:
+            queue.put_nowait(None)
+
+    async def _admit(self, stack: contextlib.AsyncExitStack) -> httpx.Response:
+        model = self._session.model
+        payload = self._checked.payload
+        gateway_url = getattr(self._state.settings, "local_llm_url", "") or ""
+        if not gateway_url:
+            raise Refused(503, "the on-box LLM is not configured", code="not_configured")
+        pool = local_catalog.pool_of(model)
+        if pool is None:
+            raise Refused(409, f"Coder needs a pooled engine; {model} is not one", code="engine")
+        residency = getattr(self._state, "residency", None)
+        guard = getattr(self._state, "kv_pool_guard", None)
+        if residency is None or guard is None:
+            raise Busy("model admission is not wired")
+        try:
+            admitted = await residency.ensure_room(model)
+        except (LocalAdmissionClosedError, gpu_guard.GpuBudgetError) as exc:
+            raise Busy(str(exc)) from None
+        except ResidencyError as exc:
+            raise Refused(409, str(exc), code="residency") from None
+        except Exception as exc:  # noqa: BLE001 — admission must succeed or the call waits
+            log.warning("coder-llm ensure_room failed model=%s", model, exc_info=True)
+            raise Busy(f"model admission failed: {exc}") from None
+        if admitted != model:
+            raise Refused(
+                409, f"the box now serves {admitted}, not this session's {model}", code="engine"
+            )
+        level = _engine_level(await _engine_efforts(self._request), JCODE_EXECUTOR_TASK, model)
+        if level is not None:
+            _apply_level(payload, level)
+        strip_client_overrides(payload)
+        tokenizer: Tokenizer | None = getattr(self._state, "coder_tokenizer", None)
+        try:
+            async with asyncio.timeout(TOKENIZE_TIMEOUT_S):
+                if tokenizer is not None:
+                    prompt_tokens = await tokenizer(model, payload)
+                else:
+                    prompt_tokens = await exact_prompt_tokens(gateway_url, model, payload)
+        except Exception as exc:  # noqa: BLE001 — never sized by the guess
+            raise Busy(f"could not count the prompt: {type(exc).__name__}") from None
+        # The slot map is the only placer (WARM_SLOT_POOL_PLAN): keyed by session, so a
+        # session's next turn finds its own conversation slot warm.
+        placer = getattr(self._state, "kv_prefix", None)
+        if placer is None:
+            raise Busy("the slot map is not wired")
+        try:
+            slot = await placer.place(model, JCODE_ROLE, f"coder:{self._session.sid}", wait_s=0)
+        except KvPoolBusyError as exc:
+            raise Busy(str(exc)) from None
+        if slot is None:
+            raise Busy("the jcode slot cannot be pinned right now")
+        stack.push_async_callback(placer.release, model, slot)
+        try:
+            placement = await stack.enter_async_context(
+                guard.placed(
+                    model,
+                    pool,
+                    JCODE_ROLE,
+                    slot=slot,
+                    prompt_tokens=prompt_tokens,
+                    max_tokens=int(payload["max_tokens"]),
+                    wait_s=0,
+                )
+            )
+        except SlotCapError as exc:
+            raise Refused(
+                400, str(context_length_exceeded(exc)["error"]["message"]), code="context_length"
+            ) from None
+        except KvPoolBusyError as exc:
+            raise Busy(str(exc)) from None
+        if placement.slot is None or placement.role != JCODE_ROLE:
+            raise Busy("the jcode slot cannot be pinned right now")
+        payload["id_slot"] = placement.slot
+        payload["max_tokens"] = placement.max_tokens
+        factory = getattr(self._state, "jcode_llm_client_factory", None) or httpx.AsyncClient
+        client = factory(base_url=gateway_url.rstrip("/"), timeout=_TIMEOUT)
+        stack.push_async_callback(client.aclose)
+        return await stack.enter_async_context(
+            client.stream("POST", "/chat/completions", json=payload)
+        )
+
+    async def _relay(
+        self, upstream: httpx.Response, queue: asyncio.Queue[_Head | bytes | None]
+    ) -> None:
+        status = getattr(upstream, "status_code", 200)
+        usage: dict[str, Any] = {"completion": self._number, "small": self._checked.small}
+        if status >= 400:
+            body = b""
+            async for chunk in upstream.aiter_raw():
+                body += chunk
+                if len(body) > _ERROR_CAP:
+                    break
+            if status == 503:
+                self._session.stats.busy += 1
+                queue.put_nowait(_error(503, "the model server is busy", "busy"))
+            else:
+                queue.put_nowait(_Head(status, "application/json", body[:_ERROR_CAP]))
+            return
+        if not self._checked.stream:
+            body = b""
+            async for chunk in upstream.aiter_raw():
+                body += chunk
+                if len(body) > RESPONSE_CAP:
+                    queue.put_nowait(_error(502, "upstream response too large", "too_large"))
+                    return
+            try:
+                parsed = json.loads(body)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, dict):
+                scrub(parsed, usage)
+                body = json.dumps(parsed, separators=(",", ":")).encode()
+            self._record(usage)
+            queue.put_nowait(_Head(200, "application/json", body))
+            return
+        queue.put_nowait(_Head(200, "text/event-stream"))
+        pending = b""
+        async for chunk in upstream.aiter_raw():
+            pending += chunk
+            *lines, pending = pending.split(b"\n")
+            out = b"".join(scrub_sse_line(line, usage) + b"\n" for line in lines)
+            if not self._put(queue, out) or len(pending) > RESPONSE_CAP:
+                break
+        else:
+            self._put(queue, scrub_sse_line(pending, usage) if pending else b"")
+        self._record(usage)
+
+    def _record(self, usage: dict[str, Any]) -> None:
+        if len(self._session.stats.usage) < MAX_USAGE_ROWS:
+            self._session.stats.usage.append(usage)

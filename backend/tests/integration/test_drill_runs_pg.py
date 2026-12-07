@@ -1,4 +1,4 @@
-"""Migration 0278 against real Postgres: a drill run opens, its transcript is rewritten beat by
+"""Migration 0279 against real Postgres: a drill run opens, its transcript is rewritten beat by
 beat, its scorecard lands at the end, a run a restart cut short is closed, only the newest runs
 are kept, and the table is owner-only.
 

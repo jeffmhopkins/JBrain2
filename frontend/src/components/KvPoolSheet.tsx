@@ -1,10 +1,11 @@
-// A pool model's KV pool (Flash-Next: one shared pool, eleven role-pinned slots), read-only.
-// The server owns the window and the slot split and refuses changes (409), so the On-box row
-// shows one quiet line in place of the window/slot selects and this Sheet lists the slots.
+// A pool model's KV pool (one shared pool, twenty slots that float between the roles since the
+// warm slot pool), read-only. The server owns the window and the slot count and refuses changes
+// (409), so the On-box row shows one quiet line in place of the window/slot selects and this
+// Sheet lists the roles sharing the slots: each one's cap, and the slot keeping its prompt warm.
 // GUI gate F3b, variant C — docs/mocks/kv-pool/c-slot-sheet.html, DESIGN.md "KV pool view".
-// Live per-slot use is not in the API yet; the mock's in-use tile, lit ticks and filled bars
-// stay out until it is, rather than being drawn from numbers nobody measured. The one live
-// field is what each of jerv's two chat slots holds (`holds`), which the router does know.
+// Live per-slot use is the Context sheet's (its Live slots tab), so the mock's in-use tile, lit
+// ticks and filled bars stay out of this one. An older server's rows are pinned slots, with no
+// `n_slots`; they still read as before.
 
 import { useEffect, useState } from "react";
 import type { KvPool } from "../api/client";
@@ -65,6 +66,14 @@ export function poolOffEngine(
   return blockedReason?.startsWith("Runs on the ") ?? false;
 }
 
+// Slots float since the warm slot pool, so the count is the engine's, not the rows'.
+function slotCount(pool: KvPool): number {
+  return pool.n_slots ?? pool.slots.length;
+}
+
+const FLOAT_NOTE =
+  " Its prompt is kept warm in a slot of its own, so a new conversation starts there without re-reading it, and another slot is warmed to replace it.";
+
 export function KvPoolLine({
   pool,
   title,
@@ -85,12 +94,12 @@ export function KvPoolLine({
     <div className="llm-local-ctx kvp-line">
       <span className="llm-local-ctx-label">KV pool</span>
       <span className="kvp-sum">
-        <b>{fmtTokens(pool.n_ctx)}</b> shared · {pool.slots.length} slots
+        <b>{fmtTokens(pool.n_ctx)}</b> shared · {slotCount(pool)} slots
       </span>
       {/* Unlit until the API reports per-slot use: a hint at the slot count, not a reading. */}
       <span className="kvp-ticks" aria-hidden="true">
-        {pool.slots.map((s) => (
-          <i key={s.slot} />
+        {Array.from({ length: slotCount(pool) }, (_, i) => `t${i}`).map((id) => (
+          <i key={id} />
         ))}
       </span>
       <button
@@ -130,6 +139,7 @@ export function KvPoolSheet({
   const [jumpTo, setJumpTo] = useState<number | null>(null);
   const maxCap = Math.max(1, ...pool.slots.map((s) => s.cap));
   const capSum = pool.slots.reduce((a, s) => a + s.cap, 0);
+  const floating = pool.n_slots !== undefined;
 
   useEffect(() => {
     if (jumpTo === null) return;
@@ -153,7 +163,9 @@ export function KvPoolSheet({
         set by the engine
       </span>
       <p className="kvp-lede">
-        One shared memory pool; each job has its own slot.
+        {floating
+          ? `One shared memory pool; its ${slotCount(pool)} slots float between these jobs.`
+          : "One shared memory pool; each job has its own slot."}
         {offEngine ? " The engine is stopped, so these are the caps it will use." : ""}
       </p>
       <div className="kvp-stats">
@@ -165,7 +177,7 @@ export function KvPoolSheet({
         </div>
         <div>
           <div className="kvp-k">Slots</div>
-          <div className="kvp-v">{pool.slots.length}</div>
+          <div className="kvp-v">{slotCount(pool)}</div>
         </div>
         <div>
           <div className="kvp-k">Caps total</div>
@@ -189,12 +201,16 @@ export function KvPoolSheet({
                 aria-expanded={open}
                 onClick={() => setSel(open ? null : s.slot)}
               >
-                <span className="kvp-num">{s.slot}</span>
+                {/* A floating role has no slot of its own: the number is its warm slot's. */}
+                <span className="kvp-num">{floating ? (s.warm_slot ?? "") : s.slot}</span>
                 <span className="kvp-mid">
                   <span className="kvp-top">
                     <span className="kvp-label">{s.label}</span>
                     <span className="llm-chip kvp-rchip">{s.role}</span>
-                    {s.holds && PAIR_HOLDS.has(s.holds) && (
+                    {floating && s.warm_slot != null ? (
+                      <span className="llm-chip kvp-hold">warm in slot {s.warm_slot}</span>
+                    ) : null}
+                    {!floating && s.holds && PAIR_HOLDS.has(s.holds) && (
                       <span className="llm-chip kvp-hold">{PAIR_HOLDS.get(s.holds)}</span>
                     )}
                   </span>
@@ -211,6 +227,10 @@ export function KvPoolSheet({
                 <div className="kvp-exp">
                   {SLOT_SERVES.get(s.role) ?? `Serves the ${s.role} role.`}
                   {s.chat_pair ? PAIR_NOTE : ""}
+                  {floating && s.stable_prefix ? FLOAT_NOTE : ""}
+                  {floating && s.slots_held
+                    ? ` It holds ${s.slots_held} slot${s.slots_held === 1 ? "" : "s"} now.`
+                    : ""}
                   {target && (
                     <>
                       {` When it fills, its prompts spill to ${target.label}. `}
@@ -229,7 +249,7 @@ export function KvPoolSheet({
         <InfoIcon size={15} />
         <span>
           {capSum > pool.n_ctx
-            ? `Caps are per-slot limits. Together they come to ${fmtTokens(capSum)}, more than the ${fmtTokens(pool.n_ctx)} pool, because not every job runs at once. If the pool would overrun, the router frees an idle slot.`
+            ? `Caps are per-slot limits. Together they come to ${fmtTokens(capSum)}, more than the ${fmtTokens(pool.n_ctx)} pool, because not every job runs at once. If the pool would overrun, the router frees ${floating ? "idle conversations, oldest first, then warm prompts" : "an idle slot"}.`
             : `Caps are per-slot limits within the ${fmtTokens(pool.n_ctx)} pool.`}
         </span>
       </div>

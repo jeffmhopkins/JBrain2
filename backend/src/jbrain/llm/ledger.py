@@ -30,6 +30,8 @@ from jbrain.host_metrics import read_memory_gb
 from jbrain.llm import gpu_guard
 from jbrain.llm.admission import (
     BOX_LOCK_KEY,
+    KIND_CODER,
+    KIND_MODEL,
     Decision,
     Layer,
     Outcome,
@@ -88,7 +90,19 @@ def _to_reservation(row: ModelReservation) -> Reservation:
         phase=_phase(row.phase),
         host_gb=row.host_gb,
         device_gb=row.device_gb,
+        kind=row.kind or KIND_MODEL,
     )
+
+
+@dataclass(frozen=True)
+class CoderRow:
+    """A Coder sandbox's charge as the bookkeeping sweep reads it: `phase_at` decides whether
+    a PLANNED row has outlived its create."""
+
+    instance_id: str
+    served_model: str
+    phase: Phase
+    phase_at: datetime
 
 
 class ReservationLedger:
@@ -112,11 +126,11 @@ class ReservationLedger:
         self._source = source
         self._device_probe = device_probe
         self._shadow = shadow
-        # instance_id -> (served_model, host_gb, device_gb) for reservations this process
+        # instance_id -> (served_model, host_gb, device_gb, kind) for reservations this process
         # charged and has not released. Only so `advance` can re-charge at the ORIGINAL
         # declaration if something deletes the row underneath a live load; it is not a cache
         # and is never read for admission, which always reads the table.
-        self._in_flight: dict[str, tuple[str, float, float]] = {}
+        self._in_flight: dict[str, tuple[str, float, float, str]] = {}
 
     async def _pools(self) -> tuple[Pool, Pool]:
         """The two capacities, with what is currently measured of each.
@@ -162,7 +176,9 @@ class ReservationLedger:
             )
         return host, device
 
-    async def charge(self, served_model: str, *, host_gb: float, device_gb: float) -> Charge:
+    async def charge(
+        self, served_model: str, *, host_gb: float, device_gb: float, kind: str = KIND_MODEL
+    ) -> Charge:
         """Decide and, if admitted, insert — in ONE transaction holding the box lock.
 
         The lock is the BLOCKING form on purpose. Unlike a restore, an admission has nothing
@@ -257,9 +273,10 @@ class ReservationLedger:
                     host_gb=host_gb,
                     device_gb=device_gb,
                     source=self._source,
+                    kind=kind,
                 )
             )
-        self._in_flight[instance_id] = (served_model, host_gb, device_gb)
+        self._in_flight[instance_id] = (served_model, host_gb, device_gb, kind)
         log.info(
             "ledger.charged",
             model=served_model,
@@ -290,7 +307,9 @@ class ReservationLedger:
                 row.phase = phase.value
                 row.phase_at = datetime.now(UTC)
                 return
-            served, host_gb, device_gb = self._in_flight.get(instance_id, ("", 0.0, 0.0))
+            served, host_gb, device_gb, kind = self._in_flight.get(
+                instance_id, ("", 0.0, 0.0, KIND_MODEL)
+            )
             log.error(
                 "ledger.advance_lost_the_row",
                 instance=instance_id,
@@ -310,6 +329,7 @@ class ReservationLedger:
                         host_gb=host_gb,
                         device_gb=device_gb,
                         source=self._source,
+                        kind=kind,
                     )
                 )
                 log.warning("ledger.recharged_after_loss", instance=instance_id, model=served)
@@ -342,7 +362,8 @@ class ReservationLedger:
                 (
                     await session.execute(
                         select(ModelReservation).where(
-                            ModelReservation.served_model == served_model
+                            ModelReservation.served_model == served_model,
+                            ModelReservation.kind == KIND_MODEL,
                         )
                     )
                 ).scalars()
@@ -364,7 +385,8 @@ class ReservationLedger:
                 (
                     await session.execute(
                         select(ModelReservation).where(
-                            ModelReservation.served_model == served_model
+                            ModelReservation.served_model == served_model,
+                            ModelReservation.kind == KIND_MODEL,
                         )
                     )
                 ).scalars()
@@ -408,6 +430,10 @@ class ReservationLedger:
         swept: list[str] = []
         async with scoped_session(self._maker, _CTX) as session:
             for row in (await session.execute(select(ModelReservation))).scalars():
+                # A sandbox's PLANNED row outlives a model load's TTL (a create mounts a disk
+                # and starts two containers); the Coder sweep, which can see containers, owns it.
+                if row.kind == KIND_CODER:
+                    continue
                 sat = row.phase_at
                 if sat.tzinfo is None:
                     sat = sat.replace(tzinfo=UTC)
@@ -453,9 +479,12 @@ class ReservationLedger:
         config, a probe that timed out — would discharge a live model, and the ledger would
         then admit a second copy of it."""
         async with scoped_session(self._maker, _CTX) as session:
+            # Coder rows are not llama-swap's: a running sandbox is never in `/running`, so
+            # judging them here would drop every live sandbox's charge at each api start.
             by_id = {
                 str(r.instance_id): r
                 for r in (await session.execute(select(ModelReservation))).scalars()
+                if r.kind != KIND_CODER
             }
             everyone = [_to_reservation(r) for r in by_id.values()]
             # Settled rows only — see the docstring. FOREIGN is still computed against the
@@ -479,5 +508,32 @@ class ReservationLedger:
             log.warning("ledger.foreign_models", models=foreign)
         return phantoms, foreign
 
+    async def coder_rows(self) -> list[CoderRow]:
+        """Every Coder sandbox charge, for the bookkeeping sweep's orphan check."""
+        async with scoped_session(self._maker, _CTX) as session:
+            rows = (
+                await session.execute(
+                    select(ModelReservation).where(ModelReservation.kind == KIND_CODER)
+                )
+            ).scalars()
+            return [
+                CoderRow(
+                    instance_id=str(r.instance_id),
+                    served_model=r.served_model,
+                    phase=_phase(r.phase),
+                    phase_at=r.phase_at if r.phase_at.tzinfo else r.phase_at.replace(tzinfo=UTC),
+                )
+                for r in rows
+            ]
 
-__all__ = ["Charge", "Decision", "Layer", "Outcome", "Phase", "Pool", "ReservationLedger"]
+
+__all__ = [
+    "Charge",
+    "CoderRow",
+    "Decision",
+    "Layer",
+    "Outcome",
+    "Phase",
+    "Pool",
+    "ReservationLedger",
+]

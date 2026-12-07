@@ -1,0 +1,622 @@
+"""`/api/coder/llm/v1`: the Coder model route (CODER_SESSIONS_PLAN §3 steps 5 and 8, C1).
+
+A security path. Pinned here: the peer fence and token auth come first; refusals are counted
+for the smoke; admission (residency, exact sizing, pinned placement) runs before any header,
+every transient refusal is `503 X-Coder-Hold: busy`; the swap lock is released when the
+UPSTREAM ends, whether the reader is slow or gone; and `timings` and the cached-token
+fields never reach the sandbox. Upstream, tokenizer and pool reads are faked; no network.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from jbrain.coder import llm_route
+from jbrain.coder.registry import CoderRegistry, CoderSession, SmokeHooks
+from jbrain.coder.request_check import canonical
+from jbrain.llm import gpu_guard, local_catalog
+from jbrain.llm.drain import LocalAdmissionClosedError
+from jbrain.llm.kv_pool_guard import KvPoolBusyError, KvPoolGuard
+from jbrain.llm.residency import ResidencyError
+from jbrain.llm.slot_roles import JCODE_ROLE
+
+MODEL = "qwen3.8-flash-next"
+TOKEN = "A" * 43
+GW = ("10.230.0.40", 51000)
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+URL = "/api/coder/llm/v1/chat/completions"
+MODELS = "/api/coder/llm/v1/models"
+SCHEMA = {"type": "object", "properties": {"command": {"type": "string"}}}
+_POOL = local_catalog.pool_of(MODEL)
+assert _POOL is not None
+POOL = _POOL
+
+
+class Residency:
+    def __init__(self, result: str | Exception = MODEL) -> None:
+        self.result = result
+        self.calls: list[str] = []
+
+    async def ensure_room(self, served: str) -> str:
+        self.calls.append(served)
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+def _slots(busy: bool = False) -> Any:
+    async def read(model: str) -> list[dict[str, object]]:
+        return [
+            {
+                "id": i,
+                "is_processing": busy and i != 0,
+                "n_prompt_tokens": 0 if not busy or i == 0 else 400_000,
+                "next_token": [{"n_remain": -1, "n_decoded": 1}],
+            }
+            for i in range(POOL.n_slots)
+        ]
+
+    return read
+
+
+async def _no_erase(model: str, slot: int) -> bool:
+    raise AssertionError("nothing to erase")
+
+
+class Upstream:
+    """The gateway's `/chat/completions`, scripted: chunks, a status, or a hang."""
+
+    def __init__(self, chunks: list[bytes], status: int = 200) -> None:
+        self.chunks = chunks
+        self.status = status
+        self.sent: list[dict[str, Any]] = []
+        self.closed = 0
+        self.hang: asyncio.Event | None = None
+        self.ended = asyncio.Event()
+        self.enter_error: BaseException | None = None
+
+    def factory(self, *a: object, **k: object) -> Upstream:
+        return self
+
+    def stream(self, method: str, path: str, *, json: dict[str, Any]) -> Any:
+        assert (method, path) == ("POST", "/chat/completions")
+        self.sent.append(json)
+        outer = self
+
+        class _Ctx:
+            status_code = outer.status
+
+            async def __aenter__(self) -> Any:
+                if outer.enter_error is not None:
+                    raise outer.enter_error
+                return self
+
+            async def __aexit__(self, *a: object) -> None:
+                outer.closed += 1
+
+            async def aiter_raw(self) -> AsyncIterator[bytes]:
+                for chunk in outer.chunks:
+                    yield chunk
+                if outer.hang is not None:
+                    await outer.hang.wait()
+                outer.ended.set()
+
+        return _Ctx()
+
+    async def aclose(self) -> None:
+        return None
+
+
+class Placer:
+    """The slot map's surface the route uses: a fixed slot, or an error, and the releases."""
+
+    def __init__(self, slot: int | None | Exception = 0) -> None:
+        self.slot = slot
+        self.placed: list[tuple[str, str, str | None, float]] = []
+        self.released: list[tuple[str, int]] = []
+
+    async def place(self, model: str, role: Any, key: str | None, *, wait_s: float) -> int | None:
+        self.placed.append((model, str(role), key, wait_s))
+        if isinstance(self.slot, Exception):
+            raise self.slot
+        return self.slot
+
+    async def release(self, model: str, slot: int) -> None:
+        self.released.append((model, slot))
+
+
+def _app(
+    *,
+    placer: Placer | None | bool = True,
+    residency: Residency | None = None,
+    upstream: Upstream | None = None,
+    tokens: int | Exception = 1000,
+    guard: KvPoolGuard | None | bool = True,
+    hooks: SmokeHooks | None = None,
+    lock: bool = True,
+    url: str = "http://local-llm:8080/v1",
+) -> tuple[FastAPI, CoderSession, Upstream]:
+    app = FastAPI()
+    app.include_router(llm_route.router, prefix="/api")
+    app.state.settings = SimpleNamespace(local_llm_url=url)
+    reg = CoderRegistry()
+    session = CoderSession(sid="abcdefghijk", model=MODEL, hooks=hooks)
+    reg.register(TOKEN, session)
+    app.state.coder_registry = reg
+    app.state.coder_tools = {"bash": canonical(SCHEMA)}
+    app.state.residency = residency if residency is not None else Residency()
+    if guard is True:
+        guard = KvPoolGuard(_slots(), _no_erase)
+    app.state.kv_pool_guard = guard or None
+    if placer is True:
+        placer = Placer()
+    app.state.kv_prefix = placer or None
+    if lock:
+        app.state.jcode_llm_swap_lock = asyncio.Lock()
+    up = upstream or Upstream([b'{"choices": []}'])
+    app.state.jcode_llm_client_factory = up.factory
+
+    async def tokenizer(model: str, payload: dict[str, Any]) -> int:
+        if isinstance(tokens, Exception):
+            raise tokens
+        return tokens
+
+    app.state.coder_tokenizer = tokenizer
+    return app, session, up
+
+
+def _client(app: FastAPI) -> TestClient:
+    return TestClient(app, client=GW)
+
+
+def _body(**extra: Any) -> dict[str, Any]:
+    return {"model": MODEL, "messages": [{"role": "user", "content": "hi"}], **extra}
+
+
+# --- fences --------------------------------------------------------------------------------
+
+
+def test_a_non_gateway_peer_gets_403_before_auth() -> None:
+    app, _, _ = _app()
+    for host in ("10.230.0.1", "10.230.0.2", "10.230.0.3", "172.17.0.1", "testclient"):
+        client = TestClient(app, client=(host, 1))
+        assert client.post(URL, json=_body(), headers=AUTH).status_code == 403
+        assert client.get(MODELS, headers=AUTH).status_code == 403
+
+
+def test_a_missing_or_revoked_token_is_401() -> None:
+    app, _, _ = _app()
+    client = _client(app)
+    assert client.post(URL, json=_body()).status_code == 401
+    assert client.get(MODELS, headers={"Authorization": "Bearer " + "B" * 43}).status_code == 401
+    app.state.coder_registry.revoke(TOKEN)
+    assert client.get(MODELS, headers=AUTH).status_code == 401
+
+
+def test_no_registry_is_404() -> None:
+    app, _, _ = _app()
+    del app.state.coder_registry
+    assert _client(app).get(MODELS, headers=AUTH).status_code == 404
+
+
+def test_models_lists_the_session_model_and_the_small_alias() -> None:
+    app, _, _ = _app()
+    data = _client(app).get(MODELS, headers=AUTH).json()["data"]
+    assert [m["id"] for m in data] == [MODEL, "coder-small"]
+
+
+# --- refusals ------------------------------------------------------------------------------
+
+
+def test_refusals_are_counted_by_kind_and_never_admitted() -> None:
+    res = Residency()
+    app, session, up = _app(residency=res)
+    client = _client(app)
+    image = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "x"}}]}]
+    assert client.post(URL, json=_body(messages=image), headers=AUTH).status_code == 400
+    evil = [{"type": "function", "function": {"name": "evil", "parameters": {}}}]
+    assert client.post(URL, json=_body(tools=evil), headers=AUTH).status_code == 400
+    assert client.post(URL, json=_body(model="other"), headers=AUTH).status_code == 400
+    big = {"Content-Length": str(9 * 1024 * 1024), **AUTH}
+    assert client.post(URL, content=b"{}", headers=big).status_code == 413
+    stats = session.stats
+    assert (stats.image_refusals, stats.tool_schema_refusals, stats.other_refusals) == (1, 1, 2)
+    assert stats.completions == 0 and res.calls == [] and up.sent == []
+
+
+# --- the happy paths ----------------------------------------------------------------------
+
+
+def test_a_streamed_completion_is_pinned_sized_and_scrubbed() -> None:
+    usage = {
+        "prompt_tokens": 1000,
+        "completion_tokens": 5,
+        "prompt_tokens_details": {"cached_tokens": 900},
+    }
+    chunks = [
+        b'data: {"choices":[{"delta":{"content":"he"}}]}\n\n',
+        b'data: {"choices":[],"usage":' + json.dumps(usage).encode(),
+        b', "timings": {"cache_n": 900, "prompt_ms": 3}}\n\ndata: [DONE]\n\n',
+    ]
+    app, session, up = _app(upstream=Upstream(chunks))
+    r = _client(app).post(
+        URL,
+        json=_body(
+            stream=True,
+            tools=[{"type": "function", "function": {"name": "bash", "parameters": SCHEMA}}],
+            max_tokens=10**9,
+            grammar="x",
+        ),
+        headers=AUTH,
+    )
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/event-stream")
+    assert "timings" not in r.text and "cached_tokens" not in r.text and "cache_n" not in r.text
+    assert '"completion_tokens":5' in r.text and "data: [DONE]" in r.text
+    sent = up.sent[0]
+    assert sent["id_slot"] == 0
+    placer = app.state.kv_prefix
+    assert placer.placed == [(MODEL, str(JCODE_ROLE), "coder:abcdefghijk", 0)]
+    assert placer.released == [(MODEL, 0)]
+    assert sent["max_tokens"] <= 32_768
+    assert sent["stream_options"] == {"include_usage": True}
+    assert "grammar" not in sent
+    assert session.stats.usage == [
+        {
+            "completion": 1,
+            "small": False,
+            "prompt_tokens": 1000,
+            "completion_tokens": 5,
+            "cached_tokens": 900,
+        }
+    ]
+    assert not app.state.jcode_llm_swap_lock.locked()
+
+
+def test_a_non_streamed_completion_is_scrubbed_whole() -> None:
+    body = {
+        "choices": [{"message": {"content": "ok"}}],
+        "usage": {"prompt_tokens": 7, "prompt_tokens_details": {"cached_tokens": 3}},
+        "timings": {"cache_n": 3},
+    }
+    app, session, _ = _app(upstream=Upstream([json.dumps(body).encode()]))
+    r = _client(app).post(URL, json=_body(model="coder-small"), headers=AUTH)
+    assert r.status_code == 200
+    assert r.json() == {"choices": [{"message": {"content": "ok"}}], "usage": {"prompt_tokens": 7}}
+    assert session.stats.usage[0]["small"] is True
+    assert session.stats.usage[0]["cached_tokens"] == 3
+
+
+def test_a_non_json_upstream_body_passes_through() -> None:
+    app, _, _ = _app(upstream=Upstream([b"not json"]))
+    assert _client(app).post(URL, json=_body(), headers=AUTH).content == b"not json"
+
+
+def test_non_data_and_unparsable_sse_lines_pass_unchanged() -> None:
+    chunks = [b": ping\n", b"data: [1]\n", b"data: {bad\n", b'data: {"timings": {}}']
+    app, _, _ = _app(upstream=Upstream(chunks))
+    r = _client(app).post(URL, json=_body(stream=True), headers=AUTH)
+    assert r.text == ": ping\ndata: [1]\ndata: {bad\ndata: {}"
+
+
+def test_the_executor_effort_is_applied(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(llm_route, "_engine_level", lambda *a: "low")
+    app, _, up = _app()
+    _client(app).post(URL, json=_body(reasoning_effort="high"), headers=AUTH)
+    sent = up.sent[0]
+    assert "reasoning_effort" not in sent or sent["reasoning_effort"] != "high"
+    assert sent.get("chat_template_kwargs", {}).get("enable_thinking") is True
+
+
+# --- busy and hard refusals ----------------------------------------------------------------
+
+
+def _busy(app: FastAPI) -> httpx.Response:
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 503, r.text
+    assert r.headers["x-coder-hold"] == "busy"
+    assert (
+        not app.state.jcode_llm_swap_lock.locked()
+        if hasattr(app.state, "jcode_llm_swap_lock")
+        else True
+    )
+    return r
+
+
+@pytest.mark.parametrize(
+    "error",
+    [LocalAdmissionClosedError("switching"), gpu_guard.GpuBudgetError("full"), RuntimeError("x")],
+)
+def test_transient_residency_refusals_are_busy(error: Exception) -> None:
+    app, session, up = _app(residency=Residency(error))
+    _busy(app)
+    assert session.stats.busy == 1 and up.sent == []
+
+
+def test_code_mode_hold_is_a_hard_error_not_a_hold() -> None:
+    app, _, _ = _app(residency=Residency(ResidencyError("Code mode is holding the box")))
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 409 and "x-coder-hold" not in r.headers
+    assert "Code mode" in r.json()["error"]["message"]
+
+
+def test_an_engine_switch_under_the_session_is_a_hard_error() -> None:
+    app, _, up = _app(residency=Residency("qwen4-35b-a3b"))
+    assert _client(app).post(URL, json=_body(), headers=AUTH).status_code == 409
+    assert up.sent == []
+
+
+def test_a_failed_exact_count_is_busy_never_a_guess() -> None:
+    app, _, up = _app(tokens=TimeoutError())
+    _busy(app)
+    assert up.sent == []
+
+
+def test_a_busy_pool_is_busy_at_once() -> None:
+    app, _, up = _app(guard=KvPoolGuard(_slots(busy=True), _no_erase))
+    _busy(app)
+    assert up.sent == []
+
+
+def test_an_unpinnable_call_is_busy_never_sent_unpinned() -> None:
+    async def wrong_layout(model: str) -> list[dict[str, object]]:
+        return [{"id": 0}]
+
+    app, _, up = _app(guard=KvPoolGuard(wrong_layout, _no_erase))
+    _busy(app)
+    assert up.sent == []
+
+
+def test_unwired_admission_is_busy() -> None:
+    app, _, _ = _app(guard=False)
+    _busy(app)
+    app2, _, _ = _app(lock=False)
+    r = _client(app2).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 503 and r.headers["x-coder-hold"] == "busy"
+
+
+def test_a_prompt_past_the_slot_cap_is_context_length() -> None:
+    app, _, up = _app(tokens=POOL.cap(JCODE_ROLE))
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "context_length"
+    assert up.sent == []
+
+
+def test_a_non_pooled_model_or_no_gateway_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    app, _, _ = _app(url="")
+    assert _client(app).post(URL, json=_body(), headers=AUTH).status_code == 503
+    monkeypatch.setattr(llm_route.local_catalog, "pool_of", lambda m: None)
+    app2, _, _ = _app()
+    assert _client(app2).post(URL, json=_body(), headers=AUTH).status_code == 409
+
+
+def test_upstream_errors_pass_through_and_a_503_is_held() -> None:
+    app, _, _ = _app(upstream=Upstream([b'{"error": "boom"}' * 10_000], status=500))
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 500 and len(r.content) == 64 * 1024
+    app2, session, _ = _app(upstream=Upstream([b"loading"], status=503))
+    _busy(app2)
+    assert session.stats.busy == 1
+
+
+def test_response_caps(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(llm_route, "RESPONSE_CAP", 10)
+    app, _, _ = _app(upstream=Upstream([b"x" * 6, b"y" * 6]))
+    assert _client(app).post(URL, json=_body(), headers=AUTH).status_code == 502
+    app2, _, _ = _app(upstream=Upstream([b"data: 1\n", b"data: 22222222\n", b"data: 3\n"]))
+    r = _client(app2).post(URL, json=_body(stream=True), headers=AUTH)
+    assert r.text == "data: 1\n"
+    app3, _, _ = _app(upstream=Upstream([b"data: " + b"z" * 20]))
+    assert _client(app3).post(URL, json=_body(stream=True), headers=AUTH).text == ""
+
+
+# --- smoke hooks ---------------------------------------------------------------------------
+
+
+def test_the_fail_hook_fails_only_its_completion() -> None:
+    app, session, up = _app(hooks=SmokeHooks(fail_completion=2))
+    client = _client(app)
+    assert client.post(URL, json=_body(), headers=AUTH).status_code == 200
+    assert client.post(URL, json=_body(), headers=AUTH).status_code == 500
+    assert client.post(URL, json=_body(), headers=AUTH).status_code == 200
+    assert session.stats.failed == {"completion": 2, "status": 500}
+    assert len(up.sent) == 2
+
+
+def test_the_hold_hook_holds_then_serves_outside_the_swap_lock() -> None:
+    app, session, up = _app(hooks=SmokeHooks(hold_completion=1, hold_s=0.05))
+    assert _client(app).post(URL, json=_body(), headers=AUTH).status_code == 200
+    assert session.stats.held == {"completion": 1, "held_s": 0.05, "served": True}
+    assert len(up.sent) == 1
+
+
+# --- the lock follows the upstream, not the reader ----------------------------------------
+
+
+async def _drive(
+    app: FastAPI, *, disconnect: asyncio.Event, gate: asyncio.Event | None = None
+) -> tuple[asyncio.Task[None], list[dict[str, Any]]]:
+    body = json.dumps(_body(stream=True)).encode()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": URL,
+        "raw_path": URL.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"authorization", f"Bearer {TOKEN}".encode())],
+        "client": GW,
+        "server": ("api", 8000),
+    }
+    calls = 0
+    out: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return {"type": "http.request", "body": body, "more_body": False}
+        if calls == 2:
+            # A stray message after the body is not a disconnect.
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await disconnect.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: Any) -> None:
+        if message["type"] == "http.response.body" and gate is not None:
+            await gate.wait()
+        out.append(message)
+
+    return asyncio.create_task(app(scope, receive, send)), out
+
+
+async def _until(predicate: Any) -> None:
+    async with asyncio.timeout(2.0):
+        while not predicate():  # noqa: ASYNC110 - polling another task's state
+            await asyncio.sleep(0.01)
+
+
+async def test_a_reader_that_never_reads_does_not_hold_the_lock() -> None:
+    up = Upstream([b"data: 1\n\n", b"data: 2\n\n"])
+    app, _, _ = _app(upstream=up)
+    lock: asyncio.Lock = app.state.jcode_llm_swap_lock
+    gate, disconnect = asyncio.Event(), asyncio.Event()
+    task, out = await _drive(app, disconnect=disconnect, gate=gate)
+    await _until(up.ended.is_set)
+    await _until(lambda: not lock.locked())
+    assert not any(m["type"] == "http.response.body" for m in out)
+    gate.set()
+    disconnect.set()
+    await task
+    assert b"".join(m.get("body", b"") for m in out) == b"data: 1\n\ndata: 2\n\n"
+
+
+async def test_a_client_leaving_before_the_first_chunk_frees_the_lock() -> None:
+    up = Upstream([])
+    up.hang = asyncio.Event()
+    app, _, _ = _app(upstream=up)
+    lock: asyncio.Lock = app.state.jcode_llm_swap_lock
+    disconnect = asyncio.Event()
+    task, out = await _drive(app, disconnect=disconnect)
+    await _until(lambda: up.sent != [])
+    assert lock.locked()
+    disconnect.set()
+    await task
+    assert not lock.locked() and up.closed == 1
+    assert app.state.kv_pool_guard._pending == {}
+
+
+async def test_a_client_leaving_during_a_hold_never_takes_the_lock() -> None:
+    app, session, up = _app(hooks=SmokeHooks(hold_completion=1, hold_s=60))
+    disconnect = asyncio.Event()
+    task, out = await _drive(app, disconnect=disconnect)
+    await _until(lambda: session.stats.held is not None)
+    disconnect.set()
+    await task
+    assert out == [] and up.sent == [] and "served" not in (session.stats.held or {})
+
+
+# --- exact sizing against llama-server ----------------------------------------------------
+
+
+async def test_exact_prompt_tokens_applies_the_template_then_tokenizes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[str, dict[str, Any]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append((request.url.path, body))
+        if request.url.path.endswith("/apply-template"):
+            return httpx.Response(200, json={"prompt": "<s>hi"})
+        return httpx.Response(200, json={"tokens": [1, 2, 3]})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        llm_route.httpx,
+        "AsyncClient",
+        lambda **k: real(transport=httpx.MockTransport(handler), **k),
+    )
+    payload = {"model": MODEL, "messages": [], "stream": True, "stream_options": {}}
+    assert await llm_route.exact_prompt_tokens("http://llm:8080/v1", MODEL, payload) == 3
+    assert seen[0] == (f"/upstream/{MODEL}/apply-template", {"model": MODEL, "messages": []})
+    assert seen[1][0] == f"/upstream/{MODEL}/tokenize"
+    assert seen[1][1]["content"] == "<s>hi"
+
+
+async def test_exact_prompt_tokens_refuses_a_malformed_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/apply-template"):
+            return httpx.Response(200, json={"prompt": "x"})
+        return httpx.Response(200, json={"tokens": 5})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        llm_route.httpx,
+        "AsyncClient",
+        lambda **k: real(transport=httpx.MockTransport(handler), **k),
+    )
+    with pytest.raises(ValueError):
+        await llm_route.exact_prompt_tokens("http://llm:8080", MODEL, {})
+
+
+def test_the_default_tokenizer_is_used_when_none_is_injected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def exact(url: str, model: str, payload: dict[str, Any]) -> int:
+        return 10
+
+    monkeypatch.setattr(llm_route, "exact_prompt_tokens", exact)
+    app, _, up = _app()
+    del app.state.coder_tokenizer
+    assert _client(app).post(URL, json=_body(), headers=AUTH).status_code == 200
+    assert up.sent
+
+
+# --- slot placement and failures before the head -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "placer",
+    [None, Placer(None), Placer(KvPoolBusyError("every slot is busy"))],
+    ids=["unwired", "unpinned", "busy"],
+)
+def test_no_slot_is_busy_and_nothing_is_sent(placer: Placer | None) -> None:
+    app, session, up = _app(placer=placer or False)
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 503 and r.headers["x-coder-hold"] == "busy"
+    assert up.sent == [] and session.stats.busy == 1
+    assert placer is None or placer.released == []
+
+
+def test_an_unreachable_upstream_is_busy_and_frees_the_slot() -> None:
+    up = Upstream([])
+    up.enter_error = httpx.ConnectError("llama-swap is restarting")
+    app, session, _ = _app(upstream=up)
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 503 and r.headers["x-coder-hold"] == "busy"
+    assert session.stats.busy == 1 and app.state.kv_prefix.released == [(MODEL, 0)]
+    assert not app.state.jcode_llm_swap_lock.locked()
+
+
+def test_an_unexpected_failure_before_the_head_answers_502() -> None:
+    up = Upstream([])
+    up.enter_error = RuntimeError("boom")
+    app, _, _ = _app(upstream=up)
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 502 and r.json()["error"]["code"] == "upstream"
+    assert app.state.kv_prefix.released == [(MODEL, 0)]

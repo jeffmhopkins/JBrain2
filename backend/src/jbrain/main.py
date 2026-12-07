@@ -198,6 +198,12 @@ from jbrain.captions import fetch_caption_transcript
 from jbrain.cast.service import CastService
 from jbrain.cast.sidecar import Sidecar
 from jbrain.citygeocode import CityGeocoder
+from jbrain.coder import llm_route as coder_llm_route
+from jbrain.coder import mcp_route as coder_mcp_route
+from jbrain.coder import supervisor as coder_sup
+from jbrain.coder.bookkeeping import run_sweeps
+from jbrain.coder.public_address import PublicAddress
+from jbrain.coder.registry import CoderRegistry
 from jbrain.config import Settings, get_settings
 from jbrain.connectors.base import ConnectorRegistry
 from jbrain.connectors.geocoding import geocode_connectors
@@ -401,6 +407,32 @@ def _prefix_lost_notifier(app: FastAPI) -> Callable[[str], None]:
             store.note_prefix_lost(served_model)
 
     return notify
+
+
+def _start_coder_tasks(
+    app: FastAPI, settings: Settings, ledger: ReservationLedger
+) -> list[asyncio.Task[None]]:
+    """The Coder background work that lives in the api (CODER_SESSIONS_PLAN §3 Bookkeeping):
+    the 60 s public-address lookup that keeps coder-egress's ACL current, and the orphan
+    sweep at start and every 10 minutes. Off on a box with no supervisor or local models,
+    where no sandbox can run; the address then stays unknown, which refuses every smoke."""
+    if not settings.supervisor_token or not settings.local_llm_enabled:
+        return []
+    client = app.state.supervisor_client
+    token = settings.supervisor_token
+    registry: CoderRegistry = app.state.coder_registry
+
+    async def push(ips: list[str], open_: bool) -> None:
+        await coder_sup.egress_acl(client, token, public_ips=ips, open_=open_)
+
+    address = PublicAddress(push)
+    app.state.coder_public_address = address
+    return [
+        asyncio.create_task(address.run()),
+        asyncio.create_task(
+            run_sweeps(ledger, lambda: coder_sup.list_coder(client, token), registry)
+        ),
+    ]
 
 
 def _mint_internal_secrets(store: InternalSecrets) -> None:
@@ -661,6 +693,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         api_reservations = ReservationLedger(
             maker, source="api", device_probe=gpu_probe, shadow=False
         )
+        # The Coder smoke reserves its sandbox's memory here, and its sweep releases orphans.
+        app.state.reservation_ledger = api_reservations
         app.state.local_gateway = LocalGatewayClient(
             settings.local_llm_url,
             gpu_probe=gpu_probe,
@@ -1935,7 +1969,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             SYSTEM_CTX,
             engine_api.HttpSupervisor(app.state.supervisor_client, settings.supervisor_token),
         )
+        coder_tasks = _start_coder_tasks(app, settings, api_reservations)
         yield
+        for coder_task in coder_tasks:
+            coder_task.cancel()
         # The settings read stops reading this app's slot map once it is torn down.
         set_process_store(None)
         # Finalize a recording that is still running, before anything else is torn down.
@@ -2048,6 +2085,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # The one in-process GrowBot flash job (api/growbot_flash.py).
     app.state.growbot_flash = growbot_flash.FlashState()
     app.state.debug_job_tasks = set()
+    # Live Coder model tokens (only the smoke's in C1), by digest; one uvicorn worker.
+    app.state.coder_registry = CoderRegistry()
 
     if settings.debug_access_enabled:
 
@@ -2181,6 +2220,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # owner-gated and 404s when jcode isn't configured (app.state.jcode_client is None).
     app.include_router(jcode.router, prefix="/api")
     app.include_router(jcode_llm.router, prefix="/api")
+    # A Coder sandbox's model and MCP calls, through its gateway only (peer-checked to
+    # `coder_core`, token-authed, and 404'd by Caddy from outside).
+    app.include_router(coder_llm_route.router, prefix="/api")
+    app.include_router(coder_mcp_route.router, prefix="/api")
     app.include_router(jcode_share.router, prefix="/api")
     app.include_router(jcode_terminal.router, prefix="/api")
     # The host-mode web preview proxy (docs/archive/JCODE_PREVIEW_HOST_PLAN.md). NOT under /api:

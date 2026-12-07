@@ -1559,6 +1559,116 @@ button.chip-ask {
   color: var(--ok);
 }
 
+/* The pooled engine's Live slots (warm slot pool, mock C): conversations other than this chat
+   in violet and warm prefixes in green beside this chat's accent on the pool bar. */
+.ctxs-seg-conv,
+.ctxs-key-conv {
+  background: var(--violet);
+  border-color: var(--violet);
+}
+
+.ctxs-seg-warm,
+.ctxs-key-warm {
+  background: var(--green);
+  border-color: var(--green);
+}
+
+.ctxs-head-split {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.ctxs-head-split h3 {
+  margin: 0;
+  font: inherit;
+}
+
+.ctxs-head-split small {
+  color: var(--text-3);
+  font-size: var(--fs-head);
+}
+
+.ctxs-warm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ctxs-warm-chip {
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--green) 45%, transparent);
+  border-radius: var(--r-input);
+  font-size: var(--fs-head);
+}
+
+.ctxs-warm-chip small {
+  margin-left: 4px;
+  color: var(--ok-text);
+  font-size: inherit;
+}
+
+/* The release queue is the point of the tab, so it runs its full length in the sheet's own
+   scroll rather than in a five-row window. */
+.ctxs-queue {
+  max-height: none;
+}
+
+.ctxs-queue .ctxs-bar {
+  margin-left: 22px;
+}
+
+.ctxs-queue .ctxs-detail {
+  padding-left: 34px;
+  gap: 2px;
+}
+
+.ctxs-sep {
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+
+.ctxs-sep:first-child {
+  border-top: 0;
+}
+
+.ctxs-sep + .ctxs-row {
+  border-top: 1px solid var(--border);
+}
+
+.ctxs-chip-next {
+  border-color: color-mix(in srgb, var(--amber) 50%, transparent);
+  color: var(--warn-text);
+}
+
+/* Time left before the idle timeout, draining toward release. */
+.ctxs-clock .ctxs-fill {
+  background: var(--amber);
+}
+
+.ctxs-timeout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  color: var(--text);
+  font-size: var(--fs-note);
+}
+
+.ctxs-timeout select {
+  width: auto;
+  padding: 4px 6px;
+  font-size: var(--fs-head);
+}
+
 /* ===== Toast ===== */
 
 .toast {
