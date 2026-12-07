@@ -7,6 +7,7 @@ private notes.
 """
 
 import asyncio
+import contextlib
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
@@ -83,7 +84,9 @@ def _terminal_4xx(
     said = ""
     if provider == "local" and status_code == 404:
         said = " ".join(body_text.split())[:_NOT_FOUND_CHARS]
-    _rejected(provider, status_code, url, payload, said)
+    # The log must never change the error the caller sees, whatever the payload's shape.
+    with contextlib.suppress(Exception):
+        _rejected(provider, status_code, url, payload, said)
     if provider == "local" and _looks_like_context_overflow(body_text):
         return LlmContextOverflowError(f"{provider}: context window exceeded")
     if provider == "local" and status_code == 404:

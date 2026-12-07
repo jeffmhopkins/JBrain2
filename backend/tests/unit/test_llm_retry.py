@@ -275,3 +275,23 @@ async def test_a_rejected_call_logs_its_shape_never_its_prompt() -> None:
     )
     assert entry["said"] == "model not found"
     assert "private" not in repr(entry)
+
+
+async def test_an_overflow_body_never_reaches_the_rejection_log() -> None:
+    from structlog.testing import capture_logs
+
+    with capture_logs() as logs, pytest.raises(LlmContextOverflowError):
+        await _post_400(_CTX_OVERFLOW_BODY)
+    [entry] = [e for e in logs if e["event"] == "llm.rejected"]
+    assert entry["status"] == 400 and entry["said"] == ""
+    # An odd payload shape still raises the real error, never the log's own.
+    with pytest.raises(LlmBadResponseError):
+        await post_json(
+            "https://example.test/x",
+            headers={},
+            payload={"messages": 3},
+            provider="local",
+            request_timeout=1.0,
+            transport=httpx.MockTransport(lambda _r: httpx.Response(404, text="gone")),
+            sleep=SleepRecorder(),
+        )
