@@ -7,8 +7,9 @@ domains via the `owner_scoped` firewall (migration 0015) — enforced by Postgre
 not by the tools (docs/reference/ASSISTANT.md "Session capabilities").
 """
 
+import contextlib
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -353,6 +354,22 @@ class AgentSessionRepo:
         async with scoped_session(self._maker, ctx) as session:
             row = await session.get(AgentSession, uuid.UUID(session_id))
             return _info(row) if row is not None else None
+
+    async def titles(self, ctx: SessionContext, session_ids: Iterable[str]) -> dict[str, str]:
+        """Each id's chat title, in one read on the caller's RLS scope. An id that is not a
+        uuid, or no chat the caller can see, is left out."""
+        asked: dict[uuid.UUID, list[str]] = {}
+        for sid in session_ids:
+            with contextlib.suppress(ValueError):
+                asked.setdefault(uuid.UUID(sid), []).append(sid)
+        if not asked:
+            return {}
+        async with scoped_session(self._maker, ctx) as session:
+            rows = await session.execute(
+                select(AgentSession.id, AgentSession.title).where(AgentSession.id.in_(asked))
+            )
+            # Keyed by the id as asked, however it was spelled.
+            return {sid: title for found, title in rows.all() for sid in asked[found]}
 
     async def touch(self, ctx: SessionContext, session_id: str) -> None:
         """Mark a session active now — drives the Sessions-page ordering."""

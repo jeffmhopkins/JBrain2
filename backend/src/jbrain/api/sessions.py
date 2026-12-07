@@ -395,8 +395,8 @@ async def session_context(
     """The composer's Context sheet: the model this chat runs on, every slot of its shared KV
     pool with live fill and which hold this chat, and every prompt cache saved on the SSD.
     Each part is read best-effort and left null when its source is down. `disk=false` skips
-    the SSD walk and the chat-title lookup: the sheet polls every few seconds and only its
-    Disk tab shows them."""
+    the SSD walk: the sheet polls every few seconds and only its Disk tab shows it. The
+    slots' chat titles are read on every poll, in one query."""
     ctx = ctx_for(principal)
     repo = get_agent_sessions(request)
     try:
@@ -437,13 +437,12 @@ async def session_context(
                 gateway = getattr(state, "local_gateway", None)
                 chat_title = found.title
 
-                async def title_of(key: str) -> str | None:
-                    # A primary-key read per conversation slot (twenty at most), on the
-                    # owner's RLS scope: a key that is no chat of theirs reads as no title.
-                    if key == session_id:
-                        return chat_title
-                    other = await repo.get(ctx, key)
-                    return None if other is None else other.title
+                async def titles_of(keys: list[str]) -> dict[str, str]:
+                    # One read for every other conversation slot, on the owner's RLS scope: a
+                    # key that is no chat of theirs (or no uuid) is left out.
+                    others = [k for k in keys if k != session_id]
+                    found = await repo.titles(ctx, others) if others else {}
+                    return {**found, session_id: chat_title}
 
                 out.pool = await context_view.pool_view(
                     session_id,
@@ -451,7 +450,7 @@ async def session_context(
                     pool,
                     None if gateway is None else gateway.slots,
                     store,
-                    title_of,
+                    titles_of,
                 )
             # The chat slot's cap, as `LlmRouter.context_window` resolves it for a chat turn:
             # the pool's, else a saved per-model window, else the catalog's. Like the rest of

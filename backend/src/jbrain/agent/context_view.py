@@ -43,6 +43,8 @@ class ContextSlotOut(BaseModel):
     cap: int
     # Tokens the slot holds now (llama-server's cached prompt), or null when `/slots` is down.
     used: int | None = None
+    # llama-server is decoding in it, or (for a conversation) the slot map holds it claimed or
+    # tended: either way the idle timeout cannot release it now.
     busy: bool = False
     # What it holds: "warm_prefix", "recent_conversation" (the newest conversation slot),
     # "older_conversation", or null for a free slot.
@@ -171,8 +173,9 @@ def compaction_view(session: AgentSessionInfo, window: int) -> CompactionOut | N
 
 
 SlotsReader = Callable[[str], Awaitable[list[dict[str, Any]]]]
-# A conversation key's chat title, or None when the key is not one of the viewer's chats.
-TitleReader = Callable[[str], Awaitable[str | None]]
+# Every conversation key's chat title, in one read; a key that is not one of the viewer's
+# chats is left out.
+TitleReader = Callable[[list[str]], Awaitable[Mapping[str, str]]]
 
 
 async def pool_view(
@@ -181,7 +184,7 @@ async def pool_view(
     pool: KvPool,
     read_slots: SlotsReader | None,
     store: KvPrefixStore | None,
-    title_of: TitleReader | None = None,
+    titles_of: TitleReader | None = None,
 ) -> ContextPoolOut:
     live: dict[int, dict[str, Any]] = {}
     if read_slots is not None:
@@ -196,13 +199,13 @@ async def pool_view(
     labels = {r.role.value: r for r in pool.reservations}
     conversations = [r for r in slot_rows if r.get("state") == "conversation"]
     newest = max(conversations, key=_last_used, default=None)
-    titles: dict[str, str | None] = {}
-    if title_of is not None:
-        for key in {k for r in conversations if isinstance(k := r.get("key"), str)}:
-            try:
-                titles[key] = await title_of(key)
-            except Exception:  # noqa: BLE001 — a missing title falls back to the role's label
-                titles[key] = None
+    titles: Mapping[str, str] = {}
+    keys = sorted({k for r in conversations if isinstance(k := r.get("key"), str)})
+    if titles_of is not None and keys:
+        try:
+            titles = await titles_of(keys)
+        except Exception:  # noqa: BLE001 — a missing title falls back to the role's label
+            log.warning("context_view.titles_unread", exc_info=True)
     rows: list[ContextSlotOut] = []
     for i in range(pool.n_slots):
         state = live.get(i)
@@ -226,6 +229,9 @@ async def pool_view(
             mine = False
         elif slot_state == "conversation":
             holds = "recent_conversation" if mapped is newest else "older_conversation"
+            # The server never releases a conversation a call claims or a tender is working
+            # on (`SlotMap.idle_conversations`), decoding or not: it is not in the queue.
+            busy = busy or bool(mapped.get("claimed")) or bool(mapped.get("tending"))
             # An emptied slot holds nobody's chat, whoever ran in it last.
             mine = key == session_id and used != 0
             owner = "this chat" if key == session_id else "another chat"

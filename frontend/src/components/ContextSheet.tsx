@@ -6,7 +6,7 @@
 // for the Live tab's pool, docs/mocks/warm-slot-pool/c-queue.html (owner's pick, 2026-12-06).
 // Above the tiles, the chat's compaction card: docs/mocks/compaction/ (owner-approved 2026-12-06).
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import type { ContextUsage } from "../agent/useFullBrain";
 import {
   type CompactionView,
@@ -350,6 +350,10 @@ export function fmtSpan(minutes: number): string {
 // The owner's choices (WARM_SLOT_POOL_PLAN §2, mock C); the server takes any 360..1440.
 export const IDLE_TIMEOUT_CHOICES = [360, 720, 1440] as const;
 
+function storedMinutes(pool: ContextPool): number | null {
+  return pool.idle_timeout_s == null ? null : Math.round(pool.idle_timeout_s / 60);
+}
+
 function PoolView({
   pool,
   setIdleTimeout,
@@ -357,14 +361,17 @@ function PoolView({
   pool: ContextPool;
   setIdleTimeout: (minutes: number) => Promise<unknown>;
 }) {
-  const [chosen, setChosen] = useState<number | null>(null);
+  // The pick shows at once. A read that agrees with it, or the first read after the box took
+  // it, ends it: from then on the box's value is the truth, even one it stored differently.
+  const [chosen, setChosen] = useState<{ minutes: number; saved: boolean } | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
-  const served = pool.idle_timeout_s == null ? null : Math.round(pool.idle_timeout_s / 60);
-  // The pick shows at once; the next read confirms it.
+  const served = storedMinutes(pool);
+  // Each poll is a new `pool`.
   useEffect(() => {
-    if (chosen !== null && served === chosen) setChosen(null);
-  }, [chosen, served]);
-  const timeoutMin = chosen ?? served;
+    const stored = storedMinutes(pool);
+    setChosen((c) => (c !== null && (c.saved || c.minutes === stored) ? null : c));
+  }, [pool]);
+  const timeoutMin = chosen?.minutes ?? served;
   const now = pool.now || Date.now() / 1000;
   const used = (s: ContextSlot) => s.used ?? 0;
   const sum = (xs: ContextSlot[]) => xs.reduce((a, s) => a + used(s), 0);
@@ -377,19 +384,30 @@ function PoolView({
   const warmCells = sum(warm);
   const allCells = sum(pool.slots);
   const freeCells = Math.max(pool.n_ctx - allCells, 0);
-  const idleMin = (s: ContextSlot) => (s.last_used == null ? 0 : (now - s.last_used) / 60);
-  const idle = conversations.filter((s) => !s.busy).sort((a, b) => idleMin(b) - idleMin(a));
+  // No last use since the api started: the box counts it the oldest, so it leads the queue.
+  const idleMin = (s: ContextSlot) =>
+    s.last_used == null ? null : Math.max(now - s.last_used, 0) / 60;
+  const idle = conversations
+    .filter((s) => !s.busy)
+    .sort(
+      (a, b) =>
+        (idleMin(b) ?? Number.POSITIVE_INFINITY) - (idleMin(a) ?? Number.POSITIVE_INFINITY) ||
+        a.slot - b.slot,
+    );
   const busy = conversations
     .filter((s) => s.busy)
     .sort((a, b) => Number(b.mine) - Number(a.mine) || a.slot - b.slot);
   const roles = new Set(warm.map((s) => s.role)).size;
   const pick = (minutes: number) => {
-    setChosen(minutes);
+    setChosen({ minutes, saved: false });
     setSaveFailed(false);
-    setIdleTimeout(minutes).catch(() => {
-      setChosen(null);
-      setSaveFailed(true);
-    });
+    setIdleTimeout(minutes).then(
+      () => setChosen((c) => (c?.minutes === minutes ? { minutes, saved: true } : c)),
+      () => {
+        setChosen(null);
+        setSaveFailed(true);
+      },
+    );
   };
   const s = mine.length === 1 ? "" : "s";
   const w = (n: number) => `${(n / pool.n_ctx) * 100}%`;
@@ -473,11 +491,7 @@ function PoolView({
       {timeoutMin !== null && (
         <label className="ctxs-timeout">
           <span>Release idle conversations after</span>
-          <select
-            value={timeoutMin}
-            onChange={(e) => pick(Number(e.target.value))}
-            aria-label="Release idle conversations after"
-          >
+          <select value={timeoutMin} onChange={(e) => pick(Number(e.target.value))}>
             {/* A value set elsewhere (the debug API takes any 6..24 h) still reads true. */}
             {[...new Set([...IDLE_TIMEOUT_CHOICES, timeoutMin])]
               .sort((a, b) => a - b)
@@ -502,19 +516,22 @@ function QueueRow({
 }: {
   slot: ContextSlot;
   next: boolean;
-  idleMin: number;
+  idleMin: number | null;
   timeoutMin: number | null;
 }) {
   const [open, setOpen] = useState(false);
+  const detailId = useId();
   const p = slot.used === null ? 0 : pct(slot.used, slot.cap);
-  const idleWhole = Math.floor(idleMin);
-  const left = timeoutMin === null ? null : Math.max(timeoutMin - idleWhole, 0);
+  const idleWhole = idleMin === null ? null : Math.floor(idleMin);
+  // With no last use to count from, the box gives no time left: no clock.
+  const left =
+    timeoutMin === null || idleWhole === null ? null : Math.max(timeoutMin - idleWhole, 0);
   const figure =
     slot.used === null
       ? `— / ${fmtCells(slot.cap)}`
       : `${fmtCells(slot.used)} / ${fmtCells(slot.cap)}`;
   const lastUsed =
-    slot.last_used == null
+    idleWhole === null
       ? "not since the box restarted"
       : idleWhole < 1
         ? "now"
@@ -525,13 +542,14 @@ function QueueRow({
         type="button"
         className="ctxs-expand"
         aria-expanded={open}
+        aria-controls={detailId}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="ctxs-line">
           <span className="ctxs-slotid">{slot.slot}</span>
           <span className="ctxs-name ctxs-title">{slot.title || slot.label}</span>
           {slot.busy && (
-            <span className="ctxs-busy" role="img" aria-label="working now">
+            <span className="ctxs-busy" aria-hidden="true">
               ●
             </span>
           )}
@@ -544,7 +562,7 @@ function QueueRow({
             <span className="ctxs-chip">working now</span>
           ) : (
             <span className="ctxs-chip">
-              idle {fmtSpan(idleWhole)}
+              idle {idleWhole === null ? "—" : fmtSpan(idleWhole)}
               {left !== null && ` · ${left > 0 ? `${fmtSpan(left)} left` : "due now"}`}
             </span>
           )}
@@ -560,7 +578,7 @@ function QueueRow({
         )}
       </button>
       {open && (
-        <div className="ctxs-detail ctxs-sub">
+        <div id={detailId} className="ctxs-detail ctxs-sub">
           <div>
             {[slot.label, `last used ${lastUsed}`, slot.busy && "working now"]
               .filter(Boolean)

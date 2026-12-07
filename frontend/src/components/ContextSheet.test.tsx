@@ -199,7 +199,27 @@ describe("ContextSheet", () => {
     expect(mine).toHaveTextContent("working now");
     expect(mine).not.toHaveTextContent("left");
     expect(mine?.querySelector(".ctxs-clock")).toBeNull();
-    expect(within(mine as HTMLElement).getByRole("img", { name: "working now" })).toBeTruthy();
+    // The chip says "working now"; the dot inside the row's button is decoration.
+    expect(mine?.querySelector(".ctxs-busy")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("puts a conversation unused since the box restarted first, with no clock", async () => {
+    const pool = VIEW.pool as NonNullable<SessionContextView["pool"]>;
+    const unknown = slot({ slot: 8, state: "conversation", title: "Old chat", used: 4096 });
+    const view = { ...VIEW, pool: { ...pool, slots: [...pool.slots, unknown] } };
+    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => view} />);
+    const list = await screen.findByRole("list", { name: "Release order" });
+    const [first, second] = within(list).getAllByRole("listitem") as HTMLElement[];
+    // The box counts a slot with no last use as the oldest: it goes first.
+    expect(first).toHaveTextContent("Old chat");
+    expect(first).toHaveTextContent("released next");
+    expect(first).toHaveTextContent("idle —");
+    expect(first).not.toHaveTextContent("left");
+    expect(first?.querySelector(".ctxs-clock")).toBeNull();
+    expect(second).toHaveTextContent("Taxes 2026");
+    fireEvent.click(within(first as HTMLElement).getByRole("button"));
+    expect(first).toHaveTextContent("last used not since the box restarted");
+    expect(first).toHaveTextContent("Released oldest first if a turn needs room.");
   });
 
   it("opens a row to say when it goes and whether it was saved", async () => {
@@ -209,6 +229,8 @@ describe("ContextSheet", () => {
     expect(garden).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(garden);
     expect(garden).toHaveAttribute("aria-expanded", "true");
+    const detail = document.getElementById(garden.getAttribute("aria-controls") ?? "");
+    expect(detail).toHaveClass("ctxs-detail");
     const row = garden.closest("li") as HTMLElement;
     expect(row).toHaveTextContent("jerv chat A · last used 3 h 10 min ago");
     expect(row).toHaveTextContent(
@@ -234,6 +256,8 @@ describe("ContextSheet", () => {
     const select = (await screen.findByLabelText(
       "Release idle conversations after",
     )) as HTMLSelectElement;
+    // Its <label> names it; a second name would only shadow that.
+    expect(select).not.toHaveAttribute("aria-label");
     expect(select.value).toBe("720");
     expect([...select.options].map((o) => o.textContent)).toEqual([
       "6 hours",
@@ -245,6 +269,39 @@ describe("ContextSheet", () => {
     expect(select.value).toBe("360");
     const list = screen.getByRole("list", { name: "Release order" });
     expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("idle 9 h 20 min · due now");
+  });
+
+  it("shows what the box stored once the pick is saved, even when it differs", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      // The box took the PUT but holds 7 h 30 min (clamped, or set again elsewhere): the
+      // next read after the save wins over the pick.
+      const pool = VIEW.pool as NonNullable<SessionContextView["pool"]>;
+      let stored = 720;
+      const load = vi.fn(async () => ({ ...VIEW, pool: { ...pool, idle_timeout_s: stored * 60 } }));
+      const setIdleTimeout = vi.fn(async () => {
+        stored = 450;
+        return {};
+      });
+      render(
+        <ContextSheet
+          sessionId="s"
+          usage={USAGE}
+          onClose={vi.fn()}
+          load={load}
+          setIdleTimeout={setIdleTimeout}
+        />,
+      );
+      const select = (await screen.findByLabelText(
+        "Release idle conversations after",
+      )) as HTMLSelectElement;
+      fireEvent.change(select, { target: { value: "360" } });
+      expect(select.value).toBe("360");
+      await vi.advanceTimersByTimeAsync(3000);
+      await waitFor(() => expect(select.value).toBe("450"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("puts the pick back and says so when the box refuses it", async () => {

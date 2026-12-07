@@ -139,7 +139,10 @@ call goes unpinned (llama-server picks by prefix), the same fallback a layout mi
   for 20 floating slots, from the owner's pick, `../mocks/warm-slot-pool/c-queue.html` (the release queue), plus the
   timeout control. *As built:* the context route's pool adds `idle_timeout_s` (the store's
   live value), the server clock `now`, and each conversation slot's chat `title` (one RLS-scoped
-  read per conversation key); the control writes `llm_slot_idle_timeout_min` through `PUT
+  query for every conversation key, on each poll); a conversation slot reads `busy` while a
+  call claims it or a tender works on it as well as while llama-server decodes in it, since
+  the timeout never releases it then; a slot with no last use since the api started leads
+  the queue (the box counts it oldest) with no clock; the control writes `llm_slot_idle_timeout_min` through `PUT
   /api/settings`. The pool sheet keeps its per-role rows, reading `n_slots`, `warm_slot` and
   `slots_held`.
 - **S3 — Coder sessions on their own slots.** Coder completions name their session as the

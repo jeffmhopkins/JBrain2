@@ -89,6 +89,10 @@ class FakeAgentSessions:
         floors = self.__dict__.setdefault("floors", {})
         floors[session_id] = max(floors.get(session_id, 0), seq)
 
+    async def titles(self, ctx, session_ids):  # type: ignore[no-untyped-def]
+        self.__dict__.setdefault("title_reads", []).append(sorted(session_ids))
+        return {s: self._by_id[s].title for s in session_ids if s in self._by_id}
+
     async def touch(self, ctx, session_id):  # type: ignore[no-untyped-def]
         self.touched.append(session_id)
 
@@ -4800,9 +4804,52 @@ def test_session_context_reads_the_model_pool_and_disk(
         "force": levels.force,
         "keep": levels.keep,
     }
-    # The Live tab's poll skips the SSD walk and the title lookup behind the Disk tab.
+    # The Live tab's poll skips the SSD walk behind the Disk tab, not the slots' titles.
     live_only = client.get("/api/sessions/sess-1/context?disk=false").json()
     assert live_only["disk"] is None and live_only["pool"]["slots"][0]["mine"] is True
+    assert live_only["pool"]["slots"][0]["title"] == "Hello"
+
+
+class _TwoChatStore(_ContextStore):
+    def slot_rows(self, served):  # type: ignore[no-untyped-def]
+        return [
+            {"slot": i, "state": "conversation", "role": "interactive", "key": key}
+            for i, key in enumerate(["sess-1", "sess-2", "sess-3", "not-a-chat"])
+        ]
+
+
+def test_session_context_reads_every_slots_title_in_one_query(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The sheet polls every few seconds: one scoped read for all the slots' titles, not a
+    # read per slot.
+    from jbrain.llm import kv_prefix
+
+    login(client, repo)
+    for sid, title in (("sess-1", "Hello"), ("sess-2", "Garden"), ("sess-3", "Taxes")):
+        sessions_store.add(
+            AgentSessionInfo(sid, title, "active", ("general",), (), NOW, NOW, agent="jerv")
+        )
+    gets: list[str] = []
+    real_get = sessions_store.get
+
+    async def counting_get(ctx, session_id):  # type: ignore[no-untyped-def]
+        gets.append(session_id)
+        return await real_get(ctx, session_id)
+
+    monkeypatch.setattr(sessions_store, "get", counting_get)
+    app = client.app
+    app.state.settings_store = _ContextSettings()  # type: ignore[attr-defined]
+    app.state.local_gateway = _ContextGateway()  # type: ignore[attr-defined]
+    monkeypatch.setattr(kv_prefix, "_process_store", _TwoChatStore())
+    body = client.get("/api/sessions/sess-1/context?disk=false").json()
+    titles = [s["title"] for s in body["pool"]["slots"][:4]]
+    assert titles == ["Hello", "Garden", "Taxes", None]
+    assert gets == ["sess-1"], "only the open chat's own read"
+    assert sessions_store.title_reads == [["not-a-chat", "sess-2", "sess-3"]]  # type: ignore[attr-defined]
 
 
 class _CloudContextSettings(_ContextSettings):
