@@ -891,8 +891,8 @@ CATALOG = CATALOG + (
         engram_gb=10.73,
         note="35B MoE (~3B active) + a 20B n-gram engram table, text + vision — Flash-Next's "
         "smaller sibling (Dec 2026), served on the Pooled engine in place of Flash-Next, on the "
-        "same eleven slots with a 2M-token pool. ~35 GiB on disk; about two-thirds Flash-Next's "
-        "memory, estimated until it has served on the box.",
+        "same roles over fourteen slots and a 2M-token pool. ~35 GiB on disk; about "
+        "two-thirds Flash-Next's memory, estimated until it has served on the box.",
     ),
     # The same Q4 weights with the Q8_0 engram table in place of the shipped IQ4_NL one
     # (owner, 2026-12-05): Unsloth measures mean KLD 0.0375 -> 0.0352 on UD-Q4_K_XL, ~6%, and

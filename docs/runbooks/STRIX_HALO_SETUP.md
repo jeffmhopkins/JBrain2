@@ -1412,9 +1412,9 @@ standard gateway, never beside it — both up at once would not fit in 128 GB
    models. The next Ops → Update removes its container and image.
 
 Its memory shape is one shared pool of 524,288 tokens by default (`-c 524288 -np 11
---kv-unified`) across eleven slots that belong to no kind of work: the api keeps each role's
+--kv-unified`) across eleven slots on Flash-Next (fourteen on Qwen4) that belong to no kind of work: the api keeps each role's
 prompt warm in some slot and each live conversation in its own, freeing the oldest idle ones
-first (`docs/reference/PROMPT_CACHE.md`), so cached prompts stop evicting each other. (Twenty were tried on 2026-12-07; Qwen4's 2M pool aborts at load with them, a Vulkan buffer limit, so eleven until a larger count is measured.) Its slot control does not apply — a change is refused with the reason —
+first (`docs/reference/PROMPT_CACHE.md`), so cached prompts stop evicting each other. (Twenty were tried on 2026-12-07 and aborted at load, a Vulkan buffer limit on the pool's cells times its slots; measured the same day, Qwen4 serves fourteen slots over its 2M pool, `-np 14`, and Flash-Next keeps eleven.) Its slot control does not apply — a change is refused with the reason —
 and each kind of work has its own limit inside the pool. Budgeted at the F2 measurement (plan
 §3a): ~74 GiB on the GPU, plus up to ~10 GiB of host-side prompt checkpoints that appear only as
 slots fill (~84 GiB in all). A switch admits the load on the GPU figure, so it needs ~80 GiB

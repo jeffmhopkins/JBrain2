@@ -63,8 +63,10 @@ def test_qwen4_is_a_q4_vision_model_on_the_flash_engine_with_flash_nexts_slots()
     # size still degrades to the 2M default.
     # The PWA's picker still offers only 2M.
     assert q4.kv_pool.cell_choices == (2_097_152,)
-    assert q4.kv_pool.trial_cells == (2_621_440, 3_145_728)
-    assert q4.kv_pool.slot_choices == (12, 14, 16, 20, 25)
+    assert q4.kv_pool.trial_cells == ()
+    # Fourteen slots, measured to load at 2M on the box (2026-12-07); Flash-Next keeps eleven.
+    assert q4.kv_pool.n_slots == 14 and fn.kv_pool.n_slots == 11
+    assert q4.kv_pool.slot_choices == (16, 20, 25)
     assert local_catalog.effective_pool(q4, {Q4: 4_194_304}).n_ctx == 2_097_152  # type: ignore[union-attr]
     assert all(q4.kv_pool.resized(c).n_ctx == c for c in q4.kv_pool.sizes)
     assert q4.context_window == 1_048_576
@@ -226,8 +228,8 @@ def test_the_flash_config_names_only_the_selected_model(tmp_path: Path, pick: st
     models = yaml.safe_load(text)["models"]
     assert list(models) == [pick]
     tokens = str(models[pick]["cmd"]).split()
-    # Same slots on either model; vision on either.
-    assert tokens[tokens.index("-np") + 1] == "11"
+    # Each model its own measured slot count; vision on either.
+    assert tokens[tokens.index("-np") + 1] == ("14" if pick == Q4 else "11")
     assert tokens[tokens.index("--mmproj") + 1] == f"/models/{pick}/mmproj-F16.gguf"
 
 
@@ -438,6 +440,7 @@ def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
     assert list(rows) == [FN, Q4, Q4E]
     assert rows[FN]["installed"] is True and rows[Q4]["installed"] is False
     assert rows[Q4]["pool_choices"] == [2097152]
+    assert rows[Q4]["n_slots"] == 14 and rows[FN]["n_slots"] == 11
     assert rows[Q4]["pool_cells"] == 2097152
     assert rows[Q4]["supports_vision"] is True
     # The display quant, so the page can tell the two Qwen4 builds apart.
@@ -570,7 +573,7 @@ def test_operator_mtp_flags_survive_on_the_flash_pool_and_catalog_ones_do_not(
     on = cmd({Q4: spec})
     assert on[on.index("--spec-type") + 1] == "draft-mtp"
     assert on[on.index("--spec-draft-n-max") + 1] == "2"
-    assert on[on.index("-np") + 1] == "11" and "--kv-unified" in on
+    assert on[on.index("-np") + 1] == "14" and "--kv-unified" in on
     assert "--spec-type" not in cmd({})
     catalog_spec = dict(entry, extra_server_args=[*entry["extra_server_args"], *spec])  # type: ignore[misc]
     assert "--spec-type" not in cmd({}, catalog_spec)

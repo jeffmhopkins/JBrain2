@@ -77,7 +77,7 @@ button{font:inherit;color:inherit}
 </div>
 
 <div class="notice warn hidden" id="confirm">
-  <b>Serve <span class="tgt">Qwen4 35B-A3B</span>?</b> Local calls pause, in-flight work finishes, then Flash-Next unloads and <span class="tgt">Qwen4 35B-A3B</span> loads on the same 11 slots with a <b>1M</b> shared pool. If its smoke test fails, Flash-Next comes back by itself. About a minute. Saved prompt caches for Flash-Next stay on disk.
+  <b>Serve <span class="tgt">Qwen4 35B-A3B</span>?</b> Local calls pause, in-flight work finishes, then Flash-Next unloads and <span class="tgt">Qwen4 35B-A3B</span> loads on its 14 slots with a <b>1M</b> shared pool. If its smoke test fails, Flash-Next comes back by itself. About a minute. Saved prompt caches for Flash-Next stay on disk.
   <div class="acts"><button class="btn ghost" onclick="show('confirm',false)">Cancel</button><button class="btn primary" onclick="show('confirm',false);show('prog',true)">Serve it</button></div>
 </div>
 
@@ -98,7 +98,7 @@ button{font:inherit;color:inherit}
  <div class="sheet">
   <div class="grab"></div>
   <h3>Model on the Flash engine</h3>
-  <p class="sub">Installed models that run on this engine. Same 11 slots whichever you pick; the pool size is kept per model.</p>
+  <p class="sub">Installed models that run on this engine. Each serves its own slot count, and the pool size is kept per model.</p>
   <label class="opt sel"><input type="radio" name="m" checked/> <span><b>Qwen3.8 Flash-Next</b><span class="chip on">serving</span><small>125B MoE · 74 GB · 23.5 tok/s · vision, video</small><div class="pool"><span class="pl">Pool</span><button aria-pressed="true" onclick="pressGroup2(this)">512k</button><button aria-pressed="false" onclick="pressGroup2(this)">1M</button></div></span></label>
   <label class="opt"><input type="radio" name="m"/> <span><b>Qwen4 35B-A3B</b><span class="chip">Q4</span><small>35B MoE · ~49 GB est. at 1M · not profiled yet · vision</small><div class="pool"><span class="pl">Pool</span><button aria-pressed="false" onclick="pressGroup2(this)">512k</button><button aria-pressed="true" onclick="pressGroup2(this)">1M</button></div></span></label>
   <label class="opt"><input type="radio" name="m"/> <span><b>Qwen4 35B-A3B</b><span class="chip">Q8</span><small>35B MoE · ~64 GB est. at 1M · not profiled yet · vision</small><div class="pool"><span class="pl">Pool</span><button aria-pressed="false" onclick="pressGroup2(this)">512k</button><button aria-pressed="true" onclick="pressGroup2(this)">1M</button></div></span></label>

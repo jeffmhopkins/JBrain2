@@ -159,8 +159,8 @@ class KvPool:
 # in `local_catalog._checkpoints_gb`). The owner asked for 20 (2026-12-06), but on the box
 # (2026-12-07) Qwen4's 2M pool aborted at load with `-np 20` — "pre-allocated tensor
 # (cache_idx_k_l3) in a buffer (Vulkan0) that cannot run the operation (SET_ROWS)", the same
-# sparse-attention indexer buffer limit a 3M pool hits at 11 — so the count stays at the eleven
-# that load until a larger one is measured on the box. `-np` is in the disk store's
+# sparse-attention indexer buffer limit a 3M pool hits at 11 — so Flash-Next stays at the eleven
+# that load; Qwen4's own measured count is `QWEN4_POOL_SLOTS`. `-np` is in the disk store's
 # fingerprint, so any change orphans saved prefix and conversation files once.
 POOL_SLOTS: Final = 11
 # 512k cells by default, not the 1M first shipped: a unified pool allocates all its cells at
@@ -216,12 +216,22 @@ FLASH_NEXT_POOL: Final = KvPool(
 # (`windows.get(id, context_window)`) — a 1M choice would price an unsaved pool at 1M.
 QWEN4_CTX_TRAIN: Final = 1_048_576
 QWEN4_POOL_CELLS: Final = (2_097_152,)
-# Above 2M, and the slot counts above eleven, are TRIALS (owner, 2026-12-07: "ideally 3 million
-# and 20 or 25"): each is set from the debug console to see whether it loads, reverted by the
+# Slot counts above the served fourteen are TRIALS (owner, 2026-12-07: "ideally 3 million and
+# 20 or 25"): each is set from the debug console to see whether it loads, reverted by the
 # same call with null. Both aborts above were the same indexer buffer, whose size this note can
 # only guess at, so the shapes are measured rather than reasoned about.
-QWEN4_POOL_TRIAL_CELLS: Final = (2_621_440, 3_145_728)
-QWEN4_POOL_SLOT_CHOICES: Final = (12, 14, 16, 20, 25)
+# No trial sizes at fourteen slots: 2.5M x 14 and 3M x 14 are both past the limit measured
+# below, so a saved one could only abort a load. `KvPool.trial_cells` stays for the next model.
+QWEN4_POOL_TRIAL_CELLS: Final[tuple[int, ...]] = ()
+# Measured on the box from the debug console (2026-12-07): the indexer buffer limit is in the
+# pool's cells TIMES its slots, which must stay under about 30M. 2M x 14 and 2.5M x 11 load;
+# 2M x 16, 2M x 20, 3M x 11 and 3M x 20 abort. The owner took 2M x 14: three more warm slots at
+# the same pool. Flash-Next keeps eleven, since its larger count is unmeasured. The trials above
+# fourteen stay for a driver that lifts the limit. Unlike a trial size, a slot trial is only ever
+# typed into the debug console to try a load and is reverted by the same call; none was saved on
+# the box when fourteen was adopted (both PUTs were cleared after the measurements).
+QWEN4_POOL_SLOTS: Final = 14
+QWEN4_POOL_SLOT_CHOICES: Final = (16, 20, 25)
 # The agent turns the owner reads get Qwen4's larger windows: the chat, the scheduled role
 # (a chat's plan steps continue there, so a 1M chat showed a 262k meter the moment its plan took
 # over, owner 2026-12-05) and code mode at the trained 1M; the research sub-agents at 512k
@@ -237,6 +247,7 @@ QWEN4_SLOT_CAPS: Final[Mapping[SlotRole, int]] = {
 QWEN4_POOL: Final = dataclasses.replace(
     FLASH_NEXT_POOL,
     n_ctx=2_097_152,
+    n_slots=QWEN4_POOL_SLOTS,
     ctx_train=QWEN4_CTX_TRAIN,
     cell_choices=QWEN4_POOL_CELLS,
     trial_cells=QWEN4_POOL_TRIAL_CELLS,

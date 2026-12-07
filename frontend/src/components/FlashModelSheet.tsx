@@ -1,5 +1,5 @@
 // The Pooled engine's model picker (binding mock: docs/mocks/flash-model/a-model-row-sheet.html).
-// The engine serves ONE model at a time on the same eleven slots; this sheet picks which, and
+// The engine serves ONE model at a time, each on its own slot count; this sheet picks which, and
 // the shared KV pool size kept per model. Continue hands the choice back to the Engine page,
 // which arms its usual inline confirm — nothing changes from the sheet itself.
 
@@ -60,8 +60,8 @@ export function FlashModelSheet({
   return (
     <Sheet title="Model on the Pooled engine" onClose={onClose}>
       <p className="sheet-hint">
-        Installed models that run on this engine. Same 11 slots whichever you pick; the pool size is
-        kept per model.
+        Installed models that run on this engine. Each serves its own slot count, and the pool size
+        is kept per model.
       </p>
       <div className="fmodel-list">
         {models.map((m) => {

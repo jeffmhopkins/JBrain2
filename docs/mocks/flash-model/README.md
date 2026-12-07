@@ -1,13 +1,13 @@
 # GUI gate — Flash engine model switcher (Qwen4 plan, wave Q2)
 
-> **Status:** Plan · **Last verified:** 2026-12-05
+> **Status:** Plan · **Last verified:** 2026-12-07
 >
 > **Decided 2026-12-05: A — a Model row on Ops → Engine plus a bottom sheet** is the binding
 > spec (`a-model-row-sheet.html`); B (segmented control on the card) and C (a model table)
 > are kept as the rivals. Behaviour source: `../../plans/FLASH_ENGINE_QWEN4_MTP_PLAN.md` §3.2.
 
 Three mocks of how the owner picks which model the Flash engine serves (Flash-Next or
-Qwen4 35B-A3B; one at a time, on the same eleven slots) and sets that model's shared KV pool
+Qwen4 35B-A3B; one at a time; Flash-Next on eleven slots, Qwen4 on fourteen since 2026-12-07) and sets that model's shared KV pool
 (512k or 1M). Open each `.html` in a browser; the panel above the phone drives the states.
 
 | Mock | Shape | Why not chosen |
