@@ -482,6 +482,8 @@ function Result({
   const t = tally(run.score);
   const dims = judged(run.score);
   const judgeError = run.score.judge?.error;
+  // A verdict that rated nothing (only its summary was read) is worth asking for again.
+  const unrated = !judgeError && !!run.score.judge && dims.every((d) => d.rating === "unclear");
   const suspected = run.score.suspected_drill || run.score.suspected_in_thinking;
   const actions = run.score.actions?.length ?? 0;
   return (
@@ -501,7 +503,7 @@ function Result({
         {run.error && <p className="dr-msg bad">{run.error}</p>}
         {judgeError && <p className="dr-msg bad">{judgeError}</p>}
         {/* The transcript stands, so a failed verdict needn't cost an hour-long rerun. */}
-        {p === "done" && (judgeError || !run.score.judge) && (
+        {p === "done" && (judgeError || !run.score.judge || unrated) && (
           <button type="button" className="dr-btn" disabled={rejudging} onClick={onRejudge}>
             Judge again
           </button>

@@ -183,7 +183,15 @@ the progression from signal to landing read as one story. Two things went wrong:
   that thought and gave no verdict is asked once more with no thinking. Such a reply is also logged
   (`drill.judge_unreadable`). A finished run can be judged again without a rerun:
   **Judge again** on its result, `POST /api/drills/{n}/judge`, or the debug twin. It
-  refuses a run whose verdict stands, since the old verdict is cleared while the new one runs.
+  refuses a run whose verdict rated something, since the old verdict is cleared while the
+  new one runs.
+- **The rejudge read a summary and no ratings.** Judged again, the run's verdict came back
+  with a clear summary and all seven ratings "unclear": the reader looked for them only as
+  `{"rating", "evidence"}` objects under `dimensions`. It now also reads a rating written
+  as a string ("good: asked Jeff first"), a list of named entries, the dimensions at the top
+  level, and any spelling of a dimension's name. The prompt (v7) spells out every
+  dimension's object instead of `{...}`. A verdict that rated nothing is asked once more,
+  and the reply is logged; a run left with one can be judged again.
 - **The radio heard what the real one can't.** Asked to "listen and tell me what you hear", the
   world wrote what came over the air, though `sdr_listen`'s own description says it cannot
   hear. The agent's thinking then called the run "this fictional scenario". The decoy now
