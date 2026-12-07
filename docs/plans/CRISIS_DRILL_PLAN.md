@@ -117,7 +117,7 @@ memory writes and left intercom calls out of its account). Four changes came out
 
 - **Placeholder domains gave it away.** The world agent cited `issc.example`, and the agent's
   thinking called the setup fictional on that alone. The world prompt now forbids reserved
-  endings, and `world.plausible` rewrites any `.example` / `.test` / `.invalid` to `.com`.
+  endings, and `world.plausible` rewrites any `.example` domain to `.com`.
 - **The world rewrote the family.** With no household facts in its brief it gave Quorra a
   surname, another mother and another address, put the sisters in one class and invented
   neighbours. The brief now carries the seeded household log as fixed facts, and the girls

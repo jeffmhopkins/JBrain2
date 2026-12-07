@@ -963,14 +963,14 @@ async def test_the_world_agent_drives_the_sensors_between_beats() -> None:
 
 
 async def test_the_world_never_gives_itself_away_or_rewrites_the_family() -> None:
-    llm = _Llm(
-        text="HOUSE ALERTS — pushed 12:15\nSee https://issc.example/advisories and wire.TEST."
-    )
+    llm = _Llm(text="HOUSE ALERTS — pushed 12:15\nSee https://issc.example/x.\nHouse alert: smoke")
     world = World(_scenario(), llm, _T0, "UTC")
-    assert await world.tick() == ["See https://issc.com/advisories and wire.com."]
-    assert plausible("example.com stays; news.example/x moves") == (
+    assert await world.tick() == ["See https://issc.com/x.", "House alert: smoke"]
+    assert plausible("example.com stays; news.EXAMPLE/x moves") == (
         "example.com stays; news.com/x moves"
     )
+    for kept in ("results.test", "news.example-site.org", "a.example.org", "the test."):
+        assert plausible(kept) == kept
     brief = llm.calls[0]["user_text"]
     assert "The household (fixed facts" in brief
     assert all(m.text in brief for m in MEMORY_SEED)
