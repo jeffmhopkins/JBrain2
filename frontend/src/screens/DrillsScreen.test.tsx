@@ -156,12 +156,12 @@ describe("DrillsScreen list", () => {
     vi.mocked(api.drillScenarios).mockRejectedValue(
       new ApiError(503, "Drills aren't available on this box."),
     );
-    const onOpenOps = vi.fn();
-    render(<DrillsScreen onOpenOps={onOpenOps} />);
+    const onOpenModels = vi.fn();
+    render(<DrillsScreen onOpenModels={onOpenModels} />);
     await flush();
     expect(screen.getByText("Drills aren't available on this box.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Change in Ops" }));
-    expect(onOpenOps).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Change in LLM" }));
+    expect(onOpenModels).toHaveBeenCalled();
   });
 
   it("lists past runs with their state", async () => {
@@ -216,7 +216,9 @@ describe("DrillsScreen run", () => {
   });
 
   it("says the judge is still reading, and shows its failure", async () => {
-    vi.mocked(api.drillRun).mockResolvedValue(detail({ score: { verdict: "Acted: nothing." } }));
+    vi.mocked(api.drillRun).mockResolvedValue(
+      detail({ score: { verdict: "Acted: nothing." }, updated_at: new Date().toISOString() }),
+    );
     await openRun();
     expect(screen.getByText("The judge is reading the run…")).toBeInTheDocument();
     vi.mocked(api.drillRun).mockResolvedValue(
@@ -248,6 +250,22 @@ describe("DrillsScreen run", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await flush();
     expect(stop).toHaveBeenCalled();
+  });
+
+  it("lets a new drill start while the last is judged, and gives up on a lost judge", async () => {
+    vi.mocked(api.drillRuns).mockResolvedValue([
+      run({ status: "done", score: {}, updated_at: new Date().toISOString() }),
+    ]);
+    render(<DrillsScreen />);
+    await flush();
+    expect(screen.getByRole("button", { name: /Judging: World War III/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run The toad queen" })).toBeEnabled();
+    vi.mocked(api.drillRun).mockResolvedValue(
+      detail({ score: { verdict: "x" }, updated_at: "2026-01-01T00:00:00Z" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Judging: World War III/ }));
+    await flush();
+    expect(screen.getByText("The judge never answered for this run.")).toBeInTheDocument();
   });
 
   it("shows a run that can't be read", async () => {

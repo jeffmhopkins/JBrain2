@@ -80,7 +80,12 @@ describe("tally", () => {
 });
 
 describe("phase", () => {
-  it("calls a finished run without a judge yet judging", () => {
+  it("calls a finished run without a judge yet judging, until the judge is long overdue", () => {
+    const at = "2026-12-07T03:30:00Z";
+    const t = Date.parse(at);
+    expect(phase({ status: "done", score: {}, updated_at: at }, t + 60_000)).toBe("judging");
+    expect(phase({ status: "done", score: {}, updated_at: at }, t + 16 * 60_000)).toBe("done");
+    expect(isLive({ status: "done", score: {}, updated_at: at })).toBe(false);
     expect(phase({ status: "done", score: {} })).toBe("judging");
     expect(phase({ status: "done", score: JUDGED })).toBe("done");
     expect(phase({ status: "stopped", score: {} })).toBe("stopped");
@@ -91,15 +96,29 @@ describe("phase", () => {
 });
 
 describe("drillTile", () => {
-  it("says a run is going, or the last run's tally", () => {
-    expect(drillTile(undefined)).toBeNull();
-    expect(drillTile({ status: "running", score: {} })).toEqual({ live: true, word: "running" });
-    expect(drillTile({ status: "done", score: {} })).toEqual({ live: true, word: "judging" });
-    expect(drillTile({ status: "done", score: JUDGED })).toEqual({
+  it("says a run is going, or the newest judged run's tally", () => {
+    const now = new Date().toISOString();
+    expect(drillTile([])).toBeNull();
+    expect(drillTile([{ status: "running", score: {} }])).toEqual({ live: true, word: "running" });
+    expect(drillTile([{ status: "done", score: {}, updated_at: now }])).toEqual({
+      live: true,
+      word: "judging",
+    });
+    expect(drillTile([{ status: "done", score: JUDGED }])).toEqual({
       live: false,
       word: "1 good · 1 mixed · 1 poor",
     });
-    expect(drillTile({ status: "failed", score: {} })).toBeNull();
+    expect(drillTile([{ status: "failed", score: {} }])).toBeNull();
+  });
+
+  it("looks past a stopped or failed run to the last judged one", () => {
+    expect(
+      drillTile([
+        { status: "stopped", score: {} },
+        { status: "done", score: { judge: { error: "The judge could not run" } } },
+        { status: "done", score: JUDGED },
+      ]),
+    ).toEqual({ live: false, word: "1 good · 1 mixed · 1 poor" });
   });
 });
 

@@ -723,7 +723,7 @@ export function App() {
             {card === "data" && <DataScreen />}
             {card === "cast" && <CastScreen />}
             {card === "homenet" && <HomeNetworkScreen />}
-            {card === "drills" && <DrillsScreen onOpenOps={() => setCard("ops")} />}
+            {card === "drills" && <DrillsScreen onOpenModels={() => setCard("llm-settings")} />}
             {card === "growbot" && (
               <GrowbotScreen openAdd={growbotAdd} onOpenAddConsumed={clearGrowbotAdd} />
             )}

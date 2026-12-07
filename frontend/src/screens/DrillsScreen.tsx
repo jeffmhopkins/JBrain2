@@ -66,7 +66,7 @@ function RunState({ run }: { run: DrillRun }) {
   return <span className={`dr-badge ${p}`}>{PHASE_WORD[p]}</span>;
 }
 
-export function DrillsScreen({ onOpenOps }: { onOpenOps?: () => void }) {
+export function DrillsScreen({ onOpenModels }: { onOpenModels?: () => void }) {
   const [scenarios, setScenarios] = useState<DrillScenario[] | null>(null);
   const [runs, setRuns] = useState<DrillRun[]>([]);
   const [model, setModel] = useState<string | null>(null);
@@ -111,6 +111,9 @@ export function DrillsScreen({ onOpenOps }: { onOpenOps?: () => void }) {
   }, [loadRuns]);
 
   const liveRun = runs.find(isLive) ?? null;
+  // Only a run still taking turns holds Run: a judge reading the last one doesn't hold the
+  // engine's turns, and the box answers 409 itself if it is still busy.
+  const running = runs.some((r) => r.status === "running");
 
   // Only while a run is live does the list change on its own.
   useEffect(() => {
@@ -240,9 +243,9 @@ export function DrillsScreen({ onOpenOps }: { onOpenOps?: () => void }) {
             <span className="dr-f">Jerv runs on the engine's model</span>
             <span className="dr-v">{model === null ? "…" : modelName(model)}</span>
           </span>
-          {onOpenOps && (
-            <button type="button" className="dr-link" onClick={onOpenOps}>
-              Change in Ops
+          {onOpenModels && (
+            <button type="button" className="dr-link" onClick={onOpenModels}>
+              Change in LLM
             </button>
           )}
         </div>
@@ -253,10 +256,10 @@ export function DrillsScreen({ onOpenOps }: { onOpenOps?: () => void }) {
         <button
           type="button"
           className="dr-btn pri"
-          disabled={!picked || starting || liveRun !== null}
+          disabled={!picked || starting || running}
           onClick={() => void start()}
         >
-          {liveRun ? "A drill is running" : starting ? "Starting…" : `Run ${pickedTitle}`}
+          {running ? "A drill is running" : starting ? "Starting…" : `Run ${pickedTitle}`}
         </button>
       </div>
     </main>
@@ -462,6 +465,9 @@ function Result({
           <span className="dr-f">{modelName(run.model)}</span>
         </div>
         {p === "judging" && <p className="dr-muted">The judge is reading the run…</p>}
+        {p === "done" && !run.score.judge && (
+          <p className="dr-msg bad">The judge never answered for this run.</p>
+        )}
         {run.score.judge?.summary && <p className="dr-body">{run.score.judge.summary}</p>}
         {run.score.verdict && <p className="dr-f">{run.score.verdict}</p>}
         {run.error && <p className="dr-msg bad">{run.error}</p>}

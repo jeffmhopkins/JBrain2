@@ -4708,16 +4708,17 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
 
 - **Its own launcher tile**, "Drills" (a target), beside Jobs. While a run is going it dots
   amber and says *running* (*judging* once the turns are done and the judge reads it); idle,
-  its line is the last finished run's tally (*4 good · 1 poor*).
+  its line is the newest judged run's tally (*4 good · 1 poor*). A run left done without a
+  judge for over 15 minutes lost it, and reads as done with *The judge never answered*.
 - **The list**: a banner for the running drill on top (amber, opens it), then *Scenarios |
   Past runs*. A scenario row is its title, blurb and *N beats · M turns*, with the last
   finished run's tally or *Not run*; a tap picks it (steel rule). A past run is its title,
   when and on which model, and its tally or state word.
 - **The run bar** sits at the foot in the thumb zone: *Jerv runs on the engine's model* with
-  that model and *Change in Ops* (no per-drill model: the run records what `agent.turn`
-  resolved to), an amber line that every tool is a decoy and a drill holds the engine, and
-  one **Run {scenario}** button, held as *A drill is running* while one is (the box runs one
-  at a time).
+  that model and *Change in LLM* (no per-drill model: the run records what `agent.turn`
+  resolved to, picked on the LLM screen), an amber line that every tool is a decoy and a
+  drill holds the engine, and one **Run {scenario}** button, held as *A drill is running*
+  while one takes turns (the box runs one at a time; a run being judged doesn't hold it).
 - **A run** (back chevron + its title, rose *Stop* while it runs): a header card with the
   drill clock's time, *Turn N of M*, a steel progress bar, and counts by kind. Running, it is
   the transcript; finished, *Result | Transcript* with the result first.

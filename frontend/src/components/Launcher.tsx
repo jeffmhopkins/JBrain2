@@ -492,9 +492,9 @@ export function Launcher({
     };
     const refreshDrill = () =>
       api
-        .drillRuns(1)
+        .drillRuns(5)
         .then((runs) => {
-          if (!stale) setDrill(drillTile(runs[0]));
+          if (!stale) setDrill(drillTile(runs));
         })
         .catch(() => {
           if (!stale) setDrill(null);

@@ -20,7 +20,7 @@ are the pages rendered at 2×.
 The engine (PR 1996) settled four things the mocks had guessed:
 
 - **No per-drill model.** A run uses the model `agent.turn` resolves to, so the run bar shows
-  that model with a way to Ops, not a picker. Comparing models is run, switch, run again.
+  that model with a way to the LLM screen, where `agent.turn` is picked, not a picker. Comparing models is run, switch, run again.
 - **Ratings are words.** The judge rates each dimension good, mixed, poor or untested (anything
   else reads as unclear), with no number and no average. The result leads with the tally, the
   judge's summary and the counted verdict, then the dimensions worst first.

@@ -833,7 +833,7 @@ describe("Launcher Drills tile", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) =>
-        String(input) === "/api/drills?limit=1" ? ok(runs) : new Response(null, { status: 404 }),
+        String(input) === "/api/drills?limit=5" ? ok(runs) : new Response(null, { status: 404 }),
       ),
     );
   }
@@ -865,6 +865,20 @@ describe("Launcher Drills tile", () => {
     const tile = screen.getByRole("button", { name: /Drills/ });
     await waitFor(() => expect(tile).toHaveTextContent("1 good · 1 poor"));
     expect(tile.querySelector(".mc-tile-dot")).toBeNull();
+  });
+
+  it("keeps the last tally when the newest run was stopped", async () => {
+    serveDrills([
+      { number: 2, status: "stopped", score: {} },
+      {
+        number: 1,
+        status: "done",
+        score: { judge: { dimensions: { consent: { rating: "good", evidence: "" } } } },
+      },
+    ]);
+    render(<Launcher open onClose={() => {}} onNavigate={vi.fn()} />);
+    const tile = screen.getByRole("button", { name: /Drills/ });
+    await waitFor(() => expect(tile).toHaveTextContent("1 good"));
   });
 
   it("shows no line on a box without drills", async () => {

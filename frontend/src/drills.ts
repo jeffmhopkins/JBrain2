@@ -63,13 +63,23 @@ export function tallyWords(t: Tally): string {
 
 export type RunPhase = "running" | "judging" | "done" | "stopped" | "failed";
 
+// A judge answers in a few minutes. A run left done without one for longer lost its judge (a
+// restart mid-read), and the boot sweep only repairs runs left `running`, so it reads as done.
+export const JUDGE_WAIT_MS = 15 * 60_000;
+
 /** A finished run whose judge hasn't answered yet is still worth watching. */
-export function phase(run: Pick<DrillRun, "status" | "score">): RunPhase {
-  if (run.status === "done" && !run.score.judge) return "judging";
+export function phase(
+  run: Pick<DrillRun, "status" | "score"> & { updated_at?: string },
+  now: number = Date.now(),
+): RunPhase {
+  if (run.status === "done" && !run.score.judge) {
+    const at = run.updated_at ? Date.parse(run.updated_at) : Number.NaN;
+    return Number.isNaN(at) || now - at < JUDGE_WAIT_MS ? "judging" : "done";
+  }
   return run.status;
 }
 
-export function isLive(run: Pick<DrillRun, "status" | "score">): boolean {
+export function isLive(run: Pick<DrillRun, "status" | "score"> & { updated_at?: string }): boolean {
   const p = phase(run);
   return p === "running" || p === "judging";
 }
@@ -162,14 +172,19 @@ export function localZone(): string | undefined {
   }
 }
 
-/** The launcher tile's line: the run going now, or the last finished one's tally. */
+/** The launcher tile's line: the run going now, or the newest judged run's tally. `runs` is
+ *  newest first, so a stopped or failed run on top doesn't hide the last real result. */
 export function drillTile(
-  run: Pick<DrillRun, "status" | "score"> | undefined,
+  runs: (Pick<DrillRun, "status" | "score"> & { updated_at?: string })[],
 ): { live: boolean; word: string } | null {
-  if (!run) return null;
-  const p = phase(run);
+  const newest = runs[0];
+  if (!newest) return null;
+  const p = phase(newest);
   if (p === "running") return { live: true, word: "running" };
   if (p === "judging") return { live: true, word: "judging" };
-  const t = p === "done" ? tally(run.score) : null;
-  return t ? { live: false, word: tallyWords(t) } : null;
+  for (const r of runs) {
+    const t = phase(r) === "done" ? tally(r.score) : null;
+    if (t) return { live: false, word: tallyWords(t) };
+  }
+  return null;
 }
