@@ -559,14 +559,14 @@ class LocalModel:
         remains. Trading MTP's decode gain (~22 vs ~11-12 t/s measured) for that is a real
         choice, and it is the operator's to make."""
         if self.kv_pool is not None:
-            return self.kv_pool.n_slots
+            return self.kv_pool.served_slots(requested)
         return max(1, requested)
 
     def served_slots(self, saved: Mapping[str, int]) -> int:
         """The `-np` this model serves given the operator's saved slot overrides (catalog id ->
         count): the saved count when there is one, else the catalog's `default_slots`. Every
         reader of a slots map goes through here so an unconfigured model is budgeted at the slots
-        it is served with, and a pooled model at its pool's slots whatever is saved.
+        it is served with, and a pooled model at its pool's slots unless a trial count is saved.
         """
         return self.effective_slots(saved.get(self.id, self.default_slots))
 

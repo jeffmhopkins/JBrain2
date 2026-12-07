@@ -84,10 +84,24 @@ class KvPool:
     # Empty = fixed. Kept to sizes measured or worth measuring on the box, never free-form: a
     # unified pool allocates every cell at load, so a typo here is a load the guard aborts.
     cell_choices: tuple[int, ...] = ()
+    # Sizes taken only from the debug console, to measure what loads (owner, 2026-12-07); never
+    # offered in the PWA's picker (which lists `cell_choices`), since one that aborts at load
+    # takes chat down until it is reverted.
+    trial_cells: tuple[int, ...] = ()
+    # Larger `-np` counts an operator may serve without a release, to measure what loads on the
+    # box (owner, 2026-12-07: "try multiple kvs and slots"). Only ABOVE `n_slots`: the router
+    # places in `0..n_slots-1` whatever is served, so a larger live count leaves the extra slots
+    # idle and never wraps a pinned id, while a smaller one would (`layout_matches`). A measured
+    # count is adopted by raising `n_slots` in code, which puts every slot to work.
+    slot_choices: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
-        if self.cell_choices and self.n_ctx not in self.cell_choices:
+        if self.cell_choices and self.n_ctx not in self.sizes:
             raise ValueError("the default pool size must be one of its choices")
+        if set(self.trial_cells) & set(self.cell_choices):
+            raise ValueError("a trial size is not also an offered choice")
+        if any(n <= self.n_slots for n in self.slot_choices):
+            raise ValueError("a slot choice must be above the pool's slot count")
         roles = [r.role for r in self.reservations]
         if len(set(roles)) != len(roles):
             raise ValueError("each role appears once")
@@ -125,9 +139,19 @@ class KvPool:
         tokens), which for a pooled model has no other meaning. Anything else stored there (F2
         saved per-sequence windows before the pool existed) reads as the default rather than
         re-sizing the pool to a number nobody chose for it."""
-        if cells is None or cells == self.n_ctx or cells not in self.cell_choices:
+        if cells is None or cells == self.n_ctx or cells not in self.sizes:
             return self
         return dataclasses.replace(self, n_ctx=cells)
+
+    @property
+    def sizes(self) -> tuple[int, ...]:
+        """Every pool size that may be served: the offered choices and the trials."""
+        return self.cell_choices + self.trial_cells
+
+    def served_slots(self, saved: int | None) -> int:
+        """The `-np` served given the operator's saved count: a slot choice, else `n_slots`.
+        The count rides in the per-model parallel-slots map, as the size rides in windows."""
+        return saved if saved in self.slot_choices else self.n_slots
 
 
 # Floating slots over one shared pool (WARM_SLOT_POOL_PLAN). A slot reserves no cells: the pool's
@@ -192,6 +216,12 @@ FLASH_NEXT_POOL: Final = KvPool(
 # (`windows.get(id, context_window)`) — a 1M choice would price an unsaved pool at 1M.
 QWEN4_CTX_TRAIN: Final = 1_048_576
 QWEN4_POOL_CELLS: Final = (2_097_152,)
+# Above 2M, and the slot counts above eleven, are TRIALS (owner, 2026-12-07: "ideally 3 million
+# and 20 or 25"): each is set from the debug console to see whether it loads, reverted by the
+# same call with null. Both aborts above were the same indexer buffer, whose size this note can
+# only guess at, so the shapes are measured rather than reasoned about.
+QWEN4_POOL_TRIAL_CELLS: Final = (2_621_440, 3_145_728)
+QWEN4_POOL_SLOT_CHOICES: Final = (12, 14, 16, 20, 25)
 # The agent turns the owner reads get Qwen4's larger windows: the chat, the scheduled role
 # (a chat's plan steps continue there, so a 1M chat showed a 262k meter the moment its plan took
 # over, owner 2026-12-05) and code mode at the trained 1M; the research sub-agents at 512k
@@ -209,6 +239,8 @@ QWEN4_POOL: Final = dataclasses.replace(
     n_ctx=2_097_152,
     ctx_train=QWEN4_CTX_TRAIN,
     cell_choices=QWEN4_POOL_CELLS,
+    trial_cells=QWEN4_POOL_TRIAL_CELLS,
+    slot_choices=QWEN4_POOL_SLOT_CHOICES,
     reservations=tuple(
         dataclasses.replace(r, cap_tokens=QWEN4_SLOT_CAPS.get(r.role, r.cap_tokens))
         for r in FLASH_NEXT_POOL.reservations
@@ -324,8 +356,9 @@ def conversation_pin(key: str | None, chat_key: str | None = None) -> Conversati
 def layout_matches(pool: KvPool, slots: Sequence[object]) -> bool:
     """Whether a live `/slots` read is this pool's layout. A server still on a pre-pool config
     (fewer slots, until the next re-stamp) WRAPS an `id_slot` past its count onto some other
-    slot with no error, so nothing is pinned unless this holds."""
-    return len(slots) == pool.n_slots
+    slot with no error, so nothing is pinned unless this holds. A trial count above the pool's
+    (`KvPool.slot_choices`) matches too: every id placed is below it, so none can wrap."""
+    return len(slots) == pool.n_slots or len(slots) in pool.slot_choices
 
 
 class SlotCapError(LlmContextOverflowError):
@@ -387,10 +420,18 @@ def estimate_prompt_tokens(
     )
 
 
-def pool_shape(manifest: Mapping[str, object], saved: int | None = None) -> tuple[int, int] | None:
+def _ints(manifest: Mapping[object, object], key: str) -> list[object]:
+    value = manifest.get(key)
+    return list(value) if isinstance(value, Sequence) and not isinstance(value, str) else []
+
+
+def pool_shape(
+    manifest: Mapping[str, object], saved: int | None = None, saved_slots: int | None = None
+) -> tuple[int, int] | None:
     """(n_ctx, n_slots) of a catalog entry read back from its `asdict` manifest, or None for an
     entry without a pool. `saved` is the operator's stored size, honoured only when it is one of
-    the entry's `cell_choices` — the same rule as `KvPool.resized`."""
+    the entry's sizes (`KvPool.sizes`), the same rule as `KvPool.resized`; `saved_slots` likewise
+    only when one of its `slot_choices` (`KvPool.served_slots`)."""
     pool = manifest.get("kv_pool")
     if not isinstance(pool, Mapping):
         return None
@@ -398,9 +439,10 @@ def pool_shape(manifest: Mapping[str, object], saved: int | None = None) -> tupl
     n_ctx = pool.get("n_ctx")
     if not isinstance(n_ctx, int) or not isinstance(n_slots, int):
         return None
-    choices = pool.get("cell_choices")
-    if saved is not None and isinstance(choices, Sequence) and saved in choices:
+    if saved is not None and saved in _ints(pool, "cell_choices") + _ints(pool, "trial_cells"):
         n_ctx = saved
+    if saved_slots is not None and saved_slots in _ints(pool, "slot_choices"):
+        n_slots = saved_slots
     return n_ctx, n_slots
 
 

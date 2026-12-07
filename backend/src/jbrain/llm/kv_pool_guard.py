@@ -181,6 +181,17 @@ def _by_id(slots: Sequence[Mapping[str, object]]) -> dict[int, Mapping[str, obje
     return {i: s for i, s in ((s.get("id"), s) for s in slots) if isinstance(i, int)}
 
 
+def _extra_ids(pool: KvPool, live: Mapping[int, object]) -> list[int]:
+    """Live slots past the ones the router places in: a trial `-np` (`KvPool.slot_choices`)
+    serves them, and an unpinned call can still land there (llama-server hands it the least
+    recently used slot), so their cells count against the pool and they are freed first."""
+    return sorted(i for i in live if i >= pool.n_slots)
+
+
+def _ids(pool: KvPool, live: Mapping[int, object]) -> list[int]:
+    return [*range(pool.n_slots), *_extra_ids(pool, live)]
+
+
 def projected_cells(
     pool: KvPool,
     slots: Sequence[Mapping[str, object]],
@@ -198,7 +209,7 @@ def projected_cells(
     caps = caps or {}
     return sum(
         _projected(live.get(i, {}), caps.get(i, pool.max_cap))
-        for i in range(pool.n_slots)
+        for i in _ids(pool, live)
         if i != exclude
     )
 
@@ -293,7 +304,7 @@ class KvPoolGuard:
     async def _sized(self, model: str, pool: KvPool) -> KvPool:
         """`pool` at the size `model` is actually served with. A failed read keeps the catalog
         default: the smaller pool, so the guard errs toward evicting early, never overrunning."""
-        if self._windows_loader is None or not pool.cell_choices:
+        if self._windows_loader is None or not pool.sizes:
             return pool
         model_id = local_catalog.id_for_served(model)
         if model_id is None:
@@ -447,13 +458,14 @@ class KvPoolGuard:
     def _eviction_order(
         self, model: str, pool: KvPool, slots: Sequence[Mapping[str, object]] = ()
     ) -> list[int]:
+        live = _by_id(slots)
+        extra = _extra_ids(pool, live)
         view = self._slot_view(model)
         if view is not None:
-            return list(view.order)
+            return [*extra, *view.order]
         # No map to ask (the worker before its first placement, or the api unreachable): the
         # smaller cache is the cheaper loss, so the largest conversation is freed last.
-        live = _by_id(slots)
-        return sorted(range(pool.n_slots), key=lambda i: _held(live.get(i, {})))
+        return [*extra, *sorted(range(pool.n_slots), key=lambda i: _held(live.get(i, {})))]
 
     async def reserve_restore(self, model: str, pool: KvPool, slot: int, need: int) -> int | None:
         """`fits`, and when it does, hold `need` cells on `slot` as pending in the SAME locked
@@ -543,7 +555,7 @@ class KvPoolGuard:
         freeable: dict[int, int] = {}
         live = _by_id(slots)
         caps = self._caps(model)
-        for i in range(pool.n_slots):
+        for i in _ids(pool, live):
             slot = live.get(i, {})
             cap = caps.get(i, pool.max_cap)
             pending = self._pending_on(model, i)
@@ -664,7 +676,7 @@ class KvPoolGuard:
             total, freeable = self._occupancy(model, pool, slots, target, need)
             if total <= pool.n_ctx:
                 return True
-            if slot not in freeable or self._spared_by_view(model, slot):
+            if slot not in freeable or (slot < pool.n_slots and self._spared_by_view(model, slot)):
                 continue
             erased = await self._erase_one(model, slot)
             if erased is False:

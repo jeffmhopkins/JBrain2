@@ -1317,23 +1317,22 @@ def gateway_config_error() -> str | None:
 
 
 async def _unload_for_pool_resize(
-    store: SqlSettingsStore,
-    ctx: SessionContext,
     gateway: LocalGatewayClient,
     model: local_catalog.LocalModel,
-    stored: int | None,
-    before: slot_roles.KvPool,
+    revert: Callable[[], Awaitable[object]],
+    serving: str,
 ) -> None:
-    """Unload a resident pooled model whose saved pool size just changed, or undo the change.
+    """Unload a resident pooled model whose saved pool shape just changed, or undo the change.
 
     Unlike `_unload_if_loaded` this cannot be best-effort. A unified pool allocates its cells
-    at load, so a model left resident keeps serving the OLD size while every budget reader
+    at load, so a model left resident keeps serving the OLD shape while every budget reader
     (residency, the load charge, the pool guard) prices the new one — 14 GiB wrong in either
-    direction between 512k and 1M. So a failed unload restores the previous stored size and
-    says so, rather than leaving the settings describing a pool the box is not serving."""
+    direction between 512k and 1M. So a failed unload runs `revert` (restoring the previous
+    stored value) and says so, rather than leaving the settings describing a pool the box is not
+    serving. `serving` names what it stays at, in the owner's words."""
     try:
         # The strict read: `running()` turns a failed read into "nothing loaded", which would
-        # save the new size over a resident model still serving the old one.
+        # save the new shape over a resident model still serving the old one.
         states = await gateway.running_states()
         if states is None:
             raise LocalGatewayError("the gateway's loaded-model list could not be read")
@@ -1342,13 +1341,13 @@ async def _unload_for_pool_resize(
         with box_events.because("its memory pool was resized — it reloads at the new size"):
             await gateway.unload(model.served_model)
     except LocalGatewayError as exc:
-        await store.set_llm_local_context_window(ctx, model_id=model.id, window=stored)
+        await revert()
         log.warning("llm_settings.pool_resize_unload_failed", model=model.id, error=str(exc))
         raise HTTPException(
             status_code=502,
             detail=(
                 f"{model.label} is loaded and could not be unloaded to resize its pool ({exc}), "
-                f"so it stays at {before.n_ctx:,} tokens. Unload it, then set the size again."
+                f"so it stays at {serving}. Unload it, then set it again."
             ),
         ) from exc
 
@@ -1646,18 +1645,22 @@ async def set_local_context_window_value(
     pool = model.kv_pool
     if pool is not None:
         # A pooled model's window override IS its pool size (`local_catalog.effective_pool`):
-        # one of the pool's `cell_choices`, chosen without a release. Anything else is the
+        # one of the pool's sizes (`KvPool.sizes`), chosen without a release. Anything else is the
         # per-sequence window, which the pool fixes.
-        if window not in (None, model.context_window, *pool.cell_choices):
+        if window not in (None, model.context_window, *pool.sizes):
             raise HTTPException(status_code=409, detail=_pool_fixed_reason(model, pool, "window"))
         stored = (await store.llm_local_context_windows(ctx)).get(model_id)
         before = pool.resized(stored)
         # Only a non-default size is stored, so null, the per-sequence window and the default
         # size all clear the row — a stale pre-pool override included.
-        saved = window if window in pool.cell_choices and window != pool.n_ctx else None
+        saved = window if window in pool.sizes and window != pool.n_ctx else None
         await store.set_llm_local_context_window(ctx, model_id=model_id, window=saved)
         if before.n_ctx != pool.resized(saved).n_ctx:
-            await _unload_for_pool_resize(store, ctx, gateway, model, stored, before)
+
+            async def revert() -> None:
+                await store.set_llm_local_context_window(ctx, model_id=model_id, window=stored)
+
+            await _unload_for_pool_resize(gateway, model, revert, f"{before.n_ctx:,} tokens")
         return await _snapshot(settings, store, ctx, gateway)
     ceiling = model.max_context_window
     if window is not None and not (1 <= window <= ceiling):
@@ -1723,6 +1726,8 @@ def _pool_fixed_reason(
             + " or ".join(f"{c:,}" for c in pool.cell_choices)
             + " tokens."
         )
+    if knob == "slots" and pool.slot_choices:
+        sizes = " Trial slot counts are set from the debug console."
     return (
         f"{model.label} serves one shared {pool.n_ctx:,}-token memory pool across "
         f"{pool.n_slots} slots shared by every kind of work, so its {what} is fixed. "
@@ -1734,7 +1739,8 @@ class ParallelSlotsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # null restores the catalog default; otherwise 1..slots_max(model). On a single-slot model
-    # 2 opts into the interactive keep-warm slot. A pooled model accepts only null or its count.
+    # 2 opts into the interactive keep-warm slot. A pooled model accepts only null, its count,
+    # or one of its trial counts (`KvPool.slot_choices`).
     slots: int | None = None
 
 
@@ -1790,15 +1796,29 @@ async def set_local_parallel_slots_value(
 
     1 is accepted on every standard model, and stored EXPLICITLY where the catalog default is
     above one slot (the store clears only a count equal to the default). A pooled model takes
-    only a no-op — null or its own count — which clears any stale stored count."""
+    null or its own count (clearing any stale stored count) or one of its trial counts, which
+    unloads it so the next load serves that `-np`; a failed unload puts the old count back."""
     model = _require_provisioned(settings, model_id)
     pool = model.kv_pool
     if pool is not None:
-        if slots not in (None, pool.n_slots):
+        # One of the pool's trial counts (`KvPool.slot_choices`), stored like a pool size; null
+        # or the pool's own count clears it, a stale pre-pool count included.
+        if slots not in (None, pool.n_slots, *pool.slot_choices):
             raise HTTPException(status_code=409, detail=_pool_fixed_reason(model, pool, "slots"))
+        stored = (await store.llm_local_parallel_slots(ctx)).get(model_id)
+        before = pool.served_slots(stored)
+        saved = slots if slots in pool.slot_choices else None
         await store.set_llm_local_parallel_slots(
-            ctx, model_id=model_id, slots=None, default=model.default_slots
+            ctx, model_id=model_id, slots=saved, default=model.default_slots
         )
+        if before != pool.served_slots(saved):
+
+            async def revert() -> None:
+                await store.set_llm_local_parallel_slots(
+                    ctx, model_id=model_id, slots=stored, default=model.default_slots
+                )
+
+            await _unload_for_pool_resize(gateway, model, revert, f"{before} slots")
         return await _snapshot(settings, store, ctx, gateway)
     high = slots_max(model)
     if slots is not None and not (1 <= slots <= high):

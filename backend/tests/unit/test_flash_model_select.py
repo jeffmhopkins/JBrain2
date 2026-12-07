@@ -59,10 +59,14 @@ def test_qwen4_is_a_q4_vision_model_on_the_flash_engine_with_flash_nexts_slots()
         assert dataclasses.replace(theirs, cap_tokens=want) == mine
     assert q4.kv_pool.n_ctx == slot_roles.QWEN4_POOL.n_ctx == 2_097_152
     # Every pool size holds a 1M chat; a smaller one would fail KvPool's own check at load.
+    # 2.5M and 3M are trials set from the debug console (owner, 2026-12-07); an unknown saved
+    # size still degrades to the 2M default.
+    # The PWA's picker still offers only 2M.
     assert q4.kv_pool.cell_choices == (2_097_152,)
-    # A box that saved the 3M pool before it was found not to load degrades to the 2M default.
-    assert local_catalog.effective_pool(q4, {Q4: 3_145_728}).n_ctx == 2_097_152  # type: ignore[union-attr]
-    assert all(q4.kv_pool.resized(c).n_ctx == c for c in q4.kv_pool.cell_choices)
+    assert q4.kv_pool.trial_cells == (2_621_440, 3_145_728)
+    assert q4.kv_pool.slot_choices == (12, 14, 16, 20, 25)
+    assert local_catalog.effective_pool(q4, {Q4: 4_194_304}).n_ctx == 2_097_152  # type: ignore[union-attr]
+    assert all(q4.kv_pool.resized(c).n_ctx == c for c in q4.kv_pool.sizes)
     assert q4.context_window == 1_048_576
     # Only Q4 is offered (owner, 2026-12-05), with its engram at either precision.
     assert [m.id for m in local_catalog.flash_models()] == [FN, Q4, Q4E]

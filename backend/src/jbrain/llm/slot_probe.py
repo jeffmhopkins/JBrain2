@@ -175,7 +175,8 @@ def default_slots(served: str, n_slots: int) -> tuple[int, int]:
     or a server still on another layout: the last two."""
     pool = local_catalog.pool_of(served)
     store = kv_prefix.process_store()
-    if pool is not None and n_slots == pool.n_slots and store is not None:
+    # A trial count serves slots past the map's; the map still decides which two to spare.
+    if pool is not None and layout_matches(pool, [{}] * n_slots) and store is not None:
         spare = store.scratch_slots(served, 2)
         if len(spare) == 2:
             a, b = sorted(spare)
