@@ -454,7 +454,7 @@ def test_gateway_shape(ops: CoderDockerOps, client: FakeClient) -> None:
     assert kw["environment"] == {
         "CODER_SID": SID,
         "CODER_MODEL_TOKEN": SECRET,
-        "CODER_API_URL": "http://api:8000",
+        "CODER_API_URL": "http://10.230.0.3:8000",
         "CODER_EGRESS": "coder-egress:3128",
         "CODER_LISTEN_IP": "10.231.0.18",
     }
@@ -652,7 +652,7 @@ def test_api_attach_joins_coder_core_once(
     client.networks.by_name[CORE] = net
     assert ops.api_attach() is True
     assert net.connected == [api]
-    assert net.connect_kwargs == {"ipv4_address": "10.230.0.3"}
+    assert net.connect_kwargs == {"ipv4_address": "10.230.0.3", "aliases": ["api"]}
     assert client.containers.list_calls[-1]["filters"]["label"][1] == (
         "com.docker.compose.service=api"
     )

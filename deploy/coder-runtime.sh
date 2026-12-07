@@ -275,7 +275,7 @@ api_join_coder_core() {
       | grep -q "\"$_net\""; then
     return 0
   fi
-  if docker network connect --ip 10.230.0.3 "$_net" "$_cid" >/dev/null 2>&1; then
+  if docker network connect --ip 10.230.0.3 --alias api "$_net" "$_cid" >/dev/null 2>&1; then
     echo "[coder] api joined $_net at 10.230.0.3"
   else
     echo "[coder] api could not join $_net (the supervisor retries every minute)"

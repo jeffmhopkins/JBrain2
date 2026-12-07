@@ -68,7 +68,9 @@ CODER_CORE_EGRESS_IP = "10.230.0.2"
 CODER_CORE_API_IP = "10.230.0.3"
 CODER_EGRESS_SERVICE = "coder-egress"
 CODER_API_SERVICE = "api"
-CODER_API_URL = "http://api:8000"
+# By address, not name: the api joins coder_core by `docker network connect` at runtime
+# (not compose), so the compose name `api` need not resolve there.
+CODER_API_URL = f"http://{CODER_CORE_API_IP}:8000"
 CODER_EGRESS_ADDR = "coder-egress:3128"
 
 # Per-session networks: a /28 each from this range; bridge .1, gateway .2, sandbox .3.

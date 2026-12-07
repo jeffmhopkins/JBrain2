@@ -26,6 +26,7 @@ from docker.types import IPAMConfig, IPAMPool, LogConfig, Mount
 
 from supervisor.coder_host import (
     CODER_API_SERVICE,
+    CODER_API_URL,
     CODER_CORE,
     CODER_CORE_API_IP,
     CODER_CORE_SUBNET,
@@ -349,7 +350,7 @@ class CoderDockerOps:
             environment={
                 "CODER_SID": sid,
                 "CODER_MODEL_TOKEN": model_token,
-                "CODER_API_URL": "http://api:8000",
+                "CODER_API_URL": CODER_API_URL,
                 "CODER_EGRESS": "coder-egress:3128",
                 "CODER_LISTEN_IP": net.gateway,
             },
@@ -522,7 +523,9 @@ class CoderDockerOps:
         except NotFound:
             return False
         try:
-            net.connect(container, ipv4_address=CODER_CORE_API_IP)
+            net.connect(
+                container, ipv4_address=CODER_CORE_API_IP, aliases=[CODER_API_SERVICE]
+            )
         except APIError:
             # A concurrent attach (a smoke start beside an egress push) got there first.
             if not self._on_core(container):
