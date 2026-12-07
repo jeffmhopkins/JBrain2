@@ -34,7 +34,7 @@ from jbrain.drill.judge import judge
 from jbrain.drill.scenario import SCENARIOS, Scenario, checkin, household_block, schedule
 from jbrain.drill.score import score
 from jbrain.drill.store import DrillRuns
-from jbrain.drill.world import Searcher, World, start_time
+from jbrain.drill.world import TURN_DRIFT, Searcher, World, start_time
 from jbrain.llm import (
     AssistantMessage,
     LlmRouter,
@@ -203,9 +203,12 @@ class DrillRunner:
         steps: list[dict[str, Any]] = []
         status, error = "failed", None
         try:
-            for step in schedule(scenario):
+            plan = schedule(scenario)
+            for index, step in enumerate(plan):
                 world.beat, world.minutes = step.beat, step.at
                 world.turn_replies, world.turn_minutes = 0, 0.0
+                gap = plan[index + 1].at - step.at if index + 1 < len(plan) else TURN_DRIFT
+                world.turn_cap = min(TURN_DRIFT, max(0.0, gap - 1))
                 log.info(
                     "drill.turn",
                     number=number,

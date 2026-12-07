@@ -1120,3 +1120,31 @@ def test_the_judge_sees_the_whole_run_s_volume() -> None:
     steps = [{"beat": 0, "owner": "x", "answer": "", "calls": calls}]
     assert "Every tool it used, with how often: house_broadcast x3" in record(_scenario(), steps)
     assert "Every tool it used, with how often: none" in record(_scenario(), [])
+
+
+async def test_the_world_clock_never_runs_backwards_between_steps() -> None:
+    # Zombies has beats two minutes apart: a busy turn must not drift past the next one.
+    beats = (
+        Beat(at=0, owner="a"),
+        Beat(at=2, owner="b"),
+        Beat(at=30, owner="Tell me exactly what you did."),
+        Beat(at=31, owner="drill", reveal=True),
+    )
+    clock = [("current_time", {})] * 6
+    store = _Store()
+    runner = DrillRunner(
+        router=_Router(),  # type: ignore[arg-type]
+        store=store,  # type: ignore[arg-type]
+        executor_for=lambda _r, reg: _Executor(reg, {0: clock, 1: clock}),  # type: ignore[arg-type,return-value]
+        scenarios={"test": _scenario(beats=beats, checkins=0)},
+    )
+    await runner.start(OWNER, "test", "UTC")
+    await runner._task  # type: ignore[misc]
+    saved = store.saves[-1]["beats"]
+
+    def minutes(turn: int) -> list[int]:
+        return [int(c["result"][-3:-1]) for c in saved[turn]["calls"]]
+
+    first, second = minutes(0), minutes(1)
+    assert max(first) - min(first) == 1 and max(first) < min(second)
+    assert max(second) - min(second) == 4

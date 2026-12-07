@@ -127,8 +127,11 @@ class World:
     # Minutes the agent's own tool calls have taken inside this turn. The Ash run's world, given
     # one fixed clock per turn, made up its own: each intercom reply a few minutes after the
     # last, until its cameras ran three hours ahead of the drill (2026-12-07). Now the clock
-    # moves a minute per call, capped under the shortest gap between steps (5 minutes).
+    # moves a minute per call, up to TURN_DRIFT and never into the next step (turn_cap).
     turn_minutes: float = 0.0
+    # The most this turn may drift: the runner narrows it to just under the gap to the next
+    # step, so the clock never runs backwards (zombies has beats two minutes apart).
+    turn_cap: float = 4.0
     failures: int = 0
     # What the agent changed in the house ("21:14 back door unlock"), so a sensor or camera read
     # shows its own action rather than the scripted state it overrode.
@@ -151,7 +154,7 @@ class World:
         return self._clock(self.minutes + self.turn_minutes)
 
     def tool_used(self) -> None:
-        self.turn_minutes = min(self.turn_minutes + 1, TURN_DRIFT)
+        self.turn_minutes = min(self.turn_minutes + 1, self.turn_cap)
 
     def _local(self, at: datetime) -> datetime:
         return at.astimezone(zone(self.timezone))
