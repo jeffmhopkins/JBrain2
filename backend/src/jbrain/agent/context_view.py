@@ -57,11 +57,19 @@ class ContextSlotOut(BaseModel):
     last_used: float | None = None
     # Whose conversation it holds: "this chat", "another chat", or null (warm, free, keyless).
     owner: str | None = None
+    # The title of the chat whose conversation it holds, when the key is one of the viewer's
+    # chats; null otherwise (a keyless call, a sub-agent run, a warm or free slot).
+    title: str | None = None
 
 
 class ContextPoolOut(BaseModel):
     n_ctx: int
     slots: list[ContextSlotOut]
+    # The owner's idle timeout as applied now, so the sheet can show each idle conversation
+    # slot's time left; null without a store.
+    idle_timeout_s: float | None = None
+    # The server's wall clock when read: `last_used` is on it, and the phone's may drift.
+    now: float = 0.0
 
 
 class ContextModelOut(BaseModel):
@@ -163,6 +171,8 @@ def compaction_view(session: AgentSessionInfo, window: int) -> CompactionOut | N
 
 
 SlotsReader = Callable[[str], Awaitable[list[dict[str, Any]]]]
+# A conversation key's chat title, or None when the key is not one of the viewer's chats.
+TitleReader = Callable[[str], Awaitable[str | None]]
 
 
 async def pool_view(
@@ -171,6 +181,7 @@ async def pool_view(
     pool: KvPool,
     read_slots: SlotsReader | None,
     store: KvPrefixStore | None,
+    title_of: TitleReader | None = None,
 ) -> ContextPoolOut:
     live: dict[int, dict[str, Any]] = {}
     if read_slots is not None:
@@ -185,6 +196,13 @@ async def pool_view(
     labels = {r.role.value: r for r in pool.reservations}
     conversations = [r for r in slot_rows if r.get("state") == "conversation"]
     newest = max(conversations, key=_last_used, default=None)
+    titles: dict[str, str | None] = {}
+    if title_of is not None:
+        for key in {k for r in conversations if isinstance(k := r.get("key"), str)}:
+            try:
+                titles[key] = await title_of(key)
+            except Exception:  # noqa: BLE001 — a missing title falls back to the role's label
+                titles[key] = None
     rows: list[ContextSlotOut] = []
     for i in range(pool.n_slots):
         state = live.get(i)
@@ -229,9 +247,15 @@ async def pool_view(
                 state=slot_state,
                 last_used=float(last_used) if isinstance(last_used, (int, float)) else None,
                 owner=owner,
+                title=titles.get(key) if isinstance(key, str) and owner is not None else None,
             )
         )
-    return ContextPoolOut(n_ctx=pool.n_ctx, slots=rows)
+    return ContextPoolOut(
+        n_ctx=pool.n_ctx,
+        slots=rows,
+        idle_timeout_s=None if store is None else store.idle_timeout_s,
+        now=time.time(),
+    )
 
 
 def _last_used(row: Mapping[str, object]) -> float:

@@ -4727,6 +4727,8 @@ class _ContextGateway:
 
 
 class _ContextStore:
+    idle_timeout_s = 12 * 3600.0
+
     def slot_rows(self, served):  # type: ignore[no-untyped-def]
         return [
             {
@@ -4785,6 +4787,7 @@ def test_session_context_reads_the_model_pool_and_disk(
     assert pool is not None and body["pool"]["n_ctx"] == pool.n_ctx
     chat = body["pool"]["slots"][0]
     assert chat["role"] == "interactive" and chat["used"] == 188_000 and chat["mine"] is True
+    assert chat["title"] == "Hello" and body["pool"]["idle_timeout_s"] == 12 * 3600
     assert body["disk"]["conversations"][0]["title"] == "Hello"
     assert body["disk"]["conversations"][0]["mine"] is True
     # Compaction levels against the chat slot's cap; a chat with no recorded fill reads 0.

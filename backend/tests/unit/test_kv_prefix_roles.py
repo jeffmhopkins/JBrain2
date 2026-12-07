@@ -757,7 +757,9 @@ async def test_the_state_read_shows_roles_conversations_and_hit_counts(root: Pat
     assert by_slot[(FLASH, 2)]["state"] == "warm" and by_slot[(FLASH, 2)]["role"] == "scheduled"
     assert by_slot[(FLASH, 2)]["restored_unused"] is True
     assert by_slot[(FLASH, 0)]["conversation"] is None, "the turn named no chat"
-    assert state["slot_idle_timeout_s"] == 12 * 3600
+    assert state["slot_idle_timeout_s"] == 12 * 3600 == store.idle_timeout_s
+    store.configure(idle_timeout_s=6 * 3600.0)
+    assert store.idle_timeout_s == 6 * 3600, "the Context sheet reads the live value"
     conv = state["conversations"]
     assert conv["enabled"] is True
     assert conv["held"][0]["unsaved"] is True

@@ -435,8 +435,23 @@ async def session_context(
                 windows = await settings_store.llm_local_context_windows(ctx)
                 pool = pool.resized(windows.get(model_id)) if model_id is not None else pool
                 gateway = getattr(state, "local_gateway", None)
+                chat_title = found.title
+
+                async def title_of(key: str) -> str | None:
+                    # A primary-key read per conversation slot (twenty at most), on the
+                    # owner's RLS scope: a key that is no chat of theirs reads as no title.
+                    if key == session_id:
+                        return chat_title
+                    other = await repo.get(ctx, key)
+                    return None if other is None else other.title
+
                 out.pool = await context_view.pool_view(
-                    session_id, served, pool, None if gateway is None else gateway.slots, store
+                    session_id,
+                    served,
+                    pool,
+                    None if gateway is None else gateway.slots,
+                    store,
+                    title_of,
                 )
             # The chat slot's cap, as `LlmRouter.context_window` resolves it for a chat turn:
             # the pool's, else a saved per-model window, else the catalog's. Like the rest of
