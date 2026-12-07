@@ -549,3 +549,19 @@ async def test_delete_cascades_runs_and_transcript_and_is_owner_only(
             )
         ).scalar()
     assert runs == 0 and turns == 0
+
+
+async def test_titles_reads_every_visible_chat_in_one_scoped_query(
+    maker: async_sessionmaker,
+) -> None:
+    # The Context sheet's poll: one read for every conversation slot's key. A key that is no
+    # uuid or no chat of the caller's is left out, and a non-owner principal reads none.
+    owner = await _owner_ctx(maker)
+    repo = AgentSessionRepo(maker)
+    a = await repo.create(owner, domain_scopes=["general"], title="Slot plans")
+    b = await repo.create(owner, domain_scopes=["general"], title="Garden layout")
+    keys = [a.id, b.id.upper(), "not-a-uuid", str(uuid.uuid4())]
+    assert await repo.titles(owner, keys) == {a.id: "Slot plans", b.id.upper(): "Garden layout"}
+    assert await repo.titles(owner, ["not-a-uuid"]) == {}
+    token = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
+    assert await repo.titles(token, [a.id, b.id]) == {}

@@ -1487,6 +1487,9 @@ export interface AppSettings {
   /** Whether Flash-Next saves each chat conversation to disk as its slot moves on and restores
    *  it when that conversation speaks again. ON by default. Live. */
   llm_kv_conversation_cache: boolean;
+  /** How long a pooled engine's conversation slot may idle before it is saved and freed, in
+   *  minutes (360..1440, default 720). Live. Absent from an older server. */
+  llm_slot_idle_timeout_min?: number;
   /** Read-only: whether Flash-Next may restore from disk yet — `awaiting_probe` until the
    *  debug slot probe passes against the running engine, `failed` when it did not. Null when
    *  there is nothing to gate. */
@@ -2106,6 +2109,26 @@ export interface ContextSlot {
   holds: string | null;
   mine: boolean;
   disk: { kind: "saved" | "restored"; at: number | null; tokens: number | null } | null;
+  /** The slot map's state since the warm slot pool: a role's bare prefix kept "warm", a
+   * "conversation" held for its key, or "free". Absent from an older server. */
+  state?: "free" | "warm" | "conversation";
+  /** Server wall-clock seconds of its last use; null when unused since the api started. */
+  last_used?: number | null;
+  /** Whose conversation it holds: "this chat", "another chat", or null. */
+  owner?: string | null;
+  /** The title of the chat whose conversation it holds, when that is one of the owner's. */
+  title?: string | null;
+}
+
+/** The engine's shared KV pool as the Context sheet reads it. */
+export interface ContextPool {
+  n_ctx: number;
+  slots: ContextSlot[];
+  /** The idle timeout as applied now: an idle conversation slot is released this long after
+   * its last use. Null without a disk store; absent from an older server. */
+  idle_timeout_s?: number | null;
+  /** The server's clock when read, which `last_used` is on. */
+  now?: number;
 }
 
 /** One prompt cache file on the SSD: a saved conversation (named by its chat) or a prefix. */
@@ -2158,7 +2181,7 @@ export interface CompactionView {
 
 export interface SessionContextView {
   model: { label: string; engine: string | null; reasoning_effort: string | null } | null;
-  pool: { n_ctx: number; slots: ContextSlot[] } | null;
+  pool: ContextPool | null;
   disk: {
     total_bytes: number;
     budget_bytes: number;
@@ -2170,7 +2193,7 @@ export interface SessionContextView {
   compaction?: CompactionView | null;
 }
 
-/** One role-pinned slot of a shared KV pool: which job it serves and its per-slot token cap. */
+/** One role sharing a KV pool: which job it serves and the most one of its slots may hold. */
 export interface KvPoolSlot {
   slot: number;
   role: string;
@@ -2184,13 +2207,22 @@ export interface KvPoolSlot {
   /** For a chat pair slot, what it holds now: "recent_conversation", "warm_prefix",
    * "older_conversation" or "unknown"; null/absent when not known or not a pair slot. */
   holds?: string | null;
+  /** The role keeps a warm bare copy of its one prefix in some slot. */
+  stable_prefix?: boolean;
+  /** The slot holding the role's warm prefix now, or null. */
+  warm_slot?: number | null;
+  /** How many slots the role occupies now (its warm slot and its conversations). */
+  slots_held?: number;
 }
 
-/** A shared KV pool: `n_ctx` tokens split across role-pinned slots. The caps may add up to
- * more than the pool — the router frees an idle slot when the pool would overrun. */
+/** A shared KV pool: `n_ctx` tokens shared by `n_slots` slots that float between the roles in
+ * `slots` (one row per role since the warm slot pool; an older server sent one row per pinned
+ * slot and no `n_slots`). The caps may add up to more than the pool — the router frees idle
+ * slots when the pool would overrun. */
 export interface KvPool {
   n_ctx: number;
   slots: KvPoolSlot[];
+  n_slots?: number;
 }
 
 /** One model a staged load would evict — catalog id, label, and resident footprint (GB),

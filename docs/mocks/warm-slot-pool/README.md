@@ -9,5 +9,14 @@ idle-timeout control. Three directions over the same data (`shared.js`):
 - `c-queue.html` — the release queue itself, oldest at the top, with each idle conversation's
   time left before the timeout.
 
-Status: the owner chose **C, the release queue** (2026-12-06). It is the binding spec for S2;
-its timeout control offers 6, 12 and 24 hours (default 12).
+Status: the owner chose **C, the release queue** (2026-12-06), and it is **built** (S2,
+2026-12-07): `frontend/src/components/ContextSheet.tsx` (`PoolView`, `QueueRow`), fed by
+`GET /api/sessions/{id}/context` (`agent/context_view.py`), whose pool now also carries
+`idle_timeout_s`, the server clock `now`, and each conversation slot's chat `title`. Its
+timeout control offers 6, 12 and 24 hours (default 12) and writes `llm_slot_idle_timeout_min`.
+
+As built, against the mock: a row's name is its chat's title, or its role's label for a
+caller that names no chat yet (plan steps and sub-agents get their own keys in S1b); the
+detail's disk line is the slot's last save or restore with its size and time; a timeout set
+outside the three choices shows as itself; and an idle conversation past its timeout reads
+*due now* until the keeper's next tick frees it.

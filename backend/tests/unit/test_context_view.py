@@ -1,3 +1,4 @@
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -16,8 +17,9 @@ SERVED = "qwen4-35b-a3b"
 class FakeStore:
     """The disk store's per-slot rows, as `KvPrefixStore.slot_rows` gives them."""
 
-    def __init__(self, rows: list[dict[str, object]]) -> None:
+    def __init__(self, rows: list[dict[str, object]], idle_timeout_s: float = 12 * 3600) -> None:
         self.rows = rows
+        self.idle_timeout_s = idle_timeout_s
 
     def slot_rows(self, served: str) -> list[dict[str, object]]:
         return self.rows
@@ -101,6 +103,84 @@ async def test_pool_view_survives_an_unreadable_slots_read() -> None:
     out = await context_view.pool_view("sess-1", SERVED, QWEN4_POOL, down, None)
     assert len(out.slots) == QWEN4_POOL.n_slots
     assert all(r.used is None and not r.busy for r in out.slots)
+
+
+async def test_pool_view_carries_the_idle_timeout_the_clock_and_each_chats_title() -> None:
+    # The sheet counts an idle conversation's time left from these: the timeout as applied
+    # now, and the server's clock, which `last_used` is on.
+    rows = [
+        {"slot": 0, "state": "warm", "role": "interactive", "key": None, "last_used": 5.0},
+        {"slot": 1, "state": "conversation", "role": "interactive", "key": "sess-1"},
+        {"slot": 2, "state": "conversation", "role": "interactive", "key": "sess-2"},
+        {"slot": 3, "state": "conversation", "role": "research", "key": "not-a-chat"},
+    ]
+    asked: list[list[str]] = []
+
+    async def titles_of(keys: list[str]) -> dict[str, str]:
+        asked.append(sorted(keys))
+        known = {"sess-1": "Slot plans", "sess-2": "Garden layout"}
+        return {k: known[k] for k in keys if k in known}
+
+    before = time.time()
+    out = await context_view.pool_view(
+        "sess-1",
+        SERVED,
+        QWEN4_POOL,
+        _slots({1: 10, 2: 10, 3: 10}),
+        FakeStore(rows, idle_timeout_s=6 * 3600),  # type: ignore[arg-type]
+        titles_of,
+    )
+    assert out.idle_timeout_s == 6 * 3600
+    assert before <= out.now <= time.time()
+    by_slot = {r.slot: r for r in out.slots}
+    assert by_slot[1].title == "Slot plans" and by_slot[2].title == "Garden layout"
+    assert by_slot[3].title is None, "an unreadable key falls back to the role's label"
+    assert by_slot[0].title is None, "a warm slot is nobody's chat"
+    assert asked == [["not-a-chat", "sess-1", "sess-2"]], "every key in one read"
+
+
+async def test_pool_view_titles_fall_back_when_the_read_fails() -> None:
+    rows = [{"slot": 1, "state": "conversation", "role": "interactive", "key": "sess-1"}]
+
+    async def down(keys: list[str]) -> dict[str, str]:
+        raise RuntimeError("db down")
+
+    out = await context_view.pool_view(
+        "sess-1",
+        SERVED,
+        QWEN4_POOL,
+        _slots({1: 10}),
+        FakeStore(rows),  # type: ignore[arg-type]
+        down,
+    )
+    assert out.slots[1].title is None and out.slots[1].owner == "this chat"
+
+
+async def test_pool_view_counts_a_claimed_or_tended_conversation_as_busy() -> None:
+    # The server never releases a conversation slot a call claims or a tender is working on,
+    # though llama-server may not be decoding in it: the queue must not offer it as idle.
+    rows = [
+        {"slot": 0, "state": "conversation", "role": "interactive", "key": "a", "claimed": True},
+        {"slot": 1, "state": "conversation", "role": "interactive", "key": "b", "tending": True},
+        {"slot": 2, "state": "conversation", "role": "interactive", "key": "c"},
+        {"slot": 3, "state": "warm", "role": "interactive", "key": None, "claimed": True},
+    ]
+    out = await context_view.pool_view(
+        "sess-1",
+        SERVED,
+        QWEN4_POOL,
+        _slots({0: 10, 1: 10, 2: 10, 3: 10}),
+        FakeStore(rows),  # type: ignore[arg-type]
+    )
+    by_slot = {r.slot: r for r in out.slots}
+    assert by_slot[0].busy and by_slot[1].busy
+    assert not by_slot[2].busy, "an unclaimed, untended conversation is idle"
+    assert not by_slot[3].busy, "a warm slot's claim is not the queue's business"
+
+
+async def test_pool_view_without_a_store_has_no_timeout() -> None:
+    out = await context_view.pool_view("sess-1", SERVED, QWEN4_POOL, _slots({}), None)
+    assert out.idle_timeout_s is None and all(r.title is None for r in out.slots)
 
 
 def _info(sid: str, title: str, turns: int) -> AgentSessionInfo:

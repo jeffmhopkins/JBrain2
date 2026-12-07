@@ -1,6 +1,6 @@
 # Warm slot pool: 20 slots, a warm prefix per role, conversations kept oldest-first
 
-> **Status:** In progress · **Last verified:** 2026-12-06 · **Waves:** S1a✅ S1b◻️ S2◻️ S3◻️
+> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** S1a✅ S1b◻️ S2✅ S3◻️
 
 The owner asked on 2026-12-06 to stop treating the pooled engine's slots as eleven fixed
 roles. In his words: increase slots to 20; "as soon as we start a conversation in one of the
@@ -103,7 +103,7 @@ the pool.
 hours, settable from 6 to 24, owner 2026-12-06) is saved if dirty and erased by the keeper's settled tick, beside
 `save_idle_conversation`. Warm slots never time out. *As built (S1a):* the setting is
 `llm_slot_idle_timeout_min` (360..1440) on `GET/PUT /api/settings` and `PUT
-/api/debug/llm/kv-prefix/slot-idle-timeout`; the PWA control lands with S2.
+/api/debug/llm/kv-prefix/slot-idle-timeout`; the PWA control is the Context sheet's (S2).
 
 **Caps follow the occupant.** A slot's cap is its current role's cap, so the compaction levels
 of PR 1988 (`history_replay.compact_levels`, per window) read the same window whichever slot a
@@ -135,9 +135,16 @@ call goes unpinned (llama-server picks by prefix), the same fallback a layout mi
   sub-agents name their run id as the conversation key, and the GrowBot relay names its
   conversation, so each keeps its own slot across rounds instead of sharing its role's warm
   slot; the worker's broker already carries the key.
-- **S2 — PWA (GUI gate).** The Context sheet's Live slots tab and the LLM settings pool sheet
+- **S2 — PWA (GUI gate) ✅.** The Context sheet's Live slots tab and the LLM settings pool sheet
   for 20 floating slots, from the owner's pick, `../mocks/warm-slot-pool/c-queue.html` (the release queue), plus the
-  timeout control.
+  timeout control. *As built:* the context route's pool adds `idle_timeout_s` (the store's
+  live value), the server clock `now`, and each conversation slot's chat `title` (one RLS-scoped
+  query for every conversation key, on each poll); a conversation slot reads `busy` while a
+  call claims it or a tender works on it as well as while llama-server decodes in it, since
+  the timeout never releases it then; a slot with no last use since the api started leads
+  the queue (the box counts it oldest) with no clock; the control writes `llm_slot_idle_timeout_min` through `PUT
+  /api/settings`. The pool sheet keeps its per-role rows, reading `n_slots`, `warm_slot` and
+  `slots_held`.
 - **S3 — Coder sessions on their own slots.** Coder completions name their session as the
   key (`CODER_SESSIONS_PLAN.md` C2 pins them all to the jcode role and erases between
   sessions; with keys they stop evicting each other). Lands with or after C2.

@@ -70,6 +70,7 @@ import type {
   SearchHit,
   SearchMatch,
   SearchResult,
+  SessionContextView,
   ShareItem,
   SharedLink,
   SweepTrigger,
@@ -1535,10 +1536,147 @@ const SETTINGS: AppSettings = {
   base_image_refresh: true,
   llm_kv_prefix_budget_gb: 40,
   llm_kv_conversation_cache: true,
+  llm_slot_idle_timeout_min: 720,
   llm_kv_restore_gate: "awaiting_probe",
   pronunciation_lexicon: {},
   browse_loop: "fast",
 };
+
+// The Context sheet's Live tab on Qwen4's 2M pool, twenty floating slots (warm slot pool mock
+// C): this chat's turn decoding, warm prefixes, idle conversations at ages that spread across
+// the 12 h timeout, and a few free slots. Ages are minutes before the read, so the queue's time
+// left stays true however long the mock has been open.
+const K = 1024;
+type MockSlot = {
+  role: string;
+  label: string;
+  cap: number;
+  used?: number;
+  state: "warm" | "conversation" | "free";
+  age?: number;
+  busy?: boolean;
+  mine?: boolean;
+  title?: string;
+  saved?: boolean;
+};
+const CONTEXT_SLOTS: MockSlot[] = [
+  {
+    state: "conversation",
+    role: "interactive",
+    label: "jerv chat",
+    title: "Slot plans",
+    cap: 1024 * K,
+    used: 184 * K,
+    age: 0,
+    busy: true,
+    mine: true,
+  },
+  { state: "warm", role: "interactive", label: "jerv chat", cap: 1024 * K, used: 29 * K },
+  {
+    state: "conversation",
+    role: "scheduled",
+    label: "Scheduled tasks",
+    cap: 1024 * K,
+    used: 411 * K,
+    age: 3,
+  },
+  {
+    state: "conversation",
+    role: "research",
+    label: "Research and sub-agents",
+    cap: 512 * K,
+    used: 120 * K,
+    age: 0,
+    busy: true,
+  },
+  {
+    state: "conversation",
+    role: "research",
+    label: "Research and sub-agents",
+    cap: 512 * K,
+    used: 96 * K,
+    age: 0,
+    busy: true,
+  },
+  { state: "warm", role: "growbot", label: "GrowBot", cap: 64 * K, used: 9 * K },
+  { state: "conversation", role: "growbot", label: "GrowBot", cap: 64 * K, used: 38 * K, age: 47 },
+  { state: "warm", role: "workshop", label: "Wiki, notes, intake", cap: 128 * K, used: 7 * K },
+  { state: "conversation", role: "jcode", label: "jcode", cap: 1024 * K, used: 140 * K, age: 128 },
+  { state: "warm", role: "ingest", label: "Ingest and analysis", cap: 128 * K, used: 22 * K },
+  {
+    state: "conversation",
+    role: "interactive",
+    label: "jerv chat",
+    title: "Garden layout",
+    cap: 1024 * K,
+    used: 210 * K,
+    age: 190,
+    saved: true,
+  },
+  { state: "warm", role: "scheduled", label: "Scheduled tasks", cap: 1024 * K, used: 31 * K },
+  {
+    state: "conversation",
+    role: "browse",
+    label: "Browser agent",
+    cap: 128 * K,
+    used: 40 * K,
+    age: 9,
+  },
+  {
+    state: "conversation",
+    role: "interactive",
+    label: "jerv chat",
+    title: "Taxes 2026",
+    cap: 1024 * K,
+    used: 96 * K,
+    age: 560,
+    saved: true,
+  },
+  { state: "warm", role: "pet", label: "Kid pet", cap: 32 * K, used: 1 * K },
+  {
+    state: "conversation",
+    role: "interactive",
+    label: "jerv chat",
+    title: "Ferry times",
+    cap: 1024 * K,
+    used: 88 * K,
+    age: 662,
+  },
+  { state: "free", role: "free", label: "Free", cap: 1024 * K },
+  { state: "free", role: "free", label: "Free", cap: 1024 * K },
+  { state: "free", role: "free", label: "Free", cap: 1024 * K },
+  { state: "free", role: "free", label: "Free", cap: 1024 * K },
+];
+
+function sessionContextView(): SessionContextView {
+  const now = Date.now() / 1000;
+  return {
+    model: { label: "Qwen4 35B-A3B · Q8 engram", engine: "Pooled", reasoning_effort: "high" },
+    pool: {
+      n_ctx: 2048 * K,
+      idle_timeout_s: (SETTINGS.llm_slot_idle_timeout_min ?? 720) * 60,
+      now,
+      slots: CONTEXT_SLOTS.map((m, slot) => ({
+        slot,
+        role: m.role,
+        label: m.label,
+        cap: m.cap,
+        used: m.used ?? 0,
+        busy: m.busy ?? false,
+        holds:
+          m.state === "warm" ? "warm_prefix" : m.state === "free" ? null : "older_conversation",
+        mine: m.mine ?? false,
+        disk: m.saved ? { kind: "saved", at: now - 60 * 60, tokens: m.used ?? null } : null,
+        state: m.state,
+        last_used: m.age === undefined ? null : now - m.age * 60 - 20,
+        owner: m.state !== "conversation" ? null : m.mine ? "this chat" : "another chat",
+        title: m.title ?? null,
+      })),
+    },
+    disk: null,
+    compaction: null,
+  };
+}
 
 // The box's installed Kokoro voices, for the read-aloud voice picker mock.
 const BRAIN_VOICES = ["kokoro-af_heart", "kokoro-am_michael", "kokoro-bf_emma"];
@@ -1788,7 +1926,7 @@ const LLM_SETTINGS: LlmSettings = {
       size_gb: 88.1,
       disk_gb: 88.1,
       download_gb: null,
-      note: "125B MoE (~6B active) + a 51B n-gram engram table — served from its own engine with one shared KV pool across eleven role-pinned slots.",
+      note: "125B MoE (~6B active) + a 51B n-gram engram table — served from its own engine with one shared KV pool across twenty floating slots.",
       context_window: 262144,
       max_context_window: 262144,
       context_window_override: null,
@@ -1803,42 +1941,33 @@ const LLM_SETTINGS: LlmSettings = {
       engine: "flash-next",
       loadable_now: false,
       blocked_reason: "Runs on the Pooled engine — switch engines to load it",
+      // Since the warm slot pool: one row per role sharing twenty floating slots, and which
+      // slot holds each stable-prefix role's warm prompt now.
       kv_pool: {
         n_ctx: 524288,
+        n_slots: 20,
         slots: [
-          {
-            slot: 0,
-            role: "interactive",
-            label: "jerv chat A",
-            cap: 262144,
-            overflow: null,
-            chat_pair: true,
-            holds: "recent_conversation",
-          },
-          { slot: 1, role: "ingest", label: "Ingest and analysis", cap: 131072, overflow: null },
-          { slot: 2, role: "scheduled", label: "Scheduled tasks", cap: 262144, overflow: null },
-          {
-            slot: 3,
-            role: "research",
-            label: "Research and sub-agents",
-            cap: 262144,
-            overflow: "workshop",
-          },
-          { slot: 4, role: "jcode", label: "jcode", cap: 262144, overflow: null },
-          { slot: 5, role: "workshop", label: "Wiki, notes, intake", cap: 131072, overflow: null },
-          { slot: 6, role: "pet", label: "Kid pet", cap: 32768, overflow: "small" },
-          { slot: 7, role: "small", label: "Small prompts", cap: 65536, overflow: null },
-          { slot: 8, role: "browse", label: "Browser agent", cap: 131072, overflow: null },
-          {
-            slot: 9,
-            role: "interactive_alt",
-            label: "jerv chat B",
-            cap: 262144,
-            overflow: null,
-            chat_pair: true,
-            holds: "warm_prefix",
-          },
-        ],
+          ["interactive", "jerv chat", 262144, 1, 4],
+          ["ingest", "Ingest and analysis", 131072, 9, 1],
+          ["scheduled", "Scheduled tasks", 262144, 11, 2],
+          ["research", "Research and sub-agents", 262144, null, 3],
+          ["jcode", "jcode", 262144, null, 1],
+          ["workshop", "Wiki, notes, intake", 131072, 7, 1],
+          ["pet", "Kid pet", 32768, 14, 1],
+          ["small", "Small prompts", 65536, null, 0],
+          ["browse", "Browser agent", 131072, null, 1],
+          ["growbot", "GrowBot", 65536, 5, 2],
+        ].map(([role, label, cap, warm, held], slot) => ({
+          slot,
+          role: role as string,
+          label: label as string,
+          cap: cap as number,
+          overflow: null,
+          holds: warm === null ? null : "warm_prefix",
+          stable_prefix: warm !== null,
+          warm_slot: warm as number | null,
+          slots_held: held as number,
+        })),
       },
     },
   ],
@@ -6248,6 +6377,9 @@ export const mockFetch: typeof fetch = async (input, init) => {
       scanning ? [DAVE_SCAN_SESSION, DAVE_SESSION, NOTE_SESSION] : [DAVE_SESSION, NOTE_SESSION],
     );
   }
+  if (/^\/api\/sessions\/[^/]+\/context$/.test(path) && method === "GET") {
+    return json(sessionContextView());
+  }
   if (path === "/api/proposals" && method === "GET") return json([]);
   const noteThreadPath = path.match(/^\/api\/notes\/([^/]+)\/thread$/);
   if (noteThreadPath && method === "GET") {
@@ -6506,6 +6638,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
       } else if (key === "brain_llm_stream") {
         if (typeof value !== "boolean") return json({ detail: "bad brain_llm_stream" }, 422);
         SETTINGS.brain_llm_stream = value;
+      } else if (key === "llm_slot_idle_timeout_min") {
+        if (typeof value !== "number" || value < 360 || value > 1440) {
+          return json({ detail: "bad llm_slot_idle_timeout_min" }, 422);
+        }
+        SETTINGS.llm_slot_idle_timeout_min = value;
       } else if (key === "browse_loop") {
         if (value !== "fast" && value !== "b1") return json({ detail: "bad browse_loop" }, 422);
         SETTINGS.browse_loop = value;
