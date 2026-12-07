@@ -759,9 +759,9 @@ challenge-interstitial detection plus the default-on Byparr stealth-browser fetc
 sidecar cross-validating the VLM extraction, exposed as the verbatim `ocr` tool to jerv and the
 jcode sandbox. R0–R4 shipped; R5 (on-box sign-off against the live sidecar) open.
 
-**Scheduled:** Coder sessions (build plan: `docs/plans/CODER_SESSIONS_PLAN.md`) — replace jcode
+**In progress:** Coder sessions (build plan: `docs/plans/CODER_SESSIONS_PLAN.md`) — replace jcode
 with OpenCode over ACP in a per-session gVisor container, rendered like a jerv chat; local models
-only. C0 (gVisor via Ops → Update + a build-speed probe) first, then C1 (model path + on-box smoke); C5 retires jcode.
+only. C0 (gVisor via Ops → Update + a build-speed probe) shipped and signed off; C1 (model path + on-box smoke) next; C5 retires jcode.
 
 **In progress:** jcode grok internet (build plan: `docs/plans/JCODE_GROK_INTERNET_PLAN.md`) —
 SearXNG-bridged `web-search`/`web-fetch` shell helpers for the sandbox CLIs plus the discovery
