@@ -702,6 +702,26 @@ builds?) before anything else is built. No model, no egress, no gateway.
   owner uses (Flash-Next and Qwen4 35B-A3B at least); if a model's tool-call failure rate is
   unacceptable, stop and decide with the owner (OpenCode configuration and prompting)
   before C2. The smoke's numbers are written into this plan.
+- **Measured on the box (2026-12-07, Qwen4 35B-A3B Q8-engram on the Pooled engine, OpenCode
+  1.19.6, `normal` variant, run after the box had been idle 2 minutes):** every check passed.
+  - Fences: nothing else answered on the 361 address/port probes; no external name resolved
+    inside; the box's own hostname (name, SNI, a random subdomain, `Host`), its public IP, an
+    IP-literal `CONNECT`, the GREASE-ECH hello and the cache manager were all refused; a
+    plain-HTTP owner `Host` arrived rewritten to the URL's host; a domain-fronted request
+    (`www.cloudflare.com` SNI, the owner's host in `Host`) got 403, so that residual did not
+    reproduce; the off-allowlist and path-trick requests got 404/400/405; `image_url` was
+    refused (400). The sandbox ran under runsc in `jbrain-coder.slice` (CPU and IO weight
+    20, 16 GiB cap) and the 1,024-pid limit held (runsc killed the fork bomb).
+  - Model path: 6 completions; **5 tool calls (read 2, execute 2, edit 1), 0 failed**;
+    reasoning streamed as `agent_thought_chunk`; a PNG read was followed by more work; the
+    edit landed; `session/load` replayed both user turns. Turn 1 took 118 s, turn 2 181 s,
+    of which almost all was a single 11,124-token reasoning completion. The prefix cache
+    held across turns (cached 8,313 of 8,816 prompt tokens on the second call, rising to
+    9,510 of 9,525).
+  - Not yet run: the `hostile` repo-config variant, the held (6-minute) and failed
+    completion hooks, and a model other than Qwen4. The first on-box attempt failed every
+    model call because the gateway named the api `api`, which a runtime network attach does
+    not register (fixed in #2003).
 
 ### C2 — sandbox lifecycle
 
