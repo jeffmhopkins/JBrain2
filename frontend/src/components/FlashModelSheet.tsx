@@ -1,5 +1,5 @@
 // The Pooled engine's model picker (binding mock: docs/mocks/flash-model/a-model-row-sheet.html).
-// The engine serves ONE model at a time on the same eleven slots; this sheet picks which, and
+// The engine serves ONE model at a time, each on its own slot count; this sheet picks which, and
 // the shared KV pool size kept per model. Continue hands the choice back to the Engine page,
 // which arms its usual inline confirm — nothing changes from the sheet itself.
 

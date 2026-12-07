@@ -251,9 +251,10 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
   load. The pooled engine serves one shared pool across floating slots (eleven on Flash-Next,
   fourteen on Qwen4); null or that count clears any count. Qwen4 also takes the **trial**
   counts 16, 20 and 25 (anything else is a 409): the server is launched with that many slots,
-  while the api's slot map keeps placing calls in the first fourteen, so a trial answers whether the shape loads. The pool guard counts
-  and frees the slots past the pool's count first. A shape that aborts at load is reverted with null on
-  this route and on `context-window`; a count that loads is adopted by raising `QWEN4_POOL_SLOTS`.
+  while the api's slot map keeps placing calls in the first fourteen, so a trial answers
+  whether the shape loads. The pool guard counts and frees the slots past the pool's count
+  first. A shape that aborts at load is reverted with null on this route and on
+  `context-window`; a count that loads is adopted by raising `QWEN4_POOL_SLOTS`.
 - `PUT /api/debug/llm/kv-prefix/slot-idle-timeout?minutes=` — how long a pooled engine's
   conversation slot may sit idle before the keeper saves it (when dirty) and frees it
   (360..1440, default 720; warm role prefixes never time out). Stored and applied live; the

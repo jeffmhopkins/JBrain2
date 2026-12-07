@@ -227,7 +227,9 @@ QWEN4_POOL_TRIAL_CELLS: Final[tuple[int, ...]] = ()
 # pool's cells TIMES its slots, which must stay under about 30M. 2M x 14 and 2.5M x 11 load;
 # 2M x 16, 2M x 20, 3M x 11 and 3M x 20 abort. The owner took 2M x 14: three more warm slots at
 # the same pool. Flash-Next keeps eleven, since its larger count is unmeasured. The trials above
-# fourteen stay for a driver that lifts the limit.
+# fourteen stay for a driver that lifts the limit. Unlike a trial size, a slot trial is only ever
+# typed into the debug console to try a load and is reverted by the same call; none was saved on
+# the box when fourteen was adopted (both PUTs were cleared after the measurements).
 QWEN4_POOL_SLOTS: Final = 14
 QWEN4_POOL_SLOT_CHOICES: Final = (16, 20, 25)
 # The agent turns the owner reads get Qwen4's larger windows: the chat, the scheduled role

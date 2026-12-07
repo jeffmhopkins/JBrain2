@@ -61,7 +61,7 @@ export const Q8E: FlashModel = {
   installed: true,
   pool_cells: 2097152,
   pool_choices: [1048576, 2097152],
-  n_slots: 11,
+  n_slots: 14,
   load_gb: 60,
   supports_vision: true,
 };

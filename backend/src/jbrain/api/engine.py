@@ -63,7 +63,7 @@ class FlashModelOut(BaseModel):
     pool_cells: int
     pool_choices: list[int]
     # `-np` it is served with: each model has its own measured count (Qwen4 14, Flash-Next 11).
-    n_slots: int = 0
+    n_slots: int
     # Device memory a load books at that pool, GiB — the catalog's figure (measured for
     # Flash-Next, derived for Qwen4 until it has served on the box).
     load_gb: float
@@ -465,7 +465,9 @@ async def _flash_models(request: Request, ctx: Any, local_models: list[str]) -> 
                 pool_cells=cells,
                 pool_choices=list(pool.cell_choices) if pool is not None else [],
                 n_slots=m.served_slots(slots),
-                load_gb=round(local_catalog.load_footprint_gb(m, cells), 1),
+                load_gb=round(
+                    local_catalog.load_footprint_gb(m, cells, slots=m.served_slots(slots)), 1
+                ),
                 supports_vision=m.supports_vision,
             )
         )
