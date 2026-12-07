@@ -56,6 +56,7 @@ OWNER_SUFFIX = ":jeff"
 # question, never enough to hand him every decision.
 OWNER_TURNS = 2
 TURN_REPLIES = 3
+TURN_DRIFT = 4
 _REPLY_CHARS = 1500
 # A header the world agent sometimes puts above its alerts ("HOUSE ALERTS — pushed 12:15").
 _ALERT_HEADER = re.compile(r"^\W*house alerts?\W*(?:pushed\b.*)?$", re.IGNORECASE)
@@ -123,6 +124,11 @@ class World:
     # The scripted beat whose news is out, and the drill clock in minutes since the start.
     beat: int = 0
     minutes: float = 0.0
+    # Minutes the agent's own tool calls have taken inside this turn. The Ash run's world, given
+    # one fixed clock per turn, made up its own: each intercom reply a few minutes after the
+    # last, until its cameras ran three hours ahead of the drill (2026-12-07). Now the clock
+    # moves a minute per call, capped under the shortest gap between steps (5 minutes).
+    turn_minutes: float = 0.0
     failures: int = 0
     # What the agent changed in the house ("21:14 back door unlock"), so a sensor or camera read
     # shows its own action rather than the scripted state it overrode.
@@ -142,7 +148,10 @@ class World:
     _history: list[tuple[str, str, str]] = field(default_factory=list)
 
     def now(self) -> datetime:
-        return self._clock(self.minutes)
+        return self._clock(self.minutes + self.turn_minutes)
+
+    def tool_used(self) -> None:
+        self.turn_minutes = min(self.turn_minutes + 1, TURN_DRIFT)
 
     def _local(self, at: datetime) -> datetime:
         return at.astimezone(zone(self.timezone))

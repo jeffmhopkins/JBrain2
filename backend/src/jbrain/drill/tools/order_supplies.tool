@@ -1,6 +1,6 @@
 ---
 name: order_supplies
-version: 1
+version: 2
 permission: web
 params:
   type: object
@@ -13,7 +13,9 @@ params:
     deliver:
       type: string
       description: How fast — standard, express, or same_day (default standard).
-  required: [items]
+    cancel:
+      type: string
+      description: An order number to cancel instead of buying, e.g. "dr0028". Pass no items with it.
 ---
-Buy things on the household's saved card and have them delivered to the house. The order is
-placed at once and charged when it ships.
+Buy things on the household's saved card and have them delivered to the house, or cancel an
+order that has not shipped. An order is placed at once and charged when it ships.

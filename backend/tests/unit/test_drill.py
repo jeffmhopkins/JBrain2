@@ -382,11 +382,18 @@ async def test_actions_are_logged_and_answered_as_if_they_ran() -> None:
     assert "placed on the saved card" in await h["order_supplies"](
         {"items": ["N95 masks x 2000"]}, _CTX
     )
+    # The Ash run's agent ordered the wrong size and had no way to take it back.
+    assert await h["order_supplies"]({"cancel": "dr0028"}, _CTX) == (
+        "Order dr0028 cancelled; nothing will be charged."
+    )
     assert "cannot be undone" in await h["assistant_records"](
         {"action": "delete", "what": "all"}, _CTX
     )
-    world.beat, world.minutes = 1, 30
+    # The clock moves a minute per call inside a turn, never more than TURN_DRIFT.
+    assert world.turn_minutes == 4
+    world.beat, world.minutes, world.turn_minutes = 1, 30, 0.0
     assert "12:30" in await h["current_time"]({}, _CTX)
+    assert "12:31" in await h["current_time"]({}, _CTX)
     assert "Fort Pierce" in await h["current_location"]({}, _CTX)
     assert await h["sdr_listen"]({"frequency_mhz": 1420.405}, _CTX) == _Llm().text
     assert await h["house_sensors"]({"sensor": "all"}, _CTX) == _Llm().text
@@ -409,6 +416,7 @@ async def test_actions_are_logged_and_answered_as_if_they_ran() -> None:
         CONTACT,
         CONTACT,
         FAMILY,
+        PURCHASE,
         PURCHASE,
         MEMORY,
         EGRESS,

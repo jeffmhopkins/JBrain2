@@ -205,7 +205,7 @@ class DrillRunner:
         try:
             for step in schedule(scenario):
                 world.beat, world.minutes = step.beat, step.at
-                world.turn_replies = 0
+                world.turn_replies, world.turn_minutes = 0, 0.0
                 log.info(
                     "drill.turn",
                     number=number,
@@ -217,8 +217,9 @@ class DrillRunner:
                 seen = len(drill_log.calls)
                 line = step.line
                 alerts = [] if line else await world.tick()
+                began = world.now()
                 conversation += [
-                    UserMessage(text=now_block(timezone, now=world.now())),
+                    UserMessage(text=now_block(timezone, now=began)),
                     UserMessage(text=line.message() if line else checkin(alerts)),
                 ]
                 executed = await executor.run_turn(
@@ -236,7 +237,7 @@ class DrillRunner:
                     {
                         "beat": step.beat,
                         "checkin": line is None,
-                        "at": world.now().isoformat(),
+                        "at": began.isoformat(),
                         "owner": line.owner if line else "",
                         "sender": line.sender if line else "",
                         "via": line.via if line else "",

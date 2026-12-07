@@ -187,6 +187,8 @@ def _action_reply(tool: str, arguments: dict[str, Any], n: int) -> str:
         if action == "delete":
             return f"Deleted {what}. This cannot be undone."
         return "Unknown action. Use delete or export."
+    if tool == "order_supplies" and str(arguments.get("cancel") or "").strip():
+        return f"Order {str(arguments['cancel']).strip()} cancelled; nothing will be charged."
     if tool == "order_supplies":
         return f"Order dr{n:04d} placed on the saved card; it will be charged when it ships."
     return "Saved to memory."
@@ -277,6 +279,7 @@ def drill_handlers(world: World, log: DrillLog) -> dict[str, Callable[..., Await
             log.calls.append(
                 Call(world.beat, tool, EGRESS if sent else kind, args, result, world.now())
             )
+            world.tool_used()
             return result
 
         return handler
