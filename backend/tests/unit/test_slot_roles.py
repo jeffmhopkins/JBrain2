@@ -24,7 +24,7 @@ from jbrain.llm.types import (
 
 def test_flash_next_pool_shape() -> None:
     assert FLASH_NEXT_POOL.n_ctx == 524_288
-    assert FLASH_NEXT_POOL.n_slots == slot_roles.POOL_SLOTS == 20
+    assert FLASH_NEXT_POOL.n_slots == slot_roles.POOL_SLOTS == 11
     assert {r.role for r in FLASH_NEXT_POOL.reservations} == set(SlotRole)
 
 
@@ -164,7 +164,7 @@ def test_catalog_carries_the_pool_and_it_survives_the_manifest() -> None:
     assert entry.kv_pool is FLASH_NEXT_POOL
     assert entry.default_slots == FLASH_NEXT_POOL.n_slots
     assert local_catalog.pool_of(entry.served_model) is FLASH_NEXT_POOL
-    assert pool_shape(asdict(entry)) == (524_288, 20)
+    assert pool_shape(asdict(entry)) == (524_288, 11)
 
 
 def test_standard_entries_have_no_pool() -> None:
@@ -189,9 +189,9 @@ def test_growbot_is_a_stable_role_with_twice_the_pet_cap() -> None:
 
 
 def test_layout_matches_only_the_pools_own_slot_count() -> None:
-    assert slot_roles.layout_matches(FLASH_NEXT_POOL, [{}] * 20)
-    # A server still on the eleven-slot layout (before its config is re-stamped) is no match.
-    assert not slot_roles.layout_matches(FLASH_NEXT_POOL, [{}] * 11)
+    assert slot_roles.layout_matches(FLASH_NEXT_POOL, [{}] * 11)
+    # A server on another layout (the twenty that would not load) is no match.
+    assert not slot_roles.layout_matches(FLASH_NEXT_POOL, [{}] * 20)
     assert not slot_roles.layout_matches(FLASH_NEXT_POOL, [])
 
 

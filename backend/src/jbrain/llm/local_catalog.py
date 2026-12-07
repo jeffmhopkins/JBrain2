@@ -709,8 +709,8 @@ CATALOG: tuple[LocalModel, ...] = (
         "(FLASH_NEXT_ENGINE_PLAN). Served from the separate Flash-Next container as one shared "
         "512k-token pool across eleven floating slots (warm role prefixes and live "
         "conversations); never co-resident with the standard gateway. ~88 GiB on disk; booked at "
-        "the measured ~74 GiB on the GPU plus up to ~18 GiB of host-side prompt checkpoints "
-        "(~92 GiB in all), and a load needs ~80 GiB free.",
+        "the measured ~74 GiB on the GPU plus up to ~10 GiB of host-side prompt checkpoints "
+        "(~84 GiB in all), and a load needs ~80 GiB free.",
         supports_reasoning=True,
         reasoning_format="deepseek",
         hybrid_thinking=True,
