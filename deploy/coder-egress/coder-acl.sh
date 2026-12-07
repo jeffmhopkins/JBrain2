@@ -107,9 +107,12 @@ set_file() {
   # Not running (the container is starting) is fine: Squid reads the files when it starts.
   if [ -f "$PID_FILE" ] && ! "$SQUID" -k reconfigure >/dev/null 2>&1; then
     echo "coder-acl: squid -k reconfigure failed" >&2
+    _wanted=$(cat "$_target")
+    # Put the old file back, so a retry with the same content is a change and reloads.
+    mv "$_target.old" "$_target" && derive_gate
     # A deny the running Squid did not take must not leave the old open gate serving:
     # stop it (the container restarts and init starts it denied).
-    if [ "$1" = state ] && [ "$(cat "$_target")" != open ]; then
+    if [ "$1" = state ] && [ "$_wanted" != open ]; then
       "$SQUID" -k interrupt >/dev/null 2>&1 || kill -INT 1 2>/dev/null
     fi
     exit 1

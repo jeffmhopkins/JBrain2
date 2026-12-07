@@ -337,16 +337,14 @@ def test_host_scripts_hold_the_contracts_fences() -> None:
 
 
 # A fake iptables over a rules file: -S prints the policy then the rules, -D deletes the
-# first match, -I INPUT 1 inserts at the top. `-w 5` is skipped.
+# rule by number, -I INPUT 1 inserts at the top. `-w 5` is skipped.
 _FAKE_IPTABLES = """#!/bin/sh
 rules="$RULES_DIR/$(basename "$0")"
 [ "$1" = -w ] && shift 2
 op="$1"; shift 2
 case "$op" in
   -S) echo '-P INPUT ACCEPT'; cat "$rules" ;;
-  -D) rule="-A INPUT $*"; grep -qxF -- "$rule" "$rules" || exit 1
-      awk -v r="$rule" '!d && $0 == r {d=1; next} {print}' "$rules" > "$rules.n"
-      mv "$rules.n" "$rules" ;;
+  -D) awk -v n="$1" 'NR != n' "$rules" > "$rules.n"; mv "$rules.n" "$rules" ;;
   -I) shift; { echo "-A INPUT $*"; cat "$rules"; } > "$rules.n"
       mv "$rules.n" "$rules" ;;
 esac

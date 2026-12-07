@@ -120,8 +120,12 @@ PREFLIGHT_SCRIPT = """
 rule='-A INPUT -i jbc+ -j DROP'
 for t in iptables ip6tables; do
   if [ "$($t -w 5 -S INPUT 2>/dev/null | sed -n 2p)" != "$rule" ]; then
-    while $t -w 5 -D INPUT -i jbc+ -j DROP >/dev/null 2>&1; do :; done
+    # Insert first, then drop the later copies by number: never a moment without it.
     $t -w 5 -I INPUT 1 -i jbc+ -j DROP >/dev/null 2>&1
+    while n=$($t -w 5 -S INPUT 2>/dev/null \
+        | awk -v r="$rule" 'NR>2 && $0==r {print NR-1; exit}') && [ -n "$n" ]; do
+      $t -w 5 -D INPUT "$n" >/dev/null 2>&1 || break
+    done
   fi
   if [ "$($t -w 5 -S INPUT 2>/dev/null | sed -n 2p)" = "$rule" ]; then echo "$t=1"
   else echo "$t=0"; fi

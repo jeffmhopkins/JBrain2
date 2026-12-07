@@ -362,6 +362,12 @@ def test_a_failed_open_reload_leaves_squid_running(acl: _Acl) -> None:
     acl.pid.write_text("1\n")
     assert acl.run("set", "state", stdin="open\n", FAKE_RECONF_RC="1").returncode == 1
     assert "-k interrupt" not in acl.log.read_text()
+    # The old file is back, so the retry is a change and reloads.
+    assert acl.read("state") == "deny\n"
+    assert acl.gate.read_text() == "255.255.255.255/32\n"
+    assert acl.run("set", "state", stdin="open\n").returncode == 0
+    assert acl.log.read_text().splitlines()[-1] == "-k reconfigure"
+    assert acl.gate.read_text() == f"{_GATEWAYS}\n"
 
 
 def test_opening_and_denying_moves_the_gate(acl: _Acl) -> None:

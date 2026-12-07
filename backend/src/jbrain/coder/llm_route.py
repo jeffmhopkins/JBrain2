@@ -320,7 +320,8 @@ class CoderCompletion(Response):
                     except httpx.TransportError as exc:
                         # llama-swap restarting or mid-swap is transient, like any busy.
                         session.stats.busy += 1
-                        queue.put_nowait(_error(503, f"upstream unreachable: {exc}", "busy"))
+                        log.warning("coder-llm upstream unreachable: %s", exc)
+                        queue.put_nowait(_error(503, "upstream unreachable", "busy"))
                         return
                     await self._relay(upstream, queue)
         finally:
