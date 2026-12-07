@@ -114,6 +114,12 @@ async def test_owner_lifecycle_roundtrips(maker: async_sessionmaker) -> None:
     assert stopped.gateway_ip is None and stopped.turn_open_until is None
     assert await repo.by_token(token) is None
 
+    # A stop outside the lock must not turn a delete back into `stopped`.
+    await repo.set_state(ctx, "abcdefghijk", "deleting")
+    await repo.revoke(ctx, "abcdefghijk", state="stopped", reason="late", only_live=True)
+    late = await repo.get(ctx, "abcdefghijk")
+    assert late is not None and late.state == "deleting" and late.relay_generation == 1
+
     await repo.set_state(ctx, "abcdefghijk", "deleted")
     assert await repo.list(ctx) == [] and await repo.sweep_rows() == []
 

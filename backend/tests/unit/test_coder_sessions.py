@@ -189,8 +189,12 @@ class FakeRepo:
         self.events.append(("running", sid))
         return 1
 
-    async def revoke(self, ctx: SessionContext, sid: str, *, state: str, reason: str) -> None:
+    async def revoke(
+        self, ctx: SessionContext, sid: str, *, state: str, reason: str, only_live: bool = False
+    ) -> None:
         row = self.rows[sid]
+        if only_live and row.state not in cs.LIVE_STATES:
+            return
         self.rows[sid] = replace(
             row,
             state=state,
@@ -647,6 +651,24 @@ async def test_delete_revokes_at_once_and_waits_for_an_in_flight_launch() -> Non
     with pytest.raises(cs.CoderRefused):
         await launching
     assert deps.registry._sid_locks == {}
+
+
+async def test_a_stop_racing_a_delete_does_not_undo_it() -> None:
+    """The stop read the row live, then a delete won before its revoke: `deleting` stays."""
+    repo = FakeRepo([_row("deleting")])
+    sid = next(iter(repo.rows))
+    deps = make_deps(repo=repo)
+    stale = replace(repo.rows[sid], state="running")
+    real_get = repo.get
+    reads: list[int] = []
+
+    async def get(ctx: SessionContext, sid_: str) -> cs.SandboxRow | None:
+        reads.append(1)
+        return stale if len(reads) == 1 else await real_get(ctx, sid_)
+
+    repo.get = get  # type: ignore[method-assign]
+    await cs.stop(deps, CTX, sid, reason="owner")
+    assert repo.rows[sid].state == "deleting" and ("revoke", sid) not in repo.events
 
 
 async def test_a_released_lock_with_a_waiter_is_not_dropped() -> None:

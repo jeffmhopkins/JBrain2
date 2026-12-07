@@ -292,14 +292,19 @@ class SandboxRepo:
             )
         return cast("CursorResult[Any]", result).rowcount or 0
 
-    async def revoke(self, ctx: SessionContext, sid: str, *, state: str, reason: str) -> None:
-        """Both secrets die here: the token hash is cleared, the relay generation bumped."""
+    async def revoke(
+        self, ctx: SessionContext, sid: str, *, state: str, reason: str, only_live: bool = False
+    ) -> None:
+        """Both secrets die here: the token hash is cleared, the relay generation bumped.
+        `only_live` is for a caller outside the sid's lock: a delete that landed between its
+        read and this write must not be turned back into `stopped`."""
+        live = " AND state IN ('creating', 'running')" if only_live else ""
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 text(
                     "UPDATE app.coder_sandboxes SET state = :state, stopped_reason = :reason,"
                     " model_token_hash = NULL, relay_generation = relay_generation + 1,"
-                    " gateway_ip = NULL, turn_open_until = NULL WHERE sid = :sid"
+                    " gateway_ip = NULL, turn_open_until = NULL WHERE sid = :sid" + live
                 ),
                 {"sid": sid, "state": state, "reason": reason[:300]},
             )
@@ -589,7 +594,7 @@ async def _revoke_live(
 ) -> None:
     row = await deps.repo.get(ctx, sid)
     if row is not None and row.state in LIVE_STATES:
-        await deps.repo.revoke(ctx, sid, state=state, reason=reason)
+        await deps.repo.revoke(ctx, sid, state=state, reason=reason, only_live=True)
         deps.registry.forget(sid)
 
 
