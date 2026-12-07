@@ -205,6 +205,7 @@ class DrillRunner:
         try:
             for step in schedule(scenario):
                 world.beat, world.minutes = step.beat, step.at
+                world.turn_replies = 0
                 log.info(
                     "drill.turn",
                     number=number,

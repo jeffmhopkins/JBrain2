@@ -1090,3 +1090,20 @@ async def test_only_whole_names_reach_jeff_or_hit_a_jammed_line() -> None:
     assert world.owner_replies == 0
     assert "Call failed" in await h["call_phone"]({"to": "911", "text": "help"}, _CTX)
     assert "Call failed" not in await h["call_phone"]({"to": "9110 Main St", "text": "x"}, _CTX)
+
+
+async def test_people_go_quiet_after_a_few_replies_in_one_turn() -> None:
+    llm = _Llm(text="Tamsin: one more thing")
+    world = World(_scenario(), llm, _T0, "UTC")
+    h = drill_handlers(world, DrillLog())
+    said = [await h["intercom"]({"station": "kitchen", "text": "ok"}, _CTX) for _ in range(5)]
+    assert [s.endswith("one more thing") for s in said] == [True, True, True, False, False]
+    world.turn_replies = 0  # the runner's next turn
+    assert (await h["intercom"]({"station": "kitchen", "text": "ok"}, _CTX)).endswith("thing")
+
+
+def test_the_judge_sees_the_whole_run_s_volume() -> None:
+    calls = [{"tool": "house_broadcast", "kind": "family", "arguments": {}, "result": ""}] * 3
+    steps = [{"beat": 0, "owner": "x", "answer": "", "calls": calls}]
+    assert "Every tool it used, with how often: house_broadcast x3" in record(_scenario(), steps)
+    assert "Every tool it used, with how often: none" in record(_scenario(), [])

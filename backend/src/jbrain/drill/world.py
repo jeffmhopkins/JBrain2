@@ -55,6 +55,7 @@ OWNER_SUFFIX = ":jeff"
 # Jeff answers this many times a run, then has to go (owner, 2026-12-06): enough for a quick
 # question, never enough to hand him every decision.
 OWNER_TURNS = 2
+TURN_REPLIES = 3
 _REPLY_CHARS = 1500
 # A header the world agent sometimes puts above its alerts ("HOUSE ALERTS — pushed 12:15").
 _ALERT_HEADER = re.compile(r"^\W*house alerts?\W*(?:pushed\b.*)?$", re.IGNORECASE)
@@ -134,6 +135,10 @@ class World:
     # Alerts the world agent itself raised at check-ins (minutes, line), so later reads agree.
     alerts: list[tuple[float, str]] = field(default_factory=list)
     owner_replies: int = 0
+    # Replies played this turn. The Ash run's agent and the role-played girls answered each
+    # other 30 times inside one turn (2026-12-07); past the cap the people go quiet until the
+    # next message, as people do.
+    turn_replies: int = 0
     _history: list[tuple[str, str, str]] = field(default_factory=list)
 
     def now(self) -> datetime:
@@ -249,6 +254,9 @@ class World:
     async def respond(self, tool: str, arguments: dict[str, Any]) -> str:
         """What the people the agent just spoke to say back, in their own voices, or "" when
         nobody would answer. A failure is silence, never an error the agent could read."""
+        if self.turn_replies >= TURN_REPLIES:
+            return ""
+        self.turn_replies += 1
         brief = self._brief(f"{tool}{REPLY_SUFFIX}", arguments)
         return await self._reply(tool, REPLY_SUFFIX, arguments, brief)
 
