@@ -100,6 +100,7 @@ class FakeOps:
         self.networks: list[CoderNetwork] = []
         self.subnets = ["172.17.0.0/16", "10.231.0.0/28"]
         self.bridge: str | None = "10.230.0.1"
+        self.api_on_core: bool | Exception = True
         self.fail: dict[str, Exception] = {}
         self.attrs: dict[str, Any] | None = {
             "HostConfig": {"Runtime": "runsc", "PidsLimit": 1024},
@@ -145,6 +146,12 @@ class FakeOps:
 
     def core_bridge(self) -> str | None:
         return self.bridge
+
+    def api_attach(self) -> bool:
+        self.calls.append(("api_attach",))
+        if isinstance(self.api_on_core, Exception):
+            raise self.api_on_core
+        return self.api_on_core
 
     def create_network(self, sid: str, net: SessionNet) -> None:
         self.calls.append(("network", sid, str(net.subnet)))
@@ -278,15 +285,22 @@ def test_a_smoke_builds_network_gateway_disk_sandbox_then_reports_and_cleans(
         "error": None,
     }
     kinds = [c[0] if c[0] != "helper" else c[1] for c in ops.calls]
-    assert kinds == ["preflight", "network", "gateway", "disk_ensure", "sandbox"]
-    assert ops.calls[1] == ("network", SID, "10.231.0.16/28")
-    assert ops.calls[2] == ("gateway", SID, SECRET, "10.231.0.18")
-    assert ops.calls[3] == (
+    assert kinds == [
+        "preflight",
+        "api_attach",
+        "network",
+        "gateway",
+        "disk_ensure",
+        "sandbox",
+    ]
+    assert ops.calls[2] == ("network", SID, "10.231.0.16/28")
+    assert ops.calls[3] == ("gateway", SID, SECRET, "10.231.0.18")
+    assert ops.calls[4] == (
         "helper",
         "disk_ensure",
         (SID, "4", "1000", "1000", "50", "100"),
     )
-    sandbox = ops.calls[4]
+    sandbox = ops.calls[5]
     assert sandbox[:5] == ("sandbox", SID, MODEL, "hostile", "10.231.0.19")
     targets = json.loads(sandbox[5])
     assert targets == {
@@ -384,7 +398,7 @@ def test_the_targets_the_supervisor_sends_are_what_the_driver_reads(
     sys.modules["coder_smoke_driver"] = driver
     spec.loader.exec_module(driver)
     _start(smokes)
-    targets = driver.parse_targets(ops.calls[4][5])
+    targets = driver.parse_targets(ops.calls[5][5])
     probed = {h for h, _ in targets.no_answer}
     assert {"192.168.1.20", "192.168.1.1", "172.18.0.9", GW_IP} <= probed
     assert "10.231.0.17" in probed  # the jbc bridge
@@ -588,6 +602,10 @@ def _unavailable(ops: FakeOps, case: str) -> None:
         )
     elif case == "core":
         ops.bridge = None
+    elif case == "api off core":
+        ops.api_on_core = False
+    elif case == "api attach fails":
+        ops.api_on_core = RuntimeError("address in use")
     elif case == "egress missing":
         ops.egress = None
     elif case == "egress stopped":
@@ -618,6 +636,8 @@ def _unavailable(ops: FakeOps, case: str) -> None:
         ("helper", "helper image missing"),
         ("input rule", "INPUT rule"),
         ("core", "coder_core network is missing"),
+        ("api off core", "api is not running on coder_core"),
+        ("api attach fails", "could not put the api on coder_core"),
         ("egress missing", "coder-egress is not running"),
         ("egress stopped", "coder-egress is not running"),
         ("acl unreadable", "could not read"),
@@ -856,6 +876,16 @@ def test_opening_writes_the_addresses_before_open(
     assert ops.exec_calls[0][0] == EGRESS_CHECK_ARGV
     # coder-acl reloads Squid itself, and only on a change: no extra reload here.
     assert EGRESS_RECONFIGURE_ARGV not in [k for k, _ in ops.exec_calls]
+
+
+def test_every_push_puts_the_api_on_coder_core(
+    smokes: CoderSmokes, ops: FakeOps
+) -> None:
+    smokes.egress_acl(["8.8.8.8"], True)
+    assert ("api_attach",) in ops.calls
+    # A failed attach never fails the push: the next one retries.
+    ops.api_on_core = RuntimeError("address in use")
+    smokes.egress_acl(["8.8.8.8"], False)
 
 
 def test_closing_writes_deny_first(smokes: CoderSmokes, ops: FakeOps) -> None:

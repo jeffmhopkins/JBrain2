@@ -21,11 +21,13 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from docker.errors import ImageNotFound, NotFound
+from docker.errors import APIError, ImageNotFound, NotFound
 from docker.types import IPAMConfig, IPAMPool, LogConfig, Mount
 
 from supervisor.coder_host import (
+    CODER_API_SERVICE,
     CODER_CORE,
+    CODER_CORE_API_IP,
     CODER_CORE_SUBNET,
     CODER_EGRESS_SERVICE,
     CODER_GW_IMAGE,
@@ -486,13 +488,13 @@ class CoderDockerOps:
 
     # --- coder-egress ----------------------------------------------------------
 
-    def _egress(self) -> Container | None:
+    def _service(self, service: str) -> Container | None:
         matches = self._client.containers.list(
             all=True,
             filters={
                 "label": [
                     f"{COMPOSE_PROJECT_LABEL}={self._project}",
-                    f"{COMPOSE_SERVICE_LABEL}={CODER_EGRESS_SERVICE}",
+                    f"{COMPOSE_SERVICE_LABEL}={service}",
                 ]
             },
         )
@@ -500,6 +502,37 @@ class CoderDockerOps:
             c for c in matches if (c.labels or {}).get(COMPOSE_ONEOFF_LABEL) != "True"
         ]
         return services[0] if services else None
+
+    def _egress(self) -> Container | None:
+        return self._service(CODER_EGRESS_SERVICE)
+
+    def api_attach(self) -> bool:
+        """Put the api's service container on coder_core at its fixed address, unless it
+        is there already. Not in compose: a fixed address there is copied into every
+        `docker compose run api` one-off, which then fails "address already in use"
+        beside the running api (the update scripts run several). False when the api or
+        the network is missing."""
+        container = self._service(CODER_API_SERVICE)
+        if container is None:
+            return False
+        if self._on_core(container):
+            return True
+        try:
+            net = self._client.networks.get(self.core_network)
+        except NotFound:
+            return False
+        try:
+            net.connect(container, ipv4_address=CODER_CORE_API_IP)
+        except APIError:
+            # A concurrent attach (a smoke start beside an egress push) got there first.
+            if not self._on_core(container):
+                raise
+        return True
+
+    def _on_core(self, container: Container) -> bool:
+        container.reload()
+        settings = (container.attrs or {}).get("NetworkSettings") or {}
+        return self.core_network in (settings.get("Networks") or {})
 
     def egress_running(self) -> bool | None:
         """True running, False created but not running, None never created."""

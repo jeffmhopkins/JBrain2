@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import threading
 import time
 from dataclasses import dataclass, field, replace
@@ -68,6 +69,8 @@ if TYPE_CHECKING:
     from supervisor.coder_docker import CoderContainer, CoderNetwork, ExecResult
     from supervisor.gateway import HelperRun
 
+log = logging.getLogger(__name__)
+
 SMOKE_TIMEOUT_S = 45 * 60
 REPORT_CAP = 4 * 1024 * 1024
 HELPER_TIMEOUT_S = 60.0
@@ -98,6 +101,8 @@ class SmokeDocker(Protocol):
     def used_subnets(self) -> list[str]: ...
 
     def core_bridge(self) -> str | None: ...
+
+    def api_attach(self) -> bool: ...
 
     def create_network(self, sid: str, net: SessionNet) -> None: ...
 
@@ -268,6 +273,14 @@ class CoderSmokes:
             raise SmokeUnavailableError(
                 "the coder_core network is missing; run Ops → Update"
             )
+        try:
+            attached = self._docker.api_attach()
+        except Exception as exc:
+            raise SmokeUnavailableError(
+                f"could not put the api on coder_core ({_short(exc)})"
+            ) from None
+        if not attached:
+            raise SmokeUnavailableError("the api is not running on coder_core")
         if any(c.sid == sid for c in self._docker.list_containers()) or any(
             n.sid == sid for n in self._docker.list_networks()
         ):
@@ -611,4 +624,10 @@ class CoderSmokes:
                 raise
             except Exception as exc:
                 raise EgressAclError(f"coder-egress failed ({_short(exc)})") from None
+        # The api pushes this every minute, so a recreated api (an update, an Ops
+        # restart) is back on coder_core within one tick; its lookup fails closed until.
+        try:
+            self._docker.api_attach()
+        except Exception as exc:
+            log.warning("coder: could not put the api on coder_core: %s", _short(exc))
         return ips

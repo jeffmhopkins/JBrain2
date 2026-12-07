@@ -67,6 +67,7 @@ CODER_CORE_SUBNET = ipaddress.IPv4Network("10.230.0.0/24")
 CODER_CORE_EGRESS_IP = "10.230.0.2"
 CODER_CORE_API_IP = "10.230.0.3"
 CODER_EGRESS_SERVICE = "coder-egress"
+CODER_API_SERVICE = "api"
 CODER_API_URL = "http://api:8000"
 CODER_EGRESS_ADDR = "coder-egress:3128"
 

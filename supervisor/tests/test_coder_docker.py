@@ -12,7 +12,7 @@ import ipaddress
 from typing import Any, cast
 
 import pytest
-from docker.errors import ImageNotFound, NotFound
+from docker.errors import APIError, ImageNotFound, NotFound
 
 from supervisor import coder_docker
 from supervisor.coder_docker import (
@@ -122,8 +122,9 @@ class FakeNetwork:
         self.connected: list[Any] = []
         self.removed = False
 
-    def connect(self, container: Any) -> None:
+    def connect(self, container: Any, **kwargs: Any) -> None:
         self.connected.append(container)
+        self.connect_kwargs = kwargs
 
     def remove(self) -> None:
         self.removed = True
@@ -635,6 +636,56 @@ def test_egress_state_and_start(ops: CoderDockerOps, client: FakeClient) -> None
             "com.docker.compose.service=coder-egress",
         ]
     }
+
+
+def test_api_attach_joins_coder_core_once(
+    ops: CoderDockerOps, client: FakeClient
+) -> None:
+    assert ops.api_attach() is False
+    api = FakeContainer(
+        "jbrain-api-1", {"com.docker.compose.oneoff": "False"}, {"NetworkSettings": {}}
+    )
+    client.containers.listed = [api]
+    # No coder_core network yet: nothing to join.
+    assert ops.api_attach() is False
+    net = FakeNetwork({})
+    client.networks.by_name[CORE] = net
+    assert ops.api_attach() is True
+    assert net.connected == [api]
+    assert net.connect_kwargs == {"ipv4_address": "10.230.0.3"}
+    assert client.containers.list_calls[-1]["filters"]["label"][1] == (
+        "com.docker.compose.service=api"
+    )
+    api.on_reload = {"NetworkSettings": {"Networks": {CORE: {}}}}
+    assert ops.api_attach() is True
+    assert net.connected == [api]
+
+
+def test_api_attach_tolerates_a_concurrent_attach(
+    ops: CoderDockerOps, client: FakeClient
+) -> None:
+    api = FakeContainer(
+        "jbrain-api-1", {"com.docker.compose.oneoff": "False"}, {"NetworkSettings": {}}
+    )
+    client.containers.listed = [api]
+    net = FakeNetwork({})
+    client.networks.by_name[CORE] = net
+
+    def raced(container: Any, **kwargs: Any) -> None:
+        api.on_reload = {"NetworkSettings": {"Networks": {CORE: {}}}}
+        raise APIError("endpoint already exists")
+
+    net.connect = raced  # type: ignore[method-assign]
+    assert ops.api_attach() is True
+    api.on_reload = {"NetworkSettings": {}}
+
+    def failed(container: Any, **kwargs: Any) -> None:
+        raise APIError("address in use")
+
+    api.attrs = {"NetworkSettings": {}}
+    net.connect = failed  # type: ignore[method-assign]
+    with pytest.raises(APIError):
+        ops.api_attach()
 
 
 def test_egress_exec_writes_stdin_and_reads_the_demuxed_output(

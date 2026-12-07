@@ -62,11 +62,42 @@ def test_coder_core_is_internal_and_reserves_the_fixed_addresses() -> None:
         assert ipaddress.ip_address(fixed) not in _GATEWAYS
 
 
-def test_only_the_api_and_coder_egress_are_compose_members_of_coder_core() -> None:
-    assert _members("coder_core") == {"api", "coder-egress"}
+def test_only_coder_egress_is_a_compose_member_of_coder_core() -> None:
+    # The api joins at runtime (supervisor, coder-runtime.sh): a fixed address in compose
+    # is copied into every `docker compose run api` one-off, which then cannot start.
+    assert _members("coder_core") == {"coder-egress"}
     services = _compose()["services"]
-    assert services["api"]["networks"]["coder_core"]["ipv4_address"] == str(_API)
     assert services["coder-egress"]["networks"]["coder_core"]["ipv4_address"] == str(_EGRESS)
+
+
+def _one_off_services() -> set[str]:
+    """Every service a deploy script starts with `docker compose run`."""
+    found: set[str] = set()
+    for script in [*_DEPLOY.glob("*.sh"), _DEPLOY / "jbrain"]:
+        text = script.read_text().replace("\\\n", " ")
+        for tail in re.findall(r"compose run (.*)", text):
+            words = iter(tail.split())
+            for word in words:
+                if word in ("-e", "--entrypoint", "-u", "--user", "-w"):
+                    next(words, None)
+                elif not word.startswith("-"):
+                    found.add(word)
+                    break
+    return found
+
+
+def test_no_service_a_script_runs_as_a_one_off_has_a_fixed_address() -> None:
+    services = _compose()["services"]
+    runs = _one_off_services()
+    assert "api" in runs
+    for name in runs & set(services):
+        nets = services[name].get("networks") or {}
+        pinned = (
+            [n for n, cfg in nets.items() if (cfg or {}).get("ipv4_address")]
+            if isinstance(nets, dict)
+            else []
+        )
+        assert pinned == [], f"{name} is run as a one-off but pins an address on {pinned}"
 
 
 def test_only_coder_egress_has_the_way_out() -> None:
