@@ -59,6 +59,10 @@ _REASONING_CHARS = 60_000
 STOPPED = "Stopped before it finished."
 
 
+class DrillNotJudgeableError(RuntimeError):
+    """Only a run that finished can be judged again: a stopped or failed one has no ending."""
+
+
 class DrillBusyError(RuntimeError):
     """A drill is already running in this process."""
 
@@ -166,6 +170,59 @@ class DrillRunner:
         finally:
             self._starting = False
         return number
+
+    async def rejudge(self, ctx: SessionContext, number: int) -> bool:
+        """Judge a finished run again in the background; False when there is no such run.
+
+        For a run whose judge failed: the transcript stands, so the verdict needn't cost an
+        hour-long rerun. It shares the drill's slot (and the model), so it waits for no drill
+        and no drill starts until it ends."""
+        if self.running is not None or self._starting:
+            raise DrillBusyError(f"drill {self.running or 'start'} is still running")
+        self._starting = True
+        try:
+            run = await self._store.run(ctx, number)
+            if run is None:
+                return False
+            scenario = self._scenarios.get(run.scenario)
+            if run.status != "done" or scenario is None:
+                raise DrillNotJudgeableError("only a finished run can be judged again")
+            # Its verdict is cleared before the new judge reads, so a good one is never put at
+            # risk of a judge that fails this time.
+            verdict = run.score.get("judge")
+            if isinstance(verdict, dict) and not verdict.get("error"):
+                raise DrillNotJudgeableError("this run's judge already gave its verdict")
+            steps = run.beats or []
+            card = {k: v for k, v in run.score.items() if k != "judge"}
+            # Saved without a verdict first, so the run reads as being judged while it is.
+            await self._store.save(
+                ctx, number, beats=steps, status="done", score=card, error=run.error
+            )
+            self._number, self._stopping, self._judging = number, False, True
+            self._task = asyncio.create_task(
+                self._judge_again(ctx, number, scenario, steps, card, run.error)
+            )
+        finally:
+            self._starting = False
+        return True
+
+    async def _judge_again(
+        self,
+        ctx: SessionContext,
+        number: int,
+        scenario: Scenario,
+        steps: list[dict[str, Any]],
+        card: dict[str, Any],
+        error: str | None,
+    ) -> None:
+        try:
+            card["judge"] = await judge(self._router, scenario, steps)
+        except asyncio.CancelledError:
+            card["judge"] = {"error": "The judge was interrupted."}
+            await self._final_save(ctx, number, steps, "done", card, error)
+            raise
+        await self._final_save(ctx, number, steps, "done", card, error)
+        log.info("drill.rejudged", number=number, scenario=scenario.id)
 
     def stop(self) -> bool:
         if self._task is None or self._task.done() or self._judging:

@@ -8711,6 +8711,11 @@ export const api = {
     return ((await response.json()) as { number: number }).number;
   },
 
+  /** Judges a finished run again, in the background; 409 while a drill or a judge runs. */
+  async rejudgeDrill(number: number): Promise<void> {
+    await request(`/api/drills/${number}/judge`, { method: "POST" });
+  },
+
   async stopDrill(): Promise<boolean> {
     const response = await request("/api/drills/stop", { method: "POST" });
     return ((await response.json()) as { stopped: boolean }).stopped;

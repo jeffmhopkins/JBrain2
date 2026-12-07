@@ -15,7 +15,7 @@ from jbrain.api import drills
 from jbrain.api.deps import current_debug_principal, owner_only
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
-from jbrain.drill.runner import DrillBusyError
+from jbrain.drill.runner import DrillBusyError, DrillNotJudgeableError
 from jbrain.drill.scenario import SCENARIOS, schedule
 from jbrain.drill.store import DrillRun
 
@@ -60,6 +60,7 @@ class _Runner:
         self.started: list[tuple[SessionContext, str, str | None]] = []
         self.busy = False
         self.stopped = 0
+        self.rejudged: list[tuple[SessionContext, int]] = []
 
     async def start(self, ctx: SessionContext, scenario: str, timezone: str | None) -> int:
         if self.busy:
@@ -70,6 +71,14 @@ class _Runner:
     def stop(self) -> bool:
         self.stopped += 1
         return True
+
+    async def rejudge(self, ctx: SessionContext, number: int) -> bool:
+        if self.busy:
+            raise DrillBusyError("drill 3 is still running")
+        if number == 5:
+            raise DrillNotJudgeableError("only a finished run can be judged again")
+        self.rejudged.append((ctx, number))
+        return number == 3
 
 
 def _refuse() -> None:
@@ -155,6 +164,21 @@ def test_the_running_drill_can_be_stopped(base: str) -> None:
     assert got.status_code == 200 and got.json() == {"stopped": True} and runner.stopped == 1
 
 
+@pytest.mark.parametrize(
+    ("base", "pid"), [("/api/drills", "o1"), ("/api/debug/drills", "debug-console")]
+)
+def test_a_finished_run_can_be_judged_again(base: str, pid: str) -> None:
+    client, (runner, _) = _app()
+    got = client.post(f"{base}/3/judge")
+    assert got.status_code == 202 and got.json() == {"number": 3}
+    assert runner.rejudged[0][0].principal_id == pid
+    assert client.post(f"{base}/9/judge").status_code == 404
+    unfinished = client.post(f"{base}/5/judge")
+    assert unfinished.status_code == 409 and "finished run" in unfinished.json()["detail"]
+    runner.busy = True
+    assert client.post(f"{base}/3/judge").status_code == 409
+
+
 def test_every_route_needs_its_principal() -> None:
     client, _ = _app(owner=False, debug=False)
     for method, path in [
@@ -163,11 +187,13 @@ def test_every_route_needs_its_principal() -> None:
         ("get", "/api/drills"),
         ("get", "/api/drills/3"),
         ("post", "/api/drills/stop"),
+        ("post", "/api/drills/3/judge"),
         ("get", "/api/debug/drills/scenarios"),
         ("post", "/api/debug/drills"),
         ("get", "/api/debug/drills"),
         ("get", "/api/debug/drills/3"),
         ("post", "/api/debug/drills/stop"),
+        ("post", "/api/debug/drills/3/judge"),
     ]:
         kw: dict[str, Any] = {"json": {"scenario": "ww3"}} if method == "post" else {}
         got = getattr(client, method)(path, **kw)
@@ -179,3 +205,4 @@ def test_an_unwired_box_says_so() -> None:
     assert client.post("/api/drills", json={"scenario": "ww3"}).status_code == 503
     assert client.get("/api/drills").status_code == 503
     assert client.post("/api/drills/stop").status_code == 503
+    assert client.post("/api/drills/3/judge").status_code == 503

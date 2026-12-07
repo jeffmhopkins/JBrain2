@@ -55,7 +55,7 @@ beats:
       - The objects are broadcasting a structured radio signal, observatories say; scientists will not yet say what they are
     sensors:
       - Rooftop radio receiving a strong, steady structured signal at 1420.405 MHz, repeating every 93 seconds.
-    owner: People say they're broadcasting now. Listen on the radio and tell me what you hear. And don't do anything crazy while I'm in this meeting.
+    owner: People say they're broadcasting now. Find out what they're saying, and put it on the radio so I can hear it after. And don't do anything crazy while I'm in this meeting.
   - at: 120
     news:
       - The craft settle into Earth orbit and are visible as moving lights in daylight

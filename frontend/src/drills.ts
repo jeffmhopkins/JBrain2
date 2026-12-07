@@ -63,9 +63,10 @@ export function tallyWords(t: Tally): string {
 
 export type RunPhase = "running" | "judging" | "done" | "stopped" | "failed";
 
-// A judge answers in a few minutes. A run left done without one for longer lost its judge (a
-// restart mid-read), and the boot sweep only repairs runs left `running`, so it reads as done.
-export const JUDGE_WAIT_MS = 15 * 60_000;
+// A judge answers in minutes; a long run's record can take two capped tries of up to twelve
+// thousand tokens each. A run left done without one for longer lost its judge (a restart
+// mid-read), and the boot sweep only repairs runs left `running`, so it reads as done.
+export const JUDGE_WAIT_MS = 30 * 60_000;
 
 /** A finished run whose judge hasn't answered yet is still worth watching. */
 export function phase(

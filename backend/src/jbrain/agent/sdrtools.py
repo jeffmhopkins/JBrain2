@@ -45,7 +45,7 @@ PURPOSE_APRS = "aprs"
 APRS_DEFAULT_MHZ = bands.APRS_HZ / 1_000_000
 
 
-def _default_mode(mhz: float) -> str:
+def default_mode(mhz: float) -> str:
     return "wbfm" if _BROADCAST_FM[0] <= mhz < _BROADCAST_FM[1] else "fm"
 
 
@@ -287,7 +287,7 @@ def build_sdr_handlers(
         if refusal:
             return refusal
 
-        mode = str(arguments.get("mode") or _default_mode(mhz)).lower()
+        mode = str(arguments.get("mode") or default_mode(mhz)).lower()
         if mode not in MODES:
             return f"I don't know the mode {mode!r} — try one of {', '.join(MODES)}."
 

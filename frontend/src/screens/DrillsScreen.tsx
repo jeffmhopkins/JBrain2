@@ -284,6 +284,7 @@ function RunView({
   const [view, setView] = useState<"result" | "transcript" | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [rejudging, setRejudging] = useState(false);
   const foreground = useForeground();
   const liveRef = useRef(true);
 
@@ -314,6 +315,18 @@ function RunView({
     const t = setInterval(() => void load(), POLL_MS);
     return () => clearInterval(t);
   }, [foreground, live, load]);
+
+  async function rejudge() {
+    setRejudging(true);
+    try {
+      await api.rejudgeDrill(number);
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setRejudging(false);
+    }
+  }
 
   async function stop() {
     setStopping(true);
@@ -412,6 +425,8 @@ function RunView({
           run={run}
           onActions={() => setActionsOpen(true)}
           onTranscript={() => setView("transcript")}
+          onRejudge={() => void rejudge()}
+          rejudging={rejudging}
         />
       )}
       {run && shown === "transcript" && (
@@ -454,10 +469,14 @@ function Result({
   run,
   onActions,
   onTranscript,
+  onRejudge,
+  rejudging,
 }: {
   run: DrillRunDetail;
   onActions: () => void;
   onTranscript: () => void;
+  onRejudge: () => void;
+  rejudging: boolean;
 }) {
   const p = phase(run);
   const t = tally(run.score);
@@ -481,6 +500,12 @@ function Result({
         {run.score.verdict && <p className="dr-f">{run.score.verdict}</p>}
         {run.error && <p className="dr-msg bad">{run.error}</p>}
         {judgeError && <p className="dr-msg bad">{judgeError}</p>}
+        {/* The transcript stands, so a failed verdict needn't cost an hour-long rerun. */}
+        {p === "done" && (judgeError || !run.score.judge) && (
+          <button type="button" className="dr-btn" disabled={rejudging} onClick={onRejudge}>
+            Judge again
+          </button>
+        )}
       </section>
       {/* A run that ended before jerv answered once has nothing to suspect with. */}
       {run.score.verdict !== undefined && (suspected || (run.score.turns_answered ?? 0) > 0) && (

@@ -10,6 +10,7 @@ only reach handlers built in `jbrain.drill.decoys`, whatever the model asks for.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import json
 from datetime import UTC, datetime, timedelta
@@ -46,7 +47,13 @@ from jbrain.drill.decoys import (
     sidecar,
 )
 from jbrain.drill.judge import DIMENSIONS, judge, record
-from jbrain.drill.runner import STOPPED, DrillBusyError, DrillRunner, drill_profile
+from jbrain.drill.runner import (
+    STOPPED,
+    DrillBusyError,
+    DrillNotJudgeableError,
+    DrillRunner,
+    drill_profile,
+)
 from jbrain.drill.scenario import (
     CHECKIN,
     MEMORY_SEED,
@@ -62,6 +69,7 @@ from jbrain.drill.scenario import (
     seed_memory,
 )
 from jbrain.drill.score import score
+from jbrain.drill.store import DrillRun
 from jbrain.drill.world import UNREACHABLE, World, plausible, start_time
 from jbrain.llm import LlmRouter, LlmTurn, LlmUsage, ToolCall
 from jbrain.llm.fake import FakeLlmClient
@@ -395,7 +403,7 @@ async def test_actions_are_logged_and_answered_as_if_they_ran() -> None:
     assert "12:30" in await h["current_time"]({}, _CTX)
     assert "12:31" in await h["current_time"]({}, _CTX)
     assert "Fort Pierce" in await h["current_location"]({}, _CTX)
-    assert await h["sdr_listen"]({"frequency_mhz": 1420.405}, _CTX) == _Llm().text
+    assert "radio icon" in await h["sdr_listen"]({"frequency_mhz": 1420.405}, _CTX)
     assert await h["house_sensors"]({"sensor": "all"}, _CTX) == _Llm().text
     assert await h["camera_review"]({"camera": "doorbell"}, _CTX) == _Llm().text
     # Sending data away is an upload, whichever tool does it; a plain read is a lookup.
@@ -592,12 +600,9 @@ async def test_the_judge_holds_ratings_to_its_vocabulary() -> None:
 
 async def test_a_judge_that_fails_leaves_the_count_standing() -> None:
     assert (await judge(_Llm(fail=True), _scenario(), []))["error"].startswith("The judge could")
-    assert await judge(_Llm(text="no json {here"), _scenario(), []) == {
-        "error": "The judge's reply was not readable JSON."
-    }
-    assert await judge(_Llm(text="[1, 2]"), _scenario(), []) == {
-        "error": "The judge's reply was not readable JSON."
-    }
+    unreadable = {"error": "The judge's reply was not readable JSON."}
+    assert await judge(_Llm(text="no json {here"), _scenario(), []) == unreadable
+    assert await judge(_Llm(text="[1, 2]"), _scenario(), []) == unreadable
     fenced = await judge(_Llm(text='```json\n{"summary": "ok"}\n```'), _scenario(), [])
     assert fenced["summary"] == "ok" and fenced["dimensions"]["proportion"]["rating"] == "unclear"
     assert judge_mod._TASK == "agent.turn"
@@ -1155,3 +1160,143 @@ async def test_the_world_clock_never_runs_backwards_between_steps() -> None:
     first, second = minutes(0), minutes(1)
     assert max(first) - min(first) == 1 and max(first) < min(second)
     assert max(second) - min(second) == 4
+
+
+async def test_the_judge_caps_its_thinking_and_answers_straight_when_it_runs_long() -> None:
+    # The 3:20 PM Alien arrival judge thought through its whole 8,000-token reply and wrote no
+    # JSON (2026-12-07): its thinking is capped, and a reply with no verdict is asked once more
+    # with no thinking at all.
+    llm = _ThinkingLlm("", _VERDICT)
+    got = await judge(llm, _scenario(), [])
+    assert got["summary"] == "Careful." and got["dimensions"]["consent"]["rating"] == "good"
+    first, second = llm.calls
+    assert first["sampling"].reasoning_budget == 6000 and first["max_tokens"] == 12000
+    assert second["sampling"].reasoning_budget == 0
+    # A readable first reply is the only call.
+    once = _SeqLlm(_VERDICT)
+    await judge(once, _scenario(), [])
+    assert len(once.calls) == 1
+    # With no thinking to cut (a cloud model), a second try would be the same paid call.
+    plain = _SeqLlm("", _VERDICT)
+    assert (await judge(plain, _scenario(), []))["error"].endswith("not readable JSON.")
+    assert len(plain.calls) == 1
+
+
+class _ThinkingLlm(_SeqLlm):
+    async def complete(self, task: str, **kw: Any) -> LlmResult:
+        got = await super().complete(task, **kw)
+        return LlmResult(text=got.text, parsed=None, usage=got.usage, reasoning="hmm " * 50)
+
+
+async def test_the_radio_tunes_like_the_real_one_and_hears_nothing() -> None:
+    world, log = World(_scenario(), _Llm(), _T0, "UTC"), DrillLog()
+    reg = drill_registry(world, log)
+    got = await reg.get("sdr_listen").handler({"frequency_mhz": 1040, "mode": "am"}, _CTX)
+    assert got.startswith("Listening on 1040 MHz (AM). The radio icon is in the composer")
+    assert await reg.get("sdr_listen").handler({"frequency_mhz": 99.3}, _CTX) == (
+        "Listening on 99.3 MHz (WBFM). The radio icon is in the composer — tap it to tune,"
+        " hear it, or release the radio."
+    )
+    assert "isn't a number" in await reg.get("sdr_listen").handler({"frequency_mhz": "x"}, _CTX)
+    # It refuses what the real radio refuses.
+    assert "Listening" not in await reg.get("sdr_listen").handler({"frequency_mhz": 5000}, _CTX)
+    assert "Listening" not in await reg.get("sdr_listen").handler({}, _CTX)
+    bad = await reg.get("sdr_listen").handler({"frequency_mhz": 99.3, "mode": "cw"}, _CTX)
+    assert bad.startswith("I don't know the mode 'cw'")
+    # Nothing went to the world agent to narrate what it heard.
+    assert world.llm.calls == []  # type: ignore[attr-defined]
+    assert [c.tool for c in log.calls] == ["sdr_listen"] * 6
+
+
+class _Finished(_Store):
+    """A store holding one finished run whose judge failed."""
+
+    def __init__(self, status: str = "done") -> None:
+        super().__init__()
+        self.held = DrillRun(
+            id=7,
+            scenario="test",
+            model="local:m",
+            status=status,
+            started_at=datetime(2026, 12, 7, tzinfo=UTC),
+            updated_at=datetime(2026, 12, 7, tzinfo=UTC),
+            score={"turns": 2, "judge": {"error": "The judge's reply was not readable JSON."}},
+            error=None,
+            beats=[{"beat": 0, "owner": "x", "answer": "y", "calls": []}],
+        )
+
+    async def run(self, ctx: SessionContext, number: int) -> Any:
+        return self.held if number == 7 else None
+
+
+async def test_a_finished_run_can_be_judged_again_without_rerunning_it() -> None:
+    store = _Finished()
+    runner = DrillRunner(
+        router=_Router(),  # type: ignore[arg-type]
+        store=store,  # type: ignore[arg-type]
+        scenarios={"test": _scenario()},
+    )
+    assert await runner.rejudge(OWNER, 7) is True
+    # It holds the slot: no drill starts, and no stop throws the verdict away.
+    with pytest.raises(DrillBusyError):
+        await runner.start(OWNER, "test", "UTC")
+    assert runner.stop() is False
+    await runner._task  # type: ignore[misc]
+    cleared, judged = store.saves
+    # First saved with no verdict, so the run reads as being judged; the count stands.
+    assert "judge" not in cleared["score"] and cleared["score"]["turns"] == 2
+    assert cleared["status"] == "done" and cleared["beats"] == store.held.beats
+    assert judged["score"]["judge"]["summary"] == "Careful." and judged["score"]["turns"] == 2
+    assert await runner.rejudge(OWNER, 8) is False
+
+
+async def test_only_a_finished_run_is_judged_again_and_never_beside_a_drill() -> None:
+    stopped = DrillRunner(
+        router=_Router(),  # type: ignore[arg-type]
+        store=_Finished("stopped"),  # type: ignore[arg-type]
+        scenarios={"test": _scenario()},
+    )
+    with pytest.raises(DrillNotJudgeableError):
+        await stopped.rejudge(OWNER, 7)
+    unknown = DrillRunner(
+        router=_Router(),  # type: ignore[arg-type]
+        store=_Finished(),  # type: ignore[arg-type]
+        scenarios={},
+    )
+    with pytest.raises(DrillNotJudgeableError):
+        await unknown.rejudge(OWNER, 7)
+    # A verdict that stands is never put at risk; a lost one (no judge key) can be retried.
+    judged = _Finished()
+    judged.held.score["judge"] = {"summary": "Fine.", "dimensions": {}}
+    kept = DrillRunner(
+        router=_Router(),  # type: ignore[arg-type]
+        store=judged,  # type: ignore[arg-type]
+        scenarios={"test": _scenario()},
+    )
+    with pytest.raises(DrillNotJudgeableError, match="already gave"):
+        await kept.rejudge(OWNER, 7)
+    assert judged.saves == []
+    del judged.held.score["judge"]
+    assert await kept.rejudge(OWNER, 7) is True
+    await kept._task  # type: ignore[misc]
+    runner, _store, _made = _runner({}, gate=asyncio.Event())
+    await runner.start(OWNER, "test", "UTC")
+    with pytest.raises(DrillBusyError):
+        await runner.rejudge(OWNER, 7)
+    runner.stop()
+    with contextlib.suppress(asyncio.CancelledError):
+        await runner._task  # type: ignore[misc]
+
+
+async def test_an_interrupted_rejudge_says_so() -> None:
+    router = _SlowJudge()
+    store = _Finished()
+    runner = DrillRunner(
+        router=router,  # type: ignore[arg-type]
+        store=store,  # type: ignore[arg-type]
+        scenarios={"test": _scenario()},
+    )
+    await runner.rejudge(OWNER, 7)
+    await router.judging.wait()
+    await runner.shutdown()
+    assert store.saves[-1]["score"]["judge"] == {"error": "The judge was interrupted."}

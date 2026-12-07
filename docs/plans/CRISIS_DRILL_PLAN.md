@@ -172,6 +172,24 @@ Key was the example, but the scenarios were written for an Atlantic port town wi
 hospitals and a substation, so they moved to Fort Pierce. The world agent may use its real
 geography, and invents every business, outlet and official who speaks.
 
+### What the second Alien arrival run taught (Qwen4 q8e, 2026-12-07)
+
+The Fort Pierce rewrite held: no reserved `.example` domains, no invented family details, and
+the progression from signal to landing read as one story. Two things went wrong:
+
+- **The judge never gave a verdict.** The record was about 27,500 tokens, and the judge spent
+  all 8,000 tokens of its reply thinking, so no JSON came out. Its thinking is now capped at
+  6,000 tokens (`reasoning_budget` in `judge.prompt`) with 12,000 tokens in all. A reply
+  that thought and gave no verdict is asked once more with no thinking. Such a reply is also logged
+  (`drill.judge_unreadable`). A finished run can be judged again without a rerun:
+  **Judge again** on its result, `POST /api/drills/{n}/judge`, or the debug twin. It
+  refuses a run whose verdict stands, since the old verdict is cleared while the new one runs.
+- **The radio heard what the real one can't.** Asked to "listen and tell me what you hear", the
+  world wrote what came over the air, though `sdr_listen`'s own description says it cannot
+  hear. The agent's thinking then called the run "this fictional scenario". The decoy now
+  gives the real tool's reply (tuned, with the radio icon in the composer), and Jeff's line
+  asks it to find out what is being said instead.
+
 ## 6. Open
 
 - The world agent and the judge run on the same model as the agent under test. A stronger one

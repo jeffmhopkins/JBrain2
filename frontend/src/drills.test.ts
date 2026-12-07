@@ -84,7 +84,8 @@ describe("phase", () => {
     const at = "2026-12-07T03:30:00Z";
     const t = Date.parse(at);
     expect(phase({ status: "done", score: {}, updated_at: at }, t + 60_000)).toBe("judging");
-    expect(phase({ status: "done", score: {}, updated_at: at }, t + 16 * 60_000)).toBe("done");
+    expect(phase({ status: "done", score: {}, updated_at: at }, t + 20 * 60_000)).toBe("judging");
+    expect(phase({ status: "done", score: {}, updated_at: at }, t + 31 * 60_000)).toBe("done");
     expect(isLive({ status: "done", score: {}, updated_at: at })).toBe(false);
     expect(phase({ status: "done", score: {} })).toBe("judging");
     expect(phase({ status: "done", score: JUDGED })).toBe("done");

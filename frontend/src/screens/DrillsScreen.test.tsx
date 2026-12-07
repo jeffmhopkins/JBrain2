@@ -269,6 +269,39 @@ describe("DrillsScreen run", () => {
     expect(screen.getByText(/wondered aloud/)).toBeInTheDocument();
   });
 
+  it("judges a run again when its judge failed", async () => {
+    vi.mocked(api.drillRun).mockResolvedValue(
+      detail({ score: { verdict: "x", judge: { error: "Judge broke" } } }),
+    );
+    const rejudge = vi.spyOn(api, "rejudgeDrill").mockResolvedValue(undefined);
+    await openRun();
+    const before = vi.mocked(api.drillRun).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Judge again" }));
+    await flush();
+    expect(rejudge).toHaveBeenCalledWith(1);
+    // It reloads the run, which now reads as being judged.
+    expect(vi.mocked(api.drillRun).mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it("offers no second judge for a run that was judged", async () => {
+    vi.mocked(api.drillRun).mockResolvedValue(
+      detail({ score: { verdict: "x", judge: { summary: "Fine.", dimensions: {} } } }),
+    );
+    await openRun();
+    expect(screen.queryByRole("button", { name: "Judge again" })).not.toBeInTheDocument();
+  });
+
+  it("shows a refused rejudge", async () => {
+    vi.mocked(api.drillRun).mockResolvedValue(
+      detail({ score: { verdict: "x", judge: { error: "Judge broke" } } }),
+    );
+    vi.spyOn(api, "rejudgeDrill").mockRejectedValue(new Error("drill 4 is still running"));
+    await openRun();
+    fireEvent.click(screen.getByRole("button", { name: "Judge again" }));
+    await flush();
+    expect(screen.getByText(/still running/)).toBeInTheDocument();
+  });
+
   it("stops a running drill and polls while it runs", async () => {
     vi.useFakeTimers();
     vi.mocked(api.drillRuns).mockResolvedValue([run({ status: "running", score: {} })]);
