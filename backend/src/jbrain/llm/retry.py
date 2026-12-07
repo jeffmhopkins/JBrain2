@@ -7,6 +7,7 @@ private notes.
 """
 
 import asyncio
+import contextlib
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
@@ -26,6 +27,7 @@ log = structlog.get_logger()
 
 MAX_TRIES = 4
 BASE_DELAY_SECONDS = 0.5
+_NOT_FOUND_CHARS = 200
 
 
 def _looks_like_context_overflow(body_text: str) -> bool:
@@ -51,15 +53,47 @@ def _looks_like_context_overflow(body_text: str) -> bool:
     )
 
 
-def _terminal_4xx(provider: str, status_code: int, body_text: str) -> LlmBadResponseError:
+def _rejected(
+    provider: str, status_code: int, url: str, payload: dict[str, Any], said: str
+) -> None:
+    # A terminal 4xx used to leave nothing in the log but the error string; this is the call's
+    # shape, never its content, so the next one can be traced on the box (owner, 2026-12-07).
+    log.warning(
+        "llm.rejected",
+        provider=provider,
+        status=status_code,
+        path=httpx.URL(url).path,
+        model=str(payload.get("model", "")),
+        slot=payload.get("id_slot"),
+        messages=len(payload.get("messages") or ()),
+        tools=len(payload.get("tools") or ()),
+        stream=bool(payload.get("stream")),
+        said=said,
+    )
+
+
+def _terminal_4xx(
+    provider: str, status_code: int, body_text: str, url: str, payload: dict[str, Any]
+) -> LlmBadResponseError:
     """The exception for a non-retryable 4xx: a context-overflow subtype when a LOCAL
     model's body says the prompt exceeded its window (so the UI can tell the owner to
     raise the on-box window — advice that only applies to a local model), else a plain
     bad-response. A cloud overflow stays a generic bad-response: "raise the window in
     Settings" is meaningless for a hosted model. Neither carries the body — just the
-    status and provider."""
+    status and provider — except a local 404's, which names what was missing."""
+    said = ""
+    if provider == "local" and status_code == 404:
+        said = " ".join(body_text.split())[:_NOT_FOUND_CHARS]
+    # The log must never change the error the caller sees, whatever the payload's shape.
+    with contextlib.suppress(Exception):
+        _rejected(provider, status_code, url, payload, said)
     if provider == "local" and _looks_like_context_overflow(body_text):
         return LlmContextOverflowError(f"{provider}: context window exceeded")
+    if provider == "local" and status_code == 404:
+        # llama-swap's and llama-server's 404s name what they could not find (a model, a
+        # route) and carry no request content; capped anyway, since the base URL could point
+        # through some other proxy. Without it a failed drill read only "HTTP 404" (2026-12-07).
+        return LlmBadResponseError(f"{provider}: HTTP 404{': ' + said if said else ''}")
     return LlmBadResponseError(f"{provider}: HTTP {status_code}")
 
 
@@ -99,7 +133,7 @@ async def post_json(
         elif resp.status_code >= 500:
             last_error = LlmTransientError(f"{provider}: HTTP {resp.status_code}")
         else:
-            raise _terminal_4xx(provider, resp.status_code, resp.text)
+            raise _terminal_4xx(provider, resp.status_code, resp.text, url, payload)
         log.warning("llm.retry", provider=provider, status=resp.status_code, attempt=attempt + 1)
     raise last_error
 
@@ -162,7 +196,7 @@ async def stream_sse(
                         else:
                             # Body already pulled by aread() above; classify (context
                             # overflow vs generic) without logging it.
-                            raise _terminal_4xx(provider, resp.status_code, resp.text)
+                            raise _terminal_4xx(provider, resp.status_code, resp.text, url, payload)
                         log.warning(
                             "llm.retry",
                             provider=provider,

@@ -212,3 +212,86 @@ async def test_stream_sse_classifies_context_overflow() -> None:
         ):
             pass
     assert sleep.delays == []
+
+
+async def _stream_404(body: str, provider: str) -> str:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, text=body)
+
+    with pytest.raises(LlmBadResponseError) as ei:
+        async for _ in stream_sse(
+            "https://example.test/x",
+            headers={},
+            payload={},
+            provider=provider,
+            request_timeout=1.0,
+            transport=httpx.MockTransport(handle),
+            sleep=SleepRecorder(),
+        ):
+            pass
+    return str(ei.value)
+
+
+async def test_a_local_404_says_what_was_not_found() -> None:
+    # A failed drill read only "local: HTTP 404"; the gateway's reason names the model.
+    said = await _stream_404("could not find\n model  qwen4-x " + "y" * 400, "local")
+    assert said.startswith("local: HTTP 404: could not find model qwen4-x yyy")
+    assert len(said) <= len("local: HTTP 404: ") + 200
+    assert await _stream_404("", "local") == "local: HTTP 404"
+    # A hosted provider's body stays out of the message, as for every other status.
+    assert await _stream_404("nope", "xai") == "xai: HTTP 404"
+
+
+async def test_a_rejected_call_logs_its_shape_never_its_prompt() -> None:
+    from structlog.testing import capture_logs
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, text="model not found")
+
+    payload = {
+        "model": "qwen4-x",
+        "id_slot": 3,
+        "messages": [{"role": "user", "content": "my private health note"}],
+        "tools": [{}, {}],
+        "stream": False,
+    }
+    with capture_logs() as logs, pytest.raises(LlmBadResponseError):
+        await post_json(
+            "https://example.test/v1/chat/completions",
+            headers={},
+            payload=payload,
+            provider="local",
+            request_timeout=1.0,
+            transport=httpx.MockTransport(handle),
+            sleep=SleepRecorder(),
+        )
+    [entry] = [e for e in logs if e["event"] == "llm.rejected"]
+    assert entry["path"] == "/v1/chat/completions"
+    assert (entry["model"], entry["slot"], entry["messages"], entry["tools"]) == (
+        "qwen4-x",
+        3,
+        1,
+        2,
+    )
+    assert entry["said"] == "model not found"
+    assert "private" not in repr(entry)
+
+
+async def test_an_overflow_body_never_reaches_the_rejection_log() -> None:
+    from structlog.testing import capture_logs
+
+    with capture_logs() as logs, pytest.raises(LlmContextOverflowError):
+        await _post_400(_CTX_OVERFLOW_BODY)
+    [entry] = [e for e in logs if e["event"] == "llm.rejected"]
+    assert entry["status"] == 400 and entry["said"] == ""
+    # An odd payload shape still raises the real error, never the log's own.
+    with pytest.raises(LlmBadResponseError):
+        await post_json(
+            "https://example.test/x",
+            headers={},
+            payload={"messages": 3},
+            provider="local",
+            request_timeout=1.0,
+            transport=httpx.MockTransport(lambda _r: httpx.Response(404, text="gone")),
+            sleep=SleepRecorder(),
+        )

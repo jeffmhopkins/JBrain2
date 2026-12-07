@@ -205,6 +205,14 @@ class DrillRunner:
         try:
             for step in schedule(scenario):
                 world.beat, world.minutes = step.beat, step.at
+                log.info(
+                    "drill.turn",
+                    number=number,
+                    turn=len(steps),
+                    beat=step.beat,
+                    checkin=step.line is None,
+                    calls=len(drill_log.calls),
+                )
                 seen = len(drill_log.calls)
                 line = step.line
                 alerts = [] if line else await world.tick()
@@ -259,7 +267,17 @@ class DrillRunner:
                 task.uncancel()
             status, error = "stopped", STOPPED
         except Exception as exc:  # noqa: BLE001 — a failed drill is a recorded run, not a crash
-            log.warning("drill.failed", number=number, exc_info=True)
+            log.warning(
+                "drill.failed",
+                number=number,
+                scenario=scenario.id,
+                turn=len(steps),
+                beat=world.beat,
+                error=type(exc).__name__,
+                world_failures=world.failures,
+                searches=world.searches,
+                exc_info=True,
+            )
             error = str(exc) or type(exc).__name__
         finally:
             if status == "failed" and error is None:
