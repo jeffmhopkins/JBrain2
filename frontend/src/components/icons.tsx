@@ -39,6 +39,15 @@ export const SigmaIcon = (p: IconProps) => (
   </Icon>
 );
 
+// A target: the Drills tile, where jerv is tested.
+export const TargetIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="8" />
+    <circle cx="12" cy="12" r="3.5" />
+    <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+  </Icon>
+);
+
 export const MoreIcon = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="5" cy="12" r="0.9" fill="currentColor" />

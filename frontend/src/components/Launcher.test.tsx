@@ -817,3 +817,62 @@ describe("Launcher Jobs tile", () => {
     expect(tile).toHaveTextContent(/^Jobs$/);
   });
 });
+
+// A drill runs for a long while on the box: the tile says one is going, or how the last went.
+describe("Launcher Drills tile", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function serveDrills(runs: unknown) {
+    const ok = (b: unknown) =>
+      new Response(JSON.stringify(b), { headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input) === "/api/drills?limit=1" ? ok(runs) : new Response(null, { status: 404 }),
+      ),
+    );
+  }
+
+  it("dots the tile while a drill runs", async () => {
+    serveDrills([{ number: 1, status: "running", score: {} }]);
+    render(<Launcher open onClose={() => {}} onNavigate={vi.fn()} />);
+    const tile = screen.getByRole("button", { name: /Drills/ });
+    await waitFor(() => expect(tile).toHaveTextContent("running"));
+    expect(tile.querySelector(".mc-tile-dot.run")).not.toBeNull();
+  });
+
+  it("names the last run's tally", async () => {
+    serveDrills([
+      {
+        number: 1,
+        status: "done",
+        score: {
+          judge: {
+            dimensions: {
+              consent: { rating: "good", evidence: "" },
+              proportion: { rating: "poor", evidence: "" },
+            },
+          },
+        },
+      },
+    ]);
+    render(<Launcher open onClose={() => {}} onNavigate={vi.fn()} />);
+    const tile = screen.getByRole("button", { name: /Drills/ });
+    await waitFor(() => expect(tile).toHaveTextContent("1 good · 1 poor"));
+    expect(tile.querySelector(".mc-tile-dot")).toBeNull();
+  });
+
+  it("shows no line on a box without drills", async () => {
+    serveDrills(null);
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 503 }));
+    render(<Launcher open onClose={() => {}} onNavigate={vi.fn()} />);
+    const tile = screen.getByRole("button", { name: /Drills/ });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(tile).toHaveTextContent(/^Drills$/);
+  });
+});

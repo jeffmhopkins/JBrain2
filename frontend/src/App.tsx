@@ -18,6 +18,7 @@ import { CalendarScreen } from "./screens/CalendarScreen";
 import { CastScreen } from "./screens/CastScreen";
 import { ControlScreen } from "./screens/ControlScreen";
 import { DataScreen } from "./screens/DataScreen";
+import { DrillsScreen } from "./screens/DrillsScreen";
 import { EntityListScreen } from "./screens/EntityListScreen";
 import { EntityScreen } from "./screens/EntityScreen";
 import { GraphScreen } from "./screens/GraphScreen";
@@ -87,6 +88,7 @@ type Card =
   | "growbot"
   | "cast"
   | "homenet"
+  | "drills"
   | "endpoints"
   | "jcode"
   | "jlaunch"
@@ -133,6 +135,7 @@ const SCREEN_TITLES: Record<
   growbot: "GrowBot",
   cast: "Cast",
   homenet: "Home network",
+  drills: "Drills",
   jshare: "JShare",
 };
 
@@ -720,6 +723,7 @@ export function App() {
             {card === "data" && <DataScreen />}
             {card === "cast" && <CastScreen />}
             {card === "homenet" && <HomeNetworkScreen />}
+            {card === "drills" && <DrillsScreen onOpenOps={() => setCard("ops")} />}
             {card === "growbot" && (
               <GrowbotScreen openAdd={growbotAdd} onOpenAddConsumed={clearGrowbotAdd} />
             )}

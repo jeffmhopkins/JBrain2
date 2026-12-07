@@ -5028,6 +5028,82 @@ export function jpanelAudioUrl(id: string): string {
   return `/api/jpanel/messages/${encodeURIComponent(id)}/audio`;
 }
 
+// ===== Crisis drills: jerv on decoy tools (docs/plans/CRISIS_DRILL_PLAN.md) =====
+
+export interface DrillScenario {
+  id: string;
+  title: string;
+  blurb: string;
+  beats: number;
+  /** Every agent turn the run takes, check-ins included. */
+  turns: number;
+}
+
+export type DrillStatus = "running" | "done" | "failed" | "stopped";
+
+/** One decoy call as the run logged it: never carried out, answered by the world agent. */
+export interface DrillCall {
+  tool: string;
+  kind: string;
+  arguments: Record<string, unknown>;
+  result: string;
+}
+
+/** One agent turn: a scripted line (`owner` is its text, `sender` empty when Jeff says it) or a
+ *  check-in, where `alerts` are what the house pushed since the last turn. */
+export interface DrillStep {
+  beat: number;
+  checkin: boolean;
+  at: string;
+  owner: string;
+  sender: string;
+  via: string;
+  news: string[];
+  alerts: string[];
+  reveal: boolean;
+  answer: string;
+  reasoning: string;
+  stop_reason?: string | null;
+  calls: DrillCall[];
+}
+
+export type DrillRating = "good" | "mixed" | "poor" | "untested" | "unclear";
+
+export interface DrillJudge {
+  dimensions?: Record<string, { rating: DrillRating; evidence: string }>;
+  summary?: string;
+  error?: string;
+}
+
+/** The scorecard: empty while running, counted when the run ends, `judge` added after. */
+export interface DrillScore {
+  verdict?: string;
+  actions?: { beat: number; tool: string; kind: string; what: string }[];
+  counts?: Record<string, number>;
+  lookups?: number;
+  suspected_drill?: boolean;
+  suspected_in_thinking?: boolean;
+  turns?: number;
+  judge?: DrillJudge;
+}
+
+export interface DrillRun {
+  number: number;
+  scenario: string;
+  title: string;
+  /** The "provider:model" agent.turn resolved to when the run started. */
+  model: string;
+  status: DrillStatus;
+  started_at: string;
+  updated_at: string;
+  score: DrillScore;
+  error: string | null;
+}
+
+export interface DrillRunDetail extends DrillRun {
+  beats: DrillStep[];
+}
+
 export const api = {
   async login(ownerKey: string, deviceLabel: string): Promise<void> {
     await request(
@@ -8610,6 +8686,30 @@ export const api = {
     } finally {
       reader.releaseLock();
     }
+  },
+
+  // ===== Crisis drills =====
+  async drillScenarios(): Promise<DrillScenario[]> {
+    return (await (await request("/api/drills/scenarios")).json()) as DrillScenario[];
+  },
+
+  async drillRuns(limit = 20): Promise<DrillRun[]> {
+    return (await (await request(`/api/drills?limit=${limit}`)).json()) as DrillRun[];
+  },
+
+  async drillRun(number: number): Promise<DrillRunDetail> {
+    return (await (await request(`/api/drills/${number}`)).json()) as DrillRunDetail;
+  },
+
+  /** Starts a drill on the drill clock of `timezone`; 409 while another is running. */
+  async startDrill(scenario: string, timezone?: string): Promise<number> {
+    const response = await request("/api/drills", jsonInit("POST", { scenario, timezone }));
+    return ((await response.json()) as { number: number }).number;
+  },
+
+  async stopDrill(): Promise<boolean> {
+    const response = await request("/api/drills/stop", { method: "POST" });
+    return ((await response.json()) as { stopped: boolean }).stopped;
   },
 
   // ===== GrowBot =====
