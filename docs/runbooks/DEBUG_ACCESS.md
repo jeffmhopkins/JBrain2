@@ -240,11 +240,20 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
   Watch the load on `GET /api/debug/host`: a 1M load that still drives
   host free memory under the guard's 6 GB floor despite the page-cache drops is aborted and
   unloaded (`gpu_guard.aborting_load`), and setting 512k back is the recovery.
+
+  Qwen4 (`qwen4-35b-a3b`, and the `-q8e` twin) takes `2097152` (the default) here, and two
+  **trial** sizes, `2621440` and `3145728`, to measure what loads (a 3M pool aborted at load on
+  Vulkan at eleven slots). Trials are not offered in the PWA's picker, so a trial size is
+  reverted only here: `{"context_window": null}`.
 - `PUT /api/debug/llm/local-models/{id}/parallel-slots` `{"slots": n|null}` — the served `-np`
   (1..the model's slot cap; null restores the catalog default). The other half of a layout:
   `-c` is slots × window. Like the window, it unloads a resident model and lands on its next
-  load. The pooled engine serves one shared pool across twenty floating slots, so any count
-  but 20 (or null) is a 409 — the api's slot map places every call in one of them.
+  load. The pooled engine serves one shared pool across eleven floating slots; null or 11
+  clears any count. Qwen4 also takes the **trial** counts 12, 14, 16, 20 and 25 (anything else
+  is a 409): the server is launched with that many slots, while the api's slot map keeps placing
+  calls in the first eleven, so a trial answers whether the shape loads. The pool guard counts
+  and frees the slots past eleven first. A shape that aborts at load is reverted with null on
+  this route and on `context-window`; a count that loads is adopted by raising `POOL_SLOTS`.
 - `PUT /api/debug/llm/kv-prefix/slot-idle-timeout?minutes=` — how long a pooled engine's
   conversation slot may sit idle before the keeper saves it (when dirty) and frees it
   (360..1440, default 720; warm role prefixes never time out). Stored and applied live; the

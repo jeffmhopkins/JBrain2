@@ -1720,18 +1720,14 @@ def _pool_fixed_reason(
     """Why a pooled model refuses a window or slot change, in the owner's terms."""
     what = "context window" if knob == "window" else "slot count"
     sizes = ""
-    if knob == "window" and pool.sizes:
+    if knob == "window" and pool.cell_choices:
         sizes = (
             " The pool's own size may be set to "
-            + " or ".join(f"{c:,}" for c in pool.sizes)
+            + " or ".join(f"{c:,}" for c in pool.cell_choices)
             + " tokens."
         )
     if knob == "slots" and pool.slot_choices:
-        sizes = (
-            " A trial slot count of "
-            + " or ".join(str(n) for n in pool.slot_choices)
-            + " may be set to measure what loads."
-        )
+        sizes = " Trial slot counts are set from the debug console."
     return (
         f"{model.label} serves one shared {pool.n_ctx:,}-token memory pool across "
         f"{pool.n_slots} slots shared by every kind of work, so its {what} is fixed. "

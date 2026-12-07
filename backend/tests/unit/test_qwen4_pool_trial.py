@@ -14,8 +14,9 @@ import pytest
 import yaml
 
 from jbrain.llm import engine as engines
-from jbrain.llm import llama_swap_config, local_catalog, slot_roles
-from jbrain.llm.slot_roles import QWEN4_POOL
+from jbrain.llm import kv_pool_guard, llama_swap_config, local_catalog, slot_roles
+from jbrain.llm.kv_pool_guard import KvPoolGuard
+from jbrain.llm.slot_roles import QWEN4_POOL, SlotRole
 from tests.unit.fakes import FakeLocalGateway
 from tests.unit.test_flash_model_select import _on_disk
 from tests.unit.test_llm_settings_api import _authed_client, _cloud_settings
@@ -124,7 +125,7 @@ def test_any_other_count_is_a_409_naming_the_trials(slots: int) -> None:
     c, store = _api()
     resp = c.put(f"/api/settings/llm/local-models/{Q4}/parallel-slots", json={"slots": slots})
     assert resp.status_code == 409
-    assert "12 or 14 or 16 or 20 or 25" in resp.json()["detail"]
+    assert "Trial slot counts are set from the debug console" in resp.json()["detail"]
     assert Q4 not in store.values.get("llm_local_parallel_slots", {})
 
 
@@ -150,3 +151,64 @@ def test_3m_is_a_pool_size_the_window_route_takes() -> None:
     assert gw.unloaded == [Q4]
     assert c.put(url, json={"context_window": None}).status_code == 200
     assert store.values["llm_local_context_windows"] == {}
+
+
+def test_a_trial_size_is_priced_everywhere_a_saved_size_is_read() -> None:
+    """The trial sizes sit outside `cell_choices`, so resizing to one must not trip the pool's
+    own default check (which would fail every reader of the saved size)."""
+    m = _q4()
+    pool = local_catalog.effective_pool(m, {Q4: THREE_M})
+    assert pool is not None and pool.n_ctx == THREE_M
+    assert local_catalog.footprint_gb(m, THREE_M) > local_catalog.footprint_gb(m, TWO_M)
+    with pytest.raises(ValueError, match="not also an offered choice"):
+        dataclasses.replace(QWEN4_POOL, trial_cells=(TWO_M,))
+
+
+async def test_the_guard_counts_and_frees_a_trial_slot_past_the_map() -> None:
+    """An unpinned call can land in slot 15 of a 20-slot trial: its cells count against the
+    pool, and it is freed before any slot the map holds."""
+    erased: list[int] = []
+
+    def live() -> list[dict[str, object]]:
+        return [
+            {
+                "id": i,
+                "n_ctx": 1_048_576,
+                "is_processing": False,
+                "n_prompt_tokens": (1_500_000 if i == 15 else 0) if i not in erased else 0,
+                "next_token": [{"n_remain": 0, "n_decoded": 0}],
+            }
+            for i in range(20)
+        ]
+
+    async def read(_model: str) -> list[dict[str, object]]:
+        return live()
+
+    async def erase(_model: str, slot: int) -> bool:
+        erased.append(slot)
+        return True
+
+    assert kv_pool_guard.projected_cells(QWEN4_POOL, live()) >= 1_500_000
+    guard = KvPoolGuard(read, erase, wait_s=0.01, poll_s=0.001)
+    async with guard.placed(
+        "qwen4-35b-a3b",
+        QWEN4_POOL,
+        SlotRole.INTERACTIVE,
+        slot=0,
+        prompt_tokens=800_000,
+        max_tokens=10_000,
+    ):
+        pass
+    assert erased == [15]
+
+
+def test_a_failed_unload_puts_the_old_size_back() -> None:
+    gw = FakeLocalGateway(running={Q4})
+    gw.fail_unload = True
+    c, store = _api(gw)
+    resp = c.put(
+        f"/api/settings/llm/local-models/{Q4}/context-window", json={"context_window": THREE_M}
+    )
+    assert resp.status_code == 502
+    assert "2,097,152 tokens" in resp.json()["detail"]
+    assert Q4 not in store.values.get("llm_local_context_windows", {})

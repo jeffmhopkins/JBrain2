@@ -96,8 +96,10 @@ class KvPool:
     slot_choices: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
-        if self.cell_choices and self.n_ctx not in self.cell_choices:
+        if self.cell_choices and self.n_ctx not in self.sizes:
             raise ValueError("the default pool size must be one of its choices")
+        if set(self.trial_cells) & set(self.cell_choices):
+            raise ValueError("a trial size is not also an offered choice")
         if any(n <= self.n_slots for n in self.slot_choices):
             raise ValueError("a slot choice must be above the pool's slot count")
         roles = [r.role for r in self.reservations]

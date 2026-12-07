@@ -42,8 +42,11 @@ count is to be measured on the box (a load at 12, 14, 16 through the debug conso
 raised; "20" below reads as "the pool's slot count".
 
 The measuring is a debug-console call, not a release: Qwen4's `KvPool.slot_choices` (12, 14, 16,
-20, 25) are served through the parallel-slots route, and its `cell_choices` add 2.5M and 3M to the
-2M pool through the context-window route; null on either reverts. A trial count only adds slots
+20, 25) are served through the parallel-slots route, and its `trial_cells` add 2.5M and 3M to the
+2M pool through the context-window route (never offered in the PWA's picker); null on either
+reverts. The load charge books each trial slot's host checkpoints; Qwen4's per-slot recurrent
+state (~0.07 GiB) stays inside its fixed runtime overhead, measured at eleven, so a 25-slot trial
+is priced about 1 GiB light. A trial count only adds slots
 past the eleven the router places in (`layout_matches` takes it, since no placed id can wrap), so
 it answers "does it load", and a count that loads is adopted by raising `POOL_SLOTS`.
 
