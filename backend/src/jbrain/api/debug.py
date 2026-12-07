@@ -276,6 +276,10 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # sandbox through its gateway, the coder model route and coder-egress, with
             # `GET /coder/sandboxes` listing what is running. Listed for the same reason.
             "coder.smoke",
+            # Crisis drills (`/drills/*`): the scenarios, starting one (409 while one runs),
+            # reading a run's transcript and scorecard, and stopping it. Every drill tool is a
+            # decoy, so a run reaches nothing outside its own row. Listed for the same reason.
+            "drills.run",
         ],
     )
 
