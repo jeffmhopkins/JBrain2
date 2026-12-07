@@ -4,7 +4,7 @@
 
 Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qwen4 model and
 profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4
-runs on Flash-Next's 11-slot pool unchanged; only the model differs. The owner then allowed the
+runs on Flash-Next's 11-slot pool unchanged; only the model differs. (Since 2026-12-07 Qwen4 serves 14 slots, measured to load at its 2M pool.) The owner then allowed the
 pool to grow to 1M cells for Qwen4 ("I am ok with increasing context since it can do 1M"), so
 both models were measured at 1M. After the first profile the owner raised Qwen4 further ("we
 have the RAM"): jerv's two chat slots go to its trained 1M (then the scheduled and jcode slots too, so a chat's plan steps are not held to 262k, and research to 512k), and the pool to 2M cells (`slot_roles.QWEN4_POOL`), measured at 61.8 GB: a 3M pool,
@@ -164,7 +164,7 @@ Our rules turn MTP off on any multi-slot model, in more than one place:
 `llama_swap_config.py` (~:370–374) drops every `--spec-*` flag when `n_slots > 1`, and
 `LocalModel.serves_speculative` (`local_catalog.py` ~:547) is false above one slot, so
 `MTP_OVERHEAD_GB` (booked only from catalog flags, ~:1594) is never charged for a pool model.
-Both flash models serve an 11-slot pool. (`launch_flags` already allowlists `--spec-*`, and
+Flash-Next serves an 11-slot pool and Qwen4 a 14-slot one (measured on the box, 2026-12-07; `../plans/WARM_SLOT_POOL_PLAN.md` §1). (`launch_flags` already allowlists `--spec-*`, and
 `kv_prefix._eligible` takes the `kv_restore_needs_patch` branch first, so neither blocks.)
 
 The slots are prefix caches, not concurrency (Flash-Next plan §4a), so usually one sequence

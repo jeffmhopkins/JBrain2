@@ -33,7 +33,7 @@ over a shared set of 20 slots.
   (`FLASH_ENGINE_QWEN4_MTP_PLAN.md` Q4) accepts fewer drafts as sequences rise. The point of
   20 slots is that more conversations stay warm, not that more run at once.
 
-**On the box, 2026-12-07: 20 slots do not load on Qwen4.** The first update to serve `-np 20`
+**On the box, 2026-12-07: 20 slots do not load on Qwen4** (superseded by the measurements below: Qwen4 serves 14). The first update to serve `-np 20`
 aborted Qwen4's 2M pool at load with "pre-allocated tensor (cache_idx_k_l3) in a buffer (Vulkan0)
 that cannot run the operation (SET_ROWS)", the sparse-attention indexer's Vulkan buffer limit that
 a 3M pool also hits at 11 slots. So `slot_roles.POOL_SLOTS` is back to 11 and everything else in
@@ -53,7 +53,7 @@ it answers "does it load", and a count that loads is adopted by raising `POOL_SL
 **Measured, 2026-12-07** (debug console, the Q8 engram build): 2M x 11, 2M x 14 (87 GB GTT) and
 2.5M x 11 (94 GB) load; 2M x 16, 2M x 20, 3M x 11 and 3M x 20 abort with the same SET_ROWS error.
 The limit is cells times slots, somewhere between 28M and 32M, so 3M with 20 is out of reach on
-this driver. The owner took 2M x 14 (`slot_roles.QWEN4_POOL_SLOTS`); Flash-Next stays at 11.
+this driver. The owner took 2M x 14 (`slot_roles.QWEN4_POOL_SLOTS`); Flash-Next stays at 11. Qwen4's trial sizes are dropped (2.5M x 14 and 3M x 14 are past the limit), and its slot trials are 16, 20 and 25.
 
 ## 2. The model
 

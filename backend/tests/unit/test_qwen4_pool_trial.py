@@ -58,7 +58,10 @@ def test_a_trial_layout_matches_but_a_smaller_or_unlisted_one_does_not() -> None
 def test_pool_shape_reads_both_saved_values() -> None:
     manifest = dataclasses.asdict(_q4())
     assert slot_roles.pool_shape(manifest) == (TWO_M, 14)
-    assert slot_roles.pool_shape(manifest, THREE_M, 20) == (THREE_M, 20)
+    # No trial size at fourteen slots (every one measured past the limit); the slot trial holds.
+    assert slot_roles.pool_shape(manifest, THREE_M, 20) == (TWO_M, 20)
+    with_trial = {**manifest, "kv_pool": {**manifest["kv_pool"], "trial_cells": [THREE_M]}}  # type: ignore[dict-item]
+    assert slot_roles.pool_shape(with_trial, THREE_M, 20) == (THREE_M, 20)
     assert slot_roles.pool_shape(manifest, 4 * 1_048_576, 13) == (TWO_M, 14)
 
 
@@ -81,7 +84,7 @@ def test_render_stamps_the_trial_shape(tmp_path: Path) -> None:
         return str(yaml.safe_load(text)["models"][Q4]["cmd"]).split()
 
     t = tokens({Q4: THREE_M}, {Q4: 25})
-    assert t[t.index("-c") + 1] == str(THREE_M) and t[t.index("-np") + 1] == "25"
+    assert t[t.index("-c") + 1] == str(TWO_M) and t[t.index("-np") + 1] == "25"
     t = tokens({}, {Q4: 13})
     assert t[t.index("-c") + 1] == str(TWO_M) and t[t.index("-np") + 1] == "14"
 
@@ -141,26 +144,26 @@ def test_a_failed_unload_puts_the_old_count_back() -> None:
     assert store.values["llm_local_parallel_slots"] == {Q4: 16}
 
 
-def test_3m_is_a_pool_size_the_window_route_takes() -> None:
+def test_no_trial_size_is_taken_at_fourteen_slots() -> None:
+    """2.5M and 3M both measured past the limit at fourteen, so neither may be saved to abort
+    the next load."""
     gw = FakeLocalGateway(running={Q4})
     c, store = _api(gw)
     url = f"/api/settings/llm/local-models/{Q4}/context-window"
-    resp = c.put(url, json={"context_window": THREE_M})
-    assert resp.status_code == 200, resp.text
-    assert store.values["llm_local_context_windows"] == {Q4: THREE_M}
-    assert _row(resp.json())["kv_pool"]["n_ctx"] == THREE_M
-    assert gw.unloaded == [Q4]
-    assert c.put(url, json={"context_window": None}).status_code == 200
-    assert store.values["llm_local_context_windows"] == {}
+    for size in (2_621_440, THREE_M):
+        assert c.put(url, json={"context_window": size}).status_code == 409
+    assert Q4 not in store.values.get("llm_local_context_windows", {})
+    assert gw.unloaded == []
 
 
 def test_a_trial_size_is_priced_everywhere_a_saved_size_is_read() -> None:
     """The trial sizes sit outside `cell_choices`, so resizing to one must not trip the pool's
     own default check (which would fail every reader of the saved size)."""
-    m = _q4()
-    pool = local_catalog.effective_pool(m, {Q4: THREE_M})
-    assert pool is not None and pool.n_ctx == THREE_M
-    assert local_catalog.footprint_gb(m, THREE_M) > local_catalog.footprint_gb(m, TWO_M)
+    pool = dataclasses.replace(QWEN4_POOL, trial_cells=(THREE_M,))
+    assert pool.resized(THREE_M).n_ctx == THREE_M
+    # Qwen4's own pool has none: a stale saved 3M reads as the 2M default.
+    effective = local_catalog.effective_pool(_q4(), {Q4: THREE_M})
+    assert effective is not None and effective.n_ctx == TWO_M
     with pytest.raises(ValueError, match="not also an offered choice"):
         dataclasses.replace(QWEN4_POOL, trial_cells=(TWO_M,))
 
@@ -201,15 +204,3 @@ async def test_the_guard_counts_and_frees_a_trial_slot_past_the_map() -> None:
     ):
         pass
     assert erased == [15]
-
-
-def test_a_failed_unload_puts_the_old_size_back() -> None:
-    gw = FakeLocalGateway(running={Q4})
-    gw.fail_unload = True
-    c, store = _api(gw)
-    resp = c.put(
-        f"/api/settings/llm/local-models/{Q4}/context-window", json={"context_window": THREE_M}
-    )
-    assert resp.status_code == 502
-    assert "2,097,152 tokens" in resp.json()["detail"]
-    assert Q4 not in store.values.get("llm_local_context_windows", {})

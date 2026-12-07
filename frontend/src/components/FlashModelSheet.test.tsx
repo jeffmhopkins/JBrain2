@@ -19,6 +19,7 @@ const FN: FlashModel = {
   installed: true,
   pool_cells: 524288,
   pool_choices: [524288, 1048576],
+  n_slots: 11,
   load_gb: 84,
   supports_vision: true,
 };
@@ -29,6 +30,7 @@ const Q4: FlashModel = {
   installed: true,
   pool_cells: 1048576,
   pool_choices: [524288, 1048576],
+  n_slots: 14,
   load_gb: 49.5,
   supports_vision: true,
 };
@@ -92,6 +94,8 @@ describe("Pooled engine model switcher", () => {
 
     const confirm = await screen.findByRole("region", { name: "Confirm model change" });
     expect(within(confirm).getByText("Serve Qwen4 35B-A3B?")).toBeInTheDocument();
+    // Each model loads on its own slot count, never Flash-Next's.
+    expect(within(confirm).getByText(/loads on its 14 slots/)).toBeInTheDocument();
     expect(confirm).toHaveTextContent("1M");
     expect(calls.puts).toEqual([]); // the pool was not touched
     fireEvent.click(within(confirm).getByRole("button", { name: "Serve it" }));

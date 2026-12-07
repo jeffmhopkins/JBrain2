@@ -63,7 +63,7 @@ def test_qwen4_is_a_q4_vision_model_on_the_flash_engine_with_flash_nexts_slots()
     # size still degrades to the 2M default.
     # The PWA's picker still offers only 2M.
     assert q4.kv_pool.cell_choices == (2_097_152,)
-    assert q4.kv_pool.trial_cells == (2_621_440, 3_145_728)
+    assert q4.kv_pool.trial_cells == ()
     # Fourteen slots, measured to load at 2M on the box (2026-12-07); Flash-Next keeps eleven.
     assert q4.kv_pool.n_slots == 14 and fn.kv_pool.n_slots == 11
     assert q4.kv_pool.slot_choices == (16, 20, 25)
@@ -440,6 +440,7 @@ def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
     assert list(rows) == [FN, Q4, Q4E]
     assert rows[FN]["installed"] is True and rows[Q4]["installed"] is False
     assert rows[Q4]["pool_choices"] == [2097152]
+    assert rows[Q4]["n_slots"] == 14 and rows[FN]["n_slots"] == 11
     assert rows[Q4]["pool_cells"] == 2097152
     assert rows[Q4]["supports_vision"] is True
     # The display quant, so the page can tell the two Qwen4 builds apart.

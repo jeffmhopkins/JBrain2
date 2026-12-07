@@ -849,7 +849,7 @@ function ModelRow({
         <span className="ops-vv">{m ? shortModelLabel(m.label) : DASH}</span>
         <span className="ops-vsub">
           {m
-            ? `${m.quant} · ${poolLabel(m.pool_cells)} pool · 11 slots${
+            ? `${m.quant} · ${poolLabel(m.pool_cells)} pool · ${m.n_slots} slots${
                 flashOn ? "" : " · runs when the Pooled engine does"
               }`
             : "no Pooled-engine model reported"}
@@ -880,6 +880,7 @@ function ModelConfirm({
   onStart: (choice: FlashModelChoice, force: boolean) => void;
 }) {
   const next = modelName(s, choice.id);
+  const nextSlots = s.flash_models?.find((m) => m.id === choice.id)?.n_slots;
   // A resize of the model serving now: no switch, but the api unloads it to resize.
   const resize = choice.id === (s.flash_model ?? null);
   const flashOn = s.effective === "flash-next";
@@ -899,9 +900,9 @@ function ModelConfirm({
         <p>
           Local calls pause, in-flight work finishes (up to a minute), then{" "}
           {flashOn ? `${current} unloads` : `${current} stops and the Pooled engine starts`} and{" "}
-          <b>{next}</b> loads on the same 11 slots with a <b>{poolLabel(choice.pool)}</b> shared
-          pool. It is smoke-tested (text · tool call · image); if a check fails, {current} comes
-          back by itself.
+          <b>{next}</b> loads on its {nextSlots ?? DASH} slots with a{" "}
+          <b>{poolLabel(choice.pool)}</b> shared pool. It is smoke-tested (text · tool call ·
+          image); if a check fails, {current} comes back by itself.
         </p>
       )}
       {guard !== null && (

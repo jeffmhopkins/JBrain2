@@ -60,8 +60,8 @@ export function FlashModelSheet({
   return (
     <Sheet title="Model on the Pooled engine" onClose={onClose}>
       <p className="sheet-hint">
-        Installed models that run on this engine. Same 11 slots whichever you pick; the pool size is
-        kept per model.
+        Installed models that run on this engine. Each serves its own slot count, and the pool size
+        is kept per model.
       </p>
       <div className="fmodel-list">
         {models.map((m) => {
