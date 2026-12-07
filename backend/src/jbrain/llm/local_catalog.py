@@ -500,6 +500,10 @@ class LocalModel:
     # precision. Set, `gguf_include` names only the shards before the engram, and the shard
     # count `resolve_weight` checks counts this file as the last one.
     ple_include: str | None = None
+    # An earlier `hf_revision` whose shards differ from the pinned one only in the MTP layer:
+    # the model sync patches those bytes into weights already on disk (deploy/mtpgraft),
+    # because it never re-hashes a present file and so would otherwise serve the old head.
+    mtp_graft_from: str = ""
     # A catalog-pinned `--ctx-checkpoints` count, 0 for the measured/unmeasured rule in
     # `ctx_checkpoints()`. Set only where a plan fixed the count against a derived cost.
     served_ctx_checkpoints: int = 0
@@ -794,7 +798,10 @@ CATALOG: tuple[LocalModel, ...] = (
 # engram alone in shard 2, as Flash-Next's repo does, so the page-cache drop and the file-backed
 # booking work unchanged. Pinned to the HF commit they were picked at: a day-old repo is
 # re-uploaded as llama.cpp fixes land (#33685 keeps qwen4exp control tensors unquantized).
-_QWEN4_HF_REVISION = "85a51187d937d87d799be9a10fa30732ee31432c"
+# 400b9113 is Unsloth's official MTP update (2026-12-07): only shard 1's MTP layer changed, so
+# a box holding the first pin is grafted in place (deploy/mtpgraft) rather than re-downloaded.
+_QWEN4_HF_REVISION = "400b9113d44de8dfb8541a690aebbeaf8f597d3b"
+_QWEN4_MTP_GRAFT_FROM = "85a51187d937d87d799be9a10fa30732ee31432c"
 
 # MEASURED (2026-12-05, Q3): the resident footprint grew 17.3 from a 1M to a 2M pool (44.5 ->
 # 61.8), 2.16 per 128k cells, booked at 2.25 so the estimate is never under the load. The
@@ -842,6 +849,7 @@ def _qwen4(
         served_model=model_id,
         hf_repo="unsloth/Qwen4-35B-A3B-GGUF",
         hf_revision=_QWEN4_HF_REVISION,
+        mtp_graft_from=_QWEN4_MTP_GRAFT_FROM,
         gguf_include=gguf_include or f"*{quant}*.gguf",
         ple_include=ple_include,
         # Exact name: the repo also ships mmproj-BF16 and -F32, which a glob would pull too.

@@ -1,6 +1,6 @@
 # Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation
 
-> **Status:** In progress · **Last verified:** 2026-12-05 · **Waves:** Q1🟡 Q2🟡 Q3🟡 Q4🟡
+> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** Q1🟡 Q2🟡 Q3🟡 Q4🟡
 
 Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qwen4 model and
 profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4
@@ -272,6 +272,19 @@ checks are not run), so the rule stays unchanged and no catalog entry adopts it;
 to keep it running through the operator override anyway (2M with MTP, "sounds good",
 2026-12-05). The remaining checks are pending; the +2.6-3.3 GB MTP column in §3.2 and §5's MTP
 row are superseded by the +18.7 GB measured here.
+
+**Official MTP update, 2026-12-07.** Qwen re-released the MTP weights and Unsloth re-published
+every quant's shard 1 with them (commit `400b9113`; only `blk.40.*` bytes change, ~0.59 GB of
+24.7 GB, same size; the engram tables and the projector are byte-identical). Unsloth measures
+mean accepted length 2.51 -> 3.07 at 3 draft tokens, the gain all in drafts 2 and 3, so it
+applies at our `--spec-draft-n-max 2`. The catalog now pins `400b9113` (fresh installs) and
+names the first pin as `mtp_graft_from`: the model sync never re-hashes a present shard, so
+`deploy/mtpgraft/graft.py` patches the MTP range in place on Ops → Update, writing only when the
+file is byte-for-byte the old release and the result byte-for-byte the new one (sha256 from
+Hugging Face for both), with the fetched bytes journalled first so a crash mid-write is
+re-applied next run. It runs while the engines are down; a refusal leaves the old head serving
+and is logged as `MTP GRAFT REFUSED`. Saved slot files keep the old head's draft state, which
+costs acceptance only until the slot is re-primed (the main model verifies every draft).
 
 §3.3, both models. **Adopt only if:** no contamination, save/restore intact, the measured
 overhead fits, tool-call and JSON checks still pass, and decode at 8k and 32k improves ≥ 1.3× on

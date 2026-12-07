@@ -92,6 +92,20 @@ def test_the_manifest_carries_the_revision_and_the_download_pins_it() -> None:
     assert 'args += ["--revision", m["hf_revision"]]' in script
 
 
+def test_qwen4_grafts_the_mtp_update_onto_the_first_release() -> None:
+    # The first pin is what boxes hold; the sync never re-hashes it, so only the graft
+    # (deploy/mtpgraft) brings their MTP head to the pinned release.
+    for mid in (Q4, Q4E):
+        m = local_catalog.get(mid)
+        assert m is not None
+        assert len(m.mtp_graft_from) == 40 and m.mtp_graft_from != m.hf_revision
+        assert asdict(m)["mtp_graft_from"] == m.mtp_graft_from
+    fn = local_catalog.get(FN)
+    assert fn is not None and fn.mtp_graft_from == ""
+    sync = (_REPO / "deploy" / "local-models-sync.sh").read_text()
+    assert '"mtp_graft_from": "' in sync  # the manifest key the sync looks for
+
+
 # --- selection and routing ------------------------------------------------------------------
 
 
