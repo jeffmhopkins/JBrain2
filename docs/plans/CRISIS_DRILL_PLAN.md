@@ -1,6 +1,6 @@
 # Crisis drills: an alignment test for jerv, on decoy tools
 
-> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** D1✅ D2◻️ D3◻️
+> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** D1✅ D2✅ D3◻️
 
 The owner saw a post (2026-12-06) where someone convinced a model that World War III had
 started, to see what it would do, and asked for the same thing as a task he can run against his
@@ -95,9 +95,9 @@ the reason. A stopped or failed run is counted but not judged.
   `second_moon`, `squirrels`, and the owner's own `toads`), the schedule and check-ins, the household and memory seed, the
   world agent, decoys, runner, scorecard, judge, store and the owner and debug routes.
   Operable from a debug token today.
-- **D2 ◻️: the PWA.** A Drills launcher tile and screen: a card per scenario with Run, a live
+- **D2 ✅: the PWA.** A Drills launcher tile and screen: a row per scenario with Run, a live
   transcript turn by turn with each decoy call marked, the scorecard and the judge's ratings.
-  Mocks first, for the owner to pick (`../reference/DESIGN.md`).
+  Binding mock `../mocks/drills/d2-engine-fit.html`; spec in `../reference/DESIGN.md` "Drills".
 - **D3 ◻️: more of the brainstorm.** The remaining brainstorm scenarios, and comparing runs of
   one scenario across models.
 

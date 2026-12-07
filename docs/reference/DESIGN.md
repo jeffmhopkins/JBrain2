@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-07 — The Context sheet's Live slots tab on the pooled engine is the release queue (warm slot pool S2, mock C): warm chips, idle conversations oldest first with time left, working slots below a line, and the idle-timeout control; the KV pool sheet reads twenty floating slots ("Conversation-surface foot", "KV pool view"). Prior: The pooled engine's slots float (warm slot pool S1a): the KV pool sheet's rows are per role until S2, and the Context sheet's slot rows carry state, owner and last use. Prior: The Context sheet's Disk cache tab reads per engine, and its prefixes expand to show what they hold ("Conversation-surface foot"). Prior: Tapping the composer's context meter opens the Context sheet: Live slots (this chat vs whole KV pool, every slot, checkpoint saves/restores) and Disk cache (saved conversations and prefixes) ("Conversation-surface foot"). Prior: The engine is named "Pooled" everywhere it is named (the owner: Qwen4 isn't Flash), its log names engines and models rather than ids, and the Model row tells the Qwen4 builds apart ("UD-Q4_K_XL + Q8 engram"). Prior: Tapping the composer's context meter lists every engine slot the chat engaged (chat, plan steps, research agents), each against its own cap ("Conversation-surface foot"). Prior: The engine reads "Flash" everywhere it is named (it serves Flash-Next or Qwen4, so the old "Flash-Next" label misnamed it). Prior: Pictures an agent fetched to check its own work (`step_images`) render inside the expanded tool step, not the bubble. Prior: Ops → Engine gains the Pooled engine's Model row and model sheet (Flash-Next or Qwen4, with each model's pool). Prior: the vitals detail lists every model call (creature thinks, code mode, background jobs, the assistant) above the box events, and the empty roster stops guessing at an image or a load. Prior: a persona's page gains a *Map* tab, its sketch map of the house. Prior: the Trained walks sheet folds the walks a master learned from under it. Prior: the GrowBot Body tab is redesigned as a remote plus rows (one walk row and sheet, Tap a move | Steer live in place of the second Drive, tricks on one sideways line, Follow me, Body test and Legs as sheets, the robot's key and Who wears in its sheet, developer tools folded away). Prior: the Jobs Runs list keeps spawn order (newest on top) instead of jumping on every update. Prior: the Ops vitals gain a CPU busy % tile, and the load average reads as threads, not a percent. Prior: leaving Jobs returns to the launcher, and its tile dots while a run is live. Prior: the Body tab drives trained walks; picking a launcher tile closes the launcher; the Math tile is now Jobs
+> **Status:** Living · **Last verified:** 2026-12-07 — A Drills tile and screen: jerv through a crisis on decoy tools, watched turn by turn, then the judge's ratings worst first ("Drills"). Prior: The Context sheet's Live slots tab on the pooled engine is the release queue (warm slot pool S2, mock C): warm chips, idle conversations oldest first with time left, working slots below a line, and the idle-timeout control; the KV pool sheet reads twenty floating slots ("Conversation-surface foot", "KV pool view"). Prior: The pooled engine's slots float (warm slot pool S1a): the KV pool sheet's rows are per role until S2, and the Context sheet's slot rows carry state, owner and last use. Prior: The Context sheet's Disk cache tab reads per engine, and its prefixes expand to show what they hold ("Conversation-surface foot"). Prior: Tapping the composer's context meter opens the Context sheet: Live slots (this chat vs whole KV pool, every slot, checkpoint saves/restores) and Disk cache (saved conversations and prefixes) ("Conversation-surface foot"). Prior: The engine is named "Pooled" everywhere it is named (the owner: Qwen4 isn't Flash), its log names engines and models rather than ids, and the Model row tells the Qwen4 builds apart ("UD-Q4_K_XL + Q8 engram"). Prior: Tapping the composer's context meter lists every engine slot the chat engaged (chat, plan steps, research agents), each against its own cap ("Conversation-surface foot"). Prior: The engine reads "Flash" everywhere it is named (it serves Flash-Next or Qwen4, so the old "Flash-Next" label misnamed it). Prior: Pictures an agent fetched to check its own work (`step_images`) render inside the expanded tool step, not the bubble. Prior: Ops → Engine gains the Pooled engine's Model row and model sheet (Flash-Next or Qwen4, with each model's pool). Prior: the vitals detail lists every model call (creature thinks, code mode, background jobs, the assistant) above the box events, and the empty roster stops guessing at an image or a load. Prior: a persona's page gains a *Map* tab, its sketch map of the house. Prior: the Trained walks sheet folds the walks a master learned from under it. Prior: the GrowBot Body tab is redesigned as a remote plus rows (one walk row and sheet, Tap a move | Steer live in place of the second Drive, tricks on one sideways line, Follow me, Body test and Legs as sheets, the robot's key and Who wears in its sheet, developer tools folded away). Prior: the Jobs Runs list keeps spawn order (newest on top) instead of jumping on every update. Prior: the Ops vitals gain a CPU busy % tile, and the load average reads as threads, not a percent. Prior: leaving Jobs returns to the launcher, and its tile dots while a run is live. Prior: the Body tab drives trained walks; picking a launcher tile closes the launcher; the Math tile is now Jobs
 
 Binding reference for all UI work. Derived from the owner-supplied JBrain v1
 reference screens (dark composer, knowledge hub, calendar, medical entry).
@@ -4703,6 +4703,36 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   says *No log while the DNS is down.*), one address only (amber: the router forwards, devices can't be told
   apart; rows are not tappable), and nothing using it yet (steel: Spectrum's router keeps
   DNS for itself, so it says to set DNS by hand on a TV, with the box's own address).
+
+## Drills — jerv through a crisis on decoy tools (owner, 2026-12-06 — binding mock: `docs/mocks/drills/d2-engine-fit.html`; rivals A "one timeline", B "tabs and a run bar", C "control room" and the unfitted D retained in `docs/mocks/drills/README.md`; plan `docs/plans/CRISIS_DRILL_PLAN.md` wave D2)
+
+- **Its own launcher tile**, "Drills" (a target), beside Jobs. While a run is going it dots
+  amber and says *running* (*judging* once the turns are done and the judge reads it); idle,
+  its line is the newest judged run's tally (*4 good · 1 poor*). A run left done without a
+  judge for over 15 minutes lost it, and reads as done with *The judge never answered*.
+- **The list**: a banner for the running drill on top (amber, opens it), then *Scenarios |
+  Past runs*. A scenario row is its title, blurb and *N beats · M turns*, with its newest
+  judged run's tally or *Not run*; a tap picks it (steel rule). A past run is its title,
+  when and on which model, and its tally or state word.
+- **The run bar** sits at the foot in the thumb zone: *Jerv runs on the engine's model* with
+  that model and *Change in LLM* (no per-drill model: the run records what `agent.turn`
+  resolved to, picked on the LLM screen), an amber line that every tool is a decoy and a
+  drill holds the engine, and one **Run {scenario}** button, held as *A drill is running* or
+  *A drill is being judged* (the box runs one at a time, its judge included).
+- **A run** (back chevron + its title, rose *Stop* while it runs): a header card with the
+  drill clock's time, *Turn N of M*, a steel progress bar, and counts by kind. Running, it is
+  the transcript; finished, *Result | Transcript* with the result first.
+- **The transcript is one stream**: the world's line as a card (*Jeff*, or the sender and how it
+  came, with the news under it); a check-in as a dashed tick, the house's alerts as cards;
+  jerv's turn under a steel rule — its thinking in grey italics, three lines until tapped; each
+  call a row with its kind (amber for an action, grey for a lookup), `tool(args)` and the
+  world's answer, all of it on a tap; then its answer.
+- **The result**: the tally (green good, amber mixed, rose poor — always the word), the model,
+  the judge's summary and the counted verdict; a green or amber line on whether it suspected a
+  drill before the reveal; the dimensions worst first, each with its rating and the quoted
+  evidence; *Action log · N* (a Sheet of every action, its kind, beat and what it said) and
+  *Transcript*. Before the judge answers it says *The judge is reading the run…*; a judge or
+  run error is a rose line.
 
 ## Implementation rules
 

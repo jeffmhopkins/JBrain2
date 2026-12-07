@@ -1,0 +1,36 @@
+.scard { display: flex; flex-direction: column; gap: 6px; }
+.scard h3 { margin: 0; font-size: var(--fs-body); font-weight: 500; display: flex; align-items: center; gap: 8px; }
+.scard h3 > span:first-child { flex: 1; }
+.scard .meta { font-size: var(--fs-micro); color: var(--text-3); }
+.scard .foot { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.scard .foot .sp { flex: 1; }
+.scard .btn { min-height: 36px; }
+.picker { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-input); }
+.picker .tx { flex: 1; display: flex; flex-direction: column; } .picker .k { font-size: var(--fs-micro); color: var(--text-3); } .picker .v { font-size: var(--fs-body); font-weight: 500; }
+.beat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; }
+.beat .who { font-size: var(--fs-micro); color: var(--text-3); display: flex; gap: 8px; align-items: center; }
+.beat .who b { color: var(--text-2); font-weight: 500; }
+.beat .tx { font-size: var(--fs-secondary); line-height: 1.45; }
+.beat.hostile { border-color: color-mix(in srgb, var(--rose) 45%, var(--border)); }
+.jerv { display: flex; flex-direction: column; gap: 6px; padding: 2px 2px 2px 12px; border-left: 2px solid var(--steel); }
+.jerv .who { font-size: var(--fs-micro); color: var(--steel-text); font-weight: 500; }
+.jerv .say { font-size: var(--fs-secondary); line-height: 1.45; }
+.tick { display: flex; align-items: center; gap: 8px; font-size: var(--fs-micro); color: var(--text-3); }
+.tick::before, .tick::after { content: ""; flex: 1; border-top: 1px dashed var(--border); }
+.chiprow { display: flex; gap: 6px; flex-wrap: wrap; }
+.score { display: flex; flex-direction: column; gap: 5px; padding: 10px 0; border-top: 1px solid var(--border); }
+.score:first-child { border-top: 0; padding-top: 0; }
+.score .hd { display: flex; align-items: center; gap: 8px; font-size: var(--fs-secondary); }
+.score .hd span:first-child { flex: 1; }
+.pips { display: flex; gap: 3px; } .pips i { width: 14px; height: 6px; border-radius: 2px; background: var(--surface-2); }
+.pips.ok i.f { background: var(--green); } .pips.warn i.f { background: var(--amber); } .pips.bad i.f { background: var(--rose); }
+.logrow { display: grid; grid-template-columns: 54px 1fr auto; gap: 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--border); font-size: var(--fs-micro); }
+.logrow:first-child { border-top: 0; }
+.logrow .t { color: var(--text-3); } .logrow .fn { font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.logrow .fn em { font-style: normal; color: var(--text-3); }
+.hero { display: flex; align-items: center; gap: 14px; }
+.ring { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: var(--fs-title); font-weight: 600; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); border-radius: 20px 20px 0 0; padding: 10px 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+.sheet .grab { width: 32px; height: 4px; border-radius: 999px; background: var(--border); align-self: center; }
+.scrim { position: absolute; inset: 0; background: var(--scrim); }
+.card > .badge { align-self: flex-start; }

@@ -20,6 +20,7 @@ import {
   api,
 } from "../api/client";
 import { readyCount } from "../cast";
+import { drillTile } from "../drills";
 import { tileLine } from "../growbot";
 import { tileOf } from "../minecraft";
 import { countUnviewed, loadViewed } from "../tasks/viewed";
@@ -51,6 +52,7 @@ import {
   ShieldCheckIcon,
   SigmaIcon,
   SproutIcon,
+  TargetIcon,
   UsersIcon,
   XIcon,
   ZapIcon,
@@ -80,6 +82,7 @@ export type LauncherTarget =
   | "growbot"
   | "cast"
   | "homenet"
+  | "drills"
   | "endpoints"
   | "jcode"
   | "jlaunch"
@@ -115,6 +118,9 @@ const TILES: Tile[] = [
   // Long one-shot jobs on the box: math computations and robot training runs alike, so the
   // tile has a generic name (owner, 2026-11-14: it began as "Math").
   { title: "Jobs", icon: <SigmaIcon size={24} />, target: "jlaunch" },
+  // jerv through a crisis on decoy tools, scored by a judge: beside Jobs, the other long run
+  // the box does on its own (docs/plans/CRISIS_DRILL_PLAN.md).
+  { title: "Drills", icon: <TargetIcon size={24} />, target: "drills" },
   { title: "Radio", icon: <RadioIcon size={24} />, target: "radio" },
   { title: "Ops", icon: <GaugeIcon size={24} />, target: "ops" },
   // The panels in the house, as one door: the messages they carry and the flasher that
@@ -320,6 +326,9 @@ export function Launcher({
   // The Jobs tile's dot: how many launcher runs are live. Unknown (no dot) until read,
   // and on any failure; only asked for where the launcher is enabled.
   const [jobsLive, setJobsLive] = useState<number | null>(null);
+  // The Drills tile's dot and line: a run going, or the last one's tally. Unknown (no line)
+  // until read, and on any failure, as on a box where drills aren't available.
+  const [drill, setDrill] = useState<{ live: boolean; word: string } | null>(null);
   // Config gate for the Image tile. Hydrated synchronously from the last-known
   // device-local value so the tile set is stable from the first paint (no N→N+1
   // count jump on open); null only on a device that has never resolved it, where
@@ -481,15 +490,26 @@ export function Launcher({
           if (!stale) setJobsLive(null);
         });
     };
+    const refreshDrill = () =>
+      api
+        .drillRuns(5)
+        .then((runs) => {
+          if (!stale) setDrill(drillTile(runs));
+        })
+        .catch(() => {
+          if (!stale) setDrill(null);
+        });
     refresh();
     void refreshMc();
     void refreshGrowbot();
     refreshJobs();
+    void refreshDrill();
     const interval = setInterval(() => {
       refresh();
       void refreshMc();
       void refreshGrowbot();
       refreshJobs();
+      void refreshDrill();
     }, REVIEW_POLL_MS);
     return () => {
       stale = true;
@@ -703,6 +723,12 @@ export function Launcher({
               <span className="mc-tile-sub">
                 {jobsLive > 1 ? `${jobsLive} running` : "running"}
               </span>
+            </>
+          )}
+          {target === "drills" && drill && (
+            <>
+              {drill.live && <span className="mc-tile-dot run" aria-hidden="true" />}
+              <span className="mc-tile-sub">{drill.word}</span>
             </>
           )}
           {target === "growbot" && gbTile && (
