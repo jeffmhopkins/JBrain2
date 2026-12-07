@@ -331,7 +331,8 @@ class CoderListDisk(BaseModel):
 class CoderListResponse(BaseModel):
     containers: list[CoderListContainer]
     networks: list[CoderListNetwork]
-    disks: list[CoderListDisk] = Field(default_factory=list)
+    # None when the disk helper failed: unknown, which a reader must not take as empty.
+    disks: list[CoderListDisk] | None = Field(default_factory=list)
 
 
 _SECRET_PATTERN = r"^[A-Za-z0-9_-]{43}$"

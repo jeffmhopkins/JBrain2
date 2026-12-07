@@ -244,7 +244,11 @@ def test_an_exited_session_is_not_live(
 ) -> None:
     ops.live(SID2)
     ops.session(SID3, "sandbox", state="exited", model="other")
-    sessions.create(SID, TOKEN_A, RELAY, MODEL)
+    out = sessions.create(SID, TOKEN_A, RELAY, MODEL)
+    assert out["sid"] == SID
+    assert out["created"] is True
+    assert [c[:3] for c in ops.calls if c[0] == "sandbox"] == [("sandbox", SID, MODEL)]
+    assert [c[:2] for c in ops.calls if c[0] == "gateway"] == [("gateway", SID)]
 
 
 def test_the_slices_memory_budget_caps_live_sessions(
@@ -548,6 +552,41 @@ def test_status_of_a_running_session(sessions: CoderSessions, ops: SessionOps) -
     }
 
 
+def test_status_caches_the_disk_numbers_for_a_minute(ops: SessionOps) -> None:
+    """Polling a session's status must not start a privileged helper on every read."""
+    now = [1000.0]
+    sessions = CoderSessions(ops, clock=lambda: now[0])
+    sessions.set_limits(2, 20, 100)
+    ops.live(SID)
+
+    def disk_runs() -> int:
+        return sum(1 for c in ops.calls if c[:2] == ("helper", "disk_status"))
+
+    first = sessions.status(SID)
+    ops.helpers["disk_status"] = HelperRun(0, "size=7\n", "")
+    assert sessions.status(SID) == first and disk_runs() == 1
+    # The container state is never cached: only the disk numbers are.
+    ops.containers.clear()
+    assert sessions.status(SID)["state"] == "missing" and disk_runs() == 1
+    now[0] += 61
+    assert sessions.status(SID)["disk_size_bytes"] == 7 and disk_runs() == 2
+    # A failed read is not cached, and stop, delete and create drop the entry.
+    ops.helpers["disk_status"] = RuntimeError("no helper")
+    now[0] += 61
+    assert sessions.status(SID)["disk_size_bytes"] is None
+    ops.helpers["disk_status"] = HelperRun(0, "size=9\n", "")
+    assert sessions.status(SID)["disk_size_bytes"] == 9 and disk_runs() == 4
+    sessions.stop(SID)
+    ops.helpers["disk_status"] = HelperRun(0, "size=11\n", "")
+    assert sessions.status(SID)["disk_size_bytes"] == 11
+    sessions.delete(SID)
+    ops.helpers["disk_status"] = HelperRun(0, "size=13\n", "")
+    assert sessions.status(SID)["disk_size_bytes"] == 13
+    sessions.create(SID, TOKEN_A, RELAY, MODEL)
+    ops.helpers["disk_status"] = HelperRun(0, "size=15\n", "")
+    assert sessions.status(SID)["disk_size_bytes"] == 15
+
+
 def test_status_of_an_exited_outdated_session(
     sessions: CoderSessions, ops: SessionOps
 ) -> None:
@@ -592,10 +631,26 @@ def test_listing_has_kind_build_and_disks(
     assert listing["networks"] == [{"sid": SID, "name": f"jbc{SID}", "subnet": None}]
 
 
-def test_a_failed_disk_list_fails_the_listing(
+@pytest.mark.parametrize(
+    "failure",
+    [HelperRun(1, "", ""), RuntimeError("helper gone")],
+    ids=["exit", "raise"],
+)
+def test_a_failed_disk_list_is_unknown_not_empty(
+    sessions: CoderSessions, ops: SessionOps, failure: Any
+) -> None:
+    ops.live(SID)
+    ops.helpers["disk_list"] = failure
+    listing = sessions.listing()
+    assert listing["disks"] is None
+    assert {c["sid"] for c in listing["containers"]} == {SID}
+    assert listing["networks"] == [{"sid": SID, "name": f"jbc{SID}", "subnet": None}]
+
+
+def test_a_failed_container_list_fails_the_listing(
     sessions: CoderSessions, ops: SessionOps
 ) -> None:
-    ops.helpers["disk_list"] = HelperRun(1, "", "")
+    ops.fail["list_containers"] = RuntimeError("docker gone")
     with pytest.raises(RuntimeError):
         sessions.listing()
 
@@ -785,5 +840,16 @@ def test_session_routes_without_sessions_configured() -> None:
 
 
 def test_a_failed_listing_is_a_503(client: TestClient, ops: SessionOps) -> None:
-    ops.helpers["disk_list"] = RuntimeError("helper gone")
+    ops.fail["list_networks"] = RuntimeError("docker gone")
     assert client.get("/coder/list", headers=AUTH).status_code == 503
+
+
+def test_a_failed_disk_list_answers_disks_null(
+    client: TestClient, ops: SessionOps
+) -> None:
+    ops.live(SID)
+    ops.helpers["disk_list"] = RuntimeError("helper gone")
+    resp = client.get("/coder/list", headers=AUTH)
+    assert resp.status_code == 200
+    assert resp.json()["disks"] is None
+    assert {c["sid"] for c in resp.json()["containers"]} == {SID}

@@ -122,7 +122,8 @@ def test_settings_apply_the_budget_and_limits_before_saving() -> None:
     assert got["coder_max_live"] == 2 and got["bounds"]["memory_gb"]["min"] == 7
     r = client.put("/api/coder/settings", json={"memory_gb": 24, "idle_stop_h": 6})
     assert r.status_code == 200 and r.json()["coder_memory_gb"] == 24
-    assert [x.url.path for x in sup.seen] == ["/coder/budget", "/coder/limits"]
+    # Limits first: a refused limit must not leave a new budget applied but unsaved.
+    assert [x.url.path for x in sup.seen] == ["/coder/limits", "/coder/budget"]
     assert store.saved == [CoderSettings(memory_gb=24, idle_stop_h=6)]
     # An unchanged budget is not re-applied; limits always are.
     sup.seen.clear()
@@ -142,3 +143,26 @@ def test_settings_bounds() -> None:
     client, _, _ = _app()
     for body in ({"max_live": 9}, {"disk_gb": 4}, {"memory_gb": 6}, {"bogus": 1}):
         assert client.put("/api/coder/settings", json=body).status_code == 422
+
+
+def test_a_per_session_disk_over_the_total_is_a_422_before_the_supervisor() -> None:
+    sup = Sup()
+    client, _, store = _app(sup)
+    both = {"disk_gb": 60, "disk_total_gb": 50}
+    assert client.put("/api/coder/settings", json=both).status_code == 422
+    # One side alone is checked against the stored other side.
+    store.saved.append(CoderSettings(disk_total_gb=30))
+    assert client.put("/api/coder/settings", json={"disk_gb": 40}).status_code == 422
+    store.saved.append(CoderSettings(disk_gb=40, disk_total_gb=100))
+    assert client.put("/api/coder/settings", json={"disk_total_gb": 30}).status_code == 422
+    store.saved.clear()
+    assert sup.seen == [] and store.saved == []
+
+
+def test_a_supervisor_422_on_limits_is_a_422_and_nothing_is_applied() -> None:
+    sup = Sup()
+    sup.limits = httpx.Response(422, json={"detail": "disk_gb over disk_total_gb"})
+    client, _, store = _app(sup)
+    r = client.put("/api/coder/settings", json={"memory_gb": 24})
+    assert r.status_code == 422 and "disk_gb" in r.json()["detail"]
+    assert [x.url.path for x in sup.seen] == ["/coder/limits"] and store.saved == []

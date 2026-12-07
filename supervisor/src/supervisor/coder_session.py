@@ -15,7 +15,10 @@ by the labelled listing, and a sid whose resources carry another kind is refused
 
 from __future__ import annotations
 
+import logging
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -55,8 +58,14 @@ from supervisor.gateway import CODER_IMAGE
 
 if TYPE_CHECKING:
     from supervisor.coder_docker import CoderContainer, CoderNetwork
+    from supervisor.coder_host import DiskStatus
+
+log = logging.getLogger(__name__)
 
 LOCK_TIMEOUT_S = 600.0
+# A session's status is polled (the PWA, the api's sweep); its disk numbers come from a
+# privileged helper container, so they are read at most this often per sid.
+DISK_STATUS_TTL_S = 60.0
 # An image built before the label existed; equal on both sides, so never "outdated".
 UNLABELLED_BUILD = "unknown"
 
@@ -118,11 +127,14 @@ class CoderSessions:
         lock: threading.Lock | None = None,
         *,
         lock_timeout_s: float = LOCK_TIMEOUT_S,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._docker = docker
         self._lock = lock or threading.Lock()
         self._lock_timeout_s = lock_timeout_s
         self._limits: SessionLimits | None = None
+        self._clock = clock
+        self._disk_cache: dict[str, tuple[float, DiskStatus]] = {}
 
     # --- limits --------------------------------------------------------------------
 
@@ -301,6 +313,7 @@ class CoderSessions:
     def _ensure_disk(self, sid: str, limits: SessionLimits) -> None:
         """Make or re-mount the disk and prove its mount point is that image's: the
         sandbox is never started on anything else."""
+        self._disk_cache.pop(sid, None)
         try:
             run = self._docker.host_helper(
                 "disk_ensure",
@@ -339,6 +352,7 @@ class CoderSessions:
         if not valid_sid(sid):
             raise ValueError("bad sid")
         self._locked()
+        self._disk_cache.pop(sid, None)
         try:
             removed, errors = self._remove(sid, *self._owned(sid))
         finally:
@@ -376,6 +390,7 @@ class CoderSessions:
             self._lock.release()
 
     def _remove_disk(self, sid: str) -> bool:
+        self._disk_cache.pop(sid, None)
         try:
             run = self._docker.host_helper("disk_remove", (sid,), DISK_TIMEOUT_S)
         except Exception as exc:
@@ -407,11 +422,7 @@ class CoderSessions:
             state, exit_code = "exited", sandbox.exit_code
         build = self.current_build_label()
         current = all(build.get(c.role) == c.build for c in mine)
-        try:
-            run = self._docker.host_helper("disk_status", (sid,), HELPER_TIMEOUT_S)
-            disk = parse_disk_status(run.exit_code, run.stdout)
-        except Exception:
-            disk = parse_disk_status(None, "")
+        disk = self._disk_status(sid)
         return {
             "sid": sid,
             "state": state,
@@ -421,14 +432,27 @@ class CoderSessions:
             "build_label_current": current,
         }
 
+    def _disk_status(self, sid: str) -> DiskStatus:
+        now = self._clock()
+        cached = self._disk_cache.get(sid)
+        if cached is not None and now - cached[0] < DISK_STATUS_TTL_S:
+            return cached[1]
+        try:
+            run = self._docker.host_helper("disk_status", (sid,), HELPER_TIMEOUT_S)
+        except Exception:
+            return parse_disk_status(None, "")
+        disk = parse_disk_status(run.exit_code, run.stdout)
+        if run.exit_code == 0:
+            self._disk_cache[sid] = (now, disk)
+        return disk
+
     def listing(self) -> dict[str, Any]:
-        """Every labelled container, network and disk image. Any part failing fails
-        the whole: the api's sweep must never read a failure as "nothing there"."""
+        """Every labelled container, network and disk image. A failed container or
+        network list fails the whole: the api's sweep must never read a failure as
+        "nothing there". A failed disk list is `disks: None` (unknown, never empty),
+        so a broken helper cannot stall the sweep's container work."""
         containers = self._docker.list_containers()
         networks = self._docker.list_networks()
-        run = self._docker.host_helper("disk_list", (), HELPER_TIMEOUT_S)
-        if run.exit_code != 0:
-            raise RuntimeError(f"disk list failed (exit {run.exit_code})")
         return {
             "containers": [
                 {
@@ -444,11 +468,22 @@ class CoderSessions:
             "networks": [
                 {"sid": n.sid, "name": n.name, "subnet": n.subnet} for n in networks
             ],
-            "disks": [
-                {"sid": sid, "size_bytes": size}
-                for sid, size in parse_disk_list(run.stdout)
-            ],
+            "disks": self._disks(),
         }
+
+    def _disks(self) -> list[dict[str, Any]] | None:
+        try:
+            run = self._docker.host_helper("disk_list", (), HELPER_TIMEOUT_S)
+        except Exception:
+            log.warning("coder disk list failed", exc_info=True)
+            return None
+        if run.exit_code != 0:
+            log.warning("coder disk list failed (exit %s)", run.exit_code)
+            return None
+        return [
+            {"sid": sid, "size_bytes": size}
+            for sid, size in parse_disk_list(run.stdout)
+        ]
 
     # --- budget --------------------------------------------------------------------
 

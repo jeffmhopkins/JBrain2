@@ -76,7 +76,9 @@ async def browser_to_upstream(browser: _Browser, upstream: Any, on_input: Any = 
             if text is None:
                 continue
             data = text
-        if len(data) > MAX_FRAME:
+        # The cap is in bytes: a text frame of 4-byte characters is four times its length.
+        size = len(data) if isinstance(data, bytes) else len(data.encode())
+        if size > MAX_FRAME:
             raise FrameTooLarge
         if on_input is not None:
             await on_input()

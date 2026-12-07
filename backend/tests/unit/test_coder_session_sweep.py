@@ -161,18 +161,105 @@ async def test_at_most_five_removals_a_sweep() -> None:
 
 
 async def test_a_stale_create_is_lost_and_a_live_one_skipped() -> None:
+    old = NOW - timedelta(minutes=30)
     rows = [
-        _sweep_row("aaaaaaaaaaa", "creating", created_at=NOW - timedelta(minutes=30)),
+        _sweep_row("aaaaaaaaaaa", "creating", created_at=old),
         _sweep_row("bbbbbbbbbbb", "creating"),
         _sweep_row("ccccccccccc", "deleting"),
+        # Stranded by an api restart with its containers up: still lost, still stopped.
+        _sweep_row("ddddddddddd", "creating", created_at=old),
+        # A launch is building it (its lock is held): never touched, however old.
+        _sweep_row("eeeeeeeeeee", "creating", created_at=old),
     ]
     reg = CoderRegistry()
-    deps, sup, repo = _setup(rows, [_c("xxxxxxxxxxx")], registry=reg)
-    lock = reg.sid_lock("ccccccccccc")
-    async with lock:
+    containers = [_c("xxxxxxxxxxx"), _c("ddddddddddd"), _c("ddddddddddd", role="gw")]
+    deps, sup, repo = _setup(rows, containers, registry=reg)
+    async with reg.sid_lock("ccccccccccc"), reg.sid_lock("eeeeeeeeeee"):
         done = await bookkeeping.sweep_sessions(deps, now=NOW)
-    assert done["lost"] == ["aaaaaaaaaaa"] and done["deleted"] == []
+    assert done["lost"] == ["aaaaaaaaaaa", "ddddddddddd"] and done["deleted"] == []
     assert repo.rows["bbbbbbbbbbb"].state == "creating"
+    assert repo.rows["eeeeeeeeeee"].state == "creating"
+    assert repo.hashes["ddddddddddd"] is None and repo.rows["ddddddddddd"].relay_generation == 1
+    stops = [r.url.path for r in sup.calls("POST", "/stop")]
+    assert "/coder/session/aaaaaaaaaaa/stop" in stops
+    assert "/coder/session/ddddddddddd/stop" in stops
+    assert "/coder/session/eeeeeeeeeee/stop" not in stops
+
+
+async def test_a_stale_create_whose_teardown_fails_is_still_lost() -> None:
+    old = NOW - timedelta(minutes=30)
+    deps, sup, repo = _setup([_sweep_row("aaaaaaaaaaa", "creating", created_at=old)], [])
+    sup.stop = httpx.Response(502, json={"detail": "x"})
+    done = await bookkeeping.sweep_sessions(deps, now=NOW)
+    assert done["lost"] == ["aaaaaaaaaaa"] and repo.rows["aaaaaaaaaaa"].state == "lost"
+
+
+async def test_rows_are_read_before_the_list() -> None:
+    """A row read after the list could be a session that started since: it would look lost."""
+    order: list[str] = []
+    deps, sup, repo = _setup([_sweep_row("aaaaaaaaaaa", "running")], [_c("aaaaaaaaaaa")])
+    real = repo.sweep_rows
+
+    async def rows() -> list[cs.SweepRow]:
+        order.append("list seen" if sup.calls("GET", "/coder/list") else "rows first")
+        return await real()
+
+    repo.sweep_rows = rows  # type: ignore[method-assign]
+    await bookkeeping.sweep_sessions(deps, now=NOW)
+    assert order[0] == "rows first"
+
+
+async def test_a_row_started_after_the_listing_is_skipped() -> None:
+    later = NOW + timedelta(seconds=5)
+    rows = [
+        _sweep_row("aaaaaaaaaaa", "running", started_at=later),
+        _sweep_row("bbbbbbbbbbb", "running"),
+    ]
+    deps, _, repo = _setup(rows, [_c("bbbbbbbbbbb")])
+    done = await bookkeeping.sweep_sessions(deps, now=NOW)
+    assert done["lost"] == [] and repo.rows["aaaaaaaaaaa"].state == "running"
+
+
+async def test_a_container_whose_row_appeared_after_the_first_read_is_not_an_orphan() -> None:
+    deps, sup, repo = _setup([], [_c("aaaaaaaaaaa")])
+    reads: list[int] = []
+
+    async def rows() -> list[cs.SweepRow]:
+        reads.append(1)
+        return [] if len(reads) == 1 else [_sweep_row("aaaaaaaaaaa", "creating")]
+
+    repo.sweep_rows = rows  # type: ignore[method-assign]
+    done = await bookkeeping.sweep_sessions(deps, now=NOW)
+    assert done["orphans"] == [] and sup.calls("POST", "/stop") == []
+
+
+async def test_a_container_whose_launch_holds_its_lock_is_not_an_orphan() -> None:
+    reg = CoderRegistry()
+    deps, sup, _ = _setup([], [_c("aaaaaaaaaaa")], registry=reg)
+    async with reg.sid_lock("aaaaaaaaaaa"):
+        done = await bookkeeping.sweep_sessions(deps, now=NOW)
+    assert done["orphans"] == [] and sup.calls("POST", "/stop") == []
+
+
+async def test_an_unknown_disk_list_is_not_an_empty_one() -> None:
+    """`disks: null` (the supervisor's disk helper failed) leaves the container work intact."""
+    rows = [_sweep_row("aaaaaaaaaaa", "running"), _sweep_row("bbbbbbbbbbb", "running")]
+    deps, sup, repo = _setup(rows, [_c("aaaaaaaaaaa")])
+    sup.listing = httpx.Response(
+        200, json={"containers": [_c("aaaaaaaaaaa")], "networks": [], "disks": None}
+    )
+    done = await bookkeeping.sweep_sessions(deps, now=NOW)
+    assert done["lost"] == ["bbbbbbbbbbb"] and repo.rows["aaaaaaaaaaa"].state == "running"
+
+
+async def test_a_malformed_disk_list_fails_the_list() -> None:
+    rows = [_sweep_row("aaaaaaaaaaa", "running"), _sweep_row("bbbbbbbbbbb", "running")]
+    deps, sup, repo = _setup(rows, [])
+    sup.listing = httpx.Response(
+        200, json={"containers": [_c("bbbbbbbbbbb")], "networks": [], "disks": "x"}
+    )
+    done = await bookkeeping.sweep_sessions(deps, now=NOW)
+    assert all(v == [] for v in done.values()) and repo.events == []
 
 
 async def test_run_sweeps_runs_the_session_sweep_first_and_survives_failures() -> None:

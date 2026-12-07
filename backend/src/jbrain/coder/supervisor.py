@@ -25,7 +25,7 @@ _PROBE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 class CoderSupervisorError(Exception):
     """The supervisor refused or failed. `status` is the HTTP status to answer with:
-    its own 409 and 503 pass through, anything else unexpected is a 502."""
+    its own 404, 409, 422 and 503 pass through, anything else unexpected is a 502."""
 
     def __init__(self, status: int, detail: str, code: str = "") -> None:
         super().__init__(detail)
@@ -64,7 +64,7 @@ def _json(resp: httpx.Response, ok: int) -> dict[str, Any]:
         if isinstance(body, dict):
             return cast(dict[str, Any], body)
         raise CoderSupervisorError(502, "supervisor: unexpected reply")
-    status = resp.status_code if resp.status_code in (404, 409, 503) else 502
+    status = resp.status_code if resp.status_code in (404, 409, 422, 503) else 502
     raise CoderSupervisorError(status, f"supervisor: {_detail(resp)}", _code(resp))
 
 
@@ -207,10 +207,15 @@ async def wait_for_smoke(
 
 
 async def list_coder(client: httpx.AsyncClient, token: str) -> dict[str, Any]:
-    """Every `jbrain.coder` labelled container and network. Raises on any failure: a caller
-    must tell a failed list (touch nothing) from an empty one."""
+    """Every `jbrain.coder` labelled container, network and disk. Raises on any failure: a
+    caller must tell a failed list (touch nothing) from an empty one. `disks` is None when
+    the supervisor's disk helper failed: unknown, never to be read as "no disks"."""
     body = _json(await client.get("/coder/list", headers=_headers(token)), 200)
-    if not isinstance(body.get("containers"), list) or not isinstance(body.get("networks"), list):
+    if (
+        not isinstance(body.get("containers"), list)
+        or not isinstance(body.get("networks"), list)
+        or not isinstance(body.get("disks"), list | None)
+    ):
         raise CoderSupervisorError(502, "supervisor: malformed coder list")
     return body
 

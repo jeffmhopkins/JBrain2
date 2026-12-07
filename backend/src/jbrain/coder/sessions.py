@@ -7,7 +7,9 @@ model-token hash, then launches: reserve the sandbox's 6.25 GB through residency
 are evicted for it, as for the C1 smoke), push the owner's limits, ask the supervisor for the
 sandbox, move the ledger row PLANNED -> RESIDENT, and clone through the gateway's relay.
 
-Stop revokes before it tears down: the row's token hash is cleared and its relay generation
+Stop and delete take the sid's lock, which a launch holds while it builds, so a stop during a
+create waits for it; a launch whose row a stop took first tears down what it built. Stop
+revokes before it tears down: the row's token hash is cleared and its relay generation
 bumped (so both secrets die even if the supervisor is unreachable), then the supervisor
 removes the sandbox, gateway and network and the charge is released. The disk stays. Delete
 marks the row `deleting`; the bookkeeping sweep removes the disk.
@@ -24,11 +26,11 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final
+from typing import Any, Final, cast
 from urllib.parse import urlsplit
 
 import httpx
-from sqlalchemy import text
+from sqlalchemy import CursorResult, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.coder import supervisor as coder_sup
@@ -278,15 +280,17 @@ class SandboxRepo:
             ).mappings()
             return [_row(m) for m in found.all()]
 
-    async def mark_running(self, ctx: SessionContext, sid: str, gateway_ip: str) -> None:
+    async def mark_running(self, ctx: SessionContext, sid: str, gateway_ip: str) -> int:
+        """Rows moved; 0 when a stop or the sweep took the row out of `creating` first."""
         async with scoped_session(self._maker, ctx) as session:
-            await session.execute(
+            result = await session.execute(
                 text(
                     "UPDATE app.coder_sandboxes SET state = 'running', started_at = now(),"
                     " gateway_ip = :gw WHERE sid = :sid AND state = 'creating'"
                 ),
                 {"sid": sid, "gw": gateway_ip},
             )
+        return cast("CursorResult[Any]", result).rowcount or 0
 
     async def revoke(self, ctx: SessionContext, sid: str, *, state: str, reason: str) -> None:
         """Both secrets die here: the token hash is cleared, the relay generation bumped."""
@@ -468,7 +472,7 @@ async def launch(deps: CoderDeps, ctx: SessionContext, prepared: Prepared) -> di
                 )
                 base = gateway_base(out.get("gateway_ip"))
                 await deps.ledger.advance(instance, Phase.RESIDENT)
-                await deps.repo.mark_running(ctx, sid, str(out["gateway_ip"]))
+                stopped_first = not await deps.repo.mark_running(ctx, sid, str(out["gateway_ip"]))
             except ResidencyError as exc:
                 await deps.repo.revoke(ctx, sid, state="stopped", reason=f"refused: {exc}")
                 raise CoderRefused(409, str(exc)) from None
@@ -481,6 +485,11 @@ async def launch(deps: CoderDeps, ctx: SessionContext, prepared: Prepared) -> di
             except Exception as exc:
                 await _fail(deps, ctx, sid, instance, f"create failed: {exc}", not built)
                 raise
+            if stopped_first:
+                # Stopped (or swept) before this launch took the lock: its secrets are
+                # already revoked, so take down what was built and clone nothing.
+                await _teardown(deps, sid, instance)
+                raise CoderRefused(409, "the session was stopped while it was being created")
     finally:
         deps.registry.drop_sid_lock(sid)
     clone = await run_clone(deps, base, secret, row.repo_url, row.branch)
@@ -499,15 +508,22 @@ async def _fail(
 ) -> None:
     assert deps.ledger is not None
     await deps.repo.revoke(ctx, sid, state="stopped", reason=reason)
-    torn_down = nothing_built
     if not nothing_built:
-        try:
-            await coder_sup.stop_session(deps.supervisor, deps.token, sid)
-            torn_down = True
-        except coder_sup.CoderSupervisorError:
-            log.warning("coder create teardown failed sid=%s", sid, exc_info=True)
-    # A sandbox that may still run keeps its charge; the sweep frees it once it is gone.
-    if instance is not None and torn_down:
+        await _teardown(deps, sid, instance)
+    elif instance is not None:
+        await deps.ledger.discharge(instance)
+
+
+async def _teardown(deps: CoderDeps, sid: str, instance: str | None) -> None:
+    """Remove what a create built (the disk stays), then release its charge. A sandbox that
+    may still run keeps its charge; the sweep frees it once it is gone."""
+    assert deps.ledger is not None
+    try:
+        await coder_sup.stop_session(deps.supervisor, deps.token, sid)
+    except coder_sup.CoderSupervisorError:
+        log.warning("coder create teardown failed sid=%s", sid, exc_info=True)
+        return
+    if instance is not None:
         await deps.ledger.discharge(instance)
 
 
@@ -550,9 +566,24 @@ async def stop(
     deps: CoderDeps, ctx: SessionContext, sid: str, *, reason: str, state: str = "stopped"
 ) -> SandboxRow:
     """Revoke, then tear down. A supervisor failure leaves the row stopped (its secrets are
-    dead already) and the sweep removes the containers."""
+    dead already) and the sweep removes the containers.
+
+    Under the sid's lock, the one a launch holds while it builds: a stop during a create
+    waits for it and then removes what it built, rather than racing it."""
     if not SID_RE.fullmatch(sid):
         raise CoderRefused(404, "no such Coder session")
+    try:
+        async with deps.registry.sid_lock(sid):
+            return await stop_locked(deps, ctx, sid, reason=reason, state=state)
+    finally:
+        deps.registry.drop_sid_lock(sid)
+
+
+async def stop_locked(
+    deps: CoderDeps, ctx: SessionContext, sid: str, *, reason: str, state: str = "stopped"
+) -> SandboxRow:
+    """`stop` for a caller already holding the sid's lock (the sweep); the lock is not
+    re-entrant."""
     row = await deps.repo.get(ctx, sid)
     if row is None:
         raise CoderRefused(404, "no such Coder session")
@@ -573,11 +604,18 @@ async def stop(
 
 
 async def delete(deps: CoderDeps, ctx: SessionContext, sid: str) -> SandboxRow:
-    """Stop, then mark `deleting`: the sweep (or `finish_delete`) removes the disk."""
-    row = await stop(deps, ctx, sid, reason="deleted")
-    if row.state != "deleted":
-        await deps.repo.set_state(ctx, sid, "deleting")
-    found = await deps.repo.get(ctx, sid)
+    """Stop, then mark `deleting`: the sweep (or `finish_delete`) removes the disk. Under the
+    sid's lock, like `stop`."""
+    if not SID_RE.fullmatch(sid):
+        raise CoderRefused(404, "no such Coder session")
+    try:
+        async with deps.registry.sid_lock(sid):
+            row = await stop_locked(deps, ctx, sid, reason="deleted")
+            if row.state != "deleted":
+                await deps.repo.set_state(ctx, sid, "deleting")
+            found = await deps.repo.get(ctx, sid)
+    finally:
+        deps.registry.drop_sid_lock(sid)
     assert found is not None
     return found
 

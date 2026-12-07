@@ -4,7 +4,8 @@
 Create answers once every fast refusal has passed and the rows exist (202, state
 `creating`); the reservation, the sandbox and the clone run in a background task the owner
 follows on `GET /{sid}`. The settings route applies the memory budget and the limits to the
-supervisor BEFORE it saves them, so a value the supervisor refuses is never stored.
+supervisor BEFORE it saves them (limits, then the budget), so a value the supervisor refuses
+is never stored.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from dataclasses import replace
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from jbrain.api.deps import OwnerDep
 from jbrain.coder import sessions as coder_sessions
@@ -149,6 +150,16 @@ class SettingsBody(BaseModel):
     idle_stop_h: int | None = _bounded("coder_idle_stop_h")
     max_lifetime_h: int | None = _bounded("coder_max_lifetime_h")
 
+    @model_validator(mode="after")
+    def _disk_fits_total(self) -> SettingsBody:
+        if (
+            self.disk_gb is not None
+            and self.disk_total_gb is not None
+            and self.disk_gb > self.disk_total_gb
+        ):
+            raise ValueError("disk_gb must not exceed disk_total_gb")
+        return self
+
 
 def _settings_out(values: CoderSettings) -> dict[str, Any]:
     bounds = {
@@ -169,9 +180,13 @@ async def put_settings(request: Request, owner: OwnerDep, body: SettingsBody) ->
     store = request.app.state.settings_store
     before = await deps.limits()
     after = replace(before, **body.model_dump(exclude_none=True))
+    if after.disk_gb > after.disk_total_gb:
+        # One side sent alone, against the stored other side.
+        raise HTTPException(status_code=422, detail="disk_gb must not exceed disk_total_gb")
     try:
-        if after.memory_gb != before.memory_gb:
-            await coder_sup.set_budget(deps.supervisor, deps.token, after.memory_gb)
+        # Limits first: they are re-pushed from the saved values before every create and
+        # sweep, so a refused budget after them heals; a budget applied to the slice and
+        # then a refused limit would stay applied but unsaved.
         await coder_sup.set_limits(
             deps.supervisor,
             deps.token,
@@ -179,6 +194,8 @@ async def put_settings(request: Request, owner: OwnerDep, body: SettingsBody) ->
             disk_gb=after.disk_gb,
             disk_total_gb=after.disk_total_gb,
         )
+        if after.memory_gb != before.memory_gb:
+            await coder_sup.set_budget(deps.supervisor, deps.token, after.memory_gb)
     except coder_sup.CoderSupervisorError as exc:
         raise refused(exc) from None
     await store.set_coder_settings(owner_ctx(owner.id), after)

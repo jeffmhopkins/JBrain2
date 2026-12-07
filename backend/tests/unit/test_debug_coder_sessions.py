@@ -121,3 +121,23 @@ def test_unwired_or_ownerless_boxes_refuse(
         client.delete(f"/api/debug/coder/sessions/{SID}", headers=_auth(key)),
     ):
         assert r.status_code == 503
+
+
+def test_a_refused_repo_url_never_reaches_the_activity_feed(
+    wired: tuple[TestClient, str, Sup, Any],
+) -> None:
+    """The feed is shown on the console: a credential in a refused URL must not land there."""
+    client, key, _, deps = wired
+    deps.repo.rows.clear()
+    secret_url = "https://user:hunter2@x.org/a"
+    assert (
+        client.post(
+            "/api/debug/coder/sessions", json={"repo_url": secret_url}, headers=_auth(key)
+        ).status_code
+        == 422
+    )
+    client.post("/api/debug/coder/sessions", json={"repo_url": URL}, headers=_auth(key))
+    events = client.get("/api/debug/activity", headers=_auth(key)).json()["events"]
+    details = [e["detail"] for e in events if e["path"] == "/api/debug/coder/sessions"]
+    assert details == ["coder session create", f"coder session create ({URL})"]
+    assert all("hunter2" not in d for d in details)

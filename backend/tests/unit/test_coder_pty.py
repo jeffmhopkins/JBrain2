@@ -90,6 +90,15 @@ async def test_a_browser_frame_over_1_mib_is_refused() -> None:
     assert up.got == []
 
 
+async def test_a_text_frame_is_measured_in_bytes_not_characters() -> None:
+    # 4 bytes per character: under the cap in characters, four times over it in bytes.
+    wide = "\U0001f600" * (pty_bridge.MAX_FRAME // 2)
+    up = Upstream(hang=True)
+    with pytest.raises(pty_bridge.FrameTooLarge):
+        await pty_bridge.bridge(Browser([{"type": "websocket.receive", "text": wide}]), up)
+    assert up.got == []
+
+
 async def test_the_upstream_ending_ends_the_bridge() -> None:
     browser = Browser([])
     await pty_bridge.bridge(browser, Upstream([b"bye"]))

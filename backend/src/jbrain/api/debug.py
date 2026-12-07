@@ -3499,7 +3499,7 @@ async def coder_smoke_run(
 
 @router.get("/coder/sandboxes")
 async def coder_sandboxes(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, Any]:
-    """Scope `coder.read`. Every `jbrain.coder` labelled container, network and disk, as the
+    """Listed under `coder.read`. Every `jbrain.coder` labelled container, network and disk, as the
     supervisor lists them (read-only), with the sids this api has a live smoke for."""
     request.state.debug_detail = "coder sandboxes"
     try:
@@ -3567,7 +3567,14 @@ async def coder_session_create(
     (evicting idle models), has the supervisor build the sandbox and clones the repo; its
     result carries the clone's exit code and output (untrusted sandbox text). `turn_minutes`
     opens a test turn window so the session's model token may complete (C2 has no turns)."""
-    request.state.debug_detail = f"coder session create ({body.repo_url})"
+    # The activity feed is shown on the console: a URL is named there only once it has
+    # validated, so a credential in a refused one never lands in it.
+    request.state.debug_detail = "coder session create"
+    try:
+        repo_url = coder_sessions.validate_repo_url(body.repo_url)
+    except coder_sessions.CoderRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+    request.state.debug_detail = f"coder session create ({repo_url})"
     deps = _coder_deps(request)
     owner = await _coder_owner(request)
     ctx = coder_sessions.owner_ctx(owner)

@@ -9,13 +9,17 @@ smoke); a FAILED list touches nothing. Only RESIDENT rows, and PLANNED rows olde
 create timeout, are deleted; a sid with a live smoke counts as running; and each delete runs
 under the sid's create lock, skipped (never waited on) while a create holds it.
 
-**Sessions (C2).** Push the owner's limits (the supervisor keeps them in memory); then, from
-one list: a running row whose sandbox exited or vanished is `lost`; a running row idle past
+**Sessions (C2).** Push the owner's limits (the supervisor keeps them in memory); read the
+rows, THEN list (a row that started after the list is skipped); then, from that one list: a
+running row whose sandbox exited or vanished is `lost`; a running row idle past
 `coder_idle_stop_h` (owner activity only) or older than `coder_max_lifetime_h`, or whose
 containers carry a build label the current images do not, is stopped; containers and networks
 are removed only for stopped, lost or deleting rows; a disk only for a `deleting` row; a
-session container whose sid has no row at all is stopped and removed, never its disk. At most
-5 removals a sweep. A failed list, or an empty one while rows say running, touches nothing.
+session container whose sid has no row (on a re-read after the list) and no create in flight
+is stopped and removed, never its disk. A `creating` row past the create timeout with no
+create in flight (an api restart stranded it) is `lost`, and its containers are stopped.
+`disks: null` in the list is unknown, never empty. At most 5 removals a sweep. A failed
+list, or an empty one while rows say running, touches nothing.
 """
 
 from __future__ import annotations
@@ -109,12 +113,15 @@ async def sweep_sessions(
         await coder_sessions.push_limits(deps)
     except Exception:  # noqa: BLE001 — creates refuse until it lands; the sweep goes on
         log.warning("coder sweep: pushing limits failed", exc_info=True)
+    # Rows first, then the list: a session that starts between the two is then missing from
+    # the rows (skipped) rather than from the list (falsely lost).
+    rows = await deps.repo.sweep_rows()
+    listed_at = now or datetime.now(UTC)
     try:
         listing = await coder_sup.list_coder(deps.supervisor, deps.token)
     except Exception:  # noqa: BLE001 — a failed list touches nothing
         log.warning("coder sweep: supervisor list failed; touching nothing", exc_info=True)
         return done
-    rows = await deps.repo.sweep_rows()
     containers = _session_containers(listing)
     if not listing.get("containers") and any(r.state == "running" for r in rows):
         log.warning("coder sweep: empty list while rows say running; touching nothing")
@@ -124,9 +131,11 @@ async def sweep_sessions(
         c["sid"] for c in containers if c.get("role") == "sandbox" and c.get("state") == "running"
     }
     limits = await deps.limits()
-    now = now or datetime.now(UTC)
+    now = listed_at
     budget = MAX_REMOVALS
     for row in rows:
+        if row.started_at is not None and row.started_at > listed_at:
+            continue
         lock = deps.registry.sid_lock(row.sid)
         if lock.locked():
             continue
@@ -139,13 +148,20 @@ async def sweep_sessions(
             elif row.state == "running" and budget > 0:
                 reason = await _stop_reason(deps, row, limits, now)
                 if reason is not None:
-                    await coder_sessions.stop(deps, ctx, row.sid, reason=reason)
+                    await coder_sessions.stop_locked(deps, ctx, row.sid, reason=reason)
                     budget -= 1
                     done["stopped"].append(row.sid)
-            elif row.state == "creating":
-                if row.sid not in present and now - row.created_at > CREATE_TIMEOUT:
-                    await deps.repo.revoke(ctx, row.sid, state="lost", reason="create timed out")
-                    done["lost"].append(row.sid)
+            elif row.state == "creating" and now - row.created_at > CREATE_TIMEOUT:
+                # Its lock is free, so no launch is building it: stranded by an api restart.
+                # Revoked, and torn down whether or not its containers are listed; the
+                # ledger orphan rule then frees its charge.
+                await deps.repo.revoke(ctx, row.sid, state="lost", reason="create timed out")
+                deps.registry.forget(row.sid)
+                done["lost"].append(row.sid)
+                try:
+                    await coder_sup.stop_session(deps.supervisor, deps.token, row.sid)
+                except coder_sup.CoderSupervisorError:
+                    log.warning("coder sweep: stopping stale %s failed", row.sid, exc_info=True)
             elif row.state in ("stopped", "lost") and row.sid in present and budget > 0:
                 budget -= 1
                 try:
@@ -159,10 +175,16 @@ async def sweep_sessions(
                 if await coder_sessions.finish_delete(deps, ctx, row.sid):
                     done["deleted"].append(row.sid)
         deps.registry.drop_sid_lock(row.sid)
-    known = {row.sid for row in rows}
-    for sid in sorted(present - known):
+    candidates = present - {row.sid for row in rows}
+    if candidates:
+        # Re-read: a session created since the first read has a row now, and its launch
+        # may still hold its lock.
+        candidates -= {row.sid for row in await deps.repo.sweep_rows()}
+    for sid in sorted(candidates):
         if budget <= 0:
             break
+        if deps.registry.sid_lock(sid).locked():
+            continue
         budget -= 1
         log.warning("coder sweep: stopping %s, which has no session row (its disk stays)", sid)
         try:

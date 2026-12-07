@@ -86,7 +86,9 @@ async def test_owner_lifecycle_roundtrips(maker: async_sessionmaker) -> None:
         ).one()
     assert agent.agent == "coder" and list(agent.domain_scopes) == []
 
-    await repo.mark_running(ctx, "abcdefghijk", "10.230.0.40")
+    assert await repo.mark_running(ctx, "abcdefghijk", "10.230.0.40") == 1
+    # Only a `creating` row moves: a launch whose row a stop took first is told so.
+    assert await repo.mark_running(ctx, "abcdefghijk", "10.230.0.41") == 0
     await repo.touch(ctx, "abcdefghijk")
     running = await repo.get(ctx, "abcdefghijk")
     assert running is not None and running.state == "running"

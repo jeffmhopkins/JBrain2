@@ -6,6 +6,7 @@ stop revokes BEFORE it tears down; delete leaves the disk to the sweep. No netwo
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -181,9 +182,12 @@ class FakeRepo:
     async def list(self, ctx: SessionContext) -> list[cs.SandboxRow]:
         return [r for r in self.rows.values() if r.state != "deleted"]
 
-    async def mark_running(self, ctx: SessionContext, sid: str, gateway_ip: str) -> None:
+    async def mark_running(self, ctx: SessionContext, sid: str, gateway_ip: str) -> int:
+        if self.rows[sid].state != "creating":
+            return 0
         self.rows[sid] = replace(self.rows[sid], state="running", gateway_ip=gateway_ip)
         self.events.append(("running", sid))
+        return 1
 
     async def revoke(self, ctx: SessionContext, sid: str, *, state: str, reason: str) -> None:
         row = self.rows[sid]
@@ -261,11 +265,14 @@ class Sup:
 
 
 class Residency:
-    def __init__(self, refuse: str | None = None) -> None:
+    def __init__(self, refuse: str | None = None, gate: asyncio.Event | None = None) -> None:
         self.refuse = refuse
+        self.gate = gate
         self.reserved: list[tuple[str, float]] = []
 
     async def admit_reservation(self, name: str, *, host_gb: float, device_gb: float) -> str:
+        if self.gate is not None:
+            await self.gate.wait()
         if self.refuse:
             raise ResidencyError(self.refuse)
         self.reserved.append((name, host_gb))
@@ -561,6 +568,79 @@ async def test_stop_revokes_before_teardown_and_releases() -> None:
     assert repo.events == [("revoke", sid)] and len(sup.calls("POST", "/stop")) == 1
     assert ledger.events == [("discharge", "inst-9")]
     assert sid not in reg._by_sid
+
+
+async def test_stop_waits_for_an_in_flight_launch_then_tears_it_down() -> None:
+    gate = asyncio.Event()
+    sup, ledger, repo, gw = Sup(), Ledger(), FakeRepo(), Gateway()
+    deps = make_deps(sup, repo=repo, ledger=ledger, residency=Residency(gate=gate), gateway=gw)
+    prepared = await _prepared(deps)
+    sid = prepared.row.sid
+    launching = asyncio.create_task(cs.launch(deps, CTX, prepared))
+    await asyncio.sleep(0)
+    stopping = asyncio.create_task(cs.stop(deps, CTX, sid, reason="owner"))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    # The launch holds the sid's lock while it builds: the stop has revoked nothing yet.
+    assert not stopping.done() and repo.events == [("insert", sid)]
+    gate.set()
+    row = await stopping
+    await launching
+    assert row.state == "stopped" and row.stopped_reason == "owner"
+    assert repo.events[:3] == [("insert", sid), ("running", sid), ("revoke", sid)]
+    assert len(sup.calls("POST", "/stop")) == 1
+    assert deps.registry._sid_locks == {}
+
+
+async def test_a_launch_whose_row_was_stopped_first_tears_down_and_skips_the_clone() -> None:
+    sup, gw, repo, ledger = Sup(), Gateway(), FakeRepo(), Ledger()
+    deps = make_deps(sup, repo=repo, ledger=ledger, gateway=gw)
+    prepared = await _prepared(deps)
+    sid = prepared.row.sid
+    await cs.stop(deps, CTX, sid, reason="owner")
+    sup.seen.clear()
+    ledger.events.clear()
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.launch(deps, CTX, prepared)
+    assert info.value.status == 409
+    assert [r.url.path for r in sup.seen] == [
+        "/coder/limits",
+        "/coder/session",
+        f"/coder/session/{sid}/stop",
+    ]
+    assert sup.calls("DELETE") == [] and gw.seen == []
+    assert ledger.events == [("advance", Phase.RESIDENT), ("discharge", "inst-1")]
+    assert repo.rows[sid].state == "stopped" and repo.rows[sid].stopped_reason == "owner"
+    assert deps.registry._sid_locks == {}
+
+
+async def test_a_stopped_first_launch_whose_teardown_fails_keeps_the_charge() -> None:
+    sup, ledger, repo = Sup(), Ledger(), FakeRepo()
+    deps = make_deps(sup, repo=repo, ledger=ledger)
+    prepared = await _prepared(deps)
+    await cs.stop(deps, CTX, prepared.row.sid, reason="owner")
+    ledger.events.clear()
+    sup.stop = httpx.Response(502, json={"detail": "docker down"})
+    with pytest.raises(cs.CoderRefused):
+        await cs.launch(deps, CTX, prepared)
+    assert ledger.events == [("advance", Phase.RESIDENT)]
+
+
+async def test_delete_waits_for_an_in_flight_launch() -> None:
+    gate = asyncio.Event()
+    repo = FakeRepo()
+    deps = make_deps(repo=repo, residency=Residency(gate=gate))
+    prepared = await _prepared(deps)
+    launching = asyncio.create_task(cs.launch(deps, CTX, prepared))
+    await asyncio.sleep(0)
+    deleting = asyncio.create_task(cs.delete(deps, CTX, prepared.row.sid))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert not deleting.done()
+    gate.set()
+    assert (await deleting).state == "deleting"
+    await launching
+    assert deps.registry._sid_locks == {}
 
 
 async def test_stop_when_the_supervisor_fails_still_revokes() -> None:
