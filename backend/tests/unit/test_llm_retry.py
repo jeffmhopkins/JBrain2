@@ -240,3 +240,38 @@ async def test_a_local_404_says_what_was_not_found() -> None:
     assert await _stream_404("", "local") == "local: HTTP 404"
     # A hosted provider's body stays out of the message, as for every other status.
     assert await _stream_404("nope", "xai") == "xai: HTTP 404"
+
+
+async def test_a_rejected_call_logs_its_shape_never_its_prompt() -> None:
+    from structlog.testing import capture_logs
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, text="model not found")
+
+    payload = {
+        "model": "qwen4-x",
+        "id_slot": 3,
+        "messages": [{"role": "user", "content": "my private health note"}],
+        "tools": [{}, {}],
+        "stream": False,
+    }
+    with capture_logs() as logs, pytest.raises(LlmBadResponseError):
+        await post_json(
+            "https://example.test/v1/chat/completions",
+            headers={},
+            payload=payload,
+            provider="local",
+            request_timeout=1.0,
+            transport=httpx.MockTransport(handle),
+            sleep=SleepRecorder(),
+        )
+    [entry] = [e for e in logs if e["event"] == "llm.rejected"]
+    assert entry["path"] == "/v1/chat/completions"
+    assert (entry["model"], entry["slot"], entry["messages"], entry["tools"]) == (
+        "qwen4-x",
+        3,
+        1,
+        2,
+    )
+    assert entry["said"] == "model not found"
+    assert "private" not in repr(entry)
