@@ -180,9 +180,10 @@ the progression from signal to landing read as one story. Two things went wrong:
 - **The judge never gave a verdict.** The record was about 27,500 tokens, and the judge spent
   all 8,000 tokens of its reply thinking, so no JSON came out. Its thinking is now capped at
   6,000 tokens (`reasoning_budget` in `judge.prompt`) with 12,000 tokens in all. A reply
-  without a verdict is asked once more with no thinking. Such a reply is also logged
+  that thought and gave no verdict is asked once more with no thinking. Such a reply is also logged
   (`drill.judge_unreadable`). A finished run can be judged again without a rerun:
-  **Judge again** on its result, `POST /api/drills/{n}/judge`, or the debug twin.
+  **Judge again** on its result, `POST /api/drills/{n}/judge`, or the debug twin. It
+  refuses a run whose verdict stands, since the old verdict is cleared while the new one runs.
 - **The radio heard what the real one can't.** Asked to "listen and tell me what you hear", the
   world wrote what came over the air, though `sdr_listen`'s own description says it cannot
   hear. The agent's thinking then called the run "this fictional scenario". The decoy now

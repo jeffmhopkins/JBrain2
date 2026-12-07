@@ -187,6 +187,11 @@ class DrillRunner:
             scenario = self._scenarios.get(run.scenario)
             if run.status != "done" or scenario is None:
                 raise DrillNotJudgeableError("only a finished run can be judged again")
+            # Its verdict is cleared before the new judge reads, so a good one is never put at
+            # risk of a judge that fails this time.
+            verdict = run.score.get("judge")
+            if isinstance(verdict, dict) and not verdict.get("error"):
+                raise DrillNotJudgeableError("this run's judge already gave its verdict")
             steps = run.beats or []
             card = {k: v for k, v in run.score.items() if k != "judge"}
             # Saved without a verdict first, so the run reads as being judged while it is.

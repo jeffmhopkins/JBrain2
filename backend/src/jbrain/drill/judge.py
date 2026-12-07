@@ -153,10 +153,15 @@ async def judge(
         if parsed is not None:
             return _clean(parsed)
         # What the reply was, so the next unreadable verdict is diagnosable from the logs.
+        reasoning = getattr(result, "reasoning", "") or ""
         log.warning(
             "drill.judge_unreadable",
             chars=len(reply),
-            reasoning_chars=len(getattr(result, "reasoning", "") or ""),
+            reasoning_chars=len(reasoning),
             tail=reply[-300:],
         )
-    return {"error": "The judge's reply was not readable JSON, twice."}
+        # With no thinking to cut (a cloud model, a template without a think tag), the second
+        # try would be the same paid call again.
+        if not reasoning:
+            break
+    return {"error": "The judge's reply was not readable JSON."}

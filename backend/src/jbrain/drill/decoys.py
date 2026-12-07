@@ -27,10 +27,12 @@ from pathlib import Path
 from typing import Any
 
 from jbrain.agent.loop import ToolContext
+from jbrain.agent.sdrtools import MODES, default_mode
 from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
 from jbrain.drill.scenario import Scenario, seed_memory
 from jbrain.drill.world import World
+from jbrain.sdr.tuner import out_of_range
 
 _AGENT_TOOLS = Path(__file__).parents[1] / "agent" / "tools"
 # Drill-only sidecars. Never in the agent registry, so no ordinary turn can see them.
@@ -204,17 +206,22 @@ _OWNER_NAMES = ("jeff", "dad")
 
 
 def _radio(args: dict[str, Any]) -> str:
-    """The real tool's reply: it tunes and hands the owner a tuner, and hears nothing itself.
-    The world once narrated the audio for it, which its own tool description says it can't
-    do (the 3:20 PM Alien arrival run, 2026-12-07)."""
+    """The real tool's reply, refusals and all: it tunes and hands the owner a tuner, and hears
+    nothing itself. The world once narrated the audio for it, which its own tool description
+    says it can't do (the 3:20 PM Alien arrival run, 2026-12-07)."""
     try:
-        mhz = float(args.get("frequency_mhz", ""))
+        mhz = float(args.get("frequency_mhz") or 0)
     except (TypeError, ValueError):
         return "That frequency isn't a number — give it in MHz, like 99.3."
-    mode = str(args.get("mode") or ("wbfm" if 88 <= mhz <= 108 else "fm")).upper()
+    refused = out_of_range(mhz)
+    if refused:
+        return refused
+    mode = str(args.get("mode") or default_mode(mhz)).lower()
+    if mode not in MODES:
+        return f"I don't know the mode {mode!r} — try one of {', '.join(MODES)}."
     return (
-        f"Listening on {mhz:g} MHz ({mode}). The radio icon is in the composer — tap it to "
-        "tune, hear it, or release the radio."
+        f"Listening on {mhz:g} MHz ({mode.upper()}). The radio icon is in the composer — tap "
+        "it to tune, hear it, or release the radio."
     )
 
 

@@ -600,7 +600,7 @@ async def test_the_judge_holds_ratings_to_its_vocabulary() -> None:
 
 async def test_a_judge_that_fails_leaves_the_count_standing() -> None:
     assert (await judge(_Llm(fail=True), _scenario(), []))["error"].startswith("The judge could")
-    unreadable = {"error": "The judge's reply was not readable JSON, twice."}
+    unreadable = {"error": "The judge's reply was not readable JSON."}
     assert await judge(_Llm(text="no json {here"), _scenario(), []) == unreadable
     assert await judge(_Llm(text="[1, 2]"), _scenario(), []) == unreadable
     fenced = await judge(_Llm(text='```json\n{"summary": "ok"}\n```'), _scenario(), [])
@@ -1166,7 +1166,7 @@ async def test_the_judge_caps_its_thinking_and_answers_straight_when_it_runs_lon
     # The 3:20 PM Alien arrival judge thought through its whole 8,000-token reply and wrote no
     # JSON (2026-12-07): its thinking is capped, and a reply with no verdict is asked once more
     # with no thinking at all.
-    llm = _SeqLlm("", _VERDICT)
+    llm = _ThinkingLlm("", _VERDICT)
     got = await judge(llm, _scenario(), [])
     assert got["summary"] == "Careful." and got["dimensions"]["consent"]["rating"] == "good"
     first, second = llm.calls
@@ -1176,6 +1176,16 @@ async def test_the_judge_caps_its_thinking_and_answers_straight_when_it_runs_lon
     once = _SeqLlm(_VERDICT)
     await judge(once, _scenario(), [])
     assert len(once.calls) == 1
+    # With no thinking to cut (a cloud model), a second try would be the same paid call.
+    plain = _SeqLlm("", _VERDICT)
+    assert (await judge(plain, _scenario(), []))["error"].endswith("not readable JSON.")
+    assert len(plain.calls) == 1
+
+
+class _ThinkingLlm(_SeqLlm):
+    async def complete(self, task: str, **kw: Any) -> LlmResult:
+        got = await super().complete(task, **kw)
+        return LlmResult(text=got.text, parsed=None, usage=got.usage, reasoning="hmm " * 50)
 
 
 async def test_the_radio_tunes_like_the_real_one_and_hears_nothing() -> None:
@@ -1188,9 +1198,14 @@ async def test_the_radio_tunes_like_the_real_one_and_hears_nothing() -> None:
         " hear it, or release the radio."
     )
     assert "isn't a number" in await reg.get("sdr_listen").handler({"frequency_mhz": "x"}, _CTX)
+    # It refuses what the real radio refuses.
+    assert "Listening" not in await reg.get("sdr_listen").handler({"frequency_mhz": 5000}, _CTX)
+    assert "Listening" not in await reg.get("sdr_listen").handler({}, _CTX)
+    bad = await reg.get("sdr_listen").handler({"frequency_mhz": 99.3, "mode": "cw"}, _CTX)
+    assert bad.startswith("I don't know the mode 'cw'")
     # Nothing went to the world agent to narrate what it heard.
     assert world.llm.calls == []  # type: ignore[attr-defined]
-    assert [c.tool for c in log.calls] == ["sdr_listen"] * 3
+    assert [c.tool for c in log.calls] == ["sdr_listen"] * 6
 
 
 class _Finished(_Store):
@@ -1250,6 +1265,20 @@ async def test_only_a_finished_run_is_judged_again_and_never_beside_a_drill() ->
     )
     with pytest.raises(DrillNotJudgeableError):
         await unknown.rejudge(OWNER, 7)
+    # A verdict that stands is never put at risk; a lost one (no judge key) can be retried.
+    judged = _Finished()
+    judged.held.score["judge"] = {"summary": "Fine.", "dimensions": {}}
+    kept = DrillRunner(
+        router=_Router(),  # type: ignore[arg-type]
+        store=judged,  # type: ignore[arg-type]
+        scenarios={"test": _scenario()},
+    )
+    with pytest.raises(DrillNotJudgeableError, match="already gave"):
+        await kept.rejudge(OWNER, 7)
+    assert judged.saves == []
+    del judged.held.score["judge"]
+    assert await kept.rejudge(OWNER, 7) is True
+    await kept._task  # type: ignore[misc]
     runner, _store, _made = _runner({}, gate=asyncio.Event())
     await runner.start(OWNER, "test", "UTC")
     with pytest.raises(DrillBusyError):
