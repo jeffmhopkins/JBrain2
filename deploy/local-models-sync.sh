@@ -194,17 +194,25 @@ incomplete_ids() {
 
 # Bring an MTP head already on disk up to the catalog's pinned release (deploy/mtpgraft):
 # the download step never re-hashes a present shard, so an upstream MTP-only update (Qwen4,
-# 2026-12-07) would otherwise reach fresh installs but never this box. Patches ~0.6 GB in place
-# behind sha256 checks against both releases; a no-op once verified. Runs while the engines
-# are down (update-inner.sh removes them before the sync). Best-effort: a refusal is logged and
-# the old head keeps serving.
+# 2026-12-07) would otherwise reach fresh installs but never this box. Patches ~0.6 GB in place,
+# writing only once the patched file's sha256 equals the new release's; a no-op once verified.
+# Only while no engine runs: a live llama-server has the shard mapped, and a PWA install runs
+# this sync without the update's engine stop, so that path leaves it to the next Ops → Update.
+# Best-effort: a refusal is logged and the head on disk keeps serving.
 graft_mtp() {
   case "$manifest" in *'"mtp_graft_from": "'[0-9a-f]*) ;; *) return 0 ;; esac
+  # By label, not `compose ps`: both engines sit behind profiles, which `ps` may not see.
+  # Two filters on one key are OR'd.
+  if [ -n "$(docker ps -q --filter label=com.docker.compose.service=local-llm \
+      --filter label=com.docker.compose.service=flash-next 2>/dev/null)" ]; then
+    say "an engine is running — MTP graft deferred to the next update"
+    return 0
+  fi
   docker rm -f jbrain-mtp-graft >/dev/null 2>&1 || true
   docker run --rm --name jbrain-mtp-graft -e MANIFEST="$manifest" \
     -v "$PWD/local-models:/models" -v "$PWD/src/deploy/mtpgraft:/graft:ro" \
     python:3.11-slim python -I /graft/graft.py /models \
-    || say "MTP graft did not complete — the served MTP head is unchanged; the next update retries"
+    || say "MTP graft did not finish (see MTP GRAFT REFUSED above); the next update retries"
 }
 
 if [ -z "$requested_ids" ] && [ ! -s "$remove_file" ] && [ "$union" = "$current_ids" ]; then

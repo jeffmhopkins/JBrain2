@@ -9,10 +9,8 @@ the 25 GB shard for ~0.6 GB of changed bytes is the cost this avoids.
 For each catalog model with `mtp_graft_from` (the release the box may hold) and
 `hf_revision` (the release it should hold), every local file under the model's
 `gguf_include` whose LFS sha256 differs between the two is patched in place: only the
-MTP layer's byte range is fetched, and nothing is written unless the file is
-byte-for-byte the old release and the result byte-for-byte the new one. A crash
-mid-write is recoverable: the fetched bytes are journalled first and re-applied by the
-next run.
+MTP layer's byte range is fetched, and nothing is written unless the patched file's
+sha256 equals the new release's. A graft interrupted mid-write heals on the next run.
 
 Stdlib only, because it runs in a throwaway python:3.11-slim container and
 huggingface_hub's HTTP client changed under Unsloth's own script the day it shipped
@@ -25,15 +23,22 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import io
 import json
 import os
+import shutil
 import struct
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, BinaryIO
+
+if TYPE_CHECKING:
+    from hashlib import _Hash
 
 HF = "https://huggingface.co"
 CHUNK = 16 << 20
@@ -46,7 +51,7 @@ TIMEOUT = 60
 # GGUF metadata value types with a fixed width; 8 is a string, 9 an array.
 _FIXED = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
 
-Fetch = Callable[[str, str, str, int, int], bytes]
+Fetch = Callable[[str, str, str, int, int, BinaryIO], None]
 RemoteInfo = Callable[[str, str, str], "tuple[int, str] | None"]
 
 
@@ -62,6 +67,13 @@ class Layout:
 
 
 def parse_layout(head: bytes, size: int) -> Layout:
+    try:
+        return _parse_layout(head, size)
+    except (struct.error, UnicodeDecodeError, IndexError) as e:
+        raise GraftError(f"unreadable GGUF header: {e}") from e
+
+
+def _parse_layout(head: bytes, size: int) -> Layout:
     """The header's end and the byte range holding the MTP layer's tensors.
 
     The MTP blocks are the last `nextn_predict_layers` of `block_count`. The range
@@ -152,7 +164,8 @@ def hf_remote_info(repo: str, rev: str, path: str) -> tuple[int, str] | None:
     return None
 
 
-def hf_fetch(repo: str, rev: str, path: str, a: int, b: int) -> bytes:
+def hf_fetch(repo: str, rev: str, path: str, a: int, b: int, out: BinaryIO) -> None:
+    """Stream bytes [a, b) of one file at one revision into `out`."""
     url = f"{HF}/{repo}/resolve/{rev}/{urllib.parse.quote(path)}"
     with _open(
         url, headers={"Range": f"bytes={a}-{b - 1}", "Accept-Encoding": "identity"}
@@ -160,13 +173,15 @@ def hf_fetch(repo: str, rev: str, path: str, a: int, b: int) -> bytes:
         cr = r.headers.get("Content-Range", "")
         if r.status != 206 or not cr.startswith(f"bytes {a}-{b - 1}/"):
             raise GraftError(f"bad range reply: {r.status} {cr!r}")
-        out = r.read()
-    if len(out) != b - a:
-        raise GraftError(f"short range read: {len(out)} of {b - a} bytes")
-    return out
+        n = 0
+        while c := r.read(CHUNK):
+            out.write(c)
+            n += len(c)
+    if n != b - a:
+        raise GraftError(f"short range read: {n} of {b - a} bytes")
 
 
-def _hash_range(fh, a: int, b: int, *hashes) -> None:
+def _hash_range(fh: BinaryIO, a: int, b: int, *hashes: _Hash) -> None:
     fh.seek(a)
     while a < b:
         c = fh.read(min(CHUNK, b - a))
@@ -177,53 +192,39 @@ def _hash_range(fh, a: int, b: int, *hashes) -> None:
         a += len(c)
 
 
-def _sha_of(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        _hash_range(fh, 0, path.stat().st_size, h)
-    return h.hexdigest()
-
-
-def _write(path: Path, lo: int, payload: bytes) -> None:
-    with path.open("r+b") as fh:
-        fh.seek(lo)
-        fh.write(payload)
-        fh.flush()
-        os.fsync(fh.fileno())
-
-
 def _stamp(path: Path) -> dict[str, int]:
     st = path.stat()
     return {"size": st.st_size, "mtime_ns": st.st_mtime_ns}
 
 
 class State:
-    """Files already verified at a sha, per model, so a no-op update hashes nothing."""
+    """Files already verified at a release, per model, so a no-op update costs nothing.
+
+    Keyed by revision as well as stat, so a verified file needs no network call either:
+    an offline box's routine update must not log a refusal it has no reason for.
+    """
 
     def __init__(self, model_dir: Path) -> None:
         self.dir = model_dir / STATE_DIR
+        if self.dir.is_symlink():
+            raise GraftError(f"{self.dir} is a symlink")
         self.file = self.dir / "verified.json"
         try:
             self.data: dict[str, dict] = json.loads(self.file.read_text())
         except (OSError, ValueError):
             self.data = {}
 
-    def verified(self, rel: str, sha: str, path: Path) -> bool:
+    def verified(self, rel: str, rev: str, path: Path) -> bool:
         row = self.data.get(rel)
-        return (
-            bool(row) and row.get("sha256") == sha and row.get("stat") == _stamp(path)
-        )
+        return bool(row) and row.get("rev") == rev and row.get("stat") == _stamp(path)
 
-    def mark(self, rel: str, sha: str, path: Path) -> None:
-        self.data[rel] = {"sha256": sha, "stat": _stamp(path)}
+    def mark(self, rel: str, rev: str, path: Path) -> None:
+        self.data[rel] = {"rev": rev, "stat": _stamp(path)}
         self.dir.mkdir(exist_ok=True)
-        tmp = self.file.with_suffix(".tmp")
+        tmp = self.dir / "verified.json.tmp"
+        tmp.unlink(missing_ok=True)
         tmp.write_text(json.dumps(self.data, indent=1, sort_keys=True))
         tmp.replace(self.file)
-
-    def journal(self, rel: str, new: str) -> tuple[Path, Path]:
-        stem = f"{rel.replace('/', '__')}.{new[:16]}"
-        return self.dir / f"{stem}.part", self.dir / f"{stem}.json"
 
 
 def graft_file(
@@ -238,39 +239,35 @@ def graft_file(
     fetch: Fetch = hf_fetch,
     log: Callable[[str], None] = print,
 ) -> str:
-    """Bring one file to `new_rev`. Returns the outcome; raises GraftError to refuse."""
+    """Bring one file to `new_rev`. Returns the outcome; raises GraftError to refuse.
+
+    Only the range is ever written, and only once the hash of (bytes before it, the new
+    range, bytes after it) equals the new release's sha256. That proof does not need the
+    file to be the old release, so a graft interrupted mid-write heals on the next run:
+    the bytes outside the range were never touched.
+    """
+    if state.verified(rel, new_rev, path):
+        return "current"
     old_i = remote_info(repo, old_rev, rel)
     new_i = remote_info(repo, new_rev, rel)
     if not old_i or not new_i:
         return "not-in-repo"
     (old_size, old), (new_size, new) = old_i, new_i
     if old == new:
+        state.mark(rel, new_rev, path)
         return "unchanged"
-    if state.verified(rel, new, path):
-        return "current"
     size = path.stat().st_size
     if size != new_size or old_size != new_size:
         raise GraftError(
             f"size {size}, releases {old_size} -> {new_size}: not a graftable update"
         )
 
-    part, meta = state.journal(rel, new)
-    if part.exists() and meta.exists():
-        # A previous run died between journalling and verifying: its bytes are the new
-        # release's, so laying them down again is safe whatever the file now holds.
-        lo = json.loads(meta.read_text())["lo"]
-        _write(path, lo, part.read_bytes())
-        if _sha_of(path) != new:
-            raise GraftError("journalled bytes re-applied but sha256 still differs")
-        state.mark(rel, new, path)
-        part.unlink()
-        meta.unlink()
-        return "recovered"
-
     with path.open("rb") as fh:
         head = fh.read(HEADER_READ)
     lay = parse_layout(head, size)
-    if fetch(repo, new_rev, rel, 0, lay.header_end) != head[: lay.header_end]:
+    remote_head = io.BytesIO()
+    fetch(repo, new_rev, rel, 0, lay.header_end, remote_head)
+    if remote_head.getvalue() != head[: lay.header_end]:
         raise GraftError("header differs from the new release; re-download this file")
 
     # One pass hashes the file as it is; the hash state at `lo` is kept so the patched
@@ -278,46 +275,48 @@ def graft_file(
     ho = hashlib.sha256()
     with path.open("rb") as fh:
         _hash_range(fh, 0, lay.lo, ho)
-        prefix = ho.copy()
+        hn = ho.copy()
         _hash_range(fh, lay.lo, size, ho)
     if ho.hexdigest() == new:
-        state.mark(rel, new, path)
+        state.mark(rel, new_rev, path)
         return "current"
     if ho.hexdigest() != old:
-        raise GraftError("file matches neither release; left untouched")
+        log(f"{rel} is neither release (an interrupted graft?); checking the patch")
 
     log(f"fetching {(lay.hi - lay.lo) / 1e9:.2f} GB of MTP bytes for {rel}")
-    payload = fetch(repo, new_rev, rel, lay.lo, lay.hi)
-    hn = prefix
-    hn.update(payload)
-    with path.open("rb") as fh:
-        _hash_range(fh, lay.hi, size, hn)
-    if hn.hexdigest() != new:
-        raise GraftError(
-            "patched sha256 would not match the new release; left untouched"
-        )
-
     state.dir.mkdir(exist_ok=True)
-    part.write_bytes(payload)
-    meta.write_text(json.dumps({"lo": lay.lo, "hi": lay.hi, "sha256": new}))
-    _write(path, lay.lo, payload)
-    back = hashlib.sha256()
-    with path.open("rb") as fh:
-        _hash_range(fh, lay.lo, lay.hi, back)
-    if back.digest() != hashlib.sha256(payload).digest():
-        raise GraftError(
-            "read-back differs after the write; the journal re-applies next run"
-        )
-    state.mark(rel, new, path)
-    part.unlink()
-    meta.unlink()
+    with tempfile.TemporaryFile(dir=state.dir) as part:
+        fetch(repo, new_rev, rel, lay.lo, lay.hi, part)
+        _hash_range(part, 0, lay.hi - lay.lo, hn)
+        with path.open("rb") as fh:
+            _hash_range(fh, lay.hi, size, hn)
+        if hn.hexdigest() != new:
+            raise GraftError(
+                "patched sha256 would not match the new release; untouched"
+            )
+        part.seek(0)
+        with path.open("r+b") as fh:
+            fh.seek(lay.lo)
+            shutil.copyfileobj(part, fh, CHUNK)
+            fh.flush()
+            os.fsync(fh.fileno())
+    state.mark(rel, new_rev, path)
+    # hf's local-dir record still names the old commit and mtime; without it hf
+    # re-hashes the file instead of trusting a stale record on a later download.
+    meta = state.dir.parent / ".cache/huggingface/download" / f"{rel}.metadata"
+    meta.unlink(missing_ok=True)
     return "grafted"
 
 
 def candidates(model_dir: Path, pattern: str) -> Iterable[tuple[Path, str]]:
+    # The container runs as root on a tree the api user can write, so a planted link
+    # must not steer a write outside the model's own directory.
+    root = model_dir.resolve()
     for p in sorted(model_dir.rglob("*")):
         rel = p.relative_to(model_dir).as_posix()
-        if rel.startswith((".cache/", f"{STATE_DIR}/")) or not p.is_file():
+        if rel.startswith((".cache/", f"{STATE_DIR}/")) or p.is_symlink():
+            continue
+        if not p.is_file() or not p.resolve().is_relative_to(root):
             continue
         if fnmatch.fnmatch(p.name, pattern) or fnmatch.fnmatch(rel, pattern):
             yield p, rel
@@ -332,13 +331,22 @@ def run(models_root: Path, manifest: list[dict], **kw) -> int:
         model_dir = models_root / m["id"]
         if not old_rev or not new_rev or not model_dir.is_dir():
             continue
-        state = State(model_dir)
+        if model_dir.is_symlink():
+            log(f"MTP GRAFT REFUSED {m['id']}: the model directory is a symlink")
+            refused += 1
+            continue
+        try:
+            state = State(model_dir)
+        except GraftError as e:
+            log(f"MTP GRAFT REFUSED {m['id']}: {e}")
+            refused += 1
+            continue
         for path, rel in candidates(model_dir, m["gguf_include"]):
             try:
                 outcome = graft_file(
                     path, rel, m["hf_repo"], old_rev, new_rev, state, **kw
                 )
-            except (GraftError, OSError) as e:
+            except Exception as e:  # one bad file must not stop the rest
                 refused += 1
                 log(f"MTP GRAFT REFUSED {m['id']}/{rel}: {e}")
                 continue

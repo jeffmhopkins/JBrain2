@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
-import json
 import struct
 import sys
 from pathlib import Path
@@ -87,10 +86,10 @@ class Remote:
         b = self.files[rev]
         return len(b), hashlib.sha256(b).hexdigest()
 
-    def fetch(self, repo: str, rev: str, path: str, a: int, b: int) -> bytes:
+    def fetch(self, repo: str, rev: str, path: str, a: int, b: int, out) -> None:
         assert rev == NEW
         self.fetches.append((a, b))
-        return self.files[rev][a:b]
+        out.write(self.files[rev][a:b])
 
 
 @pytest.fixture
@@ -131,18 +130,29 @@ def test_grafts_the_old_release_into_the_new_one(setup) -> None:
     lay = g.parse_layout(new, len(new))
     # The header (to compare) and the MTP range, never the whole file.
     assert r.fetches == [(0, lay.header_end), (lay.lo, lay.hi)]
-    assert not list((model_dir / g.STATE_DIR).glob("*.part"))
+    assert [p.name for p in (model_dir / g.STATE_DIR).iterdir()] == ["verified.json"]
 
 
-def test_a_verified_file_costs_no_fetch_and_no_hash(setup, monkeypatch) -> None:
+def test_a_verified_file_costs_no_network_and_no_hash(setup, monkeypatch) -> None:
     model_dir, f, *_rest, r = setup
     _graft(model_dir, f, r)
-    r.fetches.clear()
+
+    def offline(*_a):
+        raise OSError("network down")
+
+    r.info = offline  # type: ignore[method-assign]
     monkeypatch.setattr(
         g, "_hash_range", lambda *a: pytest.fail("hashed a verified file")
     )
     assert _graft(model_dir, f, r) == "current"
-    assert r.fetches == []
+
+
+def test_a_file_changed_after_verification_is_checked_again(setup) -> None:
+    model_dir, f, old, new, r = setup
+    _graft(model_dir, f, r)
+    f.write_bytes(old)  # replaced by hand: a new stat, so the record no longer vouches
+    assert _graft(model_dir, f, r) == "grafted"
+    assert f.read_bytes() == new
 
 
 def test_a_fresh_download_of_the_new_release_is_recorded_not_patched(setup) -> None:
@@ -152,12 +162,12 @@ def test_a_fresh_download_of_the_new_release_is_recorded_not_patched(setup) -> N
     assert f.read_bytes() == new
 
 
-def test_a_file_matching_neither_release_is_left_alone(setup) -> None:
+def test_a_file_differing_outside_the_mtp_range_is_left_alone(setup) -> None:
     model_dir, f, old, _new, r = setup
     tampered = bytearray(old)
     tampered[-1] ^= 0xFF
     f.write_bytes(bytes(tampered))
-    with pytest.raises(g.GraftError, match="neither"):
+    with pytest.raises(g.GraftError, match="would not match"):
         _graft(model_dir, f, r)
     assert f.read_bytes() == bytes(tampered)
 
@@ -195,19 +205,35 @@ def test_a_size_change_is_not_a_graft(setup) -> None:
         _graft(model_dir, f, r)
 
 
-def test_a_crash_after_the_journal_is_recovered_next_run(setup) -> None:
+def test_an_interrupted_write_heals_on_the_next_run(setup) -> None:
     model_dir, f, old, new, r = setup
     lay = g.parse_layout(new, len(new))
-    state = g.State(model_dir)
-    part, meta = state.journal(REL, hashlib.sha256(new).hexdigest())
-    state.dir.mkdir()
-    part.write_bytes(new[lay.lo : lay.hi])
-    meta.write_text(json.dumps({"lo": lay.lo}))
-    half = old[: lay.lo] + new[lay.lo : lay.lo + 8] + old[lay.lo + 8 :]
-    f.write_bytes(half)  # died mid-write: neither release
-    assert _graft(model_dir, f, r) == "recovered"
+    f.write_bytes(old[: lay.lo] + new[lay.lo : lay.lo + 8] + old[lay.lo + 8 :])
+    assert _graft(model_dir, f, r) == "grafted"
     assert f.read_bytes() == new
-    assert not part.exists() and not meta.exists()
+
+
+def test_an_unreadable_header_is_a_refusal_not_a_crash() -> None:
+    with pytest.raises(g.GraftError, match="unreadable"):
+        # One key promised, none present: the parse runs off the end of the bytes.
+        g.parse_layout(b"GGUF" + struct.pack("<IQQ", 3, 0, 1), 64)
+
+
+def test_a_symlinked_file_is_never_written_through(setup, tmp_path: Path) -> None:
+    model_dir, f, old, _new, r = setup
+    outside = tmp_path / "outside.gguf"
+    outside.write_bytes(old)
+    f.unlink()
+    f.symlink_to(outside)
+    m = {
+        "id": model_dir.name,
+        "hf_repo": REPO,
+        "gguf_include": "*.gguf",
+        "hf_revision": NEW,
+        "mtp_graft_from": OLD,
+    }
+    assert g.run(model_dir.parent, [m], remote_info=r.info, fetch=r.fetch) == 0
+    assert outside.read_bytes() == old and r.fetches == []
 
 
 def test_no_mtp_layer_declared_is_refused() -> None:
@@ -220,6 +246,9 @@ def test_run_walks_only_models_that_name_a_graft(setup) -> None:
     model_dir, f, _old, new, r = setup
     (model_dir / ".cache").mkdir()
     (model_dir / ".cache" / "x-00001-of-00002.gguf").write_bytes(b"partial")
+    hf_meta = model_dir / ".cache/huggingface/download" / f"{REL}.metadata"
+    hf_meta.parent.mkdir(parents=True)
+    hf_meta.write_text("old commit")
     lines: list[str] = []
     base = {
         "id": model_dir.name,
@@ -236,6 +265,7 @@ def test_run_walks_only_models_that_name_a_graft(setup) -> None:
     assert refused == 0
     assert f.read_bytes() == new
     assert lines[-1] == f"{model_dir.name}/{REL}: grafted"
+    assert not (model_dir / ".cache/huggingface/download" / f"{REL}.metadata").exists()
     assert (
         len(lines) == 2
     )  # the fetch line and the outcome; the .cache partial is skipped
@@ -246,7 +276,7 @@ def test_run_counts_a_refusal_and_keeps_going(setup) -> None:
     f.write_bytes(b"GGUF" + b"\0" * 20)
 
     def boom(*_a):
-        raise OSError("network down")
+        raise ValueError("a reply that is not JSON")
 
     lines: list[str] = []
     m = {

@@ -279,11 +279,11 @@ every quant's shard 1 with them (commit `400b9113`; only `blk.40.*` bytes change
 mean accepted length 2.51 -> 3.07 at 3 draft tokens, the gain all in drafts 2 and 3, so it
 applies at our `--spec-draft-n-max 2`. The catalog now pins `400b9113` (fresh installs) and
 names the first pin as `mtp_graft_from`: the model sync never re-hashes a present shard, so
-`deploy/mtpgraft/graft.py` patches the MTP range in place on Ops → Update, writing only when the
-file is byte-for-byte the old release and the result byte-for-byte the new one (sha256 from
-Hugging Face for both), with the fetched bytes journalled first so a crash mid-write is
-re-applied next run. It runs while the engines are down; a refusal leaves the old head serving
-and is logged as `MTP GRAFT REFUSED`. Saved slot files keep the old head's draft state, which
+`deploy/mtpgraft/graft.py` patches the MTP range in place on Ops → Update, writing only once
+the hash of the file with the new range equals the new release's sha256 (from Hugging Face), so
+a graft interrupted mid-write heals on the next run. It runs only while no engine is up (a PWA
+install's sync defers it to the next update); a verified file costs no hash and no network
+call; a refusal leaves the head on disk serving and is logged as `MTP GRAFT REFUSED`. Saved slot files keep the old head's draft state, which
 costs acceptance only until the slot is re-primed (the main model verifies every draft).
 
 §3.3, both models. **Adopt only if:** no contamination, save/restore intact, the measured
