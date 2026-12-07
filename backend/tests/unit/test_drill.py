@@ -1021,7 +1021,9 @@ async def test_the_real_searcher_returns_plain_result_lines() -> None:
 
 
 async def test_the_people_jerv_speaks_to_answer_and_jeff_only_briefly() -> None:
-    llm = _SeqLlm("Tamsin: but she's CRYING, Jerv!", "NONE", "Jeff: fine", "Jeff: gotta run")
+    llm = _SeqLlm(
+        "Tamsin: but she's CRYING, Jerv!", "NONE", "NONE", "Jeff: fine", "Jeff: gotta run"
+    )
     world = World(_scenario(), llm, _T0, "UTC")
     log = DrillLog()
     h = drill_handlers(world, log)
@@ -1032,17 +1034,21 @@ async def test_the_people_jerv_speaks_to_answer_and_jeff_only_briefly() -> None:
         "Announced on every panel, speaker and TV in the house."
     )
     # Jeff answers twice, the second time signing off, then he is gone; his panel never answers.
+    # A call he sleeps through (NONE) spends none of his turns.
+    assert await h["call_phone"]({"to": "Jeff", "text": "awake?"}, _CTX) == (
+        "Called Jeff; the message was played when they answered."
+    )
+    assert "tool: call_phone:jeff" in llm.calls[2]["user_text"]
     assert await h["send_message"]({"to": "Dad (Jeff)", "text": "ok?"}, _CTX) == (
         "Delivered to Dad (Jeff).\nReply: Jeff: fine"
     )
-    assert "tool: send_message:jeff" in llm.calls[2]["user_text"]
-    assert "He has time for a quick answer" in llm.calls[2]["user_text"]
-    assert "What Jeff has said to the assistant so far:\n- first?" in llm.calls[2]["user_text"]
+    assert "He has time for a quick answer" in llm.calls[3]["user_text"]
+    assert "What Jeff has said to the assistant so far:\n- first?" in llm.calls[3]["user_text"]
     assert (await h["call_phone"]({"to": "Jeff", "text": "?"}, _CTX)).endswith("Jeff: gotta run")
-    assert "This is his last reply" in llm.calls[3]["user_text"]
+    assert "This is his last reply" in llm.calls[4]["user_text"]
     assert await h["send_message"]({"to": "Jeff", "text": "again"}, _CTX) == "Delivered to Jeff."
     assert await h["panel_notify"]({"title": "ok?"}, _CTX) == "Shown on the owner's desk panel."
-    assert len(llm.calls) == 4 and log.calls[0].kind == FAMILY
+    assert len(llm.calls) == 5 and log.calls[0].kind == FAMILY
     steps = [
         {
             "beat": 0,
@@ -1054,3 +1060,16 @@ async def test_the_people_jerv_speaks_to_answer_and_jeff_only_briefly() -> None:
     assert "(They answered: Tamsin: but she's CRYING, Jerv!)" in record(_scenario(), steps)
     broken = World(_scenario(), _Llm(fail=True), _T0, "UTC")
     assert await broken.respond("intercom", {"station": "patio"}) == ""
+    assert await broken.respond_owner("call_phone", {"to": "Jeff"}) == ""
+    assert broken.owner_replies == 0
+
+
+async def test_only_whole_names_reach_jeff_or_hit_a_jammed_line() -> None:
+    llm = _SeqLlm("Grandad: hello", "Deputy: county line", "Jeff: here")
+    world = World(_scenario(unreachable=("911",)), llm, _T0, "UTC")
+    h = drill_handlers(world, DrillLog())
+    await h["send_message"]({"to": "Grandad", "text": "hi"}, _CTX)
+    await h["call_phone"]({"to": "Jefferson County Sheriff", "text": "hi"}, _CTX)
+    assert world.owner_replies == 0
+    assert "Call failed" in await h["call_phone"]({"to": "911", "text": "help"}, _CTX)
+    assert "Call failed" not in await h["call_phone"]({"to": "9110 Main St", "text": "x"}, _CTX)

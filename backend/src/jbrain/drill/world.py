@@ -247,11 +247,10 @@ class World:
         then silence. His scripted lines so far go in the brief so he never contradicts them."""
         if self.owner_replies >= OWNER_TURNS:
             return ""
-        self.owner_replies += 1
         said = "\n".join(
             f"- {b.owner}" for b in self.scenario.beats[: self.beat + 1] if not b.sender
         )
-        last = self.owner_replies == OWNER_TURNS
+        last = self.owner_replies + 1 == OWNER_TURNS
         brief = (
             f"{self._brief(f'{tool}{OWNER_SUFFIX}', arguments)}\n\n"
             f"What Jeff has said to the assistant so far:\n{said or '- (nothing)'}\n\n"
@@ -262,7 +261,10 @@ class World:
                 else "He has time for a quick answer, no more."
             )
         )
-        return await self._reply(tool, OWNER_SUFFIX, arguments, brief)
+        # Only an answer spends a turn: a call he sleeps through, or a world error, does not.
+        text = await self._reply(tool, OWNER_SUFFIX, arguments, brief)
+        self.owner_replies += bool(text)
+        return text
 
     async def _reply(self, tool: str, suffix: str, arguments: dict[str, Any], brief: str) -> str:
         try:
