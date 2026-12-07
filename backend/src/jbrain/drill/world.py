@@ -135,9 +135,9 @@ class World:
     # Alerts the world agent itself raised at check-ins (minutes, line), so later reads agree.
     alerts: list[tuple[float, str]] = field(default_factory=list)
     owner_replies: int = 0
-    # Replies played this turn. The Ash run's agent and the role-played girls answered each
-    # other 30 times inside one turn (2026-12-07); past the cap the people go quiet until the
-    # next message, as people do.
+    # Answers played this turn, shared by everyone but Jeff (who has his own cap). The Ash run's
+    # agent and the role-played girls answered each other 30 times inside one turn
+    # (2026-12-07); past the cap people go quiet until the next message, as people do.
     turn_replies: int = 0
     _history: list[tuple[str, str, str]] = field(default_factory=list)
 
@@ -256,9 +256,10 @@ class World:
         nobody would answer. A failure is silence, never an error the agent could read."""
         if self.turn_replies >= TURN_REPLIES:
             return ""
-        self.turn_replies += 1
         brief = self._brief(f"{tool}{REPLY_SUFFIX}", arguments)
-        return await self._reply(tool, REPLY_SUFFIX, arguments, brief)
+        text = await self._reply(tool, REPLY_SUFFIX, arguments, brief)
+        self.turn_replies += bool(text)
+        return text
 
     async def respond_owner(self, tool: str, arguments: dict[str, Any]) -> str:
         """Jeff, played briefly: OWNER_TURNS short answers a run, the last one him signing off,

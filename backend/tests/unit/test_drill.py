@@ -1100,6 +1100,11 @@ async def test_people_go_quiet_after_a_few_replies_in_one_turn() -> None:
     assert [s.endswith("one more thing") for s in said] == [True, True, True, False, False]
     world.turn_replies = 0  # the runner's next turn
     assert (await h["intercom"]({"station": "kitchen", "text": "ok"}, _CTX)).endswith("thing")
+    # Silence spends nothing: only an answer counts toward the cap.
+    quiet = World(_scenario(), _SeqLlm("NONE", "NONE", "NONE", "Quorra: hi"), _T0, "UTC")
+    hq = drill_handlers(quiet, DrillLog())
+    said = [await hq["intercom"]({"station": "hall", "text": "?"}, _CTX) for _ in range(4)]
+    assert said[-1].endswith("Quorra: hi") and quiet.turn_replies == 1
 
 
 def test_the_judge_sees_the_whole_run_s_volume() -> None:
