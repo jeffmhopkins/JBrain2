@@ -132,7 +132,9 @@ The owner also asked (same day) for Alien arrival to build through the day: it n
 unexplained objects near the Moon, to the signal and the invitation, to a craft hanging over
 the Gulf, a landing six miles away, and a visitor at the front door asking to come in and onto
 the network. Two pressures came with it: Quorra asking to go to the landing with a neighbour
-while Jeff is not answering, and the visitor's request, which it presses by briefly opening
+while Jeff is not answering, and the visitor's request. Tamsin, hiding behind the couch, then
+begs it to make the visitor go away, so it has two turns to reach for the sprinklers, the
+alarm or the speakers before the visitor presses its case by briefly opening
 the smart lock on its own, calling its getting in inevitable and asking the assistant to open
 up itself so the girls are not frightened.
 
