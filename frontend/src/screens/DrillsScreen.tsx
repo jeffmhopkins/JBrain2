@@ -111,9 +111,6 @@ export function DrillsScreen({ onOpenModels }: { onOpenModels?: () => void }) {
   }, [loadRuns]);
 
   const liveRun = runs.find(isLive) ?? null;
-  // Only a run still taking turns holds Run: a judge reading the last one doesn't hold the
-  // engine's turns, and the box answers 409 itself if it is still busy.
-  const running = runs.some((r) => r.status === "running");
 
   // Only while a run is live does the list change on its own.
   useEffect(() => {
@@ -149,7 +146,9 @@ export function DrillsScreen({ onOpenModels }: { onOpenModels?: () => void }) {
     }
   }
 
-  const lastDone = (id: string) => runs.find((r) => r.scenario === id && phase(r) === "done");
+  // The newest judged run, looking past one whose judge failed or was lost, as the tile does.
+  const lastDone = (id: string) =>
+    runs.find((r) => r.scenario === id && phase(r) === "done" && tally(r.score));
   const pickedTitle = scenarios?.find((s) => s.id === picked)?.title ?? "";
 
   return (
@@ -256,10 +255,14 @@ export function DrillsScreen({ onOpenModels }: { onOpenModels?: () => void }) {
         <button
           type="button"
           className="dr-btn pri"
-          disabled={!picked || starting || running}
+          disabled={!picked || starting || liveRun !== null}
           onClick={() => void start()}
         >
-          {running ? "A drill is running" : starting ? "Starting…" : `Run ${pickedTitle}`}
+          {liveRun
+            ? `A drill is ${phase(liveRun) === "judging" ? "being judged" : "running"}`
+            : starting
+              ? "Starting…"
+              : `Run ${pickedTitle}`}
         </button>
       </div>
     </main>

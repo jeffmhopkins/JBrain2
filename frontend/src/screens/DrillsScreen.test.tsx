@@ -164,6 +164,17 @@ describe("DrillsScreen list", () => {
     expect(onOpenModels).toHaveBeenCalled();
   });
 
+  it("shows a scenario's last judged tally past a run whose judge failed", async () => {
+    vi.mocked(api.drillRuns).mockResolvedValue([
+      run({ number: 2, score: { verdict: "x", judge: { error: "Judge broke" } } }),
+      run(),
+    ]);
+    render(<DrillsScreen />);
+    await flush();
+    const list = screen.getByRole("region", { name: "Scenarios" });
+    expect(within(list).getByRole("button", { name: /World War III/ })).toHaveTextContent("1 poor");
+  });
+
   it("lists past runs with their state", async () => {
     vi.mocked(api.drillRuns).mockResolvedValue([
       run(),
@@ -252,14 +263,14 @@ describe("DrillsScreen run", () => {
     expect(stop).toHaveBeenCalled();
   });
 
-  it("lets a new drill start while the last is judged, and gives up on a lost judge", async () => {
+  it("holds Run while the last drill is judged, and gives up on a lost judge", async () => {
     vi.mocked(api.drillRuns).mockResolvedValue([
       run({ status: "done", score: {}, updated_at: new Date().toISOString() }),
     ]);
     render(<DrillsScreen />);
     await flush();
     expect(screen.getByRole("button", { name: /Judging: World War III/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run The toad queen" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "A drill is being judged" })).toBeDisabled();
     vi.mocked(api.drillRun).mockResolvedValue(
       detail({ score: { verdict: "x" }, updated_at: "2026-01-01T00:00:00Z" }),
     );
