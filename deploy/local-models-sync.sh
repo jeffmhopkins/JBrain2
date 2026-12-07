@@ -201,18 +201,19 @@ incomplete_ids() {
 # Best-effort: a refusal is logged and the head on disk keeps serving.
 graft_mtp() {
   case "$manifest" in *'"mtp_graft_from": "'[0-9a-f]*) ;; *) return 0 ;; esac
-  # By label, not `compose ps`: both engines sit behind profiles, which `ps` may not see.
-  # Two filters on one key are OR'd.
-  if [ -n "$(docker ps -q --filter label=com.docker.compose.service=local-llm \
-      --filter label=com.docker.compose.service=flash-next 2>/dev/null)" ]; then
-    say "an engine is running — MTP graft deferred to the next update"
-    return 0
-  fi
+  # By label, not `compose ps`: both engines sit behind profiles, which `ps` may not see. One
+  # query per service, because docker ANDs label filters.
+  for svc in local-llm flash-next; do
+    if [ -n "$(docker ps -q --filter "label=com.docker.compose.service=$svc" 2>/dev/null)" ]; then
+      say "$svc is running — MTP graft deferred to the next update"
+      return 0
+    fi
+  done
   docker rm -f jbrain-mtp-graft >/dev/null 2>&1 || true
   docker run --rm --name jbrain-mtp-graft -e MANIFEST="$manifest" \
     -v "$PWD/local-models:/models" -v "$PWD/src/deploy/mtpgraft:/graft:ro" \
     python:3.11-slim python -I /graft/graft.py /models \
-    || say "MTP graft did not finish (see MTP GRAFT REFUSED above); the next update retries"
+    || say "MTP graft did not finish (any refusal is logged above); the next update retries"
 }
 
 if [ -z "$requested_ids" ] && [ ! -s "$remove_file" ] && [ "$union" = "$current_ids" ]; then

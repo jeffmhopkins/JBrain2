@@ -201,7 +201,7 @@ def test_an_identical_file_in_both_releases_is_untouched(setup) -> None:
 def test_a_size_change_is_not_a_graft(setup) -> None:
     model_dir, f, _old, new, r = setup
     r.files[NEW] = new + b"\0" * ALIGN
-    with pytest.raises(g.GraftError, match="not a graftable"):
+    with pytest.raises(g.GraftError, match="not graftable"):
         _graft(model_dir, f, r)
 
 
@@ -302,3 +302,22 @@ def test_the_sync_grafts_on_both_its_paths() -> None:
     assert (
         "src/deploy/mtpgraft:/graft:ro" in text and "python -I /graft/graft.py" in text
     )
+
+
+def test_the_sync_defers_while_either_engine_runs() -> None:
+    # docker ANDs label filters, so both services in one `docker ps` matches nothing and
+    # the graft would run under a live engine: one query per service.
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    body = text[
+        text.index("graft_mtp() {") : text.index("docker run --rm --name jbrain-mtp")
+    ]
+    assert "for svc in local-llm flash-next; do" in body
+    assert body.count("--filter") == 1 and "return 0" in body
+
+
+def test_a_malformed_state_file_starts_over(setup) -> None:
+    model_dir, f, _old, new, r = setup
+    (model_dir / g.STATE_DIR).mkdir()
+    (model_dir / g.STATE_DIR / "verified.json").write_text('["not", "a", "map"]')
+    assert _graft(model_dir, f, r) == "grafted"
+    assert f.read_bytes() == new

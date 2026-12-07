@@ -27,6 +27,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import struct
 import sys
 import tempfile
@@ -193,7 +194,7 @@ def _hash_range(fh: BinaryIO, a: int, b: int, *hashes: _Hash) -> None:
 
 
 def _stamp(path: Path) -> dict[str, int]:
-    st = path.stat()
+    st = path.lstat()
     return {"size": st.st_size, "mtime_ns": st.st_mtime_ns}
 
 
@@ -210,9 +211,15 @@ class State:
             raise GraftError(f"{self.dir} is a symlink")
         self.file = self.dir / "verified.json"
         try:
-            self.data: dict[str, dict] = json.loads(self.file.read_text())
+            data = json.loads(self.file.read_text())
         except (OSError, ValueError):
-            self.data = {}
+            data = {}
+        # Anything but a map of rows is a record to start over, not a reason to refuse.
+        self.data: dict[str, dict] = (
+            {k: v for k, v in data.items() if isinstance(v, dict)}
+            if isinstance(data, dict)
+            else {}
+        )
 
     def verified(self, rel: str, rev: str, path: Path) -> bool:
         row = self.data.get(rel)
@@ -223,7 +230,9 @@ class State:
         self.dir.mkdir(exist_ok=True)
         tmp = self.dir / "verified.json.tmp"
         tmp.unlink(missing_ok=True)
-        tmp.write_text(json.dumps(self.data, indent=1, sort_keys=True))
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        with os.fdopen(os.open(tmp, flags, 0o644), "w") as fh:
+            fh.write(json.dumps(self.data, indent=1, sort_keys=True))
         tmp.replace(self.file)
 
 
@@ -256,50 +265,55 @@ def graft_file(
     if old == new:
         state.mark(rel, new_rev, path)
         return "unchanged"
-    size = path.stat().st_size
-    if size != new_size or old_size != new_size:
-        raise GraftError(
-            f"size {size}, releases {old_size} -> {new_size}: not a graftable update"
-        )
-
-    with path.open("rb") as fh:
+    # One descriptor for the header read, the hashes and the write, opened without
+    # following a link: the tree is the api user's, and this runs as root.
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
+    except OSError as e:
+        raise GraftError(f"cannot open without following links: {e}") from e
+    with os.fdopen(fd, "r+b") as fh:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise GraftError("not a regular file")
+        size = st.st_size
+        if size != new_size or old_size != new_size:
+            raise GraftError(
+                f"size {size}, releases {old_size} -> {new_size}: not graftable"
+            )
         head = fh.read(HEADER_READ)
-    lay = parse_layout(head, size)
-    remote_head = io.BytesIO()
-    fetch(repo, new_rev, rel, 0, lay.header_end, remote_head)
-    if remote_head.getvalue() != head[: lay.header_end]:
-        raise GraftError("header differs from the new release; re-download this file")
+        lay = parse_layout(head, size)
+        remote_head = io.BytesIO()
+        fetch(repo, new_rev, rel, 0, lay.header_end, remote_head)
+        if remote_head.getvalue() != head[: lay.header_end]:
+            raise GraftError("header differs from the new release; re-download it")
 
-    # One pass hashes the file as it is; the hash state at `lo` is kept so the patched
-    # file's hash needs only the new range and the tail, not a second full read.
-    ho = hashlib.sha256()
-    with path.open("rb") as fh:
+        # One pass hashes the file as it is; the hash state at `lo` is kept so the
+        # patched file's hash needs only the new range and the tail, not a second read.
+        ho = hashlib.sha256()
         _hash_range(fh, 0, lay.lo, ho)
         hn = ho.copy()
         _hash_range(fh, lay.lo, size, ho)
-    if ho.hexdigest() == new:
-        state.mark(rel, new_rev, path)
-        return "current"
-    if ho.hexdigest() != old:
-        log(f"{rel} is neither release (an interrupted graft?); checking the patch")
+        if ho.hexdigest() == new:
+            state.mark(rel, new_rev, path)
+            return "current"
+        if ho.hexdigest() != old:
+            log(f"{rel} is neither release (an interrupted graft?); checking the patch")
 
-    log(f"fetching {(lay.hi - lay.lo) / 1e9:.2f} GB of MTP bytes for {rel}")
-    state.dir.mkdir(exist_ok=True)
-    with tempfile.TemporaryFile(dir=state.dir) as part:
-        fetch(repo, new_rev, rel, lay.lo, lay.hi, part)
-        _hash_range(part, 0, lay.hi - lay.lo, hn)
-        with path.open("rb") as fh:
+        log(f"fetching {(lay.hi - lay.lo) / 1e9:.2f} GB of MTP bytes for {rel}")
+        state.dir.mkdir(exist_ok=True)
+        with tempfile.TemporaryFile(dir=state.dir) as part:
+            fetch(repo, new_rev, rel, lay.lo, lay.hi, part)
+            _hash_range(part, 0, lay.hi - lay.lo, hn)
             _hash_range(fh, lay.hi, size, hn)
-        if hn.hexdigest() != new:
-            raise GraftError(
-                "patched sha256 would not match the new release; untouched"
-            )
-        part.seek(0)
-        with path.open("r+b") as fh:
+            if hn.hexdigest() != new:
+                raise GraftError(
+                    "patched sha256 would not match the new release; untouched"
+                )
+            part.seek(0)
             fh.seek(lay.lo)
             shutil.copyfileobj(part, fh, CHUNK)
             fh.flush()
-            os.fsync(fh.fileno())
+            os.fsync(fd)
     state.mark(rel, new_rev, path)
     # hf's local-dir record still names the old commit and mtime; without it hf
     # re-hashes the file instead of trusting a stale record on a later download.
