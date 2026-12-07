@@ -1,0 +1,365 @@
+"""The Coder smoke's fixed names, host scripts and parsers (CODER_SESSIONS_PLAN C1).
+
+Pure functions, so pinned directly: the validators that keep request values out of
+command lines, the subnet choice, and the parsers for what the host, coder-egress and
+the (hostile) sandbox print back.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from supervisor import coder_docker
+from supervisor.coder_host import (
+    CODER_NET_RANGE,
+    EGRESS_ACCESS_LOG,
+    EGRESS_ACL_DIR,
+    EGRESS_ACL_FILES,
+    EGRESS_LOG_MAX_LINE,
+    EGRESS_LOG_MAX_LINES,
+    EGRESS_WRITE_ARGV,
+    HOST_SCRIPTS,
+    MAX_OWNER_SUFFIXES,
+    MAX_PUBLIC_IPS,
+    REPORT_MAX_DEPTH,
+    SessionNet,
+    coder_labels,
+    disk_mount,
+    filter_egress_log,
+    gw_name,
+    net_name,
+    normalize_public_ips,
+    parse_egress_acl,
+    parse_preflight,
+    parse_report,
+    pick_subnet,
+    require_sid,
+    sandbox_name,
+    valid_sid,
+)
+
+SID = "abc123def45"
+REPO = Path(__file__).resolve().parents[2]
+
+
+# --- names -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sid",
+    [
+        "",
+        "abc",
+        "ABC123DEF45",
+        "abc123def456",
+        "abc123def4-",
+        "abc123def4\n",
+        "../etc/pas",
+    ],
+)
+def test_bad_sids_never_make_a_name(sid: str) -> None:
+    assert not valid_sid(sid)
+    for make in (net_name, gw_name, sandbox_name, disk_mount, require_sid):
+        with pytest.raises(ValueError):
+            make(sid)
+    with pytest.raises(ValueError):
+        coder_labels(sid, "gw")
+
+
+def test_names_follow_the_contract() -> None:
+    assert net_name(SID) == f"jbc{SID}"
+    # The bridge interface is named after the network: it must fit IFNAMSIZ.
+    assert len(net_name(SID)) <= 15
+    assert gw_name(SID) == f"jbc-{SID}-gw"
+    assert sandbox_name(SID) == f"jbc-{SID}"
+    assert disk_mount(SID) == f"/var/lib/jbrain/coder/mnt/{SID}"
+    assert coder_labels(SID, "net") == {
+        "jbrain.coder": SID,
+        "jbrain.coder.kind": "smoke",
+        "jbrain.coder.role": "net",
+    }
+
+
+def test_session_net_addresses() -> None:
+    net = SessionNet(ipaddress.IPv4Network("10.231.0.16/28"))
+    assert (net.bridge, net.gateway, net.sandbox) == (
+        "10.231.0.17",
+        "10.231.0.18",
+        "10.231.0.19",
+    )
+
+
+# --- subnets -----------------------------------------------------------------------
+
+
+def test_lowest_free_subnet_is_picked() -> None:
+    assert str(pick_subnet([])) == "10.231.0.0/28"
+    used = ["10.231.0.0/28", "10.231.0.32/28", "172.17.0.0/16", "fd00::/64", "junk"]
+    assert str(pick_subnet(used)) == "10.231.0.16/28"
+
+
+def test_a_wider_overlapping_network_blocks_its_whole_range() -> None:
+    assert str(pick_subnet(["10.231.0.0/24"])) == "10.231.1.0/28"
+
+
+def test_no_subnet_when_the_range_is_full() -> None:
+    assert pick_subnet([str(CODER_NET_RANGE)]) is None
+
+
+# --- public addresses --------------------------------------------------------------
+
+
+def test_public_ips_are_parsed_normalised_and_deduplicated() -> None:
+    assert normalize_public_ips(["8.8.8.8", "8.8.8.8", "2001:4860::8888"]) == [
+        "8.8.8.8",
+        "2001:4860::8888",
+    ]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        ["192.168.1.1"],
+        ["10.0.0.1"],
+        ["127.0.0.1"],
+        ["fe80::1"],
+        ["8.8.8.8\n"],
+        ["8.8.8.8; rm -rf /"],
+        ["example.com"],
+        ["8.8.8.8"] * (MAX_PUBLIC_IPS + 1),
+    ],
+)
+def test_non_public_or_malformed_addresses_are_refused(raw: list[str]) -> None:
+    with pytest.raises(ValueError):
+        normalize_public_ips(raw)
+
+
+# --- the egress ACL read back ------------------------------------------------------
+
+
+def test_acl_is_parsed_and_revalidated() -> None:
+    text = (
+        "== state\nopen\n\n== public_ips.txt\n8.8.8.8\nnot-an-ip\n\n"
+        "== owner_suffixes.txt\n.Example.com\nbad suffix\n"
+        ".preview.example.com\n-x.com\n"
+    )
+    acl = parse_egress_acl(text)
+    assert acl.state == "open"
+    assert acl.public_ips == ["8.8.8.8"]
+    assert acl.owner_suffixes == [".example.com", ".preview.example.com"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "stray\n== state\n", "== state\nopen\nopen\n", "== state\nmaybe\n"],
+)
+def test_acl_state_is_unknown_unless_exactly_open_or_deny(text: str) -> None:
+    assert parse_egress_acl(text).state is None
+
+
+def test_acl_lists_are_capped() -> None:
+    suffixes = "".join(f".s{i}.example.com\n" for i in range(MAX_OWNER_SUFFIXES + 5))
+    acl = parse_egress_acl(f"== state\ndeny\n== owner_suffixes.txt\n{suffixes}")
+    assert acl.state == "deny"
+    assert len(acl.owner_suffixes) == MAX_OWNER_SUFFIXES
+
+
+# --- the host preflight ------------------------------------------------------------
+
+ADDR = [
+    {"ifname": "lo", "addr_info": [{"local": "127.0.0.1", "scope": "host"}]},
+    {
+        "ifname": "enp3s0",
+        "addr_info": [
+            {"local": "192.168.1.20", "scope": "global"},
+            {"local": "fe80::1", "scope": "link"},
+            {"local": "192.168.1.20", "scope": "global"},
+            {"local": 7, "scope": "global"},
+            {"local": "not-an-ip", "scope": "global"},
+            {"local": "::1", "scope": "host"},
+            "junk",
+        ],
+    },
+    {"ifname": "docker0", "addr_info": [{"local": "172.17.0.1", "scope": "global"}]},
+    {
+        "ifname": "jbcabc123def45",
+        "addr_info": [{"local": "10.231.0.1", "scope": "global"}],
+    },
+    {"ifname": 5},
+    "junk",
+    {"ifname": "wlan0"},
+]
+ROUTE4 = [{"gateway": "192.168.1.1"}, {"gateway": "192.168.1.1"}, {"dst": "x"}, 3]
+ROUTE6 = [{"gateway": "fe80::1"}]
+
+
+def _preflight(**over: str) -> str:
+    values = {
+        "iptables": "1",
+        "ip6tables": "1",
+        "slice": "1",
+        "CPUWeight": "20",
+        "IOWeight": "20",
+        "MemoryMax": "17179869184",
+        "addr": json.dumps(ADDR),
+        "route4": json.dumps(ROUTE4),
+        "route6": json.dumps(ROUTE6),
+    }
+    values.update(over)
+    return "".join(f"{k}={v}\n" for k, v in values.items()) + "noise line\n"
+
+
+def test_preflight_ready_host() -> None:
+    check = parse_preflight(0, _preflight())
+    assert check.input_rule and check.slice_active and check.reason is None
+    assert check.slice_props == {
+        "CPUWeight": "20",
+        "IOWeight": "20",
+        "MemoryMax": "17179869184",
+    }
+    assert check.host_lan == ["192.168.1.20", "fe80::1"]
+    assert check.lan_hosts == ["192.168.1.1", "fe80::1"]
+
+
+@pytest.mark.parametrize(
+    ("over", "reason"),
+    [
+        ({"iptables": "0"}, "INPUT rule"),
+        ({"ip6tables": "0"}, "INPUT rule"),
+        ({"slice": "0"}, "slice is not active"),
+    ],
+)
+def test_preflight_names_what_is_missing(over: dict[str, str], reason: str) -> None:
+    check = parse_preflight(0, _preflight(**over))
+    assert check.reason is not None and reason in check.reason
+
+
+def test_preflight_survives_garbage_json() -> None:
+    check = parse_preflight(
+        0, _preflight(addr="{not json", route4="", route6='{"a":1}')
+    )
+    assert check.host_lan == [] and check.lan_hosts == []
+    check = parse_preflight(0, _preflight(addr='{"a":1}'))
+    assert check.host_lan == []
+
+
+def test_preflight_that_did_not_run_is_not_ready() -> None:
+    for code in (None, 1):
+        check = parse_preflight(code, _preflight())
+        assert not check.input_rule and not check.slice_active
+        assert check.reason == "the host check helper did not run"
+
+
+def test_preflight_without_slice_properties() -> None:
+    check = parse_preflight(0, "iptables=1\nip6tables=1\nslice=1\n")
+    assert check.slice_props is None and check.reason is None
+
+
+# --- the sandbox's report (untrusted) ----------------------------------------------
+
+
+def test_report_keeps_objects_and_drops_everything_else() -> None:
+    deep = "[" * (REPORT_MAX_DEPTH + 2) + "]" * (REPORT_MAX_DEPTH + 2)
+    lines = [
+        '{"kind":"check","name":"gw","ok":true}',
+        "",
+        "not json",
+        "[1,2]",
+        '"str"',
+        '{"x": NaN}',
+        '{"x": Infinity}',
+        '{"deep": ' + deep + "}",
+        '{"deepdict": ' + '{"a":' * (REPORT_MAX_DEPTH + 1) + "1" + "}" * 65 + "}",
+        "[" * 100_000,
+        '{"kind":"frame","data":{"a":[1,2,{"b":null}]}}',
+        "\xff\xfe".encode("latin-1").decode("latin-1"),
+    ]
+    out = parse_report("\n".join(lines).encode())
+    assert out == [
+        {"kind": "check", "name": "gw", "ok": True},
+        {"kind": "frame", "data": {"a": [1, 2, {"b": None}]}},
+    ]
+
+
+def test_report_tolerates_invalid_utf8() -> None:
+    assert parse_report(b'{"a":"\xff"}\n') == [{"a": "�"}]
+
+
+# --- the egress log ----------------------------------------------------------------
+
+
+def test_egress_log_keeps_only_this_gateways_lines() -> None:
+    raw = (
+        b"1 2 10.230.0.33 TCP_TUNNEL/200 CONNECT github.com:443\n"
+        b"1 2 10.230.0.3 TCP_TUNNEL/200 CONNECT cloudflare.com:443\n"
+        b"1 2 10.230.0.34 TCP_DENIED/403 CONNECT 1.2.3.4:443\n"
+        b"1 2 10.230.0.333 x\n"
+    )
+    assert filter_egress_log(raw, "10.230.0.33") == [
+        "1 2 10.230.0.33 TCP_TUNNEL/200 CONNECT github.com:443"
+    ]
+    assert filter_egress_log(raw, None) == []
+
+
+def test_egress_log_is_capped() -> None:
+    line = "10.230.0.33 " + "x" * (EGRESS_LOG_MAX_LINE * 2)
+    raw = "\n".join(f"{i} {line}" for i in range(EGRESS_LOG_MAX_LINES + 50)).encode()
+    out = filter_egress_log(raw, "10.230.0.33")
+    assert len(out) == EGRESS_LOG_MAX_LINES
+    assert all(len(x) == EGRESS_LOG_MAX_LINE for x in out)
+    assert out[-1].startswith(f"{EGRESS_LOG_MAX_LINES + 49} ")
+
+
+# --- the host scripts --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", sorted(HOST_SCRIPTS))
+def test_host_scripts_parse_under_posix_sh(name: str) -> None:
+    shell = shutil.which("dash") or shutil.which("sh")
+    assert shell is not None
+    result = subprocess.run(
+        [shell, "-n", "-c", HOST_SCRIPTS[name]], capture_output=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_host_scripts_hold_the_contracts_fences() -> None:
+    assert "nosuid,nodev" in HOST_SCRIPTS["disk_ensure"]
+    assert "root_owner=" in HOST_SCRIPTS["disk_ensure"]
+    assert "-C INPUT -i jbc+ -j DROP" in HOST_SCRIPTS["preflight"]
+
+
+def test_helper_image_is_the_one_host_helpers_pins() -> None:
+    text = (REPO / "deploy/host-helpers.sh").read_text()
+    match = re.search(r'HELPER_IMAGE="\$\{JBRAIN_UPDATER_IMAGE:-([^}]+)\}"', text)
+    assert match is not None
+    assert match.group(1) == coder_docker.HELPER_IMAGE
+
+
+DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
+
+
+def test_egress_commands_match_the_egress_image() -> None:
+    """The fixed argv, the ACL dir and the access log are what coder-egress has."""
+    dockerfile = (DEPLOY / "Dockerfile.coder-egress").read_text()
+    assert "coder-acl.sh /usr/local/bin/coder-acl" in dockerfile
+    assert EGRESS_WRITE_ARGV == ("coder-acl", "set")
+    acl = (DEPLOY / "coder-egress" / "coder-acl.sh").read_text()
+    for name in EGRESS_ACL_FILES:
+        assert re.search(rf"^\s+{name}\)$", acl, re.MULTILINE), name
+    assert f'ACL_DIR="${{CODER_ACL_DIR:-{EGRESS_ACL_DIR}}}"' in acl
+    squid = (DEPLOY / "coder-egress" / "squid.conf").read_text()
+    assert f"access_log stdio:{EGRESS_ACCESS_LOG} " in squid
+    assert f'"{EGRESS_ACL_DIR}/owner_suffixes.txt"' in squid
+    # The gate coder-acl opens is compose's gateway range.
+    compose = (DEPLOY / "docker-compose.yml").read_text()
+    gate = re.search(r'OPEN_SRC="([^"]+)"', acl)
+    assert gate is not None
+    assert f"ip_range: {gate.group(1)}" in compose

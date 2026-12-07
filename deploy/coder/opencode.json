@@ -1,0 +1,50 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "autoupdate": false,
+  "share": "disabled",
+  "enabled_providers": ["jbrain"],
+  "model": "jbrain/{env:CODER_MODEL}",
+  "small_model": "jbrain/coder-small",
+  "provider": {
+    "jbrain": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "JBrain",
+      "options": {
+        "baseURL": "http://gw:8080/llm/v1",
+        "apiKey": "none",
+        "timeout": false
+      },
+      "models": {
+        "{env:CODER_MODEL}": {
+          "name": "{env:CODER_MODEL}",
+          "tool_call": true,
+          "reasoning": true,
+          "temperature": true,
+          "attachment": false,
+          "modalities": { "input": ["text"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 32768 }
+        },
+        "coder-small": {
+          "name": "coder-small",
+          "tool_call": true,
+          "reasoning": true,
+          "temperature": true,
+          "attachment": false,
+          "modalities": { "input": ["text"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 32768 }
+        }
+      }
+    }
+  },
+  "mcp": {
+    "jbrain": {
+      "type": "remote",
+      "url": "http://gw:8080/mcp",
+      "oauth": false,
+      "enabled": true
+    }
+  },
+  "permission": "allow",
+  "formatter": false,
+  "lsp": false
+}

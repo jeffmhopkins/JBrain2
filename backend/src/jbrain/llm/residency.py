@@ -1056,6 +1056,116 @@ class ResidencyCoordinator:
                     measured_gb=round(measured, 2),
                 )
 
+    async def admit_reservation(
+        self,
+        name: str,
+        *,
+        host_gb: float,
+        device_gb: float,
+        protect: Iterable[str] = (),
+    ) -> str:
+        """Charge a declared NON-MODEL reservation (a Coder sandbox, `coder:<sid>`), evicting
+        idle models by the normal ranking to make room, and return the ledger row's id
+        (PLANNED; the caller advances it to RESIDENT once its containers run).
+
+        Unlike a model load it never evicts the active engine's model, nor any name in
+        `protect` (a model a live Coder session holds): on a pooled engine that model is
+        jerv's and Coder's both, and the next `ensure_room` could never reload it beside a
+        reservation nothing can evict. It refuses instead, naming what it would not evict.
+        It also refuses outright while code mode holds the box, and with no ledger wired —
+        the reservation IS a ledger row, so without one there is nothing to admit against."""
+        if not self._enabled or self._ledger is None:
+            raise ResidencyError("Coder needs the on-box model ledger, which is not wired here")
+        await self._wait_admission()
+        held = await self._held_names()
+        if held:
+            raise ResidencyError(
+                f"jcode code mode is holding the box for {sorted(held)}; turn it off to run Coder"
+            )
+        active = await self._active_engine()
+        sole = local_catalog.sole_model(active) if active is not None else None
+        protected = set(protect) | ({sole.served_model} if sole is not None else set())
+        request = admission.Reservation(
+            instance_id="dry-run",
+            served_model=name,
+            phase=admission.Phase.PLANNED,
+            host_gb=host_gb,
+            device_gb=device_gb,
+            kind=admission.KIND_CODER,
+        )
+        lock = self._box_locked() if self._box_lock is not None else contextlib.nullcontext()
+        async with lock:
+            victims = await self._reservation_victims(request, protected)
+            with box_events.because(f"to make room for {name}"):
+                for served in victims:
+                    with contextlib.suppress(LocalGatewayError):
+                        await self._gateway.unload(served)
+                        self._displaced.add(served)
+                        self._prefix_lost(served)
+        charge = await self._ledger.charge(
+            name, host_gb=host_gb, device_gb=device_gb, kind=admission.KIND_CODER
+        )
+        if not charge.decision.admitted or charge.instance_id is None:
+            # Shadow mode writes the row even on a refusal; a sandbox must not start on one.
+            await self._ledger.discharge(charge.instance_id)
+            raise ResidencyError(charge.decision.reason)
+        return charge.instance_id
+
+    async def _reservation_victims(
+        self, request: admission.Reservation, protected: set[str]
+    ) -> list[str]:
+        """The idle models to evict so `request` admits, ranked as a model load ranks them
+        (unpinned first, biggest charge first), never one in `protected`. Raises
+        ResidencyError when it cannot fit even with every other model evicted."""
+        assert self._ledger is not None
+        running = await self._gateway.running()
+        host, device = await self._ledger.pools()
+        if host.total_gb is not None:
+            floor = max(host.reserve_gb, host.total_gb * await self._fraction())
+            host = dataclasses.replace(host, reserve_gb=floor)
+        rows = await self._ledger.live()
+        pinned = await self._pinned_served()
+        windows = await self._windows()
+        slots = await self._slots()
+        candidates: list[tuple[int, float, float, str]] = []
+        for served in running:
+            if served in protected:
+                continue
+            row_host = sum(r.host_gb for r in rows if r.served_model == served)
+            row_device = sum(r.device_gb for r in rows if r.served_model == served)
+            if row_host <= 0.0 and row_device <= 0.0:
+                row_host = row_device = await self._footprint(served, windows, slots)
+            candidates.append((1 if served in pinned else 0, -row_host, -row_device, served))
+        candidates.sort()
+        victims: list[str] = []
+        sim_rows, sim_host, sim_device = list(rows), host, device
+        freed_host = freed_device = 0.0
+        decision = admission.admit(request, sim_rows, host=sim_host, device=sim_device)
+        for _pin, neg_host, neg_device, served in candidates:
+            if decision.admitted:
+                break
+            victims.append(served)
+            sim_rows = [r for r in sim_rows if r.served_model != served]
+            freed_host += -neg_host
+            freed_device += -neg_device
+            if host.measured_free_gb is not None:
+                sim_host = dataclasses.replace(
+                    host, measured_free_gb=host.measured_free_gb + freed_host
+                )
+            if device.measured_free_gb is not None:
+                sim_device = dataclasses.replace(
+                    device, measured_free_gb=device.measured_free_gb + freed_device
+                )
+            decision = admission.admit(request, sim_rows, host=sim_host, device=sim_device)
+        if not decision.admitted:
+            beside = sorted(protected & set(running))
+            where = f" beside {', '.join(beside)}" if beside else ""
+            raise ResidencyError(
+                f"not enough memory{where} for {request.served_model} "
+                f"({request.host_gb:.2f} GB): {decision.reason}"
+            )
+        return victims
+
     @contextlib.asynccontextmanager
     async def _box_locked(self) -> AsyncIterator[None]:
         """Hold the cross-process box lock across the block, best-effort: if acquiring it

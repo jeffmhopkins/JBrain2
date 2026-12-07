@@ -1,0 +1,124 @@
+"""The api's in-process record of live Coder model tokens (CODER_SESSIONS_PLAN C1).
+
+C1 mints a token only for the debug smoke, and the api runs one uvicorn worker
+(`backend/Dockerfile`'s CMD sets no `--workers`), so the registry lives in memory: a
+restart forgets every token, which revokes it, and the gateway's next call is a 401. C2's
+sessions keep the hash in `coder_sandboxes` instead.
+
+Only `sha256(token)` is kept, so a dump of this process's state does not hand out a
+credential; a lookup by digest is constant-time in the secret that matters.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import re
+import secrets
+import string
+from dataclasses import dataclass, field
+from typing import Any
+
+SID_RE = re.compile(r"^[a-z0-9]{11}$")
+TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
+_SID_ALPHABET = string.ascii_lowercase + string.digits
+
+
+def new_sid() -> str:
+    return "".join(secrets.choice(_SID_ALPHABET) for _ in range(11))
+
+
+def new_token() -> str:
+    """32 random bytes as 43 url-safe base64 characters, the shape the supervisor validates."""
+    return secrets.token_urlsafe(32)
+
+
+def digest(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+@dataclass
+class SmokeHooks:
+    """Smoke-only faults, by 1-based completion number: hold one for `hold_s` then serve it,
+    fail another with a 500. Never set on a session token."""
+
+    hold_completion: int | None = None
+    fail_completion: int | None = None
+    hold_s: float = 360.0
+
+
+@dataclass
+class CoderStats:
+    """What the coder route saw for one token, for the smoke's report."""
+
+    completions: int = 0
+    tool_schema_refusals: int = 0
+    image_refusals: int = 0
+    other_refusals: int = 0
+    busy: int = 0
+    usage: list[dict[str, Any]] = field(default_factory=list)
+    held: dict[str, Any] | None = None
+    failed: dict[str, Any] | None = None
+    mcp_calls: int = 0
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "completions": self.completions,
+            "tool_schema_refusals": self.tool_schema_refusals,
+            "image_refusals": self.image_refusals,
+            "other_refusals": self.other_refusals,
+            "busy": self.busy,
+            "usage": list(self.usage),
+            "held": self.held,
+            "failed": self.failed,
+            "mcp_calls": self.mcp_calls,
+        }
+
+
+@dataclass
+class CoderSession:
+    sid: str
+    model: str
+    hooks: SmokeHooks | None = None
+    stats: CoderStats = field(default_factory=CoderStats)
+    # Completions are queued one at a time per session (plan §3 step 8).
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+# The usage list is for a report, not an audit: a runaway session must not grow it forever.
+MAX_USAGE_ROWS = 1000
+
+
+class CoderRegistry:
+    def __init__(self) -> None:
+        self._by_digest: dict[str, CoderSession] = {}
+        # sids whose smoke job is live: the bookkeeping sweep treats them as running and
+        # never touches their ledger row.
+        self.live_smokes: set[str] = set()
+        # One lock per sid, shared by a create (the smoke) and the sweep, so the sweep can
+        # never drop the reservation of a sandbox still being built.
+        self._sid_locks: dict[str, asyncio.Lock] = {}
+
+    def register(self, token: str, session: CoderSession) -> None:
+        if not TOKEN_RE.fullmatch(token) or not SID_RE.fullmatch(session.sid):
+            raise ValueError("malformed coder token or sid")
+        self._by_digest[digest(token)] = session
+
+    def revoke(self, token: str) -> None:
+        self._by_digest.pop(digest(token), None)
+
+    def lookup(self, token: str) -> CoderSession | None:
+        if not TOKEN_RE.fullmatch(token):
+            return None
+        return self._by_digest.get(digest(token))
+
+    def sid_lock(self, sid: str) -> asyncio.Lock:
+        lock = self._sid_locks.get(sid)
+        if lock is None:
+            lock = self._sid_locks[sid] = asyncio.Lock()
+        return lock
+
+    def drop_sid_lock(self, sid: str) -> None:
+        lock = self._sid_locks.get(sid)
+        if lock is not None and not lock.locked():
+            del self._sid_locks[sid]

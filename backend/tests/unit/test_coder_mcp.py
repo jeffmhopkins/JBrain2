@@ -1,0 +1,99 @@
+"""The stub `/api/coder/mcp` (CODER_SESSIONS_PLAN C1): behind the same fences as the model
+route, it serves C3's final tool list verbatim from `mcp_tools.json` (the file the recorder
+serves OpenCode) and answers every call "not available yet"."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from jbrain.coder import mcp_route
+from jbrain.coder.registry import CoderRegistry, CoderSession
+
+TOKEN = "A" * 43
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+URL = "/api/coder/mcp"
+
+
+def _client(host: str = "10.230.0.40") -> tuple[TestClient, CoderSession]:
+    app = FastAPI()
+    app.include_router(mcp_route.router, prefix="/api")
+    app.state.settings = SimpleNamespace()
+    reg = CoderRegistry()
+    session = CoderSession(sid="abcdefghijk", model="m")
+    reg.register(TOKEN, session)
+    app.state.coder_registry = reg
+    return TestClient(app, client=(host, 1)), session
+
+
+def _rpc(method: str, msg_id: object = 1, **params: object) -> dict[str, object]:
+    return {"jsonrpc": "2.0", "id": msg_id, "method": method, "params": params}
+
+
+def test_fences() -> None:
+    client, _ = _client("10.230.0.1")
+    assert client.post(URL, json=_rpc("ping"), headers=AUTH).status_code == 403
+    assert client.get(URL, headers=AUTH).status_code == 403
+    client, _ = _client()
+    assert client.post(URL, json=_rpc("ping")).status_code == 401
+    assert client.get(URL).status_code == 401
+
+
+def test_initialize_echoes_the_clients_protocol_version() -> None:
+    client, _ = _client()
+    r = client.post(URL, json=_rpc("initialize", protocolVersion="2025-03-26"), headers=AUTH)
+    result = r.json()["result"]
+    assert result["protocolVersion"] == "2025-03-26"
+    assert result["capabilities"] == {"tools": {"listChanged": False}}
+    bare = {"jsonrpc": "2.0", "id": 2, "method": "initialize"}
+    assert client.post(URL, json=bare, headers=AUTH).json()["result"]["protocolVersion"] == (
+        mcp_route.PROTOCOL_VERSION
+    )
+
+
+def test_tools_list_is_the_shared_file_verbatim() -> None:
+    client, _ = _client()
+    tools = client.post(URL, json=_rpc("tools/list"), headers=AUTH).json()["result"]["tools"]
+    shared = json.loads(mcp_route.TOOLS_FILE.read_text())["tools"]
+    assert tools == shared
+    assert [t["name"] for t in tools] == ["web_search", "web_fetch"]
+
+
+def test_every_call_is_not_available_yet() -> None:
+    client, session = _client()
+    r = client.post(URL, json=_rpc("tools/call", name="web_search", arguments={}), headers=AUTH)
+    result = r.json()["result"]
+    assert result["isError"] is True
+    assert result["content"][0]["text"] == mcp_route.NOT_YET
+    assert session.stats.mcp_calls == 1
+
+
+def test_notifications_ping_and_errors() -> None:
+    client, _ = _client()
+    note = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+    r = client.post(URL, json=note, headers=AUTH)
+    assert r.status_code == 202 and r.content == b""
+    assert client.post(URL, json=_rpc("ping"), headers=AUTH).json()["result"] == {}
+    assert client.post(URL, json=_rpc("nope"), headers=AUTH).json()["error"]["code"] == -32601
+    bad = {"jsonrpc": "1.0", "id": 3, "method": "ping"}
+    assert client.post(URL, json=bad, headers=AUTH).json()["error"]["code"] == -32600
+    # Batches and oversize bodies are refused before any dispatch.
+    assert client.post(URL, json=[_rpc("ping")], headers=AUTH).status_code == 400
+    big = {"Content-Length": str(300 * 1024), **AUTH}
+    assert client.post(URL, content=b"{}", headers=big).status_code == 413
+
+
+def test_get_offers_no_stream() -> None:
+    client, _ = _client()
+    r = client.get(URL, headers=AUTH)
+    assert r.status_code == 405 and r.headers["allow"] == "POST"
+
+
+def test_a_malformed_tools_file_lists_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "t.json"
+    path.write_text("[]")
+    assert mcp_route.mcp_tools(path) == []

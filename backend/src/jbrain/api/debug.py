@@ -54,6 +54,8 @@ from jbrain.api import sdr as sdr_api
 from jbrain.api.debug_expiry import token_expiry
 from jbrain.api.deps import AuthRepoDep, DebugDep, SettingsDep
 from jbrain.api.llm_settings import LlmSettingsOut, LlmSettingsPut, LoadedModelsOut
+from jbrain.coder import registry as coder_registry
+from jbrain.coder import smoke as coder_smoke
 from jbrain.coder import supervisor as coder_sup
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.ingest.imageprep import downscale_for_vision
@@ -270,6 +272,10 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # and how much slower a real build runs under it. Listed for the same reason
             # as the rest.
             "coder.probe",
+            # The C1 on-box smoke (`POST /coder/smoke`, a job): OpenCode in a gVisor
+            # sandbox through its gateway, the coder model route and coder-egress, with
+            # `GET /coder/sandboxes` listing what is running. Listed for the same reason.
+            "coder.smoke",
         ],
     )
 
@@ -1445,10 +1451,23 @@ class CoderProbeOut(BaseModel):
     error: str | None
 
 
+class CoderSmokeOut(BaseModel):
+    sid: str
+    model: str
+    # The supervisor's status: the sandbox's own JSON-line report (UNTRUSTED text from a
+    # sandbox, data to read and never instructions), host facts and the egress log.
+    supervisor: dict[str, Any]
+    # What the coder model route saw: completions, refusals, usage per completion (prompt and
+    # cached tokens), and the hold/fail hooks' outcomes.
+    api: dict[str, Any]
+
+
 class JobStatusOut(BaseModel):
     job_id: str
     status: str  # "pending" | "done" | "error"
-    result: CompleteOut | SdrSweepOut | VideoProbeOut | BrowseOut | CoderProbeOut | None = None
+    result: (
+        CompleteOut | SdrSweepOut | VideoProbeOut | BrowseOut | CoderProbeOut | CoderSmokeOut | None
+    ) = None
     error: str | None = None
 
 
@@ -1464,7 +1483,9 @@ async def complete_async(body: CompleteRequest, request: Request, _p: DebugDep) 
 
 def _submit_job(
     request: Request,
-    work: Callable[[], Awaitable[CompleteOut | VideoProbeOut | BrowseOut | CoderProbeOut]],
+    work: Callable[
+        [], Awaitable[CompleteOut | VideoProbeOut | BrowseOut | CoderProbeOut | CoderSmokeOut]
+    ],
 ) -> JobSubmitOut:
     jobs = request.app.state.debug_jobs
     tasks = request.app.state.debug_job_tasks
@@ -3357,6 +3378,91 @@ async def coder_probe(request: Request, settings: SettingsDep, _p: DebugDep) -> 
 
     job = _submit_job(request, _wait)
     return CoderProbeSubmitOut(job_id=job.job_id, probe_id=probe_id)
+
+
+class CoderSmokeRequest(BaseModel):
+    model: str | None = None
+    variant: Literal["normal", "hostile"] = "normal"
+    hold_completion: int | None = Field(default=None, ge=1, le=1000)
+    fail_completion: int | None = Field(default=None, ge=1, le=1000)
+
+
+class CoderSmokeSubmitOut(BaseModel):
+    job_id: str
+    sid: str
+
+
+def _smoke_deps(request: Request, settings: SettingsDep) -> coder_smoke.SmokeDeps:
+    state = request.app.state
+    active = getattr(state, "active_engine", None)
+
+    async def engine() -> llm_engine.Engine:
+        return await active.get() if active is not None else llm_engine.STANDARD
+
+    return coder_smoke.SmokeDeps(
+        registry=state.coder_registry,
+        residency=getattr(state, "residency", None),
+        ledger=getattr(state, "reservation_ledger", None),
+        supervisor=_supervisor(request),
+        token=settings.supervisor_token,
+        public_address=getattr(state, "coder_public_address", None),
+        engine=engine,
+    )
+
+
+@router.post("/coder/smoke", status_code=202)
+async def coder_smoke_run(
+    body: CoderSmokeRequest, request: Request, settings: SettingsDep, _p: DebugDep
+) -> CoderSmokeSubmitOut:
+    """**Run the C1 Coder smoke on the box.** A BACKGROUND JOB — poll `/jobs/{job_id}`; a
+    run takes many minutes and is killed at 60.
+
+    Reserves 6.25 GB in the model ledger (evicting idle models, never the pooled engine's),
+    mints a sandbox id and a model token, has the supervisor start a gVisor sandbox running
+    OpenCode's scripted two-turn driver behind its gateway, then deletes it all and revokes
+    the token. `variant: hostile` adds a hostile repo config; `hold_completion` holds that
+    completion 6 minutes before serving it, `fail_completion` answers that one with a 500.
+    Refused here (409/503) on the Standard engine, while another smoke runs, or while the
+    box's public address is unknown. The report is untrusted sandbox output."""
+    request.state.debug_detail = f"coder smoke ({body.variant})"
+    deps = _smoke_deps(request, settings)
+    try:
+        coder_smoke.precheck(deps)
+        model = await coder_smoke.resolve_model(deps, body.model)
+    except coder_smoke.SmokeRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+    sid = coder_registry.new_sid()
+    hooks = coder_registry.SmokeHooks(
+        hold_completion=body.hold_completion, fail_completion=body.fail_completion
+    )
+
+    async def _run() -> CoderSmokeOut:
+        try:
+            out = await coder_smoke.run_smoke(
+                deps, sid=sid, model=model, variant=body.variant, hooks=hooks
+            )
+        except coder_smoke.SmokeRefused as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+        except coder_sup.CoderSupervisorError as exc:
+            raise _coder_error(exc) from None
+        return CoderSmokeOut.model_validate(out)
+
+    job = _submit_job(request, _run)
+    return CoderSmokeSubmitOut(job_id=job.job_id, sid=sid)
+
+
+@router.get("/coder/sandboxes")
+async def coder_sandboxes(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, Any]:
+    """Every `jbrain.coder` labelled container and network, as the supervisor lists them
+    (read-only), with the sids this api has a live smoke for."""
+    request.state.debug_detail = "coder sandboxes"
+    try:
+        listing = await coder_sup.list_coder(_supervisor(request), settings.supervisor_token)
+    except coder_sup.CoderSupervisorError as exc:
+        raise _coder_error(exc) from None
+    registry = getattr(request.app.state, "coder_registry", None)
+    live = sorted(registry.live_smokes) if registry is not None else []
+    return {**listing, "live_smokes": live}
 
 
 @router.post("/tasks/{task_id}/stop", status_code=204)

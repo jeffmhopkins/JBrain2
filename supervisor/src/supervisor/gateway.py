@@ -1,4 +1,5 @@
-"""Docker access boundary: nothing outside this module touches the docker SDK.
+"""Docker access boundary: nothing outside this module (and its Coder sibling,
+coder_docker.py) touches the docker SDK.
 
 The gateway exposes a deliberately fixed command surface (list, restart,
 logs, log stream) so the HTTP layer cannot grow into a shell passthrough,

@@ -112,3 +112,95 @@ async def wait_for_probe(
                 504, f"probe {probe_id} still running after {deadline_s / 60:g} min"
             )
         await sleep(poll_s)
+
+
+# --- C1: the smoke, the read-only list and the egress ACL --------------------------------
+
+_SID_RE = re.compile(r"^[a-z0-9]{11}$")
+SMOKE_DEADLINE_S = 60 * 60
+# Start builds a disk image, a network and two containers; delete unmounts and removes
+# them. Both outlast the shared client's 30 s, and a timed-out start would be torn down
+# while it was in fact coming up.
+SMOKE_CALL_TIMEOUT_S = 120.0
+
+
+def _sid(sid: str) -> str:
+    if not _SID_RE.fullmatch(sid):
+        raise CoderSupervisorError(400, "malformed sid")
+    return sid
+
+
+async def start_smoke(
+    client: httpx.AsyncClient, token: str, *, sid: str, model_token: str, model: str, variant: str
+) -> None:
+    """Returns once the disk, network, gateway and sandbox are running (the supervisor's 202).
+    409 while a smoke runs, 503 with its reason when the runtime, slice, images or host rule
+    are missing."""
+    body = {"sid": _sid(sid), "model_token": model_token, "model": model, "variant": variant}
+    resp = await client.post(
+        "/coder/smoke", headers=_headers(token), json=body, timeout=SMOKE_CALL_TIMEOUT_S
+    )
+    _json(resp, 202)
+
+
+async def smoke_status(client: httpx.AsyncClient, token: str, sid: str) -> dict[str, Any]:
+    resp = await client.get(f"/coder/smoke/{_sid(sid)}", headers=_headers(token))
+    if resp.status_code == 404:
+        raise CoderSupervisorError(
+            404, "the supervisor no longer knows this smoke (it restarted); start another"
+        )
+    return _json(resp, 200)
+
+
+async def delete_smoke(client: httpx.AsyncClient, token: str, sid: str) -> None:
+    resp = await client.delete(
+        f"/coder/smoke/{_sid(sid)}", headers=_headers(token), timeout=SMOKE_CALL_TIMEOUT_S
+    )
+    if resp.status_code not in (200, 202, 204, 404):
+        raise CoderSupervisorError(502, f"supervisor: {_detail(resp)}")
+
+
+async def wait_for_smoke(
+    client: httpx.AsyncClient,
+    token: str,
+    sid: str,
+    *,
+    poll_s: float | None = None,
+    deadline_s: float | None = None,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> dict[str, Any]:
+    """Poll until the smoke is `done` or `failed`; its final status."""
+    poll_s = POLL_INTERVAL_S if poll_s is None else poll_s
+    deadline_s = SMOKE_DEADLINE_S if deadline_s is None else deadline_s
+    end = clock() + deadline_s
+    while True:
+        try:
+            status = await smoke_status(client, token, sid)
+            if status.get("state") in ("done", "failed"):
+                return status
+        except httpx.TransportError:
+            pass
+        if clock() >= end:
+            raise CoderSupervisorError(
+                504, f"smoke {sid} still running after {deadline_s / 60:g} min"
+            )
+        await sleep(poll_s)
+
+
+async def list_coder(client: httpx.AsyncClient, token: str) -> dict[str, Any]:
+    """Every `jbrain.coder` labelled container and network. Raises on any failure: a caller
+    must tell a failed list (touch nothing) from an empty one."""
+    body = _json(await client.get("/coder/list", headers=_headers(token)), 200)
+    if not isinstance(body.get("containers"), list) or not isinstance(body.get("networks"), list):
+        raise CoderSupervisorError(502, "supervisor: malformed coder list")
+    return body
+
+
+async def egress_acl(
+    client: httpx.AsyncClient, token: str, *, public_ips: list[str], open_: bool
+) -> None:
+    body = {"public_ips": public_ips, "open": open_}
+    resp = await client.post("/coder/egress_acl", headers=_headers(token), json=body)
+    if resp.status_code not in (200, 202, 204):
+        raise CoderSupervisorError(502, f"supervisor: {_detail(resp)}")

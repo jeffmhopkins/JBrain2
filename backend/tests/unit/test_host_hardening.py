@@ -249,7 +249,15 @@ case "$1" in
         fi ;;
     esac ;;
   run) echo cid123 ;;
-  exec) echo "[    0.000000] Starting ${FAKE_KERNEL:-gVisor}..." ;;
+  ps)
+    case "$*" in
+      *com.docker.compose.service=coder-egress*) echo "${FAKE_EGRESS_CID:-}" ;;
+    esac ;;
+  exec)
+    case "$*" in
+      *coder-acl*) cat > "$FAKE_DIR/owner_suffixes"; exit "${FAKE_ACL_RC:-0}" ;;
+      *) echo "[    0.000000] Starting ${FAKE_KERNEL:-gVisor}..." ;;
+    esac ;;
   inspect) echo 4242 ;;
 esac
 exit 0
@@ -336,6 +344,8 @@ class _Box:
             "FAKE_DIR": str(self.root),
             "FAKE_LOG": str(self.log),
             "FAKE_TARBALL": str(self.tarball),
+            "FAKE_EGRESS_CID": "egress123",
+            "CODER_ENV_FILE": str(self.root / "env"),
             **env,
         }
         self.log.write_text("")
@@ -545,6 +555,59 @@ def test_coder_runtime_never_fails_the_update(tmp_path: Path) -> None:
         check=False,
     )
     assert plain.returncode == 0 and "[coder] runtime missing" in plain.stdout
+
+
+def test_coder_runtime_builds_the_gateway_image_too(tmp_path: Path) -> None:
+    calls = _Box(tmp_path).run()
+    assert "[coder] image jbrain2-coder-gw:local built" in calls.stdout
+    log = (tmp_path / "calls.log").read_text()
+    assert "docker build -q -t jbrain2-coder-gw:local -f " in log
+    assert "/deploy/Dockerfile.coder-gw " in log
+
+
+def test_coder_runtime_writes_the_owner_names_into_coder_egress(tmp_path: Path) -> None:
+    """The site's host, the owner tunnel's (the same public host) and the preview base host,
+    as suffixes, through the egress container's own fixed command."""
+    box = _Box(tmp_path)
+    (tmp_path / "env").write_text(
+        'JBRAIN_DOMAIN="Brain.Example.com"\n'
+        "JBRAIN_SITE_ADDR=http://brain.example.com:80\n"
+        "JCODE_PREVIEW_BASE_HOST='dev.example.net'\n"
+        "JCODE_PREVIEW_BASE_HOST=apps.example.net\n"
+    )
+    result = box.run()
+    assert result.returncode == 0
+    assert (
+        "[coder] egress owner names written: .brain.example.com .apps.example.net" in result.stdout
+    )
+    assert (tmp_path / "owner_suffixes").read_text() == ".brain.example.com\n.apps.example.net\n"
+    calls = box.calls()
+    assert "label=com.docker.compose.project=jbrain" in calls
+    assert "docker exec -i egress123 coder-acl set owner_suffixes" in calls
+    # Before any host step: it does not wait for (or depend on) the gVisor runtime.
+    assert calls.index("coder-acl") < calls.index("docker info")
+
+
+def test_coder_runtime_skips_what_is_not_a_dns_name(tmp_path: Path) -> None:
+    box = _Box(tmp_path)
+    (tmp_path / "env").write_text("JBRAIN_DOMAIN=\nJBRAIN_SITE_ADDR=https://203.0.113.9:443/\n")
+    result = box.run()
+    assert "[coder] egress owner names written: none" in result.stdout
+    # An empty list is still written, so a name dropped from .env stops being refused.
+    assert (tmp_path / "owner_suffixes").read_text() == "\n"
+
+
+def test_coder_runtime_owner_names_never_fail_the_update(tmp_path: Path) -> None:
+    box = _Box(tmp_path)
+    (tmp_path / "env").write_text("JBRAIN_DOMAIN=brain.example.com\n")
+    stopped = box.run(FAKE_EGRESS_CID="")
+    assert stopped.returncode == 0
+    assert "owner names not written (coder-egress is not running)" in stopped.stdout
+    assert "[coder] runtime ok" in stopped.stdout
+    refused = box.run(FAKE_ACL_RC="2")
+    assert refused.returncode == 0
+    assert "owner names not written (coder-acl refused them)" in refused.stdout
+    assert "[coder] runtime ok" in refused.stdout
 
 
 def test_the_container_path_reaches_the_host_through_a_pinned_helper() -> None:

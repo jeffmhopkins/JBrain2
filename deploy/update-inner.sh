@@ -326,8 +326,9 @@ ALL_PROFILES="$(docker compose config --profiles 2>/dev/null \
 # operation that has repeatedly frozen this box. That visibility is worth far more than
 # ~1 GB set against the ~91 GB of models and the tens of GB of page cache this phase is
 # actually fighting. `adguard` is the house's DNS: stopping it would take every device's
-# name lookups down for the length of the build, for ~50 MB.
-QUIESCE_KEEP="db api supervisor proxy cloudflared adguard"
+# name lookups down for the length of the build, for ~50 MB. `coder-egress` is the only way
+# out for running Coder sandboxes, which the update does not stop, so it stays up with them.
+QUIESCE_KEEP="db api supervisor proxy cloudflared adguard coder-egress"
 
 QUIESCED=""
 

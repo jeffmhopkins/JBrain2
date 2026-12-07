@@ -241,3 +241,6 @@ class ModelReservation(Base):
     phase_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # Which process charged it ("api" / "worker"), so a phantom row can be traced.
     source: Mapped[str] = mapped_column(Text, default="")
+    # `model`, or `coder` for a Coder sandbox's charge (`coder:<sid>`, migration 0278): the
+    # model reconcile and the TTL expiry skip coder rows, which the Coder sweep owns.
+    kind: Mapped[str] = mapped_column(Text, default="model", server_default="model")

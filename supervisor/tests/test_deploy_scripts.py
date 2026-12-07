@@ -77,6 +77,21 @@ def test_oneshot_script_parses_under_posix_sh(name: str) -> None:
     assert result.returncode == 0, f"{name} is not POSIX sh:\n{result.stderr}"
 
 
+# coder-egress's entrypoint and ACL command run under Debian's dash in the image
+# (CODER_SESSIONS_PLAN.md §3 Egress), so they must be POSIX sh too.
+CODER_EGRESS_SCRIPTS = ["coder-egress/entrypoint.sh", "coder-egress/coder-acl.sh"]
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+@pytest.mark.parametrize("name", CODER_EGRESS_SCRIPTS)
+def test_coder_egress_scripts_are_posix_sh(name: str) -> None:
+    assert (DEPLOY / name).read_text().splitlines()[0] == "#!/bin/sh"
+    result = subprocess.run(
+        ["sh", "-n", str(DEPLOY / name)], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, f"{name} is not POSIX sh:\n{result.stderr}"
+
+
 # The deploy scripts that lay down host files for the stack. Each must copy the
 # SearXNG settings host file the compose bind mount points at — without it the
 # bind source is missing, Docker mounts an empty dir over /etc/searxng/settings.yml,
@@ -809,6 +824,8 @@ def test_the_quiesce_keeps_the_control_plane_so_the_pwa_can_watch() -> None:
     kept = line.split("=", 1)[1].strip().strip('"').split()
     for service in ("db", "api", "supervisor", "proxy"):
         assert service in kept, f"{service} must stay up through a quiesce"
+    # Running Coder sandboxes outlive the update; their only way out must too.
+    assert "coder-egress" in kept
 
 
 def test_a_dead_updater_does_not_leave_the_box_half_stopped() -> None:
@@ -1271,11 +1288,12 @@ def test_sdr_network_is_egress_free_and_declared() -> None:
 
 
 def test_only_the_api_and_the_sdr_join_the_radio_network() -> None:
-    compose = COMPOSE.read_text()
-    joiners = [ln for ln in compose.splitlines() if "networks:" in ln and "radio" in ln]
-    assert len(joiners) == 2, f"unexpected members of the radio network: {joiners}"
-    assert any("[radio]" in ln for ln in joiners)
-    assert any("edge" in ln for ln in joiners)
+    services = yaml.safe_load(COMPOSE.read_text())["services"]
+    joiners = {
+        name for name, svc in services.items() if "radio" in (svc.get("networks") or [])
+    }
+    assert joiners == {"api", "sdr"}, f"unexpected radio network members: {joiners}"
+    assert services["sdr"]["networks"] == ["radio"]
 
 
 def test_the_sdr_image_installs_the_radio_tools() -> None:

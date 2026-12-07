@@ -27,6 +27,8 @@ RUNSC_URL_BASE="https://storage.googleapis.com/gvisor/releases/release"
 RUNSC_ARCHIVE="gvisor-$RUNSC_RELEASE-x86_64.tar.bz2"
 
 CODER_IMAGE="jbrain2-coder:local"
+# The per-session gateway (C1): trusted code, built beside the sandbox image.
+CODER_GW_IMAGE="jbrain2-coder-gw:local"
 CODER_SLICE="jbrain-coder.slice"
 # systemd nests a dashed slice name under its prefix's slice, so this is where Docker's
 # `--cgroup-parent jbrain-coder.slice` puts a container.
@@ -46,6 +48,8 @@ CODER_BIN_DIR="${CODER_BIN_DIR:-/usr/local/bin}"
 CODER_DAEMON_JSON="${CODER_DAEMON_JSON:-/etc/docker/daemon.json}"
 CODER_UNIT_DIR="${CODER_UNIT_DIR:-/etc/systemd/system}"
 CODER_PROC_DIR="${CODER_PROC_DIR:-/proc}"
+CODER_ENV_FILE="${CODER_ENV_FILE:-.env}"
+COMPOSE_PROJECT="${COMPOSE_PROJECT_NAME:-jbrain}"
 
 # The slice every Coder container (sandbox and gateway) runs in: the memory budget, no
 # swap, and a low CPU and IO weight so a sandbox build cannot starve the api, Postgres or
@@ -116,6 +120,61 @@ fetch() {
     curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 -o "$2" "$1"
   else
     wget -q -O "$2" "$1"
+  fi
+}
+
+# The value of KEY in the env file (the last assignment wins, as compose reads it), with
+# surrounding quotes dropped.
+env_value() {
+  _v="$(grep "^$1=" "$CODER_ENV_FILE" 2>/dev/null | tail -n 1 | cut -d= -f2-)"
+  case "$_v" in
+    \"*\") _v="${_v#\"}"; _v="${_v%\"}" ;;
+    \'*\') _v="${_v#\'}"; _v="${_v%\'}" ;;
+  esac
+  printf '%s' "$_v"
+}
+
+# The host name in a site address (`http://brain.example.com:80/x` -> brain.example.com),
+# lowercased, or nothing when it is not a dotted DNS name (empty, an IP, a bare port).
+site_host() {
+  _h="${1#*://}"
+  _h="${_h%%/*}"
+  _h="${_h%:*}"
+  _h="$(printf '%s' "$_h" | tr 'A-Z' 'a-z')"
+  if printf '%s\n' "$_h" \
+      | grep -Eqx '([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?'; then
+    printf '%s' "$_h"
+  fi
+}
+
+# coder-egress refuses the owner's own hostnames as suffixes (CODER_SESSIONS_PLAN.md §3
+# Egress), so a sandbox cannot reach his sites from his own address: the site's host, the
+# owner tunnel's (it rides the same public host) and every name under the jcode preview
+# base host. Written each update from .env, the keys the proxy's site renderers use,
+# through the container's own fixed `coder-acl` command, which validates again and reloads
+# Squid. compose has just started coder-egress, so it is normally running; if it is not,
+# its entrypoint has the deny-all and the next update writes the names.
+egress_owner_names() {
+  _cid="$(docker ps -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+    --filter label=com.docker.compose.service=coder-egress 2>/dev/null | head -n 1)"
+  if [ -z "$_cid" ]; then
+    echo "[coder] egress owner names not written (coder-egress is not running)"
+    return 0
+  fi
+  _site="$(env_value JBRAIN_SITE_ADDR)"
+  [ -n "$_site" ] || _site="$(env_value JBRAIN_DOMAIN)"
+  _names=""
+  for _h in "$(site_host "$_site")" "$(site_host "$(env_value JBRAIN_DOMAIN)")" \
+      "$(site_host "$(env_value JCODE_PREVIEW_BASE_HOST)")"; do
+    [ -n "$_h" ] || continue
+    case " $_names " in *" .$_h "*) continue ;; esac
+    _names="$_names .$_h"
+  done
+  if printf '%s\n' $_names | docker exec -i "$_cid" coder-acl set owner_suffixes \
+      >/dev/null 2>&1; then
+    echo "[coder] egress owner names written:${_names:- none}"
+  else
+    echo "[coder] egress owner names not written (coder-acl refused them)"
   fi
 }
 
@@ -202,6 +261,9 @@ runtime_verify() {
 coder_runtime_main() {
   REASON=""
   UNITS_CHANGED=""
+
+  # First, and whatever the runtime's state: coder-egress runs on every box.
+  egress_owner_names
 
   if [ ! -f "$CODER_SRC/deploy/host-helpers.sh" ]; then
     missing "host helpers not found"
@@ -336,14 +398,18 @@ coder_runtime_main() {
   fi
   echo "[coder] runtime ok (gVisor $RUNSC_RELEASE, cgroup $CODER_SLICE_PATH)"
 
-  # The image last: it is only useful on a host that can run it. Bounded, because an
-  # update that stalls here stalls with the stack up but the log still open.
-  if timeout 1800 docker build -q -t "$CODER_IMAGE" \
-      -f "$CODER_SRC/deploy/Dockerfile.coder" "$CODER_SRC" >/dev/null; then
-    echo "[coder] image $CODER_IMAGE built"
-  else
-    echo "[coder] image $CODER_IMAGE build failed (will retry next update)"
-  fi
+  # The images last: they are only useful on a host that can run them. Bounded, because
+  # an update that stalls here stalls with the stack up but the log still open. A missing
+  # image makes the supervisor refuse sessions, so a failed build fails closed.
+  for _img in "$CODER_IMAGE:Dockerfile.coder" "$CODER_GW_IMAGE:Dockerfile.coder-gw"; do
+    _tag="${_img%:*}"
+    if timeout 1800 docker build -q -t "$_tag" \
+        -f "$CODER_SRC/deploy/${_img##*:}" "$CODER_SRC" >/dev/null; then
+      echo "[coder] image $_tag built"
+    else
+      echo "[coder] image $_tag build failed (will retry next update)"
+    fi
+  done
   return 0
 }
 

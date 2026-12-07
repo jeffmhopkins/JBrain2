@@ -127,7 +127,9 @@ jobs:
               - 'deploy/update-inner.sh'
               - 'deploy/host-helpers.sh'
               - 'deploy/coder-runtime.sh'
+              # coder-egress: test_coder_egress.py reads its config and runs coder-acl.
               - 'deploy/coder-egress/**'
+              - 'deploy/Dockerfile.coder-egress'
               - '.github/workflows/ci.yml'
             supervisor:
               - 'supervisor/**'
@@ -173,6 +175,7 @@ jobs:
               - 'deploy/Dockerfile.coder'
               - 'deploy/Dockerfile.coder-gw'
               - 'deploy/Dockerfile.coder-egress'
+              - 'deploy/coder-egress/**'
               - 'deploy/reset-inner.sh'
               - 'deploy/update-inner.sh'
               - 'deploy/host-helpers.sh'
@@ -231,6 +234,14 @@ jobs:
         run: uv run ruff format --check .
       - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
         run: uv run pyright
+      # The Coder model route, its request checks and the stub MCP face a hostile sandbox:
+      # security paths, held at 100% line coverage by their own unit tests.
+      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
+        run: >-
+          uv run pytest -q -m "not integration" tests/unit/test_coder_request_check.py
+          tests/unit/test_coder_llm_route.py tests/unit/test_coder_mcp.py
+          --cov=jbrain.coder.request_check --cov=jbrain.coder.llm_route
+          --cov=jbrain.coder.mcp_route --cov-report=term-missing --cov-fail-under=100
       # The pysandbox sidecar's image, built (not pushed) as a PR gate — the same reasoning
       # the supervisor job records for Dockerfile.sdr. It belongs here rather than in
       # `images`, which is push-only and so post-merge, and post-merge is too late for an
@@ -448,9 +459,14 @@ jobs:
         run: uv run ruff format --check .
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
         run: uv run pyright
-      # The Coder runtime and probe handling is a security path: held at 100% line coverage.
+      # The Coder runtime and probe handling, and the per-session gateway's request handling
+      # (deploy/coder/gateway, loaded by path like deploy/sdr), are security paths: held at
+      # 100% line coverage.
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run pytest --cov=supervisor.coder --cov-report=term-missing --cov-fail-under=100
+        run: >-
+          uv run pytest --cov=supervisor.coder --cov=supervisor.coder_smoke
+          --cov=supervisor.coder_host --cov=supervisor.coder_docker --cov=../deploy/coder/gateway
+          --cov-report=term-missing --cov-fail-under=100
       # The sdr sidecar's image, built (not pushed) as a PR gate. It belongs here rather
       # than in `images`, which is `if: github.event_name == 'push'` and so post-merge
       # only — and post-merge is too late for the one image the box builds itself. The
@@ -480,6 +496,20 @@ jobs:
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
         working-directory: .
         run: docker build -f deploy/Dockerfile.coder .
+      # The Coder gateway image: built on the box by coder-runtime.sh beside the sandbox
+      # image, and it holds every session's secrets, so a broken build must fail here.
+      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
+        working-directory: .
+        run: docker build -f deploy/Dockerfile.coder-gw .
+      # coder-egress: built on the box by compose (its build asserts an OpenSSL Squid and runs
+      # `squid -k parse`), then RUN on a copy of coder_core with a fresh ACL volume: a
+      # gateway is refused while the ACL is deny, the api reaches only its address lookup,
+      # and once opened the owner's names, IP literals and the cache manager stay refused.
+      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
+        working-directory: .
+        run: |
+          docker build -f deploy/Dockerfile.coder-egress -t jbrain2-coder-egress:ci .
+          bash deploy/coder-egress/fence-check.sh jbrain2-coder-egress:ci
 
   # The jcode control server (opt-in code mode) — a Python service tested like the
   # supervisor: its unit tests run against fakes (no SDK, no model, no network), so
