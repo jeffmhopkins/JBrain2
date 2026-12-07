@@ -333,7 +333,66 @@ def test_host_scripts_parse_under_posix_sh(name: str) -> None:
 def test_host_scripts_hold_the_contracts_fences() -> None:
     assert "nosuid,nodev" in HOST_SCRIPTS["disk_ensure"]
     assert "root_owner=" in HOST_SCRIPTS["disk_ensure"]
-    assert "-C INPUT -i jbc+ -j DROP" in HOST_SCRIPTS["preflight"]
+    assert "-I INPUT 1 -i jbc+ -j DROP" in HOST_SCRIPTS["preflight"]
+
+
+# A fake iptables over a rules file: -S prints the policy then the rules, -D deletes the
+# first match, -I INPUT 1 inserts at the top. `-w 5` is skipped.
+_FAKE_IPTABLES = """#!/bin/sh
+rules="$RULES_DIR/$(basename "$0")"
+[ "$1" = -w ] && shift 2
+op="$1"; shift 2
+case "$op" in
+  -S) echo '-P INPUT ACCEPT'; cat "$rules" ;;
+  -D) rule="-A INPUT $*"; grep -qxF -- "$rule" "$rules" || exit 1
+      awk -v r="$rule" '!d && $0 == r {d=1; next} {print}' "$rules" > "$rules.n"
+      mv "$rules.n" "$rules" ;;
+  -I) shift; { echo "-A INPUT $*"; cat "$rules"; } > "$rules.n"
+      mv "$rules.n" "$rules" ;;
+esac
+"""
+
+
+def _run_preflight(tmp_path: Path, v4: str, v6: str) -> tuple[str, str, str]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name in ("iptables", "ip6tables"):
+        tool = bin_dir / name
+        tool.write_text(_FAKE_IPTABLES)
+        tool.chmod(0o755)
+    for name in ("systemctl", "ip"):
+        tool = bin_dir / name
+        tool.write_text("#!/bin/sh\nexit 0\n")
+        tool.chmod(0o755)
+    (tmp_path / "iptables").write_text(v4)
+    (tmp_path / "ip6tables").write_text(v6)
+    result = subprocess.run(
+        ["sh", "-c", HOST_SCRIPTS["preflight"]],
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "RULES_DIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return (
+        result.stdout,
+        (tmp_path / "iptables").read_text(),
+        (tmp_path / "ip6tables").read_text(),
+    )
+
+
+def test_preflight_puts_the_drop_first_and_says_so(tmp_path: Path) -> None:
+    drop = "-A INPUT -i jbc+ -j DROP\n"
+    accept = "-A INPUT -j ACCEPT\n"
+    # v4: an ACCEPT a host tool put above the drop; v6: no drop at all.
+    out, v4, v6 = _run_preflight(tmp_path, accept + drop, accept)
+    assert "iptables=1" in out and "ip6tables=1" in out
+    assert v4 == drop + accept and v6 == drop + accept
+
+
+def test_preflight_leaves_a_first_drop_alone(tmp_path: Path) -> None:
+    drop = "-A INPUT -i jbc+ -j DROP\n"
+    out, v4, _ = _run_preflight(tmp_path, drop + "-A INPUT -j ACCEPT\n", drop)
+    assert "iptables=1" in out and v4 == drop + "-A INPUT -j ACCEPT\n"
 
 
 def test_helper_image_is_the_one_host_helpers_pins() -> None:

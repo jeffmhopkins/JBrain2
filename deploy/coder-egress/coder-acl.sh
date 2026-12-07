@@ -41,7 +41,9 @@ derive_gate() {
 
 init() {
   mkdir -p "$ACL_DIR" "$(dirname "$GATE_FILE")" || exit 1
-  [ -f "$ACL_DIR/state" ] || printf 'deny\n' > "$ACL_DIR/state"
+  # Always deny at start: an `open` left from before a restart must not outlive the api
+  # that opened it (the api re-opens within a minute once it knows the public address).
+  printf 'deny\n' > "$ACL_DIR/state"
   [ -f "$ACL_DIR/public_ips.txt" ] || : > "$ACL_DIR/public_ips.txt"
   [ -f "$ACL_DIR/owner_suffixes.txt" ] || : > "$ACL_DIR/owner_suffixes.txt"
   chmod 0644 "$ACL_DIR/state" "$ACL_DIR/public_ips.txt" "$ACL_DIR/owner_suffixes.txt"
@@ -89,6 +91,11 @@ set_file() {
     refuse "state takes exactly one line"
   fi
   chmod 0644 "$NEW" || exit 1
+  # Unchanged content: nothing to reload (a reload resets live delay pools and maxconn).
+  if cmp -s "$NEW" "$_target"; then
+    rm -f "$NEW"
+    exit 0
+  fi
   cp -p "$_target" "$_target.old" 2>/dev/null || : > "$_target.old"
   mv "$NEW" "$_target" || exit 1
   if ! "$SQUID" -k parse >/dev/null 2>&1; then
@@ -100,6 +107,11 @@ set_file() {
   # Not running (the container is starting) is fine: Squid reads the files when it starts.
   if [ -f "$PID_FILE" ] && ! "$SQUID" -k reconfigure >/dev/null 2>&1; then
     echo "coder-acl: squid -k reconfigure failed" >&2
+    # A deny the running Squid did not take must not leave the old open gate serving:
+    # stop it (the container restarts and init starts it denied).
+    if [ "$1" = state ] && [ "$(cat "$_target")" != open ]; then
+      "$SQUID" -k interrupt >/dev/null 2>&1 || kill -INT 1 2>/dev/null
+    fi
     exit 1
   fi
 }

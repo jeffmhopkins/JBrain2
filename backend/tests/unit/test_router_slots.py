@@ -14,7 +14,7 @@ import pytest
 from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, prefill
 from jbrain.llm import engine as engines
 from jbrain.llm.errors import LlmStreamTruncatedError
-from jbrain.llm.kv_pool_guard import INTERACTIVE_WAIT_S, KvPoolGuard
+from jbrain.llm.kv_pool_guard import DEFAULT_WAIT_S, INTERACTIVE_WAIT_S, KvPoolGuard
 from jbrain.llm.openai_compat import OpenAiCompatClient
 from jbrain.llm.router import context_window_for_spec
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotCapError, SlotRole
@@ -42,8 +42,44 @@ TASKS = {
 }
 
 
-def _router(fake: Any, *, guard: KvPoolGuard | None = None, **kw: Any) -> LlmRouter:
-    return LlmRouter({"local": fake, "xai": fake}, TASKS, pool_guard=guard, **kw)
+class _RolePlacer:
+    """The slot map, faked: each role's calls go to a slot of its own (its index in
+    `SlotRole`), and every place and release is recorded. Which slot the real map picks is
+    `test_slot_map`'s business; here only that the router asks and pins what it is told."""
+
+    def __init__(self, *, slot: int | None = -1) -> None:
+        self.slot = slot
+        self.placed: list[tuple[SlotRole, str | None, float]] = []
+        self.released: list[int] = []
+
+    async def place(
+        self, served_model: str, role: SlotRole, key: str | None, *, wait_s: float
+    ) -> int | None:
+        self.placed.append((role, key, wait_s))
+        return list(SlotRole).index(role) if self.slot == -1 else self.slot
+
+    async def release(self, served_model: str, slot: int) -> None:
+        self.released.append(slot)
+
+
+def _at(role: SlotRole) -> int:
+    return list(SlotRole).index(role)
+
+
+def _router(
+    fake: Any,
+    *,
+    guard: KvPoolGuard | None = None,
+    placer: _RolePlacer | None = None,
+    **kw: Any,
+) -> LlmRouter:
+    return LlmRouter(
+        {"local": fake, "xai": fake},
+        TASKS,
+        pool_guard=guard,
+        slot_placer=placer or _RolePlacer(),
+        **kw,
+    )
 
 
 def _guard(n_slots: int = POOL.n_slots) -> KvPoolGuard:
@@ -56,22 +92,85 @@ def _guard(n_slots: int = POOL.n_slots) -> KvPoolGuard:
     return KvPoolGuard(read, erase)
 
 
-async def test_each_task_lands_in_its_roles_slot() -> None:
+async def test_each_task_is_placed_as_its_role_and_released() -> None:
     fake = FakeLlmClient()
-    router = _router(fake, guard=_guard())
+    placer = _RolePlacer()
+    router = _router(fake, guard=_guard(), placer=placer)
     await router.complete("vision.ocr", system="s", user_text="u")
     await router.complete("research.title", system="s", user_text="u")
     await router.complete("debug.whatever", system="s", user_text="u")
-    assert [c["id_slot"] for c in fake.calls] == [1, 7, 5]
+    roles = [SlotRole.INGEST, SlotRole.SMALL, SlotRole.WORKSHOP]
+    assert [r for r, _, _ in placer.placed] == roles
+    assert [c["id_slot"] for c in fake.calls] == [_at(r) for r in roles]
+    assert placer.released == [_at(r) for r in roles]
 
 
 async def test_agent_turn_defaults_interactive_and_a_named_role_wins() -> None:
     fake = FakeLlmClient()
-    router = _router(fake)
+    placer = _RolePlacer()
+    router = _router(fake, placer=placer)
     msgs = [UserMessage("hi")]
     await router.converse("agent.turn", system="s", messages=msgs)
     await router.converse("agent.turn", system="s", messages=msgs, slot_role=SlotRole.RESEARCH)
-    assert [c["id_slot"] for c in fake.converse_calls] == [0, 3]
+    assert [c["id_slot"] for c in fake.converse_calls] == [
+        _at(SlotRole.INTERACTIVE),
+        _at(SlotRole.RESEARCH),
+    ]
+
+
+async def test_a_conversation_is_placed_by_its_chat_key() -> None:
+    fake = FakeLlmClient()
+    placer = _RolePlacer()
+    msgs = [UserMessage("hi")]
+    await _router(fake, placer=placer).converse(
+        "agent.turn", system="s", messages=msgs, chat_key="chat-1"
+    )
+    assert placer.placed[0][:2] == (SlotRole.INTERACTIVE, "chat-1")
+
+
+async def test_a_placer_with_no_slot_sends_the_call_unpinned() -> None:
+    # The worker's broker could not reach the api, or the model has no slot map: the call
+    # still runs, wherever llama-server puts it, and nothing is released.
+    fake = FakeLlmClient()
+    placer = _RolePlacer(slot=None)
+    await _router(fake, placer=placer).complete("research.title", system="s", user_text="u")
+    assert fake.calls[0]["id_slot"] is None and placer.released == []
+
+
+async def test_a_placer_that_fails_sends_the_call_unpinned() -> None:
+    class _Broken(_RolePlacer):
+        async def place(self, *a: Any, **kw: Any) -> int | None:
+            raise RuntimeError("api unreachable")
+
+    fake = FakeLlmClient()
+    await _router(fake, placer=_Broken()).complete("research.title", system="s", user_text="u")
+    assert fake.calls[0]["id_slot"] is None
+
+
+async def test_a_busy_pool_from_the_placer_reaches_the_caller() -> None:
+    from jbrain.llm.kv_pool_guard import KvPoolBusyError
+
+    class _Busy(_RolePlacer):
+        async def place(self, *a: Any, **kw: Any) -> int | None:
+            raise KvPoolBusyError("every slot busy")
+
+    fake = FakeLlmClient()
+    with pytest.raises(KvPoolBusyError):
+        await _router(fake, placer=_Busy()).complete("research.title", system="s", user_text="u")
+    assert fake.calls == []
+
+
+async def test_a_failed_call_still_releases_its_slot() -> None:
+    class _Failing(FakeLlmClient):
+        async def complete(self, **kwargs: Any) -> Any:  # type: ignore[override]
+            raise RuntimeError("engine fell over")
+
+    placer = _RolePlacer()
+    with pytest.raises(RuntimeError):
+        await _router(_Failing(), placer=placer).complete(
+            "research.title", system="s", user_text="u"
+        )
+    assert placer.released == [_at(SlotRole.SMALL)]
 
 
 async def test_a_prompt_over_its_slots_cap_is_refused_before_anything_is_sent() -> None:
@@ -110,8 +209,12 @@ async def test_a_mismatched_live_layout_sends_unpinned() -> None:
 
 async def test_the_json_reask_keeps_the_slot() -> None:
     fake = FakeLlmClient(["not json", '{"ok": true}'])
-    await _router(fake).complete("vision.ocr", system="s", user_text="u", json_schema=SCHEMA)
-    assert [c["id_slot"] for c in fake.calls] == [1, 1]
+    placer = _RolePlacer()
+    await _router(fake, placer=placer).complete(
+        "vision.ocr", system="s", user_text="u", json_schema=SCHEMA
+    )
+    assert [c["id_slot"] for c in fake.calls] == [_at(SlotRole.INGEST)] * 2
+    assert len(placer.placed) == 1, "the re-ask runs in the slot the call was placed in"
 
 
 class _TruncatingClient(FakeLlmClient):
@@ -130,8 +233,8 @@ async def test_the_truncated_stream_retry_keeps_the_slot() -> None:
         )
     ]
     assert isinstance(parts[-1], LlmTurn)
-    assert fake.stream_calls[0]["id_slot"] == 2
-    assert fake.converse_calls[0]["id_slot"] == 2
+    assert fake.stream_calls[0]["id_slot"] == _at(SlotRole.SCHEDULED)
+    assert fake.converse_calls[0]["id_slot"] == _at(SlotRole.SCHEDULED)
 
 
 class _StrictClient:
@@ -202,14 +305,16 @@ async def test_only_long_text_prompts_calibrate_the_estimate() -> None:
 
 async def test_an_abandoned_stream_releases_its_placement() -> None:
     guard = _guard()
+    placer = _RolePlacer()
     fake = FakeLlmClient(stream_chunks=[["a", "b", "c"]])
-    stream = _router(fake, guard=guard).converse_stream(
+    stream = _router(fake, guard=guard, placer=placer).converse_stream(
         "agent.turn", system="s", messages=[UserMessage("hi")]
     )
     await anext(stream)
-    assert guard._pending
+    assert guard._pending and placer.released == []
     await cast("AsyncGenerator[StreamPart]", stream).aclose()  # the owner pressed stop
     assert guard._pending == {}
+    assert placer.released == [_at(SlotRole.INTERACTIVE)]
 
 
 def _local_client(seen: list[dict[str, Any]], provider: str) -> OpenAiCompatClient:
@@ -254,10 +359,12 @@ class _WaitRecordingGuard(KvPoolGuard):
 
 async def test_only_the_interactive_role_gives_up_on_a_busy_pool_early() -> None:
     guard = _WaitRecordingGuard()
-    router = _router(FakeLlmClient(), guard=guard)
+    placer = _RolePlacer()
+    router = _router(FakeLlmClient(), guard=guard, placer=placer)
     await router.complete("research.title", system="s", user_text="u")
     await router.converse("agent.turn", system="s", messages=[UserMessage("hi")])
     assert guard.waits == [None, INTERACTIVE_WAIT_S]
+    assert [w for _, _, w in placer.placed] == [DEFAULT_WAIT_S, INTERACTIVE_WAIT_S]
 
 
 async def test_complete_passes_videos_through_and_charges_them_against_the_cap() -> None:

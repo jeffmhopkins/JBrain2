@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warm slot pool · A grouped list</title><link rel="stylesheet" href="shared.css"><script src="shared.js"></script></head>
+<body><div class="phone"><div class="sheet" id="s"></div></div>
+<script>
+// A: one list in three groups. Conversations newest first; the one released next is tagged.
+function row(s,out){
+  if(s.state==="free") return "";
+  const p=pct(s.used,s.cap);
+  const chips=[s.mine?'<span class="chip mine">this chat</span>':"",
+    s.state==="warm"?'<span class="chip warm">warm, ready</span>':"",
+    s.state==="conv"&&!s.busy?`<span class="chip">${ago(s.age)}</span>`:"",
+    out&&out.id===s.id?'<span class="chip next">released next</span>':""].join("");
+  return `<li class="row${s.mine?" mine":""}"><div class="line"><span class="sid">${s.id}</span><span class="name">${s.label}</span>${s.busy?'<span class="busy">●</span>':""}<span class="fig">${fmt(s.used)} / ${fmt(s.cap)} · ${p}%</span></div>
+  ${chips?`<div class="chips">${chips}</div>`:""}<span class="bar"><i style="width:${p}%"></i></span><div class="detail">${detail(s)}</div></li>`;
+}
+const out=nextOut();
+const conv=SLOTS.filter(s=>s.state==="conv").sort((a,b)=>Number(b.mine)-Number(a.mine)||a.age-b.age);
+const warm=SLOTS.filter(s=>s.state==="warm");
+const free=SLOTS.filter(s=>s.state==="free");
+document.getElementById("s").innerHTML=header()+
+ `<div class="head"><h3>Conversations · ${conv.length}</h3><small>newest first</small></div><ul class="rows">${conv.map(s=>row(s,out)).join("")}</ul>
+  <div class="head"><h3>Warm and ready · ${warm.length}</h3><small>one per role</small></div><ul class="rows">${warm.map(s=>row(s,out)).join("")}</ul>
+  <div class="head"><h3>Free · ${free.length}</h3><small>of 20 slots</small></div>
+  ${timeoutControl()}<p class="note">When a turn needs room, idle conversations are released oldest first, then warm slots.</p>`;
+wireRows(document);
+</script></body></html>

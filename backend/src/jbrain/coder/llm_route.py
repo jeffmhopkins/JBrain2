@@ -11,7 +11,8 @@ slot role, the executor's engine effort — and differs where a hostile caller m
   when the client leaves before the first chunk), and is released when the UPSTREAM ends:
   the producer reads llama-server at full speed into a capped buffer whatever the reader
   does, so a slow or stalled sandbox can never set how long the box's models are held.
-- **Every transient refusal is `503 X-Coder-Hold: busy`**, which the gateway retries; a
+- **Every transient refusal is `503 X-Coder-Hold: busy`** (the hold that
+  retries it is C3; in C1 OpenCode sees the 503 and the smoke counts it); a
   refusal that will not clear by itself (code mode holding the box, a non-pooled model) is a
   plain error the owner sees.
 - **The prompt is sized exactly** (llama-server `/apply-template` then `/tokenize`, 2 s, under
@@ -77,7 +78,7 @@ Tokenizer = Callable[[str, dict[str, Any]], Awaitable[int]]
 
 
 class Busy(Exception):
-    """A transient refusal: answered `503 X-Coder-Hold: busy`, retried by the gateway."""
+    """A transient refusal: answered `503 X-Coder-Hold: busy` (held and retried from C3)."""
 
 
 def registry(request: Request) -> CoderRegistry:
@@ -230,10 +231,14 @@ class CoderCompletion(Response):
         queue: asyncio.Queue[_Head | bytes | None] = asyncio.Queue()
         producer = asyncio.create_task(self._produce(queue))
 
+        left = False
+
         async def watch() -> None:
             # A client that leaves aborts the upstream (and so frees the lock) at once.
+            nonlocal left
             while (await receive())["type"] != "http.disconnect":
                 pass
+            left = True
             producer.cancel()
 
         watcher = asyncio.create_task(watch())
@@ -256,11 +261,26 @@ class CoderCompletion(Response):
                 await send({"type": "http.response.body", "body": item, "more_body": True})
             if started:
                 await send({"type": "http.response.body", "body": b""})
+            elif not left:
+                # The producer died before a head (an unexpected error): answer, never hang.
+                head = _error(502, "the model call failed before it started", "upstream")
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": head.status,
+                        "headers": [(b"content-type", head.media_type.encode())],
+                    }
+                )
+                await send({"type": "http.response.body", "body": head.body or b""})
         finally:
             watcher.cancel()
             producer.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
+            try:
                 await producer
+            except asyncio.CancelledError:
+                pass
+            except Exception:  # noqa: BLE001 — already answered 502 above; keep the cause
+                log.exception("coder-llm call failed sid=%s", self._session.sid)
 
     def _put(self, queue: asyncio.Queue[_Head | bytes | None], data: bytes) -> bool:
         """Queue a chunk for the sender; False once the buffer passes its cap."""
@@ -296,6 +316,11 @@ class CoderCompletion(Response):
                         queue.put_nowait(
                             _Head(exc.status, "application/json", json.dumps(exc.body()).encode())
                         )
+                        return
+                    except httpx.TransportError as exc:
+                        # llama-swap restarting or mid-swap is transient, like any busy.
+                        session.stats.busy += 1
+                        queue.put_nowait(_error(503, f"upstream unreachable: {exc}", "busy"))
                         return
                     await self._relay(upstream, queue)
         finally:
@@ -340,12 +365,25 @@ class CoderCompletion(Response):
                     prompt_tokens = await exact_prompt_tokens(gateway_url, model, payload)
         except Exception as exc:  # noqa: BLE001 — never sized by the guess
             raise Busy(f"could not count the prompt: {type(exc).__name__}") from None
+        # The slot map is the only placer (WARM_SLOT_POOL_PLAN): keyed by session, so a
+        # session's next turn finds its own conversation slot warm.
+        placer = getattr(self._state, "kv_prefix", None)
+        if placer is None:
+            raise Busy("the slot map is not wired")
+        try:
+            slot = await placer.place(model, JCODE_ROLE, f"coder:{self._session.sid}", wait_s=0)
+        except KvPoolBusyError as exc:
+            raise Busy(str(exc)) from None
+        if slot is None:
+            raise Busy("the jcode slot cannot be pinned right now")
+        stack.push_async_callback(placer.release, model, slot)
         try:
             placement = await stack.enter_async_context(
                 guard.placed(
                     model,
                     pool,
                     JCODE_ROLE,
+                    slot=slot,
                     prompt_tokens=prompt_tokens,
                     max_tokens=int(payload["max_tokens"]),
                     wait_s=0,

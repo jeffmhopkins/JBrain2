@@ -842,7 +842,7 @@ def _writes(ops: FakeOps) -> list[tuple[str, bytes | None]]:
     ]
 
 
-def test_opening_writes_the_addresses_before_open_then_reloads(
+def test_opening_writes_the_addresses_before_open(
     smokes: CoderSmokes, ops: FakeOps
 ) -> None:
     assert smokes.egress_acl(["1.1.1.1", "1.1.1.1", "2606:4700::1111"], True) == [
@@ -854,7 +854,8 @@ def test_opening_writes_the_addresses_before_open_then_reloads(
         ("state", b"open\n"),
     ]
     assert ops.exec_calls[0][0] == EGRESS_CHECK_ARGV
-    assert ops.exec_calls[-1][0] == EGRESS_RECONFIGURE_ARGV
+    # coder-acl reloads Squid itself, and only on a change: no extra reload here.
+    assert EGRESS_RECONFIGURE_ARGV not in [k for k, _ in ops.exec_calls]
 
 
 def test_closing_writes_deny_first(smokes: CoderSmokes, ops: FakeOps) -> None:
@@ -907,12 +908,6 @@ def test_a_stopped_egress_is_started_and_waited_for(
                 {(*EGRESS_WRITE_ARGV, "state"): [ExecResult(1, b"", False)]}
             ),
             "could not write state",
-        ),
-        (
-            lambda o: o.execs.update(
-                {EGRESS_RECONFIGURE_ARGV: [ExecResult(None, b"", True)]}
-            ),
-            "reconfigure failed",
         ),
         (
             lambda o: o.execs.update({EGRESS_CHECK_ARGV: [OSError("socket")]}),

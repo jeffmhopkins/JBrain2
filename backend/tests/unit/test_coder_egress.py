@@ -332,13 +332,36 @@ def test_a_fresh_volume_starts_in_deny(acl: _Acl) -> None:
     assert acl.gate.read_text() == "255.255.255.255/32\n"
 
 
-def test_init_keeps_what_is_already_there(acl: _Acl) -> None:
+def test_init_keeps_the_lists_but_always_starts_denied(acl: _Acl) -> None:
+    # An `open` from before a restart must not outlive the api that opened it.
     assert acl.run("set", "state", stdin="open\n").returncode == 0
     assert acl.run("set", "public_ips", stdin="203.0.113.9\n").returncode == 0
     assert acl.run("init").returncode == 0
-    assert acl.read("state") == "open\n"
+    assert acl.read("state") == "deny\n"
     assert acl.read("public_ips.txt") == "203.0.113.9\n"
-    assert acl.gate.read_text() == f"{_GATEWAYS}\n"
+    assert acl.gate.read_text() == "255.255.255.255/32\n"
+
+
+def test_an_unchanged_file_is_not_reloaded(acl: _Acl) -> None:
+    acl.pid.write_text("1\n")
+    assert acl.run("set", "public_ips", stdin="203.0.113.9\n").returncode == 0
+    assert acl.run("set", "public_ips", stdin="203.0.113.9\n").returncode == 0
+    assert acl.log.read_text().splitlines() == ["-k parse", "-k reconfigure"]
+    assert not list(acl.dir.glob("*.new"))
+
+
+def test_a_deny_squid_will_not_reload_stops_squid(acl: _Acl) -> None:
+    acl.pid.write_text("1\n")
+    assert acl.run("set", "state", stdin="open\n").returncode == 0
+    result = acl.run("set", "state", stdin="deny\n", FAKE_RECONF_RC="1")
+    assert result.returncode == 1
+    assert acl.log.read_text().splitlines()[-1] == "-k interrupt"
+
+
+def test_a_failed_open_reload_leaves_squid_running(acl: _Acl) -> None:
+    acl.pid.write_text("1\n")
+    assert acl.run("set", "state", stdin="open\n", FAKE_RECONF_RC="1").returncode == 1
+    assert "-k interrupt" not in acl.log.read_text()
 
 
 def test_opening_and_denying_moves_the_gate(acl: _Acl) -> None:

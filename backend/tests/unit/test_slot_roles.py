@@ -24,63 +24,41 @@ from jbrain.llm.types import (
 
 def test_flash_next_pool_shape() -> None:
     assert FLASH_NEXT_POOL.n_ctx == 524_288
-    assert FLASH_NEXT_POOL.n_slots == 11
+    assert FLASH_NEXT_POOL.n_slots == slot_roles.POOL_SLOTS == 20
     assert {r.role for r in FLASH_NEXT_POOL.reservations} == set(SlotRole)
-    assert FLASH_NEXT_POOL.chat_pair == (SlotRole.INTERACTIVE, SlotRole.INTERACTIVE_ALT)
 
 
 def test_no_cap_exceeds_the_trained_context() -> None:
     assert max(r.cap_tokens for r in FLASH_NEXT_POOL.reservations) == 262_144
+    assert FLASH_NEXT_POOL.max_cap == 262_144
 
 
-def test_the_chat_pair_is_freed_last_and_small_first() -> None:
-    order = FLASH_NEXT_POOL.eviction_order()
-    assert order[-2:] == [0, 9], "the two chat slots hold the top two ranks"
-    assert order[0] == FLASH_NEXT_POOL.slot(SlotRole.SMALL)
+def test_the_stable_prefix_roles_are_the_ones_kept_warm() -> None:
+    stable = {r.role for r in FLASH_NEXT_POOL.reservations if r.stable_prefix}
+    assert stable == {
+        SlotRole.INTERACTIVE,
+        SlotRole.INGEST,
+        SlotRole.SCHEDULED,
+        SlotRole.WORKSHOP,
+        SlotRole.PET,
+        SlotRole.GROWBOT,
+    }
+    assert FLASH_NEXT_POOL.stable(SlotRole.INTERACTIVE)
+    assert not FLASH_NEXT_POOL.stable(SlotRole.SMALL)
 
 
-def test_the_slot_holding_the_latest_chat_is_freed_last_whatever_its_rank() -> None:
-    # Slot 9's static rank is the top one; when slot 0 holds the most recent conversation, the
-    # warm slot 9 (its prefix restorable from disk in ~2 s) goes before it.
-    assert FLASH_NEXT_POOL.eviction_order(keep_last=0)[-2:] == [9, 0]
-    assert FLASH_NEXT_POOL.eviction_order(keep_last=9)[-2:] == [0, 9]
-    assert FLASH_NEXT_POOL.eviction_order(keep_last=42) == FLASH_NEXT_POOL.eviction_order()
-
-
-def test_the_chat_pair_second_slot_is_appended_and_shares_the_interactive_cap() -> None:
-    alt = FLASH_NEXT_POOL.reservation(SlotRole.INTERACTIVE_ALT)
-    assert alt.slot == 9
-    assert alt.cap_tokens == FLASH_NEXT_POOL.cap(SlotRole.INTERACTIVE)
-    assert alt.overflow is None
-    assert FLASH_NEXT_POOL.in_pair(SlotRole.INTERACTIVE)
-    assert FLASH_NEXT_POOL.in_pair(SlotRole.INTERACTIVE_ALT)
-    assert not FLASH_NEXT_POOL.in_pair(SlotRole.SCHEDULED)
-    # No caller names the second slot: every chat turn asks for the interactive role.
-    assert SlotRole.INTERACTIVE_ALT not in slot_roles.TASK_ROLES.values()
-
-
-def test_a_chat_pair_must_be_two_distinct_roles_with_one_cap_and_no_overflow() -> None:
-    pair = (SlotRole.INTERACTIVE, SlotRole.INTERACTIVE_ALT)
-    a = RoleReservation(SlotRole.INTERACTIVE, 0, 1024, 0, "a")
-    b = RoleReservation(SlotRole.INTERACTIVE_ALT, 1, 1024, 1, "b")
-    with pytest.raises(ValueError, match="two distinct roles"):
-        KvPool(65_536, (a, b), chat_pair=(SlotRole.INTERACTIVE, SlotRole.INTERACTIVE))
-    with pytest.raises(ValueError, match="two distinct roles"):
-        KvPool(65_536, (a,), chat_pair=pair)
-    wide = RoleReservation(SlotRole.INTERACTIVE_ALT, 1, 2048, 1, "b")
-    with pytest.raises(ValueError, match="same cap"):
-        KvPool(65_536, (a, wide), chat_pair=pair)
-    spill = RoleReservation(SlotRole.INTERACTIVE, 0, 1024, 0, "a", SlotRole.INTERACTIVE_ALT)
-    with pytest.raises(ValueError, match="no overflow"):
-        KvPool(65_536, (spill, b), chat_pair=pair)
-    assert KvPool(65_536, (a, b), chat_pair=pair).chat_pair == pair
+def test_eviction_ranks_free_small_first_and_jerv_last() -> None:
+    ranked = sorted(FLASH_NEXT_POOL.reservations, key=lambda r: r.eviction_rank)
+    assert ranked[0].role is SlotRole.SMALL
+    assert ranked[1].role is SlotRole.BROWSE
+    assert [r.role for r in ranked[-2:]] == [SlotRole.GROWBOT, SlotRole.INTERACTIVE]
 
 
 def test_an_exact_pin_names_the_role_and_only_pins_when_asked() -> None:
-    assert slot_roles.exact_pin(SlotRole.INTERACTIVE, False) == {"slot_role": SlotRole.INTERACTIVE}
-    assert slot_roles.exact_pin(SlotRole.INTERACTIVE_ALT, True) == {
-        "slot_role": SlotRole.INTERACTIVE_ALT,
-        "exact_slot": True,
+    assert slot_roles.exact_pin(SlotRole.INTERACTIVE, None) == {"slot_role": SlotRole.INTERACTIVE}
+    assert slot_roles.exact_pin(SlotRole.INTERACTIVE, 7) == {
+        "slot_role": SlotRole.INTERACTIVE,
+        "exact_slot": 7,
     }
 
 
@@ -91,26 +69,10 @@ def test_the_conversation_pin_carries_the_routing_key_beside_the_disk_key() -> N
     assert slot_roles.conversation_pin(None, "s") == {"chat_key": "s"}
 
 
-def test_browse_has_its_own_slot_added_last_and_freed_early() -> None:
-    """The ninth slot was appended, so the first eight keep their ids; browse steps land
-    there, not in the research slot research agents use."""
+def test_browse_has_its_own_role_with_the_ingest_cap() -> None:
     browse = FLASH_NEXT_POOL.reservation(SlotRole.BROWSE)
-    assert browse.slot == 8
     assert browse.cap_tokens == FLASH_NEXT_POOL.cap(SlotRole.INGEST) == 131_072
-    assert browse.overflow is None
-    assert [r.role for r in FLASH_NEXT_POOL.reservations[:8]] == [
-        SlotRole.INTERACTIVE,
-        SlotRole.INGEST,
-        SlotRole.SCHEDULED,
-        SlotRole.RESEARCH,
-        SlotRole.JCODE,
-        SlotRole.WORKSHOP,
-        SlotRole.PET,
-        SlotRole.SMALL,
-    ]
-    # Small first, then browse; GrowBot just before the chat pair (it is talked to live).
-    assert FLASH_NEXT_POOL.eviction_order()[:2] == [7, 8]
-    assert FLASH_NEXT_POOL.eviction_order()[-3:] == [10, 0, 9]
+    assert not browse.stable_prefix
     assert role_for("browse.step") is SlotRole.BROWSE
 
 
@@ -124,30 +86,12 @@ def test_role_for_override_wins_and_unknown_falls_back() -> None:
     assert role_for("debug.whatever") is slot_roles.UNKNOWN_TASK_ROLE
 
 
-def test_pet_overflows_to_small() -> None:
-    assert FLASH_NEXT_POOL.reservation(SlotRole.PET).overflow is SlotRole.SMALL
-
-
-def test_research_overflows_to_workshop() -> None:
-    assert FLASH_NEXT_POOL.reservation(SlotRole.RESEARCH).overflow is SlotRole.WORKSHOP
-
-
 def _pool(*caps: int, n_ctx: int = 65_536) -> KvPool:
-    return KvPool(
-        n_ctx,
-        tuple(
-            RoleReservation(role, i, cap, i, role.value)
-            for i, (role, cap) in enumerate(zip(SlotRole, caps, strict=False))
-        ),
+    roles = tuple(
+        RoleReservation(role, cap, i, role.value)
+        for i, (role, cap) in enumerate(zip(SlotRole, caps, strict=False))
     )
-
-
-def test_pool_rejects_gapped_slots() -> None:
-    with pytest.raises(ValueError, match="0..n-1"):
-        KvPool(
-            65_536,
-            (RoleReservation(SlotRole.INTERACTIVE, 1, 1024, 0, "x"),),
-        )
+    return KvPool(n_ctx, roles, n_slots=len(roles))
 
 
 def test_pool_rejects_cap_over_trained_context() -> None:
@@ -156,24 +100,37 @@ def test_pool_rejects_cap_over_trained_context() -> None:
 
 
 def test_pool_rejects_duplicate_roles() -> None:
-    with pytest.raises(ValueError, match="exactly one slot"):
+    with pytest.raises(ValueError, match="each role appears once"):
         KvPool(
             65_536,
             (
-                RoleReservation(SlotRole.PET, 0, 1024, 0, "a"),
-                RoleReservation(SlotRole.PET, 1, 1024, 1, "b"),
+                RoleReservation(SlotRole.PET, 1024, 0, "a"),
+                RoleReservation(SlotRole.PET, 1024, 1, "b"),
             ),
+            n_slots=2,
         )
 
 
-def test_pool_rejects_overflow_to_missing_role() -> None:
-    with pytest.raises(ValueError, match="overflows"):
-        KvPool(65_536, (RoleReservation(SlotRole.PET, 0, 1024, 0, "a", SlotRole.SMALL),))
+def test_pool_rejects_shared_eviction_ranks() -> None:
+    with pytest.raises(ValueError, match="distinct"):
+        KvPool(
+            65_536,
+            (
+                RoleReservation(SlotRole.PET, 1024, 0, "a"),
+                RoleReservation(SlotRole.SMALL, 1024, 0, "b"),
+            ),
+            n_slots=2,
+        )
+
+
+def test_pool_needs_a_slot_per_role() -> None:
+    with pytest.raises(ValueError, match="one slot per role"):
+        KvPool(65_536, _pool(1024, 1024, 1024).reservations, n_slots=2)
 
 
 def test_admit_fits_unchanged() -> None:
     got = admit(FLASH_NEXT_POOL, SlotRole.PET, prompt_tokens=2000, max_tokens=1000)
-    assert (got.slot, got.max_tokens, got.clamped) == (6, 1000, False)
+    assert (got.role, got.cap, got.max_tokens, got.clamped) == (SlotRole.PET, 32_768, 1000, False)
 
 
 def test_admit_clamps_output_when_enough_survives() -> None:
@@ -207,7 +164,7 @@ def test_catalog_carries_the_pool_and_it_survives_the_manifest() -> None:
     assert entry.kv_pool is FLASH_NEXT_POOL
     assert entry.default_slots == FLASH_NEXT_POOL.n_slots
     assert local_catalog.pool_of(entry.served_model) is FLASH_NEXT_POOL
-    assert pool_shape(asdict(entry)) == (524_288, 11)
+    assert pool_shape(asdict(entry)) == (524_288, 20)
 
 
 def test_standard_entries_have_no_pool() -> None:
@@ -223,23 +180,18 @@ def test_slot_pin_names_a_role_or_nothing_at_all() -> None:
     assert slot_roles.slot_pin(None) == {}
 
 
-def test_growbot_has_its_own_slot_appended_last() -> None:
-    """The eleventh slot was appended, so the first ten keep their ids; the creature's turns
-    land there and only there: its warm prefix lives in that slot, so a turn waits for it rather
-    than re-reading the whole prompt in another."""
+def test_growbot_is_a_stable_role_with_twice_the_pet_cap() -> None:
     growbot = FLASH_NEXT_POOL.reservation(SlotRole.GROWBOT)
-    assert growbot.slot == FLASH_NEXT_POOL.n_slots - 1 == 10
-    assert growbot.overflow is None
+    assert growbot.stable_prefix
     assert growbot.cap_tokens == 2 * FLASH_NEXT_POOL.cap(SlotRole.PET)
     assert slot_roles.GROWBOT_ROLE is SlotRole.GROWBOT
     assert SlotRole.GROWBOT not in slot_roles.TASK_ROLES.values()
 
 
 def test_layout_matches_only_the_pools_own_slot_count() -> None:
-    assert slot_roles.layout_matches(FLASH_NEXT_POOL, [{}] * 11)
-    # A server still on the ten-slot layout (before its config is re-stamped) is no match.
-    assert not slot_roles.layout_matches(FLASH_NEXT_POOL, [{}] * 10)
-    assert not slot_roles.layout_matches(FLASH_NEXT_POOL, [{}] * 4)
+    assert slot_roles.layout_matches(FLASH_NEXT_POOL, [{}] * 20)
+    # A server still on the eleven-slot layout (before its config is re-stamped) is no match.
+    assert not slot_roles.layout_matches(FLASH_NEXT_POOL, [{}] * 11)
     assert not slot_roles.layout_matches(FLASH_NEXT_POOL, [])
 
 

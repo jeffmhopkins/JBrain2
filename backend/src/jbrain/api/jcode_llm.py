@@ -376,7 +376,12 @@ async def chat_completions(request: Request) -> Response:
                 # gateway is unauthenticated on the internal network — no upstream credential.
                 async with (
                     pinned_request(
-                        pool_guard, str(payload["model"]), payload, prompt_tokens, JCODE_ROLE
+                        pool_guard,
+                        str(payload["model"]),
+                        payload,
+                        prompt_tokens,
+                        JCODE_ROLE,
+                        placer=getattr(request.app.state, "kv_prefix", None),
                     ),
                     model_calls.track(
                         model_calls.CODE,

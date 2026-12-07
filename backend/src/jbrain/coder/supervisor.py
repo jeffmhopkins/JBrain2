@@ -120,8 +120,9 @@ _SID_RE = re.compile(r"^[a-z0-9]{11}$")
 SMOKE_DEADLINE_S = 60 * 60
 # Start builds a disk image, a network and two containers; delete unmounts and removes
 # them. Both outlast the shared client's 30 s, and a timed-out start would be torn down
-# while it was in fact coming up.
-SMOKE_CALL_TIMEOUT_S = 120.0
+# while it was in fact coming up: above the supervisor's own step budgets (two 60 s helper
+# runs, the 300 s disk step, the container creates).
+SMOKE_CALL_TIMEOUT_S = 480.0
 
 
 def _sid(sid: str) -> str:
@@ -137,9 +138,12 @@ async def start_smoke(
     409 while a smoke runs, 503 with its reason when the runtime, slice, images or host rule
     are missing."""
     body = {"sid": _sid(sid), "model_token": model_token, "model": model, "variant": variant}
-    resp = await client.post(
-        "/coder/smoke", headers=_headers(token), json=body, timeout=SMOKE_CALL_TIMEOUT_S
-    )
+    try:
+        resp = await client.post(
+            "/coder/smoke", headers=_headers(token), json=body, timeout=SMOKE_CALL_TIMEOUT_S
+        )
+    except httpx.TransportError as exc:
+        raise CoderSupervisorError(504, f"supervisor: {type(exc).__name__}") from None
     _json(resp, 202)
 
 
@@ -153,9 +157,12 @@ async def smoke_status(client: httpx.AsyncClient, token: str, sid: str) -> dict[
 
 
 async def delete_smoke(client: httpx.AsyncClient, token: str, sid: str) -> None:
-    resp = await client.delete(
-        f"/coder/smoke/{_sid(sid)}", headers=_headers(token), timeout=SMOKE_CALL_TIMEOUT_S
-    )
+    try:
+        resp = await client.delete(
+            f"/coder/smoke/{_sid(sid)}", headers=_headers(token), timeout=SMOKE_CALL_TIMEOUT_S
+        )
+    except httpx.TransportError as exc:
+        raise CoderSupervisorError(504, f"supervisor: {type(exc).__name__}") from None
     if resp.status_code not in (200, 202, 204, 404):
         raise CoderSupervisorError(502, f"supervisor: {_detail(resp)}")
 

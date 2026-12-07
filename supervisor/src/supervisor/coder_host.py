@@ -113,10 +113,17 @@ MAX_OWNER_SUFFIXES = 64
 # image, so `sh`, `mount`, `findmnt`, `iptables` and `systemctl` are the host's own.
 
 # Is the host ready for a sandbox, and what does it look like? One container start for
-# everything the smoke's preflight and its targets need.
+# everything the smoke's preflight and its targets need. The jbc+ DROP is re-asserted
+# as INPUT's FIRST rule on every run: a host tool's later `-I` ACCEPT above it would
+# reopen the host to sandboxes while a presence check still passed.
 PREFLIGHT_SCRIPT = """
+rule='-A INPUT -i jbc+ -j DROP'
 for t in iptables ip6tables; do
-  if $t -w 5 -C INPUT -i jbc+ -j DROP >/dev/null 2>&1; then echo "$t=1"
+  if [ "$($t -w 5 -S INPUT 2>/dev/null | sed -n 2p)" != "$rule" ]; then
+    while $t -w 5 -D INPUT -i jbc+ -j DROP >/dev/null 2>&1; do :; done
+    $t -w 5 -I INPUT 1 -i jbc+ -j DROP >/dev/null 2>&1
+  fi
+  if [ "$($t -w 5 -S INPUT 2>/dev/null | sed -n 2p)" = "$rule" ]; then echo "$t=1"
   else echo "$t=0"; fi
 done
 if systemctl is-active --quiet jbrain-coder.slice; then echo slice=1

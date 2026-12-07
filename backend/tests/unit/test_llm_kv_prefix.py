@@ -1000,7 +1000,7 @@ async def test_clear_takes_the_files_and_the_state_that_described_them(root: Pat
     path = _plant_file(root, store, "persona")
     os.write(os.open(str(path) + ".ckpt", os.O_CREAT | os.O_WRONLY), b"\0" * 8)
     _seed_prime(store, "persona")
-    store._restored_unused[(SERVED, SlotRole.INTERACTIVE)] = (
+    store._restored_unused[(SERVED, -1)] = (
         _fingerprint_of(store, "persona"),
         0.0,
     )

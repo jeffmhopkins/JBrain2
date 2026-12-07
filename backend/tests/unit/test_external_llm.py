@@ -20,7 +20,7 @@ from jbrain.config import Settings
 from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 from jbrain.main import create_app
-from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
+from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore, FakeSlotPlacer
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 _COOKIE = "jbrain_session"
@@ -264,8 +264,12 @@ def _pooled_proxy(app: FastAPI, monkeypatch: pytest.MonkeyPatch, sent: dict[str,
     monkeypatch.setattr(
         "jbrain.llm.openai_slot_fit.local_catalog.pool_of", lambda _m: FLASH_NEXT_POOL
     )
-    # No live /slots to read here: without a guard the call is pinned straight to its slot.
+    # No live /slots to read here: without a guard the call is pinned straight to the slot
+    # the placer chose.
     app.state.kv_pool_guard = None
+    placer = FakeSlotPlacer(slot=5)
+    app.state.kv_prefix = placer
+    sent["placer"] = placer
 
 
 def test_a_pooled_coder_is_pinned_to_the_jcode_slot_and_never_the_callers(
@@ -293,7 +297,10 @@ def test_a_pooled_coder_is_pinned_to_the_jcode_slot_and_never_the_callers(
     assert r.status_code == 200
     payload = sent["payload"]
     assert isinstance(payload, dict)
-    assert payload["id_slot"] == FLASH_NEXT_POOL.slot(SlotRole.JCODE)
+    assert payload["id_slot"] == 5
+    placer = sent["placer"]
+    assert isinstance(placer, FakeSlotPlacer)
+    assert placer.placed[0][1] is SlotRole.JCODE and placer.released
     assert 0 < payload["max_tokens"] <= FLASH_NEXT_POOL.cap(SlotRole.JCODE)
     assert not {"slot_id", "n_predict", "n", "n_cmpl"} & payload.keys()
 

@@ -42,7 +42,6 @@ from supervisor.coder_host import (
     EGRESS_LOG_ARGV,
     EGRESS_LOG_READ_CAP,
     EGRESS_READ_ARGV,
-    EGRESS_RECONFIGURE_ARGV,
     EGRESS_WRITE_ARGV,
     MODEL_RE,
     SECRET_RE,
@@ -604,11 +603,10 @@ class CoderSmokes:
         with self._acl_lock:
             try:
                 self._egress_ready()
+                # Each `coder-acl set` reloads Squid itself, only when the file changed.
                 for name, body in writes:
                     if not self._exec_ok((*EGRESS_WRITE_ARGV, name), body):
                         raise EgressAclError(f"could not write {name}")
-                if not self._exec_ok(EGRESS_RECONFIGURE_ARGV):
-                    raise EgressAclError("squid -k reconfigure failed")
             except EgressAclError:
                 raise
             except Exception as exc:

@@ -45,12 +45,11 @@ def test_qwen4_is_a_q4_vision_model_on_the_flash_engine_with_flash_nexts_slots()
     assert q4.supports_vision and q4.mmproj_include == "mmproj-F16.gguf"
     assert len(q4.hf_revision) == 40  # pinned, so a re-quant upstream cannot change the weights
     # The owner's constraint: the same slots, only the model differs — except the agent turns:
-    # jerv's pair, a chat's plan steps (scheduled) and code mode at the trained 1M, research at
+    # jerv's chat, a chat's plan steps (scheduled) and code mode at the trained 1M, research at
     # 512k, over a 2M pool ("we have the RAM", 2026-12-05; 3M aborts on Vulkan).
     assert q4.kv_pool is not None and fn.kv_pool is not None
     caps = {
         SlotRole.INTERACTIVE: 1_048_576,
-        SlotRole.INTERACTIVE_ALT: 1_048_576,
         SlotRole.SCHEDULED: 1_048_576,
         SlotRole.JCODE: 1_048_576,
         SlotRole.RESEARCH: 524_288,
@@ -210,7 +209,7 @@ def test_the_flash_config_names_only_the_selected_model(tmp_path: Path, pick: st
     assert list(models) == [pick]
     tokens = str(models[pick]["cmd"]).split()
     # Same slots on either model; vision on either.
-    assert tokens[tokens.index("-np") + 1] == "11"
+    assert tokens[tokens.index("-np") + 1] == "20"
     assert tokens[tokens.index("--mmproj") + 1] == f"/models/{pick}/mmproj-F16.gguf"
 
 
@@ -553,7 +552,7 @@ def test_operator_mtp_flags_survive_on_the_flash_pool_and_catalog_ones_do_not(
     on = cmd({Q4: spec})
     assert on[on.index("--spec-type") + 1] == "draft-mtp"
     assert on[on.index("--spec-draft-n-max") + 1] == "2"
-    assert on[on.index("-np") + 1] == "11" and "--kv-unified" in on
+    assert on[on.index("-np") + 1] == "20" and "--kv-unified" in on
     assert "--spec-type" not in cmd({})
     catalog_spec = dict(entry, extra_server_args=[*entry["extra_server_args"], *spec])  # type: ignore[misc]
     assert "--spec-type" not in cmd({}, catalog_spec)

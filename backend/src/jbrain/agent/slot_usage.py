@@ -18,12 +18,13 @@ class SlotFill(TypedDict):
     window: int
 
 
-# The chat that last ran in each slot (by role), as this process saw it: session id and when.
-# The Context sheet's "this chat" tag reads it. The chat pair's own record lives in the disk
-# store (`KvPrefixStore.pair_holders`), which knows which of the two members a turn landed in;
-# this one covers the single-slot roles a chat reaches (plan steps, research children). Turns
-# the worker runs never land here, so a slot it took over still reads as the last api chat's;
-# the live fill beside it is what keeps that honest. Lost on restart, like the slots themselves.
+# The chat that last ran in each role, as this process saw it: session id and when. The
+# Context sheet's "this chat" tag reads it for a role's warm slot. A conversation slot's own
+# record lives in the disk store's slot map (`KvPrefixStore.slot_rows`), which knows which slot
+# a chat was placed in; this one covers the keyless roles a chat reaches (plan steps, research
+# children). Turns the worker runs never land here, so a slot it took over still reads as the
+# last api chat's; the live fill beside it is what keeps that honest. Lost on restart, like the
+# slots themselves.
 _holders: dict[str, tuple[str, float]] = {}
 
 

@@ -347,7 +347,9 @@ class PrefixSaver:
                 quiet = last_turn()
                 if quiet is not None and time.monotonic() - quiet < SAVE_QUIET_S:
                     return
-                tokens = await _prime(model, system, pool_guard, client_factory, apply_level)
+                tokens = await _prime(
+                    model, system, pool_guard, client_factory, apply_level, placer=store
+                )
                 if not tokens:
                     return
                 self.saved.add(key)
@@ -375,6 +377,8 @@ async def _prime(
     pool_guard: Any,
     client_factory: Callable[[], Any],
     apply_level: Callable[[dict[str, Any]], None],
+    *,
+    placer: Any = None,
 ) -> int:
     """Run the system message and a one-character turn through the creature's slot and return
     the prompt's token count, which is what the store matches the slot by. One output token:
@@ -391,7 +395,7 @@ async def _prime(
     raw = b""
     try:
         async with (
-            pinned_request(pool_guard, model, body, tokens, GROWBOT_ROLE),
+            pinned_request(pool_guard, model, body, tokens, GROWBOT_ROLE, placer=placer),
             # A full prefill of the creature's prompt, so it is listed beside its thinks.
             model_calls.track(model_calls.CREATURE, "saving its prompt", model=model) as call,
             client.stream("POST", "/chat/completions", json=body) as upstream,

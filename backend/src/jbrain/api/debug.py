@@ -3426,12 +3426,14 @@ async def coder_smoke_run(
     box's public address is unknown. The report is untrusted sandbox output."""
     request.state.debug_detail = f"coder smoke ({body.variant})"
     deps = _smoke_deps(request, settings)
+    sid = coder_registry.new_sid()
     try:
-        coder_smoke.precheck(deps)
         model = await coder_smoke.resolve_model(deps, body.model)
+        # Check and claim with no await between, so two quick POSTs cannot both pass.
+        coder_smoke.precheck(deps)
     except coder_smoke.SmokeRefused as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from None
-    sid = coder_registry.new_sid()
+    deps.registry.live_smokes.add(sid)
     hooks = coder_registry.SmokeHooks(
         hold_completion=body.hold_completion, fail_completion=body.fail_completion
     )
@@ -3445,9 +3447,15 @@ async def coder_smoke_run(
             raise HTTPException(status_code=exc.status, detail=exc.detail) from None
         except coder_sup.CoderSupervisorError as exc:
             raise _coder_error(exc) from None
+        finally:
+            deps.registry.live_smokes.discard(sid)
         return CoderSmokeOut.model_validate(out)
 
-    job = _submit_job(request, _run)
+    try:
+        job = _submit_job(request, _run)
+    except BaseException:
+        deps.registry.live_smokes.discard(sid)
+        raise
     return CoderSmokeSubmitOut(job_id=job.job_id, sid=sid)
 
 
@@ -3947,8 +3955,8 @@ async def set_parallel_slots(
     """Set one model's served slot count (llama-server `-np`), the PWA control mirrored here.
 
     The other half of the window knob: `-c` is slots × window on a standard model. Flash-Next
-    serves a fixed shared pool, so for it this accepts only a no-op (null or 8) and answers 409
-    otherwise, exactly as the owner route does."""
+    serves a fixed shared pool, so for it this accepts only a no-op (null or the pool's slot
+    count) and answers 409 otherwise, exactly as the owner route does."""
     request.state.debug_detail = f"{model_id}: {body.slots}"
     return await llm_settings.set_local_parallel_slots_value(
         model_id, body.slots, settings, _store(request), _OWNER_CTX, _gateway(request)
@@ -4108,6 +4116,25 @@ async def kv_prefix_conversations(
         _store(request),
         _OWNER_CTX,
         enabled=enabled,
+        kv_prefix=getattr(request.app.state, "kv_prefix", None),
+    )
+
+
+@router.put("/llm/kv-prefix/slot-idle-timeout")
+async def kv_slot_idle_timeout(
+    request: Request,
+    _p: DebugDep,
+    minutes: Annotated[int, Query()],
+) -> dict[str, object]:
+    """Set how long a pooled engine's conversation slot may sit idle before the keeper saves it
+    (when dirty) and frees it (docs/plans/WARM_SLOT_POOL_PLAN.md §2), in minutes. Warm role
+    prefixes never time out. The owner's twin is the settings field (`PUT /api/settings`,
+    `llm_slot_idle_timeout_min`). Stored and applied live."""
+    request.state.debug_detail = f"slot idle timeout {minutes} min"
+    return await llm_settings.set_slot_idle_timeout(
+        _store(request),
+        _OWNER_CTX,
+        minutes=minutes,
         kv_prefix=getattr(request.app.state, "kv_prefix", None),
     )
 
@@ -4346,8 +4373,10 @@ async def slot_probe(
     shared candidate's probability differs by more; `passed` adds `restore_effective` — F4's
     gate. `sidecar` says whether the save wrote the checkpoint sidecar, i.e. whether the
     patched engine is running.
-    Any slot pair may be named, slot 0 included (Flash-Next's slots are role-pinned: name ones
-    whose prefix you can afford to lose — 7 and 8 by default, never a chat pair slot).
+    Any slot pair may be named, slot 0 included. On a pooled model the default is the two
+    slots the api's slot map can spare (free ones, else the oldest idle conversations, never a
+    warm prefix), else the last two; both are tended for the run, so no call is placed in
+    them and the keeper leaves them alone.
 
     **Overwrites both slots' caches** — pick slots no live workload is pinned to (on
     Flash-Next, not slot 0's persona). 409 when no model is resident (this never loads one),
@@ -4438,6 +4467,9 @@ async def slot_probe(
         sidecar = probe_lib.sidecar_path(settings.local_models_dir, served)
         if probe_lib.PROBE_LOCK.locked():
             raise HTTPException(status_code=409, detail="a slot probe is already running")
+        if store is not None:
+            store.tend(served, slot_a)
+            store.tend(served, slot_b)
         try:
             async with probe_lib.PROBE_LOCK:
                 run = await probe_lib.run(
@@ -4457,6 +4489,8 @@ async def slot_probe(
                 # Whatever the probe left in those slots is no role's prefix any more.
                 store.note_slot_erased(served, slot_a)
                 store.note_slot_erased(served, slot_b)
+                store.release_prime(served, slot_a)
+                store.release_prime(served, slot_b)
 
     def num(meta: dict[str, Any], *path: str) -> Any:
         cur: Any = meta

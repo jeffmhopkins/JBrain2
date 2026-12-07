@@ -25,7 +25,7 @@ from jbrain.coder.registry import CoderRegistry, CoderSession, SmokeHooks
 from jbrain.coder.request_check import canonical
 from jbrain.llm import gpu_guard, local_catalog
 from jbrain.llm.drain import LocalAdmissionClosedError
-from jbrain.llm.kv_pool_guard import KvPoolGuard
+from jbrain.llm.kv_pool_guard import KvPoolBusyError, KvPoolGuard
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.slot_roles import JCODE_ROLE
 
@@ -58,8 +58,8 @@ def _slots(busy: bool = False) -> Any:
         return [
             {
                 "id": i,
-                "is_processing": busy and i != POOL.slot(JCODE_ROLE),
-                "n_prompt_tokens": 0 if not busy or i == POOL.slot(JCODE_ROLE) else 400_000,
+                "is_processing": busy and i != 0,
+                "n_prompt_tokens": 0 if not busy or i == 0 else 400_000,
                 "next_token": [{"n_remain": -1, "n_decoded": 1}],
             }
             for i in range(POOL.n_slots)
@@ -82,6 +82,7 @@ class Upstream:
         self.closed = 0
         self.hang: asyncio.Event | None = None
         self.ended = asyncio.Event()
+        self.enter_error: BaseException | None = None
 
     def factory(self, *a: object, **k: object) -> Upstream:
         return self
@@ -95,6 +96,8 @@ class Upstream:
             status_code = outer.status
 
             async def __aenter__(self) -> Any:
+                if outer.enter_error is not None:
+                    raise outer.enter_error
                 return self
 
             async def __aexit__(self, *a: object) -> None:
@@ -113,8 +116,27 @@ class Upstream:
         return None
 
 
+class Placer:
+    """The slot map's surface the route uses: a fixed slot, or an error, and the releases."""
+
+    def __init__(self, slot: int | None | Exception = 0) -> None:
+        self.slot = slot
+        self.placed: list[tuple[str, str, str | None, float]] = []
+        self.released: list[tuple[str, int]] = []
+
+    async def place(self, model: str, role: Any, key: str | None, *, wait_s: float) -> int | None:
+        self.placed.append((model, str(role), key, wait_s))
+        if isinstance(self.slot, Exception):
+            raise self.slot
+        return self.slot
+
+    async def release(self, model: str, slot: int) -> None:
+        self.released.append((model, slot))
+
+
 def _app(
     *,
+    placer: Placer | None | bool = True,
     residency: Residency | None = None,
     upstream: Upstream | None = None,
     tokens: int | Exception = 1000,
@@ -135,6 +157,9 @@ def _app(
     if guard is True:
         guard = KvPoolGuard(_slots(), _no_erase)
     app.state.kv_pool_guard = guard or None
+    if placer is True:
+        placer = Placer()
+    app.state.kv_prefix = placer or None
     if lock:
         app.state.jcode_llm_swap_lock = asyncio.Lock()
     up = upstream or Upstream([b'{"choices": []}'])
@@ -238,7 +263,10 @@ def test_a_streamed_completion_is_pinned_sized_and_scrubbed() -> None:
     assert "timings" not in r.text and "cached_tokens" not in r.text and "cache_n" not in r.text
     assert '"completion_tokens":5' in r.text and "data: [DONE]" in r.text
     sent = up.sent[0]
-    assert sent["id_slot"] == POOL.slot(JCODE_ROLE)
+    assert sent["id_slot"] == 0
+    placer = app.state.kv_prefix
+    assert placer.placed == [(MODEL, str(JCODE_ROLE), "coder:abcdefghijk", 0)]
+    assert placer.released == [(MODEL, 0)]
     assert sent["max_tokens"] <= 32_768
     assert sent["stream_options"] == {"include_usage": True}
     assert "grammar" not in sent
@@ -557,3 +585,38 @@ def test_the_default_tokenizer_is_used_when_none_is_injected(
     del app.state.coder_tokenizer
     assert _client(app).post(URL, json=_body(), headers=AUTH).status_code == 200
     assert up.sent
+
+
+# --- slot placement and failures before the head -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "placer",
+    [None, Placer(None), Placer(KvPoolBusyError("every slot is busy"))],
+    ids=["unwired", "unpinned", "busy"],
+)
+def test_no_slot_is_busy_and_nothing_is_sent(placer: Placer | None) -> None:
+    app, session, up = _app(placer=placer or False)
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 503 and r.headers["x-coder-hold"] == "busy"
+    assert up.sent == [] and session.stats.busy == 1
+    assert placer is None or placer.released == []
+
+
+def test_an_unreachable_upstream_is_busy_and_frees_the_slot() -> None:
+    up = Upstream([])
+    up.enter_error = httpx.ConnectError("llama-swap is restarting")
+    app, session, _ = _app(upstream=up)
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 503 and r.headers["x-coder-hold"] == "busy"
+    assert session.stats.busy == 1 and app.state.kv_prefix.released == [(MODEL, 0)]
+    assert not app.state.jcode_llm_swap_lock.locked()
+
+
+def test_an_unexpected_failure_before_the_head_answers_502() -> None:
+    up = Upstream([])
+    up.enter_error = RuntimeError("boom")
+    app, _, _ = _app(upstream=up)
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 502 and r.json()["error"]["code"] == "upstream"
+    assert app.state.kv_prefix.released == [(MODEL, 0)]

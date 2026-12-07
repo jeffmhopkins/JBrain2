@@ -267,7 +267,14 @@ async def _proxy(request: Request, sid: str, upstream_path: str, *, meter: bool)
         # pool is written into the body as an OpenAI error rather than cutting the stream.
         try:
             async with (
-                pinned_request(pool_guard, served, payload, prompt_tokens, JCODE_ROLE),
+                pinned_request(
+                    pool_guard,
+                    served,
+                    payload,
+                    prompt_tokens,
+                    JCODE_ROLE,
+                    placer=getattr(request.app.state, "kv_prefix", None),
+                ),
                 model_calls.track(model_calls.EXTERNAL, "external coder", model=served) as call,
                 client.stream("POST", upstream_path, json=payload) as upstream,
             ):

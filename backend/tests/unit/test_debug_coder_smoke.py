@@ -36,15 +36,21 @@ FINAL = {
 }
 
 
+def _answer(reply: httpx.Response | Exception) -> httpx.Response:
+    if isinstance(reply, Exception):
+        raise reply
+    return reply
+
+
 class Sup:
     def __init__(self) -> None:
-        self.start = httpx.Response(202, json={"sid": SID})
+        self.start: httpx.Response | Exception = httpx.Response(202, json={"sid": SID})
         self.statuses: list[httpx.Response | Exception] = [
             httpx.Response(200, json={"state": "running"}),
             httpx.Response(200, json=FINAL),
         ]
         self.list = httpx.Response(200, json={"containers": [], "networks": []})
-        self.delete = httpx.Response(204)
+        self.delete: httpx.Response | Exception = httpx.Response(204)
         self.acl = httpx.Response(204)
         self.seen: list[httpx.Request] = []
 
@@ -53,13 +59,13 @@ class Sup:
         assert request.headers["Authorization"] == "Bearer sek"
         path, method = request.url.path, request.method
         if path == "/coder/smoke":
-            return self.start
+            return _answer(self.start)
         if path == "/coder/list":
             return self.list
         if path == "/coder/egress_acl":
             return self.acl
         if method == "DELETE":
-            return self.delete
+            return _answer(self.delete)
         nxt = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
         if isinstance(nxt, Exception):
             raise nxt
@@ -249,10 +255,45 @@ async def test_smoke_start_and_delete_wait_out_the_supervisors_slow_steps() -> N
     await coder_sup.delete_smoke(client, "sek", SID)
     await coder_sup.list_coder(client, "sek")
     timeouts = {(r.method, r.url.path): r.extensions["timeout"]["read"] for r in sup.seen}
-    assert timeouts[("POST", "/coder/smoke")] == 120.0
-    assert timeouts[("DELETE", f"/coder/smoke/{SID}")] == 120.0
+    assert timeouts[("POST", "/coder/smoke")] == coder_sup.SMOKE_CALL_TIMEOUT_S
+    assert timeouts[("DELETE", f"/coder/smoke/{SID}")] == coder_sup.SMOKE_CALL_TIMEOUT_S
+    # Above the supervisor's own helper and disk step budgets (60 s twice, 300 s).
+    assert coder_sup.SMOKE_CALL_TIMEOUT_S > 60 * 2 + 300
     # Everything else keeps the shared client's own timeout.
-    assert timeouts[("GET", "/coder/list")] != 120.0
+    assert timeouts[("GET", "/coder/list")] != coder_sup.SMOKE_CALL_TIMEOUT_S
+
+
+async def test_a_supervisor_that_drops_the_call_is_a_coder_error() -> None:
+    sup = Sup()
+    sup.start = httpx.ReadTimeout("slow disk")
+    sup.delete = httpx.ConnectError("gone")
+    client = sup.client()
+    for call in (
+        coder_sup.start_smoke(
+            client, "sek", sid=SID, model_token="t" * 43, model=MODEL, variant="normal"
+        ),
+        coder_sup.delete_smoke(client, "sek", SID),
+    ):
+        with pytest.raises(coder_sup.CoderSupervisorError) as info:
+            await call
+        assert info.value.status == 504
+
+
+async def test_a_sandbox_that_may_still_run_keeps_its_charge() -> None:
+    sup, ledger, reg = Sup(), Ledger(), CoderRegistry()
+    sup.delete = httpx.ConnectError("gone")
+    out = await coder_smoke.run_smoke(
+        _deps(sup, ledger=ledger, registry=reg),
+        sid=SID,
+        model=MODEL,
+        variant="normal",
+        hooks=SmokeHooks(),
+        poll_s=0,
+    )
+    assert out["supervisor"] == FINAL
+    # The bookkeeping sweep releases it once the supervisor stops listing the sid.
+    assert ledger.events == [("advance", Phase.RESIDENT)]
+    assert reg.live_smokes == set() and SID not in reg._sid_locks
 
 
 async def test_wait_for_smoke_rides_out_a_dropped_connection() -> None:
@@ -376,3 +417,34 @@ def test_the_coder_routes_are_mounted_on_the_app(
     assert gateway.get("/api/coder/llm/v1/models").status_code == 401
     assert gateway.post("/api/coder/llm/v1/chat/completions", json={}).status_code == 401
     assert gateway.get("/api/coder/mcp").status_code == 401
+
+
+def test_a_smoke_is_claimed_before_its_job_starts(
+    wired: tuple[TestClient, str, Sup, Ledger], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from jbrain.api import debug
+
+    client, key, sup, _ = wired
+    held: list[Any] = []
+
+    def submit(request: Any, run: Any) -> Any:
+        held.append(run)
+        return SimpleNamespace(job_id="j1")
+
+    monkeypatch.setattr(debug, "_submit_job", submit)
+    first = client.post("/api/debug/coder/smoke", headers=_auth(key), json={})
+    assert first.status_code == 202
+    # The job has not run yet, and a second POST is already refused.
+    assert client.post("/api/debug/coder/smoke", headers=_auth(key), json={}).status_code == 409
+    assert sup.seen == []
+
+    def refuse(request: Any, run: Any) -> Any:
+        raise RuntimeError("job table full")
+
+    _state(client).coder_registry.live_smokes.clear()
+    monkeypatch.setattr(debug, "_submit_job", refuse)
+    with pytest.raises(RuntimeError):
+        client.post("/api/debug/coder/smoke", headers=_auth(key), json={})
+    assert _state(client).coder_registry.live_smokes == set()

@@ -10,7 +10,6 @@ The sandbox's report is untrusted text (Invariant 11): returned as data, never a
 
 from __future__ import annotations
 
-import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -114,11 +113,19 @@ async def run_smoke(
         status = await coder_sup.wait_for_smoke(deps.supervisor, deps.token, sid, poll_s=poll_s)
         return {"sid": sid, "model": model, "supervisor": status, "api": session.stats.as_dict()}
     finally:
-        deps.registry.revoke(token)
-        if started:
-            with contextlib.suppress(Exception):
-                await coder_sup.delete_smoke(deps.supervisor, deps.token, sid)
-        if instance is not None:
-            await deps.ledger.discharge(instance)
-        deps.registry.live_smokes.discard(sid)
-        deps.registry.drop_sid_lock(sid)
+        try:
+            deps.registry.revoke(token)
+            deleted = not started
+            if started:
+                try:
+                    await coder_sup.delete_smoke(deps.supervisor, deps.token, sid)
+                    deleted = True
+                except Exception:  # noqa: BLE001 — the sweep owns a sandbox we could not delete
+                    log.warning("coder smoke delete failed sid=%s", sid, exc_info=True)
+            # A sandbox that may still run keeps its charge; the bookkeeping sweep frees it
+            # once the supervisor no longer lists it.
+            if instance is not None and deleted:
+                await deps.ledger.discharge(instance)
+        finally:
+            deps.registry.live_smokes.discard(sid)
+            deps.registry.drop_sid_lock(sid)

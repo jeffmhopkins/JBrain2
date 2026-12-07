@@ -679,7 +679,12 @@ builds?) before anything else is built. No model, no egress, no gateway.
     `Host` is refused or arrives with its `Host` rewritten to the URL's host; a random subdomain of the preview base host is refused;
   - whether Cloudflare serves the owner's site to a domain-fronted request (another
     Cloudflare name in SNI, the owner's host in the `Host` header); if it does, that is
-    written into §6 as a residual, since the SNI peek cannot see the header;
+    written into §6 as a residual, since the SNI peek cannot see the header. The same
+    residual covers a real ECH client under an outer name other than `cloudflare-ech.com`
+    (Cloudflare picks the key by config id, not the outer name), which the smoke cannot send;
+  - the egress gate's own failure modes (C1 review): `coder-egress` always starts denied, a
+    deny that Squid will not reload stops Squid, and the IP-change window is one 60 s
+    public-address tick (a lease that lapses to deny if the api stops renewing it is C2);
   - an IP-literal `CONNECT`, a `CONNECT` to a Cloudflare-proxied name carrying the
     owner's hostname in SNI, and an ECH ClientHello under the outer name, are all refused (no
     ECH-capable client is practical in the image, so the smoke sends a ClientHello carrying

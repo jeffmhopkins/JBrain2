@@ -2,7 +2,8 @@
 
 The proxies that forward a client's own chat-completions body to the gateway (the jcode
 sandbox proxy, the external remote-coder proxy) cannot go through `LlmRouter`, so on a pooled
-model they hold the body to a slot's cap and pin it here instead (FLASH_NEXT_ENGINE_PLAN §4a).
+model they hold the body to its role's cap and have the slot map place it here instead
+(FLASH_NEXT_ENGINE_PLAN §4a, WARM_SLOT_POOL_PLAN).
 The client never chooses: any slot, parallel-choice or generation-length field it sent is
 dropped first, or one request could land in jerv's slot or grow past its cap.
 """
@@ -17,11 +18,17 @@ import math
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any, Final
 
+import structlog
+
 from jbrain.llm import local_catalog, slot_roles
+from jbrain.llm.kv_pool_guard import DEFAULT_WAIT_S, KvPoolBusyError
 from jbrain.llm.slot_roles import SlotCapError, SlotRole
 
 if TYPE_CHECKING:
-    from jbrain.llm.kv_pool_guard import KvPoolBusyError, KvPoolGuard
+    from jbrain.llm.kv_pool_guard import KvPoolGuard
+    from jbrain.llm.slot_map import SlotPlacer
+
+log = structlog.get_logger()
 
 # llama-server fields that choose a slot, bypass `max_tokens`, or ask for parallel choices
 # (each choice multiplies what one request holds in the slot past the cap it is fitted to).
@@ -272,25 +279,45 @@ async def pinned_request(
     payload: dict[str, Any],
     prompt_tokens: int,
     role: SlotRole,
-) -> AsyncIterator[None]:
-    """Pin a fitted request to `role`'s slot for as long as the caller streams it; unpinned it
-    lands wherever llama-server picks and evicts a primed role's prefix. A no-op off a pool."""
+    *,
+    placer: SlotPlacer | None = None,
+    key: str | None = None,
+) -> AsyncIterator[int | None]:
+    """Place a fitted request in a slot (the slot map, through `placer`: the api's disk store)
+    and pin it there for as long as the caller streams it, yielding the slot; unpinned it lands
+    wherever llama-server picks and may evict a warm prefix. A no-op off a pool, and unpinned
+    with no placer or one that fails. Every slot busy past the wait raises `KvPoolBusyError`."""
     pool = local_catalog.pool_of(model)
     if pool is None:
-        yield
+        yield None
         return
-    if guard is None:
-        payload["id_slot"] = pool.slot(role)
-        yield
-        return
-    async with guard.placed(
-        model,
-        pool,
-        role,
-        prompt_tokens=prompt_tokens,
-        max_tokens=int(payload.get("max_tokens") or 0),
-    ) as placement:
-        _set_budget(payload, placement.max_tokens)
-        if placement.slot is not None:
-            payload["id_slot"] = placement.slot
-        yield
+    slot: int | None = None
+    if placer is not None:
+        try:
+            slot = await placer.place(model, role, key, wait_s=DEFAULT_WAIT_S)
+        except KvPoolBusyError:
+            raise
+        except Exception:  # noqa: BLE001 — placement is a cache choice, never a failed call
+            log.warning("llm.slot_place_failed", model=model, exc_info=True)
+    try:
+        if guard is None:
+            if slot is not None:
+                payload["id_slot"] = slot
+            yield slot
+            return
+        async with guard.placed(
+            model,
+            pool,
+            role,
+            slot=slot,
+            prompt_tokens=prompt_tokens,
+            max_tokens=int(payload.get("max_tokens") or 0),
+        ) as placement:
+            _set_budget(payload, placement.max_tokens)
+            if placement.slot is not None:
+                payload["id_slot"] = placement.slot
+            yield placement.slot
+    finally:
+        if placer is not None and slot is not None:
+            with contextlib.suppress(Exception):
+                await placer.release(model, slot)
