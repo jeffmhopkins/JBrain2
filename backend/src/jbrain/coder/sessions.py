@@ -227,8 +227,9 @@ class SandboxRepo:
                 await session.execute(
                     text(
                         "INSERT INTO app.agent_sessions"
-                        " (principal_id, title, agent, domain_scopes)"
-                        " VALUES (cast(:owner AS uuid), :title, :agent, '{}')"
+                        # The ORM fills `id` client-side, so the column has no default.
+                        " (id, principal_id, title, agent, domain_scopes)"
+                        " VALUES (gen_random_uuid(), cast(:owner AS uuid), :title, :agent, '{}')"
                         " RETURNING id::text"
                     ),
                     {"owner": owner_id, "title": f"Coder: {repo_url}"[:200], "agent": CODER_AGENT},
