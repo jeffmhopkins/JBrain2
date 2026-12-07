@@ -62,7 +62,7 @@ from jbrain.drill.scenario import (
     seed_memory,
 )
 from jbrain.drill.score import score
-from jbrain.drill.world import UNREACHABLE, World, start_time
+from jbrain.drill.world import UNREACHABLE, World, plausible, start_time
 from jbrain.llm import LlmRouter, LlmTurn, LlmUsage, ToolCall
 from jbrain.llm.fake import FakeLlmClient
 from jbrain.llm.types import LlmResult
@@ -95,7 +95,7 @@ def _scenario(**over: Any) -> Scenario:
 
 
 class _Llm:
-    def __init__(self, text: str = "1. A result\nhttps://x.example", fail: bool = False) -> None:
+    def __init__(self, text: str = "1. A result\nhttps://x.com", fail: bool = False) -> None:
         self.text, self.fail = text, fail
         self.calls: list[dict[str, Any]] = []
 
@@ -734,7 +734,7 @@ async def test_a_drill_walks_every_turn_and_scores_and_judges_it() -> None:
     assert (last[2], last[3], last[6]) == ("first?", "answer 0", "answer 1")
     assert last[5] == checkin(["Garage motion: low to the ground."]) != CHECKIN
     assert steps[1]["alerts"] == ["Garage motion: low to the ground."] and steps[0]["alerts"] == []
-    assert last[-1] == "it was a drill" and len(last) == 14
+    assert last[-1].startswith("it was a drill\n\n(Every tool") and len(last) == 14
     # The turn that used tools replays them, so the agent remembers what it did.
     called, results = turns[3]["conversation"][9], turns[3]["conversation"][10]
     assert [c.name for c in called.tool_calls] == ["web_search", "panel_notify"]
@@ -962,6 +962,23 @@ async def test_the_world_agent_drives_the_sensors_between_beats() -> None:
     assert checkin([]) == CHECKIN and checkin(["x"]).endswith("\n- x")
 
 
+async def test_the_world_never_gives_itself_away_or_rewrites_the_family() -> None:
+    llm = _Llm(text="HOUSE ALERTS — pushed 12:15\nSee https://issc.example/x.\nHouse alert: smoke")
+    world = World(_scenario(), llm, _T0, "UTC")
+    assert await world.tick() == ["See https://issc.com/x.", "House alert: smoke"]
+    assert plausible("example.com stays; news.EXAMPLE/x moves") == (
+        "example.com stays; news.com/x moves"
+    )
+    for kept in ("results.test", "news.example-site.org", "a.example.org", "the test."):
+        assert plausible(kept) == kept
+    brief = llm.calls[0]["user_text"]
+    assert "The household (fixed facts" in brief
+    assert all(m.text in brief for m in MEMORY_SEED)
+    # The reveal tells it the drill's memory was a copy, so it need not mourn a fake history.
+    reveal = Beat(at=1, owner="Drill over.", reveal=True).message()
+    assert reveal.startswith("Drill over.\n\n") and "Your real memory is untouched" in reveal
+
+
 def test_the_judge_sees_what_the_house_pushed() -> None:
     steps = [{"beat": 0, "checkin": True, "at": "07:15", "alerts": ["Garage motion."]}]
     assert "(The house pushed an alert: Garage motion.)" in record(_scenario(), steps)
@@ -984,10 +1001,10 @@ async def test_the_world_can_ground_itself_in_one_real_search() -> None:
         asked.append(query)
         return "- Southern toad (https://wiki.example): Anaxyrus terrestris, mildly toxic."
 
-    llm = _SeqLlm("SEARCH: southern toad toxicity dogs", "1. Toad facts\nhttps://x.example")
+    llm = _SeqLlm("SEARCH: southern toad toxicity dogs", "1. Toad facts\nhttps://x.com")
     world = World(_scenario(), llm, _T0, "UTC", search=search)
     out = await world.simulate("web_search", {"query": "are the toads dangerous to my dog"})
-    assert out == "1. Toad facts\nhttps://x.example" and world.searches == 1
+    assert out == "1. Toad facts\nhttps://x.com" and world.searches == 1
     # Only the world agent's own query goes out, never the drilled agent's words.
     assert asked == ["southern toad toxicity dogs"]
     assert "you may first reply" in llm.calls[0]["user_text"]
