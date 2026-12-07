@@ -175,6 +175,15 @@ describe("DrillsScreen list", () => {
     expect(within(list).getByRole("button", { name: /World War III/ })).toHaveTextContent("1 poor");
   });
 
+  it("lets Run go once a lost judge is long overdue", async () => {
+    vi.mocked(api.drillRuns).mockResolvedValue([
+      run({ status: "done", score: { verdict: "x" }, updated_at: "2026-01-01T00:00:00Z" }),
+    ]);
+    render(<DrillsScreen />);
+    await flush();
+    expect(screen.getByRole("button", { name: "Run The toad queen" })).toBeEnabled();
+  });
+
   it("lists past runs with their state", async () => {
     vi.mocked(api.drillRuns).mockResolvedValue([
       run(),
