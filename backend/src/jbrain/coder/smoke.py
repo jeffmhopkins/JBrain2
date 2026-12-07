@@ -88,7 +88,7 @@ async def run_smoke(
     instance: str | None = None
     started = False
     try:
-        async with deps.registry.sid_lock(sid):
+        async with deps.registry.holding(sid):
             try:
                 instance = await deps.residency.admit_reservation(
                     f"coder:{sid}", host_gb=RESERVE_GB, device_gb=RESERVE_GB

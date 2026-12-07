@@ -3182,3 +3182,128 @@ def test_coder_image_installs_the_probe_where_the_supervisor_runs_it() -> None:
     assert "sha256sum -c" in dockerfile
     lock = (DEPLOY / "coder" / "fixture" / "package-lock.json").read_text()
     assert '"lockfileVersion": 3' in lock, "npm ci needs the lockfile it was built from"
+
+
+# --- reset-inner.sh: Coder sandboxes (CODER_SESSIONS_PLAN.md §3, wave C2) -------------
+#
+# The REAL script end to end in a temporary install dir, with `docker` faked. The
+# fake runs the privileged helper's command (everything after nsenter's flags) for
+# real, so the disk step acts on a temporary coder folder, with the loop and mount
+# tools faked as marker files.
+
+_RESET_FAKE_DOCKER = """#!/bin/sh
+echo "docker $*" >> "$FAKE_LOG"
+case "$1" in
+  ps) printf 'sbx1\\ngw1\\n' ;;
+  network)
+    [ "$2" = ls ] && printf '%s\\n' bridge jbrain_coder_core jbcabc123def45 jbcshort ;;
+  run)
+    case "$*" in
+      *nsenter*)
+        while [ "$1" != -p ]; do shift; done
+        shift
+        exec "$@" ;;
+    esac ;;
+esac
+exit 0
+"""
+
+_RESET_FAKE_MOUNTPOINT = """#!/bin/sh
+[ "$1" = -q ] && shift
+[ -e "$FAKE_MOUNTS/$(basename "$1")" ]
+"""
+
+_RESET_FAKE_UMOUNT = """#!/bin/sh
+echo "umount $*" >> "$FAKE_LOG"
+case " $FAKE_STUCK " in *" $(basename "$1") "*) exit 32 ;; esac
+rm -f "$FAKE_MOUNTS/$(basename "$1")"
+"""
+
+_RESET_FAKE_LOSETUP = """#!/bin/sh
+echo "losetup $*" >> "$FAKE_LOG"
+case "$*" in *-j*) echo /dev/loop7 ;; esac
+exit 0
+"""
+
+
+def _reset(
+    tmp_path: Path, stuck: str = ""
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    install = tmp_path / "install"
+    fakes = tmp_path / "fakes"
+    mounts = tmp_path / "mounts"
+    base = tmp_path / "coder"
+    for d in (install, fakes, mounts, base / "img", base / "mnt"):
+        d.mkdir(parents=True)
+    (install / "src").symlink_to(DEPLOY.parent)
+    (install / "backup.sh").write_text("#!/bin/sh\nexit 0\n")
+    (install / "backup.sh").chmod(0o755)
+    for name, text in (
+        ("docker", _RESET_FAKE_DOCKER),
+        ("mountpoint", _RESET_FAKE_MOUNTPOINT),
+        ("umount", _RESET_FAKE_UMOUNT),
+        ("losetup", _RESET_FAKE_LOSETUP),
+    ):
+        (fakes / name).write_text(text)
+        (fakes / name).chmod(0o755)
+    for sid in ("aaaaaaaaaaa", "bbbbbbbbbbb"):
+        (base / "img" / f"{sid}.img").write_text("disk")
+        (base / "mnt" / sid).mkdir()
+        (mounts / sid).write_text("")
+    (base / "img" / "ccccccccccc.img.part").write_text("half")
+    (base / "keep.txt").write_text("not a disk")
+    log = tmp_path / "calls.log"
+    log.write_text("")
+    env = {
+        **os.environ,
+        "PATH": f"{fakes}:{os.environ['PATH']}",
+        "FAKE_LOG": str(log),
+        "FAKE_MOUNTS": str(mounts),
+        "FAKE_STUCK": stuck,
+        "CODER_DISK_BASE": str(base),
+        "JBRAIN_HELPER_IMAGE_RESOLVED": "helper:test",
+    }
+    env.pop("JBRAIN_HOST_UPDATE", None)
+    result = subprocess.run(
+        ["sh", str(DEPLOY / "reset-inner.sh")],
+        cwd=install,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return result, log.read_text()
+
+
+def test_reset_removes_every_coder_sandbox_network_and_disk(tmp_path: Path) -> None:
+    result, calls = _reset(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "[reset] coder disks removed" in result.stdout
+    assert "[reset] complete" in result.stdout
+    assert "docker ps -aq --filter label=jbrain.coder\n" in calls
+    assert "docker rm -f sbx1 gw1" in calls
+    # Only a `jbc<sid>` network: never compose's coder_core, never a near-miss name.
+    removed = [ln for ln in calls.splitlines() if ln.startswith("docker network rm")]
+    assert removed == ["docker network rm jbcabc123def45"]
+    # Through the privileged helper, on the host's own tools.
+    assert "--privileged --pid=host --network none helper:test nsenter -t 1" in calls
+    base = tmp_path / "coder"
+    assert list((base / "img").iterdir()) == []
+    assert list((base / "mnt").iterdir()) == []
+    assert (base / "keep.txt").exists()
+    assert "losetup -d /dev/loop7" in calls
+    # Before the schema goes, and with the api already stopped: nothing re-creates one.
+    lines = calls.splitlines()
+    stop = lines.index("docker compose stop api worker")
+    rm = next(i for i, ln in enumerate(lines) if ln.startswith("docker rm -f"))
+    drop = next(i for i, ln in enumerate(lines) if "DROP SCHEMA" in ln)
+    assert stop < rm < drop
+
+
+def test_reset_keeps_a_disk_whose_mount_will_not_come_off(tmp_path: Path) -> None:
+    result, _ = _reset(tmp_path, stuck="bbbbbbbbbbb")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "[reset] some coder disks were not removed" in result.stdout
+    assert "[reset] complete" in result.stdout
+    img = tmp_path / "coder" / "img"
+    assert sorted(p.name for p in img.iterdir()) == ["bbbbbbbbbbb.img"]

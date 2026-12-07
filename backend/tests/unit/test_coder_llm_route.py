@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -620,3 +621,69 @@ def test_an_unexpected_failure_before_the_head_answers_502() -> None:
     r = _client(app).post(URL, json=_body(), headers=AUTH)
     assert r.status_code == 502 and r.json()["error"]["code"] == "upstream"
     assert app.state.kv_prefix.released == [(MODEL, 0)]
+
+
+# --- C2: a session's token, from `coder_sandboxes` -------------------------------------------
+
+SESSION_TOKEN = "S" * 43
+SESSION_AUTH = {"Authorization": f"Bearer {SESSION_TOKEN}"}
+
+
+def _session_app(
+    state: str = "running", turn: timedelta | None = timedelta(minutes=5)
+) -> tuple[FastAPI, list[str]]:
+    from jbrain.coder.sessions import TokenRow
+
+    app, _, _ = _app(upstream=Upstream([b'{"choices": []}']))
+    asked: list[str] = []
+    until = datetime.now(UTC) + turn if turn is not None else None
+
+    async def lookup(token: str) -> TokenRow | None:
+        asked.append(token)
+        if token != SESSION_TOKEN:
+            return None
+        return TokenRow(
+            sid="sessionsid1", owner_id="o", model=MODEL, state=state, turn_open_until=until
+        )
+
+    app.state.coder_token_lookup = lookup
+    return app, asked
+
+
+def test_a_session_token_completes_inside_its_turn() -> None:
+    app, asked = _session_app()
+    client = _client(app)
+    r = client.post(URL, json=_body(), headers=SESSION_AUTH)
+    assert r.status_code == 200 and asked == [SESSION_TOKEN]
+    session = app.state.coder_registry.session_for("sessionsid1", MODEL)
+    assert session.stats.completions == 1
+    data = client.get(MODELS, headers=SESSION_AUTH).json()["data"]
+    assert [m["id"] for m in data] == [MODEL, "coder-small"]
+
+
+@pytest.mark.parametrize("turn", [None, timedelta(seconds=-1)], ids=["no-turn", "past"])
+def test_a_session_completion_outside_its_turn_is_refused_never_held(
+    turn: timedelta | None,
+) -> None:
+    app, _ = _session_app(turn=turn)
+    client = _client(app)
+    r = client.post(URL, json=_body(), headers=SESSION_AUTH)
+    assert r.status_code == 403 and "x-coder-hold" not in r.headers
+    # Listing models is not a completion: it needs no turn.
+    assert client.get(MODELS, headers=SESSION_AUTH).status_code == 200
+
+
+def test_a_stopped_or_unknown_session_token_is_401() -> None:
+    app, asked = _session_app(state="stopped")
+    client = _client(app)
+    assert client.get(MODELS, headers=SESSION_AUTH).status_code == 401
+    assert client.get(MODELS, headers={"Authorization": "Bearer " + "Q" * 43}).status_code == 401
+    # A malformed token never reaches the database.
+    assert client.get(MODELS, headers={"Authorization": "Bearer short"}).status_code == 401
+    assert asked == [SESSION_TOKEN, "Q" * 43]
+
+
+def test_the_peer_fence_comes_before_the_session_lookup() -> None:
+    app, asked = _session_app()
+    r = TestClient(app, client=("10.230.0.1", 1)).get(MODELS, headers=SESSION_AUTH)
+    assert r.status_code == 403 and asked == []

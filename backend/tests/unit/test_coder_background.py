@@ -314,16 +314,27 @@ async def test_run_sweeps_survives_a_failed_sweep(monkeypatch: pytest.MonkeyPatc
 async def test_the_coder_tasks_start_only_where_a_sandbox_can_run() -> None:
     from types import SimpleNamespace
 
+    from jbrain.coder.sessions import CoderDeps
     from jbrain.main import _start_coder_tasks
 
-    state = SimpleNamespace(supervisor_client=object(), coder_registry=CoderRegistry())
+    state = SimpleNamespace(
+        supervisor_client=object(),
+        coder_registry=CoderRegistry(),
+        session_maker=object(),
+        settings_store=object(),
+    )
     app = SimpleNamespace(state=state)
     off = SimpleNamespace(supervisor_token="", local_llm_enabled=True)
     assert _start_coder_tasks(app, off, None) == []  # type: ignore[arg-type]
-    assert not hasattr(state, "coder_public_address")
-    on = SimpleNamespace(supervisor_token="sek", local_llm_enabled=True)
+    assert not hasattr(state, "coder_public_address") and not hasattr(state, "coder_deps")
+    # The session-token fallback is wired whatever the box: it only ever reads the table.
+    assert callable(state.coder_token_lookup)
+    on = SimpleNamespace(
+        supervisor_token="sek", local_llm_enabled=True, coder_secrets_dir="/nonexistent"
+    )
     tasks = _start_coder_tasks(app, on, None)  # type: ignore[arg-type]
     assert len(tasks) == 2 and isinstance(state.coder_public_address, PublicAddress)
+    assert isinstance(state.coder_deps, CoderDeps)
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)

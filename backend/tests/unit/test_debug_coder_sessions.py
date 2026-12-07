@@ -1,0 +1,143 @@
+"""Coder sessions on the debug API (CODER_SESSIONS_PLAN §5 C2), scope `coder.write`: create,
+stop and delete as jobs, every fast refusal answered on the POST itself, the clone's result
+in the job; and `coder.read` / `coder.write` advertised in `whoami`."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from jbrain.api import debug
+from tests.unit.test_coder_sessions import OWNER, URL, FakeRepo, Gateway, Sup, _row, make_deps
+from tests.unit.test_debug_api import _auth, _state, debug_client  # noqa: F401 - fixture
+from tests.unit.test_debug_coder_smoke import _poll
+
+SID = "abcdefghijk"
+
+
+@pytest.fixture
+def wired(
+    debug_client: tuple[TestClient, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[tuple[TestClient, str, Sup, Any]]:
+    client, key = debug_client
+    sup = Sup()
+    deps = make_deps(sup, repo=FakeRepo([_row("running", sid=SID)]), gateway=Gateway())
+
+    async def owner(maker: Any) -> str:
+        return OWNER
+
+    monkeypatch.setattr(debug, "owner_principal_id", owner)
+    _state(client).coder_deps = deps
+    yield client, key, sup, deps
+
+
+def test_the_scopes_are_advertised(wired: tuple[TestClient, str, Sup, Any]) -> None:
+    client, key, _, _ = wired
+    scopes = client.get("/api/debug/whoami", headers=_auth(key)).json()["scopes"]
+    assert "coder.read" in scopes and "coder.write" in scopes
+
+
+def test_create_is_a_job_with_the_clone_result(wired: tuple[TestClient, str, Sup, Any]) -> None:
+    client, key, sup, deps = wired
+    deps.repo.rows.clear()
+    assert client.post("/api/debug/coder/sessions", json={"repo_url": URL}).status_code == 401
+    r = client.post(
+        "/api/debug/coder/sessions",
+        json={"repo_url": URL, "branch": "dev", "turn_minutes": 10},
+        headers=_auth(key),
+    )
+    assert r.status_code == 202
+    sid = r.json()["sid"]
+    status = _poll(client, key, r.json()["job_id"])
+    assert status["status"] == "done", status
+    result = status["result"]
+    assert result["action"] == "create" and result["sid"] == sid and result["state"] == "running"
+    assert result["clone"]["exit_code"] == 0
+    assert deps.repo.rows[sid].turn_open_until is not None
+
+
+def test_create_refusals_answer_on_the_post(wired: tuple[TestClient, str, Sup, Any]) -> None:
+    client, key, _, _ = wired
+    bad = client.post(
+        "/api/debug/coder/sessions", json={"repo_url": "https://u:p@x.org/a"}, headers=_auth(key)
+    )
+    assert bad.status_code == 422
+    too_long = {"repo_url": URL, "turn_minutes": 121}
+    assert (
+        client.post("/api/debug/coder/sessions", json=too_long, headers=_auth(key)).status_code
+        == 422
+    )
+
+
+def test_a_launch_refusal_is_the_jobs_error(wired: tuple[TestClient, str, Sup, Any]) -> None:
+    client, key, sup, deps = wired
+    deps.repo.rows.clear()
+    sup.create = httpx.Response(503, json={"detail": "jbc INPUT rule missing", "code": "host"})
+    r = client.post("/api/debug/coder/sessions", json={"repo_url": URL}, headers=_auth(key))
+    status = _poll(client, key, r.json()["job_id"])
+    assert status["status"] == "error" and "INPUT" in status["error"]
+
+
+def test_stop_and_delete_are_jobs(wired: tuple[TestClient, str, Sup, Any]) -> None:
+    client, key, sup, deps = wired
+    r = client.post(f"/api/debug/coder/sessions/{SID}/stop", headers=_auth(key))
+    assert r.status_code == 202
+    result = _poll(client, key, r.json()["job_id"])["result"]
+    assert result["action"] == "stop" and result["state"] == "stopped"
+    assert result["stopped_reason"] == "debug"
+    r = client.delete(f"/api/debug/coder/sessions/{SID}", headers=_auth(key))
+    result = _poll(client, key, r.json()["job_id"])["result"]
+    assert result["action"] == "delete" and result["state"] == "deleted"
+    assert [x.url.path for x in sup.calls("DELETE")] == [f"/coder/session/{SID}"]
+    for path, method in (
+        ("/api/debug/coder/sessions/zzzzzzzzzzz/stop", "post"),
+        ("/api/debug/coder/sessions/zzzzzzzzzzz", "delete"),
+    ):
+        job = getattr(client, method)(path, headers=_auth(key)).json()["job_id"]
+        status = _poll(client, key, job)
+        assert status["status"] == "error" and "no such" in status["error"]
+
+
+def test_unwired_or_ownerless_boxes_refuse(
+    wired: tuple[TestClient, str, Sup, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, key, _, _ = wired
+
+    async def nobody(maker: Any) -> None:
+        return None
+
+    monkeypatch.setattr(debug, "owner_principal_id", nobody)
+    assert (
+        client.post(f"/api/debug/coder/sessions/{SID}/stop", headers=_auth(key)).status_code == 409
+    )
+    _state(client).coder_deps = None
+    for r in (
+        client.post("/api/debug/coder/sessions", json={"repo_url": URL}, headers=_auth(key)),
+        client.delete(f"/api/debug/coder/sessions/{SID}", headers=_auth(key)),
+    ):
+        assert r.status_code == 503
+
+
+def test_a_refused_repo_url_never_reaches_the_activity_feed(
+    wired: tuple[TestClient, str, Sup, Any],
+) -> None:
+    """The feed is shown on the console: a credential in a refused URL must not land there."""
+    client, key, _, deps = wired
+    deps.repo.rows.clear()
+    secret_url = "https://user:hunter2@x.org/a"
+    assert (
+        client.post(
+            "/api/debug/coder/sessions", json={"repo_url": secret_url}, headers=_auth(key)
+        ).status_code
+        == 422
+    )
+    client.post("/api/debug/coder/sessions", json={"repo_url": URL}, headers=_auth(key))
+    events = client.get("/api/debug/activity", headers=_auth(key)).json()["events"]
+    details = [e["detail"] for e in events if e["path"] == "/api/debug/coder/sessions"]
+    assert details == ["coder session create", f"coder session create ({URL})"]
+    assert all("hunter2" not in d for d in details)

@@ -39,6 +39,7 @@ from jbrain.agent.agents import (
     agent_for_owner_reply,
     narrow_for_third_party_note,
     narrow_for_unlanded_reply,
+    runs_in_agent_loop,
 )
 from jbrain.agent.attachment_content import (
     MAX_ATTACHMENTS_PER_TURN,
@@ -1077,6 +1078,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     session = await sessions.get(owner_ctx, body.session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="no such session")
+    if not runs_in_agent_loop(session.agent):
+        # A Coder chat's turns run in its sandbox (the Coder runner, C3), never here.
+        raise HTTPException(status_code=409, detail="this chat's turns run in its Coder session")
 
     # Concurrency guard (checked before the run row is minted, so a rejected turn strands
     # nothing). A live turn detaches from its socket, so without this a full PWA reload could

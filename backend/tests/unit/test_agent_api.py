@@ -345,6 +345,16 @@ def test_chat_unknown_session_is_404(client: TestClient, repo: FakeAuthRepo) -> 
     assert resp.status_code == 404
 
 
+def test_chat_refuses_a_coder_session(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    """A Coder chat's turns run in its sandbox (CODER_SESSIONS_PLAN C2), never in the loop."""
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-c", "", "active", (), (), NOW, NOW, agent="coder"))
+    r = client.post("/api/chat", json={"session_id": "sess-c", "message": "hi"})
+    assert r.status_code == 409 and "Coder" in r.json()["detail"]
+
+
 def test_chat_streams_text_then_done(
     client: TestClient,
     repo: FakeAuthRepo,

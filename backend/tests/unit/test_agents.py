@@ -43,7 +43,7 @@ from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import NEVER_DEFAULT, RegisteredTool, ToolRegistry
 
 
-def test_nineteen_agents_are_defined() -> None:
+def test_twenty_agents_are_defined() -> None:
     assert (
         frozenset(
             {
@@ -66,6 +66,7 @@ def test_nineteen_agents_are_defined() -> None:
                 "jmolt_observer",
                 "note_ingest",
                 "minecraft_dave",
+                "coder",
             }
         )
         == AGENT_NAMES
@@ -866,6 +867,21 @@ def test_note_ingest_is_engine_only_and_not_selectable() -> None:
     assert STORABLE_OWNER_AGENTS == AGENT_NAMES - NON_OWNER_PERSONAS
 
 
+def test_coder_is_kb_blind_engine_only_and_never_runs_in_the_loop() -> None:
+    """A Coder chat (CODER_SESSIONS_PLAN C2) resolves to itself, never to agent_for's curator
+    fallback; it reads no knowledge base and holds no tool; only the Coder create route opens
+    one; it is never spawnable; and `/chat` refuses its turns (the Coder runner owns them)."""
+    from jbrain.agent.agents import NOT_LOOP_RUNNABLE, runs_in_agent_loop
+
+    coder = agent_for("coder")
+    assert coder.name == "coder" and coder.tools == frozenset()
+    assert coder.reads_knowledge_base is False and coder.extra_tools == frozenset()
+    assert "coder" in ENGINE_ONLY_PERSONAS and not is_owner_agent("coder")
+    assert "coder" in STORABLE_OWNER_AGENTS and "coder" not in SUBAGENT_PERSONAS
+    assert frozenset({"coder"}) == NOT_LOOP_RUNNABLE
+    assert not runs_in_agent_loop("coder") and runs_in_agent_loop("jerv")
+
+
 def test_agent_for_falls_back_to_curator() -> None:
     assert agent_for("jerv").name == "jerv"
     # An unknown/old/malformed stored value never breaks a turn — it runs as curator.
@@ -1006,6 +1022,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         "note_ingest": (
             "agent-note-ingest-v13",
             "3350c0f145a5dbaf927953f030878fb4d0609110bdbac313ea2e1eb3b2d49cf1",
+        ),
+        # Never sent to a model: a Coder chat's turns run in its sandbox.
+        "coder": (
+            "agent-coder-v1",
+            "f1f1882dfd1de4220896623aa5943c38c5e427b5ff8182fdfc47ac29c3b0b1dd",
         ),
     }
     assert set(pins) == AGENT_NAMES

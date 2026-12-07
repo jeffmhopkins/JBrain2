@@ -140,7 +140,12 @@ class SmokeBusyError(RuntimeError):
 
 
 class SmokeUnavailableError(RuntimeError):
-    """The host is not ready for a sandbox; the message says why."""
+    """The host is not ready for a sandbox; the message says why, `code` what kind
+    of not ready (runtime, images or host), for a session's 503."""
+
+    def __init__(self, message: str, code: str = "host") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class SmokeFailedError(RuntimeError):
@@ -207,6 +212,69 @@ def pids_limit_verdict(report: list[Any], exit_code: int | None) -> bool | None:
     return None
 
 
+def _read_acl(docker: SmokeDocker) -> EgressAcl:
+    result = docker.egress_exec(EGRESS_READ_ARGV, None, EGRESS_EXEC_TIMEOUT_S)
+    if result.exit_code != 0:
+        raise SmokeUnavailableError("could not read coder-egress's ACL")
+    return parse_egress_acl(result.output.decode("utf-8", errors="replace"))
+
+
+def preflight(docker: SmokeDocker) -> tuple[HostCheck, EgressAcl]:
+    """Is the box ready to start a sandbox (smoke or session)? Raises
+    SmokeUnavailableError saying why not; puts the api on coder_core on the way."""
+    try:
+        info = docker.docker_info()
+    except Exception as exc:
+        raise SmokeUnavailableError(
+            f"docker info failed ({_short(exc)})", "runtime"
+        ) from None
+    runtime = check_runtime(info)
+    if runtime.reason is not None:
+        raise SmokeUnavailableError(
+            f"sandbox runtime missing: {runtime.reason}", "runtime"
+        )
+    for image in (CODER_IMAGE, CODER_GW_IMAGE):
+        if not docker.image_present(image):
+            raise SmokeUnavailableError(
+                f"{image} is not built; run Ops → Update", "images"
+            )
+    try:
+        run = docker.host_helper("preflight", (), HELPER_TIMEOUT_S)
+    except HelperUnavailableError as exc:
+        raise SmokeUnavailableError(str(exc)) from None
+    host = parse_preflight(run.exit_code, run.stdout)
+    if host.reason is not None:
+        raise SmokeUnavailableError(host.reason)
+    if docker.core_bridge() is None:
+        raise SmokeUnavailableError(
+            "the coder_core network is missing; run Ops → Update"
+        )
+    try:
+        attached = docker.api_attach()
+    except Exception as exc:
+        raise SmokeUnavailableError(
+            f"could not put the api on coder_core ({_short(exc)})"
+        ) from None
+    if not attached:
+        raise SmokeUnavailableError("the api is not running on coder_core")
+    if not docker.egress_running():
+        raise SmokeUnavailableError("coder-egress is not running")
+    acl = _read_acl(docker)
+    if acl.state != "open" or not acl.public_ips:
+        raise SmokeUnavailableError(
+            "the coder egress ACL is not open (the box's public address is "
+            "not known yet)"
+        )
+    # The box always has a site domain, so an empty list means the update never
+    # wrote the owner's names and the sandbox could reach the owner's own site.
+    if not acl.owner_suffixes:
+        raise SmokeUnavailableError(
+            "coder-egress has no owner hostnames (owner_suffixes.txt is empty); "
+            "run Ops → Update"
+        )
+    return host, acl
+
+
 def _spawn(work: Callable[[], None]) -> None:
     threading.Thread(target=work, name="coder-smoke", daemon=True).start()
 
@@ -234,6 +302,11 @@ class CoderSmokes:
         self._acl_lock = threading.Lock()
         self._smokes: dict[str, SmokeRecord] = {}
 
+    @property
+    def create_lock(self) -> threading.Lock:
+        """Shared with the session lifecycle: one creator picks subnets at a time."""
+        return self._create_lock
+
     # --- host readiness ----------------------------------------------------------
 
     def host_check(self) -> HostCheck:
@@ -245,61 +318,12 @@ class CoderSmokes:
             )
         return parse_preflight(run.exit_code, run.stdout)
 
-    def _read_acl(self) -> EgressAcl:
-        result = self._docker.egress_exec(EGRESS_READ_ARGV, None, EGRESS_EXEC_TIMEOUT_S)
-        if result.exit_code != 0:
-            raise SmokeUnavailableError("could not read coder-egress's ACL")
-        return parse_egress_acl(result.output.decode("utf-8", errors="replace"))
-
     def _preflight(self, sid: str) -> tuple[HostCheck, EgressAcl]:
-        try:
-            info = self._docker.docker_info()
-        except Exception as exc:
-            raise SmokeUnavailableError(f"docker info failed ({_short(exc)})") from None
-        runtime = check_runtime(info)
-        if runtime.reason is not None:
-            raise SmokeUnavailableError(f"sandbox runtime missing: {runtime.reason}")
-        for image in (CODER_IMAGE, CODER_GW_IMAGE):
-            if not self._docker.image_present(image):
-                raise SmokeUnavailableError(f"{image} is not built; run Ops → Update")
-        try:
-            run = self._docker.host_helper("preflight", (), HELPER_TIMEOUT_S)
-        except HelperUnavailableError as exc:
-            raise SmokeUnavailableError(str(exc)) from None
-        host = parse_preflight(run.exit_code, run.stdout)
-        if host.reason is not None:
-            raise SmokeUnavailableError(host.reason)
-        if self._docker.core_bridge() is None:
-            raise SmokeUnavailableError(
-                "the coder_core network is missing; run Ops → Update"
-            )
-        try:
-            attached = self._docker.api_attach()
-        except Exception as exc:
-            raise SmokeUnavailableError(
-                f"could not put the api on coder_core ({_short(exc)})"
-            ) from None
-        if not attached:
-            raise SmokeUnavailableError("the api is not running on coder_core")
+        host, acl = preflight(self._docker)
         if any(c.sid == sid for c in self._docker.list_containers()) or any(
             n.sid == sid for n in self._docker.list_networks()
         ):
             raise SmokeBusyError(f"sid {sid} is already in use")
-        if not self._docker.egress_running():
-            raise SmokeUnavailableError("coder-egress is not running")
-        acl = self._read_acl()
-        if acl.state != "open" or not acl.public_ips:
-            raise SmokeUnavailableError(
-                "the coder egress ACL is not open (the box's public address is "
-                "not known yet)"
-            )
-        # The box always has a site domain, so an empty list means the update never
-        # wrote the owner's names and the sandbox could reach the owner's own site.
-        if not acl.owner_suffixes:
-            raise SmokeUnavailableError(
-                "coder-egress has no owner hostnames (owner_suffixes.txt is empty); "
-                "run Ops → Update"
-            )
         return host, acl
 
     # --- start -------------------------------------------------------------------

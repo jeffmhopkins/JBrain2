@@ -31,6 +31,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from supervisor import host_metrics, usb_devices, watchdog
 from supervisor.coder import CoderProbes, ProbeBusyError, ProbeUnavailableError
+from supervisor.coder_host import (
+    DISK_GB_RANGE,
+    DISK_TOTAL_GB_RANGE,
+    MAX_LIVE_RANGE,
+    MEMORY_GB_RANGE,
+)
+from supervisor.coder_session import CoderSessions, SessionError
 from supervisor.coder_smoke import (
     CoderSmokes,
     EgressAclError,
@@ -307,6 +314,7 @@ class CoderListContainer(BaseModel):
     role: str
     state: str
     started_at: str | None
+    build: str = ""
 
 
 class CoderListNetwork(BaseModel):
@@ -315,9 +323,78 @@ class CoderListNetwork(BaseModel):
     subnet: str | None
 
 
+class CoderListDisk(BaseModel):
+    sid: str
+    size_bytes: int
+
+
 class CoderListResponse(BaseModel):
     containers: list[CoderListContainer]
     networks: list[CoderListNetwork]
+    # None when the disk helper failed: unknown, which a reader must not take as empty.
+    disks: list[CoderListDisk] | None = Field(default_factory=list)
+
+
+_SECRET_PATTERN = r"^[A-Za-z0-9_-]{43}$"
+
+
+class CoderSessionRequest(BaseModel):
+    """`coder.create`'s whole input; every other value is fixed in supervisor code."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sid: str = Field(pattern=r"^[a-z0-9]{11}$")
+    model_token: str = Field(pattern=_SECRET_PATTERN)
+    relay_secret: str = Field(pattern=_SECRET_PATTERN)
+    model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+class CoderSessionCreateResponse(BaseModel):
+    sid: str
+    gateway_ip: str
+    sandbox_ip: str
+    created: bool
+
+
+class CoderSessionStopResponse(BaseModel):
+    stopped: bool
+
+
+class CoderSessionDeleteResponse(BaseModel):
+    deleted: bool
+
+
+class CoderSessionStatusResponse(BaseModel):
+    sid: str
+    state: Literal["running", "exited", "missing"]
+    exit_code: int | None
+    disk_used_bytes: int | None
+    disk_size_bytes: int | None
+    build_label_current: bool
+
+
+class CoderBudgetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    memory_gb: int = Field(ge=MEMORY_GB_RANGE[0], le=MEMORY_GB_RANGE[1])
+
+
+class CoderBudgetResponse(BaseModel):
+    memory_gb: int
+
+
+class CoderLimitsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_live: int = Field(ge=MAX_LIVE_RANGE[0], le=MAX_LIVE_RANGE[1])
+    disk_gb: int = Field(ge=DISK_GB_RANGE[0], le=DISK_GB_RANGE[1])
+    disk_total_gb: int = Field(ge=DISK_TOTAL_GB_RANGE[0], le=DISK_TOTAL_GB_RANGE[1])
+
+
+class CoderLimitsResponse(BaseModel):
+    max_live: int
+    disk_gb: int
+    disk_total_gb: int
 
 
 class CoderEgressAclRequest(BaseModel):
@@ -405,6 +482,7 @@ def create_app(
     cleanup: DiskCleanup | None = None,
     coder: CoderProbes | None = None,
     smokes: CoderSmokes | None = None,
+    sessions: CoderSessions | None = None,
 ) -> FastAPI:
     """Build the supervisor app around an injected gateway.
 
@@ -412,7 +490,8 @@ def create_app(
     network, which a route test has no business starting. `disk` is the cached disk
     breakdown; without one `/disk` answers 503, and without `cleanup` so does
     `/disk/cleanup`, and without `coder` the `/coder/*` routes (without `smokes`,
-    the C1 smoke, list and egress ACL routes)."""
+    the C1 smoke, list and egress ACL routes; without `sessions`, the C2 session
+    lifecycle routes)."""
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -454,6 +533,13 @@ def create_app(
     ) -> JSONResponse:
         return JSONResponse(
             status_code=404, content={"detail": f"Unknown service: {exc.service}"}
+        )
+
+    @app.exception_handler(SessionError)
+    async def _session_error(request: Request, exc: SessionError) -> JSONResponse:
+        # `code` is what the api branches on; `detail` is for the owner.
+        return JSONResponse(
+            status_code=exc.status, content={"detail": exc.detail, "code": exc.code}
         )
 
     @app.get("/healthz")
@@ -1064,7 +1150,9 @@ def create_app(
         # A failed list must read as a failure, never as "nothing running": the api's
         # sweep deletes ledger rows on a successful empty list.
         try:
-            listing = _smokes().listing()
+            listing = (
+                sessions.listing() if sessions is not None else _smokes().listing()
+            )
         except HTTPException:
             raise
         except Exception as exc:
@@ -1072,6 +1160,54 @@ def create_app(
                 status_code=503, detail=f"coder list failed ({type(exc).__name__})"
             ) from None
         return CoderListResponse.model_validate(listing)
+
+    def _sessions() -> CoderSessions:
+        if sessions is None:
+            raise HTTPException(status_code=503, detail="coder sessions not configured")
+        return sessions
+
+    @authed.post("/coder/session", status_code=201)
+    def create_coder_session(body: CoderSessionRequest) -> CoderSessionCreateResponse:
+        try:
+            made = _sessions().create(
+                body.sid, body.model_token, body.relay_secret, body.model
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return CoderSessionCreateResponse.model_validate(made)
+
+    @authed.post("/coder/session/{sid}/stop")
+    def stop_coder_session(sid: CoderSid) -> CoderSessionStopResponse:
+        return CoderSessionStopResponse(stopped=_sessions().stop(sid))
+
+    @authed.delete("/coder/session/{sid}")
+    def delete_coder_session(sid: CoderSid) -> CoderSessionDeleteResponse:
+        return CoderSessionDeleteResponse(deleted=_sessions().delete(sid))
+
+    @authed.get("/coder/session/{sid}")
+    def coder_session_status(sid: CoderSid) -> CoderSessionStatusResponse:
+        return CoderSessionStatusResponse.model_validate(_sessions().status(sid))
+
+    @authed.post("/coder/budget")
+    def coder_budget(body: CoderBudgetRequest) -> CoderBudgetResponse:
+        _sessions().set_budget(body.memory_gb)
+        return CoderBudgetResponse(memory_gb=body.memory_gb)
+
+    @authed.post("/coder/limits")
+    def coder_limits(body: CoderLimitsRequest) -> CoderLimitsResponse:
+        try:
+            _sessions().set_limits(body.max_live, body.disk_gb, body.disk_total_gb)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return CoderLimitsResponse(
+            max_live=body.max_live,
+            disk_gb=body.disk_gb,
+            disk_total_gb=body.disk_total_gb,
+        )
+
+    @authed.delete("/coder/disk/{sid}")
+    def delete_coder_disk(sid: CoderSid) -> CoderSessionDeleteResponse:
+        return CoderSessionDeleteResponse(deleted=_sessions().delete_disk(sid))
 
     @authed.post("/coder/egress_acl")
     def coder_egress_acl(body: CoderEgressAclRequest) -> CoderEgressAclResponse:

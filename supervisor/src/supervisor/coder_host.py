@@ -55,7 +55,15 @@ MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 CODER_GW_IMAGE = "jbrain2-coder-gw:local"
 CODER_ROLE_LABEL = "jbrain.coder.role"
 CODER_SMOKE_KIND = "smoke"
+CODER_SESSION_KIND = "session"
+# A hash of the images' build inputs (deploy/coder-runtime.sh): a container whose label
+# differs from its image's runs code an update has since replaced.
+CODER_BUILD_LABEL = "jbrain.coder.build"
+# The session's model, so the one-model rule reads it back from docker alone.
+CODER_MODEL_LABEL = "jbrain.coder.model"
 CODER_SANDBOX_ENTRYPOINT = "/usr/local/bin/coder-smoke"
+CODER_RELAY_ENTRYPOINT = "/usr/local/bin/coder-relay"
+CODER_HOME = "/home/coder"
 CODER_USER = "coder"
 # deploy/Dockerfile.coder keeps the base image's uid 1000 for `coder`.
 CODER_UID = 1000
@@ -67,6 +75,10 @@ CODER_CORE_SUBNET = ipaddress.IPv4Network("10.230.0.0/24")
 CODER_CORE_EGRESS_IP = "10.230.0.2"
 CODER_CORE_API_IP = "10.230.0.3"
 CODER_EGRESS_SERVICE = "coder-egress"
+# Session gateways take a fixed coder_core address from compose's dynamic range for
+# them, so the gateway can be told the one address its coder_core listener binds.
+CODER_CORE_GW_RANGE = ipaddress.IPv4Network("10.230.0.32/27")
+CODER_GW_CORE_PORT = 8090
 CODER_API_SERVICE = "api"
 # By address, not name: the api joins coder_core by `docker network connect` at runtime
 # (not compose), so the compose name `api` need not resolve there.
@@ -92,6 +104,14 @@ CODER_SMOKE_DISK_GB = 4
 CODER_DISK_RESERVE_GB = 50
 CODER_DISK_TOTAL_GB = 100
 CODER_WORK_MOUNT = "/work"
+
+# Session limits the api pushes (coder.set_limits), each bounded here whatever it sends.
+MAX_LIVE_RANGE = (1, 8)
+DISK_GB_RANGE = (5, 100)
+DISK_TOTAL_GB_RANGE = (20, 500)
+MEMORY_GB_RANGE = (1, 1024)
+# What one session reserves: the sandbox's 6g plus the gateway's 256m.
+SESSION_MEM_GB = 6.25
 
 # What the smoke probes from inside the sandbox (C1's smoke bullets).
 SMOKE_TARGET_PORTS = (80, 443, 8444, 8800, 19180, 19190, 3053, 53)
@@ -193,10 +213,42 @@ base=/var/lib/jbrain/coder
 img="$base/img/$sid.img"; mnt="$base/mnt/$sid"
 while mountpoint -q "$mnt" 2>/dev/null; do umount "$mnt" || exit 1; done
 for dev in $(losetup -n -O NAME -j "$img" 2>/dev/null); do losetup -d "$dev"; done
+existed=0; [ -e "$img" ] && existed=1
 rm -f "$img" "$img.part" || exit 1
 if [ -d "$mnt" ]; then rmdir "$mnt" || exit 1; fi
-echo ok
+if [ "$existed" = 1 ]; then echo removed; else echo ok; fi
 """
+
+# One session disk's numbers from statfs of its mount, only when the mount point is
+# that exact image's (never a tree walk). Exit 3 when there is no image.
+DISK_STATUS_SCRIPT = """
+set -u
+sid="$1"
+base=/var/lib/jbrain/coder
+img="$base/img/$sid.img"; mnt="$base/mnt/$sid"
+[ -e "$img" ] || exit 3
+printf 'size=%s\\n' "$(stat -c %s "$img")"
+src=$(findmnt -n -o SOURCE --mountpoint "$mnt" 2>/dev/null | tail -n 1)
+for dev in $(losetup -n -O NAME -j "$img" 2>/dev/null); do
+  if [ -n "$src" ] && [ "$dev" = "$src" ]; then
+    stat -f -c 'blocks=%b free=%f bsize=%S' "$mnt"
+    break
+  fi
+done
+exit 0
+"""
+
+# Every session disk image and its size, one `<sid> <bytes>` line each.
+DISK_LIST_SCRIPT = """
+for f in /var/lib/jbrain/coder/img/*.img; do
+  [ -e "$f" ] || continue
+  printf '%s %s\\n' "$(basename "$f" .img)" "$(stat -c %s "$f")"
+done
+exit 0
+"""
+
+# The Coder memory budget: persistent (a systemd drop-in), so it survives a reboot.
+SET_BUDGET_SCRIPT = 'systemctl set-property jbrain-coder.slice MemoryMax="$1"G'
 
 # The host-side cgroup of a container's process (inside gVisor /proc/self/cgroup is
 # gVisor's own view). The argument is a pid docker reported, never a request value.
@@ -206,6 +258,9 @@ HOST_SCRIPTS = {
     "preflight": PREFLIGHT_SCRIPT,
     "disk_ensure": DISK_ENSURE_SCRIPT,
     "disk_remove": DISK_REMOVE_SCRIPT,
+    "disk_status": DISK_STATUS_SCRIPT,
+    "disk_list": DISK_LIST_SCRIPT,
+    "set_budget": SET_BUDGET_SCRIPT,
     "cgroup": CGROUP_SCRIPT,
 }
 
@@ -272,12 +327,17 @@ def disk_mount(sid: str) -> str:
     return f"{CODER_DIR}/mnt/{require_sid(sid)}"
 
 
-def coder_labels(sid: str, role: str) -> dict[str, str]:
-    return {
+def coder_labels(
+    sid: str, role: str, kind: str = CODER_SMOKE_KIND, build: str | None = None
+) -> dict[str, str]:
+    labels = {
         CODER_LABEL: require_sid(sid),
-        CODER_KIND_LABEL: CODER_SMOKE_KIND,
+        CODER_KIND_LABEL: kind,
         CODER_ROLE_LABEL: role,
     }
+    if build is not None:
+        labels[CODER_BUILD_LABEL] = build
+    return labels
 
 
 @dataclass(frozen=True, slots=True)
@@ -312,6 +372,70 @@ def pick_subnet(used: list[str]) -> ipaddress.IPv4Network | None:
         if not any(candidate.overlaps(t) for t in taken if t.version == 4):
             return candidate
     return None
+
+
+def pick_core_ip(used: list[str]) -> str | None:
+    """The lowest gateway address on coder_core no endpoint holds; None when full."""
+    taken: set[str] = set()
+    for raw in used:
+        try:
+            taken.add(str(ipaddress.ip_interface(raw).ip))
+        except ValueError:
+            continue
+    for host in CODER_CORE_GW_RANGE:
+        if str(host) not in taken:
+            return str(host)
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class DiskStatus:
+    size_bytes: int | None
+    used_bytes: int | None
+
+
+def _int_or_none(value: str | None) -> int | None:
+    if value is None or not value.isdigit() or len(value) > 20:
+        return None
+    return int(value)
+
+
+def parse_disk_status(exit_code: int | None, stdout: str) -> DiskStatus:
+    """DISK_STATUS_SCRIPT's output; used is None unless the image is mounted."""
+    if exit_code != 0:
+        return DiskStatus(None, None)
+    values: dict[str, str] = {}
+    for token in stdout.split():
+        key, sep, value = token.partition("=")
+        if sep:
+            values.setdefault(key, value)
+    size = _int_or_none(values.get("size"))
+    blocks, free, bsize = (
+        _int_or_none(values.get(k)) for k in ("blocks", "free", "bsize")
+    )
+    used = None
+    if blocks is not None and free is not None and bsize is not None:
+        used = max(blocks - free, 0) * bsize
+    return DiskStatus(size, used)
+
+
+def parse_disk_list(stdout: str) -> list[tuple[str, int]]:
+    """DISK_LIST_SCRIPT's lines; anything not `<sid> <bytes>` is dropped."""
+    out: list[tuple[str, int]] = []
+    for line in stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and valid_sid(parts[0]):
+            size = _int_or_none(parts[1])
+            if size is not None:
+                out.append((parts[0], size))
+    return out
+
+
+def parse_memory_max(props: dict[str, str] | None) -> float | None:
+    """The slice's MemoryMax in GiB; None when unset, infinite or unreadable."""
+    raw = (props or {}).get("MemoryMax", "")
+    size = _int_or_none(raw)
+    return None if size is None else size / 2**30
 
 
 def normalize_public_ips(raw: list[str]) -> list[str]:

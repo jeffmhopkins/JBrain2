@@ -3,7 +3,8 @@
 C1 mints a token only for the debug smoke, and the api runs one uvicorn worker
 (`backend/Dockerfile`'s CMD sets no `--workers`), so the registry lives in memory: a
 restart forgets every token, which revokes it, and the gateway's next call is a 401. C2's
-sessions keep the hash in `coder_sandboxes` instead.
+sessions keep the hash in `coder_sandboxes` instead; the registry only holds their
+per-sid queue lock and stats.
 
 Only `sha256(token)` is kept, so a dump of this process's state does not hand out a
 credential; a lookup by digest is constant-time in the secret that matters.
@@ -12,12 +13,16 @@ credential; a lookup by digest is constant-time in the secret that matters.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import re
 import secrets
 import string
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 SID_RE = re.compile(r"^[a-z0-9]{11}$")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
@@ -98,6 +103,12 @@ class CoderRegistry:
         # One lock per sid, shared by a create (the smoke) and the sweep, so the sweep can
         # never drop the reservation of a sandbox still being built.
         self._sid_locks: dict[str, asyncio.Lock] = {}
+        self._sid_users: dict[str, int] = {}
+        # C2 sessions' tokens live in `coder_sandboxes`; this keeps one in-process session per
+        # sid so its completions still queue on one lock and its stats accumulate.
+        self._by_sid: dict[str, CoderSession] = {}
+        # Open pty sockets per sid, capped by the bridge.
+        self.pty_open: dict[str, int] = {}
 
     def register(self, token: str, session: CoderSession) -> None:
         if not TOKEN_RE.fullmatch(token) or not SID_RE.fullmatch(session.sid):
@@ -118,7 +129,42 @@ class CoderRegistry:
             lock = self._sid_locks[sid] = asyncio.Lock()
         return lock
 
+    def sid_locked(self, sid: str) -> bool:
+        """Whether something holds or waits on `sid`'s lock, without creating one."""
+        lock = self._sid_locks.get(sid)
+        return self._sid_users.get(sid, 0) > 0 or (lock is not None and lock.locked())
+
+    @contextlib.asynccontextmanager
+    async def holding(self, sid: str) -> AsyncIterator[None]:
+        """Hold `sid`'s lock, counted from before the wait: a lock is dropped only when no
+        one holds or waits on it. `Lock.locked()` is already False after a release while a
+        waiter is still queued, so dropping on that alone would hand a second caller a
+        fresh lock beside the waiter."""
+        lock = self.sid_lock(sid)
+        self._sid_users[sid] = self._sid_users.get(sid, 0) + 1
+        try:
+            async with lock:
+                yield
+        finally:
+            left = self._sid_users[sid] - 1
+            if left:
+                self._sid_users[sid] = left
+            else:
+                del self._sid_users[sid]
+                if not lock.locked():
+                    self._sid_locks.pop(sid, None)
+
     def drop_sid_lock(self, sid: str) -> None:
         lock = self._sid_locks.get(sid)
-        if lock is not None and not lock.locked():
+        if lock is not None and not lock.locked() and not self._sid_users.get(sid):
             del self._sid_locks[sid]
+
+    def session_for(self, sid: str, model: str) -> CoderSession:
+        """The in-process session of a database-backed sid; a model change makes a new one."""
+        session = self._by_sid.get(sid)
+        if session is None or session.model != model:
+            session = self._by_sid[sid] = CoderSession(sid=sid, model=model)
+        return session
+
+    def forget(self, sid: str) -> None:
+        self._by_sid.pop(sid, None)

@@ -565,6 +565,74 @@ def test_coder_runtime_builds_the_gateway_image_too(tmp_path: Path) -> None:
     assert "/deploy/Dockerfile.coder-gw " in log
 
 
+def _build_hash(src: Path) -> str:
+    result = subprocess.run(
+        ["sh", "-c", f"CODER_RUNTIME_SOURCED=1; . {_CODER_RUNTIME}; coder_build_hash"],
+        env={**os.environ, "CODER_SRC": str(src)},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    return result.stdout.strip()
+
+
+def _build_tree(root: Path) -> Path:
+    for rel, body in (
+        ("deploy/Dockerfile.coder", "FROM a\n"),
+        ("deploy/Dockerfile.coder-gw", "FROM b\n"),
+        ("deploy/coder/gateway/gateway.py", "print(1)\n"),
+        ("deploy/coder/relay/coder_relay.py", "print(2)\n"),
+        ("backend/src/jbrain/coder/opencode_tools.json", "[]\n"),
+        ("deploy/Dockerfile.api", "unrelated\n"),
+    ):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(body)
+    return root
+
+
+def test_both_coder_images_carry_the_same_build_label(tmp_path: Path) -> None:
+    """The sweep stops a session whose containers' `jbrain.coder.build` differs from the
+    images', so both builds must carry the hash of the tree they were built from."""
+    box = _Box(tmp_path)
+    box.run()
+    builds = [ln for ln in box.calls().splitlines() if ln.startswith("docker build")]
+    assert len(builds) == 2
+    want = f"--build-arg CODER_BUILD={_build_hash(_DEPLOY.parent)} "
+    assert all(want in ln for ln in builds), builds
+    assert re.fullmatch(r"[0-9a-f]{64}", _build_hash(_DEPLOY.parent))
+
+
+def test_the_build_label_follows_exactly_the_build_inputs(tmp_path: Path) -> None:
+    a = _build_tree(tmp_path / "a")
+    base = _build_hash(a)
+    # The same tree elsewhere, plus the caches a test run leaves behind: the same label.
+    b = _build_tree(tmp_path / "b")
+    (b / "deploy/coder/gateway/__pycache__").mkdir()
+    (b / "deploy/coder/gateway/__pycache__/gateway.pyc").write_bytes(b"\0")
+    (b / "deploy/coder/.ruff_cache").mkdir()
+    (b / "deploy/coder/.ruff_cache/x").write_text("x")
+    (b / "deploy/Dockerfile.api").write_text("changed, and not an input\n")
+    assert _build_hash(b) == base
+
+    for rel in (
+        "deploy/Dockerfile.coder",
+        "deploy/Dockerfile.coder-gw",
+        "deploy/coder/relay/coder_relay.py",
+        "backend/src/jbrain/coder/opencode_tools.json",
+    ):
+        changed = _build_tree(tmp_path / rel.replace("/", "_"))
+        (changed / rel).write_text("edited\n")
+        assert _build_hash(changed) != base, rel
+
+    added = _build_tree(tmp_path / "added")
+    (added / "deploy/coder/new.py").write_text("")
+    assert _build_hash(added) != base
+    removed = _build_tree(tmp_path / "removed")
+    (removed / "backend/src/jbrain/coder/opencode_tools.json").unlink()
+    assert _build_hash(removed) != base
+
+
 def test_coder_runtime_writes_the_owner_names_into_coder_egress(tmp_path: Path) -> None:
     """The site's host, the owner tunnel's (the same public host) and the preview base host,
     as suffixes, through the egress container's own fixed command."""

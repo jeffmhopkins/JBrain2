@@ -1,0 +1,650 @@
+"""Coder sessions: the sandbox lifecycle on the api side (CODER_SESSIONS_PLAN §3, §5 C2).
+
+Create validates the repo URL (public https only: a credential in the URL would sit in the
+hostile sandbox's `.git/config`), applies the one-model rule and the live cap, writes the chat
+row (`agent = "coder"`, no domain scopes) and the `coder_sandboxes` row with a fresh sid and
+model-token hash, then launches: reserve the sandbox's 6.25 GB through residency (idle models
+are evicted for it, as for the C1 smoke), push the owner's limits, ask the supervisor for the
+sandbox, move the ledger row PLANNED -> RESIDENT, and clone through the gateway's relay.
+
+Stop and delete take the sid's lock, which a launch holds while it builds, so a stop during a
+create waits for it; a launch whose row a stop took first tears down what it built. Stop
+revokes before it tears down: the row's token hash is cleared and its relay generation
+bumped (so both secrets die even if the supervisor is unreachable), then the supervisor
+removes the sandbox, gateway and network and the charge is released. The disk stays. Delete
+marks the row `deleting`; the bookkeeping sweep removes the disk.
+
+The clone's output is untrusted sandbox text (Invariant 11): returned as data, never acted on.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import logging
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any, Final, cast
+from urllib.parse import urlsplit
+
+import httpx
+from sqlalchemy import CursorResult, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from jbrain.coder import supervisor as coder_sup
+from jbrain.coder.public_address import PublicAddress
+from jbrain.coder.registry import SID_RE, CoderRegistry, new_sid, new_token
+from jbrain.coder.request_check import peer_allowed
+from jbrain.coder.secrets import RelayKey, token_hash
+from jbrain.db.session import SessionContext, scoped_session
+from jbrain.llm import engine as engines
+from jbrain.llm import local_catalog
+from jbrain.llm.admission import Phase
+from jbrain.llm.ledger import ReservationLedger
+from jbrain.llm.residency import ResidencyCoordinator, ResidencyError
+from jbrain.settings_store import CoderSettings
+
+log = logging.getLogger(__name__)
+
+CODER_AGENT: Final = "coder"
+# The sandbox's and its gateway's mem_limit (6g + 256m), in both ledger pools.
+RESERVE_GB: Final = 6.25
+LIVE_STATES: Final = ("creating", "running")
+GATEWAY_PORT: Final = 8090
+RELAY_HEADER: Final = "X-Coder-Relay"
+CLONE_TIMEOUT_S: Final = 900
+WORKDIR: Final = "/home/coder/work"
+TAIL_CAP: Final = 16 * 1024
+# The longest test turn window the debug create may open (C2 has no turns of its own).
+MAX_TEST_TURN_MIN: Final = 120
+
+_BRANCH_RE: Final = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
+_HOST_LABEL_RE: Final = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+_PATH_RE: Final = re.compile(r"^[A-Za-z0-9._~/@+-]*$")
+_URL_MAX: Final = 2000
+
+_ANON: Final = SessionContext()
+_SYSTEM: Final = SessionContext(principal_kind="owner")
+
+
+class CoderRefused(Exception):
+    """A refusal the caller answers with `status` and `detail`."""
+
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+# --- input validation (a security path) -----------------------------------------------------
+
+
+def validate_repo_url(url: str) -> str:
+    """A public https clone URL: no userinfo, query, fragment, port but 443, IP literal,
+    whitespace or percent-escape. The relay re-checks the same before git sees it."""
+    if not isinstance(url, str) or not url or len(url) > _URL_MAX:
+        raise CoderRefused(422, "the repo URL is missing or too long")
+    # Checked before parsing: urlsplit silently drops tabs and newlines.
+    if not url.isascii() or not url.isprintable() or " " in url or "\\" in url:
+        raise CoderRefused(422, "the repo URL has characters a clone URL never needs")
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise CoderRefused(422, "the repo URL does not parse") from None
+    if parts.scheme != "https":
+        raise CoderRefused(422, "the repo URL must be https://")
+    if "@" in parts.netloc or parts.username is not None or parts.password is not None:
+        raise CoderRefused(
+            422, "the repo URL must not carry a username or password (public repos only)"
+        )
+    if parts.query or parts.fragment or "?" in url or "#" in url:
+        raise CoderRefused(422, "the repo URL must not have a query or fragment")
+    if port not in (None, 443):
+        raise CoderRefused(422, "the repo URL must use the default https port")
+    host = parts.hostname or ""
+    labels = host.split(".")
+    if len(labels) < 2 or not all(_HOST_LABEL_RE.fullmatch(label) for label in labels):
+        raise CoderRefused(422, "the repo URL needs a plain host name")
+    if labels[-1].isdigit():
+        raise CoderRefused(422, "the repo URL must name a host, not an address")
+    if not _PATH_RE.fullmatch(parts.path) or "/../" in f"{parts.path}/":
+        raise CoderRefused(422, "the repo URL path has characters a clone URL never needs")
+    return url
+
+
+def validate_branch(branch: str) -> str:
+    if not isinstance(branch, str) or not _BRANCH_RE.fullmatch(branch) or branch[0] == "-":
+        raise CoderRefused(422, "malformed branch name")
+    return branch
+
+
+def gateway_base(ip: object) -> str:
+    """The gateway's `coder_core` listener, from the address the supervisor returned. Only a
+    gateway address on `coder_core` is ever dialled, so a confused supervisor reply cannot
+    point the api's relay secret anywhere else."""
+    if not isinstance(ip, str):
+        raise CoderRefused(502, "the supervisor returned no gateway address")
+    try:
+        parsed = ipaddress.IPv4Address(ip)
+    except ValueError:
+        raise CoderRefused(502, "the supervisor returned a malformed gateway address") from None
+    if str(parsed) != ip or not peer_allowed(ip):
+        raise CoderRefused(502, "the supervisor returned an address off coder_core")
+    return f"http://{ip}:{GATEWAY_PORT}"
+
+
+# --- rows -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SandboxRow:
+    sid: str
+    owner_id: str
+    session_id: str | None
+    state: str
+    repo_url: str
+    branch: str
+    model: str
+    relay_generation: int
+    gateway_ip: str | None
+    turn_open_until: datetime | None
+    created_at: datetime
+    last_owner_activity_at: datetime
+    started_at: datetime | None
+    stopped_reason: str | None
+
+    def public(self) -> dict[str, Any]:
+        """What a route returns: everything but the gateway address and generation."""
+        out = asdict(self)
+        out.pop("gateway_ip")
+        out.pop("relay_generation")
+        for key in ("turn_open_until", "created_at", "last_owner_activity_at", "started_at"):
+            value = out[key]
+            out[key] = value.isoformat() if isinstance(value, datetime) else None
+        return out
+
+
+@dataclass(frozen=True)
+class TokenRow:
+    sid: str
+    owner_id: str
+    model: str
+    state: str
+    turn_open_until: datetime | None
+
+
+@dataclass(frozen=True)
+class SweepRow:
+    sid: str
+    owner_id: str
+    state: str
+    model: str
+    created_at: datetime
+    started_at: datetime | None
+    last_owner_activity_at: datetime
+
+
+_COLUMNS: Final = (
+    "sid, owner_id::text AS owner_id, session_id::text AS session_id, state, repo_url, branch,"
+    " model, relay_generation, gateway_ip, turn_open_until, created_at,"
+    " last_owner_activity_at, started_at, stopped_reason"
+)
+
+
+def _row(m: Any) -> SandboxRow:
+    return SandboxRow(**{k: m[k] for k in SandboxRow.__dataclass_fields__})
+
+
+def owner_ctx(owner_id: str) -> SessionContext:
+    return SessionContext(principal_id=owner_id, principal_kind="owner")
+
+
+class SandboxRepo:
+    """`app.coder_sandboxes` on RLS-scoped sessions; the two pre-owner lookups go through
+    the migration's SECURITY DEFINER functions."""
+
+    def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
+        self._maker = maker
+
+    async def insert(
+        self,
+        ctx: SessionContext,
+        *,
+        sid: str,
+        owner_id: str,
+        repo_url: str,
+        branch: str,
+        model: str,
+        model_token_hash: bytes,
+        turn_open_until: datetime | None,
+    ) -> SandboxRow:
+        """The chat row and the sandbox row in one transaction, so a refusal strands neither."""
+        async with scoped_session(self._maker, ctx) as session:
+            chat_id = (
+                await session.execute(
+                    text(
+                        "INSERT INTO app.agent_sessions"
+                        # The ORM fills `id` client-side, so the column has no default.
+                        " (id, principal_id, title, agent, domain_scopes)"
+                        " VALUES (gen_random_uuid(), cast(:owner AS uuid), :title, :agent, '{}')"
+                        " RETURNING id::text"
+                    ),
+                    {"owner": owner_id, "title": f"Coder: {repo_url}"[:200], "agent": CODER_AGENT},
+                )
+            ).scalar_one()
+            found = (
+                await session.execute(
+                    text(
+                        "INSERT INTO app.coder_sandboxes (sid, owner_id, session_id, repo_url,"
+                        " branch, model, model_token_hash, turn_open_until)"
+                        " VALUES (:sid, cast(:owner AS uuid), cast(:chat AS uuid), :repo,"
+                        " :branch, :model, :hash, :turn)"
+                        f" RETURNING {_COLUMNS}"
+                    ),
+                    {
+                        "sid": sid,
+                        "owner": owner_id,
+                        "chat": chat_id,
+                        "repo": repo_url,
+                        "branch": branch,
+                        "model": model,
+                        "hash": model_token_hash,
+                        "turn": turn_open_until,
+                    },
+                )
+            ).mappings()
+            return _row(found.one())
+
+    async def get(self, ctx: SessionContext, sid: str) -> SandboxRow | None:
+        async with scoped_session(self._maker, ctx) as session:
+            found = (
+                await session.execute(
+                    text(f"SELECT {_COLUMNS} FROM app.coder_sandboxes WHERE sid = :sid"),
+                    {"sid": sid},
+                )
+            ).mappings()
+            m = found.one_or_none()
+        return None if m is None else _row(m)
+
+    async def list(self, ctx: SessionContext) -> list[SandboxRow]:
+        async with scoped_session(self._maker, ctx) as session:
+            found = (
+                await session.execute(
+                    text(
+                        f"SELECT {_COLUMNS} FROM app.coder_sandboxes"
+                        " WHERE state <> 'deleted' ORDER BY created_at DESC"
+                    )
+                )
+            ).mappings()
+            return [_row(m) for m in found.all()]
+
+    async def mark_running(self, ctx: SessionContext, sid: str, gateway_ip: str) -> int:
+        """Rows moved; 0 when a stop or the sweep took the row out of `creating` first."""
+        async with scoped_session(self._maker, ctx) as session:
+            result = await session.execute(
+                text(
+                    "UPDATE app.coder_sandboxes SET state = 'running', started_at = now(),"
+                    " gateway_ip = :gw WHERE sid = :sid AND state = 'creating'"
+                ),
+                {"sid": sid, "gw": gateway_ip},
+            )
+        return cast("CursorResult[Any]", result).rowcount or 0
+
+    async def revoke(
+        self, ctx: SessionContext, sid: str, *, state: str, reason: str, only_live: bool = False
+    ) -> None:
+        """Both secrets die here: the token hash is cleared, the relay generation bumped.
+        `only_live` is for a caller outside the sid's lock: a delete that landed between its
+        read and this write must not be turned back into `stopped`."""
+        live = " AND state IN ('creating', 'running')" if only_live else ""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.coder_sandboxes SET state = :state, stopped_reason = :reason,"
+                    " model_token_hash = NULL, relay_generation = relay_generation + 1,"
+                    " gateway_ip = NULL, turn_open_until = NULL WHERE sid = :sid" + live
+                ),
+                {"sid": sid, "state": state, "reason": reason[:300]},
+            )
+
+    async def set_state(self, ctx: SessionContext, sid: str, state: str) -> None:
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text("UPDATE app.coder_sandboxes SET state = :state WHERE sid = :sid"),
+                {"sid": sid, "state": state},
+            )
+
+    async def touch(self, ctx: SessionContext, sid: str) -> None:
+        """Owner activity, the only thing idle stop counts (never model calls)."""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.coder_sandboxes SET last_owner_activity_at = now() WHERE sid = :sid"
+                ),
+                {"sid": sid},
+            )
+
+    async def by_token(self, token: str) -> TokenRow | None:
+        try:
+            digest = token_hash(token)
+        except ValueError:
+            return None
+        async with scoped_session(self._maker, _ANON) as session:
+            found = (
+                await session.execute(
+                    text(
+                        "SELECT sid, owner_id::text AS owner_id, model, state, turn_open_until"
+                        " FROM app.coder_session_by_token_hash(:h)"
+                    ),
+                    {"h": digest},
+                )
+            ).mappings()
+            m = found.one_or_none()
+        return None if m is None else TokenRow(**dict(m))
+
+    async def sweep_rows(self) -> list[SweepRow]:
+        async with scoped_session(self._maker, _SYSTEM) as session:
+            found = (
+                await session.execute(
+                    text(
+                        "SELECT sid, owner_id::text AS owner_id, state, model, created_at,"
+                        " started_at, last_owner_activity_at FROM app.coder_sweep_rows()"
+                    )
+                )
+            ).mappings()
+            return [SweepRow(**dict(m)) for m in found.all()]
+
+
+# --- the lifecycle ----------------------------------------------------------------------------
+
+
+@dataclass
+class CoderDeps:
+    repo: SandboxRepo
+    registry: CoderRegistry
+    residency: ResidencyCoordinator | None
+    ledger: ReservationLedger | None
+    supervisor: httpx.AsyncClient
+    token: str
+    relay_key: RelayKey
+    limits: Callable[[], Awaitable[CoderSettings]]
+    engine: Callable[[], Awaitable[engines.Engine]]
+    public_address: PublicAddress | None
+    gateway_client: Callable[..., httpx.AsyncClient] = httpx.AsyncClient
+    # Check-and-insert is one critical section, so two creates cannot both pass the cap.
+    create_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+async def resolve_model(deps: CoderDeps, requested: str | None) -> str:
+    active = await deps.engine()
+    sole = local_catalog.sole_model(active)
+    if active == engines.STANDARD or sole is None:
+        raise CoderRefused(409, "Coder needs a pooled engine; the Standard engine is serving")
+    if requested is not None and requested != sole.served_model:
+        raise CoderRefused(409, f"the pooled engine serves {sole.served_model}, not {requested!r}")
+    return sole.served_model
+
+
+async def push_limits(deps: CoderDeps) -> CoderSettings:
+    limits = await deps.limits()
+    await coder_sup.set_limits(
+        deps.supervisor,
+        deps.token,
+        max_live=limits.max_live,
+        disk_gb=limits.disk_gb,
+        disk_total_gb=limits.disk_total_gb,
+    )
+    return limits
+
+
+@dataclass(frozen=True)
+class Prepared:
+    row: SandboxRow
+    model_token: str
+
+
+async def prepare(
+    deps: CoderDeps,
+    ctx: SessionContext,
+    owner_id: str,
+    *,
+    repo_url: str,
+    branch: str,
+    model: str | None,
+    turn_minutes: int = 0,
+) -> Prepared:
+    """Every fast refusal, then the rows. The long part is `launch`."""
+    repo_url = validate_repo_url(repo_url)
+    branch = validate_branch(branch)
+    if not 0 <= turn_minutes <= MAX_TEST_TURN_MIN:
+        raise CoderRefused(422, "turn_minutes out of range")
+    if deps.public_address is None or not deps.public_address.known:
+        raise CoderRefused(503, "the box's public address is not known yet; egress stays shut")
+    if deps.residency is None or deps.ledger is None:
+        raise CoderRefused(503, "Coder needs the on-box model ledger")
+    served = await resolve_model(deps, model)
+    limits = await deps.limits()
+    async with deps.create_lock:
+        live = [r for r in await deps.repo.list(ctx) if r.state in LIVE_STATES]
+        other = next((r for r in live if r.model != served), None)
+        if other is not None:
+            raise CoderRefused(409, f"session {other.sid} holds {other.model}; one model at a time")
+        if len(live) >= limits.max_live:
+            raise CoderRefused(
+                409, f"{len(live)} Coder sessions are live (the cap is {limits.max_live})"
+            )
+        model_token = new_token()
+        turn = datetime.now(UTC) + timedelta(minutes=turn_minutes) if turn_minutes else None
+        row = await deps.repo.insert(
+            ctx,
+            sid=new_sid(),
+            owner_id=owner_id,
+            repo_url=repo_url,
+            branch=branch,
+            model=served,
+            model_token_hash=token_hash(model_token),
+            turn_open_until=turn,
+        )
+    return Prepared(row=row, model_token=model_token)
+
+
+async def launch(deps: CoderDeps, ctx: SessionContext, prepared: Prepared) -> dict[str, Any]:
+    """Reserve, create, clone. Any failure leaves the row `stopped` with its reason and the
+    charge released once nothing can be running; the disk is kept for the owner to delete."""
+    assert deps.residency is not None and deps.ledger is not None
+    row = prepared.row
+    sid = row.sid
+    instance: str | None = None
+    built = False
+    try:
+        async with deps.registry.holding(sid):
+            # A stop that landed before this launch took the lock: build nothing (no
+            # reservation, so no idle model is evicted for it).
+            current = await deps.repo.get(ctx, sid)
+            if current is None or current.state != "creating":
+                raise CoderRefused(409, "the session was stopped before it was created")
+            try:
+                instance = await deps.residency.admit_reservation(
+                    f"coder:{sid}", host_gb=RESERVE_GB, device_gb=RESERVE_GB
+                )
+                await push_limits(deps)
+                secret = deps.relay_key.secret(sid, row.relay_generation)
+                built = True
+                out = await coder_sup.create_session(
+                    deps.supervisor,
+                    deps.token,
+                    sid=sid,
+                    model_token=prepared.model_token,
+                    relay_secret=secret,
+                    model=row.model,
+                )
+                base = gateway_base(out.get("gateway_ip"))
+                await deps.ledger.advance(instance, Phase.RESIDENT)
+                stopped_first = not await deps.repo.mark_running(ctx, sid, str(out["gateway_ip"]))
+            except ResidencyError as exc:
+                await deps.repo.revoke(ctx, sid, state="stopped", reason=f"refused: {exc}")
+                raise CoderRefused(409, str(exc)) from None
+            except coder_sup.CoderSupervisorError as exc:
+                # A 409/503 is the supervisor's refusal before it built anything; anything
+                # else may have left pieces, which the teardown removes.
+                refused = exc.status in (409, 503) or not built
+                await _fail(deps, ctx, sid, instance, f"create failed: {exc.detail}", refused)
+                raise CoderRefused(exc.status, exc.detail) from None
+            except Exception as exc:
+                await _fail(deps, ctx, sid, instance, f"create failed: {exc}", not built)
+                raise
+            if stopped_first:
+                # Stopped (or swept) before this launch took the lock: its secrets are
+                # already revoked, so take down what was built and clone nothing.
+                await _teardown(deps, sid, instance)
+                raise CoderRefused(409, "the session was stopped while it was being created")
+    finally:
+        deps.registry.drop_sid_lock(sid)
+    clone = await run_clone(deps, base, secret, row.repo_url, row.branch)
+    if clone.get("exit_code") != 0:
+        await stop(deps, ctx, sid, reason="clone failed")
+    return {"sid": sid, "session_id": row.session_id, "model": row.model, "clone": clone}
+
+
+async def _fail(
+    deps: CoderDeps,
+    ctx: SessionContext,
+    sid: str,
+    instance: str | None,
+    reason: str,
+    nothing_built: bool,
+) -> None:
+    assert deps.ledger is not None
+    await deps.repo.revoke(ctx, sid, state="stopped", reason=reason)
+    if not nothing_built:
+        await _teardown(deps, sid, instance)
+    elif instance is not None:
+        await deps.ledger.discharge(instance)
+
+
+async def _teardown(deps: CoderDeps, sid: str, instance: str | None) -> None:
+    """Remove what a create built (the disk stays), then release its charge. A sandbox that
+    may still run keeps its charge; the sweep frees it once it is gone."""
+    assert deps.ledger is not None
+    try:
+        await coder_sup.stop_session(deps.supervisor, deps.token, sid)
+    except coder_sup.CoderSupervisorError:
+        log.warning("coder create teardown failed sid=%s", sid, exc_info=True)
+        return
+    if instance is not None:
+        await deps.ledger.discharge(instance)
+
+
+async def run_clone(
+    deps: CoderDeps, base: str, secret: str, repo_url: str, branch: str
+) -> dict[str, Any]:
+    """The relay's one-shot `git clone`, through the gateway's proxy. Never raises: a failed
+    call is reported as the clone's result."""
+    argv = ["git", "clone", "--depth", "50", "--branch", branch, repo_url, WORKDIR]
+    body = {"argv": argv, "timeout_s": CLONE_TIMEOUT_S}
+    try:
+        async with deps.gateway_client(timeout=CLONE_TIMEOUT_S + 60) as client:
+            resp = await client.post(f"{base}/relay/cmd", json=body, headers={RELAY_HEADER: secret})
+    except httpx.HTTPError as exc:
+        return {"exit_code": None, "error": f"relay unreachable: {type(exc).__name__}"}
+    if resp.status_code != 200:
+        return {"exit_code": None, "error": f"relay answered {resp.status_code}"}
+    try:
+        data = resp.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("exit_code"), int):
+        return {"exit_code": None, "error": "relay answered a malformed result"}
+    return {
+        "exit_code": data["exit_code"],
+        "stdout_tail": str(data.get("stdout_tail", ""))[-TAIL_CAP:],
+        "stderr_tail": str(data.get("stderr_tail", ""))[-TAIL_CAP:],
+    }
+
+
+async def _discharge_sid(deps: CoderDeps, sid: str) -> None:
+    if deps.ledger is None:
+        return
+    for charge in await deps.ledger.coder_rows():
+        if charge.served_model == f"coder:{sid}":
+            await deps.ledger.discharge(charge.instance_id)
+
+
+async def stop(
+    deps: CoderDeps, ctx: SessionContext, sid: str, *, reason: str, state: str = "stopped"
+) -> SandboxRow:
+    """Revoke, then tear down. A supervisor failure leaves the row stopped (its secrets are
+    dead already) and the sweep removes the containers.
+
+    Under the sid's lock, the one a launch holds while it builds: a stop during a create
+    waits for it and then removes what it built, rather than racing it."""
+    if not SID_RE.fullmatch(sid):
+        raise CoderRefused(404, "no such Coder session")
+    # Revoke at once, before waiting out a create that may take minutes: both secrets die
+    # now, and the launch, finding its row no longer `creating`, tears down what it built.
+    await _revoke_live(deps, ctx, sid, reason=reason, state=state)
+    async with deps.registry.holding(sid):
+        return await stop_locked(deps, ctx, sid, reason=reason, state=state)
+
+
+async def _revoke_live(
+    deps: CoderDeps, ctx: SessionContext, sid: str, *, reason: str, state: str
+) -> None:
+    row = await deps.repo.get(ctx, sid)
+    if row is not None and row.state in LIVE_STATES:
+        await deps.repo.revoke(ctx, sid, state=state, reason=reason, only_live=True)
+        deps.registry.forget(sid)
+
+
+async def stop_locked(
+    deps: CoderDeps, ctx: SessionContext, sid: str, *, reason: str, state: str = "stopped"
+) -> SandboxRow:
+    """`stop` for a caller already holding the sid's lock (the sweep); the lock is not
+    re-entrant."""
+    row = await deps.repo.get(ctx, sid)
+    if row is None:
+        raise CoderRefused(404, "no such Coder session")
+    if row.state in ("deleting", "deleted"):
+        return row
+    if row.state in LIVE_STATES:
+        await deps.repo.revoke(ctx, sid, state=state, reason=reason)
+    deps.registry.forget(sid)
+    try:
+        await coder_sup.stop_session(deps.supervisor, deps.token, sid)
+    except coder_sup.CoderSupervisorError:
+        log.warning("coder stop: supervisor failed sid=%s; the sweep retries", sid, exc_info=True)
+    else:
+        await _discharge_sid(deps, sid)
+    found = await deps.repo.get(ctx, sid)
+    assert found is not None
+    return found
+
+
+async def delete(deps: CoderDeps, ctx: SessionContext, sid: str) -> SandboxRow:
+    """Stop, then mark `deleting`: the sweep (or `finish_delete`) removes the disk. Under the
+    sid's lock, like `stop`."""
+    if not SID_RE.fullmatch(sid):
+        raise CoderRefused(404, "no such Coder session")
+    await _revoke_live(deps, ctx, sid, reason="deleted", state="stopped")
+    async with deps.registry.holding(sid):
+        row = await stop_locked(deps, ctx, sid, reason="deleted")
+        if row.state != "deleted":
+            await deps.repo.set_state(ctx, sid, "deleting")
+        found = await deps.repo.get(ctx, sid)
+    assert found is not None
+    return found
+
+
+async def finish_delete(deps: CoderDeps, ctx: SessionContext, sid: str) -> bool:
+    """The disk goes, and the row becomes `deleted`. False when the supervisor refused."""
+    try:
+        deleted = await coder_sup.delete_session(deps.supervisor, deps.token, sid)
+    except coder_sup.CoderSupervisorError:
+        log.warning("coder delete: supervisor failed sid=%s", sid, exc_info=True)
+        return False
+    await deps.repo.set_state(ctx, sid, "deleted")
+    await _discharge_sid(deps, sid)
+    return deleted

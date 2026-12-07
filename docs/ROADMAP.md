@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-06
+> **Status:** Living · **Last verified:** 2026-12-07
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -761,7 +761,7 @@ jcode sandbox. R0–R4 shipped; R5 (on-box sign-off against the live sidecar) op
 
 **In progress:** Coder sessions (build plan: `docs/plans/CODER_SESSIONS_PLAN.md`) — replace jcode
 with OpenCode over ACP in a per-session gVisor container, rendered like a jerv chat; local models
-only. C0 (gVisor via Ops → Update + a build-speed probe) shipped and signed off; C1 (model path + on-box smoke) next; C5 retires jcode.
+only. C0 (gVisor via Ops → Update + a build-speed probe) shipped and signed off; C1 (model path + on-box smoke) shipped, the owner chose Go on 2026-12-07; C2 (sandbox lifecycle) in progress; C5 retires jcode.
 
 **In progress:** jcode grok internet (build plan: `docs/plans/JCODE_GROK_INTERNET_PLAN.md`) —
 SearXNG-bridged `web-search`/`web-fetch` shell helpers for the sandbox CLIs plus the discovery

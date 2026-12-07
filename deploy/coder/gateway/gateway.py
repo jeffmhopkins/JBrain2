@@ -14,14 +14,21 @@ library only, and it trusts nothing the sandbox sends:
   Uploads (sandbox toward egress) are rate-capped per session here, because Squid's
   client_delay_pools measured no cap on them on the box.
 
-Only the sandbox side exists in C1; the coder_core listener (/relay, /pty, /preview)
-comes in C2.
+- `CODER_CORE_IP:8090` (a session's gateway only) is the api's way in. Every request
+  must carry the session's relay secret in `X-Coder-Relay` (compared in constant time,
+  never forwarded; the sandbox never sees it). `POST /relay/cmd` goes to the relay's
+  one-shot `/cmd`; `GET /pty` is a WebSocket relayed frame by frame with a frame cap,
+  a per-session byte rate and a socket cap, so those hold even if the api's regress.
+  `/relay` and `/preview/<port>` are C3's.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import hashlib
+import hmac
 import ipaddress
 import logging
 import os
@@ -40,6 +47,10 @@ log = logging.getLogger("coder-gw")
 
 HTTP_PORT = 8080
 PROXY_PORT = 3128
+CORE_PORT = 8090
+RELAY_PORT = 7000
+RELAY_HEADER = "x-coder-relay"
+_WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 # (method, sandbox path) -> (api path, lane). Exact keys: anything else is refused.
 ROUTES: dict[tuple[str, str], tuple[str, str]] = {
@@ -74,11 +85,15 @@ DROP_HEADERS = frozenset(
     }
 )
 DROP_PREFIXES = ("x-forwarded-", "x-jbrain-", "x-coder-", "proxy-")
+# Toward the sandbox, nothing that identifies the owner or their browser either.
+CORE_DROP_HEADERS = DROP_HEADERS | {"referer"}
+CORE_DROP_PREFIXES = (*DROP_PREFIXES, "cf-", "sec-websocket-")
 
 _TOKEN_CHARS = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 _BAD_VALUE_CHARS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 _SID = re.compile(r"[a-z0-9]{11}")
 _MODEL_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
+_WS_KEY = re.compile(r"[A-Za-z0-9+/]{22}==")
 _HOST = re.compile(
     r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*"
 )
@@ -90,6 +105,7 @@ _CHUNK_SIZE_LINE = re.compile(rb"([0-9A-Fa-f]{1,8})(;[^\r\n]*)?\r\n")
 
 REASONS = {
     400: "Bad Request",
+    401: "Unauthorized",
     404: "Not Found",
     405: "Method Not Allowed",
     408: "Request Timeout",
@@ -128,6 +144,11 @@ class Config:
     egress_host: str
     egress_port: int
     listen_ip: str
+    # A session's gateway only; the smoke's runs without the coder_core listener.
+    relay_secret: str | None = None
+    sandbox_ip: str | None = None
+    core_ip: str | None = None
+    relay_port: int = RELAY_PORT
 
 
 @dataclass(frozen=True)
@@ -164,6 +185,14 @@ class Limits:
     # so this bucket is what bounds how fast a sandbox can push data off the box.
     upload_rate: int = 1024 * 1024
     upload_burst: int = 256 * 1024
+    # The coder_core side. A frame (not a message) over the cap ends the socket; the
+    # byte rate is per session, shared by all its pty sockets, in each direction.
+    core_conns: int = 16
+    cmd_body: int = 64 * 1024
+    pty_sockets: int = 4
+    pty_frame: int = 1024 * 1024
+    pty_rate: int = 1024 * 1024
+    pty_burst: int = 256 * 1024
 
 
 def _host_port(value: str, what: str) -> tuple[str, int]:
@@ -195,7 +224,37 @@ def load_config(env: Mapping[str, str]) -> Config:
         raise ConfigError("CODER_LISTEN_IP must be an IPv4 address") from exc
     if listen.is_unspecified:
         raise ConfigError("CODER_LISTEN_IP must name one interface")
-    return Config(sid, token, api_host, api_port, egress_host, egress_port, str(listen))
+    core = _core_config(env)
+    return Config(
+        sid, token, api_host, api_port, egress_host, egress_port, str(listen), *core
+    )
+
+
+def _ipv4(env: Mapping[str, str], name: str) -> str:
+    try:
+        ip = ipaddress.IPv4Address(env.get(name, ""))
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be an IPv4 address") from exc
+    if ip.is_unspecified:
+        raise ConfigError(f"{name} must name one address")
+    return str(ip)
+
+
+def _core_config(env: Mapping[str, str]) -> tuple[str | None, str | None, str | None]:
+    """All three coder_core inputs or none: half a listener would fail open or not
+    at all, so either is a refusal to start."""
+    names = ("CODER_RELAY_SECRET", "CODER_SANDBOX_IP", "CODER_CORE_IP")
+    present = [name in env for name in names]
+    if not any(present):
+        return None, None, None
+    if not all(present):
+        raise ConfigError(
+            "CODER_RELAY_SECRET, CODER_SANDBOX_IP, CODER_CORE_IP go together"
+        )
+    secret = env["CODER_RELAY_SECRET"]
+    if not _MODEL_TOKEN.fullmatch(secret):
+        raise ConfigError("CODER_RELAY_SECRET invalid")
+    return secret, _ipv4(env, "CODER_SANDBOX_IP"), _ipv4(env, "CODER_CORE_IP")
 
 
 @dataclass
@@ -230,8 +289,7 @@ def parse_head(raw: bytes, limits: Limits) -> Request:
     return Request(method, target, headers)
 
 
-def route_for(method: str, target: str) -> tuple[str, str]:
-    """Map an allowlisted (method, path) to (api path, lane); refuse everything else."""
+def _check_target(target: str) -> None:
     lowered = target.lower()
     if "\\" in target or any(enc in lowered for enc in ("%2e", "%2f", "%5c")):
         raise HttpError(400, "encoded path characters refused")
@@ -239,9 +297,28 @@ def route_for(method: str, target: str) -> tuple[str, str]:
         raise HttpError(400, "only an exact origin-form path is accepted")
     if any(seg in (".", "..") for seg in target.split("/")):
         raise HttpError(400, "dot segments refused")
+
+
+def route_for(method: str, target: str) -> tuple[str, str]:
+    """Map an allowlisted (method, path) to (api path, lane); refuse everything else."""
+    _check_target(target)
     route = ROUTES.get((method, target))
     if route is None:
         if target in KNOWN_PATHS:
+            raise HttpError(405, "method not allowed")
+        raise HttpError(404, "not found")
+    return route
+
+
+CORE_ROUTES = {("POST", "/relay/cmd"): "cmd", ("GET", "/pty"): "pty"}
+
+
+def core_route(method: str, target: str) -> str:
+    """The coder_core allowlist; `/relay` and `/preview/<port>` are not served yet."""
+    _check_target(target)
+    route = CORE_ROUTES.get((method, target))
+    if route is None:
+        if target in {path for _, path in CORE_ROUTES}:
             raise HttpError(405, "method not allowed")
         raise HttpError(404, "not found")
     return route
@@ -254,6 +331,28 @@ def forward_headers(headers: list[tuple[str, str]]) -> list[tuple[str, str]]:
         if name.lower() not in DROP_HEADERS
         and not name.lower().startswith(DROP_PREFIXES)
     ]
+
+
+def core_forward_headers(headers: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    return [
+        (name, value)
+        for name, value in headers
+        if name.lower() not in CORE_DROP_HEADERS
+        and not name.lower().startswith(CORE_DROP_PREFIXES)
+    ]
+
+
+def relay_secret_ok(headers: list[tuple[str, str]], secret: str) -> bool:
+    """Exactly one X-Coder-Relay, equal to the secret, compared in constant time."""
+    values = _header_values(headers, RELAY_HEADER)
+    if len(values) != 1:
+        return False
+    return hmac.compare_digest(values[0].encode("latin-1"), secret.encode())
+
+
+def ws_accept(key: str) -> str:
+    digest = hashlib.sha1((key + _WS_GUID).encode(), usedforsecurity=False).digest()
+    return base64.b64encode(digest).decode()
 
 
 def _header_values(headers: list[tuple[str, str]], name: str) -> list[str]:
@@ -339,10 +438,18 @@ class Gateway:
         self.http_conns = 0
         self.proxy_conns = 0
         self.upload = Throttle(lim.upload_rate, lim.upload_burst)
+        self.core_conns = 0
+        self.pty_sockets = 0
+        self.pty_in = Throttle(lim.pty_rate, lim.pty_burst)
+        self.pty_out = Throttle(lim.pty_rate, lim.pty_burst)
         self._servers: list[asyncio.Server] = []
+        self._core: asyncio.Server | None = None
 
     async def start(
-        self, http_port: int | None = None, proxy_port: int | None = None
+        self,
+        http_port: int | None = None,
+        proxy_port: int | None = None,
+        core_port: int | None = None,
     ) -> None:
         ip = self.config.listen_ip
         lim = self.limits.head_bytes
@@ -359,14 +466,28 @@ class Gateway:
             limit=lim,
         )
         self._servers = [http, proxy]
+        if self.config.core_ip is not None:
+            self._core = await asyncio.start_server(
+                self._serve_core,
+                self.config.core_ip,
+                CORE_PORT if core_port is None else core_port,
+                limit=lim,
+            )
 
     @property
     def ports(self) -> tuple[int, int]:
-        http, proxy = self._servers
+        http, proxy = self._servers[:2]
         return http.sockets[0].getsockname()[1], proxy.sockets[0].getsockname()[1]
 
+    @property
+    def core_port(self) -> int | None:
+        if self._core is None:
+            return None
+        return self._core.sockets[0].getsockname()[1]
+
     async def close(self) -> None:
-        for server in self._servers:
+        servers = [*self._servers, *([self._core] if self._core else [])]
+        for server in servers:
             server.close()
             await server.wait_closed()
 
@@ -615,6 +736,194 @@ class Gateway:
             pump_task.cancel()
             await asyncio.gather(pump_task, return_exceptions=True)
 
+    # --- coder_core :8090 ------------------------------------------------------------
+
+    async def _serve_core(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        if self.core_conns >= self.limits.core_conns:
+            await _close(writer)
+            return
+        self.core_conns += 1
+        try:
+            await self._core_exchange(reader, writer)
+        except HttpError as exc:
+            log.info("core refused %d %s", exc.status, exc.detail)
+            with contextlib.suppress(ConnectionError):
+                writer.write(error_response(exc.status, exc.detail))
+                await writer.drain()
+        except (_Cut, ConnectionError, asyncio.IncompleteReadError, TimeoutError):
+            pass
+        finally:
+            self.core_conns -= 1
+            await _close(writer)
+
+    async def _core_exchange(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        request = await self._read_head(reader)
+        # Before routing: without the secret nothing, not even a 404, says what is here.
+        if not relay_secret_ok(request.headers, self.config.relay_secret or ""):
+            raise HttpError(401, "relay secret missing or wrong")
+        if core_route(request.method, request.target) == "cmd":
+            body = await self._read_body(reader, request, self.limits.cmd_body)
+            await self._relay_cmd(request, body, writer)
+        else:
+            await self._pty(reader, request, writer)
+
+    async def _open_relay(
+        self,
+    ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        cfg = self.config
+        try:
+            return await asyncio.wait_for(
+                asyncio.open_connection(
+                    cfg.sandbox_ip, cfg.relay_port, limit=self.limits.head_bytes
+                ),
+                self.limits.connect_timeout_s,
+            )
+        except (OSError, TimeoutError) as exc:
+            raise HttpError(502, "relay unreachable") from exc
+
+    def _relay_head(self, request: Request, path: str, extra: list[str]) -> bytes:
+        cfg = self.config
+        lines = [
+            f"{request.method} {path} HTTP/1.1",
+            f"Host: {cfg.sandbox_ip}:{cfg.relay_port}",
+            *extra,
+        ]
+        lines += [
+            f"{name}: {value}" for name, value in core_forward_headers(request.headers)
+        ]
+        return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
+
+    async def _relay_cmd(
+        self, request: Request, body: bytes, writer: asyncio.StreamWriter
+    ) -> None:
+        up_reader, up_writer = await self._open_relay()
+        try:
+            extra = ["Connection: close", f"Content-Length: {len(body)}"]
+            up_writer.write(self._relay_head(request, "/cmd", extra))
+            up_writer.write(body)
+            await up_writer.drain()
+            await self._relay(up_reader, writer)
+        finally:
+            await _close(up_writer)
+
+    async def _pty(
+        self,
+        reader: asyncio.StreamReader,
+        request: Request,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        upgrade = [v.lower() for v in _header_values(request.headers, "upgrade")]
+        keys = _header_values(request.headers, "sec-websocket-key")
+        versions = _header_values(request.headers, "sec-websocket-version")
+        if (
+            upgrade != ["websocket"]
+            or len(keys) != 1
+            or not _WS_KEY.fullmatch(keys[0])
+            or versions != ["13"]
+        ):
+            raise HttpError(400, "not a websocket upgrade")
+        if self.pty_sockets >= self.limits.pty_sockets:
+            raise HttpError(429, "too many pty sockets")
+        self.pty_sockets += 1
+        try:
+            await self._pty_session(reader, request, keys[0], writer)
+        finally:
+            self.pty_sockets -= 1
+
+    async def _pty_session(
+        self,
+        reader: asyncio.StreamReader,
+        request: Request,
+        key: str,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        up_reader, up_writer = await self._open_relay()
+        try:
+            # No extensions are offered upstream or accepted downstream: a compressed
+            # frame under the cap could inflate past it.
+            extra = [
+                "Upgrade: websocket",
+                "Connection: Upgrade",
+                f"Sec-WebSocket-Key: {key}",
+                "Sec-WebSocket-Version: 13",
+            ]
+            up_writer.write(self._relay_head(request, "/pty", extra))
+            await up_writer.drain()
+            try:
+                head = await asyncio.wait_for(
+                    up_reader.readuntil(b"\r\n\r\n"), self.limits.head_timeout_s
+                )
+            except (asyncio.LimitOverrunError, asyncio.IncompleteReadError) as exc:
+                raise HttpError(502, "relay refused the upgrade") from exc
+            except TimeoutError as exc:
+                raise HttpError(502, "relay did not answer the upgrade") from exc
+            if not head.startswith(b"HTTP/1.1 101 "):
+                raise HttpError(502, "relay refused the upgrade")
+            # The sandbox's head is never passed on: the api gets a clean one.
+            writer.write(
+                (
+                    "HTTP/1.1 101 Switching Protocols\r\n"
+                    "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                    f"Sec-WebSocket-Accept: {ws_accept(key)}\r\n\r\n"
+                ).encode()
+            )
+            await writer.drain()
+            tasks = {
+                asyncio.create_task(self._ws_pipe(reader, up_writer, self.pty_in)),
+                asyncio.create_task(self._ws_pipe(up_reader, writer, self.pty_out)),
+            }
+            # Either side ending, cleanly or not, ends the socket.
+            done, pending = await asyncio.wait(
+                tasks, return_when=asyncio.FIRST_COMPLETED
+            )
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            for task in done:
+                task.result()
+        finally:
+            await _close(up_writer)
+
+    async def _ws_pipe(
+        self,
+        src: asyncio.StreamReader,
+        dst: asyncio.StreamWriter,
+        throttle: Throttle,
+    ) -> None:
+        """Copy WebSocket frames unchanged, refusing any whose payload passes the
+        frame cap before a byte of it is copied, and charging every byte to the
+        session's rate."""
+        lim = self.limits
+        while True:
+            try:
+                head = await src.readexactly(2)
+            except asyncio.IncompleteReadError:
+                return
+            size = head[1] & 0x7F
+            ext = b""
+            if size == 126:
+                ext = await src.readexactly(2)
+            elif size == 127:
+                ext = await src.readexactly(8)
+            if ext:
+                size = int.from_bytes(ext, "big")
+            mask = await src.readexactly(4) if head[1] & 0x80 else b""
+            if size > lim.pty_frame:
+                raise _Cut("pty frame over the cap")
+            await throttle.take(len(head) + len(ext) + len(mask) + size)
+            dst.write(head + ext + mask)
+            left = size
+            while left:
+                chunk = await src.readexactly(min(left, lim.chunk))
+                left -= len(chunk)
+                dst.write(chunk)
+                await dst.drain()
+            await dst.drain()
+
     # --- :3128 --------------------------------------------------------------------
 
     async def _serve_proxy(
@@ -698,7 +1007,12 @@ class Gateway:
 async def run(config: Config, stop: asyncio.Event | None = None) -> None:
     gateway = Gateway(config)
     await gateway.start()
-    log.info("coder gateway for %s on %s", config.sid, config.listen_ip)
+    log.info(
+        "coder gateway for %s on %s (coder_core %s)",
+        config.sid,
+        config.listen_ip,
+        config.core_ip,
+    )
     stop = stop or asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):

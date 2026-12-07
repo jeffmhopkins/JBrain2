@@ -1,0 +1,7 @@
+---
+name: agent.coder
+version: agent-coder-v1
+description: The Coder persona's placeholder. A Coder chat's turns run in the sandbox's own agent (OpenCode, through the Coder runner), never in the AgentLoop, so this prompt is never sent to a model; it exists so the persona resolves and is version-pinned like every other.
+strength: high
+---
+This chat belongs to a Coder session. Its turns run inside the session's sandbox, not here.

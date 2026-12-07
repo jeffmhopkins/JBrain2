@@ -128,6 +128,27 @@ def test_coder_egress_service_shape() -> None:
     assert "profiles" not in spec
 
 
+def _volume_sources(spec: dict[str, Any]) -> set[str]:
+    sources = set()
+    for vol in spec.get("volumes") or []:
+        sources.add(vol["source"] if isinstance(vol, dict) else str(vol).split(":", 1)[0])
+    return sources
+
+
+def test_only_the_api_holds_the_coder_relay_key() -> None:
+    """Every session's relay secret is an HMAC under this key: anything else that mounted it
+    could forge a session's secret and drive its sandbox."""
+    compose = _compose()
+    holders = {
+        name
+        for name, spec in compose["services"].items()
+        if "coder_secrets" in _volume_sources(spec)
+    }
+    assert holders == {"api"}
+    assert "coder_secrets:/var/lib/jbrain/coder_secrets" in compose["services"]["api"]["volumes"]
+    assert "coder_secrets" in compose["volumes"]
+
+
 def test_an_update_keeps_coder_egress_up() -> None:
     text = (_DEPLOY / "update-inner.sh").read_text()
     line = next(ln for ln in text.splitlines() if ln.startswith("QUIESCE_KEEP="))

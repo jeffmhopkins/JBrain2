@@ -73,7 +73,7 @@ def answer(message: dict[str, Any]) -> dict[str, Any] | None:
 
 @router.post("/coder/mcp")
 async def mcp_post(request: Request) -> Response:
-    session = gate(request)
+    session = await gate(request)
     try:
         message = await parse_object(await read_capped(request, MCP_BODY_CAP))
     except Refused as exc:
@@ -88,5 +88,5 @@ async def mcp_post(request: Request) -> Response:
 
 @router.get("/coder/mcp")
 async def mcp_get(request: Request) -> Response:
-    gate(request)
+    await gate(request)
     return Response(status_code=405, headers={"Allow": "POST"})

@@ -27,20 +27,27 @@ from docker.types import IPAMConfig, IPAMPool, LogConfig, Mount
 from supervisor.coder_host import (
     CODER_API_SERVICE,
     CODER_API_URL,
+    CODER_BUILD_LABEL,
     CODER_CORE,
     CODER_CORE_API_IP,
+    CODER_CORE_GW_RANGE,
     CODER_CORE_SUBNET,
     CODER_EGRESS_SERVICE,
     CODER_GW_IMAGE,
     CODER_GW_MEM,
     CODER_GW_NANO_CPUS,
     CODER_GW_PIDS,
+    CODER_HOME,
     CODER_LOG_OPTS,
+    CODER_MODEL_LABEL,
+    CODER_RELAY_ENTRYPOINT,
     CODER_ROLE_LABEL,
     CODER_SANDBOX_ENTRYPOINT,
     CODER_SANDBOX_MEM,
     CODER_SANDBOX_NANO_CPUS,
     CODER_SANDBOX_PIDS,
+    CODER_SESSION_KIND,
+    CODER_SMOKE_KIND,
     CODER_USER,
     CODER_WORK_MOUNT,
     EGRESS_ACL_FILES,
@@ -103,6 +110,9 @@ class CoderContainer:
     role: str
     state: str
     started_at: str | None
+    build: str = ""
+    model: str = ""
+    exit_code: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,6 +185,15 @@ class CoderDockerOps:
         except ImageNotFound:
             return False
         return True
+
+    def image_label(self, ref: str, key: str) -> str | None:
+        """A label of a local image; None when the image or the label is missing."""
+        try:
+            image = self._client.images.get(ref)
+        except ImageNotFound:
+            return None
+        value = (image.labels or {}).get(key)
+        return value if isinstance(value, str) else None
 
     # --- the privileged host helper ----------------------------------------------
 
@@ -278,7 +297,19 @@ class CoderDockerOps:
                 return gateway
         return ""
 
-    def create_network(self, sid: str, net: SessionNet) -> None:
+    def core_used_ips(self) -> list[str]:
+        """Every address an endpoint holds on coder_core (CIDR form, as docker says)."""
+        net = self._client.networks.get(self.core_network)
+        containers = (net.attrs or {}).get("Containers") or {}
+        return [
+            str(c.get("IPv4Address"))
+            for c in containers.values()
+            if isinstance(c, dict) and c.get("IPv4Address")
+        ]
+
+    def create_network(
+        self, sid: str, net: SessionNet, kind: str = CODER_SMOKE_KIND
+    ) -> None:
         """`jbc<sid>`: internal, no IPv6, its bridge interface named after it so the
         host's `-i jbc+` INPUT rule covers it, on its own /28."""
         name = net_name(sid)
@@ -291,7 +322,7 @@ class CoderDockerOps:
             ipam=IPAMConfig(
                 pool_configs=[IPAMPool(subnet=str(net.subnet), gateway=net.bridge)]
             ),
-            labels=coder_labels(sid, "net"),
+            labels=coder_labels(sid, "net", kind),
         )
 
     def remove_network(self, sid: str) -> bool:
@@ -315,6 +346,7 @@ class CoderDockerOps:
                 continue
             state = (c.attrs or {}).get("State") or {}
             started = state.get("StartedAt")
+            exit_code = state.get("ExitCode")
             out.append(
                 CoderContainer(
                     name=c.name or "",
@@ -323,13 +355,18 @@ class CoderDockerOps:
                     role=str(labels.get(CODER_ROLE_LABEL, "")),
                     state=str(state.get("Status", "unknown")),
                     started_at=None if started in (None, _NEVER_STARTED) else started,
+                    build=str(labels.get(CODER_BUILD_LABEL, "")),
+                    model=str(labels.get(CODER_MODEL_LABEL, "")),
+                    exit_code=exit_code if type(exit_code) is int else None,
                 )
             )
         return out
 
-    def _common(self, sid: str, role: str) -> dict[str, Any]:
+    def _common(
+        self, sid: str, role: str, kind: str, build: str | None
+    ) -> dict[str, Any]:
         return {
-            "labels": coder_labels(sid, role),
+            "labels": coder_labels(sid, role, kind, build),
             "cap_drop": ["ALL"],
             "security_opt": ["no-new-privileges"],
             "cgroup_parent": CODER_SLICE,
@@ -337,23 +374,49 @@ class CoderDockerOps:
             "log_config": LogConfig(type=LogConfig.types.JSON, config=CODER_LOG_OPTS),
         }
 
-    def run_gateway(self, sid: str, model_token: str, net: SessionNet) -> str:
+    def run_gateway(
+        self,
+        sid: str,
+        model_token: str,
+        net: SessionNet,
+        *,
+        relay_secret: str | None = None,
+        core_ip: str | None = None,
+        build: str | None = None,
+    ) -> str:
         """Create and start `jbc-<sid>-gw` on `jbc<sid>` (fixed address) and on
-        coder_core (an address from the gateways' range), and return the latter."""
+        coder_core, and return the latter. A session's gateway (relay secret given)
+        gets the fixed coder_core address its relay listener binds; the smoke's takes
+        one from the gateways' range."""
         require_sid(sid)
         if not SECRET_RE.fullmatch(model_token):
             raise ValueError("bad model token")
+        environment = {
+            "CODER_SID": sid,
+            "CODER_MODEL_TOKEN": model_token,
+            "CODER_API_URL": CODER_API_URL,
+            "CODER_EGRESS": "coder-egress:3128",
+            "CODER_LISTEN_IP": net.gateway,
+        }
+        kind = CODER_SMOKE_KIND
+        if relay_secret is not None:
+            if not SECRET_RE.fullmatch(relay_secret):
+                raise ValueError("bad relay secret")
+            if core_ip is None or ipaddress.ip_address(core_ip) not in (
+                CODER_CORE_GW_RANGE
+            ):
+                raise ValueError("bad coder_core address")
+            kind = CODER_SESSION_KIND
+            environment |= {
+                "CODER_RELAY_SECRET": relay_secret,
+                "CODER_SANDBOX_IP": net.sandbox,
+                "CODER_CORE_IP": core_ip,
+            }
         name = net_name(sid)
         container = self._client.containers.create(
             CODER_GW_IMAGE,
             name=gw_name(sid),
-            environment={
-                "CODER_SID": sid,
-                "CODER_MODEL_TOKEN": model_token,
-                "CODER_API_URL": CODER_API_URL,
-                "CODER_EGRESS": "coder-egress:3128",
-                "CODER_LISTEN_IP": net.gateway,
-            },
+            environment=environment,
             network=name,
             networking_config={
                 name: self._client.api.create_endpoint_config(ipv4_address=net.gateway)
@@ -364,9 +427,13 @@ class CoderDockerOps:
             memswap_limit=CODER_GW_MEM,
             pids_limit=CODER_GW_PIDS,
             nano_cpus=CODER_GW_NANO_CPUS,
-            **self._common(sid, "gw"),
+            **self._common(sid, "gw", kind, build),
         )
-        self._client.networks.get(self.core_network).connect(container)
+        core = self._client.networks.get(self.core_network)
+        if core_ip is None:
+            core.connect(container)
+        else:
+            core.connect(container, ipv4_address=core_ip)
         container.start()
         container.reload()
         networks = ((container.attrs or {}).get("NetworkSettings") or {}).get(
@@ -374,12 +441,51 @@ class CoderDockerOps:
         ) or {}
         raw = (networks.get(self.core_network) or {}).get("IPAddress")
         try:
-            core_ip = ipaddress.ip_address(str(raw or ""))
+            got = ipaddress.ip_address(str(raw or ""))
         except ValueError:
             raise RuntimeError("the gateway has no coder_core address") from None
-        if core_ip not in CODER_CORE_SUBNET:
-            raise RuntimeError(f"the gateway's coder_core address {core_ip} is foreign")
-        return str(core_ip)
+        if got not in CODER_CORE_SUBNET or (
+            core_ip is not None and str(got) != core_ip
+        ):
+            raise RuntimeError(f"the gateway's coder_core address {got} is foreign")
+        return str(got)
+
+    def _sandbox_kwargs(
+        self, sid: str, net: SessionNet, mount_target: str, env: dict[str, str]
+    ) -> dict[str, Any]:
+        """What every sandbox shares, smoke or session: gVisor, `jbc<sid>` only, its
+        disk, its only name `gw`, no resolver (127.0.0.1 answers nothing), the caps."""
+        proxy = "http://gw:3128"
+        name = net_name(sid)
+        return {
+            "name": sandbox_name(sid),
+            "runtime": "runsc",
+            "user": CODER_USER,
+            "environment": {
+                "HTTP_PROXY": proxy,
+                "HTTPS_PROXY": proxy,
+                "http_proxy": proxy,
+                "https_proxy": proxy,
+                "NO_PROXY": "gw",
+                "no_proxy": "gw",
+                "NODE_USE_ENV_PROXY": "1",
+                **env,
+            },
+            "network": name,
+            "networking_config": {
+                name: self._client.api.create_endpoint_config(ipv4_address=net.sandbox)
+            },
+            "extra_hosts": {"gw": net.gateway},
+            "dns": ["127.0.0.1"],
+            "mounts": [Mount(target=mount_target, source=disk_mount(sid), type="bind")],
+            "tmpfs": {"/tmp": "size=1g,mode=1777"},
+            "mem_limit": CODER_SANDBOX_MEM,
+            # Equal to mem_limit: no swap, so a runaway build dies in its own limit.
+            "memswap_limit": CODER_SANDBOX_MEM,
+            "pids_limit": CODER_SANDBOX_PIDS,
+            "nano_cpus": CODER_SANDBOX_NANO_CPUS,
+            "oom_score_adj": 1000,
+        }
 
     def run_sandbox(
         self,
@@ -396,45 +502,40 @@ class CoderDockerOps:
             raise ValueError("bad model name")
         if variant not in ("normal", "hostile"):
             raise ValueError("bad variant")
-        name = net_name(sid)
-        proxy = "http://gw:3128"
+        env = {
+            "CODER_MODEL": model,
+            "CODER_SMOKE_VARIANT": variant,
+            "CODER_SMOKE_PIDS": str(CODER_SANDBOX_PIDS),
+            "CODER_SMOKE_TARGETS": targets_json,
+        }
         container = self._client.containers.create(
             CODER_IMAGE,
             entrypoint=[CODER_SANDBOX_ENTRYPOINT],
             command=[],
-            name=sandbox_name(sid),
-            runtime="runsc",
-            user=CODER_USER,
-            environment={
-                "HTTP_PROXY": proxy,
-                "HTTPS_PROXY": proxy,
-                "http_proxy": proxy,
-                "https_proxy": proxy,
-                "NO_PROXY": "gw",
-                "no_proxy": "gw",
-                "NODE_USE_ENV_PROXY": "1",
-                "CODER_MODEL": model,
-                "CODER_SMOKE_VARIANT": variant,
-                "CODER_SMOKE_PIDS": str(CODER_SANDBOX_PIDS),
-                "CODER_SMOKE_TARGETS": targets_json,
-            },
-            network=name,
-            networking_config={
-                name: self._client.api.create_endpoint_config(ipv4_address=net.sandbox)
-            },
-            extra_hosts={"gw": net.gateway},
-            dns=["127.0.0.1"],
-            mounts=[
-                Mount(target=CODER_WORK_MOUNT, source=disk_mount(sid), type="bind")
-            ],
-            tmpfs={"/tmp": "size=1g,mode=1777"},
-            mem_limit=CODER_SANDBOX_MEM,
-            # Equal to mem_limit: no swap, so a runaway build dies in its own limit.
-            memswap_limit=CODER_SANDBOX_MEM,
-            pids_limit=CODER_SANDBOX_PIDS,
-            nano_cpus=CODER_SANDBOX_NANO_CPUS,
-            oom_score_adj=1000,
-            **self._common(sid, "sandbox"),
+            **self._sandbox_kwargs(sid, net, CODER_WORK_MOUNT, env),
+            **self._common(sid, "sandbox", CODER_SMOKE_KIND, None),
+        )
+        container.start()
+
+    def run_session_sandbox(
+        self, sid: str, model: str, net: SessionNet, build: str
+    ) -> None:
+        """Create and start a session's `jbc-<sid>` running `coder-relay`: read-only
+        root, the disk as the home directory, no secret in its environment."""
+        require_sid(sid)
+        if not MODEL_RE.fullmatch(model):
+            raise ValueError("bad model name")
+        common = self._common(sid, "sandbox", CODER_SESSION_KIND, build)
+        common["labels"][CODER_MODEL_LABEL] = model
+        container = self._client.containers.create(
+            CODER_IMAGE,
+            entrypoint=[CODER_RELAY_ENTRYPOINT],
+            command=[],
+            read_only=True,
+            **self._sandbox_kwargs(
+                sid, net, CODER_HOME, {"CODER_MODEL": model, "HOME": CODER_HOME}
+            ),
+            **common,
         )
         container.start()
 
