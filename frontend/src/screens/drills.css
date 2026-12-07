@@ -6,7 +6,17 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+/* The list ends at its sticky run bar, which carries the safe area itself: without this,
+   .screen-body's bottom padding (later in the cascade) left a strip under the bar that
+   rows scrolled through. Not the run view, whose last card needs that padding. */
+.screen-body.dr-home {
   padding-bottom: 0;
+}
+/* The screen itself scrolls. Its children must keep their height, or the list card (with
+   overflow hidden) shrinks to the space above the run bar and clips the scenarios below. */
+.dr-screen > * {
+  flex-shrink: 0;
 }
 .dr-grow {
   flex: 1;
