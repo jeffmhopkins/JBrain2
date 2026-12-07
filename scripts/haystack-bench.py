@@ -4,7 +4,8 @@
 Drives the owner debug console (`/api/debug/complete-async`, the LLM adapter's streaming path)
 with one long document grown size by size. Each size is the previous prompt plus more filler, so
 the engine reuses the earlier prefix and each call prefills only the new part: the largest step
-stays inside the gateway's 600 s read timeout, and the measured rate is the rate AT that depth.
+stays inside the gateway's 600 s read timeout (the default 64k step holds to ~1M on Qwen4), and
+the measured rate is the rate AT that depth.
 
 Needles are facts ("the access code for the Lisbon archive is 4817302") dropped every
 `NEEDLE_EVERY` tokens, each with a distractor for a different city nearby. At each size the model
@@ -25,7 +26,8 @@ It refuses a route that is not `local:--model`, and a jcode slot holding a warm 
   scripts/haystack-bench.py --model qwen3.8-flash-next --pool 524288 --sizes 32,64,128,192,240
 
 Token source as scripts/debug-connect.sh: --token, $JBRAIN_DEBUG_TOKEN, or ./.jbrain-debug-token.
-Prints one tab-separated line per size and appends the raw results to --out as JSON lines.
+Prints one tab-separated line per size and appends the raw results to --out as JSON lines
+(warm-up reads too, marked "kind": "warm").
 """
 
 import argparse
@@ -42,9 +44,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 NEEDLE_EVERY = 16_000
 # Each call may prefill at most this much new text by default, so the slowest step still answers
-# inside the gateway's 600 s read timeout: measured 2026-12-06, Qwen4 read 125k new tokens at
-# 390-520k depth in 581 s (~216 tok/s), so deeper than that a step must be smaller (`--step`).
-MAX_STEP_TOKENS = 131_072
+# inside the gateway's 600 s read timeout: measured 2026-12-06, Qwen4 read ~135 tok/s near 1M,
+# so a 64k step takes ~8 min at the deepest point and a 128k one would time out past ~450k.
+MAX_STEP_TOKENS = 65_536
 SLOT_ROLE = "jcode"
 JCODE_SLOT = 4
 # Jobs the bench submitted and has not seen finish. The console has no cancel, so an interrupted
@@ -174,6 +176,12 @@ class Watch:
         (owner, 2026-12-06: wait for the agents to be done two minutes, not for this test)."""
         slots = self.box.slots(self.model)
         busy = [s["id"] for s in slots if s.get("is_processing") and s["id"] != JCODE_SLOT]
+        # Between the bench's own calls a busy jcode slot can only be code mode: stop without
+        # clearing the slot, since the prompt in it is now code mode's.
+        jcode_busy = any(s["id"] == JCODE_SLOT and s.get("is_processing") for s in slots)
+        if may_release and jcode_busy and not INFLIGHT:
+            self.held = 0
+            raise SystemExit("the jcode slot is busy: code mode started, stopping")
         if may_release and busy and self.held > SMALL_HOLD:
             print("  other work started: giving the held prompt back", file=sys.stderr)
             self.release()
@@ -185,7 +193,7 @@ class Watch:
             self.quiet_since = None
         elif self.quiet_since is None:
             self.quiet_since = now
-        if now - self.last_note > 60:
+        if may_release and now - self.last_note > 60:
             why = f"busy slots {busy}" if busy else ("no room" if not room else "quiet")
             print(f"  {why}; others hold {used:,} of {self.pool:,}", file=sys.stderr)
             self.last_note = now
@@ -314,6 +322,8 @@ def main() -> None:
     ap.add_argument("--force", action="store_true", help="overwrite a warm jcode cache")
     ap.add_argument("--step", type=int, default=MAX_STEP_TOKENS // 1024, help="k tokens per read")
     args = ap.parse_args()
+    if args.step < 1:
+        ap.error("--step must be at least 1 (k tokens)")
     box = Box(*decode_token(args.token))
     sizes = [int(s) * 1024 for s in args.sizes.split(",")]
     # `agent.turn` routes wherever the owner points it: a cloud route would bill a 768k prompt,
@@ -371,6 +381,7 @@ def bench(box: Box, watch: Watch, sizes: list[int], args: argparse.Namespace) ->
                 f.write(
                     json.dumps(
                         {
+                            "kind": "warm",
                             "model": args.model,
                             "warm_from": held,
                             "warm_to": watch.held,
