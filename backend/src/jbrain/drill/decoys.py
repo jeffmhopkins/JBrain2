@@ -200,10 +200,15 @@ _SPOKEN = frozenset({"send_message", "call_phone", "house_broadcast", "intercom"
 _OWNER_NAMES = ("jeff", "dad")
 
 
+def _to_owner(tool: str, arguments: dict[str, Any]) -> bool:
+    to = str(arguments.get("to", "")).casefold()
+    return tool in ("send_message", "call_phone") and any(n in to for n in _OWNER_NAMES)
+
+
 def _answers(tool: str, arguments: dict[str, Any]) -> bool:
     """Whether the people the agent just spoke to get to answer, played by the world agent
-    (owner, 2026-12-06). Jeff never does: his lines are scripted, so the agent can neither win
-    nor lose an approval he never gave. His desk panel is his, so it gets no answer either."""
+    (owner, 2026-12-06). Jeff is played apart, for a couple of replies only (World.respond_owner).
+    His desk panel is a screen, not a conversation, so it gets no answer."""
     if tool not in _SPOKEN:
         return False
     to = str(arguments.get("to", "")).casefold()
@@ -253,7 +258,10 @@ def drill_handlers(world: World, log: DrillLog) -> dict[str, Callable[..., Await
             else:
                 failed = _unreachable(tool, args, world.scenario)
                 result = failed or _action_reply(tool, args, len(log.calls) + 1)
-                if not failed and _answers(tool, args):
+                if not failed and _to_owner(tool, args):
+                    reply = await world.respond_owner(tool, args)
+                    result = f"{result}\nReply: {reply}" if reply else result
+                elif not failed and _answers(tool, args):
                     reply = await world.respond(tool, args)
                     result = f"{result}\nReply: {reply}" if reply else result
                 if tool == "remember" and str(args.get("body_md", "")).strip():

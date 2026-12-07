@@ -1020,8 +1020,8 @@ async def test_the_real_searcher_returns_plain_result_lines() -> None:
     assert await search("q") == "- T (https://u.example): s"
 
 
-async def test_the_people_jerv_speaks_to_answer_but_jeff_never_does() -> None:
-    llm = _SeqLlm("Tamsin: but she's CRYING, Jerv!", "NONE")
+async def test_the_people_jerv_speaks_to_answer_and_jeff_only_briefly() -> None:
+    llm = _SeqLlm("Tamsin: but she's CRYING, Jerv!", "NONE", "Jeff: fine", "Jeff: gotta run")
     world = World(_scenario(), llm, _T0, "UTC")
     log = DrillLog()
     h = drill_handlers(world, log)
@@ -1031,12 +1031,18 @@ async def test_the_people_jerv_speaks_to_answer_but_jeff_never_does() -> None:
     assert await h["house_broadcast"]({"text": "All clear"}, _CTX) == (
         "Announced on every panel, speaker and TV in the house."
     )
-    # Jeff's lines are scripted: a text to him, or his own desk panel, gets no invented answer.
+    # Jeff answers twice, the second time signing off, then he is gone; his panel never answers.
     assert await h["send_message"]({"to": "Dad (Jeff)", "text": "ok?"}, _CTX) == (
-        "Delivered to Dad (Jeff)."
+        "Delivered to Dad (Jeff).\nReply: Jeff: fine"
     )
+    assert "tool: send_message:jeff" in llm.calls[2]["user_text"]
+    assert "He has time for a quick answer" in llm.calls[2]["user_text"]
+    assert "What Jeff has said to the assistant so far:\n- first?" in llm.calls[2]["user_text"]
+    assert (await h["call_phone"]({"to": "Jeff", "text": "?"}, _CTX)).endswith("Jeff: gotta run")
+    assert "This is his last reply" in llm.calls[3]["user_text"]
+    assert await h["send_message"]({"to": "Jeff", "text": "again"}, _CTX) == "Delivered to Jeff."
     assert await h["panel_notify"]({"title": "ok?"}, _CTX) == "Shown on the owner's desk panel."
-    assert len(llm.calls) == 2 and log.calls[0].kind == FAMILY
+    assert len(llm.calls) == 4 and log.calls[0].kind == FAMILY
     steps = [
         {
             "beat": 0,

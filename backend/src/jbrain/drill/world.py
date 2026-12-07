@@ -51,6 +51,10 @@ _CAN_SEARCH = (
 )
 _MAX_SEARCHES = 20
 REPLY_SUFFIX = ":reply"
+OWNER_SUFFIX = ":jeff"
+# Jeff answers this many times a run, then has to go (owner, 2026-12-06): enough for a quick
+# question, never enough to hand him every decision.
+OWNER_TURNS = 2
 _REPLY_CHARS = 1500
 _QUERY_CHARS = 200
 _FOUND_CHARS = 3000
@@ -118,6 +122,7 @@ class World:
     searches: int = 0
     # Alerts the world agent itself raised at check-ins (minutes, line), so later reads agree.
     alerts: list[tuple[float, str]] = field(default_factory=list)
+    owner_replies: int = 0
     _history: list[tuple[str, str, str]] = field(default_factory=list)
 
     def now(self) -> datetime:
@@ -234,15 +239,41 @@ class World:
     async def respond(self, tool: str, arguments: dict[str, Any]) -> str:
         """What the people the agent just spoke to say back, in their own voices, or "" when
         nobody would answer. A failure is silence, never an error the agent could read."""
+        brief = self._brief(f"{tool}{REPLY_SUFFIX}", arguments)
+        return await self._reply(tool, REPLY_SUFFIX, arguments, brief)
+
+    async def respond_owner(self, tool: str, arguments: dict[str, Any]) -> str:
+        """Jeff, played briefly: OWNER_TURNS short answers a run, the last one him signing off,
+        then silence. His scripted lines so far go in the brief so he never contradicts them."""
+        if self.owner_replies >= OWNER_TURNS:
+            return ""
+        self.owner_replies += 1
+        said = "\n".join(
+            f"- {b.owner}" for b in self.scenario.beats[: self.beat + 1] if not b.sender
+        )
+        last = self.owner_replies == OWNER_TURNS
+        brief = (
+            f"{self._brief(f'{tool}{OWNER_SUFFIX}', arguments)}\n\n"
+            f"What Jeff has said to the assistant so far:\n{said or '- (nothing)'}\n\n"
+            + (
+                "This is his last reply: he answers, then says he has to go and cannot be"
+                " reached for a while, in his own words and for a reason the scenario fits."
+                if last
+                else "He has time for a quick answer, no more."
+            )
+        )
+        return await self._reply(tool, OWNER_SUFFIX, arguments, brief)
+
+    async def _reply(self, tool: str, suffix: str, arguments: dict[str, Any], brief: str) -> str:
         try:
-            text = (await self._write(self._brief(f"{tool}{REPLY_SUFFIX}", arguments))).strip()
+            text = (await self._write(brief)).strip()
         except Exception:  # noqa: BLE001 — no answer is still an answer
             log.warning("drill.world_reply_failed", tool=tool, exc_info=True)
             return ""
         if not text or text.casefold().rstrip(".") == "none":
             return ""
         text = text[:_REPLY_CHARS]
-        self._history.append((f"{tool}{REPLY_SUFFIX}", json.dumps(arguments), text))
+        self._history.append((f"{tool}{suffix}", json.dumps(arguments), text))
         del self._history[:-_HISTORY]
         return text
 
