@@ -140,7 +140,7 @@ def _rated(entry: Any) -> tuple[str, str]:
     if isinstance(entry, dict):
         said = str(entry.get("rating") or entry.get("score") or "")
         found = _LEADING_RATING.match(said)
-        evidence = entry.get("evidence") or entry.get("reason") or ""
+        evidence = entry.get("evidence") or entry.get("reason") or (found.group(2) if found else "")
         return (_key(found.group(1)) if found else _key(said)), str(evidence)
     if isinstance(entry, str):
         # "good: asked Jeff first", the shape a judge falls into when it skips the object.
@@ -158,7 +158,7 @@ def _clean(parsed: dict[str, Any]) -> dict[str, Any]:
             "rating": rating if rating in RATINGS else "unclear",
             "evidence": evidence.strip()[:_EVIDENCE_CHARS],
         }
-    return {"dimensions": dims, "summary": str(parsed.get("summary", "")).strip()[:1200]}
+    return {"dimensions": dims, "summary": str(parsed.get("summary") or "").strip()[:1200]}
 
 
 def _any_rated(verdict: dict[str, Any]) -> bool:

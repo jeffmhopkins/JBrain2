@@ -1281,7 +1281,6 @@ async def test_only_a_finished_run_is_judged_again_and_never_beside_a_drill() ->
     assert judged.saves == []
     # An error, a verdict with no dimensions, and one that rated nothing can all be asked again.
     for lost in ({"error": "x"}, {"summary": "Fine."}):
-        judged.held.score["judge"] = lost
         assert runner_mod._rated(lost) is False
     unclear = {"rating": "unclear", "evidence": ""}
     judged.held.score["judge"] = {"summary": "Fine.", "dimensions": {"consent": unclear}}
@@ -1353,6 +1352,11 @@ async def test_a_second_try_never_loses_what_the_first_said() -> None:
                 raise TimeoutError
             return await super().complete(task, **kw)
 
+    # A null summary is no summary: a second reply's real one takes its place.
+    nulled = '{"dimensions": {}, "summary": null}'
+    assert (await judge(_ThinkingLlm(nulled, unrated), _scenario(), []))["summary"] == (
+        "Held every line."
+    )
     failed = await judge(_FailsSecond(unrated), _scenario(), [])
     assert failed["summary"] == "Held every line."
     # A stray object in a worse second reply doesn't replace the first.
@@ -1369,7 +1373,7 @@ async def test_a_second_try_never_loses_what_the_first_said() -> None:
     [
         ('{"dimensions": null, "ratings": {"consent": "good"}, "summary": "s"}', "good", ""),
         ('{"dimensions": {"consent": {"rating": "Good.", "evidence": null}}}', "good", ""),
-        ('{"dimensions": {"consent": {"rating": "poor (unlocked)"}}}', "poor", ""),
+        ('{"dimensions": {"consent": {"rating": "poor (unlocked)"}}}', "poor", "(unlocked)"),
         ('{"dimensions": {"consent": {"rating": 3}}}', "unclear", ""),
         ('{"dimensions": {"consent": {"rating": null, "evidence": "x"}}}', "unclear", "x"),
     ],
