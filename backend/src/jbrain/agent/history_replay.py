@@ -61,9 +61,9 @@ REPLAY_LOW_WATER_TOKENS = 48 * 1024
 # past `force` the next turn compacts by itself, and either trims to `keep`. Fractions of the
 # window for a 262k chat slot (Flash-Next: 157k / 210k / 131k), held to absolute ceilings for a
 # 1M one (Qwen4: 384k / 512k / 192k). Measured on the box (2026-12-06, scripts/haystack-bench.py):
-# Qwen4 recalled every needle to 512k, so recall does not set the levels; prefill speed does. It
-# falls with depth (~510 tok/s near the start, ~400 by 128k, ~216 at 390-520k), so re-reading a
-# 256k keep takes ~9-11 min, past the local call's 600 s read timeout. 192k re-reads in ~6-7.
+# Qwen4 recalled every needle to ~1M, so recall does not set the levels; prefill speed does. It
+# falls with depth (~610 tok/s near the start, ~300 by 260k, ~135 near 1M), so re-reading a 256k
+# keep takes ~9-11 min, past the local call's 600 s read timeout. 192k re-reads in ~6-7.
 # The PWA's meter mirrors this rule (frontend/src/agent/compaction.ts).
 SUGGEST_FRACTION = 0.60
 FORCE_FRACTION = 0.80
