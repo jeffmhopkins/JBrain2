@@ -770,3 +770,170 @@ def test_the_module_never_pulls() -> None:
     import inspect
 
     assert ".pull(" not in inspect.getsource(coder_docker)
+
+
+# --- C2: sessions ------------------------------------------------------------------
+
+RELAY = "r" * 43
+CORE_IP = "10.230.0.40"
+
+
+class LabelledImage:
+    def __init__(self, labels: dict[str, Any] | None) -> None:
+        self.labels = labels
+
+
+def test_image_label(ops: CoderDockerOps, client: FakeClient) -> None:
+    images = {
+        CODER_IMAGE: LabelledImage({"jbrain.coder.build": "h1"}),
+        CODER_GW_IMAGE: LabelledImage(None),
+        "odd": LabelledImage({"jbrain.coder.build": 5}),
+    }
+
+    def get(ref: str) -> LabelledImage:
+        if ref not in images:
+            raise ImageNotFound(ref)
+        return images[ref]
+
+    client.images.get = get  # type: ignore[method-assign]
+    assert ops.image_label(CODER_IMAGE, "jbrain.coder.build") == "h1"
+    assert ops.image_label(CODER_GW_IMAGE, "jbrain.coder.build") is None
+    assert ops.image_label("odd", "jbrain.coder.build") is None
+    assert ops.image_label("missing", "jbrain.coder.build") is None
+
+
+def test_core_used_ips(ops: CoderDockerOps, client: FakeClient) -> None:
+    client.networks.by_name[CORE] = FakeNetwork(
+        {
+            "Containers": {
+                "a": {"IPv4Address": "10.230.0.2/24"},
+                "b": {"IPv4Address": ""},
+                "c": "junk",
+            }
+        }
+    )
+    assert ops.core_used_ips() == ["10.230.0.2/24"]
+    client.networks.by_name[CORE] = FakeNetwork({})
+    assert ops.core_used_ips() == []
+
+
+def test_a_session_network_carries_the_session_kind(
+    ops: CoderDockerOps, client: FakeClient
+) -> None:
+    ops.create_network(SID, NET, "session")
+    assert client.networks.created[0][1]["labels"]["jbrain.coder.kind"] == "session"
+
+
+def test_containers_carry_build_model_and_exit_code(
+    ops: CoderDockerOps, client: FakeClient
+) -> None:
+    client.containers.listed = [
+        FakeContainer(
+            f"jbc-{SID}",
+            {
+                "jbrain.coder": SID,
+                "jbrain.coder.kind": "session",
+                "jbrain.coder.role": "sandbox",
+                "jbrain.coder.build": "h1",
+                "jbrain.coder.model": "m",
+            },
+            {"State": {"Status": "exited", "ExitCode": 137}},
+        ),
+        FakeContainer("q", {"jbrain.coder": SID}, {"State": {"ExitCode": True}}),
+    ]
+    first, second = ops.list_containers()
+    assert (first.build, first.model, first.exit_code) == ("h1", "m", 137)
+    assert (second.build, second.model, second.exit_code) == ("", "", None)
+
+
+def test_session_gateway_shape(ops: CoderDockerOps, client: FakeClient) -> None:
+    client.networks.by_name[CORE] = core = _net(CORE, "10.230.0.0/24")
+    client.containers.next = FakeContainer(f"jbc-{SID}-gw")
+    client.containers.next.on_reload = _gw_attrs(CORE_IP)
+    got = ops.run_gateway(
+        SID, SECRET, NET, relay_secret=RELAY, core_ip=CORE_IP, build="h1"
+    )
+    assert got == CORE_IP
+    kw = client.containers.created[0].kwargs
+    env = kw["environment"]
+    assert env["CODER_RELAY_SECRET"] == RELAY
+    assert env["CODER_SANDBOX_IP"] == "10.231.0.19"
+    assert env["CODER_CORE_IP"] == CORE_IP
+    assert kw["labels"] == {
+        "jbrain.coder": SID,
+        "jbrain.coder.kind": "session",
+        "jbrain.coder.role": "gw",
+        "jbrain.coder.build": "h1",
+    }
+    assert core.connect_kwargs == {"ipv4_address": CORE_IP}
+
+
+@pytest.mark.parametrize(
+    ("relay", "core_ip"),
+    [("short", CORE_IP), (RELAY, None), (RELAY, "10.230.0.3"), (RELAY, "::1")],
+)
+def test_session_gateway_refuses_bad_values(
+    ops: CoderDockerOps, client: FakeClient, relay: str, core_ip: str | None
+) -> None:
+    with pytest.raises(ValueError):
+        ops.run_gateway(SID, SECRET, NET, relay_secret=relay, core_ip=core_ip)
+    assert client.containers.created == []
+
+
+def test_a_session_gateway_on_another_address_is_an_error(
+    ops: CoderDockerOps, client: FakeClient
+) -> None:
+    client.networks.by_name[CORE] = _net(CORE, "10.230.0.0/24")
+    client.containers.next = FakeContainer(f"jbc-{SID}-gw")
+    client.containers.next.on_reload = _gw_attrs("10.230.0.41")
+    with pytest.raises(RuntimeError, match="foreign"):
+        ops.run_gateway(SID, SECRET, NET, relay_secret=RELAY, core_ip=CORE_IP)
+
+
+def test_session_sandbox_shape(ops: CoderDockerOps, client: FakeClient) -> None:
+    ops.run_session_sandbox(SID, "qwen3.8-flash-next", NET, "h1")
+    container = client.containers.created[0]
+    kw = container.kwargs
+    assert kw["image"] == CODER_IMAGE and kw["name"] == f"jbc-{SID}"
+    assert kw["entrypoint"] == ["/usr/local/bin/coder-relay"] and kw["command"] == []
+    assert kw["runtime"] == "runsc" and kw["user"] == "coder"
+    assert kw["read_only"] is True
+    assert kw["tmpfs"] == {"/tmp": "size=1g,mode=1777"}
+    env = kw["environment"]
+    assert env == {
+        "HTTP_PROXY": "http://gw:3128",
+        "HTTPS_PROXY": "http://gw:3128",
+        "http_proxy": "http://gw:3128",
+        "https_proxy": "http://gw:3128",
+        "NO_PROXY": "gw",
+        "no_proxy": "gw",
+        "NODE_USE_ENV_PROXY": "1",
+        "CODER_MODEL": "qwen3.8-flash-next",
+        "HOME": "/home/coder",
+    }
+    mount = kw["mounts"][0]
+    assert (mount["Target"], mount["Source"]) == (
+        "/home/coder",
+        f"/var/lib/jbrain/coder/mnt/{SID}",
+    )
+    assert kw["extra_hosts"] == {"gw": "10.231.0.18"} and kw["dns"] == ["127.0.0.1"]
+    assert kw["restart_policy"] == {"Name": "no"}
+    assert kw["cap_drop"] == ["ALL"] and kw["oom_score_adj"] == 1000
+    assert kw["labels"] == {
+        "jbrain.coder": SID,
+        "jbrain.coder.kind": "session",
+        "jbrain.coder.role": "sandbox",
+        "jbrain.coder.build": "h1",
+        "jbrain.coder.model": "qwen3.8-flash-next",
+    }
+    assert "ports" not in kw and "privileged" not in kw and "devices" not in kw
+    assert container.started
+
+
+@pytest.mark.parametrize(("sid", "model"), [("bad", "m"), (SID, "-m")])
+def test_session_sandbox_refuses_bad_values(
+    ops: CoderDockerOps, client: FakeClient, sid: str, model: str
+) -> None:
+    with pytest.raises(ValueError):
+        ops.run_session_sandbox(sid, model, NET, "h1")
+    assert client.containers.created == []

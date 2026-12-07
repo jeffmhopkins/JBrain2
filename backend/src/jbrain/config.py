@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # The GrowBot sidecar's token alone, in a volume only the api and that sidecar mount
     # (docs/plans/GROWBOT_PLAN.md §2).
     growbot_secrets_dir: str = "/run/jbrain-growbot"
+    # The Coder relay-secret key, in the `coder_secrets` volume only the api mounts
+    # (docs/plans/CODER_SESSIONS_PLAN.md §3 step 1).
+    coder_secrets_dir: str = "/var/lib/jbrain/coder_secrets"
     owner_keys_dir: str = "/run/jbrain-owner-keys"
     owner_site_dir: str = "/run/jbrain-owner-site"
     embed_url: str = "http://embed:80"

@@ -22,6 +22,11 @@ COPY deploy/coder/gateway/gateway.py ./gateway.py
 # fails the BUILD, not the first session, if the file does not load.
 RUN python -m compileall -q /app && python -I -c "import sys; sys.path.insert(0, '/app'); import gateway"
 
+# The hash of the build inputs (deploy/coder-runtime.sh); the supervisor compares a
+# running gateway's label with the image's to tell a stale session.
+ARG CODER_BUILD=dev
+LABEL jbrain.coder.build=${CODER_BUILD}
+
 USER 10001:10001
 # -I: ignore PYTHON* env and the user site, so nothing but the five CODER_* inputs can
 # change what runs.

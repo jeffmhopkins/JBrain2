@@ -1,0 +1,686 @@
+"""Coder sessions on the api side (CODER_SESSIONS_PLAN §3, §5 C2): input validation (a security
+path: the repo URL, the branch, the gateway address the api will dial with its relay secret),
+and the lifecycle against fakes: create refuses fast and writes both rows; launch reserves
+before the supervisor builds anything, and every failure revokes, tears down and releases;
+stop revokes BEFORE it tears down; delete leaves the disk to the sweep. No network, no DB."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+import pytest
+
+from jbrain.coder import sessions as cs
+from jbrain.coder import supervisor as coder_sup
+from jbrain.coder.registry import CoderRegistry
+from jbrain.coder.secrets import RelayKey, relay_secret, token_hash
+from jbrain.db.session import SessionContext
+from jbrain.llm import engine as engines
+from jbrain.llm.admission import Phase
+from jbrain.llm.ledger import CoderRow
+from jbrain.llm.residency import ResidencyError
+from jbrain.settings_store import CoderSettings
+
+MODEL = "qwen3.8-flash-next"
+OWNER = "00000000-0000-0000-0000-000000000001"
+CTX = cs.owner_ctx(OWNER)
+GW_IP = "10.230.0.40"
+KEY = bytes(range(32))
+URL = "https://github.com/acme/app.git"
+NOW = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+
+# --- validation ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        URL,
+        "https://github.com/acme/app",
+        "https://gitlab.example.org:443/group/sub/repo.git",
+        "https://codeberg.org/a_b/c~d+e@v1",
+    ],
+)
+def test_public_https_urls_pass(url: str) -> None:
+    assert cs.validate_repo_url(url) == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",
+        "x" * 2001,
+        "http://github.com/a/b",
+        "git@github.com:a/b.git",
+        "ssh://github.com/a/b",
+        "file:///etc/passwd",
+        "https://user:pw@github.com/a/b",
+        "https://token@github.com/a/b",
+        "https://github.com/a/b?x=1",
+        "https://github.com/a/b?",
+        "https://github.com/a/b#frag",
+        "https://github.com/a/b#",
+        "https://github.com:8443/a/b",
+        "https://github.com:99999/a/b",
+        "https://[::1]/a/b",
+        "https://127.0.0.1/a/b",
+        "https://10.230.0.2/a",
+        "https://localhost/a",
+        "https://-bad.com/a",
+        "https:///a/b",
+        "https://github.com/a/%2e%2e/b",
+        "https://github.com/a/../../b",
+        "https://github.com/a b",
+        "https://github.com/a\\b",
+        "https://github.com/a\nb",
+    ],
+)
+def test_everything_else_is_refused(url: str) -> None:
+    with pytest.raises(cs.CoderRefused) as info:
+        cs.validate_repo_url(url)
+    assert info.value.status == 422
+
+
+def test_a_non_string_url_is_refused() -> None:
+    with pytest.raises(cs.CoderRefused):
+        cs.validate_repo_url(None)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("branch", ["main", "feature/x-1", "v1.2.3", "a_b"])
+def test_branches(branch: str) -> None:
+    assert cs.validate_branch(branch) == branch
+
+
+@pytest.mark.parametrize("branch", ["", "-x", "--upload-pack=evil", "a b", "a;b", "x" * 201, 3])
+def test_bad_branches(branch: Any) -> None:
+    with pytest.raises(cs.CoderRefused):
+        cs.validate_branch(branch)
+
+
+def test_gateway_base_dials_only_a_gateway_on_coder_core() -> None:
+    assert cs.gateway_base(GW_IP) == f"http://{GW_IP}:8090"
+    for bad in (
+        None,
+        5,
+        "nope",
+        "10.230.0.1",
+        "10.230.0.2",
+        "10.230.0.3",
+        "10.230.0.255",
+        "172.17.0.1",
+        "10.230.000.40",
+        "::ffff:10.230.0.40",
+        "2001:db8::1",
+    ):
+        with pytest.raises(cs.CoderRefused) as info:
+            cs.gateway_base(bad)
+        assert info.value.status == 502
+
+
+def test_public_hides_the_address_and_generation() -> None:
+    row = _row("running", turn=NOW)
+    out = row.public()
+    assert "gateway_ip" not in out and "relay_generation" not in out
+    assert out["turn_open_until"] == NOW.isoformat() and out["started_at"] is None
+
+
+# --- fakes -------------------------------------------------------------------------------------
+
+
+def _row(
+    state: str = "creating",
+    *,
+    sid: str = "abcdefghijk",
+    model: str = MODEL,
+    turn: datetime | None = None,
+) -> cs.SandboxRow:
+    return cs.SandboxRow(
+        sid=sid,
+        owner_id=OWNER,
+        session_id="11111111-1111-1111-1111-111111111111",
+        state=state,
+        repo_url=URL,
+        branch="main",
+        model=model,
+        relay_generation=0,
+        gateway_ip=None,
+        turn_open_until=turn,
+        created_at=NOW,
+        last_owner_activity_at=NOW,
+        started_at=None,
+        stopped_reason=None,
+    )
+
+
+class FakeRepo:
+    def __init__(self, rows: list[cs.SandboxRow] | None = None) -> None:
+        self.rows: dict[str, cs.SandboxRow] = {r.sid: r for r in rows or []}
+        self.hashes: dict[str, bytes | None] = {}
+        self.events: list[tuple[str, str]] = []
+        self.sweep: list[cs.SweepRow] = []
+        self.touched: list[str] = []
+
+    async def insert(self, ctx: SessionContext, **kw: Any) -> cs.SandboxRow:
+        row = replace(
+            _row(sid=kw["sid"], model=kw["model"], turn=kw["turn_open_until"]),
+            repo_url=kw["repo_url"],
+            branch=kw["branch"],
+        )
+        self.rows[row.sid] = row
+        self.hashes[row.sid] = kw["model_token_hash"]
+        self.events.append(("insert", row.sid))
+        return row
+
+    async def get(self, ctx: SessionContext, sid: str) -> cs.SandboxRow | None:
+        return self.rows.get(sid)
+
+    async def list(self, ctx: SessionContext) -> list[cs.SandboxRow]:
+        return [r for r in self.rows.values() if r.state != "deleted"]
+
+    async def mark_running(self, ctx: SessionContext, sid: str, gateway_ip: str) -> None:
+        self.rows[sid] = replace(self.rows[sid], state="running", gateway_ip=gateway_ip)
+        self.events.append(("running", sid))
+
+    async def revoke(self, ctx: SessionContext, sid: str, *, state: str, reason: str) -> None:
+        row = self.rows[sid]
+        self.rows[sid] = replace(
+            row,
+            state=state,
+            stopped_reason=reason,
+            relay_generation=row.relay_generation + 1,
+            gateway_ip=None,
+            turn_open_until=None,
+        )
+        self.hashes[sid] = None
+        self.events.append(("revoke", sid))
+
+    async def set_state(self, ctx: SessionContext, sid: str, state: str) -> None:
+        self.rows[sid] = replace(self.rows[sid], state=state)
+        self.events.append((state, sid))
+
+    async def touch(self, ctx: SessionContext, sid: str) -> None:
+        self.touched.append(sid)
+
+    async def sweep_rows(self) -> list[cs.SweepRow]:
+        return list(self.sweep)
+
+
+class Sup:
+    """The supervisor's C2 routes, scripted per path."""
+
+    def __init__(self) -> None:
+        self.create: httpx.Response | Exception = httpx.Response(
+            201, json={"sid": "x", "gateway_ip": GW_IP, "sandbox_ip": "10.231.0.3", "created": True}
+        )
+        self.stop: httpx.Response | Exception = httpx.Response(200, json={"stopped": True})
+        self.delete: httpx.Response | Exception = httpx.Response(200, json={"deleted": True})
+        self.status: httpx.Response | Exception = httpx.Response(
+            200, json={"state": "running", "build_label_current": True}
+        )
+        self.listing: httpx.Response | Exception = httpx.Response(
+            200, json={"containers": [], "networks": [], "disks": []}
+        )
+        self.limits: httpx.Response = httpx.Response(200, json={})
+        self.budget: httpx.Response = httpx.Response(200, json={})
+        self.seen: list[httpx.Request] = []
+
+    def calls(self, method: str, suffix: str = "") -> list[httpx.Request]:
+        return [r for r in self.seen if r.method == method and r.url.path.endswith(suffix)]
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        assert request.headers["Authorization"] == "Bearer sek"
+        path, method = request.url.path, request.method
+        reply: httpx.Response | Exception
+        if path == "/coder/session":
+            reply = self.create
+        elif path == "/coder/limits":
+            reply = self.limits
+        elif path == "/coder/budget":
+            reply = self.budget
+        elif path == "/coder/list":
+            reply = self.listing
+        elif path.endswith("/stop"):
+            reply = self.stop
+        elif method == "DELETE":
+            reply = self.delete
+        else:
+            reply = self.status
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url="http://supervisor", transport=httpx.MockTransport(self.handler)
+        )
+
+
+class Residency:
+    def __init__(self, refuse: str | None = None) -> None:
+        self.refuse = refuse
+        self.reserved: list[tuple[str, float]] = []
+
+    async def admit_reservation(self, name: str, *, host_gb: float, device_gb: float) -> str:
+        if self.refuse:
+            raise ResidencyError(self.refuse)
+        self.reserved.append((name, host_gb))
+        return "inst-1"
+
+
+class Ledger:
+    def __init__(self, rows: list[CoderRow] | None = None) -> None:
+        self.events: list[tuple[str, object]] = []
+        self.rows = rows or []
+
+    async def advance(self, instance_id: str, phase: Phase) -> None:
+        self.events.append(("advance", phase))
+
+    async def discharge(self, instance_id: str | None) -> None:
+        self.events.append(("discharge", instance_id))
+
+    async def coder_rows(self) -> list[CoderRow]:
+        return list(self.rows)
+
+
+class Address:
+    known = True
+
+
+class Keys:
+    def key(self) -> bytes:
+        return KEY
+
+    def secret(self, sid: str, generation: int) -> str:
+        return relay_secret(KEY, sid, generation)
+
+
+class Gateway:
+    """The gateway's `/relay/cmd`, scripted."""
+
+    def __init__(self, reply: httpx.Response | Exception | None = None) -> None:
+        self.reply = reply or httpx.Response(
+            200, json={"exit_code": 0, "stdout_tail": "ok", "stderr_tail": "x" * 20000}
+        )
+        self.seen: list[httpx.Request] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+    def factory(self, **kw: Any) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self.handler), **kw)
+
+
+def make_deps(
+    sup: Sup | None = None,
+    *,
+    repo: FakeRepo | None = None,
+    engine: str = engines.FLASH_NEXT,
+    limits: CoderSettings | None = None,
+    gateway: Gateway | None = None,
+    **kw: Any,
+) -> cs.CoderDeps:
+    async def active() -> Any:
+        return engine
+
+    async def lim() -> CoderSettings:
+        return limits or CoderSettings()
+
+    return cs.CoderDeps(
+        repo=repo or FakeRepo(),  # type: ignore[arg-type]
+        registry=kw.get("registry", CoderRegistry()),
+        residency=kw.get("residency", Residency()),  # type: ignore[arg-type]
+        ledger=kw.get("ledger", Ledger()),  # type: ignore[arg-type]
+        supervisor=(sup or Sup()).client(),
+        token="sek",
+        relay_key=Keys(),  # type: ignore[arg-type]
+        limits=lim,
+        engine=active,
+        public_address=kw.get("address", Address()),  # type: ignore[arg-type]
+        gateway_client=(gateway or Gateway()).factory,
+    )
+
+
+# --- prepare -----------------------------------------------------------------------------------
+
+
+async def test_prepare_writes_both_rows_with_only_the_token_hash() -> None:
+    repo = FakeRepo()
+    deps = make_deps(repo=repo)
+    prepared = await cs.prepare(
+        deps, CTX, OWNER, repo_url=URL, branch="dev", model=None, turn_minutes=5
+    )
+    row = prepared.row
+    assert row.model == MODEL and row.branch == "dev" and row.state == "creating"
+    assert repo.hashes[row.sid] == token_hash(prepared.model_token)
+    assert row.turn_open_until is not None
+
+
+async def test_prepare_refusals() -> None:
+    async def refused(deps: cs.CoderDeps, **kw: Any) -> int:
+        args = {"repo_url": URL, "branch": "main", "model": None, **kw}
+        with pytest.raises(cs.CoderRefused) as info:
+            await cs.prepare(deps, CTX, OWNER, **args)
+        return info.value.status
+
+    class Unknown:
+        known = False
+
+    assert await refused(make_deps(), repo_url="http://x.org/a") == 422
+    assert await refused(make_deps(), branch="-x") == 422
+    assert await refused(make_deps(), turn_minutes=500) == 422
+    assert await refused(make_deps(address=Unknown())) == 503
+    assert await refused(make_deps(address=None)) == 503
+    assert await refused(make_deps(ledger=None)) == 503
+    assert await refused(make_deps(engine=engines.STANDARD)) == 409
+    assert await refused(make_deps(), model="qwen4-35b-a3b") == 409
+    # One model at a time: a live session on another model blocks, naming it.
+    other = FakeRepo([_row("running", sid="zzzzzzzzzzz", model="other-model")])
+    deps = make_deps(repo=other)
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.prepare(deps, CTX, OWNER, repo_url=URL, branch="main", model=None)
+    assert "zzzzzzzzzzz" in info.value.detail
+    # The live cap counts creating and running rows, never stopped ones.
+    live = FakeRepo(
+        [
+            _row("running", sid="aaaaaaaaaaa"),
+            _row("creating", sid="bbbbbbbbbbb"),
+            _row("stopped", sid="ccccccccccc"),
+        ]
+    )
+    assert await refused(make_deps(repo=live)) == 409
+    ok = make_deps(repo=live, limits=CoderSettings(max_live=3))
+    await cs.prepare(ok, CTX, OWNER, repo_url=URL, branch="main", model=MODEL)
+
+
+# --- launch ------------------------------------------------------------------------------------
+
+
+async def _prepared(deps: cs.CoderDeps) -> cs.Prepared:
+    return await cs.prepare(deps, CTX, OWNER, repo_url=URL, branch="main", model=None)
+
+
+async def test_launch_reserves_creates_and_clones_in_order() -> None:
+    sup, ledger, res, gw, repo = Sup(), Ledger(), Residency(), Gateway(), FakeRepo()
+    deps = make_deps(sup, ledger=ledger, residency=res, gateway=gw, repo=repo)
+    prepared = await _prepared(deps)
+    sid = prepared.row.sid
+    out = await cs.launch(deps, CTX, prepared)
+    assert res.reserved == [(f"coder:{sid}", 6.25)]
+    paths = [r.url.path for r in sup.seen]
+    assert paths == ["/coder/limits", "/coder/session"]
+    body = json.loads(sup.seen[1].read())
+    assert body == {
+        "sid": sid,
+        "model_token": prepared.model_token,
+        "relay_secret": relay_secret(KEY, sid, 0),
+        "model": MODEL,
+    }
+    assert ledger.events == [("advance", Phase.RESIDENT)]
+    assert repo.rows[sid].state == "running" and repo.rows[sid].gateway_ip == GW_IP
+    clone = gw.seen[0]
+    assert str(clone.url) == f"http://{GW_IP}:8090/relay/cmd"
+    assert clone.headers["X-Coder-Relay"] == relay_secret(KEY, sid, 0)
+    sent = json.loads(clone.read())
+    assert sent["argv"] == [
+        "git",
+        "clone",
+        "--depth",
+        "50",
+        "--branch",
+        "main",
+        URL,
+        "/home/coder/work",
+    ]
+    assert out["clone"]["exit_code"] == 0 and len(out["clone"]["stderr_tail"]) == 16 * 1024
+    assert deps.registry._sid_locks == {}
+
+
+async def test_a_refused_reservation_builds_nothing() -> None:
+    sup, repo = Sup(), FakeRepo()
+    deps = make_deps(sup, repo=repo, residency=Residency("not enough memory beside x"))
+    prepared = await _prepared(deps)
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.launch(deps, CTX, prepared)
+    assert info.value.status == 409 and sup.seen == []
+    assert repo.rows[prepared.row.sid].state == "stopped"
+    assert repo.hashes[prepared.row.sid] is None
+
+
+async def test_a_supervisor_refusal_releases_without_teardown() -> None:
+    sup, ledger, repo = Sup(), Ledger(), FakeRepo()
+    sup.create = httpx.Response(409, json={"detail": "live cap", "code": "live_cap"})
+    deps = make_deps(sup, ledger=ledger, repo=repo)
+    prepared = await _prepared(deps)
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.launch(deps, CTX, prepared)
+    assert info.value.status == 409 and "live cap" in info.value.detail
+    assert sup.calls("POST", "/stop") == []
+    assert ledger.events == [("discharge", "inst-1")]
+    assert repo.rows[prepared.row.sid].stopped_reason.startswith("create failed")  # type: ignore[union-attr]
+
+
+async def test_a_failed_create_tears_down_then_releases() -> None:
+    sup, ledger = Sup(), Ledger()
+    sup.create = httpx.Response(500, json={"detail": "boom", "code": "failed"})
+    deps = make_deps(sup, ledger=ledger)
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.launch(deps, CTX, await _prepared(deps))
+    assert info.value.status == 502
+    assert len(sup.calls("POST", "/stop")) == 1
+    assert ledger.events == [("discharge", "inst-1")]
+
+
+async def test_a_failed_teardown_keeps_the_charge_for_the_sweep() -> None:
+    sup, ledger = Sup(), Ledger()
+    sup.create = httpx.ReadTimeout("slow")
+    sup.stop = httpx.Response(502, json={"detail": "docker down"})
+    deps = make_deps(sup, ledger=ledger)
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.launch(deps, CTX, await _prepared(deps))
+    assert info.value.status == 504 and ledger.events == []
+
+
+async def test_a_gateway_address_off_coder_core_is_never_dialled() -> None:
+    sup, ledger, gw = Sup(), Ledger(), Gateway()
+    sup.create = httpx.Response(201, json={"gateway_ip": "192.168.1.10"})
+    deps = make_deps(sup, ledger=ledger, gateway=gw)
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.launch(deps, CTX, await _prepared(deps))
+    assert info.value.status == 502 and gw.seen == []
+    assert len(sup.calls("POST", "/stop")) == 1 and ledger.events == [("discharge", "inst-1")]
+
+
+async def test_a_failure_before_the_supervisor_call_releases_only() -> None:
+    sup, ledger = Sup(), Ledger()
+    sup.limits = httpx.Response(200, json=[])  # malformed: not an object
+    deps = make_deps(sup, ledger=ledger)
+    with pytest.raises(cs.CoderRefused):
+        await cs.launch(deps, CTX, await _prepared(deps))
+    assert sup.calls("POST", "/stop") == [] and ledger.events == [("discharge", "inst-1")]
+
+    class Broken(Keys):
+        def secret(self, sid: str, generation: int) -> str:
+            raise RuntimeError("the coder relay key is missing or malformed")
+
+    sup2, ledger2 = Sup(), Ledger()
+    deps2 = make_deps(sup2, ledger=ledger2)
+    deps2.relay_key = Broken()  # type: ignore[assignment]
+    with pytest.raises(RuntimeError):
+        await cs.launch(deps2, CTX, await _prepared(deps2))
+    assert sup2.calls("POST", "/coder/session") == []
+    assert ledger2.events == [("discharge", "inst-1")]
+
+
+async def test_a_failed_clone_stops_the_session() -> None:
+    sup, repo = Sup(), FakeRepo()
+    gw = Gateway(httpx.Response(200, json={"exit_code": 128, "stderr_tail": "not found"}))
+    deps = make_deps(sup, repo=repo, gateway=gw)
+    prepared = await _prepared(deps)
+    out = await cs.launch(deps, CTX, prepared)
+    assert out["clone"] == {"exit_code": 128, "stdout_tail": "", "stderr_tail": "not found"}
+    assert repo.rows[prepared.row.sid].state == "stopped"
+    assert repo.rows[prepared.row.sid].stopped_reason == "clone failed"
+
+
+@pytest.mark.parametrize(
+    ("reply", "error"),
+    [
+        (httpx.ConnectError("no"), "relay unreachable: ConnectError"),
+        (httpx.Response(401), "relay answered 401"),
+        (httpx.Response(200, text="not json"), "relay answered a malformed result"),
+        (httpx.Response(200, json={"exit_code": "0"}), "relay answered a malformed result"),
+    ],
+)
+async def test_run_clone_reports_every_failure(reply: Any, error: str) -> None:
+    deps = make_deps(gateway=Gateway(reply))
+    out = await cs.run_clone(deps, f"http://{GW_IP}:8090", "s" * 43, URL, "main")
+    assert out == {"exit_code": None, "error": error}
+
+
+# --- stop / delete -----------------------------------------------------------------------------
+
+
+async def test_stop_revokes_before_teardown_and_releases() -> None:
+    sid = "abcdefghijk"
+    repo = FakeRepo([_row("running", sid=sid)])
+    charge = CoderRow("inst-9", f"coder:{sid}", Phase.RESIDENT, NOW)
+    other = CoderRow("inst-8", "coder:zzzzzzzzzzz", Phase.RESIDENT, NOW)
+    sup, ledger, reg = Sup(), Ledger([charge, other]), CoderRegistry()
+    reg.session_for(sid, MODEL)
+    deps = make_deps(sup, repo=repo, ledger=ledger, registry=reg)
+    row = await cs.stop(deps, CTX, sid, reason="owner")
+    assert row.state == "stopped" and row.relay_generation == 1 and repo.hashes[sid] is None
+    assert repo.events == [("revoke", sid)] and len(sup.calls("POST", "/stop")) == 1
+    assert ledger.events == [("discharge", "inst-9")]
+    assert sid not in reg._by_sid
+
+
+async def test_stop_when_the_supervisor_fails_still_revokes() -> None:
+    sid = "abcdefghijk"
+    repo, sup, ledger = FakeRepo([_row("running", sid=sid)]), Sup(), Ledger()
+    sup.stop = httpx.ConnectError("down")
+    deps = make_deps(sup, repo=repo, ledger=ledger)
+    row = await cs.stop(deps, CTX, sid, reason="owner")
+    assert row.state == "stopped" and ledger.events == []
+
+
+async def test_stop_edge_cases() -> None:
+    deps = make_deps(repo=FakeRepo([_row("deleting"), _row("stopped", sid="bbbbbbbbbbb")]))
+    with pytest.raises(cs.CoderRefused):
+        await cs.stop(deps, CTX, "BAD", reason="x")
+    with pytest.raises(cs.CoderRefused):
+        await cs.stop(deps, CTX, "zzzzzzzzzzz", reason="x")
+    assert (await cs.stop(deps, CTX, "abcdefghijk", reason="x")).state == "deleting"
+    # A stopped row is not revoked again (its generation stays), but teardown is retried.
+    row = await cs.stop(deps, CTX, "bbbbbbbbbbb", reason="x")
+    assert row.relay_generation == 0
+    no_ledger = make_deps(repo=FakeRepo([_row("running")]), ledger=None)
+    assert (await cs.stop(no_ledger, CTX, "abcdefghijk", reason="x")).state == "stopped"
+
+
+async def test_delete_marks_deleting_and_finish_removes_the_disk() -> None:
+    sid = "abcdefghijk"
+    repo, sup = FakeRepo([_row("running", sid=sid)]), Sup()
+    deps = make_deps(sup, repo=repo)
+    row = await cs.delete(deps, CTX, sid)
+    assert row.state == "deleting" and sup.calls("DELETE") == []
+    assert await cs.finish_delete(deps, CTX, sid) is True
+    assert repo.rows[sid].state == "deleted" and len(sup.calls("DELETE")) == 1
+    # Deleting a deleted row changes nothing.
+    assert (await cs.delete(deps, CTX, sid)).state == "deleted"
+
+
+async def test_finish_delete_leaves_deleting_when_the_supervisor_fails() -> None:
+    sid = "abcdefghijk"
+    repo, sup = FakeRepo([_row("deleting", sid=sid)]), Sup()
+    sup.delete = httpx.Response(409, json={"detail": "busy"})
+    assert await cs.finish_delete(make_deps(sup, repo=repo), CTX, sid) is False
+    assert repo.rows[sid].state == "deleting"
+
+
+# --- secrets wiring ------------------------------------------------------------------------------
+
+
+def test_relay_key_secret_matches_the_function(tmp_path: Any) -> None:
+    from jbrain.storage import FsInternalSecrets
+
+    key = RelayKey(FsInternalSecrets(tmp_path))
+    assert key.secret("abcdefghijk", 3) == relay_secret(key.key(), "abcdefghijk", 3)
+
+
+def test_ttl_constants() -> None:
+    assert cs.MAX_TEST_TURN_MIN == 120 and cs.RESERVE_GB == 6.25
+    assert timedelta(minutes=cs.MAX_TEST_TURN_MIN) < timedelta(hours=3)
+
+
+async def test_push_limits_sends_the_three_supervisor_limits() -> None:
+    sup = Sup()
+    deps = make_deps(sup, limits=CoderSettings(max_live=3, disk_gb=30, disk_total_gb=200))
+    await cs.push_limits(deps)
+    assert json.loads(sup.seen[0].read()) == {"max_live": 3, "disk_gb": 30, "disk_total_gb": 200}
+
+
+async def test_resolve_model_names_the_engine_model() -> None:
+    assert await cs.resolve_model(make_deps(), None) == MODEL
+
+
+def test_supervisor_error_carries_its_code() -> None:
+    exc = coder_sup.CoderSupervisorError(409, "x", "model")
+    assert exc.code == "model"
+
+
+# --- the supervisor client's C2 calls -------------------------------------------------------
+
+
+def _client(reply: httpx.Response, seen: list[httpx.Request]) -> httpx.AsyncClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return reply
+
+    return httpx.AsyncClient(base_url="http://s", transport=httpx.MockTransport(handler))
+
+
+async def test_budget_and_orphan_disk_calls() -> None:
+    seen: list[httpx.Request] = []
+    await coder_sup.set_budget(_client(httpx.Response(200, json={}), seen), "sek", 24)
+    await coder_sup.delete_disk(_client(httpx.Response(200, json={}), seen), "sek", "abcdefghijk")
+    assert [(r.method, r.url.path) for r in seen] == [
+        ("POST", "/coder/budget"),
+        ("DELETE", "/coder/disk/abcdefghijk"),
+    ]
+    assert json.loads(seen[0].read()) == {"memory_gb": 24}
+    with pytest.raises(coder_sup.CoderSupervisorError) as info:
+        await coder_sup.set_budget(
+            _client(httpx.Response(409, json={"detail": "below live", "code": "budget"}), seen),
+            "sek",
+            7,
+        )
+    assert (info.value.status, info.value.code) == (409, "budget")
+    with pytest.raises(coder_sup.CoderSupervisorError):
+        await coder_sup.delete_disk(_client(httpx.Response(200), seen), "sek", "BAD")
+
+
+async def test_status_and_refusal_codes_are_validated() -> None:
+    seen: list[httpx.Request] = []
+    with pytest.raises(coder_sup.CoderSupervisorError) as info:
+        await coder_sup.session_status(
+            _client(httpx.Response(200, json={"state": "weird"}), seen), "sek", "abcdefghijk"
+        )
+    assert info.value.status == 502
+    for reply, code in [
+        (httpx.Response(503, text="plain"), ""),
+        (httpx.Response(503, json=["x"]), ""),
+        (httpx.Response(503, json={"code": "x" * 41}), ""),
+        (httpx.Response(503, json={"code": "disk"}), "disk"),
+    ]:
+        with pytest.raises(coder_sup.CoderSupervisorError) as info:
+            await coder_sup.stop_session(_client(reply, seen), "sek", "abcdefghijk")
+        assert info.value.code == code and info.value.status == 503

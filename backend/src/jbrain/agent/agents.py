@@ -24,6 +24,10 @@ call, and whether it reads the owner's knowledge base:
   server, players and worldgen tools, each player's goals, progress log and line-level
   memory, and the web for game knowledge. KB-less and closed, because world text is
   player-authored (docs/plans/MINECRAFT_BEDROCK_PLAN.md §P1).
+- `coder` — a Coder session's chat (docs/plans/CODER_SESSIONS_PLAN.md): its turns run in
+  the sandbox's own agent through the Coder runner, never in the AgentLoop. KB-blind (no
+  domain scopes, no tools), engine-opened (only the Coder create route makes one), never
+  spawnable, and never replayed into jerv's history.
 - `archivist` — a sandboxed Gmail organizer: the `gmail_*` tools (search/read,
   list/create labels, label/archive), present only when Gmail is configured, plus a
   private cross-session memory (`archivist_memory_read`/`write`) over an owner-only
@@ -393,6 +397,7 @@ JMOLT_TOOLS = frozenset(
 JMOLT_OBSERVER_TOOLS = frozenset({*MATH_TOOLS, "jmolt_observe", "current_time"})
 
 MINECRAFT_DAVE_AGENT = "minecraft_dave"
+CODER_AGENT = "coder"
 
 # Minecraft_Dave's allowlist (docs/plans/MINECRAFT_BEDROCK_PLAN.md §P1): the family
 # server's tools — status, players and play history, worldgen `locate`, world info — plus
@@ -1123,6 +1128,16 @@ AGENTS: dict[str, AgentProfile] = {
         reads_knowledge_base=True,
         budget_multiplier=2,
     ),
+    # coder — a Coder session's chat (CODER_SESSIONS_PLAN.md C2). Registered so the stored
+    # name resolves to itself rather than to `agent_for`'s curator fallback, which would hand
+    # a sandbox-facing chat the knowledge agent. Empty allowlist and no knowledge base, so
+    # even a turn that reached the loop by mistake could read and do nothing.
+    CODER_AGENT: _profile(
+        CODER_AGENT,
+        "coder.prompt",
+        tools=frozenset(),
+        reads_knowledge_base=False,
+    ),
 }
 
 AGENT_NAMES = frozenset(AGENTS)
@@ -1152,7 +1167,21 @@ CITES_COMPUTATIONS = frozenset({"curator", "jerv", "archivist"})
 # by a request. Harmless while the allowlist is an empty frozenset, which is exactly why
 # it is closed now rather than after W3 fills it. Also keeps `ASSISTANT.md`'s "not
 # selectable — the engine opens it, never a picker" a fact rather than an intention.
-ENGINE_ONLY_PERSONAS = frozenset({"note_ingest"})
+#
+# `coder` is one because a Coder chat is only itself with a sandbox behind it: the Coder
+# create route opens it in the same transaction as its `coder_sandboxes` row, with no domain
+# scopes, and refuses any. Engine-only also keeps it out of the re-scope route.
+ENGINE_ONLY_PERSONAS = frozenset({"note_ingest", CODER_AGENT})
+
+# Personas whose turns never run in the AgentLoop: the `/chat` route refuses them (the Coder
+# runner, C3, owns their turns), and only jerv's history is ever replayed, so none of them
+# reaches jerv's context.
+NOT_LOOP_RUNNABLE = frozenset({CODER_AGENT})
+
+
+def runs_in_agent_loop(name: str) -> bool:
+    return name not in NOT_LOOP_RUNNABLE
+
 
 # What an OWNER may SELECT for a Full Brain session or task — the session/task routes'
 # gate (`is_owner_agent`, `api/sessions.py`, `api/tasks.py`), never AGENT_NAMES.

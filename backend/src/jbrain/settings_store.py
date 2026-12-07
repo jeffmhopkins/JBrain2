@@ -10,6 +10,7 @@ the OcrPipeline reads it per job and the Settings screen round-trips it.
 import json
 import time
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -477,6 +478,40 @@ LLM_SLOT_IDLE_TIMEOUT_MIN_KEY = "llm_slot_idle_timeout_min"
 LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT = 12 * 60
 LLM_SLOT_IDLE_TIMEOUT_MIN_MIN = 6 * 60
 LLM_SLOT_IDLE_TIMEOUT_MIN_MAX = 24 * 60
+
+# Coder sessions' owner limits (docs/plans/CODER_SESSIONS_PLAN.md §3 "Owner-set limits"):
+# Settings, never `.env` flags (CLAUDE.md #10). Each key is bounded; a stored value out of its
+# bounds reads as the default, since these numbers size a memory slice and disk images. The
+# supervisor holds its own hard ceilings for the ones it enforces (live cap, disk, total).
+CODER_LIMITS: dict[str, tuple[int, int, int]] = {
+    # key: (default, min, max)
+    "coder_max_live": (2, 1, 8),
+    # 16 GB is two sessions at 6.25 GB each; the supervisor refuses less than live ones hold.
+    "coder_memory_gb": (16, 7, 512),
+    "coder_disk_gb": (20, 5, 100),
+    "coder_disk_total_gb": (100, 20, 500),
+    "coder_idle_stop_h": (12, 1, 168),
+    "coder_max_lifetime_h": (72, 1, 720),
+}
+
+
+@dataclass(frozen=True)
+class CoderSettings:
+    max_live: int = 2
+    memory_gb: int = 16
+    disk_gb: int = 20
+    disk_total_gb: int = 100
+    idle_stop_h: int = 12
+    max_lifetime_h: int = 72
+
+    def as_keys(self) -> dict[str, int]:
+        return {f"coder_{name}": value for name, value in vars(self).items()}
+
+
+def coder_value_ok(key: str, value: object) -> bool:
+    _, low, high = CODER_LIMITS[key]
+    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
 
 # Chat sessions that may never have a conversation file, whatever their scope says NOW: any
 # session that was ever scoped to a firewalled domain (or had a subject) before a re-scope,
@@ -1356,6 +1391,38 @@ class SqlSettingsStore:
     async def set_llm_kv_conversation_cache(self, ctx: SessionContext, on: bool) -> bool:
         await self.upsert(ctx, LLM_KV_CONVERSATION_CACHE_KEY, on)
         return on
+
+    async def coder_settings(self, ctx: SessionContext) -> CoderSettings:
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    text("SELECT key, value::text FROM app.settings WHERE key = ANY(:keys)"),
+                    {"keys": list(CODER_LIMITS)},
+                )
+            ).all()
+        stored = {key: json.loads(raw) for key, raw in rows}
+        values = {
+            key.removeprefix("coder_"): stored[key]
+            if coder_value_ok(key, stored.get(key))
+            else default
+            for key, (default, _, _) in CODER_LIMITS.items()
+        }
+        return CoderSettings(**values)
+
+    async def set_coder_settings(self, ctx: SessionContext, values: CoderSettings) -> None:
+        """Store all six at once. Bounds are the API's job; the supervisor has applied the
+        budget and limits before this is called."""
+        async with scoped_session(self._maker, ctx) as session:
+            for key, value in values.as_keys().items():
+                await session.execute(
+                    text(
+                        "INSERT INTO app.settings (key, value)"
+                        " VALUES (:key, cast(:value AS jsonb))"
+                        " ON CONFLICT (key) DO UPDATE"
+                        " SET value = excluded.value, updated_at = now()"
+                    ),
+                    {"key": key, "value": json.dumps(value)},
+                )
 
     async def set_llm_kv_prefix_budget_gb(self, ctx: SessionContext, gb: int) -> int:
         """Store the allowance. Bounds are the API's job, as everywhere else here."""

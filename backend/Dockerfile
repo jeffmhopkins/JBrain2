@@ -47,6 +47,10 @@ RUN mkdir -p /data/blobs /data/tiles && chown appuser /data/blobs /data/tiles
 # mosquitto's entrypoint) and the app itself ever read it.
 RUN mkdir -p /run/jbrain-internal && chown appuser /run/jbrain-internal \
  && chmod 0700 /run/jbrain-internal
+# The api-only `coder_secrets` volume (CODER_SESSIONS_PLAN §3 step 1): a fresh named volume
+# copies this owner and mode, so the non-root api can create the relay key there.
+RUN mkdir -p /var/lib/jbrain/coder_secrets && chown appuser /var/lib/jbrain/coder_secrets \
+ && chmod 0700 /var/lib/jbrain/coder_secrets
 # The `enroll_secrets` volume: the wall's enrollment-screen token alone, so only the wall
 # (as root) and the app read it.
 RUN mkdir -p /run/jbrain-enroll && chown appuser /run/jbrain-enroll \

@@ -42,6 +42,51 @@ docker compose exec -T db psql -U jbrain -d jbrain -v ON_ERROR_STOP=1 -c \
 echo "[reset] stopping writers"
 docker compose stop api worker
 
+# Coder sandboxes (docs/plans/CODER_SESSIONS_PLAN.md §3) outlive the rows that track them:
+# the containers, their per-session networks and their disk images sit outside compose and
+# outside the schema, so a reset that only rebuilt the schema would leave running sandboxes
+# and full disks that no row names. With the api stopped nothing starts a new one. Only
+# what carries the `jbrain.coder` label, a `jbc<sid>` name, or an image in the coder disk
+# folder is touched. Best-effort: a sandbox left behind must not stop the reset, and the
+# api's sweep removes a container whose sid has no row.
+echo "[reset] removing coder sandboxes"
+_coder_ids="$(docker ps -aq --filter label=jbrain.coder)" || _coder_ids=""
+if [ -n "$_coder_ids" ]; then
+  # shellcheck disable=SC2086 # one id per word
+  docker rm -f $_coder_ids >/dev/null || echo "[reset] some coder containers were not removed"
+fi
+for _net in $(docker network ls --format '{{.Name}}' | grep -E '^jbc[a-z0-9]{11}$' || true); do
+  docker network rm "$_net" >/dev/null || echo "[reset] coder network $_net was not removed"
+done
+
+# The disks are loop-mounted host files, so they come off on the HOST, through the same
+# privileged helper the update uses. The same steps as the supervisor's disk_remove, for
+# every image: unmount, detach, delete; a mount that will not come off keeps its image.
+_CODER_DISKS_REMOVE='
+base="$1"
+for mnt in "$base"/mnt/*; do
+  [ -d "$mnt" ] || continue
+  while mountpoint -q "$mnt" 2>/dev/null; do umount "$mnt" || continue 2; done
+  rmdir "$mnt" || true
+done
+rc=0
+for img in "$base"/img/*.img "$base"/img/*.img.part; do
+  [ -e "$img" ] || continue
+  sid="$(basename "$img")"; sid="${sid%%.*}"
+  if mountpoint -q "$base/mnt/$sid" 2>/dev/null; then rc=1; continue; fi
+  for dev in $(losetup -n -O NAME -j "$img" 2>/dev/null); do losetup -d "$dev"; done
+  rm -f "$img" || rc=1
+done
+exit "$rc"
+'
+. src/deploy/host-helpers.sh
+if host_exec sh -c "$_CODER_DISKS_REMOVE" -- "${CODER_DISK_BASE:-/var/lib/jbrain/coder}" \
+    >/dev/null 2>&1; then
+  echo "[reset] coder disks removed"
+else
+  echo "[reset] some coder disks were not removed"
+fi
+
 echo "[reset] dropping schema"
 docker compose exec -T db psql -U jbrain -d jbrain -v ON_ERROR_STOP=1 -c \
   "DROP SCHEMA IF EXISTS app CASCADE; DROP TABLE IF EXISTS public.alembic_version"

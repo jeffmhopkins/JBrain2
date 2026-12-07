@@ -293,6 +293,10 @@ services:
       # is mounted nowhere else; `owner_site` is what the proxy will read.
       - owner_keys:/run/jbrain-owner-keys
       - owner_site:/run/jbrain-owner-site
+      # Coder's relay key (`relay.token`, CODER_SESSIONS_PLAN.md §3): every session's relay
+      # secret is an HMAC under it, so a container holding it could forge any session's.
+      # The api alone mounts it, and the api alone mints and checks those secrets.
+      - coder_secrets:/var/lib/jbrain/coder_secrets
     # `jcode_fenced`: the api proxies the owner's code-mode control surface to the jcode
     # control server (http://jcode:9100), which lives ONLY on that fenced network — so
     # the api must join it or every /api/jcode/* call 502s (Wave J2). On a stock deploy
@@ -1575,3 +1579,6 @@ volumes:
   # coder-egress's ACL (the box's public address, the owner's hostname suffixes, open or
   # deny). Rewritten from live state by the api and every update; nothing to back up.
   coder_egress_acl:
+  # The api's Coder relay key. Not backed up: a fresh key cuts only the live sessions'
+  # relays, and each session's next start hands its gateway a secret under the new key.
+  coder_secrets:

@@ -58,9 +58,13 @@ RUN groupmod -n coder node \
 
 COPY deploy/coder/coder_probe.py /usr/local/bin/coder-probe
 COPY deploy/coder/coder_smoke.py /usr/local/bin/coder-smoke
+COPY deploy/coder/relay/coder_relay.py /usr/local/bin/coder-relay
 COPY deploy/coder/opencode.json /opt/coder/opencode.json
 COPY deploy/coder/fixture /opt/coder/fixture
-RUN chmod 0755 /usr/local/bin/coder-probe /usr/local/bin/coder-smoke \
+# `coder-relay --check` loads the relay, so a file that does not import fails the build,
+# not the first session.
+RUN chmod 0755 /usr/local/bin/coder-probe /usr/local/bin/coder-smoke /usr/local/bin/coder-relay \
+ && coder-relay --check \
  && node /opt/coder/fixture/gen.mjs \
  && install -d -o coder -g coder /opt/coder/npm-cache
 
@@ -99,6 +103,23 @@ RUN CODER_MODEL=build-check opencode debug config \
       | grep -q '"model": "jbrain/build-check"' \
  && rm -rf /home/coder/.config /home/coder/.local /home/coder/.cache
 
+# A session runs this image with a read-only root: the only writable paths are the
+# session disk at /home/coder and the tmpfs /tmp, so every tool's state is pinned there
+# rather than left to a default that might fall outside them.
+ENV HOME=/home/coder \
+    XDG_CONFIG_HOME=/home/coder/.config \
+    XDG_DATA_HOME=/home/coder/.local/share \
+    XDG_STATE_HOME=/home/coder/.local/state \
+    XDG_CACHE_HOME=/home/coder/.cache \
+    TMPDIR=/tmp
+
+# The hash of the build inputs (deploy/coder-runtime.sh); the supervisor compares a
+# running session's label with the image's to tell a stale sandbox.
+ARG CODER_BUILD=dev
+LABEL jbrain.coder.build=${CODER_BUILD}
+
 WORKDIR /home/coder
 ENTRYPOINT []
+# The probe is the default; a session's container runs `coder-relay`, and the smoke its
+# own command, both set by the supervisor.
 CMD ["coder-probe"]

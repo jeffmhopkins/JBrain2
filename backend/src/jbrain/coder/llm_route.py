@@ -31,7 +31,8 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Final
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, Final
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -39,7 +40,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.types import Receive, Scope, Send
 
 from jbrain.api.jcode_llm import _apply_level, _engine_efforts, _engine_level
-from jbrain.coder.registry import MAX_USAGE_ROWS, CoderRegistry, CoderSession
+from jbrain.coder.registry import MAX_USAGE_ROWS, TOKEN_RE, CoderRegistry, CoderSession
 from jbrain.coder.request_check import (
     LLM_BODY_CAP,
     SMALL_ALIAS,
@@ -60,6 +61,9 @@ from jbrain.llm.residency import ResidencyError
 from jbrain.llm.router import JCODE_EXECUTOR_TASK
 from jbrain.llm.slot_roles import JCODE_ROLE, SlotCapError
 
+if TYPE_CHECKING:
+    from jbrain.coder.sessions import TokenRow
+
 log = logging.getLogger(__name__)
 
 router = APIRouter()
@@ -75,6 +79,8 @@ _TIMEOUT: Final = httpx.Timeout(600.0)
 
 # (served model, payload) -> exact prompt tokens. Injectable on app.state for tests.
 Tokenizer = Callable[[str, dict[str, Any]], Awaitable[int]]
+# token -> its running session's row (`SandboxRepo.by_token`), on app.state.
+TokenLookup = Callable[[str], Awaitable["TokenRow | None"]]
 
 
 class Busy(Exception):
@@ -88,15 +94,28 @@ def registry(request: Request) -> CoderRegistry:
     return reg
 
 
-def gate(request: Request) -> CoderSession:
+async def gate(request: Request, *, turn: bool = False) -> CoderSession:
     """The outer fences, in order: a gateway peer (else 403; Caddy already 404s these paths
-    from outside), then a live token (else 401). Neither reads a cookie."""
+    from outside), then a live token (else 401). Neither reads a cookie.
+
+    A token is the smoke's (in memory) or a session's (`coder_sandboxes`, through the
+    SECURITY DEFINER lookup, which resolves only a running session's). A session's completion
+    (`turn`) is admitted only while its turn is open; past it the call is refused outright
+    (403), never held, so a late call cannot sit in a queue slot between turns."""
     if not peer_allowed(request.client.host if request.client else None):
         raise HTTPException(status_code=403, detail="forbidden")
-    session = registry(request).lookup(bearer(request))
-    if session is None:
+    reg = registry(request)
+    token = bearer(request)
+    session = reg.lookup(token)
+    if session is not None:
+        return session
+    lookup: TokenLookup | None = getattr(request.app.state, "coder_token_lookup", None)
+    row = await lookup(token) if lookup is not None and TOKEN_RE.fullmatch(token) else None
+    if row is None or row.state != "running":
         raise HTTPException(status_code=401, detail="unauthorized")
-    return session
+    if turn and (row.turn_open_until is None or row.turn_open_until <= datetime.now(UTC)):
+        raise HTTPException(status_code=403, detail="this Coder session has no open turn")
+    return reg.session_for(row.sid, row.model)
 
 
 def _count_refusal(session: CoderSession, exc: Refused) -> None:
@@ -110,7 +129,7 @@ def _count_refusal(session: CoderSession, exc: Refused) -> None:
 
 @router.get("/coder/llm/v1/models")
 async def list_models(request: Request) -> JSONResponse:
-    session = gate(request)
+    session = await gate(request)
     data = [
         {"id": name, "object": "model", "created": 0, "owned_by": "jbrain"}
         for name in (session.model, SMALL_ALIAS)
@@ -120,7 +139,7 @@ async def list_models(request: Request) -> JSONResponse:
 
 @router.post("/coder/llm/v1/chat/completions")
 async def chat_completions(request: Request) -> Response:
-    session = gate(request)
+    session = await gate(request, turn=True)
     try:
         raw = await read_capped(request, LLM_BODY_CAP)
         payload = await parse_object(raw)

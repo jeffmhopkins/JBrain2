@@ -54,7 +54,9 @@ from jbrain.api import sdr as sdr_api
 from jbrain.api.debug_expiry import token_expiry
 from jbrain.api.deps import AuthRepoDep, DebugDep, SettingsDep
 from jbrain.api.llm_settings import LlmSettingsOut, LlmSettingsPut, LoadedModelsOut
+from jbrain.auth.owner import owner_principal_id
 from jbrain.coder import registry as coder_registry
+from jbrain.coder import sessions as coder_sessions
 from jbrain.coder import smoke as coder_smoke
 from jbrain.coder import supervisor as coder_sup
 from jbrain.db.session import SessionContext, scoped_session
@@ -276,6 +278,12 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # sandbox through its gateway, the coder model route and coder-egress, with
             # `GET /coder/sandboxes` listing what is running. Listed for the same reason.
             "coder.smoke",
+            # Coder sessions (`POST /coder/sessions`, `POST /coder/sessions/{sid}/stop`,
+            # `DELETE /coder/sessions/{sid}`, each a job): a sandbox's lifecycle, signed off on
+            # the box before the PWA has screens for it. `coder.read` is the read-only
+            # `GET /coder/sandboxes`. Listed for the same reason as the rest.
+            "coder.read",
+            "coder.write",
             # Crisis drills (`/drills/*`): the scenarios, starting one (409 while one runs),
             # reading a run's transcript and scorecard, and stopping it. Every drill tool is a
             # decoy, so a run reaches nothing outside its own row. Listed for the same reason.
@@ -1466,11 +1474,29 @@ class CoderSmokeOut(BaseModel):
     api: dict[str, Any]
 
 
+class CoderSessionJobOut(BaseModel):
+    action: str  # "create" | "stop" | "delete"
+    sid: str
+    session_id: str | None = None
+    model: str | None = None
+    state: str | None = None
+    stopped_reason: str | None = None
+    # The clone's result: exit code and output tails (UNTRUSTED text from the sandbox).
+    clone: dict[str, Any] | None = None
+
+
 class JobStatusOut(BaseModel):
     job_id: str
     status: str  # "pending" | "done" | "error"
     result: (
-        CompleteOut | SdrSweepOut | VideoProbeOut | BrowseOut | CoderProbeOut | CoderSmokeOut | None
+        CompleteOut
+        | SdrSweepOut
+        | VideoProbeOut
+        | BrowseOut
+        | CoderProbeOut
+        | CoderSmokeOut
+        | CoderSessionJobOut
+        | None
     ) = None
     error: str | None = None
 
@@ -1488,7 +1514,15 @@ async def complete_async(body: CompleteRequest, request: Request, _p: DebugDep) 
 def _submit_job(
     request: Request,
     work: Callable[
-        [], Awaitable[CompleteOut | VideoProbeOut | BrowseOut | CoderProbeOut | CoderSmokeOut]
+        [],
+        Awaitable[
+            CompleteOut
+            | VideoProbeOut
+            | BrowseOut
+            | CoderProbeOut
+            | CoderSmokeOut
+            | CoderSessionJobOut
+        ],
     ],
 ) -> JobSubmitOut:
     jobs = request.app.state.debug_jobs
@@ -3465,8 +3499,8 @@ async def coder_smoke_run(
 
 @router.get("/coder/sandboxes")
 async def coder_sandboxes(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, Any]:
-    """Every `jbrain.coder` labelled container and network, as the supervisor lists them
-    (read-only), with the sids this api has a live smoke for."""
+    """Scope `coder.read`. Every `jbrain.coder` labelled container, network and disk, as the
+    supervisor lists them (read-only), with the sids this api has a live smoke for."""
     request.state.debug_detail = "coder sandboxes"
     try:
         listing = await coder_sup.list_coder(_supervisor(request), settings.supervisor_token)
@@ -3475,6 +3509,132 @@ async def coder_sandboxes(request: Request, settings: SettingsDep, _p: DebugDep)
     registry = getattr(request.app.state, "coder_registry", None)
     live = sorted(registry.live_smokes) if registry is not None else []
     return {**listing, "live_smokes": live}
+
+
+# --- Coder sessions (CODER_SESSIONS_PLAN C2), scope `coder.write` ---------------------------
+
+
+class CoderSessionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    repo_url: str = Field(max_length=2000)
+    branch: str = Field(default="main", max_length=200)
+    model: str | None = Field(default=None, max_length=200)
+    # C2 has no turns: a test window during which the session's model token may complete.
+    turn_minutes: int = Field(default=0, ge=0, le=coder_sessions.MAX_TEST_TURN_MIN)
+
+
+class CoderSessionSubmitOut(BaseModel):
+    job_id: str
+    sid: str
+
+
+def _coder_deps(request: Request) -> coder_sessions.CoderDeps:
+    deps = getattr(request.app.state, "coder_deps", None)
+    if not isinstance(deps, coder_sessions.CoderDeps):
+        raise HTTPException(status_code=503, detail="Coder is not available on this box")
+    return deps
+
+
+async def _coder_owner(request: Request) -> str:
+    owner = await owner_principal_id(_maker(request))
+    if owner is None:
+        raise HTTPException(status_code=409, detail="this box has no owner yet")
+    return owner
+
+
+def _session_job_out(action: str, row: coder_sessions.SandboxRow) -> CoderSessionJobOut:
+    return CoderSessionJobOut(
+        action=action,
+        sid=row.sid,
+        session_id=row.session_id,
+        model=row.model,
+        state=row.state,
+        stopped_reason=row.stopped_reason,
+    )
+
+
+@router.post("/coder/sessions", status_code=202)
+async def coder_session_create(
+    body: CoderSessionCreate, request: Request, _p: DebugDep
+) -> CoderSessionSubmitOut:
+    """**Create a Coder session.** A BACKGROUND JOB — poll `/jobs/{job_id}`; the disk, the
+    two containers and the clone take minutes.
+
+    Every fast refusal answers here: a repo URL that is not public https (no credentials,
+    query or fragment), a malformed branch, the Standard engine, another live session on a
+    different model, the live cap, an unknown public address. The job then reserves 6.25 GB
+    (evicting idle models), has the supervisor build the sandbox and clones the repo; its
+    result carries the clone's exit code and output (untrusted sandbox text). `turn_minutes`
+    opens a test turn window so the session's model token may complete (C2 has no turns)."""
+    request.state.debug_detail = f"coder session create ({body.repo_url})"
+    deps = _coder_deps(request)
+    owner = await _coder_owner(request)
+    ctx = coder_sessions.owner_ctx(owner)
+    try:
+        prepared = await coder_sessions.prepare(
+            deps,
+            ctx,
+            owner,
+            repo_url=body.repo_url,
+            branch=body.branch,
+            model=body.model,
+            turn_minutes=body.turn_minutes,
+        )
+    except coder_sessions.CoderRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+
+    async def _run() -> CoderSessionJobOut:
+        try:
+            out = await coder_sessions.launch(deps, ctx, prepared)
+        except coder_sessions.CoderRefused as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+        row = await deps.repo.get(ctx, prepared.row.sid)
+        assert row is not None
+        return _session_job_out("create", row).model_copy(update={"clone": out["clone"]})
+
+    job = _submit_job(request, _run)
+    return CoderSessionSubmitOut(job_id=job.job_id, sid=prepared.row.sid)
+
+
+@router.post("/coder/sessions/{sid}/stop", status_code=202)
+async def coder_session_stop(request: Request, sid: str, _p: DebugDep) -> JobSubmitOut:
+    """**Stop a Coder session** (a job): its secrets are revoked, then the sandbox, gateway
+    and network removed; the disk stays."""
+    request.state.debug_detail = f"coder session stop {sid}"
+    deps = _coder_deps(request)
+    ctx = coder_sessions.owner_ctx(await _coder_owner(request))
+
+    async def _run() -> CoderSessionJobOut:
+        try:
+            row = await coder_sessions.stop(deps, ctx, sid, reason="debug")
+        except coder_sessions.CoderRefused as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+        return _session_job_out("stop", row)
+
+    return _submit_job(request, _run)
+
+
+@router.delete("/coder/sessions/{sid}", status_code=202)
+async def coder_session_delete(request: Request, sid: str, _p: DebugDep) -> JobSubmitOut:
+    """**Delete a Coder session** (a job): stop, mark `deleting`, then remove its disk at
+    once rather than waiting for the sweep. A supervisor failure leaves it `deleting`, and
+    the sweep retries."""
+    request.state.debug_detail = f"coder session delete {sid}"
+    deps = _coder_deps(request)
+    ctx = coder_sessions.owner_ctx(await _coder_owner(request))
+
+    async def _run() -> CoderSessionJobOut:
+        try:
+            await coder_sessions.delete(deps, ctx, sid)
+        except coder_sessions.CoderRefused as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+        await coder_sessions.finish_delete(deps, ctx, sid)
+        row = await deps.repo.get(ctx, sid)
+        assert row is not None
+        return _session_job_out("delete", row)
+
+    return _submit_job(request, _run)
 
 
 @router.post("/tasks/{task_id}/stop", status_code=204)

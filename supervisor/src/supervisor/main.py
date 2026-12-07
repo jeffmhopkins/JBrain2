@@ -5,6 +5,7 @@ import docker
 from supervisor.app import create_app
 from supervisor.coder import CoderProbes
 from supervisor.coder_docker import CoderDockerOps
+from supervisor.coder_session import CoderSessions
 from supervisor.coder_smoke import CoderSmokes
 from supervisor.config import Settings
 from supervisor.disk_cleanup import DiskCleanup
@@ -22,11 +23,15 @@ cleanup = DiskCleanup(
     settings.project_dir,
     on_applied=disk.invalidate,
 )
+coder_ops = CoderDockerOps(client, settings.compose_project)
+smokes = CoderSmokes(coder_ops)
 app = create_app(
     settings,
     gateway,
     disk=disk,
     cleanup=cleanup,
     coder=CoderProbes(gateway),
-    smokes=CoderSmokes(CoderDockerOps(client, settings.compose_project)),
+    smokes=smokes,
+    # One create lock for both: subnet and address picks must never race.
+    sessions=CoderSessions(coder_ops, smokes.create_lock),
 )

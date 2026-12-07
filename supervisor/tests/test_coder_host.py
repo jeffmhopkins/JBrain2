@@ -36,9 +36,13 @@ from supervisor.coder_host import (
     gw_name,
     net_name,
     normalize_public_ips,
+    parse_disk_list,
+    parse_disk_status,
     parse_egress_acl,
+    parse_memory_max,
     parse_preflight,
     parse_report,
+    pick_core_ip,
     pick_subnet,
     require_sid,
     sandbox_name,
@@ -420,3 +424,48 @@ def test_egress_commands_match_the_egress_image() -> None:
     gate = re.search(r'OPEN_SRC="([^"]+)"', acl)
     assert gate is not None
     assert f"ip_range: {gate.group(1)}" in compose
+
+
+# --- C2: sessions ------------------------------------------------------------------
+
+
+def test_session_labels_carry_kind_and_build() -> None:
+    assert coder_labels(SID, "gw", "session", "h1") == {
+        "jbrain.coder": SID,
+        "jbrain.coder.kind": "session",
+        "jbrain.coder.role": "gw",
+        "jbrain.coder.build": "h1",
+    }
+
+
+def test_core_ip_is_the_lowest_free_gateway_address() -> None:
+    assert pick_core_ip([]) == "10.230.0.32"
+    assert pick_core_ip(["10.230.0.32/24", "junk", "10.230.0.3/24"]) == "10.230.0.33"
+    assert pick_core_ip([f"10.230.0.{n}" for n in range(32, 64)]) is None
+
+
+def test_disk_status_is_parsed() -> None:
+    mounted = parse_disk_status(0, "size=100\nblocks=10 free=4 bsize=4096\n")
+    assert (mounted.size_bytes, mounted.used_bytes) == (100, 6 * 4096)
+    assert parse_disk_status(0, "size=100\n").used_bytes is None
+    assert parse_disk_status(0, "size=-1 blocks=1 free=9 bsize=1 x").size_bytes is None
+    assert parse_disk_status(0, "blocks=1 free=9 bsize=1").used_bytes == 0
+    assert parse_disk_status(3, "") == parse_disk_status(None, "size=1")
+    assert parse_disk_status(0, "size=" + "9" * 21).size_bytes is None
+
+
+def test_disk_list_is_parsed_and_revalidated() -> None:
+    text = f"{SID} 1024\nBAD12345678 1\n{SID} x\nnope\n{SID} 5 6\n"
+    assert parse_disk_list(text) == [(SID, 1024)]
+
+
+def test_memory_max_is_read_in_gib() -> None:
+    assert parse_memory_max({"MemoryMax": str(16 * 2**30)}) == 16
+    assert parse_memory_max({"MemoryMax": "infinity"}) is None
+    assert parse_memory_max(None) is None
+
+
+def test_session_host_scripts_take_only_their_positional_args() -> None:
+    assert 'MemoryMax="$1"G' in HOST_SCRIPTS["set_budget"]
+    assert "stat -f" in HOST_SCRIPTS["disk_status"]
+    assert "echo removed" in HOST_SCRIPTS["disk_remove"]

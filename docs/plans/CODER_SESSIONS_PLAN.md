@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** C0✅ C1◻️ C2◻️ C3◻️ C4◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** C0✅ C1✅ C2◻️ C3◻️ C4◻️ C5◻️
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -722,8 +722,16 @@ builds?) before anything else is built. No model, no egress, no gateway.
     completion hooks, and a model other than Qwen4. The first on-box attempt failed every
     model call because the gateway named the api `api`, which a runtime network attach does
     not register (fixed in #2003).
+- **Gate decided (2026-12-07):** on these numbers the owner chose **Go** for C2. The
+  `hostile` variant, the held and failed completion hooks and a second model stay open as
+  checks to run on the box; they do not hold C2.
 
 ### C2 — sandbox lifecycle
+
+*In progress (2026-12-07): built as one wave across the supervisor (sessions, budget,
+limits, disks), the gateway's `coder_core` listener, `coder-relay`, the api (migration,
+routes, sweep, persona, debug routes) and deploy (`coder_secrets`, the reset, the build
+label).*
 
 - The **minimal relay and control path**, since the clone at create needs them: `coder-relay`
   with a one-shot command endpoint (the clone) and `/pty`, and the gateway's `coder_core`

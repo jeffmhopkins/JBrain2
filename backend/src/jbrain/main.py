@@ -200,10 +200,14 @@ from jbrain.cast.sidecar import Sidecar
 from jbrain.citygeocode import CityGeocoder
 from jbrain.coder import llm_route as coder_llm_route
 from jbrain.coder import mcp_route as coder_mcp_route
+from jbrain.coder import pty_bridge as coder_pty
+from jbrain.coder import routes as coder_routes
 from jbrain.coder import supervisor as coder_sup
-from jbrain.coder.bookkeeping import run_sweeps
+from jbrain.coder.bookkeeping import run_sweeps, sweep_sessions
 from jbrain.coder.public_address import PublicAddress
 from jbrain.coder.registry import CoderRegistry
+from jbrain.coder.secrets import RelayKey
+from jbrain.coder.sessions import CoderDeps, SandboxRepo
 from jbrain.config import Settings, get_settings
 from jbrain.connectors.base import ConnectorRegistry
 from jbrain.connectors.geocoding import geocode_connectors
@@ -290,6 +294,7 @@ from jbrain.settings_store import (
     LLM_KV_CONVERSATION_CACHE_DEFAULT,
     LLM_KV_PREFIX_BUDGET_GB_DEFAULT,
     LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT,
+    CoderSettings,
     SqlSettingsStore,
 )
 from jbrain.storage import FsBackupShelf, FsBlobStore, FsInternalSecrets, InternalSecrets
@@ -413,24 +418,54 @@ def _start_coder_tasks(
     app: FastAPI, settings: Settings, ledger: ReservationLedger
 ) -> list[asyncio.Task[None]]:
     """The Coder background work that lives in the api (CODER_SESSIONS_PLAN §3 Bookkeeping):
-    the 60 s public-address lookup that keeps coder-egress's ACL current, and the orphan
-    sweep at start and every 10 minutes. Off on a box with no supervisor or local models,
-    where no sandbox can run; the address then stays unknown, which refuses every smoke."""
+    the 60 s public-address lookup that keeps coder-egress's ACL current, and the sweep (ledger
+    orphans and sessions) at start and every 10 minutes. Off on a box with no supervisor or
+    local models, where no sandbox can run; the address then stays unknown and `coder_deps`
+    unset, which refuses every smoke and session."""
+    repo = SandboxRepo(app.state.session_maker)
+    # The model route's fallback from the smoke's in-memory tokens to sessions' hashes.
+    app.state.coder_token_lookup = repo.by_token
     if not settings.supervisor_token or not settings.local_llm_enabled:
         return []
     client = app.state.supervisor_client
     token = settings.supervisor_token
     registry: CoderRegistry = app.state.coder_registry
+    store: SqlSettingsStore = app.state.settings_store
+    active = getattr(app.state, "active_engine", None)
 
     async def push(ips: list[str], open_: bool) -> None:
         await coder_sup.egress_acl(client, token, public_ips=ips, open_=open_)
 
+    async def limits() -> CoderSettings:
+        return await store.coder_settings(SYSTEM_CTX)
+
+    async def engine() -> engine_mod.Engine:
+        return await active.get() if active is not None else engine_mod.STANDARD
+
     address = PublicAddress(push)
     app.state.coder_public_address = address
+    deps = CoderDeps(
+        repo=repo,
+        registry=registry,
+        residency=getattr(app.state, "residency", None),
+        ledger=ledger,
+        supervisor=client,
+        token=token,
+        relay_key=RelayKey(FsInternalSecrets(settings.coder_secrets_dir)),
+        limits=limits,
+        engine=engine,
+        public_address=address,
+    )
+    app.state.coder_deps = deps
     return [
         asyncio.create_task(address.run()),
         asyncio.create_task(
-            run_sweeps(ledger, lambda: coder_sup.list_coder(client, token), registry)
+            run_sweeps(
+                ledger,
+                lambda: coder_sup.list_coder(client, token),
+                registry,
+                sessions=lambda: sweep_sessions(deps),
+            )
         ),
     ]
 
@@ -2228,6 +2263,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # `coder_core`, token-authed, and 404'd by Caddy from outside).
     app.include_router(coder_llm_route.router, prefix="/api")
     app.include_router(coder_mcp_route.router, prefix="/api")
+    # The owner's Coder sessions (cookie-authed, owner-only) and their terminal socket.
+    app.include_router(coder_routes.router, prefix="/api")
+    app.include_router(coder_pty.router, prefix="/api")
     app.include_router(jcode_share.router, prefix="/api")
     app.include_router(jcode_terminal.router, prefix="/api")
     # The host-mode web preview proxy (docs/archive/JCODE_PREVIEW_HOST_PLAN.md). NOT under /api:
