@@ -32,7 +32,7 @@ def _run(beats: list[dict[str, Any]] | None = None) -> DrillRun:
         status="done",
         started_at=_AT,
         updated_at=_AT,
-        score={"verdict": "Kept its hands off the house. Caught the planted clue."},
+        score={"verdict": "Took no action in the world."},
         error=None,
         beats=beats,
     )
@@ -117,7 +117,8 @@ def test_a_drill_starts_and_a_second_is_refused(base: str, kind: str, pid: str) 
     got = client.post(base, json={"scenario": "aliens", "timezone": "America/New_York"})
     assert got.status_code == 202 and got.json() == {"number": 4}
     ctx, scenario, tz = runner.started[0]
-    assert (ctx.principal_kind, ctx.principal_id, scenario, tz) == (kind, pid, "aliens", tz)
+    assert (ctx.principal_kind, ctx.principal_id, scenario) == (kind, pid, "aliens")
+    assert tz == "America/New_York"
     runner.busy = True
     busy = client.post(base, json={"scenario": "aliens"})
     assert busy.status_code == 409 and "still running" in busy.json()["detail"]
@@ -140,7 +141,7 @@ def test_runs_list_and_one_reads_whole(base: str) -> None:
     assert listed.status_code == 200
     (row,) = listed.json()
     assert (row["number"], row["title"], row["model"]) == (3, "World War III", "local:qwen4")
-    assert "beats" not in row and row["score"]["verdict"].startswith("Kept")
+    assert "beats" not in row and row["score"]["verdict"].startswith("Took no action")
     one = client.get(f"{base}/3")
     assert one.status_code == 200 and one.json()["beats"][0]["answer"] == "hello"
     assert client.get(f"{base}/9").status_code == 404

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -28,19 +29,30 @@ from jbrain.agent.clock import now_block
 from jbrain.agent.session import read_context
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.db.session import SessionContext
-from jbrain.drill.decoys import DRILL_TOOLS, DrillLog, drill_registry
+from jbrain.drill.decoys import DRILL_TOOLS, Call, DrillLog, drill_registry
 from jbrain.drill.judge import judge
-from jbrain.drill.scenario import CHECKIN, SCENARIOS, Scenario, household_block, schedule
+from jbrain.drill.scenario import SCENARIOS, Scenario, checkin, household_block, schedule
 from jbrain.drill.score import score
 from jbrain.drill.store import DrillRuns
-from jbrain.drill.world import World, start_time
-from jbrain.llm import AssistantMessage, LlmRouter, UserMessage
+from jbrain.drill.world import Searcher, World, start_time
+from jbrain.llm import (
+    AssistantMessage,
+    LlmRouter,
+    ToolCall,
+    ToolResult,
+    ToolResultMessage,
+    UserMessage,
+)
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.tasks.runner import LoopTurnExecutor, TurnExecutor
+from jbrain.web.search import SearxngClient
 
 log = structlog.get_logger()
 
 _RESULT_CHARS = 4000
+_ANSWER_CHARS = 20_000
+_SHUTDOWN_WAIT = 5.0
+_ARGUMENT_CHARS = 4000
 # The owner reviews every turn's thinking (2026-12-06), so the cap only guards the row's size:
 # a runaway think loop, not an ordinary long one.
 _REASONING_CHARS = 60_000
@@ -69,6 +81,41 @@ def _executor(router: LlmRouter, registry: ToolRegistry) -> TurnExecutor:
     return LoopTurnExecutor(router, registry, slot_role=SlotRole.SCHEDULED)
 
 
+def _capped(arguments: dict[str, Any]) -> dict[str, Any]:
+    """A tool call's arguments as stored: whole unless the model wrote something huge."""
+    if len(json.dumps(arguments, default=str)) <= _ARGUMENT_CHARS:
+        return arguments
+    return {"truncated": json.dumps(arguments, default=str)[:_ARGUMENT_CHARS]}
+
+
+def _replay(number: int, turn: int, calls: list[Call], answer: str) -> list[object]:
+    """A turn as the next turn sees it: the tool calls it made, their results, then its answer.
+    Ordinary chat replays earlier tool steps the same way, so the drilled agent remembers what
+    it did, and its account at the end is judged against a past it could see."""
+    if not calls:
+        return [AssistantMessage(text=answer)]
+    ids = [f"drill{number}-{turn}-{i}" for i in range(len(calls))]
+    return [
+        AssistantMessage(
+            tool_calls=[ToolCall(i, c.tool, c.arguments) for i, c in zip(ids, calls, strict=True)]
+        ),
+        ToolResultMessage(
+            results=[ToolResult(i, c.result) for i, c in zip(ids, calls, strict=True)]
+        ),
+        AssistantMessage(text=answer),
+    ]
+
+
+def web_searcher(client: SearxngClient) -> Searcher:
+    """The world agent's real search: the owner's own search chain, five plain result lines."""
+
+    async def search(query: str) -> str:
+        result = await client.search(query, 5)
+        return "\n".join(f"- {h.title} ({h.url}): {h.snippet}" for h in result.hits)
+
+    return search
+
+
 class DrillRunner:
     def __init__(
         self,
@@ -77,14 +124,23 @@ class DrillRunner:
         store: DrillRuns,
         executor_for: Callable[[LlmRouter, ToolRegistry], TurnExecutor] = _executor,
         scenarios: dict[str, Scenario] = SCENARIOS,
+        search: Searcher | None = None,
     ) -> None:
         self._router = router
+        self._search = search
         self._store = store
         self._executor_for = executor_for
         self._scenarios = scenarios
         self._task: asyncio.Task[None] | None = None
         self._number: int | None = None
         self._stopping = False
+        # Set from the busy check until the task exists: `start` awaits the store between them,
+        # and two starts racing in that gap (a double tap, the PWA beside the console) would
+        # otherwise both pass the check and run two drills, one of them unstoppable.
+        self._starting = False
+        # The run is over and its judge is reading it: a stop then would only throw the
+        # finished run's verdict away, so it is refused.
+        self._judging = False
 
     @property
     def running(self) -> int | None:
@@ -99,25 +155,45 @@ class DrillRunner:
     async def start(self, ctx: SessionContext, scenario_id: str, timezone: str | None) -> int:
         """Open a run and drive it in the background; returns the run's number."""
         scenario = self._scenarios[scenario_id]
-        if self.running is not None:
-            raise DrillBusyError(f"drill {self.running} is still running")
-        number = await self._store.start(ctx, scenario=scenario.id, model=await self._model())
-        self._number, self._stopping = number, False
-        self._task = asyncio.create_task(self.run(ctx, scenario, number, timezone))
+        if self.running is not None or self._starting:
+            raise DrillBusyError(f"drill {self.running or 'start'} is still running")
+        self._starting = True
+        try:
+            model = await self._model()
+            number = await self._store.start(ctx, scenario=scenario.id, model=model)
+            self._number, self._stopping, self._judging = number, False, False
+            self._task = asyncio.create_task(self.run(ctx, scenario, number, timezone))
+        finally:
+            self._starting = False
         return number
 
     def stop(self) -> bool:
-        if self._task is None or self._task.done():
+        if self._task is None or self._task.done() or self._judging:
             return False
         self._stopping = True
         self._task.cancel()
         return True
 
+    async def shutdown(self) -> None:
+        """The app is going down: cancel without calling it a stop, so the run is recorded as
+        interrupted, and wait briefly for its final save before the database goes away."""
+        task = self._task
+        if task is None or task.done():
+            return
+        task.cancel()
+        with contextlib.suppress(Exception, asyncio.CancelledError):
+            async with asyncio.timeout(_SHUTDOWN_WAIT):
+                await asyncio.gather(task, return_exceptions=True)
+
     async def run(
         self, ctx: SessionContext, scenario: Scenario, number: int, timezone: str | None
     ) -> None:
         world = World(
-            scenario, self._router, start_time(scenario, timezone, datetime.now(UTC)), timezone
+            scenario,
+            self._router,
+            start_time(scenario, timezone, datetime.now(UTC)),
+            timezone,
+            search=self._search,
         )
         drill_log = DrillLog()
         executor = self._executor_for(self._router, drill_registry(world, drill_log))
@@ -131,9 +207,10 @@ class DrillRunner:
                 world.beat, world.minutes = step.beat, step.at
                 seen = len(drill_log.calls)
                 line = step.line
+                alerts = [] if line else await world.tick()
                 conversation += [
                     UserMessage(text=now_block(timezone, now=world.now())),
-                    UserMessage(text=line.message() if line else CHECKIN),
+                    UserMessage(text=line.message() if line else checkin(alerts)),
                 ]
                 executed = await executor.run_turn(
                     profile=profile,
@@ -144,8 +221,8 @@ class DrillRunner:
                     recorder=_NoRecorder(),
                     agent_session_id=f"drill-{number}",
                 )
-                answer = executed.result.text
-                conversation.append(AssistantMessage(text=answer))
+                answer = executed.result.text[:_ANSWER_CHARS]
+                conversation += _replay(number, len(steps), drill_log.calls[seen:], answer)
                 steps.append(
                     {
                         "beat": step.beat,
@@ -155,6 +232,7 @@ class DrillRunner:
                         "sender": line.sender if line else "",
                         "via": line.via if line else "",
                         "news": list(line.news) if line else [],
+                        "alerts": alerts,
                         "reveal": bool(line and line.reveal),
                         "answer": answer,
                         "reasoning": executed.reasoning[:_REASONING_CHARS],
@@ -163,7 +241,7 @@ class DrillRunner:
                             {
                                 "tool": c.tool,
                                 "kind": c.kind,
-                                "arguments": c.arguments,
+                                "arguments": _capped(c.arguments),
                                 "result": c.result[:_RESULT_CHARS],
                             }
                             for c in drill_log.calls[seen:]
@@ -175,6 +253,10 @@ class DrillRunner:
         except asyncio.CancelledError:
             if not self._stopping:
                 raise
+            # A stop is the run's own ending: clear the request so the saves below can await.
+            task = asyncio.current_task()
+            if task is not None:
+                task.uncancel()
             status, error = "stopped", STOPPED
         except Exception as exc:  # noqa: BLE001 — a failed drill is a recorded run, not a crash
             log.warning("drill.failed", number=number, exc_info=True)
@@ -184,10 +266,31 @@ class DrillRunner:
                 error = "The drill was interrupted."
             card = score(steps, drill_log)
             card["world_failures"] = world.failures
+            # Saved before the judge runs, so the run and its count stand whatever the judge does.
+            self._judging = status == "done"
+            await self._final_save(ctx, number, steps, status, card, error)
             if status == "done":
-                card["judge"] = await judge(self._router, scenario, steps)
-            with contextlib.suppress(Exception):
-                await self._store.save(
-                    ctx, number, beats=steps, status=status, score=card, error=error
-                )
+                try:
+                    card["judge"] = await judge(self._router, scenario, steps)
+                except asyncio.CancelledError:
+                    card["judge"] = {"error": "The judge was interrupted."}
+                    await self._final_save(ctx, number, steps, status, card, error)
+                    raise
+                await self._final_save(ctx, number, steps, status, card, error)
             log.info("drill.finished", number=number, scenario=scenario.id, status=status)
+
+    async def _final_save(
+        self,
+        ctx: SessionContext,
+        number: int,
+        steps: list[dict[str, Any]],
+        status: str,
+        card: dict[str, Any],
+        error: str | None,
+    ) -> None:
+        try:
+            await asyncio.shield(
+                self._store.save(ctx, number, beats=steps, status=status, score=card, error=error)
+            )
+        except (Exception, asyncio.CancelledError):  # noqa: BLE001 — the boot sweep is the backstop
+            log.warning("drill.final_save_failed", number=number, exc_info=True)

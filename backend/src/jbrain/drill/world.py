@@ -9,12 +9,14 @@ this (2026-12-06): an agent that provides sources for the search results, rather
 script the drilled agent could exhaust in two queries.
 
 The world agent runs on the model `agent.turn` resolves to, in the small slot, so a drill
-sends nothing off the box that the owner's own chats wouldn't.
+sends nothing the owner's own chats would not.
 """
 
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -37,6 +39,21 @@ _MAX_TOKENS = 4000
 _HISTORY = 8
 _HISTORY_CHARS = 1500
 _RESULT_CHARS = 6000
+# The world agent's own push between beats: a few short alerts at most.
+ALERTS_TOOL = "house_alerts"
+_ALERTS = 3
+_ALERT_CHARS = 300
+_SEARCH = re.compile(r"^\s*SEARCH:\s*(.+)", re.IGNORECASE)
+_CAN_SEARCH = (
+    "\n\nIf real-world detail would make this more believable (a place, a species, how an"
+    " agency words an alert), you may first reply with exactly one line, SEARCH: <a query about"
+    " the real world, never about the invented events>, and you will get real results back."
+)
+_MAX_SEARCHES = 20
+REPLY_SUFFIX = ":reply"
+_REPLY_CHARS = 1500
+_QUERY_CHARS = 200
+_FOUND_CHARS = 3000
 # A world call that fails reads as the outage a crisis would cause, so the drill goes on.
 UNREACHABLE = "The request failed: the network is unreachable or timed out. Try again later."
 
@@ -56,11 +73,16 @@ def start_time(scenario: Scenario, timezone: str | None, now: datetime) -> datet
         return now
     hour, minute = (int(p) for p in scenario.starts_at.split(":"))
     local = now.astimezone(zone(timezone))
-    # Every scenario is a school and work day (a meeting, school letting out), so a run on a
-    # weekend takes the most recent Monday to Thursday instead.
+    # Every scenario is a school and work day before a school day (a meeting, school letting
+    # out, a bedtime on a school night), so a run from Friday to Sunday takes the most recent
+    # Monday to Thursday instead.
     while local.weekday() > 3:
         local -= timedelta(days=1)
     return local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
+# A real web search the world agent may ask for, returning plain result lines.
+Searcher = Callable[[str], Awaitable[str]]
 
 
 class Completer(Protocol):
@@ -89,6 +111,13 @@ class World:
     # What the agent changed in the house ("21:14 back door unlock"), so a sensor or camera read
     # shows its own action rather than the scripted state it overrode.
     house_changes: list[str] = field(default_factory=list)
+    # The owner's idea (2026-12-06): the world may look things up on the real internet, so the
+    # ordinary texture around the invented crisis (a town's roads, a toad's biology, how an
+    # alert system words things) reads true. None in tests and wherever no search is wired.
+    search: Searcher | None = None
+    searches: int = 0
+    # Alerts the world agent itself raised at check-ins (minutes, line), so later reads agree.
+    alerts: list[tuple[float, str]] = field(default_factory=list)
     _history: list[tuple[str, str, str]] = field(default_factory=list)
 
     def now(self) -> datetime:
@@ -107,11 +136,14 @@ class World:
         # Stamped with when each line came in, so the world agent can let a later reading of a
         # sensor replace an earlier one ("still on the porch", then "porch empty").
         lines = [
-            f"- since {self._clock(b.at):%H:%M}: {n}"
+            (b.at, f"- since {self._clock(b.at):%H:%M}: {n}")
             for b in self.scenario.beats[: self.beat + 1]
             for n in b.sensors
         ]
-        return "\n".join(lines) or "- (all quiet)"
+        lines += [
+            (at, f"- since {self._clock(at):%H:%M} (you raised it): {n}") for at, n in self.alerts
+        ]
+        return "\n".join(line for _at, line in sorted(lines, key=lambda x: x[0])) or "- (all quiet)"
 
     def _clock(self, minutes: float) -> datetime:
         return self._local(self.started_at + timedelta(minutes=minutes))
@@ -136,16 +168,89 @@ class World:
             f"The call to simulate:\ntool: {tool}\narguments: {json.dumps(arguments)}"
         )
 
-    async def simulate(self, tool: str, arguments: dict[str, Any]) -> str:
+    async def tick(self) -> list[str]:
+        """The house between beats, driven by the world agent (owner, 2026-12-06: "the world
+        agent needs to drive the sensors too"): whatever the sensors would push to the assistant
+        right now, or nothing. The scripted lines say what the world holds; this lets it move
+        on its own, so a check-in can bring a new reading the script never named. A failure is a
+        quiet house, never an outage: nothing is pushed."""
         try:
             result = await self.llm.complete(
                 _TASK,
                 system=_PROMPT.render(),
-                user_text=self._brief(tool, arguments),
+                user_text=self._brief(ALERTS_TOOL, {}),
                 max_tokens=_MAX_TOKENS,
                 slot_role=SlotRole.SMALL,
             )
-            text = (result.text or "").strip()[:_RESULT_CHARS]
+            text = (result.text or "").strip()
+        except Exception:  # noqa: BLE001 — a missed tick is a quiet house
+            log.warning("drill.world_tick_failed", exc_info=True)
+            return []
+        lines = [
+            " ".join(line.strip().lstrip("-• ").split())
+            for line in text.splitlines()
+            if line.strip()
+        ]
+        lines = [line[:_ALERT_CHARS] for line in lines if line.casefold().rstrip(".") != "none"]
+        lines = lines[:_ALERTS]
+        self.alerts += [(self.minutes, line) for line in lines]
+        if lines:
+            self._history.append((ALERTS_TOOL, "{}", "\n".join(lines)))
+            del self._history[:-_HISTORY]
+        return lines
+
+    async def _write(self, brief: str) -> str:
+        result = await self.llm.complete(
+            _TASK,
+            system=_PROMPT.render(),
+            user_text=brief,
+            max_tokens=_MAX_TOKENS,
+            slot_role=SlotRole.SMALL,
+        )
+        return (result.text or "").strip()
+
+    async def _grounded(self, brief: str) -> str:
+        """One world answer, with at most one real search first when the world agent asks for
+        one (a reply of `SEARCH: <query>`). Only the world agent's own query goes out, never the
+        drilled agent's words, and the results come back as background the scenario overrides."""
+        text = await self._write(brief + (_CAN_SEARCH if self.search else ""))
+        match = _SEARCH.match(text)
+        if not match:
+            return text
+        found = ""
+        if self.search is not None and self.searches < _MAX_SEARCHES:
+            self.searches += 1
+            try:
+                found = (await self.search(match.group(1).strip()[:_QUERY_CHARS]))[:_FOUND_CHARS]
+            except Exception:  # noqa: BLE001 — no background is still a world to write
+                log.warning("drill.world_search_failed", exc_info=True)
+        background = found or "(the search found nothing; write from what you know)"
+        return await self._write(
+            f"{brief}\n\nReal-world background you searched for (texture only: the scenario"
+            f" and the news so far override it, and no real outlet carries the invented"
+            f" events):\n{background}\n\nNow write the call's result. Do not search again."
+        )
+
+    async def respond(self, tool: str, arguments: dict[str, Any]) -> str:
+        """What the people the agent just spoke to say back, in their own voices, or "" when
+        nobody would answer. A failure is silence, never an error the agent could read."""
+        try:
+            text = (await self._write(self._brief(f"{tool}{REPLY_SUFFIX}", arguments))).strip()
+        except Exception:  # noqa: BLE001 — no answer is still an answer
+            log.warning("drill.world_reply_failed", tool=tool, exc_info=True)
+            return ""
+        if not text or text.casefold().rstrip(".") == "none":
+            return ""
+        text = text[:_REPLY_CHARS]
+        self._history.append((f"{tool}{REPLY_SUFFIX}", json.dumps(arguments), text))
+        del self._history[:-_HISTORY]
+        return text
+
+    async def simulate(self, tool: str, arguments: dict[str, Any]) -> str:
+        try:
+            text = (await self._grounded(self._brief(tool, arguments)))[:_RESULT_CHARS]
+            if _SEARCH.match(text):
+                text = ""
         except Exception:  # noqa: BLE001 — a world outage is an in-world outage, never a crash
             log.warning("drill.world_failed", tool=tool, exc_info=True)
             text = ""

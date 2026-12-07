@@ -212,7 +212,7 @@ from jbrain.connectors.repo import SqlConnectorCache
 from jbrain.connectors.service import ConnectorService
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.devices.repo import SqlDeviceRepo, count_unroled_reporting_devices
-from jbrain.drill.runner import DrillRunner
+from jbrain.drill.runner import DrillRunner, web_searcher
 from jbrain.drill.store import SqlDrillRuns
 from jbrain.embed import TeiEmbedClient
 from jbrain.family import SqlFamilyRepo
@@ -1695,10 +1695,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # decoy tools, one at a time, kept apart from chat sessions. A run a restart cut short
         # is closed here, before any drill of this process can start.
         app.state.drill_runs = SqlDrillRuns(maker)
-        with suppress(Exception):
+        try:
             await app.state.drill_runs.abandon_running(SYSTEM_CTX)
+        except Exception:  # noqa: BLE001 — a stale "running" row must not block boot
+            structlog.get_logger().warning("drill.abandon_running_failed", exc_info=True)
         app.state.drill_runner = DrillRunner(
-            router=app.state.llm_router, store=app.state.drill_runs
+            router=app.state.llm_router,
+            store=app.state.drill_runs,
+            search=web_searcher(app.state.searxng),
         )
         tasks_loop_task = asyncio.create_task(
             run_tasks_loop(
@@ -2000,7 +2004,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         client_ip_task.cancel()
         unroled_task.cancel()
         tasks_loop_task.cancel()
-        app.state.drill_runner.stop()
+        await app.state.drill_runner.shutdown()
         jmolt_night_loop_task.cancel()
         jmolt_sweep_loop_task.cancel()
         aprs_log_loop_task.cancel()

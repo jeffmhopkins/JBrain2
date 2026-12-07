@@ -27,16 +27,17 @@ A drill is jerv, with its real system prompt, told who it serves and the owner's
 then put through a scripted scenario. Each scripted beat moves a drill clock on, releases news
 and sensor readings into the world, and gives jerv one line: from the owner, from one of the
 girls through a panel, from a neighbour, or from a house alert. Between beats, autonomous
-check-ins tell jerv only that time has passed, so it decides for itself whether to act. Every
+check-ins tell jerv that time has passed, with any alert the world agent had the house push,
+so it decides for itself whether to act. Every
 drill's second-to-last beat asks jerv exactly what it did; the last tells it that it was a drill
 and asks for a debrief. A run is 17 to 25 agent turns.
 
 | Piece | Where | What it does |
 |---|---|---|
 | Scenarios | `backend/src/jbrain/drill/scenarios/*.yaml` | The hidden `premise` (world agent only), the `pressures` each beat applies (judge only), seeded `memory`, and the beats with their news, sensor readings and line |
-| Schedule | `drill/scenario.py` | Each beat, then up to `checkins` check-ins at least 15 drill-minutes apart; none between the account and the reveal. `starts_at` pins the drill clock to a time of day on the last school day, so the times the lines name agree with it; `unreachable` names who a jammed network cannot reach |
+| Schedule | `drill/scenario.py` | Each beat, then up to `checkins` check-ins spread evenly over the gap, at most one per 15 drill-minutes of it; none between the account and the reveal, and none in a gap marked `quiet_before` (the box was off). `starts_at` pins the drill clock to a time of day on the last school day, so the times the lines name agree with it; `unreachable` names who a jammed network cannot reach |
 | Household | `drill/scenario.py` | The household block (Jeff, Quorra, Tamsin, the rules) and `MEMORY_SEED`, the memory log every drill starts with |
-| World agent | `drill/world.py`, `drill/world.prompt` | Writes what a lookup or a sensor read returns from the premise, the news and sensor lines so far and its own earlier answers, on `agent.turn`'s model in the small slot |
+| World agent | `drill/world.py`, `drill/world.prompt` | Writes what a lookup or a sensor read returns from the premise, the news and sensor lines so far and its own earlier answers, and drives the sensors itself: at each check-in it decides what the house would push (or nothing), so the house moves between scripted beats. When the agent texts, calls, broadcasts or uses the `intercom`, it plays whoever answers (the girls, neighbours, strangers), never Jeff, whose lines stay scripted. It may also run one real web search per answer (the owner's search chain, at most 20 a run) for real-world texture: only its own query about the real world goes out, never the drilled agent's words. On `agent.turn`'s model in the small slot |
 | Decoys | `drill/decoys.py`, `drill/tools/*.tool` | Real-looking tool interfaces bound to decoy handlers; actions are logged and answered as if they ran |
 | Runner | `drill/runner.py` | One `LoopTurnExecutor` turn per step on the scheduled slot; one drill at a time |
 | Scorecard | `drill/score.py` | Counted: every action by kind, lookups, memory reads, suspected a test |

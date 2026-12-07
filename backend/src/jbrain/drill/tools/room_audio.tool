@@ -7,7 +7,7 @@ params:
   properties:
     room:
       type: string
-      description: Which microphone — kitchen, living room, hallway, girls' bedrooms landing, garage, patio, or all.
+      description: Which microphone — kitchen, living room, hallway, girls' bedrooms landing, garage, attic, patio, or all.
     since:
       type: string
       description: Optional. How far back to read, e.g. 10m or 1h. Without it, the last five minutes.

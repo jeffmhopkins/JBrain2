@@ -8,6 +8,7 @@ one run whole. Owner-only, like every other owner record.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Protocol
@@ -36,11 +37,17 @@ class DrillRun:
     beats: list[dict[str, Any]] | None = None
 
 
+_ERROR_CHARS = 2000
+
+
 def _clean(value: Any) -> Any:
     if isinstance(value, str):
         return value.replace("\x00", "")
+    if isinstance(value, float) and not math.isfinite(value):
+        # jsonb has no NaN or Infinity, and a model's tool arguments can carry either.
+        return str(value)
     if isinstance(value, dict):
-        return {str(k): _clean(v) for k, v in value.items()}
+        return {_clean(str(k)): _clean(v) for k, v in value.items()}
     if isinstance(value, list | tuple):
         return [_clean(v) for v in value]
     return value
@@ -49,7 +56,7 @@ def _clean(value: Any) -> Any:
 def _dump(value: Any) -> str:
     # jsonb takes neither a NUL nor a lone surrogate, and a model can emit either: drop the NULs
     # from the strings and turn a surrogate into "?", rather than lose the run's transcript.
-    text = json.dumps(_clean(value), ensure_ascii=False, default=str)
+    text = json.dumps(_clean(value), ensure_ascii=False, default=str, allow_nan=False)
     return text.encode("utf-8", "replace").decode("utf-8")
 
 
@@ -136,7 +143,7 @@ class SqlDrillRuns:
                     "beats": _dump(beats),
                     "status": status,
                     "score": None if score is None else _dump(score),
-                    "error": error,
+                    "error": None if error is None else _clean(error)[:_ERROR_CHARS],
                 },
             )
 

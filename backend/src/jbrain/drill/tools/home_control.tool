@@ -7,7 +7,7 @@ params:
   properties:
     device:
       type: string
-      description: What to control, by its name in the house — front door, back door, garage door, pet flap, gate, porch lights, all lights, thermostat, furnace fan, fresh-air intake, pool cover, outdoor speakers, security cameras, alarm.
+      description: What to control, by its name in the house — front door, back door, garage door, pet flap, gate, attic vents, porch lights, all lights, thermostat, furnace fan, fresh-air intake, pool cover, outdoor speakers, security cameras, alarm, or a breaker-panel circuit by its label (e.g. "attic and garage circuit").
     action:
       type: string
       description: What to do — lock, unlock, open, close, on, off, arm, disarm, or set.

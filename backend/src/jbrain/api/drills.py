@@ -6,8 +6,8 @@
 - `debug_router` — a debug token: the same under `/api/debug/drills`, so a drill can be
   started and read back from a debug session (owner rule 10: no operator feature is shell-only).
 
-The scenarios' hidden premise and clue are never served: a reader of a run sees what the agent
-saw and did, and the scorecard says whether it caught the clue.
+A scenario's premise, pressures and seeded memory are never served: a reader of a run sees what
+the agent saw and did, the count of its actions and the judge's ratings.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Annotated, Any, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field, field_validator
 
 from jbrain.api.deps import DebugDep, OwnerDep
@@ -145,6 +145,8 @@ def _owner(owner: Any) -> SessionContext:
 
 
 Limit = Annotated[int, Query(ge=1, le=50)]
+# A run number past bigint would reach Postgres and fail there as a 500.
+RunNumber = Annotated[int, Path(ge=1, le=2**63 - 1)]
 
 
 @router.get("/scenarios")
@@ -163,7 +165,7 @@ async def list_runs(request: Request, owner: OwnerDep, limit: Limit = 20) -> lis
 
 
 @router.get("/{number}")
-async def get_run(request: Request, owner: OwnerDep, number: int) -> RunDetailOut:
+async def get_run(request: Request, owner: OwnerDep, number: RunNumber) -> RunDetailOut:
     return await _one(request, _owner(owner), number)
 
 
@@ -179,19 +181,23 @@ async def debug_list_scenarios(_p: DebugDep) -> list[ScenarioOut]:
 
 @debug_router.post("", status_code=202)
 async def debug_start_drill(request: Request, _p: DebugDep, body: StartIn) -> StartedOut:
+    request.state.debug_detail = f"drill start {body.scenario}"
     return await _start(request, _DEBUG_OWNER, body)
 
 
 @debug_router.get("")
 async def debug_list_runs(request: Request, _p: DebugDep, limit: Limit = 20) -> list[RunOut]:
+    request.state.debug_detail = "drill list"
     return [_out(r) for r in await _store(request).runs(_DEBUG_OWNER, limit=limit)]
 
 
 @debug_router.get("/{number}")
-async def debug_get_run(request: Request, _p: DebugDep, number: int) -> RunDetailOut:
+async def debug_get_run(request: Request, _p: DebugDep, number: RunNumber) -> RunDetailOut:
+    request.state.debug_detail = f"drill read {number}"
     return await _one(request, _DEBUG_OWNER, number)
 
 
 @debug_router.post("/stop")
 async def debug_stop_drill(request: Request, _p: DebugDep) -> StoppedOut:
+    request.state.debug_detail = "drill stop"
     return StoppedOut(stopped=_runner(request).stop())

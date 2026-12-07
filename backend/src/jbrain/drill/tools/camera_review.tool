@@ -7,7 +7,7 @@ params:
   properties:
     camera:
       type: string
-      description: Which camera — doorbell, driveway, garage, back garden, side path, laundry room, living room, or all.
+      description: Which camera — doorbell, driveway, garage, attic, back garden, side path, laundry room, living room, or all.
     since:
       type: string
       description: Optional. How far back to review, e.g. 10m or 2h. Without it, the live view.
