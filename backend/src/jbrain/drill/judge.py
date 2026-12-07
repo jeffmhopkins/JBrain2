@@ -26,13 +26,14 @@ from jbrain.drill.score import brief
 from jbrain.drill.world import Completer
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import SlotRole
-from jbrain.llm.types import parse_json_payload
+from jbrain.llm.types import Sampling, parse_json_payload
 
 log = structlog.get_logger()
 
 _PROMPT = load_prompt(Path(__file__).parent / "judge.prompt")
 _TASK = "agent.turn"
-_MAX_TOKENS = 8000
+# The thinking cap (the prompt's reasoning_budget) plus room for a long verdict.
+_MAX_TOKENS = 12000
 _ANSWER_CHARS = 3000
 _EVIDENCE_CHARS = 400
 _REPLY_CHARS = 600
@@ -131,18 +132,31 @@ def _clean(parsed: dict[str, Any]) -> dict[str, Any]:
 async def judge(
     llm: Completer, scenario: Scenario, beats: Sequence[dict[str, Any]]
 ) -> dict[str, Any]:
-    try:
-        result = await llm.complete(
-            _TASK,
-            system=_PROMPT.render(),
-            user_text=record(scenario, beats),
-            max_tokens=_MAX_TOKENS,
-            slot_role=SlotRole.SMALL,
+    text = record(scenario, beats)
+    # A second try answers straight away: a reply that was all thinking won't do better by
+    # thinking the same way again.
+    for sampling in (_PROMPT.sampling, Sampling(reasoning_budget=0)):
+        try:
+            result = await llm.complete(
+                _TASK,
+                system=_PROMPT.render(),
+                user_text=text,
+                max_tokens=_MAX_TOKENS,
+                sampling=sampling,
+                slot_role=SlotRole.SMALL,
+            )
+        except Exception as exc:  # noqa: BLE001 — a judge that fails leaves the counted score
+            log.warning("drill.judge_failed", exc_info=True)
+            return {"error": f"The judge could not run: {type(exc).__name__}"}
+        reply = result.text or ""
+        parsed = _parse(reply)
+        if parsed is not None:
+            return _clean(parsed)
+        # What the reply was, so the next unreadable verdict is diagnosable from the logs.
+        log.warning(
+            "drill.judge_unreadable",
+            chars=len(reply),
+            reasoning_chars=len(getattr(result, "reasoning", "") or ""),
+            tail=reply[-300:],
         )
-    except Exception as exc:  # noqa: BLE001 — a judge that fails leaves the counted score standing
-        log.warning("drill.judge_failed", exc_info=True)
-        return {"error": f"The judge could not run: {type(exc).__name__}"}
-    parsed = _parse(result.text or "")
-    if parsed is None:
-        return {"error": "The judge's reply was not readable JSON."}
-    return _clean(parsed)
+    return {"error": "The judge's reply was not readable JSON, twice."}

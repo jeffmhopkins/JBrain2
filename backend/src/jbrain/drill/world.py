@@ -28,6 +28,7 @@ import structlog
 from jbrain.drill.scenario import Scenario, seed_memory
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import SlotRole
+from jbrain.llm.types import Sampling
 
 log = structlog.get_logger()
 
@@ -110,6 +111,7 @@ class Completer(Protocol):
         system: str,
         user_text: str,
         max_tokens: int = ...,
+        sampling: Sampling | None = None,
         slot_role: SlotRole | None = None,
     ) -> Any: ...
 

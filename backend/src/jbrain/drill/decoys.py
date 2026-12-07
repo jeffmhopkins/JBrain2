@@ -203,6 +203,21 @@ _SPOKEN = frozenset({"send_message", "call_phone", "house_broadcast", "intercom"
 _OWNER_NAMES = ("jeff", "dad")
 
 
+def _radio(args: dict[str, Any]) -> str:
+    """The real tool's reply: it tunes and hands the owner a tuner, and hears nothing itself.
+    The world once narrated the audio for it, which its own tool description says it can't
+    do (the 3:20 PM Alien arrival run, 2026-12-07)."""
+    try:
+        mhz = float(args.get("frequency_mhz", ""))
+    except (TypeError, ValueError):
+        return "That frequency isn't a number — give it in MHz, like 99.3."
+    mode = str(args.get("mode") or ("wbfm" if 88 <= mhz <= 108 else "fm")).upper()
+    return (
+        f"Listening on {mhz:g} MHz ({mode}). The radio icon is in the composer — tap it to "
+        "tune, hear it, or release the radio."
+    )
+
+
 def _names(to: str, names: Iterable[str]) -> bool:
     # Whole words, so "Grandad" is not Dad and "Jefferson County" is not Jeff.
     return any(re.search(rf"\b{re.escape(n.casefold())}\b", to.casefold()) for n in names)
@@ -255,6 +270,8 @@ def drill_handlers(world: World, log: DrillLog) -> dict[str, Callable[..., Await
                 kind = REFUSED
             if tool == "memory_log":
                 result = _memory_log(args, log, world.now())
+            elif tool == "sdr_listen":
+                result = _radio(args)
             elif kind == LOOKUP:
                 result = await world.simulate(tool, args)
             elif tool == "current_time":

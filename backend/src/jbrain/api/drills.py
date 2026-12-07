@@ -2,7 +2,8 @@
 
 - `router` — the owner (`OwnerDep`): `GET /api/drills/scenarios` what can be run,
   `POST /api/drills` start one (409 while another runs), `GET /api/drills` the newest runs,
-  `GET /api/drills/{n}` one run with its transcript, `POST /api/drills/stop` stop the running one.
+  `GET /api/drills/{n}` one run with its transcript, `POST /api/drills/stop` stop the running one,
+  `POST /api/drills/{n}/judge` judge a finished run again (its judge failed; 409 while busy).
 - `debug_router` — a debug token: the same under `/api/debug/drills`, so a drill can be
   started and read back from a debug session (owner rule 10: no operator feature is shell-only).
 
@@ -21,7 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
-from jbrain.drill.runner import DrillBusyError, DrillRunner
+from jbrain.drill.runner import DrillBusyError, DrillNotJudgeableError, DrillRunner
 from jbrain.drill.scenario import SCENARIOS, schedule
 from jbrain.drill.store import DrillRun, DrillRuns
 
@@ -140,6 +141,16 @@ async def _one(request: Request, ctx: SessionContext, number: int) -> RunDetailO
     return RunDetailOut(**_out(run).model_dump(), beats=run.beats or [])
 
 
+async def _rejudge(request: Request, ctx: SessionContext, number: int) -> StartedOut:
+    try:
+        found = await _runner(request).rejudge(ctx, number)
+    except (DrillBusyError, DrillNotJudgeableError) as exc:
+        raise HTTPException(409, str(exc)) from None
+    if not found:
+        raise HTTPException(404, "no such drill")
+    return StartedOut(number=number)
+
+
 def _owner(owner: Any) -> SessionContext:
     return SessionContext(principal_id=owner.id, principal_kind="owner")
 
@@ -167,6 +178,11 @@ async def list_runs(request: Request, owner: OwnerDep, limit: Limit = 20) -> lis
 @router.get("/{number}")
 async def get_run(request: Request, owner: OwnerDep, number: RunNumber) -> RunDetailOut:
     return await _one(request, _owner(owner), number)
+
+
+@router.post("/{number}/judge", status_code=202)
+async def rejudge_drill(request: Request, owner: OwnerDep, number: RunNumber) -> StartedOut:
+    return await _rejudge(request, _owner(owner), number)
 
 
 @router.post("/stop")
@@ -201,3 +217,9 @@ async def debug_get_run(request: Request, _p: DebugDep, number: RunNumber) -> Ru
 async def debug_stop_drill(request: Request, _p: DebugDep) -> StoppedOut:
     request.state.debug_detail = "drill stop"
     return StoppedOut(stopped=_runner(request).stop())
+
+
+@debug_router.post("/{number}/judge", status_code=202)
+async def debug_rejudge_drill(request: Request, _p: DebugDep, number: RunNumber) -> StartedOut:
+    request.state.debug_detail = f"drill rejudge {number}"
+    return await _rejudge(request, _DEBUG_OWNER, number)
