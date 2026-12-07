@@ -3958,9 +3958,11 @@ async def set_parallel_slots(
 ) -> LlmSettingsOut:
     """Set one model's served slot count (llama-server `-np`), the PWA control mirrored here.
 
-    The other half of the window knob: `-c` is slots × window on a standard model. Flash-Next
-    serves a fixed shared pool, so for it this accepts only a no-op (null or the pool's slot
-    count) and answers 409 otherwise, exactly as the owner route does."""
+    The other half of the window knob: `-c` is slots × window on a standard model. A pooled
+    model takes null or its pool's count (both clear), or one of its trial counts
+    (`KvPool.slot_choices`) to measure what loads without a release; anything else is 409,
+    exactly as on the owner route. With the context-window route (the pool size) this tries a
+    (cells, slots) shape, and null on both reverts it."""
     request.state.debug_detail = f"{model_id}: {body.slots}"
     return await llm_settings.set_local_parallel_slots_value(
         model_id, body.slots, settings, _store(request), _OWNER_CTX, _gateway(request)

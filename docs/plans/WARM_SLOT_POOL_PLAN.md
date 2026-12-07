@@ -41,6 +41,12 @@ this plan stands: the slots still float, keep warm prefixes and release oldest-f
 count is to be measured on the box (a load at 12, 14, 16 through the debug console) before it is
 raised; "20" below reads as "the pool's slot count".
 
+The measuring is a debug-console call, not a release: Qwen4's `KvPool.slot_choices` (12, 14, 16,
+20, 25) are served through the parallel-slots route, and its `cell_choices` add 2.5M and 3M to the
+2M pool through the context-window route; null on either reverts. A trial count only adds slots
+past the eleven the router places in (`layout_matches` takes it, since no placed id can wrap), so
+it answers "does it load", and a count that loads is adopted by raising `POOL_SLOTS`.
+
 ## 2. The model
 
 Each of the 20 slots is in one of three states, kept by the api's `KvPrefixStore`:

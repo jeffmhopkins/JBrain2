@@ -293,7 +293,7 @@ class KvPoolGuard:
     async def _sized(self, model: str, pool: KvPool) -> KvPool:
         """`pool` at the size `model` is actually served with. A failed read keeps the catalog
         default: the smaller pool, so the guard errs toward evicting early, never overrunning."""
-        if self._windows_loader is None or not pool.cell_choices:
+        if self._windows_loader is None or not pool.sizes:
             return pool
         model_id = local_catalog.id_for_served(model)
         if model_id is None:

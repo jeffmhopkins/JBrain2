@@ -358,7 +358,7 @@ def render(
         # an override from before the pool (F2 stored some for Flash-Next) would otherwise
         # re-split the cells and break the role-to-slot pinning the router relies on. The one
         # saved value it honours is a pool size from the entry's own choices (`KvPool.resized`).
-        pool = slot_roles.pool_shape(m, windows.get(model_id))
+        pool = slot_roles.pool_shape(m, windows.get(model_id), slots.get(model_id))
         window = windows.get(model_id, int(cast(int, m["context_window"])))
         catalog_args = tuple(
             str(a) for a in cast("Sequence[str]", m.get("extra_server_args") or ())
