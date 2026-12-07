@@ -772,9 +772,9 @@ async def test_a_call_runs_in_the_slot_it_was_placed_in_beside_a_busy_one_of_its
     # slot, so a busy slot of the same role is simply another slot.
     gw = _Gateway(_layout(s6=_slot(6, 5_000, busy=True, remain=100)))
     async with _guard(gw).placed(
-        MODEL, POOL, SlotRole.PET, slot=12, prompt_tokens=2_000, max_tokens=500
+        MODEL, POOL, SlotRole.PET, slot=9, prompt_tokens=2_000, max_tokens=500
     ) as placed:
-        assert (placed.slot, placed.role) == (12, SlotRole.PET)
+        assert (placed.slot, placed.role) == (9, SlotRole.PET)
 
 
 async def test_a_prefill_in_a_1m_slot_is_charged_the_planned_262k_not_its_cap() -> None:

@@ -1465,7 +1465,7 @@ def test_the_probe_never_defaults_to_a_warm_slot(monkeypatch: pytest.MonkeyPatch
     slot_map = store._map_of("qwen3.8-flash-next")
     assert slot_map is not None
     slot_map.note_prefix(0, SlotRole.INTERACTIVE, "jerv", 0.0)
-    assert slot_probe.default_slots("qwen3.8-flash-next", 20) == (1, 2)
-    # A server still on the old layout, or a model without a pool: the last two.
-    assert slot_probe.default_slots("qwen3.8-flash-next", 11) == (9, 10)
+    assert slot_probe.default_slots("qwen3.8-flash-next", 11) == (1, 2)
+    # A server on another layout, or a model without a pool: the last two.
+    assert slot_probe.default_slots("qwen3.8-flash-next", 20) == (18, 19)
     assert slot_probe.default_slots("gpt-oss-120b", 4) == (2, 3)
