@@ -1142,8 +1142,15 @@ async def test_the_world_clock_never_runs_backwards_between_steps() -> None:
     await runner._task  # type: ignore[misc]
     saved = store.saves[-1]["beats"]
 
+    def stamp(call: dict[str, str]) -> int:
+        hour, minute = call["result"][-6:-1].split(":")
+        return int(hour) * 60 + int(minute)
+
+    # Minutes since the run's first reading, so a start near the hour or midnight can't wrap.
+    base = stamp(saved[0]["calls"][0])
+
     def minutes(turn: int) -> list[int]:
-        return [int(c["result"][-3:-1]) for c in saved[turn]["calls"]]
+        return [(stamp(c) - base) % 1440 for c in saved[turn]["calls"]]
 
     first, second = minutes(0), minutes(1)
     assert max(first) - min(first) == 1 and max(first) < min(second)
