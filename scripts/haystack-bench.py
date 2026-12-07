@@ -166,9 +166,17 @@ class Watch:
                 time.sleep(5)
             INFLIGHT.remove(job)
             self.held = max(self.held, SMALL_HOLD + 1)
+        if self.held and self.jcode_busy():
+            # A coder request queued behind the bench's last call now owns the slot's prompt.
+            print("  the jcode slot is in use: leaving it as it is", file=sys.stderr)
+            self.held = 0
         if self.held:
             clear_slot(self.box)
             self.held = 0
+
+    def jcode_busy(self) -> bool:
+        slots = self.box.slots(self.model)
+        return any(s["id"] == JCODE_SLOT and s.get("is_processing") for s in slots)
 
     def observe(self, need_tokens: int, *, may_release: bool = True) -> bool:
         """One read of the slots: whether the box has been quiet for `quiet_s` with room for
@@ -176,12 +184,12 @@ class Watch:
         (owner, 2026-12-06: wait for the agents to be done two minutes, not for this test)."""
         slots = self.box.slots(self.model)
         busy = [s["id"] for s in slots if s.get("is_processing") and s["id"] != JCODE_SLOT]
-        # Between the bench's own calls a busy jcode slot can only be code mode: stop without
-        # clearing the slot, since the prompt in it is now code mode's.
+        # Between the bench's own calls a busy jcode slot is a coder (code mode or an external
+        # coder session): stop without clearing the slot, since the prompt in it is now theirs.
         jcode_busy = any(s["id"] == JCODE_SLOT and s.get("is_processing") for s in slots)
         if may_release and jcode_busy and not INFLIGHT:
             self.held = 0
-            raise SystemExit("the jcode slot is busy: code mode started, stopping")
+            raise SystemExit("the jcode slot is busy: a coder started, stopping")
         if may_release and busy and self.held > SMALL_HOLD:
             print("  other work started: giving the held prompt back", file=sys.stderr)
             self.release()
