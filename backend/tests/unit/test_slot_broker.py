@@ -5,6 +5,7 @@ worker-side client's polling, view cache and unreachable-api fallback."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -258,6 +259,17 @@ class _Clock:
         await asyncio.sleep(0)
 
 
+async def _stop_renewing(broker: SlotBroker) -> None:
+    """The fake clock's sleep returns at once, so a held claim's renewer would spin through
+    the queued answers; a test about something else stops it first."""
+    renewer = broker._renewer
+    if renewer is not None:
+        renewer.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await renewer
+    broker._renewer = None
+
+
 def _broker(
     answers: list[dict[str, object]] | Exception, seen: list[tuple[str, dict[str, Any]]]
 ) -> tuple[SlotBroker, _Clock]:
@@ -402,11 +414,12 @@ async def test_an_erase_is_reported_with_a_claim_and_keeps_the_rest_of_the_view(
     view = {"order": [3, 1, 6], "caps": {"1": 65536, "3": 262144}, "roles": {"6": "interactive"}}
     broker, _clock = _broker([_placed(5, "c-1", view), {"ok": True}], seen)
     await broker.place(FLASH, SlotRole.SCHEDULED, None, wait_s=1.0)
+    await _stop_renewing(broker)
     broker.note_erased(FLASH, 3)
     kept = broker.view(FLASH)
     assert kept is not None and kept.order == (1, 6) and kept.caps[1] == 65536
     await asyncio.gather(*broker._tasks)
-    assert (slot_broker.ERASED_PATH, {"model": FLASH, "slot": 3, "claim": "c-1"}) in seen
+    assert seen[-1] == (slot_broker.ERASED_PATH, {"model": FLASH, "slot": 3, "claim": "c-1"})
 
 
 async def test_a_refreshed_view_replaces_the_last_and_a_failed_refresh_keeps_it() -> None:
@@ -414,6 +427,7 @@ async def test_a_refreshed_view_replaces_the_last_and_a_failed_refresh_keeps_it(
     fresh = {"order": [6], "caps": {}, "roles": {}}
     broker, _clock = _broker([_placed(5), {"view": fresh}, {"view": "garbage"}], seen)
     await broker.place(FLASH, SlotRole.SCHEDULED, None, wait_s=1.0)
+    await _stop_renewing(broker)
     assert await broker.refresh_view(FLASH)
     assert seen[-1] == (slot_broker.VIEW_PATH, {"model": FLASH})
     view = broker.view(FLASH)
