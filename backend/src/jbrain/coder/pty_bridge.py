@@ -114,11 +114,13 @@ class _Toucher:
         self._deps = deps
         self._ctx = owner_ctx(owner_id)
         self._sid = sid
-        self._last = 0.0
+        # None, not 0.0: the monotonic clock starts near zero on a freshly booted host,
+        # which would throttle away the first touch.
+        self._last: float | None = None
 
     async def __call__(self) -> None:
         now = time.monotonic()
-        if now - self._last < TOUCH_EVERY_S:
+        if self._last is not None and now - self._last < TOUCH_EVERY_S:
             return
         self._last = now
         try:

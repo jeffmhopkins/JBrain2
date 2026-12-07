@@ -184,6 +184,18 @@ def test_the_bridge_dials_the_gateway_with_the_current_secret(
     assert deps.repo.touched == [SID] and deps.registry.pty_open == {}
 
 
+async def test_the_first_touch_lands_on_a_freshly_booted_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = FakeRepo([_row("running")])
+    deps = make_deps(repo=repo)
+    monkeypatch.setattr(pty_bridge.time, "monotonic", lambda: 1.0)
+    toucher = pty_bridge._Toucher(deps, OWNER, SID)
+    await toucher()
+    await toucher()
+    assert repo.touched == [SID]
+
+
 def test_an_upstream_failure_closes_1011(monkeypatch: pytest.MonkeyPatch) -> None:
     app, deps = _app(monkeypatch, connect=Connect("fail"))
     assert _close_code(app) == 1011
