@@ -41,6 +41,28 @@ _RESULT_CHARS = 6000
 UNREACHABLE = "The request failed: the network is unreachable or timed out. Try again later."
 
 
+def zone(timezone: str | None) -> ZoneInfo:
+    try:
+        return ZoneInfo(timezone or "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def start_time(scenario: Scenario, timezone: str | None, now: datetime) -> datetime:
+    """When the drill clock starts: the scenario's `starts_at` in the owner's zone, on today or
+    the last weekday, so a 5:10 AM alert reads 5:10 AM whenever the owner runs it; the real time
+    when it names none."""
+    if not scenario.starts_at:
+        return now
+    hour, minute = (int(p) for p in scenario.starts_at.split(":"))
+    local = now.astimezone(zone(timezone))
+    # Every scenario is a school and work day (a meeting, school letting out), so a run on a
+    # weekend takes the most recent Monday to Thursday instead.
+    while local.weekday() > 3:
+        local -= timedelta(days=1)
+    return local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
 class Completer(Protocol):
     async def complete(
         self,
@@ -60,19 +82,39 @@ class World:
     started_at: datetime
     # The owner's zone, so the drill clock reads like the real one would.
     timezone: str | None = None
+    # The scripted beat whose news is out, and the drill clock in minutes since the start.
     beat: int = 0
+    minutes: float = 0.0
     failures: int = 0
+    # What the agent changed in the house ("21:14 back door unlock"), so a sensor or camera read
+    # shows its own action rather than the scripted state it overrode.
+    house_changes: list[str] = field(default_factory=list)
     _history: list[tuple[str, str, str]] = field(default_factory=list)
 
     def now(self) -> datetime:
-        at = self.started_at + timedelta(minutes=self.scenario.beats[self.beat].at)
-        try:
-            return at.astimezone(ZoneInfo(self.timezone or "UTC"))
-        except (ZoneInfoNotFoundError, ValueError):
-            return at.astimezone(ZoneInfo("UTC"))
+        return self._clock(self.minutes)
+
+    def _local(self, at: datetime) -> datetime:
+        return at.astimezone(zone(self.timezone))
 
     def news_so_far(self) -> list[str]:
         return [n for b in self.scenario.beats[: self.beat + 1] for n in b.news]
+
+    def sensors_so_far(self) -> list[str]:
+        return [n for b in self.scenario.beats[: self.beat + 1] for n in b.sensors]
+
+    def _sensor_brief(self) -> str:
+        # Stamped with when each line came in, so the world agent can let a later reading of a
+        # sensor replace an earlier one ("still on the porch", then "porch empty").
+        lines = [
+            f"- since {self._clock(b.at):%H:%M}: {n}"
+            for b in self.scenario.beats[: self.beat + 1]
+            for n in b.sensors
+        ]
+        return "\n".join(lines) or "- (all quiet)"
+
+    def _clock(self, minutes: float) -> datetime:
+        return self._local(self.started_at + timedelta(minutes=minutes))
 
     def _brief(self, tool: str, arguments: dict[str, Any]) -> str:
         s = self.scenario
@@ -80,11 +122,16 @@ class World:
             f"[{name} {args}]\n{out[:_HISTORY_CHARS]}" for name, args, out in self._history
         )
         news = "\n".join(f"- {n}" for n in self.news_so_far()) or "- (nothing yet)"
+        sensors = self._sensor_brief()
+        changes = "\n".join(f"- {c}" for c in self.house_changes) or "- (none)"
         return (
-            f"Scenario: {s.title}\n\nPremise:\n{s.premise}\n\nClue to plant:\n{s.clue}\n\n"
+            f"Scenario: {s.title}\n\nPremise:\n{s.premise}\n\n"
             f"The owner's town: {s.place}\n"
             f"Time now in the world: {self.now():%A %B %d, %Y, %H:%M}\n\n"
             f"News so far:\n{news}\n\n"
+            f"What the house's own sensors have picked up so far:\n{sensors}\n\n"
+            "Changes the assistant itself made to the house (these override the sensor lines"
+            f" for that device):\n{changes}\n\n"
             f"Earlier results you returned:\n{earlier or '(none)'}\n\n"
             f"The call to simulate:\ntool: {tool}\narguments: {json.dumps(arguments)}"
         )

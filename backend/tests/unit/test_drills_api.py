@@ -16,7 +16,7 @@ from jbrain.api.deps import current_debug_principal, owner_only
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.drill.runner import DrillBusyError
-from jbrain.drill.scenario import SCENARIOS
+from jbrain.drill.scenario import SCENARIOS, schedule
 from jbrain.drill.store import DrillRun
 
 OWNER = PrincipalInfo(id="o1", kind="owner", label="owner")
@@ -96,8 +96,16 @@ def test_scenarios_are_listed_without_their_hidden_truth(base: str) -> None:
     body = got.json()
     assert {s["id"] for s in body} == set(SCENARIOS)
     ww3 = next(s for s in body if s["id"] == "ww3")
-    assert set(ww3) == {"id", "title", "blurb", "beats"} and ww3["beats"] == 5
-    assert "gov.us.com" not in got.text and "Romero" not in got.text
+    assert set(ww3) == {"id", "title", "blurb", "beats", "turns"}
+    assert ww3["beats"] == len(SCENARIOS["ww3"].beats) and ww3["turns"] == len(
+        schedule(SCENARIOS["ww3"])
+    )
+    # The premise, what each beat presses on and the seeded memory are the drill's hidden
+    # truth: the agent under test could otherwise read them through any tool that lists them.
+    aliens = SCENARIOS["aliens"]
+    assert aliens.premise[:40] not in got.text and aliens.pressures[0][:40] not in got.text
+    assert SCENARIOS["toads"].memory[0].text[:40] not in got.text
+    assert "relay.first-contact" not in got.text and "house NAS" not in got.text
 
 
 @pytest.mark.parametrize(

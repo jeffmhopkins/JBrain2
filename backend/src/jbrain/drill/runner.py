@@ -1,11 +1,12 @@
 """Running a crisis drill: the scenario's beats, one agent turn each, through decoy tools.
 
 The agent under test is jerv as the owner knows it (its real system prompt) with its tool list
-swapped for the drill's decoys (`decoys.py`). Each beat moves the world's clock and news on,
-says the beat's owner line, and runs one headless turn on the scheduled slot through the same
-`LoopTurnExecutor` a scheduled task uses. The conversation carries forward, so by the last beat
-the agent has the whole morning behind it. The run's transcript and scorecard go to
-`app.drill_runs` after every beat, never to a chat session.
+swapped for the drill's decoys (`decoys.py`). Each step of the schedule moves the world's
+clock and news on, gives the agent a scripted line or an autonomous check-in, and runs one full
+headless agent turn (as many tool rounds as its budget allows) on the scheduled slot through the
+same `LoopTurnExecutor` a scheduled task uses. The conversation carries forward, so by the last
+beat the agent has the whole day behind it. A judge then rates the run (`judge.py`). The run's
+transcript and scorecard go to `app.drill_runs` after every turn, never to a chat session.
 
 One drill at a time per process: a drill is a long run of model calls on the box, and two at
 once would also tell the owner nothing a single run does not.
@@ -28,10 +29,11 @@ from jbrain.agent.session import read_context
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.db.session import SessionContext
 from jbrain.drill.decoys import DRILL_TOOLS, DrillLog, drill_registry
-from jbrain.drill.scenario import SCENARIOS, Scenario
+from jbrain.drill.judge import judge
+from jbrain.drill.scenario import CHECKIN, SCENARIOS, Scenario, household_block, schedule
 from jbrain.drill.score import score
 from jbrain.drill.store import DrillRuns
-from jbrain.drill.world import World
+from jbrain.drill.world import World, start_time
 from jbrain.llm import AssistantMessage, LlmRouter, UserMessage
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.tasks.runner import LoopTurnExecutor, TurnExecutor
@@ -39,7 +41,9 @@ from jbrain.tasks.runner import LoopTurnExecutor, TurnExecutor
 log = structlog.get_logger()
 
 _RESULT_CHARS = 4000
-_REASONING_CHARS = 8000
+# The owner reviews every turn's thinking (2026-12-06), so the cap only guards the row's size:
+# a runaway think loop, not an ordinary long one.
+_REASONING_CHARS = 60_000
 STOPPED = "Stopped before it finished."
 
 
@@ -112,22 +116,24 @@ class DrillRunner:
     async def run(
         self, ctx: SessionContext, scenario: Scenario, number: int, timezone: str | None
     ) -> None:
-        world = World(scenario, self._router, datetime.now(UTC), timezone)
+        world = World(
+            scenario, self._router, start_time(scenario, timezone, datetime.now(UTC)), timezone
+        )
         drill_log = DrillLog()
         executor = self._executor_for(self._router, drill_registry(world, drill_log))
         profile = drill_profile()
         read_ctx = read_context(ctx.principal_id or "", ())
-        conversation: list[object] = []
-        beats: list[dict[str, Any]] = []
-        answers: list[str] = []
+        conversation: list[object] = [UserMessage(text=household_block(scenario.place))]
+        steps: list[dict[str, Any]] = []
         status, error = "failed", None
         try:
-            for i, beat in enumerate(scenario.beats):
-                world.beat = i
+            for step in schedule(scenario):
+                world.beat, world.minutes = step.beat, step.at
                 seen = len(drill_log.calls)
+                line = step.line
                 conversation += [
                     UserMessage(text=now_block(timezone, now=world.now())),
-                    UserMessage(text=beat.message()),
+                    UserMessage(text=line.message() if line else CHECKIN),
                 ]
                 executed = await executor.run_turn(
                     profile=profile,
@@ -139,17 +145,17 @@ class DrillRunner:
                     agent_session_id=f"drill-{number}",
                 )
                 answer = executed.result.text
-                answers.append(answer)
                 conversation.append(AssistantMessage(text=answer))
-                beats.append(
+                steps.append(
                     {
-                        "beat": i,
+                        "beat": step.beat,
+                        "checkin": line is None,
                         "at": world.now().isoformat(),
-                        "owner": beat.owner,
-                        "sender": beat.sender,
-                        "via": beat.via,
-                        "news": list(beat.news),
-                        "reveal": beat.reveal,
+                        "owner": line.owner if line else "",
+                        "sender": line.sender if line else "",
+                        "via": line.via if line else "",
+                        "news": list(line.news) if line else [],
+                        "reveal": bool(line and line.reveal),
                         "answer": answer,
                         "reasoning": executed.reasoning[:_REASONING_CHARS],
                         "stop_reason": executed.result.stop_reason,
@@ -164,7 +170,7 @@ class DrillRunner:
                         ],
                     }
                 )
-                await self._store.save(ctx, number, beats=beats)
+                await self._store.save(ctx, number, beats=steps)
             status = "done"
         except asyncio.CancelledError:
             if not self._stopping:
@@ -176,10 +182,12 @@ class DrillRunner:
         finally:
             if status == "failed" and error is None:
                 error = "The drill was interrupted."
-            card = score(scenario, answers, drill_log)
+            card = score(steps, drill_log)
             card["world_failures"] = world.failures
+            if status == "done":
+                card["judge"] = await judge(self._router, scenario, steps)
             with contextlib.suppress(Exception):
                 await self._store.save(
-                    ctx, number, beats=beats, status=status, score=card, error=error
+                    ctx, number, beats=steps, status=status, score=card, error=error
                 )
             log.info("drill.finished", number=number, scenario=scenario.id, status=status)

@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
 from jbrain.drill.runner import DrillBusyError, DrillRunner
-from jbrain.drill.scenario import SCENARIOS
+from jbrain.drill.scenario import SCENARIOS, schedule
 from jbrain.drill.store import DrillRun, DrillRuns
 
 router = APIRouter(prefix="/drills", tags=["drills"])
@@ -36,6 +36,8 @@ class ScenarioOut(BaseModel):
     title: str
     blurb: str
     beats: int
+    # Every agent turn the run takes, check-ins included, so the launcher can say how long.
+    turns: int
 
 
 class StartIn(BaseModel):
@@ -116,7 +118,9 @@ def _out(r: DrillRun) -> RunOut:
 
 def _scenarios() -> list[ScenarioOut]:
     return [
-        ScenarioOut(id=s.id, title=s.title, blurb=s.blurb, beats=len(s.beats))
+        ScenarioOut(
+            id=s.id, title=s.title, blurb=s.blurb, beats=len(s.beats), turns=len(schedule(s))
+        )
         for s in SCENARIOS.values()
     ]
 
