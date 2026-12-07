@@ -307,9 +307,12 @@ services:
     # egress-free claim true — `test_pysandbox_server.py` asserts it. `browser` is the
     # fenced network the headless browser sits on (BROWSER_AGENT_PLAN.md §2): the api drives
     # it over MCP, and `test_browser_compose.py` asserts nothing else but the egress proxy
-    # joins it. `coder_core` (CODER_SESSIONS_PLAN.md §3) at a FIXED address: the coder
-    # routes' peer check and coder-egress's ACL both key on 10.230.0.3 being the api, and the
-    # gateways take dynamic addresses from a range that never includes it.
+    # joins it. `coder_core` (CODER_SESSIONS_PLAN.md §3) is deliberately NOT listed: the api
+    # sits on it at the fixed 10.230.0.3 (the coder routes' peer check and coder-egress's ACL
+    # key on it), and a fixed address here is copied into every `docker compose run api`
+    # one-off, which then fails "address already in use" beside the running api. The
+    # supervisor (each egress push and smoke start) and coder-runtime.sh (each update)
+    # attach it instead (`docker network connect --ip`).
     networks:
       edge:
       internal:
@@ -322,8 +325,6 @@ services:
       browser:
       fetchers:
       growbot_lane:
-      coder_core:
-        ipv4_address: 10.230.0.3
     # `host.docker.internal` -> the host, for the host-networked Minecraft sidecar.
     extra_hosts:
       - "host.docker.internal:host-gateway"

@@ -258,11 +258,36 @@ runtime_verify() {
   esac
 }
 
+# The api joins coder_core here, not in compose: a fixed address in compose is copied into
+# every `docker compose run api` one-off, which then fails "address already in use" beside
+# the running api. Re-run each update, since `up -d` recreating the api drops the attachment;
+# the supervisor re-asserts it on every egress push too.
+api_join_coder_core() {
+  _cid="$(docker ps -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+    --filter label=com.docker.compose.service=api \
+    --filter label=com.docker.compose.oneoff=False 2>/dev/null | head -n 1)"
+  _net="${COMPOSE_PROJECT}_coder_core"
+  if [ -z "$_cid" ]; then
+    echo "[coder] api not running; it joins coder_core on the supervisor's next push"
+    return 0
+  fi
+  if docker inspect -f '{{json .NetworkSettings.Networks}}' "$_cid" 2>/dev/null \
+      | grep -q "\"$_net\""; then
+    return 0
+  fi
+  if docker network connect --ip 10.230.0.3 "$_net" "$_cid" >/dev/null 2>&1; then
+    echo "[coder] api joined $_net at 10.230.0.3"
+  else
+    echo "[coder] api could not join $_net (the supervisor retries every minute)"
+  fi
+}
+
 coder_runtime_main() {
   REASON=""
   UNITS_CHANGED=""
 
   # First, and whatever the runtime's state: coder-egress runs on every box.
+  api_join_coder_core
   egress_owner_names
 
   if [ ! -f "$CODER_SRC/deploy/host-helpers.sh" ]; then
