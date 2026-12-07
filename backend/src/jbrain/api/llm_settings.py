@@ -81,6 +81,8 @@ from jbrain.settings_store import (
     JCODE_PLANNER_SAME,
     LLM_KV_PREFIX_BUDGET_GB_MAX,
     LLM_KV_PREFIX_BUDGET_GB_MIN,
+    LLM_SLOT_IDLE_TIMEOUT_MIN_MAX,
+    LLM_SLOT_IDLE_TIMEOUT_MIN_MIN,
     LLM_TASK_OVERRIDES_KEY,
     SqlSettingsStore,
 )
@@ -283,20 +285,40 @@ class EngineEffortOut(BaseModel):
 
 
 class KvPoolSlotOut(BaseModel):
-    """One slot of a shared KV pool: the role pinned to it and the most that role may hold."""
+    """One role sharing a KV pool, and the most it may hold in whichever slot it occupies.
+    Slots float since the warm slot pool (docs/plans/WARM_SLOT_POOL_PLAN.md), so a row is a
+    role, not a slot id: `slot` is the row's index, kept for clients that key rows by it."""
 
     slot: int
     role: str
     label: str
     cap: int
-    # The role a call goes to when this one's slot is busy and that one is idle, or null.
+    # No role spills to another since slots float; always null, kept for older clients.
     overflow: str | None = None
-    # One of jerv's two chat slots (the pool's chat pair), which swap jobs every new chat.
+    # The chat pair is retired (folded into the slot map); always false, kept for older clients.
     chat_pair: bool = False
-    # For a chat pair slot: what it holds now, as this api process knows it —
-    # "recent_conversation", "warm_prefix", "older_conversation" or "unknown". Null for every
-    # other slot, and when nothing is known (no live store, e.g. the engine not running).
+    # "warm_prefix" while the role holds a warm slot, as this api process knows it; else null.
     holds: str | None = None
+    # The role keeps a warm bare copy of its one prefix in some slot.
+    stable_prefix: bool = False
+    # The slot holding its warm prefix now, or null.
+    warm_slot: int | None = None
+    # How many slots the role occupies now (its warm slot and its conversations).
+    slots_held: int = 0
+
+
+class KvPoolLiveSlotOut(BaseModel):
+    """One of the pool's slots as the api's slot map knows it now."""
+
+    slot: int
+    # "free", "warm" or "conversation".
+    state: str
+    role: str | None = None
+    cap: int
+    # Wall-clock seconds of its last use, or null when unused since the api started.
+    last_used: float | None = None
+    # A call is placed there now.
+    claimed: bool = False
 
 
 class KvPoolOut(BaseModel):
@@ -305,6 +327,9 @@ class KvPoolOut(BaseModel):
 
     n_ctx: int
     slots: list[KvPoolSlotOut]
+    # llama-server's `-np`: slots float among the roles above.
+    n_slots: int = 0
+    live: list[KvPoolLiveSlotOut] = []
 
 
 def _kv_pool_out(
@@ -312,22 +337,49 @@ def _kv_pool_out(
 ) -> KvPoolOut | None:
     if pool is None:
         return None
-    holdings = {} if served_model is None else kv_prefix_mod.chat_pair_holdings(served_model)
+    rows = [] if served_model is None else kv_prefix_mod.process_slot_rows(served_model)
+    roles = [r.get("role") for r in rows]
+    warm = {r.get("role"): r.get("slot") for r in rows if r.get("state") == "warm"}
     return KvPoolOut(
         n_ctx=pool.n_ctx,
+        n_slots=pool.n_slots,
         slots=[
             KvPoolSlotOut(
-                slot=r.slot,
+                slot=i,
                 role=r.role.value,
                 label=r.label,
                 cap=r.cap_tokens,
-                overflow=r.overflow.value if r.overflow is not None else None,
-                chat_pair=pool.in_pair(r.role),
-                holds=holdings.get(r.role),
+                holds="warm_prefix" if r.role.value in warm else None,
+                stable_prefix=r.stable_prefix,
+                warm_slot=_int_or_none(warm.get(r.role.value)),
+                slots_held=roles.count(r.role.value),
             )
-            for r in pool.reservations
+            for i, r in enumerate(pool.reservations)
+        ],
+        live=[
+            KvPoolLiveSlotOut(
+                slot=int(cast(int, r["slot"])),
+                state=str(r["state"]),
+                role=_str_or_none(r.get("role")),
+                cap=int(cast(int, r["cap"])),
+                last_used=_float_or_none(r.get("last_used")),
+                claimed=bool(r.get("claimed")),
+            )
+            for r in rows
         ],
     )
+
+
+def _int_or_none(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _str_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _float_or_none(value: object) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 class LocalModelInfo(BaseModel):
@@ -1673,7 +1725,7 @@ def _pool_fixed_reason(
         )
     return (
         f"{model.label} serves one shared {pool.n_ctx:,}-token memory pool across "
-        f"{pool.n_slots} slots, each kept for one kind of work, so its {what} is fixed. "
+        f"{pool.n_slots} slots shared by every kind of work, so its {what} is fixed. "
         f"Each kind of work has its own limit inside the pool instead.{sizes}"
     )
 
@@ -2682,6 +2734,29 @@ async def set_kv_conversation_cache(
         "files_removed": removed,
         "applies": "now" if kv_prefix else "on restart",
     }
+
+
+async def set_slot_idle_timeout(
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    *,
+    minutes: int,
+    kv_prefix: "KvPrefixStore | None" = None,
+) -> dict[str, object]:
+    """Set the pooled engine's conversation-slot idle timeout (WARM_SLOT_POOL_PLAN §2), in
+    minutes — stored, and applied to the live store when one is wired (its keeper's next
+    settled tick frees what is past it)."""
+    if not LLM_SLOT_IDLE_TIMEOUT_MIN_MIN <= minutes <= LLM_SLOT_IDLE_TIMEOUT_MIN_MAX:
+        raise HTTPException(
+            status_code=422,
+            detail=f"timeout must be {LLM_SLOT_IDLE_TIMEOUT_MIN_MIN}.."
+            f"{LLM_SLOT_IDLE_TIMEOUT_MIN_MAX} minutes",
+        )
+    await store.set_llm_slot_idle_timeout_min(ctx, minutes)
+    if kv_prefix is None:
+        return {"idle_timeout_min": minutes, "applies": "on the next api restart"}
+    kv_prefix.configure(idle_timeout_s=minutes * 60.0)
+    return {"idle_timeout_min": minutes, "applies": "now (the keeper's next tick)"}
 
 
 async def gateway_prime(

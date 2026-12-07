@@ -23,6 +23,7 @@ from jbrain.llm.errors import LlmTransientError
 from jbrain.media import NativeClip, SampledFrame, TranscodeError
 from jbrain.stream import ResolvedStream, StreamSample
 from jbrain.transcribe import Transcript, Word
+from tests.unit.fakes import FakeSlotPlacer
 
 FLASH = ("local", "qwen3.8-flash-next")
 SESSION = "11111111-1111-1111-1111-111111111111"
@@ -73,7 +74,11 @@ class FakeTranscribe:
 
 
 def _router(
-    local: FakeLlmClient, *, video_spec: tuple[str, str] = FLASH, engine: str | None = None
+    local: FakeLlmClient,
+    *,
+    video_spec: tuple[str, str] = FLASH,
+    engine: str | None = None,
+    placer: FakeSlotPlacer | None = None,
 ) -> tuple[LlmRouter, FakeLlmClient]:
     xai = FakeLlmClient(["a caption"])
 
@@ -84,6 +89,7 @@ def _router(
         {"xai": xai, "local": local},
         {"agent.vision": ("xai", "grok-4.3"), "video.summarize": video_spec},
         engine_loader=_engine if engine else None,
+        slot_placer=placer,
     )
     return router, xai
 
@@ -159,7 +165,8 @@ def test_a_minute_fits_the_native_slot_with_room_to_answer() -> None:
 
 async def test_short_clip_is_watched_natively() -> None:
     local = FakeLlmClient(["You hold up 4, 7 and 2."])
-    router, xai = _router(local)
+    placer = FakeSlotPlacer()
+    router, xai = _router(local, placer=placer)
     blobs = FakeBlobs()
 
     result = await _run(router, blobs, _clipper(12.0), transcribe=FakeTranscribe(), keep_clip=True)
@@ -171,7 +178,8 @@ async def test_short_clip_is_watched_natively() -> None:
     assert isinstance(video, LlmVideo)
     assert video.media_type == media.NATIVE_VIDEO_MEDIA_TYPE and video.seconds == 12.0
     assert call["system"] == NATIVE_SYSTEM
-    assert call["id_slot"] == slot_roles.FLASH_NEXT_POOL.slot(slot_roles.NATIVE_VIDEO_ROLE)
+    assert call["id_slot"] == 3
+    assert placer.placed[0][1] is slot_roles.NATIVE_VIDEO_ROLE and placer.released
     assert "[00:01] (said) “Here numbers.”" in call["user_text"]
     assert call["user_text"].endswith(f"Request: {SUMMARY_REQUEST}")
     a = result.analysis

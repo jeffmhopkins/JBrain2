@@ -42,6 +42,9 @@ from jbrain.settings_store import (
     LLM_KV_PREFIX_BUDGET_GB_DEFAULT,
     LLM_KV_PREFIX_BUDGET_GB_MAX,
     LLM_KV_PREFIX_BUDGET_GB_MIN,
+    LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT,
+    LLM_SLOT_IDLE_TIMEOUT_MIN_MAX,
+    LLM_SLOT_IDLE_TIMEOUT_MIN_MIN,
     LOCAL_LLM_AUTO_UPDATE_DEFAULT,
     LOCAL_LLM_AUTO_UPDATE_KEY,
     LOCAL_LLM_PATCH_RESTORE_CHECKPOINT_DEFAULT,
@@ -111,6 +114,9 @@ class SettingsOut(BaseModel):
     # (FLASH_NEXT_ENGINE_PLAN F4c). Both apply live.
     llm_kv_prefix_budget_gb: int = LLM_KV_PREFIX_BUDGET_GB_DEFAULT
     llm_kv_conversation_cache: bool = LLM_KV_CONVERSATION_CACHE_DEFAULT
+    # How long a pooled engine's conversation slot may idle before it is saved and freed, in
+    # minutes (WARM_SLOT_POOL_PLAN §2). Applies live.
+    llm_slot_idle_timeout_min: int = LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT
     # Read-only: Flash-Next's restore gate — whether disk restores (role prefixes and
     # conversations) are allowed yet: `awaiting_probe` until the debug slot probe passes against
     # the running server, `failed` when it did not. None without a gated model or a store.
@@ -174,6 +180,10 @@ class SettingsPatch(BaseModel):
         Annotated[int, Field(ge=LLM_KV_PREFIX_BUDGET_GB_MIN, le=LLM_KV_PREFIX_BUDGET_GB_MAX)] | None
     ) = None
     llm_kv_conversation_cache: bool | None = None
+    llm_slot_idle_timeout_min: (
+        Annotated[int, Field(ge=LLM_SLOT_IDLE_TIMEOUT_MIN_MIN, le=LLM_SLOT_IDLE_TIMEOUT_MIN_MAX)]
+        | None
+    ) = None
     # The full respelling map to store (replace semantics). The store sanitizes/bounds it; the
     # Field caps the raw payload so a client can't post an unbounded body.
     pronunciation_lexicon: Annotated[dict[str, str], Field(max_length=200)] | None = None
@@ -220,6 +230,7 @@ async def _read(ctx, store: SqlSettingsStore, kv_prefix: object = None) -> Setti
         local_llm_patch_restore_checkpoint=await store.local_llm_patch_restore_checkpoint(ctx),
         llm_kv_prefix_budget_gb=await store.llm_kv_prefix_budget_gb(ctx),
         llm_kv_conversation_cache=await store.llm_kv_conversation_cache(ctx),
+        llm_slot_idle_timeout_min=await store.llm_slot_idle_timeout_min(ctx),
         llm_kv_restore_gate=await _restore_gate(kv_prefix),
         pronunciation_lexicon=await store.pronunciation_lexicon(ctx),
         browse_loop=cast(Literal["fast", "b1"], await store.browse_loop(ctx)),
@@ -310,8 +321,8 @@ async def update_settings(
             LOCAL_LLM_PATCH_RESTORE_CHECKPOINT_KEY,
             body.local_llm_patch_restore_checkpoint,
         )
-    # The prompt cache's two knobs are stored, then handed to the api's live store — the
-    # only one (the worker wires none) — so neither waits for a restart.
+    # The prompt cache's knobs are stored, then handed to the api's live store — the
+    # only one (the worker wires none) — so none waits for a restart.
     kv_prefix = getattr(request.app.state, "kv_prefix", None)
     if body.llm_kv_prefix_budget_gb is not None:
         await store.set_llm_kv_prefix_budget_gb(ctx, body.llm_kv_prefix_budget_gb)
@@ -324,6 +335,10 @@ async def update_settings(
             if not body.llm_kv_conversation_cache:
                 # Off means off the disk too: every saved conversation goes.
                 await kv_prefix.clear_conversations()
+    if body.llm_slot_idle_timeout_min is not None:
+        await store.set_llm_slot_idle_timeout_min(ctx, body.llm_slot_idle_timeout_min)
+        if kv_prefix is not None:
+            kv_prefix.configure(idle_timeout_s=body.llm_slot_idle_timeout_min * 60.0)
     if body.pronunciation_lexicon is not None:
         # Replace semantics; the store sanitizes + bounds it, so a junk entry is dropped rather
         # than stored (an empty map clears the lexicon).

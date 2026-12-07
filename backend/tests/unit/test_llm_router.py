@@ -1092,7 +1092,8 @@ class _RecordingKvStore:
         *,
         reasoning_effort: str | None = None,
         role: object = None,
-        chat_key: str | None = None,
+        slot: int | None = None,
+        background: bool = False,
         for_turn: bool = False,
     ) -> bool:
         assert not self._dispatched, "restore must run BEFORE the turn is dispatched"
@@ -1114,6 +1115,7 @@ class _RecordingKvStore:
         fingerprint: str | None = None,
         role: object = None,
         chat_key: str | None = None,
+        slot: int | None = None,
         cached_tokens: int = 0,
     ) -> None:
         self.noted.append((served, input_tokens))
@@ -1121,7 +1123,12 @@ class _RecordingKvStore:
         self.cached.append(cached_tokens)
 
     def note_prefix_used(
-        self, served: str, fingerprint: str | None, *, role: object = None
+        self,
+        served: str,
+        fingerprint: str | None,
+        *,
+        role: object = None,
+        slot: int | None = None,
     ) -> None:
         self.used.append((served, fingerprint))
 

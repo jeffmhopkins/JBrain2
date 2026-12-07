@@ -225,6 +225,8 @@ def _gateway(
     *,
     live_slots: int = FLASH_NEXT_POOL.n_slots,
     slot_reads: list[int] | None = None,
+    picked: list[SlotRole] | None = None,
+    slot_map: bool = True,
 ) -> LocalGatewayClient:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/running":
@@ -241,7 +243,17 @@ def _gateway(
             json={"choices": [{"message": {"content": "OK"}}], "usage": {"prompt_tokens": 3}},
         )
 
-    return LocalGatewayClient("http://gw/v1", transport=httpx.MockTransport(handle))
+    gw = LocalGatewayClient("http://gw/v1", transport=httpx.MockTransport(handle))
+
+    # The api's slot map, faked: each role's keyless pick is a slot of its own.
+    def pick(served: str, role: SlotRole) -> int:
+        if picked is not None:
+            picked.append(role)
+        return list(SlotRole).index(role)
+
+    if slot_map:
+        gw.set_slot_picker(pick)
+    return gw
 
 
 async def _warm(gw: LocalGatewayClient, served: str) -> None:
@@ -280,8 +292,19 @@ async def test_every_gateway_request_to_a_pooled_model_is_pinned(
     send: Callable[[LocalGatewayClient, str], Any], role: SlotRole
 ) -> None:
     bodies: list[dict[str, Any]] = []
-    await send(_gateway(bodies), FN)
-    assert bodies and all(b.get("id_slot") == FLASH_NEXT_POOL.slot(role) for b in bodies)
+    picked: list[SlotRole] = []
+    await send(_gateway(bodies, picked=picked), FN)
+    want = list(SlotRole).index(role)
+    assert bodies and all(b.get("id_slot") == want for b in bodies)
+    assert picked and set(picked) == {role}
+
+
+async def test_without_a_slot_map_a_direct_request_goes_unpinned() -> None:
+    # The worker has no slot map to ask: its rare direct probes run wherever llama-server puts
+    # them rather than in a slot some placement may already hold.
+    bodies: list[dict[str, Any]] = []
+    await _tool_probe(_gateway(bodies, slot_map=False), FN)
+    assert bodies and all("id_slot" not in b for b in bodies)
 
 
 @pytest.mark.parametrize(("send", "role"), _SENDERS)

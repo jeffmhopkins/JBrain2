@@ -29,13 +29,30 @@ BUILD = "b9999-869034b"
 PRIME = 29_000
 TOOLS = [LlmTool(name="notes", description="read notes", input_schema={"type": "object"})]
 LINE = (
-    "llama-server -m /models/qwen3.8-flash-next/x.gguf -c 524288 -np 8 --kv-unified "
+    "llama-server -m /models/qwen3.8-flash-next/x.gguf -c 524288 -np 20 --kv-unified "
     f"--slot-save-path /models/{llama_swap_config.KVSLOT_DIR}/{FLASH} --port 9001"
 )
 
 
+# Where these tests put each role's work. The slot map picks real placements (and the tests
+# at the end exercise it); the disk paths only need a slot, so each role keeps the id it had
+# in the eleven-slot layout these tests were written against.
+AT = {
+    SlotRole.INTERACTIVE: 0,
+    SlotRole.INGEST: 1,
+    SlotRole.SCHEDULED: 2,
+    SlotRole.RESEARCH: 3,
+    SlotRole.JCODE: 4,
+    SlotRole.WORKSHOP: 5,
+    SlotRole.PET: 6,
+    SlotRole.SMALL: 7,
+    SlotRole.BROWSE: 8,
+    SlotRole.GROWBOT: 10,
+}
+
+
 def _slots(**held: int) -> list[dict[str, object]]:
-    """Eight idle slots; `held` maps 's<id>' to that slot's cached token count."""
+    """Every slot idle; `held` maps 's<id>' to that slot's cached token count."""
     return [
         {"id": i, "is_processing": False, "n_prompt_tokens": held.get(f"s{i}", 0)}
         for i in range(FLASH_NEXT_POOL.n_slots)
@@ -158,8 +175,8 @@ def _store(
 
 
 async def _prime_and_save(store: KvPrefixStore, gw: FakeGateway, role: SlotRole) -> str:
-    gw.slot_state = _slots(**{f"s{FLASH_NEXT_POOL.slot(role)}": PRIME})
-    assert await store.save_after_prime(FLASH, "persona", TOOLS, PRIME, role=role)
+    gw.slot_state = _slots(**{f"s{AT[role]}": PRIME})
+    assert await store.save_after_prime(FLASH, "persona", TOOLS, PRIME, role=role, slot=AT[role])
     fp = store.identity_of(FLASH, "persona", TOOLS, None)
     assert fp is not None
     return fp
@@ -186,10 +203,12 @@ async def test_a_prime_is_saved_only_from_its_roles_own_slot(root: Path) -> None
     # The same count in the research slot is a coincidence, not the prime.
     gw.slot_state = _slots(s3=PRIME)
     assert not await store.save_after_prime(
-        FLASH, "persona", TOOLS, PRIME, role=SlotRole.INTERACTIVE
+        FLASH, "persona", TOOLS, PRIME, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
     )
     gw.slot_state = _slots(s0=PRIME, s3=PRIME)
-    assert await store.save_after_prime(FLASH, "persona", TOOLS, PRIME, role=SlotRole.INTERACTIVE)
+    assert await store.save_after_prime(
+        FLASH, "persona", TOOLS, PRIME, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
+    )
     assert [s for s, _ in gw.saved] == [0]
 
 
@@ -197,7 +216,9 @@ async def test_restore_targets_the_roles_slot(root: Path) -> None:
     store, gw = _store(root)
     await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
     gw.slot_state = _slots(s0=PRIME + 900)  # jerv's slot holds a live conversation
-    assert await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     assert [s for s, _ in gw.restored] == [2]
 
 
@@ -211,11 +232,15 @@ async def test_an_occupied_role_slot_is_never_overwritten(
     await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
     # Even a few hundred tokens of the role's own traffic is that role's cache.
     gw.slot_state = _slots(s2=300)
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     gw.slot_state = _slots()
     gw.slot_state[2]["is_processing"] = True
     gw.slot_state[2]["n_prompt_tokens"] = 0
-    store_busy = await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    store_busy = await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     assert not store_busy
     assert gw.restored == []
 
@@ -231,7 +256,9 @@ async def test_a_role_restore_never_crowds_the_pool(root: Path) -> None:
         slots[busy]["next_token"] = [{"n_decoded": 0, "n_remain": 4096}]
     slots[1]["n_prompt_tokens"] = 1000
     gw.slot_state = slots
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE)
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
+    )
     assert store._counters.get("restore_skipped_pool_full") == 1
     assert gw.restored == []
 
@@ -242,13 +269,21 @@ async def test_a_restored_but_unused_slot_is_not_restored_again_until_it_is_eras
     store, gw = _store(root)
     await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
     gw.slot_state = _slots()
-    assert await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     # Restored-but-unused reads empty, for as long as it stays unused: no re-restore.
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     # The pool guard erased it: now it is refilled.
     store.note_slot_erased(FLASH, 2)
-    assert await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     assert [s for s, _ in gw.restored] == [2, 2]
 
 
@@ -257,10 +292,14 @@ async def test_a_role_switch_does_not_read_as_identity_drift(root: Path) -> None
     await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
     gw.slot_state = _slots(s0=PRIME)
     # A research turn's own prompt has no file; that is not jerv's identity drifting.
-    assert not await store.restore_if_lost(FLASH, "research base", TOOLS, role=SlotRole.RESEARCH)
+    assert not await store.restore_if_lost(
+        FLASH, "research base", TOOLS, role=SlotRole.RESEARCH, slot=AT[SlotRole.RESEARCH]
+    )
     assert "identity_drift" not in store._counters
     # jerv's own identity moving still says so.
-    assert not await store.restore_if_lost(FLASH, "persona v2", TOOLS, role=SlotRole.INTERACTIVE)
+    assert not await store.restore_if_lost(
+        FLASH, "persona v2", TOOLS, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
+    )
     assert store._counters.get("identity_drift") == 1
 
 
@@ -268,11 +307,17 @@ async def test_each_roles_memo_is_retired_by_its_own_turn(root: Path) -> None:
     store, gw = _store(root)
     fp = await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
     gw.slot_state = _slots()
-    assert await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE)
-    assert await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
-    store.note_agent_turn(FLASH, PRIME + 10, fingerprint=fp, role=SlotRole.SCHEDULED)
-    assert (FLASH, SlotRole.SCHEDULED) not in store._restored_unused
-    assert (FLASH, SlotRole.INTERACTIVE) in store._restored_unused
+    assert await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
+    )
+    assert await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
+    store.note_agent_turn(
+        FLASH, PRIME + 10, fingerprint=fp, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
+    assert (FLASH, AT[SlotRole.SCHEDULED]) not in store._restored_unused
+    assert (FLASH, AT[SlotRole.INTERACTIVE]) in store._restored_unused
 
 
 # ---- the patch gate --------------------------------------------------------------------------
@@ -282,7 +327,7 @@ async def test_a_save_without_its_sidecar_proves_the_build_unpatched(root: Path)
     store, gw = _store(root, patched=False)
     gw.slot_state = _slots(s0=PRIME)
     assert not await store.save_after_prime(
-        FLASH, "persona", TOOLS, PRIME, role=SlotRole.INTERACTIVE
+        FLASH, "persona", TOOLS, PRIME, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
     )
     assert list(_folder(root).glob("*.kvslot*")) == [], "the unusable file is removed"
     assert store.identity_of(FLASH, "persona", TOOLS, None) is None, "out of the disk layer"
@@ -301,7 +346,9 @@ async def test_a_file_without_a_sidecar_is_never_restored(root: Path) -> None:
     fp = await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
     (_folder(root) / f"{fp}.kvslot.ckpt").unlink()
     gw.slot_state = _slots()
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE)
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
+    )
     assert gw.restored == []
 
 
@@ -443,12 +490,13 @@ def _turn(
         cached_tokens=cached,
         seq=seq,
         tool_names=tools,
+        slot=0,
     )
     gw.slot_state = _slots(s0=n_in + 299)
 
 
 async def _prepare(store: KvPrefixStore, key: str | None) -> bool:
-    restored, _seq = await store.prepare_conversation(FLASH, key, "persona", TOOLS, None)
+    restored, _seq = await store.prepare_conversation(FLASH, key, "persona", TOOLS, None, slot=0)
     return restored
 
 
@@ -481,7 +529,9 @@ async def test_repurposing_the_slot_saves_the_leaving_conversation_and_it_comes_
     assert store._counters.get("conversation_restored") == 1
     # The keeper's prefix restore must not overwrite the never-used slot meanwhile.
     gw.slot_state = _slots()
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE)
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
+    )
 
 
 async def test_the_first_request_after_a_restore_is_judged_and_misses_retire_the_file(
@@ -620,10 +670,13 @@ async def test_a_turn_that_ran_a_location_or_mail_tool_never_reaches_disk(root: 
 
 async def test_a_claim_from_a_superseded_request_is_ignored(root: Path) -> None:
     store, gw = _store(root)
-    _restored, mine = await store.prepare_conversation(FLASH, "chat-A", "persona", TOOLS, None)
-    await store.prepare_conversation(FLASH, "chat-B", "persona", TOOLS, None)  # took the slot
+    _restored, mine = await store.prepare_conversation(
+        FLASH, "chat-A", "persona", TOOLS, None, slot=0
+    )
+    # chat-B took the slot
+    await store.prepare_conversation(FLASH, "chat-B", "persona", TOOLS, None, slot=0)
     _turn(store, gw, "chat-A", 40_000, seq=mine)
-    assert (FLASH, SlotRole.INTERACTIVE) not in store._conv_hold
+    assert (FLASH, AT[SlotRole.INTERACTIVE]) not in store._conv_hold
     assert store._counters.get("conversation_claim_superseded") == 1
 
 
@@ -639,7 +692,7 @@ async def test_an_idle_conversation_is_saved_by_the_keeper_tick(root: Path) -> N
 async def test_an_abandoned_stream_drops_the_claim(root: Path) -> None:
     store, gw = _store(root)
     _turn(store, gw, "chat-A", 40_000)
-    store.note_conversation_abandoned(FLASH)
+    store.note_conversation_abandoned(FLASH, slot=0)
     await _prepare(store, "chat-B")
     assert gw.saved == []
 
@@ -671,7 +724,7 @@ async def test_a_role_prefix_is_resaved_once_per_process_to_reprove_the_patch(
     fresh, gw2 = _store(root, patched=False)
     gw2.slot_state = _slots(s0=PRIME)
     assert not await fresh.save_after_prime(
-        FLASH, "persona", TOOLS, PRIME, role=SlotRole.INTERACTIVE
+        FLASH, "persona", TOOLS, PRIME, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
     )
     assert fresh._counters.get("patch_absent") == 1
 
@@ -683,7 +736,7 @@ async def test_a_save_that_would_crowd_the_volume_is_skipped(
     store, gw = _store(root)
     gw.slot_state = _slots(s0=PRIME)
     assert not await store.save_after_prime(
-        FLASH, "persona", TOOLS, PRIME, role=SlotRole.INTERACTIVE
+        FLASH, "persona", TOOLS, PRIME, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
     )
     assert gw.saved == []
     assert store._counters.get("save_skipped_low_disk") == 1
@@ -693,12 +746,18 @@ async def test_the_state_read_shows_roles_conversations_and_hit_counts(root: Pat
     store, gw = _store(root)
     await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
     gw.slot_state = _slots()
-    await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     _turn(store, gw, "chat-A", 40_000)
     state: Any = await store.snapshot()
     roles = {(r["model"], r["role"]): r for r in state["roles"]}
-    assert roles[(FLASH, "scheduled")]["slot"] == 2
-    assert roles[(FLASH, "scheduled")]["restored_unused"] is True
+    assert roles[(FLASH, "scheduled")]["warm_slot"] == 2
+    by_slot = {(r["model"], r["slot"]): r for r in state["slots"]}
+    assert by_slot[(FLASH, 2)]["state"] == "warm" and by_slot[(FLASH, 2)]["role"] == "scheduled"
+    assert by_slot[(FLASH, 2)]["restored_unused"] is True
+    assert by_slot[(FLASH, 0)]["conversation"] is None, "the turn named no chat"
+    assert state["slot_idle_timeout_s"] == 12 * 3600
     conv = state["conversations"]
     assert conv["enabled"] is True
     assert conv["held"][0]["unsaved"] is True
@@ -713,7 +772,9 @@ async def test_nothing_is_restored_until_a_probe_passes_but_saves_still_happen(r
     fp = await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
     assert (_folder(root) / f"{fp}.kvslot").exists(), "saves are not gated"
     gw.slot_state = _slots()
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE)
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
+    )
     assert gw.restored == []
     assert store._counters.get("restore_gated_awaiting_probe") == 1
     state: Any = await store.snapshot([(FLASH, "persona", TOOLS, None)])
@@ -721,14 +782,18 @@ async def test_nothing_is_restored_until_a_probe_passes_but_saves_still_happen(r
     # The probe passes: the next read opens the gate.
     _record_gate(root, "passed")
     store.forget_gate(FLASH)
-    assert await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE)
+    assert await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
+    )
 
 
 async def test_a_failed_probe_keeps_restores_off_and_says_so(root: Path) -> None:
     store, gw = _store(root, gate="failed")
     await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
     gw.slot_state = _slots()
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     assert await store.restore_gate(FLASH) == "failed"
     assert store.gate_states() == {FLASH: "failed"}
 
@@ -740,7 +805,9 @@ async def test_a_new_build_needs_a_new_probe(root: Path) -> None:
     store.forget_gate()
     gw.slot_state = _slots()
     assert await store.restore_gate(FLASH) == "awaiting_probe"
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE)
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE, slot=AT[SlotRole.INTERACTIVE]
+    )
 
 
 async def test_a_reload_forgets_the_gate(root: Path) -> None:
@@ -860,7 +927,7 @@ async def test_a_turn_still_streaming_at_the_delete_claims_nothing(root: Path) -
     store, gw = _store(root)
     await store.forget_conversation("chat-A")  # deleted while its turn was in flight
     _turn(store, gw, "chat-A", 40_000)  # ... which then completes
-    assert (FLASH, SlotRole.INTERACTIVE) not in store._conv_hold
+    assert (FLASH, AT[SlotRole.INTERACTIVE]) not in store._conv_hold
     assert not await store.save_idle_conversation(FLASH, idle_s=0)
     await _prepare(store, "chat-B")
     assert gw.saved == []
@@ -890,7 +957,9 @@ async def test_a_restores_cells_are_held_by_the_guard_while_it_streams(root: Pat
         return await restore(served, slot_id, filename)
 
     gw.restore_slot = watching  # type: ignore[method-assign]
-    assert await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     assert seen == [PRIME], "the cells were held while the file streamed"
     assert guard._pending_on(FLASH, 2) == 0, "released after: the restored charge took over"
     assert guard._restored[(FLASH, 2)] == PRIME
@@ -898,7 +967,9 @@ async def test_a_restores_cells_are_held_by_the_guard_while_it_streams(root: Pat
     gw.restore_error = LocalGatewayError("boom")
     store.note_slot_erased(FLASH, 2)
     guard.forget_restored(FLASH)
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     assert guard._pending_on(FLASH, 2) == 0 and (FLASH, 2) not in guard._restored
 
 
@@ -906,529 +977,163 @@ async def _no_erase(model: str, slot: int) -> bool:
     raise AssertionError("nothing needs erasing")
 
 
-# ---- the chat pair: two chat slots, the latest chat and the warm prefix ----------------------
-
-A, B = SlotRole.INTERACTIVE, SlotRole.INTERACTIVE_ALT
+# ---- the warm slot pool: placement, re-warm, idle release (WARM_SLOT_POOL_PLAN S1) ----------
 
 
-def _chat(store: KvPrefixStore, gw: FakeGateway, role: SlotRole, key: str | None, n: int) -> None:
-    """A chat turn noted in `role`'s slot, leaving it holding `n` tokens."""
+def _chat_turn(store: KvPrefixStore, gw: FakeGateway, slot: int, key: str, n: int) -> None:
+    """A jerv chat turn for `key` run in `slot`, leaving it holding `n` tokens."""
     fp = store.identity_of(FLASH, "persona", TOOLS, None)
-    store.note_agent_turn(FLASH, n, fingerprint=fp, role=role, chat_key=key)
-    for s in gw.slot_state:
-        if s["id"] == FLASH_NEXT_POOL.slot(role):
-            s["n_prompt_tokens"] = n
-
-
-async def _paired(root: Path, **kw: Any) -> tuple[KvPrefixStore, FakeGateway]:
-    """A store whose jerv prefix is primed into chat slot A and saved (A is warm)."""
-    store, gw = _store(root, **kw)
-    await _prime_and_save(store, gw, A)
-    return store, gw
-
-
-async def _rewarm(store: KvPrefixStore, *, quiet_for: float = 3600.0) -> list[SlotRole]:
-    """The keeper's re-warm, as if the chat had been quiet `quiet_for` seconds."""
-    if FLASH in store._chat_at:
-        store._chat_at[FLASH] = time.monotonic() - quiet_for
-    return await store.rewarm_pair(FLASH, "persona", TOOLS)
-
-
-async def test_a_new_chat_goes_to_the_warm_slot_and_a_follow_up_stays_with_its_chat(
-    root: Path,
-) -> None:
-    store, gw = await _paired(root)
-    assert store.pick_chat_role(FLASH, "chat-1") is A, "the warm slot"
-    _chat(store, gw, A, "chat-1", 47_000)
-    assert store.pick_chat_role(FLASH, "chat-1") is A, "its own live cache"
-    assert store.pick_chat_role(FLASH, "chat-2") is B, "never the latest chat's slot"
-    _chat(store, gw, B, "chat-2", 47_500)
-    assert store.pick_chat_role(FLASH, "chat-2") is B
-    assert store.pick_chat_role(FLASH, "chat-1") is A, "still live until re-warmed"
-    # A request naming no chat (the omnibox, a plan continuation) also avoids the latest chat.
-    assert store.pick_chat_role(FLASH, None) is A
-
-
-async def test_a_model_without_a_pair_is_not_routed(root: Path) -> None:
-    store, _gw = _store(root)
-    assert store.pick_chat_role("gpt-oss-120b", "chat-1") is None
-    assert store.warm_target("gpt-oss-120b") is None
-    assert await store.rewarm_pair("gpt-oss-120b", "persona", TOOLS) == []
-    assert kv_prefix.chat_role("gpt-oss-120b", A) is None
-    assert kv_prefix.chat_role(FLASH, SlotRole.SCHEDULED) is None
-    assert kv_prefix.chat_role(FLASH, B) is B
-    assert kv_prefix.chat_role(FLASH, None) is A
-
-
-async def test_the_slot_a_chat_left_is_rewarmed_erase_then_restore(root: Path) -> None:
-    store, gw = await _paired(root)
-    woken: list[str] = []
-    store.add_pair_listener(woken.append)
-    _chat(store, gw, A, "chat-1", 47_000)
-    assert woken == [FLASH], "the first chat moved onto A"
-    assert await _rewarm(store) == []
-    assert gw.erased == [], "B was empty: a plain restore, nothing erased"
-    assert gw.restored[-1][0] == 9
-    assert store.pair_holdings(FLASH) == {A: "recent_conversation", B: "warm_prefix"}
-    # The next new chat goes to the warm B; the slot it leaves (A) is then due a re-warm.
-    assert store.pick_chat_role(FLASH, "chat-2") is B
-    _chat(store, gw, B, "chat-2", 48_000)
-    store.release_chat_role(FLASH, B)  # the router, as the call ends
-    assert woken == [FLASH, FLASH]
-    gw.restored.clear()
-    assert await _rewarm(store) == []
-    assert gw.erased == [0] and [s for s, _ in gw.restored] == [0]
-    assert store._counters.get("rewarmed") == 1
-    assert store.pair_holdings(FLASH) == {A: "warm_prefix", B: "recent_conversation"}
-    snap: Any = await store.snapshot()
-    assert snap["summary"]["pair_rewarms"] == 1
-    rows = {r["role"]: r for r in snap["chat_pair"]}
-    assert rows["interactive"]["holds"] == "warm_prefix"
-    assert rows["interactive_alt"]["holds"] == "recent_conversation"
-    assert rows["interactive_alt"]["conversation"] == kv_conversation.short_key("chat-2")
-
-
-async def test_a_follow_up_in_the_same_chat_triggers_no_rewarm(root: Path) -> None:
-    store, gw = await _paired(root)
-    woken: list[str] = []
-    store.add_pair_listener(woken.append)
-    _chat(store, gw, A, "chat-1", 47_000)
-    _chat(store, gw, A, "chat-1", 49_000)
-    assert woken == [FLASH], "only the move onto A"
-
-
-async def test_the_latest_chat_and_the_warm_slot_are_never_rewarmed(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)  # B warm
-    gw.restored.clear()
-    assert store._rewarm_due(FLASH) == []
-    assert await _rewarm(store) == []
-    assert gw.erased == [] and gw.restored == []
-
-
-async def test_a_processing_slot_is_never_rewarmed(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)
-    _chat(store, gw, B, "chat-2", 48_000)
-    gw.slot_state[0]["is_processing"] = True
-    gw.restored.clear()
-    assert await _rewarm(store) == []
-    assert gw.erased == [] and gw.restored == []
-    assert store._counters.get("rewarm_skipped_busy") == 1
-    assert "restore_skipped_busy" not in store._counters, "a background miss is not narrated"
-
-
-async def test_a_slot_a_request_was_just_routed_to_is_not_rewarmed(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)
-    _chat(store, gw, B, "chat-2", 48_000)
-    # chat-1 speaks again: routed back to A, its live cache, before the keeper gets there.
-    assert store.pick_chat_role(FLASH, "chat-1") is A
-    assert await _rewarm(store) == []
-    assert gw.erased == []
-    # Its turn is noted: A holds the latest chat again, and B is the one due.
-    _chat(store, gw, A, "chat-1", 50_000)
-    assert store._rewarm_due(FLASH) == [B]
-    store.release_chat_role(FLASH, A)  # a stray release is harmless
-
-
-async def test_a_claim_is_rechecked_under_the_lock_before_the_erase(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)
-    _chat(store, gw, B, "chat-2", 48_000)
-    # The re-warm found A due, then a request was routed there before its erase.
-    store.pick_chat_role(FLASH, "chat-1")
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=A, background=True)
-    assert gw.erased == []
-    assert store._counters.get("rewarm_skipped_claimed") == 1
-
-
-async def test_a_claim_that_never_reports_back_expires(
-    root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)
-    _chat(store, gw, B, "chat-2", 48_000)
-    store.pick_chat_role(FLASH, "chat-1")
-    store.pick_chat_role(FLASH, "chat-1")
-    store.release_chat_role(FLASH, A)
-    assert store._rewarm_due(FLASH) == [], "one of two claims still stands"
-    monkeypatch.setattr(kv_prefix, "CLAIM_TTL_S", 0.0)
-    assert store._rewarm_due(FLASH) == [A]
-
-
-async def test_after_a_restart_an_unaccounted_slot_is_never_erased(root: Path) -> None:
-    store, gw = _store(root)
-    await _prime_and_save(store, gw, A)
-    # A fresh process beside a long-running server: both chat slots hold something unknown.
-    fresh = KvPrefixStore(
-        gw,  # type: ignore[arg-type]
-        str(root),
-        engine=engines.FLASH_NEXT,
-    )
-    gw.slot_state = _slots(s0=60_000, s9=55_000)
-    gw.restored.clear()
-    assert await fresh.rewarm_pair(FLASH, "persona", TOOLS) == []
-    assert gw.erased == [] and gw.restored == []
-    assert fresh.pair_holdings(FLASH) == {A: "unknown", B: "unknown"}
-
-
-async def test_what_no_restore_can_serve_is_handed_back_for_a_prime(root: Path) -> None:
-    store, gw = await _paired(root, gate="awaiting_probe")
-    _chat(store, gw, A, "chat-1", 47_000)
-    assert await _rewarm(store) == [B], "the gate holds every restore back"
-    assert gw.restored == []
-    # No file for this identity at all.
-    store2, gw2 = _store(root)
-    _chat(store2, gw2, A, "chat-1", 47_000)
-    assert await store2.rewarm_pair(FLASH, "persona v2", TOOLS) == [B]
-
-
-async def test_no_sidecar_hands_the_slot_back_for_a_prime(root: Path) -> None:
-    store, gw = await _paired(root)
-    fp = store.identity_of(FLASH, "persona", TOOLS, None)
-    (_folder(root) / f"{fp}.kvslot.ckpt").unlink()
-    _chat(store, gw, A, "chat-1", 47_000)
-    assert await _rewarm(store) == [B]
-
-
-async def test_a_prime_marks_its_slot_warm_even_out_of_the_disk_layer(root: Path) -> None:
-    store, gw = _store(root, patched=False)
-    gw.slot_state = _slots(s9=PRIME)
-    assert not await store.save_after_prime(FLASH, "persona", TOOLS, PRIME, role=B)
-    assert store.pair_holdings(FLASH)[B] == "warm_prefix", "or the keeper primes it forever"
-    assert store.warm_target(FLASH) is A
-    # With both warm the prime lands on the slot that is not the latest chat.
-    store._mark_warm(FLASH, A)
-    _chat(store, gw, B, "chat-1", 47_000)
-    assert store.warm_target(FLASH) is A
-
-
-async def test_a_full_pool_stops_a_rewarm_before_anything_is_erased(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)
-    _chat(store, gw, B, "chat-2", 48_000)
-    for busy in (3, 4):
-        gw.slot_state[busy]["is_processing"] = True
-        gw.slot_state[busy]["n_prompt_tokens"] = 1000
-        gw.slot_state[busy]["next_token"] = [{"n_decoded": 0, "n_remain": 4096}]
-    gw.restored.clear()
-    assert await _rewarm(store) == []
-    assert gw.erased == [] and gw.restored == []
-    assert store._counters.get("restore_skipped_pool_full") == 1
-
-
-async def test_a_failed_erase_restores_nothing(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)
-    _chat(store, gw, B, "chat-2", 48_000)
-    gw.restored.clear()
-    gw.erase_result = LocalGatewayError("boom")
-    assert await _rewarm(store) == []
-    assert gw.restored == []
-    assert store._counters.get("rewarm_erase_failed") == 1
-    gw.erase_result = False  # a server that cannot erase at all
-    assert await _rewarm(store) == []
-    assert gw.restored == []
-
-
-async def test_a_chat_reaching_an_older_chats_slot_first_replaces_it_inline(root: Path) -> None:
-    """The re-warm had not run yet: chat-3 is routed to B, which still holds chat-2. Before
-    dispatch its restore erases B and restores the prefix — `restored_on_switch`."""
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)
-    _chat(store, gw, B, "chat-2", 48_000)
-    _chat(store, gw, A, "chat-1", 49_000)  # chat-1 back on A: B holds chat-2, older
-    assert store.pick_chat_role(FLASH, "chat-3") is B
-    gw.restored.clear()
-    assert await store.restore_if_lost(FLASH, "persona", TOOLS, role=B, chat_key="chat-3")
-    assert gw.erased == [9] and [s for s, _ in gw.restored] == [9]
-    assert store._counters.get("restored_on_switch") == 1
-
-
-async def test_a_chat_returning_to_its_own_older_slot_keeps_its_cache(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)
-    _chat(store, gw, B, "chat-2", 48_000)
-    _chat(store, gw, A, "chat-1", 49_000)
-    assert store.pick_chat_role(FLASH, "chat-2") is B, "its own live cache, though older"
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=B, chat_key="chat-2")
-    assert gw.erased == []
-
-
-async def test_the_latest_chat_is_never_replaced_inline(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=A, chat_key="chat-9")
-    assert gw.erased == []
-
-
-async def test_scheduled_and_browse_slots_are_never_replaced(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    gw.slot_state[2]["n_prompt_tokens"] = 30_000
-    gw.slot_state[8]["n_prompt_tokens"] = 20_000
-    for role in (SlotRole.SCHEDULED, SlotRole.BROWSE):
-        assert not await store.restore_if_lost(
-            FLASH, "persona", TOOLS, role=role, chat_key="chat-2"
-        )
-    assert gw.erased == []
-
-
-async def test_an_erase_or_a_reload_forgets_what_the_pair_held(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)
-    store.note_slot_erased(FLASH, 0)
-    assert store.pair_holdings(FLASH) == {A: "unknown", B: "warm_prefix"}
-    assert store.recent_slot(FLASH) is None
-    _chat(store, gw, A, "chat-1", 47_000)
-    assert store.recent_slot(FLASH) == 0
-    store.note_prefix_lost(FLASH)
-    assert store.pair_holdings(FLASH) == {A: "unknown", B: "unknown"}
-
-
-async def test_a_turn_naming_no_chat_leaves_its_slot_unknown_and_due(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)
-    _chat(store, gw, B, None, 30_000)  # an omnibox turn in the warm slot
-    assert store.pair_holdings(FLASH) == {A: "recent_conversation", B: "unknown"}
-    assert store._rewarm_due(FLASH) == [B]
-    await _rewarm(store)
-    assert gw.erased == [9], "re-warmed: the latest chat is known to be on A"
-    # A turn naming no chat in the latest chat's slot leaves no latest chat at all.
-    _chat(store, gw, A, None, 30_000)
-    assert store.recent_slot(FLASH) is None
-
-
-async def test_any_chat_turn_retires_a_restore_memo_on_its_slot(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)  # B restored, unused: memo set
-    assert (FLASH, B) in store._restored_unused
-    # A turn of ANOTHER identity uses it — the memo would otherwise refuse B's next re-warm.
-    store.note_agent_turn(FLASH, 900, fingerprint="other", role=B, chat_key="chat-2")
-    assert (FLASH, B) not in store._restored_unused
-
-
-async def test_a_dirty_conversation_is_saved_before_its_slot_is_rewarmed(root: Path) -> None:
-    store, gw = await _paired(root, conversations=True)
-    _chat(store, gw, A, "chat-1", 47_000)
-    fp = store.identity_of(FLASH, "persona", TOOLS, None)
-    store.note_conversation_turn(
-        FLASH, "chat-1", fingerprint=fp, input_tokens=40_000, output_tokens=300, role=A
-    )
-    gw.slot_state[0]["n_prompt_tokens"] = 40_299
-    await _rewarm(store)  # B
-    _chat(store, gw, B, "chat-2", 48_000)
-    gw.saved.clear()
-    await _rewarm(store)
-    assert [s for s, _ in gw.saved] == [0], "chat-1 reached disk first"
-    assert kv_conversation.is_conversation_file(gw.saved[0][1])
-    assert gw.erased == [0]
-
-
-async def test_conversation_files_follow_their_pair_slot(root: Path) -> None:
-    store, gw = await _paired(root, conversations=True)
-    fp = store.identity_of(FLASH, "persona", TOOLS, None)
-    store.note_conversation_turn(
-        FLASH, "chat-2", fingerprint=fp, input_tokens=40_000, output_tokens=300, role=B
-    )
-    gw.slot_state = _slots(s9=40_299)
-    assert (FLASH, B) in store._conv_hold
-    assert await store.save_idle_conversation(FLASH, idle_s=0)
-    assert [s for s, _ in gw.saved][-1] == 9
-    store.note_conversation_turn(
-        FLASH, "chat-2", fingerprint=fp, input_tokens=40_000, output_tokens=300, role=B
-    )
-    gw.saved.clear()
-    # Another conversation prepared for B repurposes it: B's own chat is saved off slot 9.
-    restored, _seq = await store.prepare_conversation(
-        FLASH, "chat-3", "persona", TOOLS, None, role=B
-    )
-    assert not restored
-    assert [s for s, _ in gw.saved] == [9]
-    store.note_conversation_abandoned(FLASH, "chat-3", role=B)
-    assert store.pair_holdings(FLASH)[B] == "recent_conversation"
-
-
-async def test_through_the_pool_guard_the_erase_is_its_own_and_the_latest_chat_goes_last(
-    root: Path,
-) -> None:
-    erased: list[int] = []
-
-    async def erase(_model: str, slot: int) -> bool:
-        erased.append(slot)
-        return True
-
-    gw = FakeGateway(_folder(root))
-    guard = KvPoolGuard(gw.slots, erase)
-    store = KvPrefixStore(
-        gw,  # type: ignore[arg-type]
-        str(root),
-        engine=engines.FLASH_NEXT,
-        pool_guard=guard,
-    )
-    _record_gate(root, "passed")
-    await _prime_and_save(store, gw, A)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)
-    _chat(store, gw, B, "chat-2", 48_000)
-    assert guard._eviction_order(FLASH, FLASH_NEXT_POOL)[-1] == 9, "the latest chat goes last"
-    # A call of this process already placed on A: the guard refuses the erase.
-    guard._hold(FLASH, 0, 999, 1000)
-    assert await _rewarm(store) == []
-    assert erased == []
-    guard._pending.clear()
-    assert await _rewarm(store) == []
-    assert erased == [0]
-    assert store.pair_holdings(FLASH)[A] == "warm_prefix"
-
-
-async def test_the_settings_read_shows_what_each_pair_slot_holds(
-    root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from jbrain.api import llm_settings
-
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    monkeypatch.setattr(kv_prefix, "_process_store", None)
-    assert kv_prefix.chat_pair_holdings(FLASH) == {}
-    kv_prefix.set_process_store(store)
-    out = llm_settings._kv_pool_out(FLASH_NEXT_POOL, FLASH)
-    assert out is not None
-    by_role = {s.role: s for s in out.slots}
-    assert by_role["interactive"].holds == "recent_conversation"
-    assert by_role["interactive"].chat_pair is True
-    assert by_role["interactive_alt"].holds == "unknown"
-    assert by_role["scheduled"].holds is None and by_role["scheduled"].chat_pair is False
-
-
-async def test_nothing_is_rewarmed_until_the_chat_has_been_quiet(root: Path) -> None:
-    """The listener fires right after a new chat's FIRST model call; between its tool rounds
-    both chat slots read idle on /slots. Only the quiet clock tells the gap from the end."""
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    await _rewarm(store)
-    assert store.pick_chat_role(FLASH, "chat-2") is B
-    _chat(store, gw, B, "chat-2", 48_000)
-    # Mid-call: the routed request still holds its claim.
-    assert store.chat_quiet_s(FLASH) == 0.0
-    store.release_chat_role(FLASH, B)
-    # Between two tool rounds: the call ended a moment ago.
-    assert await store.rewarm_pair(FLASH, "persona", TOOLS) == []
-    assert gw.erased == []
-    assert store._counters.get("rewarm_waiting_quiet") == 1
-    assert await _rewarm(store, quiet_for=kv_prefix.REWARM_QUIET_S - 1) == []
-    assert gw.erased == []
-    # The chat has stopped.
-    assert await _rewarm(store, quiet_for=kv_prefix.REWARM_QUIET_S + 1) == []
-    assert gw.erased == [0]
-
-
-async def test_an_unservable_slot_still_waits_for_the_quiet_window(root: Path) -> None:
-    store, gw = await _paired(root, gate="awaiting_probe")
-    _chat(store, gw, A, "chat-1", 47_000)
-    store.pick_chat_role(FLASH, "chat-1")
-    store.release_chat_role(FLASH, A)
-    assert await store.rewarm_pair(FLASH, "persona", TOOLS) == [], "not quiet: no prime asked"
-    assert await _rewarm(store) == [B]
-
-
-async def test_a_prime_claims_its_slot_and_never_one_a_chat_holds(root: Path) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    assert not store.claim_for_prime(FLASH, A), "the latest chat"
-    assert store.claim_for_prime(FLASH, B)
-    assert not store.claim_for_prime(FLASH, B), "one prime at a time"
-    assert store._rewarm_due(FLASH) == [], "a re-warm leaves a slot being primed alone"
-    assert store.pair_holdings(FLASH)[B] == "unknown"
-    rows = {r["role"]: r for r in (await store.snapshot())["chat_pair"]}  # type: ignore[index]
-    assert rows["interactive_alt"]["priming"] is True
-    store.release_prime(FLASH, B)
-    assert store._rewarm_due(FLASH) == [B]
-    # A chat routed there first (claimed): the prime is refused.
-    store.pick_chat_role(FLASH, "chat-2")
-    assert not store.claim_for_prime(FLASH, B)
-    assert store.claim_for_prime("gpt-oss-120b", A), "nothing to claim off a pair"
-
-
-async def test_the_last_check_before_a_prime_sees_a_chat_that_arrived_meanwhile(
-    root: Path,
-) -> None:
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    store._chat_at[FLASH] = time.monotonic() - 3600
-    assert store.prime_target_free(FLASH, B)
-    assert not store.prime_target_free(FLASH, A), "the latest chat"
-    # During the prepare's save window a chat is routed to B …
-    assert store.pick_chat_role(FLASH, "chat-2") is B
-    assert not store.prime_target_free(FLASH, B)
-    store.release_chat_role(FLASH, B)
-    assert not store.prime_target_free(FLASH, B), "… and the chat is not quiet yet"
-    store._chat_at[FLASH] = time.monotonic() - 3600
-    assert store.prime_target_free(FLASH, B)
-    assert store.prime_target_free(FLASH, SlotRole.SCHEDULED), "not a pair slot"
-    assert store.prime_target_free("gpt-oss-120b", A)
-
-
-async def test_a_prime_overtaken_by_a_chat_does_not_mark_the_chat_warm(root: Path) -> None:
-    """A chat queued behind a prime on the same slot, and noted before the prime's save: the
-    slot is that chat's, the latest conversation — never warm."""
-    store, gw = await _paired(root)
-    _chat(store, gw, A, "chat-1", 47_000)
-    _chat(store, gw, B, "chat-2", 48_000)
-    gw.slot_state = _slots(s0=47_000, s9=PRIME)
-    await store.save_after_prime(FLASH, "persona", TOOLS, PRIME, role=B)
-    assert store.pair_holdings(FLASH)[B] == "recent_conversation"
-    store.pick_chat_role(FLASH, "chat-1")  # A claimed by a chat
-    await store.save_after_prime(FLASH, "persona", TOOLS, PRIME, role=A)
-    assert store.pair_holdings(FLASH)[A] == "older_conversation"
-
-
-async def test_every_agent_turn_reports_how_much_of_its_prompt_was_reused(root: Path) -> None:
-    """The no-terminal check that a follow-up extends the last prompt: the debug read lists
-    each agent-turn call with what the engine reused and what it re-read."""
-    store, _gw = _store(root)
-    fp = store.identity_of(FLASH, "persona", TOOLS, None)
-    store.note_agent_turn(FLASH, 113_500, fingerprint=fp, role=B, chat_key="chat-1")
     store.note_agent_turn(
-        FLASH, 117_512, fingerprint=fp, role=B, chat_key="chat-1", cached_tokens=117_000
+        FLASH, n, fingerprint=fp, role=SlotRole.INTERACTIVE, chat_key=key, slot=slot
     )
-    snap: Any = await store.snapshot()
-    first, follow_up = snap["turn_reuse"]
-    assert first["reprocessed"] == 113_500
-    assert (follow_up["input_tokens"], follow_up["cached_tokens"]) == (117_512, 117_000)
-    assert follow_up["reprocessed"] == 512 and follow_up["role"] == str(B)
-    # The chat is named by a hash, as the conversation files are — never the session id.
-    assert follow_up["chat"] and follow_up["chat"] != "chat-1"
+    store.note_conversation_turn(
+        FLASH,
+        key,
+        fingerprint=fp,
+        input_tokens=n - 300,
+        output_tokens=300,
+        role=SlotRole.INTERACTIVE,
+        slot=slot,
+    )
+    for s in gw.slot_state:
+        if s["id"] == slot:
+            s["n_prompt_tokens"] = n - 1
 
 
-# ---- another persona's prefix over the warm slot (the archivist) -----------------------------
+async def test_a_new_chat_takes_the_warm_slot_and_jerv_is_rewarmed_elsewhere(root: Path) -> None:
+    store, gw = _store(root)
+    woken: list[str] = []
+    store.add_rewarm_listener(woken.append)
+    await _prime_and_save(store, gw, SlotRole.INTERACTIVE)  # slot 0 is jerv's warm slot
+    assert store.warm_slot(FLASH, SlotRole.INTERACTIVE) == 0
+    slot = store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1")
+    assert slot == 0 and woken == [FLASH]
+    assert store.rewarm_due(FLASH, SlotRole.INTERACTIVE)
+    _chat_turn(store, gw, 0, "chat-1", 47_000)
+    await store.release(FLASH, 0)
+    # The follow-up finds its own conversation, wherever it is.
+    assert store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1") == 0
+    await store.release(FLASH, 0)
+    # The keeper's tick (after the chat's quiet window) restores jerv into a free slot.
+    store._chat_at[FLASH] = time.monotonic() - 3600
+    gw.restored.clear()
+    assert not await store.rewarm(FLASH, SlotRole.INTERACTIVE, "persona", TOOLS)
+    warm = store.warm_slot(FLASH, SlotRole.INTERACTIVE)
+    assert warm is not None and warm != 0
+    assert [s for s, _ in gw.restored] == [warm]
+    assert gw.erased == [], "a known-empty slot needs no erase"
+    assert not store.rewarm_due(FLASH, SlotRole.INTERACTIVE)
+    # A second chat takes the new warm slot; the first keeps its own.
+    assert store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-2") == warm
 
-MAIL_TOOLS = [LlmTool(name="gmail_search", description="search mail", input_schema={})]
+
+async def test_a_rewarm_waits_for_the_chat_to_go_quiet(root: Path) -> None:
+    store, gw = _store(root)
+    await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
+    store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1")
+    await store.release(FLASH, 0)
+    assert not await store.rewarm(FLASH, SlotRole.INTERACTIVE, "persona", TOOLS)
+    assert gw.restored == [] and store._counters.get("rewarm_waiting_quiet") == 1
 
 
-async def _with_archivist_file(store: KvPrefixStore, gw: FakeGateway) -> str:
-    """The keeper's persona prime: the archivist's prefix primed into B, saved, and B handed
-    back (`release_warm`), so A alone holds jerv's warm prefix."""
-    gw.slot_state[9]["n_prompt_tokens"] = PRIME
-    assert await store.save_after_prime(FLASH, "archivist", MAIL_TOOLS, PRIME, role=B)
-    fp = store.identity_of(FLASH, "archivist", MAIL_TOOLS, None)
-    assert fp is not None
-    store.release_warm(FLASH, B, fp)
-    gw.slot_state[9]["n_prompt_tokens"] = 0
-    return fp
+async def test_a_rewarm_no_file_can_serve_is_handed_back_for_a_prime(root: Path) -> None:
+    store, gw = _store(root)
+    slots = store._map_of(FLASH)
+    assert slots is not None and slots.warm_slot(SlotRole.INGEST) is None
+    assert await store.rewarm(FLASH, SlotRole.INGEST, "ingest base", TOOLS, quiet=False)
+    assert gw.restored == []
+    # A role without a stable prefix is never due one.
+    assert not await store.rewarm(FLASH, SlotRole.RESEARCH, "research", TOOLS, quiet=False)
+
+
+async def test_a_rewarm_never_touches_a_slot_of_unknown_content(root: Path) -> None:
+    """After an api restart the engine may still hold conversations the map knows nothing
+    of: the re-warm only goes where a read shows nothing, never over unknown content."""
+    store, gw = _store(root)
+    fp = await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
+    restarted, gw2 = _store(root)
+    gw2.slot_state = [
+        {"id": i, "is_processing": False, "n_prompt_tokens": 20_000}
+        for i in range(FLASH_NEXT_POOL.n_slots)
+    ]
+    assert restarted.identity_of(FLASH, "persona", TOOLS, None) == fp
+    assert not await restarted.rewarm(FLASH, SlotRole.INTERACTIVE, "persona", TOOLS, quiet=False)
+    assert gw2.restored == [] and gw2.erased == []
+    assert restarted._counters.get("rewarm_no_idle_slot") == 1
+    # Slot 5 reads empty: that one is used.
+    gw2.slot_state[5]["n_prompt_tokens"] = 0
+    assert not await restarted.rewarm(FLASH, SlotRole.INTERACTIVE, "persona", TOOLS, quiet=False)
+    assert [s for s, _ in gw2.restored] == [5]
+
+
+async def test_idle_conversations_are_saved_then_released_oldest_first(root: Path) -> None:
+    store, gw = _store(root)
+    gw.slot_state = _slots()
+    first = store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1")
+    second = store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-2")
+    assert first is not None and second is not None and first != second
+    _chat_turn(store, gw, first, "chat-1", 40_000)
+    _chat_turn(store, gw, second, "chat-2", 30_000)
+    await store.release(FLASH, first)
+    await store.release(FLASH, second)
+    # Not idle long enough yet.
+    assert await store.release_idle_conversations(FLASH) == 0
+    store.configure(idle_timeout_s=0.0)
+    assert await store.release_idle_conversations(FLASH) == 2
+    assert [s for s, _ in gw.saved] == [first, second], "saved oldest first"
+    assert gw.erased == [first, second]
+    slots = store._map_of(FLASH)
+    assert slots is not None
+    assert all(slots.entries[s].state.value == "free" for s in (first, second))
+    # The conversation comes back from its file on its next turn.
+    gw.restore_n = 39_999
+    again = store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1")
+    assert again is not None
+    restored, _ = await store.prepare_conversation(
+        FLASH, "chat-1", "persona", TOOLS, None, slot=again
+    )
+    assert restored
+
+
+async def test_a_conversation_still_running_is_never_released(root: Path) -> None:
+    store, gw = _store(root)
+    gw.slot_state = _slots()
+    slot = store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1")
+    assert slot is not None
+    _chat_turn(store, gw, slot, "chat-1", 40_000)
+    assert await store.release_idle_conversations(FLASH, timeout_s=0.0) == 0
+    assert gw.erased == []
+    await store.release(FLASH, slot)
+    assert await store.release_idle_conversations(FLASH, timeout_s=0.0) == 1
+
+
+async def test_a_full_pool_reclaims_the_oldest_idle_conversation(root: Path) -> None:
+    store, gw = _store(root)
+    gw.slot_state = _slots()
+    placed = []
+    for n in range(FLASH_NEXT_POOL.n_slots):
+        slot = store.place_now(FLASH, SlotRole.INTERACTIVE, f"chat-{n}")
+        assert slot is not None
+        _chat_turn(store, gw, slot, f"chat-{n}", 20_000)
+        placed.append(slot)
+    assert store.place_now(FLASH, SlotRole.INTERACTIVE, "one-too-many") is None, "all busy"
+    for slot in placed:
+        await store.release(FLASH, slot)
+    oldest = placed[0]
+    assert store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-new") == oldest
+    await asyncio.gather(*store._tasks)
+    assert [s for s, _ in gw.saved] == [oldest], "the reclaimed conversation was saved first"
+
+
+async def test_place_waits_then_reports_a_busy_pool(root: Path) -> None:
+    from jbrain.llm.kv_pool_guard import KvPoolBusyError
+
+    store, _gw = _store(root)
+    for n in range(FLASH_NEXT_POOL.n_slots):
+        assert store.place_now(FLASH, SlotRole.RESEARCH, f"run-{n}") is not None
+    with pytest.raises(KvPoolBusyError):
+        await store.place(FLASH, SlotRole.RESEARCH, "late", wait_s=0.0, poll_s=0.0)
+    assert await store.place("gpt-oss-120b", SlotRole.RESEARCH, None, wait_s=0.0) is None
 
 
 async def test_a_new_chat_of_another_persona_restores_its_prefix_over_the_warm_slot(
@@ -1437,85 +1142,67 @@ async def test_a_new_chat_of_another_persona_restores_its_prefix_over_the_warm_s
     """The archivist's prompt leaves jerv's warm prefix at its first token, so its request
     would overwrite the slot anyway: its own prefix is restored there first (~2 s) instead
     of the whole persona and tool set being re-read."""
-    store, gw = await _paired(root)
-    archivist = await _with_archivist_file(store, gw)
-    assert store.pair_holdings(FLASH)[A] == "warm_prefix"
-    assert store.pick_chat_role(FLASH, "mail-1") is A
+    store, gw = _store(root)
+    await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
+    gw.slot_state[1]["n_prompt_tokens"] = PRIME
+    assert await store.save_after_prime(
+        FLASH, "archivist", MAIL_TOOLS, PRIME, role=SlotRole.INTERACTIVE, slot=1, warm=False
+    )
+    archivist = store.identity_of(FLASH, "archivist", MAIL_TOOLS, None)
+    gw.slot_state[1]["n_prompt_tokens"] = 0
+    assert store.warm_slot(FLASH, SlotRole.INTERACTIVE) == 0, "a persona prime is not warm"
+    slot = store.place_now(FLASH, SlotRole.INTERACTIVE, "mail-1")
+    assert slot == 0
     gw.restored.clear()
-    assert await store.restore_if_lost(FLASH, "archivist", MAIL_TOOLS, role=A, chat_key="mail-1")
+    assert await store.restore_if_lost(
+        FLASH, "archivist", MAIL_TOOLS, role=SlotRole.INTERACTIVE, slot=0, for_turn=True
+    )
     assert gw.erased == [0] and gw.restored == [(0, f"{archivist}.kvslot")]
     assert store._counters.get("restored_on_switch") == 1
-    assert store._warm[(FLASH, A)] == archivist
-
-
-async def test_jervs_next_chat_takes_the_warm_slot_back_over_an_unused_foreign_restore(
-    root: Path,
-) -> None:
-    """The archivist's restore was never used (its request failed): the next jerv chat finds
-    the slot warm with the wrong prefix and an unused-restore memo naming it, and restores
-    jerv's own prefix rather than trusting either."""
-    store, gw = await _paired(root)
-    await _with_archivist_file(store, gw)
-    assert await store.restore_if_lost(FLASH, "archivist", MAIL_TOOLS, role=A, chat_key="mail-1")
-    store.release_chat_role(FLASH, A)
-    jerv = store.identity_of(FLASH, "persona", TOOLS, None)
-    gw.restored.clear()
-    assert await store.restore_if_lost(FLASH, "persona", TOOLS, role=A, chat_key="chat-1")
-    assert gw.restored == [(0, f"{jerv}.kvslot")]
-    assert store._warm[(FLASH, A)] == jerv
-    assert store._counters.get("restored_on_switch") == 2
-
-
-async def test_releasing_a_persona_prime_spares_a_slot_a_chat_took_meanwhile(root: Path) -> None:
-    """The keeper's save streams for seconds; a chat routed to the slot in that window owns
-    it, and the keeper's hand-back must not forget it (or where the latest chat is)."""
-    store, gw = await _paired(root)
-    gw.slot_state[9]["n_prompt_tokens"] = PRIME
-    assert await store.save_after_prime(FLASH, "archivist", MAIL_TOOLS, PRIME, role=B)
-    archivist = store.identity_of(FLASH, "archivist", MAIL_TOOLS, None)
-    _chat(store, gw, B, "chat-1", 47_000)
-    store.release_warm(FLASH, B, archivist)
-    assert store.pair_holdings(FLASH)[B] == "recent_conversation"
-    assert store.recent_slot(FLASH) == 9
 
 
 async def test_the_same_personas_warm_prefix_is_never_replaced(root: Path) -> None:
-    store, gw = await _paired(root)
-    gw.restored.clear()
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=A, chat_key="chat-1")
-    assert gw.erased == [] and gw.restored == []
-
-
-async def test_a_background_rewarm_never_replaces_another_personas_warm_prefix(
-    root: Path,
-) -> None:
-    store, gw = await _paired(root)
-    await _with_archivist_file(store, gw)
+    store, gw = _store(root)
+    await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
+    store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1")
     gw.restored.clear()
     assert not await store.restore_if_lost(
-        FLASH, "archivist", MAIL_TOOLS, role=A, chat_key="mail-1", background=True
+        FLASH, "persona", TOOLS, role=SlotRole.INTERACTIVE, slot=0, for_turn=True
     )
     assert gw.erased == [] and gw.restored == []
-
-
-async def test_a_warm_slot_of_unknown_content_is_never_replaced(root: Path) -> None:
-    store, gw = await _paired(root)
-    await _with_archivist_file(store, gw)
-    store._warm[(FLASH, A)] = None
-    assert not await store.restore_if_lost(
-        FLASH, "archivist", MAIL_TOOLS, role=A, chat_key="mail-1"
-    )
-    assert gw.erased == []
 
 
 async def test_a_saved_prefix_is_found_whatever_the_restore_gate_says(root: Path) -> None:
     store, gw = _store(root, gate="failed")
     assert not await store.has_prefix_file(FLASH, "archivist", MAIL_TOOLS, None)
-    gw.slot_state[9]["n_prompt_tokens"] = PRIME
-    assert await store.save_after_prime(FLASH, "archivist", MAIL_TOOLS, PRIME, role=B)
+    gw.slot_state[1]["n_prompt_tokens"] = PRIME
+    assert await store.save_after_prime(
+        FLASH, "archivist", MAIL_TOOLS, PRIME, role=SlotRole.INTERACTIVE, slot=1, warm=False
+    )
     assert await store.has_prefix_file(FLASH, "archivist", MAIL_TOOLS, None)
     assert not await store.has_prefix_file(FLASH, "persona", TOOLS, None)
     assert not await store.has_prefix_file("gpt-oss-120b", "archivist", MAIL_TOOLS, None)
+
+
+async def test_the_slot_view_orders_free_then_conversations_then_warm(root: Path) -> None:
+    store, gw = _store(root)
+    await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
+    gw.slot_state = _slots(s0=PRIME)
+    conv = store.place_now(FLASH, SlotRole.RESEARCH, "run-1")
+    assert conv is not None
+    view = store.slot_view(FLASH)
+    assert view is not None
+    assert conv not in view.order, "a claimed slot is never offered"
+    await store.release(FLASH, conv)
+    view = store.slot_view(FLASH)
+    assert view is not None
+    assert view.order[-1] == 0 and view.order[-2] == conv
+    assert view.caps[0] == FLASH_NEXT_POOL.cap(SlotRole.INTERACTIVE)
+    assert view.caps[conv] == FLASH_NEXT_POOL.cap(SlotRole.RESEARCH)
+    assert view.roles[0] == "interactive"
+
+
+MAIL_TOOLS = [LlmTool(name="gmail_search", description="search mail", input_schema={})]
 
 
 # ---- the creature's one conversation (growbot/prefix.py) --------------------------------------
@@ -1530,13 +1217,21 @@ def _creature_turn(store: KvPrefixStore, gw: FakeGateway, n_in: int) -> None:
         input_tokens=n_in,
         output_tokens=40,
         role=SlotRole.GROWBOT,
+        slot=AT[SlotRole.GROWBOT],
     )
     gw.slot_state = _slots(s10=n_in + 39)
 
 
 async def _creature_prepare(store: KvPrefixStore) -> bool:
     restored, _seq = await store.prepare_conversation(
-        FLASH, "growbot:x", "persona", [], None, role=SlotRole.GROWBOT, only_into_empty=True
+        FLASH,
+        "growbot:x",
+        "persona",
+        [],
+        None,
+        role=SlotRole.GROWBOT,
+        slot=AT[SlotRole.GROWBOT],
+        only_into_empty=True,
     )
     return restored
 
@@ -1549,7 +1244,7 @@ async def test_the_creatures_quiet_conversation_is_saved_and_comes_back_after_a_
     _creature_turn(store, gw, 30_000)
     assert await store.save_idle_conversation(FLASH, idle_s=0)
     slot, name = gw.saved[-1]
-    assert slot == FLASH_NEXT_POOL.slot(SlotRole.GROWBOT)
+    assert slot == AT[SlotRole.GROWBOT]
     assert _claim(root, name).n_tokens == 30_039
     # The engine restarted (empty slot) and the api with it: the next turn loads it back.
     store2, gw2 = _store(root)
@@ -1588,6 +1283,7 @@ async def test_a_creature_slot_the_store_knew_held_another_conversation_is_taken
         input_tokens=12_000,
         output_tokens=40,
         role=SlotRole.GROWBOT,
+        slot=AT[SlotRole.GROWBOT],
     )
     gw.slot_state = _slots(s10=12_039)
     gw.restore_n = 30_039
@@ -1597,48 +1293,81 @@ async def test_a_creature_slot_the_store_knew_held_another_conversation_is_taken
 # ---- the scheduled slot: one slot, many identities ----------------------------------------
 
 
+def _warm_at(store: KvPrefixStore, role: SlotRole) -> int:
+    """Make `AT[role]` that role's warm slot in the store's map, as a placement of its first
+    keyless call would, and return it."""
+    slots = store._map_of(FLASH)
+    assert slots is not None
+    slots.note_prefix(AT[role], role, None, time.monotonic())
+    return AT[role]
+
+
 async def test_a_turn_restores_its_prefix_over_another_identitys_scheduled_leftovers(
     root: Path,
 ) -> None:
     store, gw = _store(root)
     fp = await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
-    # The daily briefing (another persona) ran last in the scheduled slot.
+    # The daily briefing (another persona) ran last in the scheduled warm slot.
+    slot = _warm_at(store, SlotRole.SCHEDULED)
     gw.slot_state = _slots(s0=PRIME, s2=12_000)
-    store.note_agent_turn(FLASH, 12_000, fingerprint="briefing", role=SlotRole.SCHEDULED)
+    store.note_agent_turn(FLASH, 12_000, fingerprint="briefing", role=SlotRole.SCHEDULED, slot=slot)
     # The keeper's tick never replaces it: a running task's cache sits there between rounds.
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=slot, background=True
+    )
     assert gw.erased == []
     # A plan step (jerv's identity) would overwrite it anyway: its prefix comes back from disk.
     assert await store.restore_if_lost(
-        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, for_turn=True
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=slot, for_turn=True
     )
     assert gw.erased == [2]
     assert [s for s, _ in gw.restored] == [2]
-    assert store._counters.get("restored_over_other") == 1
-    assert store._role_holds[(FLASH, SlotRole.SCHEDULED)] == fp
+    assert store._role_holds[(FLASH, 2)] == fp
 
 
-async def test_a_scheduled_slot_holding_the_same_identity_or_unknown_content_is_kept(
+async def test_a_slot_of_unknown_content_is_replaced_only_for_the_turn_placed_there(
+    root: Path,
+) -> None:
+    """After an api restart the map knows nothing of slot 2's 40k. The keeper never guesses
+    what it holds; a turn placed there overwrites it anyway, so its prefix may go first."""
+    store, gw = _store(root)
+    await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
+    gw.slot_state = _slots(s2=40_000)
+    for background in (True, False):
+        assert not await store.restore_if_lost(
+            FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=2, background=background
+        )
+    assert gw.erased == [] and gw.restored == []
+    assert await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=2, for_turn=True
+    )
+    assert gw.erased == [2]
+
+
+async def test_a_warm_slot_holding_the_same_identity_or_unknown_content_is_kept(
     root: Path,
 ) -> None:
     store, gw = _store(root)
     fp = await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
+    slot = _warm_at(store, SlotRole.SCHEDULED)
     gw.slot_state = _slots(s2=40_000)
-    # Unknown (an api restart): never wiped.
+    # Warm with a prefix nobody named: never wiped, not even for a turn.
     assert not await store.restore_if_lost(
-        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, for_turn=True
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=slot, for_turn=True
     )
     # jerv's own earlier plan step: the engine's cache already serves it.
-    store.note_agent_turn(FLASH, 40_000, fingerprint=fp, role=SlotRole.SCHEDULED)
+    store.note_agent_turn(FLASH, 40_000, fingerprint=fp, role=SlotRole.SCHEDULED, slot=slot)
     assert not await store.restore_if_lost(
-        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, for_turn=True
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=slot, for_turn=True
     )
     # Only the router's restore for its own request replaces; no other caller does.
-    store.note_agent_turn(FLASH, 9_000, fingerprint="briefing", role=SlotRole.SCHEDULED)
+    store.note_agent_turn(FLASH, 9_000, fingerprint="briefing", role=SlotRole.SCHEDULED, slot=slot)
     assert not await store.restore_if_lost(
-        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, background=True
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=slot, background=True
     )
-    assert not await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert not await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=slot
+    )
     assert gw.erased == [] and gw.restored == []
 
 
@@ -1646,14 +1375,18 @@ async def test_another_identitys_scheduled_turn_retires_the_restore_memo(root: P
     store, gw = _store(root)
     await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
     gw.slot_state = _slots()
-    assert await store.restore_if_lost(FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED)
+    assert await store.restore_if_lost(
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     # A briefing ran over the restore before any plan step used it.
     gw.slot_state = _slots(s2=9_000)
-    store.note_agent_turn(FLASH, 9_000, fingerprint="briefing", role=SlotRole.SCHEDULED)
-    assert (FLASH, SlotRole.SCHEDULED) not in store._restored_unused
+    store.note_agent_turn(
+        FLASH, 9_000, fingerprint="briefing", role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
+    assert (FLASH, AT[SlotRole.SCHEDULED]) not in store._restored_unused
     # The next plan step gets the prefix back instead of re-reading it.
     assert await store.restore_if_lost(
-        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, for_turn=True
+        FLASH, "persona", TOOLS, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED], for_turn=True
     )
     assert [s for s, _ in gw.restored] == [2, 2]
 
@@ -1661,16 +1394,22 @@ async def test_another_identitys_scheduled_turn_retires_the_restore_memo(root: P
 async def test_an_erase_or_reload_forgets_what_the_scheduled_slot_held(root: Path) -> None:
     store, gw = _store(root)
     await _prime_and_save(store, gw, SlotRole.INTERACTIVE)
-    store.note_agent_turn(FLASH, 9_000, fingerprint="briefing", role=SlotRole.SCHEDULED)
+    store.note_agent_turn(
+        FLASH, 9_000, fingerprint="briefing", role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     store.note_slot_erased(FLASH, 2)
-    assert (FLASH, SlotRole.SCHEDULED) not in store._role_holds
-    store.note_agent_turn(FLASH, 9_000, fingerprint="briefing", role=SlotRole.SCHEDULED)
+    assert (FLASH, AT[SlotRole.SCHEDULED]) not in store._role_holds
+    store.note_agent_turn(
+        FLASH, 9_000, fingerprint="briefing", role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
     store.note_prefix_lost(FLASH)
-    assert (FLASH, SlotRole.SCHEDULED) not in store._role_holds
+    assert (FLASH, AT[SlotRole.SCHEDULED]) not in store._role_holds
     # A turn whose identity could not be read leaves the slot unknown.
-    store.note_agent_turn(FLASH, 9_000, fingerprint="briefing", role=SlotRole.SCHEDULED)
-    store.note_prefix_used(FLASH, None, role=SlotRole.SCHEDULED)
-    assert (FLASH, SlotRole.SCHEDULED) not in store._role_holds
+    store.note_agent_turn(
+        FLASH, 9_000, fingerprint="briefing", role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED]
+    )
+    store.note_prefix_used(FLASH, None, role=SlotRole.SCHEDULED, slot=AT[SlotRole.SCHEDULED])
+    assert (FLASH, AT[SlotRole.SCHEDULED]) not in store._role_holds
 
 
 async def test_the_gate_fingerprint_is_what_the_last_read_was_keyed_by(root: Path) -> None:
@@ -1687,3 +1426,143 @@ async def test_the_gate_fingerprint_is_what_the_last_read_was_keyed_by(root: Pat
     store.forget_gate()
     assert await store.restore_gate(FLASH) == "awaiting_probe"
     assert store.gate_fingerprint_of(FLASH) is None
+
+
+# ---- a returning turn and the keeper's tenders (warm slot pool review) ----------------------
+
+
+class _Gate:
+    """Holds one awaited gateway call open until the test lets it go."""
+
+    def __init__(self) -> None:
+        self.entered = asyncio.Event()
+        self.go = asyncio.Event()
+
+    async def wait(self) -> None:
+        self.entered.set()
+        await self.go.wait()
+
+
+def _full_of_conversations(store: KvPrefixStore, gw: FakeGateway) -> list[int]:
+    """Every slot an idle jerv conversation, oldest first; each dirty (saved on leaving)."""
+    placed = []
+    for n in range(FLASH_NEXT_POOL.n_slots):
+        slot = store.place_now(FLASH, SlotRole.INTERACTIVE, f"chat-{n}")
+        assert slot is not None
+        _chat_turn(store, gw, slot, f"chat-{n}", 20_000)
+        placed.append(slot)
+    for slot in placed:
+        store.release_slot(FLASH, slot)
+    return placed
+
+
+async def test_a_rewarm_reclaiming_a_conversation_yields_when_its_key_returns(root: Path) -> None:
+    """The re-warm took the oldest conversation and is saving it; the chat's next turn comes
+    back (rule 1 hands it the slot). The re-warm must not then free the slot under it."""
+    store, gw = _store(root)
+    oldest = _full_of_conversations(store, gw)[0]
+    gate = _Gate()
+    save = gw.save_slot
+
+    async def slow_save(served: str, slot_id: int, filename: str) -> dict[str, object]:
+        await gate.wait()
+        return await save(served, slot_id, filename)
+
+    gw.save_slot = slow_save  # type: ignore[method-assign]
+    task = asyncio.create_task(store.claim_for_prime(FLASH, SlotRole.INTERACTIVE))
+    await gate.entered.wait()
+    assert store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-0") == oldest
+    gate.go.set()
+    assert await task is None, "the re-warm yields to the returning turn"
+    slots = store._map_of(FLASH)
+    assert slots is not None
+    entry = slots.entries[oldest]
+    assert entry.key == "chat-0" and entry.claimed(time.monotonic()) and not entry.tending
+    assert (FLASH, oldest) in store._conv_hold, "the turn still finds its conversation held"
+
+
+async def test_an_idle_release_never_erases_a_slot_whose_turn_came_back(root: Path) -> None:
+    """The keeper's idle release is saving a conversation when its chat returns: the turn is
+    in `prepare_conversation`, with nothing pending at the guard yet. No erase."""
+    store, gw = _store(root)
+    slot = store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1")
+    assert slot is not None
+    _chat_turn(store, gw, slot, "chat-1", 40_000)
+    store.release_slot(FLASH, slot)
+    gate = _Gate()
+    save = gw.save_slot
+
+    async def slow_save(served: str, slot_id: int, filename: str) -> dict[str, object]:
+        await gate.wait()
+        return await save(served, slot_id, filename)
+
+    gw.save_slot = slow_save  # type: ignore[method-assign]
+    task = asyncio.create_task(store.release_idle_conversations(FLASH, timeout_s=0.0))
+    await gate.entered.wait()
+    assert store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1") == slot
+    gate.go.set()
+    assert await task == 0
+    assert gw.erased == []
+    # The turn ran and ended meanwhile: the slot was used since, so still no erase.
+    store.release_slot(FLASH, slot)
+    assert store._map_of(FLASH).entries[slot].key == "chat-1"  # type: ignore[union-attr]
+
+
+async def test_an_idle_release_checks_again_under_the_guards_read(root: Path) -> None:
+    """No save to wait on: the only await before the erase is the guard's fresh `/slots`
+    read. A turn placed inside it must still stop the erase."""
+    gw = FakeGateway(_folder(root))
+    guard = KvPoolGuard(lambda m: gw.slots(m), gw.erase_slot)
+    store = KvPrefixStore(
+        gw,  # type: ignore[arg-type]
+        str(root),
+        engine=engines.FLASH_NEXT,
+        conversations=False,
+        pool_guard=guard,
+    )
+    gw.slot_state = _slots()
+    slot = store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1")
+    assert slot is not None
+    store.note_agent_turn(FLASH, 40_000, role=SlotRole.INTERACTIVE, chat_key="chat-1", slot=slot)
+    store.release_slot(FLASH, slot)
+    gate = _Gate()
+    read = gw.slots
+
+    async def slow_read(served: str) -> list[dict[str, object]]:
+        await gate.wait()
+        return await read(served)
+
+    gw.slots = slow_read  # type: ignore[method-assign]
+    task = asyncio.create_task(store.release_idle_conversations(FLASH, timeout_s=0.0))
+    await gate.entered.wait()
+    assert store.place_now(FLASH, SlotRole.INTERACTIVE, "chat-1") == slot
+    gate.go.set()
+    assert await task == 0 and gw.erased == []
+
+
+async def test_a_persona_prime_claims_only_a_known_free_slot(root: Path) -> None:
+    store, gw = _store(root)
+    _full_of_conversations(store, gw)
+    assert await store.claim_for_prime(FLASH, SlotRole.INTERACTIVE, free_only=True) is None
+    assert gw.saved == [], "no conversation was saved to make room for it"
+    slots = store._map_of(FLASH)
+    assert slots is not None
+    assert all(e.state.value == "conversation" and not e.tending for e in slots.entries)
+
+
+async def test_placement_skips_a_slot_the_guards_fresh_read_shows_busy(root: Path) -> None:
+    """A worker call whose claim lapsed (or an unpinned one) still runs in slot 0: a new call
+    placed there would queue behind it in llama-server."""
+    gw = FakeGateway(_folder(root))
+    guard = KvPoolGuard(gw.slots, gw.erase_slot)
+    store = KvPrefixStore(
+        gw,  # type: ignore[arg-type]
+        str(root),
+        engine=engines.FLASH_NEXT,
+        pool_guard=guard,
+    )
+    gw.slot_state = _slots()
+    for s in gw.slot_state:
+        s["is_processing"] = s["id"] in (0, 1)
+    await guard.fits(FLASH, FLASH_NEXT_POOL, 5, 1_000)  # a read, as any pinned call makes
+    assert store.place_now(FLASH, SlotRole.RESEARCH, "run-1") not in (0, 1, None)

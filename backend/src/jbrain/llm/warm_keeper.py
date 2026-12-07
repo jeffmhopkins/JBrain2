@@ -25,21 +25,19 @@ resides and warms it. Two subtleties it handles:
     once; it no-ops only after it has primed the current (model, hidden) — so a real jerv turn's
     growing conversation KV is never clobbered by a redundant re-prime.
 
-On a POOLED model (Flash-Next's role-pinned slots) the disk layer works per role
-(FLASH_NEXT_ENGINE_PLAN §4b, F4): jerv's prime is saved from slot 0 and restored into slot 0,
-and once settled each tick also puts the same file back into the scheduled-task slot when that
-slot is empty — scheduled turns run jerv's persona and tools — and saves the interactive slot's
-conversation once it has idled (`KvPrefixStore.save_idle_conversation`). Restores only, never a
-prime: a second ~60 s prefill right after a load competed with the owner's first turn, which is
-why F3a dropped role priming.
-
-On a pool with a CHAT PAIR (two chat slots: the most recent conversation, and the warm jerv
-prefix) the keeper keeps the warm half warm. Its prime goes to the pair slot the store names
-(`KvPrefixStore.warm_target`), pinned exactly. And once a chat moves to the other slot the store
-wakes the keeper, whose tick re-warms the slot that chat left (`rewarm_pair`: erase, restore the
-file). When no restore can serve — no file for this identity yet, or the restore gate still
-awaiting its probe — it primes that slot instead, but only while neither chat slot is busy, so
-the background prefill never runs under the owner's turn.
+On a POOLED model (Flash-Next, Qwen4) the slots float (docs/plans/WARM_SLOT_POOL_PLAN.md) and
+the disk store's slot map says which holds what. The keeper keeps jerv's bare prefix WARM in
+some slot: its prime goes to a slot the store hands it (`KvPrefixStore.claim_for_prime`), pinned
+exactly. Once a chat claims that warm slot as its conversation, the store wakes the keeper, whose
+tick re-warms jerv in another slot (`KvPrefixStore.rewarm`: a free slot, else the oldest idle
+conversation, saved first; the file restored there). When no restore can serve — no file for this
+identity yet, or the restore gate still awaiting its probe — it primes that slot instead, but only
+while no jerv slot is busy, so the background prefill never runs under the owner's turn. Each
+settled tick also keeps jerv's file restored in a warm slot of the scheduled role (plan steps and
+the daily briefing send jerv's prompt from the worker), saves idle conversations, and frees
+conversation slots idle past the owner's timeout (`release_idle_conversations`). Restores only,
+never a second prime: a ~60 s prefill right after a load competed with the owner's first turn,
+which is why F3a dropped role priming.
 
 Best-effort throughout: a down gateway, a full box, the code-mode hold, or a failed prime is
 logged and retried on the next tick, never raised into boot or a turn.
@@ -72,19 +70,20 @@ log = structlog.get_logger()
 # is what makes the primed prefix (model, effort, tools) match a real turn's, so the reuse lands.
 AGENT_TURN_TASK = "agent.turn"
 
-# Pooled roles, beyond the interactive slot, that the keeper restores jerv's saved prefix into.
-# Only roles whose calls send jerv's prefix at the agent task's effort (so the same file is
-# their own identity): scheduled tasks and plan continuations (tasks/runner.py). Left out, as
-# decided: ingest and the pet send ~400-500-token prefixes, under the store's 4096-token floor
-# and under a second of prefill; research has no stable prefix (each sub-agent's persona and
-# the fan's plan differ); jcode, workshop and small prompts own or vary their prompts. Their
-# turns still restore into their own slot on demand if a file of their identity ever exists.
+# Pooled roles, beyond jerv's, that the keeper keeps a warm slot of with jerv's saved prefix
+# restored. Only roles whose calls send jerv's prefix at the agent task's effort (so the same
+# file is their own identity): scheduled tasks and plan continuations (tasks/runner.py), which run
+# in the worker, where no router restore happens. Left out, as decided: ingest and the pet send
+# ~400-500-token prefixes, under the store's 4096-token floor and under a second of prefill, and
+# warm their slot by running; research has no stable prefix (each sub-agent's persona and the
+# fan's plan differ); jcode, workshop and small prompts own or vary their prompts. Their turns
+# still restore into their slot on demand if a file of their identity ever exists.
 DISK_RESTORED_ROLES: tuple[SlotRole, ...] = (SlotRole.SCHEDULED,)
 
-# How long the chat must be quiet before the keeper primes another persona's prefix into the warm
-# slot. Far past a pair prime's `PRIME_QUIET_S`: that prime fills a slot nothing is waiting on,
-# while this one occupies jerv's warm slot for the whole prefill, and a new chat routed there
-# meanwhile waits behind it. Ten idle minutes says the owner has stepped away.
+# How long the chat must be quiet before the keeper primes another persona's prefix into a free
+# slot to save it. Far past a re-warm prime's `PRIME_QUIET_S`: that prime is what the owner's
+# next chat needs, while this one is a ~minute of background prefill sharing the GPU for a chat
+# that may never come. Ten idle minutes says the owner has stepped away.
 PERSONA_PRIME_QUIET_S = 600.0
 
 
@@ -165,8 +164,8 @@ class WarmKeeper:
         # per identity per api life, never a retry loop against a save that keeps failing.
         self._persona_tried: set[tuple[str, str]] = set()
         if kv_prefix is not None:
-            # A chat moving to the other pair slot leaves a slot to re-warm: tick now.
-            kv_prefix.add_pair_listener(self._on_pair_move)
+            # A chat claiming jerv's warm slot leaves jerv to re-warm: tick now.
+            kv_prefix.add_rewarm_listener(self._on_rewarm_due)
 
     async def _auto_restore_allowed(self) -> bool:
         """Default OPEN when unwired (no loader) or on a settings read failure: this gate only
@@ -249,8 +248,8 @@ class WarmKeeper:
             # disk off-turn — one cheap read per tick when nothing is wrong.
             if self._kv_prefix is not None:
                 await self._open_gate(served)
-                if self._has_pair(served):
-                    if not await self._tend_pair(served, system, tools, effort):
+                if self._pooled(served):
+                    if not await self._tend_warm(served, system, tools, effort):
                         return False
                     await self._tend_personas(served, effort)
                 else:
@@ -304,21 +303,44 @@ class WarmKeeper:
         # means the prime pays the prefill, which is exactly the old behaviour. (This is
         # v2 of a removed idea; the module docstring of `kv_prefix` carries the post-mortem
         # of v1 and the verification rules that answer it.)
-        # On a chat pair the prime goes to the member the store names — the one due warming,
-        # never the most recent conversation — pinned there exactly.
-        role = self._prime_role(served)
+        # On a pool the prime goes to a slot the store hands over — jerv's own warm slot when
+        # it has one, else a free one or the oldest idle conversation — pinned there exactly.
+        role = WARM_ROLE
+        slot: int | None = None
+        store = self._kv_prefix
+        if store is not None and self._pooled(served):
+            slot = await store.claim_for_prime(served, role, reuse_warm=True)
+            if slot is None:
+                return False  # every slot busy: the next tick tries again
+        try:
+            return await self._prime_and_save(served, system, tools, effort, want, role, slot)
+        finally:
+            if store is not None and slot is not None:
+                store.release_prime(served, slot)
+
+    async def _prime_and_save(
+        self,
+        served: str,
+        system: str,
+        tools: list[LlmTool],
+        effort: str | None,
+        want: tuple[str, frozenset[str], str | None],
+        role: SlotRole,
+        slot: int | None,
+    ) -> bool:
+        """The cold path's restore, prime and save into `slot` (None off a pool)."""
         if self._kv_prefix is not None:
-            # On a chat pair the restore is a background one: it never waits on a busy slot and
-            # never erases one a chat request was just routed to.
+            # On a pool the restore is a background one: it never waits on a busy slot.
             try:
-                if self._has_pair(served):
-                    await self._kv_prefix.restore_if_lost(
-                        served, system, tools, reasoning_effort=effort, role=role, background=True
-                    )
-                else:
-                    await self._kv_prefix.restore_if_lost(
-                        served, system, tools, reasoning_effort=effort, role=role
-                    )
+                await self._kv_prefix.restore_if_lost(
+                    served,
+                    system,
+                    tools,
+                    reasoning_effort=effort,
+                    role=role,
+                    slot=slot,
+                    background=slot is not None,
+                )
             except Exception:  # noqa: BLE001 — the disk layer must never wedge the keeper
                 log.warning("warm_keeper.kv_restore_failed", model=served, exc_info=True)
         # Prime down the real turn path: resolves agent.turn's model+effort, admits through
@@ -330,14 +352,13 @@ class WarmKeeper:
         # prime's own completion re-asserting `_primed` — leaving the model resident, cold, and
         # believed primed, which is the exact state that hook exists to prevent.
         generation = self._generation
-        # On a pooled model the prime is pinned to jerv's slot by naming its role (the router
-        # ignores a role off a pool). No other role is primed — their stable prefixes are a few
-        # hundred tokens, or a long prefill nobody is waiting on that would compete with the
-        # owner's first turn after boot.
+        # On a pooled model the prime is pinned to the claimed slot. No other role is primed —
+        # their stable prefixes are a few hundred tokens, or a long prefill nobody is waiting
+        # on that would compete with the owner's first turn after boot.
         try:
-            prime_turn = await self._prime(served, system, tools, role)
+            prime_turn = await self._prime(served, system, tools, role, slot)
         except ChatSlotTakenError:
-            return False  # a chat holds the slot: the next tick picks the target again
+            return False  # a call took the slot: the next tick picks a target again
         if prime_turn is None:
             return False
         if generation != self._generation:
@@ -358,6 +379,7 @@ class WarmKeeper:
                     prime_turn.usage.input_tokens,
                     reasoning_effort=effort,
                     role=role,
+                    slot=slot,
                 )
             except Exception:  # noqa: BLE001 — a failed save costs a future restore, nothing now
                 log.warning("warm_keeper.kv_save_failed", model=served, exc_info=True)
@@ -365,7 +387,8 @@ class WarmKeeper:
             "warm_keeper.primed",
             model=served,
             tool_count=len(tools),
-            hidden=sorted(hidden),
+            hidden=sorted(want[1]),
+            slot=slot,
         )
         return True
 
@@ -382,19 +405,13 @@ class WarmKeeper:
         if verdict is not None:
             log.info("warm_keeper.gate_probe", model=served, verdict=verdict)
 
-    def _has_pair(self, served: str) -> bool:
-        pool = local_catalog.pool_of(served)
-        return self._kv_prefix is not None and pool is not None and pool.chat_pair is not None
+    def _pooled(self, served: str) -> bool:
+        return self._kv_prefix is not None and local_catalog.pool_of(served) is not None
 
-    def _prime_role(self, served: str) -> SlotRole:
-        if self._kv_prefix is None or not self._has_pair(served):
-            return WARM_ROLE
-        return self._kv_prefix.warm_target(served) or WARM_ROLE
-
-    def _on_pair_move(self, _served: str) -> None:
-        """A chat moved to the other pair slot: tick now (nothing is due yet — the chat is
-        mid-turn) and again once each quiet window can have passed, so the slot it left is
-        re-warmed, or primed, soon after the owner stops rather than a whole interval later."""
+    def _on_rewarm_due(self, _served: str) -> None:
+        """A chat claimed jerv's warm slot: tick now (nothing is due yet — the chat is
+        mid-turn) and again once each quiet window can have passed, so jerv is re-warmed, or
+        primed, soon after the owner stops rather than a whole interval later."""
         self._wake.set()
         with contextlib.suppress(RuntimeError):  # no running loop: the steady tick covers it
             loop = asyncio.get_running_loop()
@@ -402,18 +419,12 @@ class WarmKeeper:
                 loop.call_later(quiet + 1.0, self._wake.set)
 
     async def _prime(
-        self, served: str, system: str, tools: list[LlmTool], role: SlotRole
+        self, served: str, system: str, tools: list[LlmTool], role: SlotRole, slot: int | None
     ) -> LlmTurn | None:
-        """One prime turn into `role`'s slot — exactly that slot on a chat pair, where the
-        router would otherwise route a turn naming no chat to the warm member. There the prime
-        first claims the slot (`claim_for_prime`), and the router refuses to send it if a chat
-        took the slot meanwhile; either refusal raises `ChatSlotTakenError`. None on any other
+        """One prime turn as `role` — into exactly `slot` on a pool, which the caller claimed
+        (`claim_for_prime`); the router refuses to send it if a call took the slot meanwhile or
+        jerv's chat stopped being quiet (`ChatSlotTakenError`, re-raised). None on any other
         failure."""
-        pair = self._has_pair(served)
-        store = self._kv_prefix
-        if pair and store is not None and not store.claim_for_prime(served, role):
-            raise ChatSlotTakenError(f"{served}'s {role} slot holds or awaits a chat")
-        slot_kw = exact_pin(role, pair)
         try:
             return await self._router.converse(
                 AGENT_TURN_TASK,
@@ -421,70 +432,78 @@ class WarmKeeper:
                 messages=[UserMessage(text="warmup")],
                 tools=tools,
                 max_tokens=1,
-                **slot_kw,
+                **exact_pin(role, slot),
             )
         except ChatSlotTakenError:
-            log.info("warm_keeper.prime_skipped_slot_taken", model=served, role=str(role))
+            log.info("warm_keeper.prime_skipped_slot_taken", model=served, slot=slot)
             raise
         except Exception as exc:  # noqa: BLE001 — gateway down/cold/no-room: retry, never raise
-            log.info("warm_keeper.prime_failed", model=served, role=str(role), error=str(exc))
+            log.info("warm_keeper.prime_failed", model=served, slot=slot, error=str(exc))
             return None
-        finally:
-            if pair and store is not None:
-                store.release_prime(served, role)
 
-    async def _tend_pair(
+    async def _tend_warm(
         self, served: str, system: str, tools: list[LlmTool], effort: str | None
     ) -> bool:
-        """Keep the chat pair's warm half warm: re-warm from disk every pair slot due it, and
-        prime one that no restore can serve. False when such a prime failed (the tick retries
-        soon). The owner's turn comes first: a prime waits until the chat has been quiet
-        `PRIME_QUIET_S` and neither chat slot is processing — a turn between tool rounds reads
-        idle on `/slots`, which is why the quiet clock, not `/slots`, is the gate — and the
-        router checks again right before sending it. Nothing is primed while this process does
-        not know where the latest chat is (after a restart): the guess could be wrong."""
+        """Keep jerv's prefix warm in some slot: re-warm it from disk when a chat claimed the
+        warm slot, and prime a slot when no restore can serve. False when such a prime failed
+        (the tick retries soon). The owner's turn comes first: a prime waits until the chat
+        has been quiet `PRIME_QUIET_S` and no jerv slot is processing — a turn between tool
+        rounds reads idle on `/slots`, which is why the quiet clock, not `/slots`, is the gate
+        — and the router checks again right before sending it."""
         store = self._kv_prefix
         if store is None:
             return True
         try:
-            unservable = await store.rewarm_pair(served, system, tools, reasoning_effort=effort)
+            unservable = await store.rewarm(
+                served, WARM_ROLE, system, tools, reasoning_effort=effort
+            )
         except Exception:  # noqa: BLE001 — the disk layer must never wedge the keeper
             log.warning("warm_keeper.kv_rewarm_failed", model=served, exc_info=True)
             return True
-        if not unservable or store.recent_slot(served) is None:
+        if not unservable:
             return True
         if store.chat_quiet_s(served) < kv_prefix_mod.PRIME_QUIET_S:
             return True
         if await self._chat_busy(served):
             return True
-        role = unservable[0]
+        slot = await store.claim_for_prime(served, WARM_ROLE)
+        if slot is None:
+            return True
         generation = self._generation
         try:
-            turn = await self._prime(served, system, tools, role)
+            turn = await self._prime(served, system, tools, WARM_ROLE, slot)
+            if turn is None:
+                return False
+            if generation != self._generation:
+                return False
+            try:
+                await store.save_after_prime(
+                    served,
+                    system,
+                    tools,
+                    turn.usage.input_tokens,
+                    reasoning_effort=effort,
+                    role=WARM_ROLE,
+                    slot=slot,
+                )
+            except Exception:  # noqa: BLE001 — a failed save costs a future restore, nothing now
+                log.warning("warm_keeper.kv_save_failed", model=served, exc_info=True)
+            log.info("warm_keeper.warm_primed", model=served, slot=slot)
+            return True
         except ChatSlotTakenError:
-            return True  # a chat got there first; that slot is its now
-        if turn is None:
-            return False
-        if generation != self._generation:
-            return False
-        try:
-            await store.save_after_prime(
-                served, system, tools, turn.usage.input_tokens, reasoning_effort=effort, role=role
-            )
-        except Exception:  # noqa: BLE001 — a failed save costs a future restore, nothing now
-            log.warning("warm_keeper.kv_save_failed", model=served, exc_info=True)
-        log.info("warm_keeper.pair_primed", model=served, role=str(role))
-        return True
+            return True  # a call got there first; the next quiet tick tries again
+        finally:
+            store.release_prime(served, slot)
 
     async def _tend_personas(self, served: str, effort: str | None) -> None:
         """Prime one other chat persona's prefix (`DISK_PRIMED_PERSONAS`) that has no file yet
-        into the warm pair slot, save it, and hand the slot back for jerv's re-warm — so that
-        persona's next new chat restores its prefix instead of re-reading it (~a minute for the
-        archivist's persona and Gmail tools). Same courtesy as a pair prime: only once the
-        chat pair is settled (jerv's prefix warm, the latest chat located), the chat quiet
-        `PERSONA_PRIME_QUIET_S` and no chat slot busy. At most one per tick, once per identity."""
+        into a free slot and save it, then hand the slot back — so that persona's next new
+        chat restores its prefix instead of re-reading it (~a minute for the archivist's
+        persona and Gmail tools). Only once jerv is warm, the chat quiet
+        `PERSONA_PRIME_QUIET_S` and no jerv slot busy. At most one per tick, once per
+        identity."""
         store = self._kv_prefix
-        if store is None or store.recent_slot(served) is None:
+        if store is None or store.warm_slot(served, WARM_ROLE) is None:
             return
         if store.chat_quiet_s(served) < PERSONA_PRIME_QUIET_S:
             return
@@ -500,45 +519,54 @@ class WarmKeeper:
             except Exception:  # noqa: BLE001 — the disk layer must never wedge the keeper
                 log.warning("warm_keeper.persona_inputs_failed", model=served, agent=agent)
                 continue
-            role = store.warm_target(served)
-            if role is None or store.pair_holdings(served).get(role) != "warm_prefix":
-                return  # jerv's warm prefix comes first; `_tend_pair` is still restoring it
             if await self._chat_busy(served):
+                return
+            # A known-free slot only: this prime is a convenience for a later chat and must
+            # never cost a conversation its slot. None free: the next tick tries again.
+            slot = await store.claim_for_prime(served, WARM_ROLE, free_only=True)
+            if slot is None:
                 return
             generation = self._generation
             try:
-                turn = await self._prime(served, system, tools, role)
+                turn = await self._prime(served, system, tools, WARM_ROLE, slot)
             except ChatSlotTakenError:
-                return  # a chat got there first; the next quiet tick tries again
+                return  # a call got there first; the next quiet tick tries again
+            finally:
+                store.release_prime(served, slot)
             self._persona_tried.add((served, fingerprint))
             if turn is not None and generation == self._generation:
                 try:
+                    # Not jerv's warm slot: the slot goes back to free once saved.
                     await store.save_after_prime(
                         served,
                         system,
                         tools,
                         turn.usage.input_tokens,
                         reasoning_effort=effort,
-                        role=role,
+                        role=WARM_ROLE,
+                        slot=slot,
+                        warm=False,
                     )
                 except Exception:  # noqa: BLE001 — a failed save costs a future restore
                     log.warning("warm_keeper.kv_save_failed", model=served, agent=agent)
-                log.info("warm_keeper.persona_primed", model=served, agent=agent, role=str(role))
-            # Whatever the prime left there is not jerv's prefix: re-warm it, now.
-            store.release_warm(served, role, fingerprint)
-            self._wake.set()
+                log.info("warm_keeper.persona_primed", model=served, agent=agent, slot=slot)
             return
 
     async def _chat_busy(self, served: str) -> bool:
-        """Whether either chat pair slot is processing — or `/slots` cannot say."""
-        pool = local_catalog.pool_of(served)
-        if pool is None or pool.chat_pair is None:
+        """Whether a slot holding jerv's chat is processing or claimed — or `/slots` cannot
+        say."""
+        store = self._kv_prefix
+        if store is None or local_catalog.pool_of(served) is None:
+            return False
+        if store.chat_quiet_s(served) == 0.0:
+            return True
+        wanted = set(store.slots_of(served, WARM_ROLE))
+        if not wanted:
             return False
         try:
             slots = await self._gateway.slots(served)
         except Exception:  # noqa: BLE001 — unreadable reads as busy: no blind prefill
             return True
-        wanted = {pool.slot(role) for role in pool.chat_pair}
         return any(
             isinstance(s, dict) and s.get("id") in wanted and s.get("is_processing") for s in slots
         )
@@ -546,15 +574,17 @@ class WarmKeeper:
     async def _tend_pooled_roles(
         self, served: str, system: str, tools: list[LlmTool], effort: str | None
     ) -> None:
-        """The settled tick's pooled work: jerv's file into each empty restored role slot, and
-        an idle conversation to disk. Every step is the store's own guarded best effort."""
+        """The settled tick's pooled work: jerv's file restored into a warm slot of each
+        `DISK_RESTORED_ROLES` role that has none, an idle conversation to disk, and every
+        conversation slot idle past the owner's timeout freed. Every step is the store's own
+        guarded best effort."""
         store = self._kv_prefix
         if store is None:
             return
         for role in DISK_RESTORED_ROLES:
             try:
-                await store.restore_if_lost(
-                    served, system, tools, reasoning_effort=effort, role=role
+                await store.rewarm(
+                    served, role, system, tools, reasoning_effort=effort, quiet=False
                 )
             except Exception:  # noqa: BLE001 — the disk layer must never wedge the keeper
                 log.warning("warm_keeper.kv_role_restore_failed", model=served, role=role)
@@ -562,6 +592,10 @@ class WarmKeeper:
             await store.save_idle_conversation(served)
         except Exception:  # noqa: BLE001
             log.warning("warm_keeper.kv_conversation_save_failed", model=served, exc_info=True)
+        try:
+            await store.release_idle_conversations(served)
+        except Exception:  # noqa: BLE001
+            log.warning("warm_keeper.kv_idle_release_failed", model=served, exc_info=True)
 
     def _retry_delay(self) -> float:
         """The eager interval, doubled per consecutive failure, capped at the steady one.

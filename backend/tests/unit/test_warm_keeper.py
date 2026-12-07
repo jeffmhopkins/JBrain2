@@ -79,8 +79,9 @@ class _FakeRouter:
         # Every prime's max_tokens. The store's exact-integer save gate is sound ONLY because
         # the prime generates exactly one token; nothing asserted it.
         self.max_tokens: list[int] = []
-        # (slot_role, exact_slot) of every prime: a chat pair's prime is pinned exactly.
-        self.pinned: list[tuple[object, bool]] = []
+        # (slot_role, exact_slot) of every prime: on a pool a prime is pinned to the slot the
+        # store claimed for it.
+        self.pinned: list[tuple[object, int | None]] = []
 
     async def primary_local_served_model(self) -> str | None:
         return self._served
@@ -110,7 +111,7 @@ class _FakeRouter:
         tools=(),
         max_tokens=4096,
         slot_role=None,
-        exact_slot=False,
+        exact_slot=None,
     ):
         self.max_tokens.append(max_tokens)
         self.pinned.append((slot_role, exact_slot))
@@ -421,27 +422,26 @@ class _FakeKvStore:
         self.raise_on_save = False
         self.roles: list[tuple[str, SlotRole | None]] = []  # the role each restore and save named
         self.idle_saves: list[str] = []
-        # The chat pair: the member a prime goes to, and what a re-warm says it could not serve.
-        self.target: SlotRole = SlotRole.INTERACTIVE
+        self.idle_releases: list[str] = []
+        # The slot map's answers: the slot a claim hands out (None: every slot busy), jerv's
+        # warm slot, and which roles a re-warm says no restore could serve.
+        self.claim_slot: int | None = 4
+        self.warm: int | None = 0
         self.unservable: list[SlotRole] = []
-        self.pair_listeners: list[Any] = []
-        self.rewarms = 0
+        self.rewarm_listeners: list[Any] = []
+        self.rewarms: list[tuple[SlotRole, bool]] = []  # (role, quiet)
         self.backgrounds: list[bool] = []
         self.restore_kwargs: list[dict[str, Any]] = []
-        # The pair state the keeper reads: where the latest chat is, how long the chat has been
-        # quiet, whether a prime may claim its slot — and what it claimed and released.
-        self.recent: int | None = 0
+        self.save_kwargs: list[dict[str, Any]] = []
+        # How long jerv's chat has been quiet, and what claims were made and released.
         self.quiet = float("inf")
-        self.claim_ok = True
-        self.claims: list[SlotRole] = []
-        self.released: list[SlotRole] = []
+        self.claims: list[tuple[SlotRole | None, bool]] = []  # (role, reuse_warm)
+        self.free_only: list[bool] = []
+        self.released: list[int] = []
         # Other personas' prefixes (`_tend_personas`): off unless a test names identities, so
         # the jerv-only tests above see the keeper they always did.
         self.identities = False
         self.saved_files: set[str] = set()
-        self.holdings: dict[SlotRole, str] = {}
-        self.released_warm: list[SlotRole] = []
-        self.released_fps: list[str | None] = []
 
     def identity_of(self, served: str, system: str, tools, effort: str | None) -> str | None:
         return f"fp:{system[:24]}" if self.identities else None
@@ -449,40 +449,50 @@ class _FakeKvStore:
     async def has_prefix_file(self, served: str, system: str, tools, effort: str | None) -> bool:
         return f"fp:{system[:24]}" in self.saved_files
 
-    def pair_holdings(self, served: str) -> dict[SlotRole, str]:
-        return self.holdings or {self.target: "warm_prefix"}
+    def warm_slot(self, served: str, role: SlotRole) -> int | None:
+        return self.warm
 
-    def release_warm(self, served: str, role: SlotRole, fingerprint: str | None) -> None:
-        self.released_warm.append(role)
-        self.released_fps.append(fingerprint)
-
-    def recent_slot(self, served: str) -> int | None:
-        return self.recent
+    def slots_of(self, served: str, role: SlotRole) -> list[int]:
+        return [] if self.warm is None else [self.warm]
 
     def chat_quiet_s(self, served: str) -> float:
         return self.quiet
 
-    def claim_for_prime(self, served: str, role: SlotRole) -> bool:
-        if self.claim_ok:
-            self.claims.append(role)
-        return self.claim_ok
+    async def claim_for_prime(
+        self,
+        served: str,
+        role: SlotRole | None,
+        *,
+        reuse_warm: bool = False,
+        free_only: bool = False,
+    ) -> int | None:
+        if self.claim_slot is not None:
+            self.claims.append((role, reuse_warm))
+            self.free_only.append(free_only)
+        return self.claim_slot
 
-    def release_prime(self, served: str, role: SlotRole) -> None:
-        self.released.append(role)
+    def release_prime(self, served: str, slot: int) -> None:
+        self.released.append(slot)
 
-    def add_pair_listener(self, listener: Any) -> None:
-        self.pair_listeners.append(listener)
+    def add_rewarm_listener(self, listener: Any) -> None:
+        self.rewarm_listeners.append(listener)
 
-    def warm_target(self, served: str) -> SlotRole:
-        return self.target
-
-    async def rewarm_pair(
-        self, served: str, system: str, tools, *, reasoning_effort: str | None = None
-    ) -> list[SlotRole]:
-        self.rewarms += 1
-        self.roles.append(("rewarm", None))
-        due, self.unservable = self.unservable, []
-        return due
+    async def rewarm(
+        self,
+        served: str,
+        role: SlotRole,
+        system: str,
+        tools,
+        *,
+        reasoning_effort: str | None = None,
+        quiet: bool = True,
+    ) -> bool:
+        self.rewarms.append((role, quiet))
+        self.roles.append(("rewarm", role))
+        if role in self.unservable:
+            self.unservable.remove(role)
+            return True
+        return False
 
     async def restore_if_lost(
         self,
@@ -513,10 +523,12 @@ class _FakeKvStore:
         *,
         reasoning_effort: str | None = None,
         role: SlotRole | None = None,
+        **kw: Any,
     ) -> bool:
         self._gateway.events.append("kv_save")
         self.saves.append((served, prime_tokens, reasoning_effort))
         self.roles.append(("save", role))
+        self.save_kwargs.append(kw)
         if self.raise_on_save:
             raise RuntimeError("disk went away")
         return True
@@ -524,6 +536,10 @@ class _FakeKvStore:
     async def save_idle_conversation(self, served: str) -> bool:
         self.idle_saves.append(served)
         return False
+
+    async def release_idle_conversations(self, served: str) -> int:
+        self.idle_releases.append(served)
+        return 0
 
 
 def _kept_with_store(
@@ -696,8 +712,8 @@ class _PinRecordingRouter(_FakeRouter):
 
 async def test_a_pooled_model_primes_only_jerv_s_slot_and_names_it() -> None:
     # On a pooled model an unpinned prime would land in whichever slot llama-server picks and
-    # evict some other role's prefix; the router pins it from the role named here. No other
-    # role is primed.
+    # evict some other role's prefix; with no store to claim a slot it names the role alone.
+    # No other role is primed.
     fn = "qwen3.8-flash-next"
     r = _PinRecordingRouter(fn)
     keeper = _keeper(router=r, gateway=_FakeGateway(running={fn}))
@@ -721,18 +737,17 @@ async def test_the_prime_is_saved_and_restored_as_the_interactive_role() -> None
     assert all(role is SlotRole.INTERACTIVE for _, role in store.roles)
 
 
-async def test_a_settled_pooled_tick_refills_the_scheduled_slot_and_saves_an_idle_chat() -> None:
-    # F4: jerv's saved prefix also serves the scheduled slot (same persona, tools and effort),
-    # restored on an empty slot only — never a second prime — and the interactive slot's
-    # conversation is offered to disk once idle.
+async def test_a_settled_pooled_tick_rewarms_restores_scheduled_and_frees_idle_chats() -> None:
+    # jerv's saved prefix also serves the scheduled role (same persona, tools and effort):
+    # restored into a warm slot of its own when it has none — never a second prime. Idle
+    # conversations are offered to disk, and those past the owner's timeout freed.
     fn = "qwen3.8-flash-next"
     keeper, _gateway, _router, store = _kept_with_store(fn, running={fn})
     assert await keeper.reconcile_once() is True  # primes
     store.roles.clear()
     assert await keeper.reconcile_once() is True  # settled
-    # The chat pair is tended by re-warm (the interactive restore is part of it).
-    assert store.roles == [("rewarm", None), ("restore", SlotRole.SCHEDULED)]
-    assert store.idle_saves == [fn]
+    assert store.rewarms == [(SlotRole.INTERACTIVE, True), (SlotRole.SCHEDULED, False)]
+    assert store.idle_saves == [fn] and store.idle_releases == [fn]
 
 
 async def test_a_standard_model_tends_no_other_role() -> None:
@@ -741,18 +756,19 @@ async def test_a_standard_model_tends_no_other_role() -> None:
     store.roles.clear()
     assert await keeper.reconcile_once() is True
     assert store.roles == [("restore", SlotRole.INTERACTIVE)]
-    assert store.idle_saves == []
+    assert store.idle_saves == [] and store.idle_releases == []
+    assert store.rewarms == [] and store.claims == []
 
 
-# ---- the chat pair --------------------------------------------------------------------------
+# ---- the pool: jerv's warm slot -----------------------------------------------------------
 
 
-def _pair_keeper(
+def _pool_keeper(
     *, slots: list[dict[str, object]] | None = None
 ) -> tuple[WarmKeeper, _FakeGateway, _FakeRouter, _FakeKvStore]:
     fn = "qwen3.8-flash-next"
     keeper, gateway, router, store = _kept_with_store(fn, running={fn})
-    live = slots if slots is not None else [{"id": i, "is_processing": False} for i in range(10)]
+    live = slots if slots is not None else [{"id": i, "is_processing": False} for i in range(20)]
 
     async def read(_served: str) -> list[dict[str, object]]:
         return live
@@ -761,30 +777,32 @@ def _pair_keeper(
     return keeper, gateway, router, store
 
 
-async def test_a_pair_prime_goes_exactly_to_the_member_the_store_names() -> None:
-    keeper, _gateway, router, store = _pair_keeper()
-    store.target = SlotRole.INTERACTIVE_ALT
+async def test_a_cold_prime_goes_exactly_to_the_slot_the_store_claims() -> None:
+    keeper, _gateway, router, store = _pool_keeper()
+    store.claim_slot = 7
     assert await keeper.reconcile_once() is True
-    assert router.pinned == [(SlotRole.INTERACTIVE_ALT, True)]
-    assert ("restore", SlotRole.INTERACTIVE_ALT) in store.roles
-    assert store.backgrounds[0] is True, "never waits on, or erases, a chat's slot"
-    assert ("save", SlotRole.INTERACTIVE_ALT) in store.roles
+    assert router.pinned == [(SlotRole.INTERACTIVE, 7)]
+    assert store.claims == [(SlotRole.INTERACTIVE, True)], "jerv's own warm slot if it has one"
+    assert ("restore", SlotRole.INTERACTIVE) in store.roles
+    assert store.restore_kwargs[0]["slot"] == 7
+    assert store.backgrounds[0] is True, "never waits on, or erases, a busy slot"
+    assert store.save_kwargs[0]["slot"] == 7
     # The prime claimed its slot and let it go, whatever happened.
-    assert store.claims == store.released == [SlotRole.INTERACTIVE_ALT]
+    assert store.released == [7]
 
 
-async def test_a_prime_whose_slot_a_chat_holds_is_not_sent() -> None:
-    keeper, _gateway, router, store = _pair_keeper()
-    store.claim_ok = False
-    assert await keeper.reconcile_once() is False, "the next tick picks the target again"
+async def test_a_cold_prime_with_every_slot_busy_waits_for_the_next_tick() -> None:
+    keeper, _gateway, router, store = _pool_keeper()
+    store.claim_slot = None
+    assert await keeper.reconcile_once() is False, "the next tick claims again"
     assert router.pinned == []
     assert store.released == []
 
 
 async def test_a_prime_the_router_refuses_at_dispatch_is_released() -> None:
-    keeper, _gateway, router, store = _pair_keeper()
+    keeper, _gateway, router, store = _pool_keeper()
     assert await keeper.reconcile_once() is True
-    store.unservable = [SlotRole.INTERACTIVE_ALT]
+    store.unservable = [SlotRole.INTERACTIVE]
     store.claims.clear()
     store.released.clear()
 
@@ -793,60 +811,51 @@ async def test_a_prime_the_router_refuses_at_dispatch_is_released() -> None:
 
     router.converse = taken  # type: ignore[method-assign]
     assert await keeper.reconcile_once() is True, "the chat's now: nothing to retry"
-    assert store.claims == store.released == [SlotRole.INTERACTIVE_ALT]
+    assert store.claims == [(SlotRole.INTERACTIVE, False)] and store.released == [4]
 
 
 async def test_no_fallback_prime_between_a_chats_tool_rounds() -> None:
-    # The new chat's first model call was just noted: the agent loop is running a tool, both
-    # chat slots read idle — but the chat is not quiet, so nothing is primed.
-    keeper, _gateway, router, store = _pair_keeper()
+    # The chat's last model call was just noted: the agent loop is running a tool, its slot
+    # reads idle — but the chat is not quiet, so nothing is primed.
+    keeper, _gateway, router, store = _pool_keeper()
     assert await keeper.reconcile_once() is True
     router.pinned.clear()
-    store.unservable = [SlotRole.INTERACTIVE_ALT]
+    store.unservable = [SlotRole.INTERACTIVE]
     store.quiet = 5.0
     assert await keeper.reconcile_once() is True
     assert router.pinned == []
-    store.unservable = [SlotRole.INTERACTIVE_ALT]
+    store.unservable = [SlotRole.INTERACTIVE]
     store.quiet = kv_prefix.PRIME_QUIET_S + 1
     assert await keeper.reconcile_once() is True
-    assert router.pinned == [(SlotRole.INTERACTIVE_ALT, True)]
+    assert router.pinned == [(SlotRole.INTERACTIVE, 4)]
 
 
-async def test_after_a_restart_with_the_gate_closed_only_the_first_prime_runs() -> None:
-    # A fresh api: the store knows no latest chat. The keeper primes its target once; the
-    # other slot, which may hold the owner's live chat, is not primed on a guess.
-    keeper, _gateway, router, store = _pair_keeper()
-    store.recent = None
-    assert await keeper.reconcile_once() is True
-    assert router.pinned == [(SlotRole.INTERACTIVE, True)]
-    store.unservable = [SlotRole.INTERACTIVE_ALT]
-    assert await keeper.reconcile_once() is True
-    assert router.pinned == [(SlotRole.INTERACTIVE, True)]
-
-
-async def test_a_slot_no_restore_can_serve_is_primed_exactly_and_saved_as_warm() -> None:
-    keeper, _gateway, router, store = _pair_keeper()
+async def test_a_warm_slot_no_restore_can_serve_is_primed_exactly_and_saved() -> None:
+    keeper, _gateway, router, store = _pool_keeper()
     assert await keeper.reconcile_once() is True  # the first prime
     router.pinned.clear()
     store.roles.clear()
-    store.unservable = [SlotRole.INTERACTIVE_ALT]
+    store.save_kwargs.clear()
+    store.unservable = [SlotRole.INTERACTIVE]
+    store.claim_slot = 11
     assert await keeper.reconcile_once() is True
-    assert router.pinned == [(SlotRole.INTERACTIVE_ALT, True)]
-    assert ("save", SlotRole.INTERACTIVE_ALT) in store.roles
+    assert router.pinned == [(SlotRole.INTERACTIVE, 11)]
+    assert ("save", SlotRole.INTERACTIVE) in store.roles
+    assert store.save_kwargs[0] == {"slot": 11}, "saved as jerv's warm slot"
 
 
-async def test_no_fallback_prime_runs_while_a_chat_slot_is_busy() -> None:
-    busy = [{"id": i, "is_processing": i == 0} for i in range(10)]
-    keeper, _gateway, router, store = _pair_keeper(slots=busy)
+async def test_no_fallback_prime_runs_while_a_jerv_slot_is_busy() -> None:
+    busy = [{"id": i, "is_processing": i == 0} for i in range(20)]
+    keeper, _gateway, router, store = _pool_keeper(slots=busy)
     assert await keeper.reconcile_once() is True
     router.pinned.clear()
-    store.unservable = [SlotRole.INTERACTIVE_ALT]
+    store.unservable = [SlotRole.INTERACTIVE]
     assert await keeper.reconcile_once() is True
     assert router.pinned == [], "the owner's turn comes first"
 
 
 async def test_an_unreadable_slots_read_counts_as_busy() -> None:
-    keeper, gateway, router, store = _pair_keeper()
+    keeper, gateway, router, store = _pool_keeper()
     assert await keeper.reconcile_once() is True
     router.pinned.clear()
 
@@ -854,101 +863,103 @@ async def test_an_unreadable_slots_read_counts_as_busy() -> None:
         raise RuntimeError("gateway gone")
 
     gateway.slots = broken  # type: ignore[attr-defined]
-    store.unservable = [SlotRole.INTERACTIVE_ALT]
+    store.unservable = [SlotRole.INTERACTIVE]
     assert await keeper.reconcile_once() is True
     assert router.pinned == []
 
 
 async def test_a_failed_fallback_prime_asks_for_a_quick_retry() -> None:
-    keeper, _gateway, router, store = _pair_keeper()
+    keeper, _gateway, router, store = _pool_keeper()
     assert await keeper.reconcile_once() is True
     router.fail = True
-    store.unservable = [SlotRole.INTERACTIVE_ALT]
+    store.unservable = [SlotRole.INTERACTIVE]
     assert await keeper.reconcile_once() is False
 
 
-async def test_a_chat_moving_slots_wakes_the_keeper_now_and_after_each_quiet_window(
+async def test_a_claimed_warm_slot_wakes_the_keeper_now_and_after_each_quiet_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    keeper, _gateway, _router, store = _pair_keeper()
-    assert len(store.pair_listeners) == 1
+    keeper, _gateway, _router, store = _pool_keeper()
+    assert len(store.rewarm_listeners) == 1
     later: list[float] = []
     loop = asyncio.get_running_loop()
     monkeypatch.setattr(loop, "call_later", lambda delay, _cb, *a: later.append(delay))
     keeper._wake.clear()
-    store.pair_listeners[0]("qwen3.8-flash-next")
+    store.rewarm_listeners[0]("qwen3.8-flash-next")
     assert keeper._wake.is_set()
     assert later == [kv_prefix.REWARM_QUIET_S + 1.0, kv_prefix.PRIME_QUIET_S + 1.0]
 
 
-def test_a_move_with_no_running_loop_still_wakes() -> None:
-    keeper, _gateway, _router, store = _pair_keeper()
-    store.pair_listeners[0]("qwen3.8-flash-next")
+def test_a_wake_with_no_running_loop_still_wakes() -> None:
+    keeper, _gateway, _router, store = _pool_keeper()
+    store.rewarm_listeners[0]("qwen3.8-flash-next")
     assert keeper._wake.is_set()
 
 
-async def test_a_model_without_a_pair_never_rewarms() -> None:
+async def test_a_model_without_a_pool_never_rewarms() -> None:
     keeper, _gateway, _router, store = _kept_with_store(running={"gpt-oss-120b"})
     assert await keeper.reconcile_once() is True
     assert await keeper.reconcile_once() is True
-    assert store.rewarms == 0
+    assert store.rewarms == []
 
 
 # ---- other personas' prefixes (the archivist) -----------------------------------------------
 
 
-async def _settled_pair() -> tuple[WarmKeeper, _FakeRouter, _FakeKvStore]:
-    """A pair keeper past its first (jerv) prime, about to tend other personas."""
-    keeper, _gateway, router, store = _pair_keeper()
+async def _settled_pool() -> tuple[WarmKeeper, _FakeRouter, _FakeKvStore]:
+    """A pool keeper past its first (jerv) prime, about to tend other personas."""
+    keeper, _gateway, router, store = _pool_keeper()
     assert await keeper.reconcile_once() is True
     router.converses.clear()
     router.pinned.clear()
     store.roles.clear()
+    store.claims.clear()
+    store.free_only.clear()
+    store.released.clear()
+    store.save_kwargs.clear()
     store.identities = True
     return keeper, router, store
 
 
-async def test_a_settled_pair_primes_the_archivists_prefix_once_and_hands_the_slot_back() -> None:
-    keeper, router, store = await _settled_pair()
-    store.target = SlotRole.INTERACTIVE_ALT
+async def test_a_settled_pool_primes_the_archivists_prefix_once_into_a_free_slot() -> None:
+    keeper, router, store = await _settled_pool()
+    store.claim_slot = 9
     assert await keeper.reconcile_once() is True
     assert [c["system"] for c in router.converses] == [AGENTS["archivist"].prompt]
-    assert router.pinned == [(SlotRole.INTERACTIVE_ALT, True)], "pinned to the warm slot"
-    assert ("save", SlotRole.INTERACTIVE_ALT) in store.roles
-    assert store.released_warm == [SlotRole.INTERACTIVE_ALT], "jerv's re-warm takes it back"
-    assert store.released_fps == [f"fp:{AGENTS['archivist'].prompt[:24]}"]
-    assert keeper._wake.is_set()
+    assert router.pinned == [(SlotRole.INTERACTIVE, 9)]
+    assert store.claims == [(SlotRole.INTERACTIVE, False)], "never jerv's own warm slot"
+    assert store.free_only == [True], "never a conversation's slot: a known-free one only"
+    assert ("save", SlotRole.INTERACTIVE) in store.roles
+    assert store.save_kwargs == [{"slot": 9, "warm": False}], "the slot goes back to free"
+    assert store.released == [9]
     # Once per identity per api life, whatever the save made of it.
     assert await keeper.reconcile_once() is True
     assert len(router.converses) == 1
 
 
 async def test_a_persona_whose_prefix_is_on_disk_is_not_primed() -> None:
-    keeper, router, store = await _settled_pair()
+    keeper, router, store = await _settled_pool()
     store.saved_files.add(f"fp:{AGENTS['archivist'].prompt[:24]}")
     assert await keeper.reconcile_once() is True
-    assert router.converses == [] and store.released_warm == []
+    assert router.converses == [] and store.claims == []
 
 
-async def test_a_persona_prime_waits_for_a_quiet_chat_an_idle_pair_and_jervs_warm_slot() -> None:
-    keeper, router, store = await _settled_pair()
-    store.quiet = warm_keeper.PERSONA_PRIME_QUIET_S - 1  # quiet enough for a pair prime only
+async def test_a_persona_prime_waits_for_a_quiet_chat_and_jervs_warm_slot() -> None:
+    keeper, router, store = await _settled_pool()
+    store.quiet = warm_keeper.PERSONA_PRIME_QUIET_S - 1  # quiet enough for a jerv prime only
     assert await keeper.reconcile_once() is True
     store.quiet = float("inf")
-    store.holdings = {SlotRole.INTERACTIVE: "unknown"}  # jerv's re-warm has not landed yet
-    assert await keeper.reconcile_once() is True
-    store.holdings = {}
-    store.recent = None  # after a restart: the latest chat's slot is unknown
+    store.warm = None  # jerv's re-warm has not landed yet
     assert await keeper.reconcile_once() is True
     assert router.converses == []
-    store.recent = 0
+    store.warm = 0
     assert await keeper.reconcile_once() is True
     assert len(router.converses) == 1
 
 
-async def test_a_persona_prime_never_runs_under_a_busy_chat_slot() -> None:
-    busy = [{"id": i, "is_processing": i == 9} for i in range(10)]
-    keeper, _gateway, router, store = _pair_keeper(slots=busy)
+async def test_a_persona_prime_never_runs_under_a_busy_jerv_slot() -> None:
+    busy = [{"id": i, "is_processing": i == 0} for i in range(20)]
+    keeper, _gateway, router, store = _pool_keeper(slots=busy)
     assert await keeper.reconcile_once() is True
     router.converses.clear()
     store.identities = True
@@ -956,12 +967,12 @@ async def test_a_persona_prime_never_runs_under_a_busy_chat_slot() -> None:
     assert router.converses == []
 
 
-async def test_a_persona_prime_a_chat_took_is_tried_again_later() -> None:
-    keeper, router, store = await _settled_pair()
-    store.claim_ok = False
+async def test_a_persona_prime_with_no_free_slot_is_tried_again_later() -> None:
+    keeper, router, store = await _settled_pool()
+    store.claim_slot = None
     assert await keeper.reconcile_once() is True
-    assert router.converses == [] and store.released_warm == []
-    store.claim_ok = True
+    assert router.converses == []
+    store.claim_slot = 9
     assert await keeper.reconcile_once() is True
     assert len(router.converses) == 1
 

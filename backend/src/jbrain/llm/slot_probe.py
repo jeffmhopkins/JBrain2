@@ -169,19 +169,16 @@ def within(d: SlotProbeDiff, tolerance: float, n_probs: int) -> bool | None:
 
 
 def default_slots(served: str, n_slots: int) -> tuple[int, int]:
-    """The two slots a probe overwrites when none are named. On a pool: the two outside the
-    chat pair that are cheapest to lose (lowest eviction rank — the small-prompt and browse
-    slots), never jerv's chat slots and never the GrowBot creature's, whose slot holds his live
-    conversation (the "last two" rule picked it once slot 10 was appended). Anything else, or a
-    server still on another layout: the last two."""
+    """The two slots a probe overwrites when none are named. On a pool whose slot map this
+    process keeps (the api's disk store): the two its map can spare — free slots, else the
+    oldest idle conversations (`SlotMap.scratch_slots`), never a warm prefix. Anything else,
+    or a server still on another layout: the last two."""
     pool = local_catalog.pool_of(served)
-    if pool is not None and n_slots == pool.n_slots:
-        spare = sorted(
-            (r for r in pool.reservations if not pool.in_pair(r.role)),
-            key=lambda r: r.eviction_rank,
-        )
-        if len(spare) >= 2:
-            a, b = sorted((spare[0].slot, spare[1].slot))
+    store = kv_prefix.process_store()
+    if pool is not None and n_slots == pool.n_slots and store is not None:
+        spare = store.scratch_slots(served, 2)
+        if len(spare) == 2:
+            a, b = sorted(spare)
             return a, b
     return n_slots - 2, n_slots - 1
 
@@ -372,12 +369,20 @@ class AutoGateProbe:
             return None
         if any(s.get("is_processing") for s in slots):
             return None
-        slot_a, slot_b = default_slots(served, len(slots))
-        # Each slot's cells, held through the pool guard for the run, so the probe can never
-        # push the pool past its size under a call that arrives meanwhile, and the guard never
-        # frees either probe slot mid-run.
+        # Two slots the map can spare, tended for the run so nothing is placed there.
+        claimed: list[int] = []
         tickets: list[tuple[int, int | None]] = []
         try:
+            for _ in range(2):
+                spare = await store.claim_for_prime(served, None)
+                if spare is None:
+                    store.count_gate_probe(served, "gate_auto_probe_no_room")
+                    return None
+                claimed.append(spare)
+            slot_a, slot_b = sorted(claimed)
+            # Each slot's cells, held through the pool guard for the run, so the probe can
+            # never push the pool past its size under a call that arrives meanwhile, and the
+            # guard never frees either probe slot mid-run.
             for slot in (slot_a, slot_b):
                 reserved, ticket = await store.reserve_cells(served, slot, AUTO_SYNTH_TOKENS)
                 if not reserved:
@@ -401,6 +406,8 @@ class AutoGateProbe:
         finally:
             for slot, ticket in tickets:
                 store.end_reserve(served, slot, ticket)
+            for slot in claimed:
+                store.release_prime(served, slot)
 
     async def _run(self, served: str, fingerprint: str, slot_a: int, slot_b: int) -> str | None:
         store = self._store

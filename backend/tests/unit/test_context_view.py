@@ -7,27 +7,20 @@ from jbrain.agent import context_view, slot_usage
 from jbrain.agent.contracts import SubagentUsageEvent, UsageEvent
 from jbrain.agent.session import AgentSessionInfo
 from jbrain.llm import kv_conversation, local_catalog
-from jbrain.llm.slot_roles import QWEN4_POOL, SlotRole
+from jbrain.llm.slot_roles import QWEN4_POOL
 
 NOW = datetime(2026, 12, 5, tzinfo=UTC)
 SERVED = "qwen4-35b-a3b"
 
 
 class FakeStore:
-    def __init__(self, holders: dict[SlotRole, str] | None = None) -> None:
-        self.holders = holders or {}
+    """The disk store's per-slot rows, as `KvPrefixStore.slot_rows` gives them."""
 
-    def pair_holdings(self, served: str) -> dict[SlotRole, str]:
-        return {
-            SlotRole.INTERACTIVE: "recent_conversation",
-            SlotRole.INTERACTIVE_ALT: "warm_prefix",
-        }
+    def __init__(self, rows: list[dict[str, object]]) -> None:
+        self.rows = rows
 
-    def pair_holders(self, served: str) -> dict[SlotRole, str]:
-        return self.holders
-
-    def last_disk_events(self, served: str) -> dict[SlotRole, dict[str, object]]:
-        return {SlotRole.SCHEDULED: {"kind": "saved", "at": 1000.0, "tokens": 411_000}}
+    def slot_rows(self, served: str) -> list[dict[str, object]]:
+        return self.rows
 
 
 def _slots(held: dict[int, int], busy: int | None = None) -> Any:
@@ -46,34 +39,59 @@ def _clear_holders(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def test_pool_view_marks_the_slots_holding_this_chat() -> None:
-    # The chat pair's holder comes from the disk store; a single-slot role's from the record
-    # the chat's own turns leave. An emptied slot holds nobody's chat.
+    # A conversation slot is this chat's when its key is. A warm slot is never this chat's,
+    # even when this chat's turn was the role's last (jerv's warm slot holds the bare prefix
+    # for the NEXT chat). An emptied slot holds nobody's chat.
     slot_usage.note_holder("scheduled", "sess-1")
-    slot_usage.note_holder("research", "sess-1")
-    slot_usage.note_holder("jcode", "sess-1")
-    research = QWEN4_POOL.slot(SlotRole.RESEARCH)
-    held = {
-        QWEN4_POOL.slot(SlotRole.INTERACTIVE): 188_000,
-        QWEN4_POOL.slot(SlotRole.SCHEDULED): 421_000,
-        research: 479_000,
-        QWEN4_POOL.slot(SlotRole.INGEST): 22_500,
-    }
+    slot_usage.note_holder("interactive", "sess-1")
+    disk = {"kind": "saved", "at": 1000.0, "tokens": 411_000}
+    rows = [
+        {"slot": 0, "state": "warm", "role": "interactive", "key": None, "last_used": 5.0},
+        {
+            "slot": 1,
+            "state": "conversation",
+            "role": "interactive",
+            "key": "sess-1",
+            "last_used": 30.0,
+        },
+        {
+            "slot": 2,
+            "state": "conversation",
+            "role": "research",
+            "key": "sess-2",
+            "last_used": 20.0,
+        },
+        {
+            "slot": 3,
+            "state": "warm",
+            "role": "scheduled",
+            "key": None,
+            "last_used": 10.0,
+            "disk": disk,
+        },
+        {"slot": 4, "state": "conversation", "role": "jcode", "key": "sess-1", "last_used": 1.0},
+    ]
+    held = {0: 44_000, 1: 188_000, 2: 479_000, 3: 421_000}
     out = await context_view.pool_view(
         "sess-1",
         SERVED,
         QWEN4_POOL,
-        _slots(held, busy=research),
-        FakeStore({SlotRole.INTERACTIVE: "sess-1", SlotRole.INTERACTIVE_ALT: "sess-2"}),  # type: ignore[arg-type]
+        _slots(held, busy=2),
+        FakeStore(rows),  # type: ignore[arg-type]
     )
-    rows = {r.role: r for r in out.slots}
+    by_slot = {r.slot: r for r in out.slots}
     assert out.n_ctx == QWEN4_POOL.n_ctx
-    assert {r for r, row in rows.items() if row.mine} == {"interactive", "scheduled", "research"}
-    assert rows["research"].busy and not rows["scheduled"].busy
-    assert rows["research"].used == 479_000
-    assert rows["jcode"].used == 0 and not rows["jcode"].mine
-    assert rows["interactive"].holds == "recent_conversation"
-    assert rows["scheduled"].disk is not None and rows["scheduled"].disk.kind == "saved"
-    assert rows["ingest"].disk is None
+    assert len(out.slots) == QWEN4_POOL.n_slots
+    assert {i for i, r in by_slot.items() if r.mine} == {1}
+    assert by_slot[1].holds == "recent_conversation" and by_slot[1].owner == "this chat"
+    assert by_slot[2].holds == "older_conversation" and by_slot[2].owner == "another chat"
+    assert by_slot[2].busy and by_slot[2].used == 479_000 and by_slot[2].role == "research"
+    assert by_slot[0].holds == "warm_prefix" and not by_slot[0].mine, "jerv's warm slot"
+    assert by_slot[0].owner is None and not by_slot[3].mine
+    assert by_slot[3].disk is not None and by_slot[3].disk.kind == "saved"
+    assert not by_slot[4].mine, "an emptied slot holds nobody's chat"
+    assert by_slot[5].state == "free" and by_slot[5].role == "free" and by_slot[5].holds is None
+    assert by_slot[5].cap == QWEN4_POOL.max_cap
 
 
 async def test_pool_view_survives_an_unreadable_slots_read() -> None:

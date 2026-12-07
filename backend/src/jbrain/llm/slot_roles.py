@@ -1,20 +1,20 @@
-"""Which llama-server slot a call lands in on a pooled model, and how much of the pool it may use.
+"""Which role a call on a pooled model runs as, and how much of the pool it may use.
 
-Flash-Next serves one shared `--kv-unified` pool to eleven slots (FLASH_NEXT_ENGINE_PLAN §4a).
-Slots are prefix caches, not concurrency: each keeps the last prompt it ran warm, so the slot a
-call is pinned to decides whose prefix it reuses and whose it would evict. Pinning is by ROLE,
-and a role comes from the task name — except `agent.turn`, which the interactive chat and every
-background agent share, so those callers name their role explicitly (`role_for`'s override).
+Flash-Next and Qwen4 serve one shared `--kv-unified` pool to `KvPool.n_slots` slots
+(FLASH_NEXT_ENGINE_PLAN §4a). Slots are prefix caches, not concurrency: each keeps the last
+prompt it ran warm. Since the warm slot pool (docs/plans/WARM_SLOT_POOL_PLAN.md, owner
+2026-12-06) slots FLOAT: no role owns a slot id. The api's disk store keeps a slot map
+(`jbrain.llm.slot_map`) and places every call by role and conversation key: a role with one
+stable prefix keeps a warm bare copy of it in some slot, a keyed conversation keeps the slot
+it started in, and idle conversations are released oldest-first. A role comes from the task
+name — except `agent.turn`, which the interactive chat and every background agent share, so
+those callers name their role explicitly (`role_for`'s override).
 
-The chat has TWO slots, the pool's `chat_pair` (owner, 2026-10-06): one always holds the most
-recent conversation, the other the bare jerv prefix, kept warm. Which is which alternates, so the
-pair is two roles routed per turn by the disk store (`KvPrefixStore.pick_chat_role`), not one
-role pinned to one slot.
-
-Each role carries a cap (prompt + output). Caps are per slot, not reservations: they add up to
-more than the pool, because most slots hold small prompts most of the time. What keeps the pool
-from filling is the router's pool guard, which frees idle slots in `eviction_rank` order before
-a call would overrun the pool — never silently in the engine's own order.
+Each role carries a cap (prompt + output), which is the cap of whichever slot it occupies.
+Caps are not reservations: they add up to more than the pool, because most slots hold small
+prompts most of the time. What keeps the pool from filling is the router's pool guard, which
+frees idle slots (conversations oldest-first, then warm slots by `eviction_rank`) before a
+call would overrun the pool — never silently in the engine's own order.
 
 Imports nothing from `local_catalog`, which embeds `FLASH_NEXT_POOL`, so there is no cycle.
 """
@@ -52,74 +52,54 @@ class SlotRole(StrEnum):
     PET = "pet"  # the jpanel kid pet
     SMALL = "small"  # titles, triage, one-shot vision reads, probes; the pet's overflow
     BROWSE = "browse"  # the browse sub-agent's steps (one run at a time)
-    # jerv's second chat slot: the other half of the pool's `chat_pair`. Never named by a
-    # caller — a chat turn asks for INTERACTIVE and the router picks the pair member.
-    INTERACTIVE_ALT = "interactive_alt"
     GROWBOT = "growbot"  # the desk robot's creature (api/growbot_llm.py)
 
 
 @dataclass(frozen=True)
 class RoleReservation:
     role: SlotRole
-    slot: int
     cap_tokens: int
-    # Lower is freed first when the pool guard needs cells. The interactive prefix is the
-    # costliest to lose (a ~29k persona the owner waits on), so it goes last.
+    # Lower is freed first among warm slots when the pool guard needs cells, and only after
+    # every idle conversation slot. The interactive prefix is the costliest to lose (a ~29k
+    # persona the owner waits on), so it goes last.
     eviction_rank: int
     label: str
-    # Where a call goes when this role's slot is busy and the overflow slot is idle.
-    overflow: SlotRole | None = None
+    # The role sends one prefix whatever the caller, so a warm bare copy of it is worth a
+    # standing slot (the slot map's warm state; `WARM_SLOT_POOL_PLAN.md` §2). Roles whose
+    # prefix varies per caller (research, browse, jcode, small) start each call in a free
+    # or reclaimed slot instead.
+    stable_prefix: bool = False
 
 
 @dataclass(frozen=True)
 class KvPool:
-    """One `--kv-unified` pool and the role pinned to each of its slots (index == slot id)."""
+    """One `--kv-unified` pool, its slot count, and the roles that share its slots."""
 
     n_ctx: int
     reservations: tuple[RoleReservation, ...]
+    # llama-server's `-np`: fixed at launch, independent of the roles (slots float).
+    n_slots: int
     ctx_train: int = FLASH_NEXT_CTX_TRAIN
     # The pool sizes an operator may pick without a release (`resized`); `n_ctx` is the default.
     # Empty = fixed. Kept to sizes measured or worth measuring on the box, never free-form: a
     # unified pool allocates every cell at load, so a typo here is a load the guard aborts.
     cell_choices: tuple[int, ...] = ()
-    # The chat's two slots (see the module docstring), or None for a pool with one chat slot.
-    # Both are full roles with their own slot; the first is the one a caller names.
-    chat_pair: tuple[SlotRole, SlotRole] | None = None
 
     def __post_init__(self) -> None:
         if self.cell_choices and self.n_ctx not in self.cell_choices:
             raise ValueError("the default pool size must be one of its choices")
-        slots = [r.slot for r in self.reservations]
-        if slots != list(range(len(slots))):
-            raise ValueError("pool slots must be 0..n-1 in order")
         roles = [r.role for r in self.reservations]
         if len(set(roles)) != len(roles):
-            raise ValueError("each role pins exactly one slot")
+            raise ValueError("each role appears once")
         ranks = [r.eviction_rank for r in self.reservations]
         if len(set(ranks)) != len(ranks):
             raise ValueError("eviction ranks must be distinct")
+        # Every stable role may hold a warm slot while one call of each other role runs.
+        if self.n_slots < len(self.reservations):
+            raise ValueError("a pool needs at least one slot per role")
         for r in self.reservations:
             if not 0 < r.cap_tokens <= min(self.ctx_train, self.n_ctx):
                 raise ValueError(f"{r.role} cap {r.cap_tokens} exceeds the trained context")
-            if r.overflow is not None and r.overflow not in roles:
-                raise ValueError(f"{r.role} overflows to a role the pool lacks")
-        if self.chat_pair is not None:
-            a, b = self.chat_pair
-            if a == b or a not in roles or b not in roles:
-                raise ValueError("the chat pair is two distinct roles of the pool")
-            for role in self.chat_pair:
-                # A pair member's turn is routed to the OTHER member by the store, never spilled.
-                if self.reservation(role).overflow is not None or any(
-                    o.overflow == role for o in self.reservations
-                ):
-                    raise ValueError("a chat pair slot takes part in no overflow")
-            if self.reservation(a).cap_tokens != self.reservation(b).cap_tokens:
-                # The chat's meter reads one cap whichever member a turn lands in.
-                raise ValueError("both chat pair slots carry the same cap")
-
-    @property
-    def n_slots(self) -> int:
-        return len(self.reservations)
 
     def reservation(self, role: SlotRole) -> RoleReservation:
         for r in self.reservations:
@@ -127,27 +107,16 @@ class KvPool:
                 return r
         raise KeyError(role)
 
-    def slot(self, role: SlotRole) -> int:
-        return self.reservation(role).slot
-
     def cap(self, role: SlotRole) -> int:
         return self.reservation(role).cap_tokens
 
-    def by_slot(self, slot: int) -> RoleReservation:
-        return self.reservations[slot]
+    @property
+    def max_cap(self) -> int:
+        """What a slot holding no known role is charged at most: the largest role cap."""
+        return max(r.cap_tokens for r in self.reservations)
 
-    def in_pair(self, role: SlotRole) -> bool:
-        return self.chat_pair is not None and role in self.chat_pair
-
-    def eviction_order(self, keep_last: int | None = None) -> list[int]:
-        """Slot ids, the first to free when the pool needs room first. `keep_last` moves one
-        slot to the end — the chat pair member holding the most recent conversation, which its
-        static rank cannot say because the pair's two members swap jobs every new chat."""
-        order = [r.slot for r in sorted(self.reservations, key=lambda r: r.eviction_rank)]
-        if keep_last is not None and keep_last in order:
-            order.remove(keep_last)
-            order.append(keep_last)
-        return order
+    def stable(self, role: SlotRole) -> bool:
+        return self.reservation(role).stable_prefix
 
     def resized(self, cells: int | None) -> "KvPool":
         """This pool at a saved size, or unchanged when `cells` is not one of its choices.
@@ -161,10 +130,13 @@ class KvPool:
         return dataclasses.replace(self, n_ctx=cells)
 
 
-# One slot per frequently-used prefix, so the hot prompts stop evicting each other (owner,
-# 2026-10-03; the ninth, browse, 2026-10-05). A slot reserves no cells: the pool's size is
-# `n_ctx` whatever the count, and F2 measured the count moving GTT by noise — what one more
-# costs is its recurrent state (~0.11 GiB) and, lazily, its context checkpoints (host-only).
+# Twenty floating slots (owner, 2026-12-06: "increase slots to 20"), up from eleven role-pinned
+# ones. A slot reserves no cells: the pool's size is `n_ctx` whatever the count, and F2
+# measured the count moving GTT by noise — what one more costs is, lazily, its context
+# checkpoints (host-only, booked per slot in `local_catalog._checkpoints_gb`). `-np` is in the
+# disk store's fingerprint, so the change orphans every saved prefix and conversation file
+# once; they re-save themselves.
+POOL_SLOTS: Final = 20
 # 512k cells by default, not the 1M first shipped: a unified pool allocates all its cells at
 # load, and on the box the 1M load drove host free memory to 5.3 GB, under the load guard's
 # 6 GB floor, so it was aborted every time. 512k is the 2 x 262k size F2 measured loading cleanly
@@ -174,63 +146,41 @@ class KvPool:
 FLASH_NEXT_POOL_CELLS: Final = (524_288, 1_048_576)
 FLASH_NEXT_POOL: Final = KvPool(
     n_ctx=524_288,
+    n_slots=POOL_SLOTS,
     cell_choices=FLASH_NEXT_POOL_CELLS,
-    chat_pair=(SlotRole.INTERACTIVE, SlotRole.INTERACTIVE_ALT),
     reservations=(
-        RoleReservation(SlotRole.INTERACTIVE, 0, 262_144, 9, "jerv chat A"),
-        RoleReservation(SlotRole.INGEST, 1, 131_072, 7, "Ingest and analysis"),
-        RoleReservation(SlotRole.SCHEDULED, 2, 262_144, 6, "Scheduled tasks"),
-        # A research run and a scheduled news run share this slot; spilling to the workshop
-        # slot keeps the second from queueing behind the first inside llama-server, where the
-        # wait counts against the HTTP timeout.
-        RoleReservation(
-            SlotRole.RESEARCH,
-            3,
-            262_144,
-            4,
-            "Research and sub-agents",
-            overflow=SlotRole.WORKSHOP,
-        ),
-        RoleReservation(SlotRole.JCODE, 4, 262_144, 5, "jcode"),
-        RoleReservation(SlotRole.WORKSHOP, 5, 131_072, 3, "Wiki, notes, intake"),
-        RoleReservation(SlotRole.PET, 6, 32_768, 2, "Kid pet", overflow=SlotRole.SMALL),
-        RoleReservation(SlotRole.SMALL, 7, 65_536, 0, "Small prompts"),
-        # Added last (2026-10-05) so slots 0-7 keep their ids and the eviction order among the
-        # first eight. (Saved F4 files do NOT survive it: `-np` is in their fingerprint and the
-        # restore gate's key, so they re-save and the probe re-runs.) Its own slot because
-        # research agents will browse a lot (owner): sharing theirs, a research turn between
-        # two browse steps would evict the run's cache and re-prefill it whole. Research-sized
-        # cap, though a browse prompt compacts at ~24k (agent/browse.py). Freed early: its
-        # prefix is worth something only while a run is going, and one run is a few minutes.
-        RoleReservation(SlotRole.BROWSE, 8, 131_072, 1, "Browser agent"),
-        # jerv's second chat slot (owner, 2026-10-06), appended so slots 0-8 keep their ids.
-        # The pair holds the pool's top two ranks, and which member gets the last one follows
-        # the JOB, not the id: the pool guard is told which slot holds the most recent
-        # conversation and frees it last (`eviction_order(keep_last=...)`). Losing it
-        # re-prefills a whole conversation; the warm member holds only the jerv prefix, which
-        # the disk store restores in ~2 s. Same cap as A: a chat turn may land in either.
-        RoleReservation(SlotRole.INTERACTIVE_ALT, 9, 262_144, 10, "jerv chat B"),
-        # The desk robot's creature (docs/plans/GROWBOT_PLAN.md G1), appended so slots 0-9 keep
-        # their ids. A turn is ~9k tokens of prompt, up to ~16k of the day's talk and the looks
-        # he has kept since his last dream (growbot-looks.js: up to 60, ~300 tokens each with
-        # their words), ~45k in all, so a pet-sized cap doubled for the images. The creature
-        # is talked to live and the owner gave it priority (2026-11-11): its turn resumes from
-        # the checkpoint at the end of its system prompt, which only THIS slot holds, so it
-        # never spills (a turn in the small slot re-reads all ~8k tokens, ~20 s, where waiting
-        # out a cancelled turn here is a second or two), and it is freed only after every
-        # background slot, just before the chat pair.
-        RoleReservation(SlotRole.GROWBOT, 10, 65_536, 8, "GrowBot"),
+        # jerv: the first stable-prefix role. Its warm slot and its conversations generalise
+        # the chat pair (owner, 2026-10-06), which kept one of each in two fixed slots.
+        RoleReservation(SlotRole.INTERACTIVE, 262_144, 9, "jerv chat", stable_prefix=True),
+        RoleReservation(SlotRole.INGEST, 131_072, 7, "Ingest and analysis", stable_prefix=True),
+        # Its calls vary per task, but the keeper keeps jerv's prefix restored in a warm slot
+        # of this role (`warm_keeper.DISK_RESTORED_ROLES`): plan steps and the daily briefing
+        # send jerv's prompt from the worker, where no router restore runs.
+        RoleReservation(SlotRole.SCHEDULED, 262_144, 6, "Scheduled tasks", stable_prefix=True),
+        RoleReservation(SlotRole.RESEARCH, 262_144, 4, "Research and sub-agents"),
+        RoleReservation(SlotRole.JCODE, 262_144, 5, "jcode"),
+        RoleReservation(SlotRole.WORKSHOP, 131_072, 3, "Wiki, notes, intake", stable_prefix=True),
+        RoleReservation(SlotRole.PET, 32_768, 2, "Kid pet", stable_prefix=True),
+        RoleReservation(SlotRole.SMALL, 65_536, 0, "Small prompts"),
+        # Research-sized cap, though a browse prompt compacts at ~24k (agent/browse.py). Freed
+        # early: its prefix is worth something only while a run is going.
+        RoleReservation(SlotRole.BROWSE, 131_072, 1, "Browser agent"),
+        # The desk robot's creature (docs/plans/GROWBOT_PLAN.md G1). A turn is ~9k tokens of
+        # prompt, up to ~16k of the day's talk and the looks he has kept since his last dream,
+        # ~45k in all, so a pet-sized cap doubled for the images. The owner gave it priority
+        # (2026-11-11): his warm slot is freed only after every other role's but jerv's.
+        RoleReservation(SlotRole.GROWBOT, 65_536, 8, "GrowBot", stable_prefix=True),
     ),
 )
 
-# Qwen4-35B-A3B on the same engine (FLASH_ENGINE_QWEN4_MTP_PLAN): the SAME eleven slots, roles
+# Qwen4-35B-A3B on the same engine (FLASH_ENGINE_QWEN4_MTP_PLAN): the SAME slots, roles
 # and eviction order — owner, 2026-12-05: "keep the slots the same as now, just a different
 # model" — over a larger pool, which the owner also asked for ("ok with increasing context since
 # it can do 1M"). Trained to 1M, so no sequence is held to Flash-Next's 262k; its KV per cell is
 # ~5/6 of Flash-Next's (10 attention layers to 12), so 1M cells cost about what Flash-Next's
 # 512k + 1M-choice planning assumed.
 #
-# Then (owner, 2026-12-05, "we have the RAM"): jerv's two chat slots go to the trained 1M, and
+# Then (owner, 2026-12-05, "we have the RAM"): jerv's chat goes to the trained 1M, and
 # the pool grows toward 80-90 GB. 2M is the ceiling on this box: a 3M pool aborts at load
 # (2026-12-05, every attempt) on Vulkan with "pre-allocated tensor (cache_idx_k_l3) in a buffer
 # that cannot run the operation (SET_ROWS)" — the sparse-attention indexer's key cache outgrows
@@ -240,7 +190,7 @@ FLASH_NEXT_POOL: Final = KvPool(
 # (`windows.get(id, context_window)`) — a 1M choice would price an unsaved pool at 1M.
 QWEN4_CTX_TRAIN: Final = 1_048_576
 QWEN4_POOL_CELLS: Final = (2_097_152,)
-# The agent turns the owner reads get Qwen4's larger windows: the chat pair, the scheduled slot
+# The agent turns the owner reads get Qwen4's larger windows: the chat, the scheduled role
 # (a chat's plan steps continue there, so a 1M chat showed a 262k meter the moment its plan took
 # over, owner 2026-12-05) and code mode at the trained 1M; the research sub-agents at 512k
 # (owner: "make research slots 500k"), since a fan runs several at once. A cap only bounds one
@@ -248,7 +198,6 @@ QWEN4_POOL_CELLS: Final = (2_097_152,)
 # runs short.
 QWEN4_SLOT_CAPS: Final[Mapping[SlotRole, int]] = {
     SlotRole.INTERACTIVE: QWEN4_CTX_TRAIN,
-    SlotRole.INTERACTIVE_ALT: QWEN4_CTX_TRAIN,
     SlotRole.SCHEDULED: QWEN4_CTX_TRAIN,
     SlotRole.JCODE: QWEN4_CTX_TRAIN,
     SlotRole.RESEARCH: 524_288,
@@ -310,10 +259,10 @@ IMAGE_TOKENS_CHARGE: Final = 4096
 # charged as the longest clip sent natively, so an unprobed video never under-books its slot.
 VIDEO_FPS: Final = 1.0
 VIDEO_UNKNOWN_SECONDS: Final = 60.0
-# Where a native video call runs. A minute's charge (~127k) leaves the 128k workshop slot no room
-# for the transcript and the answer, so it takes a 256k slot. The scheduled slot's prefix is the
-# cheapest of those to lose (its runs are periodic and re-prefill anyway), and one fixed slot
-# keeps the clip cached there, so a follow-up question re-reads it rather than re-prefilling it.
+# Where a native video call runs. A minute's charge (~127k) leaves the 128k workshop cap no room
+# for the transcript and the answer, so it takes a 256k role. The scheduled role's prefix is the
+# cheapest of those to lose (its runs are periodic and re-prefill anyway), and a keyless call
+# runs in its role's warm slot, so the clip stays cached there for a follow-up question.
 NATIVE_VIDEO_ROLE: Final = SlotRole.SCHEDULED
 # A clamp that would leave less output than this refuses instead — a reply cut to a few hundred
 # tokens is a worse failure than a clear "too long for its slot".
@@ -338,16 +287,16 @@ def slot_pin(role: SlotRole | None) -> SlotPin:
 
 class ExactPin(TypedDict, total=False):
     slot_role: SlotRole
-    exact_slot: bool
+    exact_slot: int
 
 
-def exact_pin(role: SlotRole, exact: bool) -> ExactPin:
-    """The keywords that pin a router call to `role`'s own slot even on a chat pair, where a
-    turn naming no chat would otherwise be routed (the keeper priming a chosen member). Without
-    `exact` only the role is named, so a router fake without the keyword sees the old call."""
+def exact_pin(role: SlotRole, slot: int | None) -> ExactPin:
+    """The keywords that pin a router call to one chosen slot instead of placing it — the
+    keeper priming a slot it claimed itself. Without a slot only the role is named, so a router
+    fake without the keyword sees the old call."""
     pin: ExactPin = {"slot_role": role}
-    if exact:
-        pin["exact_slot"] = True
+    if slot is not None:
+        pin["exact_slot"] = slot
     return pin
 
 
@@ -359,9 +308,9 @@ class ConversationPin(TypedDict, total=False):
 def conversation_pin(key: str | None, chat_key: str | None = None) -> ConversationPin:
     """The conversation keywords for a router turn. `conversation_key` names the chat whose
     state the disk store may save and restore (FLASH_NEXT F4c) — only a chat that cannot hold
-    firewalled data has one. `chat_key` names EVERY chat, for routing alone: which chat pair
-    slot holds its live cache. It never leaves RAM. Each is absent when there is none, for the
-    same reason as `slot_pin`."""
+    firewalled data has one. `chat_key` names EVERY chat, for placement alone: the slot map
+    keeps the slot holding its live cache for it. It never leaves RAM. Each is absent when
+    there is none, for the same reason as `slot_pin`."""
     pin: ConversationPin = {}
     if key:
         pin["conversation_key"] = key
@@ -395,7 +344,6 @@ class SlotCapError(LlmContextOverflowError):
 
 @dataclass(frozen=True)
 class SlotAdmission:
-    slot: int
     role: SlotRole
     cap: int
     max_tokens: int
@@ -414,9 +362,9 @@ def admit(
     r = pool.reservation(role)
     room = r.cap_tokens - prompt_tokens
     if max_tokens <= room:
-        return SlotAdmission(r.slot, role, r.cap_tokens, max_tokens, clamped=False)
+        return SlotAdmission(role, r.cap_tokens, max_tokens, clamped=False)
     if room >= max(MIN_CLAMPED_OUTPUT, max_tokens // 4):
-        return SlotAdmission(r.slot, role, r.cap_tokens, room, clamped=True)
+        return SlotAdmission(role, r.cap_tokens, room, clamped=True)
     raise SlotCapError(role, cap=r.cap_tokens, prompt_tokens=prompt_tokens, max_tokens=max_tokens)
 
 
@@ -444,14 +392,14 @@ def pool_shape(manifest: Mapping[str, object], saved: int | None = None) -> tupl
     pool = manifest.get("kv_pool")
     if not isinstance(pool, Mapping):
         return None
-    reservations = pool.get("reservations")
+    n_slots = pool.get("n_slots")
     n_ctx = pool.get("n_ctx")
-    if not isinstance(n_ctx, int) or not isinstance(reservations, Sequence):
+    if not isinstance(n_ctx, int) or not isinstance(n_slots, int):
         return None
     choices = pool.get("cell_choices")
     if saved is not None and isinstance(choices, Sequence) and saved in choices:
         n_ctx = saved
-    return n_ctx, len(reservations)
+    return n_ctx, n_slots
 
 
 def tool_call_chars(name: str, arguments: object) -> int:

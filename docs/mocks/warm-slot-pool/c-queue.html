@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warm slot pool · C release queue</title><link rel="stylesheet" href="shared.css"><script src="shared.js"></script>
+<style>
+.warmstrip{display:flex;gap:6px;flex-wrap:wrap}
+.wchip{border:1px solid rgba(143,188,154,.45);border-radius:10px;padding:4px 8px;font-size:12px;color:var(--text)}
+.wchip small{color:var(--green);margin-left:4px}
+.clock{display:block;height:3px;border-radius:2px;background:#24262a;margin:7px 0 0 24px}
+.clock i{display:block;height:100%;border-radius:2px;background:var(--amber)}
+.sep{font-size:11px;color:var(--text-3);padding:6px 12px;background:var(--surface-2);border-top:1px solid var(--border)}
+</style></head>
+<body><div class="phone"><div class="sheet" id="s"></div></div>
+<script>
+// C: conversations as the release queue itself, oldest at the top; the amber bar is time left
+// before the idle timeout. Working slots sit below the line because they are never released.
+function qrow(s,i){
+  const p=pct(s.used,s.cap);
+  const left=Math.max(TIMEOUT_MIN-s.age,0);
+  const chips=[s.mine?'<span class="chip mine">this chat</span>':"",
+    !s.busy&&i===0?'<span class="chip next">released next</span>':"",
+    !s.busy?`<span class="chip">idle ${s.age} min · ${left} min left</span>`:'<span class="chip">working now</span>'].join("");
+  return `<li class="row${s.mine?" mine":""}"><div class="line"><span class="sid">${s.id}</span><span class="name">${s.label}</span>${s.busy?'<span class="busy">●</span>':""}<span class="fig">${fmt(s.used)} / ${fmt(s.cap)}</span></div>
+  <div class="chips">${chips}</div>${s.busy?`<span class="bar"><i style="width:${p}%"></i></span>`:`<span class="clock"><i style="width:${left/TIMEOUT_MIN*100}%"></i></span>`}<div class="detail">${detail(s)}</div></li>`;
+}
+const idle=SLOTS.filter(s=>s.state==="conv"&&!s.busy).sort((a,b)=>b.age-a.age);
+const busy=SLOTS.filter(s=>s.state==="conv"&&s.busy);
+const warm=SLOTS.filter(s=>s.state==="warm");
+const free=SLOTS.filter(s=>s.state==="free").length;
+document.getElementById("s").innerHTML=header()+
+ `<div class="head"><h3>Warm and ready</h3><small>${warm.length} roles · ${free} slots free</small></div>
+  <div class="warmstrip">${warm.map(s=>`<span class="wchip">${s.role}<small>${fmt(s.used)}</small></span>`).join("")}</div>
+  <div class="head"><h3>Release order</h3><small>oldest first</small></div>
+  <ul class="rows">${idle.map(qrow).join("")}<li class="sep">Working now · never released</li>${busy.map(qrow).join("")}</ul>
+  ${timeoutControl()}`;
+wireRows(document);
+</script></body></html>

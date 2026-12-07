@@ -192,6 +192,10 @@ class LocalGatewayClient:
         # load lifecycle and records what it WOULD have decided, and decides nothing. See
         # `_reservation`.
         self._reservations = reservations
+        # Where a direct request (a probe, a manual prime) is pinned on a pooled model: the
+        # api's slot map (`KvPrefixStore.peek_slot`), wired by `set_slot_picker`. None (the
+        # worker, tests): such requests go unpinned.
+        self._slot_picker: Callable[[str, SlotRole], int | None] | None = None
         # What /running last reported, name -> state, and the non-ready subset we have
         # already narrated. Cached so a caller can ask `state_of` without a second round
         # trip; see `_note_not_ready`.
@@ -640,9 +644,13 @@ class LocalGatewayClient:
         body = await self._upstream_get(served_model, "props", "/props")
         return body if isinstance(body, dict) else {}
 
+    def set_slot_picker(self, picker: Callable[[str, SlotRole], int | None]) -> None:
+        self._slot_picker = picker
+
     async def slot_for(self, served_model: str, role: SlotRole) -> int | None:
-        """The slot id a direct request for `role` should pin on `served_model`, or None to send
-        it unpinned: the model has no pool, or its LIVE layout is not the catalog's. A config
+        """The slot id a direct request for `role` should pin on `served_model` — the slot map's
+        pick for a keyless call of that role — or None to send it unpinned: the model has no
+        pool, no slot map is wired, or its LIVE layout is not the catalog's. A config
         stamped before the pool (fewer slots) is live until the next re-stamp, and llama-server
         WRAPS an `id_slot` past its slot count onto some other slot, silently evicting that
         role's prefix — so a mismatch, or a layout that cannot be read, is never pinned.
@@ -651,7 +659,7 @@ class LocalGatewayClient:
         fresh each time and without the guard's last-good fallback: the probes and warms that
         ask are rare, and one sent unpinned costs a prefix, not a turn."""
         pool = local_catalog.pool_of(served_model)
-        if pool is None:
+        if pool is None or self._slot_picker is None:
             return None
         try:
             live = await self.slots(served_model)
@@ -666,7 +674,7 @@ class LocalGatewayClient:
                 pool_slots=pool.n_slots,
             )
             return None
-        return pool.slot(role)
+        return self._slot_picker(served_model, role)
 
     async def _pin_slot(self, body: dict[str, object], served_model: str, role: SlotRole) -> None:
         """Pin a direct request to its role's slot. Unpinned, llama-server hands it the least

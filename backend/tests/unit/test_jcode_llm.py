@@ -22,6 +22,7 @@ from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.openai_slot_fit import DEFAULT_OUTPUT_TOKENS
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, JCODE_ROLE
+from tests.unit.fakes import FakeSlotPlacer
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
 
@@ -36,6 +37,10 @@ class _RecordingResidency:
 
     async def ensure_room(self, served: str) -> None:
         self.calls.append(served)
+
+
+# Where the fake placer puts a jcode request; the busy guard below leaves only it idle.
+_JCODE_SLOT = 4
 
 
 def _app(
@@ -55,6 +60,8 @@ def _app(
         local_llm_url=gateway,
     )
     app.state.residency = residency
+    # The api's slot map, faked: every pooled request is placed in the same slot.
+    app.state.kv_prefix = FakeSlotPlacer(slot=_JCODE_SLOT)
     return app
 
 
@@ -271,7 +278,7 @@ def test_a_pooled_request_is_pinned_to_the_jcode_slot_with_its_budget_filled_in(
 ) -> None:
     r, payload = _post(_flash_app(), monkeypatch, {"messages": [{"role": "user", "content": "hi"}]})
     assert r.status_code == 200
-    assert payload["id_slot"] == FLASH_NEXT_POOL.slot(JCODE_ROLE)
+    assert payload["id_slot"] == _JCODE_SLOT
     # Without a budget llama-server would generate until the slot hits the trained context;
     # the default is a coding turn's worth, since the guard charges all of it to the pool.
     assert payload["max_tokens"] == DEFAULT_OUTPUT_TOKENS
@@ -284,7 +291,7 @@ def test_the_client_cannot_choose_a_slot_or_bypass_the_budget(
     body = {"messages": [], "id_slot": 0, "slot_id": 0, "n_predict": -1, "max_tokens": 500}
     r, payload = _post(_flash_app(), monkeypatch, body)
     assert r.status_code == 200
-    assert payload["id_slot"] == FLASH_NEXT_POOL.slot(JCODE_ROLE)
+    assert payload["id_slot"] == _JCODE_SLOT
     assert "slot_id" not in payload and "n_predict" not in payload
     assert payload["max_tokens"] == 500
 
@@ -306,7 +313,7 @@ def test_a_live_guard_on_the_pool_layout_pins_the_jcode_slot(
     app.state.kv_pool_guard = guard = KvPoolGuard(eight_slots, erase)
     r, payload = _post(app, monkeypatch, {"messages": [], "max_tokens": 1000})
     assert r.status_code == 200
-    assert payload["id_slot"] == FLASH_NEXT_POOL.slot(JCODE_ROLE)
+    assert payload["id_slot"] == _JCODE_SLOT
     assert guard._pending == {}  # released once the stream ended
 
 
@@ -328,7 +335,7 @@ def test_a_remap_after_admission_is_fitted_to_the_model_actually_sent(
     assert client.post(_COMPLETIONS, json=body, headers=_AUTH).status_code == 200
     payload = cast("dict", sent["payload"])
     assert payload["model"] == _FLASH and "n_predict" not in payload
-    assert payload["id_slot"] == FLASH_NEXT_POOL.slot(JCODE_ROLE)
+    assert payload["id_slot"] == _JCODE_SLOT
     assert payload["max_tokens"] == DEFAULT_OUTPUT_TOKENS
     # Too long for the slot it was remapped to: too late for a 400, so nothing is forwarded
     # and the 200's body carries OpenAI's overflow error instead of being empty.
@@ -344,8 +351,8 @@ def _busy_guard() -> KvPoolGuard:
         return [
             {
                 "id": i,
-                "is_processing": i != 4,
-                "n_prompt_tokens": 0 if i == 4 else 200_000,
+                "is_processing": i != _JCODE_SLOT,
+                "n_prompt_tokens": 0 if i == _JCODE_SLOT else 200_000,
                 "next_token": [{"n_remain": -1, "n_decoded": 1}],
             }
             for i in range(FLASH_NEXT_POOL.n_slots)
@@ -452,6 +459,7 @@ def test_grok_is_told_the_jcode_slots_cap_as_a_pooled_models_window() -> None:
             dataclasses.replace(r, cap_tokens=100_000) if r.role is JCODE_ROLE else r
             for r in FLASH_NEXT_POOL.reservations
         ),
+        n_slots=FLASH_NEXT_POOL.n_slots,
     )
     assert jcode_llm._window(dataclasses.replace(model, kv_pool=small)) == 100_000
     assert jcode_llm._window(dataclasses.replace(model, kv_pool=None)) == model.context_window

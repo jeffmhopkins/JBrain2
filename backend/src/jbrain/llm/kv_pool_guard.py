@@ -4,13 +4,25 @@ When the pool runs dry mid-decode, llama-server first purges idle slots in ITS o
 halves its batch, and if that still fails answers HTTP 500 "Context size has been exceeded."
 to EVERY busy slot and clears their KV (FLASH_NEXT_ENGINE_PLAN §4a). One oversized research
 turn would kill the owner's chat mid-answer. So before a pinned request is sent this projects
-what the pool will hold once it runs, and frees idle slots in `KvPool.eviction_order` — the
-cheapest prefix first, jerv's last — until the projection fits. Busy slots are never chosen,
+what the pool will hold once it runs, and frees idle slots in the slot map's order
+(`slot_map.SlotMap.eviction_order`: unclaimed leftovers, conversations oldest-first, then warm
+prefixes by role rank, jerv's last) until the projection fits — the call's own projection, never
+a role's whole cap. Busy slots are never chosen,
 and every erase is preceded by a fresh `/slots` read that must still show its slot idle: an
 erase that reaches a busy slot is deferred by the server until that slot finishes, and the
 guard abandons it after `ERASE_TIMEOUT_S`. An abandoned erase may still land later — whether
-the client's cancel drops it server-side is unverified — wiping that role's prefix after its
+the client's cancel drops it server-side is unverified — wiping that slot's prefix after its
 turn. The fresh read is what keeps that rare; it costs a re-prefill, never a broken answer.
+
+Slots float (docs/plans/WARM_SLOT_POOL_PLAN.md): the slot a call goes to is chosen by the api's
+slot map before it gets here, and a slot's cap is its current occupant role's. The guard reads
+both from a `SlotView` (`set_slot_view`) — the api's own map, or in the worker the view the api
+sent with its last placement. Without one it frees the smallest caches first and charges an
+unknown slot the pool's largest cap. A slot missing from the view's order (claimed by a call or
+tended by the keeper, in either process) is never erased, so in the worker the view is fetched
+again from the api right before each erase (`set_slot_view`'s `refresh`): one the api placed a
+conversation in since the worker's last placement is spared, as is the rest of a pass's order
+when one erase is reported.
 
 `/slots` is the shared truth between the api and worker processes, each with its own guard. A
 guard also remembers what it has itself just placed (`_pending`): a request is not
@@ -24,9 +36,10 @@ unless this process placed a call there, whose size it knows.
 
 The same `/slots` read is the layout check (`slot_roles.layout_matches`). A server still on a
 pre-pool config would WRAP an `id_slot` past its count onto the wrong slot with no error, so
-on a mismatch the call goes unpinned — its cap still applies. An UNREADABLE `/slots` (a slow or
-failed read) is not a mismatch: if this model's layout matched within `LAYOUT_TTL_S` the call
-is still pinned, and only the eviction projection is skipped.
+on a mismatch the call goes unpinned — its cap still applies. A call the slot map could not
+place (the worker cut off from the api) goes unpinned the same way. An UNREADABLE `/slots` (a
+slow or failed read) is not a mismatch: if this model's layout matched within `LAYOUT_TTL_S` the
+call is still pinned, and only the eviction projection is skipped.
 """
 
 from __future__ import annotations
@@ -44,10 +57,10 @@ import structlog
 from jbrain.llm import local_catalog
 from jbrain.llm.errors import LlmTransientError
 from jbrain.llm.prefill import SlotsReader
+from jbrain.llm.slot_map import SlotView
 from jbrain.llm.slot_roles import (
     KvPool,
     SlotAdmission,
-    SlotCapError,
     SlotRole,
     admit,
     layout_matches,
@@ -82,6 +95,10 @@ ERASE_TIMEOUT_S: Final = 3.0
 # How long a server that answered erase with 501 is trusted to still lack `--slot-save-path`;
 # a re-stamped config gains it without this process restarting.
 NO_ERASE_TTL_S: Final = 600.0
+# How long a `/slots` read's busy slots steer placement (`recent_busy`). Every pinned call reads
+# right before it is sent, so under load one is nearly always this fresh; an older read says
+# nothing a placement can trust.
+BUSY_READ_TTL_S: Final = 5.0
 
 
 class KvPoolBusyError(LlmTransientError):
@@ -165,18 +182,24 @@ def _by_id(slots: Sequence[Mapping[str, object]]) -> dict[int, Mapping[str, obje
 
 
 def projected_cells(
-    pool: KvPool, slots: Sequence[Mapping[str, object]], *, exclude: int | None = None
+    pool: KvPool,
+    slots: Sequence[Mapping[str, object]],
+    *,
+    exclude: int | None = None,
+    caps: Mapping[int, int] | None = None,
 ) -> int:
     """Cells the pool will hold at most, off one `/slots` read, leaving out slot `exclude`.
 
     For a writer outside the router — the disk prefix store restoring a file into an idle slot
     — that must not push the pool past `n_ctx` under a busy call, which llama-server answers by
-    failing every busy request. Same charging rule as the guard's own projection."""
+    failing every busy request. Same charging rule as the guard's own projection; `caps` are
+    the slots' occupant caps (the pool's largest where unknown)."""
     live = _by_id(slots)
+    caps = caps or {}
     return sum(
-        _projected(live.get(r.slot, {}), r.cap_tokens)
-        for r in pool.reservations
-        if r.slot != exclude
+        _projected(live.get(i, {}), caps.get(i, pool.max_cap))
+        for i in range(pool.n_slots)
+        if i != exclude
     )
 
 
@@ -224,19 +247,37 @@ class KvPoolGuard:
         # has used yet. Such a slot's `/slots` entry carries no `n_prompt_tokens` when it never
         # ran a request, so without this it would read as free while its cells are taken.
         self._restored: dict[tuple[str, int], int] = {}
-        # Told of each slot this guard erases (the disk store drops its memo for that slot).
+        # Told of each slot this guard erases (the disk store drops what it knew of the slot;
+        # in the worker, the broker tells the api's map).
         self._erase_listeners: list[Callable[[str, int], None]] = []
-        # Which chat pair slot holds the most recent conversation (the disk store knows), so
-        # it is freed last whatever its static rank. None: the pool's static order.
-        self._keep_last: Callable[[str], int | None] | None = None
+        # The slot map's order and caps for a served model (`set_slot_view`). None: the
+        # smallest caches go first and an unknown slot is charged the pool's largest cap.
+        self._view: Callable[[str], SlotView | None] | None = None
+        # Fetches a fresh view before an erase (the worker's, from the api); None when the
+        # view is always live (the api's own map).
+        self._view_refresh: Callable[[str], Awaitable[bool]] | None = None
+        # Model -> (read at, the slots that read processing): see `recent_busy`.
+        self._busy_seen: dict[str, tuple[float, frozenset[int]]] = {}
 
     async def _slots(self, model: str) -> list[dict[str, object]] | None:
         try:
             async with asyncio.timeout(self._read_timeout_s):
-                return await self._read(model)
+                read = await self._read(model)
         except Exception:  # noqa: BLE001 — an unreadable /slots degrades, never fails the call
             log.warning("llm.slot_read_failed", model=model, exc_info=True)
             return None
+        busy = frozenset(i for i, s in _by_id(read).items() if _busy(s))
+        self._busy_seen[model] = (self._clock(), busy)
+        return read
+
+    def recent_busy(self, model: str) -> frozenset[int]:
+        """The slots this process's latest `/slots` read showed processing, when that read is
+        under `BUSY_READ_TTL_S` old; else none. The slot map skips them for a new placement: a
+        call it holds no claim for still runs there."""
+        seen = self._busy_seen.get(model)
+        if seen is None or self._clock() - seen[0] > BUSY_READ_TTL_S:
+            return frozenset()
+        return seen[1]
 
     async def _layout(self, model: str, pool: KvPool) -> list[dict[str, object]] | None:
         """A fresh read when it is this pool's layout, else None (unreadable or mismatched)."""
@@ -279,28 +320,34 @@ class KvPoolGuard:
         pool: KvPool,
         role: SlotRole,
         *,
+        slot: int | None,
         prompt_tokens: int,
         max_tokens: int,
         wait_s: float | None = None,
     ) -> AsyncIterator[Placement]:
-        """Admit a call against its slot's cap, make room for it in the pool, and hold its
-        projected cells as pending for as long as the caller is inside the block.
+        """Admit a call against its role's cap, make room for it in the pool in `slot` (the
+        slot map's placement), and hold its projected cells as pending for as long as the
+        caller is inside the block. With no slot the call is admitted and sent unpinned.
 
         Raises `SlotCapError` (permanent) before anything else when the call cannot fit its
         cap, and `KvPoolBusyError` (transient) when busy slots hold the room it needs for
         longer than `wait_s` (the guard's default when None)."""
         pool = await self._sized(model, pool)
         admission = admit(pool, role, prompt_tokens=prompt_tokens, max_tokens=max_tokens)
+        if slot is None or not 0 <= slot < pool.n_slots:
+            self._log_clamp(model, admission, prompt_tokens, max_tokens)
+            yield Placement(None, admission.role, admission.max_tokens, prompt_tokens)
+            return
         read = await self._slots(model)
         ticket = next(self._tickets)
         if read is not None and layout_matches(pool, read):
             self._layout_seen[model] = self._clock()
-            admission = await self._make_room(
+            await self._make_room(
                 model,
                 pool,
                 admission,
+                slot,
                 prompt_tokens,
-                max_tokens,
                 read,
                 ticket,
                 self._wait_s if wait_s is None else wait_s,
@@ -309,7 +356,7 @@ class KvPoolGuard:
             # The layout matched moments ago, so the slot id is safe to send; only the
             # projection needs a read. The call is still recorded for the next decision.
             log.info("llm.slot_pinned_unread", model=model, role=str(admission.role))
-            self._hold(model, admission.slot, ticket, prompt_tokens + admission.max_tokens)
+            self._hold(model, slot, ticket, prompt_tokens + admission.max_tokens)
         else:
             if read is not None:
                 self._layout_seen.pop(model, None)
@@ -323,9 +370,9 @@ class KvPoolGuard:
             yield Placement(None, admission.role, admission.max_tokens, prompt_tokens)
             return
         self._log_clamp(model, admission, prompt_tokens, max_tokens)
-        key = (model, admission.slot)
+        key = (model, slot)
         try:
-            yield Placement(admission.slot, admission.role, admission.max_tokens, prompt_tokens)
+            yield Placement(slot, admission.role, admission.max_tokens, prompt_tokens)
         finally:
             held = self._pending.get(key, {})
             held.pop(ticket, None)
@@ -363,27 +410,50 @@ class KvPoolGuard:
     def add_erase_listener(self, listener: Callable[[str, int], None]) -> None:
         self._erase_listeners.append(listener)
 
-    def set_keep_last(self, source: Callable[[str], int | None]) -> None:
-        self._keep_last = source
+    def set_slot_view(
+        self,
+        source: Callable[[str], SlotView | None],
+        refresh: Callable[[str], Awaitable[bool]] | None = None,
+    ) -> None:
+        self._view = source
+        self._view_refresh = refresh
+
+    async def _refresh_view(self, model: str) -> bool:
+        """True when the view is fresh enough to erase by (or there is no remote view)."""
+        if self._view_refresh is None:
+            return True
+        try:
+            return await self._view_refresh(model)
+        except Exception:  # noqa: BLE001 — no erase this pass; never a failed call
+            return False
+
+    def _spared_by_view(self, model: str, slot: int) -> bool:
+        """The (fresh) view leaves `slot` out of its order: a call claims it or the keeper
+        tends it, so it is not this guard's to erase."""
+        view = self._slot_view(model)
+        return view is not None and slot not in view.order
+
+    def _slot_view(self, model: str) -> SlotView | None:
+        if self._view is None:
+            return None
+        with contextlib.suppress(Exception):  # an ordering hint, never a failed call
+            return self._view(model)
+        return None
+
+    def _caps(self, model: str) -> Mapping[int, int]:
+        view = self._slot_view(model)
+        return {} if view is None else view.caps
 
     def _eviction_order(
         self, model: str, pool: KvPool, slots: Sequence[Mapping[str, object]] = ()
     ) -> list[int]:
-        keep: int | None = None
-        if self._keep_last is not None:
-            with contextlib.suppress(Exception):  # a ranking hint, never a failed call
-                keep = self._keep_last(model)
-        if keep is None and pool.chat_pair is not None:
-            # No store says which chat slot holds the latest conversation (the worker's guard
-            # has none, and an api restart forgets). The larger cache is the better guess: the
-            # warm one holds only the jerv prefix, a conversation grows past it — so the
-            # smaller goes first. Static rank alone would free slot 0 even while it held the
-            # latest chat.
-            live = _by_id(slots)
-            sizes = {pool.slot(r): _held(live.get(pool.slot(r), {})) for r in pool.chat_pair}
-            if len(set(sizes.values())) > 1:
-                keep = max(sizes, key=lambda s: sizes[s])
-        return pool.eviction_order(keep_last=keep)
+        view = self._slot_view(model)
+        if view is not None:
+            return list(view.order)
+        # No map to ask (the worker before its first placement, or the api unreachable): the
+        # smaller cache is the cheaper loss, so the largest conversation is freed last.
+        live = _by_id(slots)
+        return sorted(range(pool.n_slots), key=lambda i: _held(live.get(i, {})))
 
     async def reserve_restore(self, model: str, pool: KvPool, slot: int, need: int) -> int | None:
         """`fits`, and when it does, hold `need` cells on `slot` as pending in the SAME locked
@@ -410,17 +480,30 @@ class KvPoolGuard:
         if not held:
             self._pending.pop((model, slot), None)
 
-    async def erase_for_restore(self, model: str, pool: KvPool, slot: int, ticket: int) -> bool:
-        """Erase `slot` so the disk store can restore over what it holds, under the decision
-        lock and off a fresh `/slots` read that must still show it idle with no call but the
-        restore's own (`ticket`) placed on it — the same discipline as an eviction's erase, so
-        a turn that started on the slot meanwhile is never wiped. Tells the erase listeners."""
+    async def erase_for_restore(
+        self,
+        model: str,
+        pool: KvPool,
+        slot: int,
+        ticket: int | None,
+        *,
+        still: Callable[[], bool] | None = None,
+    ) -> bool:
+        """Erase `slot` so the disk store can restore over what it holds — or, with no
+        `ticket`, free an idle conversation slot (the idle timeout) — under the decision lock
+        and off a fresh `/slots` read that must still show it idle with no call but the
+        restore's own placed on it: the same discipline as an eviction's erase, so a turn that
+        started on the slot meanwhile is never wiped. `still`, asked after that read with no
+        await before the erase, is the caller's own last word (the slot map's: nobody claimed
+        the slot meanwhile). Tells the erase listeners."""
         async with self._lock:
             read = await self._layout(model, pool)
             if read is None:
                 return False
             others = {t for t in self._pending.get((model, slot), {}) if t != ticket}
             if _busy(_by_id(read).get(slot, {})) or others:
+                return False
+            if still is not None and not still():
                 return False
             erased = await self._erase_one(model, slot)
             if erased is False:
@@ -459,84 +542,56 @@ class KvPoolGuard:
         total = 0
         freeable: dict[int, int] = {}
         live = _by_id(slots)
-        for r in pool.reservations:
-            slot = live.get(r.slot, {})
-            pending = self._pending_on(model, r.slot)
+        caps = self._caps(model)
+        for i in range(pool.n_slots):
+            slot = live.get(i, {})
+            cap = caps.get(i, pool.max_cap)
+            pending = self._pending_on(model, i)
             if "n_prompt_tokens" in slot:
-                self._restored.pop((model, r.slot), None)
-            restored = self._restored.get((model, r.slot), 0)
-            if r.slot == target:
+                self._restored.pop((model, i), None)
+            restored = self._restored.get((model, i), 0)
+            if i == target:
                 # This call replaces the slot's contents, but a busy occupant finishes first.
-                current = _charge(slot, r.cap_tokens, pending) if _busy(slot) else pending
+                current = _charge(slot, cap, pending) if _busy(slot) else pending
                 total += max(current, need)
                 continue
             # A restored-unused slot is charged its restored size, and stays erasable.
-            projected = max(_charge(slot, r.cap_tokens, pending), restored)
+            projected = max(_charge(slot, cap, pending), restored)
             total += projected
             if not _busy(slot) and pending == 0 and projected > 0:
-                freeable[r.slot] = projected
+                freeable[i] = projected
         return total, freeable
-
-    def _overflow(
-        self,
-        model: str,
-        pool: KvPool,
-        admission: SlotAdmission,
-        slots: Sequence[Mapping[str, object]],
-        prompt_tokens: int,
-        max_tokens: int,
-    ) -> SlotAdmission:
-        """The call admitted to its role's overflow when its own slot is taken, the overflow
-        slot is free, and the call fits the overflow's cap; otherwise unchanged (a busy pinned
-        slot just queues). A slot this process has a call placed on counts as taken: it reads
-        idle until llama-server picks that call up."""
-        target = pool.reservation(admission.role).overflow
-        if target is None:
-            return admission
-        live = _by_id(slots)
-
-        def taken(slot: int) -> bool:
-            return _busy(live.get(slot, {})) or self._pending_on(model, slot) > 0
-
-        if not taken(admission.slot) or taken(pool.slot(target)):
-            return admission
-        try:
-            return admit(pool, target, prompt_tokens=prompt_tokens, max_tokens=max_tokens)
-        except SlotCapError:
-            return admission
 
     async def _make_room(
         self,
         model: str,
         pool: KvPool,
         admission: SlotAdmission,
+        target: int,
         prompt_tokens: int,
-        max_tokens: int,
         slots: Sequence[Mapping[str, object]],
         ticket: int,
         wait_s: float,
-    ) -> SlotAdmission:
-        """Pick the slot (its own or its overflow), wait until the pool can hold the call,
-        freeing idle slots as needed, then record it as pending — all inside the lock, so the
-        next decision already counts it. Returns the admission actually placed."""
+    ) -> None:
+        """Wait until the pool can hold the call in `target`, freeing idle slots as needed,
+        then record it as pending — all inside the lock, so the next decision already counts
+        it."""
         deadline = self._clock() + wait_s
         # The read `placed` just made is reused when nothing else was deciding; after waiting
         # for the lock it may be stale (another call erased or placed), so it is read again.
         current: Sequence[Mapping[str, object]] | None = None if self._lock.locked() else slots
-        chosen = admission
+        need = prompt_tokens + admission.max_tokens
         while True:
             async with self._lock:
                 if current is None:
                     current = await self._layout(model, pool) or slots
-                chosen = self._overflow(model, pool, admission, current, prompt_tokens, max_tokens)
-                need = prompt_tokens + chosen.max_tokens
-                if await self._evict_until_fits(model, pool, chosen.slot, need, current, deadline):
-                    self._hold(model, chosen.slot, ticket, need)
-                    return chosen
+                if await self._evict_until_fits(model, pool, target, need, current, deadline):
+                    self._hold(model, target, ticket, need)
+                    return
             if self._clock() >= deadline:
                 raise KvPoolBusyError(
-                    f"the {chosen.role} slot needs ~{prompt_tokens + chosen.max_tokens} cells "
-                    f"of the {pool.n_ctx}-cell pool, and busy slots hold them"
+                    f"the {admission.role} call needs ~{need} cells of the {pool.n_ctx}-cell "
+                    "pool, and busy slots hold them"
                 )
             await self._sleep(self._poll_s)
             current = None
@@ -576,8 +631,8 @@ class KvPoolGuard:
         Each erase is preceded by its own `/slots` read, and goes ahead only if that read
         still shows the slot idle with nothing of ours placed on it — the read that chose it
         may be seconds old, and a slot the other process just started on must not be wiped.
-        That includes jerv's slot, which ranks last: it is only ever erased off a read taken
-        immediately before. An unreadable pool erases nothing. After every erase the pool is
+        That includes jerv's warm slot, which ranks last: it is only ever erased off a read
+        taken immediately before. An unreadable pool erases nothing. After every erase the pool is
         read again: the cells freed are whatever the server now reports, not what was
         promised."""
         tried: set[int] = set()
@@ -600,6 +655,8 @@ class KvPoolGuard:
             if slot is None or self._clock() >= deadline:
                 return False
             tried.add(slot)
+            if not await self._refresh_view(model):
+                return False
             fresh = await self._layout(model, pool)
             if fresh is None:
                 return False
@@ -607,7 +664,7 @@ class KvPoolGuard:
             total, freeable = self._occupancy(model, pool, slots, target, need)
             if total <= pool.n_ctx:
                 return True
-            if slot not in freeable:
+            if slot not in freeable or self._spared_by_view(model, slot):
                 continue
             erased = await self._erase_one(model, slot)
             if erased is False:
@@ -623,7 +680,7 @@ class KvPoolGuard:
                 "llm.slot_evicted",
                 model=model,
                 slot=slot,
-                role=str(pool.by_slot(slot).role),
+                role=(self._slot_view(model) or SlotView((), {}, {})).roles.get(slot),
                 tokens_freed=freeable[slot],
             )
             after = await self._layout(model, pool)

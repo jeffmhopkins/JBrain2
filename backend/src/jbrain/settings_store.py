@@ -470,6 +470,14 @@ LLM_KV_PREFIX_BUDGET_GB_MAX = 500
 LLM_KV_CONVERSATION_CACHE_KEY = "llm_kv_conversation_cache"
 LLM_KV_CONVERSATION_CACHE_DEFAULT = True
 
+# How long a pooled engine's conversation slot may sit idle, in minutes, before the keeper saves
+# it (when dirty) and frees it for other work (docs/plans/WARM_SLOT_POOL_PLAN.md §2; owner,
+# 2026-12-06). Warm role prefixes never time out. Applied live.
+LLM_SLOT_IDLE_TIMEOUT_MIN_KEY = "llm_slot_idle_timeout_min"
+LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT = 12 * 60
+LLM_SLOT_IDLE_TIMEOUT_MIN_MIN = 6 * 60
+LLM_SLOT_IDLE_TIMEOUT_MIN_MAX = 24 * 60
+
 # Chat sessions that may never have a conversation file, whatever their scope says NOW: any
 # session that was ever scoped to a firewalled domain (or had a subject) before a re-scope,
 # whose history can carry what that scope let it read. Recorded at the re-scope (the only way
@@ -1288,6 +1296,25 @@ class SqlSettingsStore:
             ctx, LLM_KV_CONVERSATION_CACHE_KEY, LLM_KV_CONVERSATION_CACHE_DEFAULT
         )
         return stored is True
+
+    async def llm_slot_idle_timeout_min(self, ctx: SessionContext) -> int:
+        """The conversation-slot idle timeout in minutes. A stored value outside its bounds
+        reads as the default: it drives an erase loop, so junk must not make it fire early."""
+        stored = await self.get(
+            ctx, LLM_SLOT_IDLE_TIMEOUT_MIN_KEY, LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT
+        )
+        if (
+            isinstance(stored, int)
+            and not isinstance(stored, bool)
+            and LLM_SLOT_IDLE_TIMEOUT_MIN_MIN <= stored <= LLM_SLOT_IDLE_TIMEOUT_MIN_MAX
+        ):
+            return stored
+        return LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT
+
+    async def set_llm_slot_idle_timeout_min(self, ctx: SessionContext, minutes: int) -> int:
+        """Store the timeout. Bounds are the API's job, as everywhere else here."""
+        await self.upsert(ctx, LLM_SLOT_IDLE_TIMEOUT_MIN_KEY, minutes)
+        return minutes
 
     async def llm_kv_conversation_excluded(self, ctx: SessionContext) -> frozenset[str]:
         """Sessions that may never reach disk (`LLM_KV_CONVERSATION_EXCLUDED_KEY`). A stored value
