@@ -40,6 +40,8 @@ AGENT_LOOP_ROLES = {
 EXECUTOR_ROLES = {
     "main.py": [None, None, None, "SlotRole.WORKSHOP"],
     "analysis/converse.py": ["SlotRole.WORKSHOP", "SlotRole.WORKSHOP"],
+    # A crisis drill is a headless background run like a task; named so the slot is a choice.
+    "drill/runner.py": ["SlotRole.SCHEDULED"],
 }
 
 

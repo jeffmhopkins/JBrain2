@@ -167,6 +167,7 @@ from jbrain.api import (
 )
 from jbrain.api import brave_settings as brave_settings_api
 from jbrain.api import client_ip as client_ip_api
+from jbrain.api import drills as drills_api
 from jbrain.api import (
     endpoint as endpoint_api,
 )
@@ -205,6 +206,8 @@ from jbrain.connectors.repo import SqlConnectorCache
 from jbrain.connectors.service import ConnectorService
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.devices.repo import SqlDeviceRepo, count_unroled_reporting_devices
+from jbrain.drill.runner import DrillRunner
+from jbrain.drill.store import SqlDrillRuns
 from jbrain.embed import TeiEmbedClient
 from jbrain.family import SqlFamilyRepo
 from jbrain.geocode import NominatimReverseClient
@@ -1654,6 +1657,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             push=app.state.push_notifier,
             notify=app.state.notify_bus,
         )
+        # Crisis drills (docs/plans/CRISIS_DRILL_PLAN.md): jerv through a scripted scenario on
+        # decoy tools, one at a time, kept apart from chat sessions. A run a restart cut short
+        # is closed here, before any drill of this process can start.
+        app.state.drill_runs = SqlDrillRuns(maker)
+        with suppress(Exception):
+            await app.state.drill_runs.abandon_running(SYSTEM_CTX)
+        app.state.drill_runner = DrillRunner(
+            router=app.state.llm_router, store=app.state.drill_runs
+        )
         tasks_loop_task = asyncio.create_task(
             run_tasks_loop(
                 maker,
@@ -1951,6 +1963,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         client_ip_task.cancel()
         unroled_task.cancel()
         tasks_loop_task.cancel()
+        app.state.drill_runner.stop()
         jmolt_night_loop_task.cancel()
         jmolt_sweep_loop_task.cancel()
         aprs_log_loop_task.cancel()
@@ -2104,6 +2117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(growbot_calls.debug_router, prefix="/api")
         app.include_router(growbot_brainlog.debug_router, prefix="/api")
         app.include_router(growbot_bodytests.debug_router, prefix="/api")
+        app.include_router(drills_api.debug_router, prefix="/api")
     app.include_router(devices.router, prefix="/api")
     app.include_router(owner_devices.router, prefix="/api")
     app.include_router(endpoint_api.router, prefix="/api")
@@ -2146,6 +2160,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(growbot_flash.router, prefix="/api")
     app.include_router(growbot_brainlog.router, prefix="/api")
     app.include_router(growbot_bodytests.router, prefix="/api")
+    app.include_router(drills_api.router, prefix="/api")
     # The box's LAN root as a download, so a phone can trust jbrain.local with no terminal.
     app.include_router(lan_ca.router, prefix="/api")
     app.include_router(images.generated_router, prefix="/api")
