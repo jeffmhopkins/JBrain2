@@ -5,7 +5,7 @@
 The GUI gate for wave **R0** of [`../../plans/SCIFI_RPG_PLAN.md`](../../plans/SCIFI_RPG_PLAN.md).
 Each page is four phone screens built by `gen.py` over `shared.css` (tokens copied from the
 drills mocks, which lift them from `frontend/src/styles/tokens.css`) and `rpg.css`. The PNGs are
-the pages rendered at 2×.
+the pages rendered at 2×. Like the drills set, these are static pages, not click-through.
 
 The owner's asks (2026-12-08): a sci-fi game the local agent runs, with real mechanics but
 little maths; he is a player in it; AI personas play characters too; and it can run AI against

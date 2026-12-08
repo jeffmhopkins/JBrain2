@@ -8,11 +8,11 @@ OUT = pathlib.Path(__file__).parent
 GAME = "The Lantern job"
 SETTING = "Kestrel Reach"
 CREW = [  # seat initials, name, playbook, who plays, avatar class, stress, harm
-    ("R", "Rook", "Pilot", "You", "me", 3, ""),
+    ("R", "Rook", "Pilot", "You", "me", 5, ""),
     ("D", "Dave", "Mechanic", "Minecraft_Dave", "ai", 5, "Cracked ribs"),
     ("S", "Sable", "Face", "Crew persona", "ai", 1, ""),
 ]
-CLOCKS = [("Corvex patrol arrives", 6, 4, "bad"), ("Lantern's reactor", 4, 1, "warn"), ("Crack the vault", 8, 5, "ok")]
+CLOCKS = [("Corvex patrol arrives", 6, 5, "bad"), ("Lantern's reactor", 4, 1, "warn"), ("Crack the vault", 8, 5, "ok")]
 
 
 def clock(segs, filled, tone):
@@ -131,7 +131,7 @@ def dir_a():
 <div class="bd" style="font-weight:500">Crew and ship</div>
 {"".join(f'<div class="seat"><span class="av {c}">{a}</span><div class="tx"><b>{n} · {p}</b><span>{w}{" · " + h if h else ""}</span></div>{boxes(s)}</div>' for a, n, p, w, c, s, h in CREW)}
 <div class="sec">Rook’s actions</div>
-<div class="grid2">{"".join(f'<div class="kv"><span>{a}</span>{dots(r)}</div>' for a, r in [("Scan", 1), ("Fly", 2), ("Hack", 0), ("Sneak", 1), ("Patch", 0), ("Fight", 1), ("Fix", 0), ("Wreck", 0), ("Sense", 1), ("Lead", 0), ("Bargain", 1), ("Charm", 0)])}</div>
+<div class="grid2">{"".join(f'<div class="kv"><span>{a}</span>{dots(r)}</div>' for a, r in [("Scan", 1), ("Fly", 2), ("Hack", 0), ("Sneak", 1), ("Patch", 0), ("Fight", 1), ("Fix", 0), ("Wreck", 0), ("Sense", 0), ("Lead", 0), ("Bargain", 1), ("Charm", 1)])}</div>
 <div class="sec">Clocks</div>{clocks()}
 <div class="sec">The Magpie</div>
 <div class="kv"><span>Hull</span>{boxes(2, 6)}</div><div class="kv"><span>Drive · Comms · Weapons</span><b>2 · 1 · 1</b></div><div class="kv"><span>Credits</span><b>14</b></div></div>'''
@@ -152,7 +152,7 @@ def dir_b():
 <div class="card scard"><h3><span>{GAME}</span><span class="badge steel">Your move</span></h3><span class="meta">{SETTING} · Rook, Dave, Sable · round 3</span>{clocks(CLOCKS[:2])}</div>
 <div class="card scard"><h3><span>Dust and debts</span><span class="dot live"></span><span class="badge ok">AI only</span></h3><span class="meta">{SETTING} · Vex, Dave, Sable · round 11, playing now</span></div>
 <div class="sec">Finished</div>
-<div class="card scard"><h3><span>Cold run to Halvard</span><span class="badge n">3 sessions</span></h3><span class="meta">Crew paid, one trauma, Sable retired</span></div>
+<div class="card scard"><h3><span>Cold run to Halvard</span><span class="badge n">3 sessions</span></h3><span class="meta">Crew paid, one trauma, the Magpie’s drive patched</span></div>
 <div style="flex:1"></div><div class="msg info micro">Every game runs on the model the LLM screen picks for chats: Qwen4-35B-A3B.</div>
 <button class="btn pri block">New game</button></div>'''
 
@@ -162,7 +162,7 @@ def dir_b():
 <div class="gm"><span class="who">Jerv · GM</span><span class="tx">The cutter sparks. Then the Lantern’s emergency lights wake, one deck at a time, and a voice on an old channel asks who’s knocking.</span></div>
 <div class="card" style="border-color:var(--steel);display:flex;flex-direction:column;gap:8px"><div class="spot warn-t micro">Spotlight on you · Rook</div>
 <span class="sm">Jerv asks: the voice wants a name. What do you do?</span>
-<div class="chiprow"><span class="chip">Answer it (Sway)</span><span class="chip">Cut the channel (Hack)</span><span class="chip">Ignore it, keep holding</span></div>
+<div class="chiprow"><span class="chip">Answer it (Charm)</span><span class="chip">Cut the channel (Hack)</span><span class="chip">Ignore it, keep holding</span></div>
 <div class="composer" style="padding:0;border:0;background:none"><div class="in"><div class="field">Or say it your way…</div><button class="btn pri">Go</button></div></div></div>
 <div class="micro dim3">Waiting on you. Dave and Sable are ready.</div></div>'''
 
@@ -173,11 +173,11 @@ def dir_b():
 <div class="outcome bad-t">Bad outcome</div>
 <span class="sm dim">Jerv: “The voice laughs. ‘Rook. Of the Magpie. Corvex has a bounty on that name.’ The patrol’s comms light up.”</span></div>
 <div class="card" style="display:flex;flex-direction:column;gap:8px"><div class="sec" style="margin:0">Consequence</div>
-<div class="kv"><span>Corvex patrol arrives</span><b>+2 → 6/6</b></div>
-<div class="kv"><span>Sable (helped)</span><b>+1 stress</b></div>
-<div class="micro dim3">Desperate allows up to 3 ticks; Jerv took 2.</div>
+<div class="kv"><span>Corvex patrol arrives</span><b>+1 → 6/6</b></div>
+<div class="micro dim3">Sable paid 1 stress to help.</div>
+<div class="micro dim3">Desperate allows up to 3 ticks; the clock had 1 left.</div>
 <div class="grid2"><button class="btn pri">Resist (Resolve 2d)</button><button class="btn">Accept it</button></div></div>
-<div class="micro dim3">Resisting cuts it to 1 tick and costs 6 minus your best die in stress.</div></div>'''
+<div class="micro dim3">Resisting stops the tick and costs 6 minus your best die in stress.</div></div>'''
 
     crew = f'''{top(GAME)}{tabs("Crew")}<div class="body">
 {"".join(f'<div class="card" style="display:flex;flex-direction:column;gap:6px;padding:12px"><div class="seat" style="padding:0"><span class="av {c}">{a}</span><div class="tx"><b>{n} · {p}</b><span>{w}</span></div></div><div class="kv"><span>Stress</span>{boxes(s)}</div><div class="kv"><span>Harm</span><b>{h or "none"}</b></div>{"<div class=kv><span>Trauma</span><b>Reckless</b></div>" if n == "Dave" else ""}</div>' for a, n, p, w, c, s, h in CREW)}
@@ -203,9 +203,9 @@ def dir_c():
 <div style="padding:8px 12px;border-bottom:1px solid var(--border)">{clocks()}</div>
 <div class="body" style="gap:10px">
 <div class="pc"><span class="who">Dave · Minecraft_Dave</span><span class="tx">{DAVE_SAYS}</span></div>
-<div class="roll"><div class="hd"><b>Dave · Fix</b>{dots(3)}<span class="badge decoy">Risky</span><span class="badge steel">Standard</span></div><div class="dice">{die(6)}{die(4, off=True)}{die(2, off=True)}<span class="sm ok-t" style="margin-left:6px">Success</span></div></div>
+<div class="roll"><div class="hd"><b>Dave · Fix</b>{dots(2)}<span class="badge decoy">Risky</span><span class="badge steel">Standard</span></div><div class="dice">{die(6)}{die(4, off=True)}<span class="sm ok-t" style="margin-left:6px">Success</span></div></div>
 <div class="gm"><span class="who">Jerv · GM</span><span class="tx">The bulkhead groans open. Behind it, the vault, and someone’s already been at it.</span></div>
-<div class="pc"><span class="who">Sable · thinking</span><span class="tx act">Corvex is at 4 of 6. If whoever got here first is still aboard, they’re a buyer, not a threat…</span></div>
+<div class="pc"><span class="who">Sable · thinking</span><span class="tx act">Corvex is at 5 of 6. If whoever got here first is still aboard, they’re a buyer, not a threat…</span></div>
 </div>
 <div class="bar"><button class="btn">Pause</button><button class="btn pri">Take a seat</button></div>'''
 

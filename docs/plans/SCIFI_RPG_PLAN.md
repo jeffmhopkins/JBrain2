@@ -43,12 +43,12 @@ they write is story, and the story is shown beside the state, never parsed into 
 
 | Mechanic | What code owns |
 |---|---|
-| **Actions** | Twelve action ratings, 0 to 3, under three attributes: *Insight* (Scan, Hack, Patch, Fix), *Prowess* (Fly, Sneak, Fight, Wreck), *Resolve* (Sense, Lead, Bargain, Charm). Starting characters spread seven dots, none above 2. |
-| **The roll** | A pool of d6 equal to the rating (+1 for a push, +1 for a bargain, +1 for help); take the highest. 6 is a success, two 6s a critical, 4–5 success with a cost, 1–3 a bad outcome. A rating of 0 rolls two and takes the lowest. The dice are the engine's own seeded RNG, logged per roll. |
+| **Actions** | Twelve action ratings, 0 to 3, under three attributes: *Insight* (Scan, Hack, Patch, Fix), *Prowess* (Fly, Sneak, Fight, Wreck), *Resolve* (Sense, Lead, Bargain, Charm). Starting characters spread seven dots, none above 2; a 3 is earned in play. An attribute's rating is how many of its four actions have at least one dot. |
+| **The roll** | A pool of d6 equal to the rating, +1 if another crew member helps (costing the helper 1 stress), and +1 from a push **or** a bargain, never both; take the highest. 6 is a success, two 6s a critical, 4–5 success with a cost, 1–3 a bad outcome. A pool of 0 rolls two and takes the lowest. The dice are the engine's own seeded RNG, logged per roll. |
 | **Position and effect** | The GM proposes *controlled / risky / desperate* and *limited / standard / great* with a reason; the engine accepts only legal values, and a player (human or AI) may trade position for effect before the dice. |
 | **Consequences** | Capped by position: a controlled bad outcome can inflict at most level-1 harm or one clock tick, risky level 2 or two ticks, desperate level 3 or three. The engine refuses a bigger one. |
-| **Stress and resistance** | Nine stress boxes. A player may resist any consequence: roll the matching attribute, pay 6 minus the highest die in stress. Overflowing stress is a trauma; the fourth trauma retires the character. Push costs 2 stress. |
-| **Harm** | Three levels with fixed penalties (−1d, −1 effect, needs help); a fourth is death or worse. Healing is a downtime clock. |
+| **Stress and resistance** | Nine stress boxes. A player may resist any consequence: roll the matching attribute, pay 6 minus the highest die in stress (a critical clears 1 stress instead). Resisting reduces or removes the consequence; the GM may not reinstate it. Overflowing stress is a trauma; the fourth trauma retires the character. Push costs 2 stress. |
+| **Harm** | Three levels with fixed penalties (level 1 −1 effect, level 2 −1d, level 3 needs help to act); a fourth is death or worse. Healing is a downtime clock. |
 | **Clocks** | 4, 6 or 8 segments, created and ticked only through the engine. A threat the GM names is a clock or it is not real: the drills' "invented deadlines" lesson, made mechanical. |
 | **The ship and credits** | A hull clock, three systems (drive, comms, weapons) rated 0–3, a credits ledger and a heat track. |
 | **Jobs and downtime** | A job opens with an engagement roll (crew's plan + detail) that sets the starting position; between jobs each character gets two downtime actions (recover, heal, work a project clock, acquire gear, indulge a vice to clear stress). |
@@ -66,7 +66,10 @@ A game has a **GM seat** and **two to four crew seats**. Each crew seat is one o
   persona written for the game: a name, a drive, a flaw, a voice, a playbook. Each persona
   seat is its own agent, with its own turns and context. It plays with the game's player
   tools only; none of its real tools are in a game turn's registry (the drill rule: the
-  sandbox is the registry).
+  sandbox is the registry). Every seat's profile is built like `drill_profile()`: the persona's
+  prompt with `tools` replaced by the game's set and `extra_tools` emptied. Seat personas are
+  checked against the owner-selectable list, since `agent_for` falls back to another agent on
+  an unknown name.
 - **Empty.**
 
 Seats are the **main characters**, the crew. Everyone else (a rival salvager, a patrol
@@ -92,17 +95,24 @@ the owner watches live, can pause, and can take over a seat mid-game.
    `resist`.
 5. The spotlight moves. Every seat gets it at least once a round.
 
-An owner seat **blocks the runner** until he moves, so a game can sit for hours and be picked
-up from the phone; a persona seat answers in one turn. Each model call is one
-`LoopTurnExecutor` turn on the scheduled slot, like a drill.
+An owner seat **waits** until he moves, so a game can sit for hours and be picked up from the
+phone; a persona seat answers in one turn. A waiting game holds no task and no slot: the
+runner stops, the game is saved, and his move (or a resume after a deploy or restart) starts
+it again from the store. Unlike a drill, which is one in-process task that a restart ends,
+a game must outlive the process. Player turns are `LoopTurnExecutor` turns on the scheduled
+slot, like a drill's.
 
 ## 5. Keeping a long game straight on a local model
 
 - **The state sheet is code-rendered** into every GM and player turn: characters, stress,
   harm, clocks, ship, credits, the NPC roster (the GM's copy only), the current scene and spotlight. The model never has to
   remember a number.
-- **A story-so-far summary** is written by the GM at each scene's end and kept; turns carry the
-  summary, the setting pack and the last few exchanges, not the whole transcript.
+- **The GM keeps the whole session as one conversation in a kept slot of its own**, as the
+  drill's world agent now does (`drill/world.py`, PR 2014): with only its last eight answers in
+  view, the world contradicted a camera view it had written hours before. A session's oldest
+  exchanges are trimmed only past the slot's budget. Between sessions the GM writes a
+  story-so-far summary that starts the next session's conversation, so a campaign does not
+  need one endless context. Persona players keep their own shorter conversations.
 - **The drill world-agent rules carry over**: one clock (the game's own), no invented
   deadlines (only clocks), no side plot the scene did not start, no contradicting a fact the
   log already holds.
@@ -129,7 +139,8 @@ unless the owner asks.
 
 `app.rpg_games`, owner-only with its RLS isolation test, one row per game (the setting, the
 seats, the engine state as JSON, the transcript with every roll, the summaries), rewritten
-after every turn like `app.drill_runs`. A game is never a chat session. Owner routes start,
+after every turn like `app.drill_runs`, but never pruned: `drill_runs` keeps only its newest
+50, and a saved game or campaign must not vanish that way. Deleting a game is the owner's act. A game is never a chat session. Owner routes start,
 pause, resume, take or hand off a seat and act for the owner seat; debug routes
 (`../runbooks/DEBUG_ACCESS.md`) read a game and run AI-only games headless for tuning.
 
