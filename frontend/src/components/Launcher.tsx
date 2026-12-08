@@ -35,6 +35,7 @@ import {
   CodeIcon,
   CubeIcon,
   DatabaseIcon,
+  DiceIcon,
   EyeOffIcon,
   FlaskIcon,
   GaugeIcon,
@@ -83,6 +84,7 @@ export type LauncherTarget =
   | "cast"
   | "homenet"
   | "drills"
+  | "rpg"
   | "endpoints"
   | "jcode"
   | "jlaunch"
@@ -121,6 +123,8 @@ const TILES: Tile[] = [
   // jerv through a crisis on decoy tools, scored by a judge: beside Jobs, the other long run
   // the box does on its own (docs/plans/CRISIS_DRILL_PLAN.md).
   { title: "Drills", icon: <TargetIcon size={24} />, target: "drills" },
+  // The game Jerv runs, with the owner and personas at the table (SCIFI_RPG_PLAN.md).
+  { title: "RPG", icon: <DiceIcon size={24} />, target: "rpg" },
   { title: "Radio", icon: <RadioIcon size={24} />, target: "radio" },
   { title: "Ops", icon: <GaugeIcon size={24} />, target: "ops" },
   // The panels in the house, as one door: the messages they carry and the flasher that
