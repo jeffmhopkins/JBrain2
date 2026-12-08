@@ -49,6 +49,7 @@ import { RadioScreen } from "./screens/RadioScreen";
 import { ResearchDetailScreen } from "./screens/ResearchDetailScreen";
 import { type ResearchKind, ResearchScreen } from "./screens/ResearchScreen";
 import { ReviewScreen } from "./screens/ReviewScreen";
+import { RpgScreen } from "./screens/RpgScreen";
 import { RunsScreen } from "./screens/RunsScreen";
 import { SearchScreen } from "./screens/SearchScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
@@ -89,6 +90,7 @@ type Card =
   | "cast"
   | "homenet"
   | "drills"
+  | "rpg"
   | "endpoints"
   | "jcode"
   | "jlaunch"
@@ -136,6 +138,7 @@ const SCREEN_TITLES: Record<
   cast: "Cast",
   homenet: "Home network",
   drills: "Drills",
+  rpg: "RPG",
   jshare: "JShare",
 };
 
@@ -724,6 +727,7 @@ export function App() {
             {card === "cast" && <CastScreen />}
             {card === "homenet" && <HomeNetworkScreen />}
             {card === "drills" && <DrillsScreen onOpenModels={() => setCard("llm-settings")} />}
+            {card === "rpg" && <RpgScreen />}
             {card === "growbot" && (
               <GrowbotScreen openAdd={growbotAdd} onOpenAddConsumed={clearGrowbotAdd} />
             )}
