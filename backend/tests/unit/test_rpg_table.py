@@ -456,6 +456,12 @@ def test_a_game_saved_after_its_end_stays_ended() -> None:
 
 def test_model_lines_read_like_a_table_not_a_novel() -> None:
     assert tidy('**declare** I slip past. "Ten seconds."', 360) == 'I slip past. "Ten seconds."'
+    assert tidy("declare: I run.", 360) == "I run."
+    assert tidy("Declared dead, the ship drifts.", 360) == "Declared dead, the ship drifts."
+    assert tidy("Declare war on the Synod!", 360) == "Declare war on the Synod!"
+    assert tidy("Spotlights sweep the dock.", 360) == "Spotlights sweep the dock."
+    assert tidy("I run. Then I hide.", 12) == "I run."
+    assert tidy('He says "go." I wait for it.', 13) == 'He says "go."'
     assert tidy("## The vault\n`DELIVERY` waits.", 360) == "The vault\nDELIVERY waits."
     long = "I pull the panel. " + "Then I talk about it at length, " * 30
     assert tidy(long, 120) == "I pull the panel."

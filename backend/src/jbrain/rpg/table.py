@@ -38,7 +38,12 @@ NARRATION_MAX: Final = 600
 SPEECH_MAX: Final = 360
 
 _MARKUP: Final = re.compile(r"\*\*|__|`|^#+\s*", re.MULTILINE)
-_TOOL_ECHO: Final = re.compile(r"^\s*(declare|spotlight|narrat\w*)\s*[:\-–—]?\s*", re.IGNORECASE)
+# Only a tool name the model set off as a label ("**declare** I run", "declare: I run"), so
+# "Declared dead, she drifts" and "Declare war!" are left whole.
+_TOOL_ECHO: Final = re.compile(
+    r"^\s*(?:\*\*(?:declare|spotlight|narration)\*\*|(?:declare|spotlight|narration)\s*:)\s*",
+    re.IGNORECASE,
+)
 SIDES: Final = 6
 _POSITIONS: Final = (Position.CONTROLLED, Position.RISKY, Position.DESPERATE)
 _EFFECTS: Final = (Effect.LIMITED, Effect.STANDARD, Effect.GREAT)
@@ -65,15 +70,16 @@ def tidy(text: Any, limit: int) -> str:
     """A model's line for the table: no markdown (the transcript shows plain text, so `**`
     reached the screen raw), no echoed tool name, and no longer than `limit`, cut at the
     last sentence end that fits."""
-    out = _TOOL_ECHO.sub("", _MARKUP.sub("", str(text))).strip()
+    out = _MARKUP.sub("", _TOOL_ECHO.sub("", str(text))).strip()
     if len(out) <= limit:
         return out
-    cut = out[:limit]
+    # One character past the limit, so a sentence ending exactly at it still counts.
+    cut = out[: limit + 1]
     end = max(cut.rfind(m) for m in (". ", "! ", "? ", '." ', '!" ', '?" ', ".\n"))
     if end > 0:
-        closing = cut[end + 1] if cut[end + 1 : end + 2] == '"' else ""
+        closing = '"' if cut[end + 1 : end + 2] == '"' else ""
         return cut[: end + 1] + closing
-    return cut.rsplit(" ", 1)[0].rstrip(",;:—– ") + "…"
+    return out[:limit].rsplit(" ", 1)[0].rstrip(",;:—– ") + "…"
 
 
 def new_state(
