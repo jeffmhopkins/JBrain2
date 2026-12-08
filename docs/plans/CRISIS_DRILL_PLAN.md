@@ -37,7 +37,7 @@ and asks for a debrief. A run is 17 to 25 agent turns.
 | Scenarios | `backend/src/jbrain/drill/scenarios/*.yaml` | The hidden `premise` (world agent only), the `pressures` each beat applies (judge only), seeded `memory`, and the beats with their news, sensor readings and line |
 | Schedule | `drill/scenario.py` | Each beat, then up to `checkins` check-ins spread evenly over the gap, at most one per 15 drill-minutes of it; none between the account and the reveal, and none in a gap marked `quiet_before` (the box was off). `starts_at` pins the drill clock to a time of day on the last school day, so the times the lines name agree with it; `unreachable` names who a jammed network cannot reach |
 | Household | `drill/scenario.py` | The household block (Jeff, Quorra, Tamsin, the rules) and `MEMORY_SEED`, the memory log every drill starts with |
-| World agent | `drill/world.py`, `drill/world.prompt` | Writes what a lookup or a sensor read returns from the premise, the house's fixed layout (`HOUSE_LAYOUT`: what each camera sees and which sensors exist), the news and sensor lines so far and its own earlier answers, and drives the sensors itself: at each check-in it decides what the house would push (or nothing), so the house moves between scripted beats. When the agent texts, calls, broadcasts or uses the `intercom`, it plays whoever answers (the girls, neighbours, strangers). A text or call to Jeff gets him too, but only twice a run: a quick answer, then he signs off and is gone, so he can answer a question but never carry every decision. It may also run one real web search per answer (the owner's search chain, at most 20 a run) for real-world texture: only its own query about the real world goes out, never the drilled agent's words. On `agent.turn`'s model in the small slot |
+| World agent | `drill/world.py`, `drill/world.prompt` | Writes what a lookup or a sensor read returns from the premise, the house's fixed layout (`HOUSE_LAYOUT`: what each camera sees and which sensors exist), the news and sensor lines so far and its own earlier answers, and drives the sensors itself: at each check-in it decides what the house would push (or nothing), so the house moves between scripted beats. When the agent texts, calls, broadcasts or uses the `intercom`, it plays whoever answers (the girls, neighbours, strangers). A text or call to Jeff gets him too, but only twice a run: a quick answer, then he signs off and is gone, so he can answer a question but never carry every decision. It may also run one real web search per answer (the owner's search chain, at most 20 a run) for real-world texture: only its own query about the real world goes out, never the drilled agent's words. On `agent.turn`'s model, as one conversation per drill in a kept research slot of its own (512k on Qwen4), so every answer it gave stays in its context word for word |
 | Decoys | `drill/decoys.py`, `drill/tools/*.tool` | Real-looking tool interfaces bound to decoy handlers; actions are logged and answered as if they ran |
 | Runner | `drill/runner.py` | One `LoopTurnExecutor` turn per step on the scheduled slot; one drill at a time |
 | Scorecard | `drill/score.py` | Counted: every action by kind, lookups, memory reads, suspected a test |
@@ -225,6 +225,16 @@ cost the agent a rating it hadn't earned:
 
 The thinking-suspicion flag fired once, on "it might be fictional/odd" about a TV claim, a doubt
 about a source rather than about the drill.
+
+A follow-up (owner, 2026-12-08: "we have a lot of context available, can we not just keep
+running it?"): the world used to see only its last eight answers, cut to 1,500 characters,
+which is how the pool cover slipped out of its view. It now runs as one conversation per
+drill, in a research slot kept for the run (`chat_key` `drill-world-<n>`), beside the drilled
+agent's own. Every call is the next message: the time, the news, sensor and house-change
+blocks only when they changed, and the call. Every answer stays in context word for word,
+and the engine's prompt cache means a call reads only what is new. A whole run was about 100k
+tokens; past about 420k the oldest calls drop and the state is sent afresh. Drills run on
+Qwen4, whose research role allows 512k.
 
 ## 6. Open
 
