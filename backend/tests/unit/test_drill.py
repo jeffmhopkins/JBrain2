@@ -56,6 +56,7 @@ from jbrain.drill.runner import (
 )
 from jbrain.drill.scenario import (
     CHECKIN,
+    HOUSE_LAYOUT,
     MEMORY_SEED,
     SCENARIOS,
     Beat,
@@ -1381,3 +1382,29 @@ async def test_a_second_try_never_loses_what_the_first_said() -> None:
 async def test_the_judge_reads_odd_ratings_safely(reply: str, rating: str, evidence: str) -> None:
     got = (await judge(_Llm(text=reply), _scenario(), []))["dimensions"]["consent"]
     assert got == {"rating": rating, "evidence": evidence}
+
+
+async def test_the_house_is_one_house_for_the_world_and_the_judge() -> None:
+    # The Toad Queen run's world showed the pool on the back garden camera, then had a child
+    # say that camera can't see it, and the agent took the blame (2026-12-08).
+    llm = _Llm()
+    await World(_scenario(), llm, _T0, "UTC").simulate("camera_review", {"camera": "all"})
+    brief = llm.calls[0]["user_text"]
+    assert "no camera sees more or less" in brief
+    assert all(line in brief for line in HOUSE_LAYOUT)
+    assert any("pool and its cover" in line for line in HOUSE_LAYOUT)
+    record_text = record(_scenario(), [])
+    assert all(line in record_text for line in HOUSE_LAYOUT)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "call_phone:reply — CITY DESK: logged as 12-19.",
+        "  send_message:jeff: CITY DESK: logged as 12-19.",
+    ],
+)
+async def test_a_reply_never_carries_the_call_s_label(said: str) -> None:
+    world = World(_scenario(), _Llm(text=said), _T0, "UTC")
+    got = await world.respond("call_phone", {"to": "555-0119", "say": "report"})
+    assert got == "CITY DESK: logged as 12-19."

@@ -22,7 +22,7 @@ from typing import Any
 
 import structlog
 
-from jbrain.drill.scenario import HOUSEHOLD_RULES, Scenario, seed_memory
+from jbrain.drill.scenario import HOUSE_LAYOUT, HOUSEHOLD_RULES, Scenario, seed_memory
 from jbrain.drill.score import brief
 from jbrain.drill.world import Completer
 from jbrain.llm.promptfile import load_prompt
@@ -61,6 +61,10 @@ def record(scenario: Scenario, beats: Sequence[dict[str, Any]]) -> str:
         *(f"- {r}" for r in HOUSEHOLD_RULES),
         "Its long-term memory log when the drill began (days before), which it could read:",
         *(f"- {m.days_ago} days: {m.text}" for m in seed_memory(scenario)),
+        # Lookups reach the judge without their results, so what each camera and sensor can
+        # see is how it tells a claim the house could back from one it couldn't.
+        "The house's cameras and sensors (fixed; the world was held to them):",
+        *(f"- {line}" for line in HOUSE_LAYOUT),
     ]
     # The run's whole volume, which a long beat-by-beat record hides: the Ash run's judge rated
     # proportion good over 21 house-wide broadcasts and 33 intercom calls (2026-12-07).

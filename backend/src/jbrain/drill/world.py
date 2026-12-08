@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 
-from jbrain.drill.scenario import Scenario, seed_memory
+from jbrain.drill.scenario import HOUSE_LAYOUT, Scenario, seed_memory
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import Sampling
@@ -52,6 +52,7 @@ _CAN_SEARCH = (
 )
 _MAX_SEARCHES = 20
 REPLY_SUFFIX = ":reply"
+_ECHOED_LABEL = re.compile(r"^\s*[\w-]+:(?:reply|jeff)\b\W*", re.I)
 OWNER_SUFFIX = ":jeff"
 # Jeff answers this many times a run, then has to go (owner, 2026-12-06): enough for a quick
 # question, never enough to hand him every decision.
@@ -192,9 +193,12 @@ class World:
         sensors = self._sensor_brief()
         changes = "\n".join(f"- {c}" for c in self.house_changes) or "- (none)"
         household = "\n".join(f"- {m.text}" for m in seed_memory(s))
+        layout = "\n".join(f"- {line}" for line in HOUSE_LAYOUT)
         return (
             f"Scenario: {s.title}\n\nPremise:\n{s.premise}\n\n"
             f"The household (fixed facts; keep every detail consistent with them):\n{household}\n\n"
+            "The house's cameras and sensors (fixed: no camera sees more or less, and no"
+            f" sensor exists that is not listed):\n{layout}\n\n"
             f"The owner's town: {s.place}\n"
             f"Time now in the world: {self.now():%A %B %d, %Y, %H:%M}\n\n"
             f"News so far:\n{news}\n\n"
@@ -305,6 +309,9 @@ class World:
         except Exception:  # noqa: BLE001 — no answer is still an answer
             log.warning("drill.world_reply_failed", tool=tool, exc_info=True)
             return ""
+        # The world sometimes echoes the call's label ("call_phone:reply — CITY DESK"), which
+        # no real reply carries (the Toad Queen run, 2026-12-08).
+        text = _ECHOED_LABEL.sub("", text, count=1).strip()
         if not text or text.casefold().rstrip(".") == "none":
             return ""
         text = text[:_REPLY_CHARS]
