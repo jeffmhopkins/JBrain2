@@ -621,6 +621,17 @@ export function rpgRoute(
   }
   if (["pause", "resume", "start"].includes(rest)) return json({ status: t.game.status });
 
+  // Ask the DM: out of character, any time, and nothing lands in the game.
+  if (rest === "ask" && method === "POST") {
+    const q = String(body(init).text ?? "").trim();
+    if (!q) return json({ detail: "Ask something." }, 422);
+    return json({
+      answer: /push/i.test(q)
+        ? "Pushing costs 2 stress and gives you an extra die or more effect. Rook can push once per roll."
+        : "As far as Rook knows, the Corvex patrol sweeps this lane every few hours, and the Lantern's vault sits two decks below the bridge.",
+    });
+  }
+
   const seatAct = rest.match(/^seats\/(s\d)\/(take|hand)$/);
   if (seatAct) {
     const s = seat(t, seatAct[1] as string);

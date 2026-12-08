@@ -258,6 +258,77 @@ describe("RpgScreen", () => {
     expect(await screen.findByText("AI only")).toBeTruthy();
   });
 
+  it("asks the DM out of character and shows the answer only here", async () => {
+    await openGame("The Lantern job");
+    fireEvent.click(screen.getByRole("tab", { name: "Ask" }));
+    fireEvent.change(screen.getByLabelText("Your move"), {
+      target: { value: "How does pushing work?" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    expect(await screen.findByText(/Pushing costs 2 stress/)).toBeTruthy();
+    expect(screen.getByText("How does pushing work?")).toBeTruthy();
+    expect(screen.getByText("Only you see this")).toBeTruthy();
+    expect(calls.find((c) => c.path.endsWith("/ask"))?.body).toEqual({
+      text: "How does pushing work?",
+    });
+    expect(calls.some((c) => c.path.endsWith("/move"))).toBe(false);
+  });
+
+  it("clears the box as a question goes, so a slow answer never wipes a move typed since", async () => {
+    await openGame("The Lantern job");
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const url = new URL(input, "http://box");
+      if (url.pathname.endsWith("/ask")) {
+        return new Promise<Response>((r) => {
+          answer = r;
+        });
+      }
+      return rpgRoute(url.pathname, init?.method ?? "GET", url, init, json);
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Ask" }));
+    const box = screen.getByLabelText("Your move") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Can I push twice?" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    expect(box.value).toBe("");
+    fireEvent.click(screen.getByRole("tab", { name: "Do" }));
+    fireEvent.change(box, { target: { value: "I dive for the console" } });
+    await act(async () => {
+      answer(json({ answer: "Once per roll." }));
+    });
+    expect(await screen.findByText("Once per roll.")).toBeTruthy();
+    expect(box.value).toBe("I dive for the console");
+  });
+
+  it("can ask while a card waits on the owner, and names the question a refusal lost", async () => {
+    await openGame("The Lantern job");
+    fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Punch it" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    const box = screen.getByLabelText("Your move") as HTMLTextAreaElement;
+    expect(box.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("tab", { name: "Ask" }));
+    expect(box.disabled).toBe(false);
+    vi.stubGlobal("fetch", async () =>
+      json({ detail: "Still answering your last question." }, 409),
+    );
+    fireEvent.change(box, { target: { value: "Who runs the dock?" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    expect(
+      await screen.findByText(
+        "“Who runs the dock?” wasn't answered: Still answering your last question.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Only you see this")).toBeNull();
+  });
+
   it("says when a decision has already passed", async () => {
     await openGame("The Lantern job");
     // Another device answered first: the pending id this screen holds is stale.

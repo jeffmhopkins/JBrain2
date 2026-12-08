@@ -3,7 +3,7 @@
 // game plays while the owner watches, with Pause and Take a seat; a seat he holds gets the main
 // chat's composer and, when it rolls, the dice sheet. Every number on screen is the engine's.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   type RpgChoice,
   type RpgEntry,
@@ -59,6 +59,13 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const holding = useRef(false);
   // An action's refusal, kept apart from read errors so the next poll does not wipe it.
   const [actError, setActError] = useState("");
+  // Questions to the DM and their answers. They are never in the game, so they live only
+  // here, for as long as the screen is open, each after the line it was asked under.
+  const [asides, setAsides] = useState<Aside[]>([]);
+  const [asking, setAsking] = useState(false);
+  // Its own error: a move's refusal and a question's must not clear each other.
+  const [askError, setAskError] = useState("");
+  const askSeq = useRef(0);
   const finished = useRef(new Set<string>());
   const count = useRef(0);
   const live = useRef(true);
@@ -147,7 +154,34 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when a line lands
   useEffect(() => {
     streamEnd.current?.scrollIntoView?.({ block: "end" });
-  }, [entries.length]);
+  }, [entries.length, asides]);
+
+  // Never through act(): a question takes no turn and changes nothing, so there is nothing to
+  // reload, and the table's own buttons stay live while the DM answers. The box clears at once
+  // (the aside already shows the question), so an answer landing tens of seconds later can't
+  // wipe a move typed since, nor leave the question in the box to be sent as a move.
+  function ask(text: string): Promise<boolean> {
+    const key = ++askSeq.current;
+    const question = text.trim();
+    setAsking(true);
+    setAskError("");
+    setAsides((prev) => [...prev, { key, at: entries.length, question, answer: null }]);
+    api
+      .rpgAsk(id, question)
+      .then((answer) => {
+        if (live.current)
+          setAsides((prev) => prev.map((a) => (a.key === key ? { ...a, answer } : a)));
+      })
+      .catch((e: unknown) => {
+        if (!live.current) return;
+        setAsides((prev) => prev.filter((a) => a.key !== key));
+        setAskError(`“${question}” wasn't answered: ${errorText(e)}`);
+      })
+      .finally(() => {
+        if (live.current) setAsking(false);
+      });
+    return Promise.resolve(true);
+  }
 
   async function act(fn: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
@@ -177,6 +211,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const mine = ownerSeat(game);
   const pending = ownerPending(game);
   const thinking = thinkingSeat(game);
+  const dm = seatName(gmSeat(game), personas) || "The DM";
   const seats = [gmSeat(game), ...crewSeats(game)].filter((s) => s !== undefined);
   const spot = game.state.spotlight?.seat;
   const pick = rolling;
@@ -239,9 +274,21 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
 
       <div className="rpg-stream">
         <div className="rpg-lines" role="log">
+          {asides
+            .filter((a) => a.at === 0)
+            .map((a) => (
+              <AsideLine key={a.key} aside={a} dm={dm} />
+            ))}
           {entries.map((e, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the transcript is append-only, so an index is a line's identity
-            <Line key={i} entry={e} game={game} personas={personas} />
+            <Fragment key={i}>
+              <Line entry={e} game={game} personas={personas} />
+              {asides
+                .filter((a) => a.at === i + 1)
+                .map((a) => (
+                  <AsideLine key={a.key} aside={a} dm={dm} />
+                ))}
+            </Fragment>
           ))}
         </div>
         {thinking && (
@@ -262,25 +309,32 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
             onReopenDice={() => void load().then(() => setShelved(null))}
           />
         )}
+        {askError && <p className="rpg-msg bad">{askError}</p>}
         {(actError || error) && <p className="rpg-msg bad">{actError || error}</p>}
         <div ref={streamEnd} />
       </div>
 
       {mine ? (
         <RpgComposer
-          enabled={pending?.type === "move" && game.status !== "paused"}
-          busy={busy}
-          waiting={
-            game.status === "paused"
-              ? "The game is paused."
-              : pending
-                ? "Answer the card above first."
-                : "The table is playing…"
+          enabled={(mode) =>
+            mode === "ask" ? !asking : pending?.type === "move" && game.status !== "paused"
+          }
+          busy={(mode) => mode !== "ask" && busy}
+          waiting={(mode) =>
+            mode === "ask"
+              ? `${dm} is answering…`
+              : game.status === "paused"
+                ? "The game is paused."
+                : pending
+                  ? "Answer the card above first."
+                  : "The table is playing…"
           }
           onSend={(mode, text) =>
-            pending?.type === "move"
-              ? act(() => api.rpgMove(game.id, pending.id, moveText(mode, text)))
-              : Promise.resolve(false)
+            mode === "ask"
+              ? ask(text)
+              : pending?.type === "move"
+                ? act(() => api.rpgMove(game.id, pending.id, moveText(mode, text)))
+                : Promise.resolve(false)
           }
         />
       ) : null}
@@ -344,6 +398,26 @@ function rollNote(p: Extract<RpgPending, { type: "roll" }>): string {
   const dice = n <= 0 ? "2d6, keep the lowest" : `${n}d6, keep the highest`;
   if (p.roll === "action") return `${dice} · ${title(p.position)} · ${title(p.effect)}`;
   return `${dice} · resist with ${title(p.attribute)}`;
+}
+
+interface Aside {
+  key: number;
+  /** How many transcript lines were on screen when it was asked: it sits after them. */
+  at: number;
+  question: string;
+  answer: string | null;
+}
+
+/** A question to the DM and its answer: out of character, for the owner's eyes only. */
+function AsideLine({ aside, dm }: { aside: Aside; dm: string }) {
+  return (
+    <div className="rpg-aside">
+      <span className="rpg-who">You asked {dm}</span>
+      <span className="rpg-aside-q">{aside.question}</span>
+      <span className="rpg-tx">{aside.answer ?? `${dm} is answering…`}</span>
+      <span className="rpg-aside-note">Only you see this</span>
+    </div>
+  );
 }
 
 function Line({
