@@ -231,3 +231,16 @@ describe("A character", () => {
     ).toBeTruthy();
   });
 });
+
+describe("New campaign without settings", () => {
+  it("says why when the settings cannot be read", async () => {
+    refuse = (path) =>
+      path === "/api/rpg/settings" ? json({ detail: "No settings on this box." }, 503) : null;
+    await home();
+    fireEvent.click(screen.getByRole("button", { name: "New campaign" }));
+    expect(await screen.findByText("No settings on this box.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+});

@@ -313,7 +313,10 @@ export function CampaignView({
         <DowntimeSheet
           campaign={c}
           characterId={downtimeFor}
-          onDone={() => void load()}
+          onDone={() => {
+            setError("");
+            void load();
+          }}
           onClose={() => setDowntimeFor(null)}
         />
       )}

@@ -100,11 +100,15 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
   const [railSeq, setRailSeq] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
   const [creating, setCreatingState] = useState(false);
-  const creatingRef = useRef(false);
+  // Which opening of the new-campaign sheet is up (0 for none), so a save that lands after
+  // the sheet was dismissed, or dismissed and opened again, doesn't jump into its campaign.
+  const sheetSeq = useRef(0);
+  const sheetUp = useRef(0);
   const setCreating = (on: boolean) => {
-    creatingRef.current = on;
+    sheetUp.current = on ? ++sheetSeq.current : 0;
     setCreatingState(on);
   };
+  const [settingsError, setSettingsError] = useState("");
   const [renaming, setRenaming] = useState<RpgCampaignRow | null>(null);
   const { isArmed, arm } = useArm();
 
@@ -127,7 +131,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
     api
       .rpgSettings()
       .then(setSettings)
-      .catch((e: unknown) => setError(errorText(e)));
+      .catch((e: unknown) => setSettingsError(errorText(e)));
   }, [load]);
 
   async function act(fn: () => Promise<unknown>) {
@@ -354,10 +358,11 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
           heading="New campaign"
           action="Create"
           settings={settings}
+          settingsError={settingsError}
           onSave={async (name, setting) => {
+            const opened = sheetUp.current;
             const made = await api.rpgCreateCampaign(setting, name);
-            // Dismissed while it saved: the campaign is in the list, but don't jump into it.
-            if (!creatingRef.current) return void (await load());
+            if (sheetUp.current !== opened) return void (await load());
             setCreating(false);
             onOpen({ at: "campaign", id: made.id });
           }}
@@ -387,6 +392,7 @@ function NameSheet({
   action,
   initial = "",
   settings,
+  settingsError = "",
   onSave,
   onClose,
 }: {
@@ -394,6 +400,8 @@ function NameSheet({
   action: string;
   initial?: string;
   settings?: RpgSetting[];
+  /** Why there are no settings to pick, when reading them failed. */
+  settingsError?: string;
   onSave: (name: string, setting: string) => Promise<void>;
   onClose: () => void;
 }) {
@@ -439,6 +447,7 @@ function NameSheet({
           </label>
         )}
         {chosen && <p className="rpg-f">{chosen.premise}</p>}
+        {settings?.length === 0 && settingsError && <p className="rpg-msg bad">{settingsError}</p>}
         {error && <p className="rpg-msg bad">{error}</p>}
         <button
           type="button"
