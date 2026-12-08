@@ -11,6 +11,7 @@ import structlog
 from jbrain.llm.errors import (
     LlmBadResponseError,
     LlmStreamTruncatedError,
+    LlmToolArgumentsError,
     LlmVideoUnsupportedError,
 )
 from jbrain.llm.retry import post_json, stream_sse
@@ -56,7 +57,7 @@ def _parse_tool_args(accumulated_json: str) -> dict[str, Any]:
         return {}
     parsed = parse_json_payload(accumulated_json)
     if not isinstance(parsed, dict):
-        raise LlmBadResponseError("anthropic: streamed tool input was not a JSON object")
+        raise LlmToolArgumentsError("anthropic: streamed tool input was not a JSON object")
     return parsed
 
 
