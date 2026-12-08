@@ -19,7 +19,8 @@ params:
       description: 'limited, standard or great: how much it achieves if it works.'
     why:
       type: string
-      description: 'One sentence: what makes it this position and effect.'
+      description: 'One sentence the player sees: what is at risk and what makes it this position
+        and effect, such as ''Risky: if you miss, the drone sees you.'''
     bargain:
       type: string
       description: 'Optional: a cost they may accept for +1 die, such as ''you leave the cargo behind''.'
