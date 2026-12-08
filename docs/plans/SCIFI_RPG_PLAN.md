@@ -455,7 +455,9 @@ a second long run **waits**. The route returns 202, the game shows `queued: true
 when the slot frees.
 
 `/debug/rpg/...` mirrors these routes for the debug token, plus `POST /debug/rpg/games/{id}/run`,
-which plays an all-persona game headless.
+which plays an all-persona game headless, and `/debug/rpg/tuning`, which overrides the GM, seat
+and ask prompts and the length caps live from `app.settings` (`rpg/tuning.py`), so a prompt is
+tuned against real runs without an Update; the shipped `.prompt` files stay the defaults.
 
 **`runner.create_game(ctx, campaign_id, *, kind, title, gm_persona, seats) -> int`**. Each entry
 in `seats` is `{"seat", "kind", "persona"?, "character_id"?}`. The function:

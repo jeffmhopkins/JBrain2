@@ -19,6 +19,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.rpg.tuning import KEY as TUNING_KEY
+from jbrain.rpg.tuning import Tuning
+from jbrain.rpg.tuning import parse as parse_tuning
 
 GAME_KINDS: Final = ("starter", "mid", "end", "one_off")
 GAME_STATUSES: Final = ("setup", "playing", "waiting", "paused", "done")
@@ -144,6 +147,34 @@ def _name(sheet: dict[str, Any]) -> str:
 class SqlRpg:
     def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
         self._maker = maker
+
+    # ---------- live tuning (rpg/tuning.py) ----------
+
+    async def tuning(self, ctx: SessionContext) -> Tuning:
+        async with scoped_session(self._maker, ctx) as session:
+            raw = (
+                await session.execute(
+                    text("SELECT value::text FROM app.settings WHERE key = :key"),
+                    {"key": TUNING_KEY},
+                )
+            ).scalar_one_or_none()
+        return parse_tuning(json.loads(raw) if raw is not None else None)
+
+    async def set_tuning(self, ctx: SessionContext, tuning: Tuning) -> None:
+        """Writes the whole row; an empty tuning deletes it, so a reset leaves no trace."""
+        async with scoped_session(self._maker, ctx) as session:
+            if not tuning.prompts and not tuning.caps:
+                await session.execute(
+                    text("DELETE FROM app.settings WHERE key = :key"), {"key": TUNING_KEY}
+                )
+                return
+            await session.execute(
+                text(
+                    "INSERT INTO app.settings (key, value) VALUES (:key, CAST(:value AS jsonb))"
+                    " ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()"
+                ),
+                {"key": TUNING_KEY, "value": _dump(tuning.to_dict())},
+            )
 
     # ---------- the roster ----------
 

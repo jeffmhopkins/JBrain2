@@ -19,7 +19,8 @@ from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.rpg.runner import GameError, NotFoundError
 from jbrain.rpg.store import GameRow
-from jbrain.rpg.table import StalePendingError, TableError
+from jbrain.rpg.table import NARRATION_MAX, StalePendingError, TableError
+from jbrain.rpg.tuning import Tuning
 
 OWNER = PrincipalInfo(id="o1", kind="owner", label="owner")
 DEBUG = PrincipalInfo(id="cap1", kind="capability_token", label="token")
@@ -44,6 +45,15 @@ class Store:
     def __init__(self) -> None:
         self.seen: list[tuple[str, SessionContext]] = []
         self.owner_seat = False
+        self.tuned = Tuning({}, {})
+
+    async def tuning(self, ctx: SessionContext) -> Tuning:
+        self.seen.append(("tuning", ctx))
+        return self.tuned
+
+    async def set_tuning(self, ctx: SessionContext, tuning: Tuning) -> None:
+        self.seen.append(("set_tuning", ctx))
+        self.tuned = tuning
 
     async def game(self, ctx: SessionContext, number: int) -> GameRow | None:
         self.seen.append(("game", ctx))
@@ -356,3 +366,74 @@ async def test_a_stream_that_loses_its_place_says_so() -> None:
     response = await rpg_games._stream(request, SessionContext(), 3, 1)
     runner.full = True
     assert await _read(response) == [{"error": "too many streams"}]
+
+
+TUNING_ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
+    ("GET", "/tuning", None),
+    ("PUT", "/tuning/prompts/gm", {"text": "You are the GM. " * 5}),
+    ("DELETE", "/tuning/prompts/gm", None),
+    ("PUT", "/tuning/caps", {"caps": {"narration_max": 300}}),
+    ("DELETE", "/tuning", None),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "body"), TUNING_ROUTES)
+def test_tuning_is_the_debug_token_s_alone(
+    method: str, path: str, body: dict[str, Any] | None
+) -> None:
+    """A security path: no owner twin, and refused without a debug token."""
+    store = Store()
+    client = TestClient(app_with(Runner(), store, debug=False))
+    assert client.request(method, f"/api/debug/rpg{path}", json=body).status_code == 403
+    assert client.request(method, f"/api/rpg{path}", json=body).status_code in (404, 405)
+    assert store.seen == []
+    ok = TestClient(app_with(Runner(), store)).request(method, f"/api/debug/rpg{path}", json=body)
+    assert ok.status_code == 200, ok.text
+    assert {c.principal_id for _, c in store.seen} == {"debug-console"}
+
+
+def test_a_prompt_override_round_trips_and_resets() -> None:
+    store = Store()
+    client = TestClient(app_with(Runner(), store))
+    got = client.get("/api/debug/rpg/tuning").json()
+    assert set(got["prompts"]) == {"gm", "player", "ask"}
+    assert got["prompts"]["gm"]["override"] is None
+    assert got["prompts"]["gm"]["default_version"].startswith("rpg-gm-")
+    assert got["caps"]["narration_max"]["default"] == NARRATION_MAX
+    body = "You run the table in short beats. " * 3
+    put = client.put("/api/debug/rpg/tuning/prompts/player", json={"text": body}).json()
+    assert put["prompts"]["player"]["override"] == body.strip()
+    assert store.tuned.prompts == {"player": body.strip()}
+    capped = client.put("/api/debug/rpg/tuning/caps", json={"caps": {"speech_max": 200}}).json()
+    assert capped["caps"]["speech_max"]["override"] == 200
+    assert store.tuned.prompts == {"player": body.strip()}
+    cleared = client.put("/api/debug/rpg/tuning/caps", json={"caps": {"speech_max": None}})
+    assert cleared.json()["caps"]["speech_max"]["override"] is None
+    client.delete("/api/debug/rpg/tuning/prompts/player")
+    assert store.tuned == Tuning({}, {})
+    client.put("/api/debug/rpg/tuning/prompts/gm", json={"text": body})
+    client.put("/api/debug/rpg/tuning/caps", json={"caps": {"narration_max": 300}})
+    assert client.delete("/api/debug/rpg/tuning").status_code == 200
+    assert store.tuned == Tuning({}, {})
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("PUT", "/tuning/prompts/intake", {"text": "x" * 100}),
+        ("PUT", "/tuning/prompts/gm", {"text": "too short"}),
+        ("DELETE", "/tuning/prompts/intake", None),
+        ("PUT", "/tuning/caps", {"caps": {"narration_max": 50}}),
+        ("PUT", "/tuning/caps", {"caps": {"narration_max": 99999}}),
+        ("PUT", "/tuning/caps", {"caps": {"turn_cap": 100}}),
+        ("PUT", "/tuning/caps", {"caps": {"turn_cap": None}}),
+    ],
+)
+def test_a_bad_override_is_a_422_and_changes_nothing(
+    method: str, path: str, body: dict[str, Any] | None
+) -> None:
+    store = Store()
+    client = TestClient(app_with(Runner(), store))
+    assert client.request(method, f"/api/debug/rpg{path}", json=body).status_code == 422
+    assert store.tuned == Tuning({}, {})
+    assert "set_tuning" not in [name for name, _ in store.seen]

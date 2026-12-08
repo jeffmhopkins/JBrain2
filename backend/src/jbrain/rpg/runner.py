@@ -70,6 +70,7 @@ from jbrain.rpg.table import (
     new_state,
     tidy,
 )
+from jbrain.rpg.tuning import Tuning
 
 log = structlog.get_logger()
 
@@ -77,6 +78,8 @@ _DIR = Path(__file__).parent
 _GM_PROMPT = load_prompt(_DIR / "gm.prompt")
 _PLAYER_PROMPT = load_prompt(_DIR / "player.prompt")
 _ASK_PROMPT = load_prompt(_DIR / "ask.prompt")
+# The shipped prompts a live override (rpg/tuning.py) stands in for, by tuning name.
+DEFAULT_PROMPTS: Final = {"gm": _GM_PROMPT, "player": _PLAYER_PROMPT, "ask": _ASK_PROMPT}
 _TASK = "agent.turn"
 GM_TOOLS: Final = (
     "frame_scene",
@@ -534,10 +537,10 @@ class RpgRunner:
 
     # ---------- the GM ----------
 
-    def _gm_system(self, table: Table, info: _Ctx) -> str:
+    def _gm_system(self, table: Table, info: _Ctx, tuning: Tuning) -> str:
         gm = next((s for s in table.state["seats"] if s["seat"] == "gm"), {})
         setting = setting_block(info.setting) if info.setting else ""
-        return f"{_GM_PROMPT.render()}\n\n{setting}{_voice(gm.get('persona'))}"
+        return f"{tuning.system('gm', _GM_PROMPT)}\n\n{setting}{_voice(gm.get('persona'))}"
 
     def _opening(self, table: Table, info: _Ctx) -> str:
         if table.state["scene"].get("number", 0) > 0:
@@ -574,11 +577,13 @@ class RpgRunner:
             UserMessage(f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n{self._opening(table, info)}")
         ]
         tools = [_TOOLS[n] for n in GM_TOOLS]
+        tuning = await self._store.tuning(ctx)
+        table.narration_max = tuning.cap("narration_max")
         for _ in range(GM_ROUNDS):
             try:
                 turn = await self._llm.converse(
                     _TASK,
-                    system=self._gm_system(table, info),
+                    system=self._gm_system(table, info, tuning),
                     messages=messages,
                     tools=tools,
                     max_tokens=GM_MAX_TOKENS,
@@ -764,11 +769,12 @@ class RpgRunner:
             "resist": "Harm is coming for you. Decide whether to resist it (resist).",
             "help": "A crewmate asks for your help on a roll. Decide (help).",
         }
+        tuning = await self._store.tuning(ctx)
         turn = None
         try:
             turn = await self._llm.converse(
                 _TASK,
-                system=f"{_PLAYER_PROMPT.render()}{_voice(me.get('persona'))}",
+                system=f"{tuning.system('player', _PLAYER_PROMPT)}{_voice(me.get('persona'))}",
                 messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{asks[decision]}")],
                 tools=[_TOOLS[tool]],
                 max_tokens=SEAT_MAX_TOKENS,
@@ -784,7 +790,7 @@ class RpgRunner:
                 if call.name == tool and isinstance(call.arguments, dict):
                     args = call.arguments
                     break
-        self._apply_seat(table, seat, decision, args, text)
+        self._apply_seat(table, seat, decision, args, text, tuning.cap("speech_max"))
 
     async def _table_notes(self, ctx: SessionContext, info: _Ctx) -> list[Any]:
         return [
@@ -794,13 +800,19 @@ class RpgRunner:
         ]
 
     def _apply_seat(
-        self, table: Table, seat: str, decision: str, args: dict[str, Any], text: str
+        self,
+        table: Table,
+        seat: str,
+        decision: str,
+        args: dict[str, Any],
+        text: str,
+        speech_max: int = SPEECH_MAX,
     ) -> None:
         """Apply the seat's answer; one the table refuses falls back to the plain choice, so a
         confused model never stalls the game."""
         character = table.character(seat)
         if decision == "move":
-            said = tidy(args.get("text") or text, SPEECH_MAX)
+            said = tidy(args.get("text") or text, speech_max)
             table.move(seat, said or f"{character.name} hesitates, watching.")
             return
         if decision == "help":
@@ -982,9 +994,10 @@ class RpgRunner:
                     "\nWho they are:\n" + "\n".join(lines) if lines else ""
                 )
             fenced = question[:TEXT_MAX].replace("<", "‹").replace(">", "›")
+            ask_prompt = (await self._store.tuning(ctx)).system("ask", _ASK_PROMPT)
             turn = await self._llm.converse(
                 _TASK,
-                system=f"{_ASK_PROMPT.render()}\n\n{setting}{_voice(gm.get('persona'))}",
+                system=f"{ask_prompt}\n\n{setting}{_voice(gm.get('persona'))}",
                 messages=[
                     UserMessage(
                         f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n<question>{fenced}</question>"

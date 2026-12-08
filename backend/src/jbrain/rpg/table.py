@@ -118,6 +118,8 @@ class Table:
     # Engine-RNG rolls made since the runner last drained them, for the `roll_log` audit.
     roll_log: list[dict[str, Any]] = field(default_factory=list)
     ended: str | None = None
+    # The runner sets this from the live tuning before each GM turn.
+    narration_max: int = NARRATION_MAX
 
     def __post_init__(self) -> None:
         # A game saved after its end entry stays ended, whatever stopped its write-back.
@@ -186,7 +188,7 @@ class Table:
         self._add({"t": "change", "kind": kind, "seat": seat, "detail": detail})
 
     def narrate(self, text: str) -> None:
-        text = tidy(text, NARRATION_MAX)
+        text = tidy(text, self.narration_max)
         if text:
             self._add({"t": "narration", "seat": "gm", "text": text})
 

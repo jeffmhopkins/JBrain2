@@ -4,7 +4,9 @@
   pauses and resumes them, makes his seat's moves and dice picks, takes or hands a seat, ends
   and deletes a game.
 - `debug_router`: a debug token, the same under `/api/debug/rpg`, plus `POST /games/{id}/run`,
-  which plays an all-persona game headless (owner rule 10: tuning needs no terminal).
+  which plays an all-persona game headless (owner rule 10: tuning needs no terminal), and
+  `/tuning`, which reads and overrides the GM, seat and ask prompts and the table's length
+  caps live (`rpg/tuning.py`), each change in the debug log.
 
 An owner roll's hidden boards are never in any response but the one tap that reveals a board.
 A move that answers a decision the game is no longer waiting on is a 409.
@@ -23,9 +25,18 @@ from pydantic import BaseModel, Field
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
 from jbrain.rpg.engine import RuleError
-from jbrain.rpg.runner import GameError, NotFoundError, RpgRunner, personas
+from jbrain.rpg.runner import DEFAULT_PROMPTS, GameError, NotFoundError, RpgRunner, personas
 from jbrain.rpg.store import GameRow, SqlRpg, StoreError
 from jbrain.rpg.table import StalePendingError, TableError
+from jbrain.rpg.tuning import (
+    CAPS,
+    PROMPT_MAX,
+    PROMPTS,
+    Tuning,
+    TuningError,
+    check_cap,
+    check_prompt,
+)
 
 router = APIRouter(prefix="/rpg", tags=["rpg"])
 debug_router = APIRouter(prefix="/debug/rpg")
@@ -453,3 +464,116 @@ async def debug_run(request: Request, _p: DebugDep, game: Id) -> StatusOut:
     if any(s.get("kind") == "owner" for s in row.state.get("seats", [])):
         raise HTTPException(422, "A headless run needs every filled seat played by a persona.")
     return StatusOut(status=await _guard(_runner(request).start(_DEBUG_OWNER, game)))
+
+
+# ---------- live tuning (debug token only) ----------
+
+PromptName = Annotated[str, Path(pattern=r"^[a-z]{1,16}$")]
+
+
+class TunedPrompt(BaseModel):
+    default: str
+    default_version: str
+    override: str | None
+
+
+class TunedCap(BaseModel):
+    default: int
+    low: int
+    high: int
+    override: int | None
+
+
+class TuningOut(BaseModel):
+    prompts: dict[str, TunedPrompt]
+    caps: dict[str, TunedCap]
+
+
+class PromptIn(BaseModel):
+    text: str = Field(max_length=PROMPT_MAX)
+
+
+class CapsIn(BaseModel):
+    """Each named cap set; a null clears that one back to its default."""
+
+    caps: dict[str, int | None] = Field(max_length=len(CAPS))
+
+
+def _tuning_out(t: Tuning) -> TuningOut:
+    return TuningOut(
+        prompts={
+            n: TunedPrompt(
+                default=DEFAULT_PROMPTS[n].render(),
+                default_version=DEFAULT_PROMPTS[n].version,
+                override=t.prompts.get(n),
+            )
+            for n in PROMPTS
+        },
+        caps={
+            n: TunedCap(default=d, low=lo, high=hi, override=t.caps.get(n))
+            for n, (d, lo, hi) in CAPS.items()
+        },
+    )
+
+
+async def _retune(request: Request, change: Callable[[Tuning], Tuning]) -> TuningOut:
+    store = _store(request)
+    try:
+        tuned = change(await store.tuning(_DEBUG_OWNER))
+    except TuningError as exc:
+        raise HTTPException(422, str(exc)) from None
+    await store.set_tuning(_DEBUG_OWNER, tuned)
+    return _tuning_out(tuned)
+
+
+@debug_router.get("/tuning")
+async def debug_tuning(request: Request, _p: DebugDep) -> TuningOut:
+    """The shipped prompts and caps beside any live override; a game's next turn uses these."""
+    request.state.debug_detail = "rpg tuning read"
+    return _tuning_out(await _store(request).tuning(_DEBUG_OWNER))
+
+
+@debug_router.put("/tuning/prompts/{name}")
+async def debug_tune_prompt(
+    request: Request, _p: DebugDep, name: PromptName, body: PromptIn
+) -> TuningOut:
+    request.state.debug_detail = f"rpg tuning prompt {name} set ({len(body.text)} chars)"
+    return await _retune(
+        request,
+        lambda t: Tuning({**t.prompts, name: check_prompt(name, body.text)}, t.caps),
+    )
+
+
+@debug_router.delete("/tuning/prompts/{name}")
+async def debug_reset_prompt(request: Request, _p: DebugDep, name: PromptName) -> TuningOut:
+    request.state.debug_detail = f"rpg tuning prompt {name} reset"
+    if name not in PROMPTS:
+        raise HTTPException(422, f"No prompt {name!r}; the prompts are {', '.join(PROMPTS)}.")
+    return await _retune(
+        request, lambda t: Tuning({k: v for k, v in t.prompts.items() if k != name}, t.caps)
+    )
+
+
+@debug_router.put("/tuning/caps")
+async def debug_tune_caps(request: Request, _p: DebugDep, body: CapsIn) -> TuningOut:
+    request.state.debug_detail = f"rpg tuning caps {body.caps}"
+
+    def change(t: Tuning) -> Tuning:
+        caps = dict(t.caps)
+        for name, value in body.caps.items():
+            if name not in CAPS:
+                raise TuningError(f"No cap {name!r}; the caps are {', '.join(CAPS)}.")
+            if value is None:
+                caps.pop(name, None)
+            else:
+                caps[name] = check_cap(name, value)
+        return Tuning(t.prompts, caps)
+
+    return await _retune(request, change)
+
+
+@debug_router.delete("/tuning")
+async def debug_reset_tuning(request: Request, _p: DebugDep) -> TuningOut:
+    """Every prompt and cap back to what shipped."""
+    request.state.debug_detail = "rpg tuning reset"
+    return await _retune(request, lambda _t: Tuning({}, {}))
