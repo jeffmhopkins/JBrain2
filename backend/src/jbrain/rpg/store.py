@@ -39,6 +39,10 @@ class StoreError(ValueError):
     """A write the game's rules for campaigns refuse."""
 
 
+class CampaignBusyError(StoreError):
+    """A campaign with a game still in play."""
+
+
 def _clean(value: Any) -> Any:
     if isinstance(value, str):
         return value.replace("\x00", "")
@@ -333,8 +337,24 @@ class SqlRpg:
 
     async def delete_campaign(self, ctx: SessionContext, number: int) -> bool:
         """The campaign with its games and notes (by cascade); its characters stay on the
-        roster, since they are the owner's, not the campaign's (plan §3a)."""
+        roster, since they are the owner's, not the campaign's (plan §3a). Refuses
+        (`CampaignBusyError`) while a game in it is not done. The row lock is taken first so
+        a game inserted concurrently either waits for this or is seen by the check."""
         async with scoped_session(self._maker, ctx) as session:
+            found = await session.execute(
+                text("SELECT 1 FROM app.rpg_campaigns WHERE id = :id FOR UPDATE"), {"id": number}
+            )
+            if found.first() is None:
+                return False
+            busy = await session.execute(
+                text(
+                    "SELECT 1 FROM app.rpg_games WHERE campaign_id = :id AND status <> 'done'"
+                    " LIMIT 1"
+                ),
+                {"id": number},
+            )
+            if busy.first() is not None:
+                raise CampaignBusyError("A game in this campaign is still being played.")
             got = await session.execute(
                 text("DELETE FROM app.rpg_campaigns WHERE id = :id"), {"id": number}
             )

@@ -36,7 +36,7 @@ from jbrain.rpg.setting import (
     load_settings,
     parse_setting,
 )
-from jbrain.rpg.store import KINDS_BY_STAGE, STAGES, SqlRpg, StoreError
+from jbrain.rpg.store import KINDS_BY_STAGE, STAGES, CampaignBusyError, SqlRpg, StoreError
 
 STATE_VERSION: Final = 1
 FACTION_MIN: Final = -3
@@ -470,16 +470,19 @@ class Campaigns:
             raise CampaignError("A campaign needs a title.")
         if archived is not None:
             state["archived"] = archived
-            await self._save(ctx, campaign_id, state)
-        if title is not None:
-            await self._store.save_campaign(ctx, campaign_id, title=title)
+        # One UPDATE, so a rename and an archive land together or not at all.
+        await self._store.save_campaign(
+            ctx, campaign_id, state=state if archived is not None else None, title=title
+        )
 
     @_serial
     async def delete(self, ctx: SessionContext, campaign_id: int) -> None:
-        await self._campaign(ctx, campaign_id)
-        if await self._unfinished(ctx, campaign_id):
-            raise ConflictError("A game in this campaign is still being played.")
-        await self._store.delete_campaign(ctx, campaign_id)
+        try:
+            gone = await self._store.delete_campaign(ctx, campaign_id)
+        except CampaignBusyError as exc:
+            raise ConflictError(str(exc)) from None
+        if not gone:
+            raise NotFoundError("There is no such campaign.")
 
     @_serial
     async def move_stage(

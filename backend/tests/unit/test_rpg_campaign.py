@@ -21,7 +21,14 @@ from jbrain.db.session import SessionContext
 from jbrain.rpg import campaign as cm
 from jbrain.rpg.engine import new_character
 from jbrain.rpg.setting import load_settings
-from jbrain.rpg.store import KINDS_BY_STAGE, CampaignRow, CharacterRow, GameRow, NoteRow
+from jbrain.rpg.store import (
+    KINDS_BY_STAGE,
+    CampaignBusyError,
+    CampaignRow,
+    CharacterRow,
+    GameRow,
+    NoteRow,
+)
 
 CTX = SessionContext(principal_id="o1", principal_kind="owner")
 _AT = datetime(2026, 12, 8, tzinfo=UTC)
@@ -89,6 +96,8 @@ class FakeRpg:
         return True
 
     async def delete_campaign(self, ctx: Any, number: int) -> bool:
+        if any(g.campaign_id == number and g.status != "done" for g in self.games_.values()):
+            raise CampaignBusyError("A game in this campaign is still being played.")
         gone = self.camps.pop(number, None) is not None
         self.games_ = {k: g for k, g in self.games_.items() if g.campaign_id != number}
         self.notes_ = {k: n for k, n in self.notes_.items() if n.campaign_id != number}

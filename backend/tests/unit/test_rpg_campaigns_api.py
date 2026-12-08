@@ -158,6 +158,9 @@ def test_each_router_needs_its_own_principal() -> None:
     assert client.get("/api/debug/rpg/campaigns").status_code == 401
     assert client.post("/api/rpg/settings", json={"text": PRIVATE}).status_code == 401
     assert client.post("/api/debug/rpg/settings", json={"text": PRIVATE}).status_code == 401
+    for base in BASES:
+        assert client.patch(f"{base}/campaigns/1", json={"archived": True}).status_code == 401
+        assert client.delete(f"{base}/campaigns/1").status_code == 401
 
 
 @pytest.mark.parametrize("base", BASES)
