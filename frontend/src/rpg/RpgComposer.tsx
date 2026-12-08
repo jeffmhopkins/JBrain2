@@ -12,13 +12,20 @@ export interface ComposerMode<M extends string> {
   id: M;
   label: string;
   placeholder: string;
+  /** The server's cap on this tab's text, when it has one. */
+  maxLength?: number;
 }
 
 const MOVE_MODES: ComposerMode<MoveMode>[] = [
   { id: "do", label: "Do", placeholder: "What does your character do?" },
   { id: "say", label: "Say", placeholder: "What does your character say?" },
   // Out of character: a rules or lore question the DM answers privately (owner, 2026-12-08).
-  { id: "ask", label: "Ask", placeholder: "Ask the DM about the rules or the world…" },
+  {
+    id: "ask",
+    label: "Ask",
+    placeholder: "Ask the DM about the rules or the world…",
+    maxLength: 4000,
+  },
 ];
 
 interface RpgComposerProps<M extends string> {
@@ -32,7 +39,7 @@ interface RpgComposerProps<M extends string> {
   enabled: boolean | ((mode: M) => boolean);
   /** Why the box is off, as its placeholder. */
   waiting?: string | ((mode: M) => string);
-  busy?: boolean;
+  busy?: boolean | ((mode: M) => boolean);
   /** Only the header row: the tab in use has a surface of its own above (Edit by hand). */
   collapsed?: boolean;
   onSend: (mode: M, text: string) => Promise<boolean>;
@@ -46,7 +53,7 @@ export function RpgComposer<M extends string = MoveMode>({
   inputLabel = "Your move",
   enabled: enabledFor,
   waiting: waitingFor,
-  busy,
+  busy: busyFor,
   collapsed,
   onSend,
 }: RpgComposerProps<M>) {
@@ -65,10 +72,13 @@ export function RpgComposer<M extends string = MoveMode>({
 
   const enabled = typeof enabledFor === "function" ? enabledFor(mode) : enabledFor;
   const waiting = typeof waitingFor === "function" ? waitingFor(mode) : waitingFor;
+  const busy = typeof busyFor === "function" ? busyFor(mode) : busyFor;
 
   async function send() {
     if (!enabled || busy || !text.trim()) return;
-    if (await onSend(mode, text)) setText("");
+    const sent = text;
+    // Only what was sent: anything typed while it was out stays.
+    if (await onSend(mode, sent)) setText((t) => (t === sent ? "" : t));
   }
 
   const meta = list.find((m) => m.id === mode) ?? list[0];
@@ -98,6 +108,7 @@ export function RpgComposer<M extends string = MoveMode>({
             className="composer-input"
             placeholder={enabled ? meta?.placeholder : (waiting ?? "Waiting for the table…")}
             value={text}
+            maxLength={meta?.maxLength}
             disabled={!enabled}
             onChange={(e) => setText(e.target.value)}
             aria-label={inputLabel}

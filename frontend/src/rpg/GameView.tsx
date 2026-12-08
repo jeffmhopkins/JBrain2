@@ -63,6 +63,8 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   // here, for as long as the screen is open, each after the line it was asked under.
   const [asides, setAsides] = useState<Aside[]>([]);
   const [asking, setAsking] = useState(false);
+  // Its own error: a move's refusal and a question's must not clear each other.
+  const [askError, setAskError] = useState("");
   const askSeq = useRef(0);
   const finished = useRef(new Set<string>());
   const count = useRef(0);
@@ -155,27 +157,30 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   }, [entries.length, asides]);
 
   // Never through act(): a question takes no turn and changes nothing, so there is nothing to
-  // reload, and the table's own buttons stay live while the DM answers.
-  async function ask(text: string): Promise<boolean> {
+  // reload, and the table's own buttons stay live while the DM answers. The box clears at once
+  // (the aside already shows the question), so an answer landing tens of seconds later can't
+  // wipe a move typed since, nor leave the question in the box to be sent as a move.
+  function ask(text: string): Promise<boolean> {
     const key = ++askSeq.current;
     const question = text.trim();
     setAsking(true);
-    setActError("");
+    setAskError("");
     setAsides((prev) => [...prev, { key, at: entries.length, question, answer: null }]);
-    try {
-      const answer = await api.rpgAsk(id, question);
-      if (live.current)
-        setAsides((prev) => prev.map((a) => (a.key === key ? { ...a, answer } : a)));
-      return true;
-    } catch (e) {
-      if (live.current) {
+    api
+      .rpgAsk(id, question)
+      .then((answer) => {
+        if (live.current)
+          setAsides((prev) => prev.map((a) => (a.key === key ? { ...a, answer } : a)));
+      })
+      .catch((e: unknown) => {
+        if (!live.current) return;
         setAsides((prev) => prev.filter((a) => a.key !== key));
-        setActError(errorText(e));
-      }
-      return false;
-    } finally {
-      if (live.current) setAsking(false);
-    }
+        setAskError(`“${question}” wasn't answered: ${errorText(e)}`);
+      })
+      .finally(() => {
+        if (live.current) setAsking(false);
+      });
+    return Promise.resolve(true);
   }
 
   async function act(fn: () => Promise<unknown>): Promise<boolean> {
@@ -304,6 +309,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
             onReopenDice={() => void load().then(() => setShelved(null))}
           />
         )}
+        {askError && <p className="rpg-msg bad">{askError}</p>}
         {(actError || error) && <p className="rpg-msg bad">{actError || error}</p>}
         <div ref={streamEnd} />
       </div>
@@ -313,7 +319,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           enabled={(mode) =>
             mode === "ask" ? !asking : pending?.type === "move" && game.status !== "paused"
           }
-          busy={busy}
+          busy={(mode) => mode !== "ask" && busy}
           waiting={(mode) =>
             mode === "ask"
               ? `${dm} is answering…`

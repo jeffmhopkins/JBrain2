@@ -276,7 +276,35 @@ describe("RpgScreen", () => {
     expect(calls.some((c) => c.path.endsWith("/move"))).toBe(false);
   });
 
-  it("can ask while a card waits on the owner, and keeps the question on a refusal", async () => {
+  it("clears the box as a question goes, so a slow answer never wipes a move typed since", async () => {
+    await openGame("The Lantern job");
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const url = new URL(input, "http://box");
+      if (url.pathname.endsWith("/ask")) {
+        return new Promise<Response>((r) => {
+          answer = r;
+        });
+      }
+      return rpgRoute(url.pathname, init?.method ?? "GET", url, init, json);
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Ask" }));
+    const box = screen.getByLabelText("Your move") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Can I push twice?" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    expect(box.value).toBe("");
+    fireEvent.click(screen.getByRole("tab", { name: "Do" }));
+    fireEvent.change(box, { target: { value: "I dive for the console" } });
+    await act(async () => {
+      answer(json({ answer: "Once per roll." }));
+    });
+    expect(await screen.findByText("Once per roll.")).toBeTruthy();
+    expect(box.value).toBe("I dive for the console");
+  });
+
+  it("can ask while a card waits on the owner, and names the question a refusal lost", async () => {
     await openGame("The Lantern job");
     fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Punch it" } });
     await act(async () => {
@@ -293,9 +321,12 @@ describe("RpgScreen", () => {
     await act(async () => {
       fireEvent.click(screen.getByLabelText("Send"));
     });
-    expect(await screen.findByText("Still answering your last question.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "“Who runs the dock?” wasn't answered: Still answering your last question.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText("Only you see this")).toBeNull();
-    expect(box.value).toBe("Who runs the dock?");
   });
 
   it("says when a decision has already passed", async () => {
