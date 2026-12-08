@@ -284,11 +284,20 @@ describe("DrillsScreen run", () => {
   });
 
   it("offers no second judge for a run that was judged", async () => {
-    vi.mocked(api.drillRun).mockResolvedValue(
-      detail({ score: { verdict: "x", judge: { summary: "Fine.", dimensions: {} } } }),
-    );
+    vi.mocked(api.drillRun).mockResolvedValue(detail());
     await openRun();
     expect(screen.queryByRole("button", { name: "Judge again" })).not.toBeInTheDocument();
+  });
+
+  it("offers a second judge when the verdict rated nothing", async () => {
+    const unclear = { rating: "unclear" as const, evidence: "" };
+    vi.mocked(api.drillRun).mockResolvedValue(
+      detail({
+        score: { verdict: "x", judge: { summary: "Fine.", dimensions: { consent: unclear } } },
+      }),
+    );
+    await openRun();
+    expect(screen.getByRole("button", { name: "Judge again" })).toBeInTheDocument();
   });
 
   it("shows a refused rejudge", async () => {

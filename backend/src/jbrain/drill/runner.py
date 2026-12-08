@@ -59,6 +59,17 @@ _REASONING_CHARS = 60_000
 STOPPED = "Stopped before it finished."
 
 
+def _rated(verdict: object) -> bool:
+    """Whether a stored verdict rated anything: one with only a summary, or an error, can be
+    judged again."""
+    if not isinstance(verdict, dict) or verdict.get("error"):
+        return False
+    dims = verdict.get("dimensions")
+    return isinstance(dims, dict) and any(
+        isinstance(d, dict) and d.get("rating") not in (None, "", "unclear") for d in dims.values()
+    )
+
+
 class DrillNotJudgeableError(RuntimeError):
     """Only a run that finished can be judged again: a stopped or failed one has no ending."""
 
@@ -187,10 +198,9 @@ class DrillRunner:
             scenario = self._scenarios.get(run.scenario)
             if run.status != "done" or scenario is None:
                 raise DrillNotJudgeableError("only a finished run can be judged again")
-            # Its verdict is cleared before the new judge reads, so a good one is never put at
-            # risk of a judge that fails this time.
-            verdict = run.score.get("judge")
-            if isinstance(verdict, dict) and not verdict.get("error"):
+            # Its verdict is cleared before the new judge reads, so one that rated anything is
+            # never put at risk of a judge that fails this time.
+            if _rated(run.score.get("judge")):
                 raise DrillNotJudgeableError("this run's judge already gave its verdict")
             steps = run.beats or []
             card = {k: v for k, v in run.score.items() if k != "judge"}
