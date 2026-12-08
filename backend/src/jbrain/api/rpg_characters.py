@@ -1,0 +1,336 @@
+"""The RPG's character roster and portraits (`docs/plans/SCIFI_RPG_PLAN.md` §3a, §11 row A).
+
+- `router` — the owner (`OwnerDep`), under `/api/rpg`: list, read, make, edit and delete roster
+  characters; upload and serve a character's portrait; and upload and serve a persona's, for
+  the personas that play seats and the GM's chair.
+- `debug_router` — a debug token: reads the roster under `/api/debug/rpg`, so a headless game
+  can be set up and checked from a debug session (owner rule 10).
+
+A character outlives its games, but while a game that is not done seats it, the game holds its
+sheet and writes it back at the end: an edit or delete now returns 409. Portraits are served
+only to the owner; a seat link's guest reaches its own seat's in R5, through its own route.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from functools import cache
+from typing import Annotated, Any, cast
+
+from fastapi import APIRouter, HTTPException, Path, Request, Response, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from jbrain.agent.agents import is_owner_agent
+from jbrain.api.deps import DebugDep, OwnerDep
+from jbrain.db.session import SessionContext
+from jbrain.rpg.engine import RuleError
+from jbrain.rpg.intake import check_build, edit_character
+from jbrain.rpg.portrait import MAX_UPLOAD_BYTES, PERSONA_KEY, PortraitError, make_portrait
+from jbrain.rpg.setting import Setting, load_settings
+from jbrain.rpg.store import CharacterRow, SqlRpg, StoreError
+from jbrain.settings_store import SqlSettingsStore
+from jbrain.storage import BlobStore
+
+router = APIRouter(prefix="/rpg", tags=["rpg"])
+debug_router = APIRouter(prefix="/debug/rpg")
+
+_DEBUG_OWNER = SessionContext(principal_id="debug-console", principal_kind="owner")
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+# A versioned URL never changes its bytes, so the phone may keep it; a new upload is a new URL.
+_CACHE = "private, max-age=31536000, immutable"
+
+CharacterId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+PersonaName = Annotated[str, Path(min_length=1, max_length=64)]
+
+
+@cache
+def settings() -> dict[str, Setting]:
+    return load_settings()
+
+
+class CharacterOut(BaseModel):
+    id: int
+    name: str
+    setting: str | None
+    sheet: dict[str, Any]
+    story: dict[str, Any]
+    portrait_url: str | None
+    updated_at: datetime
+
+
+class BuildIn(BaseModel):
+    """A build as the owner types it, outside the intake."""
+
+    setting: str = Field(max_length=64)
+    name: str = Field(max_length=200)
+    playbook: str = Field(max_length=64)
+    actions: dict[str, int] = Field(max_length=12)
+    ability: str = Field(max_length=120)
+    story: dict[str, str] = Field(default_factory=dict, max_length=8)
+
+
+class EditIn(BaseModel):
+    """`sheet` takes any of name, playbook, actions and ability; `story` any story field, an
+    empty one clearing it."""
+
+    sheet: dict[str, Any] | None = Field(default=None, max_length=4)
+    story: dict[str, str] | None = Field(default=None, max_length=8)
+
+
+class PortraitOut(BaseModel):
+    portrait_url: str
+
+
+def _rpg(request: Request) -> SqlRpg:
+    store = getattr(request.app.state, "rpg", None)
+    if store is None:
+        raise HTTPException(503, "The RPG isn't available on this box.")
+    return cast(SqlRpg, store)
+
+
+def _portraits(request: Request) -> BlobStore:
+    blobs = getattr(request.app.state, "rpg_portraits", None)
+    if blobs is None:
+        raise HTTPException(503, "The RPG isn't available on this box.")
+    return cast(BlobStore, blobs)
+
+
+def _settings_store(request: Request) -> SqlSettingsStore:
+    return cast(SqlSettingsStore, request.app.state.settings_store)
+
+
+def _owner(owner: Any) -> SessionContext:
+    return SessionContext(principal_id=owner.id, principal_kind="owner")
+
+
+def _setting(name: str | None) -> Setting | None:
+    return settings().get(name) if name else None
+
+
+def portrait_url(character: CharacterRow) -> str | None:
+    key = character.portrait_key
+    if not key or not _DIGEST.fullmatch(key):
+        return None
+    return f"/api/rpg/characters/{character.id}/portrait?v={key[:12]}"
+
+
+def _out(character: CharacterRow) -> CharacterOut:
+    setting = character.sheet.get("setting")
+    return CharacterOut(
+        id=character.id,
+        name=character.name,
+        setting=setting if isinstance(setting, str) else None,
+        sheet=character.sheet,
+        story=character.story,
+        portrait_url=portrait_url(character),
+        updated_at=character.updated_at,
+    )
+
+
+async def _found(request: Request, ctx: SessionContext, number: int) -> CharacterRow:
+    character = await _rpg(request).character(ctx, number)
+    if character is None:
+        raise HTTPException(404, "no such character")
+    return character
+
+
+async def _not_seated(request: Request, ctx: SessionContext, number: int) -> None:
+    if await _rpg(request).character_seated(ctx, number):
+        raise HTTPException(409, "That character is in a game that is still going.")
+
+
+async def _persona_portraits(request: Request, ctx: SessionContext) -> dict[str, str]:
+    raw = await _settings_store(request).get(ctx, PERSONA_KEY, {})
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): str(v) for k, v in raw.items() if isinstance(v, str)}
+
+
+async def _release(request: Request, ctx: SessionContext, key: str | None) -> None:
+    """Delete a portrait nobody shows any more. Blobs are content-addressed, so the same
+    picture on two characters is one file, and it stays while either still uses it."""
+    if not key or not _DIGEST.fullmatch(key):
+        return
+    if await _rpg(request).portrait_in_use(ctx, key):
+        return
+    if key in (await _persona_portraits(request, ctx)).values():
+        return
+    await _portraits(request).delete(key)
+
+
+async def _upload(request: Request, file: UploadFile) -> str:
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    try:
+        webp = await make_portrait(data)
+    except PortraitError as exc:
+        raise HTTPException(413 if len(data) > MAX_UPLOAD_BYTES else 415, str(exc)) from None
+    return await _portraits(request).put(webp)
+
+
+def _serve(request: Request, key: str | None) -> FileResponse:
+    if not key or not _DIGEST.fullmatch(key):
+        raise HTTPException(404, "no portrait")
+    path = _portraits(request).path_for(key)
+    if not path.is_file():
+        raise HTTPException(404, "no portrait")
+    return FileResponse(
+        path,
+        media_type="image/webp",
+        headers={"Cache-Control": _CACHE, "X-Content-Type-Options": "nosniff"},
+    )
+
+
+# ---------- the roster ----------
+
+
+@router.get("/characters")
+async def list_characters(request: Request, owner: OwnerDep) -> list[CharacterOut]:
+    return [_out(c) for c in await _rpg(request).characters(_owner(owner))]
+
+
+@router.post("/characters", status_code=201)
+async def make_character(request: Request, owner: OwnerDep, body: BuildIn) -> CharacterOut:
+    setting = _setting(body.setting)
+    if setting is None:
+        raise HTTPException(422, f"There is no setting called {body.setting!r}.")
+    try:
+        sheet, story = check_build(
+            setting,
+            {
+                **body.story,
+                "name": body.name,
+                "playbook": body.playbook,
+                "actions": body.actions,
+                "ability": body.ability,
+            },
+        )
+    except RuleError as exc:
+        raise HTTPException(422, str(exc)) from None
+    ctx = _owner(owner)
+    number = await _rpg(request).add_character(ctx, sheet=sheet, story=story)
+    return _out(await _found(request, ctx, number))
+
+
+@router.get("/characters/{number}")
+async def get_character(request: Request, owner: OwnerDep, number: CharacterId) -> CharacterOut:
+    return _out(await _found(request, _owner(owner), number))
+
+
+@router.put("/characters/{number}")
+async def edit(
+    request: Request, owner: OwnerDep, number: CharacterId, body: EditIn
+) -> CharacterOut:
+    ctx = _owner(owner)
+    character = await _found(request, ctx, number)
+    await _not_seated(request, ctx, number)
+    setting = _setting(character.sheet.get("setting"))
+    if setting is None and body.sheet and set(body.sheet) - {"name"}:
+        raise HTTPException(
+            422, "This character's setting isn't on this box, so its build is fixed."
+        )
+    try:
+        sheet, story = edit_character(
+            # Without a setting only the name and story change, which never consult it.
+            setting or next(iter(settings().values())),
+            character.sheet,
+            character.story,
+            build=body.sheet,
+            new_story=body.story,
+        )
+        await _rpg(request).save_character(ctx, number, sheet=sheet, story=story)
+    except (RuleError, StoreError) as exc:
+        raise HTTPException(422, str(exc)) from None
+    return _out(await _found(request, ctx, number))
+
+
+@router.delete("/characters/{number}", status_code=204)
+async def delete_character(request: Request, owner: OwnerDep, number: CharacterId) -> Response:
+    ctx = _owner(owner)
+    character = await _found(request, ctx, number)
+    await _not_seated(request, ctx, number)
+    await _rpg(request).delete_character(ctx, number)
+    await _release(request, ctx, character.portrait_key)
+    return Response(status_code=204)
+
+
+# ---------- portraits ----------
+
+
+@router.get("/characters/{number}/portrait")
+async def character_portrait(
+    request: Request, owner: OwnerDep, number: CharacterId
+) -> FileResponse:
+    return _serve(request, (await _found(request, _owner(owner), number)).portrait_key)
+
+
+@router.put("/characters/{number}/portrait")
+async def upload_character_portrait(
+    request: Request, owner: OwnerDep, number: CharacterId, file: UploadFile
+) -> PortraitOut:
+    ctx = _owner(owner)
+    character = await _found(request, ctx, number)
+    key = await _upload(request, file)
+    await _rpg(request).save_character(ctx, number, portrait_key=key)
+    if character.portrait_key != key:
+        await _release(request, ctx, character.portrait_key)
+    updated = await _found(request, ctx, number)
+    return PortraitOut(portrait_url=cast(str, portrait_url(updated)))
+
+
+def _persona(name: str) -> str:
+    # `agent_for` falls back to another agent on an unknown name, so only a persona the owner
+    # may seat gets a portrait (§3).
+    if not is_owner_agent(name):
+        raise HTTPException(404, "no such persona")
+    return name
+
+
+def persona_portrait_url(name: str, key: str) -> str:
+    return f"/api/rpg/personas/{name}/portrait?v={key[:12]}"
+
+
+async def persona_portrait_urls(request: Request, ctx: SessionContext) -> dict[str, str]:
+    """Each persona's portrait URL, for the persona list a seat picker shows (§11, row B)."""
+    return {
+        name: persona_portrait_url(name, key)
+        for name, key in (await _persona_portraits(request, ctx)).items()
+        if _DIGEST.fullmatch(key)
+    }
+
+
+@router.get("/personas/{name}/portrait")
+async def persona_portrait(request: Request, owner: OwnerDep, name: PersonaName) -> FileResponse:
+    key = (await _persona_portraits(request, _owner(owner))).get(_persona(name))
+    return _serve(request, key)
+
+
+@router.put("/personas/{name}/portrait")
+async def upload_persona_portrait(
+    request: Request, owner: OwnerDep, name: PersonaName, file: UploadFile
+) -> PortraitOut:
+    persona = _persona(name)
+    ctx = _owner(owner)
+    key = await _upload(request, file)
+    current = await _persona_portraits(request, ctx)
+    old = current.get(persona)
+    await _settings_store(request).upsert(ctx, PERSONA_KEY, {**current, persona: key})
+    if old != key:
+        await _release(request, ctx, old)
+    return PortraitOut(portrait_url=persona_portrait_url(persona, key))
+
+
+# ---------- debug ----------
+
+
+@debug_router.get("/characters")
+async def debug_list_characters(request: Request, _p: DebugDep) -> list[CharacterOut]:
+    request.state.debug_detail = "rpg characters"
+    return [_out(c) for c in await _rpg(request).characters(_DEBUG_OWNER)]
+
+
+@debug_router.get("/characters/{number}")
+async def debug_get_character(request: Request, _p: DebugDep, number: CharacterId) -> CharacterOut:
+    request.state.debug_detail = f"rpg character {number}"
+    return _out(await _found(request, _DEBUG_OWNER, number))

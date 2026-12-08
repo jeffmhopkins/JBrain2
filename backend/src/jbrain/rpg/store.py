@@ -196,6 +196,28 @@ class SqlRpg:
             )
             return [_character(r) for r in got.mappings()]
 
+    async def character_seated(self, ctx: SessionContext, number: int) -> bool:
+        """Whether a game that is not done seats this character: its sheet is the game's
+        until the game ends and writes it back, so an edit now would be lost or fight it."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM app.rpg_games WHERE status <> 'done'"
+                    " AND state->'seats' @> jsonb_build_array("
+                    "jsonb_build_object('character_id', CAST(:id AS bigint))))"
+                ),
+                {"id": number},
+            )
+            return bool(got.scalar_one())
+
+    async def portrait_in_use(self, ctx: SessionContext, key: str) -> bool:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("SELECT EXISTS (SELECT 1 FROM app.rpg_characters WHERE portrait_key = :k)"),
+                {"k": key},
+            )
+            return bool(got.scalar_one())
+
     async def delete_character(self, ctx: SessionContext, number: int) -> bool:
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
