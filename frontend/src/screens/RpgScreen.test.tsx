@@ -1,0 +1,243 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetMockRpg, rpgRoute } from "../api/mockRpg";
+import { RpgScreen } from "./RpgScreen";
+
+// The screen runs against the dev:mock RPG routes, which fake the §11 contract's shapes, so
+// these tests drive the client methods, the mock and the screen together.
+const calls: { path: string; method: string; body: unknown }[] = [];
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+beforeEach(() => {
+  resetMockRpg();
+  calls.length = 0;
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const url = new URL(input, "http://box");
+    const method = init?.method ?? "GET";
+    calls.push({
+      path: url.pathname,
+      method,
+      body: init?.body ? JSON.parse(String(init.body)) : null,
+    });
+    return rpgRoute(url.pathname, method, url, init, json);
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+async function openGame(title: string) {
+  render(<RpgScreen />);
+  fireEvent.click(await screen.findByText(title, { selector: ".rpg-t" }));
+  await screen.findByText(title, { selector: ".rpg-head-t" });
+}
+
+describe("RpgScreen", () => {
+  it("lists the games, marking the one with the owner's seat", async () => {
+    render(<RpgScreen />);
+    expect(await screen.findByText("The Lantern job")).toBeTruthy();
+    expect(screen.getByText("Dust and debts")).toBeTruthy();
+    expect(screen.getByText("Your seat")).toBeTruthy();
+    expect(screen.getByText("AI only")).toBeTruthy();
+  });
+
+  it("shows an error when the games cannot be read", async () => {
+    vi.stubGlobal("fetch", async () => json({ detail: "The RPG is not on this box." }, 503));
+    render(<RpgScreen />);
+    expect(await screen.findByText("The RPG is not on this box.")).toBeTruthy();
+  });
+
+  it("draws the director's view: seats with stress, the spotlight, clocks and the table", async () => {
+    await openGame("The Lantern job");
+    const seats = screen.getByLabelText("Seats");
+    expect(within(seats).getByText("stress 5/9")).toBeTruthy();
+    expect(seats.querySelector(".rpg-seat.spot")?.textContent).toContain("Rook");
+    expect(screen.getByText("Corvex patrol arrives")).toBeTruthy();
+    expect(screen.getAllByText("Jerv · GM").length).toBeGreaterThan(0);
+    expect(screen.getByText("Dave · Minecraft_Dave")).toBeTruthy();
+    expect(screen.getByText("Crack the vault +2")).toBeTruthy();
+    expect(screen.getByText("Your move, Rook · Pilot")).toBeTruthy();
+    expect(screen.getByText("You: Rook")).toBeTruthy();
+  });
+
+  it("plays a whole roll: move, choose, pick every die, and the roll lands in the game", async () => {
+    await openGame("The Lantern job");
+    fireEvent.click(screen.getByRole("tab", { name: "Say" }));
+    fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Hold on" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    const move = calls.find((c) => c.path.endsWith("/move"));
+    expect(move?.body).toMatchObject({ text: "“Hold on”" });
+
+    // The roll card: a push and a bargain are one or the other, never both.
+    await screen.findByText("Push: +1d, 2 stress");
+    expect(screen.getByRole("button", { name: "Roll 2d" })).toBeTruthy();
+    fireEvent.click(screen.getByText("Push: +1d, 2 stress"));
+    fireEvent.click(screen.getByText("Bargain: +1d"));
+    expect(screen.getByText(/The cost: Corvex/)).toBeTruthy();
+    expect(screen.getByText("Push: +1d, 2 stress").getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByText("Help from Dave: +1d"));
+    fireEvent.click(screen.getByText("Less risk, less effect"));
+    expect(screen.getByText("Controlled")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Roll 4d" }));
+    });
+    const chose = calls.find((c) => c.path.endsWith("/roll/choose"));
+    expect(chose?.body).toMatchObject({
+      push: false,
+      bargain: true,
+      help: "s2",
+      trade: "position",
+    });
+
+    // The dice sheet comes up by itself, one board per die.
+    const dialog = await screen.findByRole("dialog", { name: /Roll for Rook · Fly/ });
+    for (let die = 0; die < 4; die++) {
+      await waitFor(() => expect(within(dialog).getByText(/tap any section/)).toBeTruthy());
+      await act(async () => {
+        fireEvent.click(within(dialog).getByLabelText("Section 1"));
+      });
+    }
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 3000 });
+    expect(screen.getByText("picked by you")).toBeTruthy();
+    // No board reached the client but the four just tapped, each in its own pick response.
+    expect(calls.filter((c) => c.path.endsWith("/roll/pick"))).toHaveLength(4);
+  });
+
+  it("brings the dice back after the sheet is swiped away", async () => {
+    await openGame("The Lantern job");
+    fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Go" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Roll 2d" }));
+    });
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByLabelText("Close"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByText("Pick your dice"));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("asks before a consequence and lets the owner take it", async () => {
+    await openGame("The Lantern job");
+    fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Go" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    fireEvent.click(await screen.findByText("More risk, more effect"));
+    expect(screen.getByText("Desperate")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Roll 2d" }));
+    });
+    const dialog = await screen.findByRole("dialog");
+    for (let die = 0; die < 2; die++) {
+      await waitFor(() => expect(within(dialog).getByText(/tap any section/)).toBeTruthy());
+      await act(async () => {
+        fireEvent.click(within(dialog).getByLabelText("Section 1"));
+      });
+    }
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 3000 });
+    expect(screen.getByText("Level 2 harm: Burned hands")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByText("Take it"));
+    });
+    expect(await screen.findByText("Rook: level 2 harm, Burned hands")).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
+  it("resists a consequence on the owner's own dice", async () => {
+    await openGame("The Lantern job");
+    // Hold the shuffle still, so every board reads 1 to 6 and section 1 is always a 1.
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Go" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Roll 2d" }));
+    });
+    let dialog = await screen.findByRole("dialog");
+    for (let die = 0; die < 2; die++) {
+      await waitFor(() => expect(within(dialog).getByText(/tap any section/)).toBeTruthy());
+      await act(async () => {
+        fireEvent.click(within(dialog).getByLabelText("Section 1"));
+      });
+    }
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 3000 });
+    expect(screen.getByText("Bad outcome")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Resist" }));
+    });
+    dialog = await screen.findByRole("dialog", { name: /Resist/ });
+    expect(within(dialog).getByText(/resist with Prowess/)).toBeTruthy();
+    for (let die = 0; die < 3; die++) {
+      await waitFor(() => expect(within(dialog).getByText(/tap any section/)).toBeTruthy());
+      await act(async () => {
+        fireEvent.click(within(dialog).getByLabelText("Section 1"));
+      });
+    }
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 3000 });
+    // Resisting costs 6 minus the best die.
+    expect(screen.getByText("Rook takes 5 stress")).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
+  it("watches an AI-only table, pauses it and takes a seat", async () => {
+    await openGame("Dust and debts");
+    expect(screen.getByText("AI only")).toBeTruthy();
+    expect(screen.getByText("Sable · thinking")).toBeTruthy();
+    expect(screen.queryByLabelText("Your move")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    });
+    expect(await screen.findByText("Paused")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Take a seat" }));
+    const sheet = await screen.findByRole("dialog", { name: "Take a seat" });
+    const takes = within(sheet).getAllByRole("button", { name: "Take" });
+    await act(async () => {
+      fireEvent.click(takes[2] as HTMLElement);
+    });
+    expect(await screen.findByText("You: Sable")).toBeTruthy();
+    expect(screen.getByText("Your move, Sable · Face")).toBeTruthy();
+    expect(screen.getByLabelText("Your move")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Seats" }));
+    const again = await screen.findByRole("dialog", { name: "Take a seat" });
+    await act(async () => {
+      fireEvent.click(within(again).getByRole("button", { name: "Give back" }));
+    });
+    const hand = calls.find((c) => c.path.endsWith("/hand"));
+    expect(hand?.body).toEqual({ persona: "crew" });
+    expect(await screen.findByText("AI only")).toBeTruthy();
+  });
+
+  it("says when a decision has already passed", async () => {
+    await openGame("The Lantern job");
+    // Another device answered first: the pending id this screen holds is stale.
+    await act(async () => {
+      await fetch("/api/rpg/games/1/move", {
+        method: "POST",
+        body: JSON.stringify({ pending_id: "p1", text: "elsewhere" }),
+      });
+    });
+    fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Go" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    expect(await screen.findByText("That decision has passed.")).toBeTruthy();
+  });
+});

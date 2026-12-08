@@ -1,6 +1,6 @@
 # Sci-fi RPG: Jerv runs a game on the drill engine
 
-> **Status:** In progress · **Last verified:** 2026-12-08 · **Waves:** R0✅ R1✅ R2◻️ R3◻️ R4◻️ R5◻️
+> **Status:** In progress · **Last verified:** 2026-12-08 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5◻️
 
 The owner, after the crisis drills (`CRISIS_DRILL_PLAN.md`), asked (2026-12-08) for a
 role-playing game the local agent runs: science fiction, not D&D, "not too mathy, but there
@@ -260,7 +260,7 @@ routes are a security path: their scope checks are tested to 100%.
 | **R0** ✅ | This plan and three PWA mock directions (`../mocks/rpg/`), per the GUI gate. The owner picked **C, the director's view**, with the main agent chat's composer (`Omnibox`) in place of the mock's own (2026-12-08). |
 | **R1** ✅ | The rules engine (`rpg/engine.py`) with downtime and advancement, the setting-pack loader and one setting with its starter hooks, the creation rules, and the store (the character roster, campaigns, games and GM notes) with their RLS tests. Pure code and tests, no model. Landed: `rpg/engine.py`, `rpg/setting.py` with `settings/kestrel_reach.yaml`, `rpg/store.py`, migration 0281. |
 | **R2** | Built in parallel with R3 and R4 against §11. The character intake (§3a), and the GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. |
-| **R3** | The PWA to the picked mock, C, with the chat's `Omnibox` composer (the launcher tile, the character roster with portrait upload and the intake, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. |
+| **R3** 🟡 | The PWA to the picked mock, C, with the chat's `Omnibox` composer (the launcher tile, the character roster with portrait upload and the intake, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. Landed on the mock API: the launcher tile, the games list, the play screen (director's view, the omnibox composer, Pause, take and give back a seat) and the dice sheet (`frontend/src/rpg/`, `screens/RpgScreen.tsx`, `api/mockRpg.ts`). Still to come: the roster and intake, campaigns, seat setup, and the switch to the real routes. |
 | **R4** | The mid and end stages and one-offs: the GM building games from campaign state, plot threads, multi-session pacing, the arc and its finale, and a campaign recap the owner can read. Then more settings (Non-Retrieval Companion first) and private setting packs loaded from the owner's files. |
 | **R5** | Seat share links (§3b): the link table and its share-context RLS policies, the public seat router, and the one-seat page. Reviewed by a second, security-only agent before merge. |
 
@@ -304,7 +304,7 @@ threads need, which is listed below, so that no two threads race for the same Al
   is owner-only FORCE RLS, with a composite FK to the game. It holds the shuffled faces of an
   owner roll while the game waits. **No route reads it.** The game read, the stream, and the
   notes, campaign and recap reads never join it, and a test checks that no response body
-  contains a board.
+  contains a board, save the pick response's own just-tapped one (`faces`).
 - **`app.rpg_intakes`** `(id, messages jsonb, proposal jsonb, setting text, created_at,
   updated_at)` is owner-only, for A. An intake left alone for 7 days is pruned.
 - **`app.rpg_gm_notes.kind`** gains `roll_log`, which B uses for the engine-RNG audit of
@@ -389,13 +389,13 @@ in the dice mock: critical and success green, partial yellow, bad red.
 |---|---|
 | `GET /personas` | Lists the personas a seat or the GM may use. The server refuses any other name, because `agent_for` falls back silently. |
 | `GET /games?campaign_id=` | Lists games (`GameRow` without the transcript). |
-| `GET /games/{id}` | Returns the game, its state and the transcript. Accepts `?after=<index>` for the tail. |
+| `GET /games/{id}` | Returns the game, its state and the transcript. Accepts `?after=<index>` for the tail: `transcript` then holds entries `index + 1` onward. |
 | `GET /games/{id}/stream` | SSE. Pushes `{"index", "entry"}` per transcript entry, and `{"state"}` when the state changes. |
 | `POST /games` | Creates the game in `setup`, through `runner.create_game` (below). |
 | `POST /games/{id}/start` · `/pause` · `/resume` | Runs, pauses or resumes the game. |
 | `POST /games/{id}/move` | `{pending_id, text}`. |
 | `POST /games/{id}/roll/choose` | `{pending_id, push, bargain: bool, trade: "effect"\|"position"\|null, help: "s2"\|null}`. For a resistance roll, `{pending_id, resist: bool}`. |
-| `POST /games/{id}/roll/pick` | `{pending_id, section}` → `{"face": 4, "done": false}`. The last pick returns `{"face", "done": true, "roll": <transcript roll entry>}`. |
+| `POST /games/{id}/roll/pick` | `{pending_id, section}` → `{"face": 4, "faces": [2, 4, 6, 1, 5, 3], "done": false}`. `faces` is the board just tapped, in section order, so the die can show every face with the pick highlighted (owner, 2026-12-08); a board no tap has opened never leaves the server. The last pick returns `{"face", "faces", "done": true, "roll": <transcript roll entry>}`. |
 | `POST /games/{id}/help` | `{pending_id, help: bool}`, the owner's seat answering a `help` pending. |
 | `POST /games/{id}/end` | Ends the game (the GM's `end_game` tool does the same). Sets `done`, then does the write-back below. |
 | `POST /games/{id}/seats/{seat}/take` · `/hand` | The owner takes a seat from a persona, or hands it to one with `{persona}`. |
