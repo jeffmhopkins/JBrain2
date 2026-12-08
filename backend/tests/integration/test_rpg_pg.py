@@ -11,7 +11,7 @@ from sqlalchemy.pool import NullPool
 
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.rpg.engine import new_character
-from jbrain.rpg.store import SqlRpg, StoreError
+from jbrain.rpg.store import MissingCampaignError, SqlRpg, StoreError
 from tests.conftest import docker_available
 from tests.integration.test_growbot_rls import NON_OWNERS
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
@@ -93,6 +93,27 @@ async def test_a_campaign_enrols_characters_and_moves_through_its_stages(
     got_empty = await rpg.campaign(OWNER, empty)
     assert got_empty is not None and got_empty.character_ids == ()
     assert await rpg.campaign(OWNER, camp + 1000) is None
+
+
+async def test_a_game_made_as_its_campaign_is_deleted_is_missing_not_a_crash(
+    maker: async_sessionmaker,
+) -> None:
+    rpg = SqlRpg(maker)
+    camp = await rpg.add_campaign(OWNER, setting="kestrel_reach", title="Gone", state={})
+    found = await rpg.campaign(OWNER, camp)
+
+    async def still_there(*_: object) -> object:
+        return found
+
+    # The delete lands between the stage check and the insert.
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(text("DELETE FROM app.rpg_campaigns WHERE id = :c"), {"c": camp})
+    rpg.campaign = still_there  # type: ignore[method-assign]
+    with pytest.raises(MissingCampaignError):
+        await rpg.add_game(OWNER, camp, kind="starter", title="Late", state={})
+    rpg.campaign = SqlRpg(maker).campaign  # type: ignore[method-assign]
+    with pytest.raises(MissingCampaignError):
+        await rpg.add_game(OWNER, camp, kind="starter", title="Late", state={})
 
 
 async def test_a_game_is_rewritten_as_it_runs(maker: async_sessionmaker) -> None:
@@ -263,3 +284,61 @@ async def test_hidden_rolls_and_intakes_are_owner_only(
         for table in R2_TABLES:
             got = await session.execute(text(f"SELECT count(*) FROM app.{table}"))
             assert got.scalar_one() == 1, table
+
+
+async def test_the_runner_reads_and_writes_by_game(maker: async_sessionmaker) -> None:
+    rpg = SqlRpg(maker)
+    _, camp, game, note = await seeded(rpg)
+    assert await rpg.save_note(OWNER, note, body={"name": "Ivo", "wants": "the vault"})
+    assert await rpg.save_note(OWNER, note, visibility="table")
+    got = (await rpg.notes(OWNER, camp, "npc"))[0]
+    assert got.body["wants"] == "the vault" and got.visibility == "table"
+    with pytest.raises(StoreError, match="visibility"):
+        await rpg.save_note(OWNER, note, visibility="everyone")
+    for i in range(3):
+        await rpg.add_note(OWNER, camp, kind="roll_log", body={"i": i}, game=game)
+    logged = await rpg.game_notes(OWNER, game, "roll_log", limit=2)
+    assert [n.body["i"] for n in logged] == [1, 2]
+    await rpg.save_game(OWNER, game, state={}, transcript=[], status="done")
+    assert [g.id for g in await rpg.unwritten_games(OWNER)] == [game]
+    await rpg.save_game(
+        OWNER, game, state={"table": {"written_back": True}}, transcript=[], status="done"
+    )
+    assert await rpg.unwritten_games(OWNER) == []
+    await rpg.save_game(OWNER, game, state={}, transcript=[], status="playing")
+    assert [g.id for g in await rpg.games_in(OWNER, "playing")] == [game]
+    assert [g.id for g in await rpg.all_games(OWNER)] == [game]
+    # Boards are dealt once per pending roll: a second deal returns the first.
+    first = await rpg.deal_boards(OWNER, game, "p1", [[1, 2, 3, 4, 5, 6]])
+    again = await rpg.deal_boards(OWNER, game, "p1", [[6, 5, 4, 3, 2, 1]])
+    assert first == again == [[1, 2, 3, 4, 5, 6]]
+    assert await rpg.save_picks(OWNER, game, "p1", [3])
+    assert await rpg.boards(OWNER, game, "p1") == ([[1, 2, 3, 4, 5, 6]], [3])
+    assert await rpg.boards(OWNER, game, "p2") is None
+    for ctx in NON_OWNERS:
+        assert await rpg.boards(ctx, game, "p1") is None
+        assert not await rpg.save_picks(ctx, game, "p1", [1])
+        assert not await rpg.save_note(ctx, note, body={})
+        assert await rpg.game_notes(ctx, game, "roll_log") == []
+        assert await rpg.games_in(ctx, "playing") == []
+        assert await rpg.all_games(ctx) == []
+        assert await rpg.unwritten_games(ctx) == []
+        assert not await rpg.delete_game(ctx, game)
+    await rpg.clear_boards(OWNER, game)
+    assert await rpg.boards(OWNER, game, "p1") is None
+    assert await rpg.delete_game(OWNER, game)
+    assert await rpg.game(OWNER, game) is None
+
+
+async def test_a_read_only_transaction_cannot_see_a_pending_roll_s_boards(
+    maker: async_sessionmaker,
+) -> None:
+    # The debug SQL console's transactions are read-only (migration 0283).
+    rpg = SqlRpg(maker)
+    _, _, game, _ = await seeded(rpg)
+    await rpg.deal_boards(OWNER, game, "p1", [[4, 1, 6, 2, 5, 3]])
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(text("SET TRANSACTION READ ONLY"))
+        got = await session.execute(text("SELECT count(*) FROM app.rpg_hidden_rolls"))
+        assert got.scalar_one() == 0
+    assert await rpg.boards(OWNER, game, "p1") == ([[4, 1, 6, 2, 5, 3]], [])

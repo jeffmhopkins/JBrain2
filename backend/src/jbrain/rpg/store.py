@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any, Final
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
@@ -37,6 +38,10 @@ KINDS_BY_STAGE: Final[dict[str, tuple[str, ...]]] = {
 
 class StoreError(ValueError):
     """A write the game's rules for campaigns refuse."""
+
+
+class MissingCampaignError(StoreError):
+    """The campaign is gone: never there, or deleted while a game was being made in it."""
 
 
 def _clean(value: Any) -> Any:
@@ -330,22 +335,27 @@ class SqlRpg:
         """A new game in a campaign, of a kind its stage allows."""
         found = await self.campaign(ctx, campaign)
         if found is None:
-            raise StoreError("There is no such campaign.")
+            raise MissingCampaignError("There is no such campaign.")
         if kind not in KINDS_BY_STAGE[found.stage]:
             raise StoreError(
                 f"{'An' if found.stage[0] in 'ae' else 'A'} {found.stage}-stage campaign starts "
                 + " or ".join(KINDS_BY_STAGE[found.stage])
                 + " games."
             )
-        async with scoped_session(self._maker, ctx) as session:
-            got = await session.execute(
-                text(
-                    "INSERT INTO app.rpg_games (campaign_id, kind, title, state)"
-                    " VALUES (:c, :kind, :title, CAST(:state AS jsonb)) RETURNING id"
-                ),
-                {"c": campaign, "kind": kind, "title": _clean(title), "state": _dump(state)},
-            )
-            return int(got.scalar_one())
+        try:
+            async with scoped_session(self._maker, ctx) as session:
+                got = await session.execute(
+                    text(
+                        "INSERT INTO app.rpg_games (campaign_id, kind, title, state)"
+                        " VALUES (:c, :kind, :title, CAST(:state AS jsonb)) RETURNING id"
+                    ),
+                    {"c": campaign, "kind": kind, "title": _clean(title), "state": _dump(state)},
+                )
+                return int(got.scalar_one())
+        except IntegrityError as exc:
+            # A campaign delete that committed after the check above; the delete refuses
+            # once this game exists, so the foreign key is the only race left.
+            raise MissingCampaignError("There is no such campaign.") from exc
 
     async def save_game(
         self,
@@ -463,3 +473,122 @@ class SqlRpg:
                 )
                 for r in got.mappings()
             ]
+
+    # ---------- the runner's own reads (B) ----------
+
+    async def game_notes(
+        self, ctx: SessionContext, game: int, kind: str, *, limit: int = LIST_MAX
+    ) -> list[NoteRow]:
+        """One game's notes of one kind, newest last: a roll log outgrows `notes`' cap on the
+        whole campaign, so the runner reads by game and kind."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT id, campaign_id, game_id, kind, visibility, body FROM ("
+                    " SELECT * FROM app.rpg_gm_notes WHERE game_id = :g AND kind = :kind"
+                    " ORDER BY id DESC LIMIT :limit) n ORDER BY id"
+                ),
+                {"g": game, "kind": kind, "limit": limit},
+            )
+            return [
+                NoteRow(
+                    r["id"], r["campaign_id"], r["game_id"], r["kind"], r["visibility"], r["body"]
+                )
+                for r in got.mappings()
+            ]
+
+    async def games_in(self, ctx: SessionContext, status: str) -> list[GameRow]:
+        """Every game in one status, across campaigns: the boot resume reads `playing`."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    f"SELECT {_GAME_COLS} FROM app.rpg_games WHERE status = :s"
+                    " ORDER BY id LIMIT :limit"
+                ),
+                {"s": status, "limit": LIST_MAX},
+            )
+            return [_game(r) for r in got.mappings()]
+
+    async def unwritten_games(self, ctx: SessionContext) -> list[GameRow]:
+        """Ended games whose write-back is still owed, newest first, for the boot redo."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    f"SELECT {_GAME_COLS} FROM app.rpg_games WHERE status = 'done'"
+                    " AND NOT COALESCE((state->'table'->>'written_back')::boolean, false)"
+                    " ORDER BY id DESC LIMIT :limit"
+                ),
+                {"limit": LIST_MAX},
+            )
+            return [_game(r) for r in got.mappings()]
+
+    async def all_games(self, ctx: SessionContext) -> list[GameRow]:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(f"SELECT {_GAME_COLS} FROM app.rpg_games ORDER BY id DESC LIMIT :limit"),
+                {"limit": LIST_MAX},
+            )
+            return [_game(r) for r in got.mappings()]
+
+    async def delete_game(self, ctx: SessionContext, number: int) -> bool:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("DELETE FROM app.rpg_games WHERE id = :id"), {"id": number}
+            )
+            return bool(getattr(got, "rowcount", 0))
+
+    # ---------- an owner roll's hidden boards (migration 0282) ----------
+
+    async def deal_boards(
+        self, ctx: SessionContext, game: int, pending: str, boards: list[list[int]]
+    ) -> list[list[int]]:
+        """Store a pending roll's boards, or return the ones already dealt for it: a retried
+        choose must never deal a second shuffle the owner could compare."""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "INSERT INTO app.rpg_hidden_rolls (game_id, pending_id, boards)"
+                    " VALUES (:g, :p, CAST(:b AS jsonb)) ON CONFLICT DO NOTHING"
+                ),
+                {"g": game, "p": pending, "b": _dump(boards)},
+            )
+            got = await session.execute(
+                text(
+                    "SELECT boards FROM app.rpg_hidden_rolls WHERE game_id = :g AND pending_id = :p"
+                ),
+                {"g": game, "p": pending},
+            )
+            return list(got.scalar_one())
+
+    async def boards(
+        self, ctx: SessionContext, game: int, pending: str
+    ) -> tuple[list[list[int]], list[int]] | None:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT boards, picked FROM app.rpg_hidden_rolls"
+                    " WHERE game_id = :g AND pending_id = :p"
+                ),
+                {"g": game, "p": pending},
+            )
+            row = got.mappings().first()
+            return None if row is None else (list(row["boards"]), list(row["picked"]))
+
+    async def save_picks(
+        self, ctx: SessionContext, game: int, pending: str, picked: list[int]
+    ) -> bool:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_hidden_rolls SET picked = CAST(:picked AS jsonb)"
+                    " WHERE game_id = :g AND pending_id = :p"
+                ),
+                {"g": game, "p": pending, "picked": _dump(picked)},
+            )
+            return bool(getattr(got, "rowcount", 0))
+
+    async def clear_boards(self, ctx: SessionContext, game: int) -> None:
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text("DELETE FROM app.rpg_hidden_rolls WHERE game_id = :g"), {"g": game}
+            )

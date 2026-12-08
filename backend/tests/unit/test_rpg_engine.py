@@ -326,3 +326,25 @@ def test_the_ship_keeps_credits_and_heat_honest() -> None:
 
 def test_the_credit_names_the_srd_and_its_license() -> None:
     assert "One Seven Design" in e.CREDIT and "Attribution 3.0" in e.CREDIT
+
+
+def test_the_owner_picks_his_own_resistance_and_vice_dice() -> None:
+    rook = e.new_character(
+        "Rook", "Pilot", {"fly": 2, "scan": 2, "sneak": 2, "charm": 1}, ("Pilot",)
+    )
+    rook.stress = 4
+    # Prowess (fly, sneak) and insight (scan) and resolve (charm): ratings 2, 1, 1.
+    picked = e.hidden_roll(2, random.Random(1))
+    for board in picked.boards:
+        picked.pick(board.index(5))
+    got = e.resist(rook, "prowess", random.Random(0), picked=picked)
+    assert got.dice.dice == (5, 5) and got.stress == 1 and rook.stress == 5
+    wrong = e.hidden_roll(3, random.Random(1))
+    for _board in wrong.boards:
+        wrong.pick(0)
+    with pytest.raises(RuleError, match="pool of 2"):
+        e.resist(rook, "prowess", random.Random(0), picked=wrong)
+    vice = e.hidden_roll(1, random.Random(2))
+    vice.pick(vice.boards[0].index(3))
+    dice, cleared, over = e.indulge_vice(rook, random.Random(0), picked=vice)
+    assert dice.kept == 3 and cleared == 3 and not over and rook.stress == 2

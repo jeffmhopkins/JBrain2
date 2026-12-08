@@ -72,9 +72,11 @@ A game has a **GM seat** and **up to four crew seats**, at least two of them fil
   other owner-selectable agent; GrowBot's Dave once its soul can be read headless) or a crew
   persona written for the game: a name, a drive, a flaw, a voice, a playbook. Each persona
   seat is its own agent, with its own turns and context. It plays with the game's player
-  tools only; none of its real tools are in a game turn's registry (the drill rule: the
-  sandbox is the registry). Every seat's profile is built like `drill_profile()`: the persona's
-  prompt with `tools` replaced by the game's set and `extra_tools` emptied. Seat personas are
+  tools only; none of its real tools are in a game turn's tool list (the drill rule: the
+  sandbox is the registry). A seat brings only the persona's **voice**, the opening paragraph
+  of its prompt where each agent says who it is, never the rest: the rest is tools and duties a
+  game does not have and the owner's context a game does not need (review of R2, 2026-12-08;
+  the whole of Jerv's prompt was 36 KB a turn and named tools the seat could not call). Seat personas are
   checked against the owner-selectable list, since `agent_for` falls back to another agent on
   an unknown name.
 - **A guest, by share link.** The owner sends a link for one seat to someone else, who plays
@@ -166,18 +168,30 @@ An owner seat **waits** until he moves, so a game can sit for hours and be picke
 phone; a persona seat answers in one turn. A waiting game holds no task and no slot: the
 runner stops, the game is saved, and his move (or a resume after a deploy or restart) starts
 it again from the store. Unlike a drill, which is one in-process task that a restart ends,
-a game must outlive the process. Player turns are `LoopTurnExecutor` turns on the scheduled
-slot, like a drill's.
+a game must outlive the process. A seat's turn is one `converse` call on the scheduled slot
+holding only the one player tool its decision needs (`declare`, `choose_roll`, `resist` or
+`help`), not a `LoopTurnExecutor` ReAct turn: a seat makes one choice, and a model that
+answers badly falls back to the plain legal choice rather than stalling the game. The GM's
+turn is a short tool loop (up to eight rounds) on its own kept slot; one that ends without a
+spotlight or a roll hands the spotlight to the seat the round still owes.
+
+Two rules the engine does not spell out, fixed here: resisting takes one level off the harm (a
+critical takes all of it), and resistance applies to harm; a clock tick or a worse next roll
+is not resisted. A consequence's severity is a budget for the roll it follows, spent across
+harm, ticks and `worsen`.
 
 ## 5. Keeping a long game straight on a local model
 
 - **The state sheet is code-rendered** into every GM and player turn: characters, stress,
   harm, clocks, ship, credits, the NPC roster (the GM's copy only), the current scene and spotlight. The model never has to
   remember a number.
-- **The GM keeps the whole session as one conversation in a kept slot of its own**, as the
+- **The GM keeps the whole session in a kept slot of its own** (`rpg-gm-{game}`), as the
   drill's world agent now does (`drill/world.py`, PR 2014): with only its last eight answers in
-  view, the world contradicted a camera view it had written hours before. A session's oldest
-  exchanges are trimmed only past the slot's budget. Between sessions the GM writes a
+  view, the world contradicted a camera view it had written hours before. Each GM turn is
+  rendered from the transcript (append-only, so the prompt only grows at its end and the slot's
+  cache holds the rest) followed by the state sheet; past 60,000 characters the oldest entries
+  give way to the scene summaries so far. Rebuilding from the transcript is what lets a game
+  resume after a restart with nothing but the store. Between sessions the GM writes a
   story-so-far summary that starts the next session's conversation, so a campaign does not
   need one endless context. Persona players keep their own shorter conversations.
 - **The drill world-agent rules carry over**: one clock (the game's own), no invented
@@ -261,7 +275,7 @@ routes are a security path: their scope checks are tested to 100%.
 |---|---|
 | **R0** ✅ | This plan and three PWA mock directions (`../mocks/rpg/`), per the GUI gate. The owner picked **C, the director's view**, with the main agent chat's composer (`Omnibox`) in place of the mock's own (2026-12-08). |
 | **R1** ✅ | The rules engine (`rpg/engine.py`) with downtime and advancement, the setting-pack loader and one setting with its starter hooks, the creation rules, and the store (the character roster, campaigns, games and GM notes) with their RLS tests. Pure code and tests, no model. Landed: `rpg/engine.py`, `rpg/setting.py` with `settings/kestrel_reach.yaml`, `rpg/store.py`, migration 0281. |
-| **R2** | Built in parallel with R3 and R4 against §11. The character intake (§3a), and the GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. Landed so far: migration 0282 (§11's R2 migration); A's roster routes and portraits (`api/rpg_characters.py`, `rpg/portrait.py`) and the intake (`rpg/intake.py`, `rpg/intake.prompt`). |
+| **R2** | Built in parallel with R3 and R4 against §11. The character intake (§3a), and the GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. Landed so far: migrations `0282` (§11's R2 migration) and `0283` (a pending roll's boards are invisible to a read-only transaction, so the debug SQL console cannot read them); B's scene loop and AI seats (`rpg/table.py`, `rpg/sheet.py`, `rpg/runner.py`, `rpg/tools/`, the GM and player prompts, `api/rpg_games.py`); A's roster routes and portraits (`api/rpg_characters.py`, `rpg/portrait.py`) and the intake (`rpg/intake.py`, `rpg/intake.prompt`). |
 | **R3** 🟡 | The PWA to the picked mock, C, with the chat's `Omnibox` composer (the launcher tile, the character roster with portrait upload and the intake, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. Landed on the mock API: the launcher tile, the games list, the play screen (director's view, the omnibox composer, Pause, take and give back a seat) and the dice sheet (`frontend/src/rpg/`, `screens/RpgScreen.tsx`, `api/mockRpg.ts`). Still to come: the roster and intake, campaigns, seat setup, and the switch to the real routes. |
 | **R4** | The mid and end stages and one-offs: the GM building games from campaign state, plot threads, multi-session pacing, the arc and its finale, and a campaign recap the owner can read. Then more settings and private setting packs loaded from the owner's files. Landed (backend): `rpg/campaign.py` (stages, threads, `brief`/`after_game`, downtime, advancement, recap, the private-pack library), `api/rpg_campaigns.py` with its debug mirror, and Kestrel Reach's `plots` (two mid games, two end arcs, two one-offs). Still open: the campaign screen (C), the GM's use of the brief (B), and a second setting. |
 | **R5** | Seat share links (§3b): the link table and its share-context RLS policies, the public seat router, and the one-seat page. Reviewed by a second, security-only agent before merge. |
@@ -332,6 +346,7 @@ B writes it, C renders it, and D reads it. Every key is always present (empty, n
     "sheet": { /* engine.Character.to_dict(): name, playbook, actions, stress, trauma, harm, xp, abilities, dead */ }
   }],
   "clocks": [{"id": "c1", "name": "str", "segments": 6, "filled": 2,
+              "kind": "threat",                            // or "goal"; may be absent (below)
               "thread_note_id": null}],                    // set when the clock mirrors a campaign thread
   "ship": { /* engine.Ship.to_dict(): name, hull {name, segments, filled}, systems, credits, heat */ },
   "pending": null,                                         // or one pending decision, below
@@ -339,6 +354,11 @@ B writes it, C renders it, and D reads it. Every key is always present (empty, n
   "budget": {"turns": 0, "turn_cap": 120, "started_at": "iso8601"}
 }
 ```
+
+**`table`** is one more key, the runner's own bookkeeping, which clients ignore: the roll whose
+consequences the GM may still apply (`open_roll`: its severity budget left and the progress it
+earned), the seats the spotlight still owes this round, the edges `worsen` left on a seat's next
+roll, and a consequence or roll held while a seat answers.
 
 The NPC roster, plot threads and GM notes are **not** in this blob. They are `app.rpg_gm_notes`
 rows (§8), so a seat link can be kept away from them. An NPC is **two rows**: a `gm` row (what
@@ -390,7 +410,7 @@ in the dice mock: critical and success green, partial yellow, bad red.
 
 | Route | Does |
 |---|---|
-| `GET /personas` | Lists the personas a seat or the GM may use. The server refuses any other name, because `agent_for` falls back silently. |
+| `GET /personas` | Lists `[{name, label}]`, the personas a seat or the GM may use: JBrain's owner-selectable agents (Jerv first) and `crew`, a seat that plays its roster character from the character's own story with no JBrain agent's voice (not a GM). The server refuses any other name, because `agent_for` falls back silently. |
 | `GET /games?campaign_id=` | Lists games (`GameRow` without the transcript). |
 | `GET /games/{id}` | Returns the game, its state and the transcript. Accepts `?after=<index>` for the tail: `transcript` then holds entries `index + 1` onward. |
 | `GET /games/{id}/stream` | SSE. Pushes `{"index", "entry"}` per transcript entry, and `{"state"}` when the state changes. |
@@ -404,7 +424,24 @@ in the dice mock: critical and success green, partial yellow, bad red.
 | `POST /games/{id}/seats/{seat}/take` · `/hand` | The owner takes a seat from a persona, or hands it to one with `{persona}`. |
 | `DELETE /games/{id}` | Deletes the game, as the owner. |
 
-Each owner move route returns **409** when its `pending_id` is not the current one.
+A clock may carry `kind`, which says how it fills: a `threat` (and the hull) only as a
+consequence, a `goal` only as the crew's progress, so a success cannot be spent pushing a
+danger along. The GM's `create_clock` makes threats unless told otherwise; a clock with no kind
+(one D copies in from a campaign thread) takes either.
+
+`take` and `hand` answer **409** while that seat is part way through picking dice, so handing a
+seat away cannot reroll dice the owner has already seen. A route never waits out a model turn
+in flight: past a few seconds it answers 409 ("try again"). The stream takes the same `?after=`
+as the read, answers 404 for no such game and 429 past eight open streams on one game, and ends
+after 30 minutes; the client reconnects with `?after=`.
+
+A second `start` or `resume` of a game already playing answers **422**. A session's two
+hours count only the time the game runs, never hours it waits on the owner or behind a drill.
+
+Each owner move route returns **409** when its `pending_id` is not the current one, **422** for
+a move the rules refuse (with the reason), and **404** for no such game. `roll/choose` answers
+`{"result"}`: `pick` (tap the boards), `rolled`, `help` (a helper must answer first) or
+`applied` (an unresisted consequence landed).
 
 `start`, `resume`, `move` and the debug `run` all follow §10's slot rule, which is now decided:
 a second long run **waits**. The route returns 202, the game shows `queued: true`, and it starts
@@ -424,9 +461,15 @@ in `seats` is `{"seat", "kind", "persona"?, "character_id"?}`. The function:
 
 D calls this function for the games it builds.
 
-**The write-back.** When a game ends, **B is the single writer**. In one transaction, it copies
-each seat's `sheet` back to `rpg_characters`, then calls D's
-`campaign.after_game(ctx, campaign_id, game_id)`. That call moves the ship, credits, heat and
+**The write-back.** When a game ends, **B is the single writer**. It saves the game `done`,
+copies each seat's `sheet` back to `rpg_characters`, then calls D's
+`campaign.after_game(ctx, campaign_id, game_id)` (`app.state.rpg_campaigns`), which is
+idempotent per game. These are separate store calls, not one transaction, so the state marks
+its progress: `table.sheets_written` once the sheets are copied (a redo never copies them
+again, since the character may have played on in another game since) and `table.written_back`
+once the hook has run. A game left `done` without `written_back` (a crash, a failing hook, or no
+campaign service yet) is finished by `end` or at the next boot. The write-back runs as its own
+task, one per game, which a pause, an end or a shutdown waits for rather than cuts off. That call moves the ship, credits, heat and
 the clocks marked `thread_note_id` into the campaign. For a one-off, it moves no arc clock (§6).
 
 ### Character and intake routes (A's `api/rpg_characters.py`)
