@@ -119,7 +119,31 @@ slot, like a drill's.
 - **What each character knows**: a persona player's turn sees the shared scene and its own
   sheet, not the GM's hidden notes or another seat's private moves.
 
-## 6. Settings
+## 6. A campaign in three acts
+
+The owner's end goal (2026-12-08): characters he develops and carries from game to game, in a
+setting that grows, toward a finale. So the unit is a **campaign**, and a game (a job) is one
+session of it. Characters, the crew's ship, credits, heat, NPCs met, faction standing and open
+plot threads belong to the campaign and carry over; a game only borrows them.
+
+- **Act 1, starter jobs.** Two or three short, self-contained jobs from the setting's starter
+  hooks, one session each. Their purpose is to learn how play feels and to shake out bugs in
+  the engine, the prompts and the screen; a character's first advances are earned here.
+- **Act 2, the open middle.** Jobs the GM builds from what the crew has done: factions react
+  to heat, NPCs come back, and the GM proposes plot threads (each a long clock the campaign
+  owns). The owner and the crew choose which to chase, and the world sheet fills in as places
+  and people are met. Many sessions, any order.
+- **Act 3, the arc.** One thread is promoted to the main arc: a multi-session story with its
+  own clocks that closes when they fill, for better or worse. The campaign ends there, or
+  carries on with the survivors.
+
+Between jobs, downtime and advancement run in code: experience marked in play (a desperate
+roll, the playbook's trigger, the crew's drive) buys action dots and special abilities, so a
+character grows on numbers the engine keeps, not on the model's memory. The GM's story-so-far
+summaries chain across sessions, and the act a campaign is in is part of the GM's state sheet,
+so it pitches starter jobs small and saves the big reveals for the arc.
+
+## 7. Settings
 
 A setting is a YAML pack under `rpg/settings/`, like the drills' scenarios: the premise, the
 factions, places, the crew's ship, the playbooks (Pilot, Mechanic, Medic, Face, Muscle,
@@ -135,26 +159,28 @@ openly licensed is never committed: R4 lets him load a pack from his own files i
 storage, so it stays private to the box. The Bleepbloop lore stays Minecraft canon and is not reused here
 unless the owner asks.
 
-## 7. Store and routes
+## 8. Store and routes
 
-`app.rpg_games`, owner-only with its RLS isolation test, one row per game (the setting, the
-seats, the engine state as JSON, the transcript with every roll, the summaries), rewritten
+`app.rpg_campaigns` (the setting, the act, the characters and their advances, the ship,
+NPCs, factions, plot threads and the summaries so far) and `app.rpg_games` (one row per
+session: its seats, the job's state, the transcript with every roll), both owner-only, each with
+its RLS isolation test. A game row is rewritten
 after every turn like `app.drill_runs`, but never pruned: `drill_runs` keeps only its newest
 50, and a saved game or campaign must not vanish that way. Deleting a game is the owner's act. A game is never a chat session. Owner routes start,
 pause, resume, take or hand off a seat and act for the owner seat; debug routes
 (`../runbooks/DEBUG_ACCESS.md`) read a game and run AI-only games headless for tuning.
 
-## 8. Waves
+## 9. Waves
 
 | Wave | What lands |
 |---|---|
 | **R0** 🟡 | This plan and three PWA mock directions (`../mocks/rpg/`), per the GUI gate. The owner picks one. |
-| **R1** | The rules engine (`rpg/engine.py`), the setting-pack loader and one setting, character creation, the store and its migration with the RLS test. Pure code and tests, no model. |
+| **R1** | The rules engine (`rpg/engine.py`) with downtime and advancement, the setting-pack loader and one setting with its Act 1 starter jobs, character creation, and the campaign and game store with their RLS tests. Pure code and tests, no model. |
 | **R2** | The GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. |
-| **R3** | The PWA: the launcher tile, the game list and seat setup, the play screen and the owner's controls, built to the picked mock. |
-| **R4** | More settings (Non-Retrieval Companion first), private setting packs loaded from the owner's files, campaigns that carry characters across games, and a recap the owner can read. |
+| **R3** | The PWA to the picked mock (the launcher tile, campaigns and games, seat setup, the play screen and the owner's controls), then Act 1 for real: the owner plays the two or three starter jobs and the bugs they find are fixed. |
+| **R4** | Acts 2 and 3: the GM building jobs from campaign state, plot threads, the arc and its finale, session recaps. Then more settings (Non-Retrieval Companion first) and private setting packs loaded from the owner's files. |
 
-## 9. Open decisions
+## 10. Open decisions
 
 - **Slot sharing.** A drill and a game both want the scheduled slot for long runs. Proposed:
   one long run at a time across both, the second waiting.
