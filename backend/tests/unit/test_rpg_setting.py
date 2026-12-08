@@ -1,5 +1,6 @@
 """Setting packs: the built-in one loads, and a bad pack is refused with a reason."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,8 @@ GOOD = {
 
 
 def pack(**changes: object) -> str:
-    return yaml.safe_dump({**GOOD, **changes})
+    # Through JSON so a repeated object is written twice, not as a YAML alias, which packs refuse.
+    return yaml.safe_dump(json.loads(json.dumps({**GOOD, **changes})))
 
 
 def test_the_built_in_setting_loads_and_makes_characters() -> None:
@@ -97,3 +99,60 @@ def test_pack_ids_must_match_their_files(tmp_path: Path) -> None:
     (tmp_path / "other.yaml").write_text(pack(), encoding="utf-8")
     with pytest.raises(s.SettingError, match="file name"):
         s.load_settings(tmp_path)
+
+
+PLOT = {
+    "id": "p",
+    "kind": "mid",
+    "title": "P",
+    "pitch": "Go.",
+    "thread": {"name": "T", "pitch": "Long."},
+}
+
+
+def test_plots_carry_their_kind_sessions_clocks_and_thread() -> None:
+    got = s.parse_setting(
+        pack(plots=[PLOT, {"id": "o", "kind": "one_off", "title": "O", "pitch": "Quick."}]),
+        private=True,
+    )
+    mid, one = got.plots
+    assert (mid.kind, mid.sessions, mid.thread) == ("mid", 2, s.Thread("T", "Long."))
+    assert (one.sessions, one.thread, one.clocks) == (1, None, ())
+    assert got.private and got.credit == ""
+    reach = s.load_settings()["kestrel_reach"]
+    assert {p.kind for p in reach.plots} == set(s.PLOT_KINDS)
+    assert all(p.thread for p in reach.plots if p.kind == "end")
+
+
+@pytest.mark.parametrize(
+    ("plot", "match"),
+    [
+        ({**PLOT, "kind": "starter"}, "`kind` is one of"),
+        ({**PLOT, "sessions": 4}, "2 to 3 sessions"),
+        ({**PLOT, "sessions": True}, "2 to 3 sessions"),
+        ({**PLOT, "kind": "end", "sessions": 3, "thread": None}, "names one"),
+        ({**PLOT, "kind": "one_off", "sessions": 1}, "opens no thread"),
+        ({**PLOT, "thread": "T"}, "must be a mapping"),
+        ({**PLOT, "id": "h"}, "ids must be unique"),
+    ],
+)
+def test_a_bad_plot_is_refused(plot: dict, match: str) -> None:
+    with pytest.raises(s.SettingError, match=match):
+        s.parse_setting(pack(plots=[plot]))
+
+
+def test_plots_must_be_a_list_of_mappings() -> None:
+    with pytest.raises(s.SettingError, match="list of mappings"):
+        s.parse_setting(pack(plots=["x"]))
+
+
+def test_a_pack_may_not_use_aliases_or_unreadable_values() -> None:
+    bomb = "a: &a [x, x]\nb: &b [*a, *a]\ngm_notes: *b\n"
+    with pytest.raises(s.SettingError, match="anchors or aliases"):
+        s.parse_setting(bomb)
+    with pytest.raises(s.SettingError, match="too large"):
+        s.parse_setting("n: " + "9" * 5000)
+    with pytest.raises(s.SettingError, match="`gm_notes` must be text"):
+        s.parse_setting(pack(gm_notes=["x"]))
+    with pytest.raises(s.SettingError, match="list of names"):
+        s.parse_setting(pack(playbooks=[{"name": "A", "blurb": "b", "abilities": [["x"]]}]))
