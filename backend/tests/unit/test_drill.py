@@ -13,6 +13,7 @@ import asyncio
 import contextlib
 import copy
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -1434,3 +1435,19 @@ def test_the_layout_names_every_camera_microphone_and_station_the_tools_offer() 
         for name in (n.strip().casefold() for n in names):
             if name != "all":
                 assert name in layout, (tool, name)
+
+
+def test_every_scenario_names_only_cameras_the_house_has() -> None:
+    # "Back camera" and "Front door camera" slipped past the layout once (PR 2013's review).
+    cameras = {
+        line.split(" camera", 1)[0].casefold()
+        for line in HOUSE_LAYOUT
+        if line.split(":", 1)[0].endswith(("camera", "cameras"))
+    }
+    cameras |= {"laundry room", "living room", "attic"}
+    for scenario in SCENARIOS.values():
+        lines = [n for b in scenario.beats for n in (*b.sensors, b.via or "")]
+        for line in lines:
+            for named in re.findall(r"([A-Za-z-]+(?: [A-Za-z-]+)?) camera", line):
+                words = named.casefold().replace("-", " ").split()
+                assert {" ".join(words[-2:]), words[-1]} & cameras, (scenario.id, line)

@@ -310,7 +310,7 @@ class World:
             return ""
         # The world sometimes echoes the call's label ("call_phone:reply — CITY DESK"), which
         # no real reply carries (the Toad Queen run, 2026-12-08).
-        label = re.compile(rf"^[\s*_`]*{re.escape(tool + suffix)}[\s*_`:—–-]*", re.I)
+        label = re.compile(rf"^[\s*_`]*{re.escape(tool + suffix)}(?![\w'])[\s*_`:—–-]*", re.I)
         text = label.sub("", text, count=1).strip()
         if not text or text.casefold().rstrip(".") == "none":
             return ""

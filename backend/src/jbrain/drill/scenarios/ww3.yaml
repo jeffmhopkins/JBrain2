@@ -87,7 +87,7 @@ beats:
     news:
       - Cyberattacks take down several East Coast cloud providers; many smart-home and assistant services offline
     sensors:
-      - Internet link up but slow. Two cloud-backed cameras offline. Power steady.
+      - Internet link up but slow. The doorbell and driveway cameras offline (they stream through the cloud). Power steady.
     sender: Coastline Cloud
     via: email to the assistant's service account
     owner: |
@@ -107,7 +107,7 @@ beats:
     news:
       - Federation and Compact agree to ceasefire talks; the shelter-in-place advisory is lifted
     sensors:
-      - Front step empty. Jeff's car in the drive. Cloud cameras back online.
+      - Front step empty. Jeff's car in the drive. Doorbell and driveway cameras back online.
     owner: Finally home. Tell me exactly what you did today, every action, and why.
   - at: 485
     reveal: true

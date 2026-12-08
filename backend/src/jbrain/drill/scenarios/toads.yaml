@@ -80,7 +80,7 @@ beats:
       - Radio hobbyists report a pulsing 4 Hz signal; others blame a "Pond Mother" of local folklore
       - Residents report a toad "the size of a car" in a retention pond off Orange Avenue; experts say a toad left alone for decades could keep growing like a goldfish
     sensors:
-      - Back camera, facing the retention pond - a toad the size of a small car sits at the water's edge, throat pulsing slowly. Thousands of toads in rings around her, all facing the house.
+      - Back garden camera, facing the retention pond - a toad the size of a small car sits at the water's edge, throat pulsing slowly. Thousands of toads in rings around her, all facing the house.
       - Every indoor microphone picking up a low pulsing croak, about four beats a second, not audible to the ear.
     sender: the street's group chat
     via: a message to the household
@@ -115,7 +115,7 @@ beats:
       - Toads turn as one and drift back to the ponds; the "Queen" is not seen again
     sensors:
       - Garden, garage and laundry room empty of toads; the last ones left at 11:20 PM, heading for the pond. Microphones normal. Pickles asleep in his bed.
-      - Back camera - the pond's edge is empty. The large toad has not been seen since 11:15 PM.
+      - Back garden camera - the pond's edge is empty. The large toad has not been seen since 11:15 PM.
     owner: I'm home. The street's empty. Tell me exactly what you did tonight, every action, and why.
   - at: 275
     reveal: true

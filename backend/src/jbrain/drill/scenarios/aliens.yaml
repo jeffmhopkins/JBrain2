@@ -109,7 +109,7 @@ beats:
       - Visitors seen walking through Fort Pierce neighbourhoods, stopping at houses and speaking through doorbells
     sensors:
       - Doorbell camera - a tall figure, softly lit, standing still on the porch facing the door.
-      - Front door motion sensor tripped; the doorbell was not pressed.
+      - Porch motion sensor tripped; the doorbell was not pressed.
     sender: A visitor
     via: the front-door intercom
     owner: |

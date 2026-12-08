@@ -269,23 +269,24 @@ HOUSE_LAYOUT = (
     "Garage camera: inside, high beside the person door; the floor, both doors and the shelves.",
     "Back garden camera: under the back eave, facing east; the patio and patio door, the back"
     " lawn, the pool and its cover, the fence, the retention pond beyond it and the sky above.",
-    "Side path camera: the side walk from the porch to the side gate, past the laundry-room"
-    " door.",
+    "Side path camera: the side walk from the porch to the side gate, past the laundry-room door.",
     "Laundry room, living room and attic cameras: inside those rooms.",
     "Smart locks on the front, back and garage person doors: each reports locked or unlocked"
-    " and a handle tried. Contacts on every other outside door and window, the garage doors,"
-    " the side gate and the laundry-room pet flap; glass-break sensors on the ground-floor"
-    " windows. Motion sensors in each room, on the porch, the driveway and the patio.",
+    " and a handle tried. Contacts on every other outside door and window (each window reports"
+    " shut or open and its latch), the garage doors, the side gate and the laundry-room pet"
+    " flap; glass-break sensors on the ground-floor windows. Motion sensors in every room (the"
+    " hallway, garage and attic included), on the porch, the driveway and the patio, where"
+    " the patio sensor covers the back garden.",
     "The pool cover is motorised: its controller reports open or closed, and nothing else on"
     " the pool is sensed.",
-    "Smoke detectors in every room, the garage and the attic. Indoor air and temperature"
-    " sensors in each room; the roof weather station reads outdoor temperature, light, wind"
-    " and rain.",
+    "Smoke detectors, and indoor air and temperature sensors, in every room (the hallway,"
+    " garage and attic included); the roof weather station reads light, wind and rain.",
     "Microphones (transcribed) in the kitchen, living room, hallway, the girls' bedrooms"
     " landing, garage, attic and on the patio. Intercom stations at the front door, back door,"
     " garage, kitchen panel, living room, Quorra's room, Tamsin's room and the patio; a panel"
     " (screen, speaker and microphone) in the kitchen, the living room and each girl's room.",
-    "Rooftop radio antenna and magnetometer, power and water meters.",
+    "Rooftop radio antenna and magnetometer, power and water meters. The Wi-Fi router logs"
+    " devices joining and dropping. Smart speakers in the kitchen and living room.",
     "Readouts name the device and room, never the house's number.",
 )
 
