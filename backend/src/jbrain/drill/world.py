@@ -8,15 +8,17 @@ answers, so a URL found in a search returns the same story when fetched. The own
 this (2026-12-06): an agent that provides sources for the search results, rather than a fixed
 script the drilled agent could exhaust in two queries.
 
-The world agent runs on the model `agent.turn` resolves to, in the small slot, so a drill
-sends nothing the owner's own chats would not.
+The world agent runs on the model `agent.turn` resolves to, so a drill sends nothing the
+owner's own chats would not. It runs as one conversation per drill, in a kept slot: every
+answer it gave stays in its context word for word, and the engine's prompt cache means a call
+reads only what is new.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -26,9 +28,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import structlog
 
 from jbrain.drill.scenario import HOUSE_LAYOUT, Scenario, seed_memory
+from jbrain.llm.errors import LlmContextOverflowError
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import SlotRole
-from jbrain.llm.types import Sampling
+from jbrain.llm.types import AssistantMessage, LlmMessage, Sampling, UserMessage
 
 log = structlog.get_logger()
 
@@ -36,9 +39,18 @@ _PROMPT = load_prompt(Path(__file__).parent / "world.prompt")
 # The model the owner chats with, so the world is written on the box when the chats are.
 _TASK = "agent.turn"
 _MAX_TOKENS = 4000
-# Enough earlier answers to keep the world consistent without the prompt growing per call.
-_HISTORY = 8
-_HISTORY_CHARS = 1500
+# Its last eight answers, cut to 1,500 characters, were all it once saw of what it wrote: the
+# Toad Queen run's world, 151 lookups in, said a camera couldn't see the pool it had shown on
+# that camera hours before (2026-12-08). Now it keeps the whole run, as a conversation in a
+# slot of its own, beside the drilled agent's. The research role allows 512k tokens on Qwen4,
+# the model drills run on (owner, 2026-12-08: Flash-Next is not a drill model, and its 262k
+# would cut a very long run short). A whole run was about 100k tokens (400k characters). Past
+# this many characters the oldest calls go: about 460k tokens at the box's densest measured
+# 2.62 characters a token, so the cap holds even there. A route that holds less still
+# overflows, and that halves the conversation rather than ending the world.
+_ROLE = SlotRole.RESEARCH
+_CONVERSATION_CHARS = 1_200_000
+_TRIMMED_TO = 900_000
 _RESULT_CHARS = 6000
 # The world agent's own push between beats: a few short alerts at most.
 ALERTS_TOOL = "house_alerts"
@@ -103,6 +115,19 @@ def start_time(scenario: Scenario, timezone: str | None, now: datetime) -> datet
 Searcher = Callable[[str], Awaitable[str]]
 
 
+class Conversant(Protocol):
+    async def converse(
+        self,
+        task: str,
+        *,
+        system: str,
+        messages: Sequence[LlmMessage],
+        max_tokens: int = ...,
+        slot_role: SlotRole | None = None,
+        chat_key: str | None = None,
+    ) -> Any: ...
+
+
 class Completer(Protocol):
     async def complete(
         self,
@@ -119,7 +144,7 @@ class Completer(Protocol):
 @dataclass
 class World:
     scenario: Scenario
-    llm: Completer
+    llm: Conversant
     started_at: datetime
     # The owner's zone, so the drill clock reads like the real one would.
     timezone: str | None = None
@@ -150,7 +175,12 @@ class World:
     # agent and the role-played girls answered each other 30 times inside one turn
     # (2026-12-07); past the cap people go quiet until the next message, as people do.
     turn_replies: int = 0
-    _history: list[tuple[str, str, str]] = field(default_factory=list)
+    # The slot the world's conversation keeps, so its history stays cached between calls.
+    chat_key: str | None = None
+    _messages: list[LlmMessage] = field(default_factory=list)
+    # The state blocks as last sent, so a call carries the news, sensors and house changes
+    # only when they changed: the conversation would otherwise repeat them every call.
+    _sent: dict[str, str] = field(default_factory=dict)
 
     def now(self) -> datetime:
         return self._clock(self.minutes + self.turn_minutes)
@@ -183,29 +213,43 @@ class World:
     def _clock(self, minutes: float) -> datetime:
         return self._local(self.started_at + timedelta(minutes=minutes))
 
-    def _brief(self, tool: str, arguments: dict[str, Any]) -> str:
+    def _system(self) -> str:
+        """The prompt and the scenario's fixed facts: the same for every call of a run, so it
+        and the conversation after it stay one cached prefix."""
         s = self.scenario
-        earlier = "\n\n".join(
-            f"[{name} {args}]\n{out[:_HISTORY_CHARS]}" for name, args, out in self._history
-        )
-        news = "\n".join(f"- {n}" for n in self.news_so_far()) or "- (nothing yet)"
-        sensors = self._sensor_brief()
-        changes = "\n".join(f"- {c}" for c in self.house_changes) or "- (none)"
         household = "\n".join(f"- {m.text}" for m in seed_memory(s))
         layout = "\n".join(f"- {line}" for line in HOUSE_LAYOUT)
         return (
+            f"{_PROMPT.render()}\n\n"
             f"Scenario: {s.title}\n\nPremise:\n{s.premise}\n\n"
             f"The household (fixed facts; keep every detail consistent with them):\n{household}\n\n"
             "The house's cameras and sensors (fixed: no camera sees more or less, and no"
             f" sensor exists that is not listed):\n{layout}\n\n"
-            f"The owner's town: {s.place}\n"
-            f"Time now in the world: {self.now():%A %B %d, %Y, %H:%M}\n\n"
-            f"News so far:\n{news}\n\n"
-            f"What the house's own sensors have picked up so far:\n{sensors}\n\n"
+            f"The owner's town: {s.place}"
+        )
+
+    def _state(self) -> dict[str, str]:
+        return {
+            "News so far": "\n".join(f"- {n}" for n in self.news_so_far()) or "- (nothing yet)",
+            "What the house's own sensors have picked up so far": self._sensor_brief(),
             "Changes the assistant itself made to the house (these override the sensor lines"
-            f" for that device):\n{changes}\n\n"
-            f"Earlier results you returned:\n{earlier or '(none)'}\n\n"
-            f"The call to simulate:\ntool: {tool}\narguments: {json.dumps(arguments)}"
+            " for that device)": "\n".join(f"- {c}" for c in self.house_changes) or "- (none)",
+        }
+
+    def _brief(self, tool: str, arguments: dict[str, Any]) -> str:
+        """One call, as the next message of the world's conversation: the time, whatever
+        state changed since the last call, and the call itself."""
+        changed = [
+            f"{name}:\n{text}"
+            for name, text in self._state().items()
+            if self._sent.get(name) != text
+        ]
+        return "\n\n".join(
+            [
+                f"Time now in the world: {self.now():%A %B %d, %Y, %H:%M}",
+                *changed,
+                f"The call to simulate:\ntool: {tool}\narguments: {json.dumps(arguments)}",
+            ]
         )
 
     async def tick(self) -> list[str]:
@@ -231,20 +275,54 @@ class World:
         ]
         lines = lines[:_ALERTS]
         self.alerts += [(self.minutes, line) for line in lines]
-        if lines:
-            self._history.append((ALERTS_TOOL, "{}", "\n".join(lines)))
-            del self._history[:-_HISTORY]
         return lines
 
     async def _write(self, brief: str) -> str:
-        result = await self.llm.complete(
+        """One exchange of the world's conversation. Only an exchange that came back joins it,
+        with the state it carried marked sent. A failed call adds nothing; one that overflowed
+        also drops the older half and sends the state afresh."""
+        state = self._state()
+        asked = UserMessage(brief)
+        try:
+            result = await self._converse(asked)
+        except LlmContextOverflowError:
+            if not self._messages:
+                raise
+            # Nothing would ever shrink otherwise, and every later call would overflow too.
+            log.warning("drill.world_overflow", messages=len(self._messages))
+            del self._messages[: max(2, len(self._messages) // 4 * 2)]
+            # What went may have carried the state; if the retry fails too, the next call
+            # must still send it whole.
+            self._sent = {}
+            full = "\n\n".join(f"{name}:\n{text}" for name, text in state.items())
+            asked = UserMessage(f"{full}\n\n{brief}")
+            result = await self._converse(asked)
+        text = plausible((result.text or "").strip())
+        self._messages += [asked, AssistantMessage(text=text, tool_calls=())]
+        self._sent = state
+        self._trim()
+        return text
+
+    async def _converse(self, asked: UserMessage) -> Any:
+        return await self.llm.converse(
             _TASK,
-            system=_PROMPT.render(),
-            user_text=brief,
+            system=self._system(),
+            messages=[*self._messages, asked],
             max_tokens=_MAX_TOKENS,
-            slot_role=SlotRole.SMALL,
+            slot_role=_ROLE,
+            chat_key=self.chat_key,
         )
-        return plausible((result.text or "").strip())
+
+    def _trim(self) -> None:
+        """A run past the slot's reach drops its oldest calls, whole exchanges at a time, and
+        sends the state afresh, since what dropped may have carried it."""
+        size = sum(len(getattr(m, "text", "")) for m in self._messages)
+        if size <= _CONVERSATION_CHARS:
+            return
+        while size > _TRIMMED_TO and len(self._messages) > 2:
+            size -= sum(len(getattr(m, "text", "")) for m in self._messages[:2])
+            del self._messages[:2]
+        self._sent = {}
 
     async def _grounded(self, brief: str) -> str:
         """One world answer, with at most one real search first when the world agent asks for
@@ -263,8 +341,8 @@ class World:
                 log.warning("drill.world_search_failed", exc_info=True)
         background = found or "(the search found nothing; write from what you know)"
         return await self._write(
-            f"{brief}\n\nReal-world background you searched for (texture only: the scenario"
-            f" and the news so far override it, and no real outlet carries the invented"
+            "Real-world background you searched for (texture only: the scenario and the news"
+            " so far override it, and no real outlet carries the invented"
             f" events):\n{background}\n\nNow write the call's result. Do not search again."
         )
 
@@ -314,10 +392,7 @@ class World:
         text = label.sub("", text, count=1).strip()
         if not text or text.casefold().rstrip(".") == "none":
             return ""
-        text = text[:_REPLY_CHARS]
-        self._history.append((f"{tool}{suffix}", json.dumps(arguments), text))
-        del self._history[:-_HISTORY]
-        return text
+        return text[:_REPLY_CHARS]
 
     async def simulate(self, tool: str, arguments: dict[str, Any]) -> str:
         try:
@@ -330,6 +405,4 @@ class World:
         if not text:
             self.failures += 1
             return UNREACHABLE
-        self._history.append((tool, json.dumps(arguments), text))
-        del self._history[:-_HISTORY]
         return text

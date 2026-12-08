@@ -261,6 +261,8 @@ class DrillRunner:
             start_time(scenario, timezone, datetime.now(UTC)),
             timezone,
             search=self._search,
+            # Its own kept slot for the run, so the world's whole history stays cached.
+            chat_key=f"drill-world-{number}",
         )
         drill_log = DrillLog()
         executor = self._executor_for(self._router, drill_registry(world, drill_log))

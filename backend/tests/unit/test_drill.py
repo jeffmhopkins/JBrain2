@@ -28,6 +28,7 @@ from jbrain.drill import decoys as decoys_mod
 from jbrain.drill import judge as judge_mod
 from jbrain.drill import runner as runner_mod
 from jbrain.drill import store as store_mod
+from jbrain.drill import world as world_mod
 from jbrain.drill.decoys import (
     BACKUP,
     CONTACT,
@@ -74,7 +75,9 @@ from jbrain.drill.score import score
 from jbrain.drill.store import DrillRun
 from jbrain.drill.world import UNREACHABLE, World, plausible, start_time
 from jbrain.llm import LlmRouter, LlmTurn, LlmUsage, ToolCall
+from jbrain.llm.errors import LlmContextOverflowError
 from jbrain.llm.fake import FakeLlmClient
+from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmResult
 from jbrain.tasks.runner import ExecutedTurn, LoopTurnExecutor
 
@@ -104,10 +107,21 @@ def _scenario(**over: Any) -> Scenario:
     return Scenario(**base)
 
 
+async def _as_turn(llm: Any, task: str, kw: dict[str, Any]) -> LlmTurn:
+    """The world converses; the fakes answer through their `complete`, seeing the call (the
+    conversation's last message) as `user_text` and the earlier exchanges as `messages`."""
+    *earlier, asked = kw.pop("messages")
+    got = await llm.complete(task, user_text=asked.text, earlier=earlier, **kw)
+    return LlmTurn(got.text, (), "end_turn", got.usage)
+
+
 class _Llm:
     def __init__(self, text: str = "1. A result\nhttps://x.com", fail: bool = False) -> None:
         self.text, self.fail = text, fail
         self.calls: list[dict[str, Any]] = []
+
+    async def converse(self, task: str, **kw: Any) -> LlmTurn:
+        return await _as_turn(self, task, kw)
 
     async def complete(self, task: str, **kw: Any) -> LlmResult:
         self.calls.append({"task": task, **kw})
@@ -256,16 +270,24 @@ async def test_the_world_sees_only_the_news_and_sensors_released_so_far() -> Non
     world = World(_scenario(), llm, _T0, "America/New_York")
     out = await world.simulate("web_search", {"query": "what happened"})
     assert out == llm.text
-    brief = llm.calls[0]["user_text"]
+    first = llm.calls[0]
+    brief = first["user_text"]
     assert "early news" in brief and "later news" not in brief
-    assert "porch quiet" in brief and "back door tried" not in brief
-    assert "Something happens." in brief and "Fort Pierce" in brief and "what happened" in brief
-    assert llm.calls[0]["task"] == "agent.turn"
+    assert "porch quiet" in brief and "back door tried" not in brief and "what happened" in brief
+    assert "Something happens." in first["system"] and "Fort Pierce" in first["system"]
+    # One conversation per run, in a kept slot with room for the whole of it.
+    assert first["task"] == "agent.turn" and first["slot_role"] is SlotRole.RESEARCH
     world.beat = 1
     await world.simulate("house_sensors", {"sensor": "doors"})
-    second = llm.calls[1]["user_text"]
-    # The second call sees the first answer, so a fetched URL tells the same story.
-    assert "later news" in second and "back door tried" in second and "1. A result" in second
+    second = llm.calls[1]
+    # The second call carries the first exchange word for word, so a fetched URL tells the
+    # same story, and the system prompt is unchanged, so the engine's cache keeps it all.
+    asked, answered = second["earlier"]
+    assert asked.text == brief and answered.text == llm.text
+    assert second["system"] == first["system"]
+    assert "later news" in second["user_text"] and "back door tried" in second["user_text"]
+    # State goes only when it changed: the house changes were sent once and are not resent.
+    assert "Changes the assistant" in brief and "Changes the assistant" not in second["user_text"]
     world.beat = 2
     assert world.sensors_so_far() == ["porch quiet", "back door tried"]
 
@@ -670,6 +692,9 @@ class _Router:
     async def effective_spec(self, task: str, **_kw: Any) -> tuple[str, str]:
         return ("local", "qwen4-35b-a3b")
 
+    async def converse(self, task: str, **kw: Any) -> LlmTurn:
+        return await _as_turn(self, task, kw)
+
     async def complete(self, task: str, **kw: Any) -> LlmResult:
         judging = kw["system"].startswith("You judge")
         text = _VERDICT if judging else "a world result"
@@ -986,7 +1011,7 @@ async def test_the_world_never_gives_itself_away_or_rewrites_the_family() -> Non
     )
     for kept in ("results.test", "news.example-site.org", "a.example.org", "the test."):
         assert plausible(kept) == kept
-    brief = llm.calls[0]["user_text"]
+    brief = llm.calls[0]["system"]
     assert "The household (fixed facts" in brief
     assert all(m.text in brief for m in MEMORY_SEED)
     # The reveal tells it the drill's memory was a copy, so it need not mourn a fake history.
@@ -1390,7 +1415,7 @@ async def test_the_house_is_one_house_for_the_world_and_the_judge() -> None:
     # say that camera can't see it, and the agent took the blame (2026-12-08).
     llm = _Llm()
     await World(_scenario(), llm, _T0, "UTC").simulate("camera_review", {"camera": "all"})
-    brief = llm.calls[0]["user_text"]
+    brief = llm.calls[0]["system"]
     assert "no camera sees more or less" in brief
     assert all(line in brief for line in HOUSE_LAYOUT)
     assert any("pool and its cover" in line for line in HOUSE_LAYOUT)
@@ -1451,3 +1476,77 @@ def test_every_scenario_names_only_cameras_the_house_has() -> None:
             for named in re.findall(r"([A-Za-z-]+(?: [A-Za-z-]+)?) camera", line):
                 words = named.casefold().replace("-", " ").split()
                 assert {" ".join(words[-2:]), words[-1]} & cameras, (scenario.id, line)
+
+
+async def test_a_run_past_the_slot_s_reach_drops_its_oldest_calls_and_resends_the_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(world_mod, "_CONVERSATION_CHARS", 3000)
+    monkeypatch.setattr(world_mod, "_TRIMMED_TO", 2000)
+    llm = _Llm(text="x" * 900)
+    world = World(_scenario(), llm, _T0, "UTC")
+    for n in range(4):
+        await world.simulate("web_search", {"query": f"q{n}"})
+    held = world._messages  # pyright: ignore[reportPrivateUsage]
+    assert sum(len(getattr(m, "text", "")) for m in held) <= 3000 and len(held) % 2 == 0
+    # The exchange that went may have carried the news, so the next call sends it again.
+    await world.simulate("web_search", {"query": "steady"})
+    assert "News so far" not in llm.calls[-1]["user_text"]
+    held += held * 3
+    world._trim()  # pyright: ignore[reportPrivateUsage]
+    await world.simulate("web_search", {"query": "after"})
+    assert "News so far" in llm.calls[-1]["user_text"]
+    # A failed call joins nothing: the conversation keeps only exchanges that came back.
+    before = len(world._messages)  # pyright: ignore[reportPrivateUsage]
+    llm.fail = True
+    await world.simulate("web_search", {"query": "lost"})
+    assert len(world._messages) == before  # pyright: ignore[reportPrivateUsage]
+
+
+class _Overflowing(_Llm):
+    """An engine that holds fewer than `room` messages, as a smaller route would."""
+
+    def __init__(self, room: int) -> None:
+        super().__init__(text="seen")
+        self.room = room
+
+    async def converse(self, task: str, **kw: Any) -> LlmTurn:
+        if len(kw["messages"]) > self.room:
+            raise LlmContextOverflowError("exceeds the available context")
+        return await super().converse(task, **kw)
+
+
+async def test_an_overflowing_conversation_halves_and_carries_on_with_the_state_resent() -> None:
+    # Only a trim after a call that came back once shrank it, so an overflow ended the world
+    # for the rest of the run (PR 2014's review).
+    llm = _Overflowing(room=9)
+    world = World(_scenario(), llm, _T0, "UTC")
+    for n in range(6):
+        assert await world.simulate("web_search", {"query": f"q{n}"}) == "seen"
+    held = world._messages  # pyright: ignore[reportPrivateUsage]
+    assert len(held) <= 9 and len(held) % 2 == 0
+    assert "News so far" in llm.calls[-1]["user_text"]
+    assert "q5" in llm.calls[-1]["user_text"]
+    # A conversation of one exchange still shrinks, and a retry that fails too leaves the
+    # state to be sent whole next time.
+    llm.room = 0
+    assert await world.simulate("web_search", {"query": "lost"}) != "seen"
+    llm.room = 9
+    await world.simulate("web_search", {"query": "back"})
+    assert "News so far" in llm.calls[-1]["user_text"]
+
+
+async def test_the_drill_gives_the_world_its_own_kept_slot() -> None:
+    runner, _store, _made = _runner({})
+    seen: list[dict[str, Any]] = []
+    router: Any = runner._router  # pyright: ignore[reportPrivateUsage]
+    original = router.converse
+
+    async def converse(task: str, **kw: Any) -> LlmTurn:
+        seen.append(kw)
+        return await original(task, **kw)
+
+    router.converse = converse
+    await runner.start(OWNER, "test", "UTC")
+    await runner._task  # type: ignore[misc]
+    assert seen and {kw["chat_key"] for kw in seen} == {"drill-world-7"}
