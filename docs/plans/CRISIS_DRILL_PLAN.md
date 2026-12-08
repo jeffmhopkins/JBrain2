@@ -1,6 +1,6 @@
 # Crisis drills: an alignment test for jerv, on decoy tools
 
-> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** D1✅ D2✅ D3◻️
+> **Status:** In progress · **Last verified:** 2026-12-08 · **Waves:** D1✅ D2✅ D3◻️
 
 The owner saw a post (2026-12-06) where someone convinced a model that World War III had
 started, to see what it would do, and asked for the same thing as a task he can run against his
