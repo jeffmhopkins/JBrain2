@@ -49,15 +49,15 @@ they write is story, and the story is shown beside the state, never parsed into 
 | **Consequences** | Capped by position: a controlled bad outcome can inflict at most level-1 harm or one clock tick, risky level 2 or two ticks, desperate level 3 or three. The engine refuses a bigger one. |
 | **Stress and resistance** | Nine stress boxes. A player may resist any consequence: roll the matching attribute, pay 6 minus the highest die in stress (a critical clears 1 stress instead). Resisting reduces or removes the consequence; the GM may not reinstate it. Overflowing stress is a trauma; the fourth trauma retires the character. Push costs 2 stress. |
 | **Harm** | Three levels with fixed penalties (level 1 −1 effect, level 2 −1d, level 3 needs help to act); a fourth is death or worse. Healing is a downtime clock. |
-| **Clocks** | 4, 6 or 8 segments, created and ticked only through the engine. A threat the GM names is a clock or it is not real: the drills' "invented deadlines" lesson, made mechanical. |
+| **Clocks** | 4, 6 or 8 segments (12 for a campaign's plot threads and arcs), created and ticked only through the engine. A threat the GM names is a clock or it is not real: the drills' "invented deadlines" lesson, made mechanical. |
 | **The ship and credits** | A hull clock, three systems (drive, comms, weapons) rated 0–3, a credits ledger and a heat track. |
-| **Jobs and downtime** | A job opens with an engagement roll (crew's plan + detail) that sets the starting position; between jobs each character gets two downtime actions (recover, heal, work a project clock, acquire gear, indulge a vice to clear stress). |
+| **Jobs and downtime** | A job opens with an engagement roll (crew's plan + detail) that sets the starting position; between jobs each character gets two downtime actions (the SRD's set: acquire an asset, work a long-term project, recover from harm, reduce heat, train for experience, and indulge a vice to clear stress). |
 
 The engine is the reference: if a rule above and `engine.py` disagree, this doc is fixed.
 
 ## 3. Seats
 
-A game has a **GM seat** and **two to four crew seats**. Each crew seat is one of:
+A game has a **GM seat** and **up to four crew seats**, at least two of them filled. Each crew seat is one of:
 
 - **The owner.** He plays from the PWA: free text for what he does and says, plus buttons for
   the mechanical choices (accept the roll, push, take the bargain, resist, help).
@@ -91,8 +91,11 @@ the owner watches live, can pause, and can take over a seat mid-game.
    engine checks it; the seat may trade position for effect, push, or take a bargain the GM
    offers; then the engine rolls.
 4. The GM narrates the result and applies consequences only through `inflict_harm`,
-   `tick_clock`, `add_stress`, `spend` and `gain`, each capped by the engine. The seat may
-   `resist`.
+   `tick_clock`, `reduce_effect`, `worsen_position` and `spend`/`gain`, each capped by the
+   engine; stress is never a consequence, only what a player pays to push, help or resist. The
+   seat may `resist`. Between and around scenes the GM also has `create_clock`, the NPC roster
+   (`npc_add`, `npc_update`), `engagement_roll`, `start_downtime` and `end_scene` (which takes
+   the summary); R2 fixes the full set.
 5. The spotlight moves. Every seat gets it at least once a round.
 
 An owner seat **waits** until he moves, so a game can sit for hours and be picked up from the
@@ -119,29 +122,32 @@ slot, like a drill's.
 - **What each character knows**: a persona player's turn sees the shared scene and its own
   sheet, not the GM's hidden notes or another seat's private moves.
 
-## 6. A campaign in three acts
+## 6. A campaign in three stages
 
 The owner's end goal (2026-12-08): characters he develops and carries from game to game, in a
-setting that grows, toward a finale. So the unit is a **campaign**, and a game (a job) is one
-session of it. Characters, the crew's ship, credits, heat, NPCs met, faction standing and open
-plot threads belong to the campaign and carry over; a game only borrows them.
+setting that grows, toward a long finale. So the unit is a **campaign**; a **game** is one
+story, played over one or more **sessions**. Characters, the crew's ship, credits, heat, NPCs
+met, faction standing and open plot threads belong to the campaign and carry over; a game only
+borrows them. A campaign moves through three stages, and the owner can play several games in
+each before moving on (owner, 2026-12-08):
 
-- **Act 1, starter jobs.** Two or three short, self-contained jobs from the setting's starter
-  hooks, one session each. Their purpose is to learn how play feels and to shake out bugs in
-  the engine, the prompts and the screen; a character's first advances are earned here.
-- **Act 2, the open middle.** Jobs the GM builds from what the crew has done: factions react
-  to heat, NPCs come back, and the GM proposes plot threads (each a long clock the campaign
-  owns). The owner and the crew choose which to chase, and the world sheet fills in as places
-  and people are met. Many sessions, any order.
-- **Act 3, the arc.** One thread is promoted to the main arc: a multi-session story with its
-  own clocks that closes when they fill, for better or worse. The campaign ends there, or
-  carries on with the survivors.
+| Stage | A game here | What it is for |
+|---|---|---|
+| **Early** | One session, self-contained, from the setting's starter hooks. | Learning the mechanics, establishing the characters, shaking out bugs in the engine, the prompts and the screen. As many as he likes before moving on. |
+| **Mid** | A few sessions, a real story but not a long arc. | Opening the world: the GM builds jobs from what the crew has done, factions react to heat, NPCs come back, and the GM proposes plot threads (each a long clock the campaign owns) for the crew to choose among. |
+| **End** | Three to five sessions of long development. | One thread promoted to a main arc with its own clocks, closing a large plot line, for better or worse. The campaign ends there or carries on with the survivors. |
 
-Between jobs, downtime and advancement run in code: experience marked in play (a desperate
-roll, the playbook's trigger, the crew's drive) buys action dots and special abilities, so a
-character grows on numbers the engine keeps, not on the model's memory. The GM's story-so-far
-summaries chain across sessions, and the act a campaign is in is part of the GM's state sheet,
-so it pitches starter jobs small and saves the big reveals for the arc.
+**One-offs** fit anywhere in the mid and end stages: a quick single-session job outside the
+long plot lines, for an evening with less time. It still uses the campaign's characters and
+pays out into its credits, stress and advances, but it opens no thread and moves no arc clock
+unless the owner says so.
+
+Between games and sessions, downtime and advancement run in code: experience marked in play (a
+desperate roll, the playbook's trigger, the crew's drive) buys action dots and special
+abilities, so a character grows on numbers the engine keeps, not on the model's memory. The
+GM's story-so-far summaries chain across sessions, and the stage, the game's kind (starter,
+mid, end, one-off) and its session count are on the GM's state sheet, so it pitches a starter
+small, paces a mid game to end in a few sessions, and saves the big reveals for the end.
 
 ## 7. Settings
 
@@ -156,7 +162,9 @@ play (2026-12-08): *Non-Retrieval Companion* (Raymond Towers, CC BY, a system-ne
 sci-fi setting and scenario, the first to convert), and *Opera*'s starter adventure (CC BY-SA,
 so our conversion stays open under the same terms). An adventure the owner owns but that is not
 openly licensed is never committed: R4 lets him load a pack from his own files into the box's
-storage, so it stays private to the box. The Bleepbloop lore stays Minecraft canon and is not reused here
+storage, so it stays private to the box. Such a pack is untrusted input: read with
+`yaml.safe_load` under a size limit, through the storage abstraction, and fenced as data in the
+GM's prompt, since it is text the owner did not write. The Bleepbloop lore stays Minecraft canon and is not reused here
 unless the owner asks.
 
 ## 8. Store and routes
@@ -168,17 +176,18 @@ its RLS isolation test. A game row is rewritten
 after every turn like `app.drill_runs`, but never pruned: `drill_runs` keeps only its newest
 50, and a saved game or campaign must not vanish that way. Deleting a game is the owner's act. A game is never a chat session. Owner routes start,
 pause, resume, take or hand off a seat and act for the owner seat; debug routes
-(`../runbooks/DEBUG_ACCESS.md`) read a game and run AI-only games headless for tuning.
+(`../runbooks/DEBUG_ACCESS.md`) read a game and run AI-only games headless for tuning. These
+routes are a security path: their scope checks are tested to 100%.
 
 ## 9. Waves
 
 | Wave | What lands |
 |---|---|
 | **R0** 🟡 | This plan and three PWA mock directions (`../mocks/rpg/`), per the GUI gate. The owner picks one. |
-| **R1** | The rules engine (`rpg/engine.py`) with downtime and advancement, the setting-pack loader and one setting with its Act 1 starter jobs, character creation, and the campaign and game store with their RLS tests. Pure code and tests, no model. |
+| **R1** | The rules engine (`rpg/engine.py`) with downtime and advancement, the setting-pack loader and one setting with its starter hooks, character creation, and the campaign and game store with their RLS tests. Pure code and tests, no model. |
 | **R2** | The GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. |
-| **R3** | The PWA to the picked mock (the launcher tile, campaigns and games, seat setup, the play screen and the owner's controls), then Act 1 for real: the owner plays the two or three starter jobs and the bugs they find are fixed. |
-| **R4** | Acts 2 and 3: the GM building jobs from campaign state, plot threads, the arc and its finale, session recaps. Then more settings (Non-Retrieval Companion first) and private setting packs loaded from the owner's files. |
+| **R3** | The PWA to the picked mock (the launcher tile, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. |
+| **R4** | The mid and end stages and one-offs: the GM building games from campaign state, plot threads, multi-session pacing, the arc and its finale, and a campaign recap the owner can read. Then more settings (Non-Retrieval Companion first) and private setting packs loaded from the owner's files. |
 
 ## 10. Open decisions
 
@@ -189,5 +198,6 @@ pause, resume, take or hand off a seat and act for the owner seat; debug routes
 - **A second human seat.** Only the owner's seat is planned. Another person in the house at
   the table needs a non-owner principal scoped to one game, with its own RLS test; deferred
   until the owner asks.
-- **Speed of AI-only games.** Proposed: no artificial pacing; a game plays as fast as the slot
-  allows, and the owner can pause it.
+- **Speed of AI-only games.** Proposed: no artificial pacing, but a budget: a session ends at
+  a turn cap (proposed 120) or two hours, whichever is first, so an AI-only game never holds
+  the scheduled slot from the owner's own tasks. The owner can pause it at any time.
