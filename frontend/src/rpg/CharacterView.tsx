@@ -327,7 +327,7 @@ function AdvanceSheet({
         const at = s.xp[track] ?? 0;
         const max = TRACK_FULL[track] ?? 0;
         return (
-          <div key={track} className={`rpg-adv${full(track) ? " ready" : ""}`}>
+          <div key={track} className="rpg-adv">
             <div className="rpg-adv-hd">
               <span className="rpg-t rpg-grow">{title(track)}</span>
               {full(track) ? (

@@ -127,6 +127,8 @@ export function DowntimeSheet({
               className={`rpg-btn sm${open === a.id ? " pri" : ""}`}
               disabled={busy || left <= 0}
               aria-expanded={needs(a.id) ? open === a.id : undefined}
+              // A toggle says which action it opens; its Pick | Close text alone would not.
+              aria-label={needs(a.id) ? `${a.label} options` : undefined}
               onClick={() => (needs(a.id) ? setOpen(open === a.id ? null : a.id) : void take(a.id))}
             >
               {open === a.id ? "Close" : "Pick"}

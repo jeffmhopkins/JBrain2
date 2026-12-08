@@ -208,9 +208,17 @@ export function SeatSetup({
                         role="radio"
                         aria-checked={s.kind === k}
                         className={`seg${s.kind === k ? " seg-on" : ""}`}
-                        onClick={() =>
-                          set(i, k === "empty" ? { kind: k, character_id: null } : { kind: k })
-                        }
+                        onClick={() => {
+                          if (k !== "empty") return set(i, { kind: k });
+                          set(i, { kind: k, character_id: null });
+                          // Empty takes this group off the screen; focus moves to the seat's
+                          // select rather than falling to the page.
+                          document
+                            .querySelector<HTMLSelectElement>(
+                              `select[aria-label="Seat ${i + 1} character"]`,
+                            )
+                            ?.focus();
+                        }}
                       >
                         {k === "owner" ? "Me" : k === "persona" ? "Persona" : "Empty"}
                       </button>

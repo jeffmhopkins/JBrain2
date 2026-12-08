@@ -204,7 +204,9 @@ describe("Picking options", () => {
       }),
     );
     expect(screen.queryByRole("radiogroup", { name: "Seat 2 plays as" })).toBeNull();
-    expect((screen.getByLabelText("Seat 2 character") as HTMLSelectElement).value).toBe("");
+    const seat2 = screen.getByLabelText("Seat 2 character") as HTMLSelectElement;
+    expect(seat2.value).toBe("");
+    expect(document.activeElement).toBe(seat2);
   });
 
   it("opens a downtime action's fields in place and closes them again", async () => {
@@ -213,7 +215,7 @@ describe("Picking options", () => {
     const pick = await screen.findByRole("dialog");
     fireEvent.click(within(pick).getAllByRole("button", { name: /left/ })[0] as HTMLElement);
     const dt = await screen.findByRole("dialog");
-    const train = within(dt).getAllByRole("button", { name: "Pick" })[1] as HTMLElement;
+    const train = within(dt).getByRole("button", { name: "Train options" });
     fireEvent.click(train);
     expect(train.getAttribute("aria-expanded")).toBe("true");
     expect(train.textContent).toBe("Close");
