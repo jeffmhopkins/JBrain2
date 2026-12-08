@@ -1,5 +1,6 @@
 """Setting packs: the built-in one loads, and a bad pack is refused with a reason."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,8 @@ GOOD = {
 
 
 def pack(**changes: object) -> str:
-    return yaml.safe_dump({**GOOD, **changes})
+    # Through JSON so a repeated object is written twice, not as a YAML alias, which packs refuse.
+    return yaml.safe_dump(json.loads(json.dumps({**GOOD, **changes})))
 
 
 def test_the_built_in_setting_loads_and_makes_characters() -> None:
@@ -142,3 +144,15 @@ def test_a_bad_plot_is_refused(plot: dict, match: str) -> None:
 def test_plots_must_be_a_list_of_mappings() -> None:
     with pytest.raises(s.SettingError, match="list of mappings"):
         s.parse_setting(pack(plots=["x"]))
+
+
+def test_a_pack_may_not_use_aliases_or_unreadable_values() -> None:
+    bomb = "a: &a [x, x]\nb: &b [*a, *a]\ngm_notes: *b\n"
+    with pytest.raises(s.SettingError, match="anchors or aliases"):
+        s.parse_setting(bomb)
+    with pytest.raises(s.SettingError, match="too large"):
+        s.parse_setting("n: " + "9" * 5000)
+    with pytest.raises(s.SettingError, match="`gm_notes` must be text"):
+        s.parse_setting(pack(gm_notes=["x"]))
+    with pytest.raises(s.SettingError, match="list of names"):
+        s.parse_setting(pack(playbooks=[{"name": "A", "blurb": "b", "abilities": [["x"]]}]))

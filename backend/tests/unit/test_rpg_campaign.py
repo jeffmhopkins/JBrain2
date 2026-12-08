@@ -6,7 +6,9 @@ same flow against real Postgres."""
 
 from __future__ import annotations
 
+import asyncio
 import copy
+import hashlib
 import random
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -52,6 +54,7 @@ class FakeRpg:
         return True
 
     async def character(self, ctx: Any, number: int) -> CharacterRow | None:
+        await asyncio.sleep(0)  # yield, as a real query does, so races can show
         found = self.chars.get(number)
         return None if found is None else replace(found, sheet=copy.deepcopy(found.sheet))
 
@@ -147,7 +150,7 @@ class Blobs:
         self.held: dict[str, bytes] = {}
 
     async def put(self, data: bytes) -> str:
-        key = f"sha{len(self.held)}"
+        key = hashlib.sha256(data).hexdigest()
         self.held[key] = data
         return key
 
@@ -430,6 +433,7 @@ async def test_an_end_game_without_an_arc_and_an_improvised_game(world) -> None:
             CTX, maker, camp, kind="mid", gm_persona="jerv", seats=SEATS, plot=plot
         )
         await finish(rpg, g)
+        await svc.after_game(CTX, camp, g)
     with pytest.raises(cm.CampaignError, match="no unplayed mid plot"):
         await svc.build_game(CTX, maker, camp, kind="mid", gm_persona="jerv", seats=SEATS)
     g = await svc.build_game(
@@ -603,8 +607,109 @@ async def test_private_packs_need_storage_and_are_capped() -> None:
     with pytest.raises(cm.ConflictError, match="storage"):
         await cm.SettingLibrary().add_private(CTX, PRIVATE)
     kv = Kv()
-    kv.held[cm.PRIVATE_KEY] = {f"p{i:02d}": "x" for i in range(cm.PRIVATE_MAX)}
+    kv.held[cm.PRIVATE_KEY] = {f"p{i:02d}": f"{i:064x}" for i in range(cm.PRIVATE_MAX)}
     with pytest.raises(cm.ConflictError, match="at most"):
         await cm.SettingLibrary(Blobs(), kv).add_private(CTX, PRIVATE)
     # An index entry whose blob is gone is skipped, never a crash.
     assert set(await cm.SettingLibrary(Blobs(), kv).all(CTX)) == set(load_settings())
+
+
+async def test_an_index_entry_that_is_not_a_digest_is_never_read() -> None:
+    kv = Kv()
+    kv.held[cm.PRIVATE_KEY] = {"evil": "../../etc/passwd"}
+    lib = cm.SettingLibrary(Blobs(), kv)
+    assert set(await lib.all(CTX)) == set(load_settings())
+    with pytest.raises(cm.NotFoundError):
+        await lib.get(CTX, "evil")
+
+
+async def test_a_reupload_replaces_the_cached_pack() -> None:
+    lib = cm.SettingLibrary(Blobs(), Kv())
+    await lib.add_private(CTX, PRIVATE)
+    await lib.add_private(CTX, PRIVATE.replace("Mine.", "Mine, again."))
+    assert len(lib._parsed) == 1  # noqa: SLF001
+    assert (await lib.get(CTX, "my_reach")).premise == "Mine, again."
+
+
+async def test_an_end_game_plays_the_plot_that_closes_its_arc(world) -> None:
+    svc, rpg, maker = world
+    camp, _, _ = await crew(svc, rpg)
+    await svc.move_stage(CTX, camp, "mid")
+    note = await svc.add_thread(
+        CTX, camp, name="Corvex closes the belt", pitch="Toll.", status="open"
+    )
+    await svc.move_stage(CTX, camp, "end", arc=note)
+    with pytest.raises(cm.NotFoundError, match="for this arc"):
+        await svc.build_game(
+            CTX, maker, camp, kind="end", gm_persona="jerv", seats=SEATS, plot="old_channels"
+        )
+    g = await svc.build_game(CTX, maker, camp, kind="end", gm_persona="jerv", seats=SEATS)
+    assert (await svc.brief(CTX, camp, g))["plot"]["id"] == "last_toll"
+
+
+class Refusing(Maker):
+    async def create_game(self, ctx: Any, campaign_id: int, **kw: Any) -> int:
+        raise ValueError("A game needs two filled crew seats.")
+
+
+async def test_a_refused_game_reveals_no_thread_and_maps_to_a_campaign_error(world) -> None:
+    svc, rpg, _ = world
+    camp, _, _ = await crew(svc, rpg)
+    await svc.move_stage(CTX, camp, "mid")
+    hidden = await svc.add_thread(CTX, camp, name="The Graveyard wakes", pitch="Waking.")
+    with pytest.raises(cm.CampaignError, match="two filled"):
+        await svc.build_game(CTX, Refusing(rpg), camp, kind="mid", gm_persona="jerv", seats=SEATS)
+    assert [(t.id, t.status) for t in await svc.threads(CTX, camp)] == [(hidden, "proposed")]
+
+
+async def test_a_game_made_outside_build_game_still_gets_a_brief(world) -> None:
+    svc, rpg, _ = world
+    camp, _, _ = await crew(svc, rpg)
+    g = await rpg.add_game(CTX, camp, kind="starter", title="By B", state={})
+    brief = await svc.brief(CTX, camp, g)
+    assert (brief["kind"], brief["plot"], brief["clocks"], brief["sessions_planned"]) == (
+        "starter",
+        None,
+        [],
+        1,
+    )
+
+
+async def test_after_game_waits_for_the_end_and_survives_a_deleted_thread(world) -> None:
+    svc, rpg, maker = world
+    camp, _, _ = await crew(svc, rpg)
+    await svc.move_stage(CTX, camp, "mid")
+    g = await svc.build_game(CTX, maker, camp, kind="mid", gm_persona="jerv", seats=SEATS)
+    with pytest.raises(cm.ConflictError, match="has ended"):
+        await svc.after_game(CTX, camp, g)
+    clock = (await svc.brief(CTX, camp, g))["clocks"][-1]
+    del rpg.notes_[clock["thread_note_id"]]
+    assert all(c["thread_note_id"] is None for c in (await svc.brief(CTX, camp, g))["clocks"])
+    await finish(rpg, g, state={"clocks": [{**clock, "filled": 3}]}, summary="Survived.")
+    await svc.after_game(CTX, camp, g)
+    got = await svc.summary(CTX, camp)
+    assert got["downtime_open"] is True
+    assert (await svc.recap(CTX, camp))["story"][0]["text"] == "Survived."
+
+
+async def test_a_deleted_games_plot_is_free_to_play_again(world) -> None:
+    svc, rpg, maker = world
+    camp, _, _ = await crew(svc, rpg)
+    g = await svc.build_game(CTX, maker, camp, kind="starter", gm_persona="jerv", seats=SEATS)
+    del rpg.games_[g]
+    again = await svc.build_game(CTX, maker, camp, kind="starter", gm_persona="jerv", seats=SEATS)
+    assert (await svc.brief(CTX, camp, again))["plot"]["id"] == "ninth_lantern"
+
+
+async def test_two_downtime_actions_at_once_cannot_pass_the_cap(world) -> None:
+    svc, rpg, maker = world
+    camp, rook, _ = await crew(svc, rpg)
+    g = await svc.build_game(CTX, maker, camp, kind="starter", gm_persona="jerv", seats=SEATS)
+    await finish(rpg, g)
+    await svc.after_game(CTX, camp, g)
+    got = await asyncio.gather(
+        *(svc.downtime(CTX, camp, rook, "train", {"track": "insight"}) for _ in range(3)),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(r, cm.ConflictError) for r in got) == 1
+    assert rpg.chars[rook].sheet["xp"]["insight"] == 2

@@ -30,6 +30,26 @@ class SettingError(ValueError):
     """A pack that does not parse into a playable setting."""
 
 
+class _NoAliasLoader(yaml.SafeLoader):
+    """`safe_load` with no anchors or aliases. An alias is cheap to parse but expands when the
+    value is used, so a small pack could otherwise unfold into gigabytes (a billion-laughs pack
+    from a file the owner did not write)."""
+
+    def compose_node(self, parent: Any, index: Any) -> Any:  # type: ignore[override]
+        if self.check_event(yaml.AliasEvent):
+            raise SettingError("a pack may not use YAML anchors or aliases")
+        return super().compose_node(parent, index)
+
+
+def _free_text(raw: dict[str, Any], key: str, where: str) -> str:
+    value = raw.get(key)
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise SettingError(f"{where}: `{key}` must be text")
+    return value.strip()
+
+
 @dataclass(frozen=True)
 class Playbook:
     name: str
@@ -116,6 +136,13 @@ def _list(raw: dict[str, Any], key: str, where: str) -> list[dict[str, Any]]:
     return value
 
 
+def _abilities(raw: dict[str, Any], where: str) -> tuple[str, ...]:
+    value = raw.get("abilities") or []
+    if not isinstance(value, list) or not all(isinstance(a, str) for a in value):
+        raise SettingError(f"{where}: a playbook's `abilities` are a list of names")
+    return tuple(a.strip() for a in value if a.strip())
+
+
 def _named(raw: dict[str, Any], key: str, where: str) -> tuple[Named, ...]:
     return tuple(
         Named(_text(n, "name", f"{where} {key}"), _text(n, "about", f"{where} {key}"))
@@ -183,7 +210,12 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
     if len(text) > MAX_PACK_CHARS:
         raise SettingError(f"{where}: larger than {MAX_PACK_CHARS} characters")
     try:
-        raw = yaml.safe_load(text)
+        raw = yaml.load(text, Loader=_NoAliasLoader)  # noqa: S506 — a SafeLoader subclass
+    except SettingError as exc:
+        raise SettingError(f"{where}: {exc}") from None
+    except ValueError:
+        # Python's integer-string limit, from a number thousands of digits long.
+        raise SettingError(f"{where}: holds a number too large to read") from None
     except yaml.YAMLError as exc:
         raise SettingError(f"{where}: not valid YAML ({exc.__class__.__name__})") from None
     if not isinstance(raw, dict):
@@ -200,7 +232,7 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         Playbook(
             _text(p, "name", where),
             _text(p, "blurb", where),
-            tuple(str(a).strip() for a in p.get("abilities") or [] if str(a).strip()),
+            _abilities(p, where),
         )
         for p in _list(raw, "playbooks", where)
     )
@@ -227,9 +259,9 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         factions=_named(raw, "factions", where),
         places=_named(raw, "places", where),
         starter_hooks=hooks,
-        gm_notes=str(raw.get("gm_notes") or "").strip(),
+        gm_notes=_free_text(raw, "gm_notes", where),
         plots=plots,
-        credit=" ".join(str(raw.get("credit") or "").split()),
+        credit=" ".join(_free_text(raw, "credit", where).split()),
         private=private,
     )
 

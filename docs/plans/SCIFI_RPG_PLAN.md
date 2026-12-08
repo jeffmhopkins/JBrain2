@@ -465,9 +465,14 @@ D owns **`rpg_campaigns.state`**. B changes it only through D's functions:
 - `await brief(ctx, campaign_id, game_id)`, called when a game first starts, returns
   `{stage, kind, sessions_planned, plot: {id, title, pitch}|null, clocks: [{id, name, segments,
   filled, thread_note_id}], story_so_far: [str], threads: [{id, name, pitch}], factions, ship}`.
-  B puts `clocks` straight into `state.clocks`, and the rest on the GM's sheet.
+  B puts `clocks` straight into `state.clocks`, and the rest on the GM's sheet. A game made by
+  B's own route (not D's `build_game`) gets a bare brief: no plot, no thread clocks.
 - `await after_game(ctx, campaign_id, game_id)`, called after B saves the final sheets and
-  status. It is safe to call twice.
+  status. It refuses (409) a game whose status is not `done`, and is safe to call twice.
+- `create_game` refuses with a `ValueError` (its own subclass, `StoreError` or `RuleError`),
+  which D's route maps to 422. An end game plays only a plot whose `thread` is the arc.
+- D's writes run one at a time behind a process lock, since each rewrites a whole jsonb
+  state or sheet and the box runs one worker.
 - `add_thread(ctx, campaign_id, *, name, pitch, status="proposed", game_id=None)` and
   `shift_faction(ctx, campaign_id, faction, amount)` back the GM's tools for proposing a
   thread and moving a faction's standing.
@@ -476,7 +481,8 @@ D owns **`rpg_campaigns.state`**. B changes it only through D's functions:
 **Setting packs** gain optional `plots` (`id, kind: mid|end|one_off, title, pitch, sessions,
 clocks, thread: {name, pitch}`). A mid game runs 2–3 sessions and an end arc 3–5; an end arc
 names the thread it closes, and a one-off names none. Packs also gain `credit`, and a
-`private` flag for the owner's own packs. Store additions (additive): `SqlRpg.campaigns(ctx)`
+`private` flag for the owner's own packs. Every pack is refused if it uses YAML anchors or
+aliases (an alias bomb fits under the size cap). Store additions (additive): `SqlRpg.campaigns(ctx)`
 and `SqlRpg.save_note(ctx, id, *, body=None, visibility=None)`.
 
 Plot threads live as `rpg_gm_notes` rows of kind `thread`. Each row's body holds the thread's

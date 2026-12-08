@@ -17,10 +17,13 @@ data.
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import random
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Final, Protocol
+from typing import Any, Concatenate, Final, ParamSpec, Protocol, TypeVar
 
 from jbrain.db.session import SessionContext
 from jbrain.rpg import engine
@@ -46,6 +49,7 @@ PROJECT_SEGMENTS: Final = 8
 HEALING_SEGMENTS: Final = 4
 ASSET_MAX_CHARS: Final = 80
 _SETTING_ID = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 THREAD_STATUSES: Final = ("proposed", "open", "done")
 
 
@@ -84,6 +88,26 @@ class Blobs(Protocol):
 class KeyValues(Protocol):
     async def get(self, ctx: SessionContext, key: str, default: Any = None) -> Any: ...
     async def upsert(self, ctx: SessionContext, key: str, value: Any) -> None: ...
+
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def _serial(
+    fn: Callable[Concatenate[Campaigns, _P], Awaitable[_R]],
+) -> Callable[Concatenate[Campaigns, _P], Awaitable[_R]]:
+    """One write at a time. Every write here reads a whole jsonb state (or sheet), awaits more
+    reads, then writes it back, so two at once would lose one: a double tap could take a third
+    downtime action, or two purchases spend the same credits. The box runs one worker, so a
+    process lock is enough. A locked method never calls another locked one."""
+
+    @functools.wraps(fn)
+    async def inner(self: Campaigns, *args: _P.args, **kwargs: _P.kwargs) -> _R:
+        async with self._lock:
+            return await fn(self, *args, **kwargs)
+
+    return inner
 
 
 def slug(name: str) -> str:
@@ -133,6 +157,23 @@ def _ship(state: dict[str, Any]) -> Ship:
         raise CampaignError(
             f"The campaign's ship is unreadable ({exc.__class__.__name__})."
         ) from None
+
+
+def _played(state: dict[str, Any]) -> set[str]:
+    # Only games that ended: a game deleted mid-play leaves its plot free to pick again.
+    return {
+        str(p.get("plot")) for p in state["plays"].values() if p.get("closed") and p.get("plot")
+    }
+
+
+def _bare_play(kind: str) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "plot": None,
+        "threads": [],
+        "sessions_planned": 1 if kind in ("starter", "one_off") else 2,
+        "closed": False,
+    }
 
 
 def _merge_sheet(sheet: dict[str, Any], character: Character) -> dict[str, Any]:
@@ -186,7 +227,10 @@ class SettingLibrary:
         if self._kv is None:
             return {}
         raw = await self._kv.get(ctx, PRIVATE_KEY, {})
-        return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+        if not isinstance(raw, dict):
+            return {}
+        # Only a digest the blob store wrote reaches `get`: anything else could name a path.
+        return {str(k): str(v) for k, v in raw.items() if _SHA256.match(str(v))}
 
     async def _private(self, ctx: SessionContext, sha: str, setting_id: str) -> Setting | None:
         if sha in self._parsed:
@@ -235,16 +279,25 @@ class SettingLibrary:
         if setting.id not in index and len(index) >= PRIVATE_MAX:
             raise ConflictError(f"The box holds at most {PRIVATE_MAX} private settings.")
         sha = await self._blobs.put(text.encode("utf-8"))
+        index = {**index, setting.id: sha}
+        await self._kv.upsert(ctx, PRIVATE_KEY, index)
+        self._prune(index)
         self._parsed[sha] = setting
-        await self._kv.upsert(ctx, PRIVATE_KEY, {**index, setting.id: sha})
         return setting
+
+    def _prune(self, index: dict[str, str]) -> None:
+        # Hold only the packs the index still names, so re-uploads don't grow the process.
+        live = set(index.values())
+        self._parsed = {k: v for k, v in self._parsed.items() if k in live}
 
     async def remove_private(self, ctx: SessionContext, setting_id: str) -> bool:
         index = await self._index(ctx)
         if setting_id not in index or self._kv is None:
             return False
         # The blob stays: it is content-addressed and may be shared; only the index forgets it.
-        await self._kv.upsert(ctx, PRIVATE_KEY, {k: v for k, v in index.items() if k != setting_id})
+        index = {k: v for k, v in index.items() if k != setting_id}
+        await self._kv.upsert(ctx, PRIVATE_KEY, index)
+        self._prune(index)
         return True
 
 
@@ -255,6 +308,7 @@ class Campaigns:
         self._store = store
         self.library = library
         self._rng = rng or random.SystemRandom()
+        self._lock = asyncio.Lock()
 
     # ---------- reading ----------
 
@@ -342,7 +396,7 @@ class Campaigns:
 
     @staticmethod
     def _plots(setting: Setting, stage: str, state: dict[str, Any]) -> list[dict[str, Any]]:
-        played = {p.get("plot") for p in state["plays"].values()}
+        played = _played(state)
         kinds = KINDS_BY_STAGE[stage]
         out = [
             {"id": h.id, "kind": "starter", "title": h.title, "pitch": h.pitch, "sessions": 1}
@@ -398,6 +452,7 @@ class Campaigns:
             raise CampaignError(f"{char.name} is out of play.")
         await self._store.enrol(ctx, campaign_id, character_id)
 
+    @_serial
     async def move_stage(
         self, ctx: SessionContext, campaign_id: int, stage: str, *, arc: int | None = None
     ) -> None:
@@ -418,7 +473,7 @@ class Campaigns:
                 raise CampaignError("The end stage needs one open thread promoted to the arc.")
             thread = await self._thread(ctx, campaign_id, arc)
             if thread.status == "done":
-                raise CampaignError(f"{thread.name!r} is already closed.")
+                raise CampaignError("That thread is already closed.")
             await self._set_thread(ctx, campaign_id, arc, status="open", visibility="table")
             state["arc"] = {"thread_note_id": arc}
         elif arc is not None:
@@ -429,6 +484,7 @@ class Campaigns:
 
     # ---------- plot threads ----------
 
+    @_serial
     async def add_thread(
         self,
         ctx: SessionContext,
@@ -441,6 +497,20 @@ class Campaigns:
     ) -> int:
         """A long clock the campaign owns. The GM proposes them in mid games and the crew picks
         which to follow; a proposed thread is the GM's until chosen."""
+        return await self._add_thread(
+            ctx, campaign_id, name=name, pitch=pitch, status=status, game_id=game_id
+        )
+
+    async def _add_thread(
+        self,
+        ctx: SessionContext,
+        campaign_id: int,
+        *,
+        name: str,
+        pitch: str,
+        status: str = "proposed",
+        game_id: int | None = None,
+    ) -> int:
         await self._campaign(ctx, campaign_id)
         if not name.strip() or not pitch.strip():
             raise CampaignError("A thread needs a name and a pitch.")
@@ -463,10 +533,15 @@ class Campaigns:
         except StoreError as exc:
             raise CampaignError(str(exc)) from None
 
+    @_serial
     async def choose_thread(self, ctx: SessionContext, campaign_id: int, note_id: int) -> None:
+        await self._choose(ctx, campaign_id, note_id)
+
+    async def _choose(self, ctx: SessionContext, campaign_id: int, note_id: int) -> None:
         thread = await self._thread(ctx, campaign_id, note_id)
         if thread.status == "done":
-            raise ConflictError(f"{thread.name!r} is already closed.")
+            # No name: the id may be a thread only the GM has seen.
+            raise ConflictError("That thread is already closed.")
         await self._set_thread(ctx, campaign_id, note_id, status="open", visibility="table")
 
     async def _set_thread(
@@ -488,6 +563,7 @@ class Campaigns:
         }
         await self._store.save_note(ctx, note_id, body=body, visibility=visibility)
 
+    @_serial
     async def shift_faction(
         self, ctx: SessionContext, campaign_id: int, faction: str, amount: int
     ) -> int:
@@ -509,11 +585,17 @@ class Campaigns:
     # ---------- games ----------
 
     def _pick_plot(
-        self, setting: Setting, kind: str, plot_id: str | None, state: dict[str, Any]
+        self,
+        setting: Setting,
+        kind: str,
+        plot_id: str | None,
+        state: dict[str, Any],
+        arc_name: str | None = None,
     ) -> tuple[str, str, str, int, tuple[tuple[str, int], ...], Plot | None] | None:
         """(id, title, pitch, sessions, clocks, plot) for the next game, or None to improvise.
-        Without an id, the first one not played yet; a starter is the setting's hook."""
-        played = {p.get("plot") for p in state["plays"].values()}
+        Without an id, the first one not played yet; a starter is the setting's hook. An end
+        game only plays a plot that closes the campaign's arc."""
+        played = _played(state)
         if kind == "starter":
             hooks = setting.starter_hooks
             hook = next((h for h in hooks if h.id == plot_id), None) if plot_id else None
@@ -522,16 +604,22 @@ class Campaigns:
             hook = hook or next((h for h in hooks if h.id not in played), hooks[0])
             return hook.id, hook.title, hook.pitch, 1, hook.clocks, None
         plots = [p for p in setting.plots if p.kind == kind]
+        if arc_name is not None:
+            plots = [p for p in plots if p.thread and p.thread.name.lower() == arc_name.lower()]
         if plot_id:
             plot = next((p for p in plots if p.id == plot_id), None)
             if plot is None:
-                raise NotFoundError(f"{setting.name} has no {kind} plot {plot_id!r}.")
+                raise NotFoundError(
+                    f"{setting.name} has no {kind} plot {plot_id!r}"
+                    + (" for this arc." if arc_name is not None else ".")
+                )
         else:
             plot = next((p for p in plots if p.id not in played), None)
         if plot is None:
             return None
         return plot.id, plot.title, plot.pitch, plot.sessions, plot.clocks, plot
 
+    @_serial
     async def build_game(
         self,
         ctx: SessionContext,
@@ -557,23 +645,31 @@ class Campaigns:
         arc_id = state["arc"].get("thread_note_id")
         if kind == "end" and arc_id is None:
             raise CampaignError("The end stage has no arc yet.")
-        picked = self._pick_plot(setting, kind, plot, state)
+        arc_name = None
+        if kind == "end":
+            arc_name = (await self._thread(ctx, campaign_id, int(arc_id))).name
+        picked = self._pick_plot(setting, kind, plot, state, arc_name)
         if picked is None and not (title and title.strip()):
             raise CampaignError(
                 f"{setting.name} has no unplayed {kind} plot; give the game a title to improvise."
             )
-        threads: list[int] = []
-        if kind == "end":
-            threads.append(int(arc_id))
-        elif kind == "mid" and picked is not None and picked[5] is not None and picked[5].thread:
-            threads.append(await self._ensure_thread(ctx, campaign_id, picked[5]))
         game_title = (title or "").strip() or (picked[1] if picked else "")
         try:
             game_id = await maker.create_game(
                 ctx, campaign_id, kind=kind, title=game_title, gm_persona=gm_persona, seats=seats
             )
-        except (StoreError, RuleError) as exc:
+        except CampaignError:
+            raise
+        except ValueError as exc:
+            # create_game's refusals (a bad seat, persona or kind) are ValueErrors: StoreError,
+            # RuleError or B's own. Anything else is a real fault and stays a 500.
             raise CampaignError(str(exc)) from None
+        # Threads only once the game exists, so a refused game reveals no hidden thread.
+        threads: list[int] = []
+        if kind == "end":
+            threads.append(int(arc_id))
+        elif kind == "mid" and picked is not None and picked[5] is not None and picked[5].thread:
+            threads.append(await self._ensure_thread(ctx, campaign_id, picked[5]))
         # Re-read: create_game may have written the campaign, and this must not undo that.
         _, state = await self._campaign(ctx, campaign_id)
         state["plays"][str(game_id)] = {
@@ -593,9 +689,9 @@ class Campaigns:
         for t in await self.threads(ctx, campaign_id):
             if t.name.lower() == plot.thread.name.lower():
                 if t.status == "proposed":
-                    await self.choose_thread(ctx, campaign_id, t.id)
+                    await self._choose(ctx, campaign_id, t.id)
                 return t.id
-        return await self.add_thread(
+        return await self._add_thread(
             ctx, campaign_id, name=plot.thread.name, pitch=plot.thread.pitch, status="open"
         )
 
@@ -607,7 +703,11 @@ class Campaigns:
         setting = await self.library.get(ctx, found.setting)
         play = state["plays"].get(str(game_id))
         if play is None:
-            raise NotFoundError("This campaign did not build that game.")
+            # A game made by B's own route, not through `build_game`: no plot, no threads.
+            game = await self._store.game(ctx, game_id)
+            if game is None or game.campaign_id != campaign_id:
+                raise NotFoundError("This campaign has no such game.")
+            play = _bare_play(game.kind)
         plot = None
         clocks: list[dict[str, Any]] = []
         plot_id = play.get("plot")
@@ -621,7 +721,10 @@ class Campaigns:
                 for n, s in source.clocks
             ]
         for note_id in play.get("threads") or []:
-            thread = await self._thread(ctx, campaign_id, int(note_id))
+            try:
+                thread = await self._thread(ctx, campaign_id, int(note_id))
+            except NotFoundError:
+                continue
             clock = {"segments": THREAD_SEGMENTS, "filled": 0, **thread.clock}
             clocks.append(
                 {
@@ -648,6 +751,7 @@ class Campaigns:
             "ship": state.get("ship"),
         }
 
+    @_serial
     async def after_game(self, ctx: SessionContext, campaign_id: int, game_id: int) -> None:
         """Thread B calls this once a game ends, after saving its sheets and status: the ship
         (with its credits and heat) and the thread clocks come back to the campaign, the
@@ -657,9 +761,10 @@ class Campaigns:
         game = await self._store.game(ctx, game_id)
         if game is None or game.campaign_id != campaign_id:
             raise NotFoundError("This campaign has no such game.")
-        play = state["plays"].setdefault(
-            str(game_id), {"kind": game.kind, "plot": None, "threads": [], "sessions_planned": 1}
-        )
+        if game.status != "done":
+            # Closing early would make the real end a no-op and lose its write-back.
+            raise ConflictError("Only a game that has ended comes back to the campaign.")
+        play = state["plays"].setdefault(str(game_id), _bare_play(game.kind))
         if play.get("closed"):
             return
         gstate = game.state or {}
@@ -700,7 +805,12 @@ class Campaigns:
             # other id (another campaign's, or a typo) must not move it.
             if note_id is None or int(note_id) not in carried:
                 continue
-            thread = await self._thread(ctx, campaign_id, int(note_id))
+            try:
+                thread = await self._thread(ctx, campaign_id, int(note_id))
+            except NotFoundError:
+                # A thread deleted mid-game must not block the rest of the write-back forever.
+                state["log"].append({"t": "warning", "what": "thread gone", "note": note_id})
+                continue
             segments = int(thread.clock.get("segments") or THREAD_SEGMENTS)
             # A thread clock only moves forward between games; the engine never un-ticks.
             filled = max(int(thread.clock.get("filled") or 0), int(clock.get("filled") or 0))
@@ -718,6 +828,7 @@ class Campaigns:
 
     # ---------- downtime and advancement ----------
 
+    @_serial
     async def downtime(
         self,
         ctx: SessionContext,
@@ -750,7 +861,7 @@ class Campaigns:
             raise CampaignError(f"{char.name} is out of play.")
         ship = _ship(state)
         try:
-            result = await self._do(ctx, found, state, char, ship, kind, opts)
+            result = await self._do(ctx, found, state, char, character_id, ship, kind, opts)
         except RuleError as exc:
             raise CampaignError(str(exc)) from None
         state["ship"] = ship.to_dict()
@@ -768,6 +879,7 @@ class Campaigns:
         found: Any,
         state: dict[str, Any],
         char: Character,
+        character_id: int,
         ship: Ship,
         kind: engine.Downtime,
         opts: dict[str, Any],
@@ -820,7 +932,7 @@ class Campaigns:
             [Character.from_dict(c.sheet).rating("patch") for c in crew if not c.sheet.get("dead")]
             or [0]
         )
-        key = str(next((c.id for c in crew if c.name == char.name), char.name))
+        key = str(character_id)
         raw = state["healing"].get(key)
         clock = (
             engine.Clock.from_dict(raw) if raw else engine.new_clock("Healing", HEALING_SEGMENTS)
@@ -834,6 +946,7 @@ class Campaigns:
         state["healing"][key] = clock.to_dict()
         return {**_dice(dice), "ticked": ticked, "healed": healed, "harm": char.to_dict()["harm"]}
 
+    @_serial
     async def advance(
         self,
         ctx: SessionContext,
