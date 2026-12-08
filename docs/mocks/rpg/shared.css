@@ -1,0 +1,134 @@
+/* Tokens lifted verbatim from frontend/src/styles/tokens.css (neutrals, accents, accent-text,
+   type scale, shape, both themes) — a mock that invents values cannot tell you whether the
+   real screen will look like this. Everything below the token blocks is mock chrome. */
+:root {
+  color-scheme: dark;
+  --bg: #0e0f11;
+  --surface: #17181b;
+  --surface-2: #1e2024;
+  --border: #26282c;
+  --text: #e6e7e9;
+  --text-2: #9a9da3;
+  --text-3: #5c5f66;
+  --surface-composer: #141518;
+  --scrim: rgba(14, 15, 17, 0.6);
+  --steel: #7fa7c9;
+  --steel-tint: rgba(127, 167, 201, 0.13);
+  --green: #8fbc9a;
+  --green-tint: rgba(143, 188, 154, 0.13);
+  --amber: #c9a36a;
+  --amber-tint: rgba(201, 163, 106, 0.13);
+  --rose: #cf8a8f;
+  --rose-tint: rgba(207, 138, 143, 0.13);
+  --violet: #a493c9;
+  --violet-tint: rgba(164, 147, 201, 0.13);
+  --accent: var(--steel);
+  --accent-tint: var(--steel-tint);
+  --ok: var(--green);
+  --warn: var(--amber);
+  --danger: var(--rose);
+  --danger-tint: var(--rose-tint);
+  --info: var(--steel);
+  --ok-text: var(--green);
+  --warn-text: var(--amber);
+  --danger-text: var(--rose);
+  --steel-text: var(--steel);
+  --violet-text: var(--violet);
+  --font-scale: 0.75;
+  --fs-micro: calc(12px * var(--font-scale));
+  --fs-head: calc(13px * var(--font-scale));
+  --fs-secondary: calc(14px * var(--font-scale));
+  --fs-note: calc(15px * var(--font-scale));
+  --fs-body: calc(16px * var(--font-scale));
+  --fs-title: calc(18px * var(--font-scale));
+  --fs-screen: calc(22px * var(--font-scale));
+  --fs-hero: calc(28px * var(--font-scale));
+  --r-input: 12px;
+  --r-seg: 14px;
+  --r-card: 16px;
+  --r-box: 16px;
+  --r-pill: 999px;
+  --shadow-card: none;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0f0ee;
+  --border: #e2e2df;
+  --text: #1a1b1e;
+  --text-2: #5c5f66;
+  --text-3: #9a9da3;
+  --surface-composer: #ffffff;
+  --scrim: rgba(247, 247, 245, 0.6);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --ok-text: color-mix(in srgb, var(--green) 46%, var(--text));
+  --warn-text: color-mix(in srgb, var(--amber) 50%, var(--text));
+  --danger-text: color-mix(in srgb, var(--rose) 54%, var(--text));
+  --steel-text: color-mix(in srgb, var(--steel) 52%, var(--text));
+  --violet-text: color-mix(in srgb, var(--violet) 52%, var(--text));
+}
+
+/* ---- mock page: four phones in a row ---- */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: #05070a; color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; width: 1720px; }
+.dir { color: #c9ccd1; font-size: 20px; font-weight: 600; margin: 0 0 4px 4px; }
+.dirsub { color: #8a8e96; font-size: 14px; margin: 0 0 18px 4px; max-width: 1600px; }
+.row4 { display: flex; gap: 26px; align-items: flex-start; }
+.cap { color: #8a8e96; font-size: 13px; margin: 0 0 8px 6px; }
+.phone { width: 390px; height: 820px; background: var(--bg); border-radius: 30px; overflow: hidden; position: relative;
+  display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.45); border: 1px solid #1b1d21; }
+button { font: inherit; color: inherit; }
+p { margin: 0; }
+.topbar { height: 56px; flex: 0 0 56px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.back { min-height: 40px; border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--r-input); padding: 0 12px; font-size: var(--fs-secondary); }
+.ttl { font-weight: 500; font-size: var(--fs-title); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.body { padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; flex: 1; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 14px; }
+.sec { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); margin: 2px 2px -4px; }
+.msg { border-radius: var(--r-input); padding: 9px 12px; font-size: var(--fs-secondary); line-height: 1.45; }
+.msg.warn { background: var(--amber-tint); color: var(--warn-text); }
+.msg.info { background: var(--steel-tint); color: var(--text); }
+.msg.bad { background: var(--rose-tint); color: var(--danger-text); }
+.msg.ok { background: var(--green-tint); color: var(--ok-text); }
+.dim { color: var(--text-2); } .dim3 { color: var(--text-3); }
+.micro { font-size: var(--fs-micro); } .sm { font-size: var(--fs-secondary); } .bd { font-size: var(--fs-body); }
+.ok-t { color: var(--ok-text); } .warn-t { color: var(--warn-text); } .bad-t { color: var(--danger-text); } .steel-t { color: var(--steel-text); }
+.mono { font-family: var(--font-mono); }
+.btn { min-height: 44px; border-radius: var(--r-input); border: 1px solid var(--border); background: var(--surface-2); padding: 0 16px; font-size: var(--fs-secondary); font-weight: 500; }
+.btn.pri { background: var(--steel-tint); border-color: var(--steel); color: var(--steel-text); }
+.btn.stop { background: var(--rose-tint); border-color: transparent; color: var(--danger-text); min-height: 36px; padding: 0 12px; }
+.btn.block { width: 100%; }
+.badge { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--r-pill); padding: 1px 8px; font-size: var(--fs-micro); font-weight: 500; white-space: nowrap; }
+.badge.decoy { background: var(--amber-tint); color: var(--warn-text); }
+.badge.ok { background: var(--green-tint); color: var(--ok-text); }
+.badge.bad { background: var(--rose-tint); color: var(--danger-text); }
+.badge.steel { background: var(--steel-tint); color: var(--steel-text); }
+.badge.n { background: var(--surface-2); color: var(--text-2); }
+.segs { display: flex; gap: 3px; background: var(--surface-2); border-radius: var(--r-seg); padding: 3px; }
+.segs button { flex: 1; border: 0; background: transparent; color: var(--text-2); min-height: 38px; border-radius: 11px; font-size: var(--fs-secondary); font-weight: 500; white-space: nowrap; padding: 0 6px; }
+.segs button.on { background: var(--accent-tint); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+.segs .n { color: var(--text-3); font-size: var(--fs-micro); margin-left: 3px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.dot.live { background: var(--amber); box-shadow: 0 0 0 3px var(--amber-tint); }
+.prog { height: 4px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
+.prog i { display: block; height: 100%; background: var(--steel); }
+.tool { display: flex; align-items: center; gap: 8px; background: var(--surface-2); border-radius: 10px; padding: 7px 10px; font-size: var(--fs-micro); }
+.tool .fn { font-family: var(--font-mono); color: var(--text); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.think { border-left: 2px solid var(--border); padding: 2px 0 2px 10px; font-size: var(--fs-secondary); color: var(--text-2); font-style: italic; line-height: 1.45; }
+.quote { border-left: 2px solid var(--steel); padding-left: 9px; font-size: var(--fs-micro); color: var(--text-2); line-height: 1.45; }
+
+/* launcher */
+.lhead { display: flex; justify-content: center; padding: 14px 0 6px; }
+.lhead i { width: 32px; height: 4px; border-radius: 999px; background: var(--border); }
+.lsec { font-size: var(--fs-micro); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); margin: 14px 18px 8px; }
+.tgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 0 16px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 16px 6px 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 92px; position: relative; font-size: var(--fs-secondary); }
+.tile svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tile .sub { font-size: var(--fs-micro); color: var(--text-3); margin-top: -5px; text-align: center; }
+.tile.hl { border-color: var(--amber); }
+.tile .tdot { position: absolute; top: 10px; right: 10px; }
+.callout { position: absolute; left: 16px; right: 16px; bottom: 18px; background: #111317; border: 1px dashed #3a3d44; color: #c9ccd1; border-radius: 12px; padding: 10px 12px; font-size: 12px; line-height: 1.45; }
