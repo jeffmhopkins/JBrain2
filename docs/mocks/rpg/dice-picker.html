@@ -40,7 +40,7 @@
 </head>
 <body>
 <p class="dir">Picking your own dice, as a bottom sheet</p>
-<p class="dirsub">When your seat rolls, a sheet rises over the game, the same kind of sheet as the chat's model picker. Each die hides a fresh shuffle of its faces; you tap one section, the die shows all its faces with yours highlighted for half a second, then the next die comes up. Your last tap is the roll: the sheet flashes the result and reveals the rest of each die, so you can see nothing was rigged, then closes by itself and the roll lands in the game. There is nothing to confirm. Dice up to d12 are a wheel. Bigger dice are a checkerboard of squares (a d20 is 4 × 5). A d100 is two d10 picks, tens then ones, the way percentile dice work at a table. On the box the shuffle stays on the server until you tap. Every phone here is live: tap away.</p>
+<p class="dirsub">When your seat rolls, a sheet rises over the game, the same kind of sheet as the chat's model picker. Each die hides a fresh shuffle of its faces; you tap one section, the die shows all its faces with yours highlighted for half a second, then the next die comes up. Your last tap is the roll: that die's reveal holds a moment longer, then the sheet closes by itself and the roll lands in the game. There is nothing to confirm. Dice up to d12 are a wheel. Bigger dice are a checkerboard of squares (a d20 is 4 × 5). A d100 is two d10 picks, tens then ones, the way percentile dice work at a table. On the box the shuffle stays on the server until you tap. Every phone here is live: tap away.</p>
 <div class="ctl"><button id="reset">Start every phone over</button></div>
 <div class="row4" id="phones"></div>
 <script>
@@ -89,30 +89,19 @@ function render(el, p, st) {
       return `<button class="${cls}" data-i="${i}" ${shown ? 'disabled' : ''}>${shown ? v : '?'}</button>`;
     }).join('') + '</div>';
   }
-  let result = '';
-  if (done) {
-    let value, outcome = '', tone = 'steel-t';
-    if (p.sides === 100) { value = st.picks[0] + st.picks[1]; if (value === 0) value = 100; }
-    else if (p.sides === 6) {
-      value = Math.max(...st.picks); const crit = st.picks.filter((v) => v === 6).length >= 2;
-      [outcome, tone] = crit ? ['Critical', 'ok-t'] : value === 6 ? ['Success', 'ok-t'] : value >= 4 ? ['Success, with a cost', 'warn-t'] : ['Bad outcome', 'bad-t'];
-    } else value = st.picks[0];
-    const dice = p.sides === 6 ? st.picks.map((v) => `<span class="die ${v === 6 ? 'hi' : v >= 4 ? 'mid' : 'lo'}${v === value ? '' : ' off'}">${v}</span>`).join('') : `<span class="die big" style="width:auto;padding:0 12px">${value}</span>`;
-    const rev = st.boards.map((b, d) => `<div class="kv"><span>${slotNames ? slotNames[d] : 'Die ' + (d + 1)}</span><span class="mono">${b.map((v, i) => i === st.sel[d] ? `<b class="steel-t">[${label(p, d, v)}]</b>` : label(p, d, v)).join(' ')}</span></div>`).join('');
-    result = `<div class="card" style="display:flex;flex-direction:column;gap:8px;align-items:center;padding:12px">
-      <div class="dice">${dice}</div>${outcome ? `<div class="outcome ${tone}">${outcome}</div>` : ''}
-      <div class="rev" style="width:100%">${rev}</div></div>
-      <p class="micro dim3 center">Sent to the game. Closing\u2026</p>`;
-    st.closing = st.closing || setTimeout(() => { st.closed = true; render(el, p, st); }, 2200);
-  }
-  const prompt = done ? '' : st.revealing ? `<p class="sm dim center">You picked <b class="steel-t">${label(p, k, st.picks[k])}</b></p>` : `<p class="sm dim center">${slotNames ? `Pick the ${slotNames[k]}` : count > 1 ? `Die ${st.picks.length + 1} of ${count}` : 'Your die'}: tap any ${big ? 'tile' : 'section'}.</p>`;
+  const prompt = done ? '' : st.revealing ? `<p class="sm dim center">You picked <b class="steel-t">${label(p, k, st.picks[k])}</b></p>` : `<p class="sm dim center">${slotNames ? `Pick the ${slotNames[k]}` : count > 1 ? `Die ${st.picks.length + 1} of ${count}` : 'Your die'}: tap any ${big ? 'square' : 'section'}.</p>`;
   if (st.closed) {
     const shown = p.sides === 100 ? (st.picks[0] + st.picks[1] || 100) : p.sides === 6 ? Math.max(...st.picks) : st.picks[0];
+    let outcome = '', tone = '';
+    if (p.sides === 6) {
+      const crit = st.picks.filter((v) => v === 6).length >= 2;
+      [outcome, tone] = crit ? ['Critical', 'ok-t'] : shown === 6 ? ['Success', 'ok-t'] : shown >= 4 ? ['Success, with a cost', 'warn-t'] : ['Bad outcome', 'bad-t'];
+    }
     const faces = p.sides === 6 ? st.picks.map((v) => `<span class="die ${v === 6 ? 'hi' : v >= 4 ? 'mid' : 'lo'}${v === shown ? '' : ' off'}">${v}</span>`).join('') : `<span class="die" style="width:auto;padding:0 8px">${shown}</span>`;
     el.innerHTML = `<div class="topbar"><button class="back">\u2039 Back</button><span class="ttl">The Lantern job</span><span class="badge steel">You: Rook</span></div>
       <div class="body" style="gap:10px">
         <div class="gm"><span class="who">Jerv \u00b7 GM</span><span class="tx">The cutter sparks. Then the Lantern\u2019s emergency lights wake, one deck at a time\u2026</span></div>
-        <div class="roll"><div class="hd"><b>${p.who}</b><span>${p.note}</span><span style="flex:1"></span><span>picked by you</span></div><div class="dice">${faces}</div></div>
+        <div class="roll"><div class="hd"><b>${p.who}</b><span>${p.note}</span><span style="flex:1"></span><span>picked by you</span></div><div class="dice">${faces}</div>${outcome ? `<div class="outcome ${tone}">${outcome}</div>` : ''}</div>
         <div class="gm"><span class="who">Jerv \u00b7 GM</span><span class="tx dim">writing what happens\u2026</span></div></div>`;
     return;
   }
@@ -125,7 +114,6 @@ function render(el, p, st) {
       <h4>Roll for ${p.who}</h4>
       <p class="micro dim" style="margin-top:-4px">${p.note} · ${p.hint}</p>
       ${done ? '' : `<div class="dierow">${slots}</div>${prompt}${pickArea}<p class="micro dim3 center">Each die is a fresh shuffle. Whichever you tap, every face is equally likely.</p>`}
-      ${result}
     </div>`;
   el.querySelectorAll('[data-i]').forEach((node) => {
     if (done || st.revealing) return;
@@ -134,7 +122,9 @@ function render(el, p, st) {
       const i = +node.dataset.i; st.sel.push(i); st.picks.push(st.boards[st.picks.length][i]);
       // Show the whole die, the pick highlighted, for a beat before the next one.
       st.revealing = true; render(el, p, st);
-      setTimeout(() => { st.revealing = false; render(el, p, st); }, 550);
+      // The last die's reveal is the result: the sheet closes straight into the game.
+      const last = st.picks.length === st.boards.length;
+      setTimeout(() => { st.revealing = false; st.closed = last; render(el, p, st); }, last ? 900 : 550);
     });
   });
 }

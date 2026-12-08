@@ -21,8 +21,9 @@ human, with NPCs played by the DM.
 `dice-picker.html` (live: tap the dice) with `dice-picker-mid.png` and `dice-picker.png`, as a bottom sheet over the game like the chat's model picker (owner, 2026-12-08):
 **picking your own dice** (owner, 2026-12-08). Each die is a wheel of sections that each hide a
 face, shuffled fresh per die; the owner taps one per die and that face is his roll, and his last tap is
-the roll: the sheet flashes the result and reveals the rest of each die, then closes by itself
-(no confirm step, owner 2026-12-08). Up to d12 a die is a wheel; bigger dice are a checkerboard of squares (a d20 is 4 × 5), and a d100 is two d10 picks, tens then ones. On the box
+the roll. After each tap the die shows all its faces with the pick highlighted for half a second
+(owner, 2026-12-08); the last die's reveal holds a moment longer and the sheet closes straight into
+the game, with no result screen and no confirm step (owner, 2026-12-08). Up to d12 a die is a wheel; bigger dice are a checkerboard of squares (a d20 is 4 × 5), and a d100 is two d10 picks, tens then ones. On the box
 the shuffle stays on the server (`engine.HiddenRoll`) until the tap.
 
 All three share the seat setup (each crew seat: Me, Persona or Empty; the GM seat Jerv by
