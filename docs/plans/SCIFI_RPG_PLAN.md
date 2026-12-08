@@ -208,9 +208,10 @@ small, paces a mid game to end in a few sessions, and saves the big reveals for 
 
 ## 7. Settings
 
-The game's content lives in the owner's **JCampaigns** repo (2026-12-08): each setting's pack
-and a `canon.md` for its world, the roster's character sheets and portraits, and each
-campaign's log. That repo is the source of truth, as the Bleepbloop lore is for the Minecraft
+The game's **setup** lives in the owner's **JCampaigns** repo (2026-12-08): each setting's
+pack, a `canon.md` for its world, plot outlines by stage, and pre-made characters. Campaigns
+in play, and characters once played, are not kept there: they live on the box (owner,
+2026-12-08). That repo is the source of truth for the setup, as the Bleepbloop lore is for the Minecraft
 world: JBrain2 holds the code and a copy of each pack it ships, and when they disagree the copy
 here is fixed to match.
 
