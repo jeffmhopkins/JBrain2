@@ -1,0 +1,353 @@
+"""The game routes: owner-only, mirrored for a debug token, with a stale decision a 409, a
+refused move a 422 and no game a 404 (SCIFI_RPG_PLAN §11). These are a security path, so
+every route is tested for its scope check."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from jbrain.api import rpg_games
+from jbrain.api.deps import current_debug_principal, owner_only
+from jbrain.auth.service import PrincipalInfo
+from jbrain.db.session import SessionContext
+from jbrain.rpg.runner import GameError, NotFoundError
+from jbrain.rpg.store import GameRow
+from jbrain.rpg.table import StalePendingError, TableError
+
+OWNER = PrincipalInfo(id="o1", kind="owner", label="owner")
+DEBUG = PrincipalInfo(id="cap1", kind="capability_token", label="token")
+AT = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+
+
+def row(seats: list[dict[str, Any]] | None = None) -> GameRow:
+    return GameRow(
+        3,
+        7,
+        "starter",
+        "The Lantern job",
+        "waiting",
+        1,
+        {"seats": seats or [{"seat": "s1", "kind": "persona"}], "pending": None},
+        AT,
+        [{"t": "narration", "seat": "gm", "text": "Dust."}, {"t": "end", "summary": "x"}],
+    )
+
+
+class Store:
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, SessionContext]] = []
+        self.owner_seat = False
+
+    async def game(self, ctx: SessionContext, number: int) -> GameRow | None:
+        self.seen.append(("game", ctx))
+        if number != 3:
+            return None
+        return row([{"seat": "s1", "kind": "owner"}] if self.owner_seat else None)
+
+    async def games(self, ctx: SessionContext, campaign: int) -> list[GameRow]:
+        self.seen.append((f"games {campaign}", ctx))
+        return [row()]
+
+    async def all_games(self, ctx: SessionContext) -> list[GameRow]:
+        self.seen.append(("all", ctx))
+        return [row()]
+
+
+class Runner:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, SessionContext, Any]] = []
+        self.raise_: Exception | None = None
+        self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self.full = False
+
+    def _go(self, name: str, ctx: SessionContext, *args: Any) -> None:
+        self.calls.append((name, ctx, args))
+        if self.raise_ is not None:
+            raise self.raise_
+
+    async def create_game(self, ctx: SessionContext, campaign: int, **kw: Any) -> int:
+        self._go("create", ctx, campaign, kw)
+        return 3
+
+    async def start(self, ctx: SessionContext, game: int) -> str:
+        self._go("start", ctx, game)
+        return "playing"
+
+    async def resume(self, ctx: SessionContext, game: int) -> str:
+        self._go("resume", ctx, game)
+        return "playing"
+
+    async def pause(self, ctx: SessionContext, game: int) -> str:
+        self._go("pause", ctx, game)
+        return "paused"
+
+    async def move(self, ctx: SessionContext, game: int, pending: str, text: str) -> None:
+        self._go("move", ctx, game, pending, text)
+
+    async def choose(self, ctx: SessionContext, game: int, pending: str, **kw: Any) -> str:
+        self._go("choose", ctx, game, pending, kw)
+        return "pick"
+
+    async def pick(self, ctx: SessionContext, game: int, pending: str, section: int) -> dict:
+        self._go("pick", ctx, game, pending, section)
+        return {"face": 4, "faces": [1, 2, 3, 4, 5, 6], "done": False}
+
+    async def help(self, ctx: SessionContext, game: int, pending: str, help_: bool) -> str:
+        self._go("help", ctx, game, pending, help_)
+        return "rolled"
+
+    async def end(self, ctx: SessionContext, game: int, summary: str = "") -> None:
+        self._go("end", ctx, game, summary)
+
+    async def take(self, ctx: SessionContext, game: int, seat: str) -> None:
+        self._go("take", ctx, game, seat)
+
+    async def hand(self, ctx: SessionContext, game: int, seat: str, persona: str) -> None:
+        self._go("hand", ctx, game, seat, persona)
+
+    async def delete(self, ctx: SessionContext, game: int) -> bool:
+        self._go("delete", ctx, game)
+        return game == 3
+
+    def can_watch(self, game: int) -> bool:
+        return not self.full
+
+    def watch(self, game: int) -> asyncio.Queue[dict[str, Any]] | None:
+        return None if self.full else self.queue
+
+    def unwatch(self, game: int, queue: Any) -> None:
+        self.calls.append(("unwatch", SessionContext(), (game,)))
+
+
+def app_with(
+    runner: Runner | None, store: Store | None, *, owner: bool = True, debug: bool = True
+) -> FastAPI:
+    app = FastAPI()
+    app.include_router(rpg_games.router, prefix="/api")
+    app.include_router(rpg_games.debug_router, prefix="/api")
+    if runner is not None:
+        app.state.rpg_runner = runner
+    if store is not None:
+        app.state.rpg = store
+
+    def deny() -> PrincipalInfo:
+        raise HTTPException(403, "no")
+
+    app.dependency_overrides[owner_only] = (lambda: OWNER) if owner else deny
+    app.dependency_overrides[current_debug_principal] = (lambda: DEBUG) if debug else deny
+    return app
+
+
+ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
+    ("GET", "/personas", None),
+    ("GET", "/games", None),
+    ("POST", "/games", {"campaign_id": 7, "kind": "starter", "title": "x", "seats": []}),
+    ("GET", "/games/3", None),
+    ("POST", "/games/3/start", None),
+    ("POST", "/games/3/resume", None),
+    ("POST", "/games/3/pause", None),
+    ("POST", "/games/3/move", {"pending_id": "p", "text": "I fly."}),
+    ("POST", "/games/3/roll/choose", {"pending_id": "p"}),
+    ("POST", "/games/3/roll/pick", {"pending_id": "p", "section": 2}),
+    ("POST", "/games/3/help", {"pending_id": "p", "help": True}),
+    ("POST", "/games/3/end", {"summary": "done"}),
+    ("POST", "/games/3/seats/s1/take", None),
+    ("POST", "/games/3/seats/s1/hand", {"persona": "jerv"}),
+    ("DELETE", "/games/3", None),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "body"), [*ROUTES, ("GET", "/games/3/stream", None)])
+def test_every_route_refuses_anyone_but_the_owner_or_a_debug_token(
+    method: str, path: str, body: dict[str, Any] | None
+) -> None:
+    client = TestClient(app_with(Runner(), Store(), owner=False, debug=False))
+    assert client.request(method, f"/api/rpg{path}", json=body).status_code == 403
+    assert client.request(method, f"/api/debug/rpg{path}", json=body).status_code == 403
+
+
+@pytest.mark.parametrize(("method", "path", "body"), ROUTES)
+def test_every_route_runs_as_the_owner_and_as_the_debug_console(
+    method: str, path: str, body: dict[str, Any] | None
+) -> None:
+    runner, store = Runner(), Store()
+    client = TestClient(app_with(runner, store))
+    for prefix, principal in (("/api/rpg", "o1"), ("/api/debug/rpg", "debug-console")):
+        got = client.request(method, f"{prefix}{path}", json=body)
+        assert got.status_code < 300, (prefix, path, got.text)
+        ctxs = [c[1] for c in runner.calls if c[0] != "unwatch"] + [s[1] for s in store.seen]
+        if path != "/personas":
+            assert ctxs and ctxs[-1].principal_id == principal, (prefix, path)
+        runner.calls.clear()
+        store.seen.clear()
+
+
+def test_the_routes_carry_the_owner_s_choices_through() -> None:
+    runner = Runner()
+    client = TestClient(app_with(runner, Store()))
+    client.post(
+        "/api/rpg/games",
+        json={
+            "campaign_id": 7,
+            "kind": "starter",
+            "title": "x",
+            "gm_persona": "jerv",
+            "seats": [{"seat": "s1", "kind": "owner", "character_id": 1}],
+        },
+    )
+    assert runner.calls[-1][2][1]["seats"] == [{"seat": "s1", "kind": "owner", "character_id": 1}]
+    got = client.post(
+        "/api/rpg/games/3/roll/choose",
+        json={"pending_id": "p", "push": True, "trade": "effect", "help": "s2"},
+    )
+    assert got.json() == {"result": "pick"}
+    assert runner.calls[-1][2][2] == {
+        "push": True,
+        "bargain": False,
+        "trade": "effect",
+        "help_from": "s2",
+        "resist": None,
+    }
+    assert (
+        client.post(
+            "/api/rpg/games/3/roll/choose", json={"pending_id": "p", "trade": "x"}
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post("/api/rpg/games/3/roll/pick", json={"pending_id": "p", "section": 2}).json()[
+            "face"
+        ]
+        == 4
+    )
+    assert client.post("/api/rpg/games/3/seats/s9/take").status_code == 422
+    assert client.get("/api/rpg/games?campaign_id=7").status_code == 200
+    detail = client.get("/api/rpg/games/3?after=0").json()
+    assert detail["offset"] == 1 and detail["transcript"] == [{"t": "end", "summary": "x"}]
+    assert client.get("/api/rpg/games/4").status_code == 404
+    assert client.delete("/api/rpg/games/4").status_code == 404
+    names = [p["name"] for p in client.get("/api/rpg/personas").json()]
+    assert names[0] == "jerv" and "crew" in names
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (StalePendingError("old"), 409),
+        (NotFoundError("gone"), 404),
+        (GameError("no"), 422),
+        (TableError("rule"), 422),
+    ],
+)
+def test_the_game_s_refusals_map_to_http(error: Exception, status: int) -> None:
+    runner = Runner()
+    runner.raise_ = error
+    client = TestClient(app_with(runner, Store()))
+    got = client.post("/api/rpg/games/3/move", json={"pending_id": "p", "text": "x"})
+    assert got.status_code == status and got.json()["detail"] == str(error)
+
+
+def test_no_runner_or_store_is_a_503() -> None:
+    client = TestClient(app_with(None, None))
+    assert client.get("/api/rpg/games").status_code == 503
+    assert client.post("/api/rpg/games/3/start").status_code == 503
+    assert client.get("/api/rpg/games/3/stream").status_code == 503
+
+
+def test_a_headless_run_refuses_an_owner_seat() -> None:
+    runner, store = Runner(), Store()
+    client = TestClient(app_with(runner, store))
+    assert client.post("/api/debug/rpg/games/3/run").json() == {"status": "playing"}
+    assert runner.calls[-1][1].principal_id == "debug-console"
+    store.owner_seat = True
+    assert client.post("/api/debug/rpg/games/3/run").status_code == 422
+    assert client.post("/api/debug/rpg/games/4/run").status_code == 404
+    assert (
+        TestClient(app_with(runner, store, debug=False))
+        .post("/api/debug/rpg/games/3/run")
+        .status_code
+        == 403
+    )
+
+
+class _Request:
+    def __init__(self, app: FastAPI, polls: int) -> None:
+        self.app = app
+        self._polls = polls
+
+    async def is_disconnected(self) -> bool:
+        self._polls -= 1
+        return self._polls < 0
+
+
+async def _read(response: Any) -> list[dict[str, Any]]:
+    out = []
+    async for chunk in response.body_iterator:
+        text = chunk.decode() if isinstance(chunk, bytes) else chunk
+        if text.startswith("data: "):
+            out.append(json.loads(text[6:]))
+    return out
+
+
+async def test_the_stream_sends_the_tail_then_new_entries_once() -> None:
+    runner, store = Runner(), Store()
+    app = app_with(runner, store)
+    await runner.queue.put({"index": 0, "entry": {"t": "narration"}})
+    await runner.queue.put({"index": 2, "entry": {"t": "speech"}})
+    await runner.queue.put({"state": {"pending": None}, "status": "playing"})
+    events = await _read(await rpg_games._stream(_Request(app, 3), SessionContext(), 3, 0))  # type: ignore[arg-type]
+    assert events[0] == {"index": 1, "entry": {"t": "end", "summary": "x"}}
+    assert events[1]["status"] == "waiting"
+    assert events[2:] == [
+        {"index": 2, "entry": {"t": "speech"}},
+        {"state": {"pending": None}, "status": "playing"},
+    ]
+    assert runner.calls[-1][0] == "unwatch"
+    with pytest.raises(HTTPException) as gone:
+        await rpg_games._stream(_Request(app, 1), SessionContext(), 4, 0)  # type: ignore[arg-type]
+    assert gone.value.status_code == 404
+    runner.full = True
+    with pytest.raises(HTTPException) as crowded:
+        await rpg_games._stream(_Request(app, 1), SessionContext(), 3, 0)  # type: ignore[arg-type]
+    assert crowded.value.status_code == 429
+
+
+async def test_the_stream_keeps_an_idle_connection_alive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rpg_games, "_KEEPALIVE", 0.01)
+    runner, store = Runner(), Store()
+    response = await rpg_games._stream(_Request(app_with(runner, store), 1), SessionContext(), 3, 1)  # type: ignore[arg-type]
+    chunks = [c async for c in response.body_iterator]
+    assert b": keepalive\n\n" in chunks
+
+
+async def test_a_stream_ends_at_its_lifetime(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rpg_games, "_STREAM_SECONDS", 0)
+    runner, store = Runner(), Store()
+    request: Any = _Request(app_with(runner, store), 99)
+    response = await rpg_games._stream(request, SessionContext(), 3, 1)
+    chunks = [c async for c in response.body_iterator]
+    assert len(chunks) == 1 and runner.calls[-1][0] == "unwatch"
+
+
+def test_a_store_refusal_is_a_422() -> None:
+    from jbrain.rpg.store import StoreError
+
+    runner = Runner()
+    runner.raise_ = StoreError("bad")
+    client = TestClient(app_with(runner, Store()))
+    assert client.post("/api/rpg/games/3/start").status_code == 422
+
+
+async def test_a_stream_that_loses_its_place_says_so() -> None:
+    runner, store = Runner(), Store()
+    request: Any = _Request(app_with(runner, store), 1)
+    response = await rpg_games._stream(request, SessionContext(), 3, 1)
+    runner.full = True
+    assert await _read(response) == [{"error": "too many streams"}]
