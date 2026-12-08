@@ -184,7 +184,7 @@ calls the next roll; told once, it may move on, since the story can pay a cost n
 The first live all-AI game (2026-12-08) applied no cost and no progress in its first three
 rolls, which is why. That game also showed the model's reasoning filling a 3000-token GM turn
 and a 1500-token seat turn before any tool call (a cut-off seat falls back to the plain
-choice), so a GM turn may run to 8000 tokens and a seat turn to 4000.
+choice), so a GM turn may run to 8000 tokens and a seat turn to 4000. A GM answer the adapter cannot read (a turn cut off mid tool call) moves the spotlight on as if the GM had only narrated, rather than pausing the game as it did there; any other model error still pauses it.
 
 ## 5. Keeping a long game straight on a local model
 
