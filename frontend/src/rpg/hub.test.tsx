@@ -6,6 +6,7 @@ import { RpgScreen } from "../screens/RpgScreen";
 // Everything around the table, driven through the dev:mock routes: the home lists with their
 // swipe rails, a campaign, seat setup, downtime, a character and the intake.
 const calls: { path: string; method: string; body: unknown }[] = [];
+let refuse: ((path: string) => Response | null) | null = null;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -17,6 +18,7 @@ function json(body: unknown, status = 200): Response {
 beforeEach(() => {
   resetMockRpg();
   calls.length = 0;
+  refuse = null;
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = new URL(input, "http://box");
     const method = init?.method ?? "GET";
@@ -26,7 +28,7 @@ beforeEach(() => {
       method,
       body: typeof sent === "string" ? JSON.parse(sent) : null,
     });
-    return rpgRoute(url.pathname, method, url, init, json);
+    return refuse?.(url.pathname) ?? rpgRoute(url.pathname, method, url, init, json);
   });
 });
 
@@ -163,6 +165,25 @@ describe("A campaign", () => {
     expect(calls.find((c) => c.path.endsWith("/downtime"))?.body).toMatchObject({
       action: "recover",
     });
+  });
+});
+
+describe("A refused campaign action", () => {
+  it("keeps the refusal up after the campaign reloads", async () => {
+    refuse = (path) =>
+      path.endsWith("/choose") ? json({ detail: "The crew already chose a thread." }, 409) : null;
+    const { campaigns } = await home();
+    fireEvent.click(await within(campaigns).findByText("The Magpie's debt"));
+    await screen.findByText("The Magpie's debt", { selector: ".rpg-head-t" });
+    const choose = await screen.findByRole("button", { name: /Choose:/ });
+    await act(async () => {
+      fireEvent.click(choose);
+    });
+    expect(await screen.findByText("The crew already chose a thread.")).toBeTruthy();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.getByText("The crew already chose a thread.")).toBeTruthy();
   });
 });
 

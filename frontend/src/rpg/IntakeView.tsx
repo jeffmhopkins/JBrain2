@@ -109,7 +109,7 @@ export function IntakeView({
       </header>
       {mode === "hand" ? (
         <div className="rpg-stream">
-          <HandBuild setting={book ?? null} onSaved={onSaved} />
+          <HandBuild key={book?.id ?? ""} setting={book ?? null} onSaved={onSaved} />
         </div>
       ) : (
         <div className="rpg-stream">

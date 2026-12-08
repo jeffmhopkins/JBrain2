@@ -4,7 +4,7 @@
 // rail (owner, 2026-12-08) with the actions that fit it: a game pauses or goes; a campaign is
 // renamed, archived or deleted; a character is edited or deleted. Deletes arm, then confirm.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type RpgCampaign,
   type RpgCampaignRow,
@@ -49,7 +49,13 @@ export function RpgScreen() {
   const view = stack[stack.length - 1] as View;
   const push = useCallback((v: View) => setStack((s) => [...s, v]), []);
   const pop = useCallback(() => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s)), []);
-  const replace = useCallback((v: View) => setStack((s) => [...s.slice(0, -1), v]), []);
+  // Only while `from` is still on top: a save that lands after Back must not replace the
+  // screen the owner went back to.
+  const replace = useCallback(
+    (from: View, v: View) =>
+      setStack((s) => (s[s.length - 1] === from ? [...s.slice(0, -1), v] : s)),
+    [],
+  );
 
   switch (view.at) {
     case "game":
@@ -67,13 +73,15 @@ export function RpgScreen() {
     case "character":
       return <CharacterView key={view.id} id={view.id} onClose={pop} />;
     case "intake":
-      return <IntakeView onSaved={(c) => replace({ at: "character", id: c.id })} onClose={pop} />;
+      return (
+        <IntakeView onSaved={(c) => replace(view, { at: "character", id: c.id })} onClose={pop} />
+      );
     case "setup":
       return (
         <SeatSetup
           campaign={view.campaign}
           plot={view.plot}
-          onStarted={(id) => replace({ at: "game", id })}
+          onStarted={(id) => replace(view, { at: "game", id })}
           onClose={pop}
         />
       );
@@ -91,7 +99,12 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
   const [rail, setRail] = useState<string | null>(null);
   const [railSeq, setRailSeq] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreatingState] = useState(false);
+  const creatingRef = useRef(false);
+  const setCreating = (on: boolean) => {
+    creatingRef.current = on;
+    setCreatingState(on);
+  };
   const [renaming, setRenaming] = useState<RpgCampaignRow | null>(null);
   const { isArmed, arm } = useArm();
 
@@ -114,7 +127,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
     api
       .rpgSettings()
       .then(setSettings)
-      .catch(() => {});
+      .catch((e: unknown) => setError(errorText(e)));
   }, [load]);
 
   async function act(fn: () => Promise<unknown>) {
@@ -343,6 +356,8 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
           settings={settings}
           onSave={async (name, setting) => {
             const made = await api.rpgCreateCampaign(setting, name);
+            // Dismissed while it saved: the campaign is in the list, but don't jump into it.
+            if (!creatingRef.current) return void (await load());
             setCreating(false);
             onOpen({ at: "campaign", id: made.id });
           }}
@@ -387,6 +402,11 @@ function NameSheet({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const chosen = settings?.find((s) => s.id === setting);
+
+  // The settings can land after the sheet opens; take the first then, or Create stays off.
+  useEffect(() => {
+    if (!setting && settings?.[0]) setSetting(settings[0].id);
+  }, [setting, settings]);
 
   async function save() {
     setBusy(true);

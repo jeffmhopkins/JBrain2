@@ -56,10 +56,8 @@ export function CampaignView({
     () =>
       api
         .rpgCampaign(id)
-        .then((next) => {
-          setC(next);
-          setError("");
-        })
+        // A reload never clears the error: it follows a refused action, whose words must stay up.
+        .then(setC)
         .catch((e: unknown) => setError(errorText(e))),
     [id],
   );
@@ -101,7 +99,7 @@ export function CampaignView({
   const canEnrol = roster.filter((r) => r.setting === c.setting && !enrolled.has(r.id));
   const portrait = (cid: number) => roster.find((r) => r.id === cid)?.portrait_url ?? null;
 
-  function crewActions(cid: number, left: number): RailAction[] {
+  function crewActions(cid: number, left: number, isOut: boolean): RailAction[] {
     const out: RailAction[] = [
       {
         key: "edit",
@@ -114,7 +112,7 @@ export function CampaignView({
         },
       },
     ];
-    if (c?.downtime_open && left > 0) {
+    if (c?.downtime_open && left > 0 && !isOut) {
       out.unshift({
         key: "downtime",
         label: "downtime",
@@ -202,7 +200,7 @@ export function CampaignView({
             open={rail === x.id}
             onOpenChange={(o) => setRail(o ? x.id : null)}
             onTap={() => onOpenCharacter(x.id)}
-            actions={crewActions(x.id, x.downtime_left)}
+            actions={crewActions(x.id, x.downtime_left, x.out)}
           >
             {portrait(x.id) ? (
               <img className="rpg-portrait sm" src={portrait(x.id) as string} alt="" />
