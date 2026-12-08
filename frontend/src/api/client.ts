@@ -5030,6 +5030,168 @@ export function jpanelAudioUrl(id: string): string {
   return `/api/jpanel/messages/${encodeURIComponent(id)}/audio`;
 }
 
+// ===== Sci-fi RPG (docs/plans/SCIFI_RPG_PLAN.md §11, the contract C renders) =====
+
+export type RpgOutcome = "critical" | "success" | "partial" | "bad";
+export type RpgGameStatus = "setup" | "playing" | "waiting" | "paused" | "done";
+export type RpgSeatKind = "owner" | "persona" | "empty";
+
+/** `engine.Character.to_dict()`. */
+export interface RpgSheet {
+  name: string;
+  playbook: string;
+  actions: Record<string, number>;
+  stress: number;
+  trauma: string[];
+  harm: Record<string, string[]>;
+  xp: Record<string, number>;
+  abilities: string[];
+  dead: boolean;
+}
+
+export interface RpgSeat {
+  seat: string;
+  kind: RpgSeatKind;
+  persona?: string;
+  character_id?: number;
+  sheet?: RpgSheet;
+}
+
+export interface RpgClock {
+  id: string;
+  name: string;
+  segments: number;
+  filled: number;
+  thread_note_id: number | null;
+}
+
+export interface RpgShip {
+  name: string;
+  hull: { name: string; segments: number; filled: number };
+  systems: Record<string, number>;
+  credits: number;
+  heat: number;
+}
+
+export interface RpgRollOptions {
+  push: boolean;
+  bargain: string | null;
+  trade: ("effect" | "position")[];
+  help_offers: string[];
+}
+
+export type RpgPending =
+  | { id: string; seat: string; type: "move" }
+  | {
+      id: string;
+      seat: string;
+      type: "roll";
+      roll: "action";
+      action: string;
+      position: string;
+      effect: string;
+      why: string;
+      stage: "choose" | "pick";
+      options: RpgRollOptions;
+      pool: number | null;
+      sides: number;
+      picks: number | null;
+      picked: number;
+    }
+  | {
+      id: string;
+      seat: string;
+      type: "roll";
+      roll: "resist" | "vice";
+      attribute: string;
+      consequence: string;
+      stage: "choose" | "pick";
+      pool?: number | null;
+      sides?: number;
+      picks?: number | null;
+      picked?: number;
+    }
+  | { id: string; seat: string; type: "help"; for_seat: string; action: string }
+  | { id: string; seat: string; type: "downtime"; left: number };
+
+export interface RpgGameState {
+  version: number;
+  scene: { title: string; number: number; summary_so_far: string };
+  spotlight: { seat: string; since: string } | null;
+  seats: RpgSeat[];
+  clocks: RpgClock[];
+  ship: RpgShip;
+  pending: RpgPending | null;
+  queued: boolean;
+  budget: { turns: number; turn_cap: number; started_at: string };
+  /** The runner's own bookkeeping; the PWA does not read it. */
+  table?: unknown;
+}
+
+export interface RpgRollEntry {
+  t: "roll";
+  seat: string;
+  roll: "action" | "resist" | "engagement" | "vice";
+  dice: number[];
+  kept: number;
+  outcome: RpgOutcome;
+  action?: string;
+  position?: string;
+  effect?: string;
+  pool?: number;
+  pushed?: boolean;
+  bargain?: boolean;
+  helped?: boolean;
+  picked_by: "owner" | "engine";
+  at: string;
+}
+
+export type RpgEntry =
+  | { t: "narration" | "speech"; seat: string; text: string; at: string }
+  | RpgRollEntry
+  | {
+      t: "change";
+      kind: "harm" | "stress" | "trauma" | "clock" | "ship" | "credits" | "heat" | "xp";
+      seat?: string;
+      detail: Record<string, unknown>;
+      at: string;
+    }
+  | { t: "scene"; number: number; title: string; at: string }
+  | { t: "end"; summary: string; at: string };
+
+export interface RpgGame {
+  id: number;
+  campaign_id: number;
+  kind: string;
+  title: string;
+  status: RpgGameStatus;
+  sessions: number;
+  state: RpgGameState;
+  updated_at: string;
+  /** Present on a single game's read; with `?after=n` it holds entries n+1 onward. */
+  transcript?: RpgEntry[];
+}
+
+/** A persona a seat or the GM may use. `crew` is the pseudo-persona that plays a roster
+ *  character from its story alone, with no JBrain agent behind it. */
+export interface RpgPersona {
+  name: string;
+  label: string;
+}
+
+/** A tap on a hidden board. `faces` is the board just tapped, in section order, so the die can
+ *  show every face with the pick highlighted; untapped boards never leave the server. */
+export interface RpgPickResult {
+  face: number;
+  faces: number[];
+  done: boolean;
+  roll?: RpgRollEntry;
+}
+
+export type RpgChoice =
+  | { push: boolean; bargain: boolean; trade: "effect" | "position" | null; help: string | null }
+  | { resist: boolean };
+
 // ===== Crisis drills: jerv on decoy tools (docs/plans/CRISIS_DRILL_PLAN.md) =====
 
 export interface DrillScenario {
@@ -8719,6 +8881,56 @@ export const api = {
   async stopDrill(): Promise<boolean> {
     const response = await request("/api/drills/stop", { method: "POST" });
     return ((await response.json()) as { stopped: boolean }).stopped;
+  },
+
+  // ===== Sci-fi RPG (owner routes, SCIFI_RPG_PLAN.md §11) =====
+  async rpgPersonas(): Promise<RpgPersona[]> {
+    return (await (await request("/api/rpg/personas")).json()) as RpgPersona[];
+  },
+
+  async rpgGames(): Promise<RpgGame[]> {
+    return (await (await request("/api/rpg/games")).json()) as RpgGame[];
+  },
+
+  async rpgGame(id: number, after?: number): Promise<RpgGame> {
+    const tail = after === undefined ? "" : `?after=${after}`;
+    return (await (await request(`/api/rpg/games/${id}${tail}`)).json()) as RpgGame;
+  },
+
+  /** `start`, `pause` or `resume`; a 202 means the game waits for the long-run slot. */
+  async rpgLifecycle(id: number, act: "start" | "pause" | "resume"): Promise<void> {
+    await request(`/api/rpg/games/${id}/${act}`, { method: "POST" });
+  },
+
+  async rpgMove(id: number, pendingId: string, text: string): Promise<void> {
+    await request(`/api/rpg/games/${id}/move`, jsonInit("POST", { pending_id: pendingId, text }));
+  },
+
+  async rpgRollChoose(id: number, pendingId: string, choice: RpgChoice): Promise<void> {
+    await request(
+      `/api/rpg/games/${id}/roll/choose`,
+      jsonInit("POST", { pending_id: pendingId, ...choice }),
+    );
+  },
+
+  async rpgRollPick(id: number, pendingId: string, section: number): Promise<RpgPickResult> {
+    const response = await request(
+      `/api/rpg/games/${id}/roll/pick`,
+      jsonInit("POST", { pending_id: pendingId, section }),
+    );
+    return (await response.json()) as RpgPickResult;
+  },
+
+  async rpgHelp(id: number, pendingId: string, help: boolean): Promise<void> {
+    await request(`/api/rpg/games/${id}/help`, jsonInit("POST", { pending_id: pendingId, help }));
+  },
+
+  async rpgTakeSeat(id: number, seat: string): Promise<void> {
+    await request(`/api/rpg/games/${id}/seats/${seat}/take`, { method: "POST" });
+  },
+
+  async rpgHandSeat(id: number, seat: string, persona: string): Promise<void> {
+    await request(`/api/rpg/games/${id}/seats/${seat}/hand`, jsonInit("POST", { persona }));
   },
 
   // ===== GrowBot =====
