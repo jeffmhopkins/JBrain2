@@ -1,6 +1,6 @@
 # Sci-fi RPG: Jerv runs a game on the drill engine
 
-> **Status:** Scheduled · **Last verified:** 2026-12-08 · **Waves:** R0🟡 R1◻️ R2◻️ R3◻️ R4◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-08 · **Waves:** R0✅ R1◻️ R2◻️ R3◻️ R4◻️ R5◻️
 
 The owner, after the crisis drills (`CRISIS_DRILL_PLAN.md`), asked (2026-12-08) for a
 role-playing game the local agent runs: science fiction, not D&D, "not too mathy, but there
@@ -70,6 +70,8 @@ A game has a **GM seat** and **up to four crew seats**, at least two of them fil
   prompt with `tools` replaced by the game's set and `extra_tools` emptied. Seat personas are
   checked against the owner-selectable list, since `agent_for` falls back to another agent on
   an unknown name.
+- **A guest, by share link.** The owner sends a link for one seat to someone else, who plays
+  that character from a browser with no login (owner, 2026-12-08). See §3a.
 - **Empty.**
 
 Seats are the **main characters**, the crew. Everyone else (a rival salvager, a patrol
@@ -81,6 +83,40 @@ does not rename or rewrite them.
 The GM seat is Jerv by default, in its own voice, on the GM prompt; the owner can hand it to
 another persona. An all-persona table is **AI against AI**: the runner plays every seat and
 the owner watches live, can pause, and can take over a seat mid-game.
+
+## 3a. Seat share links
+
+A seat link starts from the chat-share pattern (`agent/chat_shares.py`, `api/chat_share.py`),
+but every share so far is read-only (their contexts grant SELECT and nothing else; even a view
+count is written under `SYSTEM_CTX`). A seat link is the first one a visitor **acts** through,
+so it is designed as a security path from the start:
+
+- **Minting.** The owner mints a link for one seat of one game; only its SHA-256 is stored
+  (`app.rpg_seat_links`, owner-only to mint, list and revoke), with an `expires_at`. The token
+  travels in the URL fragment and is sent in a header, so it never lands in access logs or a
+  `Referer`. Taking or handing off that seat suspends the link; ending the game or revoking it
+  ends it, and an open stream on it is closed.
+- **Reads.** The share context is pinned to the link, and `*_share` policies check the link is
+  live, unexpired and its game running. They admit the shared scene and that seat's own sheet,
+  which is why the store keeps hidden things in **rows of their own** (§8): GM notes, the NPC
+  roster, plot threads and each seat's private moves are separate rows with a visibility or
+  seat column, so row-level security is the firewall, not a code filter. Isolation tests
+  cover other seats, other games, the campaign and the owner's tables.
+- **Writes.** The share context gets **no UPDATE on any game table**. A move is one INSERT
+  into an append-only `app.rpg_seat_moves`, its game and seat taken from the link row, never
+  from the request. The runner reads it, re-checks the link is still live, the engine
+  validates it, and only the runner changes game state. A move is accepted only while the
+  spotlight is on that seat (409 otherwise), one pending at a time, its text capped.
+- **Cost.** Each link and each game has a turn budget, the routes are rate-limited per link as
+  well as per address, and turns a guest's move starts yield the slot to the owner's own work.
+- **The model.** A guest's words reach the GM fenced as a player's words, never instructions.
+  The GM still holds hidden notes, so fencing alone does not stop "tell me your notes": in a
+  game with a guest seat, the GM's and personas' prompts carry no owner or household context
+  (not Jerv's real prompt, only its voice), and a leak test asks for the notes and checks they
+  are not in the answer.
+- **The page** is the director's view the owner picked in R0, narrowed to the one seat, on a
+  public router with no owner dependency, `no-referrer` and `noindex`, with its routes and
+  policies tested to 100%.
 
 ## 4. A round
 
@@ -169,10 +205,13 @@ unless the owner asks.
 
 ## 8. Store and routes
 
-`app.rpg_campaigns` (the setting, the act, the characters and their advances, the ship,
-NPCs, factions, plot threads and the summaries so far) and `app.rpg_games` (one row per
-session: its seats, the job's state, the transcript with every roll), both owner-only, each with
-its RLS isolation test. A game row is rewritten
+`app.rpg_campaigns` (the setting, the stage, the characters and their advances, the ship,
+factions and the summaries so far) and `app.rpg_games` (one row per game: its seats, the
+job's state, the shared transcript with every roll), both owner-only, each with its RLS
+isolation test. Anything one seat must not see lives in rows of its own, never inside those
+rows, so a share policy can leave it out (§3a): `app.rpg_gm_notes` (hidden notes, the NPC
+roster, plot threads, with a visibility column) and `app.rpg_seat_moves` (each seat's moves,
+by seat). A game row is rewritten
 after every turn like `app.drill_runs`, but never pruned: `drill_runs` keeps only its newest
 50, and a saved game or campaign must not vanish that way. Deleting a game is the owner's act. A game is never a chat session. Owner routes start,
 pause, resume, take or hand off a seat and act for the owner seat; debug routes
@@ -183,11 +222,12 @@ routes are a security path: their scope checks are tested to 100%.
 
 | Wave | What lands |
 |---|---|
-| **R0** 🟡 | This plan and three PWA mock directions (`../mocks/rpg/`), per the GUI gate. The owner picks one. |
+| **R0** ✅ | This plan and three PWA mock directions (`../mocks/rpg/`), per the GUI gate. The owner picked **C, the director's view**, with the main agent chat's composer (`Omnibox`) in place of the mock's own (2026-12-08). |
 | **R1** | The rules engine (`rpg/engine.py`) with downtime and advancement, the setting-pack loader and one setting with its starter hooks, character creation, and the campaign and game store with their RLS tests. Pure code and tests, no model. |
 | **R2** | The GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. |
-| **R3** | The PWA to the picked mock (the launcher tile, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. |
+| **R3** | The PWA to the picked mock, C, with the chat's `Omnibox` composer (the launcher tile, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. |
 | **R4** | The mid and end stages and one-offs: the GM building games from campaign state, plot threads, multi-session pacing, the arc and its finale, and a campaign recap the owner can read. Then more settings (Non-Retrieval Companion first) and private setting packs loaded from the owner's files. |
+| **R5** | Seat share links (§3a): the link table and its share-context RLS policies, the public seat router, and the one-seat page. Reviewed by a second, security-only agent before merge. |
 
 ## 10. Open decisions
 
@@ -195,9 +235,6 @@ routes are a security path: their scope checks are tested to 100%.
   one long run at a time across both, the second waiting.
 - **A referee pass.** A second, cheap model check that flags narration contradicting the roll
   ("you slip past unseen" on a 2). Proposed: log the flag in R2, decide in R3 whether to show it.
-- **A second human seat.** Only the owner's seat is planned. Another person in the house at
-  the table needs a non-owner principal scoped to one game, with its own RLS test; deferred
-  until the owner asks.
 - **Speed of AI-only games.** Proposed: no artificial pacing, but a budget: a session ends at
   a turn cap (proposed 120) or two hours, whichever is first, so an AI-only game never holds
   the scheduled slot from the owner's own tasks. The owner can pause it at any time.

@@ -1,6 +1,6 @@
 # RPG: the game Jerv runs, with the owner and personas at the table
 
-> **Status:** Living (mock set) · awaiting the owner's pick · **Last verified:** 2026-12-08
+> **Status:** Living (mock set) · **picked: C, the director's view** (owner, 2026-12-08), with the main agent chat's composer (`Omnibox`) in place of the mock's · **Last verified:** 2026-12-08
 
 The GUI gate for wave **R0** of [`../../plans/SCIFI_RPG_PLAN.md`](../../plans/SCIFI_RPG_PLAN.md).
 Each page is four phone screens built by `gen.py` over `shared.css` (tokens copied from the
@@ -16,7 +16,7 @@ human, with NPCs played by the DM.
 |---|---|
 | `a-table-chat.html` | **The table as a chat.** One stream: Jerv's narration, each character's lines, each roll as a card (dice, position, effect, cost). Risky moves open a roll sheet where the owner can trade position for effect, push or take the bargain. Crew, clocks and the ship are in a sheet. |
 | `b-tabs.html` | **Tabs around a scene.** A game list, then Scene / Crew / Clocks / Log. The Scene tab shows where things stand and a spotlight card with one-tap suggested moves; a roll gets its own result card with the consequence and Resist. |
-| `c-director.html` (+ `c-director-recap.html`) | **A director's view.** Every seat in a strip with its stress and the spotlight ringed; AI-only games play live with Pause and Take a seat, and the owner can take any character mid-game. Each session ends on a recap with the roll tally and any referee flags. |
+| **`c-director.html`** (+ `c-director-recap.html`) | **A director's view. Binding.** Every seat in a strip with its stress and the spotlight ringed; AI-only games play live with Pause and Take a seat, and the owner can take any character mid-game. Each session ends on a recap with the roll tally and any referee flags. |
 
 All three share the seat setup (each crew seat: Me, Persona or Empty; the GM seat Jerv by
 default) and the rule that every number on screen comes from the rules engine, never from the
