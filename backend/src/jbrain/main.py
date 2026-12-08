@@ -183,6 +183,7 @@ from jbrain.api import minecraft as minecraft_api
 from jbrain.api import moltbook_settings as moltbook_settings_api
 from jbrain.api import panel_ws as panel_ws_api
 from jbrain.api import pet as pet_api
+from jbrain.api import rpg_campaigns as rpg_campaigns_api
 from jbrain.api import rpg_characters as rpg_characters_api
 from jbrain.api import rpg_games as rpg_games_api
 from jbrain.api import settings as settings_api
@@ -286,6 +287,7 @@ from jbrain.owner_tunnel.guard import OwnerDeviceGuard
 from jbrain.push import SqlFcmTokenRepo
 from jbrain.pysandbox import PySandboxClient
 from jbrain.queue import SYSTEM_CTX, PgJobQueue
+from jbrain.rpg.campaign import Campaigns, SettingLibrary
 from jbrain.rpg.portrait import NAMESPACE as PORTRAIT_NAMESPACE
 from jbrain.rpg.runner import RpgRunner
 from jbrain.rpg.store import SqlRpg
@@ -1743,6 +1745,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await app.state.drill_runs.abandon_running(SYSTEM_CTX)
         except Exception:  # noqa: BLE001 — a stale "running" row must not block boot
             structlog.get_logger().warning("drill.abandon_running_failed", exc_info=True)
+        # RPG campaigns (docs/plans/SCIFI_RPG_PLAN.md §6): stages, threads, downtime. The
+        # owner's private setting packs live in the blob store, indexed in app.settings.
+        app.state.rpg_campaigns = Campaigns(
+            SqlRpg(maker),
+            SettingLibrary(
+                app.state.blob_store.namespace("rpg-settings"), app.state.settings_store
+            ),
+        )
         app.state.drill_runner = DrillRunner(
             router=app.state.llm_router,
             store=app.state.drill_runs,
@@ -2220,6 +2230,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(growbot_bodytests.debug_router, prefix="/api")
         app.include_router(drills_api.debug_router, prefix="/api")
         app.include_router(rpg_games_api.debug_router, prefix="/api")
+        app.include_router(rpg_campaigns_api.debug_router, prefix="/api")
         app.include_router(rpg_characters_api.debug_router, prefix="/api")
     app.include_router(devices.router, prefix="/api")
     app.include_router(owner_devices.router, prefix="/api")
@@ -2265,6 +2276,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(growbot_bodytests.router, prefix="/api")
     app.include_router(drills_api.router, prefix="/api")
     app.include_router(rpg_games_api.router, prefix="/api")
+    app.include_router(rpg_campaigns_api.router, prefix="/api")
     app.include_router(rpg_characters_api.router, prefix="/api")
     # The box's LAN root as a download, so a phone can trust jbrain.local with no terminal.
     app.include_router(lan_ca.router, prefix="/api")

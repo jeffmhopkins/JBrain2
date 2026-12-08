@@ -297,6 +297,31 @@ class SqlRpg:
                 tuple(int(x) for x in r["chars"]),
             )
 
+    async def campaigns(self, ctx: SessionContext) -> list[CampaignRow]:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT c.id, c.setting, c.title, c.stage, c.state,"
+                    " COALESCE(array_agg(cc.character_id ORDER BY cc.character_id)"
+                    " FILTER (WHERE cc.character_id IS NOT NULL), '{}') AS chars"
+                    " FROM app.rpg_campaigns c"
+                    " LEFT JOIN app.rpg_campaign_characters cc ON cc.campaign_id = c.id"
+                    " GROUP BY c.id ORDER BY c.id DESC LIMIT :limit"
+                ),
+                {"limit": LIST_MAX},
+            )
+            return [
+                CampaignRow(
+                    r["id"],
+                    r["setting"],
+                    r["title"],
+                    r["stage"],
+                    r["state"],
+                    tuple(int(x) for x in r["chars"]),
+                )
+                for r in got.mappings()
+            ]
+
     # ---------- games ----------
 
     async def add_game(
@@ -398,6 +423,27 @@ class SqlRpg:
             )
             return int(got.scalar_one())
 
+    async def save_note(
+        self,
+        ctx: SessionContext,
+        number: int,
+        *,
+        body: dict[str, Any] | None = None,
+        visibility: str | None = None,
+    ) -> bool:
+        if visibility is not None and visibility not in VISIBILITIES:
+            raise StoreError(f"A note's visibility is one of {', '.join(VISIBILITIES)}.")
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_gm_notes SET body = COALESCE(CAST(:body AS jsonb), body),"
+                    " visibility = COALESCE(:vis, visibility), updated_at = now()"
+                    " WHERE id = :id"
+                ),
+                {"id": number, "body": None if body is None else _dump(body), "vis": visibility},
+            )
+            return bool(getattr(got, "rowcount", 0))
+
     async def notes(
         self, ctx: SessionContext, campaign: int, kind: str | None = None
     ) -> list[NoteRow]:
@@ -417,26 +463,6 @@ class SqlRpg:
                 )
                 for r in got.mappings()
             ]
-
-    async def save_note(
-        self,
-        ctx: SessionContext,
-        number: int,
-        *,
-        body: dict[str, Any] | None = None,
-        visibility: str | None = None,
-    ) -> bool:
-        if visibility is not None and visibility not in VISIBILITIES:
-            raise StoreError(f"A note's visibility is one of {', '.join(VISIBILITIES)}.")
-        async with scoped_session(self._maker, ctx) as session:
-            got = await session.execute(
-                text(
-                    "UPDATE app.rpg_gm_notes SET body = COALESCE(CAST(:body AS jsonb), body),"
-                    " visibility = COALESCE(:vis, visibility), updated_at = now() WHERE id = :id"
-                ),
-                {"id": number, "body": None if body is None else _dump(body), "vis": visibility},
-            )
-            return bool(getattr(got, "rowcount", 0))
 
     # ---------- the runner's own reads (B) ----------
 
