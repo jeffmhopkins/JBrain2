@@ -106,6 +106,14 @@ describe("RpgScreen", () => {
         fireEvent.click(within(dialog).getByLabelText("Section 1"));
       });
     }
+    // A read landing in the outcome's hold (here, Pause's) must not cut the outcome short.
+    await waitFor(() =>
+      expect(within(dialog).getByText(/^(Critical|Success|Bad outcome)/)).toBeTruthy(),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    });
+    expect(screen.getByRole("dialog", { name: /Roll for Rook/ })).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 3000 });
     expect(screen.getByText("picked by you")).toBeTruthy();
     // No board reached the client but the four just tapped, each in its own pick response.

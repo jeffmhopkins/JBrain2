@@ -628,3 +628,8 @@
 .rpg-wheel path:focus-visible {
   stroke: var(--steel);
 }
+.rpg-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

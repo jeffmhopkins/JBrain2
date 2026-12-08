@@ -64,15 +64,20 @@ export function DiceSheet({
   const [roll, setRoll] = useState<RpgRollEntry | undefined>(undefined);
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Set before React commits "busy", so a key repeat or a double tap sends one pick, not two
+  // (a second would open the next die's board).
+  const busyRef = useRef(false);
+  const alive = useRef(true);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
       if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const showing = phase === "reveal" || phase === "result";
   const k = showing ? got.length - 1 : Math.min(got.length, boards.length - 1);
@@ -80,17 +85,23 @@ export function DiceSheet({
   const current = showing ? got[k] : undefined;
 
   async function tap(section: number) {
-    if (phase !== "pick") return;
+    if (phase !== "pick" || busyRef.current) return;
+    busyRef.current = true;
     setPhase("busy");
     setError("");
     let res: RpgPickResult;
     try {
       res = await onPick(section);
     } catch (e) {
+      busyRef.current = false;
+      if (!alive.current) return;
       setError(e instanceof Error ? e.message : String(e));
       setPhase("pick");
       return;
     }
+    busyRef.current = false;
+    // Swiped away while the pick was in flight: the game reads the roll on its own.
+    if (!alive.current) return;
     setGot((prev) => [...prev, { face: res.face, faces: res.faces, section }]);
     if (res.done) {
       setRoll(res.roll);
@@ -210,7 +221,9 @@ function Wheel({ board, faces, sel, locked, onTap, hub: hubText }: BoardProps & 
               aria-disabled={locked}
               onClick={() => !locked && onTap(i)}
               onKeyDown={(e) => {
-                if (!locked && (e.key === "Enter" || e.key === " ")) onTap(i);
+                if (locked || (e.key !== "Enter" && e.key !== " ")) return;
+                e.preventDefault();
+                onTap(i);
               }}
             />
             <text x={at.x} y={at.y} className={faces === null ? "q" : mine ? "" : "dim"}>

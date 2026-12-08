@@ -92,7 +92,7 @@ export function RpgScreen() {
                 </span>
               </span>
               <span className={`rpg-badge ${badge.tone}`}>
-                {g.state.seats.some((s) => s.kind === "owner") ? "Your seat" : badge.text}
+                {badge.tone === "steel" ? "Your seat" : badge.text}
               </span>
               <ChevronRightIcon size={18} />
             </button>
@@ -114,12 +114,20 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   // The pick the owner swiped the dice sheet away from; it comes back from its card.
   const [shelved, setShelved] = useState<string | null>(null);
   const foreground = useForeground();
+  // The dice sheet, held by its own state rather than by the pending: the last pick clears the
+  // pending on the server, and a poll landing in the outcome's hold must not unmount it.
+  const [rolling, setRolling] = useState<PickPending | null>(null);
+  const finished = useRef(new Set<string>());
   const count = useRef(0);
   const live = useRef(true);
   const streamEnd = useRef<HTMLDivElement>(null);
+  // Reads run one at a time: two tails asked for from the same count would append the same
+  // lines twice, and a late answer would put an older state back.
+  const chain = useRef<Promise<void>>(Promise.resolve());
+  const queued = useRef(0);
 
-  const load = useCallback(
-    async (full = false) => {
+  const fetchOnce = useCallback(
+    async (full: boolean) => {
       try {
         const g = await api.rpgGame(
           id,
@@ -143,6 +151,20 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
     [id],
   );
 
+  const load = useCallback(
+    (full = false): Promise<void> => {
+      queued.current += 1;
+      const next = chain.current
+        .then(() => fetchOnce(full))
+        .finally(() => {
+          queued.current -= 1;
+        });
+      chain.current = next;
+      return next;
+    },
+    [fetchOnce],
+  );
+
   useEffect(() => {
     live.current = true;
     count.current = 0;
@@ -159,9 +181,19 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const active = game !== null && game.status !== "done" && game.status !== "paused";
   useEffect(() => {
     if (!foreground || !active) return;
-    const t = setInterval(() => void load(), POLL_MS);
+    // A poll skips while a read is already queued: that read brings the same news.
+    const t = setInterval(() => {
+      if (queued.current === 0) void load();
+    }, POLL_MS);
     return () => clearInterval(t);
   }, [foreground, active, load]);
+
+  const pickNow = game ? pickPending(game) : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new pick is a new id; polls re-create the object
+  useEffect(() => {
+    if (!pickNow || shelved === pickNow.id || finished.current.has(pickNow.id)) return;
+    setRolling((r) => (r?.id === pickNow.id ? r : pickNow));
+  }, [pickNow?.id, shelved]);
 
   // Keep the newest line in view as the table plays.
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when a line lands
@@ -197,10 +229,10 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const badge = gameBadge(game, personas);
   const mine = ownerSeat(game);
   const pending = ownerPending(game);
-  const pick = pickPending(game);
   const thinking = thinkingSeat(game);
   const seats = [gmSeat(game), ...crewSeats(game)].filter((s) => s !== undefined);
   const spot = game.state.spotlight?.seat;
+  const pick = rolling;
   const pickSeat = pick ? game.state.seats.find((s) => s.seat === pick.seat) : undefined;
 
   // Pause and the seats: a bar under an AI-only table, and in the header while the owner
@@ -267,11 +299,13 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
         </div>
       )}
 
-      <div className="rpg-stream" aria-live="polite">
-        {entries.map((e, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the transcript is append-only, so an index is a line's identity
-          <Line key={i} entry={e} game={game} personas={personas} />
-        ))}
+      <div className="rpg-stream">
+        <div className="rpg-lines" role="log">
+          {entries.map((e, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the transcript is append-only, so an index is a line's identity
+            <Line key={i} entry={e} game={game} personas={personas} />
+          ))}
+        </div>
         {thinking && (
           <div className="rpg-pc rpg-thinking">
             <span className="rpg-who">{seatName(thinking, personas)} · thinking</span>
@@ -279,6 +313,7 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
         )}
         {pending && (
           <PendingCard
+            key={pending.id}
             game={game}
             pending={pending}
             busy={busy}
@@ -327,7 +362,7 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
         />
       )}
 
-      {pick && shelved !== pick.id && (
+      {pick && (
         <DiceSheet
           key={pick.id}
           title={`Roll for ${seatName(pickSeat, personas)}${
@@ -338,13 +373,22 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           picks={pick.picks ?? 0}
           picked={pick.picked ?? 0}
           onPick={(section) => api.rpgRollPick(game.id, pick.id, section)}
-          onDone={() => void load()}
-          onClose={() => setShelved(pick.id)}
+          onDone={() => {
+            finished.current.add(pick.id);
+            setRolling(null);
+            void load();
+          }}
+          onClose={() => {
+            setShelved(pick.id);
+            setRolling(null);
+          }}
         />
       )}
     </main>
   );
 }
+
+type PickPending = NonNullable<ReturnType<typeof pickPending>>;
 
 /** "3d6, keep the highest · Risky · Standard". */
 function rollNote(p: Extract<RpgPending, { type: "roll" }>): string {

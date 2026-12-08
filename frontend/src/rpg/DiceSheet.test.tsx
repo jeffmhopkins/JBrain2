@@ -27,8 +27,8 @@ function sheet(over: { sides?: number; picks?: number; picked?: number } = {}) {
     onDone: vi.fn(),
     onClose: vi.fn(),
   };
-  render(<DiceSheet {...props} />);
-  return props;
+  const { unmount } = render(<DiceSheet {...props} />);
+  return { ...props, unmount };
 }
 
 async function tap(label: string) {
@@ -138,5 +138,36 @@ describe("DiceSheet", () => {
       fireEvent.keyDown(screen.getByLabelText("Section 1"), { key: "Enter" });
     });
     expect(p.onPick).toHaveBeenCalledWith(0);
+  });
+
+  it("sends one pick for a double tap", async () => {
+    const p = sheet();
+    p.onPick.mockResolvedValue({ face: 3, faces: [4, 3, 6, 1, 2, 5], done: false });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Section 1"));
+      fireEvent.click(screen.getByLabelText("Section 2"));
+    });
+    expect(p.onPick).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing more once swiped away with a pick in flight", async () => {
+    let answer: (r: RpgPickResult) => void = () => {};
+    const p = sheet({ picks: 1 });
+    p.onPick.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Section 1"));
+    });
+    p.unmount();
+    await act(async () => {
+      answer({ face: 5, faces: [5, 1, 2, 3, 4, 6], done: true, roll: ROLL });
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(LAST_REVEAL_MS * 2);
+    });
+    expect(p.onDone).not.toHaveBeenCalled();
   });
 });
