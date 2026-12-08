@@ -168,6 +168,83 @@ describe("A campaign", () => {
   });
 });
 
+describe("Picking options", () => {
+  async function openMagpie() {
+    const { campaigns } = await home();
+    fireEvent.click(await within(campaigns).findByText("The Magpie's debt"));
+    await screen.findByText("The Magpie's debt", { selector: ".rpg-head-t" });
+  }
+
+  it("marks the picked game master and starts with them", async () => {
+    await openMagpie();
+    fireEvent.click(screen.getByRole("button", { name: "Set the table" }));
+    await screen.findByText("New game", { selector: ".rpg-head-t" });
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    const sheet = await screen.findByRole("dialog");
+    const jerv = await within(sheet).findByRole("button", { name: /Jerv/ });
+    expect(jerv.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(sheet).getByRole("button", { name: /Minecraft_Dave/ }));
+    expect(await screen.findByText("Game master: Minecraft_Dave")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start the job" }));
+    });
+    const made = calls.find((c) => c.method === "POST" && c.path.endsWith("/games"));
+    expect(made?.body).toMatchObject({ gm_persona: "minecraft_dave" });
+  });
+
+  it("only offers how a seat plays once someone sits in it", async () => {
+    await openMagpie();
+    fireEvent.click(screen.getByRole("button", { name: "Set the table" }));
+    await screen.findByText("New game", { selector: ".rpg-head-t" });
+    expect(screen.getByRole("radiogroup", { name: "Seat 1 plays as" })).toBeTruthy();
+    expect(screen.queryByRole("radiogroup", { name: "Seat 4 plays as" })).toBeNull();
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Seat 2 plays as" })).getByRole("radio", {
+        name: "Empty",
+      }),
+    );
+    expect(screen.queryByRole("radiogroup", { name: "Seat 2 plays as" })).toBeNull();
+    expect((screen.getByLabelText("Seat 2 character") as HTMLSelectElement).value).toBe("");
+  });
+
+  it("opens a downtime action's fields in place and closes them again", async () => {
+    await openMagpie();
+    fireEvent.click(screen.getByRole("button", { name: "Downtime" }));
+    const pick = await screen.findByRole("dialog");
+    fireEvent.click(within(pick).getAllByRole("button", { name: /left/ })[0] as HTMLElement);
+    const dt = await screen.findByRole("dialog");
+    const train = within(dt).getAllByRole("button", { name: "Pick" })[1] as HTMLElement;
+    fireEvent.click(train);
+    expect(train.getAttribute("aria-expanded")).toBe("true");
+    expect(train.textContent).toBe("Close");
+    expect(within(dt).getByLabelText("Track")).toBeTruthy();
+    fireEvent.click(train);
+    expect(within(dt).queryByLabelText("Track")).toBeNull();
+  });
+
+  it("folds the composer to its tabs while the build is typed by hand", async () => {
+    await home();
+    fireEvent.click(screen.getByRole("button", { name: "New character" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Edit by hand" }));
+    const input = screen.getByLabelText("Describe your character");
+    expect(input.closest(".omnibox-body")?.hasAttribute("hidden")).toBe(true);
+    fireEvent.click(screen.getByRole("tab", { name: "Describe" }));
+    expect(input.closest(".omnibox-body")?.hasAttribute("hidden")).toBe(false);
+  });
+
+  it("says when no track is ready to advance", async () => {
+    const { characters } = await home();
+    fireEvent.click(await within(characters).findByText("Rook · Pilot"));
+    await screen.findByText("Rook · Pilot", { selector: ".rpg-hero-name" });
+    fireEvent.click(screen.getByRole("button", { name: "Advance" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText(/Nothing is ready yet/)).toBeTruthy();
+    expect(
+      (within(sheet).getAllByRole("button", { name: /Scan/ })[0] as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+});
+
 describe("A refused campaign action", () => {
   it("keeps the refusal up after the campaign reloads", async () => {
     refuse = (path) =>

@@ -9,7 +9,7 @@ import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
 import { ATTRIBUTES, STORY_FIELDS } from "./CharacterView";
 import { RpgComposer } from "./RpgComposer";
-import { Dots, errorText } from "./bits";
+import { Dots, Face, errorText } from "./bits";
 import { title } from "./game";
 
 type Mode = "describe" | "hand";
@@ -154,7 +154,8 @@ export function IntakeView({
         inputLabel="Describe your character"
         enabled={mode === "describe" && !!setting && !busy}
         busy={busy}
-        waiting={mode === "hand" ? "Typing the build by hand above." : "Jerv is thinking…"}
+        waiting="Jerv is thinking…"
+        collapsed={mode === "hand"}
         onSend={say}
       />
       {changing && proposal && (
@@ -190,9 +191,7 @@ function ProposalCard({
     <div className="rpg-yours">
       <span className="rpg-yours-t">Jerv proposes</span>
       <div className="rpg-proposal-hd">
-        <span className="rpg-av" aria-hidden="true">
-          {build.name.charAt(0).toUpperCase()}
-        </span>
+        <Face name={build.name} />
         <span className="rpg-grow">
           <span className="rpg-t">
             {build.name} · {build.playbook}
@@ -200,10 +199,10 @@ function ProposalCard({
           <span className="rpg-f">Ability: {build.ability}</span>
         </span>
       </div>
-      <div className="rpg-best rpg-best-left">
+      <div className="rpg-dotgrid">
         {dots.map(([a, v]) => (
-          <span key={a}>
-            {title(a)} <Dots n={v} />
+          <span key={a} className="rpg-act">
+            <span className="rpg-grow">{title(a)}</span> <Dots n={v} />
           </span>
         ))}
       </div>

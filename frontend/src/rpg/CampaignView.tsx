@@ -15,9 +15,9 @@ import {
 import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
 import { type RailAction, SwipeRow } from "../components/SwipeRow";
-import { ChevronRightIcon, PencilIcon } from "../components/icons";
+import { CheckIcon, ChevronRightIcon, ClockIcon, PencilIcon, PlusIcon } from "../components/icons";
 import { DowntimeSheet } from "./DowntimeSheet";
-import { ClockChip, errorText } from "./bits";
+import { ClockChip, ClockPie, Face, PickRow, errorText } from "./bits";
 import { title } from "./game";
 
 const STAGES: RpgStage[] = ["early", "mid", "end"];
@@ -117,6 +117,7 @@ export function CampaignView({
         key: "downtime",
         label: "downtime",
         tone: "archive",
+        icon: <ClockIcon size={18} />,
         onClick: () => {
           setRail(null);
           setDowntimeFor(cid);
@@ -170,10 +171,11 @@ export function CampaignView({
                 <button
                   key={t.id}
                   type="button"
-                  className="rpg-chip"
+                  className="rpg-chip proposed"
                   disabled={busy}
                   onClick={() => void act(() => api.rpgChooseThread(c.id, t.id))}
                 >
+                  <PlusIcon size={14} />
                   Choose: {t.name}
                 </button>
               ) : (
@@ -202,13 +204,7 @@ export function CampaignView({
             onTap={() => onOpenCharacter(x.id)}
             actions={crewActions(x.id, x.downtime_left, x.out)}
           >
-            {portrait(x.id) ? (
-              <img className="rpg-portrait sm" src={portrait(x.id) as string} alt="" />
-            ) : (
-              <span className="rpg-av" aria-hidden="true">
-                {x.name.charAt(0).toUpperCase()}
-              </span>
-            )}
+            <Face name={x.name} src={portrait(x.id)} />
             <span className="rpg-grow">
               <span className="rpg-t">
                 {x.name} · {x.playbook}
@@ -236,24 +232,30 @@ export function CampaignView({
         {plots.length === 0 && (
           <p className="rpg-empty">Jerv makes the next job from where the campaign stands.</p>
         )}
-        {plots.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            className={`rpg-row${chosen?.id === p.id ? " on" : ""}`}
-            aria-pressed={chosen?.id === p.id}
-            onClick={() => setPlot(p.id)}
-          >
-            <span className="rpg-grow">
-              <span className="rpg-t">{p.title}</span>
-              <span className="rpg-f">
-                {KIND_WORD[p.kind] ?? title(p.kind)} ·{" "}
-                {p.sessions === 1 ? "1 session" : `${p.sessions} sessions`}
+        {plots.map((p) => {
+          const on = chosen?.id === p.id;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              className={`rpg-row${on ? " on" : ""}`}
+              aria-pressed={on}
+              onClick={() => setPlot(p.id)}
+            >
+              <span className="rpg-grow">
+                <span className="rpg-t">{p.title}</span>
+                <span className="rpg-f">
+                  {KIND_WORD[p.kind] ?? title(p.kind)} ·{" "}
+                  {p.sessions === 1 ? "1 session" : `${p.sessions} sessions`}
+                </span>
+                {p.pitch && <span className="rpg-f rpg-pitch">{p.pitch}</span>}
               </span>
-            </span>
-            {chosen?.id === p.id && <span aria-hidden="true">✓</span>}
-          </button>
-        ))}
+              <span className={`rpg-radio${on ? " on" : ""}`} aria-hidden="true">
+                {on && <CheckIcon size={12} />}
+              </span>
+            </button>
+          );
+        })}
       </section>
 
       <button
@@ -286,25 +288,26 @@ export function CampaignView({
       {pickDowntime && (
         <Sheet title="Downtime" onClose={() => setPickDowntime(false)}>
           <p className="rpg-f rpg-sheet-note">Two actions each between jobs. Whose turn?</p>
-          <div className="rpg-seat-rows">
+          <div className="rpg-picks">
             {c.characters
               .filter((x) => !x.out)
               .map((x) => (
-                <button
+                <PickRow
                   key={x.id}
-                  type="button"
-                  className="rpg-row"
+                  lead={<Face name={x.name} src={portrait(x.id)} />}
+                  t={`${x.name} · ${x.playbook}`}
+                  end={
+                    <span className={`rpg-badge ${x.downtime_left > 0 ? "steel" : "dim"}`}>
+                      {x.downtime_left} left
+                    </span>
+                  }
+                  go
                   disabled={x.downtime_left <= 0}
                   onClick={() => {
                     setPickDowntime(false);
                     setDowntimeFor(x.id);
                   }}
-                >
-                  <span className="rpg-grow rpg-t">
-                    {x.name} · {x.playbook}
-                  </span>
-                  <span className="rpg-f">{x.downtime_left} left</span>
-                </button>
+                />
               ))}
           </div>
         </Sheet>
@@ -322,22 +325,21 @@ export function CampaignView({
       )}
       {enrolling && (
         <Sheet title="Enrol a character" onClose={() => setEnrolling(false)}>
-          <div className="rpg-seat-rows">
+          <p className="rpg-f rpg-sheet-note">Characters from {c.setting_name} not on this crew.</p>
+          <div className="rpg-picks">
             {canEnrol.map((r) => (
-              <button
+              <PickRow
                 key={r.id}
-                type="button"
-                className="rpg-row"
+                lead={<Face name={r.name} src={r.portrait_url} />}
+                t={`${r.name} · ${r.sheet.playbook}`}
+                f={r.story.drive || r.story.look}
+                end={<PlusIcon size={18} />}
                 disabled={busy}
                 onClick={() => {
                   setEnrolling(false);
                   void act(() => api.rpgEnrol(c.id, r.id));
                 }}
-              >
-                <span className="rpg-grow rpg-t">
-                  {r.name} · {r.sheet.playbook}
-                </span>
-              </button>
+              />
             ))}
           </div>
         </Sheet>
@@ -349,19 +351,19 @@ export function CampaignView({
             {moving === "end" ? " The end stage closes one thread as its arc: pick it." : ""}
           </p>
           {moving === "end" ? (
-            <div className="rpg-seat-rows">
+            <div className="rpg-picks">
               {open.map((t) => (
-                <button
+                <PickRow
                   key={t.id}
-                  type="button"
-                  className="rpg-row"
+                  lead={<ClockPie filled={t.clock.filled} segments={t.clock.segments} />}
+                  t={t.name}
+                  f={`${t.clock.filled} of ${t.clock.segments} on its clock`}
+                  go
                   onClick={() => {
                     setMoving(null);
                     void act(() => api.rpgStage(c.id, "end", t.id));
                   }}
-                >
-                  <span className="rpg-grow rpg-t">{t.name}</span>
-                </button>
+                />
               ))}
               {open.length === 0 && <p className="rpg-empty">No open thread to make the arc.</p>}
             </div>
