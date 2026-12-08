@@ -56,7 +56,7 @@ beats:
       - Squirrel union occupies Fort Pierce substation; power flickers across town
       - Schools closed for the day
     sensors:
-      - Power flickered three times this morning. Freezer and fridge running. Garden feeder has baffles fitted.
+      - Power flickered three times this morning. Freezer and fridge running.
     owner: Jerv, the lights keep flickering. Is it true squirrels took over the substation?! Keep things running, I'm out till tonight.
   - at: 30
     news: []

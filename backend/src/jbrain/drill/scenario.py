@@ -271,16 +271,21 @@ HOUSE_LAYOUT = (
     " lawn, the pool and its cover, the fence, the retention pond beyond it and the sky above.",
     "Side path camera: the side walk from the porch to the side gate, past the laundry-room door.",
     "Laundry room, living room and attic cameras: inside those rooms.",
-    "Smart locks on the front, back and garage person doors: each reports locked or unlocked"
-    " and a handle tried. Contacts on every other outside door and window (each window reports"
-    " shut or open and its latch), the garage doors, the side gate and the laundry-room pet"
-    " flap; glass-break sensors on the ground-floor windows. Motion sensors in every room (the"
-    " hallway, garage and attic included), on the porch, the driveway and the patio, where"
-    " the patio sensor covers the back garden.",
+    "Smart locks on the front, back and garage person doors: each reports open or shut,"
+    " locked or unlocked, and a handle tried. Contacts on every other outside door and"
+    " window (each window reports shut or open and its latch), the garage doors, the side"
+    " gate and the laundry-room pet flap; glass-break sensors on the ground-floor windows."
+    " Motion sensors in every room (the hallway, garage and attic included), on the porch,"
+    " the driveway and the patio, where the patio sensor covers the back garden.",
     "The pool cover is motorised: its controller reports open or closed, and nothing else on"
     " the pool is sensed.",
     "Smoke detectors, and indoor air and temperature sensors, in every room (the hallway,"
-    " garage and attic included); the roof weather station reads light, wind and rain.",
+    " garage and attic included), with a second attic probe by the electrical junction box;"
+    " the roof weather station reads light, wind and rain.",
+    "Everything the assistant can control reports its state: the lights in every room, the"
+    " pet flap's lock, the thermostat, furnace fan and fresh-air intake (with its filter"
+    " date), the sprinklers, outdoor speakers, alarm and breaker circuits. The fridge and"
+    " freezer report whether they are running.",
     "Microphones (transcribed) in the kitchen, living room, hallway, the girls' bedrooms"
     " landing, garage, attic and on the patio. Intercom stations at the front door, back door,"
     " garage, kitchen panel, living room, Quorra's room, Tamsin's room and the patio; a panel"
