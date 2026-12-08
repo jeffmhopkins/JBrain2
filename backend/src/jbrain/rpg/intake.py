@@ -1,4 +1,11 @@
-"""Making and editing a roster character (plan §3a).
+"""Making and editing a roster character (plan §3a): the intake conversation, and the rules
+every build is held to.
+
+The owner describes who he wants to play in his own words; Jerv (`intake.prompt`) asks a
+question or two, then proposes a build as a JSON block at the end of its reply. The model
+never decides what is legal: a proposal reaches the owner only after `check_build` passes it,
+and one the engine refuses goes back to the model once with the engine's reason. The intake
+is kept in `app.rpg_intakes` between messages, and one left alone for a week is pruned.
 
 A build, whether Jerv proposed it in the intake or the owner typed it, becomes a character
 only through `check_build`, which holds it to the creation rules: a playbook the setting has,
@@ -10,10 +17,26 @@ abilities earned in play move through advancement, not this.
 
 from __future__ import annotations
 
-from typing import Any, Final
+import json
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final, Protocol
 
-from jbrain.rpg.engine import RuleError, new_character
+import structlog
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from jbrain.db.session import SessionContext, scoped_session
+from jbrain.llm.promptfile import load_prompt
+from jbrain.llm.slot_roles import SlotRole
+from jbrain.llm.types import AssistantMessage, LlmMessage, UserMessage
+from jbrain.rpg.engine import ACTIONS, RuleError, new_character
 from jbrain.rpg.setting import Setting
+from jbrain.rpg.store import _dump
+
+log = structlog.get_logger()
 
 NAME_MAX: Final = 80
 # What a character is besides its numbers. Short on purpose: every field goes on the state
@@ -143,3 +166,261 @@ def edit_character(
             if key in STORY_FIELDS and isinstance(value, str) and not value.strip():
                 out_story.pop(key, None)
     return out_sheet, out_story
+
+
+# ---------- the intake conversation ----------
+
+_PROMPT = load_prompt(Path(__file__).parent / "intake.prompt")
+# The model the owner chats with; the workshop slot, so a character being made neither evicts
+# Jerv's chat prefix nor waits behind scheduled tasks (as the guided intake does).
+_TASK = "agent.turn"
+_ROLE = SlotRole.WORKSHOP
+_MAX_TOKENS = 4000
+TEXT_MAX: Final = 4000
+# Two questions, a proposal and a few rounds of changes fit well inside this.
+TURNS_MAX: Final = 16
+PRUNE_DAYS: Final = 7
+_FENCED = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+
+
+class Conversant(Protocol):
+    async def converse(
+        self,
+        task: str,
+        *,
+        system: str,
+        messages: Sequence[LlmMessage],
+        max_tokens: int = ...,
+        slot_role: SlotRole | None = None,
+    ) -> Any: ...
+
+
+class IntakeError(ValueError):
+    """An intake that cannot take this message. The message is for the owner."""
+
+
+@dataclass(frozen=True)
+class Turn:
+    reply: str
+    # The latest build the engine passed, which may be from an earlier turn.
+    proposal: dict[str, Any] | None
+    messages: list[dict[str, str]]
+
+
+def system_prompt(setting: Setting) -> str:
+    playbooks = "\n".join(
+        f"  - {p.name}: {p.blurb} Abilities: {', '.join(p.abilities)}." for p in setting.playbooks
+    )
+    return _PROMPT.render(
+        setting_name=setting.name,
+        premise=setting.premise,
+        playbooks=playbooks,
+        actions=", ".join(ACTIONS) + ".",
+    )
+
+
+def split_reply(reply: str) -> tuple[str, dict[str, Any] | None]:
+    """The reply's prose, and the last JSON build in it, if any. A model that drops the fence
+    still gets its build read when the reply ends in a bare object."""
+    found = list(_FENCED.finditer(reply))
+    if found:
+        last = found[-1]
+        prose = (reply[: last.start()] + reply[last.end() :]).strip()
+        raw = last.group(1)
+    else:
+        start = reply.rfind("\n{")
+        start = start + 1 if start >= 0 else (0 if reply.lstrip().startswith("{") else -1)
+        if start < 0 or not reply.rstrip().endswith("}"):
+            return reply.strip(), None
+        prose, raw = reply[:start].strip(), reply[start:].strip()
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return reply.strip(), None
+    return prose, parsed if isinstance(parsed, dict) else None
+
+
+def as_build(sheet: dict[str, Any], story: dict[str, str]) -> dict[str, Any]:
+    return {**build_of(sheet), **story}
+
+
+def _history(messages: Sequence[dict[str, str]]) -> list[LlmMessage]:
+    return [
+        UserMessage(text=m["text"]) if m["role"] == "owner" else AssistantMessage(text=m["text"])
+        for m in messages
+    ]
+
+
+async def _ask(llm: Conversant, system: str, messages: Sequence[LlmMessage]) -> str:
+    result = await llm.converse(
+        _TASK, system=system, messages=messages, max_tokens=_MAX_TOKENS, slot_role=_ROLE
+    )
+    return str(getattr(result, "text", "") or "").strip()
+
+
+async def take_turn(
+    llm: Conversant,
+    setting: Setting,
+    messages: Sequence[dict[str, str]],
+    proposal: dict[str, Any] | None,
+    owner_text: str,
+) -> Turn:
+    """One owner message and Jerv's answer. The stored conversation keeps the model's reply
+    whole, its JSON included, so it sees the build it proposed; the owner sees the prose."""
+    words = owner_text.strip()
+    if not words:
+        raise IntakeError("Say something about the character first.")
+    if len(words) > TEXT_MAX:
+        raise IntakeError(f"A message can be {TEXT_MAX} characters at most.")
+    if sum(1 for m in messages if m["role"] == "owner") >= TURNS_MAX:
+        raise IntakeError("This intake has run long. Accept the build or start a new one.")
+    system = system_prompt(setting)
+    history = [*_history(messages), UserMessage(text=words)]
+    reply = await _ask(llm, system, history)
+    prose, raw = split_reply(reply)
+    if raw is not None:
+        try:
+            proposal = as_build(*check_build(setting, raw))
+        except RuleError as exc:
+            # One try to fix it, told exactly what the engine refused.
+            log.info("rpg.intake_refused", reason=str(exc))
+            retry = await _ask(
+                llm,
+                system,
+                [
+                    *history,
+                    AssistantMessage(text=reply),
+                    UserMessage(
+                        text=f"(The rules engine refused that build: {exc} Fix exactly that "
+                        "and propose the whole build again.)"
+                    ),
+                ],
+            )
+            fixed_prose, fixed = split_reply(retry)
+            try:
+                if fixed is None:
+                    raise RuleError("no build in the reply")
+                proposal = as_build(*check_build(setting, fixed))
+                reply, prose = retry, fixed_prose or prose
+            except RuleError:
+                prose = (
+                    f"{prose}\n\n(That build broke the rules: {exc} Ask me to fix it, or "
+                    "change it yourself before you accept.)"
+                ).strip()
+    if not prose and raw is None:
+        prose = "Sorry, I lost my thread there. Could you say that again?"
+    return Turn(
+        reply=prose,
+        proposal=proposal,
+        messages=[
+            *messages,
+            {"role": "owner", "text": words},
+            {"role": "jerv", "text": reply or prose},
+        ],
+    )
+
+
+def accept(
+    setting: Setting, proposal: dict[str, Any] | None, edits: dict[str, Any] | None
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """The proposal with the owner's edits laid over it, as a sheet and story to save."""
+    if proposal is None:
+        raise IntakeError("Jerv hasn't proposed a character yet.")
+    unknown = set(edits or {}) - BUILD_KEYS - set(STORY_FIELDS)
+    if unknown:
+        raise RuleError(
+            "Only the build and story fields can be edited: not " + ", ".join(sorted(unknown)) + "."
+        )
+    return check_build(setting, {**proposal, **(edits or {})})
+
+
+# ---------- the store ----------
+
+
+@dataclass(frozen=True)
+class IntakeRow:
+    id: int
+    setting: str
+    messages: list[dict[str, str]]
+    proposal: dict[str, Any] | None
+
+
+class SqlIntakes:
+    """`app.rpg_intakes`, owner-only (B's R2 migration). Each call is one RLS-scoped session."""
+
+    def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
+        self._maker = maker
+
+    async def add(
+        self,
+        ctx: SessionContext,
+        *,
+        setting: str,
+        messages: list[dict[str, str]],
+        proposal: dict[str, Any] | None,
+    ) -> int:
+        async with scoped_session(self._maker, ctx) as session:
+            # A new intake is when old ones are swept: there is no other writer to do it.
+            await session.execute(
+                text(
+                    "DELETE FROM app.rpg_intakes"
+                    " WHERE updated_at < now() - make_interval(days => :days)"
+                ),
+                {"days": PRUNE_DAYS},
+            )
+            got = await session.execute(
+                text(
+                    "INSERT INTO app.rpg_intakes (setting, messages, proposal)"
+                    " VALUES (:setting, CAST(:messages AS jsonb), CAST(:proposal AS jsonb))"
+                    " RETURNING id"
+                ),
+                {
+                    "setting": setting,
+                    "messages": _dump(messages),
+                    "proposal": None if proposal is None else _dump(proposal),
+                },
+            )
+            return int(got.scalar_one())
+
+    async def get(self, ctx: SessionContext, number: int) -> IntakeRow | None:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT id, setting, messages, proposal FROM app.rpg_intakes"
+                    " WHERE id = :id AND updated_at >= now() - make_interval(days => :days)"
+                ),
+                {"id": number, "days": PRUNE_DAYS},
+            )
+            row = got.mappings().first()
+            if row is None:
+                return None
+            return IntakeRow(row["id"], row["setting"], list(row["messages"]), row["proposal"])
+
+    async def save(
+        self,
+        ctx: SessionContext,
+        number: int,
+        *,
+        messages: list[dict[str, str]],
+        proposal: dict[str, Any] | None,
+    ) -> bool:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_intakes SET messages = CAST(:messages AS jsonb),"
+                    " proposal = CAST(:proposal AS jsonb), updated_at = now() WHERE id = :id"
+                ),
+                {
+                    "id": number,
+                    "messages": _dump(messages),
+                    "proposal": None if proposal is None else _dump(proposal),
+                },
+            )
+            return bool(getattr(got, "rowcount", 0))
+
+    async def delete(self, ctx: SessionContext, number: int) -> bool:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("DELETE FROM app.rpg_intakes WHERE id = :id"), {"id": number}
+            )
+            return bool(getattr(got, "rowcount", 0))

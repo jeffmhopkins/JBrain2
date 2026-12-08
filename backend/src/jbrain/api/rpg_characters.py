@@ -1,10 +1,12 @@
 """The RPG's character roster and portraits (`docs/plans/SCIFI_RPG_PLAN.md` §3a, §11 row A).
 
-- `router` — the owner (`OwnerDep`), under `/api/rpg`: list, read, make, edit and delete roster
-  characters; upload and serve a character's portrait; and upload and serve a persona's, for
-  the personas that play seats and the GM's chair.
-- `debug_router` — a debug token: reads the roster under `/api/debug/rpg`, so a headless game
-  can be set up and checked from a debug session (owner rule 10).
+- `router` — the owner (`OwnerDep`), under `/api/rpg`: the intake, where Jerv turns the owner's
+  description into a build; list, read, make, edit and delete roster characters; upload and
+  serve a character's portrait; and upload and serve a persona's, for the personas that play
+  seats and the GM's chair.
+- `debug_router` — a debug token: reads the roster and runs the intake under `/api/debug/rpg`,
+  so the intake prompt can be tuned and a headless game set up from a debug session (owner
+  rule 10).
 
 A character outlives its games, but while a game that is not done seats it, the game holds its
 sheet and writes it back at the end: an edit or delete now returns 409. Portraits are served
@@ -26,7 +28,16 @@ from jbrain.agent.agents import is_owner_agent
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
 from jbrain.rpg.engine import RuleError
-from jbrain.rpg.intake import check_build, edit_character
+from jbrain.rpg.intake import (
+    TEXT_MAX,
+    Conversant,
+    IntakeError,
+    SqlIntakes,
+    accept,
+    check_build,
+    edit_character,
+    take_turn,
+)
 from jbrain.rpg.portrait import MAX_UPLOAD_BYTES, PERSONA_KEY, PortraitError, make_portrait
 from jbrain.rpg.setting import Setting, load_settings
 from jbrain.rpg.store import CharacterRow, SqlRpg, StoreError
@@ -79,6 +90,25 @@ class EditIn(BaseModel):
     story: dict[str, str] | None = Field(default=None, max_length=8)
 
 
+class IntakeStartIn(BaseModel):
+    setting: str = Field(max_length=64)
+    text: str = Field(max_length=TEXT_MAX)
+
+
+class IntakeIn(BaseModel):
+    """`{text}` to go on talking, or `{accept: true, edits?}` to save the proposal."""
+
+    text: str | None = Field(default=None, max_length=TEXT_MAX)
+    accept: bool = False
+    edits: dict[str, Any] | None = Field(default=None, max_length=12)
+
+
+class IntakeOut(BaseModel):
+    intake_id: int
+    reply: str
+    proposal: dict[str, Any] | None
+
+
 class PortraitOut(BaseModel):
     portrait_url: str
 
@@ -95,6 +125,17 @@ def _portraits(request: Request) -> BlobStore:
     if blobs is None:
         raise HTTPException(503, "The RPG isn't available on this box.")
     return cast(BlobStore, blobs)
+
+
+def _intakes(request: Request) -> SqlIntakes:
+    store = getattr(request.app.state, "rpg_intakes", None)
+    if store is None:
+        raise HTTPException(503, "The RPG isn't available on this box.")
+    return cast(SqlIntakes, store)
+
+
+def _llm(request: Request) -> Conversant:
+    return cast(Conversant, request.app.state.llm_router)
 
 
 def _settings_store(request: Request) -> SqlSettingsStore:
@@ -257,6 +298,69 @@ async def delete_character(request: Request, owner: OwnerDep, number: CharacterI
     return Response(status_code=204)
 
 
+# ---------- the intake ----------
+
+
+async def _start_intake(request: Request, ctx: SessionContext, body: IntakeStartIn) -> IntakeOut:
+    intakes = _intakes(request)
+    setting = _setting(body.setting)
+    if setting is None:
+        raise HTTPException(422, f"There is no setting called {body.setting!r}.")
+    try:
+        turn = await take_turn(_llm(request), setting, [], None, body.text)
+    except IntakeError as exc:
+        raise HTTPException(422, str(exc)) from None
+    number = await intakes.add(
+        ctx, setting=setting.id, messages=turn.messages, proposal=turn.proposal
+    )
+    return IntakeOut(intake_id=number, reply=turn.reply, proposal=turn.proposal)
+
+
+async def _go_on(
+    request: Request, ctx: SessionContext, number: int, body: IntakeIn
+) -> IntakeOut | CharacterOut:
+    intakes = _intakes(request)
+    intake = await intakes.get(ctx, number)
+    if intake is None:
+        raise HTTPException(404, "no such intake")
+    setting = _setting(intake.setting)
+    if setting is None:
+        raise HTTPException(422, f"There is no setting called {intake.setting!r}.")
+    if body.accept:
+        try:
+            sheet, story = accept(setting, intake.proposal, body.edits)
+        except IntakeError as exc:
+            raise HTTPException(409, str(exc)) from None
+        except RuleError as exc:
+            raise HTTPException(422, str(exc)) from None
+        made = await _rpg(request).add_character(ctx, sheet=sheet, story=story)
+        await intakes.delete(ctx, number)
+        return _out(await _found(request, ctx, made))
+    if body.text is None:
+        raise HTTPException(422, "Send text to go on, or accept the proposal.")
+    try:
+        turn = await take_turn(_llm(request), setting, intake.messages, intake.proposal, body.text)
+    except IntakeError as exc:
+        raise HTTPException(422, str(exc)) from None
+    await intakes.save(ctx, number, messages=turn.messages, proposal=turn.proposal)
+    return IntakeOut(intake_id=number, reply=turn.reply, proposal=turn.proposal)
+
+
+IntakeId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+
+
+@router.post("/intake")
+async def start_intake(request: Request, owner: OwnerDep, body: IntakeStartIn) -> IntakeOut:
+    return await _start_intake(request, _owner(owner), body)
+
+
+@router.post("/intake/{number}")
+async def continue_intake(
+    request: Request, owner: OwnerDep, number: IntakeId, body: IntakeIn
+) -> IntakeOut | CharacterOut:
+    return await _go_on(request, _owner(owner), number, body)
+
+
 # ---------- portraits ----------
 
 
@@ -332,6 +436,20 @@ async def upload_persona_portrait(
 async def debug_list_characters(request: Request, _p: DebugDep) -> list[CharacterOut]:
     request.state.debug_detail = "rpg characters"
     return [_out(c) for c in await _rpg(request).characters(_DEBUG_OWNER)]
+
+
+@debug_router.post("/intake")
+async def debug_start_intake(request: Request, _p: DebugDep, body: IntakeStartIn) -> IntakeOut:
+    request.state.debug_detail = f"rpg intake {body.setting}"
+    return await _start_intake(request, _DEBUG_OWNER, body)
+
+
+@debug_router.post("/intake/{number}")
+async def debug_continue_intake(
+    request: Request, _p: DebugDep, number: IntakeId, body: IntakeIn
+) -> IntakeOut | CharacterOut:
+    request.state.debug_detail = f"rpg intake {number}"
+    return await _go_on(request, _DEBUG_OWNER, number, body)
 
 
 @debug_router.get("/characters/{number}")
