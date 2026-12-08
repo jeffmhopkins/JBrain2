@@ -18,6 +18,7 @@ from jbrain.llm import local_catalog
 from jbrain.llm.errors import (
     LlmBadResponseError,
     LlmStreamTruncatedError,
+    LlmToolArgumentsError,
     LlmVideoUnsupportedError,
 )
 from jbrain.llm.retry import post_json, stream_sse
@@ -444,7 +445,7 @@ class OpenAiCompatClient:
         fn = raw["function"]
         arguments = parse_json_payload(fn.get("arguments") or "{}")
         if not isinstance(arguments, dict):
-            raise LlmBadResponseError(
+            raise LlmToolArgumentsError(
                 f"{self.provider}: tool_call arguments were not a JSON object"
             )
         return ToolCall(id=raw["id"], name=fn["name"], arguments=arguments)
@@ -573,7 +574,7 @@ class OpenAiCompatClient:
     def _finish_tool_call(self, buf: dict[str, Any]) -> ToolCall:
         arguments = parse_json_payload(buf["args"] or "{}")
         if not isinstance(arguments, dict):
-            raise LlmBadResponseError(
+            raise LlmToolArgumentsError(
                 f"{self.provider}: streamed tool_call arguments were not a JSON object"
             )
         return ToolCall(id=buf["id"], name=buf["name"], arguments=arguments)

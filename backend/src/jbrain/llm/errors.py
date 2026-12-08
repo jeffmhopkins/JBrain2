@@ -57,6 +57,12 @@ class LlmContextOverflowError(LlmBadResponseError):
     propagate it (prompts/answers are private, per retry.py's body-free-logs rule)."""
 
 
+class LlmToolArgumentsError(LlmBadResponseError):
+    """A tool call whose arguments are not a JSON object, most often a turn cut off by its
+    token cap partway through them. Its own class so a caller that can carry on without the
+    call (the RPG's GM turn) can tell it from an overflow or a 4xx, which would recur."""
+
+
 class LlmVideoUnsupportedError(LlmBadResponseError):
     """A video was handed to a client that cannot send one. Only the local OpenAI-compatible
     engine takes `input_video`; the native-video gate keeps every other route off it, so this

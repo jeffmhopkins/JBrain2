@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from jbrain.db.session import SessionContext
-from jbrain.llm.errors import LlmBadResponseError
+from jbrain.llm.errors import LlmContextOverflowError, LlmToolArgumentsError
 from jbrain.llm.types import LlmTurn, LlmUsage, ToolCall, ToolResultMessage, UserMessage
 from jbrain.rpg import runner as runner_mod
 from jbrain.rpg.engine import new_character
@@ -198,7 +198,7 @@ class FakeLlm:
     """The GM plays a script, one entry per call, then ends the game. Seats answer with the
     tool they are offered."""
 
-    gm: list[list[ToolCall] | None]
+    gm: list[list[ToolCall] | None | str]
     seat_answers: dict[str, dict[str, Any]] = field(default_factory=dict)
     calls: list[dict[str, Any]] = field(default_factory=list)
     gate: asyncio.Event | None = None
@@ -210,7 +210,9 @@ class FakeLlm:
         if "game master" in kw["system"]:
             script = self.gm.pop(0) if self.gm else [call("end_game", summary="It ends.")]
             if script is None:
-                raise LlmBadResponseError("local: tool_call arguments were not a JSON object")
+                raise LlmToolArgumentsError("local: tool_call arguments were not a JSON object")
+            if isinstance(script, str):
+                raise LlmContextOverflowError("local: context")
             return turn("The lights flicker.", *script)
         tool = kw["tools"][0].name
         args = self.seat_answers.get(tool, {"declare": {"text": "I go for it."}}.get(tool, {}))
@@ -704,6 +706,17 @@ async def test_an_unreadable_gm_answer_moves_the_spotlight_on_not_a_pause() -> N
     said = [e for e in store.games_[number]["transcript"] if e["t"] == "speech"]
     assert said and said[0]["seat"] == "s1"
     assert store.games_[number]["status"] == "done"
+
+
+async def test_a_gm_error_that_would_recur_still_pauses_the_game() -> None:
+    store = FakeStore()
+    world(store)
+    r = make(FakeLlm(["overflow"]), store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    assert store.games_[number]["status"] == "paused"
+    assert not [e for e in store.games_[number]["transcript"] if e["t"] == "speech"]
 
 
 async def test_a_campaign_brief_seeds_the_clocks_and_the_plot() -> None:

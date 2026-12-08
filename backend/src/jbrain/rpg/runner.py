@@ -34,7 +34,7 @@ import structlog
 from jbrain.agent.agents import AGENTS, OWNER_AGENTS, runs_in_agent_loop
 from jbrain.agent.toolfile import load_tool
 from jbrain.db.session import SessionContext
-from jbrain.llm.errors import LlmBadResponseError
+from jbrain.llm.errors import LlmToolArgumentsError
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import (
@@ -568,10 +568,11 @@ class RpgRunner:
                     slot_role=SlotRole.RESEARCH,
                     chat_key=f"rpg-gm-{game}",
                 )
-            except LlmBadResponseError as exc:
+            except LlmToolArgumentsError as exc:
                 # A turn cut off mid tool call answers with broken arguments; on the box that
                 # paused the first live game. The spotlight moves on as if the GM had only
-                # narrated. An engine that is down raises something else and still pauses.
+                # narrated. An overflow, a 4xx or an engine that is down would recur every
+                # turn, so those still pause the game.
                 log.warning("rpg.gm_turn_unreadable", game=game, error=_said(exc))
                 break
             table.narrate(turn.text or "")
