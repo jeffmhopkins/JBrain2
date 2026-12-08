@@ -1,4 +1,4 @@
-"""The RPG's store (migration 0281): the character roster, campaigns, games and GM notes.
+"""The RPG's store (migrations 0281-0282): the character roster, campaigns, games and GM notes.
 
 Characters are the owner's and outlive any game (plan §3a); a campaign enrols them and a game
 borrows them. A game's state and shared transcript are rewritten as it runs and are never
@@ -22,7 +22,8 @@ from jbrain.db.session import SessionContext, scoped_session
 GAME_KINDS: Final = ("starter", "mid", "end", "one_off")
 GAME_STATUSES: Final = ("setup", "playing", "waiting", "paused", "done")
 STAGES: Final = ("early", "mid", "end")
-NOTE_KINDS: Final = ("note", "npc", "thread")
+# `roll_log` is the audit of the engine-RNG rolls persona seats make (migration 0282).
+NOTE_KINDS: Final = ("note", "npc", "thread", "roll_log")
 VISIBILITIES: Final = ("gm", "table")
 LIST_MAX: Final = 200
 # Which kinds of game a campaign may start in each stage (owner, 2026-12-08): one-offs fit
@@ -195,6 +196,28 @@ class SqlRpg:
                 {"limit": LIST_MAX},
             )
             return [_character(r) for r in got.mappings()]
+
+    async def character_seated(self, ctx: SessionContext, number: int) -> bool:
+        """Whether a game that is not done seats this character: its sheet is the game's
+        until the game ends and writes it back, so an edit now would be lost or fight it."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM app.rpg_games WHERE status <> 'done'"
+                    " AND state->'seats' @> jsonb_build_array("
+                    "jsonb_build_object('character_id', CAST(:id AS bigint))))"
+                ),
+                {"id": number},
+            )
+            return bool(got.scalar_one())
+
+    async def portrait_in_use(self, ctx: SessionContext, key: str) -> bool:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("SELECT EXISTS (SELECT 1 FROM app.rpg_characters WHERE portrait_key = :k)"),
+                {"k": key},
+            )
+            return bool(got.scalar_one())
 
     async def delete_character(self, ctx: SessionContext, number: int) -> bool:
         async with scoped_session(self._maker, ctx) as session:
