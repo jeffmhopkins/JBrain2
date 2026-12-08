@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type RpgCharacter, type RpgSetting, api } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
+import { useArm } from "../components/growbotArm";
 import { Dots, Meter, errorText } from "./bits";
 import { STRESS_MAX, title } from "./game";
 
@@ -197,6 +198,7 @@ export function CharacterView({ id, onClose }: { id: number; onClose: () => void
       {editing && (
         <EditSheet
           c={c}
+          onDeleted={onClose}
           onSaved={(next) => {
             setC(next);
             setEditing(false);
@@ -222,12 +224,15 @@ export function CharacterView({ id, onClose }: { id: number; onClose: () => void
 function EditSheet({
   c,
   onSaved,
+  onDeleted,
   onClose,
 }: {
   c: RpgCharacter;
   onSaved: (c: RpgCharacter) => void;
+  onDeleted: () => void;
   onClose: () => void;
 }) {
+  const { isArmed, arm } = useArm();
   const [name, setName] = useState(c.name);
   const [story, setStory] = useState<Record<string, string>>(() => ({ ...c.story }));
   const [error, setError] = useState("");
@@ -266,7 +271,6 @@ function EditSheet({
             />
           </label>
         ))}
-        {error && <p className="rpg-msg bad">{error}</p>}
         <button
           type="button"
           className="rpg-btn pri"
@@ -275,6 +279,25 @@ function EditSheet({
         >
           Save
         </button>
+        <button
+          type="button"
+          className="rpg-btn danger"
+          disabled={busy}
+          onClick={() => {
+            if (!arm("delete")) return;
+            setBusy(true);
+            api
+              .rpgDeleteCharacter(c.id)
+              .then(onDeleted)
+              .catch((e: unknown) => {
+                setError(errorText(e));
+                setBusy(false);
+              });
+          }}
+        >
+          {isArmed("delete") ? "Sure? Tap again" : `Delete ${c.name}`}
+        </button>
+        {error && <p className="rpg-msg bad">{error}</p>}
       </div>
     </Sheet>
   );

@@ -6,6 +6,7 @@
 import { type ReactNode, type TouchEvent, useRef, useState } from "react";
 import { getFontScale } from "../fontScale";
 import { type Drag, beginDrag, endDrag, moveDrag } from "../notes/swipe";
+import { MoreIcon } from "./icons";
 
 export interface RailAction {
   key: string;
@@ -30,6 +31,7 @@ export function SwipeRow({
   onTap,
   label,
   expanded,
+  more,
   className = "",
   children,
 }: {
@@ -41,6 +43,9 @@ export function SwipeRow({
   label?: string;
   /** Set when the tap opens something in place (a row that expands): its aria-expanded. */
   expanded?: boolean;
+  /** A visible ⋯ button that opens the rail too, named by this label: the swipe alone is
+   *  invisible, and a list whose rail carries its edit and delete must show it has one. */
+  more?: string;
   className?: string;
   children: ReactNode;
 }) {
@@ -116,7 +121,7 @@ export function SwipeRow({
         </div>
       )}
       <div
-        className="swipe-slide"
+        className={`swipe-slide${more ? " has-more" : ""}`}
         style={{ transform: `translateX(${offset}px)` }}
         onTouchStart={start}
         onTouchMove={move}
@@ -131,6 +136,25 @@ export function SwipeRow({
         >
           {children}
         </button>
+        {more && (
+          <button
+            type="button"
+            className="swipe-more"
+            aria-label={more}
+            aria-expanded={open}
+            onClick={() => {
+              // A swipe that began on the ⋯ already set the rail; its trailing click must not
+              // flip it back.
+              if (dragged.current) {
+                dragged.current = false;
+                return;
+              }
+              onOpenChange(!open);
+            }}
+          >
+            <MoreIcon size={20} />
+          </button>
+        )}
       </div>
     </div>
   );

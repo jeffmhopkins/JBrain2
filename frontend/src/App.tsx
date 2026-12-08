@@ -58,6 +58,7 @@ import { TasksScreen } from "./screens/TasksScreen";
 import { VitalsScreen } from "./screens/VitalsScreen";
 import { WikiLandingScreen } from "./screens/WikiLandingScreen";
 import { WikiScreen } from "./screens/WikiScreen";
+import { swipeDismisses } from "./swipeDismiss";
 import { useBackGesture } from "./useBackGesture";
 
 type Session =
@@ -504,9 +505,8 @@ export function App() {
   const subRef = useRef<HTMLDivElement | null>(null);
 
   function onSubTouchStart(event: TouchEvent) {
-    // The graph and location Maps own vertical drags (pan/pinch), so don't arm
-    // the down-swipe dismiss over them — use the back/bolt controls to leave.
-    if (card === "graph" || card === "location") {
+    // Some cards own their vertical drags (swipeDismiss.ts): don't arm the dismiss over them.
+    if (!swipeDismisses(card)) {
       swipeStart.current = null;
       return;
     }

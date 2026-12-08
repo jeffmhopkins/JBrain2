@@ -19,7 +19,6 @@ import { type RailAction, SwipeRow } from "../components/SwipeRow";
 import { useArm } from "../components/growbotArm";
 import {
   ArchiveIcon,
-  ChevronRightIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
@@ -228,6 +227,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
               key={g.id}
               className="rpg-swipe"
               label={`Open ${g.title}`}
+              more={`Actions for ${g.title}`}
               {...railOpen(`g:${g.id}`)}
               onTap={() => onOpen({ at: "game", id: g.id })}
               actions={actions}
@@ -241,7 +241,6 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
               <span className={`rpg-badge ${badge.tone}`}>
                 {badge.tone === "steel" ? "Your seat" : badge.text}
               </span>
-              <ChevronRightIcon size={16} />
             </SwipeRow>
           );
         })}
@@ -264,6 +263,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
             key={c.id}
             className="rpg-swipe"
             label={`Open ${c.title}`}
+            more={`Actions for ${c.title}`}
             {...railOpen(`c:${c.id}`)}
             onTap={() => onOpen({ at: "campaign", id: c.id })}
             actions={[
@@ -302,7 +302,6 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
                 {c.characters === 1 ? "character" : "characters"}
               </span>
             </span>
-            <ChevronRightIcon size={16} />
           </SwipeRow>
         ))}
       </section>
@@ -320,6 +319,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
             key={ch.id}
             className="rpg-swipe"
             label={`Open ${ch.name}`}
+            more={`Actions for ${ch.name}`}
             {...railOpen(`ch:${ch.id}`)}
             onTap={() => onOpen({ at: "character", id: ch.id })}
             actions={[
@@ -345,7 +345,6 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
                 {ch.story.drive || ch.story.look || settingName(ch.setting ?? "")}
               </span>
             </span>
-            <ChevronRightIcon size={16} />
           </SwipeRow>
         ))}
       </section>

@@ -582,6 +582,24 @@ button.vitals:focus-visible {
   background: var(--surface);
   transition: transform 150ms ease-out;
 }
+.swipe-slide.has-more {
+  display: flex;
+  align-items: stretch;
+}
+.swipe-slide.has-more > .swipe-tap {
+  flex: 1;
+  min-width: 0;
+  padding-right: 0;
+}
+.swipe-more {
+  flex: none;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  background: none;
+  border: none;
+  color: var(--text-3);
+}
 .swipe-tap {
   display: flex;
   align-items: center;
