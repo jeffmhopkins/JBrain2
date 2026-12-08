@@ -288,6 +288,7 @@ from jbrain.push import SqlFcmTokenRepo
 from jbrain.pysandbox import PySandboxClient
 from jbrain.queue import SYSTEM_CTX, PgJobQueue
 from jbrain.rpg.campaign import Campaigns, SettingLibrary
+from jbrain.rpg.intake import SqlIntakes
 from jbrain.rpg.portrait import NAMESPACE as PORTRAIT_NAMESPACE
 from jbrain.rpg.runner import RpgRunner
 from jbrain.rpg.store import SqlRpg
@@ -1740,6 +1741,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # The RPG (docs/plans/SCIFI_RPG_PLAN.md): one store for the roster, campaigns and games,
         # and the portraits' own blob namespace.
         app.state.rpg = SqlRpg(maker)
+        app.state.rpg_intakes = SqlIntakes(maker)
         app.state.rpg_portraits = FsBlobStore(settings.blob_dir).namespace(PORTRAIT_NAMESPACE)
         try:
             await app.state.drill_runs.abandon_running(SYSTEM_CTX)

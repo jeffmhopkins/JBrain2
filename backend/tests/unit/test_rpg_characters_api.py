@@ -6,8 +6,10 @@ when nothing shows it any more."""
 from __future__ import annotations
 
 import io
+import json
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -19,7 +21,8 @@ from jbrain.api import rpg_characters
 from jbrain.api.deps import current_debug_principal, owner_only
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
-from jbrain.rpg.intake import check_build
+from jbrain.llm.errors import LlmTransientError
+from jbrain.rpg.intake import IntakeRow, check_build
 from jbrain.rpg.portrait import PERSONA_KEY
 from jbrain.rpg.store import CharacterRow, StoreError
 from jbrain.storage import FsBlobStore
@@ -334,3 +337,153 @@ def test_a_typed_build_takes_whole_numbers_only(tmp_path: Path) -> None:
     body = {**BUILD, "setting": "kestrel_reach", "actions": {**BUILD["actions"], "charm": True}}
     assert client.post("/api/rpg/characters", json=body).status_code == 422
     assert rpg.rows == {}
+
+
+# ---------- the intake ----------
+
+
+class _Intakes:
+    def __init__(self) -> None:
+        self.rows: dict[int, IntakeRow] = {}
+
+    async def add(self, ctx: SessionContext, *, setting: str, messages: Any, proposal: Any) -> int:
+        number = len(self.rows) + 1
+        self.rows[number] = IntakeRow(number, setting, messages, proposal)
+        return number
+
+    async def get(self, ctx: SessionContext, number: int) -> IntakeRow | None:
+        return self.rows.get(number)
+
+    async def save(self, ctx: SessionContext, number: int, *, messages: Any, proposal: Any) -> bool:
+        row = self.rows[number]
+        self.rows[number] = IntakeRow(number, row.setting, messages, proposal)
+        return True
+
+    async def claim(self, ctx: SessionContext, number: int) -> IntakeRow | None:
+        return self.rows.pop(number, None)
+
+
+class _Llm:
+    def __init__(self, *replies: str | Exception) -> None:
+        self.replies = list(replies)
+        self.calls = 0
+
+    async def converse(self, task: str, **_: Any) -> Any:
+        self.calls += 1
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return SimpleNamespace(text=reply)
+
+
+PROPOSED = (
+    "Rook flies anything.\n```json\n"
+    + json.dumps({**BUILD, "drive": "Pay the debt", "voice": "Laconic"})
+    + "\n```"
+)
+
+
+def _intake_app(
+    tmp_path: Path, *replies: str | Exception, owner: bool = True, debug: bool = True
+) -> tuple[TestClient, _Rpg, _Intakes]:
+    client, rpg, _, _ = _app(tmp_path, owner=owner, debug=debug)
+    intakes = _Intakes()
+    client.app.state.rpg_intakes = intakes  # type: ignore[attr-defined]
+    client.app.state.llm_router = _Llm(*replies)  # type: ignore[attr-defined]
+    return client, rpg, intakes
+
+
+@pytest.mark.parametrize("base", ["/api/rpg", "/api/debug/rpg"])
+def test_an_intake_talks_proposes_and_saves_a_character(tmp_path: Path, base: str) -> None:
+    client, rpg, intakes = _intake_app(tmp_path, "What is she running from?", PROPOSED)
+    started = client.post(
+        f"{base}/intake", json={"setting": "kestrel_reach", "text": "A pilot who owes money"}
+    )
+    assert started.status_code == 200
+    assert started.json() == {
+        "intake_id": 1,
+        "reply": "What is she running from?",
+        "proposal": None,
+    }
+    early = client.post(f"{base}/intake/1", json={"accept": True})
+    assert early.status_code == 409 and "hasn't proposed" in early.json()["detail"]
+    went = client.post(f"{base}/intake/1", json={"text": "A loan shark"}).json()
+    assert went["reply"] == "Rook flies anything." and went["proposal"]["playbook"] == "Pilot"
+    assert len(intakes.rows[1].messages) == 4
+    unknown = client.post(f"{base}/intake/1", json={"accept": True, "edits": {"stress": 0}})
+    assert unknown.status_code == 422
+    broken = client.post(f"{base}/intake/1", json={"accept": True, "edits": {"ability": "X"}})
+    assert broken.status_code == 422 and rpg.rows == {}
+    saved = client.post(
+        f"{base}/intake/1",
+        json={"accept": True, "edits": {"name": "Rook Vance", "flaw": "Never says no"}},
+    )
+    assert saved.status_code == 201
+    body = saved.json()
+    assert body["name"] == "Rook Vance" and body["story"]["voice"] == "Laconic"
+    assert body["sheet"]["setting"] == "kestrel_reach" and intakes.rows == {}
+    assert body["story"]["flaw"] == "Never says no"
+    assert client.post(f"{base}/intake/1", json={"text": "hi"}).status_code == 404
+
+
+def test_an_intake_refuses_what_it_cannot_take(tmp_path: Path) -> None:
+    client, _, intakes = _intake_app(tmp_path, "Hello")
+    nowhere = client.post("/api/rpg/intake", json={"setting": "atlantis", "text": "hi"})
+    assert nowhere.status_code == 422
+    blank = client.post("/api/rpg/intake", json={"setting": "kestrel_reach", "text": " "})
+    assert blank.status_code == 422 and intakes.rows == {}
+    client.post("/api/rpg/intake", json={"setting": "kestrel_reach", "text": "hi"})
+    assert client.post("/api/rpg/intake/1", json={}).status_code == 422
+    assert client.post("/api/rpg/intake/1", json={"text": "  "}).status_code == 422
+    intakes.rows[1] = IntakeRow(1, "atlantis", [], None)
+    assert client.post("/api/rpg/intake/1", json={"text": "hi"}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("url", "owner", "debug"),
+    [
+        ("/api/rpg/intake", False, True),
+        ("/api/rpg/intake/1", False, True),
+        ("/api/debug/rpg/intake", True, False),
+        ("/api/debug/rpg/intake/1", True, False),
+    ],
+)
+def test_the_intake_is_the_owners_or_a_debug_tokens(
+    tmp_path: Path, url: str, owner: bool, debug: bool
+) -> None:
+    client, rpg, intakes = _intake_app(tmp_path, "Hi", owner=owner, debug=debug)
+    intakes.rows[1] = IntakeRow(1, "kestrel_reach", [], {**BUILD})
+    body = {"setting": "kestrel_reach", "text": "x", "accept": True}
+    assert client.post(url, json=body).status_code == 401
+    assert client.app.state.llm_router.calls == 0  # type: ignore[attr-defined]
+    assert list(intakes.rows) == [1] and rpg.rows == {}
+
+
+def test_a_model_that_cannot_answer_is_a_503(tmp_path: Path) -> None:
+    client, _, intakes = _intake_app(
+        tmp_path, LlmTransientError("down"), "Hi", LlmTransientError("down")
+    )
+    body = {"setting": "kestrel_reach", "text": "x"}
+    assert client.post("/api/rpg/intake", json=body).status_code == 503
+    assert intakes.rows == {}
+    client.post("/api/rpg/intake", json=body)
+    got = client.post("/api/rpg/intake/1", json={"text": "more"})
+    assert got.status_code == 503 and len(intakes.rows[1].messages) == 2
+
+
+def test_a_second_accept_saves_nothing(tmp_path: Path) -> None:
+    client, rpg, intakes = _intake_app(tmp_path)
+    intakes.rows[1] = IntakeRow(1, "kestrel_reach", [], {**BUILD})
+
+    async def lost(ctx: SessionContext, number: int) -> IntakeRow | None:
+        return None  # another accept claimed it first
+
+    intakes.claim = lost  # type: ignore[method-assign]
+    assert client.post("/api/rpg/intake/1", json={"accept": True}).status_code == 404
+    assert rpg.rows == {}
+
+
+def test_an_unwired_intake_says_so(tmp_path: Path) -> None:
+    client, _, _, _ = _app(tmp_path)
+    got = client.post("/api/rpg/intake", json={"setting": "kestrel_reach", "text": "x"})
+    assert got.status_code == 503
