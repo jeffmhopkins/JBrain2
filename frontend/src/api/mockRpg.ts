@@ -1,0 +1,616 @@
+// dev:mock fixtures for the RPG (docs/plans/SCIFI_RPG_PLAN.md §11): the owner routes, faked
+// in the exact shapes the contract fixes so the PWA can be built before the runner lands. Two
+// games: "The Lantern job", where the owner plays Rook and the scene waits on him, and "Dust
+// and debts", an AI-only table that plays a line every few seconds while it is open.
+//
+// The hidden boards live in this module's closure, never in a game's state, as they live in
+// `app.rpg_hidden_rolls` on the box: a read of the game can never carry one.
+
+import type {
+  RpgEntry,
+  RpgGame,
+  RpgOutcome,
+  RpgPending,
+  RpgPersona,
+  RpgRollEntry,
+  RpgSeat,
+  RpgSheet,
+} from "./client";
+
+const PERSONAS: RpgPersona[] = [
+  { name: "jerv", label: "Jerv" },
+  { name: "minecraft_dave", label: "Minecraft_Dave" },
+  { name: "crew", label: "Crew persona" },
+];
+
+const AT = "2026-12-08T19:00:00Z";
+const ATTRS: Record<string, string[]> = {
+  insight: ["scan", "hack", "patch", "fix"],
+  prowess: ["fly", "sneak", "fight", "wreck"],
+  resolve: ["sense", "lead", "bargain", "charm"],
+};
+
+function sheet(name: string, playbook: string, dots: Record<string, number>, stress = 0): RpgSheet {
+  const actions = Object.fromEntries(
+    Object.values(ATTRS)
+      .flat()
+      .map((a) => [a, dots[a] ?? 0]),
+  );
+  return {
+    name,
+    playbook,
+    actions,
+    stress,
+    trauma: [],
+    harm: { "1": [], "2": [], "3": [] },
+    xp: { insight: 0, prowess: 0, resolve: 0, playbook: 0 },
+    abilities: [],
+    dead: false,
+  };
+}
+
+function ship() {
+  return {
+    name: "The Magpie",
+    hull: { name: "Hull", segments: 6, filled: 1 },
+    systems: { drive: 2, comms: 1, weapons: 1 },
+    credits: 4,
+    heat: 2,
+  };
+}
+
+function state(seats: RpgSeat[], clocks: RpgGame["state"]["clocks"], title: string) {
+  return {
+    version: 1,
+    scene: { title, number: 1, summary_so_far: "" },
+    spotlight: null,
+    seats,
+    clocks,
+    ship: ship(),
+    pending: null,
+    queued: false,
+    budget: { turns: 0, turn_cap: 120, started_at: AT },
+  } as RpgGame["state"];
+}
+
+let mockPending = 0;
+function pid(): string {
+  mockPending += 1;
+  return `p${mockPending}`;
+}
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+interface Table {
+  game: RpgGame;
+  transcript: RpgEntry[];
+  /** The shuffled faces of the roll the owner is picking: the server's secret. */
+  boards: number[][] | null;
+  picks: number[];
+  zeroPool: boolean;
+  /** The AI-only table's script position and when it last played a line. */
+  beat: number;
+  lastBeat: number;
+}
+
+function lanternTable(): Table {
+  const seats: RpgSeat[] = [
+    { seat: "gm", kind: "persona", persona: "jerv" },
+    {
+      seat: "s1",
+      kind: "owner",
+      persona: "crew",
+      character_id: 1,
+      sheet: sheet("Rook", "Pilot", { fly: 2, sneak: 1, scan: 1, fight: 1, charm: 1, sense: 1 }, 2),
+    },
+    {
+      seat: "s2",
+      kind: "persona",
+      persona: "minecraft_dave",
+      character_id: 2,
+      sheet: sheet(
+        "Dave",
+        "Mechanic",
+        { fix: 2, patch: 1, wreck: 1, scan: 1, lead: 1, sense: 1 },
+        5,
+      ),
+    },
+    {
+      seat: "s3",
+      kind: "persona",
+      persona: "crew",
+      character_id: 3,
+      sheet: sheet("Sable", "Face", { bargain: 2, charm: 2, sense: 1, sneak: 1, hack: 1 }, 1),
+    },
+    { seat: "s4", kind: "empty" },
+  ];
+  const game: RpgGame = {
+    id: 1,
+    campaign_id: 1,
+    kind: "starter",
+    title: "The Lantern job",
+    status: "waiting",
+    sessions: 1,
+    updated_at: AT,
+    state: state(
+      seats,
+      [
+        { id: "c1", name: "Corvex patrol arrives", segments: 6, filled: 3, thread_note_id: null },
+        { id: "c2", name: "Lantern's reactor", segments: 4, filled: 1, thread_note_id: null },
+        { id: "c3", name: "Crack the vault", segments: 8, filled: 5, thread_note_id: null },
+      ],
+      "The Lantern job",
+    ),
+  };
+  game.state.spotlight = { seat: "s1", since: AT };
+  game.state.pending = { id: pid(), seat: "s1", type: "move" };
+  return {
+    game,
+    transcript: [
+      { t: "scene", number: 1, title: "The Lantern job", at: AT },
+      {
+        t: "narration",
+        seat: "gm",
+        text: "The Lantern hangs dead in the dust, a Synod relic barge with its lights out. The Magpie's grapples bite. Somewhere aft, a reactor ticks like a cooling engine.",
+        at: AT,
+      },
+      {
+        t: "speech",
+        seat: "s2",
+        text: "“Give me ninety seconds with the bulkhead and a pry bar. Maybe sixty. Don't touch anything blinking.”",
+        at: AT,
+      },
+      {
+        t: "roll",
+        seat: "s2",
+        roll: "action",
+        action: "fix",
+        position: "risky",
+        effect: "standard",
+        dice: [6, 4],
+        kept: 6,
+        outcome: "success",
+        pool: 2,
+        pushed: false,
+        bargain: false,
+        helped: false,
+        picked_by: "engine",
+        at: AT,
+      },
+      { t: "change", kind: "clock", detail: { clock: "Crack the vault", ticks: 2 }, at: AT },
+      {
+        t: "narration",
+        seat: "gm",
+        text: "The bulkhead groans open. Behind it, the vault, and someone's already been at it. Then the Corvex beacon pings on the long scope. Rook, the helm is yours.",
+        at: AT,
+      },
+    ],
+    boards: null,
+    picks: [],
+    zeroPool: false,
+    beat: 0,
+    lastBeat: 0,
+  };
+}
+
+// Each line gets its `at` when it plays.
+const DUST_SCRIPT: RpgEntry[] = [
+  {
+    t: "narration",
+    seat: "gm",
+    text: "A woman steps out of the vault with a cargo tag in her teeth and a pistol low. “Finders keepers, Magpies.”",
+    at: "",
+  },
+  {
+    t: "speech",
+    seat: "s3",
+    text: "“Split it three ways and nobody bleeds. You've seen the Corvex scope, same as us.”",
+    at: "",
+  },
+  {
+    t: "roll",
+    seat: "s3",
+    roll: "action",
+    action: "bargain",
+    position: "risky",
+    effect: "standard",
+    dice: [5, 3],
+    kept: 5,
+    outcome: "partial",
+    pool: 2,
+    pushed: false,
+    bargain: false,
+    helped: false,
+    picked_by: "engine",
+    at: "",
+  },
+  {
+    t: "narration",
+    seat: "gm",
+    text: "She lowers the pistol a hand's width. “Half. And your mechanic carries it.”",
+    at: "",
+  },
+  { t: "change", kind: "clock", detail: { clock: "Corvex patrol arrives", ticks: 1 }, at: "" },
+  { t: "speech", seat: "s2", text: "“Course I carry it. I always carry it.”", at: "" },
+];
+
+function dustTable(): Table {
+  const seats: RpgSeat[] = [
+    { seat: "gm", kind: "persona", persona: "jerv" },
+    {
+      seat: "s1",
+      kind: "persona",
+      persona: "crew",
+      character_id: 4,
+      sheet: sheet("Vex", "Pilot", { fly: 2, sneak: 1, fight: 1, scan: 1, sense: 1, lead: 1 }, 2),
+    },
+    {
+      seat: "s2",
+      kind: "persona",
+      persona: "minecraft_dave",
+      character_id: 2,
+      sheet: sheet(
+        "Dave",
+        "Mechanic",
+        { fix: 2, patch: 1, wreck: 1, scan: 1, lead: 1, sense: 1 },
+        5,
+      ),
+    },
+    {
+      seat: "s3",
+      kind: "persona",
+      persona: "crew",
+      character_id: 3,
+      sheet: sheet("Sable", "Face", { bargain: 2, charm: 2, sense: 1, sneak: 1, hack: 1 }, 1),
+    },
+    { seat: "s4", kind: "empty" },
+  ];
+  const game: RpgGame = {
+    id: 2,
+    campaign_id: 1,
+    kind: "starter",
+    title: "Dust and debts",
+    status: "playing",
+    sessions: 1,
+    updated_at: AT,
+    state: state(
+      seats,
+      [
+        { id: "c1", name: "Corvex patrol arrives", segments: 6, filled: 5, thread_note_id: null },
+        { id: "c2", name: "Lantern's reactor", segments: 4, filled: 1, thread_note_id: null },
+      ],
+      "Dust and debts",
+    ),
+  };
+  game.state.spotlight = { seat: "s3", since: AT };
+  return {
+    game,
+    transcript: [
+      { t: "scene", number: 1, title: "Dust and debts", at: AT },
+      {
+        t: "narration",
+        seat: "gm",
+        text: "The vault door is open a crack. Corvex is five ticks out and closing.",
+        at: AT,
+      },
+    ],
+    boards: null,
+    picks: [],
+    zeroPool: false,
+    beat: 0,
+    lastBeat: Date.now(),
+  };
+}
+
+let tables: Table[] | null = null;
+function all(): Table[] {
+  tables ??= [lanternTable(), dustTable()];
+  return tables;
+}
+
+/** Fresh fixtures, for tests. */
+export function resetMockRpg(): void {
+  tables = null;
+  mockPending = 0;
+}
+
+function shuffle(faces: number[]): number[] {
+  const a = faces.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j] as number, a[i] as number];
+  }
+  return a;
+}
+
+function push(t: Table, entry: RpgEntry): void {
+  t.transcript.push(entry);
+  t.game.updated_at = entry.at;
+}
+
+function seat(t: Table, id: string): RpgSeat | undefined {
+  return t.game.state.seats.find((s) => s.seat === id);
+}
+
+function outcomeOf(dice: number[], zeroPool: boolean): [number, RpgOutcome] {
+  const kept = zeroPool ? Math.min(...dice) : Math.max(...dice);
+  if (!zeroPool && dice.filter((d) => d === 6).length >= 2) return [kept, "critical"];
+  return [kept, kept === 6 ? "success" : kept >= 4 ? "partial" : "bad"];
+}
+
+function stress(t: Table, seatId: string, by: number): void {
+  const s = seat(t, seatId);
+  if (!s?.sheet) return;
+  s.sheet.stress = Math.min(9, s.sheet.stress + by);
+  push(t, { t: "change", kind: "stress", seat: seatId, detail: { by }, at: now() });
+}
+
+function startPick(t: Table, pool: number): void {
+  const count = pool <= 0 ? 2 : pool;
+  t.boards = Array.from({ length: count }, () => shuffle([1, 2, 3, 4, 5, 6]));
+  t.picks = [];
+  t.zeroPool = pool <= 0;
+}
+
+function afterMove(t: Table, text: string): void {
+  push(t, { t: "speech", seat: "s1", text, at: now() });
+  push(t, {
+    t: "narration",
+    seat: "gm",
+    text: "The Magpie shudders off the Lantern's hull as the patrol's running lights crest the dust. Threading the wreck field at this speed is risky.",
+    at: now(),
+  });
+  t.game.state.pending = {
+    id: pid(),
+    seat: "s1",
+    type: "roll",
+    roll: "action",
+    action: "fly",
+    position: "risky",
+    effect: "standard",
+    why: "Corvex is close and the wreck field is tight.",
+    stage: "choose",
+    options: {
+      push: true,
+      bargain: "Corvex gets a clean look at the Magpie's transponder.",
+      trade: ["effect", "position"],
+      help_offers: ["s2"],
+    },
+    pool: null,
+    sides: 6,
+    picks: null,
+    picked: 0,
+  };
+}
+
+function afterRoll(t: Table, entry: RpgRollEntry): void {
+  push(t, entry);
+  const st = t.game.state;
+  if (entry.roll === "action" && entry.outcome !== "success" && entry.outcome !== "critical") {
+    push(t, {
+      t: "narration",
+      seat: "gm",
+      text:
+        entry.outcome === "partial"
+          ? "You clear the field, but a spar of the Lantern rakes the Magpie's flank and the console spits sparks into your hands."
+          : "The Magpie clips a dead hull hard. Alarms everywhere, and the console bursts into flame under your hands.",
+      at: now(),
+    });
+    st.pending = {
+      id: pid(),
+      seat: "s1",
+      type: "roll",
+      roll: "resist",
+      attribute: "prowess",
+      consequence: "Level 2 harm: Burned hands",
+      stage: "choose",
+    };
+    return;
+  }
+  push(t, {
+    t: "narration",
+    seat: "gm",
+    text: "The Magpie slips between two dead hulls and the patrol's scope loses you in the clutter.",
+    at: now(),
+  });
+  const clock = st.clocks.find((c) => c.id === "c1");
+  if (clock) clock.filled = Math.max(0, clock.filled - 1);
+  push(t, {
+    t: "speech",
+    seat: "s2",
+    text: "“Nice flying. Now nobody breathe on the reactor.”",
+    at: now(),
+  });
+  st.pending = { id: pid(), seat: "s1", type: "move" };
+}
+
+function pickRoute(t: Table, p: RpgPending, section: number, json: Json): Response {
+  if (p.type !== "roll" || p.stage !== "pick" || !t.boards) {
+    return json({ detail: "Nothing to pick." }, 409);
+  }
+  const board = t.boards[t.picks.length];
+  if (!board || section < 0 || section >= board.length) {
+    return json({ detail: "Pick a section on the board." }, 422);
+  }
+  const face = board[section] as number;
+  t.picks.push(face);
+  p.picked = t.picks.length;
+  if (t.picks.length < t.boards.length) return json({ face, faces: board, done: false });
+  const [kept, outcome] = outcomeOf(t.picks, t.zeroPool);
+  const roll: RpgRollEntry =
+    p.roll === "action"
+      ? {
+          t: "roll",
+          seat: p.seat,
+          roll: "action",
+          action: p.action,
+          position: p.position,
+          effect: p.effect,
+          dice: t.picks.slice(),
+          kept,
+          outcome,
+          pool: p.pool ?? 0,
+          picked_by: "owner",
+          at: now(),
+        }
+      : {
+          t: "roll",
+          seat: p.seat,
+          roll: p.roll,
+          dice: t.picks.slice(),
+          kept,
+          outcome,
+          picked_by: "owner",
+          at: now(),
+        };
+  t.boards = null;
+  t.game.state.pending = null;
+  if (p.roll === "resist") {
+    push(t, roll);
+    const paid = outcome === "critical" ? -1 : 6 - kept;
+    stress(t, p.seat, paid);
+    push(t, {
+      t: "narration",
+      seat: "gm",
+      text: "You slap the fire out with your sleeves and keep your hands on the stick. It stings, nothing worse.",
+      at: now(),
+    });
+    t.game.state.pending = { id: pid(), seat: "s1", type: "move" };
+  } else {
+    afterRoll(t, roll);
+  }
+  return json({ face, faces: board, done: true, roll });
+}
+
+/** One line of the AI-only table per few seconds, while it is playing. */
+function advance(t: Table): void {
+  if (t.game.status !== "playing" || ownerSeatOf(t)) return;
+  const due = Math.floor((Date.now() - t.lastBeat) / 4000);
+  for (let i = 0; i < due && t.beat < DUST_SCRIPT.length; i++) {
+    const line = DUST_SCRIPT[t.beat] as RpgEntry;
+    push(t, { ...line, at: now() });
+    if (line.t === "change") {
+      const clock = t.game.state.clocks.find((c) => c.id === "c1");
+      if (clock) clock.filled = Math.min(clock.segments, clock.filled + 1);
+    }
+    t.beat += 1;
+    const next = DUST_SCRIPT[t.beat];
+    const spot = next && "seat" in next && next.seat ? next.seat : "gm";
+    t.game.state.spotlight = { seat: spot === "gm" ? "s1" : spot, since: now() };
+    t.lastBeat = Date.now();
+  }
+}
+
+function ownerSeatOf(t: Table): RpgSeat | undefined {
+  return t.game.state.seats.find((s) => s.kind === "owner");
+}
+
+type Json = (body: unknown, status?: number) => Response;
+
+function body(init: RequestInit | undefined): Record<string, unknown> {
+  return JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+}
+
+export function rpgRoute(
+  path: string,
+  method: string,
+  url: URL,
+  init: RequestInit | undefined,
+  json: Json,
+): Response {
+  if (path === "/api/rpg/personas") return json(PERSONAS);
+  if (path === "/api/rpg/games" && method === "GET") {
+    return json(all().map(({ game }) => ({ ...game })));
+  }
+  const m = path.match(/^\/api\/rpg\/games\/(\d+)(?:\/(.+))?$/);
+  const t = m ? all().find((x) => x.game.id === Number(m[1])) : undefined;
+  if (!m || !t) return json({ detail: "No such game." }, 404);
+  const rest = m[2] ?? "";
+  if (rest === "" && method === "GET") {
+    advance(t);
+    const after = url.searchParams.get("after");
+    const from = after === null ? 0 : Number(after) + 1;
+    return json({ ...t.game, transcript: t.transcript.slice(from) });
+  }
+  if (rest === "pause") t.game.status = "paused";
+  if (rest === "resume" || rest === "start") {
+    t.game.status = ownerSeatOf(t) && t.game.state.pending ? "waiting" : "playing";
+    t.lastBeat = Date.now();
+  }
+  if (["pause", "resume", "start"].includes(rest)) return json({ status: t.game.status });
+
+  const seatAct = rest.match(/^seats\/(s\d)\/(take|hand)$/);
+  if (seatAct) {
+    const s = seat(t, seatAct[1] as string);
+    if (!s || s.kind === "empty") return json({ detail: "No one sits there." }, 404);
+    if (seatAct[2] === "take") {
+      const held = ownerSeatOf(t);
+      if (held) held.kind = "persona";
+      s.kind = "owner";
+      t.game.state.spotlight = { seat: s.seat, since: now() };
+      t.game.state.pending = { id: pid(), seat: s.seat, type: "move" };
+      t.game.status = "waiting";
+    } else {
+      s.kind = "persona";
+      s.persona = String(body(init).persona ?? s.persona ?? "jerv");
+      t.game.state.pending = null;
+      t.game.status = "playing";
+      t.lastBeat = Date.now();
+    }
+    return json({ ok: true });
+  }
+
+  const p = t.game.state.pending;
+  const sent = body(init);
+  if (!p || sent.pending_id !== p.id) return json({ detail: "That decision has passed." }, 409);
+  if (rest === "move" && p.type === "move") {
+    afterMove(t, String(sent.text ?? "").slice(0, 2000));
+    return json({ ok: true }, 202);
+  }
+  if (rest === "roll/choose" && p.type === "roll" && p.stage === "choose") {
+    if (p.roll !== "action") {
+      if (!sent.resist) {
+        const s = seat(t, p.seat);
+        s?.sheet?.harm["2"]?.push("Burned hands");
+        push(t, {
+          t: "change",
+          kind: "harm",
+          seat: p.seat,
+          detail: { level: 2, harm: "Burned hands" },
+          at: now(),
+        });
+        t.game.state.pending = { id: pid(), seat: p.seat, type: "move" };
+        return json({ ok: true });
+      }
+      const rating = (ATTRS[p.attribute] ?? []).filter(
+        (a) => (seat(t, p.seat)?.sheet?.actions[a] ?? 0) > 0,
+      ).length;
+      startPick(t, rating);
+      Object.assign(p, {
+        stage: "pick",
+        pool: rating,
+        sides: 6,
+        picks: t.boards?.length ?? 0,
+        picked: 0,
+      });
+      return json({ ok: true });
+    }
+    const rating = seat(t, p.seat)?.sheet?.actions[p.action] ?? 0;
+    const pool = rating + (sent.help ? 1 : 0) + (sent.push || sent.bargain ? 1 : 0);
+    if (sent.push) stress(t, p.seat, 2);
+    if (typeof sent.help === "string") stress(t, sent.help, 1);
+    if (sent.trade === "effect") Object.assign(p, { position: "desperate", effect: "great" });
+    if (sent.trade === "position") Object.assign(p, { position: "controlled", effect: "limited" });
+    startPick(t, pool);
+    Object.assign(p, { stage: "pick", pool, picks: t.boards?.length ?? 0, picked: 0 });
+    return json({ ok: true });
+  }
+  if (rest === "roll/pick") return pickRoute(t, p, Number(sent.section), json);
+  if (rest === "help" && p.type === "help") {
+    t.game.state.pending = null;
+    return json({ ok: true });
+  }
+  return json({ detail: "That decision has passed." }, 409);
+}

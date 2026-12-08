@@ -176,12 +176,19 @@ async def _list(request: Request, ctx: SessionContext, campaign_id: int | None) 
     return [_out(g) for g in rows]
 
 
-async def _one(request: Request, ctx: SessionContext, game: int, after: int) -> GameDetailOut:
+def _from(after: int | None) -> int:
+    return 0 if after is None else after + 1
+
+
+async def _one(
+    request: Request, ctx: SessionContext, game: int, after: int | None
+) -> GameDetailOut:
     row = await _store(request).game(ctx, game)
     if row is None:
         raise HTTPException(404, "There is no such game.")
+    start = _from(after)
     transcript = row.transcript or []
-    return GameDetailOut(**_out(row).model_dump(), transcript=transcript[after:], offset=after)
+    return GameDetailOut(**_out(row).model_dump(), transcript=transcript[start:], offset=start)
 
 
 async def _create(request: Request, ctx: SessionContext, body: CreateIn) -> CreatedOut:
@@ -199,7 +206,7 @@ async def _create(request: Request, ctx: SessionContext, body: CreateIn) -> Crea
 
 
 async def _stream(
-    request: Request, ctx: SessionContext, game: int, after: int
+    request: Request, ctx: SessionContext, game: int, after: int | None
 ) -> StreamingResponse:
     runner, store = _runner(request), _store(request)
 
@@ -207,8 +214,8 @@ async def _stream(
         loop = asyncio.get_running_loop()
         deadline = loop.time() + _STREAM_SECONDS
         try:
-            sent = after
-            for i, entry in enumerate((row.transcript or [])[after:], start=after):
+            sent = start = _from(after)
+            for i, entry in enumerate((row.transcript or [])[start:], start=start):
                 yield _sse({"index": i, "entry": entry})
                 sent = i + 1
             yield _sse({"state": row.state, "status": row.status})
@@ -244,7 +251,8 @@ def _sse(event: dict[str, Any]) -> bytes:
     return f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n".encode()
 
 
-After = Annotated[int, Query(ge=0, le=1_000_000)]
+# The index of the last entry the client holds: a read or stream with it starts one past it.
+After = Annotated[int | None, Query(ge=-1, le=1_000_000)]
 CampaignFilter = Annotated[int | None, Query(ge=1, le=2**63 - 1)]
 
 
@@ -293,7 +301,7 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         request: Request,
         ctx: Annotated[SessionContext, Depends(who)],
         game: Id,
-        after: After = 0,
+        after: After = None,
     ) -> GameDetailOut:
         note(request, f"read {game}")
         return await _one(request, ctx, game, after)
@@ -303,7 +311,7 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         request: Request,
         ctx: Annotated[SessionContext, Depends(who)],
         game: Id,
-        after: After = 0,
+        after: After = None,
     ) -> StreamingResponse:
         note(request, f"stream {game}")
         return await _stream(request, ctx, game, after)

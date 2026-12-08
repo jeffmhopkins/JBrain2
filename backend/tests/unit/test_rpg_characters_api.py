@@ -1,0 +1,336 @@
+"""The roster routes: the owner lists, makes, reads, edits and deletes characters, uploads and
+reads their portraits and the personas', and a debug token reads the roster. Every route is
+owner-only, a seated character can be neither edited nor deleted, and a portrait file goes only
+when nothing shows it any more."""
+
+from __future__ import annotations
+
+import io
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from jbrain.api import rpg_characters
+from jbrain.api.deps import current_debug_principal, owner_only
+from jbrain.auth.service import PrincipalInfo
+from jbrain.db.session import SessionContext
+from jbrain.rpg.intake import check_build
+from jbrain.rpg.portrait import PERSONA_KEY
+from jbrain.rpg.store import CharacterRow, StoreError
+from jbrain.storage import FsBlobStore
+
+OWNER = PrincipalInfo(id="o1", kind="owner", label="owner")
+DEBUG = PrincipalInfo(id="cap1", kind="capability_token", label="token")
+_AT = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+REACH = rpg_characters.settings()["kestrel_reach"]
+BUILD = {
+    "name": "Rook",
+    "playbook": "Pilot",
+    "actions": {"fly": 2, "scan": 2, "sneak": 2, "charm": 1},
+    "ability": "Steady hands",
+}
+
+
+class _Rpg:
+    def __init__(self) -> None:
+        self.rows: dict[int, CharacterRow] = {}
+        self.seated: set[int] = set()
+        self.ctxs: list[SessionContext] = []
+
+    def seed(self, number: int = 1, **over: Any) -> None:
+        sheet, story = check_build(REACH, {**BUILD, "drive": "Pay the debt"})
+        self.rows[number] = CharacterRow(number, "Rook", {**sheet, **over}, story, None, _AT)
+
+    async def characters(self, ctx: SessionContext) -> list[CharacterRow]:
+        self.ctxs.append(ctx)
+        return list(self.rows.values())
+
+    async def character(self, ctx: SessionContext, number: int) -> CharacterRow | None:
+        self.ctxs.append(ctx)
+        return self.rows.get(number)
+
+    async def add_character(
+        self, ctx: SessionContext, *, sheet: dict[str, Any], story: dict[str, Any]
+    ) -> int:
+        number = len(self.rows) + 1
+        self.rows[number] = CharacterRow(number, sheet["name"], sheet, story, None, _AT)
+        return number
+
+    async def save_character(
+        self,
+        ctx: SessionContext,
+        number: int,
+        *,
+        sheet: dict[str, Any] | None = None,
+        story: dict[str, Any] | None = None,
+        portrait_key: str | None = None,
+    ) -> bool:
+        if sheet is not None and not str(sheet.get("name") or "").strip():
+            raise StoreError("A character's sheet needs a name.")
+        row = self.rows[number]
+        self.rows[number] = CharacterRow(
+            number,
+            sheet["name"] if sheet else row.name,
+            sheet if sheet is not None else row.sheet,
+            story if story is not None else row.story,
+            portrait_key or row.portrait_key,
+            _AT,
+        )
+        return True
+
+    async def delete_character(self, ctx: SessionContext, number: int) -> bool:
+        return self.rows.pop(number, None) is not None
+
+    async def character_seated(self, ctx: SessionContext, number: int) -> bool:
+        return number in self.seated
+
+    async def portrait_in_use(self, ctx: SessionContext, key: str) -> bool:
+        return any(r.portrait_key == key for r in self.rows.values())
+
+
+class _Settings:
+    def __init__(self) -> None:
+        self.values: dict[str, Any] = {}
+
+    async def get(self, ctx: SessionContext, key: str, default: Any = None) -> Any:
+        return self.values.get(key, default)
+
+    async def upsert(self, ctx: SessionContext, key: str, value: Any) -> None:
+        self.values[key] = value
+
+
+def _refuse() -> None:
+    raise HTTPException(401)
+
+
+def _app(
+    tmp_path: Path, *, owner: bool = True, debug: bool = True, wired: bool = True
+) -> tuple[TestClient, _Rpg, _Settings, FsBlobStore]:
+    app = FastAPI()
+    app.include_router(rpg_characters.router, prefix="/api")
+    app.include_router(rpg_characters.debug_router, prefix="/api")
+    app.dependency_overrides[owner_only] = (lambda: OWNER) if owner else _refuse
+    app.dependency_overrides[current_debug_principal] = (lambda: DEBUG) if debug else _refuse
+    rpg, store, blobs = _Rpg(), _Settings(), FsBlobStore(tmp_path).namespace("rpg-portraits")
+    app.state.settings_store = store
+    if wired:
+        app.state.rpg, app.state.rpg_portraits = rpg, blobs
+    return TestClient(app), rpg, store, blobs
+
+
+def _png(colour: tuple[int, int, int] = (10, 200, 10)) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (900, 600), colour).save(out, format="PNG")
+    return out.getvalue()
+
+
+def _put(client: TestClient, url: str, data: bytes) -> Any:
+    return client.put(url, files={"file": ("me.png", data, "image/png")})
+
+
+OWNER_ROUTES = [
+    ("get", "/api/rpg/characters"),
+    ("post", "/api/rpg/characters"),
+    ("get", "/api/rpg/characters/1"),
+    ("put", "/api/rpg/characters/1"),
+    ("delete", "/api/rpg/characters/1"),
+    ("get", "/api/rpg/characters/1/portrait"),
+    ("put", "/api/rpg/characters/1/portrait"),
+    ("get", "/api/rpg/personas/jerv/portrait"),
+    ("put", "/api/rpg/personas/jerv/portrait"),
+]
+
+
+@pytest.mark.parametrize(("method", "url"), OWNER_ROUTES)
+def test_every_roster_route_is_the_owners(tmp_path: Path, method: str, url: str) -> None:
+    client, rpg, _, _ = _app(tmp_path, owner=False)
+    rpg.seed()
+    assert client.request(method, url).status_code == 401
+    assert rpg.ctxs == []
+
+
+@pytest.mark.parametrize("url", ["/api/debug/rpg/characters", "/api/debug/rpg/characters/1"])
+def test_the_debug_reads_need_a_debug_token(tmp_path: Path, url: str) -> None:
+    client, rpg, _, _ = _app(tmp_path, debug=False)
+    rpg.seed()
+    assert client.get(url).status_code == 401
+
+
+def test_an_unwired_box_says_so(tmp_path: Path) -> None:
+    client, _, _, _ = _app(tmp_path, wired=False)
+    assert client.get("/api/rpg/characters").status_code == 503
+    assert _put(client, "/api/rpg/personas/jerv/portrait", _png()).status_code == 503
+
+
+@pytest.mark.parametrize(("base", "pid"), [("/api/rpg", "o1"), ("/api/debug/rpg", "debug-console")])
+def test_the_roster_is_read_as_the_owner(tmp_path: Path, base: str, pid: str) -> None:
+    client, rpg, _, _ = _app(tmp_path)
+    rpg.seed()
+    listed = client.get(f"{base}/characters").json()
+    assert [c["name"] for c in listed] == ["Rook"]
+    one = client.get(f"{base}/characters/1").json()
+    assert one["setting"] == "kestrel_reach" and one["portrait_url"] is None
+    assert one["story"] == {"drive": "Pay the debt"}
+    assert client.get(f"{base}/characters/9").status_code == 404
+    assert {(c.principal_kind, c.principal_id) for c in rpg.ctxs} == {("owner", pid)}
+
+
+def test_a_typed_build_is_checked_before_it_is_saved(tmp_path: Path) -> None:
+    client, rpg, _, _ = _app(tmp_path)
+    body = {**BUILD, "setting": "kestrel_reach", "story": {"flaw": "Reckless"}}
+    made = client.post("/api/rpg/characters", json=body)
+    assert made.status_code == 201
+    assert made.json()["sheet"]["abilities"] == ["Steady hands"]
+    assert made.json()["story"] == {"flaw": "Reckless"}
+    broken = client.post(
+        "/api/rpg/characters", json={**body, "actions": {"fly": 2, "scan": 2, "sneak": 2}}
+    )
+    assert broken.status_code == 422 and "7 action dots" in broken.json()["detail"]
+    nowhere = client.post("/api/rpg/characters", json={**body, "setting": "atlantis"})
+    assert nowhere.status_code == 422
+    assert len(rpg.rows) == 1
+
+
+def test_an_edit_is_rechecked_and_refused_while_seated(tmp_path: Path) -> None:
+    client, rpg, _, _ = _app(tmp_path)
+    rpg.seed()
+    got = client.put(
+        "/api/rpg/characters/1",
+        json={"sheet": {"playbook": "Hacker", "ability": "Backdoor"}, "story": {"voice": "Low"}},
+    )
+    assert got.status_code == 200
+    assert got.json()["sheet"]["playbook"] == "Hacker"
+    assert got.json()["story"] == {"drive": "Pay the debt", "voice": "Low"}
+    bad = client.put("/api/rpg/characters/1", json={"sheet": {"ability": "Fireball"}})
+    assert bad.status_code == 422
+    blank = client.put("/api/rpg/characters/1", json={"sheet": {"name": "  "}})
+    assert blank.status_code == 422
+    assert client.put("/api/rpg/characters/7", json={}).status_code == 404
+    rpg.seated.add(1)
+    assert client.put("/api/rpg/characters/1", json={"story": {}}).status_code == 409
+    assert client.delete("/api/rpg/characters/1").status_code == 409
+    assert 1 in rpg.rows
+
+
+def test_a_character_from_an_unknown_setting_keeps_its_build(tmp_path: Path) -> None:
+    client, rpg, _, _ = _app(tmp_path)
+    rpg.seed(setting="atlantis")
+    refused = client.put("/api/rpg/characters/1", json={"sheet": {"ability": "Slipstream"}})
+    assert refused.status_code == 422
+    renamed = client.put("/api/rpg/characters/1", json={"sheet": {"name": "Ace"}})
+    assert renamed.status_code == 200 and renamed.json()["name"] == "Ace"
+
+
+def test_a_portrait_is_stored_small_served_and_replaced(tmp_path: Path) -> None:
+    client, rpg, _, blobs = _app(tmp_path)
+    rpg.seed()
+    rpg.seed(2)
+    assert client.get("/api/rpg/characters/1/portrait").status_code == 404
+    up = _put(client, "/api/rpg/characters/1/portrait", _png())
+    assert up.status_code == 200
+    url = up.json()["portrait_url"]
+    first = rpg.rows[1].portrait_key
+    assert first and url == f"/api/rpg/characters/1/portrait?v={first[:12]}"
+    assert client.get("/api/rpg/characters/1").json()["portrait_url"] == url
+    served = client.get(url)
+    assert served.status_code == 200 and served.headers["content-type"] == "image/webp"
+    assert "immutable" in served.headers["cache-control"]
+    with Image.open(io.BytesIO(served.content)) as img:
+        assert img.size == (512, 341)
+    # The same picture on a second character is one file, kept while either shows it.
+    _put(client, "/api/rpg/characters/2/portrait", _png())
+    assert rpg.rows[2].portrait_key == first
+    _put(client, "/api/rpg/characters/1/portrait", _png((1, 2, 3)))
+    assert blobs.path_for(first).exists()
+    _put(client, "/api/rpg/characters/2/portrait", _png((1, 2, 3)))
+    assert not blobs.path_for(first).exists()
+    assert client.delete("/api/rpg/characters/1").status_code == 204
+    shared = rpg.rows[2].portrait_key
+    assert shared and blobs.path_for(shared).exists()
+    assert client.delete("/api/rpg/characters/2").status_code == 204
+    assert not blobs.path_for(shared).exists()
+    assert client.delete("/api/rpg/characters/2").status_code == 404
+
+
+def test_a_bad_upload_is_refused_and_stores_nothing(tmp_path: Path) -> None:
+    client, rpg, _, blobs = _app(tmp_path)
+    rpg.seed()
+    assert _put(client, "/api/rpg/characters/1/portrait", b"<svg/>").status_code == 415
+    huge = b"\x89PNG" + b"\x00" * (8 * 1024 * 1024)
+    assert _put(client, "/api/rpg/characters/1/portrait", huge).status_code == 413
+    assert _put(client, "/api/rpg/characters/5/portrait", _png()).status_code == 404
+    assert rpg.rows[1].portrait_key is None and blobs.usage() == (0, 0)
+
+
+def test_a_key_that_is_not_a_digest_is_never_served(tmp_path: Path) -> None:
+    client, rpg, _, _ = _app(tmp_path)
+    rpg.seed()
+    rpg.rows[1] = CharacterRow(1, "Rook", rpg.rows[1].sheet, {}, "../../etc/passwd", _AT)
+    assert client.get("/api/rpg/characters/1").json()["portrait_url"] is None
+    assert client.get("/api/rpg/characters/1/portrait").status_code == 404
+
+
+def test_a_persona_gets_a_portrait_and_an_unknown_one_does_not(tmp_path: Path) -> None:
+    client, rpg, store, blobs = _app(tmp_path)
+    assert client.get("/api/rpg/personas/jerv/portrait").status_code == 404
+    up = _put(client, "/api/rpg/personas/jerv/portrait", _png())
+    assert up.status_code == 200
+    key = store.values[PERSONA_KEY]["jerv"]
+    assert up.json()["portrait_url"] == f"/api/rpg/personas/jerv/portrait?v={key[:12]}"
+    assert client.get("/api/rpg/personas/jerv/portrait").status_code == 200
+    # A character showing the same picture keeps it when the persona's changes.
+    rpg.seed()
+    _put(client, "/api/rpg/characters/1/portrait", _png())
+    _put(client, "/api/rpg/personas/jerv/portrait", _png((9, 9, 9)))
+    assert blobs.path_for(key).exists()
+    # agent_for falls back on an unknown name, so only a seatable persona is accepted.
+    assert _put(client, "/api/rpg/personas/nobody/portrait", _png()).status_code == 404
+    assert client.get("/api/rpg/personas/nobody/portrait").status_code == 404
+
+
+async def test_the_persona_list_can_carry_portrait_urls(tmp_path: Path) -> None:
+    client, _, store, _ = _app(tmp_path)
+    store.values[PERSONA_KEY] = {"jerv": "a" * 64, "dave": "not-a-digest"}
+
+    class _Req:
+        app = client.app
+
+    urls = await rpg_characters.persona_portrait_urls(_Req(), SessionContext())  # type: ignore[arg-type]
+    assert urls == {"jerv": f"/api/rpg/personas/jerv/portrait?v={'a' * 12}"}
+    store.values[PERSONA_KEY] = ["broken"]
+    assert await rpg_characters.persona_portrait_urls(_Req(), SessionContext()) == {}  # type: ignore[arg-type]
+
+
+def test_a_character_portrait_a_persona_also_shows_is_kept(tmp_path: Path) -> None:
+    client, rpg, _, blobs = _app(tmp_path)
+    rpg.seed()
+    _put(client, "/api/rpg/personas/jerv/portrait", _png())
+    _put(client, "/api/rpg/characters/1/portrait", _png())
+    key = rpg.rows[1].portrait_key
+    assert key
+    _put(client, "/api/rpg/characters/1/portrait", _png((7, 7, 7)))
+    assert blobs.path_for(key).exists()
+    # A row whose file has gone (a restore without blobs) reads as no portrait, not a 500.
+    blobs.path_for(key).unlink()
+    assert client.get("/api/rpg/personas/jerv/portrait").status_code == 404
+
+
+def test_only_the_current_version_url_is_cached_for_good(tmp_path: Path) -> None:
+    client, rpg, _, _ = _app(tmp_path)
+    rpg.seed()
+    url = _put(client, "/api/rpg/characters/1/portrait", _png()).json()["portrait_url"]
+    assert "immutable" in client.get(url).headers["cache-control"]
+    stale = client.get("/api/rpg/characters/1/portrait?v=000000000000")
+    assert stale.status_code == 200 and stale.headers["cache-control"] == "private, no-cache"
+
+
+def test_a_typed_build_takes_whole_numbers_only(tmp_path: Path) -> None:
+    client, rpg, _, _ = _app(tmp_path)
+    body = {**BUILD, "setting": "kestrel_reach", "actions": {**BUILD["actions"], "charm": True}}
+    assert client.post("/api/rpg/characters", json=body).status_code == 422
+    assert rpg.rows == {}

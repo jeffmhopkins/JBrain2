@@ -7924,6 +7924,10 @@ export const mockFetch: typeof fetch = async (input, init) => {
     });
   }
   // --- Home network (the fixture above): writes change it, so the screen's round trips show.
+  if (path.startsWith("/api/rpg")) {
+    const r = await import("./mockRpg");
+    return r.rpgRoute(path, method, url, init, json);
+  }
   if (path.startsWith("/api/drills")) {
     const d = await import("./mockDrills");
     return d.drillsRoute(path, method, url, init, json);

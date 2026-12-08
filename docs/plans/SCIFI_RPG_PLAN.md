@@ -1,6 +1,6 @@
 # Sci-fi RPG: Jerv runs a game on the drill engine
 
-> **Status:** In progress · **Last verified:** 2026-12-08 · **Waves:** R0✅ R1✅ R2◻️ R3◻️ R4◻️ R5◻️
+> **Status:** In progress · **Last verified:** 2026-12-08 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5◻️
 
 The owner, after the crisis drills (`CRISIS_DRILL_PLAN.md`), asked (2026-12-08) for a
 role-playing game the local agent runs: science fiction, not D&D, "not too mathy, but there
@@ -72,9 +72,11 @@ A game has a **GM seat** and **up to four crew seats**, at least two of them fil
   other owner-selectable agent; GrowBot's Dave once its soul can be read headless) or a crew
   persona written for the game: a name, a drive, a flaw, a voice, a playbook. Each persona
   seat is its own agent, with its own turns and context. It plays with the game's player
-  tools only; none of its real tools are in a game turn's registry (the drill rule: the
-  sandbox is the registry). Every seat's profile is built like `drill_profile()`: the persona's
-  prompt with `tools` replaced by the game's set and `extra_tools` emptied. Seat personas are
+  tools only; none of its real tools are in a game turn's tool list (the drill rule: the
+  sandbox is the registry). A seat brings only the persona's **voice**, the opening paragraph
+  of its prompt where each agent says who it is, never the rest: the rest is tools and duties a
+  game does not have and the owner's context a game does not need (review of R2, 2026-12-08;
+  the whole of Jerv's prompt was 36 KB a turn and named tools the seat could not call). Seat personas are
   checked against the owner-selectable list, since `agent_for` falls back to another agent on
   an unknown name.
 - **A guest, by share link.** The owner sends a link for one seat to someone else, who plays
@@ -271,8 +273,8 @@ routes are a security path: their scope checks are tested to 100%.
 |---|---|
 | **R0** ✅ | This plan and three PWA mock directions (`../mocks/rpg/`), per the GUI gate. The owner picked **C, the director's view**, with the main agent chat's composer (`Omnibox`) in place of the mock's own (2026-12-08). |
 | **R1** ✅ | The rules engine (`rpg/engine.py`) with downtime and advancement, the setting-pack loader and one setting with its starter hooks, the creation rules, and the store (the character roster, campaigns, games and GM notes) with their RLS tests. Pure code and tests, no model. Landed: `rpg/engine.py`, `rpg/setting.py` with `settings/kestrel_reach.yaml`, `rpg/store.py`, migration 0281. |
-| **R2** | Built in parallel with R3 and R4 against §11. The character intake (§3a), and the GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. Landed so far: migration 0282 (§11's R2 migration); B's scene loop and AI seats (`rpg/table.py`, `rpg/sheet.py`, `rpg/runner.py`, `rpg/tools/`, the GM and player prompts, `api/rpg_games.py`). |
-| **R3** | The PWA to the picked mock, C, with the chat's `Omnibox` composer (the launcher tile, the character roster with portrait upload and the intake, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. |
+| **R2** | Built in parallel with R3 and R4 against §11. The character intake (§3a), and the GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. Landed so far: migrations `0282` (§11's R2 migration) and `0283` (a pending roll's boards are invisible to a read-only transaction, so the debug SQL console cannot read them); B's scene loop and AI seats (`rpg/table.py`, `rpg/sheet.py`, `rpg/runner.py`, `rpg/tools/`, the GM and player prompts, `api/rpg_games.py`). |
+| **R3** 🟡 | The PWA to the picked mock, C, with the chat's `Omnibox` composer (the launcher tile, the character roster with portrait upload and the intake, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. Landed on the mock API: the launcher tile, the games list, the play screen (director's view, the omnibox composer, Pause, take and give back a seat) and the dice sheet (`frontend/src/rpg/`, `screens/RpgScreen.tsx`, `api/mockRpg.ts`). Still to come: the roster and intake, campaigns, seat setup, and the switch to the real routes. |
 | **R4** | The mid and end stages and one-offs: the GM building games from campaign state, plot threads, multi-session pacing, the arc and its finale, and a campaign recap the owner can read. Then more settings (Non-Retrieval Companion first) and private setting packs loaded from the owner's files. |
 | **R5** | Seat share links (§3b): the link table and its share-context RLS policies, the public seat router, and the one-seat page. Reviewed by a second, security-only agent before merge. |
 
@@ -297,7 +299,7 @@ affects. It never works around the contract on its own side.
 
 | Thread | Owns (new files) | Reads but does not change |
 |---|---|---|
-| **A: intake and portraits** | `rpg/intake.py`, `rpg/intake.prompt`, `api/rpg_characters.py`, portrait storage keys `rpg/portraits/{character_id}.webp` | `engine.new_character`, the character methods of `store.SqlRpg` |
+| **A: intake and portraits** | `rpg/intake.py`, `rpg/intake.prompt`, `rpg/portrait.py`, `api/rpg_characters.py`, the `rpg-portraits` blob namespace (WebPs by digest, the digest in `rpg_characters.portrait_key`) and the `rpg.persona_portraits` setting | `engine.new_character`, the character methods of `store.SqlRpg` |
 | **B: scene loop and AI seats** | `rpg/runner.py`, `rpg/sheet.py` (the state sheet), `rpg/tools/`, `rpg/gm.prompt`, `rpg/player.prompt`, `api/rpg_games.py` (owner and debug routes), the R2 migration | `engine`, `store`, D's `campaign` hooks |
 | **C: the PWA** | `frontend/src/rpg/`, `frontend/src/screens/Rpg*.tsx`, the `rpg*` methods in `frontend/src/api/client.ts`, `frontend/src/api/mockRpg.ts`, the launcher tile | everything in `backend/` |
 | **D: stages, downtime and settings** | `rpg/campaign.py` (campaign state, stage moves, plot threads, downtime and advancement, recaps, one-offs), the setting packs after Kestrel Reach, the private-pack loader, `api/rpg_campaigns.py` | `engine`, `store`, B's `runner.create_game` |
@@ -317,7 +319,7 @@ threads need, which is listed below, so that no two threads race for the same Al
   row per `(game_id, pending_id)`, so a retried choose cannot deal a second set. It holds the
   shuffled faces of an owner roll while the game waits. **No route reads it.** The game read,
   the stream, and the notes, campaign and recap reads never join it, and a test checks that no
-  response body contains a board.
+  response body contains a board, save the pick response's own just-tapped one (`faces`).
 - **`app.rpg_intakes`** `(id, messages jsonb, proposal jsonb, setting text, created_at,
   updated_at)` is owner-only, for A. An intake left alone for 7 days is pruned.
 - **`app.rpg_gm_notes.kind`** gains `roll_log`, which B uses for the engine-RNG audit of
@@ -342,6 +344,7 @@ B writes it, C renders it, and D reads it. Every key is always present (empty, n
     "sheet": { /* engine.Character.to_dict(): name, playbook, actions, stress, trauma, harm, xp, abilities, dead */ }
   }],
   "clocks": [{"id": "c1", "name": "str", "segments": 6, "filled": 2,
+              "kind": "threat",                            // or "goal"; may be absent (below)
               "thread_note_id": null}],                    // set when the clock mirrors a campaign thread
   "ship": { /* engine.Ship.to_dict(): name, hull {name, segments, filled}, systems, credits, heat */ },
   "pending": null,                                         // or one pending decision, below
@@ -407,17 +410,28 @@ in the dice mock: critical and success green, partial yellow, bad red.
 |---|---|
 | `GET /personas` | Lists `[{name, label}]`, the personas a seat or the GM may use: JBrain's owner-selectable agents (Jerv first) and `crew`, a seat that plays its roster character from the character's own story with no JBrain agent's voice (not a GM). The server refuses any other name, because `agent_for` falls back silently. |
 | `GET /games?campaign_id=` | Lists games (`GameRow` without the transcript). |
-| `GET /games/{id}` | Returns the game, its state and the transcript. Accepts `?after=<index>` for the tail. |
+| `GET /games/{id}` | Returns the game, its state and the transcript. Accepts `?after=<index>` for the tail: `transcript` then holds entries `index + 1` onward. |
 | `GET /games/{id}/stream` | SSE. Pushes `{"index", "entry"}` per transcript entry, and `{"state"}` when the state changes. |
 | `POST /games` | Creates the game in `setup`, through `runner.create_game` (below). |
 | `POST /games/{id}/start` · `/pause` · `/resume` | Runs, pauses or resumes the game. |
 | `POST /games/{id}/move` | `{pending_id, text}`. |
 | `POST /games/{id}/roll/choose` | `{pending_id, push, bargain: bool, trade: "effect"\|"position"\|null, help: "s2"\|null}`. For a resistance roll, `{pending_id, resist: bool}`. |
-| `POST /games/{id}/roll/pick` | `{pending_id, section}` → `{"face": 4, "faces": [...], "done": false}`, where `faces` is the board just tapped, in section order (`faces[section] == face`), so the die can show every face once it is tapped. The last pick returns `{"face", "faces", "done": true, "roll": <transcript roll entry>}`. Untapped boards never leave the server. |
+| `POST /games/{id}/roll/pick` | `{pending_id, section}` → `{"face": 4, "faces": [2, 4, 6, 1, 5, 3], "done": false}`. `faces` is the board just tapped, in section order, so the die can show every face with the pick highlighted (owner, 2026-12-08); a board no tap has opened never leaves the server. The last pick returns `{"face", "faces", "done": true, "roll": <transcript roll entry>}`. |
 | `POST /games/{id}/help` | `{pending_id, help: bool}`, the owner's seat answering a `help` pending. |
 | `POST /games/{id}/end` | Ends the game (the GM's `end_game` tool does the same). Sets `done`, then does the write-back below. |
 | `POST /games/{id}/seats/{seat}/take` · `/hand` | The owner takes a seat from a persona, or hands it to one with `{persona}`. |
 | `DELETE /games/{id}` | Deletes the game, as the owner. |
+
+A clock may carry `kind`, which says how it fills: a `threat` (and the hull) only as a
+consequence, a `goal` only as the crew's progress, so a success cannot be spent pushing a
+danger along. The GM's `create_clock` makes threats unless told otherwise; a clock with no kind
+(one D copies in from a campaign thread) takes either.
+
+`take` and `hand` answer **409** while that seat is part way through picking dice, so handing a
+seat away cannot reroll dice the owner has already seen. A route never waits out a model turn
+in flight: past a few seconds it answers 409 ("try again"). The stream takes the same `?after=`
+as the read, answers 404 for no such game and 429 past eight open streams on one game, and ends
+after 30 minutes; the client reconnects with `?after=`.
 
 Each owner move route returns **409** when its `pending_id` is not the current one, **422** for
 a move the rules refuse (with the reason), and **404** for no such game. `roll/choose` answers
@@ -455,18 +469,29 @@ A character belongs to a **setting**, because its playbook and abilities come fr
 setting's pack. The setting is kept in `sheet.setting`. `enrol` refuses a character whose
 setting differs from the campaign's.
 
+A **build** is the one shape the intake proposes, the owner edits and the engine checks
+(`intake.check_build`): `{name, playbook, actions: {fly: 2, ...}, ability, look, drive, flaw,
+voice, history}`. `ability` is the one special ability a new character starts with, from its
+playbook; the story fields are short text, any of them optional. A saved character's sheet is
+`Character.to_dict()` plus `setting`, and its `story` holds the story fields.
+
 | Route | Does |
 |---|---|
-| `GET /api/rpg/characters` · `GET /{id}` | Returns the roster, with `portrait_url` when one is set. |
-| `GET /api/rpg/characters/{id}/portrait` | Serves the image, owner-only. |
-| `POST /api/rpg/intake` | `{setting, text}` → `{intake_id, reply, proposal?}`. Jerv asks a question or two, then proposes a character. |
-| `POST /api/rpg/intake/{intake_id}` | `{text}` continues the conversation. `{accept: true, edits?}` saves the character; the engine checks it, and a broken build returns 422. |
-| `PUT /api/rpg/characters/{id}` | Edits the story and the sheet, re-checked against the creation rules. |
-| `PUT /api/rpg/characters/{id}/portrait` | Takes an image of 8 MB at most, resized on the box to 512 px WebP. |
-| `DELETE /api/rpg/characters/{id}` | Deletes the character. |
+| `GET /api/rpg/characters` · `GET /{id}` | Returns the roster, each `{id, name, setting, sheet, story, portrait_url, updated_at}`; `portrait_url` is null until one is set, and changes with each upload. |
+| `POST /api/rpg/characters` | `{setting, name, playbook, actions, ability, story}`: a build typed by hand, outside the intake. 422 with the engine's reason when it breaks the creation rules. |
+| `GET /api/rpg/characters/{id}/portrait` | Serves the WebP, owner-only. |
+| `POST /api/rpg/intake` | `{setting, text}` → `{intake_id, reply, proposal?}`, the proposal a build. Jerv asks a question or two, then proposes a character. |
+| `POST /api/rpg/intake/{intake_id}` | `{text}` continues the conversation. `{accept: true, edits?}` saves the character, `edits` any build keys laid over the proposal; the engine checks it, and a broken build returns 422. |
+| `PUT /api/rpg/characters/{id}` | `{sheet?: {name, playbook, actions, ability}, story?: {...}}`, any keys of each. The build is re-checked against the creation rules, and only the name changes once a character has grown in play (more than one ability, or dots past the starting seven). A story field sent empty is cleared. |
+| `PUT /api/rpg/characters/{id}/portrait` | Multipart `file`: an image of 8 MB at most (PNG, JPEG, GIF or WebP), resized on the box to 512 px WebP with its EXIF dropped → `{portrait_url}`. |
+| `DELETE /api/rpg/characters/{id}` | Deletes the character, and its portrait if nothing else shows it. |
+| `GET` · `PUT /api/rpg/personas/{name}/portrait` | The same for a persona, for the GM's chair and persona seats; only an owner-selectable persona. `api.rpg_characters.persona_portrait_urls(request, ctx)` gives B's `GET /personas` a `{name: url}` map to attach. |
 
 `PUT` and `DELETE` on a character return **409** while it is seated in a game that is not
-`done`.
+`done` (`store.character_seated`). B's write-back copies `sheet` over the roster's, so it keeps
+`setting`: write `{**stored_sheet, **seat_sheet}`, not the seat's dict alone.
+
+`/debug/rpg/characters` and `/debug/rpg/characters/{id}` read the roster for a debug token.
 
 ### Campaign, downtime and advancement (D's `api/rpg_campaigns.py`)
 

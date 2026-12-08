@@ -144,6 +144,18 @@ export const MicIcon = (p: IconProps) => (
   </Icon>
 );
 
+// A die showing five: the RPG's launcher tile (docs/plans/SCIFI_RPG_PLAN.md).
+export const DiceIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3" y="3" width="18" height="18" rx="3" />
+    <circle cx="8" cy="8" r="1" fill="currentColor" />
+    <circle cx="16" cy="8" r="1" fill="currentColor" />
+    <circle cx="12" cy="12" r="1" fill="currentColor" />
+    <circle cx="8" cy="16" r="1" fill="currentColor" />
+    <circle cx="16" cy="16" r="1" fill="currentColor" />
+  </Icon>
+);
+
 export const SendIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="m22 2-7 20-4-9-9-4Z" />

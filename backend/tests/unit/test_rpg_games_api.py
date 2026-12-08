@@ -226,7 +226,7 @@ def test_the_routes_carry_the_owner_s_choices_through() -> None:
     )
     assert client.post("/api/rpg/games/3/seats/s9/take").status_code == 422
     assert client.get("/api/rpg/games?campaign_id=7").status_code == 200
-    detail = client.get("/api/rpg/games/3?after=1").json()
+    detail = client.get("/api/rpg/games/3?after=0").json()
     assert detail["offset"] == 1 and detail["transcript"] == [{"t": "end", "summary": "x"}]
     assert client.get("/api/rpg/games/4").status_code == 404
     assert client.delete("/api/rpg/games/4").status_code == 404
@@ -299,7 +299,7 @@ async def test_the_stream_sends_the_tail_then_new_entries_once() -> None:
     await runner.queue.put({"index": 0, "entry": {"t": "narration"}})
     await runner.queue.put({"index": 2, "entry": {"t": "speech"}})
     await runner.queue.put({"state": {"pending": None}, "status": "playing"})
-    events = await _read(await rpg_games._stream(_Request(app, 3), SessionContext(), 3, 1))  # type: ignore[arg-type]
+    events = await _read(await rpg_games._stream(_Request(app, 3), SessionContext(), 3, 0))  # type: ignore[arg-type]
     assert events[0] == {"index": 1, "entry": {"t": "end", "summary": "x"}}
     assert events[1]["status"] == "waiting"
     assert events[2:] == [
@@ -319,7 +319,7 @@ async def test_the_stream_sends_the_tail_then_new_entries_once() -> None:
 async def test_the_stream_keeps_an_idle_connection_alive(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rpg_games, "_KEEPALIVE", 0.01)
     runner, store = Runner(), Store()
-    response = await rpg_games._stream(_Request(app_with(runner, store), 1), SessionContext(), 3, 2)  # type: ignore[arg-type]
+    response = await rpg_games._stream(_Request(app_with(runner, store), 1), SessionContext(), 3, 1)  # type: ignore[arg-type]
     chunks = [c async for c in response.body_iterator]
     assert b": keepalive\n\n" in chunks
 
@@ -328,7 +328,7 @@ async def test_a_stream_ends_at_its_lifetime(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(rpg_games, "_STREAM_SECONDS", 0)
     runner, store = Runner(), Store()
     request: Any = _Request(app_with(runner, store), 99)
-    response = await rpg_games._stream(request, SessionContext(), 3, 2)
+    response = await rpg_games._stream(request, SessionContext(), 3, 1)
     chunks = [c async for c in response.body_iterator]
     assert len(chunks) == 1 and runner.calls[-1][0] == "unwatch"
 
