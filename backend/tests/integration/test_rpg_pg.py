@@ -1,0 +1,169 @@
+"""Migration 0281 against real Postgres: the roster, campaigns, games and GM notes, and the
+mandatory RLS isolation test for each table (CLAUDE.md rule 3)."""
+
+from collections.abc import AsyncIterator
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from jbrain.db.session import SessionContext, scoped_session
+from jbrain.rpg.engine import new_character
+from jbrain.rpg.store import SqlRpg, StoreError
+from tests.conftest import docker_available
+from tests.integration.test_growbot_rls import NON_OWNERS
+from tests.integration.test_rls import OWNER, database_url  # noqa: F401
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
+]
+
+SYSTEM_OWNER = SessionContext(principal_kind="owner")
+TABLES = ("rpg_characters", "rpg_campaigns", "rpg_campaign_characters", "rpg_games", "rpg_gm_notes")
+
+
+@pytest.fixture
+async def maker(database_url: str) -> AsyncIterator[async_sessionmaker]:  # noqa: F811
+    engine: AsyncEngine = create_async_engine(database_url, poolclass=NullPool)
+    made = async_sessionmaker(engine, expire_on_commit=False)
+    async with scoped_session(made, SYSTEM_OWNER) as session:
+        await session.execute(text("DELETE FROM app.rpg_campaigns"))
+        await session.execute(text("DELETE FROM app.rpg_characters"))
+    yield made
+    await engine.dispose()
+
+
+def sheet(name: str = "Rook") -> dict:
+    return new_character(
+        name, "Pilot", {"fly": 2, "scan": 2, "sneak": 2, "charm": 1}, ("Pilot",)
+    ).to_dict()
+
+
+async def seeded(rpg: SqlRpg) -> tuple[int, int, int, int]:
+    char = await rpg.add_character(OWNER, sheet=sheet(), story={"drive": "pay the debt"})
+    camp = await rpg.add_campaign(
+        OWNER, setting="kestrel_reach", title="Debts", state={"ship": {"name": "The Magpie"}}
+    )
+    await rpg.enrol(OWNER, camp, char)
+    game = await rpg.add_game(OWNER, camp, kind="starter", title="The Lantern job", state={})
+    note = await rpg.add_note(OWNER, camp, kind="npc", body={"name": "Ivo"}, game=game)
+    return char, camp, game, note
+
+
+async def test_a_character_outlives_its_games_and_carries_its_changes(
+    maker: async_sessionmaker,
+) -> None:
+    rpg = SqlRpg(maker)
+    char, camp, game, _ = await seeded(rpg)
+    changed = {**sheet("Rook Vance"), "stress": 4}
+    assert await rpg.save_character(OWNER, char, sheet=changed, portrait_key="rpg/1.webp")
+    got = await rpg.character(OWNER, char)
+    assert got is not None and got.name == "Rook Vance" and got.sheet["stress"] == 4
+    assert got.story == {"drive": "pay the debt"} and got.portrait_key == "rpg/1.webp"
+    assert [c.id for c in await rpg.characters(OWNER)] == [char]
+    # Deleting the campaign takes its games and notes, never the character.
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(text("DELETE FROM app.rpg_campaigns WHERE id = :c"), {"c": camp})
+    assert await rpg.game(OWNER, game) is None
+    assert await rpg.character(OWNER, char) is not None
+    assert await rpg.delete_character(OWNER, char)
+    assert await rpg.character(OWNER, char) is None
+
+
+async def test_a_campaign_enrols_characters_and_moves_through_its_stages(
+    maker: async_sessionmaker,
+) -> None:
+    rpg = SqlRpg(maker)
+    char, camp, _, _ = await seeded(rpg)
+    await rpg.enrol(OWNER, camp, char)
+    got = await rpg.campaign(OWNER, camp)
+    assert got is not None and got.character_ids == (char,) and got.stage == "early"
+    with pytest.raises(StoreError, match="starter"):
+        await rpg.add_game(OWNER, camp, kind="one_off", title="x", state={})
+    assert await rpg.save_campaign(OWNER, camp, stage="mid", state={"heat": 2})
+    await rpg.add_game(OWNER, camp, kind="one_off", title="Quick job", state={})
+    with pytest.raises(StoreError, match="stage"):
+        await rpg.save_campaign(OWNER, camp, stage="epilogue")
+    with pytest.raises(StoreError, match="no such campaign"):
+        await rpg.add_game(OWNER, camp + 1000, kind="starter", title="x", state={})
+    empty = await rpg.add_campaign(OWNER, setting="kestrel_reach", title="Empty", state={})
+    got_empty = await rpg.campaign(OWNER, empty)
+    assert got_empty is not None and got_empty.character_ids == ()
+    assert await rpg.campaign(OWNER, camp + 1000) is None
+
+
+async def test_a_game_is_rewritten_as_it_runs(maker: async_sessionmaker) -> None:
+    rpg = SqlRpg(maker)
+    _, camp, game, _ = await seeded(rpg)
+    line = {"who": "gm", "text": "The reactor ticks\x00 \ud800"}
+    assert await rpg.save_game(
+        OWNER, game, state={"clocks": []}, transcript=[line], status="waiting", sessions=1
+    )
+    got = await rpg.game(OWNER, game)
+    assert got is not None and got.status == "waiting" and got.sessions == 1
+    assert got.transcript == [{"who": "gm", "text": "The reactor ticks ?"}]
+    listed = await rpg.games(OWNER, camp)
+    assert [g.id for g in listed] == [game] and listed[0].transcript is None
+    with pytest.raises(StoreError, match="status"):
+        await rpg.save_game(OWNER, game, state={}, transcript=[], status="exploded")
+
+
+async def test_gm_notes_are_kept_by_kind(maker: async_sessionmaker) -> None:
+    rpg = SqlRpg(maker)
+    _, camp, _, note = await seeded(rpg)
+    await rpg.add_note(OWNER, camp, kind="thread", body={"title": "The voices"})
+    assert [n.id for n in await rpg.notes(OWNER, camp, "npc")] == [note]
+    assert len(await rpg.notes(OWNER, camp)) == 2
+    assert (await rpg.notes(OWNER, camp))[0].visibility == "gm"
+    with pytest.raises(StoreError, match="note is one of"):
+        await rpg.add_note(OWNER, camp, kind="secret", body={})
+
+
+async def test_every_rpg_table_is_owner_only(maker: async_sessionmaker) -> None:
+    rpg = SqlRpg(maker)
+    char, camp, game, _ = await seeded(rpg)
+    for ctx in NON_OWNERS:
+        assert await rpg.character(ctx, char) is None, ctx
+        assert await rpg.characters(ctx) == [], ctx
+        assert await rpg.campaign(ctx, camp) is None, ctx
+        assert await rpg.game(ctx, game) is None, ctx
+        assert await rpg.games(ctx, camp) == [], ctx
+        assert await rpg.notes(ctx, camp) == [], ctx
+        assert not await rpg.save_character(ctx, char, sheet=sheet("Hijacked"))
+        assert not await rpg.save_game(ctx, game, state={}, transcript=[], status="done")
+        assert not await rpg.save_campaign(ctx, camp, stage="end")
+        assert not await rpg.delete_character(ctx, char)
+        for table in TABLES:
+            async with scoped_session(maker, ctx) as session:
+                got = await session.execute(text(f"SELECT count(*) FROM app.{table}"))
+                assert got.scalar_one() == 0, (table, ctx)
+    still = await rpg.character(OWNER, char)
+    assert still is not None and still.name == "Rook"
+    kept = await rpg.game(OWNER, game)
+    assert kept is not None and kept.status == "setup"
+
+
+@pytest.mark.parametrize("ctx", NON_OWNERS)
+async def test_a_non_owner_cannot_write_any_rpg_table(
+    maker: async_sessionmaker, ctx: SessionContext
+) -> None:
+    rpg = SqlRpg(maker)
+    _, camp, _, _ = await seeded(rpg)
+    with pytest.raises(DBAPIError):
+        await rpg.add_character(ctx, sheet=sheet(), story={})
+    with pytest.raises(DBAPIError):
+        await rpg.add_campaign(ctx, setting="kestrel_reach", title="x", state={})
+    with pytest.raises(DBAPIError):
+        async with scoped_session(maker, ctx) as session:
+            await session.execute(
+                text(
+                    "INSERT INTO app.rpg_games (campaign_id, kind, title)"
+                    " VALUES (:c, 'starter', 'x')"
+                ),
+                {"c": camp},
+            )
+    with pytest.raises(DBAPIError):
+        await rpg.add_note(ctx, camp, kind="note", body={})

@@ -1,0 +1,86 @@
+"""Setting packs: the built-in one loads, and a bad pack is refused with a reason."""
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from jbrain.rpg import setting as s
+from jbrain.rpg.engine import new_character
+
+GOOD = {
+    "id": "t",
+    "name": "Test Reach",
+    "premise": "A place.",
+    "ship": {"name": "Tub", "systems": {"drive": 1, "comms": 1, "weapons": 0}},
+    "playbooks": [{"name": "Pilot", "blurb": "Flies.", "abilities": ["Steady hands"]}],
+    "factions": [{"name": "F", "about": "Wants."}],
+    "places": [{"name": "P", "about": "Is."}],
+    "starter_hooks": [
+        {"id": "h", "title": "H", "pitch": "Go.", "clocks": [{"name": "Doom", "segments": 4}]}
+    ],
+}
+
+
+def pack(**changes: object) -> str:
+    return yaml.safe_dump({**GOOD, **changes})
+
+
+def test_the_built_in_setting_loads_and_makes_characters() -> None:
+    settings = s.load_settings()
+    reach = settings["kestrel_reach"]
+    assert reach.ship_systems == {"drive": 2, "comms": 1, "weapons": 1}
+    assert "Pilot" in reach.playbook_names and len(reach.starter_hooks) >= 2
+    assert reach.playbook("Pilot").abilities
+    assert reach.gm_notes
+    c = new_character(
+        "Rook", "Pilot", {"fly": 2, "scan": 2, "sneak": 2, "charm": 1}, reach.playbook_names
+    )
+    assert c.playbook == "Pilot"
+    with pytest.raises(s.SettingError):
+        reach.playbook("Bard")
+
+
+def test_a_good_pack_parses() -> None:
+    got = s.parse_setting(pack())
+    assert got.starter_hooks[0].clocks == (("Doom", 4),) and got.gm_notes == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        ("x" * (s.MAX_PACK_CHARS + 1), "larger than"),
+        ("a: [", "not valid YAML"),
+        ("- 1", "not a mapping"),
+        (pack(name=""), "missing `name`"),
+        (pack(ship={"name": "x"}), "ship"),
+        (pack(ship={"name": "x", "systems": {"drive": 4, "comms": 1, "weapons": 1}}), "0 to 3"),
+        (pack(playbooks=[]), "non-empty list"),
+        (pack(playbooks=[{"name": "A", "blurb": "b"}]), "at least one ability"),
+        (pack(playbooks=[{"name": "A", "blurb": "b", "abilities": ["x"]}] * 2), "unique"),
+        (pack(starter_hooks=[GOOD["starter_hooks"][0]] * 2), "unique"),  # type: ignore[index]
+        (pack(starter_hooks=[{"id": "h", "title": "H", "pitch": "p", "clocks": ["x"]}]), "mapping"),
+        (
+            pack(
+                starter_hooks=[
+                    {
+                        "id": "h",
+                        "title": "H",
+                        "pitch": "p",
+                        "clocks": [{"name": "c", "segments": 5}],
+                    }
+                ]
+            ),
+            "4, 6, 8 or 12",
+        ),
+    ],
+)
+def test_a_bad_pack_is_refused_with_a_reason(text: str, match: str) -> None:
+    with pytest.raises(s.SettingError, match=match):
+        s.parse_setting(text)
+
+
+def test_pack_ids_must_match_their_files(tmp_path: Path) -> None:
+    (tmp_path / "other.yaml").write_text(pack(), encoding="utf-8")
+    with pytest.raises(s.SettingError, match="file name"):
+        s.load_settings(tmp_path)

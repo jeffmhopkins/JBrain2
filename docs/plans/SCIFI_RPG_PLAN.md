@@ -1,6 +1,6 @@
 # Sci-fi RPG: Jerv runs a game on the drill engine
 
-> **Status:** Scheduled · **Last verified:** 2026-12-08 · **Waves:** R0✅ R1◻️ R2◻️ R3◻️ R4◻️ R5◻️
+> **Status:** In progress · **Last verified:** 2026-12-08 · **Waves:** R0✅ R1✅ R2◻️ R3◻️ R4◻️ R5◻️
 
 The owner, after the crisis drills (`CRISIS_DRILL_PLAN.md`), asked (2026-12-08) for a
 role-playing game the local agent runs: science fiction, not D&D, "not too mathy, but there
@@ -71,7 +71,7 @@ A game has a **GM seat** and **up to four crew seats**, at least two of them fil
   checked against the owner-selectable list, since `agent_for` falls back to another agent on
   an unknown name.
 - **A guest, by share link.** The owner sends a link for one seat to someone else, who plays
-  that character from a browser with no login (owner, 2026-12-08). See §3a.
+  that character from a browser with no login (owner, 2026-12-08). See §3b.
 - **Empty.**
 
 Seats are the **main characters**, the crew. Everyone else (a rival salvager, a patrol
@@ -84,7 +84,28 @@ The GM seat is Jerv by default, in its own voice, on the GM prompt; the owner ca
 another persona. An all-persona table is **AI against AI**: the runner plays every seat and
 the owner watches live, can pause, and can take over a seat mid-game.
 
-## 3a. Seat share links
+## 3a. Characters live outside games
+
+A character is the owner's, not a game's (owner, 2026-12-08: "characters need to be able to
+be reused for multiple games"). The **roster** (`app.rpg_characters`) holds each character's
+sheet (playbook, action dots, stress, trauma, harm, experience, abilities), its story (a
+look, a drive, a flaw, a voice, a short history) and a **portrait** the owner uploads. A
+campaign enrols characters from the roster; a game seats them. What happens in play is written
+back to the character, so it carries its advances, scars and history into the next game. A
+persona seat plays a roster character (the persona is who plays it, the character is who it
+plays), and personas get an uploaded portrait too.
+
+**Making a character starts with an intake** (owner, 2026-12-08). The owner describes who they
+are in his own words, in the chat composer; Jerv asks a question or two, then proposes a
+playbook, the seven action dots, a drive, a flaw, a voice and a look. The engine checks the
+build against the creation rules before the character is saved, and the owner can change any
+of it. The intake is a model conversation, so it lands with the agents (R2); the creation
+rules it is checked against land with the engine (R1).
+
+Portraits go through the storage abstraction, as an owner upload, resized on the box and
+served only to the owner and, for a seat link, to that game's guest.
+
+## 3b. Seat share links
 
 A seat link starts from the chat-share pattern (`agent/chat_shares.py`, `api/chat_share.py`),
 but every share so far is read-only (their contexts grant SELECT and nothing else; even a view
@@ -187,6 +208,12 @@ small, paces a mid game to end in a few sessions, and saves the big reveals for 
 
 ## 7. Settings
 
+The game's content lives in the owner's **JCampaigns** repo (2026-12-08): each setting's pack
+and a `canon.md` for its world, the roster's character sheets and portraits, and each
+campaign's log. That repo is the source of truth, as the Bleepbloop lore is for the Minecraft
+world: JBrain2 holds the code and a copy of each pack it ships, and when they disagree the copy
+here is fixed to match.
+
 A setting is a YAML pack under `rpg/settings/`, like the drills' scenarios: the premise, the
 factions, places, the crew's ship, the playbooks (Pilot, Mechanic, Medic, Face, Muscle,
 Hacker, in our own words), the starting job hooks, and the GM's hidden notes. R1 ships one
@@ -205,11 +232,11 @@ unless the owner asks.
 
 ## 8. Store and routes
 
-`app.rpg_campaigns` (the setting, the stage, the characters and their advances, the ship,
+`app.rpg_characters` (the roster, §3a), `app.rpg_campaigns` (the setting, the stage, the characters enrolled, the ship,
 factions and the summaries so far) and `app.rpg_games` (one row per game: its seats, the
 job's state, the shared transcript with every roll), both owner-only, each with its RLS
 isolation test. Anything one seat must not see lives in rows of its own, never inside those
-rows, so a share policy can leave it out (§3a): `app.rpg_gm_notes` (hidden notes, the NPC
+rows, so a share policy can leave it out (§3b): `app.rpg_gm_notes` (hidden notes, the NPC
 roster, plot threads, with a visibility column) and `app.rpg_seat_moves` (each seat's moves,
 by seat). A game row is rewritten
 after every turn like `app.drill_runs`, but never pruned: `drill_runs` keeps only its newest
@@ -223,11 +250,11 @@ routes are a security path: their scope checks are tested to 100%.
 | Wave | What lands |
 |---|---|
 | **R0** ✅ | This plan and three PWA mock directions (`../mocks/rpg/`), per the GUI gate. The owner picked **C, the director's view**, with the main agent chat's composer (`Omnibox`) in place of the mock's own (2026-12-08). |
-| **R1** | The rules engine (`rpg/engine.py`) with downtime and advancement, the setting-pack loader and one setting with its starter hooks, character creation, and the campaign and game store with their RLS tests. Pure code and tests, no model. |
-| **R2** | The GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. |
-| **R3** | The PWA to the picked mock, C, with the chat's `Omnibox` composer (the launcher tile, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. |
+| **R1** ✅ | The rules engine (`rpg/engine.py`) with downtime and advancement, the setting-pack loader and one setting with its starter hooks, the creation rules, and the store (the character roster, campaigns, games and GM notes) with their RLS tests. Pure code and tests, no model. Landed: `rpg/engine.py`, `rpg/setting.py` with `settings/kestrel_reach.yaml`, `rpg/store.py`, migration 0281. |
+| **R2** | The character intake (§3a), and the GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. |
+| **R3** | The PWA to the picked mock, C, with the chat's `Omnibox` composer (the launcher tile, the character roster with portrait upload and the intake, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. |
 | **R4** | The mid and end stages and one-offs: the GM building games from campaign state, plot threads, multi-session pacing, the arc and its finale, and a campaign recap the owner can read. Then more settings (Non-Retrieval Companion first) and private setting packs loaded from the owner's files. |
-| **R5** | Seat share links (§3a): the link table and its share-context RLS policies, the public seat router, and the one-seat page. Reviewed by a second, security-only agent before merge. |
+| **R5** | Seat share links (§3b): the link table and its share-context RLS policies, the public seat router, and the one-seat page. Reviewed by a second, security-only agent before merge. |
 
 ## 10. Open decisions
 
