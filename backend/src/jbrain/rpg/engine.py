@@ -469,15 +469,30 @@ class Resistance:
     new_trauma: bool
 
 
+def _checked(picked: HiddenRoll | None, pool: int, rng: random.Random) -> Dice:
+    """The engine's own dice, or the owner's finished `HiddenRoll` when it is the right size
+    for `pool`."""
+    if picked is None:
+        return roll(pool, rng)
+    if len(picked.boards) != (2 if pool <= 0 else pool) or picked.zero_pool != (pool <= 0):
+        raise RuleError(f"This roll is a pool of {pool}; the picked dice do not match it.")
+    return picked.result()
+
+
 def resist(
-    character: Character, attribute: str, rng: random.Random, trauma: str = ""
+    character: Character,
+    attribute: str,
+    rng: random.Random,
+    trauma: str = "",
+    *,
+    picked: HiddenRoll | None = None,
 ) -> Resistance:
     """Resist a consequence with an attribute: it costs 6 minus the highest die in stress, and
     a critical clears 1 instead. Filling the track marks a trauma (named by `trauma`, or
-    'shaken') and clears the stress."""
+    'shaken') and clears the stress. `picked` is the owner's own roll, as in `action_roll`."""
     if character.out:
         raise RuleError(f"{character.name} is out of play.")
-    dice = roll(attribute_rating(character, attribute), rng)
+    dice = _checked(picked, attribute_rating(character, attribute), rng)
     cost = -1 if dice.critical else 6 - dice.kept
     return Resistance(dice, cost, _stress(character, cost, trauma))
 
@@ -562,12 +577,14 @@ class Downtime(StrEnum):
 DOWNTIME_ACTIONS: Final = 2
 
 
-def indulge_vice(character: Character, rng: random.Random) -> tuple[Dice, int, bool]:
+def indulge_vice(
+    character: Character, rng: random.Random, *, picked: HiddenRoll | None = None
+) -> tuple[Dice, int, bool]:
     """Roll the lowest attribute and clear stress equal to the highest die. Clearing more than
     the character has is an overindulgence, which the GM plays out. Returns the dice, the
-    stress cleared and whether it overindulged."""
+    stress cleared and whether it overindulged. `picked` is the owner's own roll."""
     lowest = min(attribute_rating(character, a) for a in ATTRIBUTES)
-    dice = roll(lowest, rng)
+    dice = _checked(picked, lowest, rng)
     over = dice.kept > character.stress
     cleared = min(dice.kept, character.stress)
     character.stress -= cleared

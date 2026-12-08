@@ -1,0 +1,721 @@
+"""The game at the table: its state and transcript, changed only through the engine.
+
+`docs/plans/SCIFI_RPG_PLAN.md` §4 and §11. This is the one place a game's state changes. The
+GM's tools, a persona seat's tools and the owner's routes all call a method here, and each
+method checks the move against the engine and the pending decision before it writes. So a
+model can only say what it wants: what happens is this module's to decide, and the story it
+writes is kept beside the state, never parsed into it.
+
+No I/O and no model here. The runner loads a game into a `Table`, calls one method per move,
+and saves what it holds. An owner roll's hidden boards are the runner's to keep (a table of
+their own, never the state); this module is handed the finished `HiddenRoll`.
+
+The state's shape is §11's. The runner's own bookkeeping lives under one extra key, `table`,
+which no client reads: the roll whose consequences the GM may still apply, the spotlight's
+round, edges a consequence left on a seat's next roll, and a roll held while a helper answers.
+"""
+
+from __future__ import annotations
+
+import random
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Final
+
+from jbrain.rpg import engine
+from jbrain.rpg.engine import Character, Effect, HiddenRoll, Outcome, Position, RuleError
+
+CREW_SEATS: Final = ("s1", "s2", "s3", "s4")
+SEAT_KINDS: Final = ("owner", "persona", "empty")
+TURN_CAP: Final = 120
+TEXT_MAX: Final = 4000
+SIDES: Final = 6
+_POSITIONS: Final = (Position.CONTROLLED, Position.RISKY, Position.DESPERATE)
+_EFFECTS: Final = (Effect.LIMITED, Effect.STANDARD, Effect.GREAT)
+
+
+class TableError(ValueError):
+    """A move the table refuses: the wrong seat, a stale pending, or a rule the engine
+    enforces. Its message is written for whoever made the move, model or owner."""
+
+
+class StalePendingError(TableError):
+    """A move answering a decision that is no longer the current one (the routes' 409)."""
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _new_id() -> str:
+    return secrets.token_hex(6)
+
+
+def new_state(
+    *,
+    title: str,
+    seats: list[dict[str, Any]],
+    ship: dict[str, Any],
+    clocks: list[dict[str, Any]],
+    now: datetime,
+) -> dict[str, Any]:
+    """A fresh game's state, every §11 key present."""
+    return {
+        "version": 1,
+        "scene": {"title": title, "number": 0, "summary_so_far": ""},
+        "spotlight": None,
+        "seats": seats,
+        "clocks": clocks,
+        "ship": ship,
+        "pending": None,
+        "queued": False,
+        "budget": {"turns": 0, "turn_cap": TURN_CAP, "started_at": now.isoformat()},
+        "table": blank_table(),
+    }
+
+
+def blank_table() -> dict[str, Any]:
+    return {"open_roll": None, "round": [], "edges": {}, "held": None, "clock_seq": 0}
+
+
+@dataclass
+class Table:
+    state: dict[str, Any]
+    transcript: list[dict[str, Any]]
+    rng: random.Random = field(default_factory=random.SystemRandom)
+    now: Callable[[], datetime] = _now
+    # Engine-RNG rolls made since the runner last drained them, for the `roll_log` audit.
+    roll_log: list[dict[str, Any]] = field(default_factory=list)
+    ended: str | None = None
+
+    def __post_init__(self) -> None:
+        self.state.setdefault("table", blank_table())
+        for key, value in blank_table().items():
+            self.state["table"].setdefault(key, value)
+
+    # ---------- reading ----------
+
+    @property
+    def pending(self) -> dict[str, Any] | None:
+        return self.state.get("pending")
+
+    @property
+    def _t(self) -> dict[str, Any]:
+        return self.state["table"]
+
+    def seat(self, seat: str) -> dict[str, Any]:
+        for s in self.state["seats"]:
+            if s["seat"] == seat:
+                return s
+        raise TableError(f"There is no seat {seat!r}. The crew seats are {self._crew_names()}.")
+
+    def crew(self) -> list[dict[str, Any]]:
+        """The filled crew seats, in seat order."""
+        return [s for s in self.state["seats"] if s["seat"] in CREW_SEATS and s["kind"] != "empty"]
+
+    def in_play(self) -> list[dict[str, Any]]:
+        return [s for s in self.crew() if not self.character(s["seat"]).out]
+
+    def _crew_names(self) -> str:
+        return ", ".join(f"{s['seat']} ({s['sheet']['name']})" for s in self.crew()) or "none"
+
+    def _crew_seat(self, seat: str) -> dict[str, Any]:
+        found = self.seat(seat)
+        if found["seat"] not in CREW_SEATS or found["kind"] == "empty":
+            raise TableError(f"{seat} is not a filled crew seat. The crew: {self._crew_names()}.")
+        return found
+
+    def character(self, seat: str) -> Character:
+        return Character.from_dict(self.seat(seat)["sheet"])
+
+    def _put(self, seat: str, character: Character) -> None:
+        self.seat(seat)["sheet"] = {**self.seat(seat)["sheet"], **character.to_dict()}
+
+    def picks_own_dice(self, seat: str) -> bool:
+        return self.seat(seat)["kind"] == "owner"
+
+    def actor(self) -> tuple[str, str | None]:
+        """Who the game is waiting on: ("gm", None), or the seat's kind and the seat."""
+        pending = self.pending
+        if pending is None:
+            return "gm", None
+        return self.seat(pending["seat"])["kind"], pending["seat"]
+
+    # ---------- writing the transcript ----------
+
+    def _add(self, entry: dict[str, Any]) -> None:
+        self.transcript.append({**entry, "at": self.now().isoformat()})
+
+    def _change(self, kind: str, seat: str | None, detail: dict[str, Any]) -> None:
+        self._add({"t": "change", "kind": kind, "seat": seat, "detail": detail})
+
+    def narrate(self, text: str) -> None:
+        text = str(text).strip()
+        if text:
+            self._add({"t": "narration", "seat": "gm", "text": text[:TEXT_MAX]})
+
+    def _check(self, pending_id: str | None, seat: str, kind: str) -> dict[str, Any]:
+        pending = self.pending
+        if pending is None or (pending_id is not None and pending["id"] != pending_id):
+            raise StalePendingError("That decision is no longer the one the game is waiting on.")
+        if pending["seat"] != seat or pending["type"] != kind:
+            raise StalePendingError(
+                f"The game is waiting on {pending['seat']} for a {pending['type']}, not this."
+            )
+        return pending
+
+    def _wait_on(self, pending: dict[str, Any]) -> None:
+        self.state["pending"] = {"id": _new_id(), **pending}
+
+    # ---------- the GM's moves ----------
+
+    def frame_scene(self, title: str, text: str) -> str:
+        title = str(title).strip()[:200]
+        if not title:
+            raise TableError("A scene needs a title.")
+        scene = self.state["scene"]
+        scene["number"] = int(scene.get("number", 0)) + 1
+        scene["title"] = title
+        self._add({"t": "scene", "number": scene["number"], "title": title})
+        self.narrate(text)
+        return f"Scene {scene['number']}, {title!r}, is framed."
+
+    def spotlight(self, seat: str, ask: str = "") -> str:
+        found = self._crew_seat(seat)
+        character = self.character(seat)
+        if character.out:
+            raise TableError(f"{character.name} is out of play and cannot take the spotlight.")
+        self.narrate(ask)
+        self._close_roll()
+        self.state["spotlight"] = {"seat": seat, "since": self.now().isoformat()}
+        self._wait_on({"type": "move", "seat": seat})
+        rnd = self._t["round"]
+        if seat in rnd:
+            rnd.remove(seat)
+        if not rnd:
+            self._t["round"] = [s["seat"] for s in self.in_play() if s["seat"] != seat]
+        return f"The spotlight is on {found['sheet']['name']} ({seat}). Wait for their move."
+
+    def next_in_round(self) -> str | None:
+        """The seat the spotlight owes a turn this round, or any seat still in play."""
+        playing = [s["seat"] for s in self.in_play()]
+        for seat in self._t["round"]:
+            if seat in playing:
+                return seat
+        return playing[0] if playing else None
+
+    def call_for_roll(
+        self,
+        seat: str,
+        action: str,
+        position: str,
+        effect: str,
+        why: str,
+        bargain: str | None = None,
+    ) -> str:
+        self._crew_seat(seat)
+        character = self.character(seat)
+        act = str(action).strip().lower()
+        if act not in engine.ATTRIBUTE_OF:
+            raise TableError(
+                f"There is no action {action!r}. The actions: {', '.join(engine.ACTIONS)}."
+            )
+        try:
+            pos, eff = engine.position(position), engine.effect(effect)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        if character.out:
+            raise TableError(f"{character.name} is out of play.")
+        if not str(why).strip():
+            raise TableError("Say why: what makes it this position and effect.")
+        edge = self._t["edges"].pop(seat, {})
+        notes = []
+        if edge.get("position"):
+            pos = _POSITIONS[min(2, _POSITIONS.index(pos) + edge["position"])]
+            notes.append("its position worsened by an earlier consequence")
+        if edge.get("effect"):
+            eff = _EFFECTS[max(0, _EFFECTS.index(eff) - edge["effect"])]
+            notes.append("its effect reduced by an earlier consequence")
+        self._close_roll()
+        helpers = [s["seat"] for s in self.in_play() if s["seat"] != seat and s["kind"] != "empty"]
+        trades = []
+        if pos is not Position.DESPERATE and eff is not Effect.GREAT:
+            trades.append("effect")
+        if pos is not Position.CONTROLLED and eff is not Effect.LIMITED:
+            trades.append("position")
+        self.state["spotlight"] = {"seat": seat, "since": self.now().isoformat()}
+        self._wait_on(
+            {
+                "type": "roll",
+                "seat": seat,
+                "roll": "action",
+                "action": act,
+                "position": pos.value,
+                "effect": eff.value,
+                "why": str(why).strip()[:1000],
+                "stage": "choose",
+                "options": {
+                    "push": character.stress + engine.PUSH_COST <= engine.STRESS_MAX,
+                    "bargain": (str(bargain).strip()[:500] or None) if bargain else None,
+                    "trade": trades,
+                    "help_offers": helpers,
+                },
+                "pool": None,
+                "sides": SIDES,
+                "picks": None,
+                "picked": 0,
+            }
+        )
+        extra = f" ({'; '.join(notes)})" if notes else ""
+        return (
+            f"{character.name} ({seat}) is asked to roll {act}, {pos.value}, {eff.value}"
+            f"{extra}. Wait for the roll."
+        )
+
+    def _close_roll(self) -> None:
+        self._t["open_roll"] = None
+
+    def _spend_consequence(self, severity: int) -> None:
+        opened = self._t["open_roll"]
+        if opened is None or opened["cap"] < 1:
+            raise TableError(
+                "No roll is open for consequences: a consequence follows a roll that came up"
+                " 1-5. Call for a roll first, or tell the story without one."
+            )
+        try:
+            engine.check_severity(severity, opened["left"])
+        except RuleError:
+            raise TableError(
+                f"This roll allows {opened['left']} more severity of consequences, not {severity}."
+            ) from None
+        opened["left"] -= severity
+
+    def inflict_harm(
+        self, seat: str, level: int, description: str, attribute: str = "prowess"
+    ) -> str:
+        self._crew_seat(seat)
+        character = self.character(seat)
+        if not str(description).strip():
+            raise TableError("Harm needs a description, such as 'cracked ribs'.")
+        if attribute not in engine.ATTRIBUTES:
+            raise TableError("The resisting attribute is insight, prowess or resolve.")
+        if character.dead:
+            raise TableError(f"{character.name} is already dead.")
+        self._spend_consequence(int(level))
+        consequence = {
+            "kind": "harm",
+            "seat": seat,
+            "level": int(level),
+            "description": str(description).strip()[:200],
+        }
+        if character.out:
+            return self._apply(consequence)
+        self._t["held"] = {"consequence": consequence}
+        self._wait_on(
+            {
+                "type": "roll",
+                "seat": seat,
+                "roll": "resist",
+                "attribute": attribute,
+                "consequence": f"level {level} harm: {consequence['description']}",
+                "stage": "choose",
+                "pool": None,
+                "sides": SIDES,
+                "picks": None,
+                "picked": 0,
+            }
+        )
+        return (
+            f"Level {level} harm ({consequence['description']}) is coming for"
+            f" {character.name}. They may resist; wait for their answer."
+        )
+
+    def _apply(self, consequence: dict[str, Any]) -> str:
+        seat, level = consequence["seat"], consequence["level"]
+        if level < 1:
+            self._change("harm", seat, {"level": 0, "description": consequence["description"]})
+            return "The harm was resisted away."
+        character = self.character(seat)
+        landed = engine.inflict_harm(character, level, consequence["description"], level)
+        self._put(seat, character)
+        self._change(
+            "harm",
+            seat,
+            {"level": landed, "description": consequence["description"], "dead": character.dead},
+        )
+        if character.dead:
+            return f"{character.name} is dead."
+        return f"{character.name} takes level {landed} harm: {consequence['description']}."
+
+    def _clock(self, clock_id: str) -> dict[str, Any]:
+        for clock in self.state["clocks"]:
+            if clock["id"] == clock_id:
+                return clock
+        names = ", ".join(f"{c['id']} ({c['name']})" for c in self.state["clocks"]) or "none"
+        raise TableError(f"There is no clock {clock_id!r}. The clocks: {names}, and hull.")
+
+    def tick_clock(self, clock_id: str, ticks: int, why: str) -> str:
+        ticks = int(ticks)
+        if why not in ("consequence", "progress"):
+            raise TableError("A tick is either a consequence or the crew's progress.")
+        hull = clock_id.strip().lower() == "hull"
+        target = self.state["ship"]["hull"] if hull else self._clock(clock_id)
+        clock = engine.Clock.from_dict(target)
+        if clock.complete:
+            raise TableError(f"The clock {clock.name!r} is already full.")
+        if ticks < 1:
+            raise TableError("Tick at least one segment.")
+        if why == "consequence":
+            self._spend_consequence(ticks)
+        else:
+            opened = self._t["open_roll"]
+            if opened is None or opened.get("progress_used"):
+                raise TableError("Progress comes from a roll the crew just made, once per roll.")
+            if ticks > opened["progress"]:
+                raise TableError(f"That roll earns at most {opened['progress']} ticks.")
+            opened["progress_used"] = True
+        engine.tick(clock, ticks)
+        target["filled"] = clock.filled
+        self._change("ship" if hull else "clock", None, {"clock": clock_id, "filled": clock.filled})
+        done = " It is full." if clock.complete else ""
+        return f"{clock.name}: {clock.filled}/{clock.segments}.{done}"
+
+    def create_clock(self, name: str, segments: int, thread_note_id: int | None = None) -> str:
+        try:
+            clock = engine.new_clock(str(name), int(segments))
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        if len(self.state["clocks"]) >= 12:
+            raise TableError("A game keeps at most twelve clocks; tick or reuse one.")
+        self._t["clock_seq"] += 1
+        clock_id = f"c{len(self.state['clocks']) + self._t['clock_seq']}"
+        while any(c["id"] == clock_id for c in self.state["clocks"]):
+            self._t["clock_seq"] += 1
+            clock_id = f"c{len(self.state['clocks']) + self._t['clock_seq']}"
+        self.state["clocks"].append(
+            {"id": clock_id, **clock.to_dict(), "thread_note_id": thread_note_id}
+        )
+        self._change("clock", None, {"clock": clock_id, "name": clock.name, "filled": 0})
+        return f"Clock {clock_id}, {clock.name!r}, {clock.segments} segments."
+
+    def edge(self, seat: str, what: str) -> str:
+        """A consequence on the seat's next roll: worse position or less effect, severity 1."""
+        self._crew_seat(seat)
+        if what not in ("position", "effect"):
+            raise TableError("The edge is on position or effect.")
+        self._spend_consequence(1)
+        edges = self._t["edges"].setdefault(seat, {})
+        edges[what] = min(2, edges.get(what, 0) + 1)
+        return f"{seat}'s next roll has its {what} made worse."
+
+    def purse(self, change: str, amount: int) -> str:
+        ship = engine.Ship.from_dict(self.state["ship"])
+        try:
+            if change == "gain":
+                engine.gain(ship, int(amount))
+            elif change == "spend":
+                engine.spend(ship, int(amount))
+            elif change == "heat":
+                engine.add_heat(ship, int(amount))
+            else:
+                raise TableError("Gain or spend credits, or add heat.")
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        self.state["ship"] = {**self.state["ship"], **ship.to_dict()}
+        kind = "heat" if change == "heat" else "credits"
+        self._change(kind, None, {"credits": ship.credits, "heat": ship.heat, change: amount})
+        return f"The crew has {ship.credits} credits and {ship.heat} heat."
+
+    def mark_xp(self, seat: str, track: str) -> str:
+        self._crew_seat(seat)
+        character = self.character(seat)
+        try:
+            ready = engine.mark_xp(character, track)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        self._put(seat, character)
+        self._change("xp", seat, {"track": track, "xp": character.xp[track]})
+        return f"{character.name} marks {track} experience" + (
+            " (an advance is ready)." if ready else "."
+        )
+
+    def engagement(self, modifier: int, why: str) -> str:
+        try:
+            dice, pos = engine.engagement_roll(int(modifier), self.rng)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        entry = {
+            "t": "roll",
+            "seat": "gm",
+            "roll": "engagement",
+            "dice": list(dice.dice),
+            "kept": dice.kept,
+            "outcome": dice.outcome.value,
+            "position": pos.value,
+            "why": str(why)[:500],
+            "picked_by": "engine",
+        }
+        self._add(entry)
+        self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
+        return f"Engagement: {dice.outcome.value} ({list(dice.dice)}). The job starts {pos.value}."
+
+    def end_scene(self, summary: str) -> str:
+        summary = str(summary).strip()
+        if not summary:
+            raise TableError("End the scene with a short summary of what happened.")
+        scene = self.state["scene"]
+        so_far = scene.get("summary_so_far", "")
+        scene["summary_so_far"] = (f"{so_far}\n" if so_far else "") + summary[:1500]
+        self.state["spotlight"] = None
+        self.state["pending"] = None
+        self._close_roll()
+        self.narrate(summary)
+        return "The scene is over. Frame the next one."
+
+    def end_game(self, summary: str) -> str:
+        summary = str(summary).strip()
+        if not summary:
+            raise TableError("End the game with a summary of how the story ended.")
+        self.state["spotlight"] = None
+        self.state["pending"] = None
+        self._close_roll()
+        self._add({"t": "end", "summary": summary[:TEXT_MAX]})
+        self.ended = summary
+        return "The game is over."
+
+    # ---------- a seat's moves ----------
+
+    def move(self, seat: str, text: str, pending_id: str | None = None) -> None:
+        self._check(pending_id, seat, "move")
+        text = str(text).strip()
+        if not text:
+            raise TableError("Say what your character does.")
+        self._add({"t": "speech", "seat": seat, "text": text[:TEXT_MAX]})
+        self.state["pending"] = None
+
+    def choose(
+        self,
+        seat: str,
+        pending_id: str | None = None,
+        *,
+        push: bool = False,
+        bargain: bool = False,
+        trade: str | None = None,
+        help_from: str | None = None,
+    ) -> str:
+        """The seat's choices before an action roll. Returns `rolled` when the engine rolled,
+        `pick` when the owner now picks his dice, or `help` when a helper must answer first."""
+        pending = self._check(pending_id, seat, "roll")
+        if pending["roll"] != "action" or pending["stage"] != "choose":
+            raise StalePendingError("This roll is not waiting on a choice.")
+        character = self.character(seat)
+        if push and bargain:
+            raise TableError("Push or take the bargain, not both.")
+        if bargain and not pending["options"]["bargain"]:
+            raise TableError("The GM offered no bargain on this roll.")
+        pos, eff = engine.position(pending["position"]), engine.effect(pending["effect"])
+        try:
+            if trade == "effect":
+                pos, eff = engine.trade_for_effect(pos, eff)
+            elif trade == "position":
+                pos, eff = engine.trade_for_position(pos, eff)
+            elif trade is not None:
+                raise TableError("Trade for effect or for position.")
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        helper_kind = None
+        if help_from is not None:
+            helper_kind = self._crew_seat(help_from)["kind"]
+            if help_from == seat or self.character(help_from).out:
+                raise TableError("The helper must be another crew member still in play.")
+        if character.harm[3] and help_from is None:
+            raise TableError(f"{character.name} is too badly hurt to act without help.")
+        choice = {"push": push, "bargain": bargain, "help": help_from}
+        pending.update(position=pos.value, effect=eff.value, choice=choice)
+        if helper_kind == "owner" and not self.picks_own_dice(seat):
+            self._t["held"] = {"roll": pending}
+            self._wait_on(
+                {"type": "help", "seat": help_from, "for_seat": seat, "action": pending["action"]}
+            )
+            return "help"
+        return self._ready(pending)
+
+    def _ready(self, pending: dict[str, Any]) -> str:
+        if not self.picks_own_dice(pending["seat"]):
+            self._resolve_action(pending, None)
+            return "rolled"
+        choice = pending["choice"]
+        pool = engine.pool_for(
+            self.character(pending["seat"]),
+            pending["action"],
+            push=choice["push"],
+            bargain=choice["bargain"],
+            helped=choice["help"] is not None,
+        )
+        pending.update(stage="pick", pool=pool, picks=2 if pool <= 0 else pool, picked=0)
+        self.state["pending"] = pending
+        return "pick"
+
+    def answer_help(self, seat: str, pending_id: str | None, help_: bool) -> str:
+        self._check(pending_id, seat, "help")
+        held = (self._t.get("held") or {}).get("roll")
+        if held is None:
+            raise StalePendingError("There is no roll waiting on help.")
+        self._t["held"] = None
+        if not help_:
+            held["choice"]["help"] = None
+            character = self.character(held["seat"])
+            if character.harm[3]:
+                self._add(
+                    {
+                        "t": "change",
+                        "kind": "harm",
+                        "seat": held["seat"],
+                        "detail": {"note": f"{character.name} could not act without help."},
+                    }
+                )
+                self.state["pending"] = None
+                return "refused"
+        self.state["pending"] = held
+        return self._ready(held)
+
+    def _resolve_action(self, pending: dict[str, Any], picked: HiddenRoll | None) -> None:
+        seat, choice = pending["seat"], pending["choice"]
+        character = self.character(seat)
+        helper = self.character(choice["help"]) if choice["help"] else None
+        try:
+            rolled = engine.action_roll(
+                character,
+                pending["action"],
+                engine.position(pending["position"]),
+                engine.effect(pending["effect"]),
+                self.rng,
+                push=choice["push"],
+                bargain=choice["bargain"],
+                helper=helper,
+                picked=picked.result() if picked is not None else None,
+            )
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        self._put(seat, character)
+        if helper is not None:
+            self._put(choice["help"], helper)
+            self._change("stress", choice["help"], {"stress": helper.stress, "why": "help"})
+        if rolled.stress_paid:
+            self._change("stress", seat, {"stress": character.stress, "why": "push"})
+        if rolled.trauma_marked:
+            self._change("trauma", seat, {"trauma": list(character.trauma)})
+        entry = {
+            "t": "roll",
+            "seat": seat,
+            "roll": "action",
+            **rolled.to_dict(),
+            "why": pending.get("why", ""),
+            "picked_by": "owner" if picked is not None else "engine",
+        }
+        self._add(entry)
+        if picked is None:
+            self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
+        if rolled.position is Position.DESPERATE:
+            attr = engine.ATTRIBUTE_OF[rolled.action]
+            engine.mark_xp(character, attr)
+            self._put(seat, character)
+            self._change("xp", seat, {"track": attr, "xp": character.xp[attr], "why": "desperate"})
+        self._t["open_roll"] = {
+            "seat": seat,
+            "outcome": rolled.outcome.value,
+            "cap": rolled.max_severity,
+            "left": rolled.max_severity,
+            "effect": rolled.effect.value,
+            "progress": engine.progress_ticks(rolled.dice, rolled.effect),
+            "progress_used": False,
+        }
+        self.state["pending"] = None
+
+    def resist_choice(self, seat: str, pending_id: str | None, resist: bool) -> str:
+        """Whether to resist the held consequence. Returns `applied`, `rolled` or `pick`."""
+        pending = self._check(pending_id, seat, "roll")
+        if pending["roll"] != "resist" or pending["stage"] != "choose":
+            raise StalePendingError("This roll is not waiting on a choice.")
+        if not resist:
+            held = self._take_consequence()
+            self.state["pending"] = None
+            self._apply(held)
+            return "applied"
+        if not self.picks_own_dice(seat):
+            self._resolve_resist(pending, None)
+            return "rolled"
+        pool = engine.attribute_rating(self.character(seat), pending["attribute"])
+        pending.update(stage="pick", pool=pool, picks=2 if pool <= 0 else pool, picked=0)
+        return "pick"
+
+    def _take_consequence(self) -> dict[str, Any]:
+        held = (self._t.get("held") or {}).get("consequence")
+        if held is None:
+            raise StalePendingError("There is no consequence waiting.")
+        self._t["held"] = None
+        return held
+
+    def _resolve_resist(self, pending: dict[str, Any], picked: HiddenRoll | None) -> None:
+        seat = pending["seat"]
+        character = self.character(seat)
+        try:
+            got = engine.resist(character, pending["attribute"], self.rng, picked=picked)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        self._put(seat, character)
+        held = self._take_consequence()
+        entry = {
+            "t": "roll",
+            "seat": seat,
+            "roll": "resist",
+            "attribute": pending["attribute"],
+            "dice": list(got.dice.dice),
+            "kept": got.dice.kept,
+            "outcome": got.dice.outcome.value,
+            "stress": got.stress,
+            "picked_by": "owner" if picked is not None else "engine",
+        }
+        self._add(entry)
+        if picked is None:
+            self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
+        self._change("stress", seat, {"stress": character.stress, "why": "resist"})
+        if got.new_trauma:
+            self._change("trauma", seat, {"trauma": list(character.trauma)})
+        self.state["pending"] = None
+        # Resisting takes a level off the harm; a critical takes it all.
+        held["level"] = 0 if got.dice.outcome is Outcome.CRITICAL else held["level"] - 1
+        self._apply(held)
+
+    def finish_pick(self, picked: HiddenRoll) -> None:
+        """The owner's last tap: resolve the waiting roll with his dice."""
+        pending = self.pending
+        if pending is None or pending["type"] != "roll" or pending["stage"] != "pick":
+            raise StalePendingError("No roll is waiting on picks.")
+        if pending["roll"] == "action":
+            self._resolve_action(pending, picked)
+        else:
+            self._resolve_resist(pending, picked)
+
+    def deal(self) -> HiddenRoll:
+        """Fresh boards for the waiting pick, from the table's RNG."""
+        pending = self.pending
+        if pending is None or pending.get("stage") != "pick":
+            raise StalePendingError("No roll is waiting on picks.")
+        return engine.hidden_roll(int(pending["pool"]), self.rng, SIDES)
+
+    # ---------- seats ----------
+
+    def take(self, seat: str) -> None:
+        found = self._crew_seat(seat)
+        if found["kind"] == "owner":
+            raise TableError("You already hold that seat.")
+        found["kind"] = "owner"
+        found.pop("persona", None)
+
+    def hand(self, seat: str, persona: str) -> None:
+        found = self._crew_seat(seat)
+        found["kind"] = "persona"
+        found["persona"] = persona

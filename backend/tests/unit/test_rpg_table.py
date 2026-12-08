@@ -1,0 +1,359 @@
+"""The table: every change to a game goes through the engine and the pending decision, so a
+model or the owner can only choose, never write a number (SCIFI_RPG_PLAN §4, §11)."""
+
+from __future__ import annotations
+
+import copy
+import random
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from jbrain.rpg.engine import new_character, new_ship
+from jbrain.rpg.table import StalePendingError, Table, TableError, new_state
+
+AT = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+
+
+def sheet(name: str, playbook: str, actions: dict[str, int]) -> dict[str, Any]:
+    return new_character(name, playbook, actions, (playbook,)).to_dict()
+
+
+def seats(s1: str = "owner", s2: str = "persona") -> list[dict[str, Any]]:
+    return [
+        {"seat": "gm", "kind": "persona", "persona": "jerv"},
+        {
+            "seat": "s1",
+            "kind": s1,
+            "character_id": 1,
+            "sheet": sheet("Rook", "Pilot", {"fly": 2, "scan": 2, "sneak": 2, "charm": 1}),
+            **({"persona": "crew"} if s1 == "persona" else {}),
+        },
+        {
+            "seat": "s2",
+            "kind": s2,
+            "character_id": 2,
+            "sheet": sheet("Vex", "Muscle", {"fight": 2, "wreck": 2, "lead": 2, "sense": 1}),
+            **({"persona": "crew"} if s2 == "persona" else {}),
+        },
+        {"seat": "s3", "kind": "empty"},
+        {"seat": "s4", "kind": "empty"},
+    ]
+
+
+def table(seed: int = 1, **kw: str) -> Table:
+    state = new_state(
+        title="The Lantern job",
+        seats=seats(**kw),
+        ship=new_ship("The Magpie", {"drive": 2, "comms": 1, "weapons": 1}).to_dict(),
+        clocks=[],
+        now=AT,
+    )
+    return Table(state, [], rng=random.Random(seed), now=lambda: AT)
+
+
+def rolled(t: Table, seat: str, outcome: str, **choose: Any) -> dict[str, Any]:
+    """Roll for `seat` with seeds until the engine gives `outcome`."""
+    for seed in range(500):
+        trial = Table(copy.deepcopy(t.state), list(t.transcript), rng=random.Random(seed))
+        trial.choose(seat, None, **choose)
+        if trial.state["table"]["open_roll"]["outcome"] == outcome:
+            t.rng = random.Random(seed)
+            t.choose(seat, None, **choose)
+            return t.state["table"]["open_roll"]
+    raise AssertionError(f"no seed rolls {outcome}")
+
+
+def test_a_new_state_has_every_contract_key() -> None:
+    t = table()
+    for key in ("version", "scene", "spotlight", "seats", "clocks", "ship", "pending", "queued"):
+        assert key in t.state
+    assert t.state["budget"]["turn_cap"] == 120 and t.state["pending"] is None
+    assert t.actor() == ("gm", None)
+    assert [s["seat"] for s in t.crew()] == ["s1", "s2"]
+
+
+def test_the_spotlight_waits_on_a_seat_and_moves_round_the_crew() -> None:
+    t = table()
+    t.frame_scene("Dock nine", "The airlock hisses.")
+    assert t.transcript[0]["t"] == "scene" and t.state["scene"]["number"] == 1
+    assert "Vex" in t.spotlight("s2", "The door is jammed.")
+    assert t.actor() == ("persona", "s2")
+    assert t.next_in_round() == "s1"
+    pending_id = t.state["pending"]["id"]
+    with pytest.raises(StalePendingError):
+        t.move("s2", "I kick it", "stale")
+    with pytest.raises(StalePendingError):
+        t.move("s1", "I fly", pending_id)
+    with pytest.raises(TableError, match="Say what"):
+        t.move("s2", "  ", pending_id)
+    t.move("s2", "I kick it.", pending_id)
+    assert t.transcript[-1] == {
+        "t": "speech",
+        "seat": "s2",
+        "text": "I kick it.",
+        "at": AT.isoformat(),
+    }
+    assert t.actor() == ("gm", None)
+    with pytest.raises(TableError, match="not a filled crew seat"):
+        t.spotlight("s3")
+    with pytest.raises(TableError, match="no seat"):
+        t.spotlight("s9")
+    with pytest.raises(TableError, match="title"):
+        t.frame_scene(" ", "x")
+
+
+def test_a_roll_is_checked_then_rolled_by_the_engine_for_a_persona() -> None:
+    t = table()
+    with pytest.raises(TableError, match="no action"):
+        t.call_for_roll("s2", "dance", "risky", "standard", "why")
+    with pytest.raises(TableError, match="Position"):
+        t.call_for_roll("s2", "wreck", "awful", "standard", "why")
+    with pytest.raises(TableError, match="Say why"):
+        t.call_for_roll("s2", "wreck", "risky", "standard", " ")
+    t.call_for_roll("s2", "wreck", "risky", "standard", "a heavy door", bargain="noise")
+    pending = t.state["pending"]
+    assert pending["options"]["trade"] == ["effect", "position"]
+    assert pending["options"]["help_offers"] == ["s1"] and pending["options"]["bargain"] == "noise"
+    with pytest.raises(TableError, match="not both"):
+        t.choose("s2", None, push=True, bargain=True)
+    with pytest.raises(TableError, match="Trade"):
+        t.choose("s2", None, trade="sideways")
+    with pytest.raises(TableError, match="helper"):
+        t.choose("s2", None, help_from="s2")
+    assert t.choose("s2", None, push=True, trade="effect") == "rolled"
+    roll = next(e for e in reversed(t.transcript) if e["t"] == "roll")
+    assert roll["picked_by"] == "engine" and roll["pushed"]
+    assert roll["position"] == "desperate" and roll["effect"] == "great"
+    assert t.character("s2").stress == 2
+    # A desperate roll marks experience on its attribute; the engine's roll is logged.
+    assert t.character("s2").xp["prowess"] == 1
+    assert t.roll_log and t.roll_log[0]["action"] == "wreck"
+    assert t.state["pending"] is None
+
+
+def test_no_bargain_without_an_offer_and_no_trade_off_the_end() -> None:
+    t = table()
+    t.call_for_roll("s2", "wreck", "desperate", "great", "why")
+    assert t.state["pending"]["options"]["trade"] == ["position"]
+    with pytest.raises(TableError, match="no bargain"):
+        t.choose("s2", None, bargain=True)
+    with pytest.raises(TableError, match="no worse position"):
+        t.choose("s2", None, trade="effect")
+
+
+def test_consequences_are_capped_by_the_roll_and_resisting_lessens_them() -> None:
+    t = table()
+    with pytest.raises(TableError, match="No roll is open"):
+        t.inflict_harm("s2", 1, "cut")
+    t.create_clock("Patrol", 6)
+    t.call_for_roll("s2", "fight", "risky", "standard", "a guard")
+    opened = rolled(t, "s2", "bad")
+    assert opened["cap"] == 2
+    with pytest.raises(TableError, match="allows 2 more"):
+        t.inflict_harm("s2", 3, "shot")
+    with pytest.raises(TableError, match="description"):
+        t.inflict_harm("s2", 1, " ")
+    with pytest.raises(TableError, match="attribute"):
+        t.inflict_harm("s2", 1, "cut", "luck")
+    t.tick_clock("c1", 1, "consequence")
+    assert t.state["clocks"][0]["filled"] == 1
+    assert "may resist" in t.inflict_harm("s2", 1, "split lip")
+    assert t.state["pending"]["roll"] == "resist" and t.actor() == ("persona", "s2")
+    assert t.resist_choice("s2", None, False) == "applied"
+    assert t.character("s2").harm[1] == ["split lip"]
+    with pytest.raises(TableError, match="allows 0 more"):
+        t.tick_clock("c1", 1, "consequence")
+
+
+def test_resisting_takes_a_level_off_and_costs_stress() -> None:
+    t = table(seed=4)
+    t.call_for_roll("s2", "fight", "desperate", "standard", "a mob")
+    rolled(t, "s2", "bad")
+    t.inflict_harm("s2", 2, "broken arm", "prowess")
+    assert t.resist_choice("s2", None, True) == "rolled"
+    resist = next(e for e in t.transcript if e.get("roll") == "resist")
+    assert resist["picked_by"] == "engine"
+    harm = t.character("s2").harm
+    assert harm[2] == [] and (harm[1] == ["broken arm"] or resist["outcome"] == "critical")
+
+
+def test_progress_ticks_once_and_only_as_far_as_the_roll_earned() -> None:
+    t = table()
+    t.create_clock("Hack the vault", 8)
+    with pytest.raises(TableError, match="Progress comes"):
+        t.tick_clock("c1", 1, "progress")
+    t.call_for_roll("s2", "wreck", "risky", "standard", "vault door")
+    opened = rolled(t, "s2", "success")
+    assert opened["progress"] == 3 and opened["cap"] == 0
+    with pytest.raises(TableError, match="at most 3"):
+        t.tick_clock("c1", 4, "progress")
+    assert t.tick_clock("c1", 3, "progress") == "Hack the vault: 3/8."
+    with pytest.raises(TableError, match="once per roll"):
+        t.tick_clock("c1", 1, "progress")
+    with pytest.raises(TableError, match="consequence or"):
+        t.tick_clock("c1", 1, "luck")
+    with pytest.raises(TableError, match="no clock"):
+        t.tick_clock("c9", 1, "progress")
+
+
+def test_the_hull_is_a_clock_and_a_full_clock_takes_no_more() -> None:
+    t = table()
+    t.create_clock("Tiny", 4)
+    t.state["clocks"][0]["filled"] = 4
+    t.call_for_roll("s2", "fly", "desperate", "standard", "a rock")
+    rolled(t, "s2", "bad")
+    with pytest.raises(TableError, match="already full"):
+        t.tick_clock("c1", 1, "consequence")
+    with pytest.raises(TableError, match="at least one"):
+        t.tick_clock("hull", 0, "consequence")
+    assert t.tick_clock("hull", 2, "consequence") == "Hull: 2/6."
+    assert t.state["ship"]["hull"]["filled"] == 2
+
+
+def test_an_edge_worsens_the_next_roll() -> None:
+    t = table()
+    t.call_for_roll("s2", "fight", "risky", "standard", "a guard")
+    rolled(t, "s2", "bad")
+    with pytest.raises(TableError, match="position or effect"):
+        t.edge("s2", "luck")
+    t.edge("s2", "position")
+    t.edge("s2", "effect")
+    t.call_for_roll("s2", "fight", "risky", "standard", "again")
+    assert t.state["pending"]["position"] == "desperate"
+    assert t.state["pending"]["effect"] == "limited"
+
+
+def test_the_owner_picks_his_own_dice() -> None:
+    t = table()
+    t.call_for_roll("s1", "fly", "risky", "standard", "asteroids")
+    assert t.actor() == ("owner", "s1")
+    pending_id = t.state["pending"]["id"]
+    assert t.choose("s1", pending_id, help_from="s2") == "pick"
+    pending = t.state["pending"]
+    assert pending["stage"] == "pick" and pending["pool"] == 3 and pending["picks"] == 3
+    hidden = t.deal()
+    assert len(hidden.boards) == 3 and sorted(hidden.boards[0]) == [1, 2, 3, 4, 5, 6]
+    for _ in hidden.boards:
+        hidden.pick(hidden.boards[len(hidden.picked)].index(6))
+    t.finish_pick(hidden)
+    roll = next(e for e in reversed(t.transcript) if e["t"] == "roll")
+    assert roll["picked_by"] == "owner" and roll["outcome"] == "critical" and roll["helped"]
+    assert t.character("s2").stress == 1
+    # The owner's own dice are not the engine's, so nothing goes to the roll log.
+    assert t.roll_log == []
+    with pytest.raises(StalePendingError):
+        t.finish_pick(hidden)
+    with pytest.raises(StalePendingError):
+        t.deal()
+
+
+def test_the_owner_resists_with_his_own_dice() -> None:
+    t = table()
+    t.call_for_roll("s1", "fly", "risky", "standard", "asteroids")
+    t.choose("s1", None)
+    hidden = t.deal()
+    for _ in hidden.boards:
+        hidden.pick(hidden.boards[len(hidden.picked)].index(1))
+    t.finish_pick(hidden)
+    t.inflict_harm("s1", 2, "whiplash", "insight")
+    pending_id = t.state["pending"]["id"]
+    assert t.resist_choice("s1", pending_id, True) == "pick"
+    assert t.state["pending"]["pool"] == 1
+    hidden = t.deal()
+    hidden.pick(hidden.boards[0].index(6))
+    t.finish_pick(hidden)
+    assert t.character("s1").harm[1] == ["whiplash"]
+    assert t.character("s1").stress == 0
+
+
+def test_a_persona_asking_the_owner_for_help_waits_on_him() -> None:
+    t = table()
+    t.call_for_roll("s2", "fight", "risky", "standard", "the guard")
+    assert t.choose("s2", None, help_from="s1") == "help"
+    assert t.actor() == ("owner", "s1") and t.state["pending"]["type"] == "help"
+    help_id = t.state["pending"]["id"]
+    with pytest.raises(StalePendingError):
+        t.answer_help("s1", "stale", True)
+    assert t.answer_help("s1", help_id, True) == "rolled"
+    roll = next(e for e in reversed(t.transcript) if e["t"] == "roll")
+    assert roll["helped"] and t.character("s1").stress == 1
+
+
+def test_a_refused_helper_leaves_a_badly_hurt_character_unable_to_act() -> None:
+    t = table()
+    t.seat("s2")["sheet"]["harm"] = {"1": [], "2": [], "3": ["shattered leg"]}
+    t.call_for_roll("s2", "fight", "risky", "standard", "the guard")
+    with pytest.raises(TableError, match="without help"):
+        t.choose("s2", None)
+    t.choose("s2", None, help_from="s1")
+    assert t.answer_help("s1", None, False) == "refused"
+    assert t.state["pending"] is None
+
+
+def test_purse_xp_engagement_and_the_ends() -> None:
+    t = table()
+    assert t.purse("gain", 5) == "The crew has 5 credits and 0 heat."
+    with pytest.raises(TableError, match="credits"):
+        t.purse("spend", 9)
+    t.purse("heat", 2)
+    with pytest.raises(TableError, match="Gain or spend"):
+        t.purse("steal", 1)
+    assert "marks resolve" in t.mark_xp("s1", "resolve")
+    with pytest.raises(TableError, match="Experience"):
+        t.mark_xp("s1", "luck")
+    assert "Engagement" in t.engagement(1, "a good plan")
+    assert t.transcript[-1]["roll"] == "engagement" and t.roll_log
+    with pytest.raises(TableError, match="modifier"):
+        t.engagement(5, "x")
+    with pytest.raises(TableError, match="summary"):
+        t.end_scene(" ")
+    t.end_scene("They got in.")
+    assert t.state["scene"]["summary_so_far"] == "They got in."
+    with pytest.raises(TableError, match="summary"):
+        t.end_game("")
+    t.end_game("They got rich.")
+    assert t.ended == "They got rich." and t.transcript[-1]["t"] == "end"
+
+
+def test_clocks_are_checked_and_capped() -> None:
+    t = table()
+    with pytest.raises(TableError, match="4, 6, 8 or 12"):
+        t.create_clock("x", 5)
+    for i in range(12):
+        t.create_clock(f"c{i}", 4)
+    assert len({c["id"] for c in t.state["clocks"]}) == 12
+    with pytest.raises(TableError, match="twelve"):
+        t.create_clock("one more", 4)
+
+
+def test_harm_past_level_three_kills_and_the_dead_take_no_spotlight() -> None:
+    t = table()
+    t.seat("s2")["sheet"]["harm"] = {"1": [], "2": [], "3": ["burned"]}
+    t.call_for_roll("s1", "fly", "desperate", "standard", "the reactor")
+    t.choose("s1", None)
+    hidden = t.deal()
+    for _ in hidden.boards:
+        hidden.pick(hidden.boards[len(hidden.picked)].index(1))
+    t.finish_pick(hidden)
+    t.inflict_harm("s2", 3, "reactor blast")
+    t.resist_choice("s2", None, False)
+    assert t.character("s2").dead
+    with pytest.raises(TableError, match="out of play"):
+        t.spotlight("s2")
+    with pytest.raises(TableError, match="already dead"):
+        t.inflict_harm("s2", 1, "more")
+    assert t.next_in_round() == "s1"
+
+
+def test_a_seat_can_be_taken_and_handed_back() -> None:
+    t = table(s1="persona")
+    t.take("s1")
+    assert t.seat("s1")["kind"] == "owner" and "persona" not in t.seat("s1")
+    with pytest.raises(TableError, match="already hold"):
+        t.take("s1")
+    t.hand("s1", "jerv")
+    assert t.seat("s1") | {} == {**t.seat("s1"), "kind": "persona", "persona": "jerv"}
+    with pytest.raises(TableError):
+        t.take("s3")

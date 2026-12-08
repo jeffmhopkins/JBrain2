@@ -1,0 +1,1006 @@
+"""Running a game: the GM's turns, the persona seats' turns, and the owner's moves.
+
+`docs/plans/SCIFI_RPG_PLAN.md` §3, §4 and §11. A game advances one decision at a time. With
+nothing pending it is the GM's turn: a tool-using conversation that frames scenes, plays the
+NPCs and ends on a spotlight or a call for a roll. A decision pending on a persona seat is that
+seat's turn, one model call with only the tool the decision needs. A decision pending on the
+owner's seat stops the run: the game is saved as `waiting` and holds no task and no slot, and
+his move through the routes starts it again. So a game outlives the process: a restart resumes
+every game left `playing` from the store.
+
+Every change goes through `table.Table`, which checks it against the engine; the models only
+choose. The GM and each seat see only what the sheet renders for them (`sheet.py`), and a
+persona seat's turn holds the game's player tools alone: none of the persona's real tools is in
+its tool list, and its prompt is its voice, not its powers (the drill rule: the sandbox is the
+tool list).
+
+One long run at a time, across games and drills (§10): a game waits, `queued`, while another
+game or a drill holds the slot, and a session ends at a turn cap or two hours.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import random
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, Final, Protocol
+
+import structlog
+
+from jbrain.agent.agents import AGENTS, OWNER_AGENTS, runs_in_agent_loop
+from jbrain.agent.toolfile import load_tool
+from jbrain.db.session import SessionContext
+from jbrain.llm.promptfile import load_prompt
+from jbrain.llm.slot_roles import SlotRole
+from jbrain.llm.types import (
+    AssistantMessage,
+    LlmMessage,
+    LlmTool,
+    ToolResult,
+    ToolResultMessage,
+    UserMessage,
+)
+from jbrain.rpg import engine
+from jbrain.rpg.engine import HiddenRoll, RuleError
+from jbrain.rpg.setting import Setting, load_settings
+from jbrain.rpg.sheet import (
+    SEAT_TRANSCRIPT_CHARS,
+    TRANSCRIPT_CHARS,
+    gm_sheet,
+    seat_sheet,
+    setting_block,
+    transcript_text,
+)
+from jbrain.rpg.store import SqlRpg, StoreError
+from jbrain.rpg.table import CREW_SEATS, StalePendingError, Table, TableError, new_state
+
+log = structlog.get_logger()
+
+_DIR = Path(__file__).parent
+_GM_PROMPT = load_prompt(_DIR / "gm.prompt")
+_PLAYER_PROMPT = load_prompt(_DIR / "player.prompt")
+_TASK = "agent.turn"
+GM_TOOLS: Final = (
+    "frame_scene",
+    "spotlight",
+    "call_for_roll",
+    "inflict_harm",
+    "tick_clock",
+    "create_clock",
+    "worsen",
+    "purse",
+    "mark_xp",
+    "engagement_roll",
+    "npc_add",
+    "npc_update",
+    "gm_note",
+    "end_scene",
+    "end_game",
+)
+_TOOLS: Final[dict[str, LlmTool]] = {
+    name: LlmTool(name=f.spec.name, description=f.description, input_schema=f.spec.params)
+    for name, f in ((p.stem, load_tool(p)) for p in sorted((_DIR / "tools").glob("*.tool")))
+}
+# The seat's one tool for each kind of decision it can be asked for.
+_SEAT_TOOL: Final = {"move": "declare", "action": "choose_roll", "resist": "resist", "help": "help"}
+# A GM turn's tool rounds before the runner hands the spotlight on itself.
+GM_ROUNDS: Final = 8
+GM_MAX_TOKENS: Final = 3000
+SEAT_MAX_TOKENS: Final = 1500
+SESSION_HOURS: Final = 2
+# The persona a seat may name that is no JBrain agent: the roster character played from its
+# own story (drive, flaw, voice), with no agent's voice over it.
+CREW_PERSONA: Final = "crew"
+DEFAULT_GM: Final = "jerv"
+_WAIT_POLL = 5.0
+_SHUTDOWN_WAIT = 5.0
+
+
+class Conversant(Protocol):
+    async def converse(
+        self,
+        task: str,
+        *,
+        system: str,
+        messages: Sequence[LlmMessage],
+        tools: Sequence[LlmTool] = ...,
+        max_tokens: int = ...,
+        slot_role: SlotRole | None = None,
+        chat_key: str | None = None,
+    ) -> Any: ...
+
+
+class GameError(ValueError):
+    """A request the game refuses (the routes' 422)."""
+
+
+class NotFoundError(LookupError):
+    """No such game for this caller (the routes' 404)."""
+
+
+def personas() -> list[dict[str, str]]:
+    """The personas a seat or the GM may name (§11 `GET /personas`). Checked here because
+    `agent_for` falls back to another agent on an unknown name."""
+    names = sorted(n for n in OWNER_AGENTS if runs_in_agent_loop(n))
+    names.sort(key=lambda n: n != DEFAULT_GM)
+    out = [{"name": n, "label": n.replace("_", " ").title()} for n in names]
+    out.append({"name": CREW_PERSONA, "label": "The character itself"})
+    return out
+
+
+def _persona_names() -> set[str]:
+    return {p["name"] for p in personas()}
+
+
+def _voice(persona: str | None) -> str:
+    if not persona or persona == CREW_PERSONA or persona not in AGENTS:
+        return ""
+    return (
+        "\n\nWho you are outside this game. Play in this voice and character, but none of the"
+        " tools or duties it names apply here: in this game you have only the game's tools.\n"
+        f"<persona>\n{AGENTS[persona].prompt}\n</persona>"
+    )
+
+
+@dataclass
+class _Ctx:
+    """What one run of a game reads once: the setting, the roster stories, the campaign."""
+
+    campaign_id: int
+    setting: Setting | None
+    stage: str
+    kind: str
+    sessions: int
+    stories: dict[str, dict[str, Any]]
+    brief: dict[str, Any] | None
+
+
+class RpgRunner:
+    def __init__(
+        self,
+        *,
+        router: Conversant,
+        store: SqlRpg,
+        campaigns: Callable[[], Any] = lambda: None,
+        busy: Callable[[], bool] = lambda: False,
+        settings: dict[str, Setting] | None = None,
+        rng: Callable[[], random.Random] = random.SystemRandom,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._llm = router
+        self._store = store
+        # D's campaign service, read when needed: it may be wired after this runner.
+        self._campaigns = campaigns
+        # Whether another long run (a drill) holds the scheduled slot.
+        self._busy = busy
+        self._settings = settings if settings is not None else load_settings()
+        self._rng = rng
+        self._now = now
+        self._slot = asyncio.Lock()
+        self._locks: dict[int, asyncio.Lock] = {}
+        self._tasks: dict[int, asyncio.Task[None]] = {}
+        self._watchers: dict[int, set[asyncio.Queue[dict[str, Any]]]] = {}
+        self._stopping = False
+        self._holder: int | None = None
+
+    # ---------- the routes' reads ----------
+
+    @property
+    def running(self) -> int | None:
+        """The game holding the slot, if any."""
+        return self._holder
+
+    def watch(self, game: int) -> asyncio.Queue[dict[str, Any]]:
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=500)
+        self._watchers.setdefault(game, set()).add(queue)
+        return queue
+
+    def unwatch(self, game: int, queue: asyncio.Queue[dict[str, Any]]) -> None:
+        self._watchers.get(game, set()).discard(queue)
+
+    def _publish(self, game: int, events: list[dict[str, Any]]) -> None:
+        for queue in list(self._watchers.get(game, ())):
+            for event in events:
+                with contextlib.suppress(asyncio.QueueFull):
+                    queue.put_nowait(event)
+
+    # ---------- making a game ----------
+
+    async def create_game(
+        self,
+        ctx: SessionContext,
+        campaign_id: int,
+        *,
+        kind: str,
+        title: str,
+        gm_persona: str = DEFAULT_GM,
+        seats: Sequence[dict[str, Any]],
+    ) -> int:
+        """A new game in `setup` (§11). Refuses guests (R5), a persona not offered, a character
+        the campaign has not enrolled, fewer than two filled crew seats, and a kind the
+        campaign's stage does not start."""
+        campaign = await self._store.campaign(ctx, campaign_id)
+        if campaign is None:
+            raise NotFoundError("There is no such campaign.")
+        known = _persona_names()
+        if gm_persona not in known or gm_persona == CREW_PERSONA:
+            raise GameError(f"{gm_persona!r} cannot run the game.")
+        title = str(title).strip()
+        if not title:
+            raise GameError("A game needs a title.")
+        built: list[dict[str, Any]] = [{"seat": "gm", "kind": "persona", "persona": gm_persona}]
+        seen_seats: set[str] = set()
+        seen_chars: set[int] = set()
+        for raw in seats:
+            seat, seat_kind = str(raw.get("seat", "")), str(raw.get("kind", ""))
+            if seat == "gm":
+                continue
+            if seat not in CREW_SEATS or seat in seen_seats:
+                raise GameError(f"Seats are s1 to s4, each once; {seat!r} is not.")
+            seen_seats.add(seat)
+            if seat_kind == "guest":
+                raise GameError("Guest seats come with seat links, which are not built yet.")
+            if seat_kind == "empty":
+                built.append({"seat": seat, "kind": "empty"})
+                continue
+            if seat_kind not in ("owner", "persona"):
+                raise GameError(f"A seat is owner, persona or empty, not {seat_kind!r}.")
+            entry: dict[str, Any] = {"seat": seat, "kind": seat_kind}
+            if seat_kind == "persona":
+                persona = str(raw.get("persona") or "")
+                if persona not in known:
+                    raise GameError(f"{persona!r} is not a persona that can play.")
+                entry["persona"] = persona
+            character_id = raw.get("character_id")
+            if not isinstance(character_id, int) or character_id not in campaign.character_ids:
+                raise GameError(f"{seat}'s character is not enrolled in this campaign.")
+            if character_id in seen_chars:
+                raise GameError("A character can sit in only one seat.")
+            seen_chars.add(character_id)
+            row = await self._store.character(ctx, character_id)
+            if row is None:
+                raise GameError(f"{seat}'s character does not exist.")
+            try:
+                engine.Character.from_dict(row.sheet)
+            except (KeyError, TypeError, ValueError):
+                raise GameError(f"{row.name}'s sheet is not a playable character.") from None
+            entry["character_id"] = character_id
+            entry["sheet"] = row.sheet
+            built.append(entry)
+        filled = [s for s in built if s["seat"] != "gm" and s["kind"] != "empty"]
+        if len(filled) < 2:
+            raise GameError("A game needs at least two filled crew seats.")
+        for seat in CREW_SEATS:
+            if seat not in seen_seats:
+                built.append({"seat": seat, "kind": "empty"})
+        order = {s: i for i, s in enumerate(("gm", *CREW_SEATS))}
+        built.sort(key=lambda s: order[s["seat"]])
+        ship = campaign.state.get("ship") if isinstance(campaign.state, dict) else None
+        if not ship:
+            setting = self._settings.get(campaign.setting)
+            if setting is None:
+                raise GameError(f"The campaign's setting {campaign.setting!r} is not installed.")
+            ship = engine.new_ship(setting.ship_name, setting.ship_systems).to_dict()
+        state = new_state(title=title, seats=built, ship=ship, clocks=[], now=self._now())
+        try:
+            return await self._store.add_game(ctx, campaign_id, kind=kind, title=title, state=state)
+        except StoreError as exc:
+            raise GameError(str(exc)) from None
+
+    # ---------- running ----------
+
+    def _lock(self, game: int) -> asyncio.Lock:
+        return self._locks.setdefault(game, asyncio.Lock())
+
+    async def _load(self, ctx: SessionContext, game: int) -> tuple[Any, Table]:
+        row = await self._store.game(ctx, game)
+        if row is None:
+            raise NotFoundError("There is no such game.")
+        return row, Table(row.state, list(row.transcript or []), rng=self._rng(), now=self._now)
+
+    async def _save(
+        self,
+        ctx: SessionContext,
+        game: int,
+        table: Table,
+        status: str,
+        *,
+        sent: int,
+        campaign_id: int,
+        sessions: int | None = None,
+    ) -> int:
+        """Save the game, stream what is new, and file the engine's rolls in the roll log.
+        Returns the transcript length now sent."""
+        await self._store.save_game(
+            ctx,
+            game,
+            state=table.state,
+            transcript=table.transcript,
+            status=status,
+            sessions=sessions,
+        )
+        events: list[dict[str, Any]] = [
+            {"index": i, "entry": e} for i, e in enumerate(table.transcript) if i >= sent
+        ]
+        events.append({"state": table.state, "status": status})
+        self._publish(game, events)
+        logged, table.roll_log = table.roll_log, []
+        for body in logged:
+            try:
+                await self._store.add_note(ctx, campaign_id, kind="roll_log", body=body, game=game)
+            except Exception:  # noqa: BLE001 — an audit row must not stop the game
+                log.warning("rpg.roll_log_failed", game=game, exc_info=True)
+        return len(table.transcript)
+
+    def _spawn(self, ctx: SessionContext, game: int) -> None:
+        if self._stopping:
+            return
+        task = self._tasks.get(game)
+        if task is not None and not task.done():
+            return
+        self._tasks[game] = asyncio.create_task(self._run(ctx, game))
+
+    async def _cancel(self, game: int) -> None:
+        task = self._tasks.pop(game, None)
+        if task is None or task.done():
+            return
+        task.cancel()
+        with contextlib.suppress(Exception, asyncio.CancelledError):
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def _run(self, ctx: SessionContext, game: int) -> None:
+        try:
+            await self._wait_for_slot(ctx, game)
+            async with self._slot, self._lock(game):
+                self._holder = game
+                try:
+                    await self._play(ctx, game)
+                finally:
+                    self._holder = None
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 — a failed game is paused with its reason, never lost
+            log.warning("rpg.game_failed", game=game, exc_info=True)
+            with contextlib.suppress(Exception):
+                row, table = await self._load(ctx, game)
+                table.narrate("(The game stopped on an error and is paused. Resume to go on.)")
+                table.state["queued"] = False
+                await self._save(
+                    ctx,
+                    game,
+                    table,
+                    "paused",
+                    sent=len(table.transcript) - 1,
+                    campaign_id=row.campaign_id,
+                )
+
+    async def _wait_for_slot(self, ctx: SessionContext, game: int) -> None:
+        if not self._slot.locked() and not self._busy():
+            return
+        row, table = await self._load(ctx, game)
+        table.state["queued"] = True
+        await self._save(
+            ctx, game, table, row.status, sent=len(table.transcript), campaign_id=row.campaign_id
+        )
+        await self._idle()
+
+    async def _idle(self) -> None:
+        """Wait out a drill: it lives in another runner with no event to wait on, so poll."""
+        while True:
+            if not self._busy():
+                return
+            await asyncio.sleep(_WAIT_POLL)
+
+    async def _read_ctx(self, ctx: SessionContext, row: Any, table: Table) -> _Ctx:
+        campaign = await self._store.campaign(ctx, row.campaign_id)
+        stories: dict[str, dict[str, Any]] = {}
+        for s in table.crew():
+            found = await self._store.character(ctx, int(s.get("character_id") or 0))
+            stories[s["seat"]] = found.story if found is not None else {}
+        brief = None
+        service = self._campaigns()
+        if service is not None:
+            try:
+                brief = await service.brief(ctx, row.campaign_id, row.id)
+            except Exception:  # noqa: BLE001 — a game plays on without the campaign's brief
+                log.warning("rpg.brief_failed", game=row.id, exc_info=True)
+        return _Ctx(
+            campaign_id=row.campaign_id,
+            setting=self._settings.get(campaign.setting) if campaign else None,
+            stage=campaign.stage if campaign else "early",
+            kind=row.kind,
+            sessions=row.sessions,
+            stories=stories,
+            brief=brief,
+        )
+
+    async def _play(self, ctx: SessionContext, game: int) -> None:
+        row, table = await self._load(ctx, game)
+        if row.status != "playing":
+            return
+        info = await self._read_ctx(ctx, row, table)
+        table.state["queued"] = False
+        sent = await self._save(
+            ctx, game, table, "playing", sent=len(table.transcript), campaign_id=info.campaign_id
+        )
+        if not table.state["clocks"] and table.state["scene"].get("number", 0) == 0:
+            self._seed_clocks(table, row.title, info)
+        while True:
+            budget = table.state["budget"]
+            started = datetime.fromisoformat(budget["started_at"])
+            if budget["turns"] >= budget["turn_cap"] or self._now() - started > timedelta(
+                hours=SESSION_HOURS
+            ):
+                table.narrate("(The session ends here, at its budget. Resume to play on.)")
+                await self._save(
+                    ctx, game, table, "paused", sent=sent, campaign_id=info.campaign_id
+                )
+                return
+            if self._busy():
+                # A drill took the box: the game yields between turns, as one long run.
+                table.state["queued"] = True
+                sent = await self._save(
+                    ctx, game, table, "playing", sent=sent, campaign_id=info.campaign_id
+                )
+                await self._idle()
+                table.state["queued"] = False
+            actor, seat = table.actor()
+            if actor == "owner":
+                await self._save(
+                    ctx, game, table, "waiting", sent=sent, campaign_id=info.campaign_id
+                )
+                return
+            budget["turns"] += 1
+            if actor == "gm":
+                await self._gm_turn(ctx, game, table, info, sent)
+            else:
+                assert seat is not None
+                await self._seat_turn(ctx, table, seat, info)
+            if table.ended is not None:
+                await self._finish(ctx, game, table, info.campaign_id, sent)
+                return
+            sent = await self._save(
+                ctx, game, table, "playing", sent=sent, campaign_id=info.campaign_id
+            )
+
+    def _seed_clocks(self, table: Table, title: str, info: _Ctx) -> None:
+        if info.brief and info.brief.get("clocks"):
+            table.state["clocks"] = [dict(c) for c in info.brief["clocks"]]
+            return
+        if info.setting is None or not info.setting.starter_hooks:
+            return
+        hooks = info.setting.starter_hooks
+        hook = next((h for h in hooks if h.title == title), hooks[0])
+        for name, segments in hook.clocks:
+            table.create_clock(name, segments)
+
+    # ---------- the GM ----------
+
+    def _gm_system(self, table: Table, info: _Ctx) -> str:
+        gm = next((s for s in table.state["seats"] if s["seat"] == "gm"), {})
+        setting = setting_block(info.setting) if info.setting else ""
+        return f"{_GM_PROMPT.render()}\n\n{setting}{_voice(gm.get('persona'))}"
+
+    def _opening(self, table: Table, info: _Ctx) -> str:
+        if table.state["scene"].get("number", 0) > 0:
+            return "It is your turn. Go on with the game."
+        pitch = ""
+        if info.brief and info.brief.get("plot"):
+            pitch = str(info.brief["plot"].get("pitch") or "")
+        elif info.setting and info.setting.starter_hooks:
+            hooks = info.setting.starter_hooks
+            title = table.state["scene"].get("title")
+            pitch = next((h for h in hooks if h.title == title), hooks[0]).pitch
+        return (
+            "The game begins. Frame the first scene (frame_scene) from this job, introduce the"
+            " crew's situation, then put the spotlight on one of them."
+            + (f"\n\nThe job: {pitch}" if pitch else "")
+        )
+
+    async def _gm_turn(
+        self, ctx: SessionContext, game: int, table: Table, info: _Ctx, sent: int
+    ) -> None:
+        notes = await self._store.notes(ctx, info.campaign_id, "npc") + [
+            n for n in await self._store.game_notes(ctx, game, "note")
+        ]
+        sheet = gm_sheet(
+            table.state,
+            kind=info.kind,
+            stage=info.stage,
+            sessions=info.sessions,
+            notes=notes,
+            brief=info.brief,
+        )
+        story = transcript_text(table.state, table.transcript, TRANSCRIPT_CHARS, fence=True)
+        messages: list[LlmMessage] = [
+            UserMessage(f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n{self._opening(table, info)}")
+        ]
+        tools = [_TOOLS[n] for n in GM_TOOLS]
+        for _ in range(GM_ROUNDS):
+            turn = await self._llm.converse(
+                _TASK,
+                system=self._gm_system(table, info),
+                messages=messages,
+                tools=tools,
+                max_tokens=GM_MAX_TOKENS,
+                slot_role=SlotRole.RESEARCH,
+                chat_key=f"rpg-gm-{game}",
+            )
+            table.narrate(turn.text or "")
+            calls = list(turn.tool_calls or ())
+            if not calls:
+                break
+            results = []
+            for call in calls:
+                result, error = await self._gm_call(
+                    ctx, game, table, info, call.name, call.arguments
+                )
+                results.append(ToolResult(call.id, result, is_error=error))
+                if table.pending is not None or table.ended is not None:
+                    break
+            answered = {r.tool_call_id for r in results}
+            messages += [
+                AssistantMessage(
+                    text=turn.text or "", tool_calls=[c for c in calls if c.id in answered]
+                ),
+                ToolResultMessage(results=results),
+            ]
+            if table.pending is not None or table.ended is not None:
+                return
+        if table.pending is None and table.ended is None:
+            # A GM that only narrated still owes someone the spotlight.
+            nxt = table.next_in_round()
+            if nxt is None:
+                table.end_game("The crew is out of play; the story ends here.")
+            else:
+                table.spotlight(nxt)
+
+    async def _gm_call(
+        self,
+        ctx: SessionContext,
+        game: int,
+        table: Table,
+        info: _Ctx,
+        name: str,
+        args: dict[str, Any],
+    ) -> tuple[str, bool]:
+        a = args if isinstance(args, dict) else {}
+        try:
+            match name:
+                case "frame_scene":
+                    return table.frame_scene(a.get("title", ""), a.get("text", "")), False
+                case "spotlight":
+                    return table.spotlight(str(a.get("seat", "")), str(a.get("ask") or "")), False
+                case "call_for_roll":
+                    return table.call_for_roll(
+                        str(a.get("seat", "")),
+                        str(a.get("action", "")),
+                        str(a.get("position", "")),
+                        str(a.get("effect", "")),
+                        str(a.get("why", "")),
+                        a.get("bargain"),
+                    ), False
+                case "inflict_harm":
+                    return table.inflict_harm(
+                        str(a.get("seat", "")),
+                        int(a.get("level", 0)),
+                        str(a.get("description", "")),
+                        str(a.get("attribute") or "prowess"),
+                    ), False
+                case "tick_clock":
+                    return table.tick_clock(
+                        str(a.get("clock", "")), int(a.get("ticks", 0)), str(a.get("why", ""))
+                    ), False
+                case "create_clock":
+                    return table.create_clock(
+                        str(a.get("name", "")), int(a.get("segments", 0))
+                    ), False
+                case "worsen":
+                    return table.edge(str(a.get("seat", "")), str(a.get("what", ""))), False
+                case "purse":
+                    return table.purse(str(a.get("change", "")), int(a.get("amount", 0))), False
+                case "mark_xp":
+                    return table.mark_xp(str(a.get("seat", "")), str(a.get("track", ""))), False
+                case "engagement_roll":
+                    return table.engagement(int(a.get("modifier", 0)), str(a.get("why", ""))), False
+                case "npc_add":
+                    return await self._npc_add(ctx, game, info, a), False
+                case "npc_update":
+                    return await self._npc_update(ctx, info, a), False
+                case "gm_note":
+                    text = str(a.get("text", "")).strip()[:2000]
+                    if not text:
+                        raise TableError("The note is empty.")
+                    await self._store.add_note(
+                        ctx, info.campaign_id, kind="note", body={"text": text}, game=game
+                    )
+                    return "Noted.", False
+                case "end_scene":
+                    return table.end_scene(str(a.get("summary", ""))), False
+                case "end_game":
+                    return table.end_game(str(a.get("summary", ""))), False
+                case _:
+                    return f"There is no tool {name!r}.", True
+        except (TableError, RuleError, StoreError) as exc:
+            return str(exc), True
+        except (TypeError, ValueError):
+            return "Those arguments do not fit the tool; check its description.", True
+
+    async def _npc_add(self, ctx: SessionContext, game: int, info: _Ctx, a: dict[str, Any]) -> str:
+        name = str(a.get("name", "")).strip()[:120]
+        if not name:
+            raise TableError("An NPC needs a name.")
+        existing = await self._store.notes(ctx, info.campaign_id, "npc")
+        keys = {str(n.body.get("npc")) for n in existing}
+        base = "".join(ch for ch in name.lower() if ch.isalnum() or ch == " ").strip()
+        key = "-".join(base.split())[:40] or "npc"
+        if key in keys:
+            raise TableError(f"{name} is already on the roster as [{key}]; use npc_update.")
+        faction = str(a.get("faction") or "").strip()[:120]
+        common = {"npc": key, "name": name, "faction": faction}
+        await self._store.add_note(
+            ctx,
+            info.campaign_id,
+            kind="npc",
+            body={**common, "wants": str(a.get("wants", "")).strip()[:1000]},
+            game=game,
+        )
+        await self._store.add_note(
+            ctx,
+            info.campaign_id,
+            kind="npc",
+            visibility="table",
+            body={**common, "known": str(a.get("known", "")).strip()[:1000]},
+            game=game,
+        )
+        return f"{name} is on the roster as [{key}]."
+
+    async def _npc_update(self, ctx: SessionContext, info: _Ctx, a: dict[str, Any]) -> str:
+        key = str(a.get("npc", "")).strip()
+        rows = [
+            n
+            for n in await self._store.notes(ctx, info.campaign_id, "npc")
+            if str(n.body.get("npc")) == key
+        ]
+        if not rows:
+            raise TableError(f"There is no NPC [{key}] on the roster.")
+        changed = []
+        for n in rows:
+            body = dict(n.body)
+            if n.visibility == "gm":
+                for field in ("wants", "notes"):
+                    if a.get(field):
+                        body[field] = str(a[field]).strip()[:1000]
+                        changed.append(field)
+            elif a.get("known"):
+                body["known"] = str(a["known"]).strip()[:1000]
+                changed.append("known")
+            if body != n.body:
+                await self._store.save_note(ctx, n.id, body=body)
+        return f"Updated [{key}]: {', '.join(changed) or 'nothing'}."
+
+    # ---------- a persona seat ----------
+
+    async def _seat_turn(self, ctx: SessionContext, table: Table, seat: str, info: _Ctx) -> None:
+        pending = table.pending
+        assert pending is not None
+        decision = pending["type"] if pending["type"] in ("move", "help") else pending["roll"]
+        tool = _SEAT_TOOL[decision]
+        me = table.seat(seat)
+        story = info.stories.get(seat, {})
+        sheet = seat_sheet(table.state, seat, story=story, notes=await self._table_notes(ctx, info))
+        seen = transcript_text(table.state, table.transcript, SEAT_TRANSCRIPT_CHARS)
+        asks = {
+            "move": "The spotlight is on you. Say what your character does (declare).",
+            "action": "You are asked to roll. Make your choices (choose_roll).",
+            "resist": "Harm is coming for you. Decide whether to resist it (resist).",
+            "help": "A crewmate asks for your help on a roll. Decide (help).",
+        }
+        turn = None
+        try:
+            turn = await self._llm.converse(
+                _TASK,
+                system=f"{_PLAYER_PROMPT.render()}{_voice(me.get('persona'))}",
+                messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{asks[decision]}")],
+                tools=[_TOOLS[tool]],
+                max_tokens=SEAT_MAX_TOKENS,
+                slot_role=SlotRole.SCHEDULED,
+            )
+        except Exception:  # noqa: BLE001 — a seat that cannot answer makes the plain choice
+            log.warning("rpg.seat_turn_failed", seat=seat, exc_info=True)
+        args: dict[str, Any] = {}
+        text = ""
+        if turn is not None:
+            text = (turn.text or "").strip()
+            for call in turn.tool_calls or ():
+                if call.name == tool and isinstance(call.arguments, dict):
+                    args = call.arguments
+                    break
+        self._apply_seat(table, seat, decision, args, text)
+
+    async def _table_notes(self, ctx: SessionContext, info: _Ctx) -> list[Any]:
+        return [
+            n
+            for n in await self._store.notes(ctx, info.campaign_id, "npc")
+            if n.visibility == "table"
+        ]
+
+    def _apply_seat(
+        self, table: Table, seat: str, decision: str, args: dict[str, Any], text: str
+    ) -> None:
+        """Apply the seat's answer; one the table refuses falls back to the plain choice, so a
+        confused model never stalls the game."""
+        character = table.character(seat)
+        if decision == "move":
+            said = str(args.get("text") or text).strip()
+            table.move(seat, said or f"{character.name} hesitates, watching.")
+            return
+        if decision == "help":
+            want = args.get("help")
+            table.answer_help(seat, None, bool(want) if want is not None else character.stress <= 6)
+            return
+        if decision == "resist":
+            want = args.get("resist")
+            table.resist_choice(
+                seat, None, bool(want) if want is not None else character.stress <= 5
+            )
+            return
+        trade = args.get("trade") if args.get("trade") in ("effect", "position") else None
+        helper = (
+            args.get("help") if isinstance(args.get("help"), str) and args.get("help") else None
+        )
+        try:
+            table.choose(
+                seat,
+                None,
+                push=bool(args.get("push")),
+                bargain=bool(args.get("bargain")),
+                trade=trade,
+                help_from=helper,
+            )
+        except StalePendingError:
+            raise
+        except TableError:
+            helper = None
+            if character.harm[3]:
+                helper = next((s["seat"] for s in table.in_play() if s["seat"] != seat), None)
+            table.choose(seat, None, help_from=helper)
+
+    # ---------- ending ----------
+
+    async def _finish(
+        self, ctx: SessionContext, game: int, table: Table, campaign_id: int, sent: int
+    ) -> None:
+        """The write-back (§11): B is the single writer. The game is saved `done` first, the
+        sheets copied back to the roster, then D's campaign hook moves the rest. The hook is
+        idempotent per game, so a retry is safe."""
+        await self._save(ctx, game, table, "done", sent=sent, campaign_id=campaign_id)
+        await self._store.clear_boards(ctx, game)
+        for s in table.crew():
+            if s.get("character_id"):
+                await self._store.save_character(ctx, int(s["character_id"]), sheet=s["sheet"])
+        service = self._campaigns()
+        if service is not None:
+            try:
+                await service.after_game(ctx, campaign_id, game)
+            except Exception:  # noqa: BLE001 — the game and sheets are saved; the hook can rerun
+                log.warning("rpg.after_game_failed", game=game, exc_info=True)
+
+    # ---------- the owner's controls ----------
+
+    async def _mutate(self, ctx: SessionContext, game: int) -> tuple[Any, Table]:
+        """Stop the game's run (a turn in flight is redone later) and load it for a change."""
+        await self._cancel(game)
+        return await self._load(ctx, game)
+
+    async def start(self, ctx: SessionContext, game: int) -> str:
+        async with self._lock(game):
+            row, table = await self._load(ctx, game)
+            if row.status not in ("setup", "paused"):
+                raise GameError(f"The game is {row.status}; only a new or paused game starts.")
+            table.state["budget"] = {
+                **table.state["budget"],
+                "turns": 0,
+                "started_at": self._now().isoformat(),
+            }
+            await self._save(
+                ctx,
+                game,
+                table,
+                "playing",
+                sent=len(table.transcript),
+                campaign_id=row.campaign_id,
+                sessions=row.sessions + 1,
+            )
+        self._spawn(ctx, game)
+        return "playing"
+
+    async def resume(self, ctx: SessionContext, game: int) -> str:
+        return await self.start(ctx, game)
+
+    async def pause(self, ctx: SessionContext, game: int) -> str:
+        await self._cancel(game)
+        async with self._lock(game):
+            row, table = await self._load(ctx, game)
+            if row.status == "done":
+                raise GameError("The game is over.")
+            table.state["queued"] = False
+            await self._save(
+                ctx, game, table, "paused", sent=len(table.transcript), campaign_id=row.campaign_id
+            )
+        return "paused"
+
+    async def _owner_act(self, ctx: SessionContext, game: int, act: Callable[[Table], Any]) -> Any:
+        async with self._lock(game):
+            row, table = await self._load(ctx, game)
+            if row.status not in ("waiting", "playing"):
+                raise GameError(f"The game is {row.status}.")
+            pending = table.pending
+            if pending is None or table.seat(pending["seat"])["kind"] != "owner":
+                raise StalePendingError("The game is not waiting on your seat.")
+            sent = len(table.transcript)
+            result = await act(table)
+            waiting = table.actor()[0] == "owner"
+            await self._save(
+                ctx,
+                game,
+                table,
+                "waiting" if waiting else "playing",
+                sent=sent,
+                campaign_id=row.campaign_id,
+            )
+        if not waiting:
+            self._spawn(ctx, game)
+        return result
+
+    async def move(self, ctx: SessionContext, game: int, pending_id: str, text: str) -> None:
+        async def act(table: Table) -> None:
+            assert table.pending is not None
+            table.move(table.pending["seat"], text, pending_id)
+
+        await self._owner_act(ctx, game, act)
+
+    async def choose(
+        self,
+        ctx: SessionContext,
+        game: int,
+        pending_id: str,
+        *,
+        push: bool = False,
+        bargain: bool = False,
+        trade: str | None = None,
+        help_from: str | None = None,
+        resist: bool | None = None,
+    ) -> str:
+        async def act(table: Table) -> str:
+            pending = table.pending
+            assert pending is not None
+            if pending.get("roll") == "resist":
+                if resist is None:
+                    raise TableError("Say whether you resist.")
+                got = table.resist_choice(pending["seat"], pending_id, resist)
+            else:
+                got = table.choose(
+                    pending["seat"],
+                    pending_id,
+                    push=push,
+                    bargain=bargain,
+                    trade=trade,
+                    help_from=help_from,
+                )
+            if got == "pick":
+                dealt = table.deal()
+                await self._store.deal_boards(ctx, game, pending_id, dealt.boards)
+            return got
+
+        return await self._owner_act(ctx, game, act)
+
+    async def pick(
+        self, ctx: SessionContext, game: int, pending_id: str, section: int
+    ) -> dict[str, Any]:
+        """One tap on the next board. The faces stay on the server until tapped; the tapped
+        board's faces come back so the die can show what was under every section."""
+
+        async def act(table: Table) -> dict[str, Any]:
+            pending = table.pending
+            if pending is None or pending["id"] != pending_id or pending.get("stage") != "pick":
+                raise StalePendingError("No roll is waiting on that pick.")
+            dealt = await self._store.boards(ctx, game, pending_id)
+            if dealt is None:
+                raise StalePendingError("No roll is waiting on that pick.")
+            boards, picked = dealt
+            hidden = HiddenRoll(boards, zero_pool=int(pending["pool"]) <= 0, picked=list(picked))
+            board = boards[len(picked)] if len(picked) < len(boards) else []
+            try:
+                face = hidden.pick(int(section))
+            except RuleError as exc:
+                raise TableError(str(exc)) from None
+            await self._store.save_picks(ctx, game, pending_id, hidden.picked)
+            pending["picked"] = len(hidden.picked)
+            out: dict[str, Any] = {"face": face, "faces": list(board), "done": hidden.done}
+            if hidden.done:
+                table.finish_pick(hidden)
+                await self._store.clear_boards(ctx, game)
+                out["roll"] = next(e for e in reversed(table.transcript) if e["t"] == "roll")
+            return out
+
+        return await self._owner_act(ctx, game, act)
+
+    async def help(self, ctx: SessionContext, game: int, pending_id: str, help_: bool) -> str:
+        async def act(table: Table) -> str:
+            assert table.pending is not None
+            got = table.answer_help(table.pending["seat"], pending_id, help_)
+            if got == "pick":
+                dealt = table.deal()
+                await self._store.deal_boards(ctx, game, table.pending["id"], dealt.boards)
+            return got
+
+        return await self._owner_act(ctx, game, act)
+
+    async def end(self, ctx: SessionContext, game: int, summary: str = "") -> None:
+        await self._cancel(game)
+        async with self._lock(game):
+            row, table = await self._load(ctx, game)
+            if row.status == "done":
+                return
+            table.end_game(summary.strip() or "The owner ended the game here.")
+            await self._finish(ctx, game, table, row.campaign_id, len(table.transcript) - 1)
+
+    async def take(self, ctx: SessionContext, game: int, seat: str) -> None:
+        await self._reseat(ctx, game, lambda t: t.take(seat))
+
+    async def hand(self, ctx: SessionContext, game: int, seat: str, persona: str) -> None:
+        if persona not in _persona_names():
+            raise GameError(f"{persona!r} is not a persona that can play.")
+        await self._reseat(ctx, game, lambda t: t.hand(seat, persona))
+
+    async def _reseat(
+        self, ctx: SessionContext, game: int, change: Callable[[Table], None]
+    ) -> None:
+        """Take a seat or hand it over, mid-game: the run stops, the seat changes, and a game
+        that was playing or waiting goes on with the new seat (a persona now owed a decision
+        plays it; the owner's seat waits for him)."""
+        await self._cancel(game)
+        async with self._lock(game):
+            row, table = await self._load(ctx, game)
+            if row.status == "done":
+                raise GameError("The game is over.")
+            change(table)
+            status = row.status
+            if status in ("playing", "waiting"):
+                status = "waiting" if table.actor()[0] == "owner" else "playing"
+            await self._save(
+                ctx, game, table, status, sent=len(table.transcript), campaign_id=row.campaign_id
+            )
+        if status == "playing":
+            self._spawn(ctx, game)
+
+    async def delete(self, ctx: SessionContext, game: int) -> bool:
+        await self._cancel(game)
+        async with self._lock(game):
+            gone = await self._store.delete_game(ctx, game)
+        self._locks.pop(game, None)
+        return gone
+
+    # ---------- the process ----------
+
+    async def resume_playing(self, ctx: SessionContext) -> int:
+        """At boot: every game a restart cut off while `playing` starts again from the store."""
+        rows = await self._store.games_in(ctx, "playing")
+        for row in rows:
+            self._spawn(ctx, row.id)
+        return len(rows)
+
+    async def shutdown(self) -> None:
+        self._stopping = True
+        tasks = [t for t in self._tasks.values() if not t.done()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            with contextlib.suppress(Exception, asyncio.CancelledError):
+                async with asyncio.timeout(_SHUTDOWN_WAIT):
+                    await asyncio.gather(*tasks, return_exceptions=True)
