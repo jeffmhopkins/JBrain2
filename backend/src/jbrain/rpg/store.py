@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any, Final
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
@@ -37,6 +38,10 @@ KINDS_BY_STAGE: Final[dict[str, tuple[str, ...]]] = {
 
 class StoreError(ValueError):
     """A write the game's rules for campaigns refuse."""
+
+
+class MissingCampaignError(StoreError):
+    """The campaign is gone: never there, or deleted while a game was being made in it."""
 
 
 def _clean(value: Any) -> Any:
@@ -330,22 +335,27 @@ class SqlRpg:
         """A new game in a campaign, of a kind its stage allows."""
         found = await self.campaign(ctx, campaign)
         if found is None:
-            raise StoreError("There is no such campaign.")
+            raise MissingCampaignError("There is no such campaign.")
         if kind not in KINDS_BY_STAGE[found.stage]:
             raise StoreError(
                 f"{'An' if found.stage[0] in 'ae' else 'A'} {found.stage}-stage campaign starts "
                 + " or ".join(KINDS_BY_STAGE[found.stage])
                 + " games."
             )
-        async with scoped_session(self._maker, ctx) as session:
-            got = await session.execute(
-                text(
-                    "INSERT INTO app.rpg_games (campaign_id, kind, title, state)"
-                    " VALUES (:c, :kind, :title, CAST(:state AS jsonb)) RETURNING id"
-                ),
-                {"c": campaign, "kind": kind, "title": _clean(title), "state": _dump(state)},
-            )
-            return int(got.scalar_one())
+        try:
+            async with scoped_session(self._maker, ctx) as session:
+                got = await session.execute(
+                    text(
+                        "INSERT INTO app.rpg_games (campaign_id, kind, title, state)"
+                        " VALUES (:c, :kind, :title, CAST(:state AS jsonb)) RETURNING id"
+                    ),
+                    {"c": campaign, "kind": kind, "title": _clean(title), "state": _dump(state)},
+                )
+                return int(got.scalar_one())
+        except IntegrityError as exc:
+            # A campaign delete that committed after the check above; the delete refuses
+            # once this game exists, so the foreign key is the only race left.
+            raise MissingCampaignError("There is no such campaign.") from exc
 
     async def save_game(
         self,

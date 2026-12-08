@@ -55,7 +55,7 @@ from jbrain.rpg.sheet import (
     setting_block,
     transcript_text,
 )
-from jbrain.rpg.store import SqlRpg, StoreError
+from jbrain.rpg.store import MissingCampaignError, SqlRpg, StoreError
 from jbrain.rpg.table import CREW_SEATS, StalePendingError, Table, TableError, new_state
 
 log = structlog.get_logger()
@@ -308,6 +308,8 @@ class RpgRunner:
         state = new_state(title=title, seats=built, ship=ship, clocks=[], now=self._now())
         try:
             return await self._store.add_game(ctx, campaign_id, kind=kind, title=title, state=state)
+        except MissingCampaignError as exc:
+            raise NotFoundError(str(exc)) from None
         except StoreError as exc:
             raise GameError(str(exc)) from None
 

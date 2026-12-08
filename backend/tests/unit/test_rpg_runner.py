@@ -29,6 +29,7 @@ from jbrain.rpg.store import (
     CampaignRow,
     CharacterRow,
     GameRow,
+    MissingCampaignError,
     NoteRow,
     StoreError,
 )
@@ -276,6 +277,19 @@ async def test_personas_offer_jerv_first_and_the_character_itself() -> None:
     names = [p["name"] for p in personas()]
     assert names[0] == "jerv" and names[-1] == CREW_PERSONA and "minecraft_dave" in names
     assert "coder" not in names and "note_ingest" not in names
+
+
+async def test_a_campaign_deleted_mid_create_is_not_found() -> None:
+    store = FakeStore()
+    world(store)
+
+    async def gone(*_: Any, **__: Any) -> int:
+        raise MissingCampaignError("There is no such campaign.")
+
+    store.add_game = gone  # type: ignore[method-assign]
+    r = make(FakeLlm([]), store)
+    with pytest.raises(NotFoundError):
+        await r.create_game(CTX, 7, kind="starter", title="The Lantern job", seats=seats())
 
 
 async def test_create_game_checks_seats_personas_and_the_stage() -> None:

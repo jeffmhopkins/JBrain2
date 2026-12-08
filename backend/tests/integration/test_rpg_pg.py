@@ -11,7 +11,7 @@ from sqlalchemy.pool import NullPool
 
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.rpg.engine import new_character
-from jbrain.rpg.store import SqlRpg, StoreError
+from jbrain.rpg.store import MissingCampaignError, SqlRpg, StoreError
 from tests.conftest import docker_available
 from tests.integration.test_growbot_rls import NON_OWNERS
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
@@ -93,6 +93,27 @@ async def test_a_campaign_enrols_characters_and_moves_through_its_stages(
     got_empty = await rpg.campaign(OWNER, empty)
     assert got_empty is not None and got_empty.character_ids == ()
     assert await rpg.campaign(OWNER, camp + 1000) is None
+
+
+async def test_a_game_made_as_its_campaign_is_deleted_is_missing_not_a_crash(
+    maker: async_sessionmaker,
+) -> None:
+    rpg = SqlRpg(maker)
+    camp = await rpg.add_campaign(OWNER, setting="kestrel_reach", title="Gone", state={})
+    found = await rpg.campaign(OWNER, camp)
+
+    async def still_there(*_: object) -> object:
+        return found
+
+    # The delete lands between the stage check and the insert.
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(text("DELETE FROM app.rpg_campaigns WHERE id = :c"), {"c": camp})
+    rpg.campaign = still_there  # type: ignore[method-assign]
+    with pytest.raises(MissingCampaignError):
+        await rpg.add_game(OWNER, camp, kind="starter", title="Late", state={})
+    rpg.campaign = SqlRpg(maker).campaign  # type: ignore[method-assign]
+    with pytest.raises(MissingCampaignError):
+        await rpg.add_game(OWNER, camp, kind="starter", title="Late", state={})
 
 
 async def test_a_game_is_rewritten_as_it_runs(maker: async_sessionmaker) -> None:
