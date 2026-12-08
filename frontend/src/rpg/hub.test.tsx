@@ -168,6 +168,49 @@ describe("A campaign", () => {
   });
 });
 
+describe("Managing without a swipe", () => {
+  it("opens a row's actions from its visible more button", async () => {
+    const { campaigns } = await home();
+    await within(campaigns).findByText("The Magpie's debt");
+    fireEvent.click(
+      within(campaigns).getByRole("button", { name: "Actions for The Magpie's debt" }),
+    );
+    expect(within(campaigns).getByRole("button", { name: /archive/ })).toBeTruthy();
+  });
+
+  it("renames and deletes a campaign from inside it", async () => {
+    const { campaigns } = await home();
+    fireEvent.click(await within(campaigns).findByText("Dust and debts"));
+    await screen.findByText("Dust and debts", { selector: ".rpg-head-t" });
+    fireEvent.click(screen.getByRole("button", { name: "Campaign actions" }));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Dust and dues" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    });
+    expect(await screen.findByText("Dust and dues", { selector: ".rpg-head-t" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Campaign actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sure? Tap again" }));
+    });
+    expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/api/rpg/campaigns/2");
+  });
+
+  it("deletes a character from its edit sheet and goes back", async () => {
+    const { characters } = await home();
+    fireEvent.click(await within(characters).findByText("Vex · Pilot"));
+    await screen.findByText("Vex · Pilot", { selector: ".rpg-hero-name" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Vex" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sure? Tap again" }));
+    });
+    expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/api/rpg/characters/4");
+    expect(await screen.findByLabelText("Characters")).toBeTruthy();
+  });
+});
+
 describe("Picking options", () => {
   async function openMagpie() {
     const { campaigns } = await home();

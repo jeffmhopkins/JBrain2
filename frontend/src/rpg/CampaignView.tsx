@@ -15,7 +15,8 @@ import {
 import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
 import { type RailAction, SwipeRow } from "../components/SwipeRow";
-import { CheckIcon, ChevronRightIcon, ClockIcon, PencilIcon, PlusIcon } from "../components/icons";
+import { useArm } from "../components/growbotArm";
+import { CheckIcon, ClockIcon, MoreIcon, PencilIcon, PlusIcon } from "../components/icons";
 import { DowntimeSheet } from "./DowntimeSheet";
 import { ClockChip, ClockPie, Face, PickRow, errorText } from "./bits";
 import { title } from "./game";
@@ -51,6 +52,7 @@ export function CampaignView({
   const [enrolling, setEnrolling] = useState(false);
   const [moving, setMoving] = useState<RpgStage | null>(null);
   const [recap, setRecap] = useState<RpgRecap | null>(null);
+  const [managing, setManaging] = useState(false);
 
   const load = useCallback(
     () =>
@@ -132,6 +134,14 @@ export function CampaignView({
       <header className="rpg-head rpg-head-flush">
         <span className="rpg-head-t">{c.title}</span>
         {c.archived && <span className="rpg-badge dim">Archived</span>}
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Campaign actions"
+          onClick={() => setManaging(true)}
+        >
+          <MoreIcon size={20} />
+        </button>
       </header>
       {error && <p className="rpg-msg bad">{error}</p>}
 
@@ -199,6 +209,7 @@ export function CampaignView({
             key={x.id}
             className="rpg-swipe"
             label={`Open ${x.name}`}
+            more={`Actions for ${x.name}`}
             open={rail === x.id}
             onOpenChange={(o) => setRail(o ? x.id : null)}
             onTap={() => onOpenCharacter(x.id)}
@@ -217,7 +228,6 @@ export function CampaignView({
                     : "Ready"}
               </span>
             </span>
-            <ChevronRightIcon size={16} />
           </SwipeRow>
         ))}
       </section>
@@ -381,6 +391,18 @@ export function CampaignView({
           )}
         </Sheet>
       )}
+      {managing && (
+        <ManageSheet
+          c={c}
+          onChanged={() => {
+            setManaging(false);
+            setError("");
+            void load();
+          }}
+          onDeleted={onClose}
+          onClose={() => setManaging(false)}
+        />
+      )}
       {recap && (
         <Sheet title="The story so far" onClose={() => setRecap(null)}>
           {recap.story.length === 0 && <p className="rpg-empty">No game has ended yet.</p>}
@@ -393,5 +415,80 @@ export function CampaignView({
         </Sheet>
       )}
     </main>
+  );
+}
+
+/** The campaign's own actions from inside it, the same as its row's rail on home: rename,
+ *  archive or bring back, and delete (armed, then confirmed). */
+function ManageSheet({
+  c,
+  onChanged,
+  onDeleted,
+  onClose,
+}: {
+  c: RpgCampaign;
+  onChanged: () => void;
+  onDeleted: () => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(c.title);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { isArmed, arm } = useArm();
+
+  async function run(fn: () => Promise<unknown>, after: () => void) {
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+      after();
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title="Campaign" onClose={onClose}>
+      <div className="rpg-form">
+        <label className="rpg-field">
+          <span className="rpg-label">Title</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <button
+          type="button"
+          className="rpg-btn pri"
+          disabled={busy || !name.trim() || name.trim() === c.title}
+          onClick={() =>
+            void run(() => api.rpgUpdateCampaign(c.id, { title: name.trim() }), onChanged)
+          }
+        >
+          Rename
+        </button>
+        <div className="rpg-btns">
+          <button
+            type="button"
+            className="rpg-btn"
+            disabled={busy}
+            onClick={() =>
+              void run(() => api.rpgUpdateCampaign(c.id, { archived: !c.archived }), onChanged)
+            }
+          >
+            {c.archived ? "Unarchive" : "Archive"}
+          </button>
+          <button
+            type="button"
+            className="rpg-btn danger"
+            disabled={busy}
+            onClick={() => {
+              if (arm("delete")) void run(() => api.rpgDeleteCampaign(c.id), onDeleted);
+            }}
+          >
+            {isArmed("delete") ? "Sure? Tap again" : "Delete"}
+          </button>
+        </div>
+        {error && <p className="rpg-msg bad">{error}</p>}
+      </div>
+    </Sheet>
   );
 }
