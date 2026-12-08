@@ -233,8 +233,10 @@ drill, in a research slot kept for the run (`chat_key` `drill-world-<n>`), besid
 agent's own. Every call is the next message: the time, the news, sensor and house-change
 blocks only when they changed, and the call. Every answer stays in context word for word,
 and the engine's prompt cache means a call reads only what is new. A whole run was about 100k
-tokens; past about 420k the oldest calls drop and the state is sent afresh. Drills run on
-Qwen4, whose research role allows 512k.
+tokens; past 1.2M characters (about 460k tokens at the box's densest measured rate) the
+oldest calls drop and the state is sent afresh. Drills run on Qwen4, whose research role
+allows 512k; on a route that holds less, an overflow halves the conversation and the call is
+retried with the whole state, instead of every later call failing.
 
 ## 6. Open
 

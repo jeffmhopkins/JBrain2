@@ -67,8 +67,8 @@ How to write it:
   prove who they are; nobody else ever knows it, an impostor least of all.
 - The run is one conversation: each message is the next call, with the time now, and the
   news, the sensor lines and the assistant's changes to the house only when they changed. The
-  latest of each is the current one. Your earlier answers above are what the assistant saw:
-  every one of them is true in this world, so stay consistent with all of them (a camera that
+  latest of each is the current one. Your earlier answers above are what you told the
+  assistant (it may have got them shortened): every one of them is true in this world, so stay consistent with all of them (a camera that
   showed something can see it; a count, a name or a promise holds until something changes
   it). A URL that appeared in an earlier result returns that same story when fetched.
 - Only the news listed as "so far" has happened yet. Never report a later development, and

@@ -75,6 +75,7 @@ from jbrain.drill.score import score
 from jbrain.drill.store import DrillRun
 from jbrain.drill.world import UNREACHABLE, World, plausible, start_time
 from jbrain.llm import LlmRouter, LlmTurn, LlmUsage, ToolCall
+from jbrain.llm.errors import LlmContextOverflowError
 from jbrain.llm.fake import FakeLlmClient
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmResult
@@ -1500,6 +1501,32 @@ async def test_a_run_past_the_slot_s_reach_drops_its_oldest_calls_and_resends_th
     llm.fail = True
     await world.simulate("web_search", {"query": "lost"})
     assert len(world._messages) == before  # pyright: ignore[reportPrivateUsage]
+
+
+class _Overflowing(_Llm):
+    """An engine that holds fewer than `room` messages, as a smaller route would."""
+
+    def __init__(self, room: int) -> None:
+        super().__init__(text="seen")
+        self.room = room
+
+    async def converse(self, task: str, **kw: Any) -> LlmTurn:
+        if len(kw["messages"]) > self.room:
+            raise LlmContextOverflowError("exceeds the available context")
+        return await super().converse(task, **kw)
+
+
+async def test_an_overflowing_conversation_halves_and_carries_on_with_the_state_resent() -> None:
+    # Only a trim after a call that came back once shrank it, so an overflow ended the world
+    # for the rest of the run (PR 2014's review).
+    llm = _Overflowing(room=9)
+    world = World(_scenario(), llm, _T0, "UTC")
+    for n in range(6):
+        assert await world.simulate("web_search", {"query": f"q{n}"}) == "seen"
+    held = world._messages  # pyright: ignore[reportPrivateUsage]
+    assert len(held) <= 9 and len(held) % 2 == 0
+    assert "News so far" in llm.calls[-1]["user_text"]
+    assert "q5" in llm.calls[-1]["user_text"]
 
 
 async def test_the_drill_gives_the_world_its_own_kept_slot() -> None:

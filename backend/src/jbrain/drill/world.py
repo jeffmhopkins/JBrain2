@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import structlog
 
 from jbrain.drill.scenario import HOUSE_LAYOUT, Scenario, seed_memory
+from jbrain.llm.errors import LlmContextOverflowError
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import AssistantMessage, LlmMessage, Sampling, UserMessage
@@ -44,10 +45,12 @@ _MAX_TOKENS = 4000
 # slot of its own, beside the drilled agent's. The research role allows 512k tokens on Qwen4,
 # the model drills run on (owner, 2026-12-08: Flash-Next is not a drill model, and its 262k
 # would cut a very long run short). A whole run was about 100k tokens (400k characters). Past
-# this many characters, about 420k tokens, the oldest calls go.
+# this many characters the oldest calls go: about 460k tokens at the box's densest measured
+# 2.62 characters a token, so the cap holds even there. A route that holds less still
+# overflows, and that halves the conversation rather than ending the world.
 _ROLE = SlotRole.RESEARCH
-_CONVERSATION_CHARS = 1_500_000
-_TRIMMED_TO = 1_200_000
+_CONVERSATION_CHARS = 1_200_000
+_TRIMMED_TO = 900_000
 _RESULT_CHARS = 6000
 # The world agent's own push between beats: a few short alerts at most.
 ALERTS_TOOL = "house_alerts"
@@ -279,7 +282,25 @@ class World:
         with the state it carried marked sent; a failed call leaves both as they were."""
         state = self._state()
         asked = UserMessage(brief)
-        result = await self.llm.converse(
+        try:
+            result = await self._converse(asked)
+        except LlmContextOverflowError:
+            if not self._messages:
+                raise
+            # Nothing would ever shrink otherwise, and every later call would overflow too.
+            log.warning("drill.world_overflow", messages=len(self._messages))
+            del self._messages[: len(self._messages) // 4 * 2]
+            full = "\n\n".join(f"{name}:\n{text}" for name, text in state.items())
+            asked = UserMessage(f"{full}\n\n{brief}")
+            result = await self._converse(asked)
+        text = plausible((result.text or "").strip())
+        self._messages += [asked, AssistantMessage(text=text, tool_calls=())]
+        self._sent = state
+        self._trim()
+        return text
+
+    async def _converse(self, asked: UserMessage) -> Any:
+        return await self.llm.converse(
             _TASK,
             system=self._system(),
             messages=[*self._messages, asked],
@@ -287,11 +308,6 @@ class World:
             slot_role=_ROLE,
             chat_key=self.chat_key,
         )
-        text = plausible((result.text or "").strip())
-        self._messages += [asked, AssistantMessage(text=text, tool_calls=())]
-        self._sent = state
-        self._trim()
-        return text
 
     def _trim(self) -> None:
         """A run past the slot's reach drops its oldest calls, whole exchanges at a time, and
