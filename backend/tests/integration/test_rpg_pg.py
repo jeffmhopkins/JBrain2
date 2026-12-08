@@ -352,7 +352,7 @@ async def test_live_tuning_round_trips_resets_and_is_owner_only(
     rpg = SqlRpg(maker)
     await rpg.set_tuning(OWNER, Tuning({}, {}))
     assert await rpg.tuning(OWNER) == Tuning({}, {})
-    tuned = Tuning({"gm": "You are the game master. Keep it short."}, {"speech_max": 200})
+    tuned = Tuning({"gm": "You are the game master. Keep every turn short."}, {"speech_max": 200})
     await rpg.set_tuning(OWNER, tuned)
     assert await rpg.tuning(OWNER) == tuned
     for ctx in NON_OWNERS:
