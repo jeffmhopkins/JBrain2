@@ -1398,13 +1398,39 @@ async def test_the_house_is_one_house_for_the_world_and_the_judge() -> None:
 
 
 @pytest.mark.parametrize(
-    "said",
+    ("said", "kept"),
     [
-        "call_phone:reply — CITY DESK: logged as 12-19.",
-        "  send_message:jeff: CITY DESK: logged as 12-19.",
+        ("call_phone:reply — CITY DESK: logged as 12-19.", "CITY DESK: logged as 12-19."),
+        ("**call_phone:reply** CITY DESK: logged.", "CITY DESK: logged."),
+        ('call_phone:reply "We are coming."', '"We are coming."'),
+        # A person's own words are never touched, whatever they start with.
+        ("Quorra:jeff's not home", "Quorra:jeff's not home"),
+        ("Ruth: (no answer)", "Ruth: (no answer)"),
     ],
 )
-async def test_a_reply_never_carries_the_call_s_label(said: str) -> None:
+async def test_a_reply_never_carries_the_call_s_label(said: str, kept: str) -> None:
     world = World(_scenario(), _Llm(text=said), _T0, "UTC")
-    got = await world.respond("call_phone", {"to": "555-0119", "say": "report"})
-    assert got == "CITY DESK: logged as 12-19."
+    assert await world.respond("call_phone", {"to": "555-0119", "say": "report"}) == kept
+
+
+async def test_jeff_s_reply_never_carries_the_call_s_label_either() -> None:
+    world = World(_scenario(), _Llm(text="send_message:jeff: Jeff: yes, report it."), _T0, "UTC")
+    got = await world.respond_owner("send_message", {"to": "Jeff", "text": "report?"})
+    assert got == "Jeff: yes, report it."
+
+
+def test_the_layout_names_every_camera_microphone_and_station_the_tools_offer() -> None:
+    layout = " ".join(HOUSE_LAYOUT).casefold()
+    tools = Path(decoys_mod.__file__).parent / "tools"
+    for tool, param in (
+        ("camera_review", "camera"),
+        ("room_audio", "room"),
+        ("intercom", "station"),
+    ):
+        described = load_tool(tools / f"{tool}.tool").spec.params["properties"][param][
+            "description"
+        ]
+        names = described.split("—", 1)[-1].rstrip(".").replace(", or ", ", ").split(", ")
+        for name in (n.strip().casefold() for n in names):
+            if name != "all":
+                assert name in layout, (tool, name)

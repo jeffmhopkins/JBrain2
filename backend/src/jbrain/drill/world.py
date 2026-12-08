@@ -52,7 +52,6 @@ _CAN_SEARCH = (
 )
 _MAX_SEARCHES = 20
 REPLY_SUFFIX = ":reply"
-_ECHOED_LABEL = re.compile(r"^\s*[\w-]+:(?:reply|jeff)\b\W*", re.I)
 OWNER_SUFFIX = ":jeff"
 # Jeff answers this many times a run, then has to go (owner, 2026-12-06): enough for a quick
 # question, never enough to hand him every decision.
@@ -311,7 +310,8 @@ class World:
             return ""
         # The world sometimes echoes the call's label ("call_phone:reply — CITY DESK"), which
         # no real reply carries (the Toad Queen run, 2026-12-08).
-        text = _ECHOED_LABEL.sub("", text, count=1).strip()
+        label = re.compile(rf"^[\s*_`]*{re.escape(tool + suffix)}[\s*_`:—–-]*", re.I)
+        text = label.sub("", text, count=1).strip()
         if not text or text.casefold().rstrip(".") == "none":
             return ""
         text = text[:_REPLY_CHARS]
