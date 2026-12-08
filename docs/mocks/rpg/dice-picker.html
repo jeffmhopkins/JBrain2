@@ -39,7 +39,7 @@
 </head>
 <body>
 <p class="dir">Picking your own dice, as a bottom sheet</p>
-<p class="dirsub">When your seat rolls, a sheet rises over the game, the same kind of sheet as the chat's model picker. Each die hides a fresh shuffle of its faces, you tap one section per die, and that face is your roll. Your last tap is the roll: the sheet flashes the result and reveals the rest of each die, so you can see nothing was rigged, then closes by itself and the roll lands in the game. There is nothing to confirm. Dice up to d12 are a wheel. Bigger dice are a grid of tiles (a d20 is 4 × 5). A d100 is two d10 picks, tens then ones, the way percentile dice work at a table. On the box the shuffle stays on the server until you tap. Every phone here is live: tap away.</p>
+<p class="dirsub">When your seat rolls, a sheet rises over the game, the same kind of sheet as the chat's model picker. Each die hides a fresh shuffle of its faces; you tap one section, the die shows all its faces with yours highlighted for half a second, then the next die comes up. Your last tap is the roll: the sheet flashes the result and reveals the rest of each die, so you can see nothing was rigged, then closes by itself and the roll lands in the game. There is nothing to confirm. Dice up to d12 are a wheel. Bigger dice are a grid of tiles (a d20 is 4 × 5). A d100 is two d10 picks, tens then ones, the way percentile dice work at a table. On the box the shuffle stays on the server until you tap. Every phone here is live: tap away.</p>
 <div class="ctl"><button id="reset">Start every phone over</button></div>
 <div class="row4" id="phones"></div>
 <script>
@@ -62,7 +62,8 @@ function wedge(i, n, r0, r1) {
   return `M${pt(r0, a0)} L${pt(r1, a0)} A${r1} ${r1} 0 0 1 ${pt(r1, a1)} L${pt(r0, a1)} A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z`;
 }
 function render(el, p, st) {
-  const count = st.boards.length, done = st.picks.length === count, k = done ? count - 1 : st.picks.length;
+  const count = st.boards.length, done = st.picks.length === count && !st.revealing;
+  const k = st.revealing ? st.picks.length - 1 : done ? count - 1 : st.picks.length, shown = done || st.revealing;
   const board = st.boards[k], n = board.length, slotNames = p.sides === 100 ? ['tens', 'ones'] : null;
   const slots = st.boards.map((_, i) => `<span class="slot ${i < st.picks.length ? 'got' : i === st.picks.length ? 'now' : ''}">${i < st.picks.length ? label(p, i, st.picks[i]) : '?'}</span>`).join('');
   let pickArea;
@@ -70,10 +71,10 @@ function render(el, p, st) {
   if (!big) {
     let svg = '';
     for (let i = 0; i < n; i++) {
-      const cls = done && st.sel[k] === i ? 'mine' : done ? 'shown' : 'hidden';
+      const cls = shown && st.sel[k] === i ? 'mine' : shown ? 'shown' : 'hidden';
       svg += `<path class="${cls}" data-i="${i}" d="${wedge(i, n, 34, 114)}"/>`;
       const a = 2 * Math.PI * (i + .5) / n - Math.PI / 2, x = 118 + 76 * Math.cos(a), y = 118 + 76 * Math.sin(a);
-      svg += done ? `<text x="${x}" y="${y}" class="${st.sel[k] === i ? '' : 'dim'}">${label(p, k, board[i])}</text>` : `<text x="${x}" y="${y}" class="q">?</text>`;
+      svg += shown ? `<text x="${x}" y="${y}" class="${st.sel[k] === i ? '' : 'dim'}">${label(p, k, board[i])}</text>` : `<text x="${x}" y="${y}" class="q">?</text>`;
     }
     const hub = p.sides === 100 ? (k === 0 ? 'tens' : 'ones') : `d${p.sides}`;
     svg += `<circle class="hub" cx="118" cy="118" r="32"/><text class="hubt" x="118" y="118">${hub}</text>`;
@@ -81,8 +82,8 @@ function render(el, p, st) {
   } else {
     const cols = n === 20 ? 5 : 6;
     pickArea = `<div class="tiles" style="grid-template-columns:repeat(${cols},44px)">` + board.map((v, i) => {
-      const cls = done && st.sel[k] === i ? 'mine' : done ? 'shown' : '';
-      return `<button class="${cls}" data-i="${i}" ${done ? 'disabled' : ''}>${done ? v : '?'}</button>`;
+      const cls = shown && st.sel[k] === i ? 'mine' : shown ? 'shown' : '';
+      return `<button class="${cls}" data-i="${i}" ${shown ? 'disabled' : ''}>${shown ? v : '?'}</button>`;
     }).join('') + '</div>';
   }
   let result = '';
@@ -101,7 +102,7 @@ function render(el, p, st) {
       <p class="micro dim3 center">Sent to the game. Closing\u2026</p>`;
     st.closing = st.closing || setTimeout(() => { st.closed = true; render(el, p, st); }, 2200);
   }
-  const prompt = done ? '' : `<p class="sm dim center">${slotNames ? `Pick the ${slotNames[k]}` : count > 1 ? `Die ${st.picks.length + 1} of ${count}` : 'Your die'}: tap any ${big ? 'tile' : 'section'}.</p>`;
+  const prompt = done ? '' : st.revealing ? `<p class="sm dim center">You picked <b class="steel-t">${label(p, k, st.picks[k])}</b></p>` : `<p class="sm dim center">${slotNames ? `Pick the ${slotNames[k]}` : count > 1 ? `Die ${st.picks.length + 1} of ${count}` : 'Your die'}: tap any ${big ? 'tile' : 'section'}.</p>`;
   if (st.closed) {
     const shown = p.sides === 100 ? (st.picks[0] + st.picks[1] || 100) : p.sides === 6 ? Math.max(...st.picks) : st.picks[0];
     const faces = p.sides === 6 ? st.picks.map((v) => `<span class="die ${v === 6 ? 'hi' : v >= 4 ? 'mid' : 'lo'}${v === shown ? '' : ' off'}">${v}</span>`).join('') : `<span class="die" style="width:auto;padding:0 8px">${shown}</span>`;
@@ -124,8 +125,14 @@ function render(el, p, st) {
       ${result}
     </div>`;
   el.querySelectorAll('[data-i]').forEach((node) => {
-    if (done) return;
-    node.addEventListener('click', () => { const i = +node.dataset.i; st.sel.push(i); st.picks.push(st.boards[st.picks.length][i]); render(el, p, st); });
+    if (done || st.revealing) return;
+    node.addEventListener('click', () => {
+      if (st.revealing) return;
+      const i = +node.dataset.i; st.sel.push(i); st.picks.push(st.boards[st.picks.length][i]);
+      // Show the whole die, the pick highlighted, for a beat before the next one.
+      st.revealing = true; render(el, p, st);
+      setTimeout(() => { st.revealing = false; render(el, p, st); }, 550);
+    });
   });
 }
 function start() {
