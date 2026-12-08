@@ -228,10 +228,12 @@ Hacker, in our own words), the starting job hooks, and the GM's hidden notes. R1
 original setting; more are R4.
 
 Published plots are mostly closed even where the rules are open (Cepheus Light marks its
-storylines, places and characters as product identity). Openly licensed ones the owner can
-play (2026-12-08): *Non-Retrieval Companion* (Raymond Towers, CC BY, a system-neutral military
-sci-fi setting and scenario, the first to convert), and *Opera*'s starter adventure (CC BY-SA,
-so our conversion stays open under the same terms). An adventure the owner owns but that is not
+storylines, places and characters as product identity). Openly licensed ones the owner could
+play (2026-12-08): *Non-Retrieval Companion* (Raymond Towers, CC BY) and *Opera*'s starter
+adventure (CC BY-SA). The owner turned Non-Retrieval down once he read it (2026-12-08): it is
+straight military sci-fi, and he wants spaceship sci-fi like Kestrel Reach's salvage crew. So
+R4 deepened Kestrel Reach with plots for every stage first; a pack may carry a `credit` line
+for any openly licensed conversion that comes later. An adventure the owner owns but that is not
 openly licensed is never committed: R4 lets him load a pack from his own files into the box's
 storage, so it stays private to the box. Such a pack is untrusted input: read with
 `yaml.safe_load` under a size limit, through the storage abstraction, and fenced as data in the
@@ -261,7 +263,7 @@ routes are a security path: their scope checks are tested to 100%.
 | **R1** ✅ | The rules engine (`rpg/engine.py`) with downtime and advancement, the setting-pack loader and one setting with its starter hooks, the creation rules, and the store (the character roster, campaigns, games and GM notes) with their RLS tests. Pure code and tests, no model. Landed: `rpg/engine.py`, `rpg/setting.py` with `settings/kestrel_reach.yaml`, `rpg/store.py`, migration 0281. |
 | **R2** | Built in parallel with R3 and R4 against §11. The character intake (§3a), and the GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. |
 | **R3** | The PWA to the picked mock, C, with the chat's `Omnibox` composer (the launcher tile, the character roster with portrait upload and the intake, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. |
-| **R4** | The mid and end stages and one-offs: the GM building games from campaign state, plot threads, multi-session pacing, the arc and its finale, and a campaign recap the owner can read. Then more settings (Non-Retrieval Companion first) and private setting packs loaded from the owner's files. |
+| **R4** | The mid and end stages and one-offs: the GM building games from campaign state, plot threads, multi-session pacing, the arc and its finale, and a campaign recap the owner can read. Then more settings and private setting packs loaded from the owner's files. Landed (backend): `rpg/campaign.py` (stages, threads, `brief`/`after_game`, downtime, advancement, recap, the private-pack library), `api/rpg_campaigns.py` with its debug mirror, and Kestrel Reach's `plots` (two mid games, two end arcs, two one-offs). Still open: the campaign screen (C), the GM's use of the brief (B), and a second setting. |
 | **R5** | Seat share links (§3b): the link table and its share-context RLS policies, the public seat router, and the one-seat page. Reviewed by a second, security-only agent before merge. |
 
 ## 10. Open decisions
@@ -450,9 +452,32 @@ setting differs from the campaign's.
 D owns **`rpg_campaigns.state`**. B changes it only through D's functions:
 
 ```jsonc
-{"version": 1, "ship": { /* Ship.to_dict() */ }, "factions": {"corvex": 0},
- "summaries": [{"game_id": 3, "text": "str"}], "arc": {"thread_note_id": null}}
+{"version": 1, "ship": { /* Ship.to_dict() */ }, "factions": {"corvex_combine": 0},   // -3..+3
+ "summaries": [{"game_id": 3, "text": "str"}], "arc": {"thread_note_id": null},     // "closed": true once its clock fills
+ "plays": {"3": {"kind": "mid", "plot": "synod_ledger", "threads": [7], "sessions_planned": 2, "closed": true}},
+ "downtime": {"open": true, "after_game": 3, "used": {"12": 1}},
+ "projects": {"Fix the comms": { /* Clock.to_dict() */ }}, "healing": {"12": { /* Clock */ }},
+ "assets": [{"name": "str", "by": "str", "cost": 6}], "log": [ /* last 50 campaign events */ ]}
 ```
+
+**D's service** is `app.state.rpg_campaigns` (`rpg.campaign.Campaigns`). Its hooks for B:
+
+- `await brief(ctx, campaign_id, game_id)`, called when a game first starts, returns
+  `{stage, kind, sessions_planned, plot: {id, title, pitch}|null, clocks: [{id, name, segments,
+  filled, thread_note_id}], story_so_far: [str], threads: [{id, name, pitch}], factions, ship}`.
+  B puts `clocks` straight into `state.clocks`, and the rest on the GM's sheet.
+- `await after_game(ctx, campaign_id, game_id)`, called after B saves the final sheets and
+  status. It is safe to call twice.
+- `add_thread(ctx, campaign_id, *, name, pitch, status="proposed", game_id=None)` and
+  `shift_faction(ctx, campaign_id, faction, amount)` back the GM's tools for proposing a
+  thread and moving a faction's standing.
+- D's `POST /{id}/games` calls `app.state.rpg_runner.create_game(...)`, which is B's runner.
+
+**Setting packs** gain optional `plots` (`id, kind: mid|end|one_off, title, pitch, sessions,
+clocks, thread: {name, pitch}`). A mid game runs 2–3 sessions and an end arc 3–5; an end arc
+names the thread it closes, and a one-off names none. Packs also gain `credit`, and a
+`private` flag for the owner's own packs. Store additions (additive): `SqlRpg.campaigns(ctx)`
+and `SqlRpg.save_note(ctx, id, *, body=None, visibility=None)`.
 
 Plot threads live as `rpg_gm_notes` rows of kind `thread`. Each row's body holds the thread's
 clock. That row is the one source of truth, and a game holds only a copy of the clock, marked
@@ -463,10 +488,15 @@ The routes:
 - `GET/POST /api/rpg/campaigns`
 - `GET /api/rpg/campaigns/{id}`: the stage, the enrolled characters and the table-visible threads
 - `POST /{id}/enrol`
-- `POST /{id}/stage`: moves early → mid → end, and refuses going backwards
+- `POST /{id}/stage`: moves early → mid → end one step at a time, and refuses going backwards.
+  `{stage: "end", arc: <thread note id>}` promotes that thread to the main arc
 - `POST /{id}/games`: builds the next game from the campaign state, through `create_game`
 - `GET /{id}/recap`
-- `GET /api/rpg/settings`
+- `POST /{id}/threads/{note}/choose`: the crew picks a proposed thread, which the table then sees
+- `GET /api/rpg/settings` (never a pack's GM notes), `POST /api/rpg/settings` `{text}` loads a
+  private pack into the box's storage, and `DELETE /api/rpg/settings/{id}` removes one no
+  campaign plays in
+- `/api/debug/rpg/...` mirrors every route above for the debug token
 
 Downtime runs between games:
 

@@ -3,9 +3,13 @@
 A pack names the premise, the crew's ship, the playbooks a character can take (each with the
 special abilities it offers), the factions and places, the starter hooks for the early stage's
 single-session games, and the GM's hidden notes. The built-in packs ship beside this module,
-as the drills' scenarios do. A pack the owner loads from his own files later (plan §7) is
+as the drills' scenarios do. A pack the owner loads from his own files (plan §7) is
 text he did not write, so every pack goes through `parse_setting`, which is size-capped and
-uses `yaml.safe_load`.
+uses `yaml.safe_load`, and is marked `private` so the GM's prompt fences it as data.
+
+Beyond the starter hooks, a pack may carry `plots`: outlines for the later stages' games
+(plan §6), each a `mid` game of a few sessions, an `end` arc of three to five, or a `one_off`
+for a quick evening. A plot may name a campaign `thread`, the long clock it opens or moves.
 """
 
 from __future__ import annotations
@@ -47,6 +51,30 @@ class Hook:
     clocks: tuple[tuple[str, int], ...]
 
 
+PLOT_KINDS: Final = ("mid", "end", "one_off")
+# How many sessions a plot of each kind is paced for (owner, 2026-12-08): a mid game is a real
+# story but not a long arc, an end arc runs three to five, and a one-off fits one evening.
+PLOT_SESSIONS: Final[dict[str, tuple[int, int]]] = {"mid": (2, 3), "end": (3, 5), "one_off": (1, 1)}
+THREAD_SEGMENTS: Final = 12
+
+
+@dataclass(frozen=True)
+class Thread:
+    name: str
+    pitch: str
+
+
+@dataclass(frozen=True)
+class Plot:
+    id: str
+    kind: str
+    title: str
+    pitch: str
+    sessions: int
+    clocks: tuple[tuple[str, int], ...]
+    thread: Thread | None
+
+
 @dataclass(frozen=True)
 class Setting:
     id: str
@@ -59,6 +87,9 @@ class Setting:
     places: tuple[Named, ...]
     starter_hooks: tuple[Hook, ...]
     gm_notes: str
+    plots: tuple[Plot, ...] = ()
+    credit: str = ""
+    private: bool = False
 
     @property
     def playbook_names(self) -> tuple[str, ...]:
@@ -92,7 +123,7 @@ def _named(raw: dict[str, Any], key: str, where: str) -> tuple[Named, ...]:
     )
 
 
-def _hook(raw: dict[str, Any], where: str) -> Hook:
+def _clocks(raw: dict[str, Any], where: str) -> tuple[tuple[str, int], ...]:
     clocks: list[tuple[str, int]] = []
     for c in raw.get("clocks") or []:
         if not isinstance(c, dict):
@@ -103,17 +134,52 @@ def _hook(raw: dict[str, Any], where: str) -> Hook:
             raise SettingError(f"{where}: {exc}") from None
         if clock.segments > 8:
             # 12 is for a campaign's plot threads and arcs, never a single game's clock.
-            raise SettingError(f"{where}: a starter clock has 4, 6 or 8 segments")
+            raise SettingError(f"{where}: a game's clock has 4, 6 or 8 segments")
         clocks.append((clock.name, clock.segments))
+    return tuple(clocks)
+
+
+def _hook(raw: dict[str, Any], where: str) -> Hook:
     return Hook(
         _text(raw, "id", where),
         _text(raw, "title", where),
         _text(raw, "pitch", where),
-        tuple(clocks),
+        _clocks(raw, where),
     )
 
 
-def parse_setting(text: str, where: str = "pack") -> Setting:
+def _plot(raw: dict[str, Any], where: str) -> Plot:
+    kind = raw.get("kind")
+    if kind not in PLOT_KINDS:
+        raise SettingError(f"{where}: `kind` is one of {', '.join(PLOT_KINDS)}")
+    low, high = PLOT_SESSIONS[kind]
+    sessions = raw.get("sessions", low)
+    if isinstance(sessions, bool) or not isinstance(sessions, int) or not low <= sessions <= high:
+        raise SettingError(f"{where}: a {kind} plot runs {low} to {high} sessions")
+    thread = raw.get("thread")
+    if thread is not None and not isinstance(thread, dict):
+        raise SettingError(f"{where}: `thread` must be a mapping")
+    if kind == "end" and thread is None:
+        raise SettingError(f"{where}: an end arc closes a thread, so it names one")
+    if kind == "one_off" and thread is not None:
+        # A one-off stays outside the long plot lines (owner, 2026-12-08).
+        raise SettingError(f"{where}: a one-off opens no thread")
+    return Plot(
+        id=_text(raw, "id", where),
+        kind=kind,
+        title=_text(raw, "title", where),
+        pitch=_text(raw, "pitch", where),
+        sessions=sessions,
+        clocks=_clocks(raw, where),
+        thread=None
+        if thread is None
+        else Thread(
+            _text(thread, "name", f"{where} thread"), _text(thread, "pitch", f"{where} thread")
+        ),
+    )
+
+
+def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> Setting:
     if len(text) > MAX_PACK_CHARS:
         raise SettingError(f"{where}: larger than {MAX_PACK_CHARS} characters")
     try:
@@ -145,6 +211,12 @@ def parse_setting(text: str, where: str = "pack") -> Setting:
     hooks = tuple(_hook(h, f"{where} hook") for h in _list(raw, "starter_hooks", where))
     if len({h.id for h in hooks}) != len(hooks):
         raise SettingError(f"{where}: starter hook ids must be unique")
+    plots_raw = raw.get("plots") or []
+    if not isinstance(plots_raw, list) or not all(isinstance(p, dict) for p in plots_raw):
+        raise SettingError(f"{where}: `plots` must be a list of mappings")
+    plots = tuple(_plot(p, f"{where} plot") for p in plots_raw)
+    if len({p.id for p in plots} | {h.id for h in hooks}) != len(plots) + len(hooks):
+        raise SettingError(f"{where}: hook and plot ids must be unique")
     return Setting(
         id=_text(raw, "id", where),
         name=_text(raw, "name", where),
@@ -156,6 +228,9 @@ def parse_setting(text: str, where: str = "pack") -> Setting:
         places=_named(raw, "places", where),
         starter_hooks=hooks,
         gm_notes=str(raw.get("gm_notes") or "").strip(),
+        plots=plots,
+        credit=" ".join(str(raw.get("credit") or "").split()),
+        private=private,
     )
 
 
