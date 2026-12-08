@@ -32,10 +32,11 @@ CREW_SEATS: Final = ("s1", "s2", "s3", "s4")
 SEAT_KINDS: Final = ("owner", "persona", "empty")
 TURN_CAP: Final = 120
 TEXT_MAX: Final = 4000
-# A table reads like a game, not a novel: the owner found the first live game's walls of
-# text unplayable. Model-written lines are clipped at a sentence end under these.
-NARRATION_MAX: Final = 600
-SPEECH_MAX: Final = 360
+# Safety nets only: the prompts aim turns at real-table length (a GM line under 60 words, a
+# player's under 20), and the owner would rather a long line run than be cut off (2026-12-08).
+# A line past these is clipped at a sentence end.
+NARRATION_MAX: Final = 800
+SPEECH_MAX: Final = 600
 
 _MARKUP: Final = re.compile(r"\*\*|__|`|^#+\s*", re.MULTILINE)
 # Only a tool name the model set off as a label ("**declare** I run", "declare: I run"), so
