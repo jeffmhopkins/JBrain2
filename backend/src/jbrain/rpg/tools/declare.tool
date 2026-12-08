@@ -7,8 +7,9 @@ params:
   properties:
     text:
       type: string
-      description: 'What your character does, in one or two short sentences (under 40 words),
-        with at most one short spoken line. Plain text.'
+      description: 'One thing your character does, first person, aiming under 20 words, with
+        at most one short spoken line; or a short question to the GM, then what you do. Plain
+        text.'
   required:
   - text
 ---

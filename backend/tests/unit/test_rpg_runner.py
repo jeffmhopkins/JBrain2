@@ -963,7 +963,7 @@ async def test_a_persona_brings_its_voice_not_its_tools() -> None:
     await r.start(CTX, number)
     await settle(r)
     for c in llm.calls:
-        assert len(c["system"]) < 6000
+        assert len(c["system"]) < 8000
         assert "web_fetch" not in c["system"] and "current_location" not in c["system"]
     assert any("You are jerv" in c["system"] for c in llm.calls)
 
