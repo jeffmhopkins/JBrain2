@@ -178,7 +178,13 @@ spotlight or a roll hands the spotlight to the seat the round still owes.
 Two rules the engine does not spell out, fixed here: resisting takes one level off the harm (a
 critical takes all of it), and resistance applies to harm; a clock tick or a worse next roll
 is not resisted. A consequence's severity is a budget for the roll it follows, spent across
-harm, ticks and `worsen`.
+harm, ticks and `worsen`. A roll the GM leaves unsettled (a 1-5 with none of its budget spent, or
+progress unticked while a `goal` clock is open) is sent back once when the GM spotlights or
+calls the next roll; told once, it may move on, since the story can pay a cost no tool names.
+The first live all-AI game (2026-12-08) applied no cost and no progress in its first three
+rolls, which is why. That game also showed the model's reasoning filling a 3000-token GM turn
+and a 1500-token seat turn before any tool call (a cut-off seat falls back to the plain
+choice), so a GM turn may run to 8000 tokens and a seat turn to 4000.
 
 ## 5. Keeping a long game straight on a local model
 

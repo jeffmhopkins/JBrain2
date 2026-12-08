@@ -187,11 +187,15 @@ class Table:
         self.narrate(text)
         return f"Scene {scene['number']}, {title!r}, is framed."
 
-    def spotlight(self, seat: str, ask: str = "") -> str:
+    def spotlight(self, seat: str, ask: str = "", *, unpaid: bool = False) -> str:
+        """`unpaid` moves on past a roll's unpaid cost: the runner's own fallback, which must
+        never be refused."""
         found = self._crew_seat(seat)
         character = self.character(seat)
         if character.out:
             raise TableError(f"{character.name} is out of play and cannot take the spotlight.")
+        if not unpaid:
+            self._unpaid_cost()
         self.narrate(ask)
         self._close_roll()
         self.state["spotlight"] = {"seat": seat, "since": self.now().isoformat()}
@@ -240,6 +244,7 @@ class Table:
             )
         if not str(why).strip():
             raise TableError("Say why: what makes it this position and effect.")
+        self._unpaid_cost()
         edge = self._t["edges"].pop(seat, {})
         notes = []
         if edge.get("position"):
@@ -287,6 +292,40 @@ class Table:
 
     def _close_roll(self) -> None:
         self._t["open_roll"] = None
+
+    def _unpaid_cost(self) -> None:
+        """A roll left with nothing applied is sent back once. In the first live game the GM
+        narrated every roll's trouble and every gain and applied none of it, so no clock
+        ever moved."""
+        opened = self._t["open_roll"]
+        if opened is None or opened.get("reminded"):
+            return
+        unpaid = opened["cap"] >= 1 and opened["left"] == opened["cap"]
+        goals = [
+            f"{c['id']} {c['name']}"
+            for c in self.state["clocks"]
+            if c.get("kind") == "goal" and c["filled"] < c["segments"]
+        ]
+        unearned = not opened["progress_used"] and opened["progress"] > 0 and bool(goals)
+        if not (unpaid or unearned):
+            return
+        opened["reminded"] = True
+        asks = []
+        if unpaid:
+            asks.append(
+                f"it came up {opened['outcome']} and has cost nothing yet: apply the cost with a"
+                " tool (inflict_harm, tick_clock on a threat with why 'consequence', or worsen)"
+            )
+        if unearned:
+            asks.append(
+                f"if it moved a goal on ({', '.join(goals)}), tick it with why 'progress', up to"
+                f" {opened['progress']}"
+            )
+        raise TableError(
+            "Before moving on, settle the last roll: "
+            + "; and ".join(asks)
+            + ". If the story already settled it some other way, make this call again."
+        )
 
     def _spend_consequence(self, severity: int) -> None:
         opened = self._t["open_roll"]
