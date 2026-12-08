@@ -278,6 +278,12 @@ async def test_the_runner_reads_and_writes_by_game(maker: async_sessionmaker) ->
         await rpg.add_note(OWNER, camp, kind="roll_log", body={"i": i}, game=game)
     logged = await rpg.game_notes(OWNER, game, "roll_log", limit=2)
     assert [n.body["i"] for n in logged] == [1, 2]
+    await rpg.save_game(OWNER, game, state={}, transcript=[], status="done")
+    assert [g.id for g in await rpg.unwritten_games(OWNER)] == [game]
+    await rpg.save_game(
+        OWNER, game, state={"table": {"written_back": True}}, transcript=[], status="done"
+    )
+    assert await rpg.unwritten_games(OWNER) == []
     await rpg.save_game(OWNER, game, state={}, transcript=[], status="playing")
     assert [g.id for g in await rpg.games_in(OWNER, "playing")] == [game]
     assert [g.id for g in await rpg.all_games(OWNER)] == [game]
@@ -295,6 +301,7 @@ async def test_the_runner_reads_and_writes_by_game(maker: async_sessionmaker) ->
         assert await rpg.game_notes(ctx, game, "roll_log") == []
         assert await rpg.games_in(ctx, "playing") == []
         assert await rpg.all_games(ctx) == []
+        assert await rpg.unwritten_games(ctx) == []
         assert not await rpg.delete_game(ctx, game)
     await rpg.clear_boards(OWNER, game)
     assert await rpg.boards(OWNER, game, "p1") is None

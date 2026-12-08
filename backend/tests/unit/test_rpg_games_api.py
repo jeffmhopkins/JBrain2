@@ -116,6 +116,9 @@ class Runner:
         self._go("delete", ctx, game)
         return game == 3
 
+    def can_watch(self, game: int) -> bool:
+        return not self.full
+
     def watch(self, game: int) -> asyncio.Queue[dict[str, Any]] | None:
         return None if self.full else self.queue
 
@@ -340,3 +343,11 @@ def test_a_store_refusal_is_a_422() -> None:
     runner.raise_ = StoreError("bad")
     client = TestClient(app_with(runner, Store()))
     assert client.post("/api/rpg/games/3/start").status_code == 422
+
+
+async def test_a_stream_that_loses_its_place_says_so() -> None:
+    runner, store = Runner(), Store()
+    request: Any = _Request(app_with(runner, store), 1)
+    response = await rpg_games._stream(request, SessionContext(), 3, 1)
+    runner.full = True
+    assert await _read(response) == [{"error": "too many streams"}]

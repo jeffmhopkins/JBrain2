@@ -473,6 +473,19 @@ class SqlRpg:
             )
             return [_game(r) for r in got.mappings()]
 
+    async def unwritten_games(self, ctx: SessionContext) -> list[GameRow]:
+        """Ended games whose write-back is still owed, newest first, for the boot redo."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    f"SELECT {_GAME_COLS} FROM app.rpg_games WHERE status = 'done'"
+                    " AND NOT COALESCE((state->'table'->>'written_back')::boolean, false)"
+                    " ORDER BY id DESC LIMIT :limit"
+                ),
+                {"limit": LIST_MAX},
+            )
+            return [_game(r) for r in got.mappings()]
+
     async def all_games(self, ctx: SessionContext) -> list[GameRow]:
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(

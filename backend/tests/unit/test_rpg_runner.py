@@ -107,6 +107,13 @@ class FakeStore:
     async def games_in(self, ctx: SessionContext, status: str) -> list[GameRow]:
         return [self._row(g, False) for g in self.games_.values() if g["status"] == status]
 
+    async def unwritten_games(self, ctx: SessionContext) -> list[GameRow]:
+        return [
+            self._row(g, False)
+            for g in self.games_.values()
+            if g["status"] == "done" and not g["state"].get("table", {}).get("written_back")
+        ]
+
     async def save_game(self, ctx: SessionContext, number: int, **kw: Any) -> bool:
         g = self.games_[number]
         g["state"] = copy.deepcopy(kw["state"])
@@ -841,12 +848,40 @@ async def test_a_cut_off_write_back_is_redone_by_end_and_at_boot() -> None:
     await settle(r)
     g = store.games_[number]
     assert g["status"] == "done" and not g["state"]["table"].get("written_back")
+    assert g["state"]["table"]["sheets_written"] and len(store.saved_sheets) == 2
     hook.fail = False
     fresh = make(FakeLlm([]), store, campaigns=hook)
     await fresh.resume_playing(CTX)
     assert hook.after == [number] and store.games_[number]["state"]["table"]["written_back"]
+    # The redo ran only the hook: the sheets were not written a second time.
+    assert len(store.saved_sheets) == 2
     await fresh.end(CTX, number)
+    await fresh.delete(CTX, number)
     assert hook.after == [number]
+
+
+async def test_with_no_campaign_service_the_hook_stays_owed() -> None:
+    store = FakeStore()
+    world(store)
+    r = make(FakeLlm([[call("end_game", summary="done")]]), store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    marks = store.games_[number]["state"]["table"]
+    assert marks["sheets_written"] and not marks.get("written_back")
+
+
+async def test_end_on_an_ended_game_adds_no_second_ending() -> None:
+    store = FakeStore()
+    world(store)
+    r = make(FakeLlm([]), store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    g = store.games_[number]
+    g["status"] = "paused"
+    g["transcript"].append({"t": "end", "summary": "Over.", "at": AT.isoformat()})
+    await r.end(CTX, number)
+    assert g["status"] == "done"
+    assert [e["t"] for e in store.games_[number]["transcript"]].count("end") == 1
 
 
 async def test_an_error_never_reopens_an_ended_game() -> None:

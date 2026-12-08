@@ -194,6 +194,7 @@ class RpgRunner:
         self._watchers: dict[int, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._stopping = False
         self._holder: int | None = None
+        self._writebacks: dict[int, asyncio.Task[None]] = {}
 
     # ---------- the routes' reads ----------
 
@@ -201,6 +202,9 @@ class RpgRunner:
     def running(self) -> int | None:
         """The game holding the slot, if any."""
         return self._holder
+
+    def can_watch(self, game: int) -> bool:
+        return len(self._watchers.get(game, ())) < WATCHERS_MAX
 
     def watch(self, game: int) -> asyncio.Queue[dict[str, Any]] | None:
         """A queue of the game's events, or None when it already has its share of streams."""
@@ -469,6 +473,8 @@ class RpgRunner:
                 )
                 await self._idle()
                 table.state["queued"] = False
+                # Time spent behind a drill is not the session's either.
+                began, spent = self._now(), float(budget["seconds"])
             actor, seat = table.actor()
             if actor == "owner":
                 await self._save(
@@ -798,28 +804,54 @@ class RpgRunner:
     async def _finish(
         self, ctx: SessionContext, game: int, table: Table, campaign_id: int, sent: int
     ) -> None:
-        """The write-back (§11): B is the single writer. The game is saved `done` first, the
-        sheets copied back to the roster, then D's campaign hook moves the rest, and only then
-        is it marked written back. Shielded, so a pause or a shutdown cannot cut it in half,
-        and redone by `end` or at boot if anything did: the hook is idempotent per game."""
+        """The write-back (§11): B is the single writer. The game is saved `done` first, then
+        the write-back runs as a task of its own, one per game at a time, which a pause, an end
+        or a shutdown waits for rather than cuts in half. Anything that stops it anyway (a
+        crash, a failing campaign hook) is redone by `end` or at boot."""
         await self._save(ctx, game, table, "done", sent=sent, campaign_id=campaign_id)
-        await asyncio.shield(self._write_back(ctx, game, table, campaign_id))
+        await asyncio.shield(self._write_back_task(ctx, game, table, campaign_id))
+
+    def _write_back_task(
+        self, ctx: SessionContext, game: int, table: Table, campaign_id: int
+    ) -> asyncio.Task[None]:
+        live = self._writebacks.get(game)
+        if live is not None and not live.done():
+            return live
+        task = asyncio.create_task(self._write_back(ctx, game, table, campaign_id))
+        self._writebacks[game] = task
+        return task
+
+    async def _settle_write_back(self, game: int) -> None:
+        live = self._writebacks.get(game)
+        if live is not None:
+            with contextlib.suppress(Exception, asyncio.CancelledError):
+                await asyncio.shield(live)
 
     async def _write_back(
         self, ctx: SessionContext, game: int, table: Table, campaign_id: int
     ) -> None:
-        await self._store.clear_boards(ctx, game)
-        for s in table.crew():
-            if s.get("character_id"):
-                await self._store.save_character(ctx, int(s["character_id"]), sheet=s["sheet"])
+        marks = table.state["table"]
+        # The sheets go back once: a redo after the character has played on in another game
+        # must not write this game's older sheet over it.
+        if not marks.get("sheets_written"):
+            await self._store.clear_boards(ctx, game)
+            for s in table.crew():
+                if s.get("character_id"):
+                    await self._store.save_character(ctx, int(s["character_id"]), sheet=s["sheet"])
+            marks["sheets_written"] = True
+            await self._store.save_game(
+                ctx, game, state=table.state, transcript=table.transcript, status="done"
+            )
         service = self._campaigns()
-        if service is not None:
-            try:
-                await service.after_game(ctx, campaign_id, game)
-            except Exception:  # noqa: BLE001 — the game and sheets are saved; the hook can rerun
-                log.warning("rpg.after_game_failed", game=game, exc_info=True)
-                return
-        table.state["table"]["written_back"] = True
+        if service is None:
+            # No campaign service yet: the hook is still owed, so the game stays unmarked.
+            return
+        try:
+            await service.after_game(ctx, campaign_id, game)
+        except Exception:  # noqa: BLE001 — the game and sheets are saved; the hook can rerun
+            log.warning("rpg.after_game_failed", game=game, exc_info=True)
+            return
+        marks["written_back"] = True
         await self._store.save_game(
             ctx, game, state=table.state, transcript=table.transcript, status="done"
         )
@@ -999,12 +1031,14 @@ class RpgRunner:
     async def end(self, ctx: SessionContext, game: int, summary: str = "") -> None:
         await self._cancel(game)
         async with self._lock(game):
+            await self._settle_write_back(game)
             row, table = await self._load(ctx, game)
             if row.status == "done":
                 if not table.state["table"].get("written_back"):
-                    await self._write_back(ctx, game, table, row.campaign_id)
+                    await asyncio.shield(self._write_back_task(ctx, game, table, row.campaign_id))
                 return
-            table.end_game(summary.strip() or "The owner ended the game here.")
+            if table.ended is None:
+                table.end_game(summary.strip() or "The owner ended the game here.")
             await self._finish(ctx, game, table, row.campaign_id, len(table.transcript) - 1)
 
     async def take(self, ctx: SessionContext, game: int, seat: str) -> None:
@@ -1039,6 +1073,7 @@ class RpgRunner:
 
     async def delete(self, ctx: SessionContext, game: int) -> bool:
         await self._cancel(game)
+        await self._settle_write_back(game)
         async with self._lock(game):
             gone = await self._store.delete_game(ctx, game)
         self._locks.pop(game, None)
@@ -1052,12 +1087,11 @@ class RpgRunner:
         for row in rows:
             self._spawn(ctx, row.id)
         # A game that ended with its write-back cut off gets it now.
-        for row in await self._store.games_in(ctx, "done"):
-            if not row.state.get("table", {}).get("written_back"):
-                try:
-                    await self.end(ctx, row.id)
-                except Exception:  # noqa: BLE001 — one game's write-back must not stop boot
-                    log.warning("rpg.write_back_failed", game=row.id, exc_info=True)
+        for row in await self._store.unwritten_games(ctx):
+            try:
+                await self.end(ctx, row.id)
+            except Exception:  # noqa: BLE001 — one game's write-back must not stop boot
+                log.warning("rpg.write_back_failed", game=row.id, exc_info=True)
         return len(rows)
 
     async def shutdown(self) -> None:
@@ -1065,6 +1099,8 @@ class RpgRunner:
         tasks = [t for t in self._tasks.values() if not t.done()]
         for task in tasks:
             task.cancel()
+        # Write-backs are not cancelled: they get the same grace to finish.
+        tasks += [t for t in self._writebacks.values() if not t.done()]
         if tasks:
             with contextlib.suppress(Exception, asyncio.CancelledError):
                 async with asyncio.timeout(_SHUTDOWN_WAIT):

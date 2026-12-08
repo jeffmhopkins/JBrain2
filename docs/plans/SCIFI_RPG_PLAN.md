@@ -433,6 +433,9 @@ in flight: past a few seconds it answers 409 ("try again"). The stream takes the
 as the read, answers 404 for no such game and 429 past eight open streams on one game, and ends
 after 30 minutes; the client reconnects with `?after=`.
 
+A second `start` or `resume` of a game already playing answers **422**. A session's two
+hours count only the time the game runs, never hours it waits on the owner or behind a drill.
+
 Each owner move route returns **409** when its `pending_id` is not the current one, **422** for
 a move the rules refuse (with the reason), and **404** for no such game. `roll/choose` answers
 `{"result"}`: `pick` (tap the boards), `rolled`, `help` (a helper must answer first) or
@@ -459,8 +462,12 @@ D calls this function for the games it builds.
 **The write-back.** When a game ends, **B is the single writer**. It saves the game `done`,
 copies each seat's `sheet` back to `rpg_characters`, then calls D's
 `campaign.after_game(ctx, campaign_id, game_id)` (`app.state.rpg_campaigns`), which is
-idempotent per game, so a write-back cut off part way is safe to run again. These are separate
-store calls, not one transaction: the store opens a session per call. That call moves the ship, credits, heat and
+idempotent per game. These are separate store calls, not one transaction, so the state marks
+its progress: `table.sheets_written` once the sheets are copied (a redo never copies them
+again, since the character may have played on in another game since) and `table.written_back`
+once the hook has run. A game left `done` without `written_back` (a crash, a failing hook, or no
+campaign service yet) is finished by `end` or at the next boot. The write-back runs as its own
+task, one per game, which a pause, an end or a shutdown waits for rather than cuts off. That call moves the ship, credits, heat and
 the clocks marked `thread_note_id` into the campaign. For a one-off, it moves no arc clock (§6).
 
 ### Character and intake routes (A's `api/rpg_characters.py`)

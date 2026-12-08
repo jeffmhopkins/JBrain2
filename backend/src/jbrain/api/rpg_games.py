@@ -210,9 +210,15 @@ async def _stream(
 ) -> StreamingResponse:
     runner, store = _runner(request), _store(request)
 
-    async def events(row: GameRow, queue: asyncio.Queue[dict[str, Any]]) -> AsyncIterator[bytes]:
+    async def events(row: GameRow) -> AsyncIterator[bytes]:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + _STREAM_SECONDS
+        # Registered here, inside the generator, so a response never iterated never holds one
+        # of the game's stream places.
+        queue = runner.watch(game)
+        if queue is None:
+            yield b'data: {"error": "too many streams"}\n\n'
+            return
         try:
             sent = start = _from(after)
             for i, entry in enumerate((row.transcript or [])[start:], start=start):
@@ -237,11 +243,10 @@ async def _stream(
     row = await store.game(ctx, game)
     if row is None:
         raise HTTPException(404, "There is no such game.")
-    queue = runner.watch(game)
-    if queue is None:
+    if not runner.can_watch(game):
         raise HTTPException(429, "This game already has as many streams open as it allows.")
     return StreamingResponse(
-        events(row, queue),
+        events(row),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
