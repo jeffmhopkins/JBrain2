@@ -101,6 +101,9 @@ def _hook(raw: dict[str, Any], where: str) -> Hook:
             clock = new_clock(str(c.get("name") or ""), int(c.get("segments") or 0))
         except (RuleError, ValueError, TypeError) as exc:
             raise SettingError(f"{where}: {exc}") from None
+        if clock.segments > 8:
+            # 12 is for a campaign's plot threads and arcs, never a single game's clock.
+            raise SettingError(f"{where}: a starter clock has 4, 6 or 8 segments")
         clocks.append((clock.name, clock.segments))
     return Hook(
         _text(raw, "id", where),

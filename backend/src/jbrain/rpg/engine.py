@@ -162,9 +162,14 @@ def new_character(
         raise RuleError(
             f"{playbook!r} is not a playbook here. Pick one of: " + ", ".join(playbooks) + "."
         )
-    dots = {_action(k): v for k, v in actions.items()}
+    dots: dict[str, int] = {}
+    for key, value in actions.items():
+        action = _action(key)
+        if action in dots:
+            raise RuleError(f"{action} is given twice.")
+        dots[action] = value
     for action, value in dots.items():
-        if not isinstance(value, int) or not 0 <= value <= START_MAX:
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= START_MAX:
             raise RuleError(f"A starting {action} must be 0 to {START_MAX}, not {value!r}.")
     total = sum(dots.values())
     if total != START_DOTS:
@@ -213,6 +218,55 @@ def roll(pool: int, rng: random.Random) -> Dice:
         return Dice(dice, min(dice), zero_pool=True)
     dice = tuple(rng.randint(1, 6) for _ in range(pool))
     return Dice(dice, max(dice), zero_pool=False)
+
+
+@dataclass
+class HiddenRoll:
+    """A roll the owner makes by picking (owner, 2026-12-08): each die is a board of `sides`
+    sections hiding a shuffle of its faces, and he taps one section per die. Every face is
+    equally likely whichever section he picks, so the roll stays fair while the choice is his.
+    The boards are the server's secret: a client is sent only `sides` and how many picks are
+    left, never `boards`."""
+
+    boards: list[list[int]]
+    zero_pool: bool
+    picked: list[int] = field(default_factory=list)
+
+    @property
+    def done(self) -> bool:
+        return len(self.picked) == len(self.boards)
+
+    def pick(self, section: int) -> int:
+        """Reveal the next die's face under `section` (0-based)."""
+        if self.done:
+            raise RuleError("Every die has been picked.")
+        board = self.boards[len(self.picked)]
+        if not 0 <= section < len(board):
+            raise RuleError(f"Pick a section from 1 to {len(board)}.")
+        self.picked.append(board[section])
+        return board[section]
+
+    def result(self) -> Dice:
+        if not self.done:
+            raise RuleError("Pick every die first.")
+        faces = tuple(self.picked)
+        if self.zero_pool:
+            return Dice(faces, min(faces), zero_pool=True)
+        return Dice(faces, max(faces), zero_pool=False)
+
+
+def hidden_roll(pool: int, rng: random.Random, sides: int = 6) -> HiddenRoll:
+    """Boards for a roll of `pool` dice, one shuffled board per die; a pool of zero or less
+    is two dice keeping the lowest, as `roll` does."""
+    if sides < 2:
+        raise RuleError("A die needs at least two sides.")
+    count = 2 if pool <= 0 else pool
+    boards = []
+    for _ in range(count):
+        faces = list(range(1, sides + 1))
+        rng.shuffle(faces)
+        boards.append(faces)
+    return HiddenRoll(boards, zero_pool=pool <= 0)
 
 
 # ---------- position and effect ----------
@@ -267,6 +321,7 @@ class ActionRoll:
     bargain: bool
     helped: bool
     stress_paid: int
+    trauma_marked: bool = False
 
     @property
     def outcome(self) -> Outcome:
@@ -292,7 +347,22 @@ class ActionRoll:
             "bargain": self.bargain,
             "helped": self.helped,
             "stress_paid": self.stress_paid,
+            "trauma_marked": self.trauma_marked,
         }
+
+
+def pool_for(
+    character: Character,
+    action: str,
+    *,
+    push: bool = False,
+    bargain: bool = False,
+    helped: bool = False,
+) -> int:
+    """The dice an action roll throws, before it is made: the rating, +1 each for a push or a
+    bargain and for help, -1 for level-2 harm."""
+    pool = character.rating(action) + int(push) + int(bargain) + int(helped)
+    return pool - 1 if character.harm[2] else pool
 
 
 def action_roll(
@@ -305,10 +375,13 @@ def action_roll(
     push: bool = False,
     bargain: bool = False,
     helper: Character | None = None,
+    picked: Dice | None = None,
 ) -> ActionRoll:
     """Roll an action, paying its costs first. A push and a bargain are either/or; a helper
     pays 1 stress for +1d; level-2 harm costs 1d, level-1 harm one step of effect, and level-3
-    harm means the character cannot act without help."""
+    harm means the character cannot act without help. Stress spent here can fill the track and
+    mark a trauma, as any stress can. `picked` is the result of a finished `HiddenRoll` the
+    owner made (its size from `pool_for`), used in place of the engine's own dice."""
     act = _action(action)
     if character.out:
         raise RuleError(f"{character.name} is out of play.")
@@ -318,26 +391,30 @@ def action_roll(
         raise RuleError("The helper must be another crew member still in play.")
     if character.harm[3] and helper is None:
         raise RuleError(f"{character.name} is too badly hurt to act without help.")
-    paid = 0
+    traumatised = False
     if push:
-        paid = _pay(character, PUSH_COST)
+        traumatised = _stress(character, PUSH_COST, "")
     if helper is not None:
-        _pay(helper, HELP_COST)
-    pool = character.rating(act) + int(push) + int(bargain) + int(helper is not None)
-    if character.harm[2]:
-        pool -= 1
+        _stress(helper, HELP_COST, "")
+    pool = pool_for(character, act, push=push, bargain=bargain, helped=helper is not None)
     if character.harm[1]:
         eff = _less_effect(eff)
-    return ActionRoll(act, pos, eff, roll(pool, rng), pool, push, bargain, helper is not None, paid)
-
-
-def _pay(character: Character, amount: int) -> int:
-    """Stress a player chooses to spend. It cannot be spent past the track: a character with
-    too little room cannot push or help."""
-    if character.stress + amount > STRESS_MAX:
-        raise RuleError(f"{character.name} has no room for {amount} more stress.")
-    character.stress += amount
-    return amount
+    if picked is not None and (
+        picked.zero_pool != (pool <= 0) or len(picked.dice) != (2 if pool <= 0 else pool)
+    ):
+        raise RuleError(f"This roll is a pool of {pool}; the picked dice do not match it.")
+    return ActionRoll(
+        act,
+        pos,
+        eff,
+        picked if picked is not None else roll(pool, rng),
+        pool,
+        push,
+        bargain,
+        helper is not None,
+        PUSH_COST if push else 0,
+        traumatised,
+    )
 
 
 def engagement_roll(modifier: int, rng: random.Random) -> tuple[Dice, Position]:
@@ -367,6 +444,8 @@ def inflict_harm(character: Character, level: int, description: str, cap: int) -
     """Harm at `level`, no worse than the roll allows. A full level spills up to the next;
     harm past level 3 is fatal. Returns the level the harm landed at."""
     check_severity(level, cap)
+    if character.dead:
+        raise RuleError(f"{character.name} is already dead.")
     if not description.strip():
         raise RuleError("Harm needs a description, such as 'cracked ribs'.")
     while level in HARM_SLOTS and len(character.harm[level]) >= HARM_SLOTS[level]:
@@ -394,7 +473,7 @@ def resist(
     character: Character, attribute: str, rng: random.Random, trauma: str = ""
 ) -> Resistance:
     """Resist a consequence with an attribute: it costs 6 minus the highest die in stress, and
-    a critical clears 1 instead. Overflowing the track marks a trauma (named by `trauma`, or
+    a critical clears 1 instead. Filling the track marks a trauma (named by `trauma`, or
     'shaken') and clears the stress."""
     if character.out:
         raise RuleError(f"{character.name} is out of play.")
@@ -404,8 +483,10 @@ def resist(
 
 
 def _stress(character: Character, amount: int, trauma: str) -> bool:
+    """Mark or clear stress. Marking the last box is a trauma, as in the SRD, and the track
+    clears; returns whether that happened."""
     character.stress = max(0, character.stress + amount)
-    if character.stress <= STRESS_MAX:
+    if character.stress < STRESS_MAX:
         return False
     character.stress = 0
     character.trauma.append(trauma.strip() or "shaken")
@@ -443,11 +524,14 @@ def new_clock(name: str, segments: int) -> Clock:
 
 def tick(clock: Clock, ticks: int, cap: int | None = None) -> int:
     """Fill `ticks` segments, no more than `cap` when the ticks are a consequence. Returns how
-    many it filled: a clock never overfills."""
+    many it filled: a clock never overfills, and progress of 0 (a poor roll at limited effect)
+    fills nothing."""
     if cap is not None:
         check_severity(ticks, cap)
-    elif ticks < 1:
-        raise RuleError("Tick a clock by at least 1.")
+    elif ticks < 0:
+        raise RuleError("A clock cannot be ticked backwards.")
+    elif ticks == 0:
+        return 0
     if clock.complete:
         raise RuleError(f"The clock {clock.name!r} is already full.")
     filled = min(ticks, clock.segments - clock.filled)

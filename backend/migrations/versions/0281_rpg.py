@@ -79,7 +79,8 @@ def upgrade() -> None:
             state jsonb NOT NULL DEFAULT '{}'::jsonb,
             transcript jsonb NOT NULL DEFAULT '[]'::jsonb,
             created_at timestamptz NOT NULL DEFAULT now(),
-            updated_at timestamptz NOT NULL DEFAULT now()
+            updated_at timestamptz NOT NULL DEFAULT now(),
+            UNIQUE (id, campaign_id)
         )
         """
     )
@@ -89,12 +90,15 @@ def upgrade() -> None:
         CREATE TABLE app.rpg_gm_notes (
             id bigserial PRIMARY KEY,
             campaign_id bigint NOT NULL REFERENCES app.rpg_campaigns(id) ON DELETE CASCADE,
-            game_id bigint REFERENCES app.rpg_games(id) ON DELETE CASCADE,
+            game_id bigint,
             kind text NOT NULL CHECK (kind IN ('note', 'npc', 'thread')),
             visibility text NOT NULL DEFAULT 'gm' CHECK (visibility IN ('gm', 'table')),
             body jsonb NOT NULL,
             created_at timestamptz NOT NULL DEFAULT now(),
-            updated_at timestamptz NOT NULL DEFAULT now()
+            updated_at timestamptz NOT NULL DEFAULT now(),
+            -- A note's game must be one of its own campaign's games.
+            FOREIGN KEY (game_id, campaign_id) REFERENCES app.rpg_games (id, campaign_id)
+                ON DELETE CASCADE
         )
         """
     )

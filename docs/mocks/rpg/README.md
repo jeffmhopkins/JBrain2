@@ -18,6 +18,12 @@ human, with NPCs played by the DM.
 | `b-tabs.html` | **Tabs around a scene.** A game list, then Scene / Crew / Clocks / Log. The Scene tab shows where things stand and a spotlight card with one-tap suggested moves; a roll gets its own result card with the consequence and Resist. |
 | **`c-director.html`** (+ `c-director-recap.html`) | **A director's view. Binding.** Every seat in a strip with its stress and the spotlight ringed; AI-only games play live with Pause and Take a seat, and the owner can take any character mid-game. Each session ends on a recap with the roll tally and any referee flags. |
 
+`dice-picker.html` (live: tap the wheel) with `dice-picker-mid.png` and `dice-picker.png`:
+**picking your own dice** (owner, 2026-12-08). Each die is a wheel of sections that each hide a
+face, shuffled fresh per die; the owner taps one per die and that face is his roll, and once
+all are picked the rest of each wheel is revealed. More sections make a bigger die. On the box
+the shuffle stays on the server (`engine.HiddenRoll`) until the tap.
+
 All three share the seat setup (each crew seat: Me, Persona or Empty; the GM seat Jerv by
 default) and the rule that every number on screen comes from the rules engine, never from the
 model's text.

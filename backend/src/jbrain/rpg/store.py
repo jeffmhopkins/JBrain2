@@ -23,6 +23,7 @@ GAME_KINDS: Final = ("starter", "mid", "end", "one_off")
 GAME_STATUSES: Final = ("setup", "playing", "waiting", "paused", "done")
 STAGES: Final = ("early", "mid", "end")
 NOTE_KINDS: Final = ("note", "npc", "thread")
+VISIBILITIES: Final = ("gm", "table")
 LIST_MAX: Final = 200
 # Which kinds of game a campaign may start in each stage (owner, 2026-12-08): one-offs fit
 # anywhere in the mid and end stages, never in the early one.
@@ -123,6 +124,13 @@ _CHAR_COLS = "id, name, sheet, story, portrait_key, updated_at"
 _GAME_COLS = "id, campaign_id, kind, title, status, sessions, state, updated_at"
 
 
+def _name(sheet: dict[str, Any]) -> str:
+    name = str(sheet.get("name") or "").strip()
+    if not name:
+        raise StoreError("A character's sheet needs a name.")
+    return _clean(name)
+
+
 class SqlRpg:
     def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
         self._maker = maker
@@ -138,7 +146,7 @@ class SqlRpg:
                     "INSERT INTO app.rpg_characters (name, sheet, story)"
                     " VALUES (:name, CAST(:sheet AS jsonb), CAST(:story AS jsonb)) RETURNING id"
                 ),
-                {"name": _clean(str(sheet["name"])), "sheet": _dump(sheet), "story": _dump(story)},
+                {"name": _name(sheet), "sheet": _dump(sheet), "story": _dump(story)},
             )
             return int(got.scalar_one())
 
@@ -164,7 +172,7 @@ class SqlRpg:
                 {
                     "id": number,
                     "sheet": None if sheet is None else _dump(sheet),
-                    "name": None if sheet is None else _clean(str(sheet["name"])),
+                    "name": None if sheet is None else _name(sheet),
                     "story": None if story is None else _dump(story),
                     "portrait": portrait_key,
                 },
@@ -277,7 +285,7 @@ class SqlRpg:
             raise StoreError("There is no such campaign.")
         if kind not in KINDS_BY_STAGE[found.stage]:
             raise StoreError(
-                f"A {found.stage}-stage campaign starts "
+                f"{'An' if found.stage[0] in 'ae' else 'A'} {found.stage}-stage campaign starts "
                 + " or ".join(KINDS_BY_STAGE[found.stage])
                 + " games."
             )
@@ -355,6 +363,8 @@ class SqlRpg:
     ) -> int:
         if kind not in NOTE_KINDS:
             raise StoreError(f"A note is one of {', '.join(NOTE_KINDS)}.")
+        if visibility not in VISIBILITIES:
+            raise StoreError(f"A note's visibility is one of {', '.join(VISIBILITIES)}.")
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(

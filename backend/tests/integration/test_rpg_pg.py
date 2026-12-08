@@ -81,7 +81,7 @@ async def test_a_campaign_enrols_characters_and_moves_through_its_stages(
     await rpg.enrol(OWNER, camp, char)
     got = await rpg.campaign(OWNER, camp)
     assert got is not None and got.character_ids == (char,) and got.stage == "early"
-    with pytest.raises(StoreError, match="starter"):
+    with pytest.raises(StoreError, match="An early-stage campaign starts starter"):
         await rpg.add_game(OWNER, camp, kind="one_off", title="x", state={})
     assert await rpg.save_campaign(OWNER, camp, stage="mid", state={"heat": 2})
     await rpg.add_game(OWNER, camp, kind="one_off", title="Quick job", state={})
@@ -120,6 +120,15 @@ async def test_gm_notes_are_kept_by_kind(maker: async_sessionmaker) -> None:
     assert (await rpg.notes(OWNER, camp))[0].visibility == "gm"
     with pytest.raises(StoreError, match="note is one of"):
         await rpg.add_note(OWNER, camp, kind="secret", body={})
+    with pytest.raises(StoreError, match="visibility"):
+        await rpg.add_note(OWNER, camp, kind="note", body={}, visibility="everyone")
+    # A note can only point at one of its own campaign's games.
+    other = await rpg.add_campaign(OWNER, setting="kestrel_reach", title="Other", state={})
+    foreign = await rpg.add_game(OWNER, other, kind="starter", title="x", state={})
+    with pytest.raises(DBAPIError):
+        await rpg.add_note(OWNER, camp, kind="note", body={}, game=foreign)
+    with pytest.raises(StoreError, match="needs a name"):
+        await rpg.add_character(OWNER, sheet={"name": " "}, story={})
 
 
 async def test_every_rpg_table_is_owner_only(maker: async_sessionmaker) -> None:

@@ -73,6 +73,19 @@ def test_a_good_pack_parses() -> None:
             ),
             "4, 6, 8 or 12",
         ),
+        (
+            pack(
+                starter_hooks=[
+                    {
+                        **GOOD["starter_hooks"][0],
+                        "clocks": [  # type: ignore[index]
+                            {"name": "c", "segments": 12}
+                        ],
+                    }
+                ]
+            ),
+            "4, 6 or 8",
+        ),
     ],
 )
 def test_a_bad_pack_is_refused_with_a_reason(text: str, match: str) -> None:

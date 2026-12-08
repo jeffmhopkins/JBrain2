@@ -1,0 +1,130 @@
+<!doctype html>
+<html data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>RPG: picking your own dice</title>
+<link rel="stylesheet" href="shared.css">
+<link rel="stylesheet" href="rpg.css">
+<style>
+  .row4 { flex-wrap: wrap; }
+  .wheel { display: block; margin: 4px auto 0; width: 260px; height: 260px; }
+  .wheel path { stroke: var(--bg); stroke-width: 3; cursor: pointer; transition: fill .15s; }
+  .wheel path.hidden { fill: var(--surface-2); }
+  .wheel path.hidden:hover { fill: var(--steel-tint); }
+  .wheel path.mine { fill: var(--steel); cursor: default; }
+  .wheel path.shown { fill: var(--surface); cursor: default; }
+  .wheel text { font: 600 18px var(--font-mono); fill: var(--text); pointer-events: none; text-anchor: middle; dominant-baseline: central; }
+  .wheel text.q { fill: var(--text-3); font-size: 15px; }
+  .wheel text.dim { fill: var(--text-3); font-size: 14px; }
+  .wheel .hub { fill: var(--bg); }
+  .wheel .hubt { font: 500 12px system-ui; fill: var(--text-2); }
+  .dierow { display: flex; gap: 8px; justify-content: center; }
+  .slot { width: 40px; height: 40px; border-radius: 10px; border: 1px dashed var(--border); display: grid; place-items: center; font: 600 18px var(--font-mono); color: var(--text-3); }
+  .slot.now { border: 1px solid var(--steel); color: var(--steel-text); }
+  .ctl { display: flex; gap: 10px; align-items: center; color: #c9ccd1; font-size: 13px; margin: 0 0 14px 4px; }
+  .ctl select, .ctl button { background: #111317; color: #c9ccd1; border: 1px solid #3a3d44; border-radius: 8px; padding: 6px 8px; }
+  .center { text-align: center; }
+</style>
+</head>
+<body>
+<p class="dir">Picking your own dice</p>
+<p class="dirsub">The owner's idea (2026-12-08): when your seat rolls, each die is a wheel split into sections that each hide a face. You tap one, and that face is your roll. A pool of 3 dice is three wheels, one after another, each a fresh shuffle. A bigger die is just more sections. When you've picked them all, the rest of each wheel is revealed, so you can see nothing was rigged. On the box the shuffle stays on the server until you tap, so the screen can't peek. This page is live: tap the wheel.</p>
+<div class="ctl">Try it with
+  <select id="pool"><option value="0">0 dots (2 dice, keep lowest)</option><option value="1">1 die</option><option value="2">2 dice</option><option value="3" selected>3 dice</option><option value="4">4 dice</option></select>
+  <select id="sides"><option value="6" selected>d6 (6 sections)</option><option value="8">d8</option><option value="12">d12</option><option value="20">d20</option></select>
+  <button id="reset">Start over</button>
+</div>
+<div class="row4">
+  <div><p class="cap">1. Jerv calls for a roll</p>
+    <div class="phone">
+      <div class="topbar"><button class="back">‹ Back</button><span class="ttl">The Lantern job</span><span class="badge steel">You: Rook</span></div>
+      <div class="body" style="gap:10px">
+        <div class="gm"><span class="who">Jerv · GM</span><span class="tx">Flying under a tumbling hull in the dust? That's <b>risky</b>. Clean, it's <b>standard</b> effect: Dave gets his way in.</span></div>
+        <div class="card" style="border-color:var(--steel);display:flex;flex-direction:column;gap:8px">
+          <div class="micro warn-t">Your roll, Rook</div>
+          <div class="kv"><span>Fly</span><span class="dots"><i class="f"></i><i class="f"></i><i></i></span></div>
+          <div class="kv"><span>Push</span><b>+1d · 2 stress</b></div>
+          <div class="kv"><span>Dice</span><b>3d6, keep the highest</b></div>
+          <button class="btn pri block">Pick your dice</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div><p class="cap">2. Tap a section (live)</p>
+    <div class="phone">
+      <div class="topbar"><button class="back">‹ Back</button><span class="ttl">Rook · Fly</span><span class="badge decoy">Risky</span></div>
+      <div class="body" style="gap:14px">
+        <div class="dierow" id="slots"></div>
+        <p class="sm dim center" id="prompt"></p>
+        <svg class="wheel" id="wheel" viewBox="0 0 260 260"></svg>
+        <p class="micro dim3 center">Every section hides one face, shuffled fresh for each die. Whichever one you tap, every face is equally likely.</p>
+      </div>
+    </div>
+  </div>
+  <div><p class="cap">3. The result (live)</p>
+    <div class="phone">
+      <div class="topbar"><button class="back">‹ Back</button><span class="ttl">The Lantern job</span></div>
+      <div class="body" style="gap:12px">
+        <div class="card" style="display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center">
+          <div class="micro dim" id="rline">Pick all your dice first.</div>
+          <div class="dice" id="rdice"></div>
+          <div class="outcome" id="rout"></div>
+          <div class="micro dim3" id="rnote"></div>
+        </div>
+        <div class="sec">Each wheel, revealed</div>
+        <div id="reveal" style="display:flex;flex-direction:column;gap:6px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let pool, sides, boards, picks, sel;
+function shuffle(n) { const a = Array.from({length: n}, (_, i) => i + 1); for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function start() {
+  pool = +$('pool').value; sides = +$('sides').value;
+  const count = pool <= 0 ? 2 : pool;
+  boards = Array.from({length: count}, () => shuffle(sides)); picks = []; sel = [];
+  draw();
+}
+function wedge(i, n, r0, r1) {
+  const a0 = 2 * Math.PI * i / n - Math.PI / 2, a1 = 2 * Math.PI * (i + 1) / n - Math.PI / 2, c = 130;
+  const p = (r, a) => `${(c + r * Math.cos(a)).toFixed(2)} ${(c + r * Math.sin(a)).toFixed(2)}`;
+  const large = a1 - a0 > Math.PI ? 1 : 0;
+  return `M${p(r0, a0)} L${p(r1, a0)} A${r1} ${r1} 0 ${large} 1 ${p(r1, a1)} L${p(r0, a1)} A${r0} ${r0} 0 ${large} 0 ${p(r0, a0)}Z`;
+}
+function label(i, n, r) { const a = 2 * Math.PI * (i + .5) / n - Math.PI / 2; return [130 + r * Math.cos(a), 130 + r * Math.sin(a)]; }
+function draw() {
+  const count = boards.length, done = picks.length === count, k = Math.min(picks.length, count - 1);
+  $('slots').innerHTML = boards.map((_, i) => `<span class="slot${i === picks.length ? ' now' : ''}">${i < picks.length ? picks[i] : '?'}</span>`).join('');
+  $('prompt').textContent = done ? 'All picked.' : `Die ${picks.length + 1} of ${count}: tap any section.`;
+  const board = boards[k], n = board.length;
+  let svg = '';
+  for (let i = 0; i < n; i++) {
+    const cls = done && sel[k] === i ? 'mine' : done ? 'shown' : 'hidden';
+    svg += `<path class="${cls}" data-i="${i}" d="${wedge(i, n, 38, 126)}"/>`;
+    const [x, y] = label(i, n, 86);
+    svg += done ? `<text x="${x}" y="${y}" class="${sel[k] === i ? '' : 'dim'}">${board[i]}</text>` : `<text x="${x}" y="${y}" class="q">?</text>`;
+  }
+  svg += `<circle class="hub" cx="130" cy="130" r="36"/><text class="hubt" x="130" y="130">d${sides}</text>`;
+  $('wheel').innerHTML = svg;
+  $('wheel').querySelectorAll('path.hidden').forEach((el) => el.onclick = () => { const i = +el.dataset.i; sel.push(i); picks.push(boards[picks.length][i]); draw(); });
+  result(done);
+}
+function tone(v) { return v === sides ? 'hi' : v >= Math.ceil(sides * 2 / 3) ? 'mid' : 'lo'; }
+function result(done) {
+  if (!done) { $('rdice').innerHTML = picks.map((v) => `<span class="die big ${tone(v)}">${v}</span>`).join(''); $('rout').textContent = ''; $('rnote').textContent = ''; $('reveal').innerHTML = ''; $('rline').textContent = `${picks.length} of ${boards.length} picked`; return; }
+  const zero = pool <= 0, kept = zero ? Math.min(...picks) : Math.max(...picks);
+  const crit = !zero && picks.filter((v) => v === sides).length >= 2;
+  const out = crit ? ['Critical', 'ok-t'] : kept === sides ? ['Success', 'ok-t'] : kept >= Math.ceil(sides * 2 / 3) ? ['Success, with a cost', 'warn-t'] : ['Bad outcome', 'bad-t'];
+  $('rline').textContent = `Rook · Fly · ${boards.length}d${sides}, keep the ${zero ? 'lowest' : 'highest'}`;
+  $('rdice').innerHTML = picks.map((v) => `<span class="die big ${tone(v)}${v === kept ? '' : ' off'}">${v}</span>`).join('');
+  $('rout').textContent = out[0]; $('rout').className = 'outcome ' + out[1];
+  $('rnote').textContent = sides === 6 ? '' : `On a d${sides}, the top face is a success and the top third a success with a cost (for this mock).`;
+  $('reveal').innerHTML = boards.map((b, d) => `<div class="kv"><span>Die ${d + 1}</span><span class="mono">${b.map((v, i) => i === sel[d] ? `<b class="steel-t">[${v}]</b>` : v).join(' ')}</span></div>`).join('');
+}
+$('reset').onclick = start; $('pool').onchange = start; $('sides').onchange = start;
+start();
+</script>
+</body>
+</html>

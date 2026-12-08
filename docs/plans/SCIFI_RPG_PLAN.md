@@ -44,16 +44,23 @@ they write is story, and the story is shown beside the state, never parsed into 
 | Mechanic | What code owns |
 |---|---|
 | **Actions** | Twelve action ratings, 0 to 3, under three attributes: *Insight* (Scan, Hack, Patch, Fix), *Prowess* (Fly, Sneak, Fight, Wreck), *Resolve* (Sense, Lead, Bargain, Charm). Starting characters spread seven dots, none above 2; a 3 is earned in play. An attribute's rating is how many of its four actions have at least one dot. |
-| **The roll** | A pool of d6 equal to the rating, +1 if another crew member helps (costing the helper 1 stress), and +1 from a push **or** a bargain, never both; take the highest. 6 is a success, two 6s a critical, 4–5 success with a cost, 1–3 a bad outcome. A pool of 0 rolls two and takes the lowest. The dice are the engine's own seeded RNG, logged per roll. |
+| **The roll** | A pool of d6 equal to the rating, +1 if another crew member helps (costing the helper 1 stress), and +1 from a push **or** a bargain, never both; take the highest. 6 is a success, two 6s a critical, 4–5 success with a cost, 1–3 a bad outcome. A pool of 0 rolls two and takes the lowest. The dice are the engine's own seeded RNG, logged per roll, except for the owner's own rolls (below). |
 | **Position and effect** | The GM proposes *controlled / risky / desperate* and *limited / standard / great* with a reason; the engine accepts only legal values, and a player (human or AI) may trade position for effect before the dice. |
 | **Consequences** | Capped by position: a controlled bad outcome can inflict at most level-1 harm or one clock tick, risky level 2 or two ticks, desperate level 3 or three. The engine refuses a bigger one. |
-| **Stress and resistance** | Nine stress boxes. A player may resist any consequence: roll the matching attribute, pay 6 minus the highest die in stress (a critical clears 1 stress instead). Resisting reduces or removes the consequence; the GM may not reinstate it. Overflowing stress is a trauma; the fourth trauma retires the character. Push costs 2 stress. |
+| **Stress and resistance** | Nine stress boxes. A player may resist any consequence: roll the matching attribute, pay 6 minus the highest die in stress (a critical clears 1 stress instead). Resisting reduces or removes the consequence; the GM may not reinstate it. Marking the last box is a trauma and clears the track, as in the SRD, even when the stress was a push or help; the fourth trauma retires the character. Push costs 2 stress. |
 | **Harm** | Three levels with fixed penalties (level 1 −1 effect, level 2 −1d, level 3 needs help to act); a fourth is death or worse. Healing is a downtime clock. |
 | **Clocks** | 4, 6 or 8 segments (12 for a campaign's plot threads and arcs), created and ticked only through the engine. A threat the GM names is a clock or it is not real: the drills' "invented deadlines" lesson, made mechanical. |
 | **The ship and credits** | A hull clock, three systems (drive, comms, weapons) rated 0–3, a credits ledger and a heat track. |
 | **Jobs and downtime** | A job opens with an engagement roll (crew's plan + detail) that sets the starting position; between jobs each character gets two downtime actions (the SRD's set: acquire an asset, work a long-term project, recover from harm, reduce heat, train for experience, and indulge a vice to clear stress). |
 
 The engine is the reference: if a rule above and `engine.py` disagree, this doc is fixed.
+
+**The owner picks his own dice** (owner, 2026-12-08). When his seat rolls, the screen shows one
+board per die, split into six sections (more for a bigger die) that each hide a face; he taps
+a section and its face is his roll. The faces on each board are a fresh shuffle the server
+keeps secret until the tap (`engine.HiddenRoll`), so every face is equally likely whichever
+section he picks: the choice is his and the roll is still fair. The board is told only how many
+sections and picks it has, never the faces. Persona seats roll with the engine's RNG.
 
 ## 3. Seats
 
@@ -148,8 +155,8 @@ so it is designed as a security path from the start:
    engine checks it; the seat may trade position for effect, push, or take a bargain the GM
    offers; then the engine rolls.
 4. The GM narrates the result and applies consequences only through `inflict_harm`,
-   `tick_clock`, `reduce_effect`, `worsen_position` and `spend`/`gain`, each capped by the
-   engine; stress is never a consequence, only what a player pays to push, help or resist. The
+   `tick_clock`, `reduce_effect`, `worsen_position` and `spend`/`gain` (R2 tools over the
+   engine's harm, clock, trade and purse functions), each capped by the engine; stress is never a consequence, only what a player pays to push, help or resist. The
    seat may `resist`. Between and around scenes the GM also has `create_clock`, the NPC roster
    (`npc_add`, `npc_update`), `engagement_roll`, `start_downtime` and `end_scene` (which takes
    the summary); R2 fixes the full set.
@@ -238,8 +245,8 @@ factions and the summaries so far) and `app.rpg_games` (one row per game: its se
 job's state, the shared transcript with every roll), both owner-only, each with its RLS
 isolation test. Anything one seat must not see lives in rows of its own, never inside those
 rows, so a share policy can leave it out (§3b): `app.rpg_gm_notes` (hidden notes, the NPC
-roster, plot threads, with a visibility column) and `app.rpg_seat_moves` (each seat's moves,
-by seat). A game row is rewritten
+roster, plot threads, with a visibility column) and, with the seat links in R5, `app.rpg_seat_moves` (each seat's
+moves, by seat). A game row is rewritten
 after every turn like `app.drill_runs`, but never pruned: `drill_runs` keeps only its newest
 50, and a saved game or campaign must not vanish that way. Deleting a game is the owner's act. A game is never a chat session. Owner routes start,
 pause, resume, take or hand off a seat and act for the owner seat; debug routes

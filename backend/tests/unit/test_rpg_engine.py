@@ -42,6 +42,10 @@ def test_a_starting_character_spends_seven_dots_none_above_two() -> None:
         e.new_character(" ", "Pilot", {"fly": 2}, PLAYBOOKS)
     with pytest.raises(RuleError, match="no action called"):
         e.new_character("X", "Pilot", {"dance": 2}, PLAYBOOKS)
+    with pytest.raises(RuleError, match="given twice"):
+        e.new_character("X", "Pilot", {"fly": 2, "Fly": 0}, PLAYBOOKS)
+    with pytest.raises(RuleError, match="0 to 2"):
+        e.new_character("X", "Pilot", {"fly": True}, PLAYBOOKS)
     with pytest.raises(RuleError, match="no attribute"):
         e.attribute_rating(c, "charisma")
 
@@ -106,12 +110,49 @@ def test_an_action_roll_pays_its_costs_and_builds_its_pool() -> None:
         e.action_roll(c, "fly", Position.RISKY, Effect.STANDARD, Fixed(), helper=c)
 
 
-def test_stress_cannot_be_spent_past_the_track() -> None:
+def test_pushing_into_the_last_box_marks_a_trauma() -> None:
+    c, helper = rook(), rook()
+    c.stress, helper.stress = 7, 8
+    r = e.action_roll(
+        c, "fly", Position.RISKY, Effect.STANDARD, Fixed(1, 1, 1, 1), push=True, helper=helper
+    )
+    assert r.trauma_marked and c.stress == 0 and c.trauma == ["shaken"]
+    assert helper.stress == 0 and helper.trauma == ["shaken"]
+    assert r.to_dict()["trauma_marked"]
+
+
+def test_the_owner_picks_hidden_faces_and_every_face_stays_fair() -> None:
     c = rook()
-    c.stress = 8
-    with pytest.raises(RuleError, match="no room"):
-        e.action_roll(c, "fly", Position.RISKY, Effect.STANDARD, Fixed(1, 1, 1), push=True)
-    assert c.stress == 8
+    pool = e.pool_for(c, "fly", push=True)
+    assert pool == 3
+    hidden = e.hidden_roll(pool, random.Random(3))
+    assert all(sorted(b) == [1, 2, 3, 4, 5, 6] for b in hidden.boards)
+    with pytest.raises(RuleError, match="Pick every die"):
+        hidden.result()
+    faces = [hidden.pick(0), hidden.pick(5), hidden.pick(2)]
+    assert faces == [hidden.boards[0][0], hidden.boards[1][5], hidden.boards[2][2]]
+    with pytest.raises(RuleError, match="Every die"):
+        hidden.pick(0)
+    dice = hidden.result()
+    assert dice.kept == max(faces) and hidden.done
+    r = e.action_roll(c, "fly", Position.RISKY, Effect.STANDARD, Fixed(), push=True, picked=dice)
+    assert r.dice is dice
+    with pytest.raises(RuleError, match="do not match"):
+        e.action_roll(c, "fly", Position.RISKY, Effect.STANDARD, Fixed(), picked=dice)
+    with pytest.raises(RuleError, match="from 1 to 6"):
+        e.hidden_roll(1, random.Random(1)).pick(6)
+    zero = e.hidden_roll(0, random.Random(1), sides=12)
+    zero.pick(0)
+    zero.pick(11)
+    assert zero.result().zero_pool and zero.result().kept == min(zero.picked)
+    with pytest.raises(RuleError, match="two sides"):
+        e.hidden_roll(1, random.Random(1), sides=1)
+    # Whichever section is picked, each face comes up as often as any other.
+    counts = dict.fromkeys(range(1, 7), 0)
+    rng = random.Random(11)
+    for _ in range(6000):
+        counts[e.hidden_roll(1, rng).pick(0)] += 1
+    assert all(900 < n < 1100 for n in counts.values())
 
 
 def test_harm_shapes_the_roll() -> None:
@@ -164,6 +205,8 @@ def test_full_harm_levels_spill_upward_and_past_three_kill() -> None:
     assert [e.inflict_harm(c, 1, f"h{i}", 3) for i in range(3)] == [1, 1, 2]
     assert e.inflict_harm(c, 3, "severe", 3) == 3
     assert e.inflict_harm(c, 3, "fatal", 3) == 4 and c.dead
+    with pytest.raises(RuleError, match="already dead"):
+        e.inflict_harm(c, 1, "more", 3)
 
 
 def test_healing_steps_every_harm_down() -> None:
@@ -203,8 +246,9 @@ def test_clocks_fill_within_their_cap_and_never_overfill() -> None:
     assert e.tick(clock, 9) == 4 and clock.complete
     with pytest.raises(RuleError, match="already full"):
         e.tick(clock, 1)
-    with pytest.raises(RuleError, match="at least 1"):
-        e.tick(e.new_clock("x", 4), 0)
+    assert e.tick(e.new_clock("x", 4), 0) == 0
+    with pytest.raises(RuleError, match="backwards"):
+        e.tick(e.new_clock("x", 4), -1)
     with pytest.raises(RuleError, match="4, 6, 8 or 12"):
         e.new_clock("x", 5)
     with pytest.raises(RuleError, match="name"):
