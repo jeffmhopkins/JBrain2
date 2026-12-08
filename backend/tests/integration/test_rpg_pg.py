@@ -1,4 +1,4 @@
-"""Migration 0281 against real Postgres: the roster, campaigns, games and GM notes, and the
+"""Migrations 0281-0282 against real Postgres: the roster, campaigns, games and GM notes, and the
 mandatory RLS isolation test for each table (CLAUDE.md rule 3)."""
 
 from collections.abc import AsyncIterator

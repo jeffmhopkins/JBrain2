@@ -302,10 +302,10 @@ threads need, which is listed below, so that no two threads race for the same Al
 
 - **`app.rpg_hidden_rolls`** `(id, game_id, pending_id, boards jsonb, picked jsonb, created_at)`
   is owner-only FORCE RLS, with an FK to the game (deleting the game takes its boards) and one
-  row per `(game_id, pending_id)`, so a retried choose cannot deal a second set. It holds the shuffled faces of an
-  owner roll while the game waits. **No route reads it.** The game read, the stream, and the
-  notes, campaign and recap reads never join it, and a test checks that no response body
-  contains a board.
+  row per `(game_id, pending_id)`, so a retried choose cannot deal a second set. It holds the
+  shuffled faces of an owner roll while the game waits. **No route reads it.** The game read,
+  the stream, and the notes, campaign and recap reads never join it, and a test checks that no
+  response body contains a board.
 - **`app.rpg_intakes`** `(id, messages jsonb, proposal jsonb, setting text, created_at,
   updated_at)` is owner-only, for A. An intake left alone for 7 days is pruned.
 - **`app.rpg_gm_notes.kind`** gains `roll_log`, which B uses for the engine-RNG audit of
