@@ -70,6 +70,88 @@ starter_hooks:
       asked. The gate has new scanners, and the passenger has a secret.
     clocks:
       - {name: Scanner sweep, segments: 6}
+plots:
+  - id: synod_ledger
+    kind: mid
+    title: The Synod's ledger
+    sessions: 2
+    pitch: >
+      The Lantern Synod calls in what the crew owes for the Ninth Lantern job: a beacon core
+      from a Graveyard warship, taken before Corvex salvage crews strip the drift. The core
+      is still transmitting, and something on the old channels answers it.
+    clocks:
+      - {name: Corvex salvage fleet arrives, segments: 8}
+      - {name: The core's signal spreads, segments: 6}
+    thread:
+      name: The Graveyard wakes
+      pitch: >
+        The dead warships are not as dead as the belt believes, and the Synod has been
+        waking them one beacon at a time.
+  - id: toll_road
+    kind: mid
+    title: The toll road
+    sessions: 3
+    pitch: >
+      Corvex doubles the toll and posts a cutter at Halvard's docks. The unions want proof
+      that the Combine is starving the station on purpose, and Corvex wants the crew to
+      carry its new toll officer into the dust lanes, quietly.
+    clocks:
+      - {name: Halvard runs out of fuel, segments: 8}
+      - {name: Corvex suspects the crew, segments: 6}
+    thread:
+      name: Corvex closes the belt
+      pitch: >
+        The Combine means to own every lane in the Reach, and Halvard Station is the last
+        port standing in the way.
+  - id: old_channels
+    kind: end
+    title: The old channels
+    sessions: 4
+    pitch: >
+      The Graveyard's warships light up one after another. The Synod has a plan to speak for
+      them, Corvex has a plan to burn them, and whatever is listening on the old channels
+      has a plan of its own. The crew have been in the drift more than anyone alive.
+    clocks:
+      - {name: The fleet answers, segments: 8}
+      - {name: Corvex brings the burners, segments: 8}
+      - {name: The Synod's rite, segments: 6}
+    thread:
+      name: The Graveyard wakes
+      pitch: >
+        The dead warships are not as dead as the belt believes, and the Synod has been
+        waking them one beacon at a time.
+  - id: last_toll
+    kind: end
+    title: The last toll
+    sessions: 3
+    pitch: >
+      Corvex moves to buy Halvard Station's debt and close the ring to anyone without a
+      Combine pass. The unions will fight, the Magpie is registered there, and a vote on the
+      station council is three days out.
+    clocks:
+      - {name: The council votes, segments: 8}
+      - {name: Corvex cutters blockade the ring, segments: 6}
+    thread:
+      name: Corvex closes the belt
+      pitch: >
+        The Combine means to own every lane in the Reach, and Halvard Station is the last
+        port standing in the way.
+  - id: live_cargo
+    kind: one_off
+    title: Live cargo
+    pitch: >
+      A sealed crate, good pay, a short haul to the far side of the belt. Halfway there the
+      crate starts knocking from the inside.
+    clocks:
+      - {name: Whatever is in the crate gets out, segments: 6}
+  - id: card_night
+    kind: one_off
+    title: Halvard card night
+    pitch: >
+      The yard boss who holds the Magpie's paper plays cards every tenth night, and tonight
+      he has put the paper on the table. So has someone who cheats.
+    clocks:
+      - {name: The boss notices, segments: 4}
 gm_notes: >
   The Graveyard's warships were not crewed by people. Whatever ran them is still listening
   on the old channels, and the Synod knows. Keep this for the end stage; in early games the
