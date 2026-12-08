@@ -62,11 +62,13 @@ from jbrain.rpg.sheet import (
 from jbrain.rpg.store import MissingCampaignError, SqlRpg, StoreError
 from jbrain.rpg.table import (
     CREW_SEATS,
+    SPEECH_MAX,
     TEXT_MAX,
     StalePendingError,
     Table,
     TableError,
     new_state,
+    tidy,
 )
 
 log = structlog.get_logger()
@@ -798,7 +800,7 @@ class RpgRunner:
         confused model never stalls the game."""
         character = table.character(seat)
         if decision == "move":
-            said = str(args.get("text") or text).strip()
+            said = tidy(args.get("text") or text, SPEECH_MAX)
             table.move(seat, said or f"{character.name} hesitates, watching.")
             return
         if decision == "help":

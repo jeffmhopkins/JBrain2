@@ -11,7 +11,14 @@ from typing import Any
 import pytest
 
 from jbrain.rpg.engine import new_character, new_ship
-from jbrain.rpg.table import StalePendingError, Table, TableError, new_state
+from jbrain.rpg.table import (
+    NARRATION_MAX,
+    StalePendingError,
+    Table,
+    TableError,
+    new_state,
+    tidy,
+)
 
 AT = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 
@@ -445,3 +452,18 @@ def test_a_game_saved_after_its_end_stays_ended() -> None:
     t.end_game("Over.")
     again = Table(t.state, t.transcript)
     assert again.ended == "Over."
+
+
+def test_model_lines_read_like_a_table_not_a_novel() -> None:
+    assert tidy('**declare** I slip past. "Ten seconds."', 360) == 'I slip past. "Ten seconds."'
+    assert tidy("## The vault\n`DELIVERY` waits.", 360) == "The vault\nDELIVERY waits."
+    long = "I pull the panel. " + "Then I talk about it at length, " * 30
+    assert tidy(long, 120) == "I pull the panel."
+    assert tidy('I nod. "Go now." And then I keep on going for a while here', 22) == (
+        'I nod. "Go now."'
+    )
+    assert tidy("word " * 40, 20).endswith("…") and len(tidy("word " * 40, 20)) <= 21
+    t = table()
+    t.narrate("**Dust** drifts. " + "The hull groans on and on, " * 60)
+    said = t.transcript[-1]["text"]
+    assert said == "Dust drifts." and len(said) <= NARRATION_MAX
