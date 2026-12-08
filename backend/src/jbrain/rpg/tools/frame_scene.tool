@@ -10,7 +10,8 @@ params:
       description: A short title for the scene.
     text:
       type: string
-      description: 'The opening narration: where the crew is, what they see, what is at stake.'
+      description: 'The opening narration, three or four short sentences: where the crew is,
+        what they see, what is at stake.'
   required:
   - title
   - text

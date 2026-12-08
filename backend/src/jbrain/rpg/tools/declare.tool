@@ -7,7 +7,8 @@ params:
   properties:
     text:
       type: string
-      description: 'In your character''s voice: what they do and say, in a few sentences.'
+      description: 'What your character does, in one or two short sentences (under 40 words),
+        with at most one short spoken line. Plain text.'
   required:
   - text
 ---

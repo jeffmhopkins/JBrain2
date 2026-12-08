@@ -18,6 +18,7 @@ round, edges a consequence left on a seat's next roll, and a roll held while a h
 from __future__ import annotations
 
 import random
+import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -31,6 +32,18 @@ CREW_SEATS: Final = ("s1", "s2", "s3", "s4")
 SEAT_KINDS: Final = ("owner", "persona", "empty")
 TURN_CAP: Final = 120
 TEXT_MAX: Final = 4000
+# A table reads like a game, not a novel: the owner found the first live game's walls of
+# text unplayable. Model-written lines are clipped at a sentence end under these.
+NARRATION_MAX: Final = 600
+SPEECH_MAX: Final = 360
+
+_MARKUP: Final = re.compile(r"\*\*|__|`|^#+\s*", re.MULTILINE)
+# Only a tool name the model set off as a label ("**declare** I run", "declare: I run"), so
+# "Declared dead, she drifts" and "Declare war!" are left whole.
+_TOOL_ECHO: Final = re.compile(
+    r"^\s*(?:\*\*(?:declare|spotlight|narration)\*\*|(?:declare|spotlight|narration)\s*:)\s*",
+    re.IGNORECASE,
+)
 SIDES: Final = 6
 _POSITIONS: Final = (Position.CONTROLLED, Position.RISKY, Position.DESPERATE)
 _EFFECTS: Final = (Effect.LIMITED, Effect.STANDARD, Effect.GREAT)
@@ -51,6 +64,22 @@ def _now() -> datetime:
 
 def _new_id() -> str:
     return secrets.token_hex(6)
+
+
+def tidy(text: Any, limit: int) -> str:
+    """A model's line for the table: no markdown (the transcript shows plain text, so `**`
+    reached the screen raw), no echoed tool name, and no longer than `limit`, cut at the
+    last sentence end that fits."""
+    out = _MARKUP.sub("", _TOOL_ECHO.sub("", str(text))).strip()
+    if len(out) <= limit:
+        return out
+    # One character past the limit, so a sentence ending exactly at it still counts.
+    cut = out[: limit + 1]
+    end = max(cut.rfind(m) for m in (". ", "! ", "? ", '." ', '!" ', '?" ', ".\n"))
+    if end > 0:
+        closing = '"' if cut[end + 1 : end + 2] == '"' else ""
+        return cut[: end + 1] + closing
+    return out[:limit].rsplit(" ", 1)[0].rstrip(",;:—– ") + "…"
 
 
 def new_state(
@@ -157,9 +186,9 @@ class Table:
         self._add({"t": "change", "kind": kind, "seat": seat, "detail": detail})
 
     def narrate(self, text: str) -> None:
-        text = str(text).strip()
+        text = tidy(text, NARRATION_MAX)
         if text:
-            self._add({"t": "narration", "seat": "gm", "text": text[:TEXT_MAX]})
+            self._add({"t": "narration", "seat": "gm", "text": text})
 
     def _check(self, pending_id: str | None, seat: str, kind: str) -> dict[str, Any]:
         pending = self.pending

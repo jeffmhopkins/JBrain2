@@ -10,7 +10,8 @@ params:
       description: 'The crew seat: s1, s2, s3 or s4.'
     ask:
       type: string
-      description: Optional narration that hands the moment to them, ending on what they face.
+      description: 'Optional, one short sentence that hands the moment to them, ending on
+        what they face.'
   required:
   - seat
 ---
