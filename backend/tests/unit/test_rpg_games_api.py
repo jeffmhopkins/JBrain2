@@ -65,6 +65,7 @@ class Runner:
         self.calls: list[tuple[str, SessionContext, Any]] = []
         self.raise_: Exception | None = None
         self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self.full = False
 
     def _go(self, name: str, ctx: SessionContext, *args: Any) -> None:
         self.calls.append((name, ctx, args))
@@ -115,8 +116,8 @@ class Runner:
         self._go("delete", ctx, game)
         return game == 3
 
-    def watch(self, game: int) -> asyncio.Queue[dict[str, Any]]:
-        return self.queue
+    def watch(self, game: int) -> asyncio.Queue[dict[str, Any]] | None:
+        return None if self.full else self.queue
 
     def unwatch(self, game: int, queue: Any) -> None:
         self.calls.append(("unwatch", SessionContext(), (game,)))
@@ -160,7 +161,7 @@ ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
 ]
 
 
-@pytest.mark.parametrize(("method", "path", "body"), ROUTES)
+@pytest.mark.parametrize(("method", "path", "body"), [*ROUTES, ("GET", "/games/3/stream", None)])
 def test_every_route_refuses_anyone_but_the_owner_or_a_debug_token(
     method: str, path: str, body: dict[str, Any] | None
 ) -> None:
@@ -298,7 +299,7 @@ async def test_the_stream_sends_the_tail_then_new_entries_once() -> None:
     await runner.queue.put({"index": 0, "entry": {"t": "narration"}})
     await runner.queue.put({"index": 2, "entry": {"t": "speech"}})
     await runner.queue.put({"state": {"pending": None}, "status": "playing"})
-    events = await _read(rpg_games._stream(_Request(app, 3), SessionContext(), 3, 1))  # type: ignore[arg-type]
+    events = await _read(await rpg_games._stream(_Request(app, 3), SessionContext(), 3, 1))  # type: ignore[arg-type]
     assert events[0] == {"index": 1, "entry": {"t": "end", "summary": "x"}}
     assert events[1]["status"] == "waiting"
     assert events[2:] == [
@@ -306,13 +307,36 @@ async def test_the_stream_sends_the_tail_then_new_entries_once() -> None:
         {"state": {"pending": None}, "status": "playing"},
     ]
     assert runner.calls[-1][0] == "unwatch"
-    missing = await _read(rpg_games._stream(_Request(app, 1), SessionContext(), 4, 0))  # type: ignore[arg-type]
-    assert missing == [{"error": "no such game"}]
+    with pytest.raises(HTTPException) as gone:
+        await rpg_games._stream(_Request(app, 1), SessionContext(), 4, 0)  # type: ignore[arg-type]
+    assert gone.value.status_code == 404
+    runner.full = True
+    with pytest.raises(HTTPException) as crowded:
+        await rpg_games._stream(_Request(app, 1), SessionContext(), 3, 0)  # type: ignore[arg-type]
+    assert crowded.value.status_code == 429
 
 
 async def test_the_stream_keeps_an_idle_connection_alive(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rpg_games, "_KEEPALIVE", 0.01)
     runner, store = Runner(), Store()
-    response = rpg_games._stream(_Request(app_with(runner, store), 1), SessionContext(), 3, 2)  # type: ignore[arg-type]
+    response = await rpg_games._stream(_Request(app_with(runner, store), 1), SessionContext(), 3, 2)  # type: ignore[arg-type]
     chunks = [c async for c in response.body_iterator]
     assert b": keepalive\n\n" in chunks
+
+
+async def test_a_stream_ends_at_its_lifetime(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rpg_games, "_STREAM_SECONDS", 0)
+    runner, store = Runner(), Store()
+    request: Any = _Request(app_with(runner, store), 99)
+    response = await rpg_games._stream(request, SessionContext(), 3, 2)
+    chunks = [c async for c in response.body_iterator]
+    assert len(chunks) == 1 and runner.calls[-1][0] == "unwatch"
+
+
+def test_a_store_refusal_is_a_422() -> None:
+    from jbrain.rpg.store import StoreError
+
+    runner = Runner()
+    runner.raise_ = StoreError("bad")
+    client = TestClient(app_with(runner, Store()))
+    assert client.post("/api/rpg/games/3/start").status_code == 422

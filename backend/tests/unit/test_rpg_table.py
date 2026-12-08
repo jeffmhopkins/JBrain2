@@ -181,7 +181,7 @@ def test_resisting_takes_a_level_off_and_costs_stress() -> None:
 
 def test_progress_ticks_once_and_only_as_far_as_the_roll_earned() -> None:
     t = table()
-    t.create_clock("Hack the vault", 8)
+    t.create_clock("Hack the vault", 8, "goal")
     with pytest.raises(TableError, match="Progress comes"):
         t.tick_clock("c1", 1, "progress")
     t.call_for_roll("s2", "wreck", "risky", "standard", "vault door")
@@ -357,3 +357,62 @@ def test_a_seat_can_be_taken_and_handed_back() -> None:
     assert t.seat("s1") | {} == {**t.seat("s1"), "kind": "persona", "persona": "jerv"}
     with pytest.raises(TableError):
         t.take("s3")
+
+
+def test_threats_fill_as_consequences_and_goals_as_progress() -> None:
+    t = table()
+    t.create_clock("Patrol", 6)
+    t.create_clock("The vault", 8, "goal")
+    assert t.state["clocks"][1]["kind"] == "goal"
+    with pytest.raises(TableError, match="threat closing in"):
+        t.create_clock("x", 4, "mood")
+    t.call_for_roll("s2", "wreck", "risky", "standard", "door")
+    rolled(t, "s2", "partial")
+    with pytest.raises(TableError, match="fills only as a consequence"):
+        t.tick_clock("c1", 1, "progress")
+    with pytest.raises(TableError, match="a threat"):
+        t.tick_clock("hull", 1, "progress")
+    with pytest.raises(TableError, match="fills only as progress"):
+        t.tick_clock("c2", 1, "consequence")
+    t.tick_clock("c2", 2, "progress")
+    t.tick_clock("c1", 1, "consequence")
+    # A clock from the campaign with no kind takes either.
+    t.state["clocks"].append({"id": "t1", "name": "Thread", "segments": 12, "filled": 0})
+    t.tick_clock("t1", 1, "consequence")
+
+
+def test_a_taken_bargain_is_kept_for_the_gm_and_push_is_always_offered() -> None:
+    t = table()
+    t.seat("s2")["sheet"]["stress"] = 8
+    t.call_for_roll("s2", "wreck", "risky", "standard", "door", bargain="you lose the cargo")
+    assert t.state["pending"]["options"]["push"] is True
+    t.choose("s2", None, bargain=True)
+    roll = next(e for e in reversed(t.transcript) if e["t"] == "roll")
+    assert roll["bargain_offer"] == "you lose the cargo"
+    assert t.state["table"]["open_roll"]["bargain"] == "you lose the cargo"
+
+
+def test_no_roll_for_the_badly_hurt_with_nobody_left_to_help() -> None:
+    t = table()
+    t.seat("s1")["sheet"]["dead"] = True
+    t.seat("s2")["sheet"]["harm"] = {"1": [], "2": [], "3": ["shattered leg"]}
+    with pytest.raises(TableError, match="nobody is left"):
+        t.call_for_roll("s2", "fight", "risky", "standard", "x")
+
+
+def test_a_seat_cannot_change_hands_mid_pick() -> None:
+    t = table(s1="owner")
+    t.call_for_roll("s1", "fly", "risky", "standard", "rocks")
+    t.choose("s1", None)
+    with pytest.raises(StalePendingError, match="Finish picking"):
+        t.hand("s1", "jerv")
+    t.seat("s1")["kind"] = "persona"
+    with pytest.raises(StalePendingError, match="Finish picking"):
+        t.take("s1")
+
+
+def test_a_game_saved_after_its_end_stays_ended() -> None:
+    t = table()
+    t.end_game("Over.")
+    again = Table(t.state, t.transcript)
+    assert again.ended == "Over."

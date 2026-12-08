@@ -91,6 +91,11 @@ class Table:
     ended: str | None = None
 
     def __post_init__(self) -> None:
+        # A game saved after its end entry stays ended, whatever stopped its write-back.
+        if self.ended is None:
+            last_end = next((e for e in reversed(self.transcript) if e.get("t") == "end"), None)
+            if last_end is not None:
+                self.ended = str(last_end.get("summary") or "")
         self.state.setdefault("table", blank_table())
         for key, value in blank_table().items():
             self.state["table"].setdefault(key, value)
@@ -228,6 +233,11 @@ class Table:
             raise TableError(str(exc)) from None
         if character.out:
             raise TableError(f"{character.name} is out of play.")
+        if character.harm[3] and not any(s["seat"] != seat for s in self.in_play()):
+            raise TableError(
+                f"{character.name} is too badly hurt to act without help, and nobody is left"
+                " to help. Tell what happens without a roll."
+            )
         if not str(why).strip():
             raise TableError("Say why: what makes it this position and effect.")
         edge = self._t["edges"].pop(seat, {})
@@ -257,7 +267,8 @@ class Table:
                 "why": str(why).strip()[:1000],
                 "stage": "choose",
                 "options": {
-                    "push": character.stress + engine.PUSH_COST <= engine.STRESS_MAX,
+                    # Always legal: a push past the track marks a trauma, as the engine rules.
+                    "push": True,
                     "bargain": (str(bargain).strip()[:500] or None) if bargain else None,
                     "trade": trades,
                     "help_offers": helpers,
@@ -362,6 +373,12 @@ class Table:
             raise TableError("A tick is either a consequence or the crew's progress.")
         hull = clock_id.strip().lower() == "hull"
         target = self.state["ship"]["hull"] if hull else self._clock(clock_id)
+        # A threat (and the hull) fills only as a consequence; the crew's goal only as progress.
+        kind = "threat" if hull else target.get("kind")
+        if why == "progress" and kind == "threat":
+            raise TableError(f"{target['name']} is a threat: it fills only as a consequence.")
+        if why == "consequence" and kind == "goal":
+            raise TableError(f"{target['name']} is the crew's goal: it fills only as progress.")
         clock = engine.Clock.from_dict(target)
         if clock.complete:
             raise TableError(f"The clock {clock.name!r} is already full.")
@@ -382,23 +399,28 @@ class Table:
         done = " It is full." if clock.complete else ""
         return f"{clock.name}: {clock.filled}/{clock.segments}.{done}"
 
-    def create_clock(self, name: str, segments: int, thread_note_id: int | None = None) -> str:
+    def create_clock(
+        self, name: str, segments: int, kind: str = "threat", thread_note_id: int | None = None
+    ) -> str:
+        if kind not in ("threat", "goal"):
+            raise TableError("A clock is a threat closing in or a goal the crew works toward.")
         try:
             clock = engine.new_clock(str(name), int(segments))
         except RuleError as exc:
             raise TableError(str(exc)) from None
         if len(self.state["clocks"]) >= 12:
             raise TableError("A game keeps at most twelve clocks; tick or reuse one.")
-        self._t["clock_seq"] += 1
-        clock_id = f"c{len(self.state['clocks']) + self._t['clock_seq']}"
-        while any(c["id"] == clock_id for c in self.state["clocks"]):
+        taken = {c["id"] for c in self.state["clocks"]}
+        while True:
             self._t["clock_seq"] += 1
-            clock_id = f"c{len(self.state['clocks']) + self._t['clock_seq']}"
+            clock_id = f"c{self._t['clock_seq']}"
+            if clock_id not in taken:
+                break
         self.state["clocks"].append(
-            {"id": clock_id, **clock.to_dict(), "thread_note_id": thread_note_id}
+            {"id": clock_id, **clock.to_dict(), "kind": kind, "thread_note_id": thread_note_id}
         )
         self._change("clock", None, {"clock": clock_id, "name": clock.name, "filled": 0})
-        return f"Clock {clock_id}, {clock.name!r}, {clock.segments} segments."
+        return f"Clock {clock_id}, {clock.name!r}, a {kind} of {clock.segments} segments."
 
     def edge(self, seat: str, what: str) -> str:
         """A consequence on the seat's next roll: worse position or less effect, severity 1."""
@@ -615,6 +637,10 @@ class Table:
             "why": pending.get("why", ""),
             "picked_by": "owner" if picked is not None else "engine",
         }
+        offer = (pending.get("options") or {}).get("bargain")
+        if choice["bargain"] and offer:
+            # The GM's next turn is rebuilt from the transcript, so the cost it offered is kept.
+            entry["bargain_offer"] = offer
         self._add(entry)
         if picked is None:
             self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
@@ -631,6 +657,7 @@ class Table:
             "effect": rolled.effect.value,
             "progress": engine.progress_ticks(rolled.dice, rolled.effect),
             "progress_used": False,
+            "bargain": entry.get("bargain_offer"),
         }
         self.state["pending"] = None
 
@@ -708,8 +735,15 @@ class Table:
 
     # ---------- seats ----------
 
+    def _not_mid_pick(self, seat: str) -> None:
+        # Handing the seat away mid-pick must not reroll the dice the owner already saw.
+        pending = self.pending
+        if pending is not None and pending["seat"] == seat and pending.get("stage") == "pick":
+            raise StalePendingError("Finish picking the dice before changing who holds the seat.")
+
     def take(self, seat: str) -> None:
         found = self._crew_seat(seat)
+        self._not_mid_pick(seat)
         if found["kind"] == "owner":
             raise TableError("You already hold that seat.")
         found["kind"] = "owner"
@@ -717,5 +751,6 @@ class Table:
 
     def hand(self, seat: str, persona: str) -> None:
         found = self._crew_seat(seat)
+        self._not_mid_pick(seat)
         found["kind"] = "persona"
         found["persona"] = persona

@@ -24,7 +24,7 @@ from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.runner import GameError, NotFoundError, RpgRunner, personas
-from jbrain.rpg.store import GameRow, SqlRpg
+from jbrain.rpg.store import GameRow, SqlRpg, StoreError
 from jbrain.rpg.table import StalePendingError, TableError
 
 router = APIRouter(prefix="/rpg", tags=["rpg"])
@@ -32,6 +32,9 @@ debug_router = APIRouter(prefix="/debug/rpg")
 
 _DEBUG_OWNER = SessionContext(principal_id="debug-console", principal_kind="owner")
 _KEEPALIVE = 15.0
+# A stream ends after this long and the client reconnects with `?after=`, so a stream opened
+# with a debug token never outlives the token for long.
+_STREAM_SECONDS = 30 * 60
 T = TypeVar("T")
 Id = Annotated[int, Path(ge=1, le=2**63 - 1)]
 Seat = Annotated[str, Path(pattern=r"^s[1-4]$")]
@@ -159,7 +162,7 @@ async def _guard(work: Awaitable[T]) -> T:
         raise HTTPException(409, str(exc)) from None
     except NotFoundError as exc:
         raise HTTPException(404, str(exc)) from None
-    except (GameError, TableError, RuleError) as exc:
+    except (GameError, TableError, RuleError, StoreError) as exc:
         raise HTTPException(422, str(exc)) from None
 
 
@@ -195,22 +198,21 @@ async def _create(request: Request, ctx: SessionContext, body: CreateIn) -> Crea
     return CreatedOut(id=number)
 
 
-def _stream(request: Request, ctx: SessionContext, game: int, after: int) -> StreamingResponse:
+async def _stream(
+    request: Request, ctx: SessionContext, game: int, after: int
+) -> StreamingResponse:
     runner, store = _runner(request), _store(request)
 
-    async def events() -> AsyncIterator[bytes]:
-        queue = runner.watch(game)
+    async def events(row: GameRow, queue: asyncio.Queue[dict[str, Any]]) -> AsyncIterator[bytes]:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _STREAM_SECONDS
         try:
-            row = await store.game(ctx, game)
-            if row is None:
-                yield b'data: {"error": "no such game"}\n\n'
-                return
             sent = after
             for i, entry in enumerate((row.transcript or [])[after:], start=after):
                 yield _sse({"index": i, "entry": entry})
                 sent = i + 1
             yield _sse({"state": row.state, "status": row.status})
-            while not await request.is_disconnected():
+            while loop.time() < deadline and not await request.is_disconnected():
                 try:
                     event = await asyncio.wait_for(queue.get(), _KEEPALIVE)
                 except TimeoutError:
@@ -225,8 +227,14 @@ def _stream(request: Request, ctx: SessionContext, game: int, after: int) -> Str
         finally:
             runner.unwatch(game, queue)
 
+    row = await store.game(ctx, game)
+    if row is None:
+        raise HTTPException(404, "There is no such game.")
+    queue = runner.watch(game)
+    if queue is None:
+        raise HTTPException(429, "This game already has as many streams open as it allows.")
     return StreamingResponse(
-        events(),
+        events(row, queue),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -298,7 +306,7 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         after: After = 0,
     ) -> StreamingResponse:
         note(request, f"stream {game}")
-        return _stream(request, ctx, game, after)
+        return await _stream(request, ctx, game, after)
 
     @r.post("/games/{game}/start", status_code=202)
     async def start_game(

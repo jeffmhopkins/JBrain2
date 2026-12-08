@@ -24,12 +24,18 @@ TRANSCRIPT_CHARS: Final = 60_000
 SEAT_TRANSCRIPT_CHARS: Final = 24_000
 
 
+def safe(text: Any) -> str:
+    """Text written outside the GM's player fence (names, titles, summaries) on one line,
+    unable to open or close a tag."""
+    return " ".join(str(text).split()).replace("<", "‹").replace(">", "›")
+
+
 def seat_name(state: dict[str, Any], seat: str) -> str:
     if seat == "gm":
         return "GM"
     for s in state["seats"]:
         if s["seat"] == seat and s.get("sheet"):
-            return f"{s['sheet']['name']} ({seat})"
+            return f"{safe(s['sheet']['name'])} ({seat})"
     return seat
 
 
@@ -43,9 +49,9 @@ def entry_line(state: dict[str, Any], e: dict[str, Any], *, fence: bool = False)
         text = str(e["text"]).replace("<", "‹").replace(">", "›") if fence else e["text"]
         return f"{who}: <player>{text}</player>" if fence else f"{who}: {text}"
     if t == "scene":
-        return f"--- Scene {e['number']}: {e['title']} ---"
+        return f"--- Scene {e['number']}: {safe(e['title'])} ---"
     if t == "end":
-        return f"--- The end: {e['summary']} ---"
+        return f"--- The end: {safe(e['summary'])} ---"
     if t == "roll":
         kind = e.get("roll")
         dice = e.get("dice")
@@ -54,7 +60,10 @@ def entry_line(state: dict[str, Any], e: dict[str, Any], *, fence: bool = False)
                 x
                 for x, on in (
                     ("pushed", e.get("pushed")),
-                    ("took the bargain", e.get("bargain")),
+                    (
+                        f"took the bargain ({safe(e.get('bargain_offer') or 'unnamed')})",
+                        e.get("bargain"),
+                    ),
                     ("helped", e.get("helped")),
                 )
                 if on
@@ -98,15 +107,15 @@ def transcript_text(
 def _character_line(c: Character, *, private: bool) -> str:
     harm = "; ".join(f"level {lv}: {', '.join(h)}" for lv, h in sorted(c.harm.items()) if h)
     out = " DEAD." if c.dead else (" Retired by trauma." if c.retired else "")
-    public = f"{c.name}, {c.playbook}. Harm: {harm or 'none'}.{out}"
+    public = f"{safe(c.name)}, {safe(c.playbook)}. Harm: {safe(harm or 'none')}.{out}"
     if not private:
         return public
     actions = ", ".join(f"{a} {r}" for a, r in c.actions.items() if r) or "none"
     attrs = ", ".join(f"{a} {attribute_rating(c, a)}" for a in ATTRIBUTES)
     return (
         f"{public}\n  Actions: {actions}. Attributes (for resisting): {attrs}.\n"
-        f"  Stress {c.stress}/9. Trauma: {', '.join(c.trauma) or 'none'}."
-        f" Abilities: {', '.join(c.abilities) or 'none'}."
+        f"  Stress {c.stress}/9. Trauma: {safe(', '.join(c.trauma) or 'none')}."
+        f" Abilities: {safe(', '.join(c.abilities) or 'none')}."
         f" Experience: {', '.join(f'{k} {v}' for k, v in c.xp.items())}."
     )
 
@@ -124,7 +133,9 @@ def _ship(state: dict[str, Any]) -> str:
 def _clocks(state: dict[str, Any]) -> str:
     return (
         "\n".join(
-            f"- {c['id']}: {c['name']} {c['filled']}/{c['segments']}" for c in state["clocks"]
+            f"- {c['id']}: {safe(c['name'])} {c['filled']}/{c['segments']}"
+            + (f" ({c['kind']})" if c.get("kind") else "")
+            for c in state["clocks"]
         )
         or "- (none)"
     )
@@ -141,7 +152,16 @@ def _pending(state: dict[str, Any]) -> str:
         return f"{who} to say whether they help {seat_name(state, p['for_seat'])}."
     if p.get("roll") == "resist":
         return f"{who} to decide whether to resist {p['consequence']}."
-    return f"{who} to roll {p['action']} ({p['position']}, {p['effect']}): {p.get('why', '')}"
+    line = f"{who} to roll {p['action']} ({p['position']}, {p['effect']}): {p.get('why', '')}"
+    options = p.get("options") or {}
+    if options.get("bargain"):
+        line += f" The GM offers a bargain for +1 die: {options['bargain']}."
+    if options.get("trade"):
+        line += f" You may trade for: {' or '.join(options['trade'])}."
+    if options.get("help_offers"):
+        helpers = ", ".join(seat_name(state, h) for h in options["help_offers"])
+        line += f" Crewmates who could help: {helpers}."
+    return line
 
 
 def npc_roster(notes: Iterable[NoteRow], *, gm: bool) -> str:
@@ -210,6 +230,11 @@ def gm_sheet(
                 else f", and up to {opened['progress']} ticks of progress"
             )
             + "."
+            + (
+                f" They took your bargain, so its cost is owed: {opened['bargain']}."
+                if opened.get("bargain")
+                else ""
+            )
         )
     owed = ", ".join(seat_name(state, s) for s in t.get("round", [])) or "nobody"
     hidden = [n for n in notes if n.kind == "note"]
@@ -228,7 +253,7 @@ def gm_sheet(
     return (
         f"THE STATE SHEET (code keeps these numbers; trust them over memory)\n"
         f"Game: {kind} game, campaign stage {stage}, session {sessions or 1}.{plot}\n"
-        f"Scene {state['scene'].get('number', 0)}: {state['scene'].get('title')}\n"
+        f"Scene {state['scene'].get('number', 0)}: {safe(state['scene'].get('title'))}\n"
         f"The crew:\n" + "\n".join(crew) + "\n"
         f"Ship: {_ship(state)}\n"
         f"Clocks:\n{_clocks(state)}\n"

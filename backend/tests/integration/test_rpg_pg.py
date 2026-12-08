@@ -300,3 +300,17 @@ async def test_the_runner_reads_and_writes_by_game(maker: async_sessionmaker) ->
     assert await rpg.boards(OWNER, game, "p1") is None
     assert await rpg.delete_game(OWNER, game)
     assert await rpg.game(OWNER, game) is None
+
+
+async def test_a_read_only_transaction_cannot_see_a_pending_roll_s_boards(
+    maker: async_sessionmaker,
+) -> None:
+    # The debug SQL console's transactions are read-only (migration 0283).
+    rpg = SqlRpg(maker)
+    _, _, game, _ = await seeded(rpg)
+    await rpg.deal_boards(OWNER, game, "p1", [[4, 1, 6, 2, 5, 3]])
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(text("SET TRANSACTION READ ONLY"))
+        got = await session.execute(text("SELECT count(*) FROM app.rpg_hidden_rolls"))
+        assert got.scalar_one() == 0
+    assert await rpg.boards(OWNER, game, "p1") == ([[4, 1, 6, 2, 5, 3]], [])

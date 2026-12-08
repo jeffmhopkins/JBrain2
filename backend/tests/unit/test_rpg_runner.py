@@ -382,6 +382,11 @@ async def test_an_all_ai_game_plays_to_its_end_and_writes_back() -> None:
     seat_prompts = [c for c in llm.calls if "game master" not in c["system"]]
     text = seat_prompts[0]["messages"][0].text
     assert "You play s1" in text and "pay the debt" in text and "Ivo lies" not in text
+    # Nor the NPC's hidden side, nor the setting's secrets, in any seat's turn.
+    for seat_call in seat_prompts:
+        seen = seat_call["system"] + seat_call["messages"][0].text
+        assert "the vault" not in seen and "owes them" not in seen
+        assert "not crewed by people" not in seen
     gm_prompt = next(c for c in llm.calls if "game master" in c["system"])
     assert gm_prompt["chat_key"] == f"rpg-gm-{number}"
     assert all(len(c["tools"]) == 1 for c in seat_prompts)
@@ -536,7 +541,7 @@ async def test_pause_resume_and_the_session_budget() -> None:
     number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
     llm.gate = asyncio.Event()
     await r.start(CTX, number)
-    with pytest.raises(GameError, match="only a new or paused"):
+    with pytest.raises(GameError, match="already playing"):
         await r.start(CTX, number)
     assert await r.pause(CTX, number) == "paused"
     assert store.games_[number]["status"] == "paused"
@@ -781,3 +786,127 @@ def test_seats_answers_are_tolerant_of_a_confused_model() -> None:
     assert t.state["pending"] is None
     with pytest.raises(StalePendingError):
         r._apply_seat(t, "s1", "action", {}, "")
+
+
+async def test_a_route_never_hangs_on_a_turn_in_flight(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner_mod, "_LOCK_WAIT", 0.05)
+    store = FakeStore()
+    world(store)
+    llm = FakeLlm([[call("spotlight", seat="s1")]])
+    llm.gate = asyncio.Event()
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await asyncio.sleep(0.01)
+    with pytest.raises(StalePendingError, match="middle of a turn"):
+        await r.move(CTX, number, "p", "I fly.")
+    llm.gate.set()
+    await settle(r)
+
+
+async def test_the_session_clock_counts_only_time_the_game_runs() -> None:
+    store = FakeStore()
+    world(store)
+    clock = [AT]
+    llm = FakeLlm([[call("spotlight", seat="s1")], [call("end_game", summary="done")]])
+    r = RpgRunner(router=llm, store=store, now=lambda: clock[0])  # type: ignore[arg-type]
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats(s1="owner"))
+    await r.start(CTX, number)
+    await settle(r)
+    assert store.games_[number]["status"] == "waiting"
+    # Hours later he moves: the hours he took are not the session's.
+    clock[0] = AT + timedelta(hours=5)
+    pending = store.games_[number]["state"]["pending"]
+    await r.move(CTX, number, pending["id"], "I fly.")
+    await settle(r)
+    assert store.games_[number]["status"] == "done"
+
+
+async def test_a_cut_off_write_back_is_redone_by_end_and_at_boot() -> None:
+    store = FakeStore()
+    world(store)
+
+    class Hook(Campaigns):
+        fail = True
+
+        async def after_game(self, ctx: SessionContext, campaign: int, game: int) -> None:
+            if self.fail:
+                raise RuntimeError("campaign down")
+            await super().after_game(ctx, campaign, game)
+
+    hook = Hook()
+    r = make(FakeLlm([[call("end_game", summary="done")]]), store, campaigns=hook)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    g = store.games_[number]
+    assert g["status"] == "done" and not g["state"]["table"].get("written_back")
+    hook.fail = False
+    fresh = make(FakeLlm([]), store, campaigns=hook)
+    await fresh.resume_playing(CTX)
+    assert hook.after == [number] and store.games_[number]["state"]["table"]["written_back"]
+    await fresh.end(CTX, number)
+    assert hook.after == [number]
+
+
+async def test_an_error_never_reopens_an_ended_game() -> None:
+    store = FakeStore()
+    world(store)
+    r = make(FakeLlm([]), store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    store.games_[number]["status"] = "done"
+    await r._paused_on_error(CTX, number)
+    assert store.games_[number]["status"] == "done"
+
+
+async def test_a_persona_brings_its_voice_not_its_tools() -> None:
+    store = FakeStore()
+    world(store)
+    llm = FakeLlm([[call("spotlight", seat="s1")], [call("end_game", summary="done")]])
+    r = make(llm, store)
+    number = await r.create_game(
+        CTX,
+        7,
+        kind="starter",
+        title="x",
+        seats=[
+            {"seat": "s1", "kind": "persona", "persona": "jerv", "character_id": 1},
+            {"seat": "s2", "kind": "persona", "persona": "minecraft_dave", "character_id": 2},
+        ],
+    )
+    await r.start(CTX, number)
+    await settle(r)
+    for c in llm.calls:
+        assert len(c["system"]) < 6000
+        assert "web_fetch" not in c["system"] and "current_location" not in c["system"]
+    assert any("You are jerv" in c["system"] for c in llm.calls)
+
+
+async def test_a_pick_with_no_boards_dealt_deals_them() -> None:
+    store = FakeStore()
+    world(store)
+    r = make(
+        FakeLlm(
+            [
+                [
+                    call(
+                        "call_for_roll",
+                        seat="s1",
+                        action="fly",
+                        position="risky",
+                        effect="standard",
+                        why="x",
+                    )
+                ]
+            ]
+        ),
+        store,
+    )
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats(s1="owner"))
+    await r.start(CTX, number)
+    await settle(r)
+    pending = store.games_[number]["state"]["pending"]
+    await r.choose(CTX, number, pending["id"])
+    store.boards_.clear()
+    got = await r.pick(CTX, number, pending["id"], 0)
+    assert got["face"] in range(1, 7) and not got["done"]

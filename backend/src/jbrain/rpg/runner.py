@@ -23,9 +23,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import random
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Protocol
 
@@ -97,6 +97,10 @@ SESSION_HOURS: Final = 2
 CREW_PERSONA: Final = "crew"
 DEFAULT_GM: Final = "jerv"
 _WAIT_POLL = 5.0
+VOICE_CHARS: Final = 800
+# How long an owner's move waits for a turn in flight before it is told to try again.
+_LOCK_WAIT = 5.0
+WATCHERS_MAX: Final = 8
 _SHUTDOWN_WAIT = 5.0
 
 
@@ -137,12 +141,16 @@ def _persona_names() -> set[str]:
 
 
 def _voice(persona: str | None) -> str:
+    """The persona's voice: the opening paragraph of its prompt, where each agent says who it
+    is, and never the rest. The rest is its tools and duties, which do not exist in a game, and
+    the owner's context, which a game (and later a guest at the table) has no need of."""
     if not persona or persona == CREW_PERSONA or persona not in AGENTS:
         return ""
+    opening = AGENTS[persona].prompt.strip().split("\n\n")[0][:VOICE_CHARS]
     return (
-        "\n\nWho you are outside this game. Play in this voice and character, but none of the"
-        " tools or duties it names apply here: in this game you have only the game's tools.\n"
-        f"<persona>\n{AGENTS[persona].prompt}\n</persona>"
+        "\n\nWho you are outside this game. Bring this personality to the table, but nothing"
+        " else from it: in this game you have only the game's tools.\n"
+        f"<persona>\n{opening}\n</persona>"
     )
 
 
@@ -194,13 +202,21 @@ class RpgRunner:
         """The game holding the slot, if any."""
         return self._holder
 
-    def watch(self, game: int) -> asyncio.Queue[dict[str, Any]]:
+    def watch(self, game: int) -> asyncio.Queue[dict[str, Any]] | None:
+        """A queue of the game's events, or None when it already has its share of streams."""
+        watchers = self._watchers.setdefault(game, set())
+        if len(watchers) >= WATCHERS_MAX:
+            return None
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=500)
-        self._watchers.setdefault(game, set()).add(queue)
+        watchers.add(queue)
         return queue
 
     def unwatch(self, game: int, queue: asyncio.Queue[dict[str, Any]]) -> None:
-        self._watchers.get(game, set()).discard(queue)
+        watchers = self._watchers.get(game)
+        if watchers is not None:
+            watchers.discard(queue)
+            if not watchers:
+                del self._watchers[game]
 
     def _publish(self, game: int, events: list[dict[str, Any]]) -> None:
         for queue in list(self._watchers.get(game, ())):
@@ -366,17 +382,19 @@ class RpgRunner:
         except Exception:  # noqa: BLE001 — a failed game is paused with its reason, never lost
             log.warning("rpg.game_failed", game=game, exc_info=True)
             with contextlib.suppress(Exception):
-                row, table = await self._load(ctx, game)
-                table.narrate("(The game stopped on an error and is paused. Resume to go on.)")
-                table.state["queued"] = False
-                await self._save(
-                    ctx,
-                    game,
-                    table,
-                    "paused",
-                    sent=len(table.transcript) - 1,
-                    campaign_id=row.campaign_id,
-                )
+                async with self._lock(game):
+                    await self._paused_on_error(ctx, game)
+
+    async def _paused_on_error(self, ctx: SessionContext, game: int) -> None:
+        row, table = await self._load(ctx, game)
+        if row.status == "done" or table.ended is not None:
+            # Its end stands: only the write-back is owed, and `end` or a restart redoes it.
+            return
+        table.narrate("(The game stopped on an error and is paused. Resume to go on.)")
+        table.state["queued"] = False
+        await self._save(
+            ctx, game, table, "paused", sent=len(table.transcript) - 1, campaign_id=row.campaign_id
+        )
 
     async def _wait_for_slot(self, ctx: SessionContext, game: int) -> None:
         if not self._slot.locked() and not self._busy():
@@ -427,14 +445,17 @@ class RpgRunner:
         sent = await self._save(
             ctx, game, table, "playing", sent=len(table.transcript), campaign_id=info.campaign_id
         )
+        if table.ended is not None:
+            await self._finish(ctx, game, table, info.campaign_id, sent)
+            return
         if not table.state["clocks"] and table.state["scene"].get("number", 0) == 0:
             self._seed_clocks(table, row.title, info)
+        # The session's two hours count only time the game runs, never hours it waits on him.
+        began, spent = self._now(), float(table.state["budget"].get("seconds", 0))
         while True:
             budget = table.state["budget"]
-            started = datetime.fromisoformat(budget["started_at"])
-            if budget["turns"] >= budget["turn_cap"] or self._now() - started > timedelta(
-                hours=SESSION_HOURS
-            ):
+            budget["seconds"] = round(spent + (self._now() - began).total_seconds())
+            if budget["turns"] >= budget["turn_cap"] or budget["seconds"] > SESSION_HOURS * 3600:
                 table.narrate("(The session ends here, at its budget. Resume to play on.)")
                 await self._save(
                     ctx, game, table, "paused", sent=sent, campaign_id=info.campaign_id
@@ -597,7 +618,9 @@ class RpgRunner:
                     ), False
                 case "create_clock":
                     return table.create_clock(
-                        str(a.get("name", "")), int(a.get("segments", 0))
+                        str(a.get("name", "")),
+                        int(a.get("segments", 0)),
+                        str(a.get("kind") or "threat"),
                     ), False
                 case "worsen":
                     return table.edge(str(a.get("seat", "")), str(a.get("what", ""))), False
@@ -776,9 +799,15 @@ class RpgRunner:
         self, ctx: SessionContext, game: int, table: Table, campaign_id: int, sent: int
     ) -> None:
         """The write-back (§11): B is the single writer. The game is saved `done` first, the
-        sheets copied back to the roster, then D's campaign hook moves the rest. The hook is
-        idempotent per game, so a retry is safe."""
+        sheets copied back to the roster, then D's campaign hook moves the rest, and only then
+        is it marked written back. Shielded, so a pause or a shutdown cannot cut it in half,
+        and redone by `end` or at boot if anything did: the hook is idempotent per game."""
         await self._save(ctx, game, table, "done", sent=sent, campaign_id=campaign_id)
+        await asyncio.shield(self._write_back(ctx, game, table, campaign_id))
+
+    async def _write_back(
+        self, ctx: SessionContext, game: int, table: Table, campaign_id: int
+    ) -> None:
         await self._store.clear_boards(ctx, game)
         for s in table.crew():
             if s.get("character_id"):
@@ -789,22 +818,44 @@ class RpgRunner:
                 await service.after_game(ctx, campaign_id, game)
             except Exception:  # noqa: BLE001 — the game and sheets are saved; the hook can rerun
                 log.warning("rpg.after_game_failed", game=game, exc_info=True)
+                return
+        table.state["table"]["written_back"] = True
+        await self._store.save_game(
+            ctx, game, state=table.state, transcript=table.transcript, status="done"
+        )
 
     # ---------- the owner's controls ----------
 
-    async def _mutate(self, ctx: SessionContext, game: int) -> tuple[Any, Table]:
-        """Stop the game's run (a turn in flight is redone later) and load it for a change."""
-        await self._cancel(game)
-        return await self._load(ctx, game)
+    def _live(self, game: int) -> bool:
+        task = self._tasks.get(game)
+        return task is not None and not task.done()
+
+    @contextlib.asynccontextmanager
+    async def _held(self, game: int) -> AsyncIterator[None]:
+        """The game's lock for a route, which never waits out a turn in flight: past a few
+        seconds the caller is told to try again rather than hang on a model call."""
+        lock = self._lock(game)
+        try:
+            async with asyncio.timeout(_LOCK_WAIT):
+                await lock.acquire()
+        except TimeoutError:
+            raise StalePendingError("The game is in the middle of a turn; try again.") from None
+        try:
+            yield
+        finally:
+            lock.release()
 
     async def start(self, ctx: SessionContext, game: int) -> str:
-        async with self._lock(game):
+        if self._live(game):
+            raise GameError("The game is already playing.")
+        async with self._held(game):
             row, table = await self._load(ctx, game)
             if row.status not in ("setup", "paused"):
                 raise GameError(f"The game is {row.status}; only a new or paused game starts.")
             table.state["budget"] = {
                 **table.state["budget"],
                 "turns": 0,
+                "seconds": 0,
                 "started_at": self._now().isoformat(),
             }
             await self._save(
@@ -835,7 +886,7 @@ class RpgRunner:
         return "paused"
 
     async def _owner_act(self, ctx: SessionContext, game: int, act: Callable[[Table], Any]) -> Any:
-        async with self._lock(game):
+        async with self._held(game):
             row, table = await self._load(ctx, game)
             if row.status not in ("waiting", "playing"):
                 raise GameError(f"The game is {row.status}.")
@@ -911,7 +962,11 @@ class RpgRunner:
                 raise StalePendingError("No roll is waiting on that pick.")
             dealt = await self._store.boards(ctx, game, pending_id)
             if dealt is None:
-                raise StalePendingError("No roll is waiting on that pick.")
+                # A pick reached by a path that dealt nothing (a seat changed hands mid-roll).
+                await self._store.deal_boards(ctx, game, pending_id, table.deal().boards)
+                dealt = await self._store.boards(ctx, game, pending_id)
+                if dealt is None:
+                    raise StalePendingError("No roll is waiting on that pick.")
             boards, picked = dealt
             hidden = HiddenRoll(boards, zero_pool=int(pending["pool"]) <= 0, picked=list(picked))
             board = boards[len(picked)] if len(picked) < len(boards) else []
@@ -946,6 +1001,8 @@ class RpgRunner:
         async with self._lock(game):
             row, table = await self._load(ctx, game)
             if row.status == "done":
+                if not table.state["table"].get("written_back"):
+                    await self._write_back(ctx, game, table, row.campaign_id)
                 return
             table.end_game(summary.strip() or "The owner ended the game here.")
             await self._finish(ctx, game, table, row.campaign_id, len(table.transcript) - 1)
@@ -970,6 +1027,7 @@ class RpgRunner:
             if row.status == "done":
                 raise GameError("The game is over.")
             change(table)
+            table.state["queued"] = False
             status = row.status
             if status in ("playing", "waiting"):
                 status = "waiting" if table.actor()[0] == "owner" else "playing"
@@ -993,6 +1051,13 @@ class RpgRunner:
         rows = await self._store.games_in(ctx, "playing")
         for row in rows:
             self._spawn(ctx, row.id)
+        # A game that ended with its write-back cut off gets it now.
+        for row in await self._store.games_in(ctx, "done"):
+            if not row.state.get("table", {}).get("written_back"):
+                try:
+                    await self.end(ctx, row.id)
+                except Exception:  # noqa: BLE001 — one game's write-back must not stop boot
+                    log.warning("rpg.write_back_failed", game=row.id, exc_info=True)
         return len(rows)
 
     async def shutdown(self) -> None:
