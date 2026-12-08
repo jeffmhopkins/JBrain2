@@ -1,0 +1,396 @@
+"""The RPG's store (migration 0281): the character roster, campaigns, games and GM notes.
+
+Characters are the owner's and outlive any game (plan §3a); a campaign enrols them and a game
+borrows them. A game's state and shared transcript are rewritten as it runs and are never
+pruned: deleting a game, a campaign or a character is the owner's act. The engine's objects
+are stored as the dicts their `to_dict` writes. Owner-only, like every other owner record.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Final
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from jbrain.db.session import SessionContext, scoped_session
+
+GAME_KINDS: Final = ("starter", "mid", "end", "one_off")
+GAME_STATUSES: Final = ("setup", "playing", "waiting", "paused", "done")
+STAGES: Final = ("early", "mid", "end")
+NOTE_KINDS: Final = ("note", "npc", "thread")
+VISIBILITIES: Final = ("gm", "table")
+LIST_MAX: Final = 200
+# Which kinds of game a campaign may start in each stage (owner, 2026-12-08): one-offs fit
+# anywhere in the mid and end stages, never in the early one.
+KINDS_BY_STAGE: Final[dict[str, tuple[str, ...]]] = {
+    "early": ("starter",),
+    "mid": ("mid", "one_off"),
+    "end": ("end", "one_off"),
+}
+
+
+class StoreError(ValueError):
+    """A write the game's rules for campaigns refuse."""
+
+
+def _clean(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {_clean(str(k)): _clean(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_clean(v) for v in value]
+    return value
+
+
+def _dump(value: Any) -> str:
+    # A model writes some of this (stories, transcripts), and jsonb takes neither a NUL nor a
+    # lone surrogate.
+    raw = json.dumps(_clean(value), ensure_ascii=False, default=str, allow_nan=False)
+    return raw.encode("utf-8", "replace").decode("utf-8")
+
+
+@dataclass(frozen=True)
+class CharacterRow:
+    id: int
+    name: str
+    sheet: dict[str, Any]
+    story: dict[str, Any]
+    portrait_key: str | None
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class CampaignRow:
+    id: int
+    setting: str
+    title: str
+    stage: str
+    state: dict[str, Any]
+    character_ids: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class GameRow:
+    id: int
+    campaign_id: int
+    kind: str
+    title: str
+    status: str
+    sessions: int
+    state: dict[str, Any]
+    updated_at: datetime
+    transcript: list[dict[str, Any]] | None = None
+
+
+@dataclass(frozen=True)
+class NoteRow:
+    id: int
+    campaign_id: int
+    game_id: int | None
+    kind: str
+    visibility: str
+    body: dict[str, Any]
+
+
+def _character(r: Any) -> CharacterRow:
+    return CharacterRow(
+        r["id"], r["name"], r["sheet"], r["story"], r["portrait_key"], r["updated_at"]
+    )
+
+
+def _game(r: Any, *, transcript: bool = False) -> GameRow:
+    return GameRow(
+        r["id"],
+        r["campaign_id"],
+        r["kind"],
+        r["title"],
+        r["status"],
+        r["sessions"],
+        r["state"],
+        r["updated_at"],
+        r["transcript"] if transcript else None,
+    )
+
+
+_CHAR_COLS = "id, name, sheet, story, portrait_key, updated_at"
+_GAME_COLS = "id, campaign_id, kind, title, status, sessions, state, updated_at"
+
+
+def _name(sheet: dict[str, Any]) -> str:
+    name = str(sheet.get("name") or "").strip()
+    if not name:
+        raise StoreError("A character's sheet needs a name.")
+    return _clean(name)
+
+
+class SqlRpg:
+    def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
+        self._maker = maker
+
+    # ---------- the roster ----------
+
+    async def add_character(
+        self, ctx: SessionContext, *, sheet: dict[str, Any], story: dict[str, Any]
+    ) -> int:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "INSERT INTO app.rpg_characters (name, sheet, story)"
+                    " VALUES (:name, CAST(:sheet AS jsonb), CAST(:story AS jsonb)) RETURNING id"
+                ),
+                {"name": _name(sheet), "sheet": _dump(sheet), "story": _dump(story)},
+            )
+            return int(got.scalar_one())
+
+    async def save_character(
+        self,
+        ctx: SessionContext,
+        number: int,
+        *,
+        sheet: dict[str, Any] | None = None,
+        story: dict[str, Any] | None = None,
+        portrait_key: str | None = None,
+    ) -> bool:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_characters SET"
+                    " sheet = COALESCE(CAST(:sheet AS jsonb), sheet),"
+                    " name = COALESCE(:name, name),"
+                    " story = COALESCE(CAST(:story AS jsonb), story),"
+                    " portrait_key = COALESCE(:portrait, portrait_key), updated_at = now()"
+                    " WHERE id = :id"
+                ),
+                {
+                    "id": number,
+                    "sheet": None if sheet is None else _dump(sheet),
+                    "name": None if sheet is None else _name(sheet),
+                    "story": None if story is None else _dump(story),
+                    "portrait": portrait_key,
+                },
+            )
+            return bool(getattr(got, "rowcount", 0))
+
+    async def character(self, ctx: SessionContext, number: int) -> CharacterRow | None:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(f"SELECT {_CHAR_COLS} FROM app.rpg_characters WHERE id = :id"),
+                {"id": number},
+            )
+            row = got.mappings().first()
+            return None if row is None else _character(row)
+
+    async def characters(self, ctx: SessionContext) -> list[CharacterRow]:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(f"SELECT {_CHAR_COLS} FROM app.rpg_characters ORDER BY name, id LIMIT :limit"),
+                {"limit": LIST_MAX},
+            )
+            return [_character(r) for r in got.mappings()]
+
+    async def delete_character(self, ctx: SessionContext, number: int) -> bool:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("DELETE FROM app.rpg_characters WHERE id = :id"), {"id": number}
+            )
+            return bool(getattr(got, "rowcount", 0))
+
+    # ---------- campaigns ----------
+
+    async def add_campaign(
+        self, ctx: SessionContext, *, setting: str, title: str, state: dict[str, Any]
+    ) -> int:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "INSERT INTO app.rpg_campaigns (setting, title, state)"
+                    " VALUES (:setting, :title, CAST(:state AS jsonb)) RETURNING id"
+                ),
+                {"setting": setting, "title": _clean(title), "state": _dump(state)},
+            )
+            return int(got.scalar_one())
+
+    async def enrol(self, ctx: SessionContext, campaign: int, character: int) -> None:
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "INSERT INTO app.rpg_campaign_characters (campaign_id, character_id)"
+                    " VALUES (:c, :ch) ON CONFLICT DO NOTHING"
+                ),
+                {"c": campaign, "ch": character},
+            )
+
+    async def save_campaign(
+        self,
+        ctx: SessionContext,
+        number: int,
+        *,
+        state: dict[str, Any] | None = None,
+        stage: str | None = None,
+    ) -> bool:
+        if stage is not None and stage not in STAGES:
+            raise StoreError(f"A campaign's stage is one of {', '.join(STAGES)}.")
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_campaigns SET"
+                    " state = COALESCE(CAST(:state AS jsonb), state),"
+                    " stage = COALESCE(:stage, stage), updated_at = now() WHERE id = :id"
+                ),
+                {"id": number, "state": None if state is None else _dump(state), "stage": stage},
+            )
+            return bool(getattr(got, "rowcount", 0))
+
+    async def campaign(self, ctx: SessionContext, number: int) -> CampaignRow | None:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT c.id, c.setting, c.title, c.stage, c.state,"
+                    " COALESCE(array_agg(cc.character_id ORDER BY cc.character_id)"
+                    " FILTER (WHERE cc.character_id IS NOT NULL), '{}') AS chars"
+                    " FROM app.rpg_campaigns c"
+                    " LEFT JOIN app.rpg_campaign_characters cc ON cc.campaign_id = c.id"
+                    " WHERE c.id = :id GROUP BY c.id"
+                ),
+                {"id": number},
+            )
+            r = got.mappings().first()
+            if r is None:
+                return None
+            return CampaignRow(
+                r["id"],
+                r["setting"],
+                r["title"],
+                r["stage"],
+                r["state"],
+                tuple(int(x) for x in r["chars"]),
+            )
+
+    # ---------- games ----------
+
+    async def add_game(
+        self, ctx: SessionContext, campaign: int, *, kind: str, title: str, state: dict[str, Any]
+    ) -> int:
+        """A new game in a campaign, of a kind its stage allows."""
+        found = await self.campaign(ctx, campaign)
+        if found is None:
+            raise StoreError("There is no such campaign.")
+        if kind not in KINDS_BY_STAGE[found.stage]:
+            raise StoreError(
+                f"{'An' if found.stage[0] in 'ae' else 'A'} {found.stage}-stage campaign starts "
+                + " or ".join(KINDS_BY_STAGE[found.stage])
+                + " games."
+            )
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "INSERT INTO app.rpg_games (campaign_id, kind, title, state)"
+                    " VALUES (:c, :kind, :title, CAST(:state AS jsonb)) RETURNING id"
+                ),
+                {"c": campaign, "kind": kind, "title": _clean(title), "state": _dump(state)},
+            )
+            return int(got.scalar_one())
+
+    async def save_game(
+        self,
+        ctx: SessionContext,
+        number: int,
+        *,
+        state: dict[str, Any],
+        transcript: list[dict[str, Any]],
+        status: str,
+        sessions: int | None = None,
+    ) -> bool:
+        if status not in GAME_STATUSES:
+            raise StoreError(f"A game's status is one of {', '.join(GAME_STATUSES)}.")
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_games SET state = CAST(:state AS jsonb),"
+                    " transcript = CAST(:transcript AS jsonb), status = :status,"
+                    " sessions = COALESCE(:sessions, sessions), updated_at = now()"
+                    " WHERE id = :id"
+                ),
+                {
+                    "id": number,
+                    "state": _dump(state),
+                    "transcript": _dump(transcript),
+                    "status": status,
+                    "sessions": sessions,
+                },
+            )
+            return bool(getattr(got, "rowcount", 0))
+
+    async def game(self, ctx: SessionContext, number: int) -> GameRow | None:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(f"SELECT {_GAME_COLS}, transcript FROM app.rpg_games WHERE id = :id"),
+                {"id": number},
+            )
+            row = got.mappings().first()
+            return None if row is None else _game(row, transcript=True)
+
+    async def games(self, ctx: SessionContext, campaign: int) -> list[GameRow]:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    f"SELECT {_GAME_COLS} FROM app.rpg_games WHERE campaign_id = :c"
+                    " ORDER BY id DESC LIMIT :limit"
+                ),
+                {"c": campaign, "limit": LIST_MAX},
+            )
+            return [_game(r) for r in got.mappings()]
+
+    # ---------- the GM's notes ----------
+
+    async def add_note(
+        self,
+        ctx: SessionContext,
+        campaign: int,
+        *,
+        kind: str,
+        body: dict[str, Any],
+        game: int | None = None,
+        visibility: str = "gm",
+    ) -> int:
+        if kind not in NOTE_KINDS:
+            raise StoreError(f"A note is one of {', '.join(NOTE_KINDS)}.")
+        if visibility not in VISIBILITIES:
+            raise StoreError(f"A note's visibility is one of {', '.join(VISIBILITIES)}.")
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "INSERT INTO app.rpg_gm_notes (campaign_id, game_id, kind, visibility,"
+                    " body) VALUES (:c, :g, :kind, :vis, CAST(:body AS jsonb)) RETURNING id"
+                ),
+                {"c": campaign, "g": game, "kind": kind, "vis": visibility, "body": _dump(body)},
+            )
+            return int(got.scalar_one())
+
+    async def notes(
+        self, ctx: SessionContext, campaign: int, kind: str | None = None
+    ) -> list[NoteRow]:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT id, campaign_id, game_id, kind, visibility, body"
+                    " FROM app.rpg_gm_notes WHERE campaign_id = :c"
+                    " AND (CAST(:kind AS text) IS NULL OR kind = :kind)"
+                    " ORDER BY id LIMIT :limit"
+                ),
+                {"c": campaign, "kind": kind, "limit": LIST_MAX},
+            )
+            return [
+                NoteRow(
+                    r["id"], r["campaign_id"], r["game_id"], r["kind"], r["visibility"], r["body"]
+                )
+                for r in got.mappings()
+            ]

@@ -1,0 +1,76 @@
+# Kestrel Reach. Canon lives in the JCampaigns repo (settings/kestrel_reach/); this copy follows it.
+id: kestrel_reach
+name: Kestrel Reach
+premise: >
+  Kestrel Reach is a dust belt at the edge of settled space, full of dead ships, half-built
+  stations and people who left somewhere else in a hurry. The crew fly the Magpie, a patched
+  salvage hauler, and owe more on her than she is worth. The Corvex Combine wants the belt
+  tidy and taxed, the Lantern Synod wants what the old wrecks carry, and the dockside unions
+  of Halvard Station want to be left alone. Nobody polices the deep lanes.
+ship:
+  name: The Magpie
+  systems: {drive: 2, comms: 1, weapons: 1}
+playbooks:
+  - name: Pilot
+    blurb: Flies anything with an engine, best when it is falling apart.
+    abilities: [Steady hands, Slipstream, Ace of the lanes]
+  - name: Mechanic
+    blurb: Keeps the Magpie flying and opens what was meant to stay shut.
+    abilities: [Junkyard genius, Overclock, Spare parts]
+  - name: Medic
+    blurb: Patches bodies and minds, and remembers every one they lost.
+    abilities: [Field surgeon, Bedside manner, Combat stims]
+  - name: Face
+    blurb: Talks the crew into jobs and out of trouble.
+    abilities: [Silver tongue, Old friends, Read the room]
+  - name: Muscle
+    blurb: Stands between the crew and whatever comes through the airlock.
+    abilities: [Hard to kill, Breach and clear, Intimidating]
+  - name: Hacker
+    blurb: Talks to machines, including the ones that should not answer.
+    abilities: [Ghost in the wire, Backdoor, Signal thief]
+factions:
+  - name: Corvex Combine
+    about: A shipping corporation turning the belt into a toll road, with patrols to match.
+  - name: Lantern Synod
+    about: Collectors of old-world relics who pay well and ask what you saw.
+  - name: Halvard Dock Unions
+    about: Run the only station that will fix the Magpie on credit, and keep score.
+places:
+  - name: Halvard Station
+    about: A spinning ring of docks, bars and repair yards; the crew's home port.
+  - name: The dust lanes
+    about: Long, unlit routes between wrecks, where sensors lie and patrols seldom go.
+  - name: The Graveyard
+    about: A drift of dead warships from a war nobody in the belt remembers fighting.
+  - name: Corvex Toll Gate
+    about: A checkpoint on the only fast lane out of the belt.
+starter_hooks:
+  - id: ninth_lantern
+    title: The Lantern job
+    pitch: >
+      A dead hauler, the Ninth Lantern, drifts in the dust lanes with her reactor still warm
+      and a sealed vault two decks down. The Synod wants the vault's contents; Corvex wants
+      the hull.
+    clocks:
+      - {name: Corvex patrol arrives, segments: 6}
+      - {name: Lantern's reactor, segments: 4}
+  - id: dock_strike
+    title: Strike day
+    pitch: >
+      Halvard's dockers have walked out, and the Magpie is up on blocks in a yard Corvex just
+      bought. Get her out before the yard is locked, without crossing the picket line.
+    clocks:
+      - {name: Yard locked down, segments: 6}
+      - {name: The unions' patience, segments: 4}
+  - id: toll_run
+    title: Running the gate
+    pitch: >
+      A passenger pays triple to get through the Corvex Toll Gate tonight with no questions
+      asked. The gate has new scanners, and the passenger has a secret.
+    clocks:
+      - {name: Scanner sweep, segments: 6}
+gm_notes: >
+  The Graveyard's warships were not crewed by people. Whatever ran them is still listening
+  on the old channels, and the Synod knows. Keep this for the end stage; in early games the
+  voices on dead ships are only rumours and strange static.

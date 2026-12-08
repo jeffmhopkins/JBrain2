@@ -1,0 +1,152 @@
+<!doctype html>
+<html data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>RPG: picking your own dice</title>
+<link rel="stylesheet" href="shared.css">
+<link rel="stylesheet" href="rpg.css">
+<style>
+  .row4 { flex-wrap: wrap; }
+  .sheet { gap: 10px; padding-bottom: 22px; }
+  .sheet h4 { margin: 0; font-size: var(--fs-title); font-weight: 500; }
+  .wheel { display: block; margin: 0 auto; width: 236px; height: 236px; }
+  .wheel path { stroke: var(--surface); stroke-width: 3; cursor: pointer; transition: fill .15s; }
+  .wheel path.hidden { fill: var(--surface-2); }
+  .wheel path.hidden:hover { fill: var(--steel-tint); }
+  .wheel path.mine { fill: var(--steel); cursor: default; }
+  .wheel path.shown { fill: var(--bg); cursor: default; }
+  .wheel text { font: 600 17px var(--font-mono); fill: var(--text); pointer-events: none; text-anchor: middle; dominant-baseline: central; }
+  .wheel text.q { fill: var(--text-3); font-size: 14px; }
+  .wheel text.dim { fill: var(--text-3); font-size: 13px; }
+  .wheel .hub { fill: var(--surface); }
+  .wheel .hubt { font: 500 12px system-ui; fill: var(--text-2); }
+  .tiles { display: grid; gap: 0; margin: 0 auto; width: max-content; border: 2px solid var(--border-strong, var(--border)); border-radius: 6px; overflow: hidden; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  .tiles button { aspect-ratio: 1; border: 0; border-radius: 0; background: var(--surface-3, #2a2d33); color: var(--text-3); font: 600 15px var(--font-mono); cursor: pointer; transition: background .12s; }
+  .tiles button.dk { background: var(--bg); }
+  .tiles button:hover:not(:disabled) { background: var(--steel-tint); }
+  .tiles button.shown { color: var(--text-3); font-weight: 500; }
+  .tiles button.mine { background: var(--steel); color: var(--bg); box-shadow: inset 0 0 0 2px var(--text); }
+  .dierow { display: flex; gap: 8px; justify-content: center; }
+  .slot { min-width: 40px; height: 40px; padding: 0 6px; border-radius: 10px; border: 1px dashed var(--border); display: grid; place-items: center; font: 600 17px var(--font-mono); color: var(--text-3); }
+  .slot.now { border: 1px solid var(--steel); color: var(--steel-text); }
+  .slot.got { border-style: solid; color: var(--text); }
+  .ctl { display: flex; gap: 10px; align-items: center; color: #c9ccd1; font-size: 13px; margin: 0 0 14px 4px; }
+  .ctl select, .ctl button { background: #111317; color: #c9ccd1; border: 1px solid #3a3d44; border-radius: 8px; padding: 6px 8px; }
+  .center { text-align: center; }
+  .rev .kv { gap: 12px; align-items: flex-start; }
+  .rev .kv > span:first-child { flex: none; }
+  .rev .kv span.mono { letter-spacing: .5px; text-align: right; line-height: 1.6; }
+</style>
+</head>
+<body>
+<p class="dir">Picking your own dice, as a bottom sheet</p>
+<p class="dirsub">When your seat rolls, a sheet rises over the game, the same kind of sheet as the chat's model picker. Each die hides a fresh shuffle of its faces; you tap one section, the die shows all its faces with yours highlighted for half a second, then the next die comes up. Your last tap is the roll: that die's reveal holds a moment longer with the outcome in colour above it, then the sheet closes by itself and the roll lands in the game. There is nothing to confirm. Dice up to d12 are a wheel. Bigger dice are a checkerboard of squares (a d20 is 4 × 5). A d100 is two d10 picks, tens then ones, the way percentile dice work at a table. On the box the shuffle stays on the server until you tap. Every phone here is live: tap away.</p>
+<div class="ctl"><button id="reset">Start every phone over</button></div>
+<div class="row4" id="phones"></div>
+<script>
+const PHONES = [
+  { cap: 'd6, a pool of 3 (the game’s usual roll)', who: 'Rook · Fly', pool: 3, sides: 6, note: '3d6, keep the highest', hint: 'Risky · Standard · pushed +1d' },
+  { cap: 'd20: more faces become a grid', who: 'Rook · Scan', pool: 1, sides: 20, note: '1d20', hint: 'For a setting that rolls a d20' },
+  { cap: 'd100: tens, then ones', who: 'Rook · Luck', pool: 1, sides: 100, note: '1d100 (two d10 picks)', hint: 'For a percentile roll' },
+];
+function shuffle(faces) { const a = faces.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function range(a, b) { return Array.from({ length: b - a + 1 }, (_, i) => a + i); }
+// A d100 is two boards: tens (00-90) and ones (0-9); "00" + "0" reads as 100.
+function boardsFor(p) {
+  if (p.sides === 100) return [shuffle(range(0, 9).map((v) => v * 10)), shuffle(range(0, 9))];
+  return Array.from({ length: p.pool }, () => shuffle(range(1, p.sides)));
+}
+function label(p, d, v) { if (p.sides !== 100) return String(v); return d === 0 ? String(v).padStart(2, '0') : String(v); }
+function wedge(i, n, r0, r1) {
+  const a0 = 2 * Math.PI * i / n - Math.PI / 2, a1 = 2 * Math.PI * (i + 1) / n - Math.PI / 2, c = 118;
+  const pt = (r, a) => `${(c + r * Math.cos(a)).toFixed(2)} ${(c + r * Math.sin(a)).toFixed(2)}`;
+  return `M${pt(r0, a0)} L${pt(r1, a0)} A${r1} ${r1} 0 0 1 ${pt(r1, a1)} L${pt(r0, a1)} A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z`;
+}
+function total(p, picks) {
+  return p.sides === 100 ? (picks[0] + picks[1] || 100) : p.sides === 6 ? Math.max(...picks) : picks[0];
+}
+// Only the d6 pool has Forged in the Dark outcomes; other dice just report the number.
+function verdict(p, picks) {
+  if (p.sides !== 6) return ['', ''];
+  const best = Math.max(...picks);
+  if (picks.filter((v) => v === 6).length >= 2) return ['Critical', 'ok-t'];
+  return best === 6 ? ['Success', 'ok-t'] : best >= 4 ? ['Success, with a cost', 'warn-t'] : ['Bad outcome', 'bad-t'];
+}
+function render(el, p, st) {
+  const count = st.boards.length, done = st.picks.length === count && !st.revealing;
+  const k = st.revealing ? st.picks.length - 1 : done ? count - 1 : st.picks.length, shown = done || st.revealing;
+  const board = st.boards[k], n = board.length, slotNames = p.sides === 100 ? ['tens', 'ones'] : null;
+  const slots = st.boards.map((_, i) => `<span class="slot ${i < st.picks.length ? 'got' : i === st.picks.length ? 'now' : ''}">${i < st.picks.length ? label(p, i, st.picks[i]) : '?'}</span>`).join('');
+  let pickArea;
+  const big = n > 12;
+  if (!big) {
+    let svg = '';
+    for (let i = 0; i < n; i++) {
+      const cls = shown && st.sel[k] === i ? 'mine' : shown ? 'shown' : 'hidden';
+      svg += `<path class="${cls}" data-i="${i}" d="${wedge(i, n, 34, 114)}"/>`;
+      const a = 2 * Math.PI * (i + .5) / n - Math.PI / 2, x = 118 + 76 * Math.cos(a), y = 118 + 76 * Math.sin(a);
+      svg += shown ? `<text x="${x}" y="${y}" class="${st.sel[k] === i ? '' : 'dim'}">${label(p, k, board[i])}</text>` : `<text x="${x}" y="${y}" class="q">?</text>`;
+    }
+    const hub = p.sides === 100 ? (k === 0 ? 'tens' : 'ones') : `d${p.sides}`;
+    svg += `<circle class="hub" cx="118" cy="118" r="32"/><text class="hubt" x="118" y="118">${hub}</text>`;
+    pickArea = `<svg class="wheel" viewBox="0 0 236 236">${svg}</svg>`;
+  } else {
+    const cols = n === 20 ? 5 : 6;
+    pickArea = `<div class="tiles" style="grid-template-columns:repeat(${cols},50px)">` + board.map((v, i) => {
+      // A checkerboard, not a keypad: squares alternate shade and touch.
+      const dk = (Math.floor(i / cols) + i % cols) % 2 ? ' dk' : '';
+      const cls = (shown && st.sel[k] === i ? 'mine' : shown ? 'shown' : '') + dk;
+      return `<button class="${cls}" data-i="${i}" ${shown ? 'disabled' : ''}>${shown ? v : '?'}</button>`;
+    }).join('') + '</div>';
+  }
+  const last = st.revealing && st.picks.length === count;
+  const [vText, vTone] = last ? verdict(p, st.picks) : ['', ''];
+  const prompt = done ? '' : last ? `<p class="outcome center ${vTone || 'steel-t'}">${vText || `You rolled ${total(p, st.picks)}`}</p>` : st.revealing ? `<p class="sm dim center">You picked <b class="steel-t">${label(p, k, st.picks[k])}</b></p>` : `<p class="sm dim center">${slotNames ? `Pick the ${slotNames[k]}` : count > 1 ? `Die ${st.picks.length + 1} of ${count}` : 'Your die'}: tap any ${big ? 'square' : 'section'}.</p>`;
+  if (st.closed) {
+    const shown = total(p, st.picks);
+    const [outcome, tone] = verdict(p, st.picks);
+    const faces = p.sides === 6 ? st.picks.map((v) => `<span class="die ${v === 6 ? 'hi' : v >= 4 ? 'mid' : 'lo'}${v === shown ? '' : ' off'}">${v}</span>`).join('') : `<span class="die" style="width:auto;padding:0 8px">${shown}</span>`;
+    el.innerHTML = `<div class="topbar"><button class="back">\u2039 Back</button><span class="ttl">The Lantern job</span><span class="badge steel">You: Rook</span></div>
+      <div class="body" style="gap:10px">
+        <div class="gm"><span class="who">Jerv \u00b7 GM</span><span class="tx">The cutter sparks. Then the Lantern\u2019s emergency lights wake, one deck at a time\u2026</span></div>
+        <div class="roll"><div class="hd"><b>${p.who}</b><span>${p.note}</span><span style="flex:1"></span><span>picked by you</span></div><div class="dice">${faces}</div>${outcome ? `<div class="outcome ${tone}">${outcome}</div>` : ''}</div>
+        <div class="gm"><span class="who">Jerv \u00b7 GM</span><span class="tx dim">writing what happens\u2026</span></div></div>`;
+    return;
+  }
+  el.innerHTML = `<div class="topbar"><button class="back">‹ Back</button><span class="ttl">The Lantern job</span><span class="badge steel">You: Rook</span></div>
+    <div class="body" style="gap:10px;opacity:.4">
+      <div class="gm"><span class="who">Jerv · GM</span><span class="tx">The cutter sparks. Then the Lantern’s emergency lights wake, one deck at a time…</span></div>
+      <div class="pc"><span class="who">Dave · Minecraft_Dave</span><span class="tx">“Don’t touch anything blinking.”</span></div></div>
+    <div class="scrim"></div>
+    <div class="sheet"><div class="grab"></div>
+      <h4>Roll for ${p.who}</h4>
+      <p class="micro dim" style="margin-top:-4px">${p.note} · ${p.hint}</p>
+      ${done ? '' : `<div class="dierow">${slots}</div>${prompt}${pickArea}<p class="micro dim3 center">Each die is a fresh shuffle. Whichever you tap, every face is equally likely.</p>`}
+    </div>`;
+  el.querySelectorAll('[data-i]').forEach((node) => {
+    if (done || st.revealing) return;
+    node.addEventListener('click', () => {
+      if (st.revealing) return;
+      const i = +node.dataset.i; st.sel.push(i); st.picks.push(st.boards[st.picks.length][i]);
+      // Show the whole die, the pick highlighted, for a beat before the next one.
+      st.revealing = true; render(el, p, st);
+      // The last die's reveal is the result: the sheet closes straight into the game.
+      const last = st.picks.length === st.boards.length;
+      setTimeout(() => { st.revealing = false; st.closed = last; render(el, p, st); }, last ? 1300 : 550);
+    });
+  });
+}
+function start() {
+  const host = document.getElementById('phones'); host.innerHTML = '';
+  PHONES.forEach((p) => {
+    const wrap = document.createElement('div');
+    wrap.innerHTML = `<p class="cap">${p.cap}</p><div class="phone"></div>`;
+    host.appendChild(wrap);
+    render(wrap.querySelector('.phone'), p, { boards: boardsFor(p), picks: [], sel: [] });
+  });
+}
+document.getElementById('reset').onclick = start;
+start();
+</script>
+</body>
+</html>
