@@ -36,7 +36,7 @@ from jbrain.rpg.setting import (
     load_settings,
     parse_setting,
 )
-from jbrain.rpg.store import KINDS_BY_STAGE, STAGES, SqlRpg, StoreError
+from jbrain.rpg.store import KINDS_BY_STAGE, STAGES, CampaignBusyError, SqlRpg, StoreError
 
 STATE_VERSION: Final = 1
 FACTION_MIN: Final = -3
@@ -366,6 +366,7 @@ class Campaigns:
             "setting": found.setting,
             "setting_name": setting.name,
             "stage": found.stage,
+            "archived": bool(state.get("archived")),
             "kinds": list(KINDS_BY_STAGE[found.stage]),
             "characters": [
                 {
@@ -424,6 +425,7 @@ class Campaigns:
                 "setting": c.setting,
                 "stage": c.stage,
                 "characters": len(c.character_ids),
+                "archived": bool(c.state.get("archived")),
             }
             for c in await self._store.campaigns(ctx)
         ]
@@ -451,6 +453,36 @@ class Campaigns:
         if char.sheet.get("dead") or len(char.sheet.get("trauma") or []) >= engine.TRAUMA_MAX:
             raise CampaignError(f"{char.name} is out of play.")
         await self._store.enrol(ctx, campaign_id, character_id)
+
+    @_serial
+    async def edit(
+        self,
+        ctx: SessionContext,
+        campaign_id: int,
+        *,
+        title: str | None = None,
+        archived: bool | None = None,
+    ) -> None:
+        """Rename or archive. An archived campaign stays readable and changes nothing else:
+        archiving is the owner's shelf, not a rule of play."""
+        _, state = await self._campaign(ctx, campaign_id)
+        if title is not None and not title.strip():
+            raise CampaignError("A campaign needs a title.")
+        if archived is not None:
+            state["archived"] = archived
+        # One UPDATE, so a rename and an archive land together or not at all.
+        await self._store.save_campaign(
+            ctx, campaign_id, state=state if archived is not None else None, title=title
+        )
+
+    @_serial
+    async def delete(self, ctx: SessionContext, campaign_id: int) -> None:
+        try:
+            gone = await self._store.delete_campaign(ctx, campaign_id)
+        except CampaignBusyError as exc:
+            raise ConflictError(str(exc)) from None
+        if not gone:
+            raise NotFoundError("There is no such campaign.")
 
     @_serial
     async def move_stage(

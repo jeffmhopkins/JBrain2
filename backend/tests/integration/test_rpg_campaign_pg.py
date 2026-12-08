@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from jbrain.rpg import campaign as cm
-from jbrain.rpg.store import SqlRpg, StoreError
+from jbrain.rpg.store import CampaignBusyError, SqlRpg, StoreError
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
 from tests.integration.test_rpg_pg import maker, sheet  # noqa: F401
@@ -78,3 +78,24 @@ async def test_a_campaign_carries_a_thread_and_downtime_across_games(
     recap = await svc.recap(OWNER, camp)
     assert [s["text"] for s in recap["story"]] == ["Got out."]
     assert [g["kind"] for g in recap["games"]] == ["starter", "mid"]
+
+
+async def test_rename_and_delete_keep_the_roster(maker: async_sessionmaker) -> None:  # noqa: F811
+    rpg = SqlRpg(maker)
+    camp = await rpg.add_campaign(OWNER, setting="kestrel_reach", title="A", state={})
+    char = await rpg.add_character(OWNER, sheet=sheet(), story={})
+    await rpg.enrol(OWNER, camp, char)
+    game = await rpg.add_game(OWNER, camp, kind="starter", title="G", state={})
+    await rpg.add_note(OWNER, camp, kind="thread", body={}, game=game)
+    with pytest.raises(CampaignBusyError):
+        await rpg.delete_campaign(OWNER, camp)
+    await rpg.save_game(OWNER, game, state={}, transcript=[], status="done")
+    assert await rpg.save_campaign(OWNER, camp, title=" B ")
+    assert (await rpg.campaign(OWNER, camp)).title == "B"  # type: ignore[union-attr]
+    with pytest.raises(StoreError):
+        await rpg.save_campaign(OWNER, camp, title=" ")
+    assert await rpg.delete_campaign(OWNER, camp)
+    assert await rpg.campaign(OWNER, camp) is None and await rpg.game(OWNER, game) is None
+    assert await rpg.notes(OWNER, camp) == []
+    assert await rpg.character(OWNER, char) is not None
+    assert not await rpg.delete_campaign(OWNER, camp)

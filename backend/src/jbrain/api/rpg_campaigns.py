@@ -1,8 +1,8 @@
 """RPG campaign routes (`jbrain.rpg.campaign`, plan §6 and §11 row D).
 
 - `router` — the owner (`OwnerDep`), under `/api/rpg`: settings (built-in and the owner's private
-  packs), campaigns and their stages, plot threads, building the next game, downtime between
-  games, advancement, and the recap.
+  packs), campaigns (rename, archive, delete) and their stages, plot threads, building the next
+  game, downtime between games, advancement, and the recap.
 - `debug_router` — a debug token: the same under `/api/debug/rpg`, so a campaign can be set up,
   advanced and read back from a debug session (owner rule 10: no operator feature is
   shell-only), which is also how AI-only campaigns are tuned.
@@ -48,6 +48,11 @@ class PackIn(BaseModel):
 class CampaignIn(BaseModel):
     setting: str = Field(min_length=1, max_length=40)
     title: str = Field(min_length=1, max_length=120)
+
+
+class CampaignEdit(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    archived: bool | None = None
 
 
 class EnrolIn(BaseModel):
@@ -220,6 +225,20 @@ async def get_campaign(request: Request, owner: OwnerDep, number: Id) -> dict[st
     return await _call(_campaigns(request).summary(_owner(owner), number))
 
 
+@router.patch("/campaigns/{number}")
+async def edit_campaign(
+    request: Request, owner: OwnerDep, number: Id, body: CampaignEdit
+) -> dict[str, Any]:
+    svc = _campaigns(request)
+    await _call(svc.edit(_owner(owner), number, title=body.title, archived=body.archived))
+    return await _call(svc.summary(_owner(owner), number))
+
+
+@router.delete("/campaigns/{number}", status_code=204)
+async def delete_campaign(request: Request, owner: OwnerDep, number: Id) -> None:
+    await _call(_campaigns(request).delete(_owner(owner), number))
+
+
 @router.post("/campaigns/{number}/enrol", status_code=204)
 async def enrol(request: Request, owner: OwnerDep, number: Id, body: EnrolIn) -> None:
     await _call(_campaigns(request).enrol(_owner(owner), number, body.character_id))
@@ -294,6 +313,22 @@ async def debug_create_campaign(request: Request, _p: DebugDep, body: CampaignIn
 async def debug_get_campaign(request: Request, _p: DebugDep, number: Id) -> dict[str, Any]:
     request.state.debug_detail = f"rpg campaign {number}"
     return await _call(_campaigns(request).summary(_DEBUG_OWNER, number))
+
+
+@debug_router.patch("/campaigns/{number}")
+async def debug_edit_campaign(
+    request: Request, _p: DebugDep, number: Id, body: CampaignEdit
+) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg campaign {number} edit"
+    svc = _campaigns(request)
+    await _call(svc.edit(_DEBUG_OWNER, number, title=body.title, archived=body.archived))
+    return await _call(svc.summary(_DEBUG_OWNER, number))
+
+
+@debug_router.delete("/campaigns/{number}", status_code=204)
+async def debug_delete_campaign(request: Request, _p: DebugDep, number: Id) -> None:
+    request.state.debug_detail = f"rpg campaign {number} delete"
+    await _call(_campaigns(request).delete(_DEBUG_OWNER, number))
 
 
 @debug_router.post("/campaigns/{number}/enrol", status_code=204)

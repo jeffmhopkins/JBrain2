@@ -40,6 +40,10 @@ class StoreError(ValueError):
     """A write the game's rules for campaigns refuse."""
 
 
+class CampaignBusyError(StoreError):
+    """A campaign with a game still in play."""
+
+
 class MissingCampaignError(StoreError):
     """The campaign is gone: never there, or deleted while a game was being made in it."""
 
@@ -263,17 +267,26 @@ class SqlRpg:
         *,
         state: dict[str, Any] | None = None,
         stage: str | None = None,
+        title: str | None = None,
     ) -> bool:
         if stage is not None and stage not in STAGES:
             raise StoreError(f"A campaign's stage is one of {', '.join(STAGES)}.")
+        if title is not None and not title.strip():
+            raise StoreError("A campaign needs a title.")
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
                     "UPDATE app.rpg_campaigns SET"
                     " state = COALESCE(CAST(:state AS jsonb), state),"
-                    " stage = COALESCE(:stage, stage), updated_at = now() WHERE id = :id"
+                    " stage = COALESCE(:stage, stage), title = COALESCE(:title, title),"
+                    " updated_at = now() WHERE id = :id"
                 ),
-                {"id": number, "state": None if state is None else _dump(state), "stage": stage},
+                {
+                    "id": number,
+                    "state": None if state is None else _dump(state),
+                    "stage": stage,
+                    "title": None if title is None else _clean(title.strip()),
+                },
             )
             return bool(getattr(got, "rowcount", 0))
 
@@ -326,6 +339,31 @@ class SqlRpg:
                 )
                 for r in got.mappings()
             ]
+
+    async def delete_campaign(self, ctx: SessionContext, number: int) -> bool:
+        """The campaign with its games and notes (by cascade); its characters stay on the
+        roster, since they are the owner's, not the campaign's (plan §3a). Refuses
+        (`CampaignBusyError`) while a game in it is not done. The row lock is taken first so
+        a game inserted concurrently either waits for this or is seen by the check."""
+        async with scoped_session(self._maker, ctx) as session:
+            found = await session.execute(
+                text("SELECT 1 FROM app.rpg_campaigns WHERE id = :id FOR UPDATE"), {"id": number}
+            )
+            if found.first() is None:
+                return False
+            busy = await session.execute(
+                text(
+                    "SELECT 1 FROM app.rpg_games WHERE campaign_id = :id AND status <> 'done'"
+                    " LIMIT 1"
+                ),
+                {"id": number},
+            )
+            if busy.first() is not None:
+                raise CampaignBusyError("A game in this campaign is still being played.")
+            got = await session.execute(
+                text("DELETE FROM app.rpg_campaigns WHERE id = :id"), {"id": number}
+            )
+            return bool(getattr(got, "rowcount", 0))
 
     # ---------- games ----------
 

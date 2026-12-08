@@ -158,3 +158,18 @@ def test_each_router_needs_its_own_principal() -> None:
     assert client.get("/api/debug/rpg/campaigns").status_code == 401
     assert client.post("/api/rpg/settings", json={"text": PRIVATE}).status_code == 401
     assert client.post("/api/debug/rpg/settings", json={"text": PRIVATE}).status_code == 401
+    for base in BASES:
+        assert client.patch(f"{base}/campaigns/1", json={"archived": True}).status_code == 401
+        assert client.delete(f"{base}/campaigns/1").status_code == 401
+
+
+@pytest.mark.parametrize("base", BASES)
+def test_a_campaign_is_edited_and_deleted(base: str) -> None:
+    client, _ = _app()
+    camp = client.post(f"{base}/campaigns", json={"setting": "kestrel_reach", "title": "A"}).json()
+    got = client.patch(f"{base}/campaigns/{camp['id']}", json={"title": "B", "archived": True})
+    assert got.status_code == 200 and got.json()["title"] == "B" and got.json()["archived"]
+    assert client.patch(f"{base}/campaigns/{camp['id']}", json={"title": ""}).status_code == 422
+    assert client.delete(f"{base}/campaigns/{camp['id']}").status_code == 204
+    assert client.delete(f"{base}/campaigns/{camp['id']}").status_code == 404
+    assert client.patch(f"{base}/campaigns/{camp['id']}", json={}).status_code == 404
