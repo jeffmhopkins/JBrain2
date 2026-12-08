@@ -363,6 +363,4 @@ async def test_live_tuning_round_trips_resets_and_is_owner_only(
             await rpg.set_tuning(ctx, Tuning({}, {}))
     assert await rpg.tuning(OWNER) == tuned
     await rpg.set_tuning(OWNER, Tuning({}, {}))
-    async with scoped_session(maker, OWNER) as session:
-        left = await session.execute(text("SELECT 1 FROM app.settings WHERE key = 'rpg_tuning'"))
-        assert left.first() is None
+    assert await rpg.tuning(OWNER) == Tuning({}, {})

@@ -558,7 +558,8 @@ async def debug_reset_prompt(request: Request, _p: DebugDep, name: PromptName) -
 
 @debug_router.put("/tuning/caps")
 async def debug_tune_caps(request: Request, _p: DebugDep, body: CapsIn) -> TuningOut:
-    request.state.debug_detail = f"rpg tuning caps {body.caps}"
+    known = {k: v for k, v in body.caps.items() if k in CAPS}
+    request.state.debug_detail = f"rpg tuning caps {known} ({len(body.caps) - len(known)} unknown)"
 
     def change(t: Tuning) -> Tuning:
         caps = dict(t.caps)

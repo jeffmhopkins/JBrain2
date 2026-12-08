@@ -161,13 +161,9 @@ class SqlRpg:
         return parse_tuning(json.loads(raw) if raw is not None else None)
 
     async def set_tuning(self, ctx: SessionContext, tuning: Tuning) -> None:
-        """Writes the whole row; an empty tuning deletes it, so a reset leaves no trace."""
+        """Writes the whole row. A reset writes an empty one rather than deleting it, as the
+        app role holds no DELETE on `app.settings` (its credential rows must not be droppable)."""
         async with scoped_session(self._maker, ctx) as session:
-            if not tuning.prompts and not tuning.caps:
-                await session.execute(
-                    text("DELETE FROM app.settings WHERE key = :key"), {"key": TUNING_KEY}
-                )
-                return
             await session.execute(
                 text(
                     "INSERT INTO app.settings (key, value) VALUES (:key, CAST(:value AS jsonb))"
