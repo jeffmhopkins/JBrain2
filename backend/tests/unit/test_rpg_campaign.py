@@ -71,15 +71,28 @@ class FakeRpg:
             )
 
     async def save_campaign(
-        self, ctx: Any, number: int, *, state: dict | None = None, stage: str | None = None
+        self,
+        ctx: Any,
+        number: int,
+        *,
+        state: dict | None = None,
+        stage: str | None = None,
+        title: str | None = None,
     ) -> bool:
         c = self.camps[number]
         self.camps[number] = replace(
             c,
             state=copy.deepcopy(state) if state is not None else c.state,
             stage=stage or c.stage,
+            title=title or c.title,
         )
         return True
+
+    async def delete_campaign(self, ctx: Any, number: int) -> bool:
+        gone = self.camps.pop(number, None) is not None
+        self.games_ = {k: g for k, g in self.games_.items() if g.campaign_id != number}
+        self.notes_ = {k: n for k, n in self.notes_.items() if n.campaign_id != number}
+        return gone
 
     async def campaign(self, ctx: Any, number: int) -> CampaignRow | None:
         found = self.camps.get(number)
@@ -224,6 +237,7 @@ async def test_a_new_campaign_starts_early_with_the_settings_ship_and_factions(w
             "setting": "kestrel_reach",
             "stage": "early",
             "characters": 2,
+            "archived": False,
         }
     ]
     with pytest.raises(cm.NotFoundError):
@@ -713,3 +727,26 @@ async def test_two_downtime_actions_at_once_cannot_pass_the_cap(world) -> None:
     )
     assert sum(isinstance(r, cm.ConflictError) for r in got) == 1
     assert rpg.chars[rook].sheet["xp"]["insight"] == 2
+
+
+async def test_a_campaign_is_renamed_archived_and_deleted_but_its_crew_stays(world) -> None:
+    svc, rpg, maker = world
+    camp, rook, _ = await crew(svc, rpg)
+    await svc.edit(CTX, camp, title="Old debts", archived=True)
+    got = await svc.summary(CTX, camp)
+    assert got["title"] == "Old debts" and got["archived"] is True
+    assert (await svc.campaigns(CTX))[0]["archived"] is True
+    await svc.edit(CTX, camp, archived=False)
+    assert (await svc.summary(CTX, camp))["archived"] is False
+    with pytest.raises(cm.CampaignError, match="title"):
+        await svc.edit(CTX, camp, title="  ")
+    g = await svc.build_game(CTX, maker, camp, kind="starter", gm_persona="jerv", seats=SEATS)
+    with pytest.raises(cm.ConflictError, match="still being played"):
+        await svc.delete(CTX, camp)
+    await finish(rpg, g)
+    await svc.delete(CTX, camp)
+    assert camp not in rpg.camps and g not in rpg.games_ and rook in rpg.chars
+    with pytest.raises(cm.NotFoundError):
+        await svc.delete(CTX, camp)
+    with pytest.raises(cm.NotFoundError):
+        await svc.edit(CTX, camp, archived=True)

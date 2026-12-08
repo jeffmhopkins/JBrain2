@@ -258,17 +258,26 @@ class SqlRpg:
         *,
         state: dict[str, Any] | None = None,
         stage: str | None = None,
+        title: str | None = None,
     ) -> bool:
         if stage is not None and stage not in STAGES:
             raise StoreError(f"A campaign's stage is one of {', '.join(STAGES)}.")
+        if title is not None and not title.strip():
+            raise StoreError("A campaign needs a title.")
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
                     "UPDATE app.rpg_campaigns SET"
                     " state = COALESCE(CAST(:state AS jsonb), state),"
-                    " stage = COALESCE(:stage, stage), updated_at = now() WHERE id = :id"
+                    " stage = COALESCE(:stage, stage), title = COALESCE(:title, title),"
+                    " updated_at = now() WHERE id = :id"
                 ),
-                {"id": number, "state": None if state is None else _dump(state), "stage": stage},
+                {
+                    "id": number,
+                    "state": None if state is None else _dump(state),
+                    "stage": stage,
+                    "title": None if title is None else _clean(title.strip()),
+                },
             )
             return bool(getattr(got, "rowcount", 0))
 
@@ -321,6 +330,15 @@ class SqlRpg:
                 )
                 for r in got.mappings()
             ]
+
+    async def delete_campaign(self, ctx: SessionContext, number: int) -> bool:
+        """The campaign with its games and notes (by cascade); its characters stay on the
+        roster, since they are the owner's, not the campaign's (plan §3a)."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("DELETE FROM app.rpg_campaigns WHERE id = :id"), {"id": number}
+            )
+            return bool(getattr(got, "rowcount", 0))
 
     # ---------- games ----------
 

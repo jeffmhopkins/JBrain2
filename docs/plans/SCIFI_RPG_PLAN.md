@@ -510,6 +510,9 @@ The routes:
   `{stage: "end", arc: <thread note id>}` promotes that thread to the main arc
 - `POST /{id}/games`: builds the next game from the campaign state, through `create_game`
 - `GET /{id}/recap`
+- `PATCH /{id}` `{title?, archived?}` renames or archives (archived campaigns stay readable, and
+  the list and the campaign carry `archived`); `DELETE /{id}` deletes it with its games and
+  notes, 409 while a game in it is not `done`, and leaves its characters on the roster
 - `POST /{id}/threads/{note}/choose`: the crew picks a proposed thread, which the table then sees
 - `GET /api/rpg/settings` (never a pack's GM notes), `POST /api/rpg/settings` `{text}` loads a
   private pack into the box's storage, and `DELETE /api/rpg/settings/{id}` removes one no
