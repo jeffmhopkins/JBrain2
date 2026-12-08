@@ -89,8 +89,10 @@ _TOOLS: Final[dict[str, LlmTool]] = {
 _SEAT_TOOL: Final = {"move": "declare", "action": "choose_roll", "resist": "resist", "help": "help"}
 # A GM turn's tool rounds before the runner hands the spotlight on itself.
 GM_ROUNDS: Final = 8
-GM_MAX_TOKENS: Final = 3000
-SEAT_MAX_TOKENS: Final = 1500
+# Both reason first, and on the box the reasoning alone filled a 3000-token GM turn and cut a
+# 1500-token seat turn off mid tool call (the first live game).
+GM_MAX_TOKENS: Final = 8000
+SEAT_MAX_TOKENS: Final = 4000
 SESSION_HOURS: Final = 2
 # The persona a seat may name that is no JBrain agent: the roster character played from its
 # own story (drive, flaw, voice), with no agent's voice over it.
@@ -116,6 +118,11 @@ class Conversant(Protocol):
         slot_role: SlotRole | None = None,
         chat_key: str | None = None,
     ) -> Any: ...
+
+
+def _said(exc: BaseException) -> str:
+    """The error in the log line itself: the box's log shows no traceback."""
+    return f"{type(exc).__name__}: {exc}"[:500]
 
 
 class GameError(ValueError):
@@ -385,8 +392,8 @@ class RpgRunner:
                     self._holder = None
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 — a failed game is paused with its reason, never lost
-            log.warning("rpg.game_failed", game=game, exc_info=True)
+        except Exception as exc:  # noqa: BLE001 — a failed game is paused with its reason
+            log.warning("rpg.game_failed", game=game, error=_said(exc), exc_info=True)
             with contextlib.suppress(Exception):
                 async with self._lock(game):
                     await self._paused_on_error(ctx, game)
@@ -586,7 +593,7 @@ class RpgRunner:
             if nxt is None:
                 table.end_game("The crew is out of play; the story ends here.")
             else:
-                table.spotlight(nxt)
+                table.spotlight(nxt, unpaid=True)
 
     async def _gm_call(
         self,
@@ -741,8 +748,8 @@ class RpgRunner:
                 max_tokens=SEAT_MAX_TOKENS,
                 slot_role=SlotRole.SCHEDULED,
             )
-        except Exception:  # noqa: BLE001 — a seat that cannot answer makes the plain choice
-            log.warning("rpg.seat_turn_failed", seat=seat, exc_info=True)
+        except Exception as exc:  # noqa: BLE001 — a seat that cannot answer makes the plain choice
+            log.warning("rpg.seat_turn_failed", seat=seat, error=_said(exc), exc_info=True)
         args: dict[str, Any] = {}
         text = ""
         if turn is not None:

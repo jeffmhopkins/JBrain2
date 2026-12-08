@@ -167,6 +167,35 @@ def test_consequences_are_capped_by_the_roll_and_resisting_lessens_them() -> Non
         t.tick_clock("c1", 1, "consequence")
 
 
+def test_a_roll_that_cost_nothing_is_refused_once_before_moving_on() -> None:
+    t = table()
+    t.create_clock("Patrol", 6)
+    t.call_for_roll("s2", "fight", "risky", "standard", "a guard")
+    rolled(t, "s2", "bad")
+    with pytest.raises(TableError, match="came up bad and has cost nothing"):
+        t.spotlight("s1")
+    assert t.state["pending"] is None
+    # Told once, the GM may move on: the story can pay a cost no tool names.
+    assert "Wait for their move" in t.spotlight("s1")
+    t.move("s1", "I cover the door.")
+    t.call_for_roll("s2", "fight", "risky", "standard", "a second guard")
+    rolled(t, "s2", "partial")
+    t.tick_clock("c1", 1, "consequence")
+    assert "is asked to roll" in t.call_for_roll("s2", "fight", "risky", "standard", "a third")
+    rolled(t, "s2", "bad")
+    # The runner's own fallback hand-off is never refused.
+    assert "Wait for their move" in t.spotlight("s1", unpaid=True)
+    t.move("s1", "I run.")
+    t.create_clock("The vault", 6, "goal")
+    t.call_for_roll("s2", "fight", "risky", "standard", "the last guard")
+    rolled(t, "s2", "success")
+    with pytest.raises(TableError, match=r"moved a goal on \(c2 The vault\)") as told:
+        t.spotlight("s1")
+    assert "cost nothing" not in str(told.value)
+    assert "The vault: " in t.tick_clock("c2", 1, "progress")
+    t.spotlight("s1")
+
+
 def test_resisting_takes_a_level_off_and_costs_stress() -> None:
     t = table(seed=4)
     t.call_for_roll("s2", "fight", "desperate", "standard", "a mob")

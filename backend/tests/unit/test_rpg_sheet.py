@@ -98,6 +98,7 @@ def test_the_gm_sheet_and_a_seat_sheet() -> None:
     assert "played by the owner" in gm and "the persona crew" in gm
     assert "The reactor is rigged." in gm and "Open it." in gm and "Voices" in gm
     assert "its cost is owed: noise" in gm and "c1: Patrol 0/6 (threat)" in gm
+    t.tick_clock("c1", 1, "consequence")
     t.spotlight("s1")
     t.state["pending"] = {"type": "help", "seat": "s1", "for_seat": "s2", "id": "x"}
     assert "whether they help Vex (s2)" in gm_sheet(
