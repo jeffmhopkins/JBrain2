@@ -20,7 +20,7 @@ from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, HTTPException, Path, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 from jbrain.agent.agents import is_owner_agent
 from jbrain.api.deps import DebugDep, OwnerDep
@@ -66,7 +66,7 @@ class BuildIn(BaseModel):
     setting: str = Field(max_length=64)
     name: str = Field(max_length=200)
     playbook: str = Field(max_length=64)
-    actions: dict[str, int] = Field(max_length=12)
+    actions: dict[str, StrictInt] = Field(max_length=12)
     ability: str = Field(max_length=120)
     story: dict[str, str] = Field(default_factory=dict, max_length=8)
 
@@ -170,6 +170,9 @@ async def _upload(request: Request, file: UploadFile) -> str:
 
 
 def _serve(request: Request, key: str | None) -> FileResponse:
+    """Only the URL naming these very bytes may be kept for good: a stale page asking for an
+    old version gets today's picture, and caching that under the old URL would show it again
+    if the old picture were ever uploaded back."""
     if not key or not _DIGEST.fullmatch(key):
         raise HTTPException(404, "no portrait")
     path = _portraits(request).path_for(key)
@@ -178,7 +181,12 @@ def _serve(request: Request, key: str | None) -> FileResponse:
     return FileResponse(
         path,
         media_type="image/webp",
-        headers={"Cache-Control": _CACHE, "X-Content-Type-Options": "nosniff"},
+        headers={
+            "Cache-Control": _CACHE
+            if request.query_params.get("v") == key[:12]
+            else "private, no-cache",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -225,15 +233,9 @@ async def edit(
     ctx = _owner(owner)
     character = await _found(request, ctx, number)
     await _not_seated(request, ctx, number)
-    setting = _setting(character.sheet.get("setting"))
-    if setting is None and body.sheet and set(body.sheet) - {"name"}:
-        raise HTTPException(
-            422, "This character's setting isn't on this box, so its build is fixed."
-        )
     try:
         sheet, story = edit_character(
-            # Without a setting only the name and story change, which never consult it.
-            setting or next(iter(settings().values())),
+            _setting(character.sheet.get("setting")),
             character.sheet,
             character.story,
             build=body.sheet,
@@ -313,6 +315,8 @@ async def upload_persona_portrait(
     persona = _persona(name)
     ctx = _owner(owner)
     key = await _upload(request, file)
+    # Read, change, write: two uploads at the same moment could lose one. One owner uploading
+    # from one phone makes that a retry at worst, not worth a lock.
     current = await _persona_portraits(request, ctx)
     old = current.get(persona)
     await _settings_store(request).upsert(ctx, PERSONA_KEY, {**current, persona: key})

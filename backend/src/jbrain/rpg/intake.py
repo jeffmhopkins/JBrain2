@@ -103,7 +103,7 @@ def _still_starting(setting: Setting, sheet: dict[str, Any]) -> bool:
 
 
 def edit_character(
-    setting: Setting,
+    setting: Setting | None,
     sheet: dict[str, Any],
     story: dict[str, Any],
     *,
@@ -113,13 +113,19 @@ def edit_character(
     """The saved sheet and story with the owner's edits, or `RuleError`.
 
     Only the build keys change on the sheet; stress, harm, trauma and experience are the
-    engine's, moved in play. A story edit replaces the fields it names and keeps the rest."""
+    engine's, moved in play. A story edit replaces the fields it names and keeps the rest.
+    `setting` is None when the character's pack is not on this box: then only the name and
+    story, which never consult it, can change."""
     out_sheet = dict(sheet)
     if build:
         unknown = set(build) - BUILD_KEYS
         if unknown:
             raise RuleError("Only the name, playbook, actions and ability can be edited here.")
         if set(build) - {"name"}:
+            if setting is None:
+                raise RuleError(
+                    "This character's setting isn't on this box, so its build is fixed."
+                )
             if not _still_starting(setting, sheet):
                 raise RuleError(
                     "This character has grown in play: its dots and abilities change through"

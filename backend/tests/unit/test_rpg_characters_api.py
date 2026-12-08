@@ -318,3 +318,19 @@ def test_a_character_portrait_a_persona_also_shows_is_kept(tmp_path: Path) -> No
     # A row whose file has gone (a restore without blobs) reads as no portrait, not a 500.
     blobs.path_for(key).unlink()
     assert client.get("/api/rpg/personas/jerv/portrait").status_code == 404
+
+
+def test_only_the_current_version_url_is_cached_for_good(tmp_path: Path) -> None:
+    client, rpg, _, _ = _app(tmp_path)
+    rpg.seed()
+    url = _put(client, "/api/rpg/characters/1/portrait", _png()).json()["portrait_url"]
+    assert "immutable" in client.get(url).headers["cache-control"]
+    stale = client.get("/api/rpg/characters/1/portrait?v=000000000000")
+    assert stale.status_code == 200 and stale.headers["cache-control"] == "private, no-cache"
+
+
+def test_a_typed_build_takes_whole_numbers_only(tmp_path: Path) -> None:
+    client, rpg, _, _ = _app(tmp_path)
+    body = {**BUILD, "setting": "kestrel_reach", "actions": {**BUILD["actions"], "charm": True}}
+    assert client.post("/api/rpg/characters", json=body).status_code == 422
+    assert rpg.rows == {}
