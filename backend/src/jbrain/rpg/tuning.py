@@ -1,8 +1,9 @@
 """Live tuning of the RPG's voice: the GM, seat and ask-the-DM prompts and the table's length
 caps, overridden at runtime from the debug console (owner rule 10: iterating a prompt must
-not wait on an Update). Overrides live in one owner-only `app.settings` row; an absent row,
-or an absent key in it, means the shipped default. Reading never fails a game: a row that
-does not parse reads as no overrides at all.
+not wait on an Update). Overrides live in one owner-only `app.settings` row and apply to every
+game, the owner's included; an absent row, or an absent key in it, means the shipped default.
+Reading never fails a game: a row that does not parse, or a read that errors, is no override.
+The debug routes write the whole row, so two edits at once keep the last.
 """
 
 from __future__ import annotations
@@ -50,7 +51,9 @@ NONE: Final = Tuning(prompts={}, caps={})
 def check_prompt(name: str, text: Any) -> str:
     if name not in PROMPTS:
         raise TuningError(f"No prompt {name!r}; the prompts are {', '.join(PROMPTS)}.")
-    body = str(text).strip()
+    if not isinstance(text, str):
+        raise TuningError("A prompt is text.")
+    body = text.strip()
     if not PROMPT_MIN <= len(body) <= PROMPT_MAX:
         raise TuningError(f"A prompt is {PROMPT_MIN} to {PROMPT_MAX} characters.")
     return body

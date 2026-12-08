@@ -13,6 +13,7 @@ A move that answers a decision the game is no longer waiting on is a 409.
 """
 
 import asyncio
+import hashlib
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
@@ -537,7 +538,8 @@ async def debug_tuning(request: Request, _p: DebugDep) -> TuningOut:
 async def debug_tune_prompt(
     request: Request, _p: DebugDep, name: PromptName, body: PromptIn
 ) -> TuningOut:
-    request.state.debug_detail = f"rpg tuning prompt {name} set ({len(body.text)} chars)"
+    digest = hashlib.sha256(body.text.strip().encode()).hexdigest()[:12]
+    request.state.debug_detail = f"rpg tuning prompt {name} set ({len(body.text)} chars, {digest})"
     return await _retune(
         request,
         lambda t: Tuning({**t.prompts, name: check_prompt(name, body.text)}, t.caps),

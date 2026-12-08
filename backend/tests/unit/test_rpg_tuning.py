@@ -29,7 +29,10 @@ def test_an_override_stands_in_for_its_prompt_only() -> None:
     assert parse(t.to_dict()) == t
 
 
-@pytest.mark.parametrize(("name", "text"), [("intake", BODY), ("gm", "short"), ("gm", "x" * 20001)])
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [("intake", BODY), ("gm", "short"), ("gm", "x" * 20001), ("gm", {"x": "y" * 50})],
+)
 def test_check_prompt_refuses(name: str, text: str) -> None:
     with pytest.raises(TuningError):
         check_prompt(name, text)
@@ -59,7 +62,15 @@ def test_check_accepts_the_bounds() -> None:
 
 @pytest.mark.parametrize(
     "raw",
-    [None, "gm", [], {"prompts": "x"}, {"caps": [1]}, {"prompts": {"gm": 3}}],
+    [
+        None,
+        "gm",
+        [],
+        {"prompts": "x"},
+        {"caps": [1]},
+        {"prompts": {"gm": 3}},
+        {"prompts": {"gm": ["y" * 50]}},
+    ],
 )
 def test_a_row_that_does_not_parse_is_no_override(raw: Any) -> None:
     assert parse(raw) == NONE

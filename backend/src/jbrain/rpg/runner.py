@@ -70,6 +70,7 @@ from jbrain.rpg.table import (
     new_state,
     tidy,
 )
+from jbrain.rpg.tuning import NONE as NO_TUNING
 from jbrain.rpg.tuning import Tuning
 
 log = structlog.get_logger()
@@ -535,6 +536,15 @@ class RpgRunner:
         for name, segments in hook.clocks:
             table.create_clock(name, segments)
 
+    async def _tuning(self, ctx: SessionContext) -> Tuning:
+        """The live overrides; one that cannot be read plays the shipped prompts, as an
+        unreadable override is no reason to pause a game."""
+        try:
+            return await self._store.tuning(ctx)
+        except Exception as exc:  # noqa: BLE001 — the shipped defaults always work
+            log.warning("rpg.tuning_unreadable", error=_said(exc))
+            return NO_TUNING
+
     # ---------- the GM ----------
 
     def _gm_system(self, table: Table, info: _Ctx, tuning: Tuning) -> str:
@@ -577,7 +587,7 @@ class RpgRunner:
             UserMessage(f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n{self._opening(table, info)}")
         ]
         tools = [_TOOLS[n] for n in GM_TOOLS]
-        tuning = await self._store.tuning(ctx)
+        tuning = await self._tuning(ctx)
         table.narration_max = tuning.cap("narration_max")
         for _ in range(GM_ROUNDS):
             try:
@@ -769,7 +779,7 @@ class RpgRunner:
             "resist": "Harm is coming for you. Decide whether to resist it (resist).",
             "help": "A crewmate asks for your help on a roll. Decide (help).",
         }
-        tuning = await self._store.tuning(ctx)
+        tuning = await self._tuning(ctx)
         turn = None
         try:
             turn = await self._llm.converse(
@@ -994,7 +1004,7 @@ class RpgRunner:
                     "\nWho they are:\n" + "\n".join(lines) if lines else ""
                 )
             fenced = question[:TEXT_MAX].replace("<", "‹").replace(">", "›")
-            ask_prompt = (await self._store.tuning(ctx)).system("ask", _ASK_PROMPT)
+            ask_prompt = (await self._tuning(ctx)).system("ask", _ASK_PROMPT)
             turn = await self._llm.converse(
                 _TASK,
                 system=f"{ask_prompt}\n\n{setting}{_voice(gm.get('persona'))}",

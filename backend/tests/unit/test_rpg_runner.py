@@ -1102,3 +1102,21 @@ async def test_a_live_override_changes_the_next_turn_s_prompt_and_caps() -> None
     assert len(spoken["text"]) <= 60
     await r.ask(CTX, number, "How does a push work?")
     assert llm.calls[-1]["system"].startswith("You are stepping out of the game. TUNED-ASK")
+
+
+async def test_an_unreadable_tuning_plays_the_shipped_prompts() -> None:
+    store = FakeStore()
+    world(store)
+
+    async def broken(ctx: SessionContext) -> Tuning:
+        raise RuntimeError("db down")
+
+    store.tuning = broken  # type: ignore[method-assign]
+    llm = FakeLlm([[call("frame_scene", title="Dock", text="Dust."), call("spotlight", seat="s1")]])
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    assert store.games_[number]["status"] == "done"
+    assert any(e["t"] == "speech" for e in store.games_[number]["transcript"])
+    assert await r.ask(CTX, number, "How does a push work?")
