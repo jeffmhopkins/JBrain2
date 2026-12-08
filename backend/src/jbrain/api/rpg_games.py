@@ -110,6 +110,14 @@ class PickIn(BaseModel):
     section: int = Field(ge=0, le=99)
 
 
+class AskIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class AskOut(BaseModel):
+    answer: str
+
+
 class HelpIn(BaseModel):
     pending_id: str = Field(min_length=1, max_length=64)
     help: bool
@@ -383,6 +391,13 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         note(request, f"help {game}")
         got = await _guard(_runner(request).help(ctx, game, body.pending_id, body.help))
         return ChosenOut(result=got)
+
+    @r.post("/games/{game}/ask")
+    async def ask(
+        request: Request, ctx: Annotated[SessionContext, Depends(who)], game: Id, body: AskIn
+    ) -> AskOut:
+        note(request, f"ask {game}")
+        return AskOut(answer=await _guard(_runner(request).ask(ctx, game, body.text)))
 
     @r.post("/games/{game}/end")
     async def end_game(

@@ -99,6 +99,10 @@ class Runner:
         self._go("pick", ctx, game, pending, section)
         return {"face": 4, "faces": [1, 2, 3, 4, 5, 6], "done": False}
 
+    async def ask(self, ctx: SessionContext, game: int, text: str) -> str:
+        self._go("ask", ctx, game, text)
+        return "It costs 2 stress."
+
     async def help(self, ctx: SessionContext, game: int, pending: str, help_: bool) -> str:
         self._go("help", ctx, game, pending, help_)
         return "rolled"
@@ -157,6 +161,7 @@ ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/games/3/roll/choose", {"pending_id": "p"}),
     ("POST", "/games/3/roll/pick", {"pending_id": "p", "section": 2}),
     ("POST", "/games/3/help", {"pending_id": "p", "help": True}),
+    ("POST", "/games/3/ask", {"text": "What does a push cost?"}),
     ("POST", "/games/3/end", {"summary": "done"}),
     ("POST", "/games/3/seats/s1/take", None),
     ("POST", "/games/3/seats/s1/hand", {"persona": "jerv"}),

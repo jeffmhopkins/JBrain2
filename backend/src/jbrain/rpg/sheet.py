@@ -188,16 +188,22 @@ def npc_roster(notes: Iterable[NoteRow], *, gm: bool) -> str:
     return "\n".join(lines) or "- (nobody yet)"
 
 
-def setting_block(setting: Setting) -> str:
-    """The setting's fixed facts, for the GM's system prompt (it never changes in a game)."""
+def setting_block(setting: Setting, *, hidden: bool = True) -> str:
+    """The setting's fixed facts, for the GM's system prompt (it never changes in a game).
+    Without `hidden`, the GM's own notes on it are left out: the owner's side questions are
+    answered from this, and an answer must not be able to quote them."""
     factions = "\n".join(f"- {f.name}: {f.about}" for f in setting.factions)
     places = "\n".join(f"- {p.name}: {p.about}" for p in setting.places)
     books = "\n".join(f"- {p.name}: {p.blurb}" for p in setting.playbooks)
     return (
         f"The setting: {setting.name}\n\n{setting.premise}\n\nFactions:\n{factions}\n\n"
-        f"Places:\n{places}\n\nPlaybooks:\n{books}\n\n"
-        f"Your hidden notes on the setting (never tell the players these outright):\n"
-        f"{setting.gm_notes or '(none)'}"
+        f"Places:\n{places}\n\nPlaybooks:\n{books}"
+        + (
+            "\n\nYour hidden notes on the setting (never tell the players these outright):\n"
+            f"{setting.gm_notes or '(none)'}"
+            if hidden
+            else ""
+        )
     )
 
 
@@ -290,4 +296,34 @@ def seat_sheet(
         f"People you have met:\n{npc_roster(notes, gm=False)}\n"
         f"Scene {state['scene'].get('number', 0)}: {state['scene'].get('title')}\n"
         f"Waiting on: {_pending(state)}"
+    )
+
+
+def table_sheet(
+    state: dict[str, Any], *, notes: Sequence[NoteRow], brief: dict[str, Any] | None
+) -> str:
+    """What everyone at the table can see, for the owner's side questions to the GM: no GM
+    notes, no NPC's hidden wants, no plot secrets."""
+    crew = [
+        f"- {s['seat']}: {_character_line(Character.from_dict(s['sheet']), private=True)}"
+        for s in state["seats"]
+        if s["seat"] != "gm" and s["kind"] != "empty"
+    ]
+    scene = state["scene"]
+    plot = (brief or {}).get("plot") or {}
+    return (
+        "THE TABLE (what every player can see)\n"
+        + (f"The job: {safe(plot.get('pitch'))}\n" if plot.get("pitch") else "")
+        + "The crew:\n"
+        + ("\n".join(crew) or "- (nobody)")
+        + f"\nShip: {_ship(state)}\n"
+        f"Clocks:\n{_clocks(state)}\n"
+        f"People the crew has met:\n{npc_roster(notes, gm=False)}\n"
+        f"Scene {scene.get('number', 0)}: {safe(scene.get('title'))}\n"
+        + (
+            f"Earlier scenes:\n{safe(scene['summary_so_far'])}\n"
+            if scene.get("summary_so_far")
+            else ""
+        )
+        + f"Waiting on: {_pending(state)}"
     )
