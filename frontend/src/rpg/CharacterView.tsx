@@ -271,7 +271,6 @@ function EditSheet({
             />
           </label>
         ))}
-        {error && <p className="rpg-msg bad">{error}</p>}
         <button
           type="button"
           className="rpg-btn pri"
@@ -298,6 +297,7 @@ function EditSheet({
         >
           {isArmed("delete") ? "Sure? Tap again" : `Delete ${c.name}`}
         </button>
+        {error && <p className="rpg-msg bad">{error}</p>}
       </div>
     </Sheet>
   );

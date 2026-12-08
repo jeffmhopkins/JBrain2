@@ -142,7 +142,15 @@ export function SwipeRow({
             className="swipe-more"
             aria-label={more}
             aria-expanded={open}
-            onClick={() => onOpenChange(!open)}
+            onClick={() => {
+              // A swipe that began on the ⋯ already set the rail; its trailing click must not
+              // flip it back.
+              if (dragged.current) {
+                dragged.current = false;
+                return;
+              }
+              onOpenChange(!open);
+            }}
           >
             <MoreIcon size={20} />
           </button>

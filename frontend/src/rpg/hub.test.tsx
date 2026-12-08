@@ -178,7 +178,7 @@ describe("Managing without a swipe", () => {
     expect(within(campaigns).getByRole("button", { name: /archive/ })).toBeTruthy();
   });
 
-  it("renames and deletes a campaign from inside it", async () => {
+  it("renames a campaign from inside it, and keeps a refused delete's words", async () => {
     const { campaigns } = await home();
     fireEvent.click(await within(campaigns).findByText("Dust and debts"));
     await screen.findByText("Dust and debts", { selector: ".rpg-head-t" });
@@ -195,6 +195,11 @@ describe("Managing without a swipe", () => {
       fireEvent.click(screen.getByRole("button", { name: "Sure? Tap again" }));
     });
     expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/api/rpg/campaigns/2");
+    // Its game is still being played, so the box refuses and the words stay in the sheet.
+    const sheet = screen.getByRole("dialog");
+    expect(
+      await within(sheet).findByText("A game in this campaign is still being played."),
+    ).toBeTruthy();
   });
 
   it("deletes a character from its edit sheet and goes back", async () => {
