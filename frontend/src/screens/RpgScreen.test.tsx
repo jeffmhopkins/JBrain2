@@ -136,6 +136,29 @@ describe("RpgScreen", () => {
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });
 
+  it("takes the dice down when the roll goes away without them", async () => {
+    await openGame("The Lantern job");
+    fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Go" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Roll 2d" }));
+    });
+    await screen.findByRole("dialog");
+    // Handed back from another device: the seat's pending is gone.
+    await act(async () => {
+      await fetch("/api/rpg/games/1/seats/s1/hand", {
+        method: "POST",
+        body: JSON.stringify({ persona: "crew" }),
+      });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("asks before a consequence and lets the owner take it", async () => {
     await openGame("The Lantern job");
     fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Go" } });

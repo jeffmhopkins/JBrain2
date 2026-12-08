@@ -117,6 +117,10 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   // The dice sheet, held by its own state rather than by the pending: the last pick clears the
   // pending on the server, and a poll landing in the outcome's hold must not unmount it.
   const [rolling, setRolling] = useState<PickPending | null>(null);
+  // The last die's outcome is on screen: nothing may swap or close the sheet until it ends.
+  const holding = useRef(false);
+  // An action's refusal, kept apart from read errors so the next poll does not wipe it.
+  const [actError, setActError] = useState("");
   const finished = useRef(new Set<string>());
   const count = useRef(0);
   const live = useRef(true);
@@ -191,9 +195,15 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const pickNow = game ? pickPending(game) : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new pick is a new id; polls re-create the object
   useEffect(() => {
-    if (!pickNow || shelved === pickNow.id || finished.current.has(pickNow.id)) return;
+    if (holding.current) return;
+    // The pick went away without the dice (handed back, ended or paused elsewhere).
+    if (!pickNow) {
+      setRolling(null);
+      return;
+    }
+    if (shelved === pickNow.id || finished.current.has(pickNow.id)) return;
     setRolling((r) => (r?.id === pickNow.id ? r : pickNow));
-  }, [pickNow?.id, shelved]);
+  }, [pickNow?.id, shelved, rolling?.id]);
 
   // Keep the newest line in view as the table plays.
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when a line lands
@@ -203,15 +213,14 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
 
   async function act(fn: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
-    setError("");
+    setActError("");
     try {
       await fn();
       await load();
       return true;
     } catch (e) {
-      // Re-read first: a successful read clears the error, and this one must stay up.
+      setActError(errorText(e));
       await load();
-      setError(errorText(e));
       return false;
     } finally {
       setBusy(false);
@@ -320,10 +329,11 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
             personas={personas}
             onChoose={(choice) => act(() => api.rpgRollChoose(game.id, pending.id, choice))}
             onHelp={(help) => act(() => api.rpgHelp(game.id, pending.id, help))}
-            onReopenDice={() => setShelved(null)}
+            // Re-read first: picks made before the swipe move the board on.
+            onReopenDice={() => void load().then(() => setShelved(null))}
           />
         )}
-        {error && <p className="rpg-msg bad">{error}</p>}
+        {(actError || error) && <p className="rpg-msg bad">{actError || error}</p>}
         <div ref={streamEnd} />
       </div>
 
@@ -372,13 +382,22 @@ function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           sides={pick.sides ?? 6}
           picks={pick.picks ?? 0}
           picked={pick.picked ?? 0}
-          onPick={(section) => api.rpgRollPick(game.id, pick.id, section)}
+          onPick={async (section) => {
+            const res = await api.rpgRollPick(game.id, pick.id, section);
+            if (res.done) holding.current = true;
+            return res;
+          }}
           onDone={() => {
+            holding.current = false;
             finished.current.add(pick.id);
             setRolling(null);
             void load();
           }}
           onClose={() => {
+            if (holding.current) {
+              holding.current = false;
+              finished.current.add(pick.id);
+            }
             setShelved(pick.id);
             setRolling(null);
           }}
