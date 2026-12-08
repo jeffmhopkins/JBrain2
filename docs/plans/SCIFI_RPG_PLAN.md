@@ -259,7 +259,7 @@ routes are a security path: their scope checks are tested to 100%.
 |---|---|
 | **R0** ✅ | This plan and three PWA mock directions (`../mocks/rpg/`), per the GUI gate. The owner picked **C, the director's view**, with the main agent chat's composer (`Omnibox`) in place of the mock's own (2026-12-08). |
 | **R1** ✅ | The rules engine (`rpg/engine.py`) with downtime and advancement, the setting-pack loader and one setting with its starter hooks, the creation rules, and the store (the character roster, campaigns, games and GM notes) with their RLS tests. Pure code and tests, no model. Landed: `rpg/engine.py`, `rpg/setting.py` with `settings/kestrel_reach.yaml`, `rpg/store.py`, migration 0281. |
-| **R2** | Built in parallel with R3 and R4 against §11. The character intake (§3a), and the GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. |
+| **R2** | Built in parallel with R3 and R4 against §11. The character intake (§3a), and the GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. Landed so far: migration 0282 (§11's R2 migration). |
 | **R3** | The PWA to the picked mock, C, with the chat's `Omnibox` composer (the launcher tile, the character roster with portrait upload and the intake, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. |
 | **R4** | The mid and end stages and one-offs: the GM building games from campaign state, plot threads, multi-session pacing, the arc and its finale, and a campaign recap the owner can read. Then more settings (Non-Retrieval Companion first) and private setting packs loaded from the owner's files. |
 | **R5** | Seat share links (§3b): the link table and its share-context RLS policies, the public seat router, and the one-seat page. Reviewed by a second, security-only agent before merge. |
@@ -301,10 +301,11 @@ threads need, which is listed below, so that no two threads race for the same Al
 ### B's R2 migration
 
 - **`app.rpg_hidden_rolls`** `(id, game_id, pending_id, boards jsonb, picked jsonb, created_at)`
-  is owner-only FORCE RLS, with a composite FK to the game. It holds the shuffled faces of an
-  owner roll while the game waits. **No route reads it.** The game read, the stream, and the
-  notes, campaign and recap reads never join it, and a test checks that no response body
-  contains a board.
+  is owner-only FORCE RLS, with an FK to the game (deleting the game takes its boards) and one
+  row per `(game_id, pending_id)`, so a retried choose cannot deal a second set. It holds the
+  shuffled faces of an owner roll while the game waits. **No route reads it.** The game read,
+  the stream, and the notes, campaign and recap reads never join it, and a test checks that no
+  response body contains a board.
 - **`app.rpg_intakes`** `(id, messages jsonb, proposal jsonb, setting text, created_at,
   updated_at)` is owner-only, for A. An intake left alone for 7 days is pruned.
 - **`app.rpg_gm_notes.kind`** gains `roll_log`, which B uses for the engine-RNG audit of
