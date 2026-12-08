@@ -35,6 +35,7 @@ from jbrain.rpg.store import (
     StoreError,
 )
 from jbrain.rpg.table import StalePendingError, TableError
+from jbrain.rpg.tuning import Tuning
 
 CTX = SessionContext(principal_id="o1", principal_kind="owner")
 AT = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
@@ -53,6 +54,10 @@ class FakeStore:
     boards_: dict[tuple[int, str], dict[str, Any]] = field(default_factory=dict)
     saved_sheets: list[tuple[int, dict[str, Any]]] = field(default_factory=list)
     ids: Any = field(default_factory=lambda: itertools.count(1))
+    tuned: Tuning = field(default_factory=lambda: Tuning({}, {}))
+
+    async def tuning(self, ctx: SessionContext) -> Tuning:
+        return self.tuned
 
     async def campaign(self, ctx: SessionContext, number: int) -> CampaignRow | None:
         return self.campaigns_.get(number)
@@ -1065,3 +1070,53 @@ async def test_a_side_question_sees_the_job_s_pitch_but_not_the_campaign_s_threa
     prompt = llm.calls[-1]["messages"][0].text
     assert "The job: Open the vault." in prompt and "static is a voice" not in prompt
     assert "The player asking plays" not in prompt
+
+
+async def test_a_live_override_changes_the_next_turn_s_prompt_and_caps() -> None:
+    store = FakeStore()
+    world(store)
+    store.tuned = Tuning(
+        {
+            "gm": "You are the game master. TUNED-GM rules.",
+            "player": "You play one crew member. TUNED-SEAT rules.",
+            "ask": "You are stepping out of the game. TUNED-ASK rules.",
+        },
+        {"narration_max": 120, "speech_max": 60},
+    )
+    long_line = "The hull groans as the ship turns. " * 12
+    llm = FakeLlm(
+        [[call("frame_scene", title="Dock", text=long_line), call("spotlight", seat="s1")]],
+        seat_answers={"declare": {"text": "I check the seals and keep my head down. " * 4}},
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    systems = [c["system"] for c in llm.calls]
+    assert any(s.startswith("You are the game master. TUNED-GM") for s in systems)
+    assert any(s.startswith("You play one crew member. TUNED-SEAT") for s in systems)
+    said = store.games_[number]["transcript"]
+    framed = next(e for e in said if e["t"] == "narration")
+    assert len(framed["text"]) <= 120 and framed["text"].endswith(".")
+    spoken = next(e for e in said if e["t"] == "speech")
+    assert len(spoken["text"]) <= 60
+    await r.ask(CTX, number, "How does a push work?")
+    assert llm.calls[-1]["system"].startswith("You are stepping out of the game. TUNED-ASK")
+
+
+async def test_an_unreadable_tuning_plays_the_shipped_prompts() -> None:
+    store = FakeStore()
+    world(store)
+
+    async def broken(ctx: SessionContext) -> Tuning:
+        raise RuntimeError("db down")
+
+    store.tuning = broken  # type: ignore[method-assign]
+    llm = FakeLlm([[call("frame_scene", title="Dock", text="Dust."), call("spotlight", seat="s1")]])
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    assert store.games_[number]["status"] == "done"
+    assert any(e["t"] == "speech" for e in store.games_[number]["transcript"])
+    assert await r.ask(CTX, number, "How does a push work?")

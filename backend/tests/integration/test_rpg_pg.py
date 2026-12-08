@@ -1,6 +1,7 @@
 """Migrations 0281-0282 against real Postgres: the roster, campaigns, games and GM notes, and the
 mandatory RLS isolation test for each table (CLAUDE.md rule 3)."""
 
+import contextlib
 from collections.abc import AsyncIterator
 
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy.pool import NullPool
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.rpg.engine import new_character
 from jbrain.rpg.store import MissingCampaignError, SqlRpg, StoreError
+from jbrain.rpg.tuning import Tuning
 from tests.conftest import docker_available
 from tests.integration.test_growbot_rls import NON_OWNERS
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
@@ -342,3 +344,23 @@ async def test_a_read_only_transaction_cannot_see_a_pending_roll_s_boards(
         got = await session.execute(text("SELECT count(*) FROM app.rpg_hidden_rolls"))
         assert got.scalar_one() == 0
     assert await rpg.boards(OWNER, game, "p1") == ([[4, 1, 6, 2, 5, 3]], [])
+
+
+async def test_live_tuning_round_trips_resets_and_is_owner_only(
+    maker: async_sessionmaker,
+) -> None:
+    rpg = SqlRpg(maker)
+    await rpg.set_tuning(OWNER, Tuning({}, {}))
+    assert await rpg.tuning(OWNER) == Tuning({}, {})
+    tuned = Tuning({"gm": "You are the game master. Keep every turn short."}, {"speech_max": 200})
+    await rpg.set_tuning(OWNER, tuned)
+    assert await rpg.tuning(OWNER) == tuned
+    for ctx in NON_OWNERS:
+        assert await rpg.tuning(ctx) == Tuning({}, {}), ctx
+        with contextlib.suppress(DBAPIError):
+            await rpg.set_tuning(ctx, Tuning({}, {"speech_max": 61}))
+        with contextlib.suppress(DBAPIError):
+            await rpg.set_tuning(ctx, Tuning({}, {}))
+    assert await rpg.tuning(OWNER) == tuned
+    await rpg.set_tuning(OWNER, Tuning({}, {}))
+    assert await rpg.tuning(OWNER) == Tuning({}, {})
