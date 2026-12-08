@@ -52,18 +52,29 @@ from jbrain.rpg.sheet import (
     SEAT_TRANSCRIPT_CHARS,
     TRANSCRIPT_CHARS,
     gm_sheet,
+    safe,
+    seat_name,
     seat_sheet,
     setting_block,
+    table_sheet,
     transcript_text,
 )
 from jbrain.rpg.store import MissingCampaignError, SqlRpg, StoreError
-from jbrain.rpg.table import CREW_SEATS, StalePendingError, Table, TableError, new_state
+from jbrain.rpg.table import (
+    CREW_SEATS,
+    TEXT_MAX,
+    StalePendingError,
+    Table,
+    TableError,
+    new_state,
+)
 
 log = structlog.get_logger()
 
 _DIR = Path(__file__).parent
 _GM_PROMPT = load_prompt(_DIR / "gm.prompt")
 _PLAYER_PROMPT = load_prompt(_DIR / "player.prompt")
+_ASK_PROMPT = load_prompt(_DIR / "ask.prompt")
 _TASK = "agent.turn"
 GM_TOOLS: Final = (
     "frame_scene",
@@ -94,6 +105,7 @@ GM_ROUNDS: Final = 8
 # 1500-token seat turn off mid tool call (the first live game).
 GM_MAX_TOKENS: Final = 8000
 SEAT_MAX_TOKENS: Final = 4000
+ASK_MAX_TOKENS: Final = 4000
 SESSION_HOURS: Final = 2
 # The persona a seat may name that is no JBrain agent: the roster character played from its
 # own story (drive, flaw, voice), with no agent's voice over it.
@@ -199,6 +211,9 @@ class RpgRunner:
         self._slot = asyncio.Lock()
         self._locks: dict[int, asyncio.Lock] = {}
         self._tasks: dict[int, asyncio.Task[None]] = {}
+        # Games with a side question in flight: one at a time each, so a held-down send
+        # cannot queue model calls.
+        self._asking: set[int] = set()
         self._watchers: dict[int, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._stopping = False
         self._holder: int | None = None
@@ -934,6 +949,53 @@ class RpgRunner:
                 ctx, game, table, "paused", sent=len(table.transcript), campaign_id=row.campaign_id
             )
         return "paused"
+
+    async def ask(self, ctx: SessionContext, game: int, text: str) -> str:
+        """The owner's question to the GM out of character: answered privately from what the
+        table can see, at any time, never as a turn. It reads the game without its lock, so a
+        GM turn in flight is never waited on, and writes nothing."""
+        question = str(text).strip()
+        if not question:
+            raise GameError("Ask the GM something.")
+        if game in self._asking:
+            raise StalePendingError("The GM is still answering your last question.")
+        self._asking.add(game)
+        try:
+            row, table = await self._load(ctx, game)
+            info = await self._read_ctx(ctx, row, table)
+            notes = await self._table_notes(ctx, info)
+            gm = next((s for s in table.state["seats"] if s["seat"] == "gm"), {})
+            setting = setting_block(info.setting, hidden=False) if info.setting else ""
+            story = transcript_text(table.state, table.transcript, TRANSCRIPT_CHARS, fence=True)
+            sheet = table_sheet(table.state, notes=notes, brief=info.brief)
+            mine = [s["seat"] for s in table.crew() if s["kind"] == "owner"]
+            if mine:
+                # Lore their character would know includes the character's own past.
+                lines = [
+                    f"  {k.capitalize()}: {safe(v)}"
+                    for k, v in info.stories.get(mine[0], {}).items()
+                    if isinstance(v, str) and v.strip()
+                ]
+                sheet += f"\nThe player asking plays {seat_name(table.state, mine[0])}." + (
+                    "\nWho they are:\n" + "\n".join(lines) if lines else ""
+                )
+            fenced = question[:TEXT_MAX].replace("<", "‹").replace(">", "›")
+            turn = await self._llm.converse(
+                _TASK,
+                system=f"{_ASK_PROMPT.render()}\n\n{setting}{_voice(gm.get('persona'))}",
+                messages=[
+                    UserMessage(f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n<player>{fenced}</player>")
+                ],
+                tools=[],
+                max_tokens=ASK_MAX_TOKENS,
+                slot_role=SlotRole.SCHEDULED,
+            )
+        finally:
+            self._asking.discard(game)
+        answer = (turn.text or "").strip()
+        if not answer:
+            raise GameError("The GM had no answer; ask again.")
+        return answer
 
     async def _owner_act(self, ctx: SessionContext, game: int, act: Callable[[Table], Any]) -> Any:
         async with self._held(game):
