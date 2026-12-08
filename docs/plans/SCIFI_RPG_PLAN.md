@@ -86,22 +86,37 @@ the owner watches live, can pause, and can take over a seat mid-game.
 
 ## 3a. Seat share links
 
-A seat link is the chat-share pattern (`agent/chat_shares.py`, `api/chat_share.py`) with one
-difference: the visitor can **act**, not only read. So it is built as a security path:
+A seat link starts from the chat-share pattern (`agent/chat_shares.py`, `api/chat_share.py`),
+but every share so far is read-only (their contexts grant SELECT and nothing else; even a view
+count is written under `SYSTEM_CTX`). A seat link is the first one a visitor **acts** through,
+so it is designed as a security path from the start:
 
-- The owner mints a link for one seat of one game; only its SHA-256 is stored
-  (`app.rpg_seat_links`, owner-only to mint, list and revoke). He can revoke it at any time,
-  and it lapses when the game ends. The seat then waits like his own seat does.
-- A visitor's token resolves under a share context pinned to that link, and `*_share` RLS
-  policies admit exactly that game's shared scene and that seat's own sheet: never the GM's
-  hidden notes or NPC roster, other seats' private moves, the campaign's other games, or
-  anything else on the box. Each policy gets its RLS isolation test, and the routes their
-  tests at 100%.
-- The visitor's routes are a public router with no owner dependency, rate-limited,
-  `no-referrer` and `noindex`, and they offer only that seat's moves: declare, the roll
-  choices, resist, say. Their words reach the GM fenced as a player's words, never as
-  instructions.
-- The page is the director's view the owner picked in R0, narrowed to the one seat.
+- **Minting.** The owner mints a link for one seat of one game; only its SHA-256 is stored
+  (`app.rpg_seat_links`, owner-only to mint, list and revoke), with an `expires_at`. The token
+  travels in the URL fragment and is sent in a header, so it never lands in access logs or a
+  `Referer`. Taking or handing off that seat suspends the link; ending the game or revoking it
+  ends it, and an open stream on it is closed.
+- **Reads.** The share context is pinned to the link, and `*_share` policies check the link is
+  live, unexpired and its game running. They admit the shared scene and that seat's own sheet,
+  which is why the store keeps hidden things in **rows of their own** (§8): GM notes, the NPC
+  roster, plot threads and each seat's private moves are separate rows with a visibility or
+  seat column, so row-level security is the firewall, not a code filter. Isolation tests
+  cover other seats, other games, the campaign and the owner's tables.
+- **Writes.** The share context gets **no UPDATE on any game table**. A move is one INSERT
+  into an append-only `app.rpg_seat_moves`, its game and seat taken from the link row, never
+  from the request. The runner reads it, re-checks the link is still live, the engine
+  validates it, and only the runner changes game state. A move is accepted only while the
+  spotlight is on that seat (409 otherwise), one pending at a time, its text capped.
+- **Cost.** Each link and each game has a turn budget, the routes are rate-limited per link as
+  well as per address, and turns a guest's move starts yield the slot to the owner's own work.
+- **The model.** A guest's words reach the GM fenced as a player's words, never instructions.
+  The GM still holds hidden notes, so fencing alone does not stop "tell me your notes": in a
+  game with a guest seat, the GM's and personas' prompts carry no owner or household context
+  (not Jerv's real prompt, only its voice), and a leak test asks for the notes and checks they
+  are not in the answer.
+- **The page** is the director's view the owner picked in R0, narrowed to the one seat, on a
+  public router with no owner dependency, `no-referrer` and `noindex`, with its routes and
+  policies tested to 100%.
 
 ## 4. A round
 
@@ -190,10 +205,13 @@ unless the owner asks.
 
 ## 8. Store and routes
 
-`app.rpg_campaigns` (the setting, the act, the characters and their advances, the ship,
-NPCs, factions, plot threads and the summaries so far) and `app.rpg_games` (one row per
-session: its seats, the job's state, the transcript with every roll), both owner-only, each with
-its RLS isolation test. A game row is rewritten
+`app.rpg_campaigns` (the setting, the stage, the characters and their advances, the ship,
+factions and the summaries so far) and `app.rpg_games` (one row per game: its seats, the
+job's state, the shared transcript with every roll), both owner-only, each with its RLS
+isolation test. Anything one seat must not see lives in rows of its own, never inside those
+rows, so a share policy can leave it out (§3a): `app.rpg_gm_notes` (hidden notes, the NPC
+roster, plot threads, with a visibility column) and `app.rpg_seat_moves` (each seat's moves,
+by seat). A game row is rewritten
 after every turn like `app.drill_runs`, but never pruned: `drill_runs` keeps only its newest
 50, and a saved game or campaign must not vanish that way. Deleting a game is the owner's act. A game is never a chat session. Owner routes start,
 pause, resume, take or hand off a seat and act for the owner seat; debug routes
