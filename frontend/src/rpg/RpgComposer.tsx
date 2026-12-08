@@ -8,24 +8,44 @@ import { SendIcon } from "../components/icons";
 
 export type MoveMode = "do" | "say";
 
-const MODES: { id: MoveMode; label: string; placeholder: string }[] = [
+export interface ComposerMode<M extends string> {
+  id: M;
+  label: string;
+  placeholder: string;
+}
+
+const MOVE_MODES: ComposerMode<MoveMode>[] = [
   { id: "do", label: "Do", placeholder: "What does your character do?" },
   { id: "say", label: "Say", placeholder: "What does your character say?" },
 ];
 
-interface RpgComposerProps {
+interface RpgComposerProps<M extends string> {
+  /** The header row's tabs; the table's Do | Say unless given. */
+  modes?: ComposerMode<M>[];
+  /** A tab that switches the surface rather than the text (the intake's Edit by hand). */
+  onModeChange?: (mode: M) => void;
+  inputLabel?: string;
   /** Off when it is not the owner's move: the box shows why instead of taking text. */
   enabled: boolean;
   /** Why the box is off, as its placeholder. */
   waiting?: string;
   busy?: boolean;
-  onSend: (mode: MoveMode, text: string) => Promise<boolean>;
+  onSend: (mode: M, text: string) => Promise<boolean>;
 }
 
 const BOX_STYLE = { "--mode": "var(--steel)", "--mode-tint": "var(--steel-tint)" } as CSSProperties;
 
-export function RpgComposer({ enabled, waiting, busy, onSend }: RpgComposerProps) {
-  const [mode, setMode] = useState<MoveMode>("do");
+export function RpgComposer<M extends string = MoveMode>({
+  modes,
+  onModeChange,
+  inputLabel = "Your move",
+  enabled,
+  waiting,
+  busy,
+  onSend,
+}: RpgComposerProps<M>) {
+  const list = (modes ?? MOVE_MODES) as ComposerMode<M>[];
+  const [mode, setMode] = useState<M>(() => (list[0] as ComposerMode<M>).id);
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -42,19 +62,22 @@ export function RpgComposer({ enabled, waiting, busy, onSend }: RpgComposerProps
     if (await onSend(mode, text)) setText("");
   }
 
-  const meta = MODES.find((m) => m.id === mode) ?? MODES[0];
+  const meta = list.find((m) => m.id === mode) ?? list[0];
   return (
     <div className="dock rpg-dock">
       <div className="omnibox" style={BOX_STYLE}>
-        <div className="seg-row" role="tablist" aria-label="Move">
-          {MODES.map((m) => (
+        <div className="seg-row" role="tablist" aria-label="Composer">
+          {list.map((m) => (
             <button
               key={m.id}
               type="button"
               role="tab"
               aria-selected={m.id === mode}
               className={`seg${m.id === mode ? " seg-on" : ""}`}
-              onClick={() => setMode(m.id)}
+              onClick={() => {
+                setMode(m.id);
+                onModeChange?.(m.id);
+              }}
             >
               {m.label}
             </button>
@@ -68,7 +91,7 @@ export function RpgComposer({ enabled, waiting, busy, onSend }: RpgComposerProps
             value={text}
             disabled={!enabled}
             onChange={(e) => setText(e.target.value)}
-            aria-label="Your move"
+            aria-label={inputLabel}
           />
           <div className="composer-foot">
             <div className="foot-icons">

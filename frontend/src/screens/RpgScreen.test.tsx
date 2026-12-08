@@ -35,17 +35,19 @@ afterEach(() => {
 
 async function openGame(title: string) {
   render(<RpgScreen />);
-  fireEvent.click(await screen.findByText(title, { selector: ".rpg-t" }));
+  const games = await screen.findByLabelText("Games");
+  fireEvent.click(await within(games).findByText(title, { selector: ".rpg-t" }));
   await screen.findByText(title, { selector: ".rpg-head-t" });
 }
 
 describe("RpgScreen", () => {
   it("lists the games, marking the one with the owner's seat", async () => {
     render(<RpgScreen />);
-    expect(await screen.findByText("The Lantern job")).toBeTruthy();
-    expect(screen.getByText("Dust and debts")).toBeTruthy();
-    expect(screen.getByText("Your seat")).toBeTruthy();
-    expect(screen.getByText("AI only")).toBeTruthy();
+    const games = await screen.findByLabelText("Games");
+    expect(await within(games).findByText("The Lantern job")).toBeTruthy();
+    expect(within(games).getByText("Dust and debts")).toBeTruthy();
+    expect(within(games).getByText("Your seat")).toBeTruthy();
+    expect(within(games).getByText("AI only")).toBeTruthy();
   });
 
   it("shows an error when the games cannot be read", async () => {
