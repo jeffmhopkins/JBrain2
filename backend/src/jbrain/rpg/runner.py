@@ -972,7 +972,7 @@ class RpgRunner:
             if mine:
                 # Lore their character would know includes the character's own past.
                 lines = [
-                    f"  {k.capitalize()}: {safe(v)}"
+                    f"  {safe(k).capitalize()}: {safe(v)}"
                     for k, v in info.stories.get(mine[0], {}).items()
                     if isinstance(v, str) and v.strip()
                 ]
@@ -984,7 +984,9 @@ class RpgRunner:
                 _TASK,
                 system=f"{_ASK_PROMPT.render()}\n\n{setting}{_voice(gm.get('persona'))}",
                 messages=[
-                    UserMessage(f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n<player>{fenced}</player>")
+                    UserMessage(
+                        f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n<question>{fenced}</question>"
+                    )
                 ],
                 tools=[],
                 max_tokens=ASK_MAX_TOKENS,
