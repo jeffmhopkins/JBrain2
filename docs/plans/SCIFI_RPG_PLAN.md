@@ -445,7 +445,7 @@ playbook; the story fields are short text, any of them optional. A saved charact
 | `POST /api/rpg/characters` | `{setting, name, playbook, actions, ability, story}`: a build typed by hand, outside the intake. 422 with the engine's reason when it breaks the creation rules. |
 | `GET /api/rpg/characters/{id}/portrait` | Serves the WebP, owner-only. |
 | `POST /api/rpg/intake` | `{setting, text}` → `{intake_id, reply, proposal?}`, the proposal a build. Jerv asks a question or two, then proposes a character. |
-| `POST /api/rpg/intake/{intake_id}` | `{text}` continues the conversation. `{accept: true, edits?}` saves the character, `edits` any build keys laid over the proposal; the engine checks it, and a broken build returns 422. |
+| `POST /api/rpg/intake/{intake_id}` | `{text}` continues the conversation. `{accept: true, edits?}` saves the character (201), `edits` any build or story keys laid over the proposal; the engine checks it, and a broken build returns 422. A build the engine refuses twice is never offered: `proposal` is null until Jerv proposes a legal one. 503 when the model cannot answer. |
 | `PUT /api/rpg/characters/{id}` | `{sheet?: {name, playbook, actions, ability}, story?: {...}}`, any keys of each. The build is re-checked against the creation rules, and only the name changes once a character has grown in play (more than one ability, or dots past the starting seven). A story field sent empty is cleared. |
 | `PUT /api/rpg/characters/{id}/portrait` | Multipart `file`: an image of 8 MB at most (PNG, JPEG, GIF or WebP), resized on the box to 512 px WebP with its EXIF dropped → `{portrait_url}`. |
 | `DELETE /api/rpg/characters/{id}` | Deletes the character, and its portrait if nothing else shows it. |
@@ -455,7 +455,7 @@ playbook; the story fields are short text, any of them optional. A saved charact
 `done` (`store.character_seated`). B's write-back copies `sheet` over the roster's, so it keeps
 `setting`: write `{**stored_sheet, **seat_sheet}`, not the seat's dict alone.
 
-`/debug/rpg/characters` and `/debug/rpg/characters/{id}` read the roster for a debug token.
+`/debug/rpg/characters` and `/debug/rpg/characters/{id}` read the roster for a debug token, and `/debug/rpg/intake` and `/debug/rpg/intake/{id}` run the intake (accepting saves a character), so the intake prompt can be tuned headless.
 
 ### Campaign, downtime and advancement (D's `api/rpg_campaigns.py`)
 

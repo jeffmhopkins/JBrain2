@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field, StrictInt
 from jbrain.agent.agents import is_owner_agent
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
+from jbrain.llm.errors import LlmError
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.intake import (
     TEXT_MAX,
@@ -310,6 +311,8 @@ async def _start_intake(request: Request, ctx: SessionContext, body: IntakeStart
         turn = await take_turn(_llm(request), setting, [], None, body.text)
     except IntakeError as exc:
         raise HTTPException(422, str(exc)) from None
+    except LlmError:
+        raise HTTPException(503, _NO_ANSWER) from None
     number = await intakes.add(
         ctx, setting=setting.id, messages=turn.messages, proposal=turn.proposal
     )
@@ -317,7 +320,7 @@ async def _start_intake(request: Request, ctx: SessionContext, body: IntakeStart
 
 
 async def _go_on(
-    request: Request, ctx: SessionContext, number: int, body: IntakeIn
+    request: Request, response: Response, ctx: SessionContext, number: int, body: IntakeIn
 ) -> IntakeOut | CharacterOut:
     intakes = _intakes(request)
     intake = await intakes.get(ctx, number)
@@ -333,8 +336,10 @@ async def _go_on(
             raise HTTPException(409, str(exc)) from None
         except RuleError as exc:
             raise HTTPException(422, str(exc)) from None
+        if await intakes.claim(ctx, number) is None:
+            raise HTTPException(404, "no such intake")
         made = await _rpg(request).add_character(ctx, sheet=sheet, story=story)
-        await intakes.delete(ctx, number)
+        response.status_code = 201
         return _out(await _found(request, ctx, made))
     if body.text is None:
         raise HTTPException(422, "Send text to go on, or accept the proposal.")
@@ -342,10 +347,13 @@ async def _go_on(
         turn = await take_turn(_llm(request), setting, intake.messages, intake.proposal, body.text)
     except IntakeError as exc:
         raise HTTPException(422, str(exc)) from None
+    except LlmError:
+        raise HTTPException(503, _NO_ANSWER) from None
     await intakes.save(ctx, number, messages=turn.messages, proposal=turn.proposal)
     return IntakeOut(intake_id=number, reply=turn.reply, proposal=turn.proposal)
 
 
+_NO_ANSWER = "Jerv couldn't answer just now. Try again in a moment."
 IntakeId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 
 
@@ -356,9 +364,9 @@ async def start_intake(request: Request, owner: OwnerDep, body: IntakeStartIn) -
 
 @router.post("/intake/{number}")
 async def continue_intake(
-    request: Request, owner: OwnerDep, number: IntakeId, body: IntakeIn
+    request: Request, response: Response, owner: OwnerDep, number: IntakeId, body: IntakeIn
 ) -> IntakeOut | CharacterOut:
-    return await _go_on(request, _owner(owner), number, body)
+    return await _go_on(request, response, _owner(owner), number, body)
 
 
 # ---------- portraits ----------
@@ -446,10 +454,10 @@ async def debug_start_intake(request: Request, _p: DebugDep, body: IntakeStartIn
 
 @debug_router.post("/intake/{number}")
 async def debug_continue_intake(
-    request: Request, _p: DebugDep, number: IntakeId, body: IntakeIn
+    request: Request, response: Response, _p: DebugDep, number: IntakeId, body: IntakeIn
 ) -> IntakeOut | CharacterOut:
     request.state.debug_detail = f"rpg intake {number}"
-    return await _go_on(request, _DEBUG_OWNER, number, body)
+    return await _go_on(request, response, _DEBUG_OWNER, number, body)
 
 
 @debug_router.get("/characters/{number}")

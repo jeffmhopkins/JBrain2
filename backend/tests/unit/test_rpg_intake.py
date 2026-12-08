@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from jbrain.llm.errors import LlmTransientError
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import AssistantMessage, LlmMessage, UserMessage
 from jbrain.rpg.engine import RuleError
@@ -43,7 +44,7 @@ def fenced(build: dict[str, Any], prose: str = "Here's Mara.") -> str:
 
 
 class _Llm:
-    def __init__(self, *replies: str) -> None:
+    def __init__(self, *replies: str | Exception) -> None:
         self.replies = list(replies)
         self.calls: list[dict[str, Any]] = []
 
@@ -54,12 +55,22 @@ class _Llm:
         system: str,
         messages: Sequence[LlmMessage],
         max_tokens: int = 0,
+        strength: str | None = None,
         slot_role: SlotRole | None = None,
     ) -> Any:
         self.calls.append(
-            {"task": task, "system": system, "messages": list(messages), "role": slot_role}
+            {
+                "task": task,
+                "system": system,
+                "messages": list(messages),
+                "role": slot_role,
+                "strength": strength,
+            }
         )
-        return SimpleNamespace(text=self.replies.pop(0))
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return SimpleNamespace(text=reply)
 
 
 def test_the_prompt_names_the_settings_playbooks_and_abilities() -> None:
@@ -69,22 +80,28 @@ def test_the_prompt_names_the_settings_playbooks_and_abilities() -> None:
 
 
 @pytest.mark.parametrize(
-    ("reply", "prose", "build"),
+    ("reply", "prose", "build", "broken"),
     [
-        (fenced(GOOD), "Here's Mara.", GOOD),
-        ('Mara.\n{"name": "Mara"}', "Mara.", {"name": "Mara"}),
-        ('{"name": "Mara"}', "", {"name": "Mara"}),
-        ("What does she want most?", "What does she want most?", None),
-        ("Here.\n```json\n{not json}\n```", "Here.\n```json\n{not json}\n```", None),
-        ("Here.\n```json\n[1, 2]\n```", "Here.\n```json\n[1, 2]\n```", None),
-        ('{"a": 1} and {"b": 2}', '{"a": 1} and {"b": 2}', None),
-        ("Ends with a brace }", "Ends with a brace }", None),
+        (fenced(GOOD), "Here's Mara.", GOOD, False),
+        ("Mara.\n```JSON\n" + json.dumps(GOOD) + "\n```", "Mara.", GOOD, False),
+        ("Mara.\n``` jsonc\n" + json.dumps(GOOD) + "```", "Mara.", GOOD, False),
+        ('Mara.\n{"name": "Mara"}', "Mara.", {"name": "Mara"}, False),
+        ('{"name": "Mara"}', "", {"name": "Mara"}, False),
+        ("What does she want most?", "What does she want most?", None, False),
+        ('Here.\n```json\n{"name": "Ma', 'Here.\n```json\n{"name": "Ma', None, False),
+        ('Here.\n```json\n{"name": "Mara",}\n```', "Here.", None, True),
+        ("Here.\n```json\n[1, 2]\n```", "Here.\n```json\n[1, 2]\n```", None, False),
+        ('Here.\n```json\n{"a": [1}\n```', "Here.", None, True),
+        ("Ends with a brace }", "Ends with a brace }", None, False),
+        ('{"a": 1} and {"b": 2}', '{"a": 1} and {"b": 2}', None, False),
+        ("Ok.\n[1, 2]\n{1}", "Ok.\n[1, 2]\n{1}", None, False),
+        ('Ok.\n{"a": 1}', "Ok.", {"a": 1}, False),
     ],
 )
 def test_a_reply_splits_into_prose_and_build(
-    reply: str, prose: str, build: dict[str, Any] | None
+    reply: str, prose: str, build: dict[str, Any] | None, broken: bool
 ) -> None:
-    assert split_reply(reply) == (prose, build)
+    assert split_reply(reply) == (prose, build, broken)
 
 
 async def test_a_question_then_a_proposal_the_engine_passed() -> None:
@@ -102,6 +119,7 @@ async def test_a_question_then_a_proposal_the_engine_passed() -> None:
     assert sum(second.proposal["actions"].values()) == 7
     call = llm.calls[1]
     assert call["task"] == "agent.turn" and call["role"] is SlotRole.WORKSHOP
+    assert call["strength"] == "low"
     assert [type(m) for m in call["messages"]] == [UserMessage, AssistantMessage, UserMessage]
     # The model keeps its JSON in the stored conversation, so it sees what it proposed.
     assert "```json" in second.messages[-1]["text"]
@@ -117,14 +135,31 @@ async def test_a_refused_build_goes_back_once_with_the_reason() -> None:
     assert "Fixed: no 3s." in turn.messages[-1]["text"]
 
 
-@pytest.mark.parametrize("second", ["Sorry, no idea.", fenced({**GOOD, "ability": "Fireball"})])
-async def test_a_build_still_refused_keeps_the_last_good_one(second: str) -> None:
+@pytest.mark.parametrize(
+    "second",
+    ["Sorry, no idea.", fenced({**GOOD, "ability": "Fireball"}), LlmTransientError("down")],
+)
+async def test_a_build_still_refused_is_never_offered(second: str | Exception) -> None:
     earlier = {"name": "Old", "playbook": "Pilot"}
     llm = _Llm(fenced({**GOOD, "playbook": "Wizard"}, "Mara."), second)
     turn = await take_turn(llm, REACH, [], earlier, "Make her a wizard")
-    assert turn.proposal == earlier
+    # The reply describes the refused build, so no build is offered to accept, not even the
+    # earlier one, and the stored reply tells the model next turn that it was refused.
+    assert turn.proposal is None
     assert turn.reply.startswith("Mara.") and "broke the rules" in turn.reply
-    assert "not a playbook" in turn.reply
+    assert "not a playbook" in turn.reply and "broke the rules" in turn.messages[-1]["text"]
+
+
+async def test_a_build_that_did_not_parse_gets_the_same_retry() -> None:
+    llm = _Llm('Mara.\n```json\n{"name": "Mara",\n```', fenced(GOOD, "Fixed."))
+    turn = await take_turn(llm, REACH, [], None, "A mechanic")
+    assert turn.proposal is not None and turn.reply == "Fixed."
+    assert "did not parse" in llm.calls[1]["messages"][-1].text
+
+
+async def test_a_model_that_fails_outright_raises() -> None:
+    with pytest.raises(LlmTransientError):
+        await take_turn(_Llm(LlmTransientError("down")), REACH, [], None, "hi")
 
 
 async def test_an_empty_reply_asks_again() -> None:

@@ -29,6 +29,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.llm.errors import LlmError
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import AssistantMessage, LlmMessage, UserMessage
@@ -180,7 +181,7 @@ TEXT_MAX: Final = 4000
 # Two questions, a proposal and a few rounds of changes fit well inside this.
 TURNS_MAX: Final = 16
 PRUNE_DAYS: Final = 7
-_FENCED = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+_FENCED = re.compile(r"```[ \t]*[A-Za-z]*[ \t]*\n?(.*?)```", re.DOTALL)
 
 
 class Conversant(Protocol):
@@ -191,6 +192,7 @@ class Conversant(Protocol):
         system: str,
         messages: Sequence[LlmMessage],
         max_tokens: int = ...,
+        strength: str | None = None,
         slot_role: SlotRole | None = None,
     ) -> Any: ...
 
@@ -219,25 +221,30 @@ def system_prompt(setting: Setting) -> str:
     )
 
 
-def split_reply(reply: str) -> tuple[str, dict[str, Any] | None]:
-    """The reply's prose, and the last JSON build in it, if any. A model that drops the fence
-    still gets its build read when the reply ends in a bare object."""
-    found = list(_FENCED.finditer(reply))
-    if found:
-        last = found[-1]
+def split_reply(reply: str) -> tuple[str, dict[str, Any] | None, bool]:
+    """The reply's prose, the last JSON build in it if any, and whether a build block was there
+    but did not parse (cut off at the token cap, a trailing comma), which earns the model the
+    same one retry a refused build does. A model that drops the fence still gets its build read
+    when the reply ends in a bare object."""
+    blocks = [m for m in _FENCED.finditer(reply) if m.group(1).strip().startswith("{")]
+    if blocks:
+        last = blocks[-1]
         prose = (reply[: last.start()] + reply[last.end() :]).strip()
-        raw = last.group(1)
-    else:
-        start = reply.rfind("\n{")
-        start = start + 1 if start >= 0 else (0 if reply.lstrip().startswith("{") else -1)
-        if start < 0 or not reply.rstrip().endswith("}"):
-            return reply.strip(), None
-        prose, raw = reply[:start].strip(), reply[start:].strip()
+        try:
+            parsed = json.loads(last.group(1))
+        except json.JSONDecodeError:
+            return prose, None, True
+        return (prose, parsed, False) if isinstance(parsed, dict) else (prose, None, True)
+    start = reply.rfind("\n{")
+    start = start + 1 if start >= 0 else (0 if reply.lstrip().startswith("{") else -1)
+    if start < 0 or not reply.rstrip().endswith("}"):
+        return reply.strip(), None, False
     try:
-        parsed = json.loads(raw)
+        parsed = json.loads(reply[start:])
     except json.JSONDecodeError:
-        return reply.strip(), None
-    return prose, parsed if isinstance(parsed, dict) else None
+        return reply.strip(), None, False
+    # Text from "{" to a final "}" that parses is always an object.
+    return reply[:start].strip(), parsed, False
 
 
 def as_build(sheet: dict[str, Any], story: dict[str, str]) -> dict[str, Any]:
@@ -253,7 +260,12 @@ def _history(messages: Sequence[dict[str, str]]) -> list[LlmMessage]:
 
 async def _ask(llm: Conversant, system: str, messages: Sequence[LlmMessage]) -> str:
     result = await llm.converse(
-        _TASK, system=system, messages=messages, max_tokens=_MAX_TOKENS, slot_role=_ROLE
+        _TASK,
+        system=system,
+        messages=messages,
+        max_tokens=_MAX_TOKENS,
+        strength=_PROMPT.strength,
+        slot_role=_ROLE,
     )
     return str(getattr(result, "text", "") or "").strip()
 
@@ -277,13 +289,18 @@ async def take_turn(
     system = system_prompt(setting)
     history = [*_history(messages), UserMessage(text=words)]
     reply = await _ask(llm, system, history)
-    prose, raw = split_reply(reply)
+    prose, raw, broken = split_reply(reply)
+    stored = reply
+    refusal = "the build's JSON block did not parse." if broken else None
     if raw is not None:
         try:
             proposal = as_build(*check_build(setting, raw))
         except RuleError as exc:
-            # One try to fix it, told exactly what the engine refused.
-            log.info("rpg.intake_refused", reason=str(exc))
+            refusal = str(exc)
+    if refusal is not None:
+        # One try to fix it, told exactly what the engine refused.
+        log.info("rpg.intake_refused", reason=refusal)
+        try:
             retry = await _ask(
                 llm,
                 system,
@@ -291,23 +308,24 @@ async def take_turn(
                     *history,
                     AssistantMessage(text=reply),
                     UserMessage(
-                        text=f"(The rules engine refused that build: {exc} Fix exactly that "
-                        "and propose the whole build again.)"
+                        text=f"(The rules engine refused that build: {refusal} Fix exactly "
+                        "that and propose the whole build again.)"
                     ),
                 ],
             )
-            fixed_prose, fixed = split_reply(retry)
-            try:
-                if fixed is None:
-                    raise RuleError("no build in the reply")
-                proposal = as_build(*check_build(setting, fixed))
-                reply, prose = retry, fixed_prose or prose
-            except RuleError:
-                prose = (
-                    f"{prose}\n\n(That build broke the rules: {exc} Ask me to fix it, or "
-                    "change it yourself before you accept.)"
-                ).strip()
-    if not prose and raw is None:
+            fixed_prose, fixed, _ = split_reply(retry)
+            if fixed is None:
+                raise RuleError("no build in the reply")
+            proposal = as_build(*check_build(setting, fixed))
+            stored, prose = retry, fixed_prose or prose
+        except (RuleError, LlmError):
+            # The owner must never accept a build other than the one just described to him,
+            # and the model must know next turn that its build was not offered.
+            proposal = None
+            note = f"(That build broke the rules: {refusal} Ask me to fix it.)"
+            prose, stored = f"{prose}\n\n{note}".strip(), f"{reply}\n\n{note}"
+    raw_seen = raw is not None or broken
+    if not prose and not raw_seen:
         prose = "Sorry, I lost my thread there. Could you say that again?"
     return Turn(
         reply=prose,
@@ -315,7 +333,7 @@ async def take_turn(
         messages=[
             *messages,
             {"role": "owner", "text": words},
-            {"role": "jerv", "text": reply or prose},
+            {"role": "jerv", "text": stored or prose},
         ],
     )
 
@@ -417,6 +435,23 @@ class SqlIntakes:
                 },
             )
             return bool(getattr(got, "rowcount", 0))
+
+    async def claim(self, ctx: SessionContext, number: int) -> IntakeRow | None:
+        """Take an intake out of the store to accept it: of two accepts at once, only one gets
+        the row, so a double tap never saves the character twice."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "DELETE FROM app.rpg_intakes"
+                    " WHERE id = :id AND updated_at >= now() - make_interval(days => :days)"
+                    " RETURNING id, setting, messages, proposal"
+                ),
+                {"id": number, "days": PRUNE_DAYS},
+            )
+            row = got.mappings().first()
+            if row is None:
+                return None
+            return IntakeRow(row["id"], row["setting"], list(row["messages"]), row["proposal"])
 
     async def delete(self, ctx: SessionContext, number: int) -> bool:
         async with scoped_session(self._maker, ctx) as session:

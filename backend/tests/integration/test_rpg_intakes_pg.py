@@ -48,6 +48,16 @@ async def test_an_intake_is_kept_between_messages(maker: async_sessionmaker) -> 
     assert not await intakes.delete(OWNER, number)
 
 
+async def test_only_one_accept_claims_an_intake(maker: async_sessionmaker) -> None:
+    intakes = SqlIntakes(maker)
+    number = await intakes.add(OWNER, setting="kestrel_reach", messages=TALK, proposal={"a": 1})
+    for ctx in NON_OWNERS:
+        assert await intakes.claim(ctx, number) is None, ctx
+    claimed = await intakes.claim(OWNER, number)
+    assert claimed is not None and claimed.proposal == {"a": 1}
+    assert await intakes.claim(OWNER, number) is None
+
+
 async def test_a_week_old_intake_is_gone(maker: async_sessionmaker) -> None:
     intakes = SqlIntakes(maker)
     old = await intakes.add(OWNER, setting="kestrel_reach", messages=TALK, proposal=None)
