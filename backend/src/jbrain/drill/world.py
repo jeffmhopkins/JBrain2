@@ -279,7 +279,8 @@ class World:
 
     async def _write(self, brief: str) -> str:
         """One exchange of the world's conversation. Only an exchange that came back joins it,
-        with the state it carried marked sent; a failed call leaves both as they were."""
+        with the state it carried marked sent. A failed call adds nothing; one that overflowed
+        also drops the older half and sends the state afresh."""
         state = self._state()
         asked = UserMessage(brief)
         try:
@@ -289,7 +290,10 @@ class World:
                 raise
             # Nothing would ever shrink otherwise, and every later call would overflow too.
             log.warning("drill.world_overflow", messages=len(self._messages))
-            del self._messages[: len(self._messages) // 4 * 2]
+            del self._messages[: max(2, len(self._messages) // 4 * 2)]
+            # What went may have carried the state; if the retry fails too, the next call
+            # must still send it whole.
+            self._sent = {}
             full = "\n\n".join(f"{name}:\n{text}" for name, text in state.items())
             asked = UserMessage(f"{full}\n\n{brief}")
             result = await self._converse(asked)

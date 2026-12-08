@@ -1527,6 +1527,13 @@ async def test_an_overflowing_conversation_halves_and_carries_on_with_the_state_
     assert len(held) <= 9 and len(held) % 2 == 0
     assert "News so far" in llm.calls[-1]["user_text"]
     assert "q5" in llm.calls[-1]["user_text"]
+    # A conversation of one exchange still shrinks, and a retry that fails too leaves the
+    # state to be sent whole next time.
+    llm.room = 0
+    assert await world.simulate("web_search", {"query": "lost"}) != "seen"
+    llm.room = 9
+    await world.simulate("web_search", {"query": "back"})
+    assert "News so far" in llm.calls[-1]["user_text"]
 
 
 async def test_the_drill_gives_the_world_its_own_kept_slot() -> None:
