@@ -64,3 +64,11 @@
 .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); border-radius: 20px 20px 0 0; padding: 10px 16px 20px; display: flex; flex-direction: column; gap: 12px; }
 .sheet .grab { width: 32px; height: 4px; border-radius: 999px; background: var(--border); align-self: center; }
 .scrim { position: absolute; inset: 0; background: var(--scrim); }
+/* The main chat's composer, as the intake borrows it. */
+.dock { padding: 8px 12px 14px; }
+.omni { border: 1px solid var(--border); border-radius: 18px; background: var(--surface-composer, var(--surface)); overflow: hidden; }
+.omni-seg { display: flex; border-bottom: 1px solid var(--border); }
+.omni-seg span { flex: 1; text-align: center; padding: 11px 0; font-size: var(--fs-secondary); color: var(--text-2); }
+.omni-seg span.on { background: var(--steel-tint); color: var(--text); font-weight: 600; }
+.omni-in { padding: 14px 18px 4px; color: var(--text-3); font-size: var(--fs-secondary); min-height: 40px; }
+.omni-foot { display: flex; justify-content: flex-end; padding: 0 16px 10px; color: var(--steel); }

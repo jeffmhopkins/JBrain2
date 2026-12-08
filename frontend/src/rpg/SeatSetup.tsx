@@ -1,0 +1,270 @@
+// Set the table (docs/mocks/rpg/c-director.html, "New game"): the job, the game master, and each
+// crew seat as Me, a persona or empty. The owner holds at most one seat; with none, the table is
+// AI only and the owner watches. The server re-checks all of it (create_game), so a refusal shows here.
+
+import { useEffect, useState } from "react";
+import {
+  type RpgCampaign,
+  type RpgPersona,
+  type RpgPlot,
+  type RpgSeatIn,
+  api,
+} from "../api/client";
+import { useBackLayer } from "../backLayers";
+import { Sheet } from "../components/Sheet";
+import { errorText } from "./bits";
+import { title } from "./game";
+
+const SEATS = ["s1", "s2", "s3", "s4"] as const;
+const KIND_WORD: Record<string, string> = {
+  starter: "Starter",
+  mid: "Mid",
+  end: "End",
+  one_off: "One-off",
+};
+
+interface SeatPick {
+  character_id: number | null;
+  kind: "owner" | "persona" | "empty";
+  persona: string;
+}
+
+export function SeatSetup({
+  campaign,
+  plot,
+  onStarted,
+  onClose,
+}: {
+  campaign: RpgCampaign;
+  plot: RpgPlot | null;
+  onStarted: (gameId: number) => void;
+  onClose: () => void;
+}) {
+  useBackLayer(onClose);
+  const [personas, setPersonas] = useState<RpgPersona[]>([]);
+  const [gm, setGm] = useState("jerv");
+  const [gmOpen, setGmOpen] = useState(false);
+  const crew = campaign.characters.filter((c) => !c.out);
+  const [seats, setSeats] = useState<SeatPick[]>(() =>
+    SEATS.map((_, i) => {
+      const who = crew[i];
+      return who
+        ? { character_id: who.id, kind: i === 0 ? "owner" : "persona", persona: "crew" }
+        : { character_id: null, kind: "empty", persona: "crew" };
+    }),
+  );
+  const [kind, setKind] = useState(plot?.kind ?? campaign.kinds[0] ?? "starter");
+  const [error, setError] = useState("");
+  const [starting, setStarting] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .rpgPersonas()
+      .then((p) => live && setPersonas(p))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  function set(i: number, change: Partial<SeatPick>) {
+    setSeats((prev) =>
+      prev.map((s, j) => {
+        if (j === i) return { ...s, ...change };
+        // One seat is the owner's at most: taking another hands this one to a persona.
+        if (change.kind === "owner" && s.kind === "owner") return { ...s, kind: "persona" };
+        return s;
+      }),
+    );
+  }
+
+  const filled = seats.filter((s) => s.kind !== "empty" && s.character_id !== null);
+  const aiOnly = !seats.some((s) => s.kind === "owner" && s.character_id !== null);
+  const label = (name: string) => personas.find((p) => p.name === name)?.label ?? name;
+
+  async function start() {
+    setStarting(true);
+    setError("");
+    const body: RpgSeatIn[] = seats.map((s, i) =>
+      s.kind === "empty" || s.character_id === null
+        ? { seat: SEATS[i] as string, kind: "empty" }
+        : {
+            seat: SEATS[i] as string,
+            kind: s.kind,
+            character_id: s.character_id,
+            ...(s.kind === "persona" ? { persona: s.persona } : {}),
+          },
+    );
+    try {
+      const id = await api.rpgCampaignGame(campaign.id, {
+        kind,
+        gm_persona: gm,
+        seats: body,
+        ...(plot ? { plot: plot.id, title: plot.title } : {}),
+      });
+      onStarted(id);
+    } catch (e) {
+      setError(errorText(e));
+      setStarting(false);
+    }
+  }
+
+  return (
+    <main className="screen-body rpg-screen">
+      <header className="rpg-head rpg-head-flush">
+        <span className="rpg-head-t">New game</span>
+      </header>
+      <section className="rpg-card rpg-pad">
+        <span className="rpg-label">Job</span>
+        <span className="rpg-t">{plot ? plot.title : "A job of Jerv's making"}</span>
+        <span className="rpg-f">{plot ? plot.pitch : campaign.setting_name}</span>
+        {!plot && campaign.kinds.length > 1 && (
+          <div className="seg-row rpg-mini" role="radiogroup" aria-label="Kind of game">
+            {campaign.kinds.map((k) => (
+              <button
+                key={k}
+                type="button"
+                // biome-ignore lint/a11y/useSemanticElements: a styled segment; a native radio can't carry this 44px button layout.
+                role="radio"
+                aria-checked={kind === k}
+                className={`seg${kind === k ? " seg-on" : ""}`}
+                onClick={() => setKind(k)}
+              >
+                {KIND_WORD[k] ?? title(k)}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <span className="rpg-label">Table</span>
+      <section className="rpg-card rpg-rows">
+        <div className="rpg-seat-row">
+          <span className="rpg-av gm" aria-hidden="true">
+            {label(gm).charAt(0).toUpperCase()}
+          </span>
+          <span className="rpg-grow">
+            <span className="rpg-t">Game master: {label(gm)}</span>
+            <span className="rpg-f">Runs the world, never rolls</span>
+          </span>
+          <button type="button" className="rpg-btn sm" onClick={() => setGmOpen(true)}>
+            Change
+          </button>
+        </div>
+      </section>
+
+      <span className="rpg-label">Crew</span>
+      <section className="rpg-card rpg-rows">
+        {seats.map((s, i) => (
+          <div key={SEATS[i]} className="rpg-seat-row rpg-seat-setup">
+            <span className="rpg-grow rpg-seat-pick">
+              <select
+                aria-label={`Seat ${i + 1} character`}
+                value={s.character_id ?? ""}
+                onChange={(e) =>
+                  set(
+                    i,
+                    e.target.value
+                      ? {
+                          character_id: Number(e.target.value),
+                          kind: s.kind === "empty" ? "persona" : s.kind,
+                        }
+                      : { character_id: null, kind: "empty" },
+                  )
+                }
+              >
+                <option value="">Nobody</option>
+                {crew.map((c) => (
+                  <option
+                    key={c.id}
+                    value={c.id}
+                    disabled={seats.some((o, j) => j !== i && o.character_id === c.id)}
+                  >
+                    {c.name} · {c.playbook}
+                  </option>
+                ))}
+              </select>
+              {s.kind === "persona" && s.character_id !== null && (
+                <select
+                  aria-label={`Seat ${i + 1} persona`}
+                  value={s.persona}
+                  onChange={(e) => set(i, { persona: e.target.value })}
+                >
+                  {personas.map((p) => (
+                    <option key={p.name} value={p.name}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </span>
+            <div
+              className="seg-row rpg-mini"
+              role="radiogroup"
+              aria-label={`Seat ${i + 1} plays as`}
+            >
+              {(["owner", "persona", "empty"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  // biome-ignore lint/a11y/useSemanticElements: a styled segment; a native radio can't carry this 44px button layout.
+                  role="radio"
+                  aria-checked={s.kind === k}
+                  disabled={k !== "empty" && s.character_id === null}
+                  className={`seg${s.kind === k ? " seg-on" : ""}`}
+                  onClick={() =>
+                    set(i, k === "empty" ? { kind: k, character_id: null } : { kind: k })
+                  }
+                >
+                  {k === "owner" ? "Me" : k === "persona" ? "Persona" : "Empty"}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </section>
+      {crew.length < 2 && (
+        <p className="rpg-msg">Enrol at least two characters in the campaign to start a game.</p>
+      )}
+      <p className="rpg-note">
+        {aiOnly
+          ? "No human seat: the crew plays itself. You can watch, pause, or take any seat."
+          : "The game waits for you on your turns. Pick it up any time."}
+      </p>
+      {error && <p className="rpg-msg bad">{error}</p>}
+      <button
+        type="button"
+        className="rpg-btn pri"
+        disabled={starting || filled.length < 2}
+        onClick={() => void start()}
+      >
+        {starting ? "Starting…" : aiOnly ? "Start AI-only game" : "Start the job"}
+      </button>
+
+      {gmOpen && (
+        <Sheet title="Game master" onClose={() => setGmOpen(false)}>
+          <div className="rpg-seat-rows">
+            {personas
+              .filter((p) => p.name !== "crew")
+              .map((p) => (
+                <button
+                  key={p.name}
+                  type="button"
+                  className={`rpg-row${gm === p.name ? " on" : ""}`}
+                  aria-pressed={gm === p.name}
+                  onClick={() => {
+                    setGm(p.name);
+                    setGmOpen(false);
+                  }}
+                >
+                  <span className="rpg-grow rpg-t">{p.label}</span>
+                  {gm === p.name && <span aria-hidden="true">✓</span>}
+                </button>
+              ))}
+          </div>
+        </Sheet>
+      )}
+    </main>
+  );
+}
