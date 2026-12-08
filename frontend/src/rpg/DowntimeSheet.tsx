@@ -113,23 +113,25 @@ export function DowntimeSheet({
           ? `${left} action${left === 1 ? "" : "s"} left before the next job.`
           : "No actions left this gap."}
       </p>
-      {result && <output className="rpg-msg ok">{result}</output>}
+      {result && <output className="rpg-msg ok rpg-result">{result}</output>}
       {error && <p className="rpg-msg bad">{error}</p>}
       <div className="rpg-seat-rows">
         {ACTIONS.map((a) => (
-          <div key={a.id} className="rpg-seat-row rpg-dt-row">
+          <div key={a.id} className={`rpg-seat-row rpg-dt-row${open === a.id ? " open" : ""}`}>
             <span className="rpg-grow">
               <span className="rpg-t">{a.label}</span>
               <span className="rpg-f">{a.blurb}</span>
             </span>
             <button
               type="button"
-              className="rpg-btn sm"
+              className={`rpg-btn sm${open === a.id ? " pri" : ""}`}
               disabled={busy || left <= 0}
               aria-expanded={needs(a.id) ? open === a.id : undefined}
+              // A toggle says which action it opens; its Pick | Close text alone would not.
+              aria-label={needs(a.id) ? `${a.label} options` : undefined}
               onClick={() => (needs(a.id) ? setOpen(open === a.id ? null : a.id) : void take(a.id))}
             >
-              Pick
+              {open === a.id ? "Close" : "Pick"}
             </button>
             {open === a.id && (
               <div className="rpg-dt-form">
@@ -186,7 +188,7 @@ export function DowntimeSheet({
                 )}
                 <button
                   type="button"
-                  className="rpg-btn pri sm"
+                  className="rpg-btn pri rpg-dt-go"
                   disabled={
                     busy ||
                     (a.id === "acquire" && !asset.trim()) ||
@@ -194,7 +196,7 @@ export function DowntimeSheet({
                   }
                   onClick={() => void take(a.id)}
                 >
-                  Do it
+                  {a.label}
                 </button>
               </div>
             )}

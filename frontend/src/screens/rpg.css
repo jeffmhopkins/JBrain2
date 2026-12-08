@@ -7,6 +7,11 @@
   flex-direction: column;
   gap: 12px;
 }
+/* The screen scrolls, so its cards keep their height: shrunk, a tall seat list clipped the
+   job and GM cards above it. The game's own column is the exception, its stream the flex. */
+.rpg-screen:not(.rpg-game) > * {
+  flex-shrink: 0;
+}
 .rpg-grow {
   flex: 1;
   min-width: 0;
@@ -29,6 +34,9 @@
 }
 .rpg-msg.bad {
   color: var(--danger-text);
+}
+.rpg-msg.ok {
+  color: var(--ok-text);
 }
 .rpg-t {
   display: block;
@@ -58,6 +66,60 @@
 }
 .rpg-row:first-child {
   border-top: 0;
+}
+.rpg-row.on {
+  background: var(--steel-tint);
+}
+.rpg-pitch {
+  margin-top: 2px;
+}
+
+/* A picker's options (bits.tsx PickRow): each a bordered row, steel when picked, so every
+   choice in the RPG reads the same whether it sits in a sheet or on a card. */
+.rpg-picks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rpg-pick {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  color: var(--text-3);
+  text-align: left;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+}
+.rpg-pick.on {
+  border-color: var(--steel);
+  background: var(--steel-tint);
+}
+.rpg-pick:disabled {
+  opacity: 0.5;
+}
+@media (hover: hover) {
+  .rpg-pick:hover:not(:disabled):not(.on) {
+    background: var(--surface-2);
+  }
+}
+.rpg-radio {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+}
+.rpg-radio.on {
+  border-color: var(--steel);
+  background: var(--steel);
+  color: var(--surface);
 }
 .rpg-badge {
   display: inline-flex;
@@ -182,18 +244,22 @@
   font-size: var(--fs-micro);
   white-space: nowrap;
 }
-.rpg-clock svg {
+.rpg-pie {
   width: 18px;
   height: 18px;
   flex: none;
 }
-.rpg-clock circle {
+.rpg-pie circle {
   fill: none;
   stroke: var(--text-3);
   stroke-width: 1;
 }
-.rpg-clock path {
+.rpg-pie path {
   fill: var(--rose);
+}
+.rpg-pick .rpg-pie {
+  width: 28px;
+  height: 28px;
 }
 .rpg-clock-n {
   color: var(--text-3);
@@ -400,11 +466,28 @@
   color: var(--text-2);
   font-size: var(--fs-micro);
   font-weight: 500;
+  gap: 5px;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
 }
 .rpg-chip.on {
   border-color: var(--steel);
   background: var(--steel-tint);
   color: var(--steel-text);
+}
+.rpg-chip:disabled {
+  opacity: 0.5;
+}
+/* A thread the crew hasn't taken up yet: an invitation, not a clock. */
+.rpg-chip.proposed {
+  border-style: dashed;
+  border-color: var(--amber);
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.rpg-opt-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .rpg-bargain {
   margin: 0;
@@ -443,6 +526,9 @@
 }
 .rpg-dock {
   border-top: 1px solid var(--border);
+}
+.rpg-dock .omnibox-body[hidden] {
+  display: none;
 }
 .rpg-bar {
   display: flex;
@@ -790,13 +876,56 @@
 }
 .rpg-adv {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
   border-top: 1px solid var(--border);
 }
-.rpg-adv:first-child {
+.rpg-adv:first-of-type {
   border-top: 0;
+}
+.rpg-adv-hd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rpg-meter {
+  display: block;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.rpg-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--steel);
+}
+.rpg-meter.ready > span {
+  background: var(--amber);
+}
+.rpg-xp {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rpg-xp-row {
+  display: grid;
+  grid-template-columns: minmax(72px, max-content) 1fr max-content;
+  align-items: center;
+  gap: 10px;
+}
+.rpg-xp-n {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.rpg-dotgrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px 14px;
 }
 .rpg-form {
   display: flex;
@@ -824,27 +953,58 @@
   font-size: var(--fs-secondary);
 }
 .rpg-field textarea {
-  padding: 8px 10px;
-  min-height: 72px;
+  padding: 10px;
+  min-height: 44px;
+  resize: vertical;
+}
+.rpg-field textarea[rows="3"] {
+  min-height: 88px;
 }
 .rpg-proposal-hd {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-.rpg-best-left {
-  justify-content: flex-start;
+/* Set the table: a seat is its face, then who sits there, how they play, and by whom. */
+.rpg-seat-block {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
 }
-.rpg-seat-setup {
-  flex-wrap: wrap;
+.rpg-seat-block:first-child {
+  border-top: 0;
+}
+.rpg-seat-block > .rpg-av,
+.rpg-seat-block > .rpg-portrait {
+  margin-top: 22px;
+}
+.rpg-av-empty {
+  background: none;
+  border-style: dashed;
 }
 .rpg-seat-pick {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+}
+.rpg-plays .seg {
+  min-height: 44px;
 }
 .rpg-dt-row {
   flex-wrap: wrap;
+}
+/* The action being set up lifts out of the list, its fields under it. */
+.rpg-dt-row.open {
+  margin: 0 -10px;
+  padding: 10px;
+  border: 1px solid var(--steel);
+  border-radius: var(--r-card);
+  background: var(--steel-tint);
+}
+.rpg-dt-row.open + .rpg-dt-row {
+  border-top: 0;
 }
 .rpg-dt-form {
   width: 100%;
@@ -855,6 +1015,16 @@
 .rpg-dt-form > * {
   flex: 1 1 140px;
 }
+.rpg-dt-form > .rpg-dt-go {
+  flex-basis: 100%;
+}
+.rpg-result {
+  display: block;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border-radius: var(--r-input);
+  background: var(--green-tint);
+}
 .rpg-end {
   text-align: center;
 }
@@ -862,4 +1032,15 @@
   font-size: var(--fs-secondary);
   font-weight: 500;
   text-align: right;
+}
+/* In a build form the dots are buttons: two to a line, each name against its dots. */
+.rpg-attr-acts:has(.rpg-act-btn) {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.rpg-act-btn {
+  justify-content: space-between;
+  padding: 0 12px;
 }

@@ -30,6 +30,8 @@ interface RpgComposerProps<M extends string> {
   /** Why the box is off, as its placeholder. */
   waiting?: string;
   busy?: boolean;
+  /** Only the header row: the tab in use has a surface of its own above (Edit by hand). */
+  collapsed?: boolean;
   onSend: (mode: M, text: string) => Promise<boolean>;
 }
 
@@ -42,6 +44,7 @@ export function RpgComposer<M extends string = MoveMode>({
   enabled,
   waiting,
   busy,
+  collapsed,
   onSend,
 }: RpgComposerProps<M>) {
   const list = (modes ?? MOVE_MODES) as ComposerMode<M>[];
@@ -83,7 +86,7 @@ export function RpgComposer<M extends string = MoveMode>({
             </button>
           ))}
         </div>
-        <div className="omnibox-body">
+        <div className="omnibox-body" hidden={collapsed}>
           <textarea
             ref={inputRef}
             className="composer-input"

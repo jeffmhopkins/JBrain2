@@ -12,7 +12,7 @@ import {
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
-import { errorText } from "./bits";
+import { Face, PickRow, errorText } from "./bits";
 import { title } from "./game";
 
 const SEATS = ["s1", "s2", "s3", "s4"] as const;
@@ -141,9 +141,7 @@ export function SeatSetup({
       <span className="rpg-label">Table</span>
       <section className="rpg-card rpg-rows">
         <div className="rpg-seat-row">
-          <span className="rpg-av gm" aria-hidden="true">
-            {label(gm).charAt(0).toUpperCase()}
-          </span>
+          <Face name={label(gm)} gm />
           <span className="rpg-grow">
             <span className="rpg-t">Game master: {label(gm)}</span>
             <span className="rpg-f">Runs the world, never rolls</span>
@@ -156,73 +154,94 @@ export function SeatSetup({
 
       <span className="rpg-label">Crew</span>
       <section className="rpg-card rpg-rows">
-        {seats.map((s, i) => (
-          <div key={SEATS[i]} className="rpg-seat-row rpg-seat-setup">
-            <span className="rpg-grow rpg-seat-pick">
-              <select
-                aria-label={`Seat ${i + 1} character`}
-                value={s.character_id ?? ""}
-                onChange={(e) =>
-                  set(
-                    i,
-                    e.target.value
-                      ? {
-                          character_id: Number(e.target.value),
-                          kind: s.kind === "empty" ? "persona" : s.kind,
-                        }
-                      : { character_id: null, kind: "empty" },
-                  )
-                }
-              >
-                <option value="">Nobody</option>
-                {crew.map((c) => (
-                  <option
-                    key={c.id}
-                    value={c.id}
-                    disabled={seats.some((o, j) => j !== i && o.character_id === c.id)}
-                  >
-                    {c.name} · {c.playbook}
-                  </option>
-                ))}
-              </select>
-              {s.kind === "persona" && s.character_id !== null && (
+        {seats.map((s, i) => {
+          const who = crew.find((c) => c.id === s.character_id);
+          return (
+            <div key={SEATS[i]} className={`rpg-seat-block${who ? "" : " empty"}`}>
+              {who ? (
+                <Face name={who.name} />
+              ) : (
+                <span className="rpg-av rpg-av-empty" aria-hidden="true" />
+              )}
+              <div className="rpg-grow rpg-seat-pick">
+                <span className="rpg-label">
+                  Seat {i + 1}
+                  {s.kind === "owner" && who ? " · you" : ""}
+                </span>
                 <select
-                  aria-label={`Seat ${i + 1} persona`}
-                  value={s.persona}
-                  onChange={(e) => set(i, { persona: e.target.value })}
+                  aria-label={`Seat ${i + 1} character`}
+                  value={s.character_id ?? ""}
+                  onChange={(e) =>
+                    set(
+                      i,
+                      e.target.value
+                        ? {
+                            character_id: Number(e.target.value),
+                            kind: s.kind === "empty" ? "persona" : s.kind,
+                          }
+                        : { character_id: null, kind: "empty" },
+                    )
+                  }
                 >
-                  {personas.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.label}
+                  <option value="">Nobody</option>
+                  {crew.map((c) => (
+                    <option
+                      key={c.id}
+                      value={c.id}
+                      disabled={seats.some((o, j) => j !== i && o.character_id === c.id)}
+                    >
+                      {c.name} · {c.playbook}
                     </option>
                   ))}
                 </select>
-              )}
-            </span>
-            <div
-              className="seg-row rpg-mini"
-              role="radiogroup"
-              aria-label={`Seat ${i + 1} plays as`}
-            >
-              {(["owner", "persona", "empty"] as const).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  // biome-ignore lint/a11y/useSemanticElements: a styled segment; a native radio can't carry this 44px button layout.
-                  role="radio"
-                  aria-checked={s.kind === k}
-                  disabled={k !== "empty" && s.character_id === null}
-                  className={`seg${s.kind === k ? " seg-on" : ""}`}
-                  onClick={() =>
-                    set(i, k === "empty" ? { kind: k, character_id: null } : { kind: k })
-                  }
-                >
-                  {k === "owner" ? "Me" : k === "persona" ? "Persona" : "Empty"}
-                </button>
-              ))}
+                {who && (
+                  <div
+                    className="seg-row rpg-mini rpg-plays"
+                    role="radiogroup"
+                    aria-label={`Seat ${i + 1} plays as`}
+                  >
+                    {(["owner", "persona", "empty"] as const).map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        // biome-ignore lint/a11y/useSemanticElements: a styled segment; a native radio can't carry this 44px button layout.
+                        role="radio"
+                        aria-checked={s.kind === k}
+                        className={`seg${s.kind === k ? " seg-on" : ""}`}
+                        onClick={() => {
+                          if (k !== "empty") return set(i, { kind: k });
+                          set(i, { kind: k, character_id: null });
+                          // Empty takes this group off the screen; focus moves to the seat's
+                          // select rather than falling to the page.
+                          document
+                            .querySelector<HTMLSelectElement>(
+                              `select[aria-label="Seat ${i + 1} character"]`,
+                            )
+                            ?.focus();
+                        }}
+                      >
+                        {k === "owner" ? "Me" : k === "persona" ? "Persona" : "Empty"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {s.kind === "persona" && who && (
+                  <select
+                    aria-label={`Seat ${i + 1} persona`}
+                    value={s.persona}
+                    onChange={(e) => set(i, { persona: e.target.value })}
+                  >
+                    {personas.map((p) => (
+                      <option key={p.name} value={p.name}>
+                        Played by {p.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </section>
       {crew.length < 2 && (
         <p className="rpg-msg">Enrol at least two characters in the campaign to start a game.</p>
@@ -244,23 +263,21 @@ export function SeatSetup({
 
       {gmOpen && (
         <Sheet title="Game master" onClose={() => setGmOpen(false)}>
-          <div className="rpg-seat-rows">
+          <p className="rpg-f rpg-sheet-note">Who runs the world this game.</p>
+          <div className="rpg-picks">
             {personas
               .filter((p) => p.name !== "crew")
               .map((p) => (
-                <button
+                <PickRow
                   key={p.name}
-                  type="button"
-                  className={`rpg-row${gm === p.name ? " on" : ""}`}
-                  aria-pressed={gm === p.name}
+                  lead={<Face name={p.label} gm />}
+                  t={p.label}
+                  on={gm === p.name}
                   onClick={() => {
                     setGm(p.name);
                     setGmOpen(false);
                   }}
-                >
-                  <span className="rpg-grow rpg-t">{p.label}</span>
-                  {gm === p.name && <span aria-hidden="true">✓</span>}
-                </button>
+                />
               ))}
           </div>
         </Sheet>

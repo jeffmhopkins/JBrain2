@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type RpgCharacter, type RpgSetting, api } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
-import { Dots, errorText } from "./bits";
+import { Dots, Meter, errorText } from "./bits";
 import { STRESS_MAX, title } from "./game";
 
 export const ATTRIBUTES: Record<string, string[]> = {
@@ -156,13 +156,17 @@ export function CharacterView({ id, onClose }: { id: number; onClose: () => void
           <span className="rpg-f">Abilities</span>
           <b>{s.abilities.join(", ") || "None"}</b>
         </div>
-        <div className="rpg-kv">
-          <span className="rpg-f">XP</span>
-          <b>
-            {Object.keys(TRACK_FULL)
-              .map((t) => `${title(t)} ${s.xp[t] ?? 0}/${TRACK_FULL[t]}`)
-              .join(" · ")}
-          </b>
+        <span className="rpg-f">XP</span>
+        <div className="rpg-xp">
+          {Object.entries(TRACK_FULL).map(([t, full]) => (
+            <div key={t} className="rpg-xp-row">
+              <span className="rpg-f">{title(t)}</span>
+              <Meter value={s.xp[t] ?? 0} max={full} ready={(s.xp[t] ?? 0) >= full} />
+              <span className="rpg-xp-n">
+                {s.xp[t] ?? 0}/{full}
+              </span>
+            </div>
+          ))}
         </div>
         {s.dead && <p className="rpg-msg bad">Dead.</p>}
       </section>
@@ -181,8 +185,12 @@ export function CharacterView({ id, onClose }: { id: number; onClose: () => void
         <button type="button" className="rpg-btn" onClick={() => setEditing(true)}>
           Edit
         </button>
-        <button type="button" className="rpg-btn" onClick={() => setAdvancing(true)}>
-          Advance{ready.length ? " ·" : ""} {ready.length ? `${ready.length} ready` : ""}
+        <button
+          type="button"
+          className={`rpg-btn${ready.length ? " pri" : ""}`}
+          onClick={() => setAdvancing(true)}
+        >
+          {ready.length ? `Advance · ${ready.length} ready` : "Advance"}
         </button>
       </div>
 
@@ -309,44 +317,59 @@ function AdvanceSheet({
         special ability.
       </p>
       {error && <p className="rpg-msg bad">{error}</p>}
-      {Object.entries(ATTRIBUTES).map(([attr, acts]) => (
-        <div key={attr} className="rpg-adv">
-          <span className="rpg-label">
-            {title(attr)} · {s.xp[attr] ?? 0}/{TRACK_FULL[attr]}
-          </span>
-          <div className="rpg-opts">
-            {acts.map((a) => (
-              <button
-                key={a}
-                type="button"
-                className="rpg-chip"
-                disabled={busy || !full(attr) || (s.actions[a] ?? 0) >= 3}
-                onClick={() => void spend({ action: a })}
-              >
-                {title(a)} +1
-              </button>
-            ))}
+      {!Object.keys(TRACK_FULL).some(full) && (
+        <p className="rpg-msg">
+          Nothing is ready yet. Tracks fill from training in downtime and from desperate rolls.
+        </p>
+      )}
+      {[...Object.entries(ATTRIBUTES), ["playbook", abilities] as const].map(([track, opts]) => {
+        const isBook = track === "playbook";
+        const at = s.xp[track] ?? 0;
+        const max = TRACK_FULL[track] ?? 0;
+        return (
+          <div key={track} className="rpg-adv">
+            <div className="rpg-adv-hd">
+              <span className="rpg-t rpg-grow">{title(track)}</span>
+              {full(track) ? (
+                <span className="rpg-badge amber">Ready</span>
+              ) : (
+                <span className="rpg-xp-n">
+                  {at}/{max} xp
+                </span>
+              )}
+            </div>
+            <Meter value={at} max={max} ready={full(track)} />
+            <div className="rpg-opts">
+              {opts.map((o) =>
+                isBook ? (
+                  <button
+                    key={o}
+                    type="button"
+                    className="rpg-chip"
+                    disabled={busy || !full("playbook")}
+                    onClick={() => void spend({ ability: o })}
+                  >
+                    {o}
+                  </button>
+                ) : (
+                  <button
+                    key={o}
+                    type="button"
+                    className="rpg-chip"
+                    disabled={busy || !full(track) || (s.actions[o] ?? 0) >= 3}
+                    onClick={() => void spend({ action: o })}
+                  >
+                    {title(o)} <Dots n={s.actions[o] ?? 0} /> +1
+                  </button>
+                ),
+              )}
+              {isBook && opts.length === 0 && (
+                <span className="rpg-f">Every ability of the playbook is taken.</span>
+              )}
+            </div>
           </div>
-        </div>
-      ))}
-      <div className="rpg-adv">
-        <span className="rpg-label">
-          Playbook · {s.xp.playbook ?? 0}/{TRACK_FULL.playbook}
-        </span>
-        <div className="rpg-opts">
-          {abilities.map((a) => (
-            <button
-              key={a}
-              type="button"
-              className="rpg-chip"
-              disabled={busy || !full("playbook")}
-              onClick={() => void spend({ ability: a })}
-            >
-              {a}
-            </button>
-          ))}
-        </div>
-      </div>
+        );
+      })}
     </Sheet>
   );
 }

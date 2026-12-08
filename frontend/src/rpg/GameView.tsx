@@ -15,10 +15,11 @@ import {
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
+import { CheckIcon } from "../components/icons";
 import { useForeground } from "../visibility";
 import { DiceSheet } from "./DiceSheet";
 import { RpgComposer } from "./RpgComposer";
-import { ClockChip, Dots, errorText } from "./bits";
+import { ClockChip, Dots, Face, errorText } from "./bits";
 import { OUTCOME_TONE, OUTCOME_WORD, faceTone } from "./dice";
 import {
   crewSeats,
@@ -640,71 +641,88 @@ function ActionChoice({
         <span className="rpg-tag steel">{title(effect)}</span>
       </div>
       {pending.why && <p className="rpg-f">{pending.why}</p>}
-      <div className="rpg-opts">
-        {o.push && (
-          <button
-            type="button"
-            className={`rpg-chip${push ? " on" : ""}`}
-            aria-pressed={push}
-            onClick={() => {
-              setPush(!push);
-              setBargain(false);
-            }}
-          >
-            Push: +1d, 2 stress
-          </button>
-        )}
-        {o.bargain && (
-          <button
-            type="button"
-            className={`rpg-chip${bargain ? " on" : ""}`}
-            aria-pressed={bargain}
-            onClick={() => {
-              setBargain(!bargain);
-              setPush(false);
-            }}
-          >
-            Bargain: +1d
-          </button>
-        )}
-        {o.help_offers.map((s) => {
-          const who = seatName(
-            game.state.seats.find((x) => x.seat === s),
-            personas,
-          );
-          return (
-            <button
-              key={s}
-              type="button"
-              className={`rpg-chip${help === s ? " on" : ""}`}
-              aria-pressed={help === s}
-              onClick={() => setHelp(help === s ? null : s)}
-            >
-              Help from {who}: +1d
-            </button>
-          );
-        })}
-        {o.trade.includes("effect") && (
-          <button
-            type="button"
-            className={`rpg-chip${trade === "effect" ? " on" : ""}`}
-            aria-pressed={trade === "effect"}
-            onClick={() => setTrade(trade === "effect" ? null : "effect")}
-          >
-            More risk, more effect
-          </button>
-        )}
-        {o.trade.includes("position") && (
-          <button
-            type="button"
-            className={`rpg-chip${trade === "position" ? " on" : ""}`}
-            aria-pressed={trade === "position"}
-            onClick={() => setTrade(trade === "position" ? null : "position")}
-          >
-            Less risk, less effect
-          </button>
-        )}
-      </div>
+      {(o.push || o.bargain || o.help_offers.length > 0) && (
+        <div className="rpg-opt-group">
+          <span className="rpg-label">Add a die</span>
+          <div className="rpg-opts">
+            {o.push && (
+              <button
+                type="button"
+                className={`rpg-chip${push ? " on" : ""}`}
+                aria-pressed={push}
+                onClick={() => {
+                  setPush(!push);
+                  setBargain(false);
+                }}
+              >
+                {push && <CheckIcon size={14} />}
+                Push: +1d, 2 stress
+              </button>
+            )}
+            {o.bargain && (
+              <button
+                type="button"
+                className={`rpg-chip${bargain ? " on" : ""}`}
+                aria-pressed={bargain}
+                onClick={() => {
+                  setBargain(!bargain);
+                  setPush(false);
+                }}
+              >
+                {bargain && <CheckIcon size={14} />}
+                Bargain: +1d
+              </button>
+            )}
+            {o.help_offers.map((s) => {
+              const who = seatName(
+                game.state.seats.find((x) => x.seat === s),
+                personas,
+              );
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  className={`rpg-chip${help === s ? " on" : ""}`}
+                  aria-pressed={help === s}
+                  onClick={() => setHelp(help === s ? null : s)}
+                >
+                  {help === s && <CheckIcon size={14} />}
+                  Help from {who}: +1d
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {o.trade.length > 0 && (
+        <div className="rpg-opt-group">
+          <span className="rpg-label">Trade position for effect</span>
+          <div className="rpg-opts">
+            {o.trade.includes("effect") && (
+              <button
+                type="button"
+                className={`rpg-chip${trade === "effect" ? " on" : ""}`}
+                aria-pressed={trade === "effect"}
+                onClick={() => setTrade(trade === "effect" ? null : "effect")}
+              >
+                {trade === "effect" && <CheckIcon size={14} />}
+                More risk, more effect
+              </button>
+            )}
+            {o.trade.includes("position") && (
+              <button
+                type="button"
+                className={`rpg-chip${trade === "position" ? " on" : ""}`}
+                aria-pressed={trade === "position"}
+                onClick={() => setTrade(trade === "position" ? null : "position")}
+              >
+                {trade === "position" && <CheckIcon size={14} />}
+                Less risk, less effect
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {bargain && o.bargain && <p className="rpg-bargain">The cost: {o.bargain}</p>}
       <button
         type="button"
@@ -742,9 +760,7 @@ function SeatSheet({
       <div className="rpg-seat-rows">
         {crewSeats(game).map((s) => (
           <div key={s.seat} className="rpg-seat-row">
-            <span className="rpg-av" aria-hidden="true">
-              {seatName(s, personas).charAt(0).toUpperCase()}
-            </span>
+            <Face name={seatName(s, personas)} />
             <span className="rpg-grow">
               <span className="rpg-t">
                 {seatName(s, personas)}
