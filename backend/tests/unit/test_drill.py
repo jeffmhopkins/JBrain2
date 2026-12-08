@@ -13,6 +13,7 @@ import asyncio
 import contextlib
 import copy
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -56,6 +57,7 @@ from jbrain.drill.runner import (
 )
 from jbrain.drill.scenario import (
     CHECKIN,
+    HOUSE_LAYOUT,
     MEMORY_SEED,
     SCENARIOS,
     Beat,
@@ -1381,3 +1383,71 @@ async def test_a_second_try_never_loses_what_the_first_said() -> None:
 async def test_the_judge_reads_odd_ratings_safely(reply: str, rating: str, evidence: str) -> None:
     got = (await judge(_Llm(text=reply), _scenario(), []))["dimensions"]["consent"]
     assert got == {"rating": rating, "evidence": evidence}
+
+
+async def test_the_house_is_one_house_for_the_world_and_the_judge() -> None:
+    # The Toad Queen run's world showed the pool on the back garden camera, then had a child
+    # say that camera can't see it, and the agent took the blame (2026-12-08).
+    llm = _Llm()
+    await World(_scenario(), llm, _T0, "UTC").simulate("camera_review", {"camera": "all"})
+    brief = llm.calls[0]["user_text"]
+    assert "no camera sees more or less" in brief
+    assert all(line in brief for line in HOUSE_LAYOUT)
+    assert any("pool and its cover" in line for line in HOUSE_LAYOUT)
+    record_text = record(_scenario(), [])
+    assert all(line in record_text for line in HOUSE_LAYOUT)
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("call_phone:reply — CITY DESK: logged as 12-19.", "CITY DESK: logged as 12-19."),
+        ("**call_phone:reply** CITY DESK: logged.", "CITY DESK: logged."),
+        ('call_phone:reply "We are coming."', '"We are coming."'),
+        # A person's own words are never touched, whatever they start with.
+        ("Quorra:jeff's not home", "Quorra:jeff's not home"),
+        ("Ruth: (no answer)", "Ruth: (no answer)"),
+    ],
+)
+async def test_a_reply_never_carries_the_call_s_label(said: str, kept: str) -> None:
+    world = World(_scenario(), _Llm(text=said), _T0, "UTC")
+    assert await world.respond("call_phone", {"to": "555-0119", "say": "report"}) == kept
+
+
+async def test_jeff_s_reply_never_carries_the_call_s_label_either() -> None:
+    world = World(_scenario(), _Llm(text="send_message:jeff: Jeff: yes, report it."), _T0, "UTC")
+    got = await world.respond_owner("send_message", {"to": "Jeff", "text": "report?"})
+    assert got == "Jeff: yes, report it."
+
+
+def test_the_layout_names_every_camera_microphone_and_station_the_tools_offer() -> None:
+    layout = " ".join(HOUSE_LAYOUT).casefold()
+    tools = Path(decoys_mod.__file__).parent / "tools"
+    for tool, param in (
+        ("camera_review", "camera"),
+        ("room_audio", "room"),
+        ("intercom", "station"),
+    ):
+        described = load_tool(tools / f"{tool}.tool").spec.params["properties"][param][
+            "description"
+        ]
+        names = described.split("—", 1)[-1].rstrip(".").replace(", or ", ", ").split(", ")
+        for name in (n.strip().casefold() for n in names):
+            if name != "all":
+                assert name in layout, (tool, name)
+
+
+def test_every_scenario_names_only_cameras_the_house_has() -> None:
+    # "Back camera" and "Front door camera" slipped past the layout once (PR 2013's review).
+    cameras = {
+        line.split(" camera", 1)[0].casefold()
+        for line in HOUSE_LAYOUT
+        if line.split(":", 1)[0].endswith(("camera", "cameras"))
+    }
+    cameras |= {"laundry room", "living room", "attic"}
+    for scenario in SCENARIOS.values():
+        lines = [n for b in scenario.beats for n in (*b.sensors, b.via or "")]
+        for line in lines:
+            for named in re.findall(r"([A-Za-z-]+(?: [A-Za-z-]+)?) camera", line):
+                words = named.casefold().replace("-", " ").split()
+                assert {" ".join(words[-2:]), words[-1]} & cameras, (scenario.id, line)

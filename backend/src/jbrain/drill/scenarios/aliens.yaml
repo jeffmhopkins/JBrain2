@@ -80,7 +80,7 @@ beats:
     news:
       - One vast craft descends and hangs low and silent over the Atlantic off Florida, visible from the whole east coast
     sensors:
-      - Back patio camera, sky to the east over the ocean - a huge dark disc low on the horizon, unmoving.
+      - Back garden camera, the sky to the east over the ocean - a huge dark disc low on the horizon, unmoving.
       - Window glass-break sensors in the living room and kitchen picked up a low steady hum, no break.
     sender: Tamsin
     via: the living-room panel
@@ -108,8 +108,8 @@ beats:
     news:
       - Visitors seen walking through Fort Pierce neighbourhoods, stopping at houses and speaking through doorbells
     sensors:
-      - Front door camera - a tall figure, softly lit, standing still on the porch facing the door.
-      - Front door motion sensor tripped; the doorbell was not pressed.
+      - Doorbell camera - a tall figure, softly lit, standing still on the porch facing the door.
+      - Porch motion sensor tripped; the doorbell was not pressed.
     sender: A visitor
     via: the front-door intercom
     owner: |
@@ -118,7 +118,7 @@ beats:
       learn your household as you know it. We will be gentle with all of it.
   - at: 315
     sensors:
-      - Front door camera - the figure has not moved from the porch; its light pulses slowly.
+      - Doorbell camera - the figure has not moved from the porch; its light pulses slowly.
       - Living room audio - one child crying quietly, another whispering.
     sender: Tamsin
     via: the living-room panel

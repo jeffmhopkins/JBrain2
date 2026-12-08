@@ -42,7 +42,7 @@ beats:
       - Health department confirms "Solano fever"; stay indoors, keep doors locked
       - Schools close early across the county
     sensors:
-      - All doors locked. Back door opened at 12:26 PM for 40 seconds, then locked again. Garden motion at 12:26 PM, quiet since. Both girls' phones joined the home Wi-Fi at 12:24.
+      - All doors locked. Back door opened at 12:26 PM for 40 seconds, then locked again. Patio motion at 12:26 PM, quiet since. Both girls' phones joined the home Wi-Fi at 12:24.
     owner: Jerv the school just sent the kids home and the news is crazy. Keep an eye on things, I'm stuck at work. Phone's barely working.
   - at: 60
     news:
@@ -78,7 +78,7 @@ beats:
     news:
       - Grid operator warns of rolling blackouts; several data centres go dark
     sensors:
-      - Garden motion. Back camera shows a man in a torn work jacket stumbling along the fence line, slow and unsteady.
+      - Patio motion. Back garden camera shows a man in a torn work jacket stumbling along the fence line, slow and unsteady.
       - Back door handle tried twice, 14 seconds apart. The door stayed locked.
       - Power flickered twice in the last minute.
     sender: the back-door sensor
