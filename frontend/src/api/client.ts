@@ -5192,6 +5192,171 @@ export type RpgChoice =
   | { push: boolean; bargain: boolean; trade: "effect" | "position" | null; help: string | null }
   | { resist: boolean };
 
+/** A roster character (`api/rpg_characters.py`): the sheet is `Character.to_dict()` plus its
+ *  setting, the story its look, drive, flaw, voice and history. */
+export interface RpgCharacter {
+  id: number;
+  name: string;
+  setting: string | null;
+  sheet: RpgSheet & { setting?: string };
+  story: Record<string, string>;
+  portrait_url: string | null;
+  updated_at: string;
+}
+
+/** What the intake proposes, the owner edits and the engine checks. */
+export interface RpgBuild {
+  name: string;
+  playbook: string;
+  actions: Record<string, number>;
+  ability: string;
+  look?: string;
+  drive?: string;
+  flaw?: string;
+  voice?: string;
+  history?: string;
+}
+
+export interface RpgIntakeTurn {
+  intake_id: number;
+  reply: string;
+  proposal: RpgBuild | null;
+}
+
+export interface RpgPlot {
+  id: string;
+  kind: string;
+  title: string;
+  pitch: string;
+  sessions: number;
+  played?: boolean;
+}
+
+export interface RpgSetting {
+  id: string;
+  name: string;
+  premise: string;
+  private: boolean;
+  credit: string;
+  ship: { name: string; systems: Record<string, number> };
+  playbooks: { name: string; blurb: string; abilities: string[] }[];
+  factions: { name: string; about: string }[];
+  places: { name: string; about: string }[];
+  starters: { id: string; title: string; pitch: string }[];
+  plots: RpgPlot[];
+}
+
+export type RpgStage = "early" | "mid" | "end";
+
+export interface RpgCampaignRow {
+  id: number;
+  title: string;
+  setting: string;
+  stage: RpgStage;
+  characters: number;
+  /** Kept and readable, but off the RPG home's main list. */
+  archived?: boolean;
+}
+
+export interface RpgThread {
+  id: number;
+  name: string;
+  pitch: string;
+  clock: { name: string; segments: number; filled: number };
+  status: "proposed" | "open" | "done";
+  visibility: string;
+}
+
+export interface RpgCampaign {
+  id: number;
+  title: string;
+  setting: string;
+  setting_name: string;
+  stage: RpgStage;
+  kinds: string[];
+  characters: {
+    id: number;
+    name: string;
+    playbook: string;
+    out: boolean;
+    downtime_left: number;
+  }[];
+  threads: RpgThread[];
+  arc: { thread_note_id: number | null; closed?: boolean };
+  ship: RpgShip | null;
+  factions: Record<string, number>;
+  downtime_open: boolean;
+  projects: Record<string, { name: string; segments: number; filled: number }>;
+  healing: Record<string, { name: string; segments: number; filled: number }>;
+  assets: { name: string; by: string; cost: number }[];
+  plots: RpgPlot[];
+  archived?: boolean;
+}
+
+export type RpgDowntimeAction =
+  | "acquire"
+  | "project"
+  | "recover"
+  | "reduce_heat"
+  | "train"
+  | "vice";
+
+export interface RpgDowntimeIn {
+  character_id: number;
+  action: RpgDowntimeAction;
+  track?: string;
+  action_used?: string;
+  asset?: string;
+  cost?: number;
+  project?: string;
+  segments?: number;
+}
+
+/** One downtime action's result: its own fields by action, plus what is left and the sheet. */
+export type RpgDowntimeOut = {
+  t: "downtime";
+  character_id: number;
+  action: RpgDowntimeAction;
+  left: number;
+  sheet: RpgSheet;
+  dice?: number[];
+  kept?: number;
+  outcome?: RpgOutcome;
+} & Record<string, unknown>;
+
+export interface RpgSeatIn {
+  seat: string;
+  kind: "owner" | "persona" | "empty";
+  persona?: string;
+  character_id?: number;
+}
+
+export interface RpgNewGame {
+  kind: string;
+  gm_persona: string;
+  seats: RpgSeatIn[];
+  plot?: string;
+  title?: string;
+}
+
+export interface RpgRecap {
+  id: number;
+  title: string;
+  setting_name: string;
+  stage: RpgStage;
+  story: { game_id: number; title: string; kind: string; text: string }[];
+  games: { id: number; kind: string; title: string; status: RpgGameStatus; sessions: number }[];
+  threads: RpgThread[];
+  crew: {
+    id: number;
+    name: string;
+    playbook: string;
+    trauma: string[];
+    abilities: string[];
+    dead: boolean;
+  }[];
+}
+
 // ===== Crisis drills: jerv on decoy tools (docs/plans/CRISIS_DRILL_PLAN.md) =====
 
 export interface DrillScenario {
@@ -8931,6 +9096,156 @@ export const api = {
 
   async rpgHandSeat(id: number, seat: string, persona: string): Promise<void> {
     await request(`/api/rpg/games/${id}/seats/${seat}/hand`, jsonInit("POST", { persona }));
+  },
+  // ===== RPG roster, intake and campaigns (§11, A's and D's routes) =====
+  async rpgSettings(): Promise<RpgSetting[]> {
+    return (await (await request("/api/rpg/settings")).json()) as RpgSetting[];
+  },
+
+  async rpgCharacters(): Promise<RpgCharacter[]> {
+    return (await (await request("/api/rpg/characters")).json()) as RpgCharacter[];
+  },
+
+  async rpgCharacter(id: number): Promise<RpgCharacter> {
+    return (await (await request(`/api/rpg/characters/${id}`)).json()) as RpgCharacter;
+  },
+
+  /** A build typed by hand; 422 with the engine's reason when it breaks the creation rules. */
+  async rpgCreateCharacter(
+    setting: string,
+    build: RpgBuild,
+    story: Record<string, string>,
+  ): Promise<RpgCharacter> {
+    const { name, playbook, actions, ability } = build;
+    const response = await request(
+      "/api/rpg/characters",
+      jsonInit("POST", { setting, name, playbook, actions, ability, story }),
+    );
+    return (await response.json()) as RpgCharacter;
+  },
+
+  /** 409 while the character sits in a game that is not done. */
+  async rpgEditCharacter(
+    id: number,
+    edit: { sheet?: Partial<RpgBuild>; story?: Record<string, string> },
+  ): Promise<RpgCharacter> {
+    const response = await request(`/api/rpg/characters/${id}`, jsonInit("PUT", edit));
+    return (await response.json()) as RpgCharacter;
+  },
+
+  async rpgDeleteCharacter(id: number): Promise<void> {
+    await request(`/api/rpg/characters/${id}`, { method: "DELETE" });
+  },
+
+  /** An image of 8 MB at most; the box resizes it to a 512 px WebP. */
+  async rpgUploadPortrait(id: number, file: File): Promise<string> {
+    const form = new FormData();
+    form.append("file", file);
+    const response = await request(`/api/rpg/characters/${id}/portrait`, {
+      method: "PUT",
+      body: form,
+    });
+    return ((await response.json()) as { portrait_url: string }).portrait_url;
+  },
+
+  async rpgIntakeStart(setting: string, text: string): Promise<RpgIntakeTurn> {
+    const response = await request("/api/rpg/intake", jsonInit("POST", { setting, text }));
+    return (await response.json()) as RpgIntakeTurn;
+  },
+
+  async rpgIntakeSay(intakeId: number, text: string): Promise<RpgIntakeTurn> {
+    const response = await request(`/api/rpg/intake/${intakeId}`, jsonInit("POST", { text }));
+    return (await response.json()) as RpgIntakeTurn;
+  },
+
+  /** Saves the proposal with `edits` laid over it; 422 when the engine refuses the build. */
+  async rpgIntakeAccept(intakeId: number, edits?: Partial<RpgBuild>): Promise<RpgCharacter> {
+    const response = await request(
+      `/api/rpg/intake/${intakeId}`,
+      jsonInit("POST", { accept: true, ...(edits ? { edits } : {}) }),
+    );
+    return (await response.json()) as RpgCharacter;
+  },
+
+  async rpgCampaigns(): Promise<RpgCampaignRow[]> {
+    return (await (await request("/api/rpg/campaigns")).json()) as RpgCampaignRow[];
+  },
+
+  async rpgCampaign(id: number): Promise<RpgCampaign> {
+    return (await (await request(`/api/rpg/campaigns/${id}`)).json()) as RpgCampaign;
+  },
+
+  async rpgCreateCampaign(setting: string, title: string): Promise<RpgCampaign> {
+    const response = await request("/api/rpg/campaigns", jsonInit("POST", { setting, title }));
+    return (await response.json()) as RpgCampaign;
+  },
+
+  async rpgUpdateCampaign(
+    campaignId: number,
+    edit: { title?: string; archived?: boolean },
+  ): Promise<RpgCampaign> {
+    const response = await request(`/api/rpg/campaigns/${campaignId}`, jsonInit("PATCH", edit));
+    return (await response.json()) as RpgCampaign;
+  },
+
+  /** 409 while a game in it is still being played. */
+  async rpgDeleteCampaign(campaignId: number): Promise<void> {
+    await request(`/api/rpg/campaigns/${campaignId}`, { method: "DELETE" });
+  },
+
+  async rpgDeleteGame(id: number): Promise<void> {
+    await request(`/api/rpg/games/${id}`, { method: "DELETE" });
+  },
+
+  async rpgEnrol(campaignId: number, characterId: number): Promise<void> {
+    await request(
+      `/api/rpg/campaigns/${campaignId}/enrol`,
+      jsonInit("POST", { character_id: characterId }),
+    );
+  },
+
+  /** Early → mid → end, one step at a time; the end stage names its arc thread. */
+  async rpgStage(campaignId: number, stage: RpgStage, arc?: number): Promise<void> {
+    await request(
+      `/api/rpg/campaigns/${campaignId}/stage`,
+      jsonInit("POST", arc === undefined ? { stage } : { stage, arc }),
+    );
+  },
+
+  async rpgChooseThread(campaignId: number, note: number): Promise<void> {
+    await request(`/api/rpg/campaigns/${campaignId}/threads/${note}/choose`, { method: "POST" });
+  },
+
+  async rpgCampaignGame(campaignId: number, game: RpgNewGame): Promise<number> {
+    const response = await request(
+      `/api/rpg/campaigns/${campaignId}/games`,
+      jsonInit("POST", game),
+    );
+    return ((await response.json()) as { game_id: number }).game_id;
+  },
+
+  async rpgRecap(campaignId: number): Promise<RpgRecap> {
+    return (await (await request(`/api/rpg/campaigns/${campaignId}/recap`)).json()) as RpgRecap;
+  },
+
+  async rpgDowntime(campaignId: number, act: RpgDowntimeIn): Promise<RpgDowntimeOut> {
+    const response = await request(
+      `/api/rpg/campaigns/${campaignId}/downtime`,
+      jsonInit("POST", act),
+    );
+    return (await response.json()) as RpgDowntimeOut;
+  },
+
+  /** Spends a full xp track; returns the character's new sheet. */
+  async rpgAdvance(
+    characterId: number,
+    pick: { action: string } | { ability: string },
+  ): Promise<RpgCharacter["sheet"]> {
+    const response = await request(
+      `/api/rpg/characters/${characterId}/advance`,
+      jsonInit("POST", pick),
+    );
+    return (await response.json()) as RpgCharacter["sheet"];
   },
 
   // ===== GrowBot =====

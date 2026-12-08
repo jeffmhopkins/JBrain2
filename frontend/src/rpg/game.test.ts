@@ -101,7 +101,7 @@ describe("seats", () => {
 });
 
 describe("gameBadge", () => {
-  it("names the owner's character while he holds a seat", () => {
+  it("names the owner's character while they hold a seat", () => {
     expect(gameBadge(game(), PERSONAS)).toEqual({ text: "You: Rook", tone: "steel" });
   });
 
@@ -117,7 +117,7 @@ describe("gameBadge", () => {
 });
 
 describe("pending", () => {
-  it("is the owner's only when it is on his seat", () => {
+  it("is the owner's only when it is on their seat", () => {
     const g = game();
     g.state.pending = { id: "p1", seat: "s2", type: "move" };
     expect(ownerPending(g)).toBeNull();
@@ -147,7 +147,7 @@ describe("pending", () => {
     expect(pickPending(g)?.id).toBe("p3");
   });
 
-  it("shows a persona thinking only while it holds the spotlight and nothing waits on him", () => {
+  it("shows a persona thinking only while it holds the spotlight and nothing waits on them", () => {
     const g = game();
     expect(thinkingSeat(g)?.seat).toBe("s2");
     expect(thinkingSeat(game({ status: "paused" }))).toBeNull();

@@ -1,0 +1,246 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetMockRpg, rpgRoute } from "../api/mockRpg";
+import { RpgScreen } from "../screens/RpgScreen";
+
+// Everything around the table, driven through the dev:mock routes: the home lists with their
+// swipe rails, a campaign, seat setup, downtime, a character and the intake.
+const calls: { path: string; method: string; body: unknown }[] = [];
+let refuse: ((path: string) => Response | null) | null = null;
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+beforeEach(() => {
+  resetMockRpg();
+  calls.length = 0;
+  refuse = null;
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const url = new URL(input, "http://box");
+    const method = init?.method ?? "GET";
+    const sent = init?.body;
+    calls.push({
+      path: url.pathname,
+      method,
+      body: typeof sent === "string" ? JSON.parse(sent) : null,
+    });
+    return refuse?.(url.pathname) ?? rpgRoute(url.pathname, method, url, init, json);
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** Swipes a row left so its rail shows. */
+function swipe(row: HTMLElement) {
+  const slide = row.closest(".swipe-slide") as HTMLElement;
+  fireEvent.touchStart(slide, { touches: [{ clientX: 300, clientY: 10 }] });
+  fireEvent.touchMove(slide, { touches: [{ clientX: 200, clientY: 10 }] });
+  fireEvent.touchMove(slide, { touches: [{ clientX: 60, clientY: 10 }] });
+  fireEvent.touchEnd(slide, { touches: [] });
+}
+
+async function home() {
+  render(<RpgScreen />);
+  return {
+    games: await screen.findByLabelText("Games"),
+    campaigns: await screen.findByLabelText("Campaigns"),
+    characters: await screen.findByLabelText("Characters"),
+  };
+}
+
+describe("RPG home", () => {
+  it("puts what waits on the owner first and lists campaigns and characters", async () => {
+    const { campaigns, characters } = await home();
+    expect(await screen.findByText("Your move")).toBeTruthy();
+    expect(await within(campaigns).findByText("The Magpie's debt")).toBeTruthy();
+    expect(await within(characters).findByText("Rook · Pilot")).toBeTruthy();
+  });
+
+  it("archives a campaign from its rail, and brings it back from the archive", async () => {
+    const { campaigns } = await home();
+    swipe(await within(campaigns).findByText("The Magpie's debt"));
+    await act(async () => {
+      fireEvent.click(within(campaigns).getByRole("button", { name: /archive/ }));
+    });
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ archived: true });
+    await waitFor(() => expect(within(campaigns).queryByText("The Magpie's debt")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Archived · 1" }));
+    swipe(await within(campaigns).findByText("The Magpie's debt"));
+    await act(async () => {
+      fireEvent.click(within(campaigns).getByRole("button", { name: /unarchive/ }));
+    });
+    await waitFor(() => expect(within(campaigns).queryByText("The Magpie's debt")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Active" }));
+    expect(await within(campaigns).findByText("The Magpie's debt")).toBeTruthy();
+  });
+
+  it("renames a campaign from its rail", async () => {
+    const { campaigns } = await home();
+    swipe(await within(campaigns).findByText("The Magpie's debt"));
+    fireEvent.click(within(campaigns).getByRole("button", { name: /rename/ }));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "The Magpie's dues" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(await within(campaigns).findByText("The Magpie's dues")).toBeTruthy();
+  });
+
+  it("arms a delete first and does it on the second tap", async () => {
+    const { characters } = await home();
+    swipe(await within(characters).findByText("Vex · Pilot"));
+    fireEvent.click(within(characters).getByRole("button", { name: /delete/ }));
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    await act(async () => {
+      fireEvent.click(within(characters).getByRole("button", { name: "sure?" }));
+    });
+    expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/api/rpg/characters/4");
+    await waitFor(() => expect(within(characters).queryByText("Vex · Pilot")).toBeNull());
+  });
+
+  it("says why a campaign with a game still running will not delete", async () => {
+    const { campaigns } = await home();
+    swipe(await within(campaigns).findByText("Dust and debts"));
+    fireEvent.click(within(campaigns).getByRole("button", { name: /delete/ }));
+    await act(async () => {
+      fireEvent.click(within(campaigns).getByRole("button", { name: "sure?" }));
+    });
+    expect(await screen.findByText("A game in this campaign is still being played.")).toBeTruthy();
+  });
+
+  it("pauses a game from its rail", async () => {
+    const { games } = await home();
+    swipe(await within(games).findByText("Dust and debts"));
+    await act(async () => {
+      fireEvent.click(within(games).getByRole("button", { name: /pause/ }));
+    });
+    expect(calls.some((c) => c.path.endsWith("/pause"))).toBe(true);
+  });
+
+  it("makes a campaign and opens it", async () => {
+    await home();
+    fireEvent.click(screen.getByRole("button", { name: "New campaign" }));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Salt and static" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    expect(await screen.findByText("Salt and static", { selector: ".rpg-head-t" })).toBeTruthy();
+  });
+});
+
+describe("A campaign", () => {
+  async function openMagpie() {
+    const { campaigns } = await home();
+    fireEvent.click(await within(campaigns).findByText("The Magpie's debt"));
+    await screen.findByText("The Magpie's debt", { selector: ".rpg-head-t" });
+  }
+
+  it("sets the table and starts the job in the game screen", async () => {
+    await openMagpie();
+    fireEvent.click(screen.getByRole("button", { name: "Set the table" }));
+    await screen.findByText("New game", { selector: ".rpg-head-t" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start the job" }));
+    });
+    const made = calls.find((c) => c.method === "POST" && c.path.endsWith("/games"));
+    expect(made?.body).toMatchObject({ gm_persona: "jerv" });
+    await waitFor(() => expect(document.querySelector(".rpg-game")).toBeTruthy());
+  });
+
+  it("takes a downtime action for a crew member", async () => {
+    await openMagpie();
+    fireEvent.click(screen.getByRole("button", { name: "Downtime" }));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(within(sheet).getAllByRole("button", { name: /left/ })[0] as HTMLElement);
+    const dt = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(within(dt).getAllByRole("button", { name: "Pick" })[0] as HTMLElement);
+    });
+    expect(calls.find((c) => c.path.endsWith("/downtime"))?.body).toMatchObject({
+      action: "recover",
+    });
+  });
+});
+
+describe("A refused campaign action", () => {
+  it("keeps the refusal up after the campaign reloads", async () => {
+    refuse = (path) =>
+      path.endsWith("/choose") ? json({ detail: "The crew already chose a thread." }, 409) : null;
+    const { campaigns } = await home();
+    fireEvent.click(await within(campaigns).findByText("The Magpie's debt"));
+    await screen.findByText("The Magpie's debt", { selector: ".rpg-head-t" });
+    const choose = await screen.findByRole("button", { name: /Choose:/ });
+    await act(async () => {
+      fireEvent.click(choose);
+    });
+    expect(await screen.findByText("The crew already chose a thread.")).toBeTruthy();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.getByText("The crew already chose a thread.")).toBeTruthy();
+  });
+});
+
+describe("Making a character", () => {
+  it("talks it through, then saves Jerv's proposal and opens the character", async () => {
+    await home();
+    fireEvent.click(screen.getByRole("button", { name: "New character" }));
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText("Describe your character") as HTMLTextAreaElement).disabled,
+      ).toBe(false),
+    );
+    const say = async (text: string) => {
+      fireEvent.change(screen.getByLabelText("Describe your character"), {
+        target: { value: text },
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByLabelText("Send"));
+      });
+    };
+    await say("A salvage pilot who owes everyone");
+    expect(await screen.findByText(/talk her way out/)).toBeTruthy();
+    await say("She flies");
+    expect(await screen.findByText("Jerv proposes")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save Kit" }));
+    });
+    expect(await screen.findByText("Kit · Pilot", { selector: ".rpg-hero-name" })).toBeTruthy();
+  });
+});
+
+describe("A character", () => {
+  it("opens from the roster and saves an edit", async () => {
+    const { characters } = await home();
+    fireEvent.click(await within(characters).findByText("Rook · Pilot"));
+    await screen.findByText("Rook · Pilot", { selector: ".rpg-hero-name" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Rook Vance" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(calls.find((c) => c.method === "PUT")?.path).toBe("/api/rpg/characters/1");
+    expect(
+      await screen.findByText("Rook Vance · Pilot", { selector: ".rpg-hero-name" }),
+    ).toBeTruthy();
+  });
+});
+
+describe("New campaign without settings", () => {
+  it("says why when the settings cannot be read", async () => {
+    refuse = (path) =>
+      path === "/api/rpg/settings" ? json({ detail: "No settings on this box." }, 503) : null;
+    await home();
+    fireEvent.click(screen.getByRole("button", { name: "New campaign" }));
+    expect(await screen.findByText("No settings on this box.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+});

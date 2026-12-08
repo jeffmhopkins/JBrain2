@@ -1,6 +1,6 @@
 # RPG: the game Jerv runs, with the owner and personas at the table
 
-> **Status:** Living (mock set) · **picked: C, the director's view** (owner, 2026-12-08), with the main agent chat's composer (`Omnibox`) in place of the mock's · **Last verified:** 2026-12-08
+> **Status:** Living (mock set) · **picked: C, the director's view** for play, and **D, the campaign is the hub** for everything around it (owner, 2026-12-08), with the main agent chat's composer (`Omnibox`) in place of the mock's · **Last verified:** 2026-12-08
 
 The GUI gate for wave **R0** of [`../../plans/SCIFI_RPG_PLAN.md`](../../plans/SCIFI_RPG_PLAN.md).
 Each page is four phone screens built by `gen.py` over `shared.css` (tokens copied from the
@@ -30,3 +30,17 @@ the shuffle stays on the server (`engine.HiddenRoll`) until the tap.
 All three share the seat setup (each crew seat: Me, Persona or Empty; the GM seat Jerv by
 default) and the rule that every number on screen comes from the rules engine, never from the
 model's text.
+
+## Around the table: the roster, campaigns and seat setup
+
+The second gate (owner, 2026-12-08), for what surrounds a game. `gen_campaign.py` builds three
+directions over the same CSS; each page is several phone screens.
+
+| File | Direction |
+|---|---|
+| **`hub-d-campaign.html`** | **The campaign is the hub. Binding.** The RPG home lists what waits on the owner, then games, campaigns and characters; a campaign holds its stage, threads, crew, downtime and the next job, and *Set the table* opens seat setup. A character is a big portrait over the sheet; a new one is a chat with Jerv that ends on a proposal card. |
+| `hub-e-tabs.html` | **Tabs.** Games, Campaigns and Characters as three tabs, each a flat list. |
+| `hub-f-shelf.html` | **A shelf of characters.** Big portrait cards first, campaigns under them. Its big portrait was borrowed for D's character page. |
+
+The owner then asked (2026-12-08) for every list (campaigns, games, characters) to take the
+swipe rail with the actions that fit it: edit or rename, archive, delete.

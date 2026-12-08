@@ -7,8 +7,10 @@
 // `app.rpg_hidden_rolls` on the box: a read of the game can never carry one.
 
 import type {
+  RpgCharacter,
   RpgEntry,
   RpgGame,
+  RpgNewGame,
   RpgOutcome,
   RpgPending,
   RpgPersona,
@@ -16,6 +18,12 @@ import type {
   RpgSeat,
   RpgSheet,
 } from "./client";
+import {
+  resetMockRpgCampaign,
+  rpgCampaignRoute,
+  setMockCampaignBusy,
+  setMockGameMaker,
+} from "./mockRpgCampaign";
 
 const PERSONAS: RpgPersona[] = [
   { name: "jerv", label: "Jerv" },
@@ -269,7 +277,7 @@ function dustTable(): Table {
   ];
   const game: RpgGame = {
     id: 2,
-    campaign_id: 1,
+    campaign_id: 2,
     kind: "starter",
     title: "Dust and debts",
     status: "playing",
@@ -314,7 +322,73 @@ function all(): Table[] {
 export function resetMockRpg(): void {
   tables = null;
   mockPending = 0;
+  resetMockRpgCampaign();
 }
+
+/** A campaign's new game, seated as the setup asked: the GM opens, then the first crew seat
+ *  has the spotlight (and the owner's move, when it is his). */
+function newTable(
+  campaignId: number,
+  title: string,
+  g: RpgNewGame,
+  roster: RpgCharacter[],
+): number {
+  const id = Math.max(0, ...all().map((t) => t.game.id)) + 1;
+  const seats: RpgSeat[] = [
+    { seat: "gm", kind: "persona", persona: g.gm_persona },
+    ...g.seats.map((s): RpgSeat => {
+      const who = roster.find((c) => c.id === s.character_id);
+      return s.kind === "empty" || !who
+        ? { seat: s.seat, kind: "empty" }
+        : {
+            seat: s.seat,
+            kind: s.kind,
+            character_id: who.id,
+            sheet: structuredClone(who.sheet),
+            ...(s.persona ? { persona: s.persona } : {}),
+          };
+    }),
+  ];
+  const game: RpgGame = {
+    id,
+    campaign_id: campaignId,
+    kind: g.kind,
+    title,
+    status: "playing",
+    sessions: 1,
+    updated_at: now(),
+    state: state(seats, [], title),
+  };
+  const first = seats.find((s) => s.seat !== "gm" && s.kind !== "empty");
+  if (first) game.state.spotlight = { seat: first.seat, since: now() };
+  if (first?.kind === "owner") {
+    game.status = "waiting";
+    game.state.pending = { id: pid(), seat: first.seat, type: "move" };
+  }
+  all().push({
+    game,
+    transcript: [
+      { t: "scene", number: 1, title, at: now() },
+      {
+        t: "narration",
+        seat: "gm",
+        text: "The Magpie drops out of the lane into a field of dead ships. Somewhere out there is the job.",
+        at: now(),
+      },
+    ],
+    boards: null,
+    picks: [],
+    zeroPool: false,
+    beat: DUST_SCRIPT.length,
+    lastBeat: Date.now(),
+  });
+  return id;
+}
+
+setMockGameMaker(newTable);
+setMockCampaignBusy((campaignId) =>
+  all().some((t) => t.game.campaign_id === campaignId && t.game.status !== "done"),
+);
 
 function shuffle(faces: number[]): number[] {
   const a = faces.slice();
@@ -521,6 +595,8 @@ export function rpgRoute(
   json: Json,
 ): Response {
   if (path === "/api/rpg/personas") return json(PERSONAS);
+  const other = rpgCampaignRoute(path, method, init, json);
+  if (other) return other;
   if (path === "/api/rpg/games" && method === "GET") {
     return json(all().map(({ game }) => ({ ...game })));
   }
@@ -528,6 +604,10 @@ export function rpgRoute(
   const t = m ? all().find((x) => x.game.id === Number(m[1])) : undefined;
   if (!m || !t) return json({ detail: "No such game." }, 404);
   const rest = m[2] ?? "";
+  if (rest === "" && method === "DELETE") {
+    tables = all().filter((x) => x !== t);
+    return new Response(null, { status: 204 });
+  }
   if (rest === "" && method === "GET") {
     advance(t);
     const after = url.searchParams.get("after");
