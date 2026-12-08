@@ -22,7 +22,7 @@ human, with NPCs played by the DM.
 **picking your own dice** (owner, 2026-12-08). Each die is a wheel of sections that each hide a
 face, shuffled fresh per die; the owner taps one per die and that face is his roll, and his last tap is
 the roll: the sheet flashes the result and reveals the rest of each die, then closes by itself
-(no confirm step, owner 2026-12-08). Up to d12 a die is a wheel; bigger dice are a grid of tiles (a d20 is 4 × 5), and a d100 is two d10 picks, tens then ones. On the box
+(no confirm step, owner 2026-12-08). Up to d12 a die is a wheel; bigger dice are a checkerboard of squares (a d20 is 4 × 5), and a d100 is two d10 picks, tens then ones. On the box
 the shuffle stays on the server (`engine.HiddenRoll`) until the tap.
 
 All three share the seat setup (each crew seat: Me, Persona or Empty; the GM seat Jerv by
