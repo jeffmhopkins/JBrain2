@@ -176,3 +176,90 @@ async def test_a_non_owner_cannot_write_any_rpg_table(
             )
     with pytest.raises(DBAPIError):
         await rpg.add_note(ctx, camp, kind="note", body={})
+
+
+# ---------- migration 0282: hidden rolls, intakes and the roll log ----------
+
+R2_TABLES = ("rpg_hidden_rolls", "rpg_intakes")
+
+
+async def seed_r2(maker: async_sessionmaker, game: int) -> None:
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.rpg_hidden_rolls (game_id, pending_id, boards)"
+                " VALUES (:g, 'p1', CAST('[[3, 1, 6, 2, 5, 4]]' AS jsonb))"
+            ),
+            {"g": game},
+        )
+        await session.execute(
+            text("INSERT INTO app.rpg_intakes (setting) VALUES ('kestrel_reach')")
+        )
+
+
+async def test_a_roll_log_note_is_a_kind_of_its_own(maker: async_sessionmaker) -> None:
+    rpg = SqlRpg(maker)
+    _, camp, game, _ = await seeded(rpg)
+    logged = await rpg.add_note(
+        OWNER, camp, kind="roll_log", body={"seat": "s2", "dice": [4, 2]}, game=game
+    )
+    assert [n.id for n in await rpg.notes(OWNER, camp, "roll_log")] == [logged]
+
+
+async def test_a_pending_roll_deals_one_set_of_boards_and_goes_with_its_game(
+    maker: async_sessionmaker,
+) -> None:
+    rpg = SqlRpg(maker)
+    _, camp, game, _ = await seeded(rpg)
+    await seed_r2(maker, game)
+    with pytest.raises(DBAPIError):
+        await seed_r2(maker, game)
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(text("DELETE FROM app.rpg_games WHERE id = :g"), {"g": game})
+        left = await session.execute(text("SELECT count(*) FROM app.rpg_hidden_rolls"))
+        assert left.scalar_one() == 0
+        with pytest.raises(DBAPIError):
+            await session.execute(
+                text(
+                    "INSERT INTO app.rpg_hidden_rolls (game_id, pending_id, boards)"
+                    " VALUES (:g, 'p2', '[]')"
+                ),
+                {"g": game},
+            )
+
+
+@pytest.mark.parametrize("ctx", NON_OWNERS)
+async def test_hidden_rolls_and_intakes_are_owner_only(
+    maker: async_sessionmaker, ctx: SessionContext
+) -> None:
+    rpg = SqlRpg(maker)
+    _, _, game, _ = await seeded(rpg)
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(text("DELETE FROM app.rpg_intakes"))
+    await seed_r2(maker, game)
+    for table in R2_TABLES:
+        async with scoped_session(maker, ctx) as session:
+            got = await session.execute(text(f"SELECT count(*) FROM app.{table}"))
+            assert got.scalar_one() == 0, (table, ctx)
+        async with scoped_session(maker, ctx) as session:
+            got = await session.execute(text(f"UPDATE app.{table} SET created_at = now()"))
+            assert not getattr(got, "rowcount", 0), (table, ctx)
+        async with scoped_session(maker, ctx) as session:
+            got = await session.execute(text(f"DELETE FROM app.{table}"))
+            assert not getattr(got, "rowcount", 0), (table, ctx)
+    with pytest.raises(DBAPIError):
+        async with scoped_session(maker, ctx) as session:
+            await session.execute(
+                text(
+                    "INSERT INTO app.rpg_hidden_rolls (game_id, pending_id, boards)"
+                    " VALUES (:g, 'x', '[]')"
+                ),
+                {"g": game},
+            )
+    with pytest.raises(DBAPIError):
+        async with scoped_session(maker, ctx) as session:
+            await session.execute(text("INSERT INTO app.rpg_intakes (setting) VALUES ('x')"))
+    async with scoped_session(maker, OWNER) as session:
+        for table in R2_TABLES:
+            got = await session.execute(text(f"SELECT count(*) FROM app.{table}"))
+            assert got.scalar_one() == 1, table
