@@ -1,12 +1,12 @@
 // The owner's composer at the table: the main agent chat's omnibox (owner, 2026-12-08: "borrow
 // the chat box from the main agent chat"), built from the same markup and classes so it looks
-// and grows the same, with the mode row swapped for Do / Say. The omnibox itself is bound to the
+// and grows the same, with the mode row swapped for Do / Say / Ask. The omnibox itself is bound to the
 // home modes, so this reuses its look rather than the component.
 
 import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import { SendIcon } from "../components/icons";
 
-export type MoveMode = "do" | "say";
+export type MoveMode = "do" | "say" | "ask";
 
 export interface ComposerMode<M extends string> {
   id: M;
@@ -17,18 +17,21 @@ export interface ComposerMode<M extends string> {
 const MOVE_MODES: ComposerMode<MoveMode>[] = [
   { id: "do", label: "Do", placeholder: "What does your character do?" },
   { id: "say", label: "Say", placeholder: "What does your character say?" },
+  // Out of character: a rules or lore question the DM answers privately (owner, 2026-12-08).
+  { id: "ask", label: "Ask", placeholder: "Ask the DM about the rules or the world…" },
 ];
 
 interface RpgComposerProps<M extends string> {
-  /** The header row's tabs; the table's Do | Say unless given. */
+  /** The header row's tabs; the table's Do | Say | Ask unless given. */
   modes?: ComposerMode<M>[];
   /** A tab that switches the surface rather than the text (the intake's Edit by hand). */
   onModeChange?: (mode: M) => void;
   inputLabel?: string;
-  /** Off when it is not the owner's move: the box shows why instead of taking text. */
-  enabled: boolean;
+  /** Off when it is not the owner's move: the box shows why instead of taking text. Per mode
+   *  when a tab takes text at other times (Ask, any time). */
+  enabled: boolean | ((mode: M) => boolean);
   /** Why the box is off, as its placeholder. */
-  waiting?: string;
+  waiting?: string | ((mode: M) => string);
   busy?: boolean;
   /** Only the header row: the tab in use has a surface of its own above (Edit by hand). */
   collapsed?: boolean;
@@ -41,8 +44,8 @@ export function RpgComposer<M extends string = MoveMode>({
   modes,
   onModeChange,
   inputLabel = "Your move",
-  enabled,
-  waiting,
+  enabled: enabledFor,
+  waiting: waitingFor,
   busy,
   collapsed,
   onSend,
@@ -59,6 +62,9 @@ export function RpgComposer<M extends string = MoveMode>({
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
   }, [text]);
+
+  const enabled = typeof enabledFor === "function" ? enabledFor(mode) : enabledFor;
+  const waiting = typeof waitingFor === "function" ? waitingFor(mode) : waitingFor;
 
   async function send() {
     if (!enabled || busy || !text.trim()) return;

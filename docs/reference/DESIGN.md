@@ -4752,7 +4752,9 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   the owner holds a seat they move to the header so his composer keeps the foot. *Take a
   seat* is a Sheet of the crew, *Take* on each persona's and *Give back* on his.
 - **The owner's composer is the chat's omnibox** (same box, header row and send), its
-  header row *Do | Say*; *Say* quotes the line. It takes text only when the move is his,
+  header row *Do | Say | Ask*; *Say* quotes the line. *Ask* is out of character, any time: a rules
+  or lore question the DM answers as a violet, dashed aside marked *Only you see this*, kept
+  only while the game is open and never in the game. Do and Say take text only when the move is his,
   and otherwise says why in its placeholder.
 - **What waits on him is a steel-ringed card** at the foot of the stream: *Your move* with
   his best-rated actions; a roll with *Push* (+1d, 2 stress) and *Bargain* (one or the

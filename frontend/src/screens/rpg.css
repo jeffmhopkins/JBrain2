@@ -1049,3 +1049,25 @@
   justify-content: space-between;
   padding: 0 12px;
 }
+/* Ask the DM: an out-of-character aside, dashed so it never reads as part of the story. */
+.rpg-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px dashed var(--violet);
+  border-radius: var(--r-card);
+  background: var(--violet-tint);
+}
+.rpg-aside .rpg-who {
+  color: var(--violet-text);
+}
+.rpg-aside-q {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  font-style: italic;
+}
+.rpg-aside-note {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}

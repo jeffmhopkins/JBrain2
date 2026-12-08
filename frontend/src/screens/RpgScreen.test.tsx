@@ -258,6 +258,46 @@ describe("RpgScreen", () => {
     expect(await screen.findByText("AI only")).toBeTruthy();
   });
 
+  it("asks the DM out of character and shows the answer only here", async () => {
+    await openGame("The Lantern job");
+    fireEvent.click(screen.getByRole("tab", { name: "Ask" }));
+    fireEvent.change(screen.getByLabelText("Your move"), {
+      target: { value: "How does pushing work?" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    expect(await screen.findByText(/Pushing costs 2 stress/)).toBeTruthy();
+    expect(screen.getByText("How does pushing work?")).toBeTruthy();
+    expect(screen.getByText("Only you see this")).toBeTruthy();
+    expect(calls.find((c) => c.path.endsWith("/ask"))?.body).toEqual({
+      text: "How does pushing work?",
+    });
+    expect(calls.some((c) => c.path.endsWith("/move"))).toBe(false);
+  });
+
+  it("can ask while a card waits on the owner, and keeps the question on a refusal", async () => {
+    await openGame("The Lantern job");
+    fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Punch it" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    const box = screen.getByLabelText("Your move") as HTMLTextAreaElement;
+    expect(box.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("tab", { name: "Ask" }));
+    expect(box.disabled).toBe(false);
+    vi.stubGlobal("fetch", async () =>
+      json({ detail: "Still answering your last question." }, 409),
+    );
+    fireEvent.change(box, { target: { value: "Who runs the dock?" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    expect(await screen.findByText("Still answering your last question.")).toBeTruthy();
+    expect(screen.queryByText("Only you see this")).toBeNull();
+    expect(box.value).toBe("Who runs the dock?");
+  });
+
   it("says when a decision has already passed", async () => {
     await openGame("The Lantern job");
     // Another device answered first: the pending id this screen holds is stale.

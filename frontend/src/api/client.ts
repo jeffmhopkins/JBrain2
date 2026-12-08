@@ -9090,6 +9090,13 @@ export const api = {
     await request(`/api/rpg/games/${id}/help`, jsonInit("POST", { pending_id: pendingId, help }));
   },
 
+  /** Ask the DM out of character; the answer lives only in this response, never in the game.
+   *  409 while an earlier question is still being answered. */
+  async rpgAsk(id: number, text: string): Promise<string> {
+    const response = await request(`/api/rpg/games/${id}/ask`, jsonInit("POST", { text }));
+    return ((await response.json()) as { answer: string }).answer;
+  },
+
   async rpgTakeSeat(id: number, seat: string): Promise<void> {
     await request(`/api/rpg/games/${id}/seats/${seat}/take`, { method: "POST" });
   },
