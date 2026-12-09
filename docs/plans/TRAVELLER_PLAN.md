@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** Scheduled · **Last verified:** 2026-12-09 · **Waves:** T0◻️ T1◻️ T2◻️ T3◻️ T4◻️ T5◻️ T6◻️
+> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** T0◻️ T1◻️ T2◻️ T3◻️ T4◐(mocks drawn, awaiting the pick) T5◻️ T6◻️
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -110,7 +110,7 @@ reused across games as R1's characters are.
 
 ## 6. The PWA
 
-The binding mocks come first, in wave T4. Expected screens:
+The binding mocks come first, in wave T4. Three directions are drawn in `docs/mocks/traveller/` and wait on the owner's pick. Expected screens:
 
 - the Traveller character sheet (UPP, skills, gear, finances, career history);
 - the lifepath wizard;

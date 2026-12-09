@@ -1,0 +1,107 @@
+/* Mock chrome for the Traveller screens, over ../rpg/shared.css and ../rpg/rpg.css. */
+body { width: 1720px; }
+.row4 { flex-wrap: wrap; row-gap: 34px; }
+.body { overflow-y: auto; }
+
+/* The ⓘ, as the RPG's RulesInfo draws it. */
+.i { position: relative; display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%;
+  border: 1px solid var(--text-3); color: var(--text-3); font-size: 11px; font-weight: 600; font-style: normal; line-height: 1;
+  background: transparent; padding: 0; cursor: pointer; vertical-align: middle; font-family: Georgia, serif; }
+.i::after { content: ""; position: absolute; inset: -7px -12px; }
+.i.on { color: var(--steel-text); border-color: var(--steel); background: var(--steel-tint); }
+.wi { display: inline-flex; align-items: center; gap: 5px; }
+
+/* The floating box (A and B). */
+.pop { position: absolute; left: 12px; right: 12px; z-index: 5; background: var(--surface-2); border: 1px solid var(--steel);
+  border-radius: 14px; padding: 11px 13px 12px; box-shadow: 0 14px 40px rgba(0,0,0,.55); display: flex; flex-direction: column; gap: 6px; }
+.pop .hd { display: flex; align-items: center; gap: 8px; }
+.pop .t { flex: 1; font-size: var(--fs-secondary); font-weight: 600; color: var(--steel-text); }
+.pop .x { border: 0; background: transparent; color: var(--text-3); font-size: 16px; min-width: 32px; min-height: 28px; cursor: pointer; }
+.pop p { font-size: var(--fs-micro); line-height: 1.5; color: var(--text); }
+.pop .yours { background: var(--steel-tint); border-radius: 8px; padding: 6px 9px; }
+.pop .src { color: var(--text-3); font-size: 11px; }
+
+/* C: every term is a dotted word; a tap opens the glossary sheet. */
+.term { border-bottom: 1px dotted var(--steel); cursor: pointer; }
+.term.on { background: var(--steel-tint); border-radius: 3px; }
+.gsheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--steel);
+  border-radius: 20px 20px 0 0; padding: 10px 16px 18px; display: flex; flex-direction: column; gap: 9px; box-shadow: 0 -12px 40px rgba(0,0,0,.5); }
+.gsheet .grab { width: 32px; height: 4px; border-radius: 999px; background: var(--border); align-self: center; }
+.gsheet .hd { display: flex; align-items: center; gap: 8px; }
+.gsheet .t { flex: 1; font-size: var(--fs-body); font-weight: 600; color: var(--steel-text); }
+.gsheet .x { border: 0; background: transparent; color: var(--text-3); font-size: 18px; min-width: 44px; min-height: 36px; cursor: pointer; }
+.gsheet p { font-size: var(--fs-secondary); line-height: 1.5; }
+.gsheet .yours { background: var(--steel-tint); border-radius: 10px; padding: 8px 11px; font-size: var(--fs-micro); }
+.gsheet .rel { display: flex; gap: 6px; flex-wrap: wrap; }
+.gsheet .src { color: var(--text-3); font-size: var(--fs-micro); }
+.learn { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-micro); color: var(--text-2); }
+.tog { width: 34px; height: 20px; border-radius: 999px; background: var(--steel); position: relative; }
+.tog::after { content: ""; position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--bg); }
+.note { font-size: 11px; color: var(--text-3); line-height: 1.45; font-style: italic; }
+
+/* B: the coach card that says what this step is. */
+.coach { border: 1px solid color-mix(in srgb, var(--violet) 45%, var(--border)); background: var(--violet-tint); border-radius: var(--r-card);
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; }
+.coach .k { font-size: var(--fs-micro); color: var(--violet-text); font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.coach .k span:first-child { flex: 1; }
+.coach p { font-size: var(--fs-micro); line-height: 1.5; }
+.coach ol { margin: 0; padding-left: 18px; font-size: var(--fs-micro); line-height: 1.55; }
+
+/* Sheet parts. */
+.upp { font-family: var(--font-mono); font-size: 28px; letter-spacing: .14em; font-weight: 600; }
+.chars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+.ch { background: var(--surface-2); border-radius: 10px; padding: 7px 0 6px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.ch b { font-size: 18px; font-weight: 600; font-family: var(--font-mono); }
+.ch span { font-size: 10px; color: var(--text-3); letter-spacing: .06em; }
+.ch em { font-style: normal; font-size: 11px; font-family: var(--font-mono); color: var(--text-2); }
+.ch.hurt b { color: var(--warn-text); }
+.row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); font-size: var(--fs-secondary); }
+.row:first-child { border-top: 0; }
+.row .n { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.row .n small { font-size: var(--fs-micro); color: var(--text-3); }
+.lvl { font-family: var(--font-mono); font-weight: 600; min-width: 26px; text-align: right; }
+.lvl.z { color: var(--text-3); }
+.steps { display: flex; gap: 4px; }
+.steps i { flex: 1; height: 4px; border-radius: 4px; background: var(--surface-2); }
+.steps i.d { background: var(--steel); } .steps i.c { background: var(--amber); }
+.term-row { display: grid; grid-template-columns: 54px 1fr; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border); font-size: var(--fs-micro); }
+.term-row:first-child { border-top: 0; }
+.term-row .age { color: var(--text-3); font-family: var(--font-mono); }
+.term-row b { font-weight: 500; font-size: var(--fs-secondary); }
+
+/* A roll's parts. */
+.parts { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; font-size: var(--fs-micro); align-items: center; }
+.parts .v { font-family: var(--font-mono); text-align: right; }
+.parts .tot { border-top: 1px solid var(--border); padding-top: 5px; font-weight: 600; font-size: var(--fs-secondary); }
+.effect { display: flex; align-items: center; gap: 8px; }
+.effect .big { font-family: var(--font-mono); font-size: 22px; font-weight: 600; }
+.ladder { display: flex; gap: 2px; }
+.ladder span { flex: 1; text-align: center; font-size: 9px; padding: 4px 0; background: var(--surface-2); color: var(--text-3); border-radius: 4px; }
+.ladder span.on { background: var(--steel-tint); color: var(--steel-text); box-shadow: inset 0 0 0 1px var(--steel); }
+.mine { border-color: var(--steel); box-shadow: 0 0 0 1px var(--steel); }
+
+/* Combat. */
+.cb { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.cb:first-child { border-top: 0; }
+.cb .init { font-family: var(--font-mono); font-size: var(--fs-micro); color: var(--text-2); text-align: center; }
+.cb.now { background: var(--amber-tint); margin: 0 -10px; padding: 8px 10px; border-radius: 10px; border-top-color: transparent; }
+.meters { display: flex; gap: 8px; font-size: 10px; color: var(--text-3); margin-top: 3px; }
+.meters span { display: inline-flex; align-items: center; gap: 3px; }
+.m { display: inline-block; width: 34px; height: 5px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.m i { display: block; height: 100%; background: var(--green); }
+.m i.w { background: var(--amber); } .m i.b { background: var(--rose); }
+
+/* Ship and world. */
+.uwp { font-family: var(--font-mono); font-size: 24px; letter-spacing: .1em; font-weight: 600; display: flex; gap: 1px; }
+.uwp span { padding: 2px 3px; border-radius: 5px; }
+.uwp span.on { background: var(--steel-tint); color: var(--steel-text); }
+.dec { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--border); font-size: var(--fs-micro); }
+.dec:first-child { border-top: 0; }
+.dec .c { font-family: var(--font-mono); font-weight: 600; font-size: var(--fs-secondary); text-align: center; }
+.dec b { font-weight: 500; font-size: var(--fs-secondary); display: block; }
+.stat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.stat div { background: var(--surface-2); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.stat b { font-size: var(--fs-body); font-weight: 600; font-family: var(--font-mono); }
+.stat span { font-size: 10px; color: var(--text-3); display: flex; align-items: center; gap: 4px; }
+.ph { color: var(--text-3); font-size: 10px; text-align: center; padding: 4px 0 0; }
+.row .n > .term, .row .n > .wi { align-self: flex-start; }
