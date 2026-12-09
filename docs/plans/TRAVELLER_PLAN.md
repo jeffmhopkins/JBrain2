@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** T0◻️ T1✅ T2◻️ T3◻️ T4◐(mocks picked: B) T5◻️ T6◻️
+> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** T0✅ T1✅ T2◻️ T3◻️ T4◐(mocks picked: B) T5◻️ T6◻️
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -141,7 +141,7 @@ campaign corpus.
 
 | Wave | Scope |
 |---|---|
-| **T0** | `ruleset` on settings, characters and games; the rules-pack format and loader (private, validated, fenced as data); `app.rpg_book_sections` with its RLS test and search; debug upload routes; the glossary API. Invented fixtures only. |
+| **T0** ✅ | `ruleset` on settings, characters and games; the rules-pack format and loader (private, validated, fenced as data); `app.rpg_book_sections` with its RLS test and search; debug upload routes; the glossary API. Invented fixtures only. Shipped: the formats and routes are `../reference/TRAVELLER_RULES_PACK.md`. A Traveller setting loads, but a campaign in it is refused until T3 brings its play. |
 | **T1** | The engine of §3, with tests against invented data and against hand-worked examples of each rule. |
 | **T2** | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
 | **T3** | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. |

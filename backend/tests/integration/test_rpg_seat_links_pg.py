@@ -45,6 +45,8 @@ FIREWALLED = (
     "rpg_characters",
     "rpg_campaigns",
     "rpg_campaign_characters",
+    "rpg_books",
+    "rpg_book_sections",
     "settings",
 )
 GUEST_NON_OWNERS = [*NON_OWNERS, rpg_seat_context(token_hash("not-a-real-token"))]

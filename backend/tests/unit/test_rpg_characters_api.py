@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -218,6 +219,16 @@ def test_an_edit_is_rechecked_and_refused_while_seated(tmp_path: Path) -> None:
     assert client.put("/api/rpg/characters/1", json={"story": {}}).status_code == 409
     assert client.delete("/api/rpg/characters/1").status_code == 409
     assert 1 in rpg.rows
+
+
+def test_a_traveller_character_is_never_edited_as_a_dice_pool_build(tmp_path: Path) -> None:
+    client, rpg, _, _ = _app(tmp_path)
+    rpg.seed()
+    assert client.get("/api/rpg/characters/1").json()["ruleset"] == "fitd"
+    rpg.rows[1] = replace(rpg.rows[1], ruleset="traveller")
+    assert client.get("/api/rpg/characters/1").json()["ruleset"] == "traveller"
+    refused = client.put("/api/rpg/characters/1", json={"story": {"voice": "Low"}})
+    assert refused.status_code == 409 and "own ruleset" in refused.json()["detail"]
 
 
 def test_a_character_from_an_unknown_setting_keeps_its_build(tmp_path: Path) -> None:
