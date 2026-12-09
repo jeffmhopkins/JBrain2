@@ -761,7 +761,11 @@ function StepImages({ data }: ViewProps): ReactNode {
   const caption = typeof data.caption === "string" ? data.caption : "";
   const images = Array.isArray(data.images) ? (data.images as Record<string, unknown>[]) : [];
   const ids = images.flatMap((i) => (typeof i.image_id === "string" ? [i] : []));
+  // Opened in the app's own lightbox, like every other chat picture. A link opened a new
+  // tab, a top-level navigation the same-site guard (api/same_site.py) refuses.
+  const [zoom, setZoom] = useState<string | null>(null);
   if (ids.length === 0) return null;
+  const alt = caption || "picture the agent looked at";
   return (
     <div className="tv-stepimages">
       {ids.map((image) => {
@@ -769,18 +773,25 @@ function StepImages({ data }: ViewProps): ReactNode {
         const width = asDim(image.width);
         const height = asDim(image.height);
         return (
-          <a key={id} href={generatedImageUrl(id)} target="_blank" rel="noreferrer">
+          <button
+            key={id}
+            type="button"
+            className="tv-stepimages-open"
+            aria-label={`Open ${alt}`}
+            onClick={() => setZoom(id)}
+          >
             <img
               src={generatedImageUrl(id)}
-              alt={caption || "picture the agent looked at"}
+              alt={alt}
               width={width || undefined}
               height={height || undefined}
               loading="lazy"
             />
-          </a>
+          </button>
         );
       })}
       {caption && <div className="tv-stepimages-caption">{caption}</div>}
+      {zoom && <Lightbox src={generatedImageUrl(zoom)} alt={alt} onClose={() => setZoom(null)} />}
     </div>
   );
 }
