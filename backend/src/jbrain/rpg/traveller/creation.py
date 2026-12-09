@@ -154,7 +154,9 @@ def _adjust_args(args: Args) -> dict[str, Any]:
     if not isinstance(raw, Mapping) or len(raw) > LIST_MAX:
         raise RuleError("An adjustment's details are a small object.")
     for k, v in raw.items():
-        if not isinstance(k, str) or not (v is None or isinstance(v, str | int | bool)):
+        if k == "kind" or not isinstance(k, str):
+            raise RuleError("An adjustment's details are named, and not by `kind`.")
+        if not (v is None or isinstance(v, str | int | bool)):
             raise RuleError("An adjustment's details are names, numbers and yes or no.")
         if isinstance(v, str) and len(v) > ARG_TEXT_MAX:
             raise RuleError(f"{k} is too long.")
@@ -304,10 +306,13 @@ def _action(name: str) -> Action:
     return found
 
 
-def _settle(path: Lifepath, sheet: dict[str, Any], result: Any) -> dict[str, Any]:
+def _settle(path: Lifepath, sheet: dict[str, Any], result: Any, name: str) -> dict[str, Any]:
     sheet["lifepath"] = path_to_dict(path)
     sheet["roll"] = None
-    sheet["held"] = None
+    held = sheet.get("held")
+    # Held dice go only with the step they were for: any other step leaves them waiting.
+    if isinstance(held, Mapping) and held.get("action") == name:
+        sheet["held"] = None
     return {"result": result}
 
 
@@ -327,14 +332,35 @@ def _needs(path: Lifepath, action: Action, args: Args) -> int:
     return action.needs(path, args)
 
 
+def _passes(path: Lifepath, action: Action, args: Args, faces: list[int]) -> bool:
+    try:
+        action.run(_copy(path), args, faces)
+    except RuleError:
+        return False
+    return True
+
+
+def _trial_faces(count: int) -> list[list[int]]:
+    """Each face on every die, then mixed pairs, so a step allowed only on an odd total or on
+    unlike dice is still found allowed."""
+    same = [[f] * count for f in range(1, SIDES + 1)]
+    mixed = [
+        [a if i % 2 == 0 else b for i in range(count)]
+        for a in range(1, SIDES + 1)
+        for b in range(1, SIDES + 1)
+        if a != b
+    ]
+    return same + (mixed if count > 1 else [])
+
+
 def _allowed(path: Lifepath, action: Action, args: Args, count: int) -> None:
     """Refuse, before any die is dealt, a step the rules refuse whatever the dice: a wrong
-    step or bad arguments. Tried on copies with each face in turn, as some steps (a benefit
-    row, a skill-table entry) are refused only for some faces."""
+    step or bad arguments. Tried on copies with many faces, as some steps (a benefit row, a
+    skill-table entry) are refused only for some."""
     last: RuleError | None = None
-    for face in range(1, SIDES + 1):
+    for faces in _trial_faces(count):
         try:
-            action.run(_copy(path), args, [face] * count)
+            action.run(_copy(path), args, faces)
             return
         except RuleError as exc:
             last = exc
@@ -352,9 +378,13 @@ def _run(
         result = _action(name).run(path, args, faces)
     except Exception:
         sheet["roll"] = None
-        sheet["held"] = {"action": name, "faces": list(faces)}
+        sheet["held"] = {
+            "action": name,
+            "args": copy.deepcopy(dict(args)),
+            "faces": list(faces),
+        }
         raise
-    out = _settle(path, sheet, result)
+    out = _settle(path, sheet, result, name)
     out["dice"] = list(faces)
     return out
 
@@ -391,11 +421,17 @@ def act(
     path = load(sheet, rules)
     held = sheet.get("held")
     if isinstance(held, Mapping) and held.get("action") == name:
-        return _run(path, sheet, name, args, [whole(f, "A held die") for f in held["faces"]])
+        faces = [whole(f, "A held die") for f in held["faces"]]
+        first = held.get("args") or {}
+        if dict(args) != first and _passes(path, action, first, faces):
+            # Other arguments only where the ones the dice were dealt for cannot work, so a
+            # seen face is never moved to a better choice.
+            raise RuleError("These dice were dealt for another choice of this step; take it.")
+        return _run(path, sheet, name, args, faces)
     count = _needs(path, action, args)
     if count == 0:
         result = action.run(path, args, [])
-        return {**_settle(path, sheet, result), "dice": []}
+        return {**_settle(path, sheet, result, name), "dice": []}
     _allowed(path, action, args, count)
     if not own_dice:
         return _run(path, sheet, name, args, list(dice.throw(count, rng)))

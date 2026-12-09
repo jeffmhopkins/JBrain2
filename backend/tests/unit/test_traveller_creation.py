@@ -256,8 +256,17 @@ def test_dice_seen_by_a_refused_step_are_read_again_never_rolled_again() -> None
     # Only a 1 lands on the bad row, so the step is allowed and dealt; the 1 is refused.
     with pytest.raises(RuleError):
         step("muster_roll", 1, column="benefits")
-    assert sheet["held"] == {"action": "muster_roll", "faces": [1]}
+    assert sheet["held"] == {
+        "action": "muster_roll",
+        "args": {"column": "benefits"},
+        "faces": [1],
+    }
     assert sheet["lifepath"]["muster"]["rolls"] == left
+    # Another step in between does not free them.
+    step("adjust", kind="dm", args={"which": "benefit", "value": 0})
+    assert sheet["held"]["faces"] == [1]
+    with pytest.raises(RuleError):
+        step("muster_roll", column="benefits")
     assert cr.view(sheet, rules, PACK_OBJ)["held"]["faces"] == [1]
     # The retry reads the held 1 (an empty RNG would fail on any new throw).
     done = step("muster_roll", column="cash")
@@ -265,7 +274,16 @@ def test_dice_seen_by_a_refused_step_are_read_again_never_rolled_again() -> None
     assert sheet["lifepath"]["credits"] == 100
 
 
-def test_a_step_argument_too_big_is_refused() -> None:
+def test_a_step_argument_too_big_or_misnamed_is_refused() -> None:
     sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    with pytest.raises(RuleError):
+        cr.act(
+            sheet,
+            RULES,
+            "adjust",
+            {"kind": "dm", "args": {"kind": "x"}},
+            own_dice=False,
+            rng=Dice(),
+        )
     with pytest.raises(RuleError):
         cr.act(sheet, RULES, "assign", {"order": "x" * 5000}, own_dice=False, rng=Dice())

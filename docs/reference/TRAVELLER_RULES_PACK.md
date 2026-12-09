@@ -191,8 +191,9 @@ both:
 | `POST /{n}/cancel` | Takes dealt dice back, only before any is picked. |
 
 No client ever sends a face. Dice seen by a step the rules then refuse are kept (`held` in the
-view) and read again when that step is retried, with other arguments if need be, so a refusal
-is never a second roll. A step refused whatever the dice is refused before any are dealt. Each
+view) and read again when that step is retried, whatever other steps come between. Other
+arguments are allowed only where the ones the dice were dealt for still cannot work, so a
+refusal is never a second roll and a seen face never moves to a better choice. A step refused whatever the dice is refused before any are dealt. Each
 change is saved only if the character is unchanged since it was read (409 otherwise), so two
 taps at once cannot both see the dice. A step whose roll the rules can skip (an automatic qualification,
 an event's promotion) runs with no dice. A seated character is refused (409), and the boards
