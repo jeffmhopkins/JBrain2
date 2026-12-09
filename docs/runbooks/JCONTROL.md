@@ -83,7 +83,8 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   the Settings and card copy say. A card shows newlines and tabs as the keys they press and
   refuses text with invisible or control characters; a declined card settles as rejected.
   An approved card is checked again when it runs (access on, Read and write, the PC still
-  paired, a click, text or key act). A card from a chat with no domain scopes (jerv's
+  paired, a click, text or key act; a click or drag card older than 30 minutes is refused,
+  since the screen it ringed may have changed). A card from a chat with no domain scopes (jerv's
   ordinary chat) is filed under `general`; a narrowed chat files it in its own domain. Ctrl+Alt+Del and Ctrl+Shift+Esc
   are refused by the tool and again by the sidecar, which also never passes `send_file` or
   a clipboard image. Jerv is told to ask before anything
