@@ -596,3 +596,19 @@ def test_the_view_explains_each_characteristic_and_skill() -> None:
     assert set(shown["characteristics"]) == {"STR"}  # only what the pack explains
     pilot = shown["skills"]["pilot"]
     assert pilot["term"] == "Pilot" and "Specialities:" in pilot["summary"]
+
+
+def test_the_term_step_explains_each_career_with_this_travellers_odds() -> None:
+    assert [cr._chance(n) for n in (2, 7, 12, 13)] == [100, 58, 3, 0]
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+    guide = cr.view(sheet, RULES, PACK_OBJ)["guide"]
+    navy = next(c for c in guide["careers"] if c["id"] == "navy")
+    assert navy["qualify"]["chance"] is not None and navy["military"] is True
+    dock = next(a for a in navy["assignments"] if a["id"] == "dock")
+    # DEX or INT 5+: INT 9's +1 is the better DM, so 2D needs 4+.
+    assert dock["survival"]["characteristic"] == "INT" and dock["survival"]["chance"] == 92
+    assert guide["education"] and "entry" in guide["education"][0]
+    cr.act(sheet, RULES, "qualify", {"career": "navy", "assignment": "dock"},
+           own_dice=False, rng=Dice(4, 4))  # fmt: skip
+    assert cr.view(sheet, RULES, PACK_OBJ)["guide"] is None
