@@ -156,3 +156,42 @@ def test_a_pack_may_not_use_aliases_or_unreadable_values() -> None:
         s.parse_setting(pack(gm_notes=["x"]))
     with pytest.raises(s.SettingError, match="list of names"):
         s.parse_setting(pack(playbooks=[{"name": "A", "blurb": "b", "abilities": [["x"]]}]))
+
+
+CAST = [
+    {"id": "a", "name": "Ana", "faction": "F", "known": "A pilot.", "wants": "W", "notes": "N"},
+    {"id": "b", "name": "Bo"},
+]
+
+
+def test_hooks_and_plots_carry_their_own_secrets_and_cast() -> None:
+    got = s.parse_setting(
+        pack(
+            cast=CAST,
+            starter_hooks=[{**GOOD["starter_hooks"][0], "gm_notes": "Hid.", "cast": ["a"]}],  # type: ignore[index]
+            plots=[{**PLOT, "gm_notes": "Deep.", "cast": ["a", "b"]}],
+        )
+    )
+    hook, plot = got.starter_hooks[0], got.plots[0]
+    assert (hook.gm_notes, hook.cast, plot.gm_notes) == ("Hid.", ("a",), "Deep.")
+    assert got.source("h") is hook and got.source("p") is plot and got.source("x") is None
+    assert [c.name for c in got.cast_of(plot)] == ["Ana", "Bo"]
+    assert got.cast[0] == s.CastMember("a", "Ana", "F", "A pilot.", "W", "N")
+    assert got.cast[1] == s.CastMember("b", "Bo", "", "", "", "")
+    assert s.parse_setting(pack()).cast == ()
+
+
+@pytest.mark.parametrize(
+    ("changes", "match"),
+    [
+        ({"cast": "x"}, "list of mappings"),
+        ({"cast": [{"id": "a"}]}, "missing `name`"),
+        ({"cast": CAST + [CAST[0]]}, "cast ids must be unique"),
+        ({"cast": [{**CAST[0], "wants": ["x"]}]}, "`wants` must be text"),
+        ({"plots": [{**PLOT, "cast": "a"}]}, "list of cast ids"),
+        ({"plots": [{**PLOT, "cast": ["ghost"]}]}, "names cast not in the pack: ghost"),
+    ],
+)
+def test_a_bad_cast_is_refused(changes: dict, match: str) -> None:
+    with pytest.raises(s.SettingError, match=match):
+        s.parse_setting(pack(**changes))

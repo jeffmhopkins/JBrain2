@@ -10,6 +10,12 @@ uses `yaml.safe_load`, and is marked `private` so the GM's prompt fences it as d
 Beyond the starter hooks, a pack may carry `plots`: outlines for the later stages' games
 (plan §6), each a `mid` game of a few sessions, an `end` arc of three to five, or a `one_off`
 for a quick evening. A plot may name a campaign `thread`, the long clock it opens or moves.
+
+A published campaign the owner adapts for his own table (plan §7) needs more than a pitch per
+game: the secrets of one chapter must reach the GM only in that chapter's games, or every turn
+of the first session carries the finale's twist. So a hook or plot may carry its own hidden
+`gm_notes`, and the pack a `cast` of recurring people that a hook or plot names by id, seeded
+into the campaign's NPC roster when its game is built.
 """
 
 from __future__ import annotations
@@ -64,11 +70,26 @@ class Named:
 
 
 @dataclass(frozen=True)
+class CastMember:
+    """A recurring person in a pack. `known` is what the crew knows on meeting them; an empty
+    one keeps them off the table's roster until the GM records what the crew has learned."""
+
+    id: str
+    name: str
+    faction: str
+    known: str
+    wants: str
+    notes: str
+
+
+@dataclass(frozen=True)
 class Hook:
     id: str
     title: str
     pitch: str
     clocks: tuple[tuple[str, int], ...]
+    gm_notes: str = ""
+    cast: tuple[str, ...] = ()
 
 
 PLOT_KINDS: Final = ("mid", "end", "one_off")
@@ -93,6 +114,8 @@ class Plot:
     sessions: int
     clocks: tuple[tuple[str, int], ...]
     thread: Thread | None
+    gm_notes: str = ""
+    cast: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -110,6 +133,7 @@ class Setting:
     plots: tuple[Plot, ...] = ()
     credit: str = ""
     private: bool = False
+    cast: tuple[CastMember, ...] = ()
 
     @property
     def playbook_names(self) -> tuple[str, ...]:
@@ -120,6 +144,16 @@ class Setting:
             if p.name == name:
                 return p
         raise SettingError(f"{self.name} has no playbook {name!r}.")
+
+    def source(self, plot_id: str | None) -> Hook | Plot | None:
+        """The starter hook or plot by that id."""
+        return next((h for h in self.starter_hooks if h.id == plot_id), None) or next(
+            (p for p in self.plots if p.id == plot_id), None
+        )
+
+    def cast_of(self, source: Hook | Plot) -> tuple[CastMember, ...]:
+        by_id = {c.id: c for c in self.cast}
+        return tuple(by_id[i] for i in source.cast)
 
 
 def _text(raw: dict[str, Any], key: str, where: str) -> str:
@@ -166,12 +200,41 @@ def _clocks(raw: dict[str, Any], where: str) -> tuple[tuple[str, int], ...]:
     return tuple(clocks)
 
 
+def _cast_ids(raw: dict[str, Any], where: str) -> tuple[str, ...]:
+    value = raw.get("cast") or []
+    if not isinstance(value, list) or not all(isinstance(c, str) and c.strip() for c in value):
+        raise SettingError(f"{where}: `cast` is a list of cast ids")
+    return tuple(c.strip() for c in value)
+
+
+def _cast(raw: dict[str, Any], where: str) -> tuple[CastMember, ...]:
+    value = raw.get("cast") or []
+    if not isinstance(value, list) or not all(isinstance(c, dict) for c in value):
+        raise SettingError(f"{where}: `cast` must be a list of mappings")
+    cast = tuple(
+        CastMember(
+            id=_text(c, "id", f"{where} cast"),
+            name=_text(c, "name", f"{where} cast"),
+            faction=" ".join(_free_text(c, "faction", f"{where} cast").split()),
+            known=" ".join(_free_text(c, "known", f"{where} cast").split()),
+            wants=" ".join(_free_text(c, "wants", f"{where} cast").split()),
+            notes=" ".join(_free_text(c, "notes", f"{where} cast").split()),
+        )
+        for c in value
+    )
+    if len({c.id for c in cast}) != len(cast):
+        raise SettingError(f"{where}: cast ids must be unique")
+    return cast
+
+
 def _hook(raw: dict[str, Any], where: str) -> Hook:
     return Hook(
         _text(raw, "id", where),
         _text(raw, "title", where),
         _text(raw, "pitch", where),
         _clocks(raw, where),
+        gm_notes=_free_text(raw, "gm_notes", where),
+        cast=_cast_ids(raw, where),
     )
 
 
@@ -203,6 +266,8 @@ def _plot(raw: dict[str, Any], where: str) -> Plot:
         else Thread(
             _text(thread, "name", f"{where} thread"), _text(thread, "pitch", f"{where} thread")
         ),
+        gm_notes=_free_text(raw, "gm_notes", where),
+        cast=_cast_ids(raw, where),
     )
 
 
@@ -249,6 +314,12 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
     plots = tuple(_plot(p, f"{where} plot") for p in plots_raw)
     if len({p.id for p in plots} | {h.id for h in hooks}) != len(plots) + len(hooks):
         raise SettingError(f"{where}: hook and plot ids must be unique")
+    cast = _cast(raw, where)
+    known = {c.id for c in cast}
+    for source in (*hooks, *plots):
+        missing = [c for c in source.cast if c not in known]
+        if missing:
+            raise SettingError(f"{where}: {source.id} names cast not in the pack: {missing[0]}")
     return Setting(
         id=_text(raw, "id", where),
         name=_text(raw, "name", where),
@@ -263,6 +334,7 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         plots=plots,
         credit=" ".join(_free_text(raw, "credit", where).split()),
         private=private,
+        cast=cast,
     )
 
 

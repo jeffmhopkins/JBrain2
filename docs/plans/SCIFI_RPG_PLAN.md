@@ -297,8 +297,21 @@ for any openly licensed conversion that comes later. An adventure the owner owns
 openly licensed is never committed: R4 lets him load a pack from his own files into the box's
 storage, so it stays private to the box. Such a pack is untrusted input: read with
 `yaml.safe_load` under a size limit, through the storage abstraction, and fenced as data in the
-GM's prompt, since it is text the owner did not write. The Bleepbloop lore stays Minecraft canon and is not reused here
+GM's prompt (`sheet.setting_block` wraps a private pack in a `<setting_pack>` fence it cannot
+close), since it is text the owner did not write. The Bleepbloop lore stays Minecraft canon and is not reused here
 unless the owner asks.
+
+A published campaign the owner owns (2026-12-09: Mongoose's *Singularity* for Traveller, his
+copy, loaded only into his box) needs more than one pitch per game. Its later chapters' secrets
+must not reach the GM in the first session, and its recurring people must keep their names and
+aims across games. So a starter hook or plot may carry its own hidden `gm_notes`, which reach
+the GM's sheet only in that game (the brief's `plot_notes`, never its `plot`, which the table's
+side questions read), and a pack may carry a `cast` (`id, name, faction, known, wants, notes`)
+that a hook or plot names by id. Building the game seeds that cast into the campaign's NPC
+roster as `npc_add` would write them (`sheet.npc_key`), once: someone already on the roster
+keeps what play has made of them. A cast member with nothing `known` gets only the GM's row, so
+the table does not see a name before meeting it; the GM's first `npc_update` with `known` puts
+them on the table's roster.
 
 ## 8. Store and routes
 

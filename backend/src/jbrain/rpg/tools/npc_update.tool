@@ -13,7 +13,7 @@ params:
       description: Optional new hidden aims.
     known:
       type: string
-      description: 'Optional: what the crew knows of them now.'
+      description: 'Optional: what the crew knows of them now. Someone the crew has not met yet joins what the table sees when you first set this.'
     notes:
       type: string
       description: 'Optional hidden notes: what they did, what they hold against the crew.'

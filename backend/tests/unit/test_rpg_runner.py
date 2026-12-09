@@ -1273,3 +1273,29 @@ async def test_the_owner_says_a_line_and_the_turn_stays_his() -> None:
     g = store.games_[number]
     assert g["status"] == "waiting" and g["state"]["pending"]["id"] == pending
     assert g["transcript"][-1]["said"] is True and len(llm.calls) == calls
+
+
+async def test_a_cast_member_the_crew_has_not_met_joins_the_table_when_first_known() -> None:
+    store = FakeStore()
+    world(store)
+    # Seeded by a pack's cast with nothing known yet: the GM's row alone.
+    await store.add_note(
+        CTX, 7, kind="npc", body={"npc": "the-lodger", "name": "The Lodger", "wants": "quiet"}
+    )
+    llm = FakeLlm(
+        [
+            [
+                call("frame_scene", title="The dead hauler", text="Dust."),
+                call("npc_update", npc="the-lodger", known="Lives in the walls."),
+                call("end_game", summary="Met the lodger."),
+            ],
+        ]
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="The Lantern job", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    table_rows = [n for n in store.notes_ if n.kind == "npc" and n.visibility == "table"]
+    assert [n.body for n in table_rows] == [
+        {"npc": "the-lodger", "name": "The Lodger", "known": "Lives in the walls."}
+    ]

@@ -53,6 +53,7 @@ from jbrain.rpg.sheet import (
     SEAT_TRANSCRIPT_CHARS,
     TRANSCRIPT_CHARS,
     gm_sheet,
+    npc_key,
     safe,
     seat_name,
     seat_sheet,
@@ -768,8 +769,7 @@ class RpgRunner:
             raise TableError("An NPC needs a name.")
         existing = await self._store.notes(ctx, info.campaign_id, "npc")
         keys = {str(n.body.get("npc")) for n in existing}
-        base = "".join(ch for ch in name.lower() if ch.isalnum() or ch == " ").strip()
-        key = "-".join(base.split())[:40] or "npc"
+        key = npc_key(name)
         if key in keys:
             raise TableError(f"{name} is already on the roster as [{key}]; use npc_update.")
         faction = str(a.get("faction") or "").strip()[:120]
@@ -816,6 +816,20 @@ class RpgRunner:
             if body != n.body:
                 body = _guest_tagged(body, guest)
                 await self._store.save_note(ctx, n.id, body=body)
+        hidden = next((n for n in rows if n.visibility == "gm"), None)
+        if a.get("known") and hidden is not None and all(n.visibility == "gm" for n in rows):
+            # A pack's cast member is seeded GM-only until the crew meets them (setting.py):
+            # the first thing the crew learns puts them on the table's roster.
+            common = {k: hidden.body[k] for k in ("npc", "name", "faction") if k in hidden.body}
+            await self._store.add_note(
+                ctx,
+                info.campaign_id,
+                kind="npc",
+                visibility="table",
+                body=_guest_tagged({**common, "known": str(a["known"]).strip()[:1000]}, guest),
+                game=hidden.game_id,
+            )
+            changed.append("known")
         return f"Updated [{key}]: {', '.join(changed) or 'nothing'}."
 
     # ---------- a persona seat ----------
