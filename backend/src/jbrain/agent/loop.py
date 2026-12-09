@@ -63,6 +63,7 @@ from jbrain.agent.url_provenance import SeenSites, seeded, without_echoes
 from jbrain.db.session import SessionContext
 from jbrain.llm import (
     AssistantMessage,
+    LlmImage,
     LlmMessage,
     LlmRouter,
     LlmTurn,
@@ -323,6 +324,9 @@ class ToolContext:
     # and in Wave S2 the token budget); `run_id` is this turn's run for stamping a
     # child run's parent_run_id. All default to the root/no-spawn case so every
     # existing call site is unchanged.
+    # Whether a picture a tool returns (`ToolOutput.images`) reaches this turn's model, so the
+    # tool can word its text for a model that sees it or one that must ask analyze_image.
+    can_see_images: bool = False
     depth: int = 0
     agent_tools: frozenset[str] = frozenset()
     tree: TreeState | None = None
@@ -466,6 +470,7 @@ class ToolOutput(str):
     truncated: bool
     recorded_args: dict[str, Any] | None
     result_brief: str
+    images: tuple[LlmImage, ...]
 
     def __new__(
         cls,
@@ -482,6 +487,7 @@ class ToolOutput(str):
         truncated: bool = False,
         recorded_args: dict[str, Any] | None = None,
         result_brief: str = "",
+        images: tuple[LlmImage, ...] = (),
     ) -> "ToolOutput":
         out = super().__new__(cls, content)
         out.sources = sources
@@ -509,6 +515,9 @@ class ToolOutput(str):
         # answer is not already one of the structured fields above — a tool whose result is
         # `sources`/`facts`/`entities` is phrased from those and leaves this empty.
         out.result_brief = result_brief
+        # Pictures for the model itself, beside the text: sent only when the loop's route can
+        # see (`AgentLoop.see_tool_images`), otherwise dropped and the text alone goes.
+        out.images = images
         return out
 
 
@@ -816,6 +825,11 @@ class AgentLoop:
         # `chat_key` names every owner chat, firewalled or not, for routing alone: on a chat
         # pair it keeps a chat's calls in the slot holding its live cache (never written out).
         self._conversation: ConversationPin = conversation_pin(conversation_key, chat_key)
+        self._tool_images = False
+
+    def see_tool_images(self, on: bool) -> None:
+        """Let pictures a tool returns ride its result to the model: only for a vision route."""
+        self._tool_images = on
 
     def reveal(self, names: Collection[str]) -> None:
         """Offer these on-request tools (`toolregistry.ON_REQUEST`) on this loop's turns."""
@@ -1022,6 +1036,7 @@ class AgentLoop:
             timezone=timezone,
             agent_session_id=agent_session_id,
             model_override=self._model_override,
+            can_see_images=self._tool_images,
             depth=depth,
             agent_tools=allowed,
             tree=tree,
@@ -1320,6 +1335,7 @@ class AgentLoop:
             timezone=timezone,
             agent_session_id=agent_session_id,
             model_override=self._model_override,
+            can_see_images=self._tool_images,
             here=here,
             here_as_of=here_as_of,
             depth=depth,
@@ -1857,6 +1873,7 @@ class AgentLoop:
             timezone=timezone,
             agent_session_id=agent_session_id,
             model_override=self._model_override,
+            can_see_images=self._tool_images,
             here=here,
             here_as_of=here_as_of,
             depth=depth,
@@ -2172,7 +2189,12 @@ class AgentLoop:
             return _Dispatched(err, (), None, (), None, None, duration_ms=elapsed)
         elapsed = _ms_since(started)
         out = observation if isinstance(observation, ToolOutput) else None
-        result = ToolResult(tool_call_id=call.id, content=str(observation), is_error=False)
+        result = ToolResult(
+            tool_call_id=call.id,
+            content=str(observation),
+            is_error=False,
+            images=out.images if out and tool_ctx.can_see_images else (),
+        )
         if tool_ctx.seen_sites is not None:
             # What the tool returned is provenance for the next fetch: the model now has these
             # addresses from somewhere other than its own memory.

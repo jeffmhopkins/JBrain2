@@ -56,6 +56,7 @@ from jbrain.db.session import SessionContext
 from jbrain.llm import (
     AssistantMessage,
     FakeLlmClient,
+    LlmImage,
     LlmRouter,
     LlmTurn,
     LlmUsage,
@@ -2765,3 +2766,28 @@ async def test_a_kb_blind_agent_gets_no_arithmetic_verdict_either() -> None:
     ]
     assert isinstance(events[-1], DoneEvent)
     assert not any(isinstance(e, VerdictEvent) for e in events)
+
+
+# ---- pictures a tool returns (a JControl screenshot) ride its result on a vision route ----
+
+
+def _picture_tool() -> RegisteredTool:
+    async def shot(args: dict, ctx: ToolContext) -> ToolOutput:
+        return ToolOutput(f"seen={ctx.can_see_images}", images=(LlmImage("image/png", "aGk="),))
+
+    return make_tool("shot", shot)
+
+
+@pytest.mark.parametrize("can_see", [True, False])
+async def test_a_tools_pictures_reach_the_model_only_when_it_can_see(can_see: bool) -> None:
+    turns = [
+        LlmTurn("", (ToolCall("c1", "shot", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, fake = router_with(turns)
+    loop = AgentLoop(router, registry_with(_picture_tool()))
+    loop.see_tool_images(can_see)
+    await run(loop)
+    fed_back = fake.converse_calls[1]["messages"][-1].results[0]
+    assert fed_back.content == f"seen={can_see}"
+    assert len(fed_back.images) == (1 if can_see else 0)

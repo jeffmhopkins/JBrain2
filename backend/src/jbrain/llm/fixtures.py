@@ -85,7 +85,12 @@ def _message_repr(m: LlmMessage) -> dict[str, Any]:
         return {
             "role": "tool_result",
             "results": [
-                {"id": r.tool_call_id, "content": r.content, "is_error": r.is_error}
+                {
+                    "id": r.tool_call_id,
+                    "content": r.content,
+                    "is_error": r.is_error,
+                    **({"images": _image_digest(r.images)} if r.images else {}),
+                }
                 for r in m.results
             ],
         }

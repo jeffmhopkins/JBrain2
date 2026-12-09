@@ -13,7 +13,7 @@ import base64
 import io
 import json
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -344,6 +344,7 @@ async def _screenshot(
     secrets: FsInternalSecrets,
     fake: FakeSidecar,
     show: bool,
+    can_see: bool = False,
 ) -> tuple[Any, list[bytes]]:
     kept: list[bytes] = []
 
@@ -372,7 +373,7 @@ async def _screenshot(
             "height": 36,
             "show": show,
         },
-        _ctx(),
+        replace(_ctx(), can_see_images=can_see),
     )
     return out, kept
 
@@ -392,6 +393,29 @@ async def test_a_screenshot_is_kept_in_the_step_unless_shown(
     assert len(kept) == 1
     assert out.view is not None and out.view.view == "step_images"
     assert "NOT shown to the owner" in out and "analyze_image" in out
+
+
+async def test_a_model_that_can_see_gets_the_screenshot_itself(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    # The owner, 2026-12-08: a native vision model shouldn't wait on analyze_image.
+    out, _ = await _screenshot(monkeypatch, secrets, fake, show=False, can_see=True)
+    assert len(out.images) == 1 and out.images[0].media_type == "image/png"
+    assert base64.b64decode(out.images[0].data) == _png()
+    assert "attached to this result" in out and "analyze_image" not in out
+
+
+async def test_a_blind_model_is_told_to_use_analyze_image(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    out, _ = await _screenshot(monkeypatch, secrets, fake, show=False, can_see=False)
+    assert out.images == () and "analyze_image" in out
+
+
+def test_only_real_pictures_reach_the_model_and_only_a_few() -> None:
+    sent = jcontroltools._model_images([b"<html>", *[_png()] * 5])
+    assert [i.media_type for i in sent] == ["image/png"]
+    assert len(jcontroltools._model_images([_png()] * 5)) == jcontroltools.MAX_MODEL_IMAGES
 
 
 async def test_show_puts_the_screenshot_in_the_chat(
@@ -640,3 +664,13 @@ async def test_settings_reads_and_flips_the_switch_with_no_sidecar() -> None:
     }
     assert store.writes == [("jcontrol_enabled", False)]
     assert await jcontrol_api.access(req, OWNER) == {"enabled": False}
+
+
+def test_the_chat_lets_a_vision_route_see_tool_pictures() -> None:
+    import inspect
+
+    from jbrain.api import agent as api_agent
+
+    source = inspect.getsource(api_agent)
+    at = source.index("loop.see_tool_images(can_see_images)")
+    assert 'can_see_images = await router.supports_vision("agent.turn"' in source[at - 400 : at]

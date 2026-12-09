@@ -70,9 +70,10 @@ JControl release carries `jcontrol-headless-<version>-x86_64-linux` and its `.sh
   the sidecar and never look at a screen. A debug token reads the state but cannot pair.
   An On/Off switch for Jerv's access (the owner: "keep it paired but disable tool access"):
   off, the chat doesn't reveal the tool and the tool refuses; pairings are kept.
-- Screenshots are kept as chat images (provenance `jcontrol`) that jerv reads with
-  `analyze_image`, shown in the expanded step (`step_images`), not the chat, unless jerv
-  passes `show=true`.
+- Screenshots reach jerv's model directly, as images on the tool result
+  (`ToolOutput.images` → `ToolResult.images`), when its route can see; otherwise jerv reads
+  them with `analyze_image`. They are kept as chat images (provenance `jcontrol`), shown in
+  the expanded step (`step_images`), not the chat, unless jerv passes `show=true`.
 - Everything from a PC is framed as data: window titles and screen text are outside text.
 
 Gate (on the box, once J0's release exists): "JControl, what's on my desk PC's screen?"

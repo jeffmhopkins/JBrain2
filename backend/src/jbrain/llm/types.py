@@ -180,6 +180,9 @@ class ToolResult:
     tool_call_id: str
     content: str
     is_error: bool = False
+    # Pictures the tool returned for the model to look at itself (a JControl screenshot),
+    # sent only to a vision route. Never persisted: a later turn's replay carries the text.
+    images: Sequence[LlmImage] = ()
 
 
 @dataclass(frozen=True)
