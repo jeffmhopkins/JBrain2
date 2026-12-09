@@ -439,10 +439,16 @@ def act(
         "action": name,
         "args": copy.deepcopy(dict(args)),
         # Each board is a shuffle of the six faces: any section is a fair die.
-        "boards": [rng.sample(range(1, SIDES + 1), SIDES) for _ in range(count)],
+        "boards": [_board(rng) for _ in range(count)],
         "picked": [],
     }
     return {"roll": _roll_view(sheet["roll"])}
+
+
+def _board(rng: random.Random) -> list[int]:
+    faces = list(range(1, SIDES + 1))
+    rng.shuffle(faces)
+    return faces
 
 
 def pick(sheet: dict[str, Any], rules: Rules, section: int) -> dict[str, Any]:

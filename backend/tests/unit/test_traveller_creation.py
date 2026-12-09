@@ -68,8 +68,8 @@ class Dice(random.Random):
     def randint(self, a: int, b: int) -> int:
         return self.faces.pop(0)
 
-    def sample(self, population: Any, k: int, *, counts: Any = None) -> list[Any]:
-        return list(population)[:k]
+    def shuffle(self, x: Any) -> None:
+        return None
 
 
 def test_a_loaded_pack_gives_the_same_rules_as_its_source() -> None:
