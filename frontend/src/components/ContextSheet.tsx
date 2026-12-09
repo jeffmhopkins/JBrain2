@@ -39,10 +39,39 @@ interface Props {
   /** Stores the idle timeout in minutes; injected in tests. The sheet's route is owner-only,
    * like the setting, so whoever sees the sheet may change it. */
   setIdleTimeout?: (minutes: number) => Promise<unknown>;
+  /** Stores one of the owner's compaction levels in tokens, 0 for the window's default;
+   * injected in tests. */
+  setCompactLevel?: (level: CompactLevel, tokens: number) => Promise<unknown>;
 }
 
 const saveIdleTimeout = (minutes: number) =>
   api.updateSettings({ llm_slot_idle_timeout_min: minutes });
+
+type CompactLevel = "suggest" | "force";
+
+const saveCompactLevel = (level: CompactLevel, tokens: number) =>
+  api.updateSettings(
+    level === "suggest"
+      ? { llm_compact_suggest_tokens: tokens }
+      : { llm_compact_force_tokens: tokens },
+  );
+
+/** The chat's prompt as it stands now. The server's figure is the chat slot's fill when its
+ * last turn settled, so a turn running now, or a chat's first, read 0 or the turn before. The
+ * stream's own count and the engine's fill of this chat's own conversation slot (not a
+ * research child's) both move while the turn runs; whichever has got further is the prompt now. */
+export function livePrompt(
+  c: CompactionView,
+  pool: ContextPool | null | undefined,
+  usage: ContextUsage,
+): number {
+  const streamed = usage.slots?.interactive?.used ?? 0;
+  const held = (pool?.slots ?? [])
+    .filter((s) => s.mine && s.role === "interactive" && stateOf(s) === "conversation")
+    .reduce((a, s) => Math.max(a, s.used ?? 0), 0);
+  const live = Math.max(streamed, held);
+  return live > 0 ? live : c.prompt;
+}
 
 export function ContextSheet({
   sessionId,
@@ -52,6 +81,7 @@ export function ContextSheet({
   compactRequested = false,
   onCompactRequest,
   setIdleTimeout = saveIdleTimeout,
+  setCompactLevel = saveCompactLevel,
 }: Props) {
   const [tab, setTab] = useState<Tab>("live");
   const [view, setView] = useState<SessionContextView | null>(null);
@@ -117,9 +147,13 @@ export function ContextSheet({
                 <CompactionCard
                   key={sessionId}
                   sessionId={sessionId}
-                  c={view.compaction}
+                  c={{
+                    ...view.compaction,
+                    prompt: livePrompt(view.compaction, view.pool, usage),
+                  }}
                   requested={compactRequested}
                   onRequest={onCompactRequest}
+                  setLevel={setCompactLevel}
                 />
               ) : null
             }
@@ -231,15 +265,42 @@ function laterAt(sessionId: string): number | null {
 
 function CompactionCard({
   sessionId,
-  c,
+  c: served,
   requested,
   onRequest,
+  setLevel,
 }: {
   sessionId: string;
   c: CompactionView;
   requested: boolean;
   onRequest: (on: boolean) => void;
+  setLevel: (level: CompactLevel, tokens: number) => Promise<unknown>;
 }) {
+  // A pick shows at once and holds until a read agrees with it, as the idle timeout's does.
+  const [picked, setPicked] = useState<Partial<Record<CompactLevel, number>>>({});
+  const [levelFailed, setLevelFailed] = useState(false);
+  const c = { ...served, ...picked };
+  const { suggest, force } = served;
+  useEffect(() => {
+    setPicked((p) => {
+      const left = Object.fromEntries(
+        Object.entries(p).filter(([k, v]) => (k === "suggest" ? suggest : force) !== v),
+      );
+      return Object.keys(left).length === Object.keys(p).length ? p : left;
+    });
+  }, [suggest, force]);
+  const pickLevel = (level: CompactLevel, tokens: number) => {
+    const fallback = level === "suggest" ? served.suggest_default : served.force_default;
+    setPicked((p) => ({ ...p, [level]: tokens || (fallback ?? served[level]) }));
+    setLevelFailed(false);
+    setLevel(level, tokens).catch(() => {
+      setPicked((p) => {
+        const { [level]: _dropped, ...rest } = p;
+        return rest;
+      });
+      setLevelFailed(true);
+    });
+  };
   const [stored, setLater] = useState(() => laterAt(sessionId));
   const later = stored !== null && c.prompt >= stored ? stored : null;
   useEffect(() => {
@@ -303,6 +364,25 @@ function CompactionCard({
             ? `Older turns get trimmed to about ${fmtCells(c.keep)}. Your next message waits for one re-read, then replies stay fast. If you don't, Jerv compacts by itself at ${fmtCells(c.force)}.`
             : `Jerv suggests compacting at ${fmtCells(c.suggest)} and compacts by itself at ${fmtCells(c.force)}.`}
       </p>
+      {served.max_level ? (
+        <div className="ctxs-compact-levels">
+          <LevelPicker
+            label="Suggest compacting at"
+            level="suggest"
+            c={c}
+            custom={"suggest" in picked ? picked.suggest !== c.suggest_default : !!c.suggest_custom}
+            onPick={pickLevel}
+          />
+          <LevelPicker
+            label="Compact by itself at"
+            level="force"
+            c={c}
+            custom={"force" in picked ? picked.force !== c.force_default : !!c.force_custom}
+            onPick={pickLevel}
+          />
+        </div>
+      ) : null}
+      {levelFailed && <p className="ctxs-empty">The box didn't take that. Try again.</p>}
       {requested && !forced && (
         <div className="ctxs-compact-actions">
           <button type="button" onClick={() => onRequest(false)}>
@@ -321,6 +401,58 @@ function CompactionCard({
         </div>
       )}
     </section>
+  );
+}
+
+// The level choices: whole steps up to the highest the box takes for this window, coarser on a
+// big window so the list stays short, plus the default and the level in force wherever they
+// fall between. Suggest stays at or under the auto level, and auto at or over suggest.
+export function levelChoices(c: CompactionView, level: CompactLevel): number[] {
+  const max = c.max_level ?? 0;
+  const step = (max > 512 * 1024 ? 64 : 32) * 1024;
+  const floor = 128 * 1024;
+  const all = new Set<number>([c[level]]);
+  const fallback = level === "suggest" ? c.suggest_default : c.force_default;
+  if (fallback) all.add(fallback);
+  for (let n = floor; n <= max; n += step) all.add(n);
+  return [...all]
+    .filter((n) => (level === "suggest" ? n <= c.force : n >= c.suggest) || n === c[level])
+    .sort((a, b) => a - b);
+}
+
+function LevelPicker({
+  label,
+  level,
+  c,
+  custom,
+  onPick,
+}: {
+  label: string;
+  level: CompactLevel;
+  c: CompactionView;
+  custom: boolean;
+  onPick: (level: CompactLevel, tokens: number) => void;
+}) {
+  const fallback = level === "suggest" ? c.suggest_default : c.force_default;
+  return (
+    <label className="ctxs-compact-level">
+      <span>{label}</span>
+      <select
+        value={c[level]}
+        // Picking the default stores 0, so it follows the window if the model changes.
+        onChange={(e) => {
+          const n = Number(e.target.value);
+          onPick(level, n === fallback ? 0 : n);
+        }}
+      >
+        {levelChoices(c, level).map((n) => (
+          <option key={n} value={n}>
+            {fmtCells(n)}
+            {n === fallback ? " (default)" : n === c[level] && custom ? " (yours)" : ""}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

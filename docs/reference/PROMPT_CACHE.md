@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-09 — a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
+> **Status:** Living · **Last verified:** 2026-12-09 — the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
@@ -354,6 +354,17 @@ trims to keep from any size above it (Jerv chats only). The PWA's meter turns am
 (`frontend/src/agent/compaction.ts` mirrors the rule; both sides pin the same values).
 `scripts/haystack-bench.py` measures recall and prefill at growing sizes on the box, the
 evidence for moving these levels.
+
+*The owner's own levels* (owner, 2026-12-09). The Context sheet's compaction card sets
+**suggest** and **force** directly (settings `llm_compact_suggest_tokens` /
+`llm_compact_force_tokens`, 128k..4M tokens, 0 back to the default; `CompactOverride`). Every
+jerv turn and the sheet read them through `compact_levels(window, override)`: force is held under
+95% of the window, a lowered force trims to at most half of itself (so a compaction always lands
+well under the next one, and the keep level stays above the fixed prompt overhead), and suggest
+sits between keep and force. The composer meter's tint still reads the defaults
+(`compaction.ts`). The card's fill is live: the larger of the stream's own interactive-slot
+count and the engine's fill of this chat's conversation slot, the server's settled figure only
+when neither has one (a first turn read 0 until it settled).
 
 *Real counts.* Each recorded turn keeps its last model call's engine-reported size
 (`wire.usage`: the prompt it read and what it wrote, off the call's `usage`). The newest turn

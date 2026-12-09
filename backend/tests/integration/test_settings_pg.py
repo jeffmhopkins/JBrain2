@@ -640,3 +640,20 @@ async def test_a_talking_creature_holds_the_worker_until_it_lapses_or_is_turned_
     for junk in ("soon", True, None):
         await store.upsert(OWNER, GROWBOT_AWAKE_UNTIL_KEY, junk)
         assert await store.growbot_awake(OWNER, now=0.0) is False
+
+
+async def test_the_owners_compaction_levels_round_trip_and_junk_keeps_the_default(
+    maker: async_sessionmaker[AsyncSession],
+) -> None:
+    from jbrain.agent.compact_override import CompactOverride
+    from jbrain.settings_store import LLM_COMPACT_FORCE_TOKENS_KEY, LLM_COMPACT_SUGGEST_TOKENS_KEY
+
+    store = SqlSettingsStore(maker)
+    assert await store.llm_compact_override(OWNER) == CompactOverride()
+    await store.set_llm_compact_level(OWNER, LLM_COMPACT_FORCE_TOKENS_KEY, 300 * 1024)
+    await store.set_llm_compact_level(OWNER, LLM_COMPACT_SUGGEST_TOKENS_KEY, 256 * 1024)
+    assert await store.llm_compact_override(OWNER) == CompactOverride(256 * 1024, 300 * 1024)
+    # 0 is the sheet's "default"; junk reads the same, since it sizes when a chat compacts.
+    await store.set_llm_compact_level(OWNER, LLM_COMPACT_SUGGEST_TOKENS_KEY, 0)
+    await store.upsert(OWNER, LLM_COMPACT_FORCE_TOKENS_KEY, True)
+    assert await store.llm_compact_override(OWNER) == CompactOverride()

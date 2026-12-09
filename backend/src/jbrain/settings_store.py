@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.compact_override import CompactOverride
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import local_catalog
 from jbrain.llm.engine import Engine
@@ -493,6 +494,15 @@ LLM_SLOT_IDLE_TIMEOUT_MIN_KEY = "llm_slot_idle_timeout_min"
 LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT = 12 * 60
 LLM_SLOT_IDLE_TIMEOUT_MIN_MIN = 6 * 60
 LLM_SLOT_IDLE_TIMEOUT_MIN_MAX = 24 * 60
+
+# The owner's own compaction levels for a chat, in tokens, set from the Context sheet (owner,
+# 2026-12-09): where Compact now is suggested and where a turn compacts by itself. Unset (or 0)
+# keeps the window's default (`history_replay.compact_levels`). The floor keeps a compaction's
+# trim level above the fixed prompt overhead, where the whole-prompt rule still applies.
+LLM_COMPACT_SUGGEST_TOKENS_KEY = "llm_compact_suggest_tokens"
+LLM_COMPACT_FORCE_TOKENS_KEY = "llm_compact_force_tokens"
+LLM_COMPACT_LEVEL_MIN = 128 * 1024
+LLM_COMPACT_LEVEL_MAX = 4 * 1024 * 1024
 
 # Coder sessions' owner limits (docs/plans/CODER_SESSIONS_PLAN.md §3 "Owner-set limits"):
 # Settings, never `.env` flags (CLAUDE.md #10). Each key is bounded; a stored value out of its
@@ -1406,6 +1416,28 @@ class SqlSettingsStore:
         """Store the timeout. Bounds are the API's job, as everywhere else here."""
         await self.upsert(ctx, LLM_SLOT_IDLE_TIMEOUT_MIN_KEY, minutes)
         return minutes
+
+    async def llm_compact_override(self, ctx: SessionContext) -> CompactOverride:
+        """The owner's compaction levels; one unset or out of bounds keeps its default."""
+
+        async def level(key: str) -> int | None:
+            stored = await self.get(ctx, key, None)
+            if (
+                isinstance(stored, int)
+                and not isinstance(stored, bool)
+                and LLM_COMPACT_LEVEL_MIN <= stored <= LLM_COMPACT_LEVEL_MAX
+            ):
+                return stored
+            return None
+
+        return CompactOverride(
+            suggest=await level(LLM_COMPACT_SUGGEST_TOKENS_KEY),
+            force=await level(LLM_COMPACT_FORCE_TOKENS_KEY),
+        )
+
+    async def set_llm_compact_level(self, ctx: SessionContext, key: str, tokens: int) -> None:
+        """Store one level; 0 puts the default back. Bounds are the API's job."""
+        await self.upsert(ctx, key, tokens)
 
     async def llm_kv_conversation_excluded(self, ctx: SessionContext) -> frozenset[str]:
         """Sessions that may never reach disk (`LLM_KV_CONVERSATION_EXCLUDED_KEY`). A stored value

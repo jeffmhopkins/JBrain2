@@ -1491,6 +1491,10 @@ export interface AppSettings {
   /** How long a pooled engine's conversation slot may idle before it is saved and freed, in
    *  minutes (360..1440, default 720). Live. Absent from an older server. */
   llm_slot_idle_timeout_min?: number;
+  /** The owner's chat compaction levels in tokens (suggest Compact now, compact by itself);
+   *  null is the window's default, and 0 sent puts it back. Absent from an older server. */
+  llm_compact_suggest_tokens?: number | null;
+  llm_compact_force_tokens?: number | null;
   /** Read-only: whether Flash-Next may restore from disk yet — `awaiting_probe` until the
    *  debug slot probe passes against the running engine, `failed` when it did not. Null when
    *  there is nothing to gate. */
@@ -2180,6 +2184,13 @@ export interface CompactionView {
   suggest: number;
   force: number;
   keep: number;
+  /** The levels the window alone gives, whether the owner's own is in force for each, and the
+   * highest level the box takes for this window. Absent from an older server. */
+  suggest_default?: number;
+  force_default?: number;
+  suggest_custom?: boolean;
+  force_custom?: boolean;
+  max_level?: number;
 }
 
 export interface SessionContextView {

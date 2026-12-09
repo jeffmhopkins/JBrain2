@@ -9,7 +9,7 @@ import asyncio
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
@@ -38,6 +38,10 @@ from jbrain.settings_store import (
     BROWSE_LOOP_KEY,
     GROWBOT_PRIORITY_KEY,
     IMAGE_ANALYSIS_KEY,
+    LLM_COMPACT_FORCE_TOKENS_KEY,
+    LLM_COMPACT_LEVEL_MAX,
+    LLM_COMPACT_LEVEL_MIN,
+    LLM_COMPACT_SUGGEST_TOKENS_KEY,
     LLM_KV_CONVERSATION_CACHE_DEFAULT,
     LLM_KV_PREFIX_BUDGET_GB_DEFAULT,
     LLM_KV_PREFIX_BUDGET_GB_MAX,
@@ -66,6 +70,18 @@ def get_settings_store(request: Request) -> SqlSettingsStore:
 
 
 SettingsStoreDep = Annotated[SqlSettingsStore, Depends(get_settings_store)]
+
+
+def _compact_level(tokens: int) -> int:
+    # 0 puts the window's default back; anything else must be a level the replay can use.
+    if tokens != 0 and not LLM_COMPACT_LEVEL_MIN <= tokens <= LLM_COMPACT_LEVEL_MAX:
+        raise ValueError(
+            f"a compaction level is 0 or {LLM_COMPACT_LEVEL_MIN}..{LLM_COMPACT_LEVEL_MAX} tokens"
+        )
+    return tokens
+
+
+CompactLevel = Annotated[int, AfterValidator(_compact_level)]
 
 
 class SettingsOut(BaseModel):
@@ -117,6 +133,10 @@ class SettingsOut(BaseModel):
     # How long a pooled engine's conversation slot may idle before it is saved and freed, in
     # minutes (WARM_SLOT_POOL_PLAN §2). Applies live.
     llm_slot_idle_timeout_min: int = LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT
+    # The owner's own chat compaction levels in tokens; None is the window's default. Set from
+    # the Context sheet, read by every jerv turn.
+    llm_compact_suggest_tokens: int | None = None
+    llm_compact_force_tokens: int | None = None
     # Read-only: Flash-Next's restore gate — whether disk restores (role prefixes and
     # conversations) are allowed yet: `awaiting_probe` until the debug slot probe passes against
     # the running server, `failed` when it did not. None without a gated model or a store.
@@ -184,6 +204,8 @@ class SettingsPatch(BaseModel):
         Annotated[int, Field(ge=LLM_SLOT_IDLE_TIMEOUT_MIN_MIN, le=LLM_SLOT_IDLE_TIMEOUT_MIN_MAX)]
         | None
     ) = None
+    llm_compact_suggest_tokens: CompactLevel | None = None
+    llm_compact_force_tokens: CompactLevel | None = None
     # The full respelling map to store (replace semantics). The store sanitizes/bounds it; the
     # Field caps the raw payload so a client can't post an unbounded body.
     pronunciation_lexicon: Annotated[dict[str, str], Field(max_length=200)] | None = None
@@ -211,6 +233,7 @@ async def _restore_gate(kv_prefix: object) -> Literal["awaiting_probe", "passed"
 
 
 async def _read(ctx, store: SqlSettingsStore, kv_prefix: object = None) -> SettingsOut:
+    compact = await store.llm_compact_override(ctx)
     return SettingsOut(
         image_analysis_mode=await store.image_analysis_mode(ctx),
         owner_timezone=await store.owner_timezone(ctx),
@@ -231,6 +254,8 @@ async def _read(ctx, store: SqlSettingsStore, kv_prefix: object = None) -> Setti
         llm_kv_prefix_budget_gb=await store.llm_kv_prefix_budget_gb(ctx),
         llm_kv_conversation_cache=await store.llm_kv_conversation_cache(ctx),
         llm_slot_idle_timeout_min=await store.llm_slot_idle_timeout_min(ctx),
+        llm_compact_suggest_tokens=compact.suggest,
+        llm_compact_force_tokens=compact.force,
         llm_kv_restore_gate=await _restore_gate(kv_prefix),
         pronunciation_lexicon=await store.pronunciation_lexicon(ctx),
         browse_loop=cast(Literal["fast", "b1"], await store.browse_loop(ctx)),
@@ -339,6 +364,14 @@ async def update_settings(
         await store.set_llm_slot_idle_timeout_min(ctx, body.llm_slot_idle_timeout_min)
         if kv_prefix is not None:
             kv_prefix.configure(idle_timeout_s=body.llm_slot_idle_timeout_min * 60.0)
+    if body.llm_compact_suggest_tokens is not None:
+        await store.set_llm_compact_level(
+            ctx, LLM_COMPACT_SUGGEST_TOKENS_KEY, body.llm_compact_suggest_tokens
+        )
+    if body.llm_compact_force_tokens is not None:
+        await store.set_llm_compact_level(
+            ctx, LLM_COMPACT_FORCE_TOKENS_KEY, body.llm_compact_force_tokens
+        )
     if body.pronunciation_lexicon is not None:
         # Replace semantics; the store sanitizes + bounds it, so a junk entry is dropped rather
         # than stored (an empty map clears the lexicon).

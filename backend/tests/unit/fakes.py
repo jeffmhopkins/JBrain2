@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from jbrain.agent.compact_override import CompactOverride
 from jbrain.auth.service import (
     SESSION_KINDS,
     CapabilityToken,
@@ -842,6 +843,19 @@ class FakeSettingsStore:
     async def set_llm_slot_idle_timeout_min(self, ctx: object, minutes: int) -> int:
         self.values["llm_slot_idle_timeout_min"] = minutes
         return minutes
+
+    async def llm_compact_override(self, ctx: object) -> CompactOverride:
+        def level(key: str) -> int | None:
+            v = self.values.get(key)
+            ok = isinstance(v, int) and not isinstance(v, bool) and 131_072 <= v <= 4_194_304
+            return v if ok else None  # type: ignore[return-value]
+
+        return CompactOverride(
+            suggest=level("llm_compact_suggest_tokens"), force=level("llm_compact_force_tokens")
+        )
+
+    async def set_llm_compact_level(self, ctx: object, key: str, tokens: int) -> None:
+        self.values[key] = tokens
 
     async def llm_kv_conversation_excluded(self, ctx: object) -> frozenset[str]:
         stored = self.values.get("llm_kv_conversation_excluded_sessions", [])
