@@ -355,3 +355,53 @@ describe("RpgScreen", () => {
     expect(await screen.findByText("That decision has passed.")).toBeTruthy();
   });
 });
+
+describe("Sharing a seat", () => {
+  it("mints a link once, copies it, lists it with its turns, and revokes it", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await openGame("The Lantern job");
+    fireEvent.click(screen.getByRole("button", { name: "Seats" }));
+    const seats = await screen.findByRole("dialog", { name: "Take a seat" });
+    fireEvent.click(within(seats).getByRole("button", { name: "Share Sable's seat" }));
+    const sheet = await screen.findByRole("dialog", { name: "Share Sable's seat" });
+    fireEvent.change(within(sheet).getByLabelText("Works for (hours)"), {
+      target: { value: "6" },
+    });
+    await act(async () => {
+      fireEvent.click(within(sheet).getByRole("button", { name: /Create link/ }));
+    });
+    expect(calls.find((c) => c.path.endsWith("/seats/s3/link"))?.body).toEqual({
+      hours: 6,
+      turn_budget: 40,
+    });
+    const link = (await within(sheet).findByDisplayValue(/\/rpg\/seat#t=/)) as HTMLInputElement;
+    expect(link.value).toBe(`${window.location.origin}/rpg/seat#t=mock-seat-1`);
+    await act(async () => {
+      fireEvent.click(within(sheet).getByRole("button", { name: /Copy link/ }));
+    });
+    expect(writeText).toHaveBeenCalledWith(link.value);
+    expect(await within(sheet).findByText("live")).toBeTruthy();
+    expect(within(sheet).getByText(/0\/40 turns · expires/)).toBeTruthy();
+    // The listing never carries a token.
+    expect(JSON.stringify(calls.filter((c) => c.path.endsWith("/links")))).not.toContain(
+      "mock-seat",
+    );
+    await waitFor(() =>
+      expect(within(screen.getByLabelText("Seats")).getByText("Guest")).toBeTruthy(),
+    );
+
+    await act(async () => {
+      fireEvent.click(within(sheet).getByRole("button", { name: "Revoke the link for Sable" }));
+    });
+    expect(calls.some((c) => c.method === "DELETE" && c.path === "/api/rpg/links/l1")).toBe(true);
+    expect(await within(sheet).findByText("revoked")).toBeTruthy();
+  });
+
+  it("offers Share only on a crew seat with a character", async () => {
+    await openGame("The Lantern job");
+    fireEvent.click(screen.getByRole("button", { name: "Seats" }));
+    const seats = await screen.findByRole("dialog", { name: "Take a seat" });
+    expect(within(seats).getAllByRole("button", { name: /^Share / })).toHaveLength(3);
+  });
+});

@@ -54,6 +54,7 @@ export function speaker(seatId: string, game: RpgGame, personas: RpgPersona[]): 
   if (!seat) return name;
   if (seat.seat === "gm") return `${name} · GM`;
   if (seat.kind === "owner") return `${name} · you`;
+  if (seat.kind === "guest") return `${name} · guest`;
   return seat.persona ? `${name} · ${personaName(seat.persona, personas)}` : name;
 }
 

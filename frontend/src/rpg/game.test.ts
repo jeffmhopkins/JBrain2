@@ -98,6 +98,9 @@ describe("seats", () => {
     expect(speaker("s1", g, PERSONAS)).toBe("Rook · you");
     expect(speaker("s2", g, PERSONAS)).toBe("Dave · Minecraft_Dave");
     expect(speaker("s9", g, PERSONAS)).toBe("s9");
+    const s2 = g.state.seats.find((s) => s.seat === "s2") as RpgSeat;
+    s2.kind = "guest";
+    expect(speaker("s2", g, PERSONAS)).toBe("Dave · guest");
   });
 });
 
