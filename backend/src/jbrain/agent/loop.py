@@ -327,6 +327,9 @@ class ToolContext:
     # Whether a picture a tool returns (`ToolOutput.images`) reaches this turn's model, so the
     # tool can word its text for a model that sees it or one that must ask analyze_image.
     can_see_images: bool = False
+    # The owner's own messages in this chat, for a tool that must tell the owner's words from
+    # text it read elsewhere (JControl types only what the owner wrote, unless they confirm).
+    owner_words: tuple[str, ...] = ()
     depth: int = 0
     agent_tools: frozenset[str] = frozenset()
     tree: TreeState | None = None
@@ -826,6 +829,11 @@ class AgentLoop:
         # pair it keeps a chat's calls in the slot holding its live cache (never written out).
         self._conversation: ConversationPin = conversation_pin(conversation_key, chat_key)
         self._tool_images = False
+        self._owner_words: tuple[str, ...] = ()
+
+    def hear_owner(self, texts: Sequence[str]) -> None:
+        """The owner's own messages in this chat, for `ToolContext.owner_words`."""
+        self._owner_words = tuple(texts)
 
     def see_tool_images(self, on: bool) -> None:
         """Let pictures a tool returns ride its result to the model: only for a vision route."""
@@ -1037,6 +1045,7 @@ class AgentLoop:
             agent_session_id=agent_session_id,
             model_override=self._model_override,
             can_see_images=self._tool_images,
+            owner_words=self._owner_words,
             depth=depth,
             agent_tools=allowed,
             tree=tree,
@@ -1336,6 +1345,7 @@ class AgentLoop:
             agent_session_id=agent_session_id,
             model_override=self._model_override,
             can_see_images=self._tool_images,
+            owner_words=self._owner_words,
             here=here,
             here_as_of=here_as_of,
             depth=depth,
@@ -1874,6 +1884,7 @@ class AgentLoop:
             agent_session_id=agent_session_id,
             model_override=self._model_override,
             can_see_images=self._tool_images,
+            owner_words=self._owner_words,
             here=here,
             here_as_of=here_as_of,
             depth=depth,

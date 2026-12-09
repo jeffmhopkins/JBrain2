@@ -1,6 +1,6 @@
 # JControl: Jerv on the owner's PCs
 
-> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** J0🟡 J1✅ J2◻️ J3◻️
+> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** J0🟡 J1✅ J2✅ J3◻️
 
 JControl (the owner's separate project, `jeffmhopkins/JControl`) shares one mouse, keyboard
 and clipboard across his Windows and Ubuntu PCs, and has a built-in MCP server through which
@@ -79,17 +79,26 @@ JControl release carries `jcontrol-headless-<version>-x86_64-linux` and its `.sh
 Gate (on the box, once J0's release exists): "JControl, what's on my desk PC's screen?"
 pairs once and answers from a screenshot.
 
-### J2 — Act ◻️
+### J2 — Act ✅
 
-Allow `mouse_move`, `mouse_click`, `mouse_drag`, `scroll`, `key_press`, `type_text`,
-`set_clipboard` and `send_file` (from one staging folder of chat files), in both the tool
-and the sidecar's list, with:
+The owner approved acting on 2026-12-08, behind a new Settings switch: **Read only** (the
+default) or **Read and write** (`jcontrol_write`). `action="act"` runs `mouse_move`,
+`mouse_click`, `mouse_drag`, `scroll`, `key_press`, `type_text` and `set_clipboard` (text);
+`send_file` is left out (it reads files on the box). Built:
 
-- batched calls that always end with a fresh screenshot, so jerv sees what its input did;
-- a denylist of key combinations refused outright (Win+R, Win+X, Win+L and the like);
-- `type_text` refused for text jerv didn't get from the owner's own message or a chat file,
-  so a command read off a screen is never typed;
-- a two-turn confirm, as JStream's, before anything that sends, buys, deletes or posts.
+- an act names a screenshot (`shot`) and points on its 0-1000 scale (Qwen's native grounding
+  base), which the tool maps to the monitor's pixels, region offset included;
+- every act returns a fresh screenshot of that monitor, so jerv sees what its input did;
+- Windows-key and security combinations refused, in the tool and again in the sidecar
+  (`agents.refused`), which also refuses a clipboard image and never passes `send_file`;
+- text typed or put on the clipboard must be in the owner's own messages in the chat
+  (`ToolContext.owner_words`); otherwise JStream's two-turn confirm;
+- "ask before anything that sends, buys, deletes or posts" is in the tool's prompt. It is
+  not enforced: which click sends is not knowable from the coordinates.
+
+Not built: bringing a window to the front and capturing a covered window, which need
+JControl tools that don't exist yet (`focus_window`, `screenshot_window`; the owner has the
+request for JControl's agent).
 
 Gate: "Open Notepad on the desk PC and paste this paragraph" works, and an instruction
 planted on screen is refused in a test.

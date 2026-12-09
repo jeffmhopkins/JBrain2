@@ -1443,6 +1443,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # turn" a JStream step's two-turn confirm waits for, with no owner message in between.
     if body.owner_authored:
         owner_texts = [body.message, *(m.content for m in history_text if m.role == "user")]
+        loop.hear_owner(owner_texts)
         reveal = jstreamtools.reveal_for(owner_texts)
         # JControl off in Settings keeps its pairings but leaves the tool unseen.
         if jcontroltools.mentions_jcontrol(owner_texts) and await _jcontrol_on(request, owner_ctx):

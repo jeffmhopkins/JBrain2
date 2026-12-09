@@ -1772,8 +1772,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # (agent/jcontroltools.py). v1 only looks: no click, key or typing.
         "jcontrol.tool": (
             "jcontrol",
-            2,
-            "1853e65e0867ab4bce107031a4aa561533a84c254ce695426f1313f2b9d84a72",
+            3,
+            "5d3b432557e2052c08788ee3c2ba3e40b836769ec2eabe6b9ec2b713d0f0e046",
         ),
         "ask_owner.tool": (
             "ask_owner",

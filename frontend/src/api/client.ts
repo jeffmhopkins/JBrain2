@@ -60,7 +60,7 @@ import type {
   PublicJlaunchRun,
 } from "../jlaunch/types";
 
-import type { JControlPc, JControlState, Offering } from "../jcontrol";
+import type { JControlAccess, JControlPc, JControlState, Offering } from "../jcontrol";
 import type { PanelReport } from "../panelStatus";
 import { publicOrigin } from "../publicOrigin";
 import type { SdrBands, SpectrumRange } from "../sdrBands";
@@ -5914,18 +5914,19 @@ export const api = {
   },
 
   // Whether Jerv may use JControl at all. Off keeps every pairing (the owner, 2026-12-08).
-  async getJControlAccess(): Promise<{ enabled: boolean }> {
+  // `write`: whether Jerv may click, type and press keys, not only look. Off by default.
+  async getJControlAccess(): Promise<JControlAccess> {
     const response = await request("/api/jcontrol/access");
-    return (await response.json()) as { enabled: boolean };
+    return (await response.json()) as JControlAccess;
   },
 
-  async setJControlAccess(enabled: boolean): Promise<{ enabled: boolean }> {
+  async setJControlAccess(change: Partial<JControlAccess>): Promise<JControlAccess> {
     const response = await request("/api/jcontrol/access", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled }),
+      body: JSON.stringify(change),
     });
-    return (await response.json()) as { enabled: boolean };
+    return (await response.json()) as JControlAccess;
   },
 
   async findJControlPcs(): Promise<Offering> {
