@@ -58,10 +58,6 @@ class SkillGain:
     choices: tuple[str, ...] = ()
     level: int | None = None
 
-    @property
-    def needs_choice(self) -> bool:
-        return bool(self.choices) or self.speciality == "any"
-
 
 @dataclass(frozen=True)
 class CharChange:
@@ -396,7 +392,6 @@ class Education:
     graduation: Target
     honours: int
     academy_of: str | None = None
-    events: tuple[str, ...] = field(default=())
 
 
 def parse_education(raw: Mapping[str, Any]) -> Education:
@@ -524,7 +519,40 @@ def rules_from_pack(raw: Mapping[str, Any]) -> Rules:
         for sk in raw.get("skills") or ()
         if sk.get("specialities")
     }
-    return Rules(careers, education, tables, packages, items or BENEFIT_ITEMS, specialities)
+    rules = Rules(careers, education, tables, packages, items or BENEFIT_ITEMS, specialities)
+    _check_references(rules)
+    return rules
+
+
+# Tables an event may send the Traveller to that are not named tables in the pack.
+_BUILT_IN_ROLLS: Final = frozenset({"mishap"})
+
+
+def _check_references(rules: Rules) -> None:
+    """Refuse a pack whose events name careers or tables it does not have, so a typo fails
+    at load and not halfway through someone's lifepath."""
+
+    def effects(where: str, found: Sequence[Mapping[str, Any]]) -> None:
+        for e in found:
+            if "next_career" in e and str(e["next_career"]) not in rules.careers:
+                raise RuleError(f"{where} names no career {e['next_career']!r}.")
+            roll = str(e.get("roll", ""))
+            if roll and roll not in rules.tables and roll not in _BUILT_IN_ROLLS:
+                raise RuleError(f"{where} rolls on no table {roll!r}.")
+
+    for career in rules.careers.values():
+        for i, m in enumerate(career.mishaps, 1):
+            effects(f"{career.id} mishap {i}", m.effects)
+        for n, ev in career.events.items():
+            effects(f"{career.id} event {n}", ev.effects)
+    for table in rules.tables.values():
+        for row in table.rows:
+            effects(f"{table.id} {row.low}", row.effects)
+            if "career" in row.extra and str(row.extra["career"]) not in rules.careers:
+                raise RuleError(f"{table.id} names no career {row.extra['career']!r}.")
+    for edu in rules.education.values():
+        if edu.academy_of and edu.academy_of not in rules.careers:
+            raise RuleError(f"{edu.id} is an academy for no career {edu.academy_of!r}.")
 
 
 # The benefits that are things to choose within limits (p44-46); everything else on a

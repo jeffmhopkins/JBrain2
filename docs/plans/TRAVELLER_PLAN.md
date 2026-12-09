@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** T0◻️ T1✅ T2◐(engine) T3◻️ T4◐(mocks picked: B) T5◻️ T6◻️
+> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** T0✅ T1✅ T2◐(engine) T3◻️ T4◐(mocks picked: B) T5◻️ T6◻️
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -119,6 +119,18 @@ change logged against the event, as on a paper sheet. Readings taken where the b
 - Gambler at any level, 0 included, gives the cash DM.
 - Basic training gives every skill named in an entry at 0, so "Drive or Flyer" trains both.
 - Medical bills (p50) list no cover for Prisoner or Psion, so those pay in full.
+- A career's first term trains in place of the skill roll: the p10 flowchart sends a first
+  term to basic training and "otherwise" to a skill table, so the term's one roll is spent on
+  training. Advancement's extra roll still comes on top.
+- Changing assignment in a career that does not allow it within means leaving and qualifying
+  again; the career just left may be re-entered at once only in a different assignment.
+- A speciality named for an option goes to the skill in it that takes specialities.
+- Each skill-package entry goes to one Traveller, so a lifepath takes an entry once; who takes
+  which is the group's choice, made in turns.
+- Bad dice, an unknown speciality or a missing argument change nothing: event DMs, pending
+  choices and rolls stay as they were, so the step can be retried.
+- A rules pack whose events or tables name a career or table it does not have is refused at
+  load.
 
 Not in this wave: anagathics, alien Travellers, and psionics (an optional rule, off). The
 storage, the owner API (with the owner's own dice for every roll) and the screens are the next

@@ -1,5 +1,7 @@
 """Character creation against an invented rules pack: every rule of the lifepath, by hand."""
 
+import copy
+import json
 from typing import Any
 
 import pytest
@@ -914,10 +916,19 @@ def test_finishing_musters_out_and_the_group_steps() -> None:
     with pytest.raises(RuleError):
         path.connection("Jack-of-all-Trades", "Cass")
     path.skills.set("Medic", 3)
+    with pytest.raises(RuleError):
+        path.connection("Medic", "Cass")  # never above 3, and the refusal costs no slot
+    path.skills.set("Medic", 2)
     assert path.connection("Medic", "Cass") == 3
     with pytest.raises(RuleError):
         path.connection("Admin", "Dee")
-    assert path.package_skill("Steward 1") == 1 and path.package_skills == ["Steward 1"]
+    assert path.package_skill("crew", 2) == 1 and path.package_skills == ["crew:2"]
+    with pytest.raises(RuleError):
+        path.package_skill("crew", 2)
+    with pytest.raises(RuleError):
+        path.package_skill("nobody", 0)
+    with pytest.raises(RuleError):
+        path.package_skill("crew", 9)
     path.change("END", -2, injury=True)
     path.injuries[0]["career"] = "navy"
     owed = path.medical_care(0, [4, 4])  # 8 + rank 0: 100% for this group
@@ -1029,3 +1040,243 @@ def test_event_checks_and_more_adjustments() -> None:
         path.adjust("convert_associate", index=9, to="enemy")
     path.event_roll([2])
     path.close_event()
+
+
+# ---------- review: retries, references and JSON ----------
+
+
+def test_bad_dice_spend_no_event_dm_and_a_promotion_spends_it() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path.event([3, 3])  # 6: advancement DM+2
+    path.close_event()
+    path.skip_commission()
+    with pytest.raises(RuleError):
+        path.advancement([9, 1])
+    assert path.dms == {"advancement": 2} and path.step is Step.ADVANCEMENT
+    path.advancement([3, 3])
+    assert path.dms == {}
+    promoted = start()
+    promoted.qualify("navy", "long_haul", [4, 4])
+    promoted.basic_training()
+    promoted.survival([4, 4])
+    promoted.dms["advancement"] = 2
+    promoted.event([6, 6])  # 12: promotion
+    promoted.close_event()
+    promoted.skip_commission()
+    promoted.advancement()
+    assert promoted.dms == {} and promoted.careers[0].rank == 1
+
+
+def test_a_refused_choice_changes_nothing_and_can_be_retried() -> None:
+    path = start()
+    path._entry("Electronics and Gambler 1", "test")
+    assert path.pending[0]["kind"] == "choice"
+    with pytest.raises(RuleError):
+        path.choose(0, "telepathy")
+    with pytest.raises(RuleError):
+        path.choose(True)  # type: ignore[arg-type]
+    assert path.skills.level("gambler") is None and path.pending
+    path.choose(0, "comms")
+    assert path.skills.level("gambler") == 1 and path.skills.level("electronics (comms)") == 1
+    assert not path.pending
+    path._entry("Vacc Suit and Pilot", "test")
+    path.choose(0, "small craft")  # the speciality is Pilot's; Vacc Suit takes none
+    assert path.skills.level("vacc suit") == 1 and path.skills.level("pilot (small craft)") == 1
+
+
+def test_bad_dice_leave_parole_ageing_crisis_and_event_rolls_open() -> None:
+    path = start()
+    path.forced_next = {"career": "prisoner", "why": "test"}
+    path.take_forced("inmate")
+    with pytest.raises(RuleError):
+        path.roll_parole([7])
+    assert path.pending[0]["kind"] == "parole"
+    path.roll_parole([6])
+    navy = start()
+    navy.qualify("navy", "long_haul", [4, 4])
+    navy.basic_training()
+    navy.survival([4, 4])
+    navy.event([1, 1])  # 2: a mishap roll, kept on
+    with pytest.raises(RuleError):
+        navy.event_roll([9])
+    assert navy.pending[0]["rolls"] == [{"table": "mishap"}]
+    navy.event_roll([3])  # made an enemy
+    assert [a["kind"] for a in navy.associates] == ["enemy"]
+    crisis = start()
+    crisis.pending.append({"kind": "crisis", "source": "ageing crisis", "aged": ["STR"]})
+    with pytest.raises(RuleError):
+        crisis.ageing_crisis(0)
+    assert crisis.pending[0]["kind"] == "crisis" and crisis.debt == 0
+
+
+def test_a_paroled_prisoner_is_released() -> None:
+    path = start()
+    path.forced_next = {"career": "prisoner", "why": "test"}
+    path.take_forced("inmate")
+    path.roll_parole([1])  # threshold 5
+    path.basic_training()
+    path.survival([4, 4])
+    path.event([3, 4])
+    path.close_event()
+    assert path.advancement([3, 3]) is False  # 6 + INT DM +1 = 7: short of 9, above 5
+    assert path.step is Step.MUSTER
+    assert path.last_left is not None and path.last_left["career"] == "prisoner"
+
+
+def test_an_event_draft_holds_the_row_assignment() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path.event([3, 4])
+    path.adjust("table", table="draft")
+    path.event_roll([5])  # scouts, as couriers
+    assert path.forced_next == {"career": "scout", "why": "draft", "assignment": "courier"}
+    assert path.drafted
+    with pytest.raises(RuleError):
+        path.adjust("table", table="nowhere")
+
+
+def test_event_effects_lose_benefits_by_hand_and_change_characteristics() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path.event([5, 5])  # 10: lose every benefit, by hand
+    assert path.pending[0]["applied"] == [{"by_hand": {"lose_benefit": "all"}}]
+    student = start()
+    student.enter_education("university", [4, 4], applies=[])
+    student.education_skills("Admin", "Medic")
+    soc = student._body().full["SOC"]
+    student.education_event([6, 6])  # row 12: SOC +1, typed
+    assert student._body().full["SOC"] == soc + 1
+
+
+def test_previous_career_dm_counts_other_careers_only() -> None:
+    path = start()
+    path.careers = [lp.CareerRecord("navy", "long_haul", terms=1)]
+    path.current = 0
+    assert path._qualify_dms(RULES.career("navy"), "dock", ()) == []
+    assert [d.value for d in path._qualify_dms(RULES.career("scout"), "courier", ())] == [-1]
+
+
+def test_a_new_assignment_of_the_career_just_left_may_be_tried() -> None:
+    path = start()
+    path.qualify("scout", "courier", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path.event([3, 4])
+    path.close_event()
+    path.advancement([3, 3])
+    path.skill_roll("personal_development", 1) if path.step is Step.SKILL_ROLL else None
+    path.leave()
+    while path.step is Step.MUSTER:
+        path.muster_roll("cash", 1)
+    assert path.last_left == {"career": "scout", "assignment": "courier", "after_term": 1}
+    with pytest.raises(RuleError):
+        path.qualify("scout", "courier", [6, 6])
+    path.last_left = {"career": "scout", "assignment": "survey", "after_term": 1}
+    assert path.qualify("scout", "courier", [6, 6]) is True
+
+
+def test_medical_cover_only_for_the_careers_the_table_lists() -> None:
+    assert lp.medical_cover("prisoner", 12) == 0 and lp.medical_cover("psion", 12) == 0
+    assert lp.medical_cover("navy", 8) == 100
+
+
+def test_a_pack_naming_missing_careers_or_tables_is_refused() -> None:
+    def broken(**change: Any) -> dict[str, Any]:
+        navy = copy.deepcopy(NAVY)
+        navy["events"]["9"]["effects"] = [change]
+        return {**PACK, "careers": [navy, DRIFTER, PRISONER, SCOUT, NOBLE]}
+
+    with pytest.raises(RuleError, match="no career"):
+        rules_from_pack(broken(next_career="pirate"))
+    with pytest.raises(RuleError, match="no table"):
+        rules_from_pack(broken(roll="nowhere"))
+    draft = copy.deepcopy(PACK)
+    draft["tables"][0]["rows"][0]["career"] = "pirate"
+    with pytest.raises(RuleError, match="no career"):
+        rules_from_pack(draft)
+    academy = copy.deepcopy(PACK)
+    academy["education"][1]["id"] = "military_academy_army"
+    with pytest.raises(RuleError, match="academy"):
+        rules_from_pack(academy)
+
+
+def test_adjustments_take_whole_numbers_and_move_rolls_left_at_muster() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    navy_term(path)
+    path.skill_roll("personal_development", 1) if path.step is Step.SKILL_ROLL else None
+    path.leave()
+    left = path.muster["rolls"]
+    path.adjust("benefit_rolls", change=1)
+    assert path.muster["rolls"] == left + 1
+    path.adjust("benefit_rolls", change=-1)
+    assert path.muster["rolls"] == left
+    with pytest.raises(RuleError):
+        path.adjust("credits", change="500")
+    with pytest.raises(RuleError):
+        path.adjust("credits")
+    with pytest.raises(RuleError):
+        path.adjust("item", name="")
+
+
+def test_a_later_career_trains_only_in_a_skill() -> None:
+    scout = copy.deepcopy(SCOUT)
+    scout["skill_tables"]["service_skills"][5] = "+1 END"
+    rules = rules_from_pack({**PACK, "careers": [NAVY, DRIFTER, PRISONER, scout, NOBLE]})
+    path = Lifepath("Ash", rules)
+    path.roll_characteristics([3, 4, 4, 4, 4, 4, 4, 5, 4, 5, 3, 4])
+    path.assign(ORDER)
+    path.careers = [
+        lp.CareerRecord("navy", "long_haul", terms=1, mustered=True),
+        lp.CareerRecord("scout", "courier"),
+    ]
+    path.current = 1
+    path.term = {"kind": "career", "first_ever": False}
+    path.step = Step.BASIC_TRAINING
+    with pytest.raises(RuleError):
+        path.basic_training(5)
+    path.basic_training(0)
+    assert path.skills.level("admin") == 0
+
+
+def test_ageing_with_no_effect_ends_the_term() -> None:
+    path = start()
+    path.careers = [lp.CareerRecord("navy", "long_haul", terms=3)]
+    path.current = 0
+    path.terms = 3
+    path.term = {"kind": "career"}
+    path.step = Step.AGEING
+    path.age_roll([6, 6])  # 12 - 4 terms: no effect
+    assert path.step is Step.TERM_END and path.terms == 4 and not path.pending
+
+
+def test_connections_wait_for_the_end_and_saved_data_is_its_own_copy() -> None:
+    path = start()
+    with pytest.raises(RuleError):
+        path.connection("Medic", "Bryn")
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path.event([3, 4])
+    saved = lp.to_dict(path)
+    again = lp.from_dict(json.loads(json.dumps(saved)), RULES)
+    assert lp.to_dict(again) == saved
+    path.close_event()
+    assert saved["pending"] and saved["step"] == "event"
+    path.finish() if path.step is Step.TERM else None
+    path.skip_commission()
+    path.advancement([3, 3])
+    path.skill_roll("personal_development", 1) if path.step is Step.SKILL_ROLL else None
+    path.leave()
+    path.finishing = True
+    while path.step is Step.MUSTER:
+        path.muster_roll("cash", 1)
+    assert path.step is Step.DONE

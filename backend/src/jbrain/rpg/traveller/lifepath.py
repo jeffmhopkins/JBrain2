@@ -13,6 +13,7 @@ the same trust a paper character sheet has, with every change on record.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -49,6 +50,7 @@ from jbrain.rpg.traveller.characteristics import (
     name,
 )
 from jbrain.rpg.traveller.checks import DM, check
+from jbrain.rpg.traveller.dice import whole
 from jbrain.rpg.traveller.skills import JOAT, WITH_SPECIALITIES, Skills, fold, label
 
 # p8: the background skills, all at level 0.
@@ -136,7 +138,7 @@ def rank_bonus_rolls(rank: int) -> int:
 
 def medical_cover(career_id: str, total: int) -> int:
     """p50: the percentage of medical care an employer pays, on 2D + rank."""
-    shares = MEDICAL_COVER.get(MEDICAL_GROUP.get(career_id, "freelance"), (0, 0, 0))
+    shares = MEDICAL_COVER.get(MEDICAL_GROUP.get(career_id, ""), (0, 0, 0))
     if total >= 12:
         return shares[2]
     if total >= 8:
@@ -200,6 +202,7 @@ class Lifepath:
     muster: dict[str, Any] = field(default_factory=dict)
     finishing: bool = False
     last_left: dict[str, Any] | None = None
+    _spend: list[str] = field(default_factory=list, repr=False)
     log: list[dict[str, Any]] = field(default_factory=list)
 
     # ---------- plumbing ----------
@@ -239,17 +242,23 @@ class Lifepath:
         """A characteristic roll of creation: 2D + the characteristic DM + these DMs. No other
         modifier applies during creation (p16). Returns success, total and the natural roll."""
         parts = list(dms)
-        if target is not None:
-            char = characteristic or target.characteristic
-            if char not in target.characteristics:
-                raise RuleError(f"This roll uses {' or '.join(target.characteristics)}.")
-            parts.insert(0, DM(char, self._char_dm(char)))
-            number = target.target
-        else:
-            if target_number is None:
+        try:
+            if target is not None:
+                char = characteristic or target.characteristic
+                if char not in target.characteristics:
+                    raise RuleError(f"This roll uses {' or '.join(target.characteristics)}.")
+                parts.insert(0, DM(char, self._char_dm(char)))
+                number = target.target
+            elif target_number is None:
                 raise RuleError("A roll needs a target.")
-            number = target_number
-        result = check(faces, parts, number)
+            else:
+                number = target_number
+            result = check(faces, parts, number)
+        except RuleError:
+            # An event's DM is used up only by a roll that happened, never by bad dice.
+            self._spend = []
+            raise
+        self._spend_dms()
         natural = sum(result.kept)
         self._note(what, **result.to_dict())
         return result.succeeded, result.total, natural
@@ -261,8 +270,15 @@ class Lifepath:
             return dm(self.psi)
         return self._body().dm(char)
 
+    def _spend_dms(self) -> None:
+        for kind in self._spend:
+            self.dms.pop(kind, None)
+        self._spend = []
+
     def _take_dm(self, kind: str) -> list[DM]:
-        value = self.dms.pop(kind, 0)
+        value = self.dms.get(kind, 0)
+        if value:
+            self._spend.append(kind)
         return [DM(f"{kind} DM from an event", value)] if value else []
 
     # ---------- characteristics and background ----------
@@ -328,6 +344,7 @@ class Lifepath:
             spec = None
         specialised = key in WITH_SPECIALITIES
         if spec is not None:
+            self._check_speciality(key, spec)
             spec = self.rules.speciality(key, spec)
         held_spec = self.skills.specialities.get(key, {})
         current = held_spec.get(spec) if spec else self.skills.base.get(key)
@@ -342,9 +359,9 @@ class Lifepath:
             return current
         room = SKILL_TOTAL_FACTOR * (self._body().full["INT"] + self._body().full["EDU"])
         new = min(new, cap, (current or 0) + max(0, room - self._total_levels()))
-        if current is not None and new <= current:
+        if new <= (current or 0):
             self._note("skill gain lost to the limits", skill=label(key, spec))
-            return current
+            return current or 0
         self.skills.set(label(key, spec), new, has_specialities=specialised)
         if specialised:
             self.skills.base.setdefault(key, 0)
@@ -385,16 +402,41 @@ class Lifepath:
             self.ship_shares += excess
         return body.full[key]
 
-    def _apply(self, effect: Effect, *, source: str, speciality: str | None) -> None:
+    def _resolve(self, effect: Effect, speciality: str | None) -> Effect:
+        """Settle a skill's speciality without changing anything, so an option either applies
+        whole or not at all."""
+        if not isinstance(effect, SkillGain) or effect.level == 0:
+            return effect
+        spec = effect.speciality
+        if effect.choices:
+            if not isinstance(speciality, str) or fold(speciality) not in effect.choices:
+                raise RuleError(f"Choose one of {', '.join(effect.choices)}.")
+            spec = fold(speciality)
+        elif spec in (None, "any") and isinstance(speciality, str) and speciality.strip():
+            # One option can pair a skill that takes a speciality with one that does not; the
+            # speciality named is for the first.
+            if spec == "any" or self._takes_speciality(effect.skill):
+                spec = fold(speciality)
+        if spec == "any":
+            spec = None
+        self._check_speciality(effect.skill, spec)
+        return SkillGain(effect.skill, spec, (), effect.level)
+
+    def _takes_speciality(self, skill: str) -> bool:
+        return skill in WITH_SPECIALITIES or skill in self.rules.specialities
+
+    def _check_speciality(self, skill: str, spec: str | None) -> None:
+        if spec is None:
+            if skill in WITH_SPECIALITIES:
+                raise RuleError(f"Choose a speciality of {skill}.")
+            return
+        if not self._takes_speciality(skill):
+            raise RuleError(f"{skill} has no specialities.")
+        self.rules.speciality(skill, spec)
+
+    def _apply(self, effect: Effect, *, source: str) -> None:
         if isinstance(effect, SkillGain):
-            spec = effect.speciality
-            if effect.choices:
-                if speciality is None or fold(speciality) not in effect.choices:
-                    raise RuleError(f"Choose one of {', '.join(effect.choices)}.")
-                spec = fold(speciality)
-            elif spec in (None, "any") and speciality:
-                spec = fold(speciality)
-            self.gain(effect.skill, spec, effect.level)
+            self.gain(effect.skill, effect.speciality, effect.level)
         elif isinstance(effect, CharChange):
             self.change(effect.characteristic, effect.change, at_least=effect.at_least)
         elif isinstance(effect, ShipShares):
@@ -414,8 +456,8 @@ class Lifepath:
         """Apply a table entry now if it needs no choice, or hold it for `choose`."""
         entry = parse_entry(text, items=self.rules.items)
         if not entry.needs_choice and not self._needs_speciality(entry.options[0]):
-            for e in entry.options[0]:
-                self._apply(e, source=source, speciality=None)
+            for e in [self._resolve(e, None) for e in entry.options[0]]:
+                self._apply(e, source=source)
             self._note("gained", entry=text, source=source)
             if then is not None:
                 self._goto(then)
@@ -437,15 +479,12 @@ class Lifepath:
             raise RuleError("There is no choice to make.")
         held = self.pending[0]
         entry: Entry = parse_entry(held["entry"], items=self.rules.items)
-        if not 0 <= option < len(entry.options):
+        if not 0 <= whole(option, "An option") < len(entry.options):
             raise RuleError(f"Pick option 1 to {len(entry.options)}.")
+        resolved = [self._resolve(e, speciality) for e in entry.options[option]]
         self.pending.pop(0)
-        try:
-            for e in entry.options[option]:
-                self._apply(e, source=held["source"], speciality=speciality)
-        except RuleError:
-            self.pending.insert(0, held)
-            raise
+        for e in resolved:
+            self._apply(e, source=held["source"])
         self._note("chose", entry=held["entry"], option=option, speciality=speciality)
         if held.get("then") is not None:
             self._goto(Step(held["then"]))
@@ -458,8 +497,8 @@ class Lifepath:
     def roll_shares(self, faces: Sequence[int]) -> int:
         if not self.pending or self.pending[0]["kind"] != "shares":
             raise RuleError("There are no ship shares to roll.")
-        held = self.pending.pop(0)
-        got = dice.read(held["dice"], faces).total
+        got = dice.read(self.pending[0]["dice"], faces).total
+        self.pending.pop(0)
         self.ship_shares += got
         self._note("ship shares", dice=list(faces), count=got)
         return got
@@ -494,16 +533,15 @@ class Lifepath:
         edu = self.rules.education.get(education_id)
         if edu is None:
             raise RuleError(f"There is no education {education_id!r}.")
-        self.term = {"kind": "education", "tried_education": True}
+        career = self.rules.career(edu.academy_of) if edu.academy_of else None
         dms = _picked(edu.entry_dms, applies)
         ok, _, _ = self._roll(f"{edu.name} entry", faces, edu.entry, dms)
+        self.term = {"kind": "education", "tried_education": True}
         if not ok:
             # p13: a failed entry must try a career this term, and then the draft.
             return False
         self.education = {"id": edu.id, "entered": True, "academy": edu.academy_of}
-        self.term["education"] = edu.id
-        if edu.academy_of:
-            career = self.rules.career(edu.academy_of)
+        if career is not None:
             for text in career.tables["service_skills"]:
                 self._train(text)
             self.step = Step.EDUCATION_EVENT
@@ -524,6 +562,9 @@ class Lifepath:
             raise RuleError("Pick two different skills.")
         base0, spec0 = _split(level_0)
         base1, spec1 = _split(level_1)
+        if spec0:
+            self._check_speciality(fold(base0), fold(spec0))
+        self._check_speciality(fold(base1), fold(spec1) if spec1 else None)
         self.gain(base0, spec0, 0)
         self.gain(base1, spec1, 1)
         self.education["skills"] = [level_0, level_1]
@@ -563,7 +604,7 @@ class Lifepath:
 
     def _qualify_dms(self, career: Career, assignment: str, applies: Sequence[int]) -> list[DM]:
         dms = _picked(career.qualification_dms, applies)
-        entered = len({c.career for c in self.careers})
+        entered = len({c.career for c in self.careers} - {career.id})
         if entered and career.previous_career_dm:
             dms.append(DM("previous careers", career.previous_career_dm * entered))
         listed = {(career.id, None), (career.id, assignment)} & UNIVERSITY_CAREERS
@@ -600,10 +641,12 @@ class Lifepath:
             raise RuleError(f"Nobody enters {career.name} by choice.")
         left = self.last_left
         again = bool(left and left["career"] == career_id and left["after_term"] == self.terms)
-        if not same and again and career_id != "drifter":
+        # p18: changing assignment outside the careers that allow it within means leaving and
+        # qualifying again, so a new assignment of the career just left may be tried.
+        new_assignment = bool(left and left.get("assignment") != assignment)
+        if not same and again and career_id != "drifter" and not new_assignment:
             raise RuleError("A career left last term cannot be re-entered this term.")
         keep = self.term.get("tried_education")
-        self.term = {"kind": "career", "tried_education": keep}
         if career.qualification is None:
             ok = True
         elif self.crisis:
@@ -627,6 +670,7 @@ class Lifepath:
                 dms,
                 characteristic=characteristic,
             )
+        self.term = {"kind": "career", "tried_education": keep}
         if not ok:
             if same and record is not None:
                 # p18: a failed change of assignment keeps the old one, with no penalty.
@@ -680,6 +724,9 @@ class Lifepath:
         career.assignment(assignment)
         if record is not None and not record.mustered:
             raise RuleError("Leave the current career first.")
+        named = self.forced_next.get("assignment")
+        if named and named != assignment:
+            raise RuleError(f"The {career.name} assignment is {named}.")
         self.forced_next = None
         self.term = {"kind": "career", "drafted": bool(self.term.get("drafted"))}
         self._enter(career, assignment)
@@ -717,8 +764,9 @@ class Lifepath:
     def roll_parole(self, faces: Sequence[int]) -> int:
         if not self.pending or self.pending[0]["kind"] != "parole":
             raise RuleError("No parole threshold to roll.")
+        total = dice.read(PAROLE_DICE, faces).total
         self.pending.pop(0)
-        self.parole = min(PAROLE_MAX, dice.read(PAROLE_DICE, faces).total)
+        self.parole = min(PAROLE_MAX, total)
         self._note("parole threshold", dice=list(faces), value=self.parole)
         return self.parole
 
@@ -746,8 +794,11 @@ class Lifepath:
             for text in table:
                 self._train(text)
         else:
-            if pick is None or not 0 <= pick < len(table):
+            if pick is None or not 0 <= whole(pick, "The pick") < len(table):
                 raise RuleError(f"Pick one skill from 1 to {len(table)} to train in.")
+            options = parse_entry(table[pick], items=self.rules.items).options
+            if not any(isinstance(e, SkillGain) for o in options for e in o):
+                raise RuleError(f"{table[pick]} is not a skill to train in.")
             self._train(table[pick])
         self._note("basic training", career=career.id)
         self._after_training()
@@ -875,17 +926,7 @@ class Lifepath:
     ) -> None:
         source = f"{self._career().name} {kind} {roll}"
         self._note(kind, roll=roll, text=text)
-        self.pending.append(
-            {
-                "kind": "event",
-                "source": source,
-                "text": text,
-                "then": then.value,
-                "applied": [],
-                "rolls": [],
-            }
-        )
-        self._effects(effects, source)
+        self._hold(source, text, effects, then)
 
     def _table_event(self, table_id: str, faces: Sequence[int], then: Step) -> None:
         table = self.rules.table(table_id)
@@ -893,22 +934,28 @@ class Lifepath:
         row = table.row(total)
         source = f"{table_id.replace('_', ' ')} {total}"
         self._note("event", table=table_id, dice=list(faces), text=row.text)
-        self.pending.append(
-            {
-                "kind": "event",
-                "source": source,
-                "text": row.text,
-                "then": then.value,
-                "applied": [],
-                "rolls": [],
-            }
-        )
-        self._effects(row.effects, source)
+        self._hold(source, row.text, row.effects, then)
 
-    def _effects(self, effects: Sequence[Mapping[str, Any]], source: str) -> None:
+    def _hold(
+        self, source: str, text: str, effects: Sequence[Mapping[str, Any]], then: Step
+    ) -> None:
+        held: dict[str, Any] = {
+            "kind": "event",
+            "source": source,
+            "text": text,
+            "then": then.value,
+            "applied": [],
+            "rolls": [],
+        }
+        self.pending.append(held)
+        self._effects(effects, source, held)
+
+    def _effects(
+        self, effects: Sequence[Mapping[str, Any]], source: str, held: dict[str, Any]
+    ) -> None:
         """Apply the effects the pack typed; anything else (a rolled count, 'all', an unknown
-        key) is listed on the event for the player to apply with `adjust`."""
-        held = self.pending[-1]
+        key) is listed on the event for the player to apply with `adjust`. An effect can queue
+        a choice behind the event, so the event is passed in, never found by position."""
         for e in effects:
             if not self._effect(e, source, held):
                 held["applied"].append({"by_hand": dict(e)})
@@ -957,23 +1004,24 @@ class Lifepath:
         held = self._held_event()
         if not held["rolls"]:
             raise RuleError("The event asks for no roll.")
-        table_id = held["rolls"].pop(0)["table"]
+        table_id = held["rolls"][0]["table"]
         if table_id == "mishap":
             found = self._career().mishaps[dice.read("1D", faces).total - 1]
             row_text, effects = found.text, found.effects
-        elif table_id == "draft":
-            self.term["no_graduation"] = True
-            row = self.rules.table("draft").row(dice.read("1D", faces).total)
-            self.forced_next = {"career": str(row.extra["career"]), "why": "draft"}
-            self.drafted = True
-            row_text, effects = row.text, row.effects
         else:
             table = self.rules.table(table_id)
             row = table.row(dice.read(table.dice, faces).total)
             row_text, effects = row.text, row.effects
+            if table_id == "draft":
+                self.term["no_graduation"] = True
+                self.forced_next = {"career": str(row.extra["career"]), "why": "draft"}
+                if str(row.extra.get("assignment", "any")) != "any":
+                    self.forced_next["assignment"] = str(row.extra["assignment"])
+                self.drafted = True
+        held["rolls"].pop(0)
         held["text"] += f"\n{table_id.replace('_', ' ')}: {row_text}"
         self._note("event roll", table=table_id, dice=list(faces), text=row_text)
-        self._effects(effects, held["source"])
+        self._effects(effects, held["source"], held)
         return row_text
 
     def _held_event(self) -> dict[str, Any]:
@@ -989,33 +1037,46 @@ class Lifepath:
         if held is None and self.step not in (Step.MUSTER, Step.TERM_END, Step.DONE):
             raise RuleError("Nothing open to apply.")
         why = held["source"] if held else self.step.value
+
+        def number(key: str) -> int:
+            if key not in args:
+                raise RuleError(f"A {kind} adjustment needs {key}.")
+            return whole(args[key], key)
+
+        def text(key: str) -> str:
+            if not isinstance(args.get(key), str) or not args[key].strip():
+                raise RuleError(f"A {kind} adjustment needs {key}.")
+            return str(args[key]).strip()
+
         if kind == "skill":
-            base, spec = _split(str(args["skill"]))
-            self.gain(base, args.get("speciality") or spec, args.get("level"))
+            base, spec = _split(text("skill"))
+            level = number("level") if args.get("level") is not None else None
+            self.gain(base, args.get("speciality") or spec, level)
         elif kind == "characteristic":
-            self.change(
-                str(args["characteristic"]), int(args["change"]), injury=bool(args.get("injury"))
-            )
+            self.change(text("characteristic"), number("change"), injury=bool(args.get("injury")))
         elif kind in ASSOCIATE_KINDS:
             self.associates.append({"kind": kind, "note": str(args.get("note", why))[:200]})
         elif kind == "convert_associate":
-            idx = int(args["index"])
-            new = str(args["to"])
+            idx = number("index")
+            new = text("to")
             if not 0 <= idx < len(self.associates) or new not in ASSOCIATE_KINDS:
                 raise RuleError("Name an associate and what they become.")
             self.associates[idx]["kind"] = new
         elif kind == "dm":
-            which = str(args["which"])
+            which = text("which")
             if which not in DM_KINDS:
                 raise RuleError(f"A DM is for one of {', '.join(DM_KINDS)}.")
-            self.dms[which] = self.dms.get(which, 0) + int(args["value"])
+            self.dms[which] = self.dms.get(which, 0) + number("value")
         elif kind == "benefit_rolls":
-            delta = int(args["change"])
+            delta = number("change")
             record = self._record()
             if delta >= 0:
                 record.extra_benefits += delta
             else:
                 record.lost_benefits -= delta
+            if self.step is Step.MUSTER:
+                # Rolls already counted at leaving; a change now moves what is left to roll.
+                self.muster["rolls"] = max(0, self.muster["rolls"] + delta)
         elif kind == "eject":
             self.term["ejected"] = True
         elif kind == "stay":
@@ -1023,27 +1084,27 @@ class Lifepath:
         elif kind == "must_continue":
             self.term["must_stay"] = True
         elif kind == "next_career":
-            self.forced_next = {"career": self.rules.career(str(args["career"])).id, "why": why}
+            self.forced_next = {"career": self.rules.career(text("career")).id, "why": why}
         elif kind == "no_graduation":
             self.term["no_graduation"] = True
         elif kind == "promotion":
             self.term["promoted"] = True
         elif kind == "credits":
-            self.credits += int(args["change"])
+            self.credits += number("change")
         elif kind == "debt":
-            self.debt += int(args["change"])
+            self.debt += number("change")
         elif kind == "ship_shares":
-            self.ship_shares = max(0, self.ship_shares + int(args["change"]))
+            self.ship_shares = max(0, self.ship_shares + number("change"))
         elif kind == "item":
-            self.items.append(str(args["name"])[:120])
+            self.items.append(text("name")[:120])
         elif kind == "parole":
-            self.parole = min(PAROLE_MAX, max(0, (self.parole or 0) + int(args["change"])))
+            self.parole = min(PAROLE_MAX, max(0, (self.parole or 0) + number("change")))
         elif kind == "psi":
-            self.psi = int(args["value"])
+            self.psi = number("value")
         elif kind == "table":
             if held is None:
                 raise RuleError("A table roll belongs to an open event.")
-            held["rolls"].append({"table": str(args["table"])})
+            held["rolls"].append({"table": self.rules.table(text("table")).id})
         else:
             raise RuleError(f"Unknown adjustment {kind!r}.")
         self._note("adjusted", kind=kind, args={k: v for k, v in args.items()}, why=why)
@@ -1116,9 +1177,9 @@ class Lifepath:
 
     def _commission(self) -> None:
         record = self._record()
+        self._rank_bonus(1, officer=True)
         record.enlisted_rank = record.rank
         record.officer_rank = 1
-        self._rank_bonus(1, officer=True)
 
     def advancement(self, faces: Sequence[int] = (), characteristic: str | None = None) -> bool:
         """p16: mandatory. Success is a rank and an extra skill roll. A total no higher than
@@ -1129,6 +1190,7 @@ class Lifepath:
         target = career.assignment(record.assignment).advancement
         if self.term.get("promoted"):
             ok, total, natural = True, 99, 0
+            self.dms.pop("advancement", None)
             self._note("promoted by an event")
         else:
             ok, total, natural = self._roll(
@@ -1151,11 +1213,12 @@ class Lifepath:
         if ok:
             # Rank 6 is the top of every table; success there still earns the skill roll.
             if record.officer and (record.officer_rank or 0) < MAX_RANK:
-                record.officer_rank = (record.officer_rank or 0) + 1
-                self._rank_bonus(record.officer_rank, officer=True)
+                rank = (record.officer_rank or 0) + 1
+                self._rank_bonus(rank, officer=True)
+                record.officer_rank = rank
             elif not record.officer and record.rank < MAX_RANK:
+                self._rank_bonus(record.rank + 1, officer=False)
                 record.rank += 1
-                self._rank_bonus(record.rank, officer=False)
             self.term["after_roll"] = Step.AGEING.value
             self.step = Step.SKILL_ROLL
             return True
@@ -1221,6 +1284,8 @@ class Lifepath:
         """Pay 1D x Cr10000 for care (into debt, if need be) or die (p47)."""
         if not self.pending or self.pending[0]["kind"] != "crisis":
             raise RuleError("No ageing crisis.")
+        if face is not None:
+            dice.check_face(face)
         held = self.pending.pop(0)
         if face is None:
             self.step = Step.DEAD
@@ -1274,7 +1339,11 @@ class Lifepath:
         if record.terms >= aging.PENSION_MIN_TERMS:
             self.pension += aging.pension(record.terms, eligible=career.id not in NO_PENSION)
         self._note(f"left {career.name}", benefit_rolls=self.muster["rolls"])
-        self.last_left = {"career": career.id, "after_term": self.terms}
+        self.last_left = {
+            "career": career.id,
+            "assignment": record.assignment,
+            "after_term": self.terms,
+        }
         self.term = {}
         self.step = Step.MUSTER
         if not self.muster["rolls"]:
@@ -1293,8 +1362,10 @@ class Lifepath:
                 raise RuleError("Cash is rolled at most three times in a life.")
             if self.skills.level("gambler") is not None:
                 dms.append(DM("Gambler", 1))
+        natural = dice.read("1D", [face]).total
         dms += self._take_dm("benefit")
-        total = dice.read("1D", [face]).total + sum(d.value for d in dms)
+        self._spend_dms()
+        total = natural + sum(d.value for d in dms)
         row = max(1, min(7, total)) - 1
         self.muster["rolls"] -= 1
         if column == "cash":
@@ -1357,26 +1428,39 @@ class Lifepath:
     def connection(self, skill: str, with_traveller: str) -> int:
         """p17: a skill for an event shared with another Traveller; two at most, each with a
         different Traveller, never Jack-of-all-Trades, never above 3."""
+        self._ready(Step.DONE)
         who = with_traveller.strip()
         if not who or who in self.connections or len(self.connections) >= CONNECTIONS_MAX:
             raise RuleError("Up to two connections, each with a different Traveller.")
         base, spec = _split(skill)
         if fold(base) == JOAT:
             raise RuleError("A connection cannot give Jack-of-all-Trades.")
+        held = self.skills.level(label(fold(base), fold(spec) if spec else None)) or 0
+        if held >= CONNECTION_SKILL_MAX:
+            raise RuleError(f"A connection cannot raise a skill above {CONNECTION_SKILL_MAX}.")
         got = self.gain(base, spec, None, cap=CONNECTION_SKILL_MAX)
         self.connections.append(who)
         self._note("connection", skill=skill, with_traveller=who)
         return got
 
-    def package_skill(self, skill: str) -> int:
+    def package_skill(self, package: str, index: int, speciality: str | None = None) -> int:
         """A turn's pick from the group's skill package (p48): the skill at its listed level,
-        if that is higher."""
+        if that is higher. Each entry goes to one Traveller, so one lifepath takes it once."""
         self._ready(Step.DONE)
-        text = skill.strip()
+        entries = self.rules.packages.get(package)
+        if entries is None:
+            raise RuleError(f"There is no skill package {package!r}.")
+        if not 0 <= whole(index, "The pick") < len(entries):
+            raise RuleError(f"Pick a skill from 1 to {len(entries)}.")
+        picked = f"{package}:{index}"
+        if picked in self.package_skills:
+            raise RuleError("That package skill is already taken.")
+        text = entries[index].strip()
         level = int(text[-1]) if text[-1:].isdigit() else 1
         base, spec = _split(text[:-1].strip() if text[-1:].isdigit() else text)
-        got = self.gain(base, spec, level)
-        self.package_skills.append(text)
+        got = self.gain(base, speciality or spec, level)
+        self.package_skills.append(picked)
+        self._note("package skill", package=package, skill=text)
         return got
 
 
@@ -1414,7 +1498,7 @@ _PLAIN_FIELDS: Final = (
 
 def to_dict(path: Lifepath) -> dict[str, Any]:
     """The lifepath as JSON, to keep on the character between requests."""
-    data: dict[str, Any] = {k: getattr(path, k) for k in _PLAIN_FIELDS}
+    data: dict[str, Any] = {k: copy.deepcopy(getattr(path, k)) for k in _PLAIN_FIELDS}
     data["step"] = path.step.value
     data["chars"] = path.chars.to_dict() if path.chars else None
     data["skills"] = path.skills.to_dict()
@@ -1426,7 +1510,7 @@ def from_dict(data: Mapping[str, Any], rules: Rules) -> Lifepath:
     path = Lifepath(str(data["name"]), rules)
     for k in _PLAIN_FIELDS:
         if k in data:
-            setattr(path, k, data[k])
+            setattr(path, k, copy.deepcopy(data[k]))
     path.step = Step(data["step"])
     path.chars = Characteristics.from_dict(data["chars"]) if data.get("chars") else None
     path.skills = Skills.from_dict(data.get("skills") or {})
