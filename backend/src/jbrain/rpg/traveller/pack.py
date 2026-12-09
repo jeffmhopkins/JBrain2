@@ -424,7 +424,10 @@ def _section(raw: Mapping[str, Any], name: str) -> Mapping[str, Mapping[str, Any
 
 
 def parse_rules_pack(text: str, where: str = "rules pack") -> RulesPack:
-    raw = read_yaml(text, where, MAX_PACK_CHARS)
+    try:
+        raw = read_yaml(text, where, MAX_PACK_CHARS)
+    except SettingError as exc:
+        raise RulesPackError(str(exc)) from None
     try:
         return _pack(_plain(raw, where))
     except RulesPackError as exc:

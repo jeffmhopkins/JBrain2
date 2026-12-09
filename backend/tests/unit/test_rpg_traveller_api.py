@@ -218,3 +218,17 @@ def test_an_upload_past_its_body_cap_is_refused_before_it_is_decoded(
     )
     assert streamed.status_code == 413
     assert client.post("/api/debug/rpg/books", content=b"{not json").status_code == 422
+
+
+@pytest.mark.parametrize(
+    "raw", ["a: " + "[" * 100 + "]" * 100, "a: &a [x]\nb: *a\n", "- 1\n", "a: ["]
+)
+def test_an_unreadable_rules_text_is_a_422_with_its_reason(raw: str) -> None:
+    got = _app().post("/api/debug/rpg/rules", json={"text": raw})
+    assert got.status_code == 422 and isinstance(got.json()["detail"], str)
+
+
+def test_a_bad_upload_body_reads_as_fastapis_own_422() -> None:
+    got = _app().post("/api/debug/rpg/books", json={**book(), "title": ""})
+    assert got.status_code == 422
+    assert got.json()["detail"][0]["loc"] == ["body", "title"]

@@ -91,7 +91,10 @@ async def _bounded(request: Request, model: type[_M], cap: int) -> _M:
     try:
         return model.model_validate_json(b"".join(chunks))
     except ValidationError as exc:
-        raise RequestValidationError(exc.errors()) from None
+        # The shape FastAPI's own body errors take, so a client reads one kind of 422.
+        raise RequestValidationError(
+            [{**e, "loc": ("body", *e["loc"])} for e in exc.errors(include_url=False)]
+        ) from None
 
 
 def _library(request: Request) -> RulesLibrary:
