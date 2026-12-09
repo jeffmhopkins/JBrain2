@@ -97,8 +97,8 @@ GL = {
 
 # The app's InfoIcon (frontend/src/components/icons.tsx), not a text "i": a font's glyph sits
 # off-centre in the circle, the drawn one does not.
-INFO_SVG = ('<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" '
-            'stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>')
+INFO_SVG = ('<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" aria-hidden="true" '
+            'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>')
 
 ME = "Ines Corra"
 UPP = [("STR", 7, 0, "str"), ("DEX", 10, 1, "dex"), ("END", 8, 0, "end"),
