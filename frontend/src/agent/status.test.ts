@@ -189,6 +189,11 @@ describe("agentStatus", () => {
       label: "Stopped — tools kept failing",
       turnKey: "#1",
     });
+    expect(stop("max_tokens")).toEqual({
+      kind: "error",
+      label: "Stopped — ran out of room for one reply; ask it to continue",
+      turnKey: "#1",
+    });
     expect(stop("error")).toEqual({ kind: "error", label: "Something went wrong", turnKey: "#1" });
     expect(stop("context_overflow")).toEqual({
       kind: "error",

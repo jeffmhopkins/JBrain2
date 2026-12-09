@@ -67,6 +67,7 @@ class _FakeRouter:
         effort_override=None,
         spec_override=None,
         slot_role=None,
+        pooled_max_tokens=None,
     ):  # noqa: ANN001, ANN003
         return LlmTurn(
             text="child summary", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(5, 5)
@@ -84,6 +85,7 @@ class _FakeRouter:
         effort_override=None,
         spec_override=None,
         slot_role=None,
+        pooled_max_tokens=None,
     ):  # noqa: ANN001, ANN003
         yield TextChunk(text="child summary")
         yield LlmTurn(
@@ -176,6 +178,7 @@ class _FailingRouter(_FakeRouter):
         effort_override=None,
         spec_override=None,
         slot_role=None,
+        pooled_max_tokens=None,
     ):  # noqa: ANN001, ANN003
         raise RuntimeError("model exploded")
         yield  # pragma: no cover - `yield` makes this an async generator that raises on use
