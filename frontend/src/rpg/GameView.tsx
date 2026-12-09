@@ -150,6 +150,15 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
     setRolling((r) => (r?.id === pickNow.id ? r : pickNow));
   }, [pickNow?.id, shelved, rolling?.id]);
 
+  // The box creates a game in setup and nothing plays until it is started: opening one starts
+  // it, once. A start that fails says why, and the header's Start tries again.
+  const startTried = useRef(false);
+  useEffect(() => {
+    if (game?.status !== "setup" || startTried.current) return;
+    startTried.current = true;
+    void act(() => api.rpgLifecycle(id, "start"));
+  }, [game?.status, id]);
+
   // Keep the newest line in view as the table plays.
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when a line lands
   useEffect(() => {
@@ -217,6 +226,8 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const pick = rolling;
   const pickSeat = pick ? game.state.seats.find((s) => s.seat === pick.seat) : undefined;
 
+  const lifecycle =
+    game.status === "setup" ? "start" : game.status === "paused" ? "resume" : "pause";
   // Pause and the seats: a bar under an AI-only table, and in the header while the owner
   // plays, so his composer keeps the bottom of the screen as it does in the chat.
   const controls = (
@@ -226,11 +237,9 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           type="button"
           className={`rpg-btn${mine ? " sm" : ""}`}
           disabled={busy}
-          onClick={() =>
-            void act(() => api.rpgLifecycle(game.id, game.status === "paused" ? "resume" : "pause"))
-          }
+          onClick={() => void act(() => api.rpgLifecycle(game.id, lifecycle))}
         >
-          {game.status === "paused" ? "Resume" : "Pause"}
+          {lifecycle === "start" ? "Start" : lifecycle === "resume" ? "Resume" : "Pause"}
         </button>
       )}
       <button
@@ -325,9 +334,11 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
               ? `${dm} is answering…`
               : game.status === "paused"
                 ? "The game is paused."
-                : pending
-                  ? "Answer the card above first."
-                  : "The table is playing…"
+                : game.status === "setup"
+                  ? "The game hasn't started. Press Start."
+                  : pending
+                    ? "Answer the card above first."
+                    : "The table is playing…"
           }
           onSend={(mode, text) =>
             mode === "ask"

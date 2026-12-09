@@ -575,8 +575,9 @@ async def test_pause_resume_and_the_session_budget() -> None:
     number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
     llm.gate = asyncio.Event()
     await r.start(CTX, number)
-    with pytest.raises(GameError, match="already playing"):
-        await r.start(CTX, number)
+    # A second start or a resume while it plays is not an error: it answers the status.
+    assert await r.start(CTX, number) == "playing"
+    assert await r.resume(CTX, number) == "playing"
     assert await r.pause(CTX, number) == "paused"
     assert store.games_[number]["status"] == "paused"
     store.games_[number]["state"]["budget"]["turn_cap"] = 1
@@ -1121,3 +1122,33 @@ async def test_an_unreadable_tuning_plays_the_shipped_prompts() -> None:
     assert store.games_[number]["status"] == "done"
     assert any(e["t"] == "speech" for e in store.games_[number]["transcript"])
     assert await r.ask(CTX, number, "How does a push work?")
+
+
+async def test_resume_on_a_game_under_way_is_quiet_and_reruns_a_dead_one() -> None:
+    store = FakeStore()
+    world(store, s1="owner")
+    llm = FakeLlm(
+        [[call("frame_scene", title="Gate", text="Lights."), call("spotlight", seat="s1")]]
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats(s1="owner"))
+    await r.start(CTX, number)
+    await settle(r)
+    assert store.games_[number]["status"] == "waiting"
+    calls = len(llm.calls)
+    assert await r.resume(CTX, number) == "waiting"
+    assert await r.start(CTX, number) == "waiting"
+    await settle(r)
+    assert len(llm.calls) == calls and store.games_[number]["status"] == "waiting"
+    # A game saved as playing whose run died (no task) is run again, not refused: the GM
+    # takes the turn the dead run owed.
+    store.games_[number]["status"] = "playing"
+    store.games_[number]["state"]["pending"] = None
+    llm.gm.append([call("spotlight", seat="s1")])
+    assert await r.resume(CTX, number) == "playing"
+    assert r._live(number)
+    await settle(r)
+    assert len(llm.calls) > calls and store.games_[number]["status"] == "waiting"
+    store.games_[number]["status"] = "done"
+    with pytest.raises(GameError, match="only a new or paused"):
+        await r.start(CTX, number)

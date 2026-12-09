@@ -212,13 +212,14 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
               icon: <PauseIcon size={18} />,
               onClick: () => void act(() => api.rpgLifecycle(g.id, "pause")),
             });
-          } else if (g.status === "paused") {
+          } else if (g.status === "paused" || g.status === "setup") {
+            const go = g.status === "setup" ? "start" : "resume";
             actions.push({
-              key: "resume",
-              label: "resume",
+              key: go,
+              label: go,
               tone: "archive",
               icon: <PlayIcon size={18} />,
-              onClick: () => void act(() => api.rpgLifecycle(g.id, "resume")),
+              onClick: () => void act(() => api.rpgLifecycle(g.id, go)),
             });
           }
           actions.push(del(`g:${g.id}`, () => api.rpgDeleteGame(g.id)));

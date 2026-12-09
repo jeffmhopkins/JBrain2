@@ -53,6 +53,7 @@ export type Badge = { text: string; tone: "steel" | "amber" | "ok" | "dim" };
 export function gameBadge(game: RpgGame, personas: RpgPersona[]): Badge {
   if (game.status === "done") return { text: "Ended", tone: "dim" };
   if (game.status === "paused") return { text: "Paused", tone: "dim" };
+  if (game.status === "setup") return { text: "Not started", tone: "amber" };
   if (game.state.queued) return { text: "Waiting for the box", tone: "amber" };
   const mine = ownerSeat(game);
   if (mine) return { text: `You: ${seatName(mine, personas)}`, tone: "steel" };

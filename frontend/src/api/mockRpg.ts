@@ -101,6 +101,8 @@ interface Table {
   /** The AI-only table's script position and when it last played a line. */
   beat: number;
   lastBeat: number;
+  /** A new game's opening, played when it is started (a game is created in `setup`). */
+  opening?: (() => void) | undefined;
 }
 
 function lanternTable(): Table {
@@ -325,8 +327,9 @@ export function resetMockRpg(): void {
   resetMockRpgCampaign();
 }
 
-/** A campaign's new game, seated as the setup asked: the GM opens, then the first crew seat
- *  has the spotlight (and the owner's move, when it is his). */
+/** A campaign's new game, seated as the setup asked, in `setup` as the box creates it. Starting
+ *  it plays the opening: the GM frames the scene, then the first crew seat has the spotlight
+ *  (and the owner's move, when it is his). */
 function newTable(
   campaignId: number,
   title: string,
@@ -354,20 +357,30 @@ function newTable(
     campaign_id: campaignId,
     kind: g.kind,
     title,
-    status: "playing",
-    sessions: 1,
+    status: "setup",
+    sessions: 0,
     updated_at: now(),
     state: state(seats, [], title),
   };
-  const first = seats.find((s) => s.seat !== "gm" && s.kind !== "empty");
-  if (first) game.state.spotlight = { seat: first.seat, since: now() };
-  if (first?.kind === "owner") {
-    game.status = "waiting";
-    game.state.pending = { id: pid(), seat: first.seat, type: "move" };
-  }
-  all().push({
+  const table: Table = {
     game,
-    transcript: [
+    transcript: [],
+    boards: null,
+    picks: [],
+    zeroPool: false,
+    beat: DUST_SCRIPT.length,
+    lastBeat: Date.now(),
+  };
+  table.opening = () => {
+    game.status = "playing";
+    game.sessions = 1;
+    const first = seats.find((s) => s.seat !== "gm" && s.kind !== "empty");
+    if (first) game.state.spotlight = { seat: first.seat, since: now() };
+    if (first?.kind === "owner") {
+      game.status = "waiting";
+      game.state.pending = { id: pid(), seat: first.seat, type: "move" };
+    }
+    table.transcript.push(
       { t: "scene", number: 1, title, at: now() },
       {
         t: "narration",
@@ -375,13 +388,9 @@ function newTable(
         text: "The Magpie drops out of the lane into a field of dead ships. Somewhere out there is the job.",
         at: now(),
       },
-    ],
-    boards: null,
-    picks: [],
-    zeroPool: false,
-    beat: DUST_SCRIPT.length,
-    lastBeat: Date.now(),
-  });
+    );
+  };
+  all().push(table);
   return id;
 }
 
@@ -615,7 +624,11 @@ export function rpgRoute(
     return json({ ...t.game, transcript: t.transcript.slice(from) });
   }
   if (rest === "pause") t.game.status = "paused";
-  if (rest === "resume" || rest === "start") {
+  // The box resumes as it starts, so either plays a new game's opening.
+  if ((rest === "start" || rest === "resume") && t.opening) {
+    t.opening();
+    t.opening = undefined;
+  } else if (rest === "resume" || rest === "start") {
     t.game.status = ownerSeatOf(t) && t.game.state.pending ? "waiting" : "playing";
     t.lastBeat = Date.now();
   }

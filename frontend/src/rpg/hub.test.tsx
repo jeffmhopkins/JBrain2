@@ -150,7 +150,38 @@ describe("A campaign", () => {
     });
     const made = calls.find((c) => c.method === "POST" && c.path.endsWith("/games"));
     expect(made?.body).toMatchObject({ gm_persona: "jerv" });
+    // The box creates a game in setup; the screen starts it, or nothing would ever play.
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === "POST" && /\/games\/\d+\/start$/.test(c.path))).toBe(
+        true,
+      ),
+    );
     await waitFor(() => expect(document.querySelector(".rpg-game")).toBeTruthy());
+    expect(await screen.findByText(/field of dead ships/)).toBeTruthy();
+  });
+
+  it("offers Start, not Pause, for a game that never started", async () => {
+    await openMagpie();
+    fireEvent.click(screen.getByRole("button", { name: "Set the table" }));
+    await screen.findByText("New game", { selector: ".rpg-head-t" });
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) =>
+      String(input).endsWith("/start")
+        ? new Response(JSON.stringify({ detail: "busy" }), { status: 503 })
+        : real(input, init),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start the job" }));
+    });
+    const start = await screen.findByRole("button", { name: "Start" });
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+    expect(await screen.findByText("busy")).toBeTruthy();
+    vi.stubGlobal("fetch", real);
+    await act(async () => {
+      fireEvent.click(start);
+    });
+    expect(await screen.findByText(/field of dead ships/)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeTruthy();
   });
 
   it("takes a downtime action for a crew member", async () => {

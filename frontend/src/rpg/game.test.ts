@@ -110,6 +110,7 @@ describe("gameBadge", () => {
     expect(gameBadge(ai, PERSONAS).text).toBe("AI only");
     expect(gameBadge(game({ status: "paused" }), PERSONAS).text).toBe("Paused");
     expect(gameBadge(game({ status: "done" }), PERSONAS).text).toBe("Ended");
+    expect(gameBadge(game({ status: "setup" }), PERSONAS).text).toBe("Not started");
     const queued = game();
     queued.state.queued = true;
     expect(gameBadge(queued, PERSONAS).tone).toBe("amber");
