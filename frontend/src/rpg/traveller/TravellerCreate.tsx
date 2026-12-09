@@ -1863,7 +1863,7 @@ function HintButton({
       )}
       <button
         type="button"
-        className={`rpg-btn tv-grow${isDone ? " done" : ""}`}
+        className={`rpg-btn${isDone ? " done" : ""}`}
         disabled={busy || isDone || locked || (needs !== null && needs.length > 0 && !spec)}
         onClick={() => {
           run("adjust", {
@@ -2007,9 +2007,11 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
           <span className="rpg-f">
             {tests.length > 0
               ? "Tap what your result gives you, if anything."
-              : changes.length > 1
-                ? 'Tap what applies to you (where it says "or", just one).'
-                : "Tap it if it applies to you."}
+              : changes.some((a) => a.count)
+                ? `Pick ${limit === 1 ? "one" : limit}.`
+                : changes.length > 1
+                  ? 'Tap what applies to you (where it says "or", just one).'
+                  : "Tap it if it applies to you."}
           </span>
           {changes.map((a) => (
             <HintButton
