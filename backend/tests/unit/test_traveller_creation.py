@@ -40,6 +40,8 @@ def pack_text() -> str:
              "summary": "Rolled to join a career.", "pages": "1"},
             {"id": "characteristics", "term": "Characteristics", "kind": "rule",
              "summary": "Six numbers for body and mind.", "pages": "1"},
+            {"id": "strength", "term": "Strength (STR)", "aka": ["STR"],
+             "kind": "characteristic", "summary": "Lifting and hitting.", "pages": "1"},
         ],
         "skills": [
             {"id": _id(s["name"]), "name": s["name"], "summary": "A skill.", "pages": "1",
@@ -586,3 +588,48 @@ def test_university_offers_each_skill_as_it_can_be_taken() -> None:
         sheet, RULES, "education_skills", {"level_0": choices[-1], "level_1": "Admin"},
         own_dice=False, rng=Dice(),
     )  # fmt: skip
+
+
+def test_the_view_explains_each_characteristic_and_skill() -> None:
+    shown = cr.view(cr.new_sheet("Ash", "invented_rules", RULES), RULES, PACK_OBJ)
+    assert shown["characteristics"]["STR"]["summary"] == "Lifting and hitting."
+    assert set(shown["characteristics"]) == {"STR"}  # only what the pack explains
+    pilot = shown["skills"]["pilot"]
+    assert pilot["term"] == "Pilot" and "Specialities:" in pilot["summary"]
+
+
+def test_the_term_step_explains_each_career_with_this_travellers_odds() -> None:
+    assert [cr._chance(n) for n in (2, 7, 12, 13)] == [100, 58, 3, 0]
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+    guide = cr.view(sheet, RULES, PACK_OBJ)["guide"]
+    navy = next(c for c in guide["careers"] if c["id"] == "navy")
+    assert navy["qualify"]["chance"] is not None and navy["military"] is True
+    dock = next(a for a in navy["assignments"] if a["id"] == "dock")
+    # DEX or INT 5+: INT 9's +1 is the better DM, so 2D needs 4+.
+    assert dock["survival"]["characteristic"] == "INT" and dock["survival"]["chance"] == 92
+    assert guide["education"] and "entry" in guide["education"][0]
+    cr.act(sheet, RULES, "qualify", {"career": "navy", "assignment": "dock"},
+           own_dice=False, rng=Dice(4, 4))  # fmt: skip
+    assert cr.view(sheet, RULES, PACK_OBJ)["guide"] is None
+
+
+def test_qualify_odds_count_what_the_engine_counts() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+    path = cr.load(sheet, RULES)
+    noble = RULES.career("noble")
+    plain = cr._qualify_odds(path, noble)
+    assert plain is not None and plain["label"] != "automatic"
+    assert noble.automatic_at is not None
+    path.chars.full[noble.automatic_at[0]] = noble.automatic_at[1]  # type: ignore[union-attr]
+    assert cr._qualify_odds(path, noble) == {"label": "automatic", "chance": 100}
+    path.crisis = True
+    assert cr._qualify_odds(path, noble)["chance"] == 0  # type: ignore[index]
+    path.crisis = False
+    navy = RULES.career("navy")
+    before = cr._qualify_odds(path, navy)
+    path.careers = [CareerRecord("scout", "courier", terms=1, mustered=True)]
+    after = cr._qualify_odds(path, navy)
+    assert before is not None and after is not None
+    assert after["dm"] == before["dm"] + navy.previous_career_dm

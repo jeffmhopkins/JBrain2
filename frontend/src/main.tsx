@@ -1,5 +1,5 @@
 import { registerSW } from "virtual:pwa-register";
-import { StrictMode } from "react";
+import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { parseChatSharePath } from "./agent/chatShare";
@@ -11,7 +11,6 @@ import { parseJlaunchSharePath } from "./jlaunch/share";
 import { initLocationCapture } from "./location";
 import { parseMcSharePath } from "./minecraftMapSource";
 import { parseResearchSharePath } from "./research/share";
-import { SeatApp } from "./rpg/seat/SeatApp";
 import { parseSeatPath } from "./rpg/seat/link";
 import { ChatShareApp } from "./screens/ChatShareApp";
 import { JcodeShareApp } from "./screens/JcodeShareApp";
@@ -22,6 +21,10 @@ import { armUpdateChecks } from "./swUpdate";
 import { initTheme } from "./theme";
 import "./styles/tokens.css";
 import "./styles.css";
+
+// A player's seat link carries the whole RPG table; loading it only on that path keeps it
+// out of the main bundle, which the service worker precaches only under 2 MiB.
+const SeatApp = lazy(() => import("./rpg/seat/SeatApp").then((m) => ({ default: m.SeatApp })));
 
 // Resolve the theme before first paint so there is no flash of wrong theme. A shared
 // Minecraft map opens in Dark+ for a recipient who never picked a theme: the map tiles
@@ -60,7 +63,12 @@ function pickRoot(): JSX.Element {
   if (parseChatSharePath()) return <ChatShareApp />;
   if (parseIntakePath()) return <GuidedIntakeApp />;
   // An /rpg/seat path is a guest playing one RPG seat (#t= token): that seat, nothing else.
-  if (parseSeatPath()) return <SeatApp />;
+  if (parseSeatPath())
+    return (
+      <Suspense fallback={null}>
+        <SeatApp />
+      </Suspense>
+    );
   // Owner app only. Warm the geolocation fix here — NOT at module load — so a public
   // share/intake recipient (a scoped surface above) is never prompted for location; only the
   // owner's own app, which can attach coordinates to a note, asks. (On by default; Settings toggle.)

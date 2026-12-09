@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  type TravellerOdds,
   type TravellerPack,
   type TravellerPackageEntry,
   type TravellerPending,
@@ -18,7 +19,7 @@ import { useBackLayer } from "../../backLayers";
 import { DiceSheet } from "../DiceSheet";
 import { errorText } from "../bits";
 import { TravellerSummary } from "./TravellerSheet";
-import { TermInfo, characteristicDm, logLine } from "./bits";
+import { TermInfo, characteristicDm, logLine, skillTerm } from "./bits";
 import { CHECK_RULE, COACH, ROLL_NAMES, STAGES, stageOf } from "./coach";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
@@ -284,7 +285,12 @@ function Lifepath({ id }: { id: number }) {
         </section>
       )}
 
-      <TravellerSummary path={view.lifepath} terms={terms} />
+      <TravellerSummary
+        path={view.lifepath}
+        terms={terms}
+        chars={view.characteristics}
+        skills={view.skills}
+      />
       <Log view={view} />
 
       {rolling && view.roll && (
@@ -568,27 +574,29 @@ function Assign({ ctx }: { ctx: StepContext }) {
         const at = placed[c];
         const value = at === undefined ? null : (rolled[at] ?? null);
         return (
-          <button
-            key={c}
-            type="button"
-            className="tv-row"
-            onClick={() => {
-              if (held !== null) {
-                setPlaced({
-                  ...Object.fromEntries(Object.entries(placed).filter(([, v]) => v !== held)),
-                  [c]: held,
-                });
-                setHeld(null);
-              } else if (at !== undefined) {
-                const { [c]: _, ...rest } = placed;
-                setPlaced(rest);
-              }
-            }}
-          >
-            <span className="tv-grow">{c}</span>
-            <span className="tv-val">{value ?? "—"}</span>
-            <span className="tv-dm">{value === null ? "" : signed(characteristicDm(value))}</span>
-          </button>
+          <div key={c} className="tv-pick">
+            <button
+              type="button"
+              className="tv-row"
+              onClick={() => {
+                if (held !== null) {
+                  setPlaced({
+                    ...Object.fromEntries(Object.entries(placed).filter(([, v]) => v !== held)),
+                    [c]: held,
+                  });
+                  setHeld(null);
+                } else if (at !== undefined) {
+                  const { [c]: _, ...rest } = placed;
+                  setPlaced(rest);
+                }
+              }}
+            >
+              <span className="tv-grow">{c}</span>
+              <span className="tv-val">{value ?? "—"}</span>
+              <span className="tv-dm">{value === null ? "" : signed(characteristicDm(value))}</span>
+            </button>
+            <TermInfo term={ctx.view.characteristics?.[c]} />
+          </div>
         );
       })}
       <span className="rpg-f tv-with-info">
@@ -623,15 +631,17 @@ function Background({ ctx }: { ctx: StepContext }) {
         {(o.skills ?? []).map((s) => {
           const on = picks.includes(s);
           return (
-            <button
-              key={s}
-              type="button"
-              className={`tv-chip wide${on ? " on" : ""}`}
-              disabled={!on && picks.length >= count}
-              onClick={() => setPicks(on ? picks.filter((p) => p !== s) : [...picks, s])}
-            >
-              {s}
-            </button>
+            <span key={s} className="tv-pick">
+              <button
+                type="button"
+                className={`tv-chip wide${on ? " on" : ""}`}
+                disabled={!on && picks.length >= count}
+                onClick={() => setPicks(on ? picks.filter((p) => p !== s) : [...picks, s])}
+              >
+                {s}
+              </button>
+              <TermInfo term={skillTerm(ctx.view.skills, s)} />
+            </span>
           );
         })}
       </div>
@@ -672,6 +682,8 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
   const forced = o.forced;
   const forcedCareer = forced ? (o.careers ?? []).find((c) => c.id === forced.career) : undefined;
   const [forcedAssignment, setForcedAssignment] = useState("");
+  const [tab, setTab] = useState<"careers" | "education">("careers");
+  const [expanded, setExpanded] = useState(false);
 
   if (forced && forcedCareer && (!inCareer || inCareer.career !== forced.career)) {
     const fixed = forced.assignment;
@@ -703,8 +715,11 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
   }
 
   const tried = Boolean(view.lifepath.term?.failed_qualification);
+  const guide = view.guide;
+  if (tried) return <AfterFailing ctx={ctx} careers={o.careers ?? []} />;
+  const showEducation = (o.education ?? []).length > 0 && path.careers.length === 0;
   return (
-    <section className="rpg-card rpg-pad tv-col">
+    <section className="tv-col">
       {inCareer && (
         <button
           type="button"
@@ -716,61 +731,212 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
           {(o.careers ?? []).find((c) => c.id === inCareer.career)?.name ?? inCareer.career}
         </button>
       )}
-      <span className="rpg-label tv-with-info">
-        Try a career <TermInfo term={ctx.terms.qualification} />
+      {showEducation && (
+        <div className="tv-seg" role="tablist">
+          {(["careers", "education"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              className={tab === t ? "on" : ""}
+              onClick={() => setTab(t)}
+            >
+              {t === "careers" ? "A career" : "Education first"}
+            </button>
+          ))}
+        </div>
+      )}
+      <span className="rpg-f tv-with-info">
+        {tab === "careers" || !showEducation
+          ? "Tap a career to see its assignments and your odds."
+          : "Study before your first career: one try per term, in terms 1 to 3."}
+        <TermInfo
+          term={
+            tab === "careers" || !showEducation
+              ? ctx.terms.qualification
+              : ctx.terms.pre_career_education
+          }
+        />
       </span>
-      <select
-        value={career}
-        onChange={(e) => {
-          setCareer(e.target.value);
-          setAssignment("");
-        }}
-      >
-        {careers.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-          </option>
-        ))}
-      </select>
-      {picked && picked.assignments.length > 1 && (
-        <select value={chosen} onChange={(e) => setAssignment(e.target.value)}>
-          {picked.assignments.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-      )}
-      <RollButtons ctx={ctx} action="qualify" args={{ career, assignment: chosen }} />
-      {tried && (
-        <>
-          <span className="rpg-f tv-with-info">
-            Qualification failed: take the draft (once in a life) or the Drifter career.
-            <TermInfo term={ctx.terms.draft} />
-          </span>
-          <RollButtons ctx={ctx} action="draft" />
-        </>
-      )}
-      {(o.education ?? []).length > 0 && path.careers.length === 0 && (
-        <>
-          <span className="rpg-label tv-with-info">
-            Or education first <TermInfo term={ctx.terms.pre_career_education} />
-          </span>
-          {(o.education ?? []).map((e) => (
-            <RollButtons
-              key={e.id}
-              ctx={ctx}
-              action="enter_education"
-              args={{ education: e.id }}
-              label={e.name}
-            />
-          ))}
-        </>
-      )}
-      <button type="button" className="rpg-btn" disabled={busy} onClick={() => run("finish")}>
-        Stop here and finish
+      {(tab === "careers" || !showEducation) &&
+        careers.map((c) => {
+          const g = guide?.careers.find((x) => x.id === c.id);
+          const open = career === c.id && expanded;
+          return (
+            <section key={c.id} className={`tv-opt${open ? " open" : ""}`}>
+              <button
+                type="button"
+                className="tv-opt-head"
+                aria-expanded={open}
+                onClick={() => {
+                  setExpanded(!(career === c.id && expanded));
+                  setCareer(c.id);
+                  setAssignment("");
+                }}
+              >
+                <span className="tv-opt-name">{c.name}</span>
+                <Odds label="Qualify" odds={g?.qualify} />
+              </button>
+              {g?.summary && <p className={`tv-opt-sum${open ? "" : " clamp"}`}>{g.summary}</p>}
+              {open && (
+                <div className="tv-col">
+                  {(g?.qualify_dms ?? []).length > 0 && (
+                    <ul className="tv-list">
+                      {g?.qualify_dms.map((d) => (
+                        <li key={d}>{d}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <span className="rpg-label">Assignment</span>
+                  {c.assignments.map((a) => {
+                    const ga = g?.assignments.find((x) => x.id === a.id);
+                    const on = chosen === a.id;
+                    return (
+                      <button
+                        key={a.id}
+                        type="button"
+                        className={`tv-assign${on ? " on" : ""}`}
+                        aria-pressed={on}
+                        onClick={() => setAssignment(a.id)}
+                      >
+                        <span className="tv-opt-name">{a.name}</span>
+                        {ga?.summary && <span className="tv-opt-sum">{ga.summary}</span>}
+                        <span className="tv-odds-row">
+                          <Odds label="Survive" odds={ga?.survival} />
+                          <Odds label="Promote" odds={ga?.advancement} />
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <RollButtons
+                    ctx={ctx}
+                    action="qualify"
+                    args={{ career: c.id, assignment: chosen }}
+                    label={`Roll to join ${c.name}`}
+                  />
+                </div>
+              )}
+            </section>
+          );
+        })}
+      {showEducation &&
+        tab === "education" &&
+        (o.education ?? []).map((e) => {
+          const g = guide?.education.find((x) => x.id === e.id);
+          return (
+            <section key={e.id} className="tv-opt open">
+              <div className="tv-opt-head">
+                <span className="tv-opt-name">{e.name}</span>
+                <Odds label="Get in" odds={g?.entry} />
+              </div>
+              {g?.summary && <p className="tv-opt-sum">{g.summary}</p>}
+              <span className="tv-odds-row">
+                <Odds label="Graduate" odds={g?.graduation} />
+              </span>
+              <RollButtons
+                ctx={ctx}
+                action="enter_education"
+                args={{ education: e.id }}
+                label={`Apply to ${e.name}`}
+              />
+            </section>
+          );
+        })}
+      <button type="button" className="rpg-link" disabled={busy} onClick={() => run("finish")}>
+        Stop here and finish this Traveller
       </button>
     </section>
+  );
+}
+
+/** One qualification a term: after a failed roll the only choices left are the draft (once
+ *  in a life) and Drifter, so the screen offers just those, one card each. */
+function AfterFailing({ ctx, careers }: { ctx: StepContext; careers: CareerOption[] }) {
+  const { view, run, busy } = ctx;
+  const drifter = careers.find((c) => c.id === "drifter");
+  const g = view.guide?.careers.find((x) => x.id === "drifter");
+  const [assignment, setAssignment] = useState("");
+  const chosen = assignment || drifter?.assignments[0]?.id || "";
+  const drafted = Boolean(view.lifepath.drafted);
+  return (
+    <section className="tv-col">
+      <section className="rpg-card rpg-pad tv-col">
+        <span className="rpg-t">You didn't get in.</span>
+        <span className="rpg-f">
+          {`One try at a career each term. This term goes to ${drafted ? "Drifter" : "one of these"}; next term you can try any career again.`}
+        </span>
+      </section>
+      {!drafted && (
+        <section className="tv-opt open">
+          <div className="tv-opt-head">
+            <span className="tv-opt-name tv-with-info">
+              The draft <TermInfo term={ctx.terms.draft} />
+            </span>
+            <span className="tv-odds">once in a life</span>
+          </div>
+          <p className="tv-opt-sum">
+            Roll 1D and a service takes you: no qualification roll, the dice pick which one.
+          </p>
+          <RollButtons ctx={ctx} action="draft" label="Roll the draft" />
+        </section>
+      )}
+      {drifter && (
+        <section className="tv-opt open">
+          <div className="tv-opt-head">
+            <span className="tv-opt-name tv-with-info">
+              Drifter <TermInfo term={ctx.terms.drifter_fallback} />
+            </span>
+            <span className="tv-odds">automatic</span>
+          </div>
+          {g?.summary && <p className="tv-opt-sum">{g.summary}</p>}
+          {drifter.assignments.map((a) => {
+            const ga = g?.assignments.find((x) => x.id === a.id);
+            const on = chosen === a.id;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                className={`tv-assign${on ? " on" : ""}`}
+                aria-pressed={on}
+                onClick={() => setAssignment(a.id)}
+              >
+                <span className="tv-opt-name">{a.name}</span>
+                {ga?.summary && <span className="tv-opt-sum">{ga.summary}</span>}
+                <span className="tv-odds-row">
+                  <Odds label="Survive" odds={ga?.survival} />
+                  <Odds label="Promote" odds={ga?.advancement} />
+                </span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className="rpg-btn pri"
+            disabled={busy}
+            onClick={() => run("qualify", { career: "drifter", assignment: chosen })}
+          >
+            Become a Drifter
+          </button>
+        </section>
+      )}
+      <button type="button" className="rpg-link" disabled={busy} onClick={() => run("finish")}>
+        Or stop here and finish this Traveller
+      </button>
+    </section>
+  );
+}
+
+/** A roll and this Traveller's chance at it, coloured by how likely it is. */
+function Odds({ label, odds }: { label: string; odds: TravellerOdds | null | undefined }) {
+  if (!odds) return <span className="tv-odds">{label}: automatic</span>;
+  const tone =
+    odds.chance === null ? "" : odds.chance >= 70 ? " hi" : odds.chance >= 40 ? " mid" : " lo";
+  return (
+    <span className={`tv-odds${tone}`}>
+      {label} {odds.label}
+      {odds.chance !== null && <b>{odds.chance}%</b>}
+    </span>
   );
 }
 

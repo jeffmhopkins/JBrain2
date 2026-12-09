@@ -22,6 +22,22 @@ export function TermInfo({
   );
 }
 
+/** A skill's box by the name a sheet or table shows ("Pilot (small craft)", "Vacc Suit 0"). */
+export function skillTerm(
+  skills: Record<string, TravellerTerm> | undefined,
+  name: string,
+): TravellerTerm | undefined {
+  const base = name
+    .replace(/\s+\d+$/, "")
+    .split(" (")[0]
+    ?.trim()
+    .toLowerCase()
+    // As the engine folds a name: "Jack-of-all-Trades" is "jack of all trades".
+    .replace(/[-_]/g, " ")
+    .replace(/\s+/g, " ");
+  return base ? skills?.[base] : undefined;
+}
+
 /** p8's bands, to show a DM as a total is placed; the engine's own reading is the record. */
 export function characteristicDm(v: number): number {
   if (v <= 0) return -3;

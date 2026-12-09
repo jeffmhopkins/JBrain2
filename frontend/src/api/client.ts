@@ -5321,6 +5321,8 @@ export interface TravellerLifepath {
   ship_shares: number;
   cash_rolls: number;
   dms: Record<string, number>;
+  /** The draft is once in a life. */
+  drafted?: boolean;
   injuries: { characteristic: string; points: number; career: string | null; rank: number }[];
   forced_next: { career: string; why: string; assignment?: string } | null;
   term: { failed_qualification?: boolean; [flag: string]: unknown };
@@ -5337,6 +5339,38 @@ export interface TravellerRoll {
 }
 
 /** A Traveller in the making (`rpg/traveller/creation.py` `view`). */
+/** A roll as the term guide states it: the characteristic used, the DM it brings and the
+ *  chance of making it (null when the pack's characteristic is not one this sheet has). */
+export interface TravellerOdds {
+  label: string;
+  characteristic?: string;
+  dm?: number;
+  chance: number | null;
+}
+
+export interface TravellerGuide {
+  careers: {
+    id: string;
+    summary: string;
+    pages: string;
+    qualify: TravellerOdds | null;
+    qualify_dms: string[];
+    military: boolean;
+    assignments: {
+      id: string;
+      summary: string;
+      survival: TravellerOdds | null;
+      advancement: TravellerOdds | null;
+    }[];
+  }[];
+  education: {
+    id: string;
+    summary: string;
+    entry: TravellerOdds | null;
+    graduation: TravellerOdds | null;
+  }[];
+}
+
 export interface TravellerView {
   id: number;
   name: string;
@@ -5344,6 +5378,8 @@ export interface TravellerView {
   step: string;
   lifepath: TravellerLifepath;
   options: Record<string, unknown>;
+  /** On the term step: each career and education explained, with this Traveller's odds. */
+  guide?: TravellerGuide | null;
   pending: TravellerPending[];
   check: {
     roll: string;
@@ -5356,6 +5392,10 @@ export interface TravellerView {
   help: TravellerTerm[];
   /** The sheet's terms (UPP, money, skills), on every step. */
   glossary: TravellerTerm[];
+  /** What each characteristic is for, keyed STR … SOC (only those the pack explains). */
+  characteristics: Record<string, TravellerTerm>;
+  /** What each skill is for, keyed by its lower-case name ("vacc suit"). */
+  skills: Record<string, TravellerTerm>;
   roll: TravellerRoll | null;
   held: { action: string; args?: Record<string, unknown>; faces: number[] } | null;
   rolls: string[];

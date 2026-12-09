@@ -173,7 +173,21 @@ export function DiceSheet({
         <p className="rpg-dice-note">
           {note} <RulesInfo topic={info} given={infoRule} />
         </p>
-        <div className="rpg-slots">{slots}</div>
+        <div className="rpg-slots">
+          {slots.length > 6 && slots.length % 2 === 0
+            ? // Many dice are pairs (six 2D rolls): grouped, so a row wraps between pairs and a
+              // phone never scrolls them sideways.
+              slots
+                .filter((_, i) => i % 2 === 0)
+                .map((first, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: one pair per two dice, fixed for the roll
+                  <span key={i} className="rpg-slot-pair">
+                    {first}
+                    {slots[i * 2 + 1]}
+                  </span>
+                ))
+            : slots}
+        </div>
         {prompt}
         {board.sections > WHEEL_MAX ? (
           <Grid board={board} faces={faces} sel={sel} locked={locked} onTap={tap} />
