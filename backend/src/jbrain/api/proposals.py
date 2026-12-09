@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.connectortools import build_leaf_executor
+from jbrain.agent.jcontroltools import jcontrol_executor
 from jbrain.agent.proposals import ProposalRepo, enact_outcome_summary
 from jbrain.analysis.entities import MergeScopeError
 from jbrain.analysis.repo import SqlAnalysisRepo
@@ -22,6 +23,7 @@ from jbrain.api.deps import owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
 from jbrain.connectors.service import ConnectorService
+from jbrain.jcontrol.sidecar import JControlSidecar
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.queue import JobEnqueuer
 
@@ -166,6 +168,18 @@ async def edit_node(
         raise HTTPException(status_code=404, detail="no editable staged node with that id in scope")
 
 
+def _jcontrol_executor(request: Request) -> Any:
+    """Types an approved JControl card's text, when this box has a jcontrol sidecar."""
+    state = request.app.state
+    secrets = getattr(state, "jcontrol_secrets", None)
+    url = getattr(getattr(state, "settings", None), "jcontrol_url", "")
+    if secrets is None or not url:
+        return None
+    sidecar = JControlSidecar(secrets, url)
+    store = state.settings_store
+    return jcontrol_executor(sidecar, store.jcontrol_enabled, store.jcontrol_write)
+
+
 @router.post("/{proposal_id}/enact")
 async def enact_proposal(request: Request, principal: OwnerDep, proposal_id: str) -> EnactOut:
     repo = get_proposals(request)
@@ -178,6 +192,7 @@ async def enact_proposal(request: Request, principal: OwnerDep, proposal_id: str
         get_analysis_repo(request),
         cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker),
         request.app.state.settings,
+        _jcontrol_executor(request),
     )
     ctx = ctx_for(principal)
     try:

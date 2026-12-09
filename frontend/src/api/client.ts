@@ -5929,6 +5929,15 @@ export const api = {
     return (await response.json()) as JControlAccess;
   },
 
+  /** From a JControl approval card: its chat skips the card for a while, or (null) for good. */
+  async grantJControl(proposalId: string, minutes: 5 | 30 | null): Promise<void> {
+    await request("/api/jcontrol/grant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ proposal_id: proposalId, minutes }),
+    });
+  },
+
   async findJControlPcs(): Promise<Offering> {
     const response = await request("/api/jcontrol/discover", { method: "POST" });
     return (await response.json()) as Offering;

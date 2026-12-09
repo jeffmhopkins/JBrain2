@@ -25,7 +25,18 @@ export const INLINE_KINDS = new Set([
   // A Minecraft_Dave server change (a console command or a server action): one labelled
   // leaf naming exactly what runs on approval.
   "minecraft",
+  // Something Jerv wants to type or press on the owner's PC through JControl: one leaf, and
+  // the foot offers "just once / 5 min / 30 min / this chat" in place of Enact.
+  "jcontrol",
 ]);
+
+// How long a JControl approval also frees its chat from asking (null: the rest of it).
+const JCONTROL_GRANTS: { label: string; minutes: 5 | 30 | null | undefined }[] = [
+  { label: "Just once", minutes: undefined },
+  { label: "5 min", minutes: 5 },
+  { label: "30 min", minutes: 30 },
+  { label: "This chat", minutes: null },
+];
 
 // A leaf whose proposed text the owner may correct in place (the executor reads
 // preview.body at enact) — the same ops the backend's patch_node_body accepts.
@@ -47,6 +58,7 @@ interface Props {
   decideNode?: (id: string, nodeId: string, decision: Decision, reason?: string) => Promise<void>;
   editNode?: (id: string, nodeId: string, body: string) => Promise<void>;
   enactProposal?: (id: string) => Promise<EnactResult>;
+  grantJControl?: (id: string, minutes: 5 | 30 | null) => Promise<void>;
 }
 
 type LeafState = "in" | "out";
@@ -60,6 +72,7 @@ export function InlineProposal({
   decideNode = api.decideNode,
   editNode = api.editNode,
   enactProposal = api.enactProposal,
+  grantJControl = api.grantJControl,
 }: Props): ReactNode {
   const [detail, setDetail] = useState<ProposalDetail | null>(null);
   const [state, setState] = useState<Record<string, LeafState>>({});
@@ -161,6 +174,30 @@ export function InlineProposal({
       return;
     }
     enacting.current = true;
+    await run();
+  }
+
+  // One tap on a JControl card is the approval: the label says exactly what runs, and the
+  // grant (if any) lands first so it is in force for whatever Jerv does next.
+  async function approveJControl(minutes: 5 | 30 | null | undefined): Promise<void> {
+    if (busy || chatBusy || enacting.current) return;
+    enacting.current = true;
+    if (minutes !== undefined && readyCount > 0) {
+      setBusy(true);
+      try {
+        await grantJControl(proposalId, minutes);
+      } catch {
+        // The grant didn't land: nothing runs, and the card stays for another tap.
+        enacting.current = false;
+        setBusy(false);
+        return;
+      }
+    }
+    await run();
+  }
+
+  // The decide-then-enact sequence; the caller has already set `enacting`.
+  async function run(): Promise<void> {
     disarm();
     setBusy(true);
     try {
@@ -253,15 +290,49 @@ export function InlineProposal({
           {declinedCount > 0 && <span className="ip-no"> · {declinedCount} declined</span>}
           {heldCount > 0 && <span className="ip-held"> · {heldCount} held</span>}
         </span>
-        <button
-          type="button"
-          className={`ip-enact${armed ? " armed" : ""}`}
-          disabled={busy || chatBusy || readyCount === 0}
-          title={chatBusy ? "Wait for the current reply to finish" : undefined}
-          onClick={() => void enact()}
-        >
-          {armed ? `Tap to enact ${readyCount}` : `Enact${readyCount ? ` ${readyCount}` : ""}`}
-        </button>
+        {detail.kind === "jcontrol" ? (
+          <span className="ip-grants">
+            {readyCount === 0 ? (
+              <button
+                type="button"
+                className="ip-enact"
+                disabled={busy || chatBusy}
+                title={chatBusy ? "Wait for the current reply to finish" : undefined}
+                onClick={() => void approveJControl(undefined)}
+              >
+                Decline
+              </button>
+            ) : (
+              JCONTROL_GRANTS.map((g) => (
+                <button
+                  key={g.label}
+                  type="button"
+                  className="ip-enact"
+                  disabled={busy || chatBusy}
+                  title={chatBusy ? "Wait for the current reply to finish" : undefined}
+                  aria-label={
+                    g.minutes === undefined
+                      ? "Approve just once"
+                      : `Approve, and don't ask again ${g.minutes === null ? "in this chat" : `for ${g.minutes} minutes`}`
+                  }
+                  onClick={() => void approveJControl(g.minutes)}
+                >
+                  {g.label}
+                </button>
+              ))
+            )}
+          </span>
+        ) : (
+          <button
+            type="button"
+            className={`ip-enact${armed ? " armed" : ""}`}
+            disabled={busy || chatBusy || readyCount === 0}
+            title={chatBusy ? "Wait for the current reply to finish" : undefined}
+            onClick={() => void enact()}
+          >
+            {armed ? `Tap to enact ${readyCount}` : `Enact${readyCount ? ` ${readyCount}` : ""}`}
+          </button>
+        )}
       </div>
     </section>
   );

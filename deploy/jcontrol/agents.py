@@ -29,14 +29,14 @@ AGENT_NAME = "JBrain"
 PROTOCOL_VERSION = "2025-06-18"
 LOOK_TOOLS = frozenset({"list_pcs", "list_monitors", "list_windows", "screenshot"})
 # The acting tools the api may pass once the owner sets read and write. Never `send_file`
-# (it reads files here), never a clipboard image, never a Windows-key or security combo.
+# (it reads files here), never a clipboard image, never the security screen or Task
+# Manager. Windows-key combinations are the api's to gate: it puts them to the owner.
 ACT_TOOLS = frozenset(
     {"mouse_move", "mouse_click", "mouse_drag", "scroll", "key_press", "type_text", "set_clipboard"}
 )
 _KEYS_DENIED = (
     frozenset({"ctrl", "alt", "delete"}),
     frozenset({"ctrl", "shift", "esc"}),
-    frozenset({"ctrl", "esc"}),
 )
 # Every alias JControl's key parser takes for these (crates/jc-mcp/src/keys.rs).
 _KEY_ALIASES = {
@@ -107,7 +107,7 @@ def refused(tool: str, arguments: dict[str, Any]) -> str | None:
     if tool == "key_press":
         names = {k.strip().lower() for k in str(arguments.get("keys", "")).split("+")}
         names = {_KEY_ALIASES.get(n, n) for n in names}
-        if "win" in names or any(denied <= names for denied in _KEYS_DENIED):
+        if any(denied <= names for denied in _KEYS_DENIED):
             return "that key combination is never pressed from JBrain"
     if tool == "set_clipboard" and arguments.get("image_png_base64") is not None:
         return "JBrain puts text on the clipboard, not images"

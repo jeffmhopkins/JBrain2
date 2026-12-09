@@ -366,6 +366,10 @@ JCONTROL_ENABLED_KEY = "jcontrol_enabled"
 # Read only (look) or read and write (click, type, keys). Read only until the owner says
 # otherwise, and only an explicit `true` is write.
 JCONTROL_WRITE_KEY = "jcontrol_write"
+# "allow" lets Jerv type text the owner didn't write without a card; anything else asks.
+JCONTROL_TEXT_KEY = "jcontrol_text"
+# {chat id: wall-clock expiry, or null for the rest of that chat}, from an approval card.
+JCONTROL_GRANTS_KEY = "jcontrol_text_grants"
 BRAIN_LLM_STREAM_KEY = "brain_llm_stream"
 BRAIN_LLM_STREAM_DEFAULT = False
 
@@ -1246,6 +1250,34 @@ class SqlSettingsStore:
     async def jcontrol_write(self, ctx: SessionContext) -> bool:
         """Whether Jerv may act on a PC through JControl, not only look. Off by default."""
         return await self.get(ctx, JCONTROL_WRITE_KEY, False) is True
+
+    async def jcontrol_text_free(self, ctx: SessionContext, chat_id: str | None) -> bool:
+        """Whether Jerv may type text the owner didn't write, in this chat, without asking:
+        Settings say "Always allow", or the owner approved a card for a while or this chat."""
+        if await self.get(ctx, JCONTROL_TEXT_KEY, "ask") == "allow":
+            return True
+        if not chat_id:
+            return False
+        grants = await self.get(ctx, JCONTROL_GRANTS_KEY, {})
+        if not isinstance(grants, dict) or chat_id not in grants:
+            return False
+        until = grants[chat_id]
+        return until is None or (isinstance(until, int | float) and until > time.time())
+
+    async def grant_jcontrol_text(
+        self, ctx: SessionContext, chat_id: str, minutes: int | None
+    ) -> None:
+        """Let this chat type without a card for `minutes`, or for the rest of it (None).
+        Expired grants are dropped here, so the map stays as small as the live ones."""
+        now = time.time()
+        grants = await self.get(ctx, JCONTROL_GRANTS_KEY, {})
+        kept = {
+            k: v
+            for k, v in (grants.items() if isinstance(grants, dict) else [])
+            if v is None or (isinstance(v, int | float) and v > now)
+        }
+        kept[chat_id] = None if minutes is None else now + minutes * 60
+        await self.upsert(ctx, JCONTROL_GRANTS_KEY, kept)
 
     async def brain_llm_stream(self, ctx: SessionContext) -> bool:
         """Whether real LLM prompt/answer text is streamed to the on-box wall display.

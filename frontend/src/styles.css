@@ -16526,6 +16526,19 @@ button.small {
 .fb-shell .ip-enact.armed {
   background: var(--ok);
 }
+/* A JControl card's four approvals: they wrap under the tally on a phone. */
+.fb-shell .ip-foot:has(.ip-grants) {
+  flex-wrap: wrap;
+}
+.fb-shell .ip-grants {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: calc(6px * var(--font-scale));
+}
+.fb-shell .ip-grants .ip-enact {
+  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
+}
 .fb-shell .ip-enact:disabled {
   opacity: 0.4;
   cursor: default;

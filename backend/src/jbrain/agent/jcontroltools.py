@@ -1,14 +1,16 @@
-"""jerv's `jcontrol` tool: a look at the owner's PCs through JControl, on request only.
+"""jerv's `jcontrol` tool: the owner's PCs through JControl, on request only.
 
 JControl (the owner's own app, jeffmhopkins/JControl) shares a mouse, keyboard and clipboard
 across his PCs and lets an AI agent use them over MCP. Its ADR-0024 lets that agent run on
 another machine on the LAN, which is how the box reaches it: the `jcontrol` sidecar runs
 JControl's headless agent, one process per PC JBrain pairs with (jbrain.jcontrol.sidecar).
 
-This is the first phase of docs/plans/JCONTROL_PLAN.md, and it only LOOKS: list the PCs,
-their monitors and windows, and take a screenshot. Nothing that moves the mouse, presses a
-key, types, or touches the clipboard or files is reachable: those tools are absent here and
-the sidecar refuses them too. Acting waits for the plan's later phase and its guards.
+It looks (PCs, monitors, windows, screenshots) and, when the owner's Settings say read and
+write, acts: clicks, drags, scrolls, keys and text, each on a screenshot jerv took. Text the
+owner didn't write and Windows-key combinations wait on an approval card in the chat
+(kind `jcontrol`, run by `jcontrol_executor`), unless Settings say "Always allow" or a card
+granted the chat a while. The security screen and Task Manager are never pressed, and
+`send_file` is never offered; the sidecar refuses those too (docs/plans/JCONTROL_PLAN.md).
 
 It is offered the JStream way (`toolregistry.ON_REQUEST`): hidden from every loop unless the
 turn reveals it, and a /chat turn reveals it only when the owner's own words in this chat
@@ -16,8 +18,9 @@ name JControl. Background runs and sub-agents never see it.
 
 Everything a PC shows is the owner's private screen and also outside text: a window title or
 a web page in a screenshot may say anything. So results are framed as data, screenshots are
-kept as chat images (provenance `jcontrol`) that jerv reads with `analyze_image`, and they
-sit in the expanded step (`step_images`), not the chat, unless jerv passes `show=true`.
+kept as chat images (provenance `jcontrol`), attached to the result for a model that can
+see (`analyze_image` otherwise), and they sit in the expanded step (`step_images`), not the
+chat, unless jerv passes `show=true`.
 
 Pairing is the owner's alone, in Settings → Connections → JControl (api/jcontrol.py), never
 the model's: a pair the model could start is one that a web page or a window title read
@@ -30,9 +33,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-import hashlib
 import io
-import json
 import re
 import time
 import uuid
@@ -52,8 +53,17 @@ from jbrain.agent.chat_images import (
     persist_chat_image,
     sniff_image_media_type,
 )
-from jbrain.agent.contracts import ViewPayload
+from jbrain.agent.contracts import ProposalRef, ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.proposals import (
+    LeafExecutor,
+    LeafRefused,
+    NodeRow,
+    NodeSpec,
+    ProposalRepo,
+    ProposalRow,
+    ProposalSpec,
+)
 from jbrain.db.session import SessionContext
 from jbrain.ingest.imageprep import downscale_for_vision
 from jbrain.jcontrol.sidecar import JControlError, JControlSidecar
@@ -64,6 +74,10 @@ from jbrain.storage import BlobStore
 log = structlog.get_logger()
 
 TOOL_NAME = "jcontrol"
+# Text Jerv wants to type that the owner didn't write, and Windows-key combinations, wait on
+# an approval card of this kind.
+PROPOSAL_KIND = "jcontrol"
+ACT_OP = "jcontrol_act"
 # The owner's own words name it: "jcontrol", "JControl", "j-control", "J control".
 _MENTION = re.compile(r"\bj[\s-]?control\b", re.IGNORECASE)
 # The JControl MCP tools that only look. The sidecar holds the same list.
@@ -75,14 +89,16 @@ ACT_TOOLS = frozenset(
 )
 _POINTER_TOOLS = frozenset({"mouse_move", "mouse_click", "mouse_drag", "scroll"})
 _TEXT_TOOLS = frozenset({"type_text", "set_clipboard"})
-# Key combinations never pressed for the model: each opens a way around everything else
-# (Run, the power-user menu, the lock screen, Task Manager, the security screen). Any
-# Windows-key combination is out, since nearly all of them launch or switch something.
+# Key combinations never pressed for the model: the security screen and Task Manager, the
+# ways around everything else on the PC.
 _DENIED_KEYS = (
     frozenset({"ctrl", "alt", "delete"}),
     frozenset({"ctrl", "shift", "esc"}),
-    frozenset({"ctrl", "esc"}),  # the Start menu, like the Windows key alone
 )
+# Ones that launch or switch something (Run, the power-user menu, the Start menu, Ctrl+Esc
+# being Start too): pressed when the owner approves the card, or allows it (owner,
+# 2026-12-08: "it should be able to run commands like Windows r").
+_ASKED_KEYS = (frozenset({"win"}), frozenset({"ctrl", "esc"}))
 # Every name JControl's key parser accepts for these (crates/jc-mcp/src/keys.rs), so an alias
 # can't slip past the list. The sidecar keeps the same table.
 _KEY_ALIASES = {
@@ -94,7 +110,7 @@ _KEY_ALIASES = {
     "escape": "esc",
     "del": "delete",
 }  # fmt: skip
-# Typed text excused from the confirm because the owner wrote it must be at least this long,
+# Typed text excused from approval because the owner wrote it must be at least this long,
 # so a screen can't be typed out one common letter at a time.
 MIN_OWNER_TEXT = 4
 # Coordinates come on the screenshot's own 0-1000 scale (Qwen's native grounding base), so
@@ -197,11 +213,21 @@ def _arguments(tool: str, pc: str, arguments: Mapping[str, Any]) -> dict[str, An
     return out
 
 
+def _key_names(keys: str) -> set[str]:
+    names = {k.strip().lower() for k in keys.split("+") if k.strip()}
+    return {_KEY_ALIASES.get(n, n) for n in names}
+
+
 def keys_denied(keys: str) -> bool:
     """Whether a key_press combination is one JBrain never presses."""
-    names = {k.strip().lower() for k in keys.split("+") if k.strip()}
-    names = {_KEY_ALIASES.get(n, n) for n in names}
-    return "win" in names or any(denied <= names for denied in _DENIED_KEYS)
+    names = _key_names(keys)
+    return any(denied <= names for denied in _DENIED_KEYS)
+
+
+def keys_asked(keys: str) -> bool:
+    """Whether a key_press combination waits on the owner's approval (a Windows-key one)."""
+    names = _key_names(keys)
+    return any(asked <= names for asked in _ASKED_KEYS)
 
 
 def from_owner(text: str, owner_words: Sequence[str]) -> bool:
@@ -259,37 +285,6 @@ class _Shots:
         return shot
 
 
-class _Confirmations:
-    """Acts waiting for the owner's yes: honoured once, only from a later turn of the same
-    chat (JStream's rule), so text on a screen can't both ask and answer."""
-
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
-        self._clock = clock
-        self._waiting: dict[tuple[str, str], tuple[str, float]] = {}
-
-    @staticmethod
-    def _key(ctx: ToolContext, call: Mapping[str, Any]) -> tuple[str, str]:
-        digest = hashlib.sha256(json.dumps(call, sort_keys=True).encode()).hexdigest()
-        return (ctx.agent_session_id or "", digest)
-
-    def check(self, ctx: ToolContext, call: Mapping[str, Any], confirm: bool) -> bool:
-        key = self._key(ctx, call)
-        held = self._waiting.get(key)
-        now = self._clock()
-        if (
-            confirm
-            and held is not None
-            and ctx.agent_session_id
-            and held[0] != (ctx.run_id or "")
-            and now - held[1] < SHOT_TTL_S
-        ):
-            del self._waiting[key]
-            return True
-        self._waiting = {k: v for k, v in self._waiting.items() if now - v[1] < SHOT_TTL_S}
-        self._waiting[key] = (ctx.run_id or "", now)
-        return False
-
-
 def _size(data: bytes) -> tuple[int, int] | None:
     try:
         with Image.open(io.BytesIO(data)) as img:
@@ -332,7 +327,7 @@ def _act_arguments(tool: str, shot: Shot, arguments: Mapping[str, Any]) -> dict[
         if not keys or len(keys) > 60:
             return 'key_press needs `keys`, such as "ctrl+s" or "enter".'
         if keys_denied(keys):
-            return f"JBrain never presses {keys!r}: Windows-key and security combinations are out."
+            return f"JBrain never presses {keys!r}: the security screen and Task Manager are out."
         out["keys"] = keys
     elif tool in _TEXT_TOOLS:
         text = arguments.get("text")
@@ -385,10 +380,14 @@ def build_jcontrol_handlers(
     images: GeneratedImageRepo | None = None,
     enabled: Callable[[SessionContext], Awaitable[bool]] | None = None,
     write: Callable[[SessionContext], Awaitable[bool]] | None = None,
+    text_free: Callable[[SessionContext, str | None], Awaitable[bool]] | None = None,
+    proposals: ProposalRepo | None = None,
 ) -> dict[str, ToolHandler]:
     """The `jcontrol` handler. Without image storage (`maker`, `blobs`, `images`)
     screenshots are counted and not kept. `enabled` is the owner's Settings switch, read
-    per call: the reveal skips the tool when it is off, and this is the second lock."""
+    per call: the reveal skips the tool when it is off, and this is the second lock.
+    `text_free` says whether text the owner didn't write may be typed without a card in this
+    chat (Settings "Always allow", or a grant); `proposals` stages the card otherwise."""
 
     async def keep(
         shots: list[bytes], ctx: ToolContext, label: str, *, show: bool
@@ -449,10 +448,50 @@ def build_jcontrol_handlers(
         return served[0]
 
     shots = _Shots()
-    confirmations = _Confirmations()
 
-    def two_step(ctx: ToolContext, call: Mapping[str, Any], arguments: Mapping[str, Any]) -> bool:
-        return confirmations.check(ctx, call, arguments.get("confirm") is True)
+    async def stage_act(
+        ctx: ToolContext, shot: Shot, tool: str, args: Mapping[str, Any]
+    ) -> ToolOutput:
+        """An act the owner hasn't cleared waits on an approval card in the chat; the
+        executor (jcontrol_executor) runs it when they approve, checking the switches
+        again."""
+        pid = ctx.session.principal_id
+        if proposals is None or not pid:
+            return ToolOutput(
+                f"Not done: {tool} with that needs the owner's approval, and it can't be put"
+                " to them here. Tell them what you would do and let them do it.",
+                result_brief="can't stage",
+            )
+        if tool == "key_press":
+            what, shown = f"Press {args['keys']}", {"keys": args["keys"]}
+        else:
+            what = "Type this" if tool == "type_text" else "Put this on the clipboard"
+            shown = {"text": args["text"], "body": args["text"]}
+        label = f"{what} on {shot.pc}"
+        node = NodeSpec(
+            id=str(uuid.uuid4()),
+            type="leaf",
+            op=ACT_OP,
+            label=label,
+            preview={"via": shot.via, "pc": shot.pc, "tool": tool, **shown},
+        )
+        spec = ProposalSpec(
+            kind="jcontrol",  # = PROPOSAL_KIND; a literal so the CHECK test sees it
+            domain="general",
+            title=label,
+            nodes=[node],
+            provenance={"source": "chat"},
+            session_id=ctx.agent_session_id,
+        )
+        prop_id = await proposals.stage(ctx.session, principal_id=pid, spec=spec)
+        return ToolOutput(
+            f"Not done yet: it is on an approval card in the chat ({label}). It goes to"
+            f" whatever has the focus on {shot.pc} when they approve, and you hear the"
+            " outcome then. Don't stage it again; stop here and tell the owner it is waiting"
+            " on their approval.",
+            proposal=ProposalRef(proposal_id=prop_id, kind=PROPOSAL_KIND),
+            result_brief="waiting on approval",
+        )
 
     async def screenshot(
         via: Mapping[str, Any], args: dict[str, Any], ctx: ToolContext, *, show: bool, head: str
@@ -585,21 +624,16 @@ def build_jcontrol_handlers(
         args = _act_arguments(tool, shot, arguments)
         if isinstance(args, str):
             return ToolOutput(args, result_brief="bad arguments")
-        # Text the owner didn't write could have come off a screen or a page; it is typed only
-        # once they say yes on a later turn.
-        call = {"tool": tool, "via": shot.via, "pc": shot.pc, "text": args.get("text")}
-        if (
-            tool in _TEXT_TOOLS
-            and not from_owner(args["text"], ctx.owner_words)
-            and not two_step(ctx, call, arguments)
+        # Text the owner didn't write could have come off a screen or a page, and a
+        # Windows-key combination launches things: run only when the owner's Settings or a
+        # grant from an approval card allow it, otherwise staged on a card.
+        needs_card = (tool in _TEXT_TOOLS and not from_owner(args["text"], ctx.owner_words)) or (
+            tool == "key_press" and keys_asked(args["keys"])
+        )
+        if needs_card and not (
+            text_free is not None and await text_free(ctx.session, ctx.agent_session_id)
         ):
-            return ToolOutput(
-                f"Not typed: that text isn't in the owner's own messages, so it may have"
-                f" come from a screen or a page. Show the owner exactly what you would"
-                f" {'type' if tool == 'type_text' else 'put on the clipboard'} and ask; if"
-                " they say yes, call again with the same arguments and confirm=true.",
-                result_brief="needs the owner's yes",
-            )
+            return await stage_act(ctx, shot, tool, args)
         result = await sidecar.call(shot.via, tool, args)
         text, _, _, is_error = _split(result)
         if is_error:
@@ -680,3 +714,47 @@ def build_jcontrol_handlers(
 
 
 __all__ = ["build_jcontrol_handlers", "mentions_jcontrol", "reveal_for"]
+
+
+def jcontrol_executor(
+    sidecar: JControlSidecar,
+    enabled: Callable[[SessionContext], Awaitable[bool]],
+    write: Callable[[SessionContext], Awaitable[bool]],
+) -> LeafExecutor:
+    """Run an approved card's act. The switches are read again, since the owner may have
+    turned access off or back to read only since the card was staged, and the card is
+    stored data, so its tool, text and keys are checked as the tool would."""
+
+    async def execute(ctx: SessionContext, proposal: ProposalRow, node: NodeRow) -> None:
+        if node.op != ACT_OP:
+            return
+        if not await enabled(ctx) or not await write(ctx):
+            raise LeafRefused("JControl isn't set to read and write for Jerv any more")
+        preview = node.preview
+        tool = preview.get("tool")
+        via, pc = str(preview.get("via") or ""), str(preview.get("pc") or "")
+        if not via:
+            raise LeafRefused("no PC to act on")
+        if tool == "key_press":
+            keys = preview.get("keys")
+            if not isinstance(keys, str) or not keys.strip() or len(keys) > 60:
+                raise LeafRefused("no keys")
+            if keys_denied(keys):
+                raise LeafRefused("that key combination is never pressed")
+            args: dict[str, Any] = {"pc": pc, "keys": keys.strip()}
+        elif tool in _TEXT_TOOLS:
+            text = preview.get("text")
+            if not isinstance(text, str) or not text or len(text) > MAX_TYPE_CHARS:
+                raise LeafRefused("no text, or too much")
+            args = {"pc": pc, "text": text}
+        else:
+            raise LeafRefused("not an act a card may hold")
+        try:
+            result = await sidecar.call(via, str(tool), args)
+        except JControlError as exc:
+            raise LeafRefused(f"JControl didn't answer: {exc}") from None
+        said, _, _, is_error = _split(result)
+        if is_error:
+            raise LeafRefused(f"JControl refused {tool}: {_clip(said, 300)[0]}")
+
+    return execute

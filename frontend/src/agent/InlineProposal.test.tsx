@@ -311,3 +311,98 @@ describe("InlineProposal", () => {
     expect(await screen.findByText(/will hear this after the current reply/)).toBeInTheDocument();
   });
 });
+
+describe("a JControl card", () => {
+  const card = (): ProposalDetail => ({
+    id: "p1",
+    kind: "jcontrol",
+    status: "staged",
+    domain: "general",
+    title: "Press win+r on Desk PC",
+    nodes: [
+      {
+        id: "k1",
+        parent_id: null,
+        type: "leaf",
+        op: "jcontrol_act",
+        label: "Press win+r on Desk PC",
+        preview: { tool: "key_press", keys: "win+r" },
+        deps: [],
+        status: "pending",
+      },
+    ],
+  });
+
+  function renderJControl(grant = vi.fn(async () => undefined)) {
+    const decideNode = vi.fn(async () => undefined);
+    const enactProposal = vi.fn(async () => ok({ enacted: ["k1"] }));
+    render(
+      <InlineProposal
+        proposalId="p1"
+        onOutcome={vi.fn(async () => true)}
+        getProposal={async () => card()}
+        decideNode={decideNode}
+        editNode={vi.fn(async () => undefined)}
+        enactProposal={enactProposal}
+        grantJControl={grant}
+      />,
+    );
+    return { decideNode, enactProposal, grant };
+  }
+
+  it("is acted on inline", () => {
+    expect(INLINE_KINDS.has("jcontrol")).toBe(true);
+  });
+
+  it("approves just once in one tap, with no grant", async () => {
+    const { decideNode, enactProposal, grant } = renderJControl();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve just once" }));
+    await waitFor(() => expect(enactProposal).toHaveBeenCalledWith("p1"));
+    expect(decideNode).toHaveBeenCalledWith("p1", "k1", "approve");
+    expect(grant).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["for 5 minutes", 5],
+    ["for 30 minutes", 30],
+    ["in this chat", null],
+  ])("grants %s before it runs", async (said, minutes) => {
+    const order: string[] = [];
+    const grant = vi.fn(async () => {
+      order.push("grant");
+    });
+    const { enactProposal } = renderJControl(grant);
+    enactProposal.mockImplementation(async () => {
+      order.push("enact");
+      return ok({ enacted: ["k1"] });
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: `Approve, and don't ask again ${said}` }),
+    );
+    await waitFor(() => expect(enactProposal).toHaveBeenCalled());
+    expect(grant).toHaveBeenCalledWith("p1", minutes);
+    expect(order).toEqual(["grant", "enact"]);
+  });
+
+  it("runs nothing when the grant fails", async () => {
+    const { enactProposal } = renderJControl(
+      vi.fn(async () => {
+        throw new Error("down");
+      }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /for 5 minutes/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Approve just once" })).toBeEnabled(),
+    );
+    expect(enactProposal).not.toHaveBeenCalled();
+  });
+
+  it("declines with the X, then one Decline tap", async () => {
+    const { decideNode, enactProposal, grant } = renderJControl();
+    fireEvent.click(await screen.findByRole("button", { name: /^Decline Press/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(enactProposal).toHaveBeenCalled());
+    expect(decideNode).toHaveBeenCalledWith("p1", "k1", "reject", undefined);
+    expect(grant).not.toHaveBeenCalled();
+  });
+});
