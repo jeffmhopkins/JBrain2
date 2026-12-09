@@ -710,26 +710,27 @@ def test_a_grant_is_only_the_lengths_the_card_offers(minutes: int) -> None:
 
 
 # Fixed, not uuid4(): a parametrize id must be the same in every xdist worker.
-CARD_1, CARD_2, MC_CARD, LOOSE_CARD, NO_CARD = (
-    f"00000000-0000-4000-8000-00000000000{n}" for n in range(1, 6)
+CARD_1, CARD_2, MC_CARD, LOOSE_CARD, NO_CARD, DONE_CARD = (
+    f"00000000-0000-4000-8000-00000000000{n}" for n in range(1, 7)
 )
 
 
 class FakeCards:
     """The stored proposals a grant reads its chat from."""
 
-    rows: dict[str, tuple[str, str | None]] = {  # noqa: RUF012
-        CARD_1: ("jcontrol", "chat-1"),
-        CARD_2: ("jcontrol", "chat-2"),
-        MC_CARD: ("minecraft", "chat-1"),
-        LOOSE_CARD: ("jcontrol", None),
+    rows: dict[str, tuple[str, str | None, str]] = {  # noqa: RUF012
+        CARD_1: ("jcontrol", "chat-1", "staged"),
+        CARD_2: ("jcontrol", "chat-2", "staged"),
+        MC_CARD: ("minecraft", "chat-1", "staged"),
+        LOOSE_CARD: ("jcontrol", None, "staged"),
+        DONE_CARD: ("jcontrol", "chat-1", "enacted"),
     }
 
     async def load(self, _ctx: Any, proposal_id: str) -> tuple[Any, list[Any]]:
         if proposal_id not in self.rows:
             raise ValueError("no proposal with that id in scope")
-        kind, chat = self.rows[proposal_id]
-        return SimpleNamespace(kind=kind, session_id=chat), []
+        kind, chat, status = self.rows[proposal_id]
+        return SimpleNamespace(kind=kind, session_id=chat, status=status), []
 
 
 def _grant_request(store: FakeStore) -> Any:
@@ -755,19 +756,37 @@ async def test_a_grant_lets_the_cards_chat_type_freely_until_it_runs_out(
     now[0] += 5 * 60
     assert not await free(None, "chat-1")
     await jcontrol_api.grant(req, OWNER, jcontrol_api.GrantIn(proposal_id=CARD_2))
-    now[0] += 10**7
-    assert await free(None, "chat-2")  # the rest of that chat
-    assert "chat-1" not in store.values["jcontrol_text_grants"]  # expired, dropped
+    now[0] += 6 * 24 * 3600
+    assert await free(None, "chat-2")  # the rest of that chat, which runs out in a week
+    now[0] += 2 * 24 * 3600
+    assert not await free(None, "chat-2")
+    await jcontrol_api.grant(req, OWNER, jcontrol_api.GrantIn(proposal_id=CARD_1, minutes=5))
+    assert set(store.values["jcontrol_text_grants"]) == {"chat-1"}  # expired, dropped
 
 
-@pytest.mark.parametrize("card", [MC_CARD, LOOSE_CARD, NO_CARD, "not-a-uuid"])
-async def test_a_grant_needs_a_jcontrol_card_from_a_chat(card: str) -> None:
+@pytest.mark.parametrize(
+    ("card", "status"),
+    [(MC_CARD, 404), (LOOSE_CARD, 404), (NO_CARD, 404), ("not-a-uuid", 404), (DONE_CARD, 409)],
+)
+async def test_a_grant_needs_a_waiting_jcontrol_card_from_a_chat(card: str, status: int) -> None:
     store = FakeStore()
     with pytest.raises(HTTPException) as err:
         await jcontrol_api.grant(
             _grant_request(store), OWNER, jcontrol_api.GrantIn(proposal_id=card, minutes=5)
         )
-    assert err.value.status_code == 404 and store.writes == []
+    assert err.value.status_code == status and store.writes == []
+
+
+@pytest.mark.parametrize("stored", [None, "x", [1], {"chat-1": True}, {"chat-1": "9e99"}])
+async def test_junk_grants_free_nothing(stored: Any) -> None:
+    store = FakeStore()
+    if stored is not None:
+        store.values["jcontrol_text_grants"] = stored
+    assert not await store.jcontrol_text_free(None, "chat-1")
+    await jcontrol_api.grant(
+        _grant_request(store), OWNER, jcontrol_api.GrantIn(proposal_id=CARD_2, minutes=5)
+    )
+    assert set(store.values["jcontrol_text_grants"]) == {"chat-2"}
 
 
 async def test_always_allow_frees_every_chat() -> None:
@@ -979,6 +998,38 @@ async def test_a_windows_key_combination_waits_on_a_card(
     assert leaf.preview == {"via": "Desk PC", "pc": "Desk PC", "tool": "key_press", "keys": "win+r"}
 
 
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"tool": "type_text", "text": "notepad\u200bcmd"}, "invisible"),
+        ({"tool": "type_text", "text": "a\x1bb"}, "invisible"),
+        ({"tool": "set_clipboard", "text": "evil\u202etxt.exe"}, "invisible"),
+        ({"tool": "key_press", "keys": "win+r\nenter"}, "key names joined by +"),
+        ({"tool": "key_press", "keys": "ctrl+ä"}, "key names joined by +"),
+    ],
+)
+async def test_a_card_never_hides_what_it_would_do(
+    monkeypatch: pytest.MonkeyPatch,
+    secrets: FsInternalSecrets,
+    fake: FakeSidecar,
+    args: dict[str, Any],
+    said: str,
+) -> None:
+    props = FakeProposals()
+    handler, shot = await _first_shot(monkeypatch, secrets, fake, proposals=props)
+    out = await handler({"action": "act", "shot": shot, **args}, _ctx())
+    assert said in str(out) and props.staged == []
+
+
+async def test_acting_needs_a_chat(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake)
+    ctx = replace(_ctx(), agent_session_id=None)
+    out = await handler({"action": "act", "tool": "mouse_click", "shot": shot, "x": 1, "y": 1}, ctx)
+    assert "needs a chat" in str(out)
+
+
 async def test_with_no_card_to_stage_text_is_refused(
     monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
 ) -> None:
@@ -1011,12 +1062,13 @@ def _leaf(**preview: Any) -> Any:
     return SimpleNamespace(op=jcontroltools.ACT_OP, preview={**base, **preview})
 
 
-_ROW: Any = SimpleNamespace()
+_ROW: Any = SimpleNamespace(kind="jcontrol")
 
 
 async def test_an_approved_card_types_its_text(
     secrets: FsInternalSecrets, fake: FakeSidecar
 ) -> None:
+    fake.pcs = [_paired()]
     side = JControlSidecar(secrets, "http://host.docker.internal:19191")
     run = jcontroltools.jcontrol_executor(side, _yes, _yes)
     await run(CTX, _ROW, _leaf())
@@ -1033,6 +1085,7 @@ async def test_an_approved_card_types_its_text(
 async def test_an_approved_card_presses_its_keys(
     secrets: FsInternalSecrets, fake: FakeSidecar
 ) -> None:
+    fake.pcs = [_paired()]
     side = JControlSidecar(secrets, "http://host.docker.internal:19191")
     run = jcontroltools.jcontrol_executor(side, _yes, _yes)
     await run(CTX, _ROW, _leaf(tool="key_press", keys="win+r", text=None))
@@ -1043,6 +1096,9 @@ async def test_an_approved_card_presses_its_keys(
     ("enabled", "write", "preview"),
     [
         (_yes, _yes, {"tool": "key_press", "keys": "ctrl+alt+del"}),
+        (_yes, _yes, {"tool": "key_press", "keys": "win+r\nenter"}),
+        (_yes, _yes, {"text": "notepad\u202e"}),
+        (_yes, _yes, {"via": "Old PC"}),
         (_yes, _yes, {"tool": "key_press", "keys": ""}),
         (_yes, _yes, {"tool": "mouse_click"}),
         (_no, _yes, {}),
@@ -1059,9 +1115,23 @@ async def test_an_approved_card_is_checked_again(
     from jbrain.agent.proposals import LeafRefused
 
     side = JControlSidecar(secrets, "http://host.docker.internal:19191")
+    fake.pcs = [_paired()]
     run = jcontroltools.jcontrol_executor(side, enabled, write)
     with pytest.raises(LeafRefused):
         await run(CTX, _ROW, _leaf(**preview))
+    assert fake.calls() == []
+
+
+async def test_an_executor_runs_only_jcontrol_cards(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    from jbrain.agent.proposals import LeafRefused
+
+    fake.pcs = [_paired()]
+    side = JControlSidecar(secrets, "http://host.docker.internal:19191")
+    other: Any = SimpleNamespace(kind="minecraft")
+    with pytest.raises(LeafRefused):
+        await jcontroltools.jcontrol_executor(side, _yes, _yes)(CTX, other, _leaf())
     assert fake.calls() == []
 
 
@@ -1070,6 +1140,7 @@ async def test_a_card_jcontrol_refuses_is_held(
 ) -> None:
     from jbrain.agent.proposals import LeafRefused
 
+    fake.pcs = [_paired()]
     fake.result = {"isError": True, "content": [{"type": "text", "text": "no focus"}]}
     side = JControlSidecar(secrets, "http://host.docker.internal:19191")
     with pytest.raises(LeafRefused, match="no focus"):

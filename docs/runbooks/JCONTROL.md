@@ -76,9 +76,13 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   combinations (Win+R and the like, Ctrl+Esc), wait on an **approval card** in the chat
   (Proposal kind `jcontrol`): **Just once**, **5 min**, **30 min** or **This chat**, the last
   three also letting that chat skip the card for that long (`POST /api/jcontrol/grant`,
-  kept in `jcontrol_text_grants`). Settings' **Ask me first / Always allow** switch
-  (`jcontrol_text`) turns the card off everywhere. An approved card is checked again when
-  it runs (access on, Read and write, a text or key act). Ctrl+Alt+Del and Ctrl+Shift+Esc
+  kept in `jcontrol_text_grants`; "This chat" runs out after a week). Settings' **Ask me
+  first / Always allow** switch (`jcontrol_text`) turns the card off everywhere; with it
+  on, or a grant live, a screen Jerv reads can get it to open Run and type a command, which
+  the Settings and card copy say. A card shows newlines and tabs as the keys they press and
+  refuses text with invisible or control characters; a declined card settles as rejected.
+  An approved card is checked again when it runs (access on, Read and write, the PC still
+  paired, a text or key act). Ctrl+Alt+Del and Ctrl+Shift+Esc
   are refused by the tool and again by the sidecar, which also never passes `send_file` or
   a clipboard image. Jerv is told to ask before anything
   that sends, deletes or can't be undone; that one is the model's judgement, so the hard

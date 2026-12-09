@@ -36,6 +36,7 @@ import binascii
 import io
 import re
 import time
+import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -218,6 +219,19 @@ def _key_names(keys: str) -> set[str]:
     return {_KEY_ALIASES.get(n, n) for n in names}
 
 
+# A key_press string is names joined by "+": nothing a card could show as something else.
+_KEYS_SHAPE = re.compile(r"[A-Za-z0-9+ ]{1,60}")
+
+
+def hidden_characters(text: str) -> bool:
+    """Whether text has a character the owner can't see on a card: a control other than a
+    newline or tab (those are shown), or an invisible format one (zero-width, bidi)."""
+    return any(
+        (unicodedata.category(c) == "Cc" and c not in "\n\t") or unicodedata.category(c) == "Cf"
+        for c in text
+    )
+
+
 def keys_denied(keys: str) -> bool:
     """Whether a key_press combination is one JBrain never presses."""
     names = _key_names(keys)
@@ -324,8 +338,8 @@ def _act_arguments(tool: str, shot: Shot, arguments: Mapping[str, Any]) -> dict[
         out |= {"down": down, "right": right}
     elif tool == "key_press":
         keys = str(arguments.get("keys") or "").strip()
-        if not keys or len(keys) > 60:
-            return 'key_press needs `keys`, such as "ctrl+s" or "enter".'
+        if not _KEYS_SHAPE.fullmatch(keys):
+            return 'key_press needs `keys`: key names joined by +, such as "ctrl+s" or "enter".'
         if keys_denied(keys):
             return f"JBrain never presses {keys!r}: the security screen and Task Manager are out."
         out["keys"] = keys
@@ -333,6 +347,11 @@ def _act_arguments(tool: str, shot: Shot, arguments: Mapping[str, Any]) -> dict[
         text = arguments.get("text")
         if not isinstance(text, str) or not text or len(text) > MAX_TYPE_CHARS:
             return f"{tool} needs `text`, at most {MAX_TYPE_CHARS} characters."
+        if hidden_characters(text):
+            return (
+                f"{tool} text can't hold control or invisible characters (zero-width, bidi);"
+                " only visible text, newlines and tabs."
+            )
         out["text"] = text
     return out
 
@@ -600,6 +619,9 @@ def build_jcontrol_handlers(
         )
 
     async def act(arguments: dict, ctx: ToolContext) -> ToolOutput:
+        # Screenshots and grants are per chat; a run with no chat has neither.
+        if not ctx.agent_session_id:
+            return ToolOutput("Acting on a PC needs a chat.", result_brief="no chat")
         if write is None or not await write(ctx.session):
             return ToolOutput(
                 "JControl is read-only for Jerv: you can look but not click, type or press"
@@ -728,6 +750,8 @@ def jcontrol_executor(
     async def execute(ctx: SessionContext, proposal: ProposalRow, node: NodeRow) -> None:
         if node.op != ACT_OP:
             return
+        if proposal.kind != PROPOSAL_KIND:
+            raise LeafRefused("not a JControl card")
         if not await enabled(ctx) or not await write(ctx):
             raise LeafRefused("JControl isn't set to read and write for Jerv any more")
         preview = node.preview
@@ -737,7 +761,7 @@ def jcontrol_executor(
             raise LeafRefused("no PC to act on")
         if tool == "key_press":
             keys = preview.get("keys")
-            if not isinstance(keys, str) or not keys.strip() or len(keys) > 60:
+            if not isinstance(keys, str) or not _KEYS_SHAPE.fullmatch(keys.strip()):
                 raise LeafRefused("no keys")
             if keys_denied(keys):
                 raise LeafRefused("that key combination is never pressed")
@@ -746,10 +770,15 @@ def jcontrol_executor(
             text = preview.get("text")
             if not isinstance(text, str) or not text or len(text) > MAX_TYPE_CHARS:
                 raise LeafRefused("no text, or too much")
+            if hidden_characters(text):
+                raise LeafRefused("text with characters the card couldn't show")
             args = {"pc": pc, "text": text}
         else:
             raise LeafRefused("not an act a card may hold")
         try:
+            # Still paired: the owner may have forgotten that PC since the card was staged.
+            if via not in {str(p["pc"]) for p in _served(await sidecar.state())}:
+                raise LeafRefused(f"JBrain isn't paired with {via} any more")
             result = await sidecar.call(via, str(tool), args)
         except JControlError as exc:
             raise LeafRefused(f"JControl didn't answer: {exc}") from None

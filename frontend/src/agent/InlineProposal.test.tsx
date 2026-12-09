@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
+import { INLINE_KINDS, InlineProposal, shownKeystrokes } from "./InlineProposal";
 import type { EnactResult, ProposalDetail } from "./types";
 
 describe("INLINE_KINDS", () => {
@@ -397,12 +397,39 @@ describe("a JControl card", () => {
     expect(enactProposal).not.toHaveBeenCalled();
   });
 
-  it("declines with the X, then one Decline tap", async () => {
+  it("declines with the X, then one Decline tap, and says so", async () => {
     const { decideNode, enactProposal, grant } = renderJControl();
+    enactProposal.mockImplementation(async () => ok({ enacted: [], outcome: "" }));
     fireEvent.click(await screen.findByRole("button", { name: /^Decline Press/ }));
     fireEvent.click(screen.getByRole("button", { name: "Decline" }));
     await waitFor(() => expect(enactProposal).toHaveBeenCalled());
     expect(decideNode).toHaveBeenCalledWith("p1", "k1", "reject", undefined);
     expect(grant).not.toHaveBeenCalled();
+    expect(await screen.findByText("Declined")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["rejected", "declined"],
+    ["enacted", "approved"],
+  ])("reopened after it was %s, offers nothing", async (status, said) => {
+    render(
+      <InlineProposal
+        proposalId="p1"
+        onOutcome={vi.fn(async () => true)}
+        getProposal={async () => ({ ...card(), status })}
+      />,
+    );
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve just once" })).toBeNull();
+  });
+
+  it("says a grant frees the chat from asking, screens included", async () => {
+    renderJControl();
+    expect(await screen.findByText(/including when a screen tells it to/)).toBeInTheDocument();
+  });
+
+  it("shows each newline as the Enter it presses, and each tab", () => {
+    expect(shownKeystrokes("dir\ncls\tx")).toBe("dir⏎\ncls⇥x");
+    expect(shownKeystrokes("a\r\nb")).toBe("a⏎\nb");
   });
 });

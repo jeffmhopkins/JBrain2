@@ -98,7 +98,8 @@ export function InlineProposal({
       // Default every leaf to approved — the mock's starting point; the owner declines
       // or corrects the exceptions, then enacts once.
       const init: Record<string, LeafState> = {};
-      for (const n of d.nodes) if (n.type === "leaf") init[n.id] = "in";
+      for (const n of d.nodes)
+        if (n.type === "leaf") init[n.id] = n.status === "rejected" ? "out" : "in";
       setState(init);
     });
     return () => {
@@ -228,6 +229,43 @@ export function InlineProposal({
     return <output className="fb-inline-prop loading">Loading proposal…</output>;
   }
 
+  // A card settled before this render (the chat reopened): say how, never offer it again.
+  if (resolved === null && (detail.status === "enacted" || detail.status === "rejected")) {
+    return (
+      <output className="fb-inline-prop done">
+        <span className="ip-check" aria-hidden="true">
+          {detail.status === "enacted" ? "✓" : "✕"}
+        </span>
+        <span>
+          {detail.title}
+          <span className="ip-sub">{detail.status === "enacted" ? "approved" : "declined"}</span>
+        </span>
+      </output>
+    );
+  }
+
+  if (
+    resolved !== null &&
+    resolved.result.enacted.length === 0 &&
+    resolved.result.held.length === 0
+  ) {
+    return (
+      <output className="fb-inline-prop done">
+        <span className="ip-check" aria-hidden="true">
+          ✕
+        </span>
+        <span>
+          Declined
+          <span className="ip-sub">
+            {resolved.sent
+              ? "one message sent to the assistant"
+              : "the assistant will hear this after the current reply"}
+          </span>
+        </span>
+      </output>
+    );
+  }
+
   if (resolved !== null) {
     return (
       <output className="fb-inline-prop done">
@@ -290,6 +328,12 @@ export function InlineProposal({
           {declinedCount > 0 && <span className="ip-no"> · {declinedCount} declined</span>}
           {heldCount > 0 && <span className="ip-held"> · {heldCount} held</span>}
         </span>
+        {detail.kind === "jcontrol" && readyCount > 0 && (
+          <span className="ip-grant-note">
+            5 min, 30 min and This chat also let Jerv type anything and use shortcuts like Win+R in
+            this chat without asking, including when a screen tells it to.
+          </span>
+        )}
         {detail.kind === "jcontrol" ? (
           <span className="ip-grants">
             {readyCount === 0 ? (
@@ -451,7 +495,7 @@ function Leaf({
                 onClick={() => onStartEdit(node.id)}
                 title={editable ? "Tap to correct" : undefined}
               >
-                {value}
+                {node.op === "jcontrol_act" ? shownKeystrokes(value) : value}
                 {editable && (
                   <span className="ip-pen" aria-hidden="true">
                     ✎
@@ -500,4 +544,10 @@ function Leaf({
       )}
     </div>
   );
+}
+
+// What a JControl card would type, with nothing hidden: a newline presses Enter and a tab
+// moves focus, so each is shown as its key, and the text keeps its line breaks.
+export function shownKeystrokes(text: string): string {
+  return text.replace(/\t/g, "⇥").replace(/\r?\n/g, "⏎\n");
 }

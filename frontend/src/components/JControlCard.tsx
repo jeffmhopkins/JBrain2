@@ -180,7 +180,7 @@ export function JControlCard() {
           </div>
           <p className="settings-meta">
             {text === "allow"
-              ? "always allow: Jerv types any text and presses shortcuts like Win+R without asking, including text it read off a screen."
+              ? "always allow: Jerv types any text and presses shortcuts like Win+R without asking, in every chat. Anything on a screen it looks at could then get it to open Run and run a command on that PC."
               : "ask me first: your own words are typed straight away. Anything else, and shortcuts like Win+R, wait on an approval card in the chat, where you can approve just once, for 5 or 30 minutes, or for the rest of that chat."}
           </p>
         </div>

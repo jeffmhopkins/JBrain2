@@ -539,13 +539,23 @@ class ProposalRepo:
             # remain pending/approved-but-unenacted. A proposal whose every leaf refused
             # is not enacted — that is the single-leaf `owner-prefs` shape, and calling
             # it enacted is the report the owner cannot check.
-            if enacted:
+            # One whose every leaf the owner declined is settled too, as rejected: left
+            # `staged`, it stayed in the inbox and a reload offered it for approval again.
+            leaves = [n for n in node_rows if n.type == "leaf"]
+            settled = (
+                "enacted"
+                if enacted
+                else "rejected"
+                if leaves and all(n.status == "rejected" for n in leaves)
+                else None
+            )
+            if settled is not None:
                 await session.execute(
                     text(
-                        "UPDATE app.proposals SET status = 'enacted', updated_at = now()"
+                        "UPDATE app.proposals SET status = :status, updated_at = now()"
                         " WHERE id = :id"
                     ),
-                    {"id": proposal_id},
+                    {"id": proposal_id, "status": settled},
                 )
         return EnactmentPlan(tuple(enacted), (*plan.held, *refused))
 

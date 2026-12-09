@@ -144,6 +144,9 @@ async def grant(request: Request, principal: OwnerDep, body: GrantIn) -> None:
         raise HTTPException(status_code=404, detail="no such approval card") from None
     if proposal.kind != PROPOSAL_KIND or not proposal.session_id:
         raise HTTPException(status_code=404, detail="not a JControl card from a chat")
+    # Only from a card still waiting: a settled one is no answer to anything now.
+    if proposal.status != "staged":
+        raise HTTPException(status_code=409, detail="that card is already settled")
     await get_settings_store(request).grant_jcontrol_text(ctx, proposal.session_id, body.minutes)
 
 
