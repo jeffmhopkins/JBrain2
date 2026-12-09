@@ -17,11 +17,13 @@ import type {
   RpgShip,
 } from "../../api/client";
 
+/** A seat at the table as the guest sees it. The GM comes first, by its table name, with no
+ *  playbook or portrait; every filled crew seat follows, this one included. */
 export interface SeatTableEntry {
   seat: string;
   kind: RpgSeatKind;
   name: string;
-  playbook: string;
+  playbook: string | null;
   portrait_url: string | null;
 }
 
@@ -38,9 +40,14 @@ export interface SeatView {
   ship: RpgShip;
   queued: boolean;
   pending: RpgPending | null;
+  /** From `offset` on: the whole transcript, or only what follows the `after` asked for. */
   transcript: RpgEntry[];
+  offset?: number;
   turns_left: number;
 }
+
+/** The view a stream's state event carries: the read's, without its transcript. */
+export type SeatState = Omit<SeatView, "transcript" | "offset">;
 
 export class SeatError extends Error {
   readonly status: number;
@@ -74,7 +81,8 @@ async function detail(response: Response): Promise<string> {
 }
 
 export interface SeatClient {
-  view(): Promise<SeatView>;
+  /** The view; with `after`, only the transcript entries past that index. */
+  view(after?: number): Promise<SeatView>;
   move(pendingId: string, text: string): Promise<void>;
   choose(pendingId: string, choice: RpgChoice): Promise<void>;
   pick(pendingId: string, section: number): Promise<RpgPickResult>;
@@ -82,13 +90,18 @@ export interface SeatClient {
   /** A portrait the view named, as a blob: an <img> cannot send the header. */
   portrait(url: string): Promise<Blob>;
   /** Reads the stream until it ends, handing each event over; rejects with a SeatError when
-   *  the box refuses it. */
-  stream(onEvent: (event: Record<string, unknown>) => void, signal: AbortSignal): Promise<void>;
+   *  the box refuses it. With `after`, the entries up to that index are not sent again. */
+  stream(
+    onEvent: (event: Record<string, unknown>) => void,
+    signal: AbortSignal,
+    after?: number,
+  ): Promise<void>;
 }
 
 /** Only these paths may be fetched with the token. */
 export function isSeatPath(path: string): boolean {
-  return path === "/api/rpg-seat" || path.startsWith("/api/rpg-seat/");
+  const bare = path.split("?")[0] ?? "";
+  return bare === "/api/rpg-seat" || bare.startsWith("/api/rpg-seat/");
 }
 
 export function seatClient(token: string): SeatClient {
@@ -117,8 +130,9 @@ export function seatClient(token: string): SeatClient {
   }
 
   return {
-    async view() {
-      return (await (await call("/api/rpg-seat")).json()) as SeatView;
+    async view(after) {
+      const path = after === undefined ? "/api/rpg-seat" : `/api/rpg-seat?after=${after}`;
+      return (await (await call(path)).json()) as SeatView;
     },
     async move(pendingId, text) {
       await post("/api/rpg-seat/move", { pending_id: pendingId, text });
@@ -136,9 +150,11 @@ export function seatClient(token: string): SeatClient {
     async portrait(url) {
       return (await call(url)).blob();
     },
-    async stream(onEvent, signal) {
+    async stream(onEvent, signal, after) {
       // Not EventSource: it cannot send a header, and the token must not go in the URL.
-      const response = await call("/api/rpg-seat/stream", {
+      const path =
+        after === undefined ? "/api/rpg-seat/stream" : `/api/rpg-seat/stream?after=${after}`;
+      const response = await call(path, {
         headers: { Accept: "text/event-stream" },
         signal,
       });

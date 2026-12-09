@@ -1,7 +1,8 @@
 // Share this seat (SCIFI_RPG_PLAN.md §3b): the owner lets someone else play one crew seat from
 // their own phone, with no login. The link is shown once (only its hash is kept on the box),
 // so it is copied or sent from here; below it, every link this game has had, each with its
-// turns and expiry, the live ones revocable.
+// turns and expiry, any still holding its seat revocable (an expired one too, so its seat can
+// come back to the owner).
 
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, type RpgGame, type RpgSeatLink, api } from "../api/client";
@@ -128,7 +129,8 @@ export function ShareSeatSheet({
         <p className="rpg-f rpg-sheet-note">
           Whoever opens the link plays {name} at this table from their own phone, with no login.
           They see the scene and {name}'s sheet, nothing else. It stops when it expires, runs out of
-          turns, or you revoke it, and taking the seat back pauses it.
+          turns, or you revoke it. Taking the seat back ends that link; sharing again makes a new
+          one.
         </p>
         {link ? (
           <div className="rpg-form">
@@ -203,7 +205,7 @@ export function ShareSeatSheet({
                     {l.turns_used}/{l.turn_budget} turns · expires {when(l.expires_at)}
                   </span>
                 </span>
-                {(l.status === "live" || l.status === "suspended") && (
+                {(l.status === "live" || l.status === "expired" || l.status === "suspended") && (
                   <button
                     type="button"
                     className="rpg-btn sm"

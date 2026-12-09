@@ -143,6 +143,10 @@ describe("the guest seat", () => {
       await act(async () => {
         fireEvent.click(within(dialog).getByLabelText("Section 1"));
       });
+      if (die === 0) {
+        // The tapped die shows every face it hid, as the owner's does.
+        expect(within(dialog).getAllByLabelText(/^Face \d+$/).length).toBeGreaterThan(1);
+      }
     }
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 3000 });
     expect(calls.filter((c) => c.path === "/api/rpg-seat/pick")).toHaveLength(3);
@@ -231,5 +235,107 @@ describe("refusals", () => {
     expect((screen.getByLabelText("Your move") as HTMLTextAreaElement).placeholder).toBe(
       "This seat has used all its turns.",
     );
+  });
+});
+
+function sse(events: unknown[]): Response {
+  const text = events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+  return new Response(
+    new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(text));
+        c.close();
+      },
+    }),
+    { status: 200, headers: { "Content-Type": "text/event-stream" } },
+  );
+}
+
+describe("keeping up with the table", () => {
+  it("asks only for what follows on each re-read, and appends it", async () => {
+    await open();
+    const lines = screen.getByRole("log").children.length;
+    await send("I take the helm");
+    await screen.findByText("39 turns left");
+    const reads = calls.filter((c) => c.path === "/api/rpg-seat");
+    // The first read is the whole game; every one after it asks from the last line held.
+    expect(reads[0]?.url).toBe("/api/rpg-seat");
+    expect(reads.slice(1).every((c) => /\?after=\d+$/.test(c.url))).toBe(true);
+    // The move's lines are appended once each, never the whole transcript again.
+    await waitFor(() => expect(screen.getByRole("log").children.length).toBeGreaterThan(lines));
+    expect(screen.getAllByText("I take the helm")).toHaveLength(1);
+  });
+
+  it("appends the stream's lines and states as they come, with no read per event", async () => {
+    let streamed = false;
+    refuse = (path) => {
+      if (path !== "/api/rpg-seat/stream" || streamed) return null;
+      streamed = true;
+      return sse([
+        { index: 0, entry: { t: "speech", seat: "s1", text: "Already here", at: "" } },
+        { index: 99, entry: { t: "speech", seat: "s2", text: "From the stream", at: "" } },
+        { state: { spotlight: { seat: "s2", since: "" }, pending: null }, status: "waiting" },
+      ]);
+    };
+    await open();
+    await waitFor(() => expect(streamed).toBe(true));
+    await new Promise((r) => setTimeout(r, 50));
+    // The first read; one for the gap at index 99; one as the stream closed. Never one per
+    // event, and the line already held is not appended twice.
+    expect(calls.filter((c) => c.path === "/api/rpg-seat").length).toBeLessThanOrEqual(3);
+    expect(screen.queryByText("Already here")).toBeNull();
+    const stream = calls.find((c) => c.path === "/api/rpg-seat/stream");
+    expect(stream?.url).toMatch(/^\/api\/rpg-seat\/stream\?after=\d+$/);
+  });
+
+  it("applies a streamed line at the end of the transcript without reading the game", async () => {
+    let streamed = false;
+    let held = 0;
+    refuse = (path) => {
+      if (path !== "/api/rpg-seat/stream" || streamed) return null;
+      streamed = true;
+      return sse([
+        { index: held, entry: { t: "speech", seat: "s2", text: "Right behind you", at: "" } },
+        { state: { spotlight: { seat: "s2", since: "" }, pending: null }, status: "waiting" },
+      ]);
+    };
+    rewrite = (_p, body) => {
+      held = (body.offset as number) + (body.transcript as unknown[]).length;
+    };
+    await open();
+    expect(await screen.findByText("Right behind you")).toBeTruthy();
+    expect(screen.getAllByText("Right behind you")).toHaveLength(1);
+  });
+
+  it("keeps trying when the table cannot be reached at first", async () => {
+    let fails = 1;
+    refuse = (path) => {
+      if (path !== "/api/rpg-seat" || fails <= 0) return null;
+      fails -= 1;
+      return json({ detail: "The box is restarting." }, 503);
+    };
+    render(<SeatApp />);
+    expect(await screen.findByText(/The box is restarting\. Trying again/)).toBeTruthy();
+    expect(
+      await screen.findByText("The Lantern job", { selector: ".rpg-head-t" }, { timeout: 4000 }),
+    ).toBeTruthy();
+    // The token was kept: only a dead link forgets it.
+    expect(window.sessionStorage.length).toBeGreaterThan(0);
+  });
+
+  it("shows how the game ended, and stops asking for news", async () => {
+    rewrite = (_p, body) => {
+      (body.game as { status: string }).status = "done";
+      body.pending = null;
+      (body.transcript as unknown[]).push({ t: "end", summary: "The Magpie got away.", at: "" });
+    };
+    await open();
+    expect(screen.getByText("Ended")).toBeTruthy();
+    expect(screen.getByText("The Magpie got away.")).toBeTruthy();
+    expect((screen.getByLabelText("Your move") as HTMLTextAreaElement).placeholder).toBe(
+      "The game has ended.",
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls.some((c) => c.path === "/api/rpg-seat/stream")).toBe(false);
   });
 });

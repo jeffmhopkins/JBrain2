@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetMockRpg, rpgRoute } from "../api/mockRpg";
+import { mockSeatLinks, resetMockRpg, rpgRoute } from "../api/mockRpg";
 import { RpgScreen } from "./RpgScreen";
 
 // The screen runs against the dev:mock RPG routes, which fake the §11 contract's shapes, so
@@ -396,6 +396,90 @@ describe("Sharing a seat", () => {
     });
     expect(calls.some((c) => c.method === "DELETE" && c.path === "/api/rpg/links/l1")).toBe(true);
     expect(await within(sheet).findByText("revoked")).toBeTruthy();
+  });
+
+  it("says that taking the seat back ends the link", async () => {
+    await openGame("The Lantern job");
+    fireEvent.click(screen.getByRole("button", { name: "Seats" }));
+    const seats = await screen.findByRole("dialog", { name: "Take a seat" });
+    fireEvent.click(within(seats).getByRole("button", { name: "Share Sable's seat" }));
+    const sheet = await screen.findByRole("dialog", { name: "Share Sable's seat" });
+    expect(within(sheet).getByText(/Taking the seat back ends that link/)).toBeTruthy();
+    expect(within(sheet).queryByText(/pauses/)).toBeNull();
+  });
+
+  it("revokes an expired link, and takes a stranded guest seat back from the table", async () => {
+    await openGame("The Lantern job");
+    fireEvent.click(screen.getByRole("button", { name: "Seats" }));
+    const seats = await screen.findByRole("dialog", { name: "Take a seat" });
+    fireEvent.click(within(seats).getByRole("button", { name: "Share Sable's seat" }));
+    const sheet = await screen.findByRole("dialog", { name: "Share Sable's seat" });
+    await act(async () => {
+      fireEvent.click(within(sheet).getByRole("button", { name: /Create link/ }));
+    });
+    await within(sheet).findByText("live");
+    // A day passes with the game waiting on the seat: the link runs past its time.
+    const made = mockSeatLinks().at(-1);
+    if (!made) throw new Error("no link");
+    const later = Date.now() + 25 * 3_600_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Seats" }));
+    });
+    const again = await screen.findByRole("dialog", { name: "Take a seat" });
+    fireEvent.click(within(again).getByRole("button", { name: "Share Sable's seat" }));
+    const listed = await screen.findByRole("dialog", { name: "Share Sable's seat" });
+    expect(await within(listed).findByText("expired")).toBeTruthy();
+    expect(within(listed).getByRole("button", { name: "Revoke the link for Sable" })).toBeTruthy();
+    fireEvent.click(within(listed).getByRole("button", { name: "Close" }));
+
+    // The table itself offers the seat back, with no trip through the share sheet.
+    const back = await screen.findByRole("button", { name: "Take back" }, { timeout: 5000 });
+    expect(screen.getByText(/the guest's link has expired/)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(back);
+    });
+    expect(
+      calls.some((c) => c.method === "DELETE" && c.path === `/api/rpg/links/${made.link_id}`),
+    ).toBe(true);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Take back" })).toBeNull());
+    expect(within(screen.getByLabelText("Seats")).queryByText("Guest")).toBeNull();
+    clock.mockRestore();
+  });
+
+  it("offers the seat back when a guest's link has spent its turns", async () => {
+    await openGame("The Lantern job");
+    fireEvent.click(screen.getByRole("button", { name: "Seats" }));
+    const seats = await screen.findByRole("dialog", { name: "Take a seat" });
+    fireEvent.click(within(seats).getByRole("button", { name: "Share Sable's seat" }));
+    const sheet = await screen.findByRole("dialog", { name: "Share Sable's seat" });
+    fireEvent.change(within(sheet).getByLabelText("Turns it may take"), {
+      target: { value: "1" },
+    });
+    await act(async () => {
+      fireEvent.click(within(sheet).getByRole("button", { name: /Create link/ }));
+    });
+    await within(sheet).findByText("live");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    const link = mockSeatLinks().at(-1);
+    if (!link) throw new Error("no link");
+    expect(screen.queryByRole("button", { name: "Take back" })).toBeNull();
+    // The guest plays its one turn from its own page.
+    await act(async () => {
+      const view = (await (
+        await fetch("/api/rpg-seat", { headers: { "X-Seat-Token": link.token } })
+      ).json()) as { pending: { id: string } };
+      await fetch("/api/rpg-seat/move", {
+        method: "POST",
+        headers: { "X-Seat-Token": link.token },
+        body: JSON.stringify({ pending_id: view.pending.id, text: "I go" }),
+      });
+    });
+    expect(
+      await screen.findByText(/the guest's link has used all its turns/, {}, { timeout: 5000 }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Take back" })).toBeTruthy();
   });
 
   it("offers Share only on a crew seat with a character", async () => {

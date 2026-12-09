@@ -6,7 +6,7 @@
 // is no owner route, login or launcher here.
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RpgGame, RpgSeat } from "../../api/client";
+import type { RpgEntry, RpgGame, RpgSeat } from "../../api/client";
 import { Sheet } from "../../components/Sheet";
 import { LinkIcon } from "../../components/icons";
 import "../../screens/rpg.css";
@@ -18,7 +18,7 @@ import { type ComposerMode, RpgComposer } from "../RpgComposer";
 import { RulesInfo } from "../RulesInfo";
 import { ClockChip, Dots } from "../bits";
 import { STRESS_MAX, moveText, seatLine, title } from "../game";
-import { type SeatClient, SeatError, type SeatView, seatClient } from "./client";
+import { type SeatClient, SeatError, type SeatState, type SeatView, seatClient } from "./client";
 import { forgetSeatToken, guardSeatPage, takeSeatToken } from "./link";
 
 // While the stream is down (or the box has none), the page reads the view on this beat.
@@ -57,7 +57,7 @@ export function tableGame(view: SeatView): RpgGame {
             kind: "persona",
             sheet: {
               name: t.name,
-              playbook: t.playbook,
+              playbook: t.playbook ?? "",
               actions: {},
               stress: 0,
               trauma: [],
@@ -160,6 +160,10 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
   const streaming = useRef(false);
   const inflight = useRef<Promise<void> | null>(null);
   const again = useRef(false);
+  // Transcript entries held, so reads and the stream ask only for what follows them.
+  const count = useRef(0);
+  // The game ended: the page stops asking for news (the box has none left to send).
+  const ended = useRef(false);
   const streamEnd = useRef<HTMLDivElement>(null);
   const foreground = useForeground();
 
@@ -168,11 +172,35 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
     setPhase("gone");
   }, []);
 
+  // The transcript is append-only, so after the first read each read asks only for what
+  // follows the last entry held (`?after=`) and appends it, and the stream's entries are
+  // appended as they land: nothing re-reads the whole game on every event.
   const fetchOnce = useCallback(async () => {
     try {
-      const v = await client.view();
+      const known = count.current;
+      const v = await client.view(known > 0 ? known - 1 : undefined);
       if (!live.current) return;
-      setView(v);
+      const tail = v.transcript ?? [];
+      const from = v.offset ?? 0;
+      const have = count.current;
+      if (known === 0 || from === 0) {
+        // A whole transcript. The stream may have appended past it while the read was out:
+        // the longer of the two is the newer, as nothing is ever taken out.
+        count.current = Math.max(have, tail.length);
+        setView((prev) =>
+          prev && prev.transcript.length > tail.length ? { ...v, transcript: prev.transcript } : v,
+        );
+      } else if (from <= have) {
+        const fresh = tail.slice(have - from);
+        count.current = have + fresh.length;
+        setView((prev) => ({ ...v, transcript: [...(prev?.transcript ?? []), ...fresh] }));
+      } else {
+        // Out of step (entries this page never saw): read it all again.
+        count.current = 0;
+        again.current = true;
+        return;
+      }
+      ended.current = v.game.status === "done";
       setError("");
       setPhase("ready");
     } catch (e) {
@@ -211,19 +239,58 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
     };
   }, [load]);
 
-  // The stream is a nudge: any event means the table moved, and the view is read again (the
-  // guest's transcript is filtered, so the stream's indices are not this page's).
+  // A first read that failed for any reason but a dead link (the box restarting, a dropped
+  // connection) is tried again, further apart each time, until the table answers.
+  useEffect(() => {
+    if (phase !== "error") return;
+    const ctl = new AbortController();
+    void (async () => {
+      let delay = 1000;
+      while (!ctl.signal.aborted) {
+        await sleep(delay, ctl.signal);
+        if (ctl.signal.aborted) break;
+        await load();
+        delay = Math.min(delay * 2, RETRY_MAX_MS);
+      }
+    })();
+    return () => ctl.abort();
+  }, [phase, load]);
+
+  const onEvent = useCallback(
+    (e: Record<string, unknown>) => {
+      streaming.current = true;
+      if (typeof e.index === "number" && e.entry && typeof e.entry === "object") {
+        if (e.index === count.current) {
+          count.current += 1;
+          const entry = e.entry as RpgEntry;
+          setView((prev) => prev && { ...prev, transcript: [...prev.transcript, entry] });
+        } else if (e.index > count.current) {
+          // A gap: the read fills it.
+          void load();
+        }
+        return;
+      }
+      if (e.state && typeof e.state === "object") {
+        const state = e.state as SeatState;
+        ended.current = state.game.status === "done";
+        setView((prev) => prev && { ...prev, ...state, transcript: prev.transcript });
+        return;
+      }
+      // The link closed: the read says whether it is gone or the game ended.
+      if (e.error) void load();
+    },
+    [load],
+  );
+
   useEffect(() => {
     if (phase !== "ready" || !foreground) return;
     const ctl = new AbortController();
     void (async () => {
       let delay = 1000;
-      while (!ctl.signal.aborted) {
+      while (!ctl.signal.aborted && !ended.current) {
         try {
-          await client.stream(() => {
-            streaming.current = true;
-            void load();
-          }, ctl.signal);
+          const known = count.current;
+          await client.stream(onEvent, ctl.signal, known > 0 ? known - 1 : undefined);
           delay = 1000;
         } catch (e) {
           if (ctl.signal.aborted) break;
@@ -235,7 +302,8 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
         streaming.current = false;
         if (ctl.signal.aborted) break;
         // A stream that closed may mean the link ended: the read says which.
-        void load();
+        await load();
+        if (ended.current) break;
         await sleep(delay, ctl.signal);
         delay = Math.min(delay * 2, RETRY_MAX_MS);
       }
@@ -244,12 +312,12 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
       ctl.abort();
       streaming.current = false;
     };
-  }, [phase, foreground, client, load, gone]);
+  }, [phase, foreground, client, load, gone, onEvent]);
 
   useEffect(() => {
     if (phase !== "ready" || !foreground) return;
     const t = setInterval(() => {
-      if (!streaming.current && !inflight.current) void load();
+      if (!streaming.current && !inflight.current && !ended.current) void load();
     }, POLL_MS);
     return () => clearInterval(t);
   }, [phase, foreground, load]);
@@ -301,7 +369,9 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
     return (
       <main className="screen-body rpg-screen rpg-seat-page">
         {phase === "error" ? (
-          <p className="rpg-msg bad">{error || "Couldn't reach the table."}</p>
+          <p className="rpg-msg bad" role="alert">
+            {error || "Couldn't reach the table."} Trying again…
+          </p>
         ) : (
           <p className="rpg-empty">Loading…</p>
         )}
