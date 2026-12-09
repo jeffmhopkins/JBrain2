@@ -55,13 +55,16 @@ SECTIONS: Final = (
     "spacecraft",
     "trade",
     "packages",
+    # Tables read by lookup, not by a roll (DM bands, difficulty, range bands, trade codes):
+    # their rows are labels and typed columns, so they keep the section shape.
+    "reference_tables",
 )
 _PACK_ID = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_]{0,63}$")
 # "56", "56-57", or a list of either: "56, 60-61".
 _PAGES = re.compile(r"^\d{1,4}(?:-\d{1,4})?(?:, ?\d{1,4}(?:-\d{1,4})?)*$")
-# 1D, 2D, 3D+2, D3, D66, 2D-1.
-_DICE = re.compile(r"^(?:[1-9]?D(?:3|66)?)(?:[+-]\d{1,3})?$")
+# 1D, 2D, 3D+2, D3, D66, 2D-1, and a characteristic added by name: 2D-7+Size.
+_DICE = re.compile(r"^(?:[1-9]?D(?:3|66)?)(?:[+-](?:\d{1,3}|[A-Z][A-Za-z]{1,19})){0,3}$")
 # A table row's roll: "7", "3-4", "12+", "2-" (2 or less), or a negative number after DMs.
 _ROLL = re.compile(r"^(-?\d{1,3})(?:-(-?\d{1,3})|(\+)|(-))?$")
 _SPECIALITY = re.compile(r"\s*\(.*\)\s*$")

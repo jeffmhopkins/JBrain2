@@ -105,6 +105,7 @@ def test_a_good_pack_parses() -> None:
         "spacecraft": 0,
         "trade": 0,
         "packages": 1,
+        "reference_tables": 0,
     }
     hauler = got.section("careers")["hauler"]
     # YAML's integer keys and dates come out as JSON would hold them.
@@ -145,6 +146,12 @@ def test_a_dice_table_reads_open_ended_rows() -> None:
         "A story.",
     ]
     assert p.parse_rules_pack(text()).table("nope") is None
+    named = copy.deepcopy(GOOD["tables"])
+    named[0]["dice"] = "2D-7+Size"
+    assert p.parse_rules_pack(text(tables=named)).tables[0].dice == "2D-7+Size"
+    lookup = [{"id": "bands", "name": "Bands", "rows": [{"roll": "Close", "dm": -1}]}]
+    got = p.parse_rules_pack(text(reference_tables=lookup))
+    assert got.section("reference_tables")["bands"]["rows"][0]["dm"] == -1
     gap = copy.deepcopy(GOOD["tables"])
     gap[0]["rows"] = [{"roll": "2-3", "text": "Low."}, {"roll": "-1", "text": "Negative."}]
     assert p.parse_rules_pack(text(tables=gap)).tables[0].row(9) is None

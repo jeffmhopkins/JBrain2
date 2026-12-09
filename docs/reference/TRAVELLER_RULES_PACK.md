@@ -47,7 +47,7 @@ tables:                    # generic dice tables (draft, aging, injury, events, 
   - id: mishap
     name: Mishap
     pages: "50"
-    dice: 2D               # 1D, 2D, 3D+2, D3, D66, 2D-1
+    dice: 2D               # 1D, 2D, 3D+2, D3, D66, 2D-1, 2D-7+Size (up to three terms)
     rows:                  # rows may not overlap; a total no row covers reads as none
       - {roll: "2-", text: "…"}     # 2 or less
       - {roll: "3-6", text: "…"}
@@ -66,6 +66,8 @@ vehicles: []
 spacecraft: []
 trade: []
 packages: []               # skill packages: {id, name, pages, skills: [names]}
+reference_tables: []       # tables read by lookup, not a roll (DM bands, difficulty, ranges);
+                           # rows are free: labels and typed columns
 ```
 
 A top-level key not listed here is refused, so a misspelt section fails at upload, not in play.
