@@ -18,6 +18,7 @@ import { type RailAction, SwipeRow } from "../components/SwipeRow";
 import { useArm } from "../components/growbotArm";
 import { CheckIcon, ClockIcon, MoreIcon, PencilIcon, PlusIcon } from "../components/icons";
 import { DowntimeSheet } from "./DowntimeSheet";
+import { RulesInfo } from "./RulesInfo";
 import { ClockChip, ClockPie, Face, PickRow, errorText } from "./bits";
 import { title } from "./game";
 
@@ -149,32 +150,39 @@ export function CampaignView({
         <div className="rpg-kv">
           <span className="rpg-f">{c.setting_name}</span>
           {c.ship && (
-            <b>
+            <b className="rpg-with-info">
               {c.ship.name} · {c.ship.credits} credits · heat {c.ship.heat}
+              <RulesInfo topic="ship" />
             </b>
           )}
         </div>
-        <div className="seg-row rpg-mini" role="radiogroup" aria-label="Stage">
-          {STAGES.map((s) => (
-            <button
-              key={s}
-              type="button"
-              // biome-ignore lint/a11y/useSemanticElements: a styled segment; a native radio can't carry this 44px button layout.
-              role="radio"
-              aria-checked={c.stage === s}
-              className={`seg${c.stage === s ? " seg-on" : ""}`}
-              disabled={s !== next || busy}
-              onClick={() => setMoving(s)}
-            >
-              {title(s)}
-            </button>
-          ))}
+        <div className="rpg-stage-row">
+          <div className="seg-row rpg-mini" role="radiogroup" aria-label="Stage">
+            {STAGES.map((s) => (
+              <button
+                key={s}
+                type="button"
+                // biome-ignore lint/a11y/useSemanticElements: a styled segment; a native radio can't carry this 44px button layout.
+                role="radio"
+                aria-checked={c.stage === s}
+                className={`seg${c.stage === s ? " seg-on" : ""}`}
+                disabled={s !== next || busy}
+                onClick={() => setMoving(s)}
+              >
+                {title(s)}
+              </button>
+            ))}
+          </div>
+          <RulesInfo topic="stage" />
         </div>
       </section>
 
       {c.threads.length > 0 && (
         <>
-          <span className="rpg-label">Threads</span>
+          <span className="rpg-label rpg-with-info">
+            Threads
+            <RulesInfo topic="threads" />
+          </span>
           <div className="rpg-clocks rpg-clocks-flat">
             {c.threads.map((t) =>
               t.status === "proposed" ? (
@@ -297,7 +305,9 @@ export function CampaignView({
 
       {pickDowntime && (
         <Sheet title="Downtime" onClose={() => setPickDowntime(false)}>
-          <p className="rpg-f rpg-sheet-note">Two actions each between jobs. Whose turn?</p>
+          <p className="rpg-f rpg-sheet-note">
+            Two actions each between jobs. Whose turn? <RulesInfo topic="downtime" />
+          </p>
           <div className="rpg-picks">
             {c.characters
               .filter((x) => !x.out)

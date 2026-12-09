@@ -8,8 +8,10 @@ import { type RpgCharacter, type RpgSetting, api } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
 import { useArm } from "../components/growbotArm";
+import { RulesInfo } from "./RulesInfo";
 import { Dots, Meter, errorText } from "./bits";
 import { STRESS_MAX, title } from "./game";
+import { type RuleTopic, attributeTopic } from "./rules";
 
 export const ATTRIBUTES: Record<string, string[]> = {
   insight: ["scan", "hack", "patch", "fix"],
@@ -29,6 +31,16 @@ export function Portrait({
   ) : (
     <span className={`rpg-portrait ${size} rpg-av`} aria-hidden="true">
       {c.name.charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
+/** A sheet line's name with its ⓘ. */
+function Term({ topic, children }: { topic: RuleTopic; children: string }) {
+  return (
+    <span className="rpg-f rpg-with-info">
+      {children}
+      <RulesInfo topic={topic} />
     </span>
   );
 }
@@ -114,8 +126,12 @@ export function CharacterView({ id, onClose }: { id: number; onClose: () => void
             e.target.value = "";
           }}
         />
-        <span className="rpg-hero-name">
+        <span className="rpg-hero-name rpg-with-info">
           {c.name} · {s.playbook}
+          <RulesInfo
+            topic="playbook"
+            lead={setting?.playbooks.find((p) => p.name === s.playbook)?.blurb}
+          />
         </span>
         {c.story.drive && <span className="rpg-f rpg-center">Drive: {c.story.drive}</span>}
       </section>
@@ -124,7 +140,10 @@ export function CharacterView({ id, onClose }: { id: number; onClose: () => void
       <section className="rpg-card rpg-pad" aria-label="Actions">
         {Object.entries(ATTRIBUTES).map(([attr, acts]) => (
           <div key={attr} className="rpg-attr">
-            <span className="rpg-label">{title(attr)}</span>
+            <span className="rpg-label rpg-with-info">
+              {title(attr)}
+              <RulesInfo topic={attributeTopic(attr)} />
+            </span>
             <span className="rpg-attr-acts">
               {acts.map((a) => (
                 <span key={a} className="rpg-act">
@@ -138,26 +157,26 @@ export function CharacterView({ id, onClose }: { id: number; onClose: () => void
 
       <section className="rpg-card rpg-pad">
         <div className="rpg-kv">
-          <span className="rpg-f">Stress</span>
+          <Term topic="stress">Stress</Term>
           <b>
             {s.stress}/{STRESS_MAX}
           </b>
         </div>
         <div className="rpg-kv">
-          <span className="rpg-f">Harm</span>
+          <Term topic="harm">Harm</Term>
           <b>{harm.length ? harm.join(", ") : "None"}</b>
         </div>
         {s.trauma.length > 0 && (
           <div className="rpg-kv">
-            <span className="rpg-f">Trauma</span>
+            <Term topic="trauma">Trauma</Term>
             <b>{s.trauma.join(", ")}</b>
           </div>
         )}
         <div className="rpg-kv">
-          <span className="rpg-f">Abilities</span>
+          <Term topic="ability">Abilities</Term>
           <b>{s.abilities.join(", ") || "None"}</b>
         </div>
-        <span className="rpg-f">XP</span>
+        <Term topic="xp">XP</Term>
         <div className="rpg-xp">
           {Object.entries(TRACK_FULL).map(([t, full]) => (
             <div key={t} className="rpg-xp-row">
@@ -337,7 +356,7 @@ function AdvanceSheet({
     <Sheet title={`Advance ${c.name}`} onClose={onClose}>
       <p className="rpg-f rpg-sheet-note">
         A full attribute track buys a dot in one of its actions; a full playbook track buys a
-        special ability.
+        special ability. <RulesInfo topic="xp" />
       </p>
       {error && <p className="rpg-msg bad">{error}</p>}
       {!Object.keys(TRACK_FULL).some(full) && (

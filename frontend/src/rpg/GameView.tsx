@@ -19,6 +19,7 @@ import { CheckIcon } from "../components/icons";
 import { useForeground } from "../visibility";
 import { DiceSheet } from "./DiceSheet";
 import { RpgComposer } from "./RpgComposer";
+import { RulesInfo } from "./RulesInfo";
 import { ClockChip, Dots, Face, errorText } from "./bits";
 import { OUTCOME_TONE, OUTCOME_WORD, faceTone } from "./dice";
 import {
@@ -36,6 +37,7 @@ import {
   thinkingSeat,
   title,
 } from "./game";
+import { rollReading, stakesReading } from "./rules";
 
 // A persona turn takes seconds to tens of seconds on the box; this keeps the table live
 // without re-reading the whole transcript (each poll asks only for the tail).
@@ -271,6 +273,9 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
             <span className="rpg-seat-l">{s.kind === "owner" ? "you" : seatLine(s)}</span>
           </div>
         ))}
+        <span className="rpg-strip-info">
+          <RulesInfo topic="seats" />
+        </span>
       </div>
 
       {game.state.clocks.length > 0 && (
@@ -278,6 +283,9 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           {game.state.clocks.map((c) => (
             <ClockChip key={c.id} name={c.name} filled={c.filled} segments={c.segments} />
           ))}
+          <span className="rpg-strip-info">
+            <RulesInfo topic="clocks" />
+          </span>
         </div>
       )}
 
@@ -377,6 +385,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
             pick.roll === "action" ? ` · ${title(pick.action)}` : ` · ${title(pick.roll)}`
           }`}
           note={rollNote(pick)}
+          info={pick.roll === "action" ? "roll" : pick.roll === "vice" ? "stress" : "resist"}
           sides={pick.sides ?? 6}
           picks={pick.picks ?? 0}
           picked={pick.picked ?? 0}
@@ -580,6 +589,16 @@ function RollCard({
         <span className={`rpg-outcome-s rpg-${OUTCOME_TONE[entry.outcome]}`}>
           {OUTCOME_WORD[entry.outcome]}
         </span>
+        <RulesInfo
+          topic={entry.roll === "resist" ? "resist" : "roll"}
+          label="this roll"
+          lead={[
+            rollReading(entry),
+            entry.roll === "action" ? stakesReading(entry.position, entry.effect) : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        />
       </div>
     </div>
   );
@@ -614,7 +633,10 @@ function PendingCard({
         <span className="rpg-yours-t">Your move, {name}</span>
         {best.length > 0 && (
           <div className="rpg-kv">
-            <span className="rpg-f">Best fits</span>
+            <span className="rpg-f rpg-with-info">
+              Best fits
+              <RulesInfo topic="bestFits" />
+            </span>
             <span className="rpg-best">
               {best.map(([a, v]) => (
                 <span key={a}>
@@ -638,8 +660,9 @@ function PendingCard({
     );
     return (
       <div className="rpg-yours">
-        <span className="rpg-yours-t">
+        <span className="rpg-yours-t rpg-with-info">
           Help {for_} {pending.action}?
+          <RulesInfo topic="help" />
         </span>
         <p className="rpg-f">It adds a die to their roll and costs you 1 stress.</p>
         <div className="rpg-btns">
@@ -666,7 +689,10 @@ function PendingCard({
   if (pending.type === "downtime") {
     return (
       <div className="rpg-yours">
-        <span className="rpg-yours-t">Downtime</span>
+        <span className="rpg-yours-t rpg-with-info">
+          Downtime
+          <RulesInfo topic="downtime" />
+        </span>
         <p className="rpg-f">{pending.left} actions left. Pick them on the campaign screen.</p>
       </div>
     );
@@ -687,7 +713,7 @@ function PendingCard({
         <span className="rpg-yours-t">{pending.consequence}</span>
         <p className="rpg-f">
           Resist with {title(pending.attribute)} to reduce or avoid it. It costs stress: 6 minus
-          your best die.
+          your best die. <RulesInfo topic="resist" />
         </p>
         <div className="rpg-btns">
           <button
@@ -754,12 +780,17 @@ function ActionChoice({
         </b>
         <Dots n={rating} />
         <span className="rpg-tag amber">{title(position)}</span>
+        <RulesInfo topic="position" lead={stakesReading(position)} />
         <span className="rpg-tag steel">{title(effect)}</span>
+        <RulesInfo topic="effect" lead={stakesReading(undefined, effect)} />
       </div>
       {pending.why && <p className="rpg-f">{pending.why}</p>}
       {(o.push || o.bargain || o.help_offers.length > 0) && (
         <div className="rpg-opt-group">
-          <span className="rpg-label">Add a die</span>
+          <span className="rpg-label rpg-with-info">
+            Add a die
+            <RulesInfo topic="addDie" />
+          </span>
           <div className="rpg-opts">
             {o.push && (
               <button
@@ -812,7 +843,10 @@ function ActionChoice({
       )}
       {o.trade.length > 0 && (
         <div className="rpg-opt-group">
-          <span className="rpg-label">Trade position for effect</span>
+          <span className="rpg-label rpg-with-info">
+            Trade position for effect
+            <RulesInfo topic="trade" />
+          </span>
           <div className="rpg-opts">
             {o.trade.includes("effect") && (
               <button

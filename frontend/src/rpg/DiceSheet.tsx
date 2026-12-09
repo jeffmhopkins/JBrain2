@@ -8,6 +8,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { RpgPickResult, RpgRollEntry } from "../api/client";
 import { Sheet } from "../components/Sheet";
+import { RulesInfo } from "./RulesInfo";
 import {
   type Board,
   LAST_REVEAL_MS,
@@ -22,6 +23,7 @@ import {
   labelAt,
   wedge,
 } from "./dice";
+import type { RuleTopic } from "./rules";
 
 interface Picked {
   face: number;
@@ -33,6 +35,8 @@ interface Picked {
 interface DiceSheetProps {
   title: string;
   note: string;
+  /** The rule the note's ⓘ explains: how the dice read for this kind of roll. */
+  info?: RuleTopic;
   sides: number;
   /** Boards to pick (a d100 die is two). */
   picks: number;
@@ -49,6 +53,7 @@ type Phase = "pick" | "busy" | "reveal" | "result";
 export function DiceSheet({
   title,
   note,
+  info = "roll",
   sides,
   picks,
   picked,
@@ -162,7 +167,9 @@ export function DiceSheet({
   return (
     <Sheet title={title} onClose={onClose}>
       <div className="rpg-dice">
-        <p className="rpg-dice-note">{note}</p>
+        <p className="rpg-dice-note">
+          {note} <RulesInfo topic={info} />
+        </p>
         <div className="rpg-slots">{slots}</div>
         {prompt}
         {board.sections > WHEEL_MAX ? (
