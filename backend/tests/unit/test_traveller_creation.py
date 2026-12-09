@@ -570,3 +570,19 @@ def test_random_lifepaths_never_crash(seed: int) -> None:
         else:
             pytest.fail(f"seed {seed}: nothing the screens offer fits at {shown['step']}")
     pytest.fail(f"seed {seed}: never finished")
+
+
+def test_university_offers_each_skill_as_it_can_be_taken() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+    cr.act(
+        sheet, RULES, "enter_education", {"education": "university"}, own_dice=False,
+        rng=Dice(6, 6),
+    )  # fmt: skip
+    choices = cr.view(sheet, RULES, PACK_OBJ)["options"]["choices"]
+    assert "Admin" in choices and "Science (physics)" in choices
+    assert "Science" not in choices
+    cr.act(
+        sheet, RULES, "education_skills", {"level_0": choices[-1], "level_1": "Admin"},
+        own_dice=False, rng=Dice(),
+    )  # fmt: skip

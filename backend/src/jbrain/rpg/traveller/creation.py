@@ -576,7 +576,18 @@ def _options(path: Lifepath, rules: Rules) -> dict[str, Any]:
     if step is Step.SKILL_ROLL:
         return {"tables": path.tables()}
     if step is Step.EDUCATION_SKILLS:
-        return {"skills": list(rules.education[path.education["id"]].skills)}
+        listed = rules.education[path.education["id"]].skills
+        return {
+            "skills": list(listed),
+            # Each listed skill as it can be taken: one with specialities is offered once per
+            # speciality, since the level-0 skill also rises to 1 on graduation.
+            "choices": [
+                f"{base} ({spec})" if spec else base
+                for text in listed
+                for base in [text.replace("(any)", "").strip()]
+                for spec in (_package_specialities(base, rules) or [None])
+            ],
+        }
     if step in (Step.BASIC_TRAINING, Step.ACADEMY_SKILLS):
         record = path.careers[path.current or 0]
         career = rules.career(record.career)

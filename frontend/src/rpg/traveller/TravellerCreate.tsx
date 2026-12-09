@@ -775,9 +775,8 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
 }
 
 function EducationSkills({ ctx }: { ctx: StepContext }) {
-  const skills = ((ctx.view.options as { skills?: string[] }).skills ?? []).map((s) =>
-    s.replace(/\s*\(any\)$/i, ""),
-  );
+  const o = ctx.view.options as { skills?: string[]; choices?: string[] };
+  const skills = o.choices ?? (o.skills ?? []).map((s) => s.replace(/\s*\(any\)$/i, ""));
   const [zero, setZero] = useState(skills[0] ?? "");
   const [one, setOne] = useState(skills[1] ?? "");
   return (
