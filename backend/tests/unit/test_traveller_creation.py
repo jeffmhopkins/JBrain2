@@ -633,3 +633,25 @@ def test_qualify_odds_count_what_the_engine_counts() -> None:
     after = cr._qualify_odds(path, navy)
     assert before is not None and after is not None
     assert after["dm"] == before["dm"] + navy.previous_career_dm
+
+
+def test_an_events_step_is_named_through_the_action_and_made_once() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+
+    def step(action: str, *faces: int, **args: Any) -> Any:
+        return cr.act(sheet, RULES, action, args, own_dice=False, rng=Dice(*faces))["result"]
+
+    step("qualify", 4, 4, career="navy", assignment="long_haul")
+    step("basic_training")
+    step("survival", 4, 4)
+    step("event", 3, 4)
+    step("injury_roll", 2, characteristic="DEX", step=0)
+    with pytest.raises(RuleError):
+        step("injury_roll", 2, characteristic="DEX", step=0)
+    step("event_check", 5, 5, target=8, step=1)
+    held = sheet["lifepath"]["pending"][0]
+    assert held["steps"]["0"]["injury"]["characteristic"] == "DEX"
+    assert held["steps"]["1"] == {"check": "success", "total": 10, "target": 8}
+    with pytest.raises(RuleError):
+        step("adjust", kind="dm", args={"which": "benefit", "value": 1, "step": 2})

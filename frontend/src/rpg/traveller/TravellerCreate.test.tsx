@@ -166,7 +166,7 @@ describe("TravellerCreate", () => {
     });
     const after = structuredClone(event);
     const held = after.pending[0] as TravellerPending;
-    held.steps = { "0": { check: "success" } };
+    held.steps = { "0": { check: "success", total: 9, target: 8 } };
     held.outcome = "success";
     after.lifepath.log = [
       { term: 1, what: "check for spacers event 8", total: 9, target: 8, outcome: "success" },

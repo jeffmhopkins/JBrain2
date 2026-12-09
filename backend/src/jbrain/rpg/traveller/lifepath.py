@@ -1211,11 +1211,15 @@ class Lifepath:
             dms.append(DM(char, self._char_dm(char)))
         if skill:
             dms.append(DM(skill, self.skills.check_dm(skill)))
-        ok, _, _ = self._roll(f"check for {held['source']}", faces, None, dms, target_number=target)
+        ok, total, _ = self._roll(
+            f"check for {held['source']}", faces, None, dms, target_number=target
+        )
         outcome = "success" if ok else "failure"
         held["outcome"] = outcome
         if record is not None:
             record["check"] = outcome
+            record["total"] = total
+            record["target"] = target
         return ok
 
     def close_event(self) -> None:

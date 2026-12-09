@@ -170,8 +170,8 @@ def _adjust_args(args: Args) -> dict[str, Any]:
     if not isinstance(raw, Mapping) or len(raw) > LIST_MAX:
         raise RuleError("An adjustment's details are a small object.")
     for k, v in raw.items():
-        if k == "kind" or not isinstance(k, str):
-            raise RuleError("An adjustment's details are named, and not by `kind`.")
+        if k in ("kind", "step") or not isinstance(k, str):
+            raise RuleError("An adjustment's details are named, and not by `kind` or `step`.")
         if not (v is None or isinstance(v, str | int | bool)):
             raise RuleError("An adjustment's details are names, numbers and yes or no.")
         if isinstance(v, str) and len(v) > ARG_TEXT_MAX:
@@ -277,7 +277,10 @@ ACTIONS: Final[Mapping[str, Action]] = {
         lambda p, a, f: p.adjust(_text(a, "kind"), _maybe_int(a, "step"), **_adjust_args(a))
     ),
     "close_event": Action(lambda p, a, f: p.close_event()),
-    "injury_roll": Action(lambda p, a, f: p.injury_roll(_text(a, "characteristic"), f), _fixed(1)),
+    "injury_roll": Action(
+        lambda p, a, f: p.injury_roll(_text(a, "characteristic"), f, _maybe_int(a, "step")),
+        _fixed(1),
+    ),
     "commission": Action(lambda p, a, f: p.commission(f), _fixed(2)),
     "skip_commission": Action(lambda p, a, f: p.skip_commission()),
     "advancement": Action(

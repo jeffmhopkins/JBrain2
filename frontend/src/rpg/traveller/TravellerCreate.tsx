@@ -1743,12 +1743,12 @@ function appliedKeys(step: StepDone): Set<string> {
   return new Set((step?.applied ?? []).map((x) => changeKey(x.kind, x.args)));
 }
 
-/** This step's check, in words, from the last matching log line: "11 against 8+: success". */
-function lastCheck(view: TravellerView, source: string): string | null {
-  const e = [...view.lifepath.log].reverse().find((x) => x.what === `check for ${source}`);
-  if (!e) return null;
-  const ok = String(e.outcome ?? "").includes("success");
-  return `You rolled ${e.total} against ${e.target}+: ${ok ? "success" : "failure"}.`;
+/** This step's own check, in words: "11 against 8+: success". */
+function stepCheck(step: StepDone): string | null {
+  if (!step?.check) return null;
+  const ok = step.check === "success" ? "success" : "failure";
+  if (step.total === undefined) return `Your roll was a ${ok}.`;
+  return `You rolled ${step.total} against ${step.target}+: ${ok}.`;
 }
 
 /** One action the event's words ask for. A skill with an open speciality asks which first. */
@@ -1939,7 +1939,7 @@ function HintButton({
  *  that one roll and its result; a step with changes offers them to tap, and tapping one moves
  *  on. A table the event sends you to always comes first, alone. */
 function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
-  const { run, busy, view } = ctx;
+  const { run, busy } = ctx;
   const rolls = item.rolls ?? [];
   const hints = item.hints ?? [];
   const [at, setAt] = useState(0);
@@ -2025,7 +2025,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   const changes = h.actions.filter((a) => a.action !== "event_check");
   // The engine keeps each step's check: once made it stands, through Back and reloads.
   const rolled = stepDone(at)?.check !== undefined;
-  const result = rolled ? lastCheck(view, item.source) : null;
+  const result = rolled ? stepCheck(stepDone(at)) : null;
   const test = tests.length === 1 ? tests[0] : tests.find((a) => a.label === using);
   // "A or B": one answer closes the rest. "Two other ... by 2": that many, then closed.
   const rewards = h.sentence.slice(h.sentence.lastIndexOf("+") + 1);

@@ -5317,6 +5317,9 @@ export interface TravellerPending {
 
 export interface TravellerEventStep {
   check?: "success" | "failure";
+  /** The check's total and target, kept with the step so Back shows this step's own roll. */
+  total?: number;
+  target?: number;
   injury?: { characteristic: string; lost: number };
   applied?: { kind: string; args: Record<string, unknown> }[];
 }
