@@ -108,10 +108,12 @@ export function JControlCard() {
     <section className="settings-card">
       <h2 className="settings-label">JControl</h2>
       <p className="settings-meta">
-        lets Jerv look at your PCs through JControl: list their monitors and windows and take
-        screenshots, only in a chat where you name JControl. It can't click or type. On the PC, turn
-        on "Agents from other machines on my network" and Agent pairing on JControl's MCP page, then
-        Find and Pair here, and press Approve on the PC.
+        lets Jerv use your PCs through JControl, only in a chat where you name JControl: list
+        their monitors and windows and take screenshots, and, set to Read and write, click, type
+        and press keys, asking you first as you set below. On the PC, turn on "Agents from other
+        machines on my network" and Agent pairing on JControl's MCP page, then Find and Pair here,
+        and press Approve on the PC. Once paired, the box finds the PC on the network by itself,
+        even after its address changes, as long as that switch stays on.
       </p>
 
       <div className="settings-field">
