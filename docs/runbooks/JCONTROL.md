@@ -59,8 +59,11 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   keys (the box's machine identity, JBrain's agent key, the pinned PC with its tag secret)
   are `0600` files in the `jcontrol_data` volume. The PCs served are in `targets.json`
   there, and are served again after a restart.
-- **Only looking passes.** The tool offers `list_pcs`, `list_monitors`, `list_windows` and
-  `screenshot`, and the sidecar refuses any other tool too (403).
+- **Looking.** The tool offers `list_pcs`, `list_monitors`, `list_windows`, `screenshot`
+  and (JControl 0.1.6) `screenshot_window`, a window's own pixels even where others cover
+  it; the sidecar refuses any tool outside its look and act lists (403). A window shot is a
+  frame an act can name points on, placed from JControl's "its corner at (x, y) of monitor
+  N" line, and an act on it returns that window again.
 - **Settings** (`backend/src/jbrain/api/jcontrol.py`, `frontend/src/components/JControlCard.tsx`).
   The owner's routes `GET /api/jcontrol` and `POST /api/jcontrol/{discover,pair,forget,update}`
   pass straight to the sidecar; none of them looks at a screen. `GET`/`PUT /api/jcontrol/access`
@@ -75,7 +78,9 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   the card shows the screenshot with the point ringed), text Jerv types or puts on the
   clipboard that isn't in the owner's own messages in that chat, and Windows-key
   combinations (Win+R and the like, Ctrl+Esc), wait on an **approval card** in the chat
-  (Proposal kind `jcontrol`; moving the pointer and scrolling never ask): **Just once**, **5 min**, **30 min** or **This chat**, the last
+  (Proposal kind `jcontrol`; moving the pointer and scrolling never ask). `focus_window`
+  (bring a window to the front, by its `list_windows` id, no shot needed) waits on the same
+  card, which names the window by its program and title: **Just once**, **5 min**, **30 min** or **This chat**, the last
   three also letting that chat skip the card for that long (`POST /api/jcontrol/grant`,
   kept in `jcontrol_text_grants`; "This chat" runs out after a week). Settings' **Ask me
   first / Always allow** switch (`jcontrol_text`) turns the card off everywhere; with it
@@ -83,7 +88,7 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   the Settings and card copy say. A card shows newlines and tabs as the keys they press and
   refuses text with invisible or control characters; a declined card settles as rejected.
   An approved card is checked again when it runs (access on, Read and write, the PC still
-  paired, a click, text or key act; a click or drag card older than 30 minutes is refused,
+  paired, a click, focus, text or key act; a click or drag card older than 30 minutes is refused,
   since the screen it ringed may have changed). A card from a chat with no domain scopes (jerv's
   ordinary chat) is filed under `general`; a narrowed chat files it in its own domain. Ctrl+Alt+Del and Ctrl+Shift+Esc
   are refused by the tool and again by the sidecar, which also never passes `send_file` or

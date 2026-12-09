@@ -75,6 +75,8 @@ class FakeSidecar:
     )
     status: int = 200
     seen: list[tuple[str, str, dict[str, Any], str]] = field(default_factory=list)
+    # A /call's answer for one JControl tool, over `result` for every other.
+    by_tool: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content or b"{}")
@@ -104,7 +106,7 @@ class FakeSidecar:
             known = any(p["pc"] == body["pc"] for p in self.pcs)
             return httpx.Response(200, json={"pc": body["pc"], "forgot": known})
         if path == "/call":
-            return httpx.Response(200, json=self.result)
+            return httpx.Response(200, json=self.by_tool.get(body.get("tool"), self.result))
         if path == "/update":
             return httpx.Response(200, json={"version": self.version, "error": None})
         return httpx.Response(404, json={"error": "no such route"})
@@ -1080,6 +1082,98 @@ async def test_a_grant_lets_a_click_run_and_a_scroll_never_asks(
     assert fake.calls()[-2]["tool"] == "mouse_click" and props.staged == []
 
 
+def _window_shot(corner: str = "(-8, 40) of monitor 2") -> dict[str, Any]:
+    about = f"window 77: 1000 by 500 pixels, its corner at {corner}: add (-8, 40) to a point"
+    return {
+        "content": [
+            {"type": "image", "data": base64.b64encode(_png(1000, 500)).decode()},
+            {"type": "text", "text": about},
+        ]
+    }
+
+
+def test_a_window_shot_says_where_it_lies() -> None:
+    assert jcontroltools.window_place("its corner at (-8, 40) of monitor 2: add") == (2, -8, 40)
+    assert jcontroltools.window_place("window 5: something else") is None
+
+
+async def test_a_window_shot_maps_points_and_an_act_on_it_sees_the_window_again(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, _ = await _first_shot(monkeypatch, secrets, fake, text_free=_free)
+    fake.by_tool["screenshot_window"] = _window_shot()
+    out = await handler({"action": "look", "tool": "screenshot_window", "window": 77}, _ctx())
+    assert fake.calls()[-1]["arguments"] == {"pc": "Desk PC", "window": 77}
+    shot = re.search(r"Screenshot (\S+) \(", str(out))
+    assert shot is not None and "screenshot_window" in out.result_brief
+    call = {"action": "act", "tool": "mouse_click", "shot": shot.group(1), "x": 0, "y": 500}
+    await handler(call, _ctx())
+    click, after = fake.calls()[-2:]
+    # The frame's -8 starts off the monitor: the edge is the nearest point there is.
+    assert click["arguments"] == {
+        "pc": "Desk PC",
+        "monitor": 2,
+        "x": 0,
+        "y": 290,
+        "button": "left",
+        "clicks": 1,
+    }
+    assert after["tool"] == "screenshot_window" and after["arguments"]["window"] == 77
+
+
+async def test_a_window_shot_jcontrol_does_not_place_cannot_be_acted_on(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, _ = await _first_shot(monkeypatch, secrets, fake)
+    fake.by_tool["screenshot_window"] = _window_shot(corner="somewhere")
+    out = await handler({"action": "look", "tool": "screenshot_window", "window": 77}, _ctx())
+    assert "can't be acted on" in str(out)
+    missing = await handler({"action": "look", "tool": "screenshot_window"}, _ctx())
+    assert "needs `window`" in str(missing)
+
+
+async def test_bringing_a_window_forward_waits_on_a_card_naming_it(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    props = FakeProposals()
+    handler, _ = await _first_shot(monkeypatch, secrets, fake, proposals=props)
+    listed = [{"window": 77, "title": "Inbox \u202e- Gmail", "program": "chrome.exe"}]
+    fake.by_tool["list_windows"] = {"content": [{"type": "text", "text": json.dumps(listed)}]}
+    out = await handler({"action": "act", "tool": "focus_window", "window": 77}, _ctx())
+    assert out.proposal is not None
+    assert not any(c["tool"] == "focus_window" for c in fake.calls())
+    (leaf,) = props.staged[0][1].nodes
+    # Its title is screen data: shown, with what a card couldn't show taken out.
+    assert leaf.label == "Bring chrome.exe: Inbox - Gmail to the front on Desk PC"
+    assert leaf.preview == {"via": "Desk PC", "pc": "Desk PC", "tool": "focus_window", "window": 77}
+    await handler({"action": "act", "tool": "focus_window", "window": 5}, _ctx())
+    assert props.staged[1][1].nodes[0].label == "Bring window 5 to the front on Desk PC"
+
+
+async def test_a_grant_brings_a_window_forward_and_shows_it(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, _ = await _first_shot(monkeypatch, secrets, fake, text_free=_free)
+    fake.by_tool["screenshot_window"] = _window_shot()
+    out = await handler({"action": "act", "tool": "focus_window", "window": 77}, _ctx())
+    focus, after = fake.calls()[-2:]
+    assert focus == {
+        "pc": "Desk PC",
+        "tool": "focus_window",
+        "arguments": {"pc": "Desk PC", "window": 77},
+    }
+    assert after["tool"] == "screenshot_window" and "Did focus_window" in str(out)
+
+
+async def test_focusing_still_needs_read_and_write(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, _ = await _first_shot(monkeypatch, secrets, fake, write=_no, text_free=_free)
+    out = await handler({"action": "act", "tool": "focus_window", "window": 77}, _ctx())
+    assert "read-only" in str(out)
+    assert not any(c["tool"] == "focus_window" for c in fake.calls())
+
+
 async def test_a_windows_key_combination_waits_on_a_card(
     monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
 ) -> None:
@@ -1225,6 +1319,16 @@ async def test_an_approved_card_clicks_and_drags(
     }
 
 
+async def test_an_approved_card_brings_its_window_forward(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    fake.pcs = [_paired()]
+    side = JControlSidecar(secrets, "http://host.docker.internal:19191")
+    run = jcontroltools.jcontrol_executor(side, _yes, _yes)
+    await run(CTX, _ROW, _leaf(tool="focus_window", window=77, text=None))
+    assert fake.calls()[-1]["arguments"] == {"pc": "Desk PC", "window": 77}
+
+
 @pytest.mark.parametrize(
     ("enabled", "write", "preview"),
     [
@@ -1243,6 +1347,9 @@ async def test_an_approved_card_clicks_and_drags(
         (_yes, _yes, {**_CLICK, "staged_at": None}),
         (_yes, _yes, {"tool": "mouse_drag", "monitor": 1, "from_x": 1, "staged_at": time.time()}),
         (_yes, _yes, {"tool": "mouse_move", "monitor": 1, "x": 1, "y": 1}),
+        (_yes, _yes, {"tool": "focus_window", "window": -1}),
+        (_yes, _yes, {"tool": "focus_window", "window": "77"}),
+        (_yes, _yes, {"tool": "focus_window"}),
         (_no, _yes, {}),
         (_yes, _no, {}),
         (_yes, _yes, {"tool": "key_press"}),

@@ -1769,11 +1769,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "5e10262d1aceff0b016c01bbb5336b85f09bbdef15728b1f70be6f8280a01cbd",
         ),
         # jerv's look at the owner's PCs through JControl, on request only
-        # (agent/jcontroltools.py). v5: clicks and drags wait on a card too.
+        # (agent/jcontroltools.py). v6: JControl 0.1.6's screenshot_window and focus_window.
         "jcontrol.tool": (
             "jcontrol",
-            5,
-            "edcae7a4c5a29e9f385f7125dd0940cbdf47bd639155592cfc1a3cb4f0bd89c9",
+            6,
+            "512091129e39d777f6560ef99269e24b4200b01f7e0c15f7f0dc4b3fff41db65",
         ),
         "ask_owner.tool": (
             "ask_owner",
