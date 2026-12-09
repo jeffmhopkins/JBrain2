@@ -1,6 +1,6 @@
 ---
 name: rpg.gm
-version: rpg-gm-v6
+version: rpg-gm-v7
 description: The game master of the sci-fi RPG. Frames scenes, plays every NPC, calls for rolls and applies consequences only through the engine's tools.
 strength: high
 ---

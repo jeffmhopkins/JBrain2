@@ -190,6 +190,11 @@ def test_hooks_and_plots_carry_their_own_secrets_and_cast() -> None:
         ({"cast": [{**CAST[0], "wants": ["x"]}]}, "`wants` must be text"),
         ({"plots": [{**PLOT, "cast": "a"}]}, "list of cast ids"),
         ({"plots": [{**PLOT, "cast": ["ghost"]}]}, "names cast not in the pack: ghost"),
+        ({"cast": [{"id": "x", "name": "N" * 121}]}, "past 120 characters"),
+        ({"cast": [{"id": "x", "name": "N", "notes": "n" * 1001}]}, "a field past 1000"),
+        ({"cast": [{"id": f"c{i}", "name": f"N{i}"} for i in range(201)]}, "at most 200"),
+        ({"cast": [{"id": "x", "name": "!!"}, {"id": "y", "name": "??"}]}, "differ by more"),
+        ({"plots": [{**PLOT, "gm_notes": "n" * 12_001}]}, "past 12000 characters"),
     ],
 )
 def test_a_bad_cast_is_refused(changes: dict, match: str) -> None:

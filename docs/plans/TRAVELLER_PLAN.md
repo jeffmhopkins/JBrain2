@@ -1,0 +1,138 @@
+# Traveller: the owner plays a published campaign by its own rules
+
+> **Status:** Scheduled · **Last verified:** 2026-12-09 · **Waves:** T0◻️ T1◻️ T2◻️ T3◻️ T4◻️ T5◻️ T6◻️
+
+The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
+*Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
+"How it's intended with its rule set and character generation and all that. Not a bastardized
+shortened version." He wants to be able to say he plays Traveller and understands it. So this
+is not a conversion onto the dice-pool game of `SCIFI_RPG_PLAN.md`. It is a second ruleset
+beside that one, on the same table, seats, personas, campaigns and PWA.
+
+His other requirements (all 2026-12-09):
+
+- **The game teaches itself.** Character creation and play explain each step and each term
+  in short info boxes, "on everything as we do things".
+- **Hard science fiction, in Traveller's own terms.** The narration stays plain and
+  physical (the R3 tuning he liked). Every piece of technology, place or term the GM names
+  must come from the books and mean what the books say: no invented science, no buzzwords.
+  Jump drives, gravitics and the rest work exactly as the rulebook bounds them.
+- **No spoilers.** He is a player. Nothing he sees, in the PWA or in any thread, may show
+  adventure content before play reaches it.
+
+## 1. What stays private
+
+The books are paid, copyrighted material for the owner's own use. **No book text, table or
+extracted content is ever committed here.** That covers careers, skill descriptions, equipment
+and ship lists, and the campaign's plot. The repo gets code that runs a ruleset and a campaign
+from data. The data lives only on the owner's box, loaded through the private-pack path
+(`campaign.SettingLibrary`, the debug routes), and in the owner's private `rpg-sources` repo
+beside his PDFs. Tests use small invented fixtures.
+
+The mechanics themselves (2D plus modifiers against a target, the characteristic modifier
+bands, how Effect is read) are game rules, not text, and live in code so that code owns every
+number, as the R1 engine does. Where the rulebook's wording is needed to apply a rule (a
+career's event table, an item's traits), it comes from the private pack.
+
+## 2. Three private packs
+
+| Pack | Holds | Who reads it |
+|---|---|---|
+| **Rules pack** (`traveller_core`) | Careers, assignments and their tables; the skill list with specialities; pre-career education; equipment, weapons, armour; vehicles and common spacecraft; trade tables; and the **glossary**: a short explanation in our own words for each term and rule, with its page. | The engine, the GM, the owner's *Ask*, and the info boxes. Rules are not spoilers. |
+| **Book corpus** | The books' text, split by section, page-tagged, searchable. The core rulebook is one corpus and each campaign book another. | The GM through lookup tools. The rulebook corpus also answers the owner's rules questions. Campaign corpora are GM-only: never the table, the owner's *Ask*, a seat or a guest. |
+| **Campaign pack** (`singularity`) | The campaign as a setting pack (#2056): chapters as plots in play order, each with its hidden notes, its book sections and its recurring cast; the starting ship and world data. | The GM, chapter by chapter (#2056's per-plot secrets). The table sees only what play reveals. |
+
+The corpus is a new owner-only table, `app.rpg_book_sections (book, section, pages, text,
+tsv)`, with Postgres full-text search, an RLS isolation test, and a per-book visibility of
+`rules` (players may read) or `gm`. It goes in through the debug API as owner data, never
+from a request a guest can reach.
+
+## 3. The engine (`rpg/traveller/`)
+
+Pure Python with no model, as `rpg/engine.py` is, with the same rule: **the model never rolls,
+and narration never changes state.** It is checked line by line against the rulebook before
+each wave merges, and every rule cites its page in a comment, never the rulebook's wording.
+
+- **Characteristics:** STR, DEX, END, INT, EDU and SOC, with their modifier bands, the human
+  maximum, damage and recovery, and the UPP string.
+- **Skills:** levels, specialities, level 0, the unskilled penalty and Jack-of-all-Trades.
+- **Checks:** 2D plus a characteristic DM, the skill level and other DMs, against the
+  difficulty ladder. Also Effect and what it means, boon and bane, timeframes, task chains,
+  and opposed checks.
+- **Combat:** initiative, rounds and actions, ranges, attacks and damage, armour, the order
+  damage is applied in, unconsciousness and death, and healing (first aid, surgery, natural
+  recovery).
+- **Time and money:** aging, credits, debts and pensions.
+- **Dice:** the engine's seeded RNG for persona seats and NPCs. The owner picks his own dice
+  as he does now (`engine.HiddenRoll`, one board per die), so his rolls are his and stay fair.
+
+Every roll's record shows its parts (dice, each DM with its source, the total, the target,
+the Effect), and the PWA renders each part with an info box.
+
+## 4. Character creation, the whole lifepath
+
+A state machine over the rules pack, one step per screen, played as the rulebook asks: as a
+group, at the table, with the personas creating beside the owner.
+
+1. Roll characteristics and assign them. Then pick background skills.
+2. Optionally, pre-career education (university or military academy): entry, skills, events
+   and graduation.
+3. Career terms. Each term covers qualification (or the draft, or the drifter career),
+   assignment, basic training, the skill table choice, survival, mishap or event, commission
+   and advancement, rank bonuses, and aging from the term that calls for it. Then the choice
+   to continue.
+4. Mustering out: benefits and cash, pensions, medical debt.
+5. The Connections Rule between seats, then the group's skill package.
+
+Every roll goes through §3. The owner sees why it is rolled, its target and what each result
+means before he rolls. The result is a roster character with `ruleset: traveller`, kept and
+reused across games as R1's characters are.
+
+## 5. Play
+
+- **Ruleset on the setting.** A pack with `ruleset: traveller` gets the Traveller engine, sheet,
+  GM prompt and tools. The dice-pool games keep theirs.
+- **The referee.** Vesper keeps its voice but plays the role the rulebook calls the Referee:
+  its own `referee.prompt`, with the hard-SF rules of R3 and a **term bound**. A
+  technology or term it names must be in the rules glossary or the campaign's own pages. A
+  narration naming one that is in neither is flagged in the run log for the owner, and the
+  prompt says so.
+- **Referee tools.** `call_for_check` (skill, characteristic, difficulty, DMs, timeframe, why),
+  `opposed_check`, the combat tools (start, act, attack, apply damage, end), `heal`,
+  `pass_time`, `credits`, the NPC roster tools, and two lookups: `look_up_rules` and
+  `read_book` (this chapter's sections, by name, under a size cap). Clocks are a Forged in the
+  Dark rule, not a Traveller one, so a Traveller game has none.
+- **The chapter in play.** The brief carries the chapter's hidden notes and its section list.
+  The referee reads the section for the scene at hand rather than holding the whole book.
+- **Ask the referee.** It answers rules questions from the rulebook corpus with page
+  references. It answers world questions from what the table has seen, never from the
+  campaign's pages.
+
+## 6. The PWA
+
+The binding mocks come first, in wave T4. Expected screens:
+
+- the Traveller character sheet (UPP, skills, gear, finances, career history);
+- the lifepath wizard;
+- check and attack result cards;
+- a combat tracker;
+- the ship sheet;
+- a world card (UWP decoded).
+
+Each term on each screen opens its glossary box. Nothing on any screen comes from a
+campaign corpus.
+
+## 7. Waves
+
+| Wave | Scope |
+|---|---|
+| **T0** | `ruleset` on settings, characters and games; the rules-pack format and loader (private, validated, fenced as data); `app.rpg_book_sections` with its RLS test and search; debug upload routes; the glossary API. Invented fixtures only. |
+| **T1** | The engine of §3, with tests against invented data and against hand-worked examples of each rule. |
+| **T2** | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
+| **T3** | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. |
+| **T4** | The PWA (§6), mocks first. |
+| **T5** | Ships and the wider game: ship sheets from the pack, travel (jump, fuel, the 100-diameter limit, time in jump), space combat, ship upkeep, and trade, passengers and freight. |
+| **T6** | Off-repo: the rules pack, corpora and campaign pack built from the owner's books and loaded on his box; then play, and fix what play finds. |
+
+T0–T2 come first and can be played as character creation alone. Psionics is an optional
+rule in the book and stays off unless the owner turns it on.

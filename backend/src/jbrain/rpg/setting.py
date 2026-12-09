@@ -30,6 +30,11 @@ from jbrain.rpg.engine import SHIP_SYSTEMS, RuleError, new_clock
 
 _DIR = Path(__file__).parent / "settings"
 MAX_PACK_CHARS: Final = 200_000
+# A plot's notes ride in every GM turn of its game, and its cast is written to the roster, so
+# both are bounded below the pack's own cap (npc_add's limits for a name and a field).
+PLOT_NOTES_MAX: Final = 12_000
+CAST_MAX: Final = 200
+CAST_NAME_MAX: Final = 120
 
 
 class SettingError(ValueError):
@@ -224,15 +229,30 @@ def _cast(raw: dict[str, Any], where: str) -> tuple[CastMember, ...]:
     )
     if len({c.id for c in cast}) != len(cast):
         raise SettingError(f"{where}: cast ids must be unique")
-    # The roster files people by a key made from the name, so two names that make one key
-    # would leave the second off it.
+    if len(cast) > CAST_MAX:
+        raise SettingError(f"{where}: at most {CAST_MAX} cast members")
+    for c in cast:
+        if len(c.name) > CAST_NAME_MAX or max(len(c.known), len(c.wants), len(c.notes)) > 1000:
+            raise SettingError(
+                f"{where}: {c.id}'s name runs past {CAST_NAME_MAX} characters, or a field past 1000"
+            )
+    # The roster files people by a key made from the name (`sheet.npc_key`, which imports this
+    # module), so two names that make one key would leave the second off it.
     keys = [
-        "-".join("".join(ch for ch in c.name.lower() if ch.isalnum() or ch == " ").split())
+        "-".join("".join(ch for ch in c.name.lower() if ch.isalnum() or ch == " ").split())[:40]
+        or "npc"
         for c in cast
     ]
     if len(set(keys)) != len(keys):
         raise SettingError(f"{where}: cast names must differ by more than case and punctuation")
     return cast
+
+
+def _plot_notes(raw: dict[str, Any], where: str) -> str:
+    notes = _free_text(raw, "gm_notes", where)
+    if len(notes) > PLOT_NOTES_MAX:
+        raise SettingError(f"{where}: `gm_notes` runs past {PLOT_NOTES_MAX} characters")
+    return notes
 
 
 def _hook(raw: dict[str, Any], where: str) -> Hook:
@@ -241,7 +261,7 @@ def _hook(raw: dict[str, Any], where: str) -> Hook:
         _text(raw, "title", where),
         _text(raw, "pitch", where),
         _clocks(raw, where),
-        gm_notes=_free_text(raw, "gm_notes", where),
+        gm_notes=_plot_notes(raw, where),
         cast=_cast_ids(raw, where),
     )
 
@@ -274,7 +294,7 @@ def _plot(raw: dict[str, Any], where: str) -> Plot:
         else Thread(
             _text(thread, "name", f"{where} thread"), _text(thread, "pitch", f"{where} thread")
         ),
-        gm_notes=_free_text(raw, "gm_notes", where),
+        gm_notes=_plot_notes(raw, where),
         cast=_cast_ids(raw, where),
     )
 
