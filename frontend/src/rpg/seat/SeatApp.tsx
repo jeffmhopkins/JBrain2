@@ -164,6 +164,10 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
   const count = useRef(0);
   // The game ended: the page stops asking for news (the box has none left to send).
   const ended = useRef(false);
+  // Bumped by every state the stream delivers. A read that went out before one of them came
+  // back older than it, so it keeps the stream's pending, spotlight and status and adds only
+  // its transcript tail: otherwise a slow read puts back a decision already answered.
+  const stateSeq = useRef(0);
   const streamEnd = useRef<HTMLDivElement>(null);
   const foreground = useForeground();
 
@@ -178,8 +182,11 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
   const fetchOnce = useCallback(async () => {
     try {
       const known = count.current;
+      const seq = stateSeq.current;
       const v = await client.view(known > 0 ? known - 1 : undefined);
       if (!live.current) return;
+      const stale = stateSeq.current !== seq;
+      const base = (prev: SeatView | null): SeatView => (stale && prev ? prev : v);
       const tail = v.transcript ?? [];
       const from = v.offset ?? 0;
       const have = count.current;
@@ -187,20 +194,24 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
         // A whole transcript. The stream may have appended past it while the read was out:
         // the longer of the two is the newer, as nothing is ever taken out.
         count.current = Math.max(have, tail.length);
-        setView((prev) =>
-          prev && prev.transcript.length > tail.length ? { ...v, transcript: prev.transcript } : v,
-        );
+        setView((prev) => ({
+          ...base(prev),
+          transcript: prev && prev.transcript.length > tail.length ? prev.transcript : tail,
+        }));
       } else if (from <= have) {
         const fresh = tail.slice(have - from);
         count.current = have + fresh.length;
-        setView((prev) => ({ ...v, transcript: [...(prev?.transcript ?? []), ...fresh] }));
+        setView((prev) => ({
+          ...base(prev),
+          transcript: [...(prev?.transcript ?? []), ...fresh],
+        }));
       } else {
         // Out of step (entries this page never saw): read it all again.
         count.current = 0;
         again.current = true;
         return;
       }
-      ended.current = v.game.status === "done";
+      if (!stale) ended.current = v.game.status === "done";
       setError("");
       setPhase("ready");
     } catch (e) {
@@ -272,6 +283,7 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
       }
       if (e.state && typeof e.state === "object") {
         const state = e.state as SeatState;
+        stateSeq.current += 1;
         ended.current = state.game.status === "done";
         setView((prev) => prev && { ...prev, ...state, transcript: prev.transcript });
         return;

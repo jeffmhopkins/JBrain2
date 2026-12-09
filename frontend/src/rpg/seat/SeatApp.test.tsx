@@ -307,6 +307,53 @@ describe("keeping up with the table", () => {
     expect(screen.getAllByText("Right behind you")).toHaveLength(1);
   });
 
+  it("keeps a state the stream sent over a read that went out before it", async () => {
+    // A gap sends a read out; while it is out the stream says the move was answered. The
+    // read comes back with the old pending move: only its transcript may land.
+    let first: Record<string, unknown> | null = null;
+    rewrite = (_p, body) => {
+      first ??= structuredClone(body);
+    };
+    const base = globalThis.fetch;
+    let reads = 0;
+    let streamed = false;
+    let release = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const path = new URL(input, "http://box").pathname;
+      if (path === "/api/rpg-seat") {
+        reads += 1;
+        if (reads === 2) {
+          const response = await base(input, init);
+          await held;
+          return response;
+        }
+        // Later reads never answer, so nothing after the stale one can paper over it.
+        if (reads > 2) return new Promise<Response>(() => {});
+      }
+      if (path === "/api/rpg-seat/stream" && !streamed) {
+        streamed = true;
+        const { transcript: _t, offset: _o, ...state } = first ?? {};
+        return sse([
+          { index: 99, entry: { t: "speech", seat: "s2", text: "Far ahead", at: "" } },
+          { state: { ...state, pending: null, spotlight: { seat: "s2", since: "" } } },
+        ]);
+      }
+      return base(input, init);
+    });
+    await open();
+    expect(await screen.findByText("Waiting on Dave")).toBeTruthy();
+    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
+    await act(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.getByText("Waiting on Dave")).toBeTruthy();
+    expect((screen.getByLabelText("Your move") as HTMLTextAreaElement).disabled).toBe(true);
+  });
+
   it("keeps trying when the table cannot be reached at first", async () => {
     let fails = 1;
     refuse = (path) => {
