@@ -15,4 +15,20 @@ describe("compactLevels", () => {
     expect(fillLevel(530_000, 1_048_576)).toBe("high");
     expect(fillLevel(10, 0)).toBe("");
   });
+
+  it("takes the owner's own levels, clamped as the backend clamps them", () => {
+    const M = 1_048_576;
+    expect(fillLevel(400_000, M, { force: 768 * 1024 })).toBe("mid");
+    expect(fillLevel(600_000, M, { force: 768 * 1024 })).toBe("mid");
+    expect(fillLevel(300_000, M, { suggest: 256 * 1024 })).toBe("mid");
+    // The same values backend/tests/unit/test_history_replay.py pins for an override.
+    expect(compactLevels(M, { force: 256 * 1024 })).toEqual({
+      suggest: 262_144,
+      force: 262_144,
+      keep: 131_072,
+    });
+    expect(compactLevels(M, { suggest: 128 * 1024 }).suggest).toBe(196_608);
+    expect(compactLevels(100 * 1024, { force: 128 * 1024 }).keep).toBe(48 * 1024);
+    expect(compactLevels(M, { suggest: null, force: null })).toEqual(compactLevels(M));
+  });
 });

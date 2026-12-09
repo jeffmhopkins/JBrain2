@@ -361,8 +361,8 @@ evidence for moving these levels.
 jerv turn and the sheet read them through `compact_levels(window, override)`: force is held under
 95% of the window, a lowered force trims to at most half of itself (so a compaction always lands
 well under the next one, though never under the fixed prompt overhead), and suggest
-sits between keep and force. The composer meter's tint still reads the defaults
-(`compaction.ts`). The card's fill is live: the larger of the stream's own interactive-slot
+sits between keep and force. The composer meter tints at the same levels
+(`compaction.ts` mirrors the clamps; it re-reads the settings each time the sheet closes). The card's fill is live: the larger of the stream's own interactive-slot
 count and the engine's fill of this chat's conversation slot, the server's settled figure only
 when neither has one (a first turn read 0 until it settled).
 
