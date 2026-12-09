@@ -1,14 +1,16 @@
-# JControl — Jerv looking at the owner's PCs
+# JControl — Jerv using the owner's PCs
 
 > **Status:** Living · **Last verified:** 2026-12-09
 
 JControl (the owner's separate project, `jeffmhopkins/JControl`) lets an AI agent use his
 PCs over MCP. Since its ADR-0024 that agent may run on another machine on the LAN, which is
-how the box reaches it. Jerv reaches it with one tool, `jcontrol`, on request only, and for
-now it only **looks**: it lists the PCs, their monitors and windows, and takes screenshots.
-It cannot click, type, press keys, set the clipboard or send files. Pairing, and **Jerv's
-access** (an On/Off switch: Off keeps every pairing, but Jerv is neither offered the tool
-nor able to run it until it is back On), live in **Settings → Connections → JControl**. Only
+how the box reaches it. Jerv reaches it with one tool, `jcontrol`, on request only. It
+**looks** (lists the PCs, their monitors and windows, takes screenshots) and, when the owner
+sets **Read and write**, **acts**: moves, clicks, drags and scrolls the mouse, presses keys,
+types, and puts text on the clipboard. It never sends files. Pairing, **Jerv's access** (an
+On/Off switch: Off keeps every pairing, but Jerv is neither offered the tool nor able to run
+it until it is back On) and **What Jerv may do** (Read only, the default, or Read and write)
+live in **Settings → Connections → JControl**. Only
 the owner pairs or forgets a PC: Jerv can't, so nothing it reads can talk it into pairing
 the box with someone else's machine. The build plan is `../plans/JCONTROL_PLAN.md`.
 
@@ -66,6 +68,17 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   down. Off is enforced twice: the chat doesn't reveal the tool, and the tool refuses if
   called anyway. A debug token reads
   `GET /api/debug/jcontrol` (the same state, with each agent's log) but cannot pair.
+- **Acting** (Read and write only). Jerv acts on a screenshot it took in the last 30
+  minutes of the same chat (`shot`), naming points on that screenshot's 0-1000 scale; the
+  tool maps them to the monitor's pixels, so Jerv never converts the scaled picture it was
+  shown. Every act returns the screen just after it. Text Jerv types or puts on the
+  clipboard must appear in the owner's own messages in that chat; anything else waits for
+  the owner's yes and a `confirm` on a later turn. Windows-key and security combinations
+  (Ctrl+Alt+Del, Ctrl+Shift+Esc) are refused by the tool and again by the sidecar, which
+  also never passes `send_file` or a clipboard image. Jerv is told to ask before anything
+  that sends, deletes or can't be undone; that one is the model's judgement, so the hard
+  limits are the switch, the PC's own banner, and moving the real mouse, which takes
+  control back.
 - **On request only** (`backend/src/jbrain/agent/jcontroltools.py`). `jcontrol` is in
   `toolregistry.ON_REQUEST`: a chat turn reveals it only when the owner's own messages in
   that chat name JControl. Background runs and sub-agents never see it.

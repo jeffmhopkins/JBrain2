@@ -19,6 +19,7 @@ export function JControlCard() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [write, setWrite] = useState<boolean | null>(null);
   const waitingSince = useRef<number | null>(null);
 
   const load = useCallback(async () => {
@@ -35,7 +36,10 @@ export function JControlCard() {
     // The switch lives in the api's settings, so it reads (and flips) with the sidecar down.
     api
       .getJControlAccess()
-      .then((a) => setEnabled(a.enabled))
+      .then((a) => {
+        setEnabled(a.enabled);
+        setWrite(a.write);
+      })
       .catch(() => setEnabled(null));
   }, [load]);
 
@@ -76,8 +80,12 @@ export function JControlCard() {
       await api.forgetJControlPc(pc);
       await load();
     });
-  const setAccess = (on: boolean) =>
-    act("access", async () => setEnabled((await api.setJControlAccess(on)).enabled));
+  const setAccess = (change: { enabled?: boolean; write?: boolean }) =>
+    act("access", async () => {
+      const now = await api.setJControlAccess(change);
+      setEnabled(now.enabled);
+      setWrite(now.write);
+    });
   const update = () =>
     act("update", async () => {
       await api.updateJControl();
@@ -106,7 +114,7 @@ export function JControlCard() {
               aria-pressed={enabled === on}
               className={`seg${enabled === on ? " seg-on" : ""}`}
               disabled={enabled === null || busy !== null}
-              onClick={() => void setAccess(on)}
+              onClick={() => void setAccess({ enabled: on })}
             >
               {on ? "On" : "Off"}
             </button>
@@ -118,6 +126,29 @@ export function JControlCard() {
             back on.
           </p>
         )}
+      </div>
+
+      <div className="settings-field">
+        What Jerv may do
+        <div className="theme-picker" aria-label="What Jerv may do on your PCs">
+          {[false, true].map((on) => (
+            <button
+              key={on ? "write" : "read"}
+              type="button"
+              aria-pressed={write === on}
+              className={`seg${write === on ? " seg-on" : ""}`}
+              disabled={write === null || enabled !== true || busy !== null}
+              onClick={() => void setAccess({ write: on })}
+            >
+              {on ? "Read and write" : "Read only"}
+            </button>
+          ))}
+        </div>
+        <p className="settings-meta">
+          {write
+            ? "read and write: Jerv may click, type and press keys on a screen it has looked at. It asks before anything that sends, deletes or can't be undone, types only your own words unless you say yes, and never presses Windows-key or security combinations. Moving your mouse takes control back."
+            : "read only: Jerv can list windows and take screenshots, but can't click, type or press keys."}
+        </p>
       </div>
 
       {state !== null && (

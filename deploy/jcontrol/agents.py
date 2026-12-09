@@ -9,7 +9,9 @@ for the api to show.
 
 A tool call opens its own link inside the process, so one long-lived process per PC
 serves every call. The sidecar passes on only the tools in `allowed` (the api's own list
-is the first gate; this is the second): until acting lands, that is the four that look.
+is the first gate; this is the second): the four that look and the seven that act, minus
+the arguments `refused` names. Whether Jerv may act at all is the owner's Settings switch,
+which the api holds; the sidecar's job is the hard floor under it.
 """
 
 from __future__ import annotations
@@ -26,6 +28,13 @@ from typing import IO, Any
 AGENT_NAME = "JBrain"
 PROTOCOL_VERSION = "2025-06-18"
 LOOK_TOOLS = frozenset({"list_pcs", "list_monitors", "list_windows", "screenshot"})
+# The acting tools the api may pass once the owner sets read and write. Never `send_file`
+# (it reads files here), never a clipboard image, never a Windows-key or security combo.
+ACT_TOOLS = frozenset(
+    {"mouse_move", "mouse_click", "mouse_drag", "scroll", "key_press", "type_text", "set_clipboard"}
+)
+_KEYS_DENIED = (frozenset({"ctrl", "alt", "delete"}), frozenset({"ctrl", "shift", "esc"}))
+_WIN_KEYS = frozenset({"win", "windows", "super", "meta", "cmd"})
 LOG_LINES = 60
 INIT_TIMEOUT_S = 20.0
 CALL_TIMEOUT_S = 90.0
@@ -78,6 +87,17 @@ class Child:
             self._p.wait(timeout=5)
         except subprocess.TimeoutExpired:
             self._p.kill()
+
+
+def refused(tool: str, arguments: dict[str, Any]) -> str | None:
+    """Why the sidecar won't pass these arguments on, whatever the api allowed."""
+    if tool == "key_press":
+        names = {k.strip().lower() for k in str(arguments.get("keys", "")).split("+")}
+        if names & _WIN_KEYS or any(denied <= names for denied in _KEYS_DENIED):
+            return "that key combination is never pressed from JBrain"
+    if tool == "set_clipboard" and arguments.get("image_png_base64") is not None:
+        return "JBrain puts text on the clipboard, not images"
+    return None
 
 
 def valid_pc(name: Any) -> str | None:
@@ -221,6 +241,9 @@ class Agent:
     def call(self, tool: str, arguments: dict[str, Any], allowed: frozenset[str]) -> dict[str, Any]:
         if tool not in allowed:
             raise AgentError(f"{tool} isn't allowed from JBrain")
+        why = refused(tool, arguments)
+        if why is not None:
+            raise AgentError(why)
         return self.request(
             "tools/call", {"name": tool, "arguments": arguments}, CALL_TIMEOUT_S
         )
@@ -250,7 +273,7 @@ class Agents:
         data: Path,
         binary: Callable[[], Path | None],
         spawn: Spawn = Child,
-        allowed: frozenset[str] = LOOK_TOOLS,
+        allowed: frozenset[str] = LOOK_TOOLS | ACT_TOOLS,
     ) -> None:
         self.data = data
         self.key_dir = data / "keys"

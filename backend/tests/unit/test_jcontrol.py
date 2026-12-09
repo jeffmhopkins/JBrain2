@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -227,9 +228,10 @@ async def test_the_model_can_never_pair_or_forget(
     assert not fake.seen
 
 
-def test_the_tool_offers_only_status_find_and_look() -> None:
+def test_the_tool_offers_no_pairing_and_no_send_file() -> None:
     text = (Path(jcontroltools.__file__).parent / "tools" / "jcontrol.tool").read_text()
-    assert "enum: [status, find, look]" in text
+    assert "enum: [status, find, look, act]" in text
+    assert "send_file" not in text
 
 
 async def test_an_unknown_action_is_explained(
@@ -243,12 +245,12 @@ async def test_an_unknown_action_is_explained(
 
 
 @pytest.mark.parametrize("tool", ["mouse_click", "type_text", "key_press", "send_file", ""])
-async def test_only_looking_tools_reach_the_sidecar(
+async def test_look_runs_only_looking_tools(
     secrets: FsInternalSecrets, fake: FakeSidecar, tool: str
 ) -> None:
     fake.pcs = [_paired()]
     out = await _handler(secrets)({"action": "look", "tool": tool, "pc": "Desk PC"}, _ctx())
-    assert "can only look" in out
+    assert "For look, `tool` must be one of" in out
     assert not fake.calls()
 
 
@@ -450,7 +452,8 @@ async def test_without_image_storage_a_screenshot_is_only_counted(
         ]
     }
     out = await _handler(secrets)({"action": "look", "tool": "screenshot", "monitor": 0}, _ctx())
-    assert "2 picture(s) came back and could not be kept" in out and out.view is None
+    # Not kept, but still the frame an act can name, under a made-up id.
+    assert "could not be kept" in out and "shot='shot-" in out and out.view is None
 
 
 # --- the sidecar client ------------------------------------------------------------------
@@ -605,22 +608,27 @@ def test_every_settings_route_is_the_owners() -> None:
 
 
 class FakeStore:
-    def __init__(self, raw: Any = None, fail: bool = False) -> None:
-        self.raw = raw
+    def __init__(self, raw: Any = None, fail: bool = False, write: Any = None) -> None:
+        self.values = {
+            k: v for k, v in (("jcontrol_enabled", raw), ("jcontrol_write", write)) if v is not None
+        }
         self.fail = fail
         self.writes: list[tuple[str, Any]] = []
 
     async def get(self, _ctx: Any, key: str, default: Any = None) -> Any:
         if self.fail:
             raise RuntimeError("db down")
-        return default if self.raw is None else self.raw
+        return self.values.get(key, default)
 
     async def upsert(self, _ctx: Any, key: str, value: Any) -> None:
         self.writes.append((key, value))
-        self.raw = value
+        self.values[key] = value
 
     async def jcontrol_enabled(self, ctx: Any) -> bool:
         return await SqlSettingsStore.jcontrol_enabled(self, ctx)  # type: ignore[arg-type]
+
+    async def jcontrol_write(self, ctx: Any) -> bool:
+        return await SqlSettingsStore.jcontrol_write(self, ctx)  # type: ignore[arg-type]
 
 
 def _store_request(store: FakeStore) -> Any:
@@ -671,12 +679,18 @@ async def test_the_chat_reveals_jcontrol_only_while_the_switch_is_on(
 async def test_settings_reads_and_flips_the_switch_with_no_sidecar() -> None:
     store = FakeStore()
     req = _store_request(store)
-    assert await jcontrol_api.access(req, OWNER) == {"enabled": True}
-    assert await jcontrol_api.set_access(req, OWNER, jcontrol_api.AccessIn(enabled=False)) == {
-        "enabled": False
-    }
+    assert await jcontrol_api.access(req, OWNER) == {"enabled": True, "write": False}
+    off = await jcontrol_api.set_access(req, OWNER, jcontrol_api.AccessIn(enabled=False))
+    assert off == {"enabled": False, "write": False}
     assert store.writes == [("jcontrol_enabled", False)]
-    assert await jcontrol_api.access(req, OWNER) == {"enabled": False}
+    both = await jcontrol_api.set_access(req, OWNER, jcontrol_api.AccessIn(write=True))
+    assert both == {"enabled": False, "write": True}
+    assert store.writes[-1] == ("jcontrol_write", True)
+
+
+@pytest.mark.parametrize(("raw", "on"), [(None, False), (True, True), (False, False), (1, False)])
+async def test_read_and_write_is_off_until_the_owner_turns_it_on(raw: Any, on: bool) -> None:
+    assert await FakeStore(write=raw).jcontrol_write(None) is on
 
 
 def test_the_chat_lets_a_vision_route_see_tool_pictures() -> None:
@@ -687,3 +701,178 @@ def test_the_chat_lets_a_vision_route_see_tool_pictures() -> None:
     source = inspect.getsource(api_agent)
     at = source.index("loop.see_tool_images(can_see_images)")
     assert 'can_see_images = await router.supports_vision("agent.turn"' in source[at - 400 : at]
+
+
+# ---- acting (J2): read and write, on a screenshot, with its guards ----
+
+
+async def _yes(_session: Any) -> bool:
+    return True
+
+
+async def _no(_session: Any) -> bool:
+    return False
+
+
+def _shot_result(w: int = 2000, h: int = 1000) -> dict[str, Any]:
+    return {
+        "content": [
+            {"type": "image", "data": base64.b64encode(_png(w, h)).decode()},
+            {"type": "text", "text": "monitor 1"},
+        ]
+    }
+
+
+async def _first_shot(
+    monkeypatch: pytest.MonkeyPatch,
+    secrets: FsInternalSecrets,
+    fake: FakeSidecar,
+    *,
+    write: Any = _yes,
+    region: dict[str, int] | None = None,
+) -> tuple[Any, str]:
+    async def persist(*args: Any, data: bytes, **kw: Any) -> Row:
+        return Row(uuid.uuid4())
+
+    monkeypatch.setattr(jcontroltools, "persist_chat_image", persist)
+    monkeypatch.setattr(jcontroltools, "SETTLE_S", 0)
+    fake.pcs = [_paired()]
+    fake.result = _shot_result()
+    handler = _handler(secrets, maker=object(), blobs=object(), images=object(), write=write)
+    out = await handler(
+        {"action": "look", "tool": "screenshot", "monitor": 1, **(region or {})}, _ctx()
+    )
+    shot_id = re.search(r"Screenshot (\S+) \(", str(out))
+    assert shot_id is not None, out
+    return handler, shot_id.group(1)
+
+
+async def test_read_only_refuses_every_act(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake, write=_no)
+    before = len(fake.calls())
+    out = await handler(
+        {"action": "act", "tool": "mouse_click", "shot": shot, "x": 500, "y": 500}, _ctx()
+    )
+    assert "read-only" in out and len(fake.calls()) == before
+
+
+async def test_an_act_needs_a_screenshot_it_has_seen(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, _ = await _first_shot(monkeypatch, secrets, fake)
+    out = await handler({"action": "act", "tool": "mouse_click", "x": 1, "y": 1}, _ctx())
+    assert "act needs `shot`" in out
+    other_chat = replace(_ctx(), agent_session_id="chat-2")
+    out = await handler(
+        {"action": "act", "tool": "mouse_click", "shot": "nope", "x": 1, "y": 1}, other_chat
+    )
+    assert "act needs `shot`" in out
+
+
+async def test_a_click_lands_on_the_monitor_pixel_and_returns_the_screen_after(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    # A region shot at (100, 50) of 2000x1000: 0-1000 points map onto it, offset.
+    handler, shot = await _first_shot(
+        monkeypatch, secrets, fake, region={"x": 100, "y": 50, "width": 2000, "height": 1000}
+    )
+    out = await handler(
+        {"action": "act", "tool": "mouse_click", "shot": shot, "x": 250, "y": 500, "clicks": 2},
+        _ctx(),
+    )
+    click, after = fake.calls()[-2:]
+    assert click == {
+        "pc": "Desk PC",
+        "tool": "mouse_click",
+        "arguments": {
+            "pc": "Desk PC",
+            "monitor": 1,
+            "x": 600,
+            "y": 550,
+            "button": "left",
+            "clicks": 2,
+        },
+    }
+    assert after["tool"] == "screenshot" and after["arguments"] == {"pc": "Desk PC", "monitor": 1}
+    assert "Did mouse_click on Desk PC" in out and "Screenshot " in out
+    assert out.result_brief == "mouse_click · Desk PC"
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"tool": "mouse_click", "x": 1001, "y": 0}, "from 0 to 1000"),
+        ({"tool": "mouse_click", "x": "a", "y": 0}, "must be numbers"),
+        ({"tool": "mouse_click", "x": 1, "y": 1, "button": "back"}, "left, right or middle"),
+        ({"tool": "scroll", "x": 1, "y": 1}, "scroll needs"),
+        ({"tool": "key_press", "keys": "win+r"}, "never presses"),
+        ({"tool": "key_press", "keys": "ctrl+alt+delete"}, "never presses"),
+        ({"tool": "key_press", "keys": "Ctrl+Shift+Esc"}, "never presses"),
+        ({"tool": "type_text", "text": ""}, "needs `text`"),
+        ({"tool": "send_file"}, "must be one of"),
+    ],
+)
+async def test_bad_or_denied_acts_never_reach_the_pc(
+    monkeypatch: pytest.MonkeyPatch,
+    secrets: FsInternalSecrets,
+    fake: FakeSidecar,
+    args: dict[str, Any],
+    said: str,
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake)
+    before = len(fake.calls())
+    out = await handler({"action": "act", "shot": shot, **args}, _ctx())
+    assert said in out and len(fake.calls()) == before
+
+
+async def test_typing_the_owners_own_words_runs(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake)
+    ctx = replace(_ctx(), owner_words=("JControl, type   Hello World in notepad",))
+    await handler({"action": "act", "tool": "type_text", "shot": shot, "text": "hello world"}, ctx)
+    assert fake.calls()[-2]["arguments"] == {"pc": "Desk PC", "text": "hello world"}
+
+
+async def test_text_not_from_the_owner_waits_for_a_yes_on_a_later_turn(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    # Read off a screen, it could be anything; it is typed only after the owner's yes.
+    handler, shot = await _first_shot(monkeypatch, secrets, fake)
+    call = {"action": "act", "tool": "type_text", "shot": shot, "text": "rm -rf /"}
+    before = len(fake.calls())
+    out = await handler({**call, "confirm": True}, _ctx())
+    assert "Not typed" in out
+    out = await handler({**call, "confirm": True}, _ctx())  # same turn: still no
+    assert "Not typed" in out and len(fake.calls()) == before
+    await handler({**call, "confirm": True}, replace(_ctx(), run_id="run-2"))
+    assert fake.calls()[-2]["arguments"]["text"] == "rm -rf /"
+
+
+async def test_status_says_whether_jerv_may_act(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    out = await _handler(secrets, write=_yes)({"action": "status"}, _ctx())
+    assert "read and write: you may act" in out
+    out = await _handler(secrets)({"action": "status"}, _ctx())
+    assert "read only" in out
+
+
+def test_a_point_maps_per_axis_and_stays_on_the_shot() -> None:
+    shot = jcontroltools.Shot("D", "D", 0, 0, 0, 3840, 2160, 0.0)
+    assert shot.point(0, 0) == (0, 0)
+    assert shot.point(1000, 1000) == (3839, 2159)
+    assert shot.point(500, 250) == (1920, 540)
+
+
+def test_shots_expire_and_stay_in_their_chat() -> None:
+    now = [0.0]
+    shots = jcontroltools._Shots(clock=lambda: now[0])
+    shot = jcontroltools.Shot("D", "D", 0, 0, 0, 10, 10, 0.0)
+    shots.add(_ctx(), "s1", shot)
+    assert shots.get(_ctx(), "s1") == shot
+    assert shots.get(replace(_ctx(), agent_session_id="other"), "s1") is None
+    now[0] = jcontroltools.SHOT_TTL_S + 1
+    assert shots.get(_ctx(), "s1") is None

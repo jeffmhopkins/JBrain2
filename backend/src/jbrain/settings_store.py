@@ -363,6 +363,9 @@ GROWBOT_AWAKE_S = 180.0
 # access"). Pairings live in the jcontrol sidecar and survive it being off. Absent is on;
 # only an explicit `true` keeps it on once set, so a junk value reads as off.
 JCONTROL_ENABLED_KEY = "jcontrol_enabled"
+# Read only (look) or read and write (click, type, keys). Read only until the owner says
+# otherwise, and only an explicit `true` is write.
+JCONTROL_WRITE_KEY = "jcontrol_write"
 BRAIN_LLM_STREAM_KEY = "brain_llm_stream"
 BRAIN_LLM_STREAM_DEFAULT = False
 
@@ -1239,6 +1242,10 @@ class SqlSettingsStore:
     async def jcontrol_enabled(self, ctx: SessionContext) -> bool:
         """Whether Jerv's `jcontrol` tool may run. On until the owner turns it off."""
         return await self.get(ctx, JCONTROL_ENABLED_KEY, True) is True
+
+    async def jcontrol_write(self, ctx: SessionContext) -> bool:
+        """Whether Jerv may act on a PC through JControl, not only look. Off by default."""
+        return await self.get(ctx, JCONTROL_WRITE_KEY, False) is True
 
     async def brain_llm_stream(self, ctx: SessionContext) -> bool:
         """Whether real LLM prompt/answer text is streamed to the on-box wall display.

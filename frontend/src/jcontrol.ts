@@ -16,6 +16,11 @@ export interface JControlState {
   pcs: JControlPc[];
 }
 
+export interface JControlAccess {
+  enabled: boolean;
+  write: boolean;
+}
+
 export interface OfferingPc {
   name: string;
   fingerprint: string;

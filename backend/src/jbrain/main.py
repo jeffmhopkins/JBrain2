@@ -1532,6 +1532,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 blobs=app.state.blob_store,
                 images=app.state.generated_image_repo,
                 enabled=app.state.settings_store.jcontrol_enabled,
+                write=app.state.settings_store.jcontrol_write,
             )
             if jcontrol_sidecar.configured
             else None

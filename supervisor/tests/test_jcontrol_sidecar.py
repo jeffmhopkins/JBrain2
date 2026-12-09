@@ -251,7 +251,7 @@ def test_pairing_starts_the_agent_whose_handshake_asks_the_pc(pool) -> None:
     assert lines[0] == 'asking Desk PC to pair "JBrain"...'
 
 
-def test_a_call_goes_over_stdio_and_only_a_looking_tool_passes(pool) -> None:
+def test_a_call_goes_over_stdio_and_only_an_allowed_tool_passes(pool) -> None:
     pool.pair("Desk PC")
     result = pool.call("Desk PC", "screenshot", {"pc": "Desk PC", "monitor": 0})
     assert json.loads(result["content"][0]["text"]) == {
@@ -259,7 +259,9 @@ def test_a_call_goes_over_stdio_and_only_a_looking_tool_passes(pool) -> None:
         "arguments": {"pc": "Desk PC", "monitor": 0},
     }
     with pytest.raises(agents.AgentError, match="isn't allowed"):
-        pool.call("Desk PC", "mouse_click", {"pc": "Desk PC"})
+        pool.call("Desk PC", "send_file", {"pc": "Desk PC", "path": "/etc/passwd"})
+    with pytest.raises(agents.AgentError, match="never pressed"):
+        pool.call("Desk PC", "key_press", {"pc": "Desk PC", "keys": "WIN+r"})
     with pytest.raises(agents.AgentError, match="doesn't serve a PC named"):
         pool.call("Laptop", "list_pcs", {})
 
@@ -437,7 +439,7 @@ def test_state_pair_call_and_forget_over_the_routes(pool) -> None:
     )
     assert code == 200 and "list_monitors" in out["content"][0]["text"]
     assert (
-        _route("POST", "/call", {"pc": "Desk PC", "tool": "type_text"}, pool=pool)[0]
+        _route("POST", "/call", {"pc": "Desk PC", "tool": "send_file"}, pool=pool)[0]
         == 403
     )
     assert (
@@ -669,3 +671,22 @@ def test_a_release_check_that_raises_never_ends_the_checks(
     with pytest.raises(SystemExit):
         server.keep_current(Boom())  # type: ignore[arg-type]
     assert calls == [1, 1]
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "refused"),
+    [
+        ("key_press", {"keys": "win+x"}, True),
+        ("key_press", {"keys": "ctrl+alt+delete"}, True),
+        ("key_press", {"keys": "ctrl + shift + esc"}, True),
+        ("key_press", {"keys": "ctrl+s"}, False),
+        ("set_clipboard", {"image_png_base64": "aGk="}, True),
+        ("set_clipboard", {"text": "hi"}, False),
+        ("mouse_click", {"x": 1, "y": 1}, False),
+    ],
+)
+def test_the_sidecar_has_a_floor_under_the_api(
+    tool: str, arguments: dict[str, Any], refused: bool
+) -> None:
+    assert (agents.refused(tool, arguments) is not None) is refused
+    assert "send_file" not in agents.LOOK_TOOLS | agents.ACT_TOOLS
