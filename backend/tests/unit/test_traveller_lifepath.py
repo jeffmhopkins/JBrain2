@@ -169,6 +169,10 @@ PRISONER["qualification"] = {
 }
 SCOUT = _civil("scout", "courier")
 NOBLE = _civil("noble", "court")
+# A career that cannot change assignment within (p18): a new one means leaving.
+AGENT = _civil("agent", "law")
+AGENT["assignments"].append({**AGENT["assignments"][0], "id": "intel", "name": "intel"})
+AGENT["skill_tables"]["intel"] = AGENT["skill_tables"]["law"]
 NOBLE["qualification"]["dms"] = ["Automatic qualification if your SOC is 10 or higher"]
 
 
@@ -184,7 +188,7 @@ def _rows(n: int, first: int = 2, **special: list[dict[str, Any]]) -> list[dict[
 
 
 PACK = {
-    "careers": [NAVY, DRIFTER, PRISONER, SCOUT, NOBLE],
+    "careers": [NAVY, DRIFTER, PRISONER, SCOUT, NOBLE, AGENT],
     "education": [
         {
             "id": "university",
@@ -242,7 +246,10 @@ PACK = {
             "Engineer": ["J-drive", "Power"],
         }.items()
     ],
-    "packages": [{"id": "crew", "skills": ["Pilot (spacecraft) 1", "Medic 1", "Steward 1"]}],
+    "packages": [
+        {"id": "crew", "skills": ["Pilot (spacecraft) 1", "Medic 1", "Steward 1"]},
+        {"id": "other", "skills": ["Admin 1"]},
+    ],
 }
 
 RULES = rules_from_pack(PACK)
@@ -929,8 +936,15 @@ def test_finishing_musters_out_and_the_group_steps() -> None:
         path.package_skill("nobody", 0)
     with pytest.raises(RuleError):
         path.package_skill("crew", 9)
+    with pytest.raises(RuleError):
+        path.package_skill("other", 0)
     path.change("END", -2, injury=True)
     path.injuries[0]["career"] = "navy"
+    with pytest.raises(RuleError):
+        path.medical_care(0, [9, 9])
+    with pytest.raises(RuleError):
+        path.medical_care(0.0, [4, 4])  # type: ignore[arg-type]
+    assert len(path.injuries) == 1
     owed = path.medical_care(0, [4, 4])  # 8 + rank 0: 100% for this group
     assert owed == 0 and path.chars is not None and path.chars.full["END"] == 8
     with pytest.raises(RuleError):
@@ -1165,7 +1179,7 @@ def test_previous_career_dm_counts_other_careers_only() -> None:
 
 def test_a_new_assignment_of_the_career_just_left_may_be_tried() -> None:
     path = start()
-    path.qualify("scout", "courier", [4, 4])
+    path.qualify("agent", "law", [4, 4])
     path.basic_training()
     path.survival([4, 4])
     path.event([3, 4])
@@ -1175,11 +1189,30 @@ def test_a_new_assignment_of_the_career_just_left_may_be_tried() -> None:
     path.leave()
     while path.step is Step.MUSTER:
         path.muster_roll("cash", 1)
-    assert path.last_left == {"career": "scout", "assignment": "courier", "after_term": 1}
+    assert path.last_left is not None and path.last_left["assignment"] == "law"
     with pytest.raises(RuleError):
-        path.qualify("scout", "courier", [6, 6])
-    path.last_left = {"career": "scout", "assignment": "survey", "after_term": 1}
-    assert path.qualify("scout", "courier", [6, 6]) is True
+        path.qualify("agent", "law", [6, 6])
+    assert path.qualify("agent", "intel", [6, 6]) is True
+
+
+def test_no_quick_return_when_thrown_out_or_where_assignments_change_within() -> None:
+    thrown = start()
+    thrown.qualify("agent", "law", [4, 4])
+    thrown.basic_training()
+    thrown.survival([1, 1])
+    thrown.mishap(4)
+    thrown.close_event()
+    assert thrown.step is Step.TERM and thrown.last_left is not None
+    with pytest.raises(RuleError):
+        thrown.qualify("agent", "intel", [6, 6])
+    navy = start()
+    navy.qualify("navy", "long_haul", [4, 4])
+    navy.basic_training()
+    navy.survival([1, 1])
+    navy.mishap(4)
+    navy.close_event()
+    with pytest.raises(RuleError):
+        navy.qualify("navy", "dock", [6, 6])
 
 
 def test_medical_cover_only_for_the_careers_the_table_lists() -> None:
@@ -1219,6 +1252,10 @@ def test_adjustments_take_whole_numbers_and_move_rolls_left_at_muster() -> None:
     assert path.muster["rolls"] == left + 1
     path.adjust("benefit_rolls", change=-1)
     assert path.muster["rolls"] == left
+    with pytest.raises(RuleError):
+        path.adjust("skill", skill="Admin", speciality=5)
+    path.adjust("benefit_rolls", change=-left)
+    assert path.step is Step.TERM and path.careers[0].mustered  # nothing left to roll
     with pytest.raises(RuleError):
         path.adjust("credits", change="500")
     with pytest.raises(RuleError):
@@ -1280,3 +1317,60 @@ def test_connections_wait_for_the_end_and_saved_data_is_its_own_copy() -> None:
     while path.step is Step.MUSTER:
         path.muster_roll("cash", 1)
     assert path.step is Step.DONE
+
+
+def test_a_connection_with_no_room_under_the_limits_keeps_its_slot() -> None:
+    path = start()
+    path.finish()
+    path._body().full.update(INT=1, EDU=1)  # room for 6 levels in all
+    path.skills.set("Admin", 3)
+    path.skills.set("Broker", 3)
+    assert path._total_levels() >= 6
+    with pytest.raises(RuleError):
+        path.connection("Pilot (spacecraft)", "Bryn")
+    assert path.connections == []
+
+
+def test_a_forced_career_already_being_served_is_cleared_at_term_end() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path.event([3, 4])
+    path.forced_next = {"career": "navy", "why": "test"}
+    path.close_event()
+    path.skip_commission()
+    path.advancement([3, 3])
+    path.skill_roll("personal_development", 1) if path.step is Step.SKILL_ROLL else None
+    assert path.forced_next is None and path.step is Step.TERM_END
+
+
+def test_a_later_career_trains_in_one_side_of_an_or() -> None:
+    path = start()
+    path.careers = [
+        lp.CareerRecord("scout", "courier", terms=1, mustered=True),
+        lp.CareerRecord("navy", "long_haul"),
+    ]
+    path.current = 1
+    path.term = {"kind": "career", "first_ever": False}
+    path.step = Step.BASIC_TRAINING
+    with pytest.raises(RuleError):
+        path.basic_training(5)  # Drive or Flyer: which?
+    with pytest.raises(RuleError):
+        path.basic_training(0, option=3)
+    path.basic_training(5, option=1)
+    assert path.skills.level("flyer") == 0 and path.skills.level("drive") is None
+
+
+def test_a_refused_benefit_spends_no_roll() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    navy_term(path)
+    path.skill_roll("personal_development", 1) if path.step is Step.SKILL_ROLL else None
+    path.leave()
+    left = path.muster["rolls"]
+    path.dms["benefit"] = 1
+    with pytest.raises(RuleError):
+        path.muster_roll("benefits", 9)
+    assert path.muster["rolls"] == left and path.dms == {"benefit": 1}

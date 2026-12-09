@@ -123,10 +123,15 @@ change logged against the event, as on a paper sheet. Readings taken where the b
   term to basic training and "otherwise" to a skill table, so the term's one roll is spent on
   training. Advancement's extra roll still comes on top.
 - Changing assignment in a career that does not allow it within means leaving and qualifying
-  again; the career just left may be re-entered at once only in a different assignment.
+  again; the career just left by choice may be re-entered at once only in a different
+  assignment.
 - A speciality named for an option goes to the skill in it that takes specialities.
-- Each skill-package entry goes to one Traveller, so a lifepath takes an entry once; who takes
-  which is the group's choice, made in turns.
+- A group takes its skills from one package, and each entry goes to one Traveller, so a
+  lifepath takes an entry once. Taking turns across the group is the creation screen's job.
+- A later career's basic training in an "A or B" entry trains the one picked; the first
+  career trains every skill named.
+- A career left by a mishap or a failed advancement cannot be re-entered the next term, in any
+  assignment.
 - Bad dice, an unknown speciality or a missing argument change nothing: event DMs, pending
   choices and rolls stay as they were, so the step can be retried.
 - A rules pack whose events or tables name a career or table it does not have is refused at

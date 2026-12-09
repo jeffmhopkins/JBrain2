@@ -643,7 +643,12 @@ class Lifepath:
         again = bool(left and left["career"] == career_id and left["after_term"] == self.terms)
         # p18: changing assignment outside the careers that allow it within means leaving and
         # qualifying again, so a new assignment of the career just left may be tried.
-        new_assignment = bool(left and left.get("assignment") != assignment)
+        new_assignment = bool(
+            left
+            and career_id not in ASSIGNMENT_WITHIN
+            and not left.get("ejected")
+            and left.get("assignment") != assignment
+        )
         if not same and again and career_id != "drifter" and not new_assignment:
             raise RuleError("A career left last term cannot be re-entered this term.")
         keep = self.term.get("tried_education")
@@ -780,7 +785,7 @@ class Lifepath:
                 if isinstance(e, SkillGain) and self.skills.level(e.skill) is None:
                     self.skills.set(e.skill, 0)
 
-    def basic_training(self, pick: int | None = None) -> None:
+    def basic_training(self, pick: int | None = None, option: int | None = None) -> None:
         """p16: the first career gives every service skill at 0; later careers one of them.
         Citizens and Drifters train from their assignment's table."""
         self._ready(Step.BASIC_TRAINING)
@@ -797,9 +802,16 @@ class Lifepath:
             if pick is None or not 0 <= whole(pick, "The pick") < len(table):
                 raise RuleError(f"Pick one skill from 1 to {len(table)} to train in.")
             options = parse_entry(table[pick], items=self.rules.items).options
-            if not any(isinstance(e, SkillGain) for o in options for e in o):
+            if option is None and len(options) == 1:
+                option = 0
+            if option is None or not 0 <= whole(option, "The option") < len(options):
+                raise RuleError(f"{table[pick]}: pick one of {len(options)} to train in.")
+            chosen = options[option]
+            if not any(isinstance(e, SkillGain) for e in chosen):
                 raise RuleError(f"{table[pick]} is not a skill to train in.")
-            self._train(table[pick])
+            for e in chosen:
+                if isinstance(e, SkillGain) and self.skills.level(e.skill) is None:
+                    self.skills.set(e.skill, 0)
         self._note("basic training", career=career.id)
         self._after_training()
 
@@ -1051,7 +1063,8 @@ class Lifepath:
         if kind == "skill":
             base, spec = _split(text("skill"))
             level = number("level") if args.get("level") is not None else None
-            self.gain(base, args.get("speciality") or spec, level)
+            named = text("speciality") if args.get("speciality") is not None else None
+            self.gain(base, named or spec, level)
         elif kind == "characteristic":
             self.change(text("characteristic"), number("change"), injury=bool(args.get("injury")))
         elif kind in ASSOCIATE_KINDS:
@@ -1077,6 +1090,8 @@ class Lifepath:
             if self.step is Step.MUSTER:
                 # Rolls already counted at leaving; a change now moves what is left to roll.
                 self.muster["rolls"] = max(0, self.muster["rolls"] + delta)
+                if not self.muster["rolls"]:
+                    self._mustered()
         elif kind == "eject":
             self.term["ejected"] = True
         elif kind == "stay":
@@ -1310,6 +1325,8 @@ class Lifepath:
         forced_out = self.term.get("ejected") or self.term.get("must_leave")
         if self.forced_next and self.forced_next["career"] != record.career:
             forced_out = True
+        elif self.forced_next:
+            self.forced_next = None
         if forced_out and not (self.term.get("must_stay") and not self.term.get("ejected")):
             self._leave()
         else:
@@ -1343,6 +1360,7 @@ class Lifepath:
             "career": career.id,
             "assignment": record.assignment,
             "after_term": self.terms,
+            "ejected": bool(self.term.get("ejected") or self.term.get("must_leave")),
         }
         self.term = {}
         self.step = Step.MUSTER
@@ -1362,21 +1380,28 @@ class Lifepath:
                 raise RuleError("Cash is rolled at most three times in a life.")
             if self.skills.level("gambler") is not None:
                 dms.append(DM("Gambler", 1))
+        if self.muster["rolls"] <= 0:
+            raise RuleError("No benefit rolls are left.")
         natural = dice.read("1D", [face]).total
         dms += self._take_dm("benefit")
-        self._spend_dms()
         total = natural + sum(d.value for d in dms)
         row = max(1, min(7, total)) - 1
-        self.muster["rolls"] -= 1
         if column == "cash":
             self.cash_rolls += 1
             self.credits += career.cash[row]
             result = f"Cr{career.cash[row]}"
-            self._note("cash", dice=[face], dms=[d.__dict__ for d in dms], result=result)
         else:
             result = career.benefits[row]
-            self._note("benefit", dice=[face], dms=[d.__dict__ for d in dms], result=result)
-            self._entry(result, f"{career.name} benefit")
+            try:
+                # The entry is checked whole before it changes anything, so a refusal here
+                # leaves the roll unspent.
+                self._entry(result, f"{career.name} benefit")
+            except RuleError:
+                self._spend = []
+                raise
+        self._spend_dms()
+        self.muster["rolls"] -= 1
+        self._note(column, dice=[face], dms=[d.__dict__ for d in dms], result=result)
         if self.muster["rolls"] <= 0:
             self._mustered()
         return result
@@ -1405,10 +1430,10 @@ class Lifepath:
         """Restore an injury's points at Cr5000 each; the employer pays a share on 2D + rank
         (p47, p50). Unpaid cost becomes debt. Returns what the Traveller owes."""
         self._ready(Step.DONE)
-        if not 0 <= injury < len(self.injuries):
+        if not 0 <= whole(injury, "The injury") < len(self.injuries):
             raise RuleError("No such injury.")
+        total = dice.read("2D", faces).total + int(self.injuries[injury]["rank"])
         hurt = self.injuries.pop(injury)
-        total = dice.read("2D", faces).total + int(hurt["rank"])
         share = medical_cover(str(hurt["career"] or ""), total) if hurt["career"] else 0
         cost = hurt["points"] * RESTORE_COST * (100 - share) // 100
         self._body().full[hurt["characteristic"]] += hurt["points"]
@@ -1439,6 +1464,8 @@ class Lifepath:
         if held >= CONNECTION_SKILL_MAX:
             raise RuleError(f"A connection cannot raise a skill above {CONNECTION_SKILL_MAX}.")
         got = self.gain(base, spec, None, cap=CONNECTION_SKILL_MAX)
+        if got <= held:
+            raise RuleError("The skill limits leave no room for this connection.")
         self.connections.append(who)
         self._note("connection", skill=skill, with_traveller=who)
         return got
@@ -1453,6 +1480,8 @@ class Lifepath:
         if not 0 <= whole(index, "The pick") < len(entries):
             raise RuleError(f"Pick a skill from 1 to {len(entries)}.")
         picked = f"{package}:{index}"
+        if any(not p.startswith(f"{package}:") for p in self.package_skills):
+            raise RuleError("A group takes its skills from one package.")
         if picked in self.package_skills:
             raise RuleError("That package skill is already taken.")
         text = entries[index].strip()
