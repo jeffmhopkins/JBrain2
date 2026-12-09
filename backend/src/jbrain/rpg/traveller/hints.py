@@ -1,0 +1,346 @@
+"""Read an event the pack left in words and offer each thing it says as a ready action.
+
+A career event that the rules pack typed is applied by the engine. One it left in words ("Roll
+EDU 8+ to increase any one skill you already have by one level") used to leave the player a
+blank form. This reads the words, sentence by sentence, and offers each step they name as an
+action the creation routes already take: a check (`event_check`), an adjustment (`adjust`), or
+a pick from the player's own skills. The player still follows the text; nothing here decides
+which branch of an "if" applies.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from jbrain.rpg.traveller.careers import Rules
+from jbrain.rpg.traveller.characteristics import NAMES
+from jbrain.rpg.traveller.skills import WITH_SPECIALITIES, Skills, fold
+
+_ASSOCIATES = {
+    "contact": "contact",
+    "contacts": "contact",
+    "ally": "ally",
+    "allies": "ally",
+    "rival": "rival",
+    "rivals": "rival",
+    "enemy": "enemy",
+    "enemies": "enemy",
+}
+_DM_KINDS = ("qualification", "advancement", "commission", "benefit", "survival")
+_TARGET = re.compile(r"(\d+)\+")
+_SKILL_LEVEL = re.compile(r"([A-Z][\w\-]*(?: [A-Za-z][\w\-]*)*(?: \([^)]*\))?) (\d)(?!\d|\+)")
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in _SENTENCE.split(" ".join(text.split())) if s.strip()]
+
+
+def _base(name: str) -> tuple[str, str | None]:
+    if "(" in name and name.endswith(")"):
+        base, spec = name[:-1].split("(", 1)
+        spec = spec.strip()
+        return base.strip(), None if fold(spec) in ("any", "") or " or " in spec else spec
+    return name.strip(), None
+
+
+def _skill_action(
+    name: str, level: int | None, rules: Rules, skills: Mapping[str, str], have: int | None
+) -> dict[str, Any] | None:
+    """A skill the words name, as an `adjust`. No level raises it by one (or to 1), as the
+    engine's `gain` reads it; a speciality left open comes back as the list to pick from."""
+    base, spec = _base(name)
+    key = fold(base)
+    if key not in skills:
+        return None
+    shown = f"{skills[key]} ({spec})" if spec else skills[key]
+    needs = (
+        sorted(rules.specialities.get(key, ())) if key in WITH_SPECIALITIES and not spec else None
+    )
+    if level is None:
+        label = f"Raise {shown} to {1 if have is None else have + 1}"
+    else:
+        label = f"Gain {shown} {level}"
+    args: dict[str, Any] = {"skill": shown}
+    if level is not None:
+        args["level"] = level
+    return {
+        "label": label,
+        "action": "adjust",
+        "args": {"kind": "skill", "args": args},
+        "specialities": needs,
+    }
+
+
+def _checks(sentence: str, skills: Mapping[str, str]) -> list[dict[str, Any]]:
+    """'Roll Investigate 8+ or Streetwise 8+', 'Roll Art or Investigate 8+', 'throw END 8+'.
+    Each target reads the names written since the last target, back to the verb."""
+    verb = re.search(r"\b(roll|throw|make)\b", sentence, re.I)
+    if not verb:
+        return []
+    out: list[dict[str, Any]] = []
+    start = verb.end()
+    for m in _TARGET.finditer(sentence, start):
+        target = int(m.group(1))
+        span = sentence[start : m.start()]
+        start = m.end()
+        for raw in re.split(r",|\bor\b|\beither\b|\band\b", span):
+            name = raw.strip(" .:;")
+            if not name:
+                continue
+            upper = name.upper()
+            if upper in NAMES or upper == "PSI":
+                out.append(
+                    {
+                        "label": f"Roll {upper} {target}+",
+                        "action": "event_check",
+                        "args": {"target": target, "characteristic": upper},
+                        "dice": True,
+                    }
+                )
+                continue
+            base, spec = _base(name)
+            if fold(base) in skills:
+                shown = skills[fold(base)] + (f" ({spec})" if spec else "")
+                out.append(
+                    {
+                        "label": f"Roll {shown} {target}+",
+                        "action": "event_check",
+                        "args": {"target": target, "skill": base},
+                        "dice": True,
+                    }
+                )
+    return out
+
+
+def _gains(
+    sentence: str, rules: Rules, skills: Mapping[str, str], have: Mapping[str, int]
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    low = sentence.lower()
+    # "Gain one of Drive 1, Flyer 1 ..." and "Gain Gambler 1 or Deception 1".
+    if re.search(r"\bgain\b", low):
+        for m in _SKILL_LEVEL.finditer(sentence):
+            # The match can start at "Gain either": drop words from the front until a skill.
+            words = m.group(1).split(" ")
+            for i in range(len(words)):
+                action = _skill_action(" ".join(words[i:]), int(m.group(2)), rules, skills, None)
+                if action:
+                    out.append(action)
+                    break
+    # "Increase Mechanic, Drive ... or Engineer by one level", "one level in Gun Combat or
+    # Leadership", "increase one of these skills by one level: Deception, Tactics".
+    listed = bool(out)
+    raise_words = re.search(r"\b(increase|one level (?:in|of))\b", low) or (
+        not listed and re.search(r"\bgain one of\b", low)
+    )
+    if raise_words and "already have" not in low and "of your choice" not in low:
+        for name in re.split(r",\s*|\s+or\s+|\s+and\s+|:\s*", sentence):
+            name = re.sub(
+                r"^.*?\b(?:increase|level (?:in|of)|skills by one level|gain one of)\s+",
+                "",
+                name,
+                flags=re.I,
+            )
+            name = re.sub(r"\s+by one level.*$", "", name, flags=re.I).strip(" .")
+            base, _ = _base(name)
+            if fold(base) in skills and fold(base) not in ("one",):
+                action = _skill_action(name, None, rules, skills, have.get(fold(base)))
+                if action and action not in out:
+                    out.append(action)
+    if re.search(r"(skill|skills) (?:that |which )?you already have|any skill you have", low):
+        out.append({"label": "Raise one of your skills by one level", "pick": "own_skill"})
+    elif re.search(r"any (?:one )?skill (?:of your choice|except)|any skill of your choice", low):
+        level = 1 if "level 1" in low else 0 if "level 0" in low else None
+        out.append(
+            {
+                "label": "Choose any skill"
+                + (" (+1 level)" if level is None else f" at level {level}"),
+                "pick": "any_skill",
+                "level": level,
+            }
+        )
+    return out
+
+
+def _associates(sentence: str) -> list[dict[str, Any]]:
+    """The book capitalises an associate it means as one ("gain an Enemy"); only those named
+    after what grants them count, so "one of your Contacts betrays you" adds no Contact."""
+    out = []
+    grant = re.search(r"\b(gain|gains|becomes?|as an?|or an?)\b", sentence, re.I)
+    if not grant:
+        return out
+    for m in re.finditer(r"\b(Contacts?|Ally|Allies|Rivals?|Enemy|Enemies)\b", sentence):
+        if m.start() < grant.start():
+            continue
+        kind = _ASSOCIATES[m.group(1).lower()]
+        label = f"Add {'an' if kind[0] in 'ae' else 'a'} {kind.title()}"
+        action = {"label": label, "action": "adjust", "args": {"kind": kind, "args": {}}}
+        if action not in out:
+            out.append(action)
+    return out
+
+
+def _numbers(sentence: str) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    low = sentence.lower()
+    for m in re.finditer(
+        r"dm\s*([+-]\d+)\s+to\s+(?:\w+\s+){0,4}?(" + "|".join(_DM_KINDS) + ")", low
+    ):
+        value, which = int(m.group(1)), m.group(2)
+        out.append(
+            {
+                "label": f"DM{value:+d} on your next {which.title()} roll",
+                "action": "adjust",
+                "args": {"kind": "dm", "args": {"which": which, "value": value}},
+            }
+        )
+    if re.search(r"extra benefit roll|keep (?:the|your) benefit roll|retain this term's benefit"
+                 r"|take a benefit roll for this term", low):  # fmt: skip
+        out.append(
+            {"label": "One more Benefit roll", "action": "adjust",
+             "args": {"kind": "benefit_rolls", "args": {"change": 1}}}
+        )  # fmt: skip
+    if re.search(r"lose (?:one|a|all) benefit roll", low):
+        out.append(
+            {"label": "One Benefit roll fewer", "action": "adjust",
+             "args": {"kind": "benefit_rolls", "args": {"change": -1}}}
+        )  # fmt: skip
+    for m in re.finditer(
+        r"(gain|lose|reduce your|increase your|reduce|raise)\s+(?:one\s+|your\s+)?"
+        r"((?:str|dex|end|int|edu|soc)(?:\s+or\s+(?:str|dex|end|int|edu|soc))*)\b"
+        r"(?:\s+by\s+(\d))?",
+        low,
+    ):
+        sign = -1 if m.group(1).startswith(("lose", "reduce")) else 1
+        size = int(m.group(3) or 1)
+        for c in re.split(r"\s+or\s+", m.group(2)):
+            out.append(
+                {
+                    "label": f"{c.upper()} {sign * size:+d}",
+                    "action": "adjust",
+                    "args": {"kind": "characteristic",
+                             "args": {"characteristic": c.upper(), "change": sign * size}},
+                }
+            )  # fmt: skip
+    for m in re.finditer(r"([+-]\d) (str|dex|end|int|edu|soc)\b", low):
+        change = int(m.group(1))
+        out.append(
+            {
+                "label": f"{m.group(2).upper()} {change:+d}",
+                "action": "adjust",
+                "args": {"kind": "characteristic",
+                         "args": {"characteristic": m.group(2).upper(), "change": change}},
+            }
+        )  # fmt: skip
+    return out
+
+
+def _tables(sentence: str, rules: Rules) -> list[dict[str, Any]]:
+    out = []
+    low = sentence.lower()
+    for m in re.finditer(r"on the ([a-z][a-z ]+?) table", low):
+        table = "_".join(m.group(1).split())
+        if table in rules.tables and table != "draft":
+            out.append(
+                {
+                    "label": f"Roll on the {m.group(1).title()} table",
+                    "action": "adjust",
+                    "args": {"kind": "table", "args": {"table": table}},
+                }
+            )
+    return out
+
+
+def _career(sentence: str, rules: Rules) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    low = sentence.lower()
+    if re.search(r"not ejected|may (?:stay|continue)|you do not have to leave", low):
+        out.append({"label": "Stay in this career", "action": "adjust",
+                    "args": {"kind": "stay", "args": {}}})  # fmt: skip
+    elif re.search(r"ejected|leave (?:this|the) career|ending your career|job is gone|must leave",
+                   low):  # fmt: skip
+        out.append({"label": "Leave this career", "action": "adjust",
+                    "args": {"kind": "eject", "args": {}}})  # fmt: skip
+    for m in re.finditer(r"take the (\w+) career (?:in|for) your next term", low):
+        if m.group(1) in rules.careers:
+            out.append(
+                {"label": f"Next term: {m.group(1).title()}", "action": "adjust",
+                 "args": {"kind": "next_career", "args": {"career": m.group(1)}}}
+            )  # fmt: skip
+    if "automatically promoted" in low:
+        out.append({"label": "Promotion", "action": "adjust",
+                    "args": {"kind": "promotion", "args": {}}})  # fmt: skip
+    for m in re.finditer(
+        r"(raise|increase|reduce) (?:your )?parole threshold by ([+-]?\d)(?![d\d])", low
+    ):
+        size = abs(int(m.group(2)))
+        change = -size if m.group(1) == "reduce" else size
+        out.append({"label": f"Parole threshold {change:+d}", "action": "adjust",
+                    "args": {"kind": "parole", "args": {"change": change}}})  # fmt: skip
+    return out
+
+
+def event_hints(
+    text: str, rules: Rules, skills: Mapping[str, str], have: Mapping[str, int]
+) -> list[dict[str, Any]]:
+    """Each sentence of an event that names something to do, with those things as actions.
+    `skills` is every skill the pack names (folded to display name); `have` is the
+    Traveller's own (folded name to level), for the 'raise X to N' labels."""
+    out = []
+    for sentence in _sentences(text):
+        actions: list[dict[str, Any]] = []
+        for found in (
+            _checks(sentence, skills),
+            _gains(sentence, rules, skills, have),
+            _associates(sentence),
+            _numbers(sentence),
+            _tables(sentence, rules),
+            _career(sentence, rules),
+        ):
+            actions.extend(a for a in found if a not in actions)
+        if actions:
+            out.append({"sentence": sentence, "actions": actions})
+    return out
+
+
+def picker(
+    hints: Sequence[Mapping[str, Any]], rules: Rules, skills: Mapping[str, str], held: Skills
+) -> dict[str, Any]:
+    """What an 'any skill you already have' or 'any skill of your choice' hint picks from:
+    the Traveller's own skills with what each becomes, and every skill with its specialities."""
+    picks = {a.get("pick") for h in hints for a in h["actions"]}
+    out: dict[str, Any] = {}
+    if "own_skill" in picks:
+        own: list[dict[str, Any]] = []
+        for key in sorted(set(held.base) | set(held.specialities)):
+            name = skills.get(key, key.title())
+            specs = held.specialities.get(key, {})
+            if key in WITH_SPECIALITIES:
+                # A speciality is what rises; one not yet held starts at 1.
+                for spec, lvl in sorted(specs.items()):
+                    shown = f"{name} ({spec.title()})"
+                    own.append({"label": f"{shown} {lvl} → {lvl + 1}", "skill": shown,
+                                "specialities": None})  # fmt: skip
+                others = sorted(rules.specialities.get(key, frozenset()) - set(specs))
+                if others:
+                    own.append({"label": f"{name}: a new speciality at 1", "skill": name,
+                                "specialities": others})  # fmt: skip
+            else:
+                lvl = held.base[key]
+                own.append({"label": f"{name} {lvl} → {lvl + 1}", "skill": name,
+                            "specialities": None})  # fmt: skip
+        out["own_skills"] = own
+    if "any_skill" in picks:
+        out["any_skills"] = [
+            {
+                "skill": name,
+                "specialities": sorted(rules.specialities.get(key, ()))
+                if key in WITH_SPECIALITIES
+                else None,
+            }
+            for key, name in sorted(skills.items(), key=lambda kv: kv[1])
+        ]
+    return out

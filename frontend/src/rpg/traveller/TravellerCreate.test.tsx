@@ -127,20 +127,130 @@ describe("TravellerCreate", () => {
     expect(screen.queryByRole("button", { name: /Section 1/ })).toBeNull();
   });
 
-  it("rolls a check an event names in words", async () => {
+  it("turns an event's words into steps to tap, and shows the check's result", async () => {
+    const event = view({
+      step: "event",
+      pending: [
+        {
+          kind: "event",
+          source: "spacers event 8",
+          text: "Roll Gambler 8+. If you succeed, gain Pilot 1 or one level in any skill you have.",
+          hints: [
+            {
+              sentence: "Roll Gambler 8+.",
+              actions: [
+                {
+                  label: "Roll Gambler 8+",
+                  action: "event_check",
+                  args: { target: 8, skill: "Gambler" },
+                  dice: true,
+                },
+              ],
+            },
+            {
+              sentence: "If you succeed, gain Pilot 1 or one level in any skill you have.",
+              actions: [
+                {
+                  label: "Gain Pilot 1",
+                  action: "adjust",
+                  args: { kind: "skill", args: { skill: "Pilot", level: 1 } },
+                  specialities: ["small craft", "spacecraft"],
+                },
+                { label: "Raise one of your skills by one level", pick: "own_skill" },
+              ],
+            },
+          ],
+          own_skills: [{ label: "Admin 1 → 2", skill: "Admin", specialities: null }],
+        },
+      ],
+    });
+    event.lifepath.log = [
+      { term: 1, what: "check for spacers event 8", total: 9, target: 8, outcome: "success" },
+    ];
+    vi.spyOn(api, "traveller").mockResolvedValue(event);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(event);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("You rolled 9 against 8+: success.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Roll Gambler 8\+ · pick/ }));
+    expect(step).toHaveBeenCalledWith(7, "event_check", { target: 8, skill: "Gambler" }, "mine");
+
+    const pilot = screen.getByRole("button", { name: "Gain Pilot 1" });
+    expect(pilot).toBeDisabled();
+    fireEvent.change(screen.getByRole("combobox", { name: "Speciality" }), {
+      target: { value: "spacecraft" },
+    });
+    await waitFor(() => expect(pilot).toBeEnabled());
+    fireEvent.click(pilot);
+    await waitFor(() =>
+      expect(step).toHaveBeenCalledWith(
+        7,
+        "adjust",
+        { kind: "skill", args: { skill: "Pilot", level: 1, speciality: "spacecraft" } },
+        "mine",
+      ),
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Which of your skills" }), {
+      target: { value: "Admin" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Raise Admin 1 → 2" }));
+    await waitFor(() =>
+      expect(step).toHaveBeenCalledWith(
+        7,
+        "adjust",
+        { kind: "skill", args: { skill: "Admin" } },
+        "mine",
+      ),
+    );
+  });
+
+  it("marks an action the event already applied as done", async () => {
+    const event = view({
+      step: "event",
+      pending: [
+        {
+          kind: "event",
+          source: "spacers event 9",
+          text: "Gain an Enemy.",
+          hints: [
+            {
+              sentence: "Gain an Enemy.",
+              actions: [
+                { label: "Add an Enemy", action: "adjust", args: { kind: "enemy", args: {} } },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    event.lifepath.log = [
+      { term: 1, what: "adjusted", kind: "enemy", args: {}, why: "spacers event 9" },
+    ];
+    vi.spyOn(api, "traveller").mockResolvedValue(event);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByRole("button", { name: "✓ Add an Enemy" })).toBeInTheDocument();
+  });
+
+  it("sends an event's table roll first, alone", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(
       view({
         step: "event",
-        pending: [{ kind: "event", source: "Spacers event 8", text: "Roll Gambler 8+." }],
+        pending: [
+          {
+            kind: "event",
+            source: "spacers event 3",
+            text: "Roll on the Injury table.",
+            rolls: [{ table: "injury" }],
+            hints: [{ sentence: "Roll on the Injury table.", actions: [] }],
+          },
+        ],
       }),
     );
-    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
-    fireEvent.change(await screen.findByRole("textbox", { name: "Skill DM" }), {
-      target: { value: "Gambler" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Roll 8\+ · pick/ }));
-    expect(step).toHaveBeenCalledWith(7, "event_check", { target: 8, skill: "Gambler" }, "mine");
+    expect(
+      await screen.findByRole("button", { name: /Roll on the injury table · pick/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Done with this event" })).toBeNull();
   });
 
   it("offers medical care for each injury once the lifepath is done", async () => {
@@ -201,36 +311,47 @@ describe("TravellerCreate", () => {
     },
   } as const;
 
-  it("shows each career with the odds, and its assignments once opened", async () => {
+  it("asks one thing at a time: career, then assignment, then the one roll", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(
       view(TERM_VIEW as unknown as Partial<TravellerView>),
     );
     const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
-    const scout = await screen.findByRole("button", { name: /Scout/ });
+    expect(await screen.findByText("Which career?")).toBeInTheDocument();
+    const scout = screen.getByRole("button", { name: /Scout/ });
     expect(scout).toHaveTextContent("92%");
     expect(screen.queryByText("Courier")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Roll to join/ })).toBeNull();
     fireEvent.click(scout);
+    expect(screen.getByText("Which part of Scout?")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Drifter/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Survey/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Roll to join Scout · pick/ }));
+    expect(screen.getByText("Apply to Scout")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Roll to join · pick/ }));
     expect(step).toHaveBeenCalledWith(
       7,
       "qualify",
       { career: "scout", assignment: "survey" },
       "mine",
     );
+    fireEvent.click(screen.getByRole("button", { name: "← Back" }));
+    expect(screen.getByText("Which part of Scout?")).toBeInTheDocument();
   });
 
-  it("after a failed qualification offers only the draft and Drifter", async () => {
+  it("after a failed qualification asks one question: the draft or Drifter", async () => {
     const failed = view(TERM_VIEW as unknown as Partial<TravellerView>);
     failed.lifepath.term = { failed_qualification: true };
     vi.spyOn(api, "traveller").mockResolvedValue(failed);
     const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
-    expect(await screen.findByText("You didn't get in.")).toBeInTheDocument();
+    expect(await screen.findByText("You didn't get in. What now?")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Scout/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /· pick/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Take the draft/ }));
     expect(screen.getByRole("button", { name: /Roll the draft · pick/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Become a Drifter" }));
+    fireEvent.click(screen.getByRole("button", { name: "← Back" }));
+    fireEvent.click(screen.getByRole("button", { name: /Become a Drifter/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Wanderer/ }));
     expect(step).toHaveBeenCalledWith(
       7,
       "qualify",

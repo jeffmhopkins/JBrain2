@@ -38,6 +38,7 @@ from jbrain.rpg.traveller.careers import (
 )
 from jbrain.rpg.traveller.characteristics import NAMES
 from jbrain.rpg.traveller.dice import whole
+from jbrain.rpg.traveller.hints import event_hints, picker
 from jbrain.rpg.traveller.lifepath import (
     BACKGROUND_SKILLS,
     CASH_ROLLS_MAX,
@@ -641,6 +642,8 @@ def _skill_term(skill: Skill) -> dict[str, Any]:
         "kind": "skill",
         "summary": summary,
         "pages": skill.pages,
+        # A screen picks a speciality from these instead of asking for one typed.
+        "specialities": [x.name for x in skill.specialities],
     }
 
 
@@ -790,12 +793,17 @@ def _speciality_choices(e: Effect, rules: Rules) -> list[str] | None:
     return None
 
 
-def _pending(path: Lifepath, rules: Rules) -> list[dict[str, Any]]:
+def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[dict[str, Any]]:
     """The items holding the lifepath, with what a screen needs to settle each: a choice's
-    options as words, and which of them asks for a speciality."""
+    options as words, and which of them asks for a speciality. An event the pack left in
+    words carries what its sentences ask for as ready actions, so no one types an effect."""
     out = []
+    have = dict(path.skills.base)
     for p in path.pending:
         item = dict(p)
+        if p["kind"] == "event" and p.get("text"):
+            item["hints"] = event_hints(str(p["text"]), rules, skills, have)
+            item.update(picker(item["hints"], rules, skills, path.skills))
         if p["kind"] == "choice":
             entry = parse_entry(p["entry"], items=rules.items)
             item["options"] = [
@@ -887,7 +895,7 @@ def view(sheet: Mapping[str, Any], rules: Rules, pack: RulesPack) -> dict[str, A
         "lifepath": data,
         "options": _options(path, rules),
         "guide": _guide(path, rules, pack) if path.step is Step.TERM else None,
-        "pending": _pending(path, rules),
+        "pending": _pending(path, rules, {fold(k.name): k.name for k in pack.skills}),
         "check": _check(path, rules),
         "help": _help(pack, STEP_TERMS.get(path.step, ())),
         "glossary": _help(pack, SHEET_TERMS),

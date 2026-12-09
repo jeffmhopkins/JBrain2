@@ -1658,3 +1658,175 @@ div.tv-pick {
 div.tv-pick > .tv-row {
   flex: 1;
 }
+.tv-termbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.tv-termbar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.tv-termbar-head span {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.tv-beats {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  position: relative;
+}
+.tv-beats::before {
+  content: "";
+  position: absolute;
+  top: 14px;
+  left: 7%;
+  right: 7%;
+  height: 2px;
+  background: var(--border);
+}
+.tv-beat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.tv-beat-dot {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font: 600 12px var(--font-mono);
+}
+.tv-beat-label {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.tv-beat.done .tv-beat-dot {
+  border-color: var(--steel);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.tv-beat.now .tv-beat-dot {
+  border-color: var(--amber);
+  background: var(--amber-tint);
+  color: var(--amber);
+  box-shadow: 0 0 0 4px var(--amber-tint);
+}
+.tv-beat.now .tv-beat-label {
+  color: var(--text);
+  font-weight: 600;
+}
+.tv-beat.skip {
+  opacity: 0.35;
+}
+.tv-beat-now {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  text-align: center;
+}
+
+/* One question on screen: the title, why it matters, then its answers as big rows. */
+.tv-ask {
+  gap: 10px;
+}
+.tv-back {
+  align-self: flex-start;
+}
+.tv-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.tv-choice.on {
+  border-color: var(--steel);
+}
+.tv-choice-b {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 52px;
+  padding: 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tv-choice-b:disabled {
+  opacity: 0.5;
+}
+.tv-choice > :not(.tv-choice-b) {
+  margin-top: 14px;
+}
+.tv-choice-t {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+blockquote.tv-event {
+  padding: 10px 12px;
+  border-left: 3px solid var(--steel);
+  border-radius: 0 10px 10px 0;
+  background: var(--surface-2);
+}
+/* An event's words, one numbered step per sentence with its actions under it. */
+.tv-hint {
+  display: flex;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.tv-hint-n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+}
+.tv-hint-s {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  font-style: italic;
+}
+.tv-sofar {
+  margin-top: 16px;
+}
+.tv-sofar > summary {
+  cursor: pointer;
+  min-height: 40px;
+  color: var(--text-2);
+}
+.tv-sofar[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}

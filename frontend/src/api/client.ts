@@ -5263,6 +5263,8 @@ export interface TravellerTerm {
   pages: string;
   aka?: string[];
   see?: string[];
+  /** A skill's specialities, to pick from instead of typing one. */
+  specialities?: string[];
 }
 
 export interface TravellerCareerRecord {
@@ -5299,6 +5301,29 @@ export interface TravellerPending {
   rolls?: { table: string }[];
   effect?: [number, number, number];
   dice?: string;
+  /** An event the pack left in words: each sentence that asks for something, as actions. */
+  hints?: TravellerHint[];
+  /** For a "raise one of your skills" hint: the skills held and what each becomes. */
+  own_skills?: { label: string; skill: string; specialities: string[] | null }[];
+  /** For an "any skill of your choice" hint: every skill, with its specialities if any. */
+  any_skills?: { skill: string; specialities: string[] | null }[];
+}
+
+export interface TravellerHintAction {
+  label: string;
+  action?: "adjust" | "event_check";
+  args?: Record<string, unknown>;
+  /** A skill whose speciality the words leave open: pick one of these. */
+  specialities?: string[] | null;
+  /** The pick is from a list the event card shows (own_skills or any_skills). */
+  pick?: "own_skill" | "any_skill";
+  level?: number | null;
+  dice?: boolean;
+}
+
+export interface TravellerHint {
+  sentence: string;
+  actions: TravellerHintAction[];
 }
 
 export interface TravellerLifepath {

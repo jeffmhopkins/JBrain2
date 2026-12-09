@@ -5,8 +5,9 @@
 // before it is made. The owner picks every die from hidden boards (DiceSheet), or asks the
 // box to roll; the server deals the dice only once the step is chosen.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
+  type TravellerHintAction,
   type TravellerOdds,
   type TravellerPack,
   type TravellerPackageEntry,
@@ -18,6 +19,7 @@ import {
 import { useBackLayer } from "../../backLayers";
 import { DiceSheet } from "../DiceSheet";
 import { errorText } from "../bits";
+import { TermBar } from "./TermBar";
 import { TravellerSummary } from "./TravellerSheet";
 import { TermInfo, characteristicDm, logLine, skillTerm } from "./bits";
 import { CHECK_RULE, COACH, ROLL_NAMES, STAGES, stageOf } from "./coach";
@@ -58,7 +60,7 @@ export function TravellerCreate({
 }) {
   useBackLayer(onClose);
   if (id === null) return <StartForm onStarted={onStarted} />;
-  return <Lifepath key={id} id={id} />;
+  return <Lifepath key={id} id={id} onClose={onClose} />;
 }
 
 function StartForm({ onStarted }: { onStarted: (id: number) => void }) {
@@ -127,7 +129,7 @@ function StartForm({ onStarted }: { onStarted: (id: number) => void }) {
   );
 }
 
-function Lifepath({ id }: { id: number }) {
+function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
   const [view, setView] = useState<TravellerView | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -197,6 +199,7 @@ function Lifepath({ id }: { id: number }) {
     busy: busy || rolling || view.roll !== null,
     run: (a, args) => void run(a, args),
     roll: (a, args, engine) => void run(a, args, engine ? "engine" : "mine"),
+    close: onClose,
   };
 
   return (
@@ -209,6 +212,7 @@ function Lifepath({ id }: { id: number }) {
       <span className="tv-stage">
         Step {stage + 1} of {STAGES.length} · {STAGES[stage]?.name}
       </span>
+      <TermBar step={step} path={view.lifepath} />
 
       {coach && (
         <section className={`tv-coach${hidden.has(step) ? " folded" : ""}`} aria-label="What now">
@@ -285,13 +289,26 @@ function Lifepath({ id }: { id: number }) {
         </section>
       )}
 
-      <TravellerSummary
-        path={view.lifepath}
-        terms={terms}
-        chars={view.characteristics}
-        skills={view.skills}
-      />
-      <Log view={view} />
+      <details className="tv-sofar">
+        <summary>Your Traveller so far</summary>
+        <TravellerSummary
+          path={view.lifepath}
+          terms={terms}
+          chars={view.characteristics}
+          skills={view.skills}
+        />
+        <Log view={view} />
+        {step === "term" && (
+          <button
+            type="button"
+            className="rpg-link"
+            disabled={ctx.busy}
+            onClick={() => ctx.run("finish")}
+          >
+            Stop here and finish this Traveller
+          </button>
+        )}
+      </details>
 
       {rolling && view.roll && (
         <DiceSheet
@@ -357,6 +374,7 @@ interface StepContext {
   busy: boolean;
   run: Run;
   roll: (action: string, args?: Record<string, unknown>, engine?: boolean) => void;
+  close: () => void;
 }
 
 /** The two ways to roll: pick your own dice (the default), or let the box roll. */
@@ -664,6 +682,80 @@ interface CareerOption {
   drafted_only: boolean;
 }
 
+/** A big tappable answer to the one question on screen: a title, a line on what it means, and
+ *  a badge (odds, "automatic"). */
+function Choice({
+  title,
+  sub,
+  badge,
+  info,
+  on,
+  disabled,
+  onClick,
+}: {
+  title: string;
+  sub?: string | undefined;
+  badge?: ReactNode;
+  info?: TravellerTerm | undefined;
+  on?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <div className={`tv-choice${on ? " on" : ""}`}>
+      <button type="button" className="tv-choice-b" disabled={disabled} onClick={onClick}>
+        <span className="tv-choice-t">
+          <span className="tv-opt-name">{title}</span>
+          {badge}
+        </span>
+        {sub && <span className="tv-opt-sum">{sub}</span>}
+      </button>
+      {info && <TermInfo term={info} />}
+    </div>
+  );
+}
+
+/** The one question on screen, with a way back to the one before it. */
+function Ask({
+  title,
+  why,
+  info,
+  onBack,
+  children,
+}: {
+  title: string;
+  why?: string | undefined;
+  info?: TravellerTerm | undefined;
+  onBack?: (() => void) | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <section className="tv-col tv-ask">
+      {onBack && (
+        <button type="button" className="rpg-link tv-back" onClick={onBack}>
+          ← Back
+        </button>
+      )}
+      <span className="rpg-t tv-with-info">
+        {title}
+        {info && <TermInfo term={info} />}
+      </span>
+      {why && <span className="rpg-f">{why}</span>}
+      {children}
+    </section>
+  );
+}
+
+type TermScreen =
+  | { at: "start" }
+  | { at: "careers" }
+  | { at: "assignments"; career: string }
+  | { at: "join"; career: string; assignment: string }
+  | { at: "education" }
+  | { at: "apply"; education: string };
+
+/** A new term, one question at a time: career or study, which career, which assignment, then
+ *  the single roll to join. Each screen has only what that question needs. */
 function NewTerm({ ctx }: { ctx: StepContext }) {
   const { view, run, busy } = ctx;
   const o = view.options as {
@@ -671,37 +763,50 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
     education?: { id: string; name: string }[];
     forced?: { career: string; why: string; assignment?: string } | null;
   };
-  const careers = (o.careers ?? []).filter((c) => !c.drafted_only);
+  const all = o.careers ?? [];
+  const careers = all.filter((c) => !c.drafted_only);
   const path = view.lifepath;
   const current = path.current === null ? null : path.careers[path.current];
   const inCareer = current && !current.mustered ? current : null;
-  const [career, setCareer] = useState(inCareer?.career ?? careers[0]?.id ?? "");
-  const picked = (o.careers ?? []).find((c) => c.id === career);
-  const [assignment, setAssignment] = useState("");
-  const chosen = assignment || picked?.assignments[0]?.id || "";
-  const forced = o.forced;
-  const forcedCareer = forced ? (o.careers ?? []).find((c) => c.id === forced.career) : undefined;
+  const showEducation = (o.education ?? []).length > 0 && path.careers.length === 0;
+  const first: TermScreen = inCareer || showEducation ? { at: "start" } : { at: "careers" };
+  const [screen, setScreen] = useState<TermScreen>(first);
   const [forcedAssignment, setForcedAssignment] = useState("");
-  const [tab, setTab] = useState<"careers" | "education">("careers");
-  const [expanded, setExpanded] = useState(false);
+  const forced = o.forced;
+  const forcedCareer = forced ? all.find((c) => c.id === forced.career) : undefined;
+  const guide = view.guide;
+  const name = (id: string) => all.find((c) => c.id === id)?.name ?? id;
 
   if (forced && forcedCareer && (!inCareer || inCareer.career !== forced.career)) {
     const fixed = forced.assignment;
+    if (!fixed && !forcedAssignment && forcedCareer.assignments.length > 1) {
+      return (
+        <Ask
+          title={`This term is ${forcedCareer.name}`}
+          why={`${forced.why[0]?.toUpperCase()}${forced.why.slice(1)} sends you there. Pick which part of it you serve in.`}
+        >
+          {forcedCareer.assignments.map((a) => (
+            <Choice
+              key={a.id}
+              title={a.name}
+              sub={
+                guide?.careers
+                  .find((x) => x.id === forcedCareer.id)
+                  ?.assignments.find((x) => x.id === a.id)?.summary
+              }
+              onClick={() => setForcedAssignment(a.id)}
+            />
+          ))}
+        </Ask>
+      );
+    }
     const pick = fixed ?? (forcedAssignment || forcedCareer.assignments[0]?.id || "");
     return (
-      <section className="rpg-card rpg-pad tv-col">
-        <span className="rpg-t">
-          This term is {forcedCareer.name} ({forced.why}).
-        </span>
-        {!fixed && (
-          <select value={pick} onChange={(e) => setForcedAssignment(e.target.value)}>
-            {forcedCareer.assignments.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        )}
+      <Ask
+        title={`This term is ${forcedCareer.name}`}
+        why={`${forced.why[0]?.toUpperCase()}${forced.why.slice(1)} sends you there: no roll to join.`}
+        onBack={forcedAssignment ? () => setForcedAssignment("") : undefined}
+      >
         <button
           type="button"
           className="rpg-btn pri"
@@ -710,232 +815,267 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
         >
           Begin the term
         </button>
-      </section>
+      </Ask>
     );
   }
 
-  const tried = Boolean(view.lifepath.term?.failed_qualification);
-  const guide = view.guide;
-  if (tried) return <AfterFailing ctx={ctx} careers={o.careers ?? []} />;
-  const showEducation = (o.education ?? []).length > 0 && path.careers.length === 0;
-  return (
-    <section className="tv-col">
-      {inCareer && (
-        <button
-          type="button"
-          className="rpg-btn pri"
-          disabled={busy}
-          onClick={() => run("continue_career")}
-        >
-          Another term in{" "}
-          {(o.careers ?? []).find((c) => c.id === inCareer.career)?.name ?? inCareer.career}
-        </button>
-      )}
-      {showEducation && (
-        <div className="tv-seg" role="tablist">
-          {(["careers", "education"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="tab"
-              aria-selected={tab === t}
-              className={tab === t ? "on" : ""}
-              onClick={() => setTab(t)}
-            >
-              {t === "careers" ? "A career" : "Education first"}
-            </button>
-          ))}
-        </div>
-      )}
-      <span className="rpg-f tv-with-info">
-        {tab === "careers" || !showEducation
-          ? "Tap a career to see its assignments and your odds."
-          : "Study before your first career: one try per term, in terms 1 to 3."}
-        <TermInfo
-          term={
-            tab === "careers" || !showEducation
-              ? ctx.terms.qualification
-              : ctx.terms.pre_career_education
-          }
-        />
-      </span>
-      {(tab === "careers" || !showEducation) &&
-        careers.map((c) => {
-          const g = guide?.careers.find((x) => x.id === c.id);
-          const open = career === c.id && expanded;
-          return (
-            <section key={c.id} className={`tv-opt${open ? " open" : ""}`}>
-              <button
-                type="button"
-                className="tv-opt-head"
-                aria-expanded={open}
-                onClick={() => {
-                  setExpanded(!(career === c.id && expanded));
-                  setCareer(c.id);
-                  setAssignment("");
-                }}
-              >
-                <span className="tv-opt-name">{c.name}</span>
-                <Odds label="Qualify" odds={g?.qualify} />
-              </button>
-              {g?.summary && <p className={`tv-opt-sum${open ? "" : " clamp"}`}>{g.summary}</p>}
-              {open && (
-                <div className="tv-col">
-                  {(g?.qualify_dms ?? []).length > 0 && (
-                    <ul className="tv-list">
-                      {g?.qualify_dms.map((d) => (
-                        <li key={d}>{d}</li>
-                      ))}
-                    </ul>
-                  )}
-                  <span className="rpg-label">Assignment</span>
-                  {c.assignments.map((a) => {
-                    const ga = g?.assignments.find((x) => x.id === a.id);
-                    const on = chosen === a.id;
-                    return (
-                      <button
-                        key={a.id}
-                        type="button"
-                        className={`tv-assign${on ? " on" : ""}`}
-                        aria-pressed={on}
-                        onClick={() => setAssignment(a.id)}
-                      >
-                        <span className="tv-opt-name">{a.name}</span>
-                        {ga?.summary && <span className="tv-opt-sum">{ga.summary}</span>}
-                        <span className="tv-odds-row">
-                          <Odds label="Survive" odds={ga?.survival} />
-                          <Odds label="Promote" odds={ga?.advancement} />
-                        </span>
-                      </button>
-                    );
-                  })}
-                  <RollButtons
-                    ctx={ctx}
-                    action="qualify"
-                    args={{ career: c.id, assignment: chosen }}
-                    label={`Roll to join ${c.name}`}
-                  />
-                </div>
-              )}
-            </section>
-          );
-        })}
-      {showEducation &&
-        tab === "education" &&
-        (o.education ?? []).map((e) => {
-          const g = guide?.education.find((x) => x.id === e.id);
-          return (
-            <section key={e.id} className="tv-opt open">
-              <div className="tv-opt-head">
-                <span className="tv-opt-name">{e.name}</span>
-                <Odds label="Get in" odds={g?.entry} />
-              </div>
-              {g?.summary && <p className="tv-opt-sum">{g.summary}</p>}
-              <span className="tv-odds-row">
-                <Odds label="Graduate" odds={g?.graduation} />
-              </span>
-              <RollButtons
-                ctx={ctx}
-                action="enter_education"
-                args={{ education: e.id }}
-                label={`Apply to ${e.name}`}
-              />
-            </section>
-          );
-        })}
-      <button type="button" className="rpg-link" disabled={busy} onClick={() => run("finish")}>
-        Stop here and finish this Traveller
-      </button>
-    </section>
-  );
-}
+  if (view.lifepath.term?.failed_qualification) return <AfterFailing ctx={ctx} careers={all} />;
 
-/** One qualification a term: after a failed roll the only choices left are the draft (once
- *  in a life) and Drifter, so the screen offers just those, one card each. */
-function AfterFailing({ ctx, careers }: { ctx: StepContext; careers: CareerOption[] }) {
-  const { view, run, busy } = ctx;
-  const drifter = careers.find((c) => c.id === "drifter");
-  const g = view.guide?.careers.find((x) => x.id === "drifter");
-  const [assignment, setAssignment] = useState("");
-  const chosen = assignment || drifter?.assignments[0]?.id || "";
-  const drafted = Boolean(view.lifepath.drafted);
-  return (
-    <section className="tv-col">
-      <section className="rpg-card rpg-pad tv-col">
-        <span className="rpg-t">You didn't get in.</span>
-        <span className="rpg-f">
-          {`One try at a career each term. This term goes to ${drafted ? "Drifter" : "one of these"}; next term you can try any career again.`}
-        </span>
-      </section>
-      {!drafted && (
-        <section className="tv-opt open">
-          <div className="tv-opt-head">
-            <span className="tv-opt-name tv-with-info">
-              The draft <TermInfo term={ctx.terms.draft} />
-            </span>
-            <span className="tv-odds">once in a life</span>
-          </div>
-          <p className="tv-opt-sum">
-            Roll 1D and a service takes you: no qualification roll, the dice pick which one.
-          </p>
-          <RollButtons ctx={ctx} action="draft" label="Roll the draft" />
-        </section>
-      )}
-      {drifter && (
-        <section className="tv-opt open">
-          <div className="tv-opt-head">
-            <span className="tv-opt-name tv-with-info">
-              Drifter <TermInfo term={ctx.terms.drifter_fallback} />
-            </span>
-            <span className="tv-odds">automatic</span>
-          </div>
-          {g?.summary && <p className="tv-opt-sum">{g.summary}</p>}
-          {drifter.assignments.map((a) => {
-            const ga = g?.assignments.find((x) => x.id === a.id);
-            const on = chosen === a.id;
-            return (
-              <button
-                key={a.id}
-                type="button"
-                className={`tv-assign${on ? " on" : ""}`}
-                aria-pressed={on}
-                onClick={() => setAssignment(a.id)}
-              >
-                <span className="tv-opt-name">{a.name}</span>
-                {ga?.summary && <span className="tv-opt-sum">{ga.summary}</span>}
+  if (screen.at === "start") {
+    return (
+      <Ask
+        title={inCareer ? `Term ${path.terms + 1}: what next?` : "How does your Traveller start?"}
+        why={
+          inCareer
+            ? "Staying keeps your rank and needs no roll to get in. Changing means a new application."
+            : "Study first (university or an academy) and enter a career a few years later, better trained. Or go straight into a career now."
+        }
+      >
+        {inCareer && (
+          <Choice
+            title={`Another term as ${name(inCareer.career)}`}
+            sub="No roll to stay in."
+            badge={<span className="tv-odds hi">automatic</span>}
+            disabled={busy}
+            onClick={() => run("continue_career")}
+          />
+        )}
+        <Choice
+          title={inCareer ? "Try a different career" : "Go into a career"}
+          sub="Pick a career and roll to be accepted."
+          info={ctx.terms.qualification}
+          onClick={() => setScreen({ at: "careers" })}
+        />
+        {showEducation && (
+          <Choice
+            title="Study first"
+            sub="One try per term, in terms 1 to 3."
+            info={ctx.terms.pre_career_education}
+            onClick={() => setScreen({ at: "education" })}
+          />
+        )}
+      </Ask>
+    );
+  }
+
+  const back = (to: TermScreen) => () => setScreen(to);
+
+  if (screen.at === "careers") {
+    return (
+      <Ask
+        title="Which career?"
+        why="The percentage is your chance of getting in. Fail, and this term you're drafted or drift instead."
+        info={ctx.terms.qualification}
+        onBack={first.at === "start" ? back({ at: "start" }) : undefined}
+      >
+        {careers.map((c) => {
+          const g = guide?.careers.find((x) => x.id === c.id);
+          return (
+            <Choice
+              key={c.id}
+              title={c.name}
+              sub={g?.summary}
+              badge={<Odds label="" odds={g?.qualify} />}
+              onClick={() => setScreen({ at: "assignments", career: c.id })}
+            />
+          );
+        })}
+      </Ask>
+    );
+  }
+
+  if (screen.at === "assignments") {
+    const c = all.find((x) => x.id === screen.career);
+    const g = guide?.careers.find((x) => x.id === screen.career);
+    return (
+      <Ask
+        title={`Which part of ${c?.name ?? screen.career}?`}
+        why="Each assignment has its own survival and promotion rolls, shown as your chance."
+        info={ctx.terms.assignment}
+        onBack={back({ at: "careers" })}
+      >
+        {(c?.assignments ?? []).map((a) => {
+          const ga = g?.assignments.find((x) => x.id === a.id);
+          return (
+            <Choice
+              key={a.id}
+              title={a.name}
+              sub={ga?.summary}
+              badge={
                 <span className="tv-odds-row">
                   <Odds label="Survive" odds={ga?.survival} />
                   <Odds label="Promote" odds={ga?.advancement} />
                 </span>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            className="rpg-btn pri"
-            disabled={busy}
-            onClick={() => run("qualify", { career: "drifter", assignment: chosen })}
-          >
-            Become a Drifter
-          </button>
-        </section>
+              }
+              onClick={() => setScreen({ at: "join", career: screen.career, assignment: a.id })}
+            />
+          );
+        })}
+      </Ask>
+    );
+  }
+
+  if (screen.at === "join") {
+    const c = all.find((x) => x.id === screen.career);
+    const g = guide?.careers.find((x) => x.id === screen.career);
+    const a = c?.assignments.find((x) => x.id === screen.assignment);
+    return (
+      <Ask
+        title={`Apply to ${c?.name ?? screen.career}`}
+        why={`As ${a?.name ?? screen.assignment}. One application a term: roll ${g?.qualify?.label ?? ""} or better on two dice.`}
+        info={ctx.terms.qualification}
+        onBack={back({ at: "assignments", career: screen.career })}
+      >
+        <div className="tv-odds-row">
+          <Odds label="Chance to get in" odds={g?.qualify} />
+        </div>
+        {(g?.qualify_dms ?? []).length > 0 && (
+          <ul className="tv-list">
+            {g?.qualify_dms.map((d) => (
+              <li key={d}>{d}</li>
+            ))}
+          </ul>
+        )}
+        <RollButtons
+          ctx={ctx}
+          action="qualify"
+          args={{ career: screen.career, assignment: screen.assignment }}
+          label="Roll to join"
+        />
+      </Ask>
+    );
+  }
+
+  if (screen.at === "education") {
+    return (
+      <Ask
+        title="Where to study?"
+        why="Getting in takes a roll; graduating takes another at the end of the term."
+        info={ctx.terms.pre_career_education}
+        onBack={back({ at: "start" })}
+      >
+        {(o.education ?? []).map((e) => {
+          const g = guide?.education.find((x) => x.id === e.id);
+          return (
+            <Choice
+              key={e.id}
+              title={e.name}
+              sub={g?.summary}
+              badge={<Odds label="" odds={g?.entry} />}
+              onClick={() => setScreen({ at: "apply", education: e.id })}
+            />
+          );
+        })}
+      </Ask>
+    );
+  }
+
+  const e = (o.education ?? []).find((x) => x.id === screen.education);
+  const g = guide?.education.find((x) => x.id === screen.education);
+  return (
+    <Ask
+      title={`Apply to ${e?.name ?? screen.education}`}
+      why={g?.summary}
+      onBack={back({ at: "education" })}
+    >
+      <div className="tv-odds-row">
+        <Odds label="Get in" odds={g?.entry} />
+        <Odds label="Graduate" odds={g?.graduation} />
+      </div>
+      <RollButtons
+        ctx={ctx}
+        action="enter_education"
+        args={{ education: screen.education }}
+        label="Roll to get in"
+      />
+    </Ask>
+  );
+}
+
+/** One qualification a term: after a failed roll the only ways on are the draft (once in a
+ *  life) and Drifter. One question, two answers; Drifter then asks its assignment. */
+function AfterFailing({ ctx, careers }: { ctx: StepContext; careers: CareerOption[] }) {
+  const { view, run, busy } = ctx;
+  const drifter = careers.find((c) => c.id === "drifter");
+  const g = view.guide?.careers.find((x) => x.id === "drifter");
+  const drafted = Boolean(view.lifepath.drafted);
+  const [pick, setPick] = useState<"" | "draft" | "drifter">(drafted ? "drifter" : "");
+
+  if (pick === "draft") {
+    return (
+      <Ask
+        title="Roll the draft"
+        why="One die picks the service that takes you. You're in automatically: no roll to join."
+        info={ctx.terms.draft}
+        onBack={() => setPick("")}
+      >
+        <RollButtons ctx={ctx} action="draft" label="Roll the draft" />
+      </Ask>
+    );
+  }
+  if (pick === "drifter" && drifter) {
+    return (
+      <Ask
+        title="Drift how?"
+        why="Drifters take odd jobs and live on the edge. Pick how you get by."
+        info={ctx.terms.drifter_fallback}
+        onBack={drafted ? undefined : () => setPick("")}
+      >
+        {drifter.assignments.map((a) => {
+          const ga = g?.assignments.find((x) => x.id === a.id);
+          return (
+            <Choice
+              key={a.id}
+              title={a.name}
+              sub={ga?.summary}
+              badge={
+                <span className="tv-odds-row">
+                  <Odds label="Survive" odds={ga?.survival} />
+                  <Odds label="Promote" odds={ga?.advancement} />
+                </span>
+              }
+              disabled={busy}
+              onClick={() => run("qualify", { career: "drifter", assignment: a.id })}
+            />
+          );
+        })}
+      </Ask>
+    );
+  }
+  return (
+    <Ask
+      title="You didn't get in. What now?"
+      why="One application a term. This term goes to one of these; next term you can apply anywhere again."
+    >
+      <Choice
+        title="Take the draft"
+        sub="A random service takes you, no roll to join. Once in a life."
+        badge={<span className="tv-odds">recommended</span>}
+        info={ctx.terms.draft}
+        onClick={() => setPick("draft")}
+      />
+      {drifter && (
+        <Choice
+          title="Become a Drifter"
+          sub={g?.summary ?? "Anyone can drift: no roll to join."}
+          badge={<span className="tv-odds hi">automatic</span>}
+          info={ctx.terms.drifter_fallback}
+          onClick={() => setPick("drifter")}
+        />
       )}
-      <button type="button" className="rpg-link" disabled={busy} onClick={() => run("finish")}>
-        Or stop here and finish this Traveller
-      </button>
-    </section>
+    </Ask>
   );
 }
 
 /** A roll and this Traveller's chance at it, coloured by how likely it is. */
 function Odds({ label, odds }: { label: string; odds: TravellerOdds | null | undefined }) {
-  if (!odds) return <span className="tv-odds">{label}: automatic</span>;
+  if (!odds) return <span className="tv-odds hi">{label ? `${label}: ` : ""}automatic</span>;
   const tone =
     odds.chance === null ? "" : odds.chance >= 70 ? " hi" : odds.chance >= 40 ? " mid" : " lo";
   return (
     <span className={`tv-odds${tone}`}>
-      {label} {odds.label}
-      {odds.chance !== null && <b>{odds.chance}%</b>}
+      {label && `${label} `}
+      {odds.chance !== null ? <b>{odds.chance}%</b> : odds.label}
     </span>
   );
 }
@@ -943,34 +1083,34 @@ function Odds({ label, odds }: { label: string; odds: TravellerOdds | null | und
 function EducationSkills({ ctx }: { ctx: StepContext }) {
   const o = ctx.view.options as { skills?: string[]; choices?: string[] };
   const skills = o.choices ?? (o.skills ?? []).map((s) => s.replace(/\s*\(any\)$/i, ""));
-  const [zero, setZero] = useState(skills[0] ?? "");
-  const [one, setOne] = useState(skills[1] ?? "");
+  const [zero, setZero] = useState("");
+  const [one, setOne] = useState("");
   return (
-    <section className="rpg-card rpg-pad tv-col">
-      <label className="tv-field">
-        <span>
-          At level 0 (graduating raises it to 1, so add a speciality in brackets if it needs one)
-        </span>
-        <input value={zero} onChange={(e) => setZero(e.target.value)} list="tv-edu-skills" />
-      </label>
-      <label className="tv-field">
-        <span>At level 1 (add a speciality in brackets if it needs one)</span>
-        <input value={one} onChange={(e) => setOne(e.target.value)} list="tv-edu-skills" />
-        <datalist id="tv-edu-skills">
-          {skills.map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
-      </label>
+    <Ask
+      title="What do you study?"
+      why="Pick two subjects from your course. One starts at level 1; the other at 0, and graduating raises it to 1."
+    >
+      <Pick
+        label="Main subject, level 1"
+        value={one}
+        options={skills.filter((s) => s !== zero)}
+        onChange={setOne}
+      />
+      <Pick
+        label="Second subject, level 0"
+        value={zero}
+        options={skills.filter((s) => s !== one)}
+        onChange={setZero}
+      />
       <button
         type="button"
         className="rpg-btn pri"
         disabled={ctx.busy || !zero || !one}
         onClick={() => ctx.run("education_skills", { level_0: zero, level_1: one })}
       >
-        Take these
+        Study these
       </button>
-    </section>
+    </Ask>
   );
 }
 
@@ -1060,12 +1200,12 @@ function AcademySkills({ ctx }: { ctx: StepContext }) {
             >
               {t}
             </button>
-            {on && (
-              <input
-                className="tv-grow"
-                placeholder="speciality, if it needs one"
-                value={picks[i]}
-                onChange={(e) => setPicks({ ...picks, [i]: e.target.value })}
+            {on && specsOf(ctx, t).length > 0 && !/\((?!any\))[^)]+\)/i.test(t) && (
+              <Pick
+                label="Speciality"
+                value={picks[i] ?? ""}
+                options={specsOf(ctx, t)}
+                onChange={(v) => setPicks({ ...picks, [i]: v })}
               />
             )}
           </div>
@@ -1074,7 +1214,16 @@ function AcademySkills({ ctx }: { ctx: StepContext }) {
       <button
         type="button"
         className="rpg-btn pri"
-        disabled={ctx.busy || chosen.length !== 3}
+        disabled={
+          ctx.busy ||
+          chosen.length !== 3 ||
+          chosen.some(
+            (i) =>
+              !picks[i] &&
+              specsOf(ctx, table[i] ?? "").length > 0 &&
+              !/\((?!any\))[^)]+\)/i.test(table[i] ?? ""),
+          )
+        }
         onClick={() =>
           ctx.run("academy_skills", {
             picks: chosen.map((i) => ({ index: i, speciality: picks[i] || null })),
@@ -1135,29 +1284,43 @@ function Finished({ ctx }: { ctx: StepContext }) {
   // A group takes from one package: once a pick is made, only that package stays open.
   const using = Object.entries(packages).find(([, es]) => es.some((e) => e.taken))?.[0];
   return (
-    <section className="rpg-card rpg-pad tv-col">
+    <section className="tv-col tv-ask">
       <span className="rpg-t">{ctx.view.name} is made.</span>
-      <span className="rpg-label tv-with-info">
-        Connections <TermInfo term={ctx.terms.connections_rule} />
+      <span className="rpg-f">
+        The life is written. Anything below is optional; tap Done to see the finished sheet.
       </span>
-      <input
-        placeholder="Skill, e.g. Pilot (small craft)"
-        value={skill}
-        onChange={(e) => setSkill(e.target.value)}
-      />
-      <input
-        placeholder="Shared with which Traveller"
-        value={who}
-        onChange={(e) => setWho(e.target.value)}
-      />
-      <button
-        type="button"
-        className="rpg-btn"
-        disabled={ctx.busy || !who.trim() || !skill.trim()}
-        onClick={() => ctx.run("connection", { skill, with_traveller: who })}
-      >
-        Add the connection
+      <button type="button" className="rpg-btn pri" disabled={ctx.busy} onClick={ctx.close}>
+        Done: see {ctx.view.name}
       </button>
+      <details className="tv-adjust">
+        <summary className="tv-with-info">
+          Playing with others? <TermInfo term={ctx.terms.connections_rule} />
+        </summary>
+        <span className="rpg-f">
+          If another player's Traveller shared part of this life, each of you gains a skill for it.
+        </span>
+        <Pick
+          label="Skill you gain"
+          value={skill}
+          options={Object.values(ctx.view.skills ?? {})
+            .map((t) => t.term)
+            .sort()}
+          onChange={setSkill}
+        />
+        <input
+          placeholder="Their Traveller's name"
+          value={who}
+          onChange={(e) => setWho(e.target.value)}
+        />
+        <button
+          type="button"
+          className="rpg-btn"
+          disabled={ctx.busy || !who.trim() || !skill}
+          onClick={() => ctx.run("connection", { skill, with_traveller: who })}
+        >
+          Add the connection
+        </button>
+      </details>
       {Object.entries(packages)
         .filter(([pid]) => !using || pid === using)
         .map(([pid, entries]) => (
@@ -1184,11 +1347,11 @@ function Finished({ ctx }: { ctx: StepContext }) {
                         ))}
                       </select>
                     ) : (
-                      <input
-                        placeholder="Speciality"
-                        aria-label={`Speciality of ${e.label}`}
+                      <Pick
+                        label={`Speciality of ${e.label}`}
                         value={spec}
-                        onChange={(ev) => setSpecs((was) => ({ ...was, [at]: ev.target.value }))}
+                        options={specsOf(ctx, e.label)}
+                        onChange={(v) => setSpecs((was) => ({ ...was, [at]: v }))}
                       />
                     ))}
                   <button
@@ -1269,11 +1432,11 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
                       ))}
                     </select>
                   ) : (
-                    <input
-                      placeholder="Speciality"
-                      aria-label={`Speciality of ${opt.label}`}
+                    <Pick
+                      label={`Speciality of ${opt.label}`}
                       value={spec}
-                      onChange={(e) => setSpec(e.target.value)}
+                      options={specsOf(ctx, opt.label)}
+                      onChange={setSpec}
                     />
                   ))}
                 <button
@@ -1351,105 +1514,236 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
   }
 }
 
-const ADJUST_KINDS = [
-  ["skill", "A skill"],
-  ["characteristic", "A characteristic"],
-  ["contact", "A contact"],
-  ["ally", "An ally"],
-  ["rival", "A rival"],
-  ["enemy", "An enemy"],
-  ["dm", "A DM on a later roll"],
-  ["benefit_rolls", "Benefit rolls"],
-  ["credits", "Credits"],
-  ["item", "An item"],
-  ["eject", "Leave the career"],
-  ["promotion", "A promotion"],
-] as const;
+/** A skill's specialities from the rules pack, to pick from instead of typing. */
+function specsOf(ctx: StepContext, skill: string): string[] {
+  return skillTerm(ctx.view.skills, skill)?.specialities ?? [];
+}
 
-/** An open event: what the pack typed is applied; what it says only in words, the owner
- *  applies here, as on a paper sheet. */
-function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
-  const { run, busy } = ctx;
-  const [kind, setKind] = useState<string>("skill");
-  const [text, setText] = useState("");
-  const [value, setValue] = useState("1");
-  const byHand = (item.applied ?? []).filter((a) => "by_hand" in a);
-  const rolls = item.rolls ?? [];
-  function adjust() {
-    const n = Number.parseInt(value, 10);
-    const args: Record<string, unknown> =
-      kind === "skill"
-        ? skillArgs(text)
-        : kind === "characteristic"
-          ? { characteristic: text.toUpperCase(), change: n }
-          : kind === "dm"
-            ? { which: text, value: n }
-            : kind === "item"
-              ? { name: text }
-              : kind === "benefit_rolls" || kind === "credits"
-                ? { change: n }
-                : ["contact", "ally", "rival", "enemy"].includes(kind)
-                  ? { note: text || item.source }
-                  : {};
-    run("adjust", { kind, args });
-  }
+/** A pick from a list: the one form control the creation screens use, so nothing is typed. */
+function Pick({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: readonly (string | readonly [string, string])[];
+  onChange: (v: string) => void;
+}) {
   return (
-    <section className="rpg-card rpg-pad tv-col" aria-label="Event">
-      <span className="rpg-label">{item.source}</span>
-      <p className="tv-event">{item.text}</p>
-      {byHand.length > 0 && (
-        <p className="rpg-f">Apply by hand what the words say; the rest is done.</p>
+    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
+      <option value="">{label}…</option>
+      {options.map((o) => {
+        const [v, l] = typeof o === "string" ? [o, o] : o;
+        return (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        );
+      })}
+    </select>
+  );
+}
+
+/** The adjustments this event already made, so a tapped action shows as done. */
+function appliedKeys(view: TravellerView, source: string): Set<string> {
+  const out = new Set<string>();
+  for (const e of view.lifepath.log) {
+    if (e.what === "adjusted" && e.why === source) out.add(JSON.stringify([e.kind, e.args]));
+  }
+  return out;
+}
+
+/** The last check rolled for this event, read from the log: "11 against 8+: success". */
+function lastCheck(view: TravellerView, source: string): string | null {
+  const e = [...view.lifepath.log].reverse().find((x) => x.what === `check for ${source}`);
+  if (!e) return null;
+  const ok = String(e.outcome ?? "").includes("success");
+  return `You rolled ${e.total} against ${e.target}+: ${ok ? "success" : "failure"}.`;
+}
+
+/** One action the event's words ask for. A skill with an open speciality asks which first. */
+function HintButton({
+  ctx,
+  item,
+  action,
+  done,
+}: {
+  ctx: StepContext;
+  item: TravellerPending;
+  action: TravellerHintAction;
+  done: Set<string>;
+}) {
+  const [spec, setSpec] = useState("");
+  const [skill, setSkill] = useState("");
+  const { busy, run } = ctx;
+  if (action.pick === "own_skill") {
+    const own = item.own_skills ?? [];
+    const chosen = own.find((o) => o.skill === skill);
+    return (
+      <div className="tv-col">
+        <Pick
+          label="Which of your skills"
+          value={skill}
+          options={own.map((o) => [o.skill, o.label] as const)}
+          onChange={(v) => {
+            setSkill(v);
+            setSpec("");
+          }}
+        />
+        {chosen?.specialities && (
+          <Pick
+            label="Which speciality"
+            value={spec}
+            options={chosen.specialities}
+            onChange={setSpec}
+          />
+        )}
+        <button
+          type="button"
+          className="rpg-btn"
+          disabled={busy || !chosen || (chosen.specialities !== null && !spec)}
+          onClick={() =>
+            run("adjust", {
+              kind: "skill",
+              args: { skill, ...(spec ? { speciality: spec } : {}) },
+            })
+          }
+        >
+          {chosen ? `Raise ${chosen.label}` : action.label}
+        </button>
+      </div>
+    );
+  }
+  if (action.pick === "any_skill") {
+    const every = item.any_skills ?? [];
+    const chosen = every.find((o) => o.skill === skill);
+    return (
+      <div className="tv-col">
+        <Pick
+          label="Any skill"
+          value={skill}
+          options={every.map((o) => o.skill)}
+          onChange={(v) => {
+            setSkill(v);
+            setSpec("");
+          }}
+        />
+        {chosen?.specialities && (
+          <Pick
+            label="Which speciality"
+            value={spec}
+            options={chosen.specialities}
+            onChange={setSpec}
+          />
+        )}
+        <button
+          type="button"
+          className="rpg-btn"
+          disabled={busy || !chosen || (chosen.specialities !== null && !spec)}
+          onClick={() =>
+            run("adjust", {
+              kind: "skill",
+              args: {
+                skill,
+                ...(spec ? { speciality: spec } : {}),
+                ...(action.level != null ? { level: action.level } : {}),
+              },
+            })
+          }
+        >
+          {action.label}
+          {chosen ? `: ${skill}${spec ? ` (${spec})` : ""}` : ""}
+        </button>
+      </div>
+    );
+  }
+  if (action.action === "event_check") {
+    return (
+      <RollButtons ctx={ctx} action="event_check" args={action.args ?? {}} label={action.label} />
+    );
+  }
+  const args = action.args as { kind: string; args: Record<string, unknown> };
+  const isDone = done.has(JSON.stringify([args.kind, args.args]));
+  const needs = action.specialities ?? null;
+  return (
+    <div className="tv-row">
+      {needs && needs.length > 0 && !isDone && (
+        <Pick label="Speciality" value={spec} options={needs} onChange={setSpec} />
       )}
-      {rolls.length > 0 && (
+      <button
+        type="button"
+        className={`tv-chip wide${isDone ? " on" : ""}`}
+        disabled={busy || (needs !== null && needs.length > 0 && !spec)}
+        onClick={() =>
+          run("adjust", {
+            kind: args.kind,
+            args: { ...args.args, ...(spec ? { speciality: spec } : {}) },
+          })
+        }
+      >
+        {isDone ? "✓ " : ""}
+        {action.label}
+      </button>
+    </div>
+  );
+}
+
+/** An open event. What the pack typed is already applied; what it says in words comes as one
+ *  step per sentence, each with the actions it names, so the owner taps instead of typing. */
+function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
+  const { run, busy, view } = ctx;
+  const rolls = item.rolls ?? [];
+  const hints = item.hints ?? [];
+  const done = appliedKeys(view, item.source);
+  const checked = lastCheck(view, item.source);
+  const byHand = (item.applied ?? []).some((a) => "by_hand" in a) || hints.length > 0;
+  if (rolls.length > 0) {
+    // A table the event sends you to comes first, alone: its result may change what follows.
+    return (
+      <Ask title={sourceTitle(item.source)} why={item.text}>
         <RollButtons
           ctx={ctx}
           action="event_roll"
-          label={`Roll on ${rolls[0]?.table.replaceAll("_", " ")}`}
+          label={`Roll on the ${rolls[0]?.table.replaceAll("_", " ")} table`}
         />
+      </Ask>
+    );
+  }
+  return (
+    <section className="tv-col tv-ask" aria-label="Event">
+      <span className="rpg-t">{sourceTitle(item.source)}</span>
+      <blockquote className="tv-event">{item.text}</blockquote>
+      {byHand ? (
+        <span className="rpg-f">
+          Go through it in order. Where it says "if you succeed" or "if you fail", roll first, then
+          tap only what your result gives you. Where it says "or", tap one.
+        </span>
+      ) : (
+        <span className="rpg-f">Nothing to do: it's already on your sheet.</span>
       )}
-      <details className="tv-adjust">
-        <summary>Apply something by hand</summary>
-        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="What">
-          {ADJUST_KINDS.map(([k, l]) => (
-            <option key={k} value={k}>
-              {l}
-            </option>
-          ))}
-        </select>
-        {["skill", "characteristic", "dm", "item", "contact", "ally", "rival", "enemy"].includes(
-          kind,
-        ) && (
-          <input
-            placeholder={
-              kind === "skill"
-                ? "e.g. Gambler 1"
-                : kind === "characteristic"
-                  ? "e.g. SOC"
-                  : kind === "dm"
-                    ? "qualification, advancement, commission, benefit or survival"
-                    : "note"
-            }
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-        )}
-        {["characteristic", "dm", "benefit_rolls", "credits"].includes(kind) && (
-          <input
-            inputMode="numeric"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            aria-label="By how much"
-          />
-        )}
-        <button type="button" className="rpg-btn" disabled={busy} onClick={adjust}>
-          Apply
-        </button>
-      </details>
-      <EventCheck ctx={ctx} />
+      {hints.map((h, i) => (
+        <div key={`${i}:${h.sentence}`} className="tv-hint">
+          <span className="tv-hint-n">{i + 1}</span>
+          <div className="tv-col tv-grow">
+            <span className="tv-hint-s">{h.sentence}</span>
+            {h.actions.map((a) => (
+              <HintButton key={a.label} ctx={ctx} item={item} action={a} done={done} />
+            ))}
+            {h.actions.some((a) => a.action === "event_check") && checked && (
+              <span className={`rpg-msg${checked.endsWith("success.") ? "" : " bad"}`}>
+                {checked}
+              </span>
+            )}
+          </div>
+        </div>
+      ))}
+      <SomethingElse ctx={ctx} />
       <button
         type="button"
         className="rpg-btn pri"
-        disabled={busy || rolls.length > 0}
+        disabled={busy}
         onClick={() => run("close_event")}
       >
         Done with this event
@@ -1458,51 +1752,112 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   );
 }
 
-/** "Gambler 1" → {skill: "Gambler", level: 1}: the engine reads the level from its own key. */
-function skillArgs(text: string): Record<string, unknown> {
-  const m = /^(.*?)\s+(\d+)$/.exec(text.trim());
-  return m ? { skill: m[1], level: Number(m[2]) } : { skill: text.trim() };
+function sourceTitle(source: string): string {
+  return source[0]?.toUpperCase() + source.slice(1).replaceAll("_", " ");
 }
 
-/** A roll an event asks for only in words ("roll Gambler 8+", "SOC 8+"): the owner reads
- *  the target and what it adds from the text, and the engine rolls it with the right DM. */
-function EventCheck({ ctx }: { ctx: StepContext }) {
-  const [target, setTarget] = useState("8");
-  const [char, setChar] = useState("");
+const ELSE_KINDS = [
+  ["skill", "A skill"],
+  ["characteristic", "A characteristic"],
+  ["contact", "A Contact"],
+  ["ally", "An Ally"],
+  ["rival", "A Rival"],
+  ["enemy", "An Enemy"],
+  ["dm", "A DM on a later roll"],
+  ["benefit_rolls", "Benefit rolls"],
+  ["eject", "Leave the career"],
+  ["stay", "Stay in the career"],
+  ["promotion", "A promotion"],
+] as const;
+const DM_WHICH = ["qualification", "advancement", "commission", "benefit", "survival"] as const;
+const CHANGES = ["-3", "-2", "-1", "+1", "+2", "+3", "+4"] as const;
+
+/** For words no step above covered: the same changes, picked from lists, never typed. */
+function SomethingElse({ ctx }: { ctx: StepContext }) {
+  const [kind, setKind] = useState("");
   const [skill, setSkill] = useState("");
-  const n = Number.parseInt(target, 10);
-  const args: Record<string, unknown> = {
-    target: n,
-    ...(char ? { characteristic: char } : {}),
-    ...(skill.trim() ? { skill: skill.trim() } : {}),
-  };
+  const [spec, setSpec] = useState("");
+  const [level, setLevel] = useState("");
+  const [char, setChar] = useState("");
+  const [which, setWhich] = useState("");
+  const [change, setChange] = useState("");
+  const skills = Object.values(ctx.view.skills ?? {})
+    .map((t) => t.term)
+    .sort();
+  const specs = skill ? specsOf(ctx, skill) : [];
+  const n = Number.parseInt(change, 10);
+  const args: Record<string, unknown> | null =
+    kind === "skill"
+      ? skill && (specs.length === 0 || spec)
+        ? {
+            skill,
+            ...(spec ? { speciality: spec } : {}),
+            ...(level && level !== "up" ? { level: Number(level) } : {}),
+          }
+        : null
+      : kind === "characteristic"
+        ? char && change
+          ? { characteristic: char, change: n }
+          : null
+        : kind === "dm"
+          ? which && change
+            ? { which, value: n }
+            : null
+          : kind === "benefit_rolls"
+            ? change
+              ? { change: n }
+              : null
+            : kind
+              ? {}
+              : null;
   return (
     <details className="tv-adjust">
-      <summary>Roll a check the event names</summary>
-      <label className="tv-field">
-        <span>Target</span>
-        <input
-          inputMode="numeric"
-          value={target}
-          onChange={(e) => setTarget(e.target.value)}
-          aria-label="Check target"
-        />
-      </label>
-      <select value={char} onChange={(e) => setChar(e.target.value)} aria-label="Characteristic DM">
-        <option value="">No characteristic</option>
-        {CHARS.map((c) => (
-          <option key={c}>{c}</option>
-        ))}
-      </select>
-      <input
-        placeholder="Skill, e.g. Gambler"
-        aria-label="Skill DM"
-        value={skill}
-        onChange={(e) => setSkill(e.target.value)}
-      />
-      {Number.isFinite(n) && n > 0 && (
-        <RollButtons ctx={ctx} action="event_check" args={args} label={`Roll ${n}+`} />
+      <summary>Something else the words say</summary>
+      <Pick label="What" value={kind} options={ELSE_KINDS} onChange={setKind} />
+      {kind === "skill" && (
+        <>
+          <Pick
+            label="Skill"
+            value={skill}
+            options={skills}
+            onChange={(v) => {
+              setSkill(v);
+              setSpec("");
+            }}
+          />
+          {specs.length > 0 && (
+            <Pick label="Speciality" value={spec} options={specs} onChange={setSpec} />
+          )}
+          <Pick
+            label="Level"
+            value={level}
+            options={[
+              ["up", "Up one level"],
+              ["0", "Level 0"],
+              ["1", "Level 1"],
+              ["2", "Level 2"],
+            ]}
+            onChange={setLevel}
+          />
+        </>
       )}
+      {kind === "characteristic" && (
+        <Pick label="Characteristic" value={char} options={CHARS} onChange={setChar} />
+      )}
+      {kind === "dm" && (
+        <Pick label="On which roll" value={which} options={DM_WHICH} onChange={setWhich} />
+      )}
+      {["characteristic", "dm", "benefit_rolls"].includes(kind) && (
+        <Pick label="By how much" value={change} options={CHANGES} onChange={setChange} />
+      )}
+      <button
+        type="button"
+        className="rpg-btn"
+        disabled={ctx.busy || args === null}
+        onClick={() => args && ctx.run("adjust", { kind, args })}
+      >
+        Apply
+      </button>
     </details>
   );
 }
