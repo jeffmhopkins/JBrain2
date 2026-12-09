@@ -180,6 +180,37 @@ async def test_a_dead_link_resolves_to_nothing_and_sees_nothing(
             assert await count(maker, ctx, table) == 0, (table, hashed)
 
 
+async def test_ending_a_game_gives_no_grace_to_a_link_already_cut_off(
+    maker: async_sessionmaker,
+) -> None:
+    # The ended grace re-opens the transcript for a day, so only a link still playable at the
+    # end may earn it: a suspended or expired guest must not read its way back in.
+    rpg, game, _ = await world(maker)
+    links = SqlSeatLinks(maker)
+    suspended_hash, suspended = await minted(links, game, "s1")
+    assert await links.suspend(OWNER, game, "s1")
+    expired_hash, expired = await minted(links, game, "s2")
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(
+            text(
+                "UPDATE app.rpg_seat_links SET expires_at = now() - interval '1 minute'"
+                " WHERE id = CAST(:id AS uuid)"
+            ),
+            {"id": expired.id},
+        )
+    live_hash, live = await minted(links, game, "s3")
+    assert await rpg.save_game(OWNER, game, state={}, transcript=[], status="done")
+    statuses = {lk.id: lk.status for lk in await links.links(OWNER, game)}
+    assert statuses == {suspended.id: "revoked", expired.id: "revoked", live.id: "ended"}
+    for hashed in (suspended_hash, expired_hash):
+        assert await links.resolve(hashed) is None
+        ctx = rpg_seat_context(hashed)
+        for table in (*FIREWALLED, "rpg_seat_links", "rpg_seat_moves"):
+            assert await count(maker, ctx, table) == 0, (table, hashed)
+    graced = await links.resolve(live_hash)
+    assert graced is not None and graced.status == "ended" and graced.id == live.id
+
+
 async def test_a_guest_reads_its_own_link_and_nothing_else(maker: async_sessionmaker) -> None:
     rpg, game, other = await world(maker)
     links = SqlSeatLinks(maker)

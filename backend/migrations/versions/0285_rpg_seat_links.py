@@ -18,7 +18,8 @@ DELETE exists for it anywhere. A move is applied by the runner under the owner's
 which re-checks the link and the pending decision first (rpg/seat_links.py).
 
 Liveness does not depend on code remembering to close a link: a game saved `done` ends its
-links in a trigger, and deleting a game takes them with it.
+playable links in a trigger (suspended and expired ones are revoked, so ending a game never
+gives a cut-off guest the ended grace), and deleting a game takes them with it.
 
 Revision ID: 0285
 Revises: 0284
@@ -138,13 +139,21 @@ def upgrade() -> None:
         """
     )
     # Runs as the caller, so only an owner's save of a game reaches it (no other context can
-    # update a game), and the owner policy admits the update it makes.
+    # update a game), and the owner policy admits the update it makes. Only a link that could
+    # still be played earns the ended grace: `ended` is readable for a day, so flipping a
+    # suspended or expired link to it would hand a cut-off guest the transcript back. Those
+    # are revoked instead, which no guest policy reads.
     op.execute(
         """
         CREATE FUNCTION app.rpg_seat_links_end_with_game() RETURNS trigger
         LANGUAGE plpgsql AS $$
         BEGIN
-            UPDATE app.rpg_seat_links SET status = 'ended', updated_at = now()
+            UPDATE app.rpg_seat_links
+               SET status = CASE
+                       WHEN status = 'live' AND expires_at > now() THEN 'ended'
+                       ELSE 'revoked'
+                   END,
+                   updated_at = now()
              WHERE game_id = NEW.id AND status IN ('live', 'suspended');
             RETURN NEW;
         END
