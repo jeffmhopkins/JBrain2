@@ -16,10 +16,15 @@ game: the secrets of one chapter must reach the GM only in that chapter's games,
 of the first session carries the finale's twist. So a hook or plot may carry its own hidden
 `gm_notes`, and the pack a `cast` of recurring people that a hook or plot names by id, seeded
 into the campaign's NPC roster when its game is built.
+
+A pack names its `ruleset` (`docs/plans/TRAVELLER_PLAN.md` T0): `fitd`, the dice-pool game this
+module was written for and the default, or `traveller`, which runs on a private rules pack
+(`rules_pack`, `rpg/traveller/pack.py`) and so has no playbooks and no FitD ship systems.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -37,6 +42,10 @@ CAST_MAX: Final = 200
 CAST_NAME_MAX: Final = 120
 
 
+RULESETS: Final = ("fitd", "traveller")
+DEFAULT_RULESET: Final = "fitd"
+
+
 class SettingError(ValueError):
     """A pack that does not parse into a playable setting."""
 
@@ -48,8 +57,23 @@ class _NoAliasLoader(yaml.SafeLoader):
 
     def compose_node(self, parent: Any, index: Any) -> Any:  # type: ignore[override]
         if self.check_event(yaml.AliasEvent):
-            raise SettingError("a pack may not use YAML anchors or aliases")
+            raise SettingError(_ALIASES)
         return super().compose_node(parent, index)
+
+
+_ALIASES: Final = "a pack may not use YAML anchors or aliases"
+_CLoader: Any = getattr(yaml, "CSafeLoader", None)
+
+
+def _load(text: str) -> Any:
+    """libyaml where the box has it: a rules pack runs to megabytes, which the pure-Python loader
+    takes many seconds over. Its events are scanned for an alias first, since the C composer
+    can't be hooked as `_NoAliasLoader` hooks the Python one."""
+    if _CLoader is None:
+        return yaml.load(text, Loader=_NoAliasLoader)  # noqa: S506 — a SafeLoader subclass
+    if any(isinstance(e, yaml.AliasEvent) for e in yaml.parse(text, Loader=_CLoader)):
+        raise SettingError(_ALIASES)
+    return yaml.load(text, Loader=_CLoader)  # noqa: S506 — libyaml's SafeLoader
 
 
 def _free_text(raw: dict[str, Any], key: str, where: str) -> str:
@@ -139,6 +163,8 @@ class Setting:
     credit: str = ""
     private: bool = False
     cast: tuple[CastMember, ...] = ()
+    ruleset: str = DEFAULT_RULESET
+    rules_pack: str = ""
 
     @property
     def playbook_names(self) -> tuple[str, ...]:
@@ -182,10 +208,15 @@ def _abilities(raw: dict[str, Any], where: str) -> tuple[str, ...]:
     return tuple(a.strip() for a in value if a.strip())
 
 
-def _named(raw: dict[str, Any], key: str, where: str) -> tuple[Named, ...]:
+def _named(
+    raw: dict[str, Any],
+    key: str,
+    where: str,
+    lists: Callable[[dict[str, Any], str, str], list[dict[str, Any]]] = _list,
+) -> tuple[Named, ...]:
     return tuple(
         Named(_text(n, "name", f"{where} {key}"), _text(n, "about", f"{where} {key}"))
-        for n in _list(raw, key, where)
+        for n in lists(raw, key, where)
     )
 
 
@@ -299,11 +330,13 @@ def _plot(raw: dict[str, Any], where: str) -> Plot:
     )
 
 
-def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> Setting:
-    if len(text) > MAX_PACK_CHARS:
-        raise SettingError(f"{where}: larger than {MAX_PACK_CHARS} characters")
+def read_yaml(text: str, where: str, max_chars: int) -> dict[str, Any]:
+    """A pack's YAML as a mapping: size-capped, safe, with no anchors or aliases. Shared with the
+    Traveller rules pack, which is text the owner did not write either."""
+    if len(text) > max_chars:
+        raise SettingError(f"{where}: larger than {max_chars} characters")
     try:
-        raw = yaml.load(text, Loader=_NoAliasLoader)  # noqa: S506 — a SafeLoader subclass
+        raw = _load(text)
     except SettingError as exc:
         raise SettingError(f"{where}: {exc}") from None
     except ValueError:
@@ -311,8 +344,14 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         raise SettingError(f"{where}: holds a number too large to read") from None
     except yaml.YAMLError as exc:
         raise SettingError(f"{where}: not valid YAML ({exc.__class__.__name__})") from None
+    except RecursionError:
+        raise SettingError(f"{where}: nested too deeply") from None
     if not isinstance(raw, dict):
         raise SettingError(f"{where}: not a mapping")
+    return raw
+
+
+def _fitd_ship(raw: dict[str, Any], where: str) -> tuple[str, dict[str, int]]:
     ship = raw.get("ship")
     if not isinstance(ship, dict) or not isinstance(ship.get("systems"), dict):
         raise SettingError(f"{where}: `ship` needs a name and systems")
@@ -321,19 +360,56 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         isinstance(v, int) and 0 <= v <= 3 for v in systems.values()
     ):
         raise SettingError(f"{where}: ship systems are drive, comms and weapons, each 0 to 3")
+    return _text(ship, "name", f"{where} ship"), {k: int(v) for k, v in systems.items()}
+
+
+def _traveller_ship(raw: dict[str, Any], where: str) -> str:
+    # The ship's stats come from the rules pack's spacecraft (plan T5); the setting only names it.
+    ship = raw.get("ship")
+    if ship is None:
+        return ""
+    if not isinstance(ship, dict):
+        raise SettingError(f"{where}: `ship` must be a mapping")
+    if "systems" in ship:
+        raise SettingError(f"{where}: a Traveller ship has no FitD systems")
+    return _text(ship, "name", f"{where} ship")
+
+
+def _optional_list(raw: dict[str, Any], key: str, where: str) -> list[dict[str, Any]]:
+    return _list(raw, key, where) if raw.get(key) else []
+
+
+def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> Setting:
+    raw = read_yaml(text, where, MAX_PACK_CHARS)
+    ruleset = raw.get("ruleset", DEFAULT_RULESET)
+    if ruleset not in RULESETS:
+        raise SettingError(f"{where}: `ruleset` is one of {', '.join(RULESETS)}")
+    traveller = ruleset == "traveller"
+    if traveller:
+        ship_name, ship_systems = _traveller_ship(raw, where), {}
+        rules_pack = _text(raw, "rules_pack", where)
+        lists = _optional_list
+    else:
+        ship_name, ship_systems = _fitd_ship(raw, where)
+        if raw.get("rules_pack") is not None:
+            raise SettingError(f"{where}: only a Traveller setting names a `rules_pack`")
+        rules_pack = ""
+        lists = _list
     playbooks = tuple(
         Playbook(
             _text(p, "name", where),
             _text(p, "blurb", where),
             _abilities(p, where),
         )
-        for p in _list(raw, "playbooks", where)
+        for p in lists(raw, "playbooks", where)
     )
+    if traveller and playbooks:
+        raise SettingError(f"{where}: a Traveller character takes a career, not a playbook")
     if any(not p.abilities for p in playbooks):
         raise SettingError(f"{where}: every playbook needs at least one ability")
     if len({p.name for p in playbooks}) != len(playbooks):
         raise SettingError(f"{where}: playbook names must be unique")
-    hooks = tuple(_hook(h, f"{where} hook") for h in _list(raw, "starter_hooks", where))
+    hooks = tuple(_hook(h, f"{where} hook") for h in lists(raw, "starter_hooks", where))
     if len({h.id for h in hooks}) != len(hooks):
         raise SettingError(f"{where}: starter hook ids must be unique")
     plots_raw = raw.get("plots") or []
@@ -352,17 +428,19 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         id=_text(raw, "id", where),
         name=_text(raw, "name", where),
         premise=_text(raw, "premise", where),
-        ship_name=_text(ship, "name", f"{where} ship"),
-        ship_systems={k: int(v) for k, v in systems.items()},
+        ship_name=ship_name,
+        ship_systems=ship_systems,
         playbooks=playbooks,
-        factions=_named(raw, "factions", where),
-        places=_named(raw, "places", where),
+        factions=_named(raw, "factions", where, lists),
+        places=_named(raw, "places", where, lists),
         starter_hooks=hooks,
         gm_notes=_free_text(raw, "gm_notes", where),
         plots=plots,
         credit=" ".join(_free_text(raw, "credit", where).split()),
         private=private,
         cast=cast,
+        ruleset=ruleset,
+        rules_pack=rules_pack,
     )
 
 

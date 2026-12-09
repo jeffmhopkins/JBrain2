@@ -46,9 +46,13 @@ class FakeRpg:
         self._n += 1
         return self._n
 
-    async def add_character(self, ctx: Any, *, sheet: dict, story: dict) -> int:
+    async def add_character(
+        self, ctx: Any, *, sheet: dict, story: dict, ruleset: str = "fitd"
+    ) -> int:
         n = self._id()
-        self.chars[n] = CharacterRow(n, sheet["name"], copy.deepcopy(sheet), story, None, _AT)
+        self.chars[n] = CharacterRow(
+            n, sheet["name"], copy.deepcopy(sheet), story, None, _AT, ruleset
+        )
         return n
 
     async def save_character(self, ctx: Any, number: int, *, sheet: dict | None = None) -> bool:
@@ -65,9 +69,13 @@ class FakeRpg:
         found = self.chars.get(number)
         return None if found is None else replace(found, sheet=copy.deepcopy(found.sheet))
 
-    async def add_campaign(self, ctx: Any, *, setting: str, title: str, state: dict) -> int:
+    async def add_campaign(
+        self, ctx: Any, *, setting: str, title: str, state: dict, ruleset: str = "fitd"
+    ) -> int:
         n = self._id()
-        self.camps[n] = CampaignRow(n, setting, title, "early", copy.deepcopy(state), ())
+        self.camps[n] = CampaignRow(
+            n, setting, title, "early", copy.deepcopy(state), (), ruleset=ruleset
+        )
         return n
 
     async def enrol(self, ctx: Any, campaign: int, character: int) -> None:
@@ -874,3 +882,39 @@ async def test_a_mid_plots_secrets_reach_its_brief(world) -> None:
     await svc.move_stage(CTX, camp, "mid")
     game = await svc.build_game(CTX, maker, camp, kind="mid", gm_persona="jerv", seats=SEATS)
     assert (await svc.brief(CTX, camp, game))["plot_notes"] == "Deep."
+
+
+# ---------- Traveller T0: a ruleset on settings, campaigns and characters ----------
+
+TRAVELLER_SETTING = yaml.safe_dump(
+    {
+        "id": "far_lanes",
+        "name": "Far Lanes",
+        "ruleset": "traveller",
+        "rules_pack": "starwright_rules",
+        "premise": "An invented crew.",
+        "ship": {"name": "The Kettle"},
+        "plots": [{"id": "one", "kind": "one_off", "title": "One", "pitch": "Go."}],
+    }
+)
+
+
+async def test_a_traveller_setting_loads_but_waits_for_its_rules_to_be_played() -> None:
+    lib = cm.SettingLibrary(Blobs(), Kv())
+    added = await lib.add_private(CTX, TRAVELLER_SETTING)
+    view = cm.setting_view(added)
+    assert view["ruleset"] == "traveller" and view["rules_pack"] == "starwright_rules"
+    assert view["playbooks"] == [] and view["ship"] == {"name": "The Kettle", "systems": {}}
+    svc = cm.Campaigns(FakeRpg(), lib, random.Random(1))  # type: ignore[arg-type]
+    with pytest.raises(cm.ConflictError, match="ruleset comes later"):
+        await svc.create(CTX, setting_id="far_lanes", title="Lanes")
+    assert cm.setting_view(await lib.get(CTX, "kestrel_reach"))["ruleset"] == "fitd"
+
+
+async def test_enrol_refuses_a_character_of_another_ruleset(world) -> None:
+    svc, rpg, _ = world
+    camp, _, _ = await crew(svc, rpg)
+    assert (await svc.summary(CTX, camp))["ruleset"] == "fitd"
+    other = await rpg.add_character(CTX, sheet=sheet("Ash"), story={}, ruleset="traveller")
+    with pytest.raises(cm.CampaignError, match="other rules"):
+        await svc.enrol(CTX, camp, other)

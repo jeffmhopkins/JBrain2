@@ -200,3 +200,55 @@ def test_hooks_and_plots_carry_their_own_secrets_and_cast() -> None:
 def test_a_bad_cast_is_refused(changes: dict, match: str) -> None:
     with pytest.raises(s.SettingError, match=match):
         s.parse_setting(pack(**changes))
+
+
+def test_the_pure_python_loader_refuses_aliases_where_libyaml_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(s, "_CLoader", None)
+    with pytest.raises(s.SettingError, match="anchors or aliases"):
+        s.parse_setting("a: &a [x, x]\nb: *a\n")
+    assert s.parse_setting(pack()).name == "Test Reach"
+
+
+def test_a_pack_nested_past_the_parsers_depth_is_refused() -> None:
+    with pytest.raises(s.SettingError, match="nested too deeply|not valid YAML"):
+        s.parse_setting("a: " + "[" * 5_000)
+
+
+TRAVELLER = {
+    "id": "lanes",
+    "name": "Far Lanes",
+    "ruleset": "traveller",
+    "rules_pack": "starwright_rules",
+    "premise": "An invented crew.",
+}
+
+
+def traveller(**changes: object) -> str:
+    return yaml.safe_dump({**TRAVELLER, **changes})
+
+
+def test_a_pack_runs_on_the_dice_pool_rules_unless_it_names_another() -> None:
+    assert s.parse_setting(pack()).ruleset == "fitd"
+    got = s.parse_setting(traveller(ship={"name": "The Kettle"}))
+    assert got.ruleset == "traveller" and got.rules_pack == "starwright_rules"
+    assert got.ship_name == "The Kettle" and got.ship_systems == {}
+    assert got.playbooks == () and got.starter_hooks == () and got.factions == ()
+    assert s.parse_setting(traveller()).ship_name == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        (pack(ruleset="gurps"), "`ruleset` is one of"),
+        (pack(rules_pack="x"), "only a Traveller setting"),
+        (traveller(rules_pack=None), "missing `rules_pack`"),
+        (traveller(ship={"name": "K", "systems": {"drive": 1}}), "no FitD systems"),
+        (traveller(ship="K"), "`ship` must be a mapping"),
+        (traveller(playbooks=GOOD["playbooks"]), "a career, not a playbook"),
+    ],
+)
+def test_a_bad_traveller_setting_is_refused(text: str, match: str) -> None:
+    with pytest.raises(s.SettingError, match=match):
+        s.parse_setting(text)

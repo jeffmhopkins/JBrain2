@@ -1,0 +1,173 @@
+# Traveller rules pack and book corpus: the formats
+
+> **Status:** Living · **Last verified:** 2026-12-09
+
+How the owner's private Traveller data is shaped and loaded (`../plans/TRAVELLER_PLAN.md` §2,
+wave T0). The data itself is the owner's own extraction from books he bought, so **none of it
+is ever committed here**: it lives in his private `rpg-sources` repo and on his box. Every
+example below is invented.
+
+Code: `backend/src/jbrain/rpg/traveller/pack.py` (the pack and its library),
+`backend/src/jbrain/rpg/traveller/books.py` (the corpus), `backend/src/jbrain/api/rpg_traveller.py`
+(the routes).
+
+## The rules pack (one YAML file)
+
+Read like a setting pack: at most 4,000,000 characters, safe YAML (libyaml when the box has
+it), no anchors or aliases, and anything that is not JSON-shaped refused (a YAML date becomes
+text, an integer key a string). A pack is marked private, so a prompt fences it as data.
+
+```yaml
+kind: rules                # always "rules"; a setting pack goes to /settings
+ruleset: traveller
+id: starwright_rules       # 2 to 40 of [a-z0-9_], starting with a letter
+name: Starwright Rules
+edition: "2031"            # optional
+credit: An invented pack.  # optional, ≤ 800 characters
+
+glossary:                  # the info boxes' text and the referee's term bound
+  - id: fold_drive         # 1 to 64 of [a-z0-9_]; unique
+    term: Fold drive
+    aka: [fold, F-drive]   # optional; every term and aka names one entry only
+    kind: tech             # term | rule | tech | skill | characteristic | career |
+                           # item | ship | world | trade
+    summary: Moves a ship between systems in a week.   # our own words, ≤ 800 characters
+    pages: "12-13"         # "56", "56-57" or "56, 60-61"
+    see: [fold_limit]      # optional; ids of other entries
+
+skills:
+  - id: hull_welding
+    name: Hull Welding     # unique by name in any case
+    summary: Joining plates in vacuum.
+    pages: "40"
+    specialities:          # optional
+      - {id: arc, name: Arc, summary: optional}
+
+tables:                    # generic dice tables (draft, aging, injury, events, …)
+  - id: mishap
+    name: Mishap
+    pages: "50"
+    dice: 2D               # 1D, 2D, 3D+2, D3, D66, 2D-1
+    rows:                  # rows may not overlap; a total no row covers reads as none
+      - {roll: "2-", text: "…"}     # 2 or less
+      - {roll: "3-6", text: "…"}
+      - {roll: "7", text: "…"}
+      - {roll: "12+", text: "…"}    # 12 or more
+
+# Each of these is a list of entries with a unique `id`, a `name`, and an optional
+# `summary` (≤ 800) and `pages`. T0 checks only that much; the wave that plays a section
+# types it strictly (careers in T2, ships in T5).
+education: []
+careers: []
+equipment: []
+weapons: []
+armour: []
+vehicles: []
+spacecraft: []
+trade: []
+packages: []               # skill packages: {id, name, pages, skills: [names]}
+```
+
+A top-level key not listed here is refused, so a misspelt section fails at upload, not in play.
+
+### Careers (shape agreed for T2)
+
+Agreed with the threads building the pack and the engine on 2026-12-09; T2 types it.
+
+```yaml
+careers:
+  - id: hauler
+    name: Hauler
+    pages: "60-62"
+    summary: optional
+    notes: free text for a career's own rules        # optional
+    optional: psionics                                # only on an optional-rule career
+    qualification: {characteristic: END, target: 6, dm_per_previous_career: -1}
+    commission: {characteristic: SOC, target: 8}      # or null
+    assignments:
+      - id: long_haul
+        name: Long haul
+        summary: optional
+        survival: {characteristic: END, target: 6}
+        advancement: {characteristic: EDU, target: 7}
+    skill_tables:                   # six entries each, rolled on 1D
+      personal_development: ["+1 STR", "…"]
+      service_skills: ["Hull Welding (arc)", "Star Reading", "…"]
+      advanced_education: {min_edu: 10, entries: ["…"]}
+      officer: ["…"]
+      long_haul: ["…"]              # one table per assignment id
+    ranks:                          # rank 0 to 6
+      enlisted: [{rank: 0, title: optional, bonus: optional}]   # shared across assignments
+      officer: ["…"]
+      long_haul: ["…"]              # or per assignment
+    mishaps: [{text: "…"}]          # six, rolled on 1D
+    events:                         # "2" to "12", rolled on 2D
+      "7": {text: "…", effects: [{gain: "Star Reading", level: 1}]}
+    mustering_out: {cash: [7 values], benefits: [7 values]}
+```
+
+Characteristics are named `STR`, `DEX`, `END`, `INT`, `EDU` and `SOC`; a skill-table entry is a
+skill name, a skill with its speciality (`"Hull Welding (arc)"`, `"(any)"`), or a characteristic
+change (`"+1 DEX"`). An event's `effects` are filled only where unambiguous: `{gain, level}`,
+`{dm_next, value}`, `{contact|ally|rival|enemy: n}`, `{roll: <table id>}`, `{lose_benefit: n}`,
+`{ejected: true}`.
+
+### Lookups the engine and referee use
+
+`RulesPack.term(name)` finds a glossary entry by id, term or any aka, in any case.
+`find_terms(q)` lists entries whose names start with `q`, then those that hold it.
+`skill(name)` finds a skill by id or name, ignoring a speciality (`"hull welding (arc)"`).
+`table(id).row(total)` reads a dice table. `section(name)` is a content section, keyed by id.
+
+### Where a pack is kept
+
+The box's blob store (namespace `rpg-rules`), indexed in `app.settings` under
+`rpg_rules_packs` as `{pack id: sha256}`, at most 5 packs, parsed on first use after a restart.
+A re-upload of the same id replaces it.
+
+## The book corpus (one JSON per book)
+
+```json
+{
+  "book": "starwright",
+  "title": "The Starwright Book",
+  "visibility": "rules",
+  "sections": [{"section": "Fold drives", "pages": "12-13", "text": "…"}]
+}
+```
+
+- `visibility` is `rules` (the core rulebook: players may read it) or `gm` (a campaign book:
+  the referee's alone, because the owner is a player).
+- Section names are unique in a book in any case, since the referee reads a section by name;
+  at most 5,000 sections, 100,000 characters each and 6,000,000 a book (split a larger book in
+  two), and at most 20 books on the box.
+- An upload replaces the whole book in one transaction.
+
+Tables `app.rpg_books` and `app.rpg_book_sections` (migration 0286), owner-only with FORCE
+row-level security. Search is Postgres full text (`websearch_to_tsquery`, English), a section's
+name weighted above its text. **Every read takes the visibilities it may see and defaults to
+`rules`**: only the referee's own tools (T3) ask for `gm`, and no owner, guest or debug route
+returns a line of a `gm` book.
+
+## Routes
+
+The owner (`/api/rpg`) and a debug token (`/api/debug/rpg`) both read:
+
+| Route | Returns |
+|---|---|
+| `GET /rules` | Each pack's id, name, edition, credit and counts per section. |
+| `GET /rules/{id}/glossary?q=&kind=` | The glossary, or the entries matching `q`, optionally of one kind. |
+| `GET /rules/{id}/glossary/{name}` | One entry by id, term or aka (404 if none). |
+| `GET /rules/{id}/skills` | The skill list with specialities. |
+| `GET /books` | Each book's id, title, visibility, section count and size, never its text. |
+| `GET /books/search?q=&book=&limit=` | Matching sections of `rules` books, with pages and a snippet. |
+
+Only the debug token loads and removes (the data reaches the box from the owner's private
+sources, never from a screen a guest can reach):
+
+| Route | Does |
+|---|---|
+| `POST /rules` `{text}` | Loads or replaces a pack (201; 422 with the reason; 409 past 5 packs). |
+| `DELETE /rules/{id}` | Forgets a pack (204; 404). |
+| `POST /books` (the JSON above) | Loads or replaces a book (201; 422 with the reason). |
+| `DELETE /books/{id}` | Removes a book and its sections (204; 404). |

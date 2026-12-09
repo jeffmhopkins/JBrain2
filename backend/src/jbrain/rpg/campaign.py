@@ -368,6 +368,7 @@ class Campaigns:
             "title": found.title,
             "setting": found.setting,
             "setting_name": setting.name,
+            "ruleset": found.ruleset,
             "stage": found.stage,
             "archived": bool(state.get("archived")),
             "kinds": list(KINDS_BY_STAGE[found.stage]),
@@ -439,8 +440,16 @@ class Campaigns:
         setting = await self.library.get(ctx, setting_id)
         if not title.strip():
             raise CampaignError("A campaign needs a title.")
+        if setting.ruleset != "fitd":
+            # A campaign's state, stages and downtime are the dice-pool game's; Traveller play
+            # brings its own (TRAVELLER_PLAN.md T3).
+            raise ConflictError(f"{setting.name} can't be played yet: its ruleset comes later.")
         return await self._store.add_campaign(
-            ctx, setting=setting.id, title=title.strip(), state=new_state(setting)
+            ctx,
+            setting=setting.id,
+            title=title.strip(),
+            state=new_state(setting),
+            ruleset=setting.ruleset,
         )
 
     async def enrol(self, ctx: SessionContext, campaign_id: int, character_id: int) -> None:
@@ -448,6 +457,10 @@ class Campaigns:
         char = await self._store.character(ctx, character_id)
         if char is None:
             raise NotFoundError("There is no such character.")
+        if char.ruleset != found.ruleset:
+            raise CampaignError(
+                f"{char.name} plays by other rules; a campaign enrols its own ruleset's characters."
+            )
         if char.sheet.get("setting") != found.setting:
             raise CampaignError(
                 f"{char.name} was made for another setting; a campaign enrols its own setting's"
@@ -1114,6 +1127,8 @@ def setting_view(setting: Setting) -> dict[str, Any]:
         "premise": setting.premise,
         "private": setting.private,
         "credit": setting.credit,
+        "ruleset": setting.ruleset,
+        "rules_pack": setting.rules_pack,
         "ship": {"name": setting.ship_name, "systems": setting.ship_systems},
         "playbooks": [
             {"name": p.name, "blurb": p.blurb, "abilities": list(p.abilities)}
