@@ -11,6 +11,8 @@ import {
   type RpgPending,
   type RpgPersona,
   type RpgRollEntry,
+  type RpgSeat,
+  type RpgSeatLink,
   api,
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
@@ -20,6 +22,7 @@ import { useForeground } from "../visibility";
 import { DiceSheet } from "./DiceSheet";
 import { RpgComposer } from "./RpgComposer";
 import { RulesInfo } from "./RulesInfo";
+import { ShareSeatSheet } from "./ShareSeatSheet";
 import { ClockChip, Dots, Face, errorText } from "./bits";
 import { OUTCOME_TONE, OUTCOME_WORD, faceTone } from "./dice";
 import {
@@ -52,6 +55,10 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [seatsOpen, setSeatsOpen] = useState(false);
+  const [sharing, setSharing] = useState<string | null>(null);
+  // The game's seat links, read while a guest holds a seat, so a seat whose link has run out
+  // (expired, or its turns spent) can be taken back from the table itself.
+  const [seatLinks, setSeatLinks] = useState<RpgSeatLink[]>([]);
   // The pick the owner swiped the dice sheet away from; it comes back from its card.
   const [shelved, setShelved] = useState<string | null>(null);
   const foreground = useForeground();
@@ -153,6 +160,24 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
     setRolling((r) => (r?.id === pickNow.id ? r : pickNow));
   }, [pickNow?.id, shelved, rolling?.id]);
 
+  const guestKey = (game?.state.seats ?? [])
+    .filter((s) => s.kind === "guest")
+    .map((s) => s.seat)
+    .join(",");
+  const pendingId = game?.state.pending?.id ?? "";
+  // Re-read as each decision passes: that is when a guest's turn is spent.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the pending id marks a passed turn
+  useEffect(() => {
+    if (!guestKey) {
+      setSeatLinks([]);
+      return;
+    }
+    api
+      .rpgSeatLinks(id)
+      .then((l) => live.current && setSeatLinks(l))
+      .catch(() => {});
+  }, [id, guestKey, pendingId]);
+
   // The box creates a game in setup and nothing plays until it is started: opening one starts
   // it, once. A start that fails says why, and the header's Start tries again.
   const startTried = useRef(false);
@@ -226,6 +251,9 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const dm = seatName(gmSeat(game), personas) || "The DM";
   const seats = [gmSeat(game), ...crewSeats(game)].filter((s) => s !== undefined);
   const spot = game.state.spotlight?.seat;
+  const spotSeat = game.state.seats.find((s) => s.seat === spot);
+  const guestTurn = game.status !== "done" && spotSeat?.kind === "guest" ? spotSeat : null;
+  const stranded = game.status === "done" ? [] : strandedGuests(game, seatLinks);
   const pick = rolling;
   const pickSeat = pick ? game.state.seats.find((s) => s.seat === pick.seat) : undefined;
 
@@ -271,7 +299,11 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
               {seatName(s, personas).charAt(0).toUpperCase()}
             </span>
             <span className="rpg-seat-n">{seatName(s, personas)}</span>
-            <span className="rpg-seat-l">{s.kind === "owner" ? "you" : seatLine(s)}</span>
+            {s.kind === "guest" ? (
+              <span className="rpg-badge steel">Guest</span>
+            ) : (
+              <span className="rpg-seat-l">{s.kind === "owner" ? "you" : seatLine(s)}</span>
+            )}
           </div>
         ))}
         <span className="rpg-strip-info">
@@ -314,6 +346,30 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
             <span className="rpg-who">{seatName(thinking, personas)} · thinking</span>
           </div>
         )}
+        {guestTurn && !stranded.some((g) => g.seat.seat === guestTurn.seat) && (
+          <div className="rpg-pc rpg-thinking">
+            <span className="rpg-who">{seatName(guestTurn, personas)} · the guest's turn</span>
+          </div>
+        )}
+        {stranded.map(({ seat: s, link, why }) => (
+          <div key={s.seat} className="rpg-pc rpg-thinking">
+            <span className="rpg-who">
+              {seatName(s, personas)} · the guest's link {why}
+            </span>
+            <button
+              type="button"
+              className="rpg-btn sm"
+              disabled={busy}
+              onClick={() =>
+                void act(() =>
+                  link ? api.rpgRevokeSeatLink(link.link_id) : api.rpgTakeSeat(game.id, s.seat),
+                )
+              }
+            >
+              Take back
+            </button>
+          </div>
+        ))}
         {pending && (
           <PendingCard
             key={pending.id}
@@ -375,7 +431,24 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           onHand={(seat, persona) =>
             act(() => api.rpgHandSeat(game.id, seat, persona)).then(() => setSeatsOpen(false))
           }
+          onShare={(seat) => {
+            setSeatsOpen(false);
+            setSharing(seat);
+          }}
           onClose={() => setSeatsOpen(false)}
+        />
+      )}
+
+      {sharing && (
+        <ShareSeatSheet
+          game={game}
+          seat={sharing}
+          name={seatName(
+            game.state.seats.find((s) => s.seat === sharing),
+            personas,
+          )}
+          onChanged={() => void load()}
+          onClose={() => setSharing(null)}
         />
       )}
 
@@ -415,10 +488,35 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   );
 }
 
-type PickPending = NonNullable<ReturnType<typeof pickPending>>;
+export type PickPending = NonNullable<ReturnType<typeof pickPending>>;
+
+/** Guest seats the game could wait on for good: the link has expired or spent its turns (or
+ *  there is none). Revoking that link gives the seat back to the owner, mid-roll too. */
+export function strandedGuests(
+  game: RpgGame,
+  links: RpgSeatLink[],
+): { seat: RpgSeat; link: RpgSeatLink | null; why: string }[] {
+  const out: { seat: RpgSeat; link: RpgSeatLink | null; why: string }[] = [];
+  for (const s of game.state.seats) {
+    if (s.kind !== "guest") continue;
+    // The newest link that still holds the seat (the list comes newest first).
+    const link =
+      links.find((l) => l.seat === s.seat && (l.status === "live" || l.status === "expired")) ??
+      null;
+    if (link === null) {
+      // Not read yet, or the seat was left without one: only once the list has come back.
+      if (links.length > 0) out.push({ seat: s, link: null, why: "is gone" });
+    } else if (link.status === "expired" || Date.parse(link.expires_at) <= Date.now()) {
+      out.push({ seat: s, link, why: "has expired" });
+    } else if (link.turns_used >= link.turn_budget) {
+      out.push({ seat: s, link, why: "has used all its turns" });
+    }
+  }
+  return out;
+}
 
 /** "3d6, keep the highest · Risky · Standard". */
-function rollNote(p: Extract<RpgPending, { type: "roll" }>): string {
+export function rollNote(p: Extract<RpgPending, { type: "roll" }>): string {
   const n = p.pool ?? 0;
   const dice = n <= 0 ? "2d6, keep the lowest" : `${n}d6, keep the highest`;
   if (p.roll === "action") return `${dice} · ${title(p.position)} · ${title(p.effect)}`;
@@ -445,7 +543,7 @@ function AsideLine({ aside, dm }: { aside: Aside; dm: string }) {
   );
 }
 
-function Line({
+export function Line({
   entry,
   game,
   personas,
@@ -605,7 +703,7 @@ function RollCard({
   );
 }
 
-function PendingCard({
+export function PendingCard({
   game,
   pending,
   busy,
@@ -893,6 +991,7 @@ function SeatSheet({
   busy,
   onTake,
   onHand,
+  onShare,
   onClose,
 }: {
   game: RpgGame;
@@ -900,12 +999,14 @@ function SeatSheet({
   busy: boolean;
   onTake: (seat: string) => void;
   onHand: (seat: string, persona: string) => void;
+  onShare: (seat: string) => void;
   onClose: () => void;
 }) {
   return (
     <Sheet title="Take a seat" onClose={onClose}>
       <p className="rpg-f rpg-sheet-note">
-        The persona hands the character over at the end of its turn. Give it back any time.
+        The persona hands the character over at the end of its turn. Give it back any time. Share a
+        seat to let someone else play it from their own phone.
       </p>
       <div className="rpg-seat-rows">
         {crewSeats(game).map((s) => (
@@ -917,9 +1018,25 @@ function SeatSheet({
                 {s.sheet ? ` · ${s.sheet.playbook}` : ""}
               </span>
               <span className="rpg-f">
-                {s.kind === "owner" ? "You" : personaName(s.persona, personas)}
+                {s.kind === "owner" ? (
+                  "You"
+                ) : s.kind === "guest" ? (
+                  <span className="rpg-badge steel">Guest</span>
+                ) : (
+                  personaName(s.persona, personas)
+                )}
               </span>
             </span>
+            {s.character_id !== undefined && s.sheet && (
+              <button
+                type="button"
+                className="rpg-btn sm"
+                aria-label={`Share ${seatName(s, personas)}'s seat`}
+                onClick={() => onShare(s.seat)}
+              >
+                Share
+              </button>
+            )}
             {s.kind === "owner" ? (
               <button
                 type="button"

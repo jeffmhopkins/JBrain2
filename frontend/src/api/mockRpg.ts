@@ -16,6 +16,7 @@ import type {
   RpgPersona,
   RpgRollEntry,
   RpgSeat,
+  RpgSeatLink,
   RpgSheet,
 } from "./client";
 import {
@@ -334,6 +335,7 @@ function all(): Table[] {
 /** Fresh fixtures, for tests. */
 export function resetMockRpg(): void {
   tables = null;
+  links = [];
   mockPending = 0;
   resetMockRpgCampaign();
 }
@@ -454,8 +456,8 @@ function startPick(t: Table, pool: number): void {
   t.zeroPool = pool <= 0;
 }
 
-function afterMove(t: Table, text: string): void {
-  push(t, { t: "speech", seat: "s1", text, at: now() });
+function afterMove(t: Table, seatId: string, text: string): void {
+  push(t, { t: "speech", seat: seatId, text, at: now() });
   push(t, {
     t: "narration",
     seat: "gm",
@@ -464,7 +466,7 @@ function afterMove(t: Table, text: string): void {
   });
   t.game.state.pending = {
     id: pid(),
-    seat: "s1",
+    seat: seatId,
     type: "roll",
     roll: "action",
     action: "fly",
@@ -500,7 +502,7 @@ function afterRoll(t: Table, entry: RpgRollEntry): void {
     });
     st.pending = {
       id: pid(),
-      seat: "s1",
+      seat: entry.seat,
       type: "roll",
       roll: "resist",
       attribute: "prowess",
@@ -523,7 +525,7 @@ function afterRoll(t: Table, entry: RpgRollEntry): void {
     text: "“Nice flying. Now nobody breathe on the reactor.”",
     at: now(),
   });
-  st.pending = { id: pid(), seat: "s1", type: "move" };
+  st.pending = { id: pid(), seat: entry.seat, type: "move" };
 }
 
 function pickRoute(t: Table, p: RpgPending, section: number, json: Json): Response {
@@ -577,7 +579,7 @@ function pickRoute(t: Table, p: RpgPending, section: number, json: Json): Respon
       text: "You slap the fire out with your sleeves and keep your hands on the stick. It stings, nothing worse.",
       at: now(),
     });
-    t.game.state.pending = { id: pid(), seat: "s1", type: "move" };
+    t.game.state.pending = { id: pid(), seat: p.seat, type: "move" };
   } else {
     afterRoll(t, roll);
   }
@@ -621,6 +623,14 @@ export function rpgRoute(
   json: Json,
 ): Response {
   if (path === "/api/rpg/personas") return json(PERSONAS);
+  if (path.startsWith("/api/rpg-seat")) return seatRoute(path, method, url, init, json);
+  const revoke = path.match(/^\/api\/rpg\/links\/([^/]+)$/);
+  if (revoke && method === "DELETE") {
+    const l = links.find((x) => x.link_id === revoke[1]);
+    if (!l) return json({ detail: "No such link." }, 404);
+    endLink(l, "revoked");
+    return new Response(null, { status: 204 });
+  }
   const other = rpgCampaignRoute(path, method, init, json);
   if (other) return other;
   if (path === "/api/rpg/games" && method === "GET") {
@@ -662,10 +672,48 @@ export function rpgRoute(
     });
   }
 
+  if (rest === "links" && method === "GET") {
+    // Newest first, and a live link past its time shown as expired, as the box lists them.
+    return json(
+      links
+        .filter((l) => l.game_id === t.game.id)
+        .reverse()
+        .map(({ token: _t, game_id: _g, ...l }) => ({
+          ...l,
+          status:
+            l.status === "live" && Date.parse(l.expires_at) < Date.now() ? "expired" : l.status,
+        })),
+    );
+  }
+  const share = rest.match(/^seats\/(s\d)\/link$/);
+  if (share && method === "POST") {
+    const s = seat(t, share[1] as string);
+    if (!s?.sheet || s.kind === "empty") {
+      return json({ detail: "Only a crew seat with a character can be shared." }, 409);
+    }
+    const sent = body(init);
+    const made = mintLink(t, s, Number(sent.hours ?? 24), Number(sent.turn_budget ?? 40));
+    return json(
+      {
+        link_id: made.link_id,
+        token: made.token,
+        expires_at: made.expires_at,
+        seat: made.seat,
+        turn_budget: made.turn_budget,
+      },
+      201,
+    );
+  }
+
   const seatAct = rest.match(/^seats\/(s\d)\/(take|hand)$/);
   if (seatAct) {
     const s = seat(t, seatAct[1] as string);
     if (!s || s.kind === "empty") return json({ detail: "No one sits there." }, 404);
+    for (const l of links) {
+      if (l.game_id === t.game.id && l.seat === s.seat && l.status === "live") {
+        l.status = "suspended";
+      }
+    }
     if (seatAct[2] === "take") {
       const held = ownerSeatOf(t);
       if (held) held.kind = "persona";
@@ -683,15 +731,20 @@ export function rpgRoute(
     return json({ ok: true });
   }
 
+  return decide(t, rest, body(init), json);
+}
+
+/** What waits on a seat, decided: the owner's routes and a guest's (by their owner-route names)
+ *  both land here, so a guest plays exactly the owner's rules. */
+function decide(t: Table, rest: string, sent: Record<string, unknown>, json: Json): Response {
   const p = t.game.state.pending;
-  const sent = body(init);
   if (!p || sent.pending_id !== p.id) return json({ detail: "That decision has passed." }, 409);
   if (rest === "say" && p.type === "move") {
     push(t, { t: "speech", seat: p.seat, text: String(sent.text ?? "").slice(0, 2000), at: now() });
     return json({ status: "accepted" }, 202);
   }
   if (rest === "move" && p.type === "move") {
-    afterMove(t, String(sent.text ?? "").slice(0, 2000));
+    afterMove(t, p.seat, String(sent.text ?? "").slice(0, 2000));
     return json({ ok: true }, 202);
   }
   if (rest === "roll/choose" && p.type === "roll" && p.stage === "choose") {
@@ -738,4 +791,149 @@ export function rpgRoute(
     return json({ ok: true });
   }
   return json({ detail: "That decision has passed." }, 409);
+}
+
+// ===== Seat links (§3b): the owner mints, lists and revokes; a guest plays one seat. =====
+
+export interface MockLink extends RpgSeatLink {
+  token: string;
+  game_id: number;
+}
+
+let links: MockLink[] = [];
+let linkSeq = 0;
+
+/** The mock's seat links themselves, for tests that age one past its time or spend it. */
+export function mockSeatLinks(): MockLink[] {
+  return links;
+}
+
+function mintLink(t: Table, s: RpgSeat, hours: number, budget: number): MockLink {
+  for (const old of links) {
+    if (old.game_id === t.game.id && old.seat === s.seat && old.status === "live") {
+      old.status = "revoked";
+    }
+  }
+  linkSeq += 1;
+  const made: MockLink = {
+    link_id: `l${linkSeq}`,
+    token: `mock-seat-${linkSeq}`,
+    game_id: t.game.id,
+    seat: s.seat,
+    expires_at: new Date(Date.now() + hours * 3_600_000).toISOString(),
+    turns_used: 0,
+    turn_budget: budget,
+    status: "live",
+    created_at: now(),
+  };
+  links.push(made);
+  s.kind = "guest";
+  // The spotlight swings to the guest, so a link opened in dev:mock has a move to make.
+  t.game.state.spotlight = { seat: s.seat, since: now() };
+  t.game.state.pending = { id: pid(), seat: s.seat, type: "move" };
+  t.game.status = "waiting";
+  return made;
+}
+
+function endLink(l: MockLink, status: "revoked" | "ended"): void {
+  l.status = status;
+  const t = all().find((x) => x.game.id === l.game_id);
+  const s = t ? seat(t, l.seat) : undefined;
+  if (s?.kind === "guest") s.kind = "owner";
+}
+
+/** The link a guest's header names, if it is live, or (`reading`) ended with its game, as the
+ *  box lets a guest read the ending for a while. `demo` opens The Lantern job's Rook, so
+ *  /rpg/seat#t=demo plays in dev:mock without minting first (a new tab is a fresh mock). */
+function guestLink(init: RequestInit | undefined, reading: boolean): MockLink | null {
+  const token = new Headers(init?.headers).get("X-Seat-Token");
+  if (token === "demo" && !links.some((l) => l.token === "demo")) {
+    const t = all()[0] as Table;
+    const made = mintLink(t, seat(t, "s1") as RpgSeat, 24, 40);
+    made.token = "demo";
+  }
+  const l = links.find((x) => x.token === token);
+  if (!l) return null;
+  if (l.status === "live" && all().find((x) => x.game.id === l.game_id)?.game.status === "done") {
+    l.status = "ended";
+  }
+  if (l.status === "ended" && reading) return l;
+  if (l.status !== "live" || Date.parse(l.expires_at) < Date.now()) return null;
+  return l;
+}
+
+function seatRoute(
+  path: string,
+  method: string,
+  url: URL,
+  init: RequestInit | undefined,
+  json: Json,
+): Response {
+  const l = guestLink(init, method === "GET");
+  const t = l ? all().find((x) => x.game.id === l.game_id) : undefined;
+  const mine = l && t ? seat(t, l.seat) : undefined;
+  // One body for every dead link, as on the box: no oracle for which kind of dead.
+  if (!l || !t || !mine) return json({ detail: "This seat link is not live." }, 401);
+  if (path === "/api/rpg-seat/stream") return json({ detail: "No stream in dev:mock." }, 404);
+  if (path === "/api/rpg-seat" && method === "GET") {
+    const st = t.game.state;
+    const after = url.searchParams.get("after");
+    const from = after === null ? 0 : Number(after) + 1;
+    const gm = st.seats.find((s) => s.seat === "gm");
+    // The box's shape: the GM by its table name, then every filled crew seat, this one too.
+    return json({
+      game: { id: t.game.id, title: t.game.title, status: t.game.status, kind: t.game.kind },
+      seat: l.seat,
+      you: { ...mine, portrait_url: null },
+      table: [
+        ...(gm
+          ? [
+              {
+                seat: "gm",
+                kind: "persona",
+                name: PERSONAS.find((p) => p.name === gm.persona)?.label ?? "GM",
+                playbook: null,
+                portrait_url: null,
+              },
+            ]
+          : []),
+        ...st.seats
+          .filter((s) => s.seat !== "gm" && s.kind !== "empty")
+          .map((s) => ({
+            seat: s.seat,
+            kind: s.kind,
+            name: s.sheet?.name ?? s.seat,
+            playbook: s.sheet?.playbook ?? null,
+            portrait_url: null,
+          })),
+      ],
+      scene: st.scene,
+      spotlight: st.spotlight,
+      clocks: st.clocks,
+      ship: st.ship,
+      queued: st.queued,
+      pending: st.pending?.seat === l.seat ? st.pending : null,
+      transcript: t.transcript.slice(from),
+      offset: from,
+      turns_left: Math.max(0, l.turn_budget - l.turns_used),
+    });
+  }
+  const act = path.match(/^\/api\/rpg-seat\/(move|choose|pick|help)$/);
+  if (!act || method !== "POST") return json({ detail: "Not found." }, 404);
+  const p = t.game.state.pending;
+  if (!p || p.seat !== l.seat) return json({ detail: "It is not this seat's turn." }, 409);
+  const turn = act[1] === "move";
+  if (turn) {
+    if (l.turns_used >= l.turn_budget) {
+      return json({ detail: "This seat has used all its turns." }, 429);
+    }
+    // Counted as the box counts it, at the claim, and given back if the table refuses it.
+    l.turns_used += 1;
+  }
+  const rest = { move: "move", choose: "roll/choose", pick: "roll/pick", help: "help" }[
+    act[1] as "move" | "choose" | "pick" | "help"
+  ];
+  const answer = decide(t, rest, body(init), json);
+  if (turn && !answer.ok) l.turns_used -= 1;
+  return answer;
 }

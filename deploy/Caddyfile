@@ -68,9 +68,11 @@
 		# The credential-exchange POSTs answer anyone, so cap their bodies here: an
 		# unauthenticated caller could otherwise stream an unbounded JSON body into the api.
 		# Scoped to exactly these paths, never /api/*, so uploads and imports keep their size.
+		# A seat link's guest (/api/rpg-seat/*) is a stranger too, whose body is read before
+		# its token is checked, so its moves are capped the same.
 		@unauthed_post {
 			method POST
-			path /api/auth/session /api/session/mint /api/intake/redeem /api/jcode/share/redeem /api/pairing/redeem /api/owner-devices/session /api/owner-devices/enroll
+			path /api/auth/session /api/session/mint /api/intake/redeem /api/jcode/share/redeem /api/pairing/redeem /api/owner-devices/session /api/owner-devices/enroll /api/rpg-seat/*
 		}
 		request_body @unauthed_post {
 			max_size 64KB

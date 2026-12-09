@@ -1,16 +1,21 @@
 """The credential-exchange POSTs answer anyone, so their bodies are bounded twice: Caddy caps
 the request body on exactly those paths (never all of /api, which would break uploads and
 imports), and each token field has a max length. A real-format credential still fits both.
+A seat link's guest routes (`/api/rpg-seat/*`) are header-credentialed but read the body
+before the token is checked, so their POSTs are capped too.
 """
 
 from __future__ import annotations
 
 import re
+from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
+from fastapi.routing import APIRoute
 from pydantic import ValidationError
 
+from jbrain.api import rpg_seat_links
 from jbrain.api.auth import LoginRequest
 from jbrain.api.intake import RedeemRequest as IntakeRedeem
 from jbrain.api.jcode_share import RedeemRequest as ShareRedeem
@@ -19,6 +24,7 @@ from jbrain.api.session_bridge import MintRequest
 from jbrain.auth import keys
 from tests.unit.test_route_auth_matrix import COOKIE_EXEMPT
 
+_SEAT_GLOB = "/api/rpg-seat/*"
 _CADDYFILE = Path(__file__).resolve().parents[3] / "deploy" / "Caddyfile"
 
 
@@ -44,7 +50,15 @@ def test_caddy_caps_every_unauthenticated_post_and_nothing_else() -> None:
         for (method, path) in COOKIE_EXEMPT
         if method == "POST" and not path.startswith("/api/ext/")
     }
-    assert _capped_paths(snippet) == unauthenticated
+    assert _capped_paths(snippet) == unauthenticated | {_SEAT_GLOB}
+    # Every POST a seat-link guest can make falls under that one glob.
+    seat_posts = {
+        f"/api{r.path}"
+        for r in rpg_seat_links.public_router.routes
+        if isinstance(r, APIRoute) and "POST" in r.methods
+    }
+    assert seat_posts == {f"/api/rpg-seat/{x}" for x in ("move", "choose", "pick", "help")}
+    assert all(fnmatch(p, _SEAT_GLOB) for p in seat_posts)
     # The cap rides that matcher only: one request_body in the snippet, and it is matched,
     # so a large upload or import to any other /api path is untouched.
     assert snippet.count("request_body") == 1

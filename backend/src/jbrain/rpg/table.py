@@ -29,7 +29,10 @@ from jbrain.rpg import engine
 from jbrain.rpg.engine import Character, Effect, HiddenRoll, Outcome, Position, RuleError
 
 CREW_SEATS: Final = ("s1", "s2", "s3", "s4")
-SEAT_KINDS: Final = ("owner", "persona", "empty")
+SEAT_KINDS: Final = ("owner", "persona", "guest", "empty")
+# The seats a person plays, who picks their own dice and whom the game waits on: the owner,
+# or a guest through a seat link (R5).
+HUMAN_KINDS: Final = ("owner", "guest")
 TURN_CAP: Final = 120
 TEXT_MAX: Final = 4000
 # Safety nets only: the prompts aim turns at real-table length (a GM line under 60 words, a
@@ -107,6 +110,16 @@ def new_state(
     }
 
 
+def had_guest(state: dict[str, Any]) -> bool:
+    """Whether a guest ever held a seat in this game. Sticky (`seat_guest` sets it), because
+    what a guest steered the GM into outlives a revoke or a take-back: the GM's notes, NPCs
+    and the game's summary are tagged on this, never on who sits there now (§3b)."""
+    table = state.get("table") or {}
+    return bool(table.get("had_guest")) or any(
+        s.get("kind") == "guest" for s in state.get("seats") or []
+    )
+
+
 def blank_table() -> dict[str, Any]:
     return {"open_roll": None, "round": [], "edges": {}, "held": None, "clock_seq": 0}
 
@@ -172,7 +185,15 @@ class Table:
         self.seat(seat)["sheet"] = {**self.seat(seat)["sheet"], **character.to_dict()}
 
     def picks_own_dice(self, seat: str) -> bool:
-        return self.seat(seat)["kind"] == "owner"
+        return self.seat(seat)["kind"] in HUMAN_KINDS
+
+    @property
+    def has_guest(self) -> bool:
+        return any(s.get("kind") == "guest" for s in self.state["seats"])
+
+    @property
+    def had_guest(self) -> bool:
+        return had_guest(self.state)
 
     def actor(self) -> tuple[str, str | None]:
         """Who the game is waiting on: ("gm", None), or the seat's kind and the seat."""
@@ -660,7 +681,11 @@ class Table:
             raise TableError(f"{character.name} is too badly hurt to act without help.")
         choice = {"push": push, "bargain": bargain, "help": help_from}
         pending.update(position=pos.value, effect=eff.value, choice=choice)
-        if helper_kind == "owner" and not self.picks_own_dice(seat):
+        # A person helping is asked first, unless the owner is helping himself across two of
+        # his own seats; a guest is always someone else.
+        if helper_kind in HUMAN_KINDS and not (
+            helper_kind == "owner" and self.seat(seat)["kind"] == "owner"
+        ):
             self._t["held"] = {"roll": pending}
             self._wait_on(
                 {"type": "help", "seat": help_from, "for_seat": seat, "action": pending["action"]}
@@ -859,7 +884,10 @@ class Table:
 
     def take(self, seat: str) -> None:
         found = self._crew_seat(seat)
-        self._not_mid_pick(seat)
+        # A guest's half-tapped roll is not the owner's to have seen: the runner starts its
+        # picks over on fresh boards rather than refusing, so a dead link never strands a seat.
+        if found["kind"] != "guest":
+            self._not_mid_pick(seat)
         if found["kind"] == "owner":
             raise TableError("You already hold that seat.")
         found["kind"] = "owner"
@@ -870,3 +898,20 @@ class Table:
         self._not_mid_pick(seat)
         found["kind"] = "persona"
         found["persona"] = persona
+
+    def seat_guest(self, seat: str) -> None:
+        """The seat is played through a seat link from now on (R5)."""
+        found = self._crew_seat(seat)
+        self._not_mid_pick(seat)
+        found["kind"] = "guest"
+        found.pop("persona", None)
+        self._t["had_guest"] = True
+
+    def unseat_guest(self, seat: str) -> bool:
+        """A revoked link's seat comes back to the owner, even mid-pick (the runner re-deals the
+        roll, as for `take`). False when it is not a guest's."""
+        found = self.seat(seat)
+        if found["kind"] != "guest":
+            return False
+        found["kind"] = "owner"
+        return True

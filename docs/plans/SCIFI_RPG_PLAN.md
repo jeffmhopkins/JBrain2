@@ -1,6 +1,6 @@
 # Sci-fi RPG: Jerv runs a game on the drill engine
 
-> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5◻️
+> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5✅
 
 The owner, after the crisis drills (`CRISIS_DRILL_PLAN.md`), asked (2026-12-08) for a
 role-playing game the local agent runs: science fiction, not D&D, "not too mathy, but there
@@ -132,12 +132,19 @@ so it is designed as a security path from the start:
   travels in the URL fragment and is sent in a header, so it never lands in access logs or a
   `Referer`. Taking or handing off that seat suspends the link; ending the game or revoking it
   ends it, and an open stream on it is closed.
-- **Reads.** The share context is pinned to the link, and `*_share` policies check the link is
-  live, unexpired and its game running. They admit the shared scene and that seat's own sheet,
-  which is why the store keeps hidden things in **rows of their own** (§8): GM notes, the NPC
-  roster, plot threads and each seat's private moves are separate rows with a visibility or
-  seat column, so row-level security is the firewall, not a code filter. Isolation tests
-  cover other seats, other games, the campaign and the owner's tables.
+- **Reads.** The guest's context (`rpg_seat_context`, pinned to the token's hash) can read one
+  row: its own link, while it is live and unexpired, or for 24 hours after its game ended so
+  the page can show the ending. It has no grant on the game, the GM notes, the hidden rolls,
+  the roster or the campaign, and RLS isolation tests on real Postgres prove it reads none of
+  them, nor any other link. So RLS is the firewall for what the guest's context can *query*,
+  but not for what the guest *sees*: the view is built by reading the game **owner-side**
+  (`SYSTEM_CTX`) and narrowing it in code with an allow-list (`seat_links.guest_view`), which
+  names each key that goes out (the scene, spotlight, clocks, ship, the transcript, this
+  seat's sheet, each other seat's name, playbook and portrait, the GM's table name, and the
+  pending decision only when it is this seat's) rather than removing the ones that must not,
+  so a key added to the state later stays home until it is named there. The transcript is the
+  table's, so another seat's stress or harm changing does show in it, as it would at a real
+  table; another seat's sheet does not.
 - **Writes.** The share context gets **no UPDATE on any game table**. A move is one INSERT
   into an append-only `app.rpg_seat_moves`, its game and seat taken from the link row, never
   from the request. The runner reads it, re-checks the link is still live, the engine
@@ -145,14 +152,41 @@ so it is designed as a security path from the start:
   spotlight is on that seat (409 otherwise), one pending at a time, its text capped.
 - **Cost.** Each link and each game has a turn budget, the routes are rate-limited per link as
   well as per address, and turns a guest's move starts yield the slot to the owner's own work.
-- **The model.** A guest's words reach the GM fenced as a player's words, never instructions.
-  The GM still holds hidden notes, so fencing alone does not stop "tell me your notes": in a
-  game with a guest seat, the GM's and personas' prompts carry no owner or household context
-  (not Jerv's real prompt, only its voice), and a leak test asks for the notes and checks they
-  are not in the answer.
+- **The model.** A guest's words reach the GM and the persona seats fenced as a player's
+  words, never instructions. The GM still holds hidden notes, so fencing alone does not stop
+  "tell me your notes": in a game with a guest seat, the GM's and personas' prompts carry no
+  owner or household context (each agent's guest-safe voice, `personas.GUEST_VOICES`, never its
+  real opening paragraph). The leak test (`tests/unit/test_rpg_guest_seat.py`) is a check of
+  what the prompts *contain*, with a faked model: a guest's move asks for the hidden notes and
+  the real prompt, and the test checks every system prompt the GM, a persona seat and a side
+  question are sent holds no agent's real opening paragraph nor the owner's name, and that the
+  attack reaches each model fenced and unable to close its fence. It does not run a real model
+  or judge an answer; a model can still be talked into repeating the game's own hidden notes,
+  which hold nothing of the owner's.
+- **Social steering (a known risk).** Within the rules, a guest is a player, and players can
+  talk a GM into things: into harming other seats' characters, into ending the game, or into
+  writing GM notes and NPC lines that outlive the game and reach every later game's prompts.
+  The engine bounds the first two (harm only through the GM's tools, a roll's consequences
+  capped by its outcome; the owner can pause, take the seat back, or revoke the link), and
+  they are the owner's risk to take in inviting someone. For the third, every note and NPC
+  row the GM writes in a game that has ever had a guest seat (`state.table.had_guest`, set
+  when a guest is seated and kept through a revoke or take-back) is tagged
+  `body.from_guest_table = true`, and every later prompt renders a tagged row's text, NPC
+  name and faction inside the same `<player>` fence a guest's words get (`sheet.note_text`;
+  `gm.prompt` says what the fence means there), so a steered note reads as a player's words,
+  never the GM's own. The game's summary joins the campaign's story so far tagged the same
+  way, and later briefs read it fenced. A known residual: harm and trauma the GM writes onto
+  a character at a guest table stay on that character's sheet and reach later prompts
+  `safe()`'d (one line, unable to open a tag) but not fenced. Clock names do not carry: only a
+  thread clock's fill returns to the campaign, never a name a game wrote.
 - **The page** is the director's view the owner picked in R0, narrowed to the one seat, on a
   public router with no owner dependency, `no-referrer` and `noindex`, with its routes and
   policies tested to 100%.
+- **Built in the PWA (R5):** the guest page mounts at `/rpg/seat#t=<token>` (`frontend/src/rpg/seat/`)
+  with a client of its own that calls only `/api/rpg-seat*`, the token in `X-Seat-Token` and
+  stripped from the address bar (the tab keeps it in `sessionStorage` for a reload); the
+  stream is read with `fetch`, since `EventSource` cannot send the header. The owner shares a
+  seat from *Seats* → *Share*.
 
 ## 4. A round
 
@@ -288,9 +322,9 @@ routes are a security path: their scope checks are tested to 100%.
 | **R0** ✅ | This plan and three PWA mock directions (`../mocks/rpg/`), per the GUI gate. The owner picked **C, the director's view**, with the main agent chat's composer (`Omnibox`) in place of the mock's own (2026-12-08). |
 | **R1** ✅ | The rules engine (`rpg/engine.py`) with downtime and advancement, the setting-pack loader and one setting with its starter hooks, the creation rules, and the store (the character roster, campaigns, games and GM notes) with their RLS tests. Pure code and tests, no model. Landed: `rpg/engine.py`, `rpg/setting.py` with `settings/kestrel_reach.yaml`, `rpg/store.py`, migration 0281. |
 | **R2** | Built in parallel with R3 and R4 against §11. The character intake (§3a), and the GM and player agents over the engine: prompts, the tool set, the runner (spotlight, owner seat blocks, AI seats play), the state sheet, summaries, owner and debug routes. AI-vs-AI games run headless from the debug API and are read back to tune the prompts, as the drills were. Landed so far: migrations `0282` (§11's R2 migration) and `0283` (a pending roll's boards are invisible to a read-only transaction, so the debug SQL console cannot read them); B's scene loop and AI seats (`rpg/table.py`, `rpg/sheet.py`, `rpg/runner.py`, `rpg/tools/`, the GM and player prompts, `api/rpg_games.py`); A's roster routes and portraits (`api/rpg_characters.py`, `rpg/portrait.py`) and the intake (`rpg/intake.py`, `rpg/intake.prompt`). |
-| **R3** 🟡 | The PWA to the picked mock, C, with the chat's `Omnibox` composer (the launcher tile, the character roster with portrait upload and the intake, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. Landed: the launcher tile, the games list, the play screen (director's view, the omnibox composer, Pause, take and give back a seat) and the dice sheet; then, to mock D (`docs/mocks/rpg/hub-d-campaign.html`), the RPG home, the campaign hub, downtime, seat setup, the character page with portrait upload and advances, and the intake chat, every list on a swipe rail, and *Ask* in the play composer, a private out-of-character question to the DM (`frontend/src/rpg/`, `screens/RpgScreen.tsx`, `api/mockRpg.ts`, `api/mockRpgCampaign.ts`). The client calls the §11 routes; outside `dev:mock` it is on the real backend wherever those routes have landed. Still to come: the early stage played for real, and seat share links. |
+| **R3** 🟡 | The PWA to the picked mock, C, with the chat's `Omnibox` composer (the launcher tile, the character roster with portrait upload and the intake, campaigns and games, seat setup, the play screen and the owner's controls), then the early stage for real: the owner plays starter games and the bugs they find are fixed. Landed: the launcher tile, the games list, the play screen (director's view, the omnibox composer, Pause, take and give back a seat) and the dice sheet; then, to mock D (`docs/mocks/rpg/hub-d-campaign.html`), the RPG home, the campaign hub, downtime, seat setup, the character page with portrait upload and advances, and the intake chat, every list on a swipe rail, and *Ask* in the play composer, a private out-of-character question to the DM (`frontend/src/rpg/`, `screens/RpgScreen.tsx`, `api/mockRpg.ts`, `api/mockRpgCampaign.ts`). The client calls the §11 routes; outside `dev:mock` it is on the real backend wherever those routes have landed. Seat share links shipped with R5 (the owner's *Seats* → *Share* sheet, the guest seat on the play screen). Still to come: the early stage played for real. |
 | **R4** | The mid and end stages and one-offs: the GM building games from campaign state, plot threads, multi-session pacing, the arc and its finale, and a campaign recap the owner can read. Then more settings and private setting packs loaded from the owner's files. Landed (backend): `rpg/campaign.py` (stages, threads, `brief`/`after_game`, downtime, advancement, recap, the private-pack library), `api/rpg_campaigns.py` with its debug mirror, and Kestrel Reach's `plots` (two mid games, two end arcs, two one-offs). Still open: the campaign screen (C), the GM's use of the brief (B), and a second setting. |
-| **R5** | Seat share links (§3b): the link table and its share-context RLS policies, the public seat router, and the one-seat page. Reviewed by a second, security-only agent before merge. |
+| **R5** ✅ | Seat share links (§3b): the link table and its share-context RLS policies, the public seat router, and the one-seat page. Reviewed by a second, security-only agent before merge. Landed (backend): migration `0285` (`app.rpg_seat_links`, owner-only to mint, list and revoke, with a guest SELECT pinned to the token's hash while the link is live; the append-only `app.rpg_seat_moves`, guest INSERT only, its link, game and seat checked in the policy; a trigger that ends a game's links when it is saved `done`), `rpg_seat_context` in `db/session.py`, `rpg/seat_links.py` (the store and the guest's view, built owner-side by naming what goes out: no other seat's sheet, no GM note, no board), `api/rpg_seat_links.py` (the owner's mint, list and revoke under `/api/rpg`; the guest's read, stream, portraits, move, choose, pick and help under `/api/rpg-seat`, token in `X-Seat-Token`, rate-limited per address and per link), and the `guest` seat kind in `table.py` and the runner, which waits on it as on the owner's and applies its moves the same way. A table with a guest hears each agent's guest-safe voice (`personas.GUEST_VOICES`), never its real opening paragraph, and a guest's words reach the GM and the persona seats fenced. Landed (PWA): the one-seat page at `/rpg/seat#t=<token>` (`frontend/src/rpg/seat/`), the owner's share sheet (`rpg/ShareSeatSheet.tsx`) and the guest seat on the play screen, with *Take back* for a seat whose link expired or spent its turns. Hardened on review: a stream's place is checked and taken in one step, so guests never take the owner's; Caddy caps the guest POST bodies; a move's turn is counted at its claim and refunded if refused; the runner re-checks the link under the game lock; a guest seat comes back mid-roll on fresh dice; an ended link reads the ending for 24 hours; GM notes written at a guest table are tagged and read fenced. |
 
 ## 10. Open decisions
 
@@ -352,7 +386,7 @@ B writes it, C renders it, and D reads it. Every key is always present (empty, n
   "spotlight": {"seat": "s1", "since": "iso8601"},        // null between scenes
   "seats": [{
     "seat": "s1",                                          // stable id, s1..s4; "gm" for the GM
-    "kind": "owner|persona|empty",                         // "guest" only from R5
+    "kind": "owner|persona|guest|empty",                   // "guest" only through a seat link (R5)
     "persona": "jerv",                                     // persona seats and the GM ("game_master") only
     "character_id": 12,                                    // crew seats only
     "sheet": { /* engine.Character.to_dict(): name, playbook, actions, stress, trauma, harm, xp, abilities, dead */ }
@@ -469,7 +503,8 @@ tuned against real runs without an Update; the shipped `.prompt` files stay the 
 **`runner.create_game(ctx, campaign_id, *, kind, title, gm_persona, seats) -> int`**. Each entry
 in `seats` is `{"seat", "kind", "persona"?, "character_id"?}`. The function:
 
-- refuses `guest` until R5;
+- refuses `guest`: a guest's seat is made by minting its link (§3b), which seats the character
+  first;
 - refuses a persona that is not in `/personas`;
 - refuses a character that is not enrolled in the campaign;
 - refuses a game with fewer than two filled crew seats;
@@ -487,6 +522,35 @@ once the hook has run. A game left `done` without `written_back` (a crash, a fai
 campaign service yet) is finished by `end` or at the next boot. The write-back runs as its own
 task, one per game, which a pause, an end or a shutdown waits for rather than cuts off. That call moves the ship, credits, heat and
 the clocks marked `thread_note_id` into the campaign. For a one-off, it moves no arc clock (§6).
+
+### Seat link routes (R5, `api/rpg_seat_links.py`)
+
+The owner mints with `POST /api/rpg/games/{id}/seats/{seat}/link` `{hours: 1-168 = 24,
+turn_budget: 1-200 = 40}` → 201 `{link_id, token, expires_at, seat, turn_budget}`, the token
+in that response only; a crew seat holding a character becomes `guest`, and a second link for
+it revokes the first. `GET /api/rpg/games/{id}/links` lists them (status `live`, `suspended`,
+`revoked`, `expired` or `ended`, never a token) and `DELETE /api/rpg/links/{link_id}` revokes
+one, giving its seat back to the owner. `take` and `hand` suspend a seat's link; ending or
+deleting the game ends it.
+
+The guest's routes are public, with the token in `X-Seat-Token`: `GET /api/rpg-seat` (the
+game, the seat, `you` with its sheet, `table` with the GM first (`{seat: "gm", kind:
+"persona", name: <its table name>, playbook: null, portrait_url: null}`) and then every filled
+crew seat's name, playbook and portrait only, the scene, spotlight, clocks, ship, `queued`,
+`pending` when it is this seat's, the transcript from `offset`, `turns_left`; `?after=` as the
+owner's read), `GET /api/rpg-seat/stream` (`?after=` too; the owner stream's index events, and
+`{"state": <the read's view without the transcript>, "status"}` per state change, ending with
+`{"error": "link closed"}`, or right after the state that shows the game `done`), `GET
+/api/rpg-seat/portrait/{character_id}` for a character at that table, and `POST
+/api/rpg-seat/move`, `/choose`, `/pick` (`{face, faces, done, roll?}`: the tapped board's
+faces, as the owner's pick answers, never a board not yet tapped) and `/help` in the owner
+routes' shapes, text capped at 2000 and the body at 64KB by Caddy. A link that is not live is
+one 401 whatever stopped it, except that for 24 hours after its game ended the read, stream
+and portraits still answer (every act is still 401); a decision not this seat's or not
+current, or a move already in flight, is 409; a spent turn budget (`"... used all its
+turns"`) or a rate limit is 429, and only a dead link is 401, so the page drops its token only
+then. Only a `move` counts a turn: counted when the move is claimed, in the transaction that
+locks the link, and given back if the move is refused.
 
 ### Character and intake routes (A's `api/rpg_characters.py`)
 

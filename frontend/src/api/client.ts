@@ -5048,7 +5048,8 @@ export function jpanelAudioUrl(id: string): string {
 
 export type RpgOutcome = "critical" | "success" | "partial" | "bad";
 export type RpgGameStatus = "setup" | "playing" | "waiting" | "paused" | "done";
-export type RpgSeatKind = "owner" | "persona" | "empty";
+/** `guest`: a seat played through a seat link (§3b); the runner waits on it like the owner's. */
+export type RpgSeatKind = "owner" | "persona" | "empty" | "guest";
 
 /** `engine.Character.to_dict()`. */
 export interface RpgSheet {
@@ -5184,6 +5185,28 @@ export interface RpgGame {
   updated_at: string;
   /** Present on a single game's read; with `?after=n` it holds entries n+1 onward. */
   transcript?: RpgEntry[];
+}
+
+/** A seat link as minted: the token is in this response and nowhere else, ever. */
+export interface RpgSeatLinkMinted {
+  link_id: string;
+  token: string;
+  expires_at: string;
+  seat: string;
+  turn_budget: number;
+}
+
+export type RpgSeatLinkStatus = "live" | "suspended" | "revoked" | "expired" | "ended";
+
+/** A game's seat link as listed: never the token. */
+export interface RpgSeatLink {
+  link_id: string;
+  seat: string;
+  expires_at: string;
+  turns_used: number;
+  turn_budget: number;
+  status: RpgSeatLinkStatus;
+  created_at: string;
 }
 
 /** A persona a seat or the GM may use. `crew` is the pseudo-persona that plays a roster
@@ -9184,6 +9207,28 @@ export const api = {
 
   async rpgHandSeat(id: number, seat: string, persona: string): Promise<void> {
     await request(`/api/rpg/games/${id}/seats/${seat}/hand`, jsonInit("POST", { persona }));
+  },
+  /** Lets someone else play one crew seat (§3b). Minting a second live link for the same seat
+   *  revokes the first; the seat becomes a guest seat until the link is revoked. */
+  async rpgMintSeatLink(
+    id: number,
+    seat: string,
+    hours: number,
+    turnBudget: number,
+  ): Promise<RpgSeatLinkMinted> {
+    const response = await request(
+      `/api/rpg/games/${id}/seats/${encodeURIComponent(seat)}/link`,
+      jsonInit("POST", { hours, turn_budget: turnBudget }),
+    );
+    return (await response.json()) as RpgSeatLinkMinted;
+  },
+
+  async rpgSeatLinks(id: number): Promise<RpgSeatLink[]> {
+    return (await (await request(`/api/rpg/games/${id}/links`)).json()) as RpgSeatLink[];
+  },
+
+  async rpgRevokeSeatLink(linkId: string): Promise<void> {
+    await request(`/api/rpg/links/${encodeURIComponent(linkId)}`, { method: "DELETE" });
   },
   // ===== RPG roster, intake and campaigns (§11, A's and D's routes) =====
   async rpgSettings(): Promise<RpgSetting[]> {

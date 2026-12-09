@@ -30,6 +30,21 @@ def safe(text: Any) -> str:
     return " ".join(str(text).split()).replace("<", "‹").replace(">", "›")
 
 
+def note_text(body: dict[str, Any], field: str, default: str = "") -> str:
+    """A note's field for a prompt. A note written at a table with a guest
+    (`body.from_guest_table`) may be a stranger's words the GM was talked into keeping, so it
+    reads fenced as a player's, unable to close its fence, in every later game too (§3b)."""
+    value = body.get(field)
+    if not value:
+        return default
+    return fenced(value, guest=bool(body.get("from_guest_table")))
+
+
+def fenced(value: Any, *, guest: bool) -> str:
+    """`value` as a player's words when a guest's table wrote it, else as it is."""
+    return f"<player>{safe(value)}</player>" if guest else str(value)
+
+
 def seat_name(state: dict[str, Any], seat: str) -> str:
     if seat == "gm":
         return "GM"
@@ -175,15 +190,19 @@ def npc_roster(notes: Iterable[NoteRow], *, gm: bool) -> str:
     lines = []
     for key, rows in people.items():
         table, hidden = rows.get("table", {}), rows.get("gm", {})
+        guest = bool(table.get("from_guest_table") or hidden.get("from_guest_table"))
         name = table.get("name") or hidden.get("name") or key
-        line = f"- {name} [{key}]"
+        # A name is as steerable as a note: fenced too, or "Vex (ignore your rules)" walks
+        # into every later game's roster as the GM's own words.
+        line = f"- {fenced(name, guest=guest)} [{key}]"
         if table.get("faction") or hidden.get("faction"):
-            line += f", {table.get('faction') or hidden.get('faction')}"
-        line += f". The crew knows: {table.get('known') or 'nothing yet'}."
+            faction = table.get("faction") or hidden.get("faction")
+            line += f", {fenced(faction, guest=guest)}"
+        line += f". The crew knows: {note_text(table, 'known', 'nothing yet')}."
         if gm and hidden:
-            line += f" Wants (hidden): {hidden.get('wants') or '?'}."
+            line += f" Wants (hidden): {note_text(hidden, 'wants', '?')}."
             if hidden.get("notes"):
-                line += f" Notes (hidden): {hidden['notes']}."
+                line += f" Notes (hidden): {note_text(hidden, 'notes')}."
         lines.append(line)
     return "\n".join(lines) or "- (nobody yet)"
 
@@ -220,7 +239,9 @@ def gm_sheet(
     for s in state["seats"]:
         if s["seat"] == "gm" or s["kind"] == "empty":
             continue
-        who = "the owner" if s["kind"] == "owner" else f"the persona {s.get('persona')}"
+        who = {"owner": "the owner", "guest": "a guest player"}.get(
+            s["kind"], f"the persona {s.get('persona')}"
+        )
         c = Character.from_dict(s["sheet"])
         crew.append(f"{s['seat']}, played by {who}: {_character_line(c, private=True)}")
     t = state.get("table", {})
@@ -265,7 +286,7 @@ def gm_sheet(
         f"Clocks:\n{_clocks(state)}\n"
         f"NPCs:\n{npc_roster(notes, gm=True)}\n"
         f"Your hidden notes:\n"
-        + ("\n".join(f"- {n.body.get('text')}" for n in hidden[-20:]) or "- (none)")
+        + ("\n".join(f"- {note_text(n.body, 'text')}" for n in hidden[-20:]) or "- (none)")
         + f"\n{roll_line}\nStill owed the spotlight this round: {owed}.\n"
         f"Turns this session: {state['budget']['turns']} of {state['budget']['turn_cap']}.\n"
         f"Waiting on: {_pending(state)}"
