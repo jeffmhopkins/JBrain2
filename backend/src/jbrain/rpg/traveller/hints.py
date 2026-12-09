@@ -245,6 +245,12 @@ def _numbers(sentence: str, injury: bool = False) -> list[dict[str, Any]]:
 def _tables(sentence: str, rules: Rules) -> list[dict[str, Any]]:
     out = []
     low = sentence.lower()
+    if "mishap table" in low:
+        # The career's own mishaps: the engine rolls them as the "mishap" table.
+        out.append(
+            {"label": "Roll on the Mishap table", "action": "adjust",
+             "args": {"kind": "table", "args": {"table": "mishap"}}}
+        )  # fmt: skip
     for m in re.finditer(r"on the ([a-z][a-z ]+?) table", low):
         table = "_".join(m.group(1).split())
         if table in rules.tables and table != "draft":
@@ -319,8 +325,25 @@ def event_hints(
         for found in found_all:
             actions.extend(a for a in found if a not in actions)
         if actions:
-            out.append({"sentence": sentence, "actions": actions})
+            out.append({"sentence": sentence, "actions": actions, "when": _when(sentence)})
     return out
+
+
+_SUCCEED = re.compile(
+    r"^(?:if you succeed|succeed|if successful|if you are successful|on a success)\b"
+)
+_FAIL = re.compile(r"^(?:if you fail|fail|if you do not succeed|if unsuccessful|on a failure)\b")
+
+
+def _when(sentence: str) -> str | None:
+    """'If you succeed, ...' or 'If you fail, ...': the step that follows a check applies only
+    on that result, so a screen can skip it on the other."""
+    low = sentence.lower()
+    if _SUCCEED.match(low):
+        return "success"
+    if _FAIL.match(low):
+        return "failure"
+    return None
 
 
 def _physical(sentence: str) -> list[dict[str, Any]]:

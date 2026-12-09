@@ -1141,7 +1141,11 @@ class Lifepath:
         elif kind == "table":
             if held is None:
                 raise RuleError("A table roll belongs to an open event.")
-            held["rolls"].append({"table": self.rules.table(text("table")).id})
+            table = text("table")
+            # "mishap" is the career's own mishap list, not a rules table.
+            held["rolls"].append(
+                {"table": "mishap" if table == "mishap" else self.rules.table(table).id}
+            )
         else:
             raise RuleError(f"Unknown adjustment {kind!r}.")
         self._note("adjusted", kind=kind, args={k: v for k, v in args.items()}, why=why)

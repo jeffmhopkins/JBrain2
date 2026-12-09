@@ -5330,6 +5330,8 @@ export interface TravellerHintAction {
 export interface TravellerHint {
   sentence: string;
   actions: TravellerHintAction[];
+  /** The step follows a check's result ("If you succeed, ..."), or either (null). */
+  when?: "success" | "failure" | null;
 }
 
 export interface TravellerLifepath {

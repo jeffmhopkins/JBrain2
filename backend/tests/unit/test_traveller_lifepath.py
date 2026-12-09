@@ -1436,3 +1436,16 @@ def test_an_event_keeps_the_words_its_pack_left_untyped_and_an_injury_rolls_1d()
     assert path.injuries[-1]["characteristic"] == "DEX"
     with pytest.raises(RuleError):
         path.injury_roll("INT", [3])
+
+
+def test_an_event_can_send_the_traveller_to_the_careers_mishaps() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path._hold("words", "If you fail, roll on the Mishap Table.", [], Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
+    path.pending[:] = path.pending[-1:]
+    path.adjust("table", table="mishap")
+    assert path.pending[0]["rolls"] == [{"table": "mishap"}]
+    path.event_roll([1])
+    assert "\nmishap: " in path.pending[0]["text"]

@@ -148,6 +148,11 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
     const lines = freshEntries(before, v.lifepath.log)
       .map(resultLine)
       .filter((x): x is string => x !== null);
+    // A career that ends without the player choosing it needs its reason said.
+    if (lines.some((l) => l.endsWith("failed.")) && lines.some((l) => l.startsWith("Your time in")))
+      lines.push(
+        "A failed survival roll, or a promotion roll no higher than your terms served, ends a career.",
+      );
     if (lines.length > 0) setFresh(lines);
     setView(v);
   }, []);
@@ -944,6 +949,11 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
   }
 
   const back = (to: TermScreen) => () => setScreen(to);
+  if ((screen.at === "education" || screen.at === "apply") && !showEducation) {
+    // The one try at study this term is spent: this term is a career.
+    setScreen({ at: "careers" });
+    return null;
+  }
 
   if (screen.at === "careers") {
     return (
@@ -1007,7 +1017,11 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
     return (
       <Ask
         title={`Apply to ${c?.name ?? screen.career}`}
-        why={`As ${a?.name ?? screen.assignment}. One application a term: roll ${g?.qualify?.label ?? ""} or better on two dice.`}
+        why={
+          g?.qualify?.chance === 100 || !g?.qualify
+            ? `As ${a?.name ?? screen.assignment}. Anyone can join: no roll needed.`
+            : `As ${a?.name ?? screen.assignment}. One application a term: roll ${g.qualify.label} or better on two dice.`
+        }
         info={ctx.terms.qualification}
         onBack={back({ at: "assignments", career: screen.career })}
       >
@@ -1025,7 +1039,7 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
           ctx={ctx}
           action="qualify"
           args={{ career: screen.career, assignment: screen.assignment }}
-          label="Roll to join"
+          label={g?.qualify?.chance === 100 || !g?.qualify ? "Join" : "Roll to join"}
         />
       </Ask>
     );
@@ -1575,9 +1589,13 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
   switch (item.kind) {
     case "choice":
       return (
-        <section className="rpg-card rpg-pad tv-col" aria-label="Choose">
-          <span className="rpg-label">{item.source}</span>
-          <span className="rpg-f">{item.entry}</span>
+        <section className="tv-col tv-ask" aria-label="Choose">
+          <span className="rpg-t">{sourceTitle(item.source)}</span>
+          <span className="rpg-f">
+            {`You gain: ${item.entry}. `}
+            {(item.options ?? []).some((o) => o.specialities !== null) &&
+              "Some skills come in specialities (Pilot: small craft, spacecraft...). Pick which one you trained in, then tap the skill."}
+          </span>
           {(item.options ?? []).map((opt, i) => {
             const spec = specs[i] ?? "";
             const setSpec = (v: string) => setSpecs((was) => ({ ...was, [i]: v }));
@@ -1585,16 +1603,12 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
               <div key={`${i}:${opt.label}`} className="tv-col">
                 {opt.specialities !== null &&
                   (opt.specialities.length > 0 ? (
-                    <select
+                    <Pick
+                      label={`Which ${opt.label} speciality`}
                       value={spec}
-                      onChange={(e) => setSpec(e.target.value)}
-                      aria-label={`Speciality of ${opt.label}`}
-                    >
-                      <option value="">Speciality…</option>
-                      {opt.specialities.map((s) => (
-                        <option key={s}>{s}</option>
-                      ))}
-                    </select>
+                      options={opt.specialities}
+                      onChange={setSpec}
+                    />
                   ) : (
                     <Pick
                       label={`Speciality of ${opt.label}`}
@@ -1717,6 +1731,12 @@ function appliedKeys(view: TravellerView, source: string): Set<string> {
     if (e.what === "adjusted" && e.why === source) out.add(JSON.stringify([e.kind, e.args]));
   }
   return out;
+}
+
+function lastOutcome(view: TravellerView, source: string): "success" | "failure" | null {
+  const e = [...view.lifepath.log].reverse().find((x) => x.what === `check for ${source}`);
+  if (!e) return null;
+  return String(e.outcome ?? "").includes("success") ? "success" : "failure";
 }
 
 /** The last check rolled for this event, read from the log: "11 against 8+: success". */
@@ -1905,8 +1925,18 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
       </Ask>
     );
   }
+  // A step written for the other result of this event's check ("If you fail, ...") is
+  // passed over once that check is rolled.
+  const outcome = lastOutcome(view, item.source);
+  const fits = (i: number) => {
+    const w = hints[i]?.when;
+    return !w || !outcome || w === outcome;
+  };
   const go = (n: number) => {
-    setAt(n);
+    let i = n;
+    const forward = n >= at;
+    while (i >= 0 && i < hints.length && !fits(i)) i += forward ? 1 : -1;
+    setAt(Math.max(0, i));
     setUsing(null);
     setChecksAtStep(checks);
   };
@@ -1944,13 +1974,29 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
     );
   }
   const h = hints[at] as TravellerHint;
+  const stale = !fits(at);
+  if (stale) {
+    // Rolled into a step for the other result: say so, and move on.
+    return (
+      <Ask title={`${title} · step ${at + 1} of ${hints.length}`} why={h.sentence}>
+        <span className="rpg-f">
+          This part is for a {h.when === "success" ? "success" : "failure"}; your roll was a{" "}
+          {outcome}. Skip it.
+        </span>
+        <button type="button" className="rpg-btn pri" onClick={() => go(at + 1)}>
+          Next step
+        </button>
+      </Ask>
+    );
+  }
   const tests = h.actions.filter((a) => a.action === "event_check");
   const changes = h.actions.filter((a) => a.action !== "event_check");
   const rolled = checks > checksAtStep;
   const result = rolled ? lastCheck(view, item.source) : null;
   const test = tests.length === 1 ? tests[0] : tests.find((a) => a.label === using);
   // "A or B": one answer closes the rest. "Two other ... by 2": that many, then closed.
-  const exclusive = /\bor\b|\beither\b/i.test(h.sentence);
+  const rewards = h.sentence.slice(h.sentence.lastIndexOf("+") + 1);
+  const exclusive = /\bor\b|\beither\b/i.test(rewards);
   const key = (a: TravellerHintAction) => {
     const x = a.args as { kind?: string; args?: unknown } | undefined;
     return JSON.stringify([x?.kind, x?.args]);
@@ -2230,7 +2276,7 @@ function Log({ view }: { view: TravellerView }) {
           // biome-ignore lint/suspicious/noArrayIndexKey: the log only grows; newest first
           <div key={i} className="tv-log-row">
             <span className="tv-log-term">T{e.term}</span>
-            <span>{logLine(e)}</span>
+            <span>{resultLine(e) ?? logLine(e)}</span>
           </div>
         ))}
       </section>

@@ -521,7 +521,7 @@ describe("TravellerCreate", () => {
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
     const electronics = await screen.findByRole("button", { name: "electronics" });
     expect(electronics).toBeDisabled();
-    fireEvent.change(screen.getByRole("combobox", { name: "Speciality of electronics" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Which electronics speciality" }), {
       target: { value: "sensors" },
     });
     fireEvent.click(electronics);

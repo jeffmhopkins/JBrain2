@@ -74,11 +74,23 @@ export function TermBar({ step, path }: { step: string; path: TravellerLifepath 
       </div>
       <ol className="tv-beats">
         {BEATS.map((b, i) => {
-          const state = skipped(i) ? "skip" : i < at ? "done" : i === at ? "now" : "next";
+          // Survival failed when the term holds a mishap: its beat shows the miss, not a tick.
+          const failed = i === 2 && mishap && i < at;
+          const state = skipped(i)
+            ? "skip"
+            : failed
+              ? "fail"
+              : i < at
+                ? "done"
+                : i === at
+                  ? "now"
+                  : "next";
           const label = b.id === "event" && mishap ? "Mishap" : b.label;
           return (
             <li key={b.id} className={`tv-beat ${state}`} title={b.hint}>
-              <span className="tv-beat-dot">{state === "done" ? "✓" : i + 1}</span>
+              <span className="tv-beat-dot">
+                {state === "done" ? "✓" : state === "fail" ? "✗" : i + 1}
+              </span>
               <span className="tv-beat-label">{label}</span>
             </li>
           );

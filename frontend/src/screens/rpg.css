@@ -1441,7 +1441,8 @@
   text-transform: capitalize;
 }
 .tv-val,
-.tv-lvl,
+/* Not .tv-lvl: styles.css gives that name to an inset reading on a chart. */
+  .tv-skill-lvl,
 .tv-dm {
   font-family: var(--font-mono);
 }
@@ -1450,7 +1451,7 @@
   text-align: right;
   color: var(--text-2);
 }
-.tv-lvl.z {
+.tv-skill-lvl.z {
   color: var(--text-3);
 }
 .tv-list {
@@ -1854,4 +1855,8 @@ blockquote.tv-event {
   margin: 0;
   padding-left: 18px;
   color: var(--text-2);
+}
+.tv-beat.fail .tv-beat-dot {
+  border-color: var(--danger);
+  color: var(--danger-text);
 }

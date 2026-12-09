@@ -79,11 +79,29 @@ const ROLL_WORDS: Record<string, string> = {
  *  event's own text). */
 export function resultLine(e: Record<string, unknown>): string | null {
   const what = String(e.what ?? "");
+  if (what === "ageing" && typeof e.total === "number") {
+    return e.total >= 1
+      ? `Ageing roll: ${e.total}. No effect this time.`
+      : `Ageing roll: ${e.total}. Your body slips: you'll pick what you lose.`;
+  }
   if (typeof e.target === "number" && typeof e.total === "number") {
     const name = ROLL_WORDS[what] ?? (what.startsWith("check for") ? "Check" : words(what));
     const outcome = String(e.outcome ?? "");
     const ok = outcome.includes("success");
-    return `${name}: rolled ${e.total} against ${e.target}+, ${ok ? outcome.replaceAll("_", " ") : "failed"}.`;
+    // The sum as it was made: the dice, then each DM by name ("-3 unskilled").
+    const kept = Array.isArray(e.kept) ? (e.kept as number[]) : [];
+    const dms = Array.isArray(e.dms) ? (e.dms as { source: string; value: number }[]) : [];
+    const parts = dms
+      .filter((d) => d.value !== 0)
+      .map((d) => {
+        const sign = `${d.value > 0 ? "+" : "−"}${Math.abs(d.value)}`;
+        // A skill's DM of -3 is the unskilled penalty: say so, not just the skill's name.
+        const unskilled = d.value === -3 && !/^[A-Z]{3}$/.test(d.source);
+        return ` ${sign} ${d.source}${unskilled ? " (unskilled)" : ""}`;
+      })
+      .join("");
+    const sum = kept.length > 0 && parts ? ` (${kept.join("+")}${parts})` : "";
+    return `${name}: rolled ${e.total}${sum} against ${e.target}+, ${ok ? outcome.replaceAll("_", " ") : "failed"}.`;
   }
   const entry = String(e.entry ?? e.result ?? "");
   switch (what) {

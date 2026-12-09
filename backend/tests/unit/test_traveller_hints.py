@@ -191,3 +191,15 @@ def test_typed_words_get_no_hints_and_say_what_was_done() -> None:
     assert item["done"] == ["Gained an Ally", "DM+2 on your next advancement roll"]
     assert [[a["label"] for a in h["actions"]] for h in item["hints"]] == [["STR -2", "DEX -2"]]
     assert item["hints"][0]["actions"][0]["args"]["args"]["injury"] is True
+
+
+def test_a_step_after_a_check_says_which_result_it_follows() -> None:
+    hints = event_hints(
+        "Roll Gambler 8+. If you succeed, gain an Ally. If you fail, roll on the Mishap Table. "
+        "Gain an Enemy.",
+        RULES,
+        SKILLS,
+        {},
+    )
+    assert [h["when"] for h in hints] == [None, "success", "failure", None]
+    assert hints[2]["actions"][0]["args"] == {"kind": "table", "args": {"table": "mishap"}}
