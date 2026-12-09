@@ -100,7 +100,7 @@ def test_a_guest_seat_is_made_only_through_a_link() -> None:
         },
         [],
     )
-    assert not table.has_guest
+    assert not table.has_guest and not table.had_guest
     table.seat_guest("s2")
     assert table.seat("s2") == {"seat": "s2", "kind": "guest", "sheet": {"name": "Vex"}}
     assert table.has_guest and table.picks_own_dice("s2")
@@ -108,6 +108,8 @@ def test_a_guest_seat_is_made_only_through_a_link() -> None:
         table.seat_guest("s3")
     assert not table.unseat_guest("s1")
     assert table.unseat_guest("s2") and table.seat("s2")["kind"] == "owner"
+    # Taken back, the seat is the owner's, but what the guest steered is still the game's.
+    assert not table.has_guest and table.had_guest
     table.state["pending"] = {"id": "p", "seat": "s1", "type": "roll", "stage": "pick"}
     with pytest.raises(StalePendingError):
         table.seat_guest("s1")
@@ -396,6 +398,19 @@ async def test_a_note_the_gm_writes_at_a_guest_table_is_marked_as_one() -> None:
     assert all(n.body.get("from_guest_table") is True for n in written)
 
 
+async def test_a_note_written_after_the_guest_left_is_still_marked() -> None:
+    # A revoke hands the seat back, but the guest's words stay in the transcript the GM reads,
+    # so what it writes from them is still a guest table's (sticky `had_guest`).
+    llm = FakeLlm([[call("gm_note", text="As the guest said."), call("spotlight", seat="s1")]])
+    r, store, number = await guest_game(llm)
+    await r.unseat_guest(CTX, number, "s1")
+    assert store.games_[number]["state"]["table"]["had_guest"] is True
+    await r.start(CTX, number)
+    await settle(r)
+    note = next(n for n in store.notes_ if n.kind == "note")
+    assert note.body.get("from_guest_table") is True
+
+
 async def test_a_note_written_without_a_guest_is_not_marked() -> None:
     store = FakeStore()
     world(store)
@@ -446,8 +461,8 @@ def test_a_guest_table_s_notes_read_fenced_in_every_later_prompt() -> None:
         ),
     ]
     roster = npc_roster(rows, gm=True)
-    assert "</player> and" not in roster and roster.count("<player>") == 3
-    assert "Mox ‹b›" in roster and "‹Dock›" in roster
+    assert "</player> and" not in roster and roster.count("<player>") == 5
+    assert "<player>Mox ‹b›</player>" in roster and "<player>‹Dock›</player>" in roster
     plain = npc_roster(
         [NoteRow(3, 7, 3, "npc", "table", {"npc": "a", "name": "Ada", "known": "a pilot"})],
         gm=False,

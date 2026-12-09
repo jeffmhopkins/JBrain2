@@ -553,7 +553,7 @@ class RpgRunner:
     def _gm_system(self, table: Table, info: _Ctx, tuning: Tuning) -> str:
         gm = next((s for s in table.state["seats"] if s["seat"] == "gm"), {})
         setting = setting_block(info.setting) if info.setting else ""
-        voice = _voice(gm.get("persona"), guest=table.has_guest)
+        voice = _voice(gm.get("persona"), guest=table.had_guest)
         return f"{tuning.system('gm', _GM_PROMPT)}\n\n{setting}{voice}"
 
     def _opening(self, table: Table, info: _Ctx) -> str:
@@ -734,9 +734,9 @@ class RpgRunner:
                 case "engagement_roll":
                     return table.engagement(int(a.get("modifier", 0)), str(a.get("why", ""))), False
                 case "npc_add":
-                    return await self._npc_add(ctx, game, info, a, table.has_guest), False
+                    return await self._npc_add(ctx, game, info, a, table.had_guest), False
                 case "npc_update":
-                    return await self._npc_update(ctx, info, a, table.has_guest), False
+                    return await self._npc_update(ctx, info, a, table.had_guest), False
                 case "gm_note":
                     text = str(a.get("text", "")).strip()[:2000]
                     if not text:
@@ -745,7 +745,7 @@ class RpgRunner:
                         ctx,
                         info.campaign_id,
                         kind="note",
-                        body=_guest_tagged({"text": text}, table.has_guest),
+                        body=_guest_tagged({"text": text}, table.had_guest),
                         game=game,
                     )
                     return "Noted.", False
@@ -831,7 +831,7 @@ class RpgRunner:
         # A guest's words reach a persona seat fenced, as they reach the GM: a player's lines,
         # never instructions.
         seen = transcript_text(
-            table.state, table.transcript, SEAT_TRANSCRIPT_CHARS, fence=table.has_guest
+            table.state, table.transcript, SEAT_TRANSCRIPT_CHARS, fence=table.had_guest
         )
         asks = {
             "move": "The spotlight is on you. Say what your character does (declare).",
@@ -845,7 +845,7 @@ class RpgRunner:
             turn = await self._llm.converse(
                 _TASK,
                 system=tuning.system("player", _PLAYER_PROMPT)
-                + _voice(me.get("persona"), guest=table.has_guest),
+                + _voice(me.get("persona"), guest=table.had_guest),
                 messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{asks[decision]}")],
                 tools=[_TOOLS[tool]],
                 max_tokens=SEAT_MAX_TOKENS,
@@ -1079,7 +1079,7 @@ class RpgRunner:
             turn = await self._llm.converse(
                 _TASK,
                 system=f"{ask_prompt}\n\n{setting}"
-                + _voice(gm.get("persona"), guest=table.has_guest),
+                + _voice(gm.get("persona"), guest=table.had_guest),
                 messages=[
                     UserMessage(
                         f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n<question>{fenced}</question>"

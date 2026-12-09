@@ -36,7 +36,9 @@ from jbrain.rpg.setting import (
     load_settings,
     parse_setting,
 )
+from jbrain.rpg.sheet import note_text
 from jbrain.rpg.store import KINDS_BY_STAGE, STAGES, CampaignBusyError, SqlRpg, StoreError
+from jbrain.rpg.table import had_guest
 
 STATE_VERSION: Final = 1
 FACTION_MIN: Final = -3
@@ -777,7 +779,7 @@ class Campaigns:
             "sessions_planned": play["sessions_planned"],
             "plot": plot,
             "clocks": [{"id": f"c{i}", **c} for i, c in enumerate(clocks, start=1)],
-            "story_so_far": [s["text"] for s in state["summaries"][-STORY_SO_FAR:]],
+            "story_so_far": [note_text(s, "text") for s in state["summaries"][-STORY_SO_FAR:]],
             "threads": open_threads,
             "factions": state["factions"],
             "ship": state.get("ship"),
@@ -816,7 +818,12 @@ class Campaigns:
             "",
         ) or str((gstate.get("scene") or {}).get("summary_so_far") or "")
         if text.strip():
-            state["summaries"].append({"game_id": game_id, "text": text.strip()})
+            # A guest may have steered the GM's last word, and the summary is read back in
+            # every later game's prompt, so it is tagged to read fenced there (§3b).
+            summary = {"game_id": game_id, "text": text.strip()}
+            if had_guest(gstate):
+                summary["from_guest_table"] = True
+            state["summaries"].append(summary)
         play["closed"] = True
         state["downtime"] = {"open": True, "after_game": game_id, "used": {}}
         state["log"].append({"t": "end", "game_id": game_id})

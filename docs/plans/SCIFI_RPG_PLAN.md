@@ -169,11 +169,16 @@ so it is designed as a security path from the start:
   The engine bounds the first two (harm only through the GM's tools, a roll's consequences
   capped by its outcome; the owner can pause, take the seat back, or revoke the link), and
   they are the owner's risk to take in inviting someone. For the third, every note and NPC
-  row the GM writes in a game with a guest seat is tagged `body.from_guest_table = true`, and
-  every later prompt renders a tagged note's text inside the same `<player>` fence a guest's
-  words get (`sheet.note_text`; `gm.prompt` says what the fence means there), so a steered
-  note reads as a player's words, never the GM's own. Scene summaries and the campaign's story
-  so far are not tagged yet.
+  row the GM writes in a game that has ever had a guest seat (`state.table.had_guest`, set
+  when a guest is seated and kept through a revoke or take-back) is tagged
+  `body.from_guest_table = true`, and every later prompt renders a tagged row's text, NPC
+  name and faction inside the same `<player>` fence a guest's words get (`sheet.note_text`;
+  `gm.prompt` says what the fence means there), so a steered note reads as a player's words,
+  never the GM's own. The game's summary joins the campaign's story so far tagged the same
+  way, and later briefs read it fenced. A known residual: harm and trauma the GM writes onto
+  a character at a guest table stay on that character's sheet and reach later prompts
+  `safe()`'d (one line, unable to open a tag) but not fenced. Clock names do not carry: only a
+  thread clock's fill returns to the campaign, never a name a game wrote.
 - **The page** is the director's view the owner picked in R0, narrowed to the one seat, on a
   public router with no owner dependency, `no-referrer` and `noindex`, with its routes and
   policies tested to 100%.

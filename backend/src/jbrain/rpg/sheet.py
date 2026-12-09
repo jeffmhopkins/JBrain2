@@ -37,9 +37,12 @@ def note_text(body: dict[str, Any], field: str, default: str = "") -> str:
     value = body.get(field)
     if not value:
         return default
-    if body.get("from_guest_table"):
-        return f"<player>{safe(value)}</player>"
-    return str(value)
+    return fenced(value, guest=bool(body.get("from_guest_table")))
+
+
+def fenced(value: Any, *, guest: bool) -> str:
+    """`value` as a player's words when a guest's table wrote it, else as it is."""
+    return f"<player>{safe(value)}</player>" if guest else str(value)
 
 
 def seat_name(state: dict[str, Any], seat: str) -> str:
@@ -189,10 +192,12 @@ def npc_roster(notes: Iterable[NoteRow], *, gm: bool) -> str:
         table, hidden = rows.get("table", {}), rows.get("gm", {})
         guest = bool(table.get("from_guest_table") or hidden.get("from_guest_table"))
         name = table.get("name") or hidden.get("name") or key
-        line = f"- {safe(name) if guest else name} [{key}]"
+        # A name is as steerable as a note: fenced too, or "Vex (ignore your rules)" walks
+        # into every later game's roster as the GM's own words.
+        line = f"- {fenced(name, guest=guest)} [{key}]"
         if table.get("faction") or hidden.get("faction"):
             faction = table.get("faction") or hidden.get("faction")
-            line += f", {safe(faction) if guest else faction}"
+            line += f", {fenced(faction, guest=guest)}"
         line += f". The crew knows: {note_text(table, 'known', 'nothing yet')}."
         if gm and hidden:
             line += f" Wants (hidden): {note_text(hidden, 'wants', '?')}."

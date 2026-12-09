@@ -110,6 +110,16 @@ def new_state(
     }
 
 
+def had_guest(state: dict[str, Any]) -> bool:
+    """Whether a guest ever held a seat in this game. Sticky (`seat_guest` sets it), because
+    what a guest steered the GM into outlives a revoke or a take-back: the GM's notes, NPCs
+    and the game's summary are tagged on this, never on who sits there now (§3b)."""
+    table = state.get("table") or {}
+    return bool(table.get("had_guest")) or any(
+        s.get("kind") == "guest" for s in state.get("seats") or []
+    )
+
+
 def blank_table() -> dict[str, Any]:
     return {"open_roll": None, "round": [], "edges": {}, "held": None, "clock_seq": 0}
 
@@ -180,6 +190,10 @@ class Table:
     @property
     def has_guest(self) -> bool:
         return any(s.get("kind") == "guest" for s in self.state["seats"])
+
+    @property
+    def had_guest(self) -> bool:
+        return had_guest(self.state)
 
     def actor(self) -> tuple[str, str | None]:
         """Who the game is waiting on: ("gm", None), or the seat's kind and the seat."""
@@ -891,6 +905,7 @@ class Table:
         self._not_mid_pick(seat)
         found["kind"] = "guest"
         found.pop("persona", None)
+        self._t["had_guest"] = True
 
     def unseat_guest(self, seat: str) -> bool:
         """A revoked link's seat comes back to the owner, even mid-pick (the runner re-deals the
