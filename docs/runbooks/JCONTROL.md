@@ -72,10 +72,19 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   minutes of the same chat (`shot`), naming points on that screenshot's 0-1000 scale; the
   tool maps them to the monitor's pixels, so Jerv never converts the scaled picture it was
   shown. Every act returns the screen just after it. Text Jerv types or puts on the
-  clipboard must appear in the owner's own messages in that chat; anything else waits for
-  the owner's yes and a `confirm` on a later turn. Windows-key and security combinations
-  (Ctrl+Alt+Del, Ctrl+Shift+Esc) are refused by the tool and again by the sidecar, which
-  also never passes `send_file` or a clipboard image. Jerv is told to ask before anything
+  clipboard that isn't in the owner's own messages in that chat, and Windows-key
+  combinations (Win+R and the like, Ctrl+Esc), wait on an **approval card** in the chat
+  (Proposal kind `jcontrol`): **Just once**, **5 min**, **30 min** or **This chat**, the last
+  three also letting that chat skip the card for that long (`POST /api/jcontrol/grant`,
+  kept in `jcontrol_text_grants`; "This chat" runs out after a week). Settings' **Ask me
+  first / Always allow** switch (`jcontrol_text`) turns the card off everywhere; with it
+  on, or a grant live, a screen Jerv reads can get it to open Run and type a command, which
+  the Settings and card copy say. A card shows newlines and tabs as the keys they press and
+  refuses text with invisible or control characters; a declined card settles as rejected.
+  An approved card is checked again when it runs (access on, Read and write, the PC still
+  paired, a text or key act). Ctrl+Alt+Del and Ctrl+Shift+Esc
+  are refused by the tool and again by the sidecar, which also never passes `send_file` or
+  a clipboard image. Jerv is told to ask before anything
   that sends, deletes or can't be undone; that one is the model's judgement, so the hard
   limits are the switch, the PC's own banner, and moving the real mouse, which takes
   control back.

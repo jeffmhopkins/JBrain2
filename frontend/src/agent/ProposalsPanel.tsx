@@ -15,6 +15,7 @@ const BADGE: Record<ProposalKind, string> = {
   egress: "↗",
   "intake-link": "🔗",
   "intake-submission": "📥",
+  jcontrol: "⌨",
 };
 
 function subtitle(p: ProposalSummary): string {

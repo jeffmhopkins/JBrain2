@@ -1533,6 +1533,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 images=app.state.generated_image_repo,
                 enabled=app.state.settings_store.jcontrol_enabled,
                 write=app.state.settings_store.jcontrol_write,
+                text_free=app.state.settings_store.jcontrol_text_free,
+                proposals=app.state.agent_proposals,
             )
             if jcontrol_sidecar.configured
             else None

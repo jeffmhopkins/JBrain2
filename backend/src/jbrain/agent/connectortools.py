@@ -15,12 +15,14 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.jcontroltools import ACT_OP as JCONTROL_ACT_OP
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.mergetools import entity_merge_executor
 from jbrain.agent.minecraftadmin import MINECRAFT_OPS, minecraft_executor
 from jbrain.agent.prefstools import PREFS_OP, owner_prefs_executor
 from jbrain.agent.proposals import (
     LeafExecutor,
+    LeafRefused,
     NodeRow,
     NodeSpec,
     ProposalRepo,
@@ -126,6 +128,7 @@ def build_leaf_executor(
     analysis: SqlAnalysisRepo,
     maker: async_sessionmaker[AsyncSession],
     minecraft_config: Any = None,
+    jcontrol: LeafExecutor | None = None,
 ) -> LeafExecutor:
     """The Proposal executor, dispatching by leaf op: an egress_call fires the
     connector; a merge_entities leaf folds one entity into another through the
@@ -149,6 +152,12 @@ def build_leaf_executor(
             # The owner approved a Minecraft_Dave server change: the console command or
             # sidecar call it staged runs now (agent/minecraftadmin.py).
             await minecraft(ctx, proposal, node)
+        elif node.op == JCONTROL_ACT_OP:
+            # The owner approved an act Jerv staged on a PC (agent/jcontroltools.py).
+            # Never the note fallthrough: without the executor the card is refused.
+            if jcontrol is None:
+                raise LeafRefused("JControl isn't set up on this box")
+            await jcontrol(ctx, proposal, node)
         elif node.op == "merge_entities":
             await merge(ctx, proposal, node)
         elif node.op == "predicate_resolve":

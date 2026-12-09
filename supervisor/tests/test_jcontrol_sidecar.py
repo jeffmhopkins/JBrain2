@@ -261,7 +261,7 @@ def test_a_call_goes_over_stdio_and_only_an_allowed_tool_passes(pool) -> None:
     with pytest.raises(agents.AgentError, match="isn't allowed"):
         pool.call("Desk PC", "send_file", {"pc": "Desk PC", "path": "/etc/passwd"})
     with pytest.raises(agents.AgentError, match="never pressed"):
-        pool.call("Desk PC", "key_press", {"pc": "Desk PC", "keys": "WIN+r"})
+        pool.call("Desk PC", "key_press", {"pc": "Desk PC", "keys": "CTRL+ALT+DEL"})
     with pytest.raises(agents.AgentError, match="doesn't serve a PC named"):
         pool.call("Laptop", "list_pcs", {})
 
@@ -676,14 +676,14 @@ def test_a_release_check_that_raises_never_ends_the_checks(
 @pytest.mark.parametrize(
     ("tool", "arguments", "refused"),
     [
-        ("key_press", {"keys": "win+x"}, True),
+        ("key_press", {"keys": "win+x"}, False),
         ("key_press", {"keys": "ctrl+alt+delete"}, True),
         ("key_press", {"keys": "ctrl + shift + esc"}, True),
-        ("key_press", {"keys": "rwin+r"}, True),
-        ("key_press", {"keys": "command+x"}, True),
+        ("key_press", {"keys": "rwin+r"}, False),
+        ("key_press", {"keys": "command+x"}, False),
         ("key_press", {"keys": "control+alt+del"}, True),
         ("key_press", {"keys": "rctrl+shift+escape"}, True),
-        ("key_press", {"keys": "ctrl+esc"}, True),
+        ("key_press", {"keys": "ctrl+esc"}, False),
         ("key_press", {"keys": "lctrl+altgr+del"}, True),
         ("key_press", {"keys": "ctrl+rshift+esc"}, True),
         ("key_press", {"keys": "ctrl+s"}, False),

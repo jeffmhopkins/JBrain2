@@ -89,10 +89,14 @@ default) or **Read and write** (`jcontrol_write`). `action="act"` runs `mouse_mo
 - an act names a screenshot (`shot`) and points on its 0-1000 scale (Qwen's native grounding
   base), which the tool maps to the monitor's pixels, region offset included;
 - every act returns a fresh screenshot of that monitor, so jerv sees what its input did;
-- Windows-key and security combinations refused, in the tool and again in the sidecar
+- Ctrl+Alt+Del and Ctrl+Shift+Esc refused, in the tool and again in the sidecar
   (`agents.refused`), which also refuses a clipboard image and never passes `send_file`;
-- text typed or put on the clipboard must be in the owner's own messages in the chat
-  (`ToolContext.owner_words`); otherwise JStream's two-turn confirm;
+- text typed or put on the clipboard that isn't in the owner's own messages in the chat
+  (`ToolContext.owner_words`), and Windows-key combinations (owner, 2026-12-08: "it should
+  be able to run commands like Windows r"), wait on an inline approval card (Proposal kind
+  `jcontrol`, `jcontrol_executor`) with Just once / 5 min / 30 min / This chat, unless
+  Settings say Always allow (`jcontrol_text`). This replaced the first cut's two-turn
+  confirm, which the owner found too restrictive;
 - "ask before anything that sends, buys, deletes or posts" is in the tool's prompt. It is
   not enforced: which click sends is not knowable from the coordinates.
 

@@ -19,7 +19,11 @@ function state(over: Partial<JControlState> = {}): JControlState {
 }
 
 beforeEach(() => {
-  vi.spyOn(api, "getJControlAccess").mockResolvedValue({ enabled: true, write: false });
+  vi.spyOn(api, "getJControlAccess").mockResolvedValue({
+    enabled: true,
+    write: false,
+    text: "ask",
+  });
 });
 
 afterEach(() => {
@@ -121,7 +125,7 @@ describe("Jerv's access switch", () => {
     vi.spyOn(api, "getJControl").mockResolvedValue(state({ pcs: [pc()] }));
     const set = vi
       .spyOn(api, "setJControlAccess")
-      .mockResolvedValue({ enabled: false, write: false });
+      .mockResolvedValue({ enabled: false, write: false, text: "ask" });
     render(<JControlCard />);
     const group = await screen.findByLabelText("Jerv's access to JControl");
     await waitFor(() => expect(group.querySelector("[aria-pressed=true]")).toHaveTextContent("On"));
@@ -133,10 +137,14 @@ describe("Jerv's access switch", () => {
 
   it("still works with no sidecar on the box", async () => {
     vi.spyOn(api, "getJControl").mockRejectedValue(new Error("There is no jcontrol sidecar."));
-    vi.spyOn(api, "getJControlAccess").mockResolvedValue({ enabled: false, write: false });
+    vi.spyOn(api, "getJControlAccess").mockResolvedValue({
+      enabled: false,
+      write: false,
+      text: "ask",
+    });
     const set = vi
       .spyOn(api, "setJControlAccess")
-      .mockResolvedValue({ enabled: true, write: false });
+      .mockResolvedValue({ enabled: true, write: false, text: "ask" });
     render(<JControlCard />);
     await screen.findByText(/Your PCs stay paired/);
     fireEvent.click(screen.getByRole("button", { name: "On" }));
@@ -149,7 +157,7 @@ describe("read only or read and write", () => {
     vi.spyOn(api, "getJControl").mockResolvedValue(state());
     const set = vi
       .spyOn(api, "setJControlAccess")
-      .mockResolvedValue({ enabled: true, write: true });
+      .mockResolvedValue({ enabled: true, write: true, text: "ask" });
     render(<JControlCard />);
     const group = await screen.findByLabelText("What Jerv may do on your PCs");
     await waitFor(() =>
@@ -163,7 +171,11 @@ describe("read only or read and write", () => {
 
   it("can't be changed while Jerv's access is off", async () => {
     vi.spyOn(api, "getJControl").mockResolvedValue(state());
-    vi.spyOn(api, "getJControlAccess").mockResolvedValue({ enabled: false, write: false });
+    vi.spyOn(api, "getJControlAccess").mockResolvedValue({
+      enabled: false,
+      write: false,
+      text: "ask",
+    });
     render(<JControlCard />);
     await screen.findByText(/Your PCs stay paired/);
     expect(screen.getByRole("button", { name: "Read and write" })).toBeDisabled();
@@ -188,5 +200,37 @@ describe("jcontrol notes", () => {
     expect(swatch("Blue")).toBe("blue");
     expect(swatch("url(x)")).toBeUndefined();
     expect(swatch("red;background:red")).toBeUndefined();
+  });
+});
+
+describe("text and Windows-key shortcuts", () => {
+  it("shows only in read and write, asks first, and switches to always allow", async () => {
+    vi.spyOn(api, "getJControl").mockResolvedValue(state());
+    vi.spyOn(api, "getJControlAccess").mockResolvedValue({
+      enabled: true,
+      write: true,
+      text: "ask",
+    });
+    const set = vi
+      .spyOn(api, "setJControlAccess")
+      .mockResolvedValue({ enabled: true, write: true, text: "allow" });
+    render(<JControlCard />);
+    const group = await screen.findByLabelText("Text and Windows-key shortcuts Jerv picks");
+    await waitFor(() =>
+      expect(group.querySelector("[aria-pressed=true]")).toHaveTextContent("Ask me first"),
+    );
+    expect(
+      screen.getByText(/for 5 or 30 minutes, or for the rest of that chat/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
+    await waitFor(() => expect(set).toHaveBeenCalledWith({ text: "allow" }));
+    expect(await screen.findByText(/without asking/)).toBeInTheDocument();
+  });
+
+  it("is hidden while Jerv is read only", async () => {
+    vi.spyOn(api, "getJControl").mockResolvedValue(state());
+    render(<JControlCard />);
+    await screen.findByLabelText("What Jerv may do on your PCs");
+    expect(screen.queryByLabelText("Text and Windows-key shortcuts Jerv picks")).toBeNull();
   });
 });

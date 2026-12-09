@@ -473,3 +473,33 @@ async def test_an_executor_bug_still_propagates(maker: async_sessionmaker) -> No
 
     with pytest.raises(RuntimeError):
         await repo.enact(OWNER, prop_id, broken)
+
+
+async def test_a_proposal_whose_every_leaf_is_declined_is_rejected(
+    maker: async_sessionmaker,
+) -> None:
+    """A JControl card the owner declines settles: left `staged`, it stayed in the inbox and
+    a reload offered the declined text for approval again."""
+    pid = await _owner_principal(maker)
+    repo = ProposalRepo(maker)
+    leaf = str(uuid.uuid4())
+    prop_id = await repo.stage(
+        OWNER,
+        principal_id=pid,
+        spec=ProposalSpec(
+            kind="jcontrol",
+            domain="general",
+            title="Type this on Desk PC",
+            nodes=[NodeSpec(leaf, "leaf", op="jcontrol_act", label="Type this on Desk PC")],
+        ),
+    )
+    await repo.decide(OWNER, leaf, approve=False)
+    ran: list[str] = []
+
+    async def executor(ctx: SessionContext, proposal: ProposalRow, node: NodeRow) -> None:
+        ran.append(node.id)
+
+    plan = await repo.enact(OWNER, prop_id, executor)
+    proposal, _ = await repo.load(OWNER, prop_id)
+    assert ran == [] and plan.enactable == () and proposal.status == "rejected"
+    assert prop_id not in {p.id for p in await repo.list_open(OWNER, None)}
