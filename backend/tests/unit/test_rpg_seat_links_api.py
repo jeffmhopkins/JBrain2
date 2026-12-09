@@ -9,6 +9,7 @@ fakes; the policies themselves are tested on real Postgres in
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -18,6 +19,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from jbrain.api import rpg_games, rpg_seat_links
 from jbrain.api.deps import current_debug_principal, owner_only
@@ -25,12 +27,15 @@ from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.locations.ratelimit import TokenBucket
 from jbrain.queue import SYSTEM_CTX
-from jbrain.rpg.runner import GameError, NotFoundError
+from jbrain.rpg.runner import WATCHERS_MAX, GameError, NotFoundError, RpgRunner
 from jbrain.rpg.seat_links import (
     LinkDeadError,
+    MoveGoneError,
+    OutOfTurnsError,
     SeatBusyError,
     SeatLink,
     SeatMove,
+    SqlSeatLinks,
     guest_view,
     token_hash,
 )
@@ -112,7 +117,7 @@ class Links:
         self.live: SeatLink | None = link()
         self.calls: list[tuple[Any, ...]] = []
         self.add_error: Exception | None = None
-        self.claimable = True
+        self.claim_error: Exception | None = None
         self.revoked: tuple[SeatLink, bool] | None = (link(), True)
         self.moves: dict[str, tuple[str, dict[str, Any]]] = {}
 
@@ -128,18 +133,18 @@ class Links:
         self.moves[move_id] = (kind, body)
         return move_id
 
-    async def claim(self, ctx: SessionContext, move_id: str) -> SeatMove | None:
+    async def claim(self, ctx: SessionContext, move_id: str) -> SeatMove:
         self.calls.append(("claim", ctx, move_id))
-        if not self.claimable:
-            return None
+        if self.claim_error is not None:
+            raise self.claim_error
         kind, body = self.moves[move_id]
         # The game and seat are the link's, whatever the request said.
         return SeatMove(move_id, link().id, 3, "s2", kind, body)
 
     async def settle(
-        self, ctx: SessionContext, move_id: str, outcome: str, *, counted: bool
+        self, ctx: SessionContext, move_id: str, outcome: str, *, refund: bool
     ) -> None:
-        self.calls.append(("settle", ctx, move_id, outcome, counted))
+        self.calls.append(("settle", ctx, move_id, outcome, refund))
 
     async def sweep_stale(self, ctx: SessionContext, link_id: str) -> None:
         self.calls.append(("sweep", ctx, link_id))
@@ -190,6 +195,7 @@ class Runner:
         self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         self.full = False
         self.pick_done = False
+        self.extra: dict[str, Any] = {}
 
     def _go(self, *call: Any) -> None:
         self.calls.append(call)
@@ -221,7 +227,12 @@ class Runner:
         self, ctx: SessionContext, game: int, pending: str, section: int, **kw: Any
     ) -> dict:
         self._go("pick", ctx, game, pending, section, kw)
-        out: dict[str, Any] = {"face": 4, "faces": [1, 2, 3, 4, 5, 6], "done": self.pick_done}
+        out: dict[str, Any] = {
+            "face": 4,
+            "faces": [1, 2, 3, 4, 5, 6],
+            "done": self.pick_done,
+            **self.extra,
+        }
         if self.pick_done:
             out["roll"] = {"t": "roll", "outcome": "success"}
         return out
@@ -232,11 +243,8 @@ class Runner:
         self._go("help", ctx, game, pending, help_, kw)
         return "rolled"
 
-    def can_watch(self, game: int, *, reserve: int = 0) -> bool:
-        self.calls.append(("can_watch", game, reserve))
-        return not self.full
-
-    def watch(self, game: int) -> asyncio.Queue[dict[str, Any]] | None:
+    def watch(self, game: int, *, reserve: int = 0) -> asyncio.Queue[dict[str, Any]] | None:
+        self.calls.append(("watch", game, reserve))
         return None if self.full else self.queue
 
     def unwatch(self, game: int, queue: Any) -> None:
@@ -469,6 +477,8 @@ def test_the_guest_reads_its_seat_and_only_its_seat() -> None:
     assert view["seat"] == "s2" and view["you"]["sheet"]["name"] == "Vex"
     assert view["you"]["portrait_url"] == f"/api/rpg-seat/portrait/2?v={DIGEST[:12]}"
     assert view["table"] == [
+        # The GM by its table name only: never its persona id or voice.
+        {"seat": "gm", "kind": "persona", "name": "Vesper", "playbook": None, "portrait_url": None},
         {"seat": "s1", "kind": "owner", "name": "Rook", "playbook": "Pilot", "portrait_url": None},
         {
             "seat": "s2",
@@ -537,10 +547,12 @@ def test_a_guest_move_goes_in_under_its_token_and_is_applied_for_its_seat() -> N
     assert got.status_code == 202 and got.json() == {"status": "accepted"}
     add = next(c for c in links.calls if c[0] == "add_move")
     assert add[1] == token_hash(TOKEN) and add[3] == "move"
+    # The link rides along, for the runner to re-check under the game's lock.
     assert runner.calls == [
-        ("move", SYSTEM_CTX, 3, "p1", "I swing.", {"guest_seat": "s2"}),
+        ("move", SYSTEM_CTX, 3, "p1", "I swing.", {"guest_seat": "s2", "guest_link": link().id}),
     ]
-    assert links.calls[-1] == ("settle", SYSTEM_CTX, "m0", "applied", True)
+    # The turn was counted at the claim; an applied move gives nothing back.
+    assert links.calls[-1] == ("settle", SYSTEM_CTX, "m0", "applied", False)
     assert ("sweep", SYSTEM_CTX, link().id) in links.calls
 
 
@@ -559,6 +571,7 @@ def test_the_rest_of_a_turn_goes_through_and_counts_no_turn() -> None:
         "help_from": "s1",
         "resist": None,
         "guest_seat": "s2",
+        "guest_link": link().id,
     }
     assert links.calls[-1][-2:] == ("applied", False)
     got = client.post("/api/rpg-seat/help", json={"pending_id": "p1", "help": False}, headers=H)
@@ -570,15 +583,29 @@ def test_the_rest_of_a_turn_goes_through_and_counts_no_turn() -> None:
     assert resist.status_code == 200 and runner.calls[-1][4]["resist"] is True
 
 
-def test_a_guest_pick_answers_the_tapped_face_and_no_board() -> None:
+def test_a_guest_pick_answers_the_tapped_board_and_nothing_of_the_next() -> None:
     runner, _, _, client = world()
     got = client.post("/api/rpg-seat/pick", json={"pending_id": "p1", "section": 3}, headers=H)
-    assert got.json() == {"face": 4, "done": False}
-    assert runner.calls[-1] == ("pick", SYSTEM_CTX, 3, "p1", 3, {"guest_seat": "s2"})
+    # The tapped board's faces, as the owner's pick shows them once the tap is made.
+    assert got.json() == {"face": 4, "faces": [1, 2, 3, 4, 5, 6], "done": False}
+    assert runner.calls[-1] == (
+        "pick",
+        SYSTEM_CTX,
+        3,
+        "p1",
+        3,
+        {"guest_seat": "s2", "guest_link": link().id},
+    )
     runner.pick_done = True
+    # Whatever else the runner's answer carried (a board not yet tapped) stays home.
+    runner.extra = {"boards": [[9, 9, 9]], "next": [7, 7]}
     got = client.post("/api/rpg-seat/pick", json={"pending_id": "p1", "section": 0}, headers=H)
-    assert got.json() == {"face": 4, "done": True, "roll": {"t": "roll", "outcome": "success"}}
-    assert "faces" not in got.text
+    assert got.json() == {
+        "face": 4,
+        "faces": [1, 2, 3, 4, 5, 6],
+        "done": True,
+        "roll": {"t": "roll", "outcome": "success"},
+    }
 
 
 @pytest.mark.parametrize(
@@ -597,7 +624,8 @@ def test_a_refused_guest_move_maps_to_http_and_is_settled_refused(
     runner.raise_ = error
     got = client.post("/api/rpg-seat/move", json={"pending_id": "p1", "text": "x"}, headers=H)
     assert got.status_code == status
-    assert links.calls[-1] == ("settle", SYSTEM_CTX, "m0", "refused", False)
+    # A refused move gives back the turn its claim counted.
+    assert links.calls[-1] == ("settle", SYSTEM_CTX, "m0", "refused", True)
 
 
 def test_a_guest_move_is_refused_when_busy_dead_or_out_of_turns() -> None:
@@ -607,11 +635,23 @@ def test_a_guest_move_is_refused_when_busy_dead_or_out_of_turns() -> None:
     assert client.post("/api/rpg-seat/move", json=move, headers=H).status_code == 409
     links.add_error = LinkDeadError("gone")
     assert client.post("/api/rpg-seat/move", json=move, headers=H).status_code == 401
+    # The policy refused a live link that has just spent its last turn: the turns' 429, so
+    # the guest page keeps its token, not the dead link's 401.
+    links.add_error = OutOfTurnsError("spent")
+    got = client.post("/api/rpg-seat/move", json=move, headers=H)
+    assert got.status_code == 429 and "turns" in got.json()["detail"]
     links.add_error = None
-    links.claimable = False
+    links.claim_error = LinkDeadError("gone")
     assert client.post("/api/rpg-seat/move", json=move, headers=H).status_code == 401
+    # Nothing was counted, so nothing is given back.
     assert links.calls[-1][-2:] == ("refused", False)
-    links.claimable = True
+    links.claim_error = OutOfTurnsError("spent")
+    got = client.post("/api/rpg-seat/move", json=move, headers=H)
+    assert got.status_code == 429 and "turns" in got.json()["detail"]
+    assert links.calls[-1][-2:] == ("refused", False)
+    links.claim_error = MoveGoneError("too slow")
+    assert client.post("/api/rpg-seat/move", json=move, headers=H).status_code == 409
+    links.claim_error = None
     links.live = link(turns_used=40)
     assert client.post("/api/rpg-seat/move", json=move, headers=H).status_code == 429
     # A spent budget still lets the guest finish the roll it is in.
@@ -723,18 +763,198 @@ async def test_a_guest_gets_few_streams_and_never_the_owner_s_places() -> None:
     with pytest.raises(HTTPException) as full:
         await rpg_seat_links.guest_stream(_Request(app, 1), guest())  # type: ignore[arg-type]
     assert full.value.status_code == 429
-    assert ("can_watch", 3, rpg_seat_links.OWNER_STREAMS) in runner.calls
+    assert ("watch", 3, rpg_seat_links.OWNER_STREAMS) in runner.calls
+    # A refused stream leaves no empty entry behind for its link.
+    assert rpg_seat_links._streams(app) == {}
 
 
-async def test_a_stream_that_loses_its_place_says_so() -> None:
-    runner, store, links = Runner(), Store(), Links()
+class _SlowStore(Store):
+    """Every read yields, so streams opened together interleave at each await."""
+
+    async def game(self, ctx: SessionContext, number: int) -> GameRow | None:
+        await asyncio.sleep(0)
+        return await super().game(ctx, number)
+
+    async def character(self, ctx: SessionContext, number: int) -> CharacterRow | None:
+        await asyncio.sleep(0)
+        return await super().character(ctx, number)
+
+
+class _CountingRunner(Runner):
+    """The real runner's watch places, so the cap is the one the box enforces."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.real = RpgRunner(router=None, store=None, settings={})  # type: ignore[arg-type]
+
+    def watch(self, game: int, *, reserve: int = 0) -> asyncio.Queue[dict[str, Any]] | None:
+        return self.real.watch(game, reserve=reserve)
+
+    def unwatch(self, game: int, queue: Any) -> None:
+        self.real.unwatch(game, queue)
+
+
+async def test_streams_opened_together_never_take_the_owner_s_places(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rpg_seat_links, "_KEEPALIVE", 0.01)
+    runner, store, links = _CountingRunner(), _SlowStore(), Links()
+    app = app_with(runner, store, links)
+    guests = [
+        rpg_seat_links.Guest(f"{n:064x}", link(id=f"00000000-0000-0000-0000-{n:012d}"))
+        for n in range(6)
+    ]
+
+    async def open_one(g: rpg_seat_links.Guest) -> Any:
+        try:
+            return await rpg_seat_links.guest_stream(_Request(app, 1), g)  # type: ignore[arg-type]
+        except HTTPException as exc:
+            return exc.status_code
+
+    # Six links, three streams each, all at once: far more than the game has places for.
+    got = await asyncio.gather(*(open_one(g) for g in guests for _ in range(3)))
+    opened = [r for r in got if not isinstance(r, int)]
+    guest_places = WATCHERS_MAX - rpg_seat_links.OWNER_STREAMS
+    assert len(opened) == guest_places
+    assert sorted(r for r in got if isinstance(r, int)) == [429] * (len(got) - guest_places)
+    assert len(runner.real._watchers[3]) == guest_places
+    assert all(
+        len(q) <= rpg_seat_links.GUEST_STREAMS for q in rpg_seat_links._streams(app).values()
+    )
+    # The owner's own places are still there.
+    assert runner.real.can_watch(3)
+    # Each stream gives its place back when it ends.
+    for response in opened:
+        await _read(response)
+    assert 3 not in runner.real._watchers and rpg_seat_links._streams(app) == {}
+
+
+async def test_a_stream_never_started_still_gives_its_place_back() -> None:
+    runner, store, links = _CountingRunner(), Store(), Links()
     app = app_with(runner, store, links)
     response = await rpg_seat_links.guest_stream(_Request(app, 1), guest())  # type: ignore[arg-type]
-    runner.full = True
-    assert await _read(response) == [{"error": "too many streams"}]
+    assert len(runner.real._watchers[3]) == 1
+    # The guest hung up before the first byte: the body is dropped unread.
+    del response
+    gc.collect()
+    assert 3 not in runner.real._watchers and rpg_seat_links._streams(app) == {}
 
 
 def test_the_stream_route_answers_over_http() -> None:
     runner, _, _, client = world()
     runner.full = True
     assert client.get("/api/rpg-seat/stream", headers=H).status_code == 429
+
+
+# ---------- after the game ends ----------
+
+
+def test_an_ended_link_still_reads_the_ending_but_can_do_nothing() -> None:
+    runner, store, links, client = world()
+    # The policy resolves an ended link for its grace (migration 0285); past it, nothing.
+    links.live = link(status="ended")
+    store.row = game_row(pending_seat=None, status="done")
+    got = client.get("/api/rpg-seat", headers=H)
+    assert got.status_code == 200 and got.json()["game"]["status"] == "done"
+    assert client.get("/api/rpg-seat/portrait/1", headers=H).status_code == 404
+    for method, path, body in GUEST_ROUTES:
+        if path.endswith(("/move", "/choose", "/pick", "/help")):
+            got = client.request(method, path, json=body, headers=H)
+            assert got.status_code == 401, path
+            assert got.json() == {"detail": "This seat link is not live."}
+    assert runner.calls == [] and not any(c[0] == "add_move" for c in links.calls)
+    # A live link past its time acts no more either, should one ever resolve.
+    links.live = link(expires_at=AT - timedelta(hours=1))
+    move = {"pending_id": "p1", "text": "x"}
+    assert client.post("/api/rpg-seat/move", json=move, headers=H).status_code == 401
+
+
+async def test_the_stream_of_an_ended_game_shows_the_ending_and_stops() -> None:
+    runner, store, links = Runner(), Store(), Links()
+    app = app_with(runner, store, links)
+    links.live = link(status="ended")
+    store.row = game_row(pending_seat=None, status="done")
+    events = await _read(await rpg_seat_links.guest_stream(_Request(app, 9), guest()))  # type: ignore[arg-type]
+    assert events[-1]["status"] == "done" and runner.calls[-1] == ("unwatch", 3)
+    # A game that ends while watched: its last state goes out, through the ended link's grace.
+    links.live = link()
+    store.row = game_row()
+    await runner.queue.put({"state": game_row(pending_seat=None).state, "status": "done"})
+    await runner.queue.put({"index": 9, "entry": {"t": "speech"}})
+    resolve_ended = link(status="ended")
+
+    async def ended(hashed: str) -> SeatLink | None:
+        return resolve_ended
+
+    links.resolve = ended  # type: ignore[method-assign]
+    events = await _read(await rpg_seat_links.guest_stream(_Request(app, 9), guest()))  # type: ignore[arg-type]
+    assert events[-1]["status"] == "done" and events[-1]["state"]["game"]["status"] == "done"
+    assert {"index": 9, "entry": {"t": "speech"}} not in events
+
+
+# ---------- the store's reading of a refused insert ----------
+
+
+class _PgError(Exception):
+    def __init__(self, sqlstate: str) -> None:
+        super().__init__(sqlstate)
+        self.sqlstate = sqlstate
+
+
+class _Session:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    async def __aenter__(self) -> _Session:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    def begin(self) -> _Session:
+        return self
+
+    async def execute(self, statement: Any, params: Any = None) -> None:
+        if "INSERT" in str(statement):
+            raise self.error
+
+
+def _store_raising(error: Exception, now: SeatLink | None) -> Any:
+    store = SqlSeatLinks(lambda: _Session(error))  # type: ignore[arg-type]
+
+    async def resolve(hashed: str) -> SeatLink | None:
+        return now
+
+    store.resolve = resolve  # type: ignore[method-assign]
+    return store
+
+
+def _refused(sqlstate: str) -> DBAPIError:
+    return DBAPIError("INSERT", {}, _PgError(sqlstate))
+
+
+@pytest.mark.parametrize(
+    ("error", "now", "kind", "raised"),
+    [
+        # The policy refused it and the link is gone, or ended: dead.
+        (_refused("42501"), None, "move", LinkDeadError),
+        (_refused("42501"), link(status="ended"), "pick", LinkDeadError),
+        # The policy refused a live link's move because its turns are spent: not dead.
+        (_refused("42501"), link(turns_used=40), "move", OutOfTurnsError),
+        # Refused with turns left: the move named another link, game or seat than its own.
+        (_refused("42501"), link(), "move", LinkDeadError),
+        (_refused("42501"), link(turns_used=40), "pick", LinkDeadError),
+        # Any other database failure is never read as a dead link.
+        (_refused("57P01"), None, "move", DBAPIError),
+        (DBAPIError("INSERT", {}, Exception("no sqlstate")), None, "move", DBAPIError),
+        (IntegrityError("INSERT", {}, _PgError("23505")), None, "move", SeatBusyError),
+    ],
+)
+async def test_add_move_says_dead_only_when_the_link_is(
+    error: Exception, now: SeatLink | None, kind: str, raised: type[Exception]
+) -> None:
+    store = _store_raising(error, now)
+    with pytest.raises(raised) as got:
+        await store.add_move(DIGEST, link(), kind, {})
+    if raised is DBAPIError:
+        assert not isinstance(got.value, IntegrityError)

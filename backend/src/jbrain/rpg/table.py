@@ -870,7 +870,10 @@ class Table:
 
     def take(self, seat: str) -> None:
         found = self._crew_seat(seat)
-        self._not_mid_pick(seat)
+        # A guest's half-tapped roll is not the owner's to have seen: the runner starts its
+        # picks over on fresh boards rather than refusing, so a dead link never strands a seat.
+        if found["kind"] != "guest":
+            self._not_mid_pick(seat)
         if found["kind"] == "owner":
             raise TableError("You already hold that seat.")
         found["kind"] = "owner"
@@ -890,7 +893,8 @@ class Table:
         found.pop("persona", None)
 
     def unseat_guest(self, seat: str) -> bool:
-        """A revoked link's seat comes back to the owner. False when it is not a guest's."""
+        """A revoked link's seat comes back to the owner, even mid-pick (the runner re-deals the
+        roll, as for `take`). False when it is not a guest's."""
         found = self.seat(seat)
         if found["kind"] != "guest":
             return False

@@ -47,6 +47,7 @@ from jbrain.llm.types import (
 from jbrain.rpg import engine
 from jbrain.rpg.engine import HiddenRoll, RuleError
 from jbrain.rpg.personas import GM_PERSONA, can_gm, can_play, voice_text
+from jbrain.rpg.seat_links import LinkDeadError
 from jbrain.rpg.setting import Setting, load_settings
 from jbrain.rpg.sheet import (
     SEAT_TRANSCRIPT_CHARS,
@@ -151,6 +152,13 @@ class NotFoundError(LookupError):
     """No such game for this caller (the routes' 404)."""
 
 
+def _guest_tagged(body: dict[str, Any], guest: bool) -> dict[str, Any]:
+    """A note the GM writes at a table with a guest, marked so: a stranger may have talked the
+    GM into it, and it outlives the game, so later prompts read it fenced as a player's words
+    (`sheet.note_text`), never as the GM's own (§3b)."""
+    return {**body, "from_guest_table": True} if guest else body
+
+
 def _voice(persona: str | None, *, guest: bool = False) -> str:
     """The persona's voice over the role's prompt, fenced as who it is outside the game. At a
     table with a guest it carries no owner or household context (§3b)."""
@@ -184,6 +192,7 @@ class RpgRunner:
         router: Conversant,
         store: SqlRpg,
         campaigns: Callable[[], Any] = lambda: None,
+        seat_links: Callable[[], Any] = lambda: None,
         busy: Callable[[], bool] = lambda: False,
         settings: dict[str, Setting] | None = None,
         rng: Callable[[], random.Random] = random.SystemRandom,
@@ -193,6 +202,9 @@ class RpgRunner:
         self._store = store
         # D's campaign service, read when needed: it may be wired after this runner.
         self._campaigns = campaigns
+        # The seat-link store (R5), read when a guest acts: its link is re-checked under the
+        # game's lock, so a move claimed just before a revoke or re-mint cannot land after it.
+        self._seat_links = seat_links
         # Whether another long run (a drill) holds the scheduled slot.
         self._busy = busy
         self._settings = settings if settings is not None else load_settings()
@@ -221,11 +233,13 @@ class RpgRunner:
         link's guest leaves the owner's)."""
         return len(self._watchers.get(game, ())) < WATCHERS_MAX - reserve
 
-    def watch(self, game: int) -> asyncio.Queue[dict[str, Any]] | None:
-        """A queue of the game's events, or None when it already has its share of streams."""
-        watchers = self._watchers.setdefault(game, set())
-        if len(watchers) >= WATCHERS_MAX:
+    def watch(self, game: int, *, reserve: int = 0) -> asyncio.Queue[dict[str, Any]] | None:
+        """A queue of the game's events, or None when it already has its share of streams
+        (less `reserve` places kept free for others). The check and the registration are one
+        step with no await between, so streams opening together cannot all pass the check."""
+        if not self.can_watch(game, reserve=reserve):
             return None
+        watchers = self._watchers.setdefault(game, set())
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=500)
         watchers.add(queue)
         return queue
@@ -720,15 +734,19 @@ class RpgRunner:
                 case "engagement_roll":
                     return table.engagement(int(a.get("modifier", 0)), str(a.get("why", ""))), False
                 case "npc_add":
-                    return await self._npc_add(ctx, game, info, a), False
+                    return await self._npc_add(ctx, game, info, a, table.has_guest), False
                 case "npc_update":
-                    return await self._npc_update(ctx, info, a), False
+                    return await self._npc_update(ctx, info, a, table.has_guest), False
                 case "gm_note":
                     text = str(a.get("text", "")).strip()[:2000]
                     if not text:
                         raise TableError("The note is empty.")
                     await self._store.add_note(
-                        ctx, info.campaign_id, kind="note", body={"text": text}, game=game
+                        ctx,
+                        info.campaign_id,
+                        kind="note",
+                        body=_guest_tagged({"text": text}, table.has_guest),
+                        game=game,
                     )
                     return "Noted.", False
                 case "end_scene":
@@ -742,7 +760,9 @@ class RpgRunner:
         except (TypeError, ValueError):
             return "Those arguments do not fit the tool; check its description.", True
 
-    async def _npc_add(self, ctx: SessionContext, game: int, info: _Ctx, a: dict[str, Any]) -> str:
+    async def _npc_add(
+        self, ctx: SessionContext, game: int, info: _Ctx, a: dict[str, Any], guest: bool
+    ) -> str:
         name = str(a.get("name", "")).strip()[:120]
         if not name:
             raise TableError("An NPC needs a name.")
@@ -753,7 +773,7 @@ class RpgRunner:
         if key in keys:
             raise TableError(f"{name} is already on the roster as [{key}]; use npc_update.")
         faction = str(a.get("faction") or "").strip()[:120]
-        common = {"npc": key, "name": name, "faction": faction}
+        common = _guest_tagged({"npc": key, "name": name, "faction": faction}, guest)
         await self._store.add_note(
             ctx,
             info.campaign_id,
@@ -771,7 +791,9 @@ class RpgRunner:
         )
         return f"{name} is on the roster as [{key}]."
 
-    async def _npc_update(self, ctx: SessionContext, info: _Ctx, a: dict[str, Any]) -> str:
+    async def _npc_update(
+        self, ctx: SessionContext, info: _Ctx, a: dict[str, Any], guest: bool
+    ) -> str:
         key = str(a.get("npc", "")).strip()
         rows = [
             n
@@ -792,6 +814,7 @@ class RpgRunner:
                 body["known"] = str(a["known"]).strip()[:1000]
                 changed.append("known")
             if body != n.body:
+                body = _guest_tagged(body, guest)
                 await self._store.save_note(ctx, n.id, body=body)
         return f"Updated [{key}]: {', '.join(changed) or 'nothing'}."
 
@@ -1079,10 +1102,22 @@ class RpgRunner:
         game: int,
         act: Callable[[Table], Any],
         guest_seat: str | None = None,
+        guest_link: str | None = None,
     ) -> Any:
         """A person's answer to the pending decision: the owner's on any seat of his, or with
-        `guest_seat` a guest's on that one seat, and only while it is a guest's."""
+        `guest_seat` a guest's on that one seat, and only while it is a guest's and
+        `guest_link` is still its live link."""
         async with self._held(game):
+            if guest_seat is not None:
+                # Under the lock a revoke's unseat or a re-mint's reseat also takes, so the
+                # link is either current for this whole act or the act is refused.
+                links = self._seat_links()
+                if (
+                    links is None
+                    or guest_link is None
+                    or not await links.link_is_current(ctx, game, guest_seat, guest_link)
+                ):
+                    raise LinkDeadError("The link is no longer live.")
             row, table = await self._load(ctx, game)
             if row.status not in ("waiting", "playing"):
                 raise GameError(f"The game is {row.status}.")
@@ -1119,12 +1154,13 @@ class RpgRunner:
         text: str,
         *,
         guest_seat: str | None = None,
+        guest_link: str | None = None,
     ) -> None:
         async def act(table: Table) -> None:
             assert table.pending is not None
             table.move(table.pending["seat"], text, pending_id)
 
-        await self._owner_act(ctx, game, act, guest_seat)
+        await self._owner_act(ctx, game, act, guest_seat, guest_link)
 
     async def say(self, ctx: SessionContext, game: int, pending_id: str, text: str) -> None:
         async def act(table: Table) -> None:
@@ -1145,6 +1181,7 @@ class RpgRunner:
         help_from: str | None = None,
         resist: bool | None = None,
         guest_seat: str | None = None,
+        guest_link: str | None = None,
     ) -> str:
         async def act(table: Table) -> str:
             pending = table.pending
@@ -1167,7 +1204,7 @@ class RpgRunner:
                 await self._store.deal_boards(ctx, game, pending_id, dealt.boards)
             return got
 
-        return await self._owner_act(ctx, game, act, guest_seat)
+        return await self._owner_act(ctx, game, act, guest_seat, guest_link)
 
     async def pick(
         self,
@@ -1177,6 +1214,7 @@ class RpgRunner:
         section: int,
         *,
         guest_seat: str | None = None,
+        guest_link: str | None = None,
     ) -> dict[str, Any]:
         """One tap on the next board. The faces stay on the server until tapped; the tapped
         board's faces come back so the die can show what was under every section."""
@@ -1208,7 +1246,7 @@ class RpgRunner:
                 out["roll"] = next(e for e in reversed(table.transcript) if e["t"] == "roll")
             return out
 
-        return await self._owner_act(ctx, game, act, guest_seat)
+        return await self._owner_act(ctx, game, act, guest_seat, guest_link)
 
     async def help(
         self,
@@ -1218,6 +1256,7 @@ class RpgRunner:
         help_: bool,
         *,
         guest_seat: str | None = None,
+        guest_link: str | None = None,
     ) -> str:
         async def act(table: Table) -> str:
             assert table.pending is not None
@@ -1227,7 +1266,7 @@ class RpgRunner:
                 await self._store.deal_boards(ctx, game, table.pending["id"], dealt.boards)
             return got
 
-        return await self._owner_act(ctx, game, act, guest_seat)
+        return await self._owner_act(ctx, game, act, guest_seat, guest_link)
 
     async def end(self, ctx: SessionContext, game: int, summary: str = "") -> None:
         await self._cancel(game)
@@ -1274,7 +1313,16 @@ class RpgRunner:
             row, table = await self._load(ctx, game)
             if row.status == "done":
                 raise GameError("The game is over.")
+            pending = table.pending
+            picking = pending if pending is not None and pending.get("stage") == "pick" else None
+            held_by = table.seat(picking["seat"])["kind"] if picking is not None else None
             change(table)
+            if picking is not None and table.seat(picking["seat"])["kind"] != held_by:
+                # Only a guest's seat changes hands mid-pick (`Table._not_mid_pick` refuses the
+                # rest), and the new holder never saw those boards: the roll starts its picks
+                # over on fresh ones, dealt at the next tap, never the guest's half-tapped set.
+                picking["picked"] = 0
+                await self._store.clear_boards(ctx, game)
             table.state["queued"] = False
             status = row.status
             if status in ("playing", "waiting"):

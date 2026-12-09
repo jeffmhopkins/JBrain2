@@ -7,19 +7,23 @@ revoke, and the guest's public seat routes.
   fragment and is sent in the `X-Seat-Token` header, never in a path or query, so it lands in
   no access log and no `Referer`. Every route is rate-limited per address before the token is
   even hashed, then per link; every answer for a link that is not live is the same 401, so an
-  expired, revoked, suspended or ended link cannot be told from an unknown one.
+  expired, revoked, suspended or ended link cannot be told from an unknown one. The one
+  exception is the guest's own ending: for a day after its game ended, the link still reads
+  (the view and the stream, so the page can show how it ended), and every act is still 401.
 
 The guest's context reads its own link and inserts its own moves, nothing more (migration
 0285). The game it sees is read owner-side and narrowed by `seat_links.guest_view`; a move is
 claimed owner-side, which takes the game and seat from the link row, and applied by the
-runner exactly as the owner's own move is. A hidden roll's faces never leave: a guest's pick
-answers the face it tapped and no board.
+runner exactly as the owner's own move is, under the game's lock and only while that link is
+still the seat's live one. A hidden roll's untapped boards never leave: a guest's pick answers
+the face it tapped and that one board's faces, as the owner's does, and nothing of the next.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import weakref
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -41,6 +45,8 @@ from jbrain.rpg.seat_links import (
     BUDGET_MAX,
     HOURS_MAX,
     LinkDeadError,
+    MoveGoneError,
+    OutOfTurnsError,
     SeatBusyError,
     SeatLink,
     SeatMove,
@@ -63,6 +69,7 @@ After = Annotated[int | None, Query(ge=-1, le=1_000_000)]
 TEXT_MAX = 2000
 TOKEN_MAX = 128
 _DEAD = "This seat link is not live."
+_SPENT = "This seat has used all its turns."
 _KEEPALIVE = 15.0
 _STREAM_SECONDS = 30 * 60
 # A guest's streams on one link, and the game's places guests leave free, so guests can never
@@ -285,14 +292,15 @@ def _harden(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
-async def _resolve(request: Request, token: str | None) -> Guest:
+async def _resolve(request: Request, token: str | None, *, acting: bool) -> Guest:
     # Per address first, so a token scanner pays before any hashing or database read.
     _limit(request, "rpg_seat_rate_limiter", client_ip(request) or "unknown")
     if not token or len(token) > TOKEN_MAX:
         raise HTTPException(401, _DEAD)
     hashed = token_hash(token.strip())
     link = await _links(request).resolve(hashed)
-    if link is None:
+    # A link in its after-the-end grace resolves, to read the ending; acting needs it live.
+    if link is None or (acting and not link.playable(_now())):
         raise HTTPException(401, _DEAD)
     _limit(request, "rpg_seat_link_rate_limiter", link.id)
     return Guest(hashed, link)
@@ -303,11 +311,23 @@ async def guest_dep(
     response: Response,
     x_seat_token: Annotated[str | None, Header(alias="X-Seat-Token")] = None,
 ) -> Guest:
+    """A guest who acts: the link must be live."""
     _harden(response)
-    return await _resolve(request, x_seat_token)
+    return await _resolve(request, x_seat_token, acting=True)
+
+
+async def reader_dep(
+    request: Request,
+    response: Response,
+    x_seat_token: Annotated[str | None, Header(alias="X-Seat-Token")] = None,
+) -> Guest:
+    """A guest who reads: a live link, or one whose game ended within the grace."""
+    _harden(response)
+    return await _resolve(request, x_seat_token, acting=False)
 
 
 GuestDep = Annotated[Guest, Depends(guest_dep)]
+ReaderDep = Annotated[Guest, Depends(reader_dep)]
 
 
 async def _game(request: Request, link: SeatLink) -> GameRow:
@@ -328,14 +348,14 @@ async def _portraits(request: Request, state: dict[str, Any]) -> dict[int, str |
 
 
 @public_router.get("")
-async def read_seat(request: Request, guest: GuestDep, after: After = None) -> dict[str, Any]:
+async def read_seat(request: Request, guest: ReaderDep, after: After = None) -> dict[str, Any]:
     row = await _game(request, guest.link)
     portraits = await _portraits(request, row.state)
     return guest_view(row, guest.link, portraits=portraits, after=after)
 
 
 @public_router.get("/portrait/{character_id}")
-async def seat_portrait(request: Request, guest: GuestDep, character_id: Id) -> FileResponse:
+async def seat_portrait(request: Request, guest: ReaderDep, character_id: Id) -> FileResponse:
     """A portrait, only of a character seated in this link's game."""
     row = await _game(request, guest.link)
     if character_id not in seated_characters(row.state):
@@ -355,30 +375,40 @@ async def _act(
     apply: Callable[[SeatMove], Awaitable[T]],
 ) -> T:
     """One guest move: appended under the guest's context, claimed owner-side (the link live,
-    the game and seat the link's), applied by the runner, then marked consumed."""
+    the game and seat the link's, a `move`'s turn counted in the same transaction), applied by
+    the runner, then marked consumed. A refused move gives its turn back; one whose settle
+    never runs (the guest hung up) keeps it spent, so hanging up is no way round the budget."""
     link = guest.link
     links = _links(request)
     if kind == "move" and link.turns_left <= 0:
-        raise HTTPException(429, "This seat has used all its turns.")
+        raise HTTPException(429, _SPENT)
     await links.sweep_stale(SYSTEM_CTX, link.id)
     try:
         move_id = await links.add_move(guest.token_sha256, link, kind, body)
     except SeatBusyError as exc:
         raise HTTPException(409, str(exc)) from None
+    except OutOfTurnsError:
+        raise HTTPException(429, _SPENT) from None
     except LinkDeadError:
+        raise HTTPException(401, _DEAD) from None
+    try:
+        move = await links.claim(SYSTEM_CTX, move_id)
+    except (LinkDeadError, OutOfTurnsError, MoveGoneError) as exc:
+        await links.settle(SYSTEM_CTX, move_id, "refused", refund=False)
+        if isinstance(exc, OutOfTurnsError):
+            raise HTTPException(429, _SPENT) from None
+        if isinstance(exc, MoveGoneError):
+            raise HTTPException(409, str(exc)) from None
         raise HTTPException(401, _DEAD) from None
     outcome = "refused"
     try:
-        move = await links.claim(SYSTEM_CTX, move_id)
-        if move is None:
-            raise HTTPException(401, _DEAD)
         result = await _guard(apply(move))
         outcome = "applied"
         return result
+    except LinkDeadError:
+        raise HTTPException(401, _DEAD) from None
     finally:
-        await links.settle(
-            SYSTEM_CTX, move_id, outcome, counted=outcome == "applied" and kind == "move"
-        )
+        await links.settle(SYSTEM_CTX, move_id, outcome, refund=outcome == "refused")
 
 
 @public_router.post("/move", status_code=202)
@@ -387,7 +417,12 @@ async def guest_move(request: Request, guest: GuestDep, body: GuestMoveIn) -> St
 
     async def apply(m: SeatMove) -> None:
         await runner.move(
-            SYSTEM_CTX, m.game_id, m.body["pending_id"], m.body["text"], guest_seat=m.seat
+            SYSTEM_CTX,
+            m.game_id,
+            m.body["pending_id"],
+            m.body["text"],
+            guest_seat=m.seat,
+            guest_link=m.link_id,
         )
 
     await _act(request, guest, "move", body.model_dump(), apply)
@@ -410,6 +445,7 @@ async def guest_choose(request: Request, guest: GuestDep, body: GuestChooseIn) -
             help_from=b["help"],
             resist=b["resist"],
             guest_seat=m.seat,
+            guest_link=m.link_id,
         )
 
     return ResultOut(result=await _act(request, guest, "choose", body.model_dump(), apply))
@@ -421,12 +457,23 @@ async def guest_pick(request: Request, guest: GuestDep, body: GuestPickIn) -> di
 
     async def apply(m: SeatMove) -> dict[str, Any]:
         return await runner.pick(
-            SYSTEM_CTX, m.game_id, m.body["pending_id"], m.body["section"], guest_seat=m.seat
+            SYSTEM_CTX,
+            m.game_id,
+            m.body["pending_id"],
+            m.body["section"],
+            guest_seat=m.seat,
+            guest_link=m.link_id,
         )
 
     got = await _act(request, guest, "pick", body.model_dump(), apply)
-    # The tapped face and nothing of the board under it.
-    out: dict[str, Any] = {"face": got["face"], "done": got["done"]}
+    # The tapped board's faces, as the owner's pick answers: once tapped, the board has given
+    # up its face, and the rest of it shows what the other sections held. Named, never passed
+    # through, so nothing of a board not yet tapped can ride along.
+    out: dict[str, Any] = {
+        "face": got["face"],
+        "faces": [int(f) for f in got.get("faces", [])],
+        "done": got["done"],
+    }
     if "roll" in got:
         out["roll"] = got["roll"]
     return out
@@ -438,7 +485,12 @@ async def guest_help(request: Request, guest: GuestDep, body: GuestHelpIn) -> Re
 
     async def apply(m: SeatMove) -> str:
         return await runner.help(
-            SYSTEM_CTX, m.game_id, m.body["pending_id"], m.body["help"], guest_seat=m.seat
+            SYSTEM_CTX,
+            m.game_id,
+            m.body["pending_id"],
+            m.body["help"],
+            guest_seat=m.seat,
+            guest_link=m.link_id,
         )
 
     return ResultOut(result=await _act(request, guest, "help", body.model_dump(), apply))
@@ -449,19 +501,39 @@ def _sse(event: dict[str, Any]) -> bytes:
 
 
 @public_router.get("/stream")
-async def guest_stream(request: Request, guest: GuestDep, after: After = None) -> StreamingResponse:
+async def guest_stream(
+    request: Request, guest: ReaderDep, after: After = None
+) -> StreamingResponse:
     """The owner stream's events narrowed to the seat: each transcript entry as it lands, and
     `{"state": <the read's view without its transcript>, "status"}` for each state change.
-    It ends with `{"error": "link closed"}` once the link stops being live."""
+    It ends with `{"error": "link closed"}` once the link stops being live, and right after
+    the state that shows the game ended (an ended link reads that much for its grace)."""
     runner, links = _runner(request), _links(request)
     row = await _game(request, guest.link)
     game = row.id
-    streams = _streams(request.app)
-    if len(streams.get(guest.link.id, ())) >= GUEST_STREAMS or not runner.can_watch(
-        game, reserve=OWNER_STREAMS
-    ):
-        raise HTTPException(429, "This seat already has as many streams open as it allows.")
     portraits = await _portraits(request, row.state)
+    streams = _streams(request.app)
+    # The check and the registration, per link and per game, are one step with no await
+    # between: streams opened together cannot each pass a check the others then overrun, so
+    # guests never take the places kept for the owner.
+    mine = streams.setdefault(guest.link.id, set())
+    queue = None if len(mine) >= GUEST_STREAMS else runner.watch(game, reserve=OWNER_STREAMS)
+    if queue is None:
+        if not mine:
+            streams.pop(guest.link.id, None)
+        raise HTTPException(429, "This seat already has as many streams open as it allows.")
+    mine.add(queue)
+    released = False
+
+    def release() -> None:
+        nonlocal released
+        if released:
+            return
+        released = True
+        runner.unwatch(game, queue)
+        mine.discard(queue)
+        if not mine and streams.get(guest.link.id) is mine:
+            streams.pop(guest.link.id, None)
 
     def state_event(current: GameRow, link: SeatLink) -> dict[str, Any]:
         view = guest_view(current, link, portraits=portraits, transcript=False)
@@ -470,12 +542,6 @@ async def guest_stream(request: Request, guest: GuestDep, after: After = None) -
     async def events() -> AsyncIterator[bytes]:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + _STREAM_SECONDS
-        queue = runner.watch(game)
-        if queue is None:
-            yield b'data: {"error": "too many streams"}\n\n'
-            return
-        mine = streams.setdefault(guest.link.id, set())
-        mine.add(queue)
         try:
             start = 0 if after is None else after + 1
             sent = start
@@ -484,7 +550,9 @@ async def guest_stream(request: Request, guest: GuestDep, after: After = None) -
                 sent = i + 1
             yield _sse(state_event(row, guest.link))
             current = row
-            while loop.time() < deadline and not await request.is_disconnected():
+            while current.status != "done" and loop.time() < deadline:
+                if await request.is_disconnected():
+                    return
                 try:
                     event = await asyncio.wait_for(queue.get(), _KEEPALIVE)
                 except TimeoutError:
@@ -494,7 +562,8 @@ async def guest_stream(request: Request, guest: GuestDep, after: After = None) -
                         sent = event["index"] + 1
                         yield _sse({"index": event["index"], "entry": event["entry"]})
                     continue
-                # A state change, a close, or a quiet spell: is the link still live?
+                # A state change, a close, or a quiet spell: is the link still live? An ended
+                # link still resolves for its grace, so the ending below gets through.
                 link = None if event is _CLOSE else await links.resolve(guest.token_sha256)
                 if link is None:
                     yield b'data: {"error": "link closed"}\n\n'
@@ -514,13 +583,14 @@ async def guest_stream(request: Request, guest: GuestDep, after: After = None) -
                 )
                 yield _sse(state_event(current, link))
         finally:
-            runner.unwatch(game, queue)
-            mine.discard(queue)
-            if not mine:
-                streams.pop(guest.link.id, None)
+            release()
 
+    body = events()
+    # A body the server never starts (the guest hung up before the first byte) never runs its
+    # `finally`; dropping the generator gives the places back all the same.
+    weakref.finalize(body, release)
     return StreamingResponse(
-        events(),
+        body,
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-store",

@@ -5,8 +5,9 @@ Every share before this one is read-only. A seat link is the first a visitor ACT
 the guest's whole authority is two policies here, keyed off `rpg_seat_context(token_hash)`
 (`auth_context = 'rpg_seat'`, `principal_id` = the SHA-256 of the bearer token):
 
-- `rpg_seat_links_guest` (SELECT): the one link whose hash is the pin, and only while it is
-  live and unexpired. A dead link resolves to nothing, so its guest reads nothing at all.
+- `rpg_seat_links_guest` (SELECT): the one link whose hash is the pin, while it is live and
+  unexpired, or for a day after its game ended (so the guest can read how it ended; every act
+  still needs a live link). Any other dead link resolves to nothing, so its guest reads nothing.
 - `rpg_seat_moves_guest` (INSERT only): a move whose link, game and seat are that live link's
   own, unconsumed, and for a `move` only while the link has turns left. The game and seat are
   checked here, not only in code, so a forged request cannot aim a move at another seat.
@@ -32,12 +33,29 @@ branch_labels = None
 depends_on = None
 
 
-# The guest's link, pinned by its token's hash, and only while it can still be played.
-def _guest_link(t: str) -> str:
+# How long a guest can still read a link whose game ended: long enough to come back to the
+# page and see the ending, short enough that a link does not stay readable for good.
+ENDED_GRACE = "interval '24 hours'"
+
+
+def _guest_pin(t: str) -> str:
     return (
         f"app.auth_ctx() = 'rpg_seat'"
         f" AND {t}.token_sha256 = current_setting('app.principal_id', true)"
-        f" AND {t}.status = 'live' AND {t}.expires_at > now()"
+    )
+
+
+# The guest's link, pinned by its token's hash, and only while it can still be played.
+def _guest_link(t: str) -> str:
+    return f"{_guest_pin(t)} AND {t}.status = 'live' AND {t}.expires_at > now()"
+
+
+# What the guest may read: its live link, or its link for a while after the game ended. The
+# trigger below stamps `updated_at` when it ends a link, and nothing changes an ended one.
+def _guest_read(t: str) -> str:
+    return (
+        f"{_guest_pin(t)} AND (({t}.status = 'live' AND {t}.expires_at > now())"
+        f" OR ({t}.status = 'ended' AND {t}.updated_at > now() - {ENDED_GRACE}))"
     )
 
 
@@ -99,7 +117,7 @@ def upgrade() -> None:
     op.execute(
         f"""
         CREATE POLICY rpg_seat_links_guest ON app.rpg_seat_links FOR SELECT
-        USING ({_guest_link("app.rpg_seat_links")})
+        USING ({_guest_read("app.rpg_seat_links")})
         """
     )
     op.execute(

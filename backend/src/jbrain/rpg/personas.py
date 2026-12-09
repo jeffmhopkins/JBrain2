@@ -100,6 +100,12 @@ def at_table(name: str) -> bool:
     return name != CREW_PERSONA and any(p["name"] == name for p in personas())
 
 
+def table_label(persona: str | None) -> str:
+    """The name a persona goes by at the table, as the persona list gives it; "GM" for one the
+    table no longer offers."""
+    return next((p["label"] for p in personas() if p["name"] == persona), "GM")
+
+
 def voice_text(persona: str | None, *, guest: bool = False) -> str:
     """Who the persona is, in its own words: the table persona's voice, or an agent's opening
     paragraph (where each agent says who it is), and never the rest of an agent's prompt. The

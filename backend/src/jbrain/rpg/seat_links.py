@@ -8,8 +8,11 @@ the only ones that run under it; everything else, the game read the guest's view
 from included, runs owner-side and is filtered here before it leaves.
 
 A move is one append-only row. The route claims it owner-side (`claim` re-checks the link is
-live and takes the game and seat from the link row, never from the request), the runner
-applies it as it applies the owner's, and `settle` marks it consumed and counts a turn.
+live, takes the game and seat from the link row, never from the request, and counts a `move`
+against the budget in the same transaction), the runner applies it as it applies the owner's,
+and `settle` marks it consumed, giving the turn back when the move was refused. Counting at the
+claim means a move whose `settle` never runs (the guest hung up mid-request, the box
+restarted) has still spent its turn.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.auth import keys
 from jbrain.db.session import SessionContext, rpg_seat_context, scoped_session
+from jbrain.rpg.personas import table_label
 from jbrain.rpg.store import GameRow
 from jbrain.rpg.table import CREW_SEATS
 
@@ -47,6 +51,23 @@ class LinkDeadError(RuntimeError):
     """The link stopped being live between resolving it and acting on it (the routes' 401)."""
 
 
+class OutOfTurnsError(RuntimeError):
+    """A live link with no turns left asked for a `move` (the routes' 429)."""
+
+
+class MoveGoneError(RuntimeError):
+    """The move was swept as stale before it could be claimed (the routes' 409)."""
+
+
+# Postgres' insufficient_privilege: what a row-level-security WITH CHECK refusal raises.
+_RLS_REFUSED: Final = "42501"
+
+
+def _sqlstate(exc: DBAPIError) -> str | None:
+    orig = exc.orig
+    return getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+
+
 @dataclass(frozen=True)
 class SeatLink:
     id: str
@@ -61,6 +82,11 @@ class SeatLink:
     @property
     def turns_left(self) -> int:
         return max(0, self.turn_budget - self.turns_used)
+
+    def playable(self, now: datetime) -> bool:
+        """Whether the guest may act through it. A guest can still read an `ended` link for a
+        while (migration 0285), to see how the game ended, but never act through one."""
+        return self.status == "live" and self.expires_at > now
 
     def shown_status(self, now: datetime) -> str:
         """`expired` is a live link past its time; the row keeps saying `live`."""
@@ -193,20 +219,24 @@ class SqlSeatLinks:
             )
             return [str(r[0]) for r in got]
 
-    async def claim(self, ctx: SessionContext, move_id: str) -> SeatMove | None:
-        """The move, owner-side, only while its link is live, has a turn left for a `move`,
-        and it is unconsumed. Its game and seat are the link's."""
+    async def claim(self, ctx: SessionContext, move_id: str) -> SeatMove:
+        """The move, owner-side, and for a `move` its turn counted, in one transaction that
+        holds the link's row, so two claims cannot both spend its last turn. Its game and seat
+        are the link's. `LinkDeadError` when the link is not live (or the move does not match
+        it), `OutOfTurnsError` for a `move` with no turn left, `MoveGoneError` when the move
+        was already swept."""
         async with scoped_session(self._maker, ctx) as session:
             row = (
                 (
                     await session.execute(
                         text(
-                            "SELECT m.id, m.link_id, l.game_id, l.seat, m.kind, m.body"
+                            "SELECT m.id, m.link_id, l.game_id, l.seat, m.kind, m.body,"
+                            " m.consumed_at, m.game_id AS move_game, m.seat AS move_seat,"
+                            " l.turns_used, l.turn_budget,"
+                            f" ({_LIVE}) AS live"
                             " FROM app.rpg_seat_moves m"
                             " JOIN app.rpg_seat_links l ON l.id = m.link_id"
-                            f" WHERE m.id = CAST(:id AS uuid) AND m.consumed_at IS NULL AND {_LIVE}"
-                            " AND m.game_id = l.game_id AND m.seat = l.seat"
-                            " AND (m.kind <> 'move' OR l.turns_used < l.turn_budget)"
+                            " WHERE m.id = CAST(:id AS uuid) FOR UPDATE OF l"
                         ),
                         {"id": move_id},
                     )
@@ -214,8 +244,25 @@ class SqlSeatLinks:
                 .mappings()
                 .first()
             )
-        if row is None:
-            return None
+            if (
+                row is None
+                or not row["live"]
+                or row["move_game"] != row["game_id"]
+                or row["move_seat"] != row["seat"]
+            ):
+                raise LinkDeadError("The link is no longer live.")
+            if row["consumed_at"] is not None:
+                raise MoveGoneError("That move took too long to reach the table; send it again.")
+            if row["kind"] == "move":
+                if row["turns_used"] >= row["turn_budget"]:
+                    raise OutOfTurnsError("This seat has used all its turns.")
+                await session.execute(
+                    text(
+                        "UPDATE app.rpg_seat_links SET turns_used = turns_used + 1,"
+                        " updated_at = now() WHERE id = :l"
+                    ),
+                    {"l": row["link_id"]},
+                )
         return SeatMove(
             id=str(row["id"]),
             link_id=str(row["link_id"]),
@@ -226,26 +273,47 @@ class SqlSeatLinks:
         )
 
     async def settle(
-        self, ctx: SessionContext, move_id: str, outcome: str, *, counted: bool
+        self, ctx: SessionContext, move_id: str, outcome: str, *, refund: bool
     ) -> None:
-        """Mark the move consumed, and count a turn against its link when it was one."""
+        """Mark the move consumed. With `refund`, a refused `move` gives back the turn its
+        claim counted; a move already settled or swept gives nothing back twice."""
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
                     "UPDATE app.rpg_seat_moves SET consumed_at = now(), outcome = :o"
-                    " WHERE id = CAST(:id AS uuid) AND consumed_at IS NULL RETURNING link_id"
+                    " WHERE id = CAST(:id AS uuid) AND consumed_at IS NULL"
+                    " RETURNING link_id, kind"
                 ),
                 {"id": move_id, "o": outcome},
             )
-            link = got.scalar_one_or_none()
-            if counted and link is not None:
+            row = got.mappings().first()
+            if refund and row is not None and row["kind"] == "move":
                 await session.execute(
                     text(
-                        "UPDATE app.rpg_seat_links SET turns_used = turns_used + 1,"
-                        " updated_at = now() WHERE id = :l"
+                        "UPDATE app.rpg_seat_links SET turns_used = GREATEST(turns_used - 1, 0),"
+                        " updated_at = now() WHERE id = :l AND status = 'live'"
                     ),
-                    {"l": link},
+                    {"l": row["link_id"]},
                 )
+
+    async def link_is_current(
+        self, ctx: SessionContext, game: int, seat: str, link_id: str
+    ) -> bool:
+        """Whether `link_id` is the seat's live link right now: checked by the runner under
+        the game's lock, so a move claimed just before a revoke or a re-mint cannot land after
+        it."""
+        lid = _uuid(link_id)
+        if lid is None:
+            return False
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT 1 FROM app.rpg_seat_links l WHERE l.id = CAST(:id AS uuid)"
+                    f" AND l.game_id = :g AND l.seat = :s AND {_LIVE}"
+                ),
+                {"id": lid, "g": game, "s": seat},
+            )
+            return got.first() is not None
 
     async def sweep_stale(self, ctx: SessionContext, link_id: str) -> None:
         async with scoped_session(self._maker, ctx) as session:
@@ -261,8 +329,9 @@ class SqlSeatLinks:
     # ---------- the guest's side: the only calls under the guest's context ----------
 
     async def resolve(self, token_sha256: str) -> SeatLink | None:
-        """The guest's own link while it is live; None for any token that is not (unknown,
-        expired, revoked, suspended or ended all look the same, so there is no oracle)."""
+        """The guest's own link while it is live, or `ended` for a day after its game ended
+        (so the guest can read the ending); None for any other token (unknown, expired,
+        revoked, suspended or long ended all look the same, so there is no oracle)."""
         async with scoped_session(self._maker, rpg_seat_context(token_sha256)) as session:
             row = (
                 (
@@ -281,7 +350,10 @@ class SqlSeatLinks:
     ) -> str:
         """Append the guest's move. The policy checks the link, game and seat again: a link
         that died since `resolve` is `LinkDeadError`, a move already in flight
-        `SeatBusyError`. No RETURNING: the guest may not read the moves table back."""
+        `SeatBusyError`, a `move` from a live link with no turns left `OutOfTurnsError`.
+        Any other database failure is the box's, not the link's, and propagates, so a guest
+        page is never told its link died (and drops its token) over a hiccup. No RETURNING:
+        the guest may not read the moves table back."""
         move_id = str(uuid.uuid4())
         try:
             async with scoped_session(self._maker, rpg_seat_context(token_sha256)) as session:
@@ -302,7 +374,15 @@ class SqlSeatLinks:
                 )
         except IntegrityError:
             raise SeatBusyError("A move of yours is already being played.") from None
-        except DBAPIError:
+        except DBAPIError as exc:
+            if _sqlstate(exc) != _RLS_REFUSED:
+                raise
+            # The policy refused it: say why from the link as it stands now. A live link with
+            # turns left means the move named another link, game or seat than its own, which
+            # is the same refusal as a dead link.
+            now = await self.resolve(token_sha256)
+            if now is not None and now.status == "live" and kind == "move" and not now.turns_left:
+                raise OutOfTurnsError("This seat has used all its turns.") from None
             raise LinkDeadError("The link is no longer live.") from None
         return move_id
 
@@ -340,6 +420,18 @@ def guest_view(
     mine = isinstance(pending, dict) and pending.get("seat") == link.seat
     table: list[dict[str, Any]] = []
     you: dict[str, Any] = {}
+    gm = next((s for s in state.get("seats", []) if s.get("seat") == "gm"), None)
+    if gm is not None:
+        # Only the GM's table name: its persona id and voice are the owner's setup.
+        table.append(
+            {
+                "seat": "gm",
+                "kind": "persona",
+                "name": table_label(gm.get("persona")),
+                "playbook": None,
+                "portrait_url": None,
+            }
+        )
     for s in state.get("seats", []):
         if s.get("seat") not in CREW_SEATS or s.get("kind") == "empty":
             continue

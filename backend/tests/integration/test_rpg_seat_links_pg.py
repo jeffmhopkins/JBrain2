@@ -18,6 +18,8 @@ from jbrain.db.session import SessionContext, rpg_seat_context, scoped_session
 from jbrain.rpg.engine import new_character
 from jbrain.rpg.seat_links import (
     LinkDeadError,
+    MoveGoneError,
+    OutOfTurnsError,
     SeatBusyError,
     SeatLink,
     SqlSeatLinks,
@@ -149,11 +151,29 @@ async def test_a_dead_link_resolves_to_nothing_and_sees_nothing(
         "expired",
     }
     # Saving the game done ends its links in the database, whatever the code remembers.
-    ended_hash, _ = await minted(links, other, "s3")
+    ended_hash, ended = await minted(links, other, "s3")
     assert await links.resolve(ended_hash) is not None
     assert await rpg.save_game(OWNER, other, state={}, transcript=[], status="done")
-    assert await links.resolve(ended_hash) is None
     assert [lk.status for lk in await links.links(OWNER, other)] == ["ended"]
+    # For a day the ended link still resolves, so its guest can read the ending; it can
+    # read nothing else, and move not at all.
+    graced = await links.resolve(ended_hash)
+    assert graced is not None and graced.status == "ended" and graced.id == ended.id
+    ctx = rpg_seat_context(ended_hash)
+    assert await count(maker, ctx, "rpg_seat_links") == 1
+    for table in (*FIREWALLED, "rpg_seat_moves"):
+        assert await count(maker, ctx, table) == 0, table
+    with pytest.raises(LinkDeadError):
+        await links.add_move(ended_hash, graced, "choose", {})
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(
+            text(
+                "UPDATE app.rpg_seat_links SET updated_at = now() - interval '25 hours'"
+                " WHERE id = CAST(:id AS uuid)"
+            ),
+            {"id": ended.id},
+        )
+    assert await links.resolve(ended_hash) is None
     for hashed in (suspended_hash, expired_hash, ended_hash):
         ctx = rpg_seat_context(hashed)
         for table in (*FIREWALLED, "rpg_seat_links", "rpg_seat_moves"):
@@ -217,7 +237,7 @@ async def test_a_guest_can_change_nothing(maker: async_sessionmaker) -> None:
         ("s1", 3, 0, "live")
     ]
     claimed = await links.claim(OWNER, move)
-    assert claimed is not None and claimed.seat == "s1" and claimed.game_id == game
+    assert claimed.seat == "s1" and claimed.game_id == game
     assert (await rpg.game(OWNER, game)) is not None
 
 
@@ -253,18 +273,26 @@ async def test_a_guest_moves_only_for_its_own_link_game_and_seat(
     first = await links.add_move(hashed, link, "move", {"text": "go"})
     with pytest.raises(SeatBusyError):
         await links.add_move(hashed, link, "choose", {})
-    await links.settle(OWNER, first, "applied", counted=True)
+    await links.claim(OWNER, first)
+    await links.settle(OWNER, first, "applied", refund=False)
     spent = await links.resolve(hashed)
     assert spent is not None and spent.turns_left == 0
-    with pytest.raises(LinkDeadError):
+    # A spent live link is out of turns (the page's 429), not dead (its 401).
+    with pytest.raises(OutOfTurnsError):
         await links.add_move(hashed, spent, "move", {"text": "again"})
     # The rest of a turn (a roll's choices and picks) still goes through.
     rest = await links.add_move(hashed, spent, "pick", {"section": 1})
-    assert await links.claim(OWNER, rest) is not None
+    assert (await links.claim(OWNER, rest)).kind == "pick"
     # A dead link's guest cannot move at all.
     await links.revoke(OWNER, link.id)
     with pytest.raises(LinkDeadError):
         await links.add_move(hashed, spent, "pick", {})
+
+
+async def used(links: SqlSeatLinks, hashed: str) -> int:
+    got = await links.resolve(hashed)
+    assert got is not None
+    return got.turns_used
 
 
 async def test_the_owner_claims_settles_and_sweeps_moves(maker: async_sessionmaker) -> None:
@@ -273,7 +301,6 @@ async def test_the_owner_claims_settles_and_sweeps_moves(maker: async_sessionmak
     hashed, link = await minted(links, game, "s2", budget=2)
     move = await links.add_move(hashed, link, "move", {"pending_id": "p", "text": "I run"})
     claimed = await links.claim(OWNER, move)
-    assert claimed is not None
     assert (claimed.link_id, claimed.game_id, claimed.seat, claimed.kind) == (
         link.id,
         game,
@@ -281,11 +308,20 @@ async def test_the_owner_claims_settles_and_sweeps_moves(maker: async_sessionmak
         "move",
     )
     assert claimed.body == {"pending_id": "p", "text": "I run"}
-    await links.settle(OWNER, move, "refused", counted=False)
-    assert await links.claim(OWNER, move) is None
-    # Settling twice changes nothing and counts nothing.
-    await links.settle(OWNER, move, "applied", counted=True)
-    assert (await links.resolve(hashed)).turns_used == 0  # type: ignore[union-attr]
+    # The claim counted the turn, in its own transaction; a refusal gives it back.
+    assert await used(links, hashed) == 1
+    await links.settle(OWNER, move, "refused", refund=True)
+    assert await used(links, hashed) == 0
+    with pytest.raises(MoveGoneError):
+        await links.claim(OWNER, move)
+    # Settling twice changes nothing and gives nothing back twice.
+    await links.settle(OWNER, move, "refused", refund=True)
+    assert await used(links, hashed) == 0
+    # A choice, a pick or a help spends no turn.
+    helped = await links.add_move(hashed, link, "help", {"help": True})
+    await links.claim(OWNER, helped)
+    await links.settle(OWNER, helped, "refused", refund=True)
+    assert await used(links, hashed) == 0
     stuck = await links.add_move(hashed, link, "help", {"help": True})
     async with scoped_session(maker, OWNER) as session:
         await session.execute(
@@ -296,13 +332,66 @@ async def test_the_owner_claims_settles_and_sweeps_moves(maker: async_sessionmak
             {"id": stuck},
         )
     await links.sweep_stale(OWNER, link.id)
-    assert await links.claim(OWNER, stuck) is None
+    with pytest.raises(MoveGoneError):
+        await links.claim(OWNER, stuck)
     fresh = await links.add_move(hashed, link, "move", {"text": "again"})
     await links.sweep_stale(OWNER, link.id)
-    assert await links.claim(OWNER, fresh) is not None
+    assert (await links.claim(OWNER, fresh)).id == fresh
+    # The guest hung up mid-move, so its settle never ran, and the sweep took the move: the
+    # turn it applied stays spent, and no sweep or late settle gives it back.
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(
+            text(
+                "UPDATE app.rpg_seat_moves SET created_at = now() - interval '5 minutes'"
+                " WHERE id = CAST(:id AS uuid)"
+            ),
+            {"id": fresh},
+        )
+    await links.sweep_stale(OWNER, link.id)
+    await links.settle(OWNER, fresh, "refused", refund=True)
+    assert await used(links, hashed) == 1
+    # The last turn can be claimed once, never twice.
+    last = await links.add_move(hashed, link, "move", {"text": "last"})
+    await links.claim(OWNER, last)
+    await links.settle(OWNER, last, "applied", refund=False)
+    assert await used(links, hashed) == 2
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.rpg_seat_moves (link_id, game_id, seat, kind, body)"
+                " VALUES (CAST(:l AS uuid), :g, 's2', 'move', '{}') RETURNING id"
+            ),
+            {"l": link.id, "g": game},
+        )
+        over = str(
+            (
+                await session.execute(
+                    text(
+                        "SELECT id FROM app.rpg_seat_moves WHERE link_id = CAST(:l AS uuid)"
+                        " AND consumed_at IS NULL"
+                    ),
+                    {"l": link.id},
+                )
+            ).scalar_one()
+        )
+    with pytest.raises(OutOfTurnsError):
+        await links.claim(OWNER, over)
+    await links.settle(OWNER, over, "refused", refund=False)
+    # The runner's re-check: only the seat's live link is current.
+    assert await links.link_is_current(OWNER, game, "s2", link.id)
+    assert not await links.link_is_current(OWNER, game, "s1", link.id)
+    assert not await links.link_is_current(OWNER, game, "s2", "not-a-uuid")
+    _, newer = await minted(links, game, "s2")
+    assert not await links.link_is_current(OWNER, game, "s2", link.id)
+    assert await links.link_is_current(OWNER, game, "s2", newer.id)
     # A link revoked after the insert is refused at the claim.
-    await links.revoke(OWNER, link.id)
-    assert await links.claim(OWNER, fresh) is None
+    late_hash, late = await minted(links, game, "s1")
+    late_move = await links.add_move(late_hash, late, "choose", {})
+    await links.revoke(OWNER, late.id)
+    with pytest.raises(LinkDeadError):
+        await links.claim(OWNER, late_move)
+    with pytest.raises(LinkDeadError):
+        await links.claim(OWNER, str(uuid.uuid4()))
     # Deleting the game takes its links and moves with it.
     async with scoped_session(maker, OWNER) as session:
         await session.execute(text("DELETE FROM app.rpg_games WHERE id = :g"), {"g": game})

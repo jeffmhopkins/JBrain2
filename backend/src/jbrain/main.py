@@ -1806,6 +1806,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             router=app.state.llm_router,
             store=app.state.rpg,
             campaigns=lambda: getattr(app.state, "rpg_campaigns", None),
+            seat_links=lambda: getattr(app.state, "rpg_seat_links", None),
             busy=lambda: app.state.drill_runner.running is not None,
         )
         try:
