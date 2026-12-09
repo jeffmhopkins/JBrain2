@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** T0✅ T1✅ T2◻️ T3◻️ T4◐(mocks picked: B) T5◻️ T6◻️
+> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** T0✅ T1✅ T2◐(engine) T3◻️ T4◐(mocks picked: B) T5◻️ T6◻️
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -102,6 +102,46 @@ group, at the table, with the personas creating beside the owner.
 Every roll goes through §3. The owner sees why it is rolled, its target and what each result
 means before he rolls. The result is a roster character with `ruleset: traveller`, kept and
 reused across games as R1's characters are.
+
+**T2 engine as built** (`careers.py`, `lifepath.py`). `careers.py` types the rules pack's
+careers, education and dice tables, and reads its table entries ("Pilot 1 or Gunner 1",
+"+1 DEX", "SOC +1 and EDU +1", "2D Ship Shares") into effects. `lifepath.py` is the state
+machine: one method per thing a player does, refusing anything out of turn, logging every roll
+with its parts. What a career event says only in words, the player applies with `adjust`, each
+change logged against the event, as on a paper sheet. Readings taken where the book leaves room:
+
+- Advancement ends a career when the roll's total (not the natural roll) is no more than the
+  terms served in it. A natural 12 keeps the Traveller in, an event's automatic promotion
+  skips the roll, and rank 6 is the top: success there still earns the extra skill roll.
+- A term cut short by a mishap counts as a full term served; only its benefit roll is lost.
+- A pension is earned for each career of five or more terms, and pensions add up.
+- A graduate who fails the early commission may still try the first term's commission.
+- Gambler at any level, 0 included, gives the cash DM.
+- Basic training gives every skill named in an entry at 0, so "Drive or Flyer" trains both.
+- Medical bills (p50) list no cover for Prisoner or Psion, so those pay in full.
+- A career's first term trains in place of the skill roll: the p10 flowchart sends a first
+  term to basic training and "otherwise" to a skill table, so the term's one roll is spent on
+  training. Advancement's extra roll still comes on top.
+- Changing assignment in a career that does not allow it within means leaving and qualifying
+  again; the career just left by choice may be re-entered at once only in a different
+  assignment.
+- A speciality named for an option goes to the skill in it that takes specialities.
+- A group takes its skills from one package, and each entry goes to one Traveller, so a
+  lifepath takes an entry once. Taking turns across the group is the creation screen's job.
+- A later career's basic training in an "A or B" entry trains the one picked; the first
+  career trains every skill named.
+- A career left by a mishap or a failed advancement cannot be re-entered the next term, in any
+  assignment.
+- An event that names the Traveller's current career as the next one keeps them in it for
+  another term.
+- Bad dice, an unknown speciality or a missing argument change nothing: event DMs, pending
+  choices and rolls stay as they were, so the step can be retried.
+- A rules pack whose events or tables name a career or table it does not have is refused at
+  load.
+
+Not in this wave: anagathics, alien Travellers, and psionics (an optional rule, off). The
+storage, the owner API (with the owner's own dice for every roll) and the screens are the next
+T2 PR. A campaign pack may bring its own skill package beside the book's.
 
 ## 5. Play
 
