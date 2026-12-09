@@ -294,6 +294,9 @@ def test_a_persona_gets_a_portrait_and_an_unknown_one_does_not(tmp_path: Path) -
     # agent_for falls back on an unknown name, so only a seatable persona is accepted.
     assert _put(client, "/api/rpg/personas/nobody/portrait", _png()).status_code == 404
     assert client.get("/api/rpg/personas/nobody/portrait").status_code == 404
+    # The table's own GM takes a portrait; an agent that never sits at the table does not.
+    assert _put(client, "/api/rpg/personas/game_master/portrait", _png()).status_code == 200
+    assert _put(client, "/api/rpg/personas/archivist/portrait", _png()).status_code == 404
 
 
 async def test_the_persona_list_can_carry_portrait_urls(tmp_path: Path) -> None:

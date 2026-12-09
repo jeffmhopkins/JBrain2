@@ -26,9 +26,10 @@ import {
 } from "./mockRpgCampaign";
 
 const PERSONAS: RpgPersona[] = [
-  { name: "jerv", label: "Jerv" },
-  { name: "minecraft_dave", label: "Minecraft_Dave" },
-  { name: "crew", label: "Crew persona" },
+  { name: "game_master", label: "Vesper", roles: ["gm"] },
+  { name: "jerv", label: "Jerv", roles: ["player"] },
+  { name: "minecraft_dave", label: "Minecraft_Dave", roles: ["player"] },
+  { name: "crew", label: "The character itself", roles: ["player"] },
 ];
 
 const AT = "2026-12-08T19:00:00Z";
@@ -107,7 +108,7 @@ interface Table {
 
 function lanternTable(): Table {
   const seats: RpgSeat[] = [
-    { seat: "gm", kind: "persona", persona: "jerv" },
+    { seat: "gm", kind: "persona", persona: "game_master" },
     {
       seat: "s1",
       kind: "owner",
@@ -258,7 +259,7 @@ const DUST_SCRIPT: RpgEntry[] = [
 
 function dustTable(): Table {
   const seats: RpgSeat[] = [
-    { seat: "gm", kind: "persona", persona: "jerv" },
+    { seat: "gm", kind: "persona", persona: "game_master" },
     {
       seat: "s1",
       kind: "persona",

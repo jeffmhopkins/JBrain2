@@ -18,12 +18,11 @@ from jbrain.llm.errors import LlmContextOverflowError, LlmToolArgumentsError
 from jbrain.llm.types import LlmTurn, LlmUsage, ToolCall, ToolResultMessage, UserMessage
 from jbrain.rpg import runner as runner_mod
 from jbrain.rpg.engine import new_character
+from jbrain.rpg.personas import CREW_PERSONA, GM_PERSONA, personas
 from jbrain.rpg.runner import (
-    CREW_PERSONA,
     GameError,
     NotFoundError,
     RpgRunner,
-    personas,
 )
 from jbrain.rpg.store import (
     KINDS_BY_STAGE,
@@ -286,10 +285,15 @@ async def settle(runner: RpgRunner) -> None:
         await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), 5)
 
 
-async def test_personas_offer_jerv_first_and_the_character_itself() -> None:
-    names = [p["name"] for p in personas()]
-    assert names[0] == "jerv" and names[-1] == CREW_PERSONA and "minecraft_dave" in names
-    assert "coder" not in names and "note_ingest" not in names
+async def test_the_table_offers_its_own_gm_first_and_only_allowed_players() -> None:
+    rows = personas()
+    assert rows[0] == {"name": GM_PERSONA, "label": "Vesper", "roles": ["gm"]}
+    players = [p["name"] for p in rows if "player" in p["roles"]]
+    assert players == ["jerv", "minecraft_dave", CREW_PERSONA]
+    gms = [p["name"] for p in rows if "gm" in p["roles"]]
+    assert gms == [GM_PERSONA]
+    names = {p["name"] for p in rows}
+    assert not names & {"archivist", "research", "curator", "coder", "note_ingest"}
 
 
 async def test_a_campaign_deleted_mid_create_is_not_found() -> None:
@@ -314,6 +318,24 @@ async def test_create_game_checks_seats_personas_and_the_stage() -> None:
     bad: list[tuple[dict[str, Any], str]] = [
         ({"gm_persona": "nobody"}, "cannot run"),
         ({"gm_persona": CREW_PERSONA}, "cannot run"),
+        # Jerv plays at the table now, but the GM is the table's own (owner, 2026-12-09).
+        ({"gm_persona": "jerv"}, "cannot run"),
+        (
+            {
+                "seats": [
+                    {"seat": "s1", "kind": "persona", "persona": "archivist", "character_id": 1}
+                ]
+            },
+            "persona",
+        ),
+        (
+            {
+                "seats": [
+                    {"seat": "s1", "kind": "persona", "persona": GM_PERSONA, "character_id": 1}
+                ]
+            },
+            "persona",
+        ),
         ({"title": " "}, "title"),
         ({"seats": [{"seat": "s9", "kind": "persona"}]}, "s1 to s4"),
         ({"seats": [{"seat": "s1", "kind": "guest"}]}, "seat links"),
@@ -351,7 +373,7 @@ async def test_create_game_checks_seats_personas_and_the_stage() -> None:
     number = await r.create_game(CTX, 7, kind="starter", title="The Lantern job", seats=seats())
     state = store.games_[number]["state"]
     assert [s["seat"] for s in state["seats"]] == ["gm", "s1", "s2", "s3", "s4"]
-    assert state["seats"][0] == {"seat": "gm", "kind": "persona", "persona": "jerv"}
+    assert state["seats"][0] == {"seat": "gm", "kind": "persona", "persona": GM_PERSONA}
     assert state["seats"][1]["sheet"]["name"] == "Rook" and state["seats"][3]["kind"] == "empty"
     assert state["ship"]["name"] == "The Magpie"
     assert store.games_[number]["status"] == "setup"

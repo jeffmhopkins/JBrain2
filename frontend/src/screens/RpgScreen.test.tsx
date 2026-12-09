@@ -62,7 +62,7 @@ describe("RpgScreen", () => {
     expect(within(seats).getByText("stress 5/9")).toBeTruthy();
     expect(seats.querySelector(".rpg-seat.spot")?.textContent).toContain("Rook");
     expect(screen.getByText("Corvex patrol arrives")).toBeTruthy();
-    expect(screen.getAllByText("Jerv · GM").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Vesper · GM").length).toBeGreaterThan(0);
     expect(screen.getByText("Dave · Minecraft_Dave")).toBeTruthy();
     expect(screen.getByText("Crack the vault +2")).toBeTruthy();
     expect(screen.getByText("Your move, Rook · Pilot")).toBeTruthy();

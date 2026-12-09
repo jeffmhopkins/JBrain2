@@ -68,8 +68,9 @@ A game has a **GM seat** and **up to four crew seats**, at least two of them fil
 
 - **The owner.** He plays from the PWA: free text for what he does and says, plus buttons for
   the mechanical choices (accept the roll, push, take the bargain, resist, help).
-- **A persona.** Either a JBrain persona playing in its own voice (Jerv, Minecraft_Dave or any
-  other owner-selectable agent; GrowBot's Dave once its soul can be read headless) or a crew
+- **A persona.** Either a JBrain persona allowed at the table playing in its own voice (Jerv
+  or Minecraft_Dave, `rpg/personas.AGENT_PLAYERS`; GrowBot's Dave once its soul can be read
+  headless) or a crew
   persona written for the game: a name, a drive, a flaw, a voice, a playbook. Each persona
   seat is its own agent, with its own turns and context. It plays with the game's player
   tools only; none of its real tools are in a game turn's tool list (the drill rule: the
@@ -77,8 +78,13 @@ A game has a **GM seat** and **up to four crew seats**, at least two of them fil
   of its prompt where each agent says who it is, never the rest: the rest is tools and duties a
   game does not have and the owner's context a game does not need (review of R2, 2026-12-08;
   the whole of Jerv's prompt was 36 KB a turn and named tools the seat could not call). Seat personas are
-  checked against the owner-selectable list, since `agent_for` falls back to another agent on
-  an unknown name.
+  checked against the table's allow-list (`rpg/personas.py`), since `agent_for` falls back to
+  another agent on an unknown name; the pickers once listed every owner agent, the archivist
+  and research sub-agents included (owner, 2026-12-09).
+- **The game master** is a persona of the table's own, **Vesper** (owner, 2026-12-09: "the gm
+  at this point is its own persona vs Jerv"), the only one offered for the GM seat and the one
+  who makes characters in the intake. Its role is `gm.prompt`; the persona adds only its voice.
+  Its id (`game_master`) stays put if it is renamed. A game saved with Jerv as GM still runs.
 - **A guest, by share link.** The owner sends a link for one seat to someone else, who plays
   that character from a browser with no login (owner, 2026-12-08). See §3b.
 - **Empty.**

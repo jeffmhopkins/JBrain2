@@ -26,7 +26,8 @@ from pydantic import BaseModel, Field
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
 from jbrain.rpg.engine import RuleError
-from jbrain.rpg.runner import DEFAULT_PROMPTS, GameError, NotFoundError, RpgRunner, personas
+from jbrain.rpg.personas import GM_PERSONA, personas
+from jbrain.rpg.runner import DEFAULT_PROMPTS, GameError, NotFoundError, RpgRunner
 from jbrain.rpg.store import GameRow, SqlRpg, StoreError
 from jbrain.rpg.table import StalePendingError, TableError
 from jbrain.rpg.tuning import (
@@ -55,6 +56,7 @@ Seat = Annotated[str, Path(pattern=r"^s[1-4]$")]
 class PersonaOut(BaseModel):
     name: str
     label: str
+    roles: list[str]
 
 
 class SeatIn(BaseModel):
@@ -68,7 +70,7 @@ class CreateIn(BaseModel):
     campaign_id: int = Field(ge=1, le=2**63 - 1)
     kind: str = Field(max_length=16)
     title: str = Field(min_length=1, max_length=200)
-    gm_persona: str = Field(default="jerv", max_length=64)
+    gm_persona: str = Field(default=GM_PERSONA, max_length=64)
     seats: list[SeatIn] = Field(max_length=5)
 
 

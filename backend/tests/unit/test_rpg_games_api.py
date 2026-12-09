@@ -252,8 +252,9 @@ def test_the_routes_carry_the_owner_s_choices_through() -> None:
     assert detail["offset"] == 1 and detail["transcript"] == [{"t": "end", "summary": "x"}]
     assert client.get("/api/rpg/games/4").status_code == 404
     assert client.delete("/api/rpg/games/4").status_code == 404
-    names = [p["name"] for p in client.get("/api/rpg/personas").json()]
-    assert names[0] == "jerv" and "crew" in names
+    rows = client.get("/api/rpg/personas").json()
+    assert rows[0] == {"name": "game_master", "label": "Vesper", "roles": ["gm"]}
+    assert {"name": "crew", "label": "The character itself", "roles": ["player"]} in rows
 
 
 @pytest.mark.parametrize(

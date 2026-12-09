@@ -43,7 +43,8 @@ export function SeatSetup({
 }) {
   useBackLayer(onClose);
   const [personas, setPersonas] = useState<RpgPersona[]>([]);
-  const [gm, setGm] = useState("jerv");
+  // The table's own game master (owner, 2026-12-09), whatever the owner has named it.
+  const [gm, setGm] = useState("game_master");
   const [gmOpen, setGmOpen] = useState(false);
   const crew = campaign.characters.filter((c) => !c.out);
   const [seats, setSeats] = useState<SeatPick[]>(() =>
@@ -83,6 +84,7 @@ export function SeatSetup({
   const filled = seats.filter((s) => s.kind !== "empty" && s.character_id !== null);
   const aiOnly = !seats.some((s) => s.kind === "owner" && s.character_id !== null);
   const label = (name: string) => personas.find((p) => p.name === name)?.label ?? name;
+  const players = personas.filter((p) => p.roles.includes("player"));
 
   async function start() {
     setStarting(true);
@@ -235,7 +237,7 @@ export function SeatSetup({
                     value={s.persona}
                     onChange={(e) => set(i, { persona: e.target.value })}
                   >
-                    {personas.map((p) => (
+                    {players.map((p) => (
                       <option key={p.name} value={p.name}>
                         Played by {p.label}
                       </option>
@@ -270,7 +272,7 @@ export function SeatSetup({
           <p className="rpg-f rpg-sheet-note">Who runs the world this game.</p>
           <div className="rpg-picks">
             {personas
-              .filter((p) => p.name !== "crew")
+              .filter((p) => p.roles.includes("gm"))
               .map((p) => (
                 <PickRow
                   key={p.name}

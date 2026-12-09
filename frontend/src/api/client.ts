@@ -5178,6 +5178,8 @@ export interface RpgGame {
 export interface RpgPersona {
   name: string;
   label: string;
+  /** What it may take at the table: the GM seat, a crew seat, or both. */
+  roles: ("gm" | "player")[];
 }
 
 /** A tap on a hidden board. `faces` is the board just tapped, in section order, so the die can

@@ -77,6 +77,8 @@ def test_the_prompt_names_the_settings_playbooks_and_abilities() -> None:
     system = system_prompt(REACH)
     assert "Kestrel Reach" in system and "Junkyard genius" in system
     assert "scan, hack, patch, fix" in system and "{{" not in system
+    # The table's GM makes characters, not Jerv (owner, 2026-12-09).
+    assert system.startswith("You are Vesper, a calm") and "Jerv" not in system
 
 
 @pytest.mark.parametrize(

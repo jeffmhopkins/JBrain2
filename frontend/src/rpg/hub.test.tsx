@@ -149,7 +149,7 @@ describe("A campaign", () => {
       fireEvent.click(screen.getByRole("button", { name: "Start the job" }));
     });
     const made = calls.find((c) => c.method === "POST" && c.path.endsWith("/games"));
-    expect(made?.body).toMatchObject({ gm_persona: "jerv" });
+    expect(made?.body).toMatchObject({ gm_persona: "game_master" });
     // The box creates a game in setup; the screen starts it, or nothing would ever play.
     await waitFor(() =>
       expect(calls.some((c) => c.method === "POST" && /\/games\/\d+\/start$/.test(c.path))).toBe(
@@ -254,21 +254,26 @@ describe("Picking options", () => {
     await screen.findByText("The Magpie's debt", { selector: ".rpg-head-t" });
   }
 
-  it("marks the picked game master and starts with them", async () => {
+  it("offers only the table's own game master, and crew seats only the allowed players", async () => {
     await openMagpie();
     fireEvent.click(screen.getByRole("button", { name: "Set the table" }));
     await screen.findByText("New game", { selector: ".rpg-head-t" });
+    expect(await screen.findByText("Game master: Vesper")).toBeTruthy();
+    // Seat 2 starts on a persona; its picker lists the players and never the GM.
+    const played = screen.getByLabelText("Seat 2 persona");
+    const offered = within(played)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(offered).toEqual([
+      "Played by Jerv",
+      "Played by Minecraft_Dave",
+      "Played by The character itself",
+    ]);
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     const sheet = await screen.findByRole("dialog");
-    const jerv = await within(sheet).findByRole("button", { name: /Jerv/ });
-    expect(jerv.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(within(sheet).getByRole("button", { name: /Minecraft_Dave/ }));
-    expect(await screen.findByText("Game master: Minecraft_Dave")).toBeTruthy();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Start the job" }));
-    });
-    const made = calls.find((c) => c.method === "POST" && c.path.endsWith("/games"));
-    expect(made?.body).toMatchObject({ gm_persona: "minecraft_dave" });
+    const rows = within(sheet).getAllByRole("button", { pressed: true });
+    expect(rows.map((r) => r.textContent)).toEqual(["VVesper"]);
+    expect(within(sheet).queryByRole("button", { name: /Jerv|Minecraft_Dave/ })).toBeNull();
   });
 
   it("only offers how a seat plays once someone sits in it", async () => {

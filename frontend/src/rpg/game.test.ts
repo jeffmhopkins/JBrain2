@@ -16,8 +16,8 @@ import {
 } from "./game";
 
 const PERSONAS: RpgPersona[] = [
-  { name: "jerv", label: "Jerv" },
-  { name: "minecraft_dave", label: "Minecraft_Dave" },
+  { name: "jerv", label: "Jerv", roles: ["gm"] },
+  { name: "minecraft_dave", label: "Minecraft_Dave", roles: ["player"] },
 ];
 
 function sheet(name: string, stress = 0) {
