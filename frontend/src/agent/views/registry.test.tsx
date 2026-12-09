@@ -2016,6 +2016,22 @@ describe("step_images", () => {
     expect(view.getByText("JStream video on Studio PC")).toBeInTheDocument();
   });
 
+  it("opens a picture in the app's lightbox, never a new tab the api would refuse", () => {
+    const view = render(
+      <ToolView
+        payload={{
+          view: "step_images",
+          surface: "inline",
+          refs: [],
+          data: { caption: "Desk PC · screenshot", images: [{ image_id: "j1" }] },
+        }}
+      />,
+    );
+    expect(view.container.querySelector("a[target=_blank]")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Open Desk PC · screenshot" }));
+    expect(screen.getByRole("button", { name: "Close image" })).toBeInTheDocument();
+  });
+
   it("renders nothing without a picture", () => {
     const view = render(
       <ToolView payload={{ view: "step_images", surface: "inline", refs: [], data: {} }} />,

@@ -27881,6 +27881,12 @@ button.task-band:active {
   flex-wrap: wrap;
   gap: 8px;
 }
+.tv-stepimages-open {
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+}
 .tv-stepimages img {
   display: block;
   max-width: 100%;
