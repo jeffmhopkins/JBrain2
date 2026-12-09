@@ -245,7 +245,8 @@ def replayed_steps(messages: Sequence[LlmMessage], model: str) -> frozenset[int]
 
 # Why the model stopped: it finished its turn, it wants tools run, or it hit the
 # token ceiling. Providers' own reasons are normalized onto these three.
-StopReason = Literal["end_turn", "tool_use", "max_tokens"]
+# `repetition`: the router stopped a slot-filling stream caught in a loop (jbrain.llm.repetition).
+StopReason = Literal["end_turn", "tool_use", "max_tokens", "repetition"]
 
 
 @dataclass(frozen=True)

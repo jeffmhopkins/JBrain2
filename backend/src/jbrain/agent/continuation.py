@@ -97,7 +97,7 @@ PRESENCE_TTL_S = 15.0
 # re-arming it would just burn continuations retrying a step jerv can't complete (the cap
 # would bound it, but blocking it here avoids the waste).
 _NO_CONTINUE_STOPS = frozenset(
-    {"deferred", "error", "stranded", "cancelled", "canceled", "too_many_errors"}
+    {"deferred", "error", "stranded", "cancelled", "canceled", "too_many_errors", "repetition"}
 )
 
 

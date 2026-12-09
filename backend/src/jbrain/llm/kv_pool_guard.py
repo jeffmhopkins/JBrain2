@@ -114,6 +114,9 @@ class Placement:
     role: SlotRole
     max_tokens: int
     prompt_tokens: int
+    # Which placement this is, for `KvPoolGuard.out_of_room`.
+    model: str = ""
+    ticket: int = -1
 
 
 def _next_token(slot: Mapping[str, object]) -> Mapping[str, object]:
@@ -149,10 +152,31 @@ def _held(slot: Mapping[str, object]) -> int:
 # around; a prompt past it shows in `n_prompt_tokens` as it grows, and is charged that.
 PREFILL_CHARGE_TOKENS: Final = 262_144
 
+# How far ahead of what a call has generated its output is booked. The owner's chat may run to
+# its slot's whole room (`fill_slot`), so `n_remain` says where it is allowed to stop, not where
+# it will: booking all of it would erase warm slots for a reply that ends a page later. Cells are
+# taken as tokens are produced, and each placement reads `/slots` again, so a long reply is
+# charged what it holds plus this much. The pre-`fill_slot` per-step cap, which every other call
+# stays within.
+BOOKED_OUTPUT_TOKENS: Final = 16_384
+# While a call that may outrun its booking generates, how often its buffer is re-checked: once
+# fewer than `BOOKED_OUTPUT_TOKENS` cells lie ahead of what it holds, idle slots are evicted as
+# for a new placement. At the box's ~60 tok/s a 10 s tick is ~600 tokens of the buffer.
+TEND_S: Final = 10.0
+# How long one tend may spend erasing before it waits for the next tick.
+TEND_ERASE_S: Final = 5.0
+# When even this much room cannot be kept ahead of a long generation, it is stopped: past it
+# llama-server would fail every busy request in the pool and clear their caches. About 35 s of
+# tokens at the box's ~60 tok/s: room for `OUT_OF_ROOM_TICKS` ticks to stop it in.
+OUT_OF_ROOM_TOKENS: Final = 2_048
+# Consecutive tends that must find no room before the call is stopped (~20 s, inside the margin).
+OUT_OF_ROOM_TICKS: Final = 2
+
 
 def _projected(slot: Mapping[str, object], cap: int) -> int:
-    """Cells the slot will hold at most. A busy one grows by what it may still generate,
-    bounded by its cap; an unbounded generation (`n_remain` < 0) is charged the whole cap.
+    """Cells the slot is charged. A busy one grows by what it may still generate, booked at
+    most `BOOKED_OUTPUT_TOKENS` ahead and bounded by its cap; an unbounded generation
+    (`n_remain` < 0) is charged the whole cap.
 
     A slot still PREFILLING (busy, nothing decoded) is charged at least its cap, up to
     `PREFILL_CHARGE_TOKENS`: there `n_prompt_tokens` grows a batch at a time and says nothing
@@ -162,10 +186,15 @@ def _projected(slot: Mapping[str, object], cap: int) -> int:
     token = _next_token(slot)
     remain = token.get("n_remain")
     if _prefilling(slot):
-        return max(_held(slot) + _int(remain), min(cap, PREFILL_CHARGE_TOKENS))
+        ahead = min(_int(remain), BOOKED_OUTPUT_TOKENS)
+        return max(_held(slot) + ahead, min(cap, PREFILL_CHARGE_TOKENS))
     if not isinstance(remain, int) or remain < 0:
         return cap
-    return min(_held(slot) + remain, cap)
+    return min(_held(slot) + min(remain, BOOKED_OUTPUT_TOKENS), cap)
+
+
+def _booked(prompt_tokens: int, admission: SlotAdmission) -> int:
+    return prompt_tokens + min(admission.max_tokens, BOOKED_OUTPUT_TOKENS)
 
 
 def _charge(slot: Mapping[str, object], cap: int, pending: int) -> int:
@@ -254,6 +283,8 @@ class KvPoolGuard:
         self._no_erase: dict[str, float] = {}
         # Model -> when a `/slots` read last matched its pool's layout.
         self._layout_seen: dict[str, float] = {}
+        # Placements (model, slot, ticket) the tender found the pool full ahead of.
+        self._out_of_room: set[tuple[str, int, int]] = set()
         # (served model, slot) -> tokens the disk prefix store restored there and no request
         # has used yet. Such a slot's `/slots` entry carries no `n_prompt_tokens` when it never
         # ran a request, so without this it would read as free while its cells are taken.
@@ -367,7 +398,9 @@ class KvPoolGuard:
             # The layout matched moments ago, so the slot id is safe to send; only the
             # projection needs a read. The call is still recorded for the next decision.
             log.info("llm.slot_pinned_unread", model=model, role=str(admission.role))
-            self._hold(model, slot, ticket, prompt_tokens + admission.max_tokens)
+            self._hold(
+                model, slot, ticket, prompt_tokens + min(admission.max_tokens, BOOKED_OUTPUT_TOKENS)
+            )
         else:
             if read is not None:
                 self._layout_seen.pop(model, None)
@@ -382,13 +415,94 @@ class KvPoolGuard:
             return
         self._log_clamp(model, admission, prompt_tokens, max_tokens)
         key = (model, slot)
+        tender = (
+            asyncio.create_task(
+                self._tend(model, pool, slot, ticket, prompt_tokens + admission.max_tokens)
+            )
+            if admission.max_tokens > BOOKED_OUTPUT_TOKENS
+            else None
+        )
         try:
-            yield Placement(slot, admission.role, admission.max_tokens, prompt_tokens)
+            yield Placement(
+                slot, admission.role, admission.max_tokens, prompt_tokens, model, ticket
+            )
         finally:
+            if tender is not None:
+                tender.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await tender
+                self._out_of_room.discard((model, slot, ticket))
             held = self._pending.get(key, {})
             held.pop(ticket, None)
             if not held:
                 self._pending.pop(key, None)
+
+    async def _tend(self, model: str, pool: KvPool, slot: int, ticket: int, limit: int) -> None:
+        """Keep `BOOKED_OUTPUT_TOKENS` of room ahead of a long generation in `slot`.
+
+        It was placed booking only that much, and it grows a cell per token: each tick re-reads
+        the pool, re-books the call at what it holds now plus the buffer, and evicts idle slots
+        until that fits, as a new placement would. Until the slot is decoding its size says
+        nothing (a prefill grows a batch at a time, and a request not yet picked up still shows
+        the last occupant), so the booking is only ever raised. When no eviction can keep even
+        `OUT_OF_ROOM_TOKENS` ahead, the call is marked out of room (`out_of_room`) so the router
+        stops it cleanly before llama-server fails every busy request. A failed read or erase
+        never ends the call: only a pool whose every other cell is held by busy work does."""
+        # The projection is conservative (a foreign prefill is charged up to 262k whatever its
+        # size), and a stop cannot be taken back: the pool must read full on consecutive ticks.
+        full_ticks = 0
+        while True:
+            await self._sleep(TEND_S)
+            try:
+                read = await self._layout(model, pool)
+                if read is None:
+                    continue
+                live = _by_id(read).get(slot, {})
+                if not _busy(live) or _prefilling(live):
+                    continue
+                held = _held(live)
+                # Never past where the call stops on its own (`limit`: prompt + its budget).
+                booked = self._pending.get((model, slot), {}).get(ticket, 0)
+                need = min(max(held + BOOKED_OUTPUT_TOKENS, booked), max(limit, booked))
+                async with self._lock:
+                    self._hold(model, slot, ticket, need)
+                    fits = await self._evict_until_fits(
+                        model, pool, slot, need, read, self._clock() + TEND_ERASE_S
+                    )
+                    full = not fits and await self._no_room_left(model, pool, slot, limit)
+                full_ticks = full_ticks + 1 if full else 0
+                if full_ticks >= OUT_OF_ROOM_TICKS:
+                    self._out_of_room.add((model, slot, ticket))
+                    log.warning("llm.slot_out_of_room", model=model, slot=slot, held=held)
+                    return
+                if not fits:
+                    log.warning("llm.slot_tend_short", model=model, slot=slot, need=need)
+            except Exception:  # noqa: BLE001 — tending is best effort; the call goes on
+                log.warning("llm.slot_tend_failed", model=model, slot=slot, exc_info=True)
+
+    async def _no_room_left(self, model: str, pool: KvPool, slot: int, limit: int) -> bool:
+        """Whether even `OUT_OF_ROOM_TOKENS` more would overrun the pool once every idle slot
+        were erased. A tend that fell short for any other reason (an erase refused or slow, a
+        failed read, its deadline) leaves erasable slots, so it is retried next tick."""
+        fresh = await self._layout(model, pool)
+        if fresh is None:
+            return False
+        total, freeable = self._occupancy(model, pool, fresh, slot, 0)
+        live = _by_id(fresh).get(slot, {})
+        if not _busy(live):
+            return False
+        pending = self._pending_on(model, slot)
+        # Measured without this call's own booking, which is what fell short.
+        target = _charge(live, self._caps(model).get(slot, pool.max_cap), pending)
+        others = total - target - sum(freeable.values())
+        held = _held(live)
+        return others + min(held + OUT_OF_ROOM_TOKENS, max(limit, held)) > pool.n_ctx
+
+    def out_of_room(self, placement: Placement) -> bool:
+        """Whether the pool can no longer hold this placed call's next tokens."""
+        return placement.slot is not None and (
+            (placement.model, placement.slot, placement.ticket) in self._out_of_room
+        )
 
     @staticmethod
     def _log_clamp(model: str, admission: SlotAdmission, prompt_tokens: int, asked: int) -> None:
@@ -592,7 +706,7 @@ class KvPoolGuard:
         # The read `placed` just made is reused when nothing else was deciding; after waiting
         # for the lock it may be stale (another call erased or placed), so it is read again.
         current: Sequence[Mapping[str, object]] | None = None if self._lock.locked() else slots
-        need = prompt_tokens + admission.max_tokens
+        need = _booked(prompt_tokens, admission)
         while True:
             async with self._lock:
                 if current is None:

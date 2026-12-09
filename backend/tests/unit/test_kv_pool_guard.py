@@ -114,6 +114,8 @@ class _Clock:
 
     async def sleep(self, seconds: float) -> None:
         self.now += seconds
+        # Yield like the real sleep, so a background tender cannot spin the loop forever.
+        await asyncio.sleep(0)
 
 
 def _guard(
@@ -1009,3 +1011,183 @@ async def test_a_restore_erase_asks_its_caller_last_thing_before_erasing() -> No
     assert gw.erased == []
     assert await guard.erase_for_restore(MODEL, POOL, 4, None, still=lambda: True)
     assert gw.erased == [4]
+
+
+async def test_a_long_generation_keeps_a_buffer_by_evicting_as_it_grows() -> None:
+    # Placed booking only 16k of a 200k budget: room enough then. Once the reply holds 240k,
+    # the buffer ahead of it no longer fits beside the idle caches and the tender frees one.
+    roomy = _layout(s1=_slot(1, 400_000), s5=_slot(5, 100_000), s7=_slot(7, 300_000))
+    grown = _layout(
+        s0=_slot(0, 240_000, busy=True, remain=20_000, decoded=230_000),
+        s1=_slot(1, 400_000),
+        s5=_slot(5, 100_000),
+        s7=_slot(7, 300_000),
+    )
+    gw = _Gateway(roomy, grown)
+
+    async with _guard(gw).placed(
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=10_000,
+        max_tokens=200_000,
+    ) as placed:
+        assert placed.max_tokens == 200_000
+        assert gw.erased == []
+        for _ in range(20):
+            await asyncio.sleep(0)
+    assert gw.erased == [7]
+
+
+async def test_a_generation_within_its_booking_is_not_tended() -> None:
+    gw = _Gateway(_layout())
+    async with _guard(gw).placed(
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=10_000,
+        max_tokens=16_384,
+    ):
+        reads = gw.reads
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert gw.reads == reads
+
+
+async def test_the_tender_never_lowers_the_booking_of_a_call_still_prefilling() -> None:
+    prefilling = _layout(s0=_slot(0, 20_000, busy=True, remain=200_000, decoded=0))
+    gw = _Gateway(_layout(), prefilling)
+    guard = _guard(gw)
+    async with guard.placed(
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=120_000,
+        max_tokens=200_000,
+    ):
+        booked = guard._pending_on(MODEL, 0)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert guard._pending_on(MODEL, 0) == booked == 120_000 + 16_384
+
+
+async def test_a_generation_the_pool_cannot_keep_room_for_is_marked_out_of_room() -> None:
+    # Everything else is busy: nothing idle to evict, and the reply is about to overrun.
+    full = _layout(
+        s0=_slot(0, 250_000, busy=True, remain=10_000, decoded=240_000),
+        s2=_slot(2, 200_000, busy=True, remain=0, decoded=1),
+        s3=_slot(3, 200_000, busy=True, remain=0, decoded=1),
+        s4=_slot(4, 200_000, busy=True, remain=0, decoded=1),
+        s9=_slot(9, 200_000, busy=True, remain=0, decoded=1),
+    )
+    gw = _Gateway(_layout(), full)
+    guard = _guard(gw)
+    async with guard.placed(
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=10_000,
+        max_tokens=252_144,
+    ) as placed:
+        assert not guard.out_of_room(placed)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert guard.out_of_room(placed)
+    assert not guard.out_of_room(placed)
+    assert gw.erased == []
+
+
+async def test_a_reply_is_not_stopped_while_a_few_thousand_cells_remain() -> None:
+    # ~5k free: short of the 16k buffer, but room for the reply to go on.
+    tight = _layout(
+        s0=_slot(0, 240_000, busy=True, remain=100_000, decoded=230_000),
+        s2=_slot(2, 200_000, busy=True, remain=0, decoded=1),
+        s3=_slot(3, 200_000, busy=True, remain=0, decoded=1),
+        s4=_slot(4, 200_000, busy=True, remain=0, decoded=1),
+        s9=_slot(9, 203_576, busy=True, remain=0, decoded=1),
+    )
+    gw = _Gateway(_layout(), tight)
+    guard = _guard(gw)
+    async with guard.placed(
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=10_000,
+        max_tokens=252_144,
+    ) as placed:
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert not guard.out_of_room(placed)
+
+
+async def test_a_refused_erase_does_not_stop_the_reply() -> None:
+    # An idle slot could free the room; its erase failing this tick is retried, not fatal.
+    blocked = _layout(
+        s0=_slot(0, 200_000, busy=True, remain=100_000, decoded=190_000),
+        s2=_slot(2, 200_000, busy=True, remain=0, decoded=1),
+        s3=_slot(3, 200_000, busy=True, remain=0, decoded=1),
+        s4=_slot(4, 200_000, busy=True, remain=0, decoded=1),
+        s7=_slot(7, 300_000),
+    )
+    gw = _Gateway(_layout(), blocked, refuse=frozenset({7}))
+    guard = _guard(gw)
+    async with guard.placed(
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=10_000,
+        max_tokens=200_000,
+    ) as placed:
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert 7 in gw.erased
+        assert not guard.out_of_room(placed)
+
+
+async def test_one_full_reading_is_not_enough_to_stop_a_reply() -> None:
+    full = _layout(
+        s0=_slot(0, 250_000, busy=True, remain=10_000, decoded=240_000),
+        s2=_slot(2, 200_000, busy=True, remain=0, decoded=1),
+        s3=_slot(3, 200_000, busy=True, remain=0, decoded=1),
+        s4=_slot(4, 200_000, busy=True, remain=0, decoded=1),
+        s9=_slot(9, 200_000, busy=True, remain=0, decoded=1),
+    )
+    freed = _layout(s0=_slot(0, 250_000, busy=True, remain=10_000, decoded=240_000))
+    # Placement, then one tend reading full (its eviction pass and its room check), then
+    # the background work finishes.
+    gw = _Gateway(_layout(), full, full, freed)
+    guard = _guard(gw)
+    async with guard.placed(
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=10_000,
+        max_tokens=252_144,
+    ) as placed:
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert not guard.out_of_room(placed)
+
+
+async def test_the_booking_stops_at_where_the_call_ends_on_its_own() -> None:
+    near_end = _layout(s0=_slot(0, 205_000, busy=True, remain=5_000, decoded=195_000))
+    gw = _Gateway(_layout(), near_end)
+    guard = _guard(gw)
+    async with guard.placed(
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=10_000,
+        max_tokens=200_000,
+    ):
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert guard._pending_on(MODEL, 0) == 210_000

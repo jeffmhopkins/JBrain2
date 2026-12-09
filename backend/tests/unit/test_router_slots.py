@@ -18,7 +18,7 @@ from jbrain.llm.kv_pool_guard import DEFAULT_WAIT_S, INTERACTIVE_WAIT_S, KvPoolG
 from jbrain.llm.openai_compat import OpenAiCompatClient
 from jbrain.llm.router import context_window_for_spec
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotCapError, SlotRole
-from jbrain.llm.types import LlmMessage, LlmTool, StreamPart, UserMessage
+from jbrain.llm.types import LlmMessage, LlmTool, ReasoningChunk, StreamPart, UserMessage
 
 FLASH = "qwen3.8-flash-next"
 POOL = FLASH_NEXT_POOL
@@ -490,121 +490,163 @@ async def test_reasoning_that_is_not_replayed_is_not_counted() -> None:
     assert turn.replayed_tokens == 0
 
 
-async def test_a_pooled_turn_gets_the_larger_budget_its_slot_has_room_for() -> None:
+async def test_a_chat_turn_that_fills_its_slot_may_run_to_the_slots_room() -> None:
     fake = FakeLlmClient()
-    await _router(fake).converse(
-        "agent.turn",
-        system="s",
-        messages=[UserMessage("hi")],
-        max_tokens=16_384,
-        pooled_max_tokens=65_536,
+    await _router(fake, guard=_guard()).converse(
+        "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
     )
-    assert fake.converse_calls[0]["max_tokens"] == 65_536
+    sent = fake.converse_calls[0]["max_tokens"]
+    # The interactive slot's 256k less a few tokens of prompt.
+    assert 262_000 < sent <= 262_144
 
 
-async def test_the_larger_budget_shrinks_to_the_room_left_but_never_below_the_base() -> None:
-    fake = FakeLlmClient()
-    # ~230k tokens of the interactive slot's 256k leaves ~32k: the lift stops there.
-    chars = int(230_000 * 3.7)
-    await _router(fake).converse(
-        "agent.turn",
-        system="x" * chars,
-        messages=[UserMessage("hi")],
-        max_tokens=16_384,
-        pooled_max_tokens=65_536,
-    )
-    assert 16_384 < fake.converse_calls[0]["max_tokens"] < 65_536
-
-    # A slot already too full for the base budget clamps exactly as it did without the lift.
-    full = FakeLlmClient()
+async def test_a_slot_too_full_for_the_base_budget_clamps_as_before() -> None:
     chars = int(250_000 * 3.7)
-    await _router(full).converse(
-        "agent.turn",
-        system="x" * chars,
-        messages=[UserMessage("hi")],
-        max_tokens=16_384,
-    )
-    lifted = FakeLlmClient()
-    await _router(lifted).converse(
-        "agent.turn",
-        system="x" * chars,
-        messages=[UserMessage("hi")],
-        max_tokens=16_384,
-        pooled_max_tokens=65_536,
-    )
-    assert lifted.converse_calls[0]["max_tokens"] == full.converse_calls[0]["max_tokens"]
+    sent = []
+    for fill in (False, True):
+        fake = FakeLlmClient()
+        await _router(fake, guard=_guard()).converse(
+            "agent.turn",
+            system="x" * chars,
+            messages=[UserMessage("hi")],
+            max_tokens=16_384,
+            fill_slot=fill,
+        )
+        sent.append(fake.converse_calls[0]["max_tokens"])
+    assert sent[0] == sent[1] < 16_384
 
 
-async def test_the_streamed_turn_gets_the_larger_budget_too() -> None:
+async def test_only_the_owners_chat_fills_its_slot() -> None:
     fake = FakeLlmClient()
-    async for _ in _router(fake).converse_stream(
+    async for _ in _router(fake, guard=_guard()).converse_stream(
         "agent.turn",
         system="s",
         messages=[UserMessage("hi")],
         max_tokens=16_384,
-        pooled_max_tokens=65_536,
-    ):
-        pass
-    assert fake.stream_calls[0]["max_tokens"] == 65_536
-
-
-async def test_a_route_without_a_pool_keeps_the_base_budget() -> None:
-    fake = FakeLlmClient()
-    router = _router(fake)
-    await router.converse(
-        "wiki.rewrite",
-        system="s",
-        messages=[UserMessage("hi")],
-        max_tokens=16_384,
-        pooled_max_tokens=65_536,
-    )
-    await router.converse(
-        "fact.adjudicate",
-        system="s",
-        messages=[UserMessage("hi")],
-        max_tokens=16_384,
-        pooled_max_tokens=65_536,
-    )
-    assert [c["max_tokens"] for c in fake.converse_calls] == [16_384, 16_384]
-
-
-async def test_only_the_owners_chat_gets_the_larger_budget() -> None:
-    fake = FakeLlmClient()
-    async for _ in _router(fake).converse_stream(
-        "agent.turn",
-        system="s",
-        messages=[UserMessage("hi")],
-        max_tokens=16_384,
-        pooled_max_tokens=65_536,
+        fill_slot=True,
         slot_role=SlotRole.RESEARCH,
     ):
         pass
     assert fake.stream_calls[0]["max_tokens"] == 16_384
 
 
+async def test_a_route_without_a_pool_keeps_the_base_budget() -> None:
+    fake = FakeLlmClient()
+    router = _router(fake)
+    for task in ("wiki.rewrite", "fact.adjudicate"):
+        await router.converse(
+            task, system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
+        )
+    assert [c["max_tokens"] for c in fake.converse_calls] == [16_384, 16_384]
+
+
 async def test_the_unstreamed_retry_of_a_cut_stream_keeps_the_base_budget() -> None:
     fake = _TruncatingClient()
-    async for _ in _router(fake).converse_stream(
-        "agent.turn",
-        system="s",
-        messages=[UserMessage("hi")],
-        max_tokens=16_384,
-        pooled_max_tokens=65_536,
+    async for _ in _router(fake, guard=_guard()).converse_stream(
+        "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
     ):
         pass
-    assert fake.stream_calls[0]["max_tokens"] == 65_536
+    assert fake.stream_calls[0]["max_tokens"] > 16_384
     assert fake.converse_calls[0]["max_tokens"] == 16_384
 
 
-async def test_the_lifted_budget_is_what_the_pool_guard_books() -> None:
+async def test_a_slot_filling_turn_books_only_the_base_ahead() -> None:
     fake = FakeLlmClient()
     guard = _guard()
-    async for _ in _router(fake, guard=guard).converse_stream(
-        "agent.turn",
-        system="s",
-        messages=[UserMessage("hi")],
-        max_tokens=16_384,
-        pooled_max_tokens=65_536,
-    ):
-        pass
-    assert fake.stream_calls[0]["max_tokens"] == 65_536
+    seen: list[int] = []
+
+    class _Peek(FakeLlmClient):
+        async def converse(self, **kw: Any) -> LlmTurn:
+            seen.append(guard._pending_on(FLASH, _at(SlotRole.INTERACTIVE)))
+            return await fake.converse(**kw)
+
+    await _router(_Peek(), guard=guard).converse(
+        "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
+    )
+    assert fake.converse_calls[0]["max_tokens"] > 200_000
+    assert 16_384 <= seen[0] < 17_000
+
+
+class _LoopingClient(FakeLlmClient):
+    """Thinks a little, then repeats one sentence until it is stopped."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.closed = False
+        self.sent = 0
+
+    async def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
+        self.stream_calls.append(kwargs)
+        try:
+            yield ReasoningChunk(text="Plan the four pages first. ")
+            while self.sent < 100_000:
+                self.sent += 1
+                yield ReasoningChunk(text="Let me move caption 2 top-right. Wait, the star. ")
+            yield LlmTurn("", (), "max_tokens", LlmUsage(10, 10))
+        finally:
+            self.closed = True
+
+
+async def test_a_slot_filling_stream_caught_in_a_loop_is_stopped() -> None:
+    fake = _LoopingClient()
+    parts = [
+        p
+        async for p in _router(fake, guard=_guard()).converse_stream(
+            "agent.turn",
+            system="s",
+            messages=[UserMessage("hi")],
+            max_tokens=16_384,
+            fill_slot=True,
+        )
+    ]
+    final = parts[-1]
+    assert isinstance(final, LlmTurn) and final.stop_reason == "repetition"
+    assert final.reasoning.startswith("Plan the four pages first.")
+    assert fake.closed and fake.sent < 500
+
+
+async def test_a_stream_within_the_base_budget_is_not_watched() -> None:
+    fake = _LoopingClient()
+    parts = [
+        p
+        async for p in _router(fake).converse_stream(
+            "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384
+        )
+    ]
+    assert isinstance(parts[-1], LlmTurn) and parts[-1].stop_reason == "max_tokens"
+
+
+async def test_without_the_guard_a_slot_filling_turn_keeps_the_base_budget() -> None:
+    fake = FakeLlmClient()
+    await _router(fake).converse(
+        "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
+    )
+    assert fake.converse_calls[0]["max_tokens"] == 16_384
+
+
+async def test_an_unpinned_slot_filling_turn_keeps_the_base_budget() -> None:
+    fake = FakeLlmClient()
+    await _router(fake, guard=_guard(), placer=_RolePlacer(slot=None)).converse(
+        "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
+    )
+    assert fake.converse_calls[0]["max_tokens"] == 16_384
+
+
+async def test_a_slot_filling_stream_the_pool_has_no_room_for_is_stopped_cleanly() -> None:
+    fake = _LoopingClient()
+    guard = _guard()
+    guard.out_of_room = lambda placement: True  # type: ignore[method-assign]
+    parts = [
+        p
+        async for p in _router(fake, guard=guard).converse_stream(
+            "agent.turn",
+            system="x" * 4_000,
+            messages=[UserMessage("hi")],
+            max_tokens=16_384,
+            fill_slot=True,
+        )
+    ]
+    final = parts[-1]
+    assert isinstance(final, LlmTurn) and final.stop_reason == "max_tokens"
+    assert final.usage.input_tokens > 0, "the meter keeps the prompt, not just the reply"
+    assert fake.closed and fake.sent <= 1

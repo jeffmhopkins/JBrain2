@@ -1,6 +1,6 @@
 # Flash-Next engine — a switchable second local-LLM stack (Qwen3.8-Flash-Next)
 
-> **Status:** In progress · **Last verified:** 2026-12-05 · **Waves:** F1✅ F2◻️ F3a✅ F3b◻️ F4🟡 F5◻️
+> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** F1✅ F2◻️ F3a✅ F3b◻️ F4🟡 F5◻️
 
 Run **Qwen3.8-Flash-Next** (text + image; 125B MoE with ~6B active, plus a 51B n-gram
 "engram" table) on the Strix Halo box as the **only** local LLM, in its own container,
@@ -231,7 +231,7 @@ llama.cpp source (2026-10-03): idle slots keep their cells (last prompt + output
 erased or purged; when the pool fills, llama-server purges idle slots one at a time **in its
 own order**, and if that is not enough it fails **every** busy request with a 500 and clears
 their KV. So before a pinned call the guard projects occupancy from `GET /slots` (idle:
-`n_prompt_tokens`; busy: plus `n_remain`) and, if the call would overrun the pool, erases idle
+`n_prompt_tokens`; busy: plus `n_remain`, at most `BOOKED_OUTPUT_TOKENS` of it since the owner's chat runs to its slot's room) and, if the call would overrun the pool, erases idle
 slots (`POST /slots/{id}?action=erase`, which needs `--slot-save-path` even though it writes
 nothing) in **our** eviction order — small prompts first, jerv's persona last — and waits,
 bounded, when only busy slots hold the cells (two minutes for background work, ~15 s for the

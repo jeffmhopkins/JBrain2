@@ -31,6 +31,7 @@ from jbrain.llm.anthropic import AnthropicClient
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.errors import LlmBadResponseError, LlmError, LlmStreamTruncatedError
 from jbrain.llm.openai_compat import OpenAiCompatClient
+from jbrain.llm.repetition import RepetitionWatch
 from jbrain.llm.slot_map import SlotPlacer
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import (
@@ -46,6 +47,7 @@ from jbrain.llm.types import (
     LlmVideo,
     ReasoningChunk,
     Sampling,
+    StopReason,
     StreamPart,
     TextChunk,
     ToolResultMessage,
@@ -313,6 +315,21 @@ def warm_reasoning_effort(
     if not _reasoning_capable(local_catalog.LOCAL_PROVIDER, served_model):
         return None
     return effort
+
+
+@dataclasses.dataclass
+class _PinWatch:
+    """What a streaming call reads back from its pin while it runs."""
+
+    prompt_tokens: int = 0
+    out_of_room: Callable[[], bool] = lambda: False
+
+
+async def _aclose(stream: object) -> None:
+    """Close a client stream early, so its HTTP request is dropped now rather than at GC."""
+    aclose = getattr(stream, "aclose", None)
+    if aclose is not None:
+        await aclose()
 
 
 def _replay_kw(replay: bool) -> dict[str, bool]:
@@ -1112,7 +1129,8 @@ class LlmRouter:
         max_tokens: int,
         video_tokens: int = 0,
         slot: int | None = None,
-        pooled_max_tokens: int | None = None,
+        fill_slot: bool = False,
+        watch: _PinWatch | None = None,
     ) -> AsyncIterator[tuple[int | None, int]]:
         """The slot to pin and the output budget to send, held for the duration of the call.
 
@@ -1121,9 +1139,10 @@ class LlmRouter:
         clamped — then the pool guard makes room for it and checks the live layout (unpinned
         on a mismatch, or when no slot was placed).
 
-        `pooled_max_tokens` is the larger budget an interactive call wants on a pool, granted
-        only as far as the role's cap has room beyond the prompt: never below `max_tokens`, so a
-        full slot behaves exactly as without it."""
+        `fill_slot` lets a placed interactive call generate up to the room its role's cap leaves
+        beyond the prompt, never below `max_tokens`; the pool guard books only a rolling
+        `BOOKED_OUTPUT_TOKENS` of it, so the larger stop point does not crowd the pool. `watch`
+        is filled with the prompt estimate and the guard's out-of-room check for that call."""
         pool = local_catalog.pool_of(model) if provider == local_catalog.LOCAL_PROVIDER else None
         if pool is None:
             yield None, max_tokens
@@ -1132,15 +1151,12 @@ class LlmRouter:
         prompt_tokens = slot_roles.estimate_prompt_tokens(
             model, chars=chars, n_images=n_images, video_tokens=video_tokens
         )
-        # The owner's chat alone: a background role's 4x hold would crowd warm slots out of the
-        # pool for every fan child and scheduled step, which never asked for the room.
-        if (
-            role is SlotRole.INTERACTIVE
-            and pooled_max_tokens is not None
-            and pooled_max_tokens > max_tokens
-        ):
-            room = pool.cap(role) - prompt_tokens
-            max_tokens = max(max_tokens, min(pooled_max_tokens, room))
+        base = max_tokens
+        # The owner's chat alone may run to its slot's room: a background step has no one watching
+        # to press Stop, and a fixed cap only cut a long think off with no answer. Only through
+        # the guard, which tends a placed call's room as it grows.
+        if fill_slot and role is SlotRole.INTERACTIVE and self._pool_guard is not None:
+            max_tokens = max(max_tokens, pool.cap(role) - prompt_tokens)
         if self._pool_guard is None:
             admission = slot_roles.admit(
                 pool, role, prompt_tokens=prompt_tokens, max_tokens=max_tokens
@@ -1150,7 +1166,8 @@ class LlmRouter:
         # The owner is watching the interactive turn; it gives up on a full pool far sooner
         # than a background job, which the worker defers and retries anyway.
         wait_s = kv_pool_guard_mod.INTERACTIVE_WAIT_S if role is SlotRole.INTERACTIVE else None
-        async with self._pool_guard.placed(
+        guard = self._pool_guard
+        async with guard.placed(
             model,
             pool,
             role,
@@ -1159,7 +1176,16 @@ class LlmRouter:
             max_tokens=max_tokens,
             wait_s=wait_s,
         ) as placement:
-            yield placement.slot, placement.max_tokens
+            if watch is not None:
+                watch.prompt_tokens = prompt_tokens
+                watch.out_of_room = lambda: guard.out_of_room(placement)
+            # An unpinned call has no tender behind it, so it keeps the base stop point.
+            sent = (
+                placement.max_tokens
+                if placement.slot is not None
+                else min(placement.max_tokens, base)
+            )
+            yield placement.slot, sent
 
     @staticmethod
     def _fit_replay(
@@ -1373,7 +1399,7 @@ class LlmRouter:
         conversation_key: str | None = None,
         chat_key: str | None = None,
         exact_slot: int | None = None,
-        pooled_max_tokens: int | None = None,
+        fill_slot: bool = False,
     ) -> LlmTurn:
         """One tool-aware turn for the agent loop. Unlike `complete` there is no
         JSON re-ask — tool calls are structured by the provider, and the loop
@@ -1414,7 +1440,7 @@ class LlmRouter:
                 chat_key=chat_key,
                 exact_slot=exact_slot,
                 slot=slot,
-                pooled_max_tokens=pooled_max_tokens,
+                fill_slot=fill_slot,
             )
         finally:
             await self._release(model, slot, placed)
@@ -1437,7 +1463,7 @@ class LlmRouter:
         chat_key: str | None,
         exact_slot: int | None = None,
         slot: int | None = None,
-        pooled_max_tokens: int | None = None,
+        fill_slot: bool = False,
     ) -> LlmTurn:
         """`converse` once its route and slot are chosen."""
         prepare_seq = await self._ensure_agent_prefix(
@@ -1478,7 +1504,7 @@ class LlmRouter:
                 max_tokens=max_tokens,
                 video_tokens=video_tokens,
                 slot=slot,
-                pooled_max_tokens=pooled_max_tokens,
+                fill_slot=fill_slot,
             ) as (id_slot, max_tokens),
             self._tracked(task, provider, model),
         ):
@@ -1546,7 +1572,7 @@ class LlmRouter:
         conversation_key: str | None = None,
         chat_key: str | None = None,
         exact_slot: int | None = None,
-        pooled_max_tokens: int | None = None,
+        fill_slot: bool = False,
     ) -> AsyncIterator[StreamPart]:
         """Stream a tool-aware turn for the agent loop (StreamPart events). Usage
         is recorded once from the closing LlmTurn — the streamed text chunks
@@ -1582,7 +1608,7 @@ class LlmRouter:
             chat_key=chat_key,
             exact_slot=exact_slot,
             slot=slot,
-            pooled_max_tokens=pooled_max_tokens,
+            fill_slot=fill_slot,
         )
         try:
             async with contextlib.aclosing(inner):
@@ -1609,7 +1635,7 @@ class LlmRouter:
         chat_key: str | None,
         exact_slot: int | None = None,
         slot: int | None = None,
-        pooled_max_tokens: int | None = None,
+        fill_slot: bool = False,
     ) -> AsyncGenerator[StreamPart]:
         """`converse_stream` once its route and slot are chosen."""
         final: LlmTurn | None = None
@@ -1653,6 +1679,8 @@ class LlmRouter:
         # A truncated stream is re-issued UNSTREAMED, which sends nothing until it ends: past the
         # base budget a long think outruns the local read timeout and fails instead of stopping.
         unstreamed_max_tokens = max_tokens
+        pin = _PinWatch()
+        dropped = False
         async with (
             self._slot_pin(
                 task,
@@ -1664,7 +1692,8 @@ class LlmRouter:
                 max_tokens=max_tokens,
                 video_tokens=video_tokens,
                 slot=slot,
-                pooled_max_tokens=pooled_max_tokens,
+                fill_slot=fill_slot,
+                watch=pin,
             ) as (id_slot, max_tokens),
             self._tracked(task, provider, model),
             box_events.lazy_span(box_events.PREFILL, model, detail=_reading(messages)) as (
@@ -1687,8 +1716,13 @@ class LlmRouter:
             # renders as transient thinking, not the answer.
             answered = False
             reasoned = 0  # chars of reasoning already streamed, so a recovery can't repeat it
+            # Only a stream let run past the base budget is watched: below it the cap stops a
+            # loop soon enough, and the watch costs a string compare per thousand characters.
+            watch = RepetitionWatch() if max_tokens > unstreamed_max_tokens else None
+            said: list[str] = []
+            thought: list[str] = []
             try:
-                async for part in client.converse_stream(
+                upstream = client.converse_stream(
                     model=model,
                     system=system,
                     messages=messages,
@@ -1697,7 +1731,8 @@ class LlmRouter:
                     reasoning_effort=reasoning_effort,
                     sampling=resolved_sampling,
                     **slot_kw,
-                ):
+                )
+                async for part in upstream:
                     if first_part:
                         first_part = False
                         # Prefill ended HERE, not when this block does. The row has to be
@@ -1713,9 +1748,37 @@ class LlmRouter:
                         final = part
                     elif isinstance(part, TextChunk):
                         answered = True
+                        said.append(part.text)
                     elif isinstance(part, ReasoningChunk):
                         reasoned += len(part.text)
+                        if watch is not None:
+                            thought.append(part.text)
                     yield part
+                    if watch is None or isinstance(part, LlmTurn):
+                        continue
+                    looping = isinstance(part, TextChunk | ReasoningChunk) and watch.feed(part.text)
+                    if looping or pin.out_of_room():
+                        # Closing the stream drops the request, which frees the slot at once.
+                        # A failed close must not turn a planned stop into an error.
+                        with contextlib.suppress(Exception):
+                            await _aclose(upstream)
+                        dropped = True
+                        stop: StopReason = "repetition" if looping else "max_tokens"
+                        log.warning("llm.stream_stopped", task=task, model=model, stop=stop)
+                        text, reasoning = "".join(said), "".join(thought)
+                        final = LlmTurn(
+                            text=text,
+                            tool_calls=(),
+                            stop_reason=stop,
+                            # No usage arrives on a dropped stream: the prompt is the pin's
+                            # estimate and the output ~4 chars a token; neither calibrates.
+                            usage=LlmUsage(pin.prompt_tokens, (len(text) + len(reasoning)) // 4),
+                            reasoning=reasoning,
+                            model=model,
+                            replayed_tokens=replayed_tokens,
+                        )
+                        yield final
+                        break
             except LlmStreamTruncatedError:
                 # The stream was cut before any finish_reason (llm/errors.py). The ROUND is
                 # intact — the prompt is unchanged and nothing was committed — and the same
@@ -1772,7 +1835,23 @@ class LlmRouter:
                         chat_key=chat_key,
                         slot=slot,
                     )
-        if final is not None:
+        if final is not None and dropped:
+            # A stream the router dropped (a loop, or a pool out of room), like an owner's Stop:
+            # the slot was grown, so the restored memo is retired, but its usage is an estimate
+            # that must not move the prefix cache.
+            self._note_prefix_used(
+                task,
+                provider,
+                model,
+                system,
+                tools,
+                reasoning_effort,
+                slot_role=slot_role,
+                chat_key=chat_key,
+                slot=slot,
+            )
+            await self._record(task, provider, model, final.usage)
+        elif final is not None:
             elapsed = time.perf_counter() - start
             # The exact token count for the characters we just sent — the only free, exact
             # calibration this box offers, and it arrives on every turn.
