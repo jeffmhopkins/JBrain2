@@ -1,6 +1,6 @@
 # RPG: the game Jerv runs, with the owner and personas at the table
 
-> **Status:** Living (mock set) · **picked: C, the director's view** for play, and **D, the campaign is the hub** for everything around it (owner, 2026-12-08), with the main agent chat's composer (`Omnibox`) in place of the mock's · **Last verified:** 2026-12-08
+> **Status:** Living (mock set) · **picked: C, the director's view** for play, and **D, the campaign is the hub** for everything around it (owner, 2026-12-08), with the main agent chat's composer (`Omnibox`) in place of the mock's · **Last verified:** 2026-12-09
 
 The GUI gate for wave **R0** of [`../../plans/SCIFI_RPG_PLAN.md`](../../plans/SCIFI_RPG_PLAN.md).
 Each page is four phone screens built by `gen.py` over `shared.css` (tokens copied from the
@@ -44,3 +44,6 @@ directions over the same CSS; each page is several phone screens.
 
 The owner then asked (2026-12-08) for every list (campaigns, games, characters) to take the
 swipe rail with the actions that fit it: edit or rename, archive, delete.
+
+In `npm run dev:mock`, `/rpg/seat#t=demo` opens the guest seat page on The Lantern job's Rook
+(seat links, plan §3b); a link minted from *Seats* → *Share* only works in the same tab's mock.

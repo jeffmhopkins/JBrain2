@@ -1235,3 +1235,9 @@
 .rpg-stage-row > .seg-row {
   flex: 1;
 }
+
+/* The guest seat page (/rpg/seat) stands alone, with no app shell to size it. */
+.screen-body.rpg-seat-page {
+  height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+}

@@ -11,6 +11,8 @@ import { parseJlaunchSharePath } from "./jlaunch/share";
 import { initLocationCapture } from "./location";
 import { parseMcSharePath } from "./minecraftMapSource";
 import { parseResearchSharePath } from "./research/share";
+import { SeatApp } from "./rpg/seat/SeatApp";
+import { parseSeatPath } from "./rpg/seat/link";
 import { ChatShareApp } from "./screens/ChatShareApp";
 import { JcodeShareApp } from "./screens/JcodeShareApp";
 import { JlaunchShareApp } from "./screens/JlaunchShareApp";
@@ -57,6 +59,8 @@ function pickRoot(): JSX.Element {
   // A /chat/s/{token} path is a shared chat: the one conversation, read-only.
   if (parseChatSharePath()) return <ChatShareApp />;
   if (parseIntakePath()) return <GuidedIntakeApp />;
+  // An /rpg/seat path is a guest playing one RPG seat (#t= token): that seat, nothing else.
+  if (parseSeatPath()) return <SeatApp />;
   // Owner app only. Warm the geolocation fix here — NOT at module load — so a public
   // share/intake recipient (a scoped surface above) is never prompted for location; only the
   // owner's own app, which can attach coordinates to a note, asks. (On by default; Settings toggle.)

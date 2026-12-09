@@ -153,6 +153,11 @@ so it is designed as a security path from the start:
 - **The page** is the director's view the owner picked in R0, narrowed to the one seat, on a
   public router with no owner dependency, `no-referrer` and `noindex`, with its routes and
   policies tested to 100%.
+- **Built in the PWA (R5):** the guest page mounts at `/rpg/seat#t=<token>` (`frontend/src/rpg/seat/`)
+  with a client of its own that calls only `/api/rpg-seat*`, the token in `X-Seat-Token` and
+  stripped from the address bar (the tab keeps it in `sessionStorage` for a reload); the
+  stream is read with `fetch`, since `EventSource` cannot send the header. The owner shares a
+  seat from *Seats* → *Share*.
 
 ## 4. A round
 
