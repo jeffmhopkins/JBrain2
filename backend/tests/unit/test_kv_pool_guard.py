@@ -1099,3 +1099,52 @@ async def test_a_generation_the_pool_cannot_keep_room_for_is_marked_out_of_room(
         assert guard.out_of_room(placed)
     assert not guard.out_of_room(placed)
     assert gw.erased == []
+
+
+async def test_a_reply_is_not_stopped_while_a_few_thousand_cells_remain() -> None:
+    # ~5k free: short of the 16k buffer, but room for the reply to go on.
+    tight = _layout(
+        s0=_slot(0, 240_000, busy=True, remain=100_000, decoded=230_000),
+        s2=_slot(2, 200_000, busy=True, remain=0, decoded=1),
+        s3=_slot(3, 200_000, busy=True, remain=0, decoded=1),
+        s4=_slot(4, 200_000, busy=True, remain=0, decoded=1),
+        s9=_slot(9, 203_576, busy=True, remain=0, decoded=1),
+    )
+    gw = _Gateway(_layout(), tight)
+    guard = _guard(gw)
+    async with guard.placed(
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=10_000,
+        max_tokens=200_000,
+    ) as placed:
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert not guard.out_of_room(placed)
+
+
+async def test_a_refused_erase_does_not_stop_the_reply() -> None:
+    # An idle slot could free the room; its erase failing this tick is retried, not fatal.
+    blocked = _layout(
+        s0=_slot(0, 200_000, busy=True, remain=100_000, decoded=190_000),
+        s2=_slot(2, 200_000, busy=True, remain=0, decoded=1),
+        s3=_slot(3, 200_000, busy=True, remain=0, decoded=1),
+        s4=_slot(4, 200_000, busy=True, remain=0, decoded=1),
+        s7=_slot(7, 300_000),
+    )
+    gw = _Gateway(_layout(), blocked, refuse=frozenset({7}))
+    guard = _guard(gw)
+    async with guard.placed(
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=10_000,
+        max_tokens=200_000,
+    ) as placed:
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert 7 in gw.erased
+        assert not guard.out_of_room(placed)

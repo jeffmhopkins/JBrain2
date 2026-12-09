@@ -414,7 +414,9 @@ class KvPoolGuard:
         self._log_clamp(model, admission, prompt_tokens, max_tokens)
         key = (model, slot)
         tender = (
-            asyncio.create_task(self._tend(model, pool, slot, ticket))
+            asyncio.create_task(
+                self._tend(model, pool, slot, ticket, prompt_tokens + admission.max_tokens)
+            )
             if admission.max_tokens > BOOKED_OUTPUT_TOKENS
             else None
         )
@@ -433,7 +435,7 @@ class KvPoolGuard:
             if not held:
                 self._pending.pop(key, None)
 
-    async def _tend(self, model: str, pool: KvPool, slot: int, ticket: int) -> None:
+    async def _tend(self, model: str, pool: KvPool, slot: int, ticket: int, limit: int) -> None:
         """Keep `BOOKED_OUTPUT_TOKENS` of room ahead of a long generation in `slot`.
 
         It was placed booking only that much, and it grows a cell per token: each tick re-reads
@@ -443,7 +445,7 @@ class KvPoolGuard:
         the last occupant), so the booking is only ever raised. When no eviction can keep even
         `OUT_OF_ROOM_TOKENS` ahead, the call is marked out of room (`out_of_room`) so the router
         stops it cleanly before llama-server fails every busy request. A failed read or erase
-        never ends the call."""
+        never ends the call: only a pool whose every other cell is held by busy work does."""
         while True:
             await self._sleep(TEND_S)
             try:
@@ -454,27 +456,40 @@ class KvPoolGuard:
                 if not _busy(live) or _prefilling(live):
                     continue
                 held = _held(live)
-                need = max(
-                    held + BOOKED_OUTPUT_TOKENS, self._pending.get((model, slot), {}).get(ticket, 0)
-                )
+                # Never past where the call stops on its own (`limit`: prompt + its budget).
+                booked = self._pending.get((model, slot), {}).get(ticket, 0)
+                need = min(max(held + BOOKED_OUTPUT_TOKENS, booked), max(limit, booked))
                 async with self._lock:
                     self._hold(model, slot, ticket, need)
                     fits = await self._evict_until_fits(
                         model, pool, slot, need, read, self._clock() + TEND_ERASE_S
                     )
-                    if not fits:
-                        fresh = await self._layout(model, pool) or read
-                        total, _ = self._occupancy(
-                            model, pool, fresh, slot, held + OUT_OF_ROOM_TOKENS
-                        )
-                        if total > pool.n_ctx:
-                            self._out_of_room.add((model, slot, ticket))
-                            log.warning("llm.slot_out_of_room", model=model, slot=slot, held=held)
-                            return
+                    if not fits and await self._no_room_left(model, pool, slot, limit):
+                        self._out_of_room.add((model, slot, ticket))
+                        log.warning("llm.slot_out_of_room", model=model, slot=slot, held=held)
+                        return
                 if not fits:
                     log.warning("llm.slot_tend_short", model=model, slot=slot, need=need)
             except Exception:  # noqa: BLE001 — tending is best effort; the call goes on
                 log.warning("llm.slot_tend_failed", model=model, slot=slot, exc_info=True)
+
+    async def _no_room_left(self, model: str, pool: KvPool, slot: int, limit: int) -> bool:
+        """Whether even `OUT_OF_ROOM_TOKENS` more would overrun the pool once every idle slot
+        were erased. A tend that fell short for any other reason (an erase refused or slow, a
+        failed read, its deadline) leaves erasable slots, so it is retried next tick."""
+        fresh = await self._layout(model, pool)
+        if fresh is None:
+            return False
+        total, freeable = self._occupancy(model, pool, fresh, slot, 0)
+        live = _by_id(fresh).get(slot, {})
+        if not _busy(live):
+            return False
+        pending = self._pending_on(model, slot)
+        # Measured without this call's own booking, which is what fell short.
+        target = _charge(live, self._caps(model).get(slot, pool.max_cap), pending)
+        others = total - target - sum(freeable.values())
+        held = _held(live)
+        return others + min(held + OUT_OF_ROOM_TOKENS, max(limit, held)) > pool.n_ctx
 
     def out_of_room(self, placement: Placement) -> bool:
         """Whether the pool can no longer hold this placed call's next tokens."""

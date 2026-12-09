@@ -7,7 +7,9 @@ stream equals itself shifted by one period. Repetitive output whose lines differ
 at changing coordinates, numbered cases, real data) is not periodic character for character over
 thousands of characters and passes. Output that IS one block repeated is stopped whatever the
 intent: a blank base64 image, a table of identical empty rows, "write this line 500 times".
-That trade is accepted; only the owner's chat is watched, and he can ask again.
+That trade is accepted; only the owner's chat is watched, and the owner can ask again. Tool-call
+arguments are not streamed as parts, so a loop inside one is not seen here; it runs until the
+call's arguments end, the slot fills, or the owner presses Stop.
 """
 
 from __future__ import annotations

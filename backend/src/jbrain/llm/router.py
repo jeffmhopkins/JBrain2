@@ -1759,7 +1759,9 @@ class LlmRouter:
                     looping = isinstance(part, TextChunk | ReasoningChunk) and watch.feed(part.text)
                     if looping or pin.out_of_room():
                         # Closing the stream drops the request, which frees the slot at once.
-                        await _aclose(upstream)
+                        # A failed close must not turn a planned stop into an error.
+                        with contextlib.suppress(Exception):
+                            await _aclose(upstream)
                         dropped = True
                         stop: StopReason = "repetition" if looping else "max_tokens"
                         log.warning("llm.stream_stopped", task=task, model=model, stop=stop)
