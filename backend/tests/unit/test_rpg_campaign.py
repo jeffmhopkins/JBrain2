@@ -781,3 +781,96 @@ async def test_a_campaign_is_renamed_archived_and_deleted_but_its_crew_stays(wor
         await svc.delete(CTX, camp)
     with pytest.raises(cm.NotFoundError):
         await svc.edit(CTX, camp, archived=True)
+
+
+CAST_PACK = yaml.safe_dump(
+    {
+        **yaml.safe_load(PRIVATE),
+        "cast": [
+            {
+                "id": "host",
+                "name": "Mara Vell",
+                "faction": "F",
+                "known": "Hired the crew.",
+                "wants": "A quiet run.",
+                "notes": "Owes the wrong people.",
+            },
+            {"id": "ghost", "name": "The Lodger", "wants": "To stay unseen."},
+        ],
+        "starter_hooks": [
+            {
+                "id": "h",
+                "title": "H",
+                "pitch": "Go.",
+                "gm_notes": "The lodger is real.",
+                "cast": ["host", "ghost"],
+            },
+            {"id": "h2", "title": "H2", "pitch": "Again.", "cast": ["host"]},
+        ],
+    }
+)
+
+
+async def test_a_plots_secrets_reach_only_its_brief_and_its_cast_joins_the_roster_once(
+    world,
+) -> None:
+    svc, rpg, maker = world
+    await svc.library.add_private(CTX, CAST_PACK)
+    camp = await svc.create(CTX, setting_id="my_reach", title="Haunts")
+    first = await svc.build_game(CTX, maker, camp, kind="starter", gm_persona="jerv", seats=SEATS)
+    brief = await svc.brief(CTX, camp, first)
+    assert brief["plot_notes"] == "The lodger is real."
+    assert "lodger" not in str(brief["plot"])
+    npcs = await rpg.notes(CTX, camp, "npc")
+    by = {(n.body["npc"], n.visibility): n.body for n in npcs}
+    assert by[("mara-vell", "gm")] == {
+        "npc": "mara-vell",
+        "name": "Mara Vell",
+        "faction": "F",
+        "wants": "A quiet run.",
+        "notes": "Owes the wrong people.",
+        "from_pack": True,
+    }
+    # The faction may be the secret, so the table's row leaves it out.
+    assert by[("mara-vell", "table")] == {
+        "npc": "mara-vell",
+        "name": "Mara Vell",
+        "from_pack": True,
+        "known": "Hired the crew.",
+    }
+    assert brief["private"] is True
+    # Nothing known yet: only the GM's row, so the table does not see the name.
+    assert ("the-lodger", "gm") in by and ("the-lodger", "table") not in by
+    await finish(rpg, first)
+    await svc.after_game(CTX, camp, first)
+    second = await svc.build_game(CTX, maker, camp, kind="starter", gm_persona="jerv", seats=SEATS)
+    assert (await svc.brief(CTX, camp, second))["plot_notes"] == ""
+    assert len(await rpg.notes(CTX, camp, "npc")) == len(npcs)
+
+
+async def test_a_bad_cast_is_refused() -> None:
+    lib = cm.SettingLibrary(Blobs(), Kv())
+    with pytest.raises(cm.CampaignError, match="names cast not in the pack"):
+        await lib.add_private(CTX, CAST_PACK.replace("- ghost", "- nobody"))
+    with pytest.raises(cm.CampaignError, match="differ by more than case"):
+        await lib.add_private(CTX, CAST_PACK.replace("The Lodger", "MARA VELL!"))
+
+
+async def test_a_mid_plots_secrets_reach_its_brief(world) -> None:
+    svc, rpg, maker = world
+    raw = yaml.safe_load(CAST_PACK)
+    raw["plots"] = [
+        {
+            "id": "m",
+            "kind": "mid",
+            "title": "M",
+            "pitch": "Later.",
+            "gm_notes": "Deep.",
+            "thread": {"name": "T", "pitch": "Long."},
+        }
+    ]
+    await svc.library.add_private(CTX, yaml.safe_dump(raw))
+    camp = await svc.create(CTX, setting_id="my_reach", title="Haunts")
+    await svc.move_stage(CTX, camp, "mid")
+    game = await svc.build_game(CTX, maker, camp, kind="mid", gm_persona="jerv", seats=SEATS)
+    assert (await svc.brief(CTX, camp, game))["plot_notes"] == "Deep."

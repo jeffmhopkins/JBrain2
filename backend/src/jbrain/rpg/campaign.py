@@ -30,13 +30,14 @@ from jbrain.rpg import engine
 from jbrain.rpg.engine import Character, RuleError, Ship
 from jbrain.rpg.setting import (
     THREAD_SEGMENTS,
+    CastMember,
     Plot,
     Setting,
     SettingError,
     load_settings,
     parse_setting,
 )
-from jbrain.rpg.sheet import note_text
+from jbrain.rpg.sheet import note_text, npc_key
 from jbrain.rpg.store import KINDS_BY_STAGE, STAGES, CampaignBusyError, SqlRpg, StoreError
 from jbrain.rpg.table import had_guest
 
@@ -716,7 +717,39 @@ class Campaigns:
         state["downtime"] = {"open": False, "after_game": None, "used": {}}
         state["log"].append({"t": "game", "game_id": game_id, "kind": kind})
         await self._save(ctx, campaign_id, state)
+        source = setting.source(picked[0]) if picked else None
+        if source is not None and source.cast:
+            await self._seed_cast(ctx, campaign_id, game_id, setting.cast_of(source))
         return game_id
+
+    async def _seed_cast(
+        self, ctx: SessionContext, campaign_id: int, game_id: int, cast: tuple[CastMember, ...]
+    ) -> None:
+        """A plot's recurring people join the campaign's NPC roster as the GM's own `npc_add`
+        would write them, once: a cast member already there (met in an earlier game, or added
+        by the GM under the same name) keeps what play has made of them. One with nothing
+        `known` gets only the GM's row, so the table does not see a name before meeting it."""
+        have = {str(n.body.get("npc")) for n in await self._store.notes(ctx, campaign_id, "npc")}
+        for c in cast:
+            key = npc_key(c.name)
+            if key in have:
+                continue
+            have.add(key)
+            # A faction can be a secret (a mole's real masters), so it stays on the GM's row.
+            common = {"npc": key, "name": c.name, "from_pack": True}
+            hidden = {**common, "faction": c.faction, "wants": c.wants}
+            if c.notes:
+                hidden["notes"] = c.notes
+            await self._store.add_note(ctx, campaign_id, kind="npc", body=hidden, game=game_id)
+            if c.known:
+                await self._store.add_note(
+                    ctx,
+                    campaign_id,
+                    kind="npc",
+                    visibility="table",
+                    body={**common, "known": c.known},
+                    game=game_id,
+                )
 
     async def _ensure_thread(self, ctx: SessionContext, campaign_id: int, plot: Plot) -> int:
         assert plot.thread is not None
@@ -745,9 +778,7 @@ class Campaigns:
         plot = None
         clocks: list[dict[str, Any]] = []
         plot_id = play.get("plot")
-        source = next((h for h in setting.starter_hooks if h.id == plot_id), None) or next(
-            (p for p in setting.plots if p.id == plot_id), None
-        )
+        source = setting.source(plot_id)
         if source is not None:
             plot = {"id": source.id, "title": source.title, "pitch": source.pitch}
             clocks += [
@@ -778,6 +809,10 @@ class Campaigns:
             "kind": play["kind"],
             "sessions_planned": play["sessions_planned"],
             "plot": plot,
+            # The plot's own secrets, for the GM's sheet only: never `plot`, which the table's
+            # side questions read.
+            "plot_notes": source.gm_notes if source is not None else "",
+            "private": setting.private,
             "clocks": [{"id": f"c{i}", **c} for i, c in enumerate(clocks, start=1)],
             "story_so_far": [note_text(s, "text") for s in state["summaries"][-STORY_SO_FAR:]],
             "threads": open_threads,
