@@ -883,6 +883,13 @@ function ServiceBody({
           <span>{fmtBytes(memBytes)}</span>
         </div>
       )}
+      {c.health_log && (
+        // The probe's own words: a container's log says nothing about why it is unhealthy.
+        <div className="ops-kv ops-health-log">
+          <span>health check</span>
+          <span>{c.health_log}</span>
+        </div>
+      )}
 
       <div className="ops-logbar">
         <span className="ops-logtitle">Logs · {c.service}</span>

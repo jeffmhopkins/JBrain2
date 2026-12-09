@@ -38,6 +38,8 @@ UPDATER_LABEL = "jbrain.updater"
 # Export/import one-shots share the updater's detached-container pattern but
 # carry their kind as the label value so each has its own status lookup.
 ONESHOT_LABEL = "jbrain.oneshot"
+# The most of a failed healthcheck's output kept: enough for a traceback's last lines.
+HEALTH_LOG_CAP = 600
 UPDATER_IMAGE = "docker:cli"
 # The container has docker+compose; git arrives via apk (the update needs
 # network for `git pull` anyway, so this adds no new failure class).
@@ -340,6 +342,9 @@ class ContainerInfo:
     health: str | None
     started_at: str | None
     image: str
+    # What the last healthcheck printed when it failed: the owner has no terminal to run
+    # `docker inspect` with, and a container's own log says nothing about its probe.
+    health_log: str | None = None
 
 
 class DockerGateway(Protocol):
@@ -924,13 +929,24 @@ def _to_info(service: str, container: Container) -> ContainerInfo:
     attrs = container.attrs or {}
     state = attrs.get("State", {})
     started_at = state.get("StartedAt")
+    health = state.get("Health") or {}
     return ContainerInfo(
         service=service,
         state=state.get("Status", "unknown"),
-        health=(state.get("Health") or {}).get("Status"),
+        health=health.get("Status"),
         started_at=None if started_at == _NEVER_STARTED else started_at,
         image=attrs.get("Config", {}).get("Image", ""),
+        health_log=_failed_probe(health),
     )
+
+
+def _failed_probe(health: dict) -> str | None:
+    """The newest failed healthcheck's output, trimmed; None when the last passed."""
+    runs = [r for r in health.get("Log") or [] if isinstance(r, dict)]
+    if not runs or runs[-1].get("ExitCode") == 0:
+        return None
+    said = str(runs[-1].get("Output") or "").strip()
+    return said[-HEALTH_LOG_CAP:] or f"exit code {runs[-1].get('ExitCode')}, no output"
 
 
 def _decode_lines(chunks: Iterator[bytes]) -> Iterator[str]:

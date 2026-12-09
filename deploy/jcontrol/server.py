@@ -114,12 +114,16 @@ def bridge_networks(route_table: str = "/proc/net/route") -> list[ipaddress.IPv4
     return found
 
 
-def peer_allowed(host: str, networks: Callable[[], list[ipaddress.IPv4Network]]) -> bool:
+def peer_allowed(
+    host: str, networks: Callable[[], list[ipaddress.IPv4Network]], own: str | None = None
+) -> bool:
     try:
         addr = ipaddress.ip_address(host)
     except ValueError:
         return False
-    if addr.is_loopback:
+    # The box itself (the container's healthcheck shares the host's network) arrives from
+    # the address it dialled; Linux drops a LAN packet claiming a local source as martian.
+    if addr.is_loopback or (own is not None and host == own):
         return True
     return isinstance(addr, ipaddress.IPv4Address) and any(addr in n for n in networks())
 
@@ -258,7 +262,7 @@ def serve(
         def _reply(self, method: str) -> None:
             auth = self.headers.get("Authorization", "")
             length = body_length(self.headers.get("Content-Length"))
-            if not peer_allowed(self.client_address[0], networks):
+            if not peer_allowed(self.client_address[0], networks, address):
                 code, raw = _json(403, {"error": "not from a docker bridge"})
             elif self.path != "/healthz" and not authorised(auth, read_token()):
                 # Before the body is read: an unauthenticated caller costs nothing.
@@ -293,6 +297,13 @@ def keep_current(binary: Binary, every: float = RECHECK_S) -> None:
         time.sleep(every)
 
 
+def resume(pool: agents.Agents) -> None:
+    try:
+        pool.resume()
+    except Exception as exc:  # noqa: BLE001 - serve anyway, so /state and /update can say why
+        print(f"[jcontrol] couldn't resume the saved PCs: {exc!r}", flush=True)
+
+
 def main() -> int:
     address = bridge_address()
     if address is None:
@@ -303,11 +314,13 @@ def main() -> int:
     binary = Binary(DATA / "bin", on_new=lambda: holder[0].restart_all())
     pool = agents.Agents(DATA, binary.path)
     holder.append(pool)
-    try:
-        pool.resume()
-    except Exception as exc:  # noqa: BLE001 - serve anyway, so /state and /update can say why
-        print(f"[jcontrol] couldn't resume the saved PCs: {exc!r}", flush=True)
+    print(f"[jcontrol] starting; resuming {len(pool.targets())} paired PC(s)", flush=True)
+    # In the background: each PC's handshake can take INIT_TIMEOUT_S, and /healthz (and the
+    # api's /state) should answer from the first second, not after every PC has.
+    threading.Thread(target=resume, args=(pool,), daemon=True).start()
     threading.Thread(target=keep_current, args=(binary,), daemon=True).start()
+    # Said once, so an empty log is never the only thing the owner's Services page shows.
+    print(f"[jcontrol] serving on {address}:{PORT}", flush=True)
     serve(pool, binary, address)
     return 0
 

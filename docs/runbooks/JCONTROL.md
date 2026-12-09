@@ -113,3 +113,10 @@ Other PCs JControl pairs with are reached through the paired one only if their o
 - **Jerv says JControl is turned off**: Jerv's access is Off on the card.
 - **"The PC refused this machine"**: on the PC, "Agents from other machines on my network"
   or "Allow agents to control this PC" is off, or JBrain was removed there.
+- **Ops → Services shows jcontrol "unhealthy"**: open its row. The **health check** line
+  shows what the container's probe (`deploy/jcontrol/health.py`) printed on its last failed
+  run, because the container's own log says nothing about the probe. Its first two lines
+  are `starting; resuming N paired PC(s)` and `serving on <address>:<port>`; if the second
+  is missing, the server never started listening. The probe ignores proxy variables and
+  the server starts listening before it resumes the paired PCs; whatever is left, that
+  line names.

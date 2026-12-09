@@ -1,0 +1,36 @@
+"""The jcontrol container's healthcheck: GET /healthz on the address server.py listens on.
+
+A file, not a `python -c` line, so a failure can SAY why. Docker keeps what a probe
+prints in the container's health log, which Ops → Services shows beside "unhealthy"; the
+one-liner this replaced exited 1 with nothing, and the owner saw only an empty log.
+Proxy variables are ignored: the probe is a local call, never one for a proxy.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import urllib.request
+
+import server
+
+
+def main() -> int:
+    address = server.bridge_address()
+    if address is None:
+        print("no docker0 address: the server has nowhere to listen")
+        return 1
+    url = f"http://{address}:{os.environ.get('JCONTROL_PORT', '19191')}/healthz"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(url, timeout=3) as resp:
+            if resp.status == 200:
+                return 0
+            print(f"{url} answered {resp.status}")
+    except Exception as exc:  # noqa: BLE001 - the reason is the whole point of this file
+        print(f"{url}: {exc!r}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
