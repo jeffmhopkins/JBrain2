@@ -100,8 +100,10 @@ def compact_levels(window: int, override: CompactOverride | None = None) -> Comp
     keep = default.keep
     if override.force is not None:
         force = min(override.force, int(window * OVERRIDE_MAX_FRACTION))
-        # A compaction must leave the chat well under the level that fires the next one.
-        keep = min(default.keep, force // 2)
+        # A compaction must leave the chat well under the level that fires the next one, but
+        # never under the fixed overhead, where the whole-prompt rule (and the sheet's card)
+        # would stop applying on a small window.
+        keep = min(default.keep, max(force // 2, EXACT_OVERHEAD_TOKENS))
     suggest = default.suggest if override.suggest is None else override.suggest
     # Suggesting below the keep level would offer a compaction with nothing to trim.
     return CompactLevels(suggest=max(min(suggest, force), keep), force=force, keep=keep)

@@ -360,7 +360,7 @@ evidence for moving these levels.
 `llm_compact_force_tokens`, 128k..4M tokens, 0 back to the default; `CompactOverride`). Every
 jerv turn and the sheet read them through `compact_levels(window, override)`: force is held under
 95% of the window, a lowered force trims to at most half of itself (so a compaction always lands
-well under the next one, and the keep level stays above the fixed prompt overhead), and suggest
+well under the next one, though never under the fixed prompt overhead), and suggest
 sits between keep and force. The composer meter's tint still reads the defaults
 (`compaction.ts`). The card's fill is live: the larger of the stream's own interactive-slot
 count and the engine's fill of this chat's conversation slot, the server's settled figure only

@@ -628,6 +628,8 @@ describe("compaction card", () => {
     const suggest = screen.getByLabelText("Suggest compacting at") as HTMLSelectElement;
     const offered = [...suggest.options].map((o) => Number(o.value));
     expect(Math.max(...offered)).toBe(LEVELS.force);
+    // Nor anything under the trim level, which would leave a compaction nothing to trim.
+    expect(Math.min(...offered)).toBe(LEVELS.keep);
     fireEvent.change(auto, { target: { value: String(768 * 1024) } });
     expect(setLevel).toHaveBeenCalledWith("force", 768 * 1024);
     // The pick shows at once, before the next read agrees.

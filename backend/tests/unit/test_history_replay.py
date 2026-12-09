@@ -556,6 +556,9 @@ def test_the_owners_levels_replace_the_windows_and_stay_usable() -> None:
     # Suggest stays between the trim and the auto level; auto stays under the window's cap.
     assert hr.compact_levels(big, CompactOverride(suggest=128 * 1024)).suggest == default.keep
     assert hr.compact_levels(big, CompactOverride(suggest=900 * 1024)).suggest == default.force
+    # A small window's trim level never drops under the fixed overhead.
+    small = hr.compact_levels(100 * 1024, CompactOverride(force=128 * 1024))
+    assert small.keep == hr.EXACT_OVERHEAD_TOKENS < small.force
     capped = hr.compact_levels(262_144, CompactOverride(force=4 * big))
     assert capped.force == int(262_144 * hr.OVERRIDE_MAX_FRACTION)
 
