@@ -35,6 +35,7 @@ from jbrain.agent.contracts import (
     WebSource,
 )
 from jbrain.agent.loop import (
+    POOLED_TURN_MAX_TOKENS,
     SUPERVISED_MAX_COST_TOKENS,
     SUPERVISED_MAX_STEPS,
     SYSTEM_PROMPT,
@@ -2791,3 +2792,13 @@ async def test_a_tools_pictures_reach_the_model_only_when_it_can_see(can_see: bo
     fed_back = fake.converse_calls[1]["messages"][-1].results[0]
     assert fed_back.content == f"seen={can_see}"
     assert len(fed_back.images) == (1 if can_see else 0)
+
+
+async def test_a_streamed_chat_step_on_a_pooled_model_asks_for_the_larger_budget() -> None:
+    # Qwen4's pool: the owner's chat step may think past the base cap (a 4-page SVG comic was
+    # cut at 16,384 tokens of thinking with no answer).
+    router, fake = stream_router_local(
+        [LlmTurn("done", (), "end_turn", LlmUsage(1, 1))], model="qwen4-35b-a3b"
+    )
+    await collect(AgentLoop(router, registry_with()))
+    assert fake.stream_calls[0]["max_tokens"] == POOLED_TURN_MAX_TOKENS

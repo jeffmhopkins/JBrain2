@@ -100,7 +100,9 @@ SYSTEM_STRENGTH: str = _SYSTEM.strength
 # not per chain.
 TURN_MAX_TOKENS: int = 16384
 
-# The same step's budget on a pooled local model, granted as far as its slot has room. A
+# The same step's budget for a STREAMED owner's-chat step on a pooled local model, granted as far
+# as its slot has room (the router gates it to the interactive role). Only streamed: an unstreamed
+# call sends nothing until it ends, so a 65k think would outrun the local read timeout. A
 # thinking model on the box spends the base cap on reasoning alone for a big ask (a 4-page SVG
 # comic thought for 16,384 tokens, ~4m50s, and was cut before writing a word), and nothing is
 # billed here — the slot's cap is the only limit that matters. The router clamps it to the
@@ -944,7 +946,6 @@ class AgentLoop:
                 messages=messages,
                 tools=tools,  # type: ignore[arg-type]
                 max_tokens=TURN_MAX_TOKENS,
-                pooled_max_tokens=POOLED_TURN_MAX_TOKENS,
                 strength=SYSTEM_STRENGTH,
                 effort_override=effort,
                 spec_override=self._model_override,
@@ -1925,7 +1926,6 @@ class AgentLoop:
                 messages=messages,
                 tools=tools,
                 max_tokens=TURN_MAX_TOKENS,
-                pooled_max_tokens=POOLED_TURN_MAX_TOKENS,
                 strength=SYSTEM_STRENGTH,
                 effort_override=self._effort_override,
                 spec_override=self._model_override,

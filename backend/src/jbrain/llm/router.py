@@ -1121,9 +1121,9 @@ class LlmRouter:
         clamped — then the pool guard makes room for it and checks the live layout (unpinned
         on a mismatch, or when no slot was placed).
 
-        `pooled_max_tokens` is the larger budget a caller wants on a pool, granted only as far as
-        the role's cap has room beyond the prompt: never below `max_tokens`, so a full slot
-        behaves exactly as without it."""
+        `pooled_max_tokens` is the larger budget an interactive call wants on a pool, granted
+        only as far as the role's cap has room beyond the prompt: never below `max_tokens`, so a
+        full slot behaves exactly as without it."""
         pool = local_catalog.pool_of(model) if provider == local_catalog.LOCAL_PROVIDER else None
         if pool is None:
             yield None, max_tokens
@@ -1132,7 +1132,13 @@ class LlmRouter:
         prompt_tokens = slot_roles.estimate_prompt_tokens(
             model, chars=chars, n_images=n_images, video_tokens=video_tokens
         )
-        if pooled_max_tokens is not None and pooled_max_tokens > max_tokens:
+        # The owner's chat alone: a background role's 4x hold would crowd warm slots out of the
+        # pool for every fan child and scheduled step, which never asked for the room.
+        if (
+            role is SlotRole.INTERACTIVE
+            and pooled_max_tokens is not None
+            and pooled_max_tokens > max_tokens
+        ):
             room = pool.cap(role) - prompt_tokens
             max_tokens = max(max_tokens, min(pooled_max_tokens, room))
         if self._pool_guard is None:
@@ -1644,6 +1650,9 @@ class LlmRouter:
         )
         # The row is opened by the first fraction that shows a wait, so a turn that answers
         # off a primed prefix — which is most of them — writes nothing at all.
+        # A truncated stream is re-issued UNSTREAMED, which sends nothing until it ends: past the
+        # base budget a long think outruns the local read timeout and fails instead of stopping.
+        unstreamed_max_tokens = max_tokens
         async with (
             self._slot_pin(
                 task,
@@ -1722,7 +1731,7 @@ class LlmRouter:
                     system=system,
                     messages=messages,
                     tools=tools,
-                    max_tokens=max_tokens,
+                    max_tokens=min(max_tokens, unstreamed_max_tokens),
                     reasoning_effort=reasoning_effort,
                     sampling=resolved_sampling,
                     **slot_kw,
