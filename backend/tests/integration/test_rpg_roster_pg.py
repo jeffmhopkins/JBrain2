@@ -45,6 +45,20 @@ async def test_a_character_is_seated_only_while_its_game_is_not_done(
     assert not await rpg.character_seated(OWNER, char)
 
 
+async def test_a_save_that_raced_another_is_refused(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    rpg = SqlRpg(maker)
+    char = await rpg.add_character(OWNER, sheet=sheet("Ivo"), story={})
+    read = await rpg.character(OWNER, char)
+    assert read is not None
+    assert await rpg.save_character(OWNER, char, sheet=sheet("Ivo"), seen=read.updated_at)
+    # The first write moved updated_at on: a second write from the same read is stale.
+    assert not await rpg.save_character(OWNER, char, sheet=sheet("Ivy"), seen=read.updated_at)
+    again = await rpg.character(OWNER, char)
+    assert again is not None and again.name == "Ivo"
+
+
 async def test_a_portrait_is_in_use_while_a_character_shows_it(
     maker: async_sessionmaker,  # noqa: F811
 ) -> None:

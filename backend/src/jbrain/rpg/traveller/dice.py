@@ -88,7 +88,7 @@ def whole(value: object, what: str) -> int:
     """Refuse anything but a real whole number, since tool calls and saved games arrive as
     JSON where 3.0, "3" and true would otherwise slip through as numbers."""
     if isinstance(value, bool) or not isinstance(value, int):
-        raise RuleError(f"{what} is a whole number, not {value!r}.")
+        raise RuleError(f"{what} is a whole number, not {repr(value)[:40]}.")
     return value
 
 

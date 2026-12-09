@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -32,25 +32,38 @@ class Rpg:
     def __init__(self) -> None:
         self.rows: dict[int, CharacterRow] = {}
         self.seated: set[int] = set()
+        self.writes = 0
+
+    def _now(self) -> datetime:
+        self.writes += 1
+        return _AT + timedelta(seconds=self.writes)
 
     async def add_character(
         self, ctx: SessionContext, *, sheet: dict[str, Any], story: dict[str, Any], ruleset: str
     ) -> int:
         number = len(self.rows) + 1
         self.rows[number] = CharacterRow(
-            number, sheet["name"], json.loads(json.dumps(sheet)), story, None, _AT, ruleset
+            number, sheet["name"], json.loads(json.dumps(sheet)), story, None, self._now(), ruleset
         )
         return number
 
     async def save_character(
-        self, ctx: SessionContext, number: int, *, sheet: dict[str, Any]
+        self, ctx: SessionContext, number: int, *, sheet: dict[str, Any], seen: datetime
     ) -> bool:
         if not sheet.get("name"):
             raise StoreError("A character's sheet needs a name.")
         row = self.rows[number]
+        if row.updated_at != seen:
+            return False
         # Through JSON, as the jsonb column would hold it.
         self.rows[number] = CharacterRow(
-            number, row.name, json.loads(json.dumps(sheet)), row.story, None, _AT, row.ruleset
+            number,
+            row.name,
+            json.loads(json.dumps(sheet)),
+            row.story,
+            None,
+            self._now(),
+            row.ruleset,
         )
         return True
 
@@ -136,7 +149,7 @@ def test_refusals_map_to_their_status() -> None:
     too_many = {"action": "assign", "args": {str(i): i for i in range(20)}}
     assert client.post(f"{base}/{number}/step", json=too_many).status_code == 422
     assert client.get(f"{base}/99").status_code == 404
-    assert client.post(base, json={"name": "Ash", "pack": "missing_rules"}).status_code == 409
+    assert client.post(base, json={"name": "Ash", "pack": "missing_rules"}).status_code == 422
     store.seated.add(number)
     assert client.post(f"{base}/{number}/cancel").status_code == 409
     store.seated.clear()
@@ -145,21 +158,43 @@ def test_refusals_map_to_their_status() -> None:
     assert client.get(f"{base}/{number}").status_code == 409
 
 
-def test_a_refused_step_on_the_last_pick_still_spends_the_roll() -> None:
+def test_a_refused_step_on_the_last_pick_keeps_the_dice_seen() -> None:
     base = BASES[0]
     client, store = _app()
     number = client.post(base, json={"name": "Ash", "pack": "invented_rules"}).json()["id"]
     client.post(f"{base}/{number}/step", json={"action": "roll_characteristics"})
     sheet = store.rows[number].sheet
     # As if the step had become wrong between dealing and the last pick.
-    sheet["roll"]["boards"] = sheet["roll"]["boards"][:1]
+    sheet["roll"]["boards"] = sheet["roll"]["boards"][:2]
     sheet["roll"]["action"] = "survival"
+    client.post(f"{base}/{number}/pick", json={"section": 0})
     assert client.post(f"{base}/{number}/pick", json={"section": 0}).status_code == 422
-    assert store.rows[number].sheet["roll"] is None
+    kept = store.rows[number].sheet
+    assert kept["roll"] is None and kept["held"]["action"] == "survival"
+    assert len(kept["held"]["faces"]) == 2
+
+
+def test_a_change_that_raced_another_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    base = BASES[0]
+    client, store = _app()
+    number = client.post(base, json={"name": "Ash", "pack": "invented_rules"}).json()["id"]
+    client.post(f"{base}/{number}/step", json={"action": "roll_characteristics"})
+    read = store.character
+
+    async def then_another_writes(ctx: SessionContext, n: int) -> CharacterRow | None:
+        row = await read(ctx, n)
+        assert row is not None
+        await store.save_character(ctx, n, sheet=dict(row.sheet), seen=row.updated_at)
+        return row
+
+    monkeypatch.setattr(store, "character", then_another_writes)
+    assert client.post(f"{base}/{number}/cancel").status_code == 409
+    monkeypatch.undo()
+    assert store.rows[number].sheet["roll"] is not None  # the take-back did not land
 
 
 def test_an_unwired_box_or_a_pack_gone_is_refused() -> None:
     client, _ = _app(wired=False)
     assert client.post(BASES[0], json={"name": "Ash", "pack": "invented_rules"}).status_code == 503
     client, store = _app(loaded=False)
-    assert client.post(BASES[0], json={"name": "Ash", "pack": "invented_rules"}).status_code == 409
+    assert client.post(BASES[0], json={"name": "Ash", "pack": "invented_rules"}).status_code == 422

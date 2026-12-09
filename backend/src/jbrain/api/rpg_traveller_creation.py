@@ -13,7 +13,10 @@ Dice: `"dice": "mine"` deals the owner hidden boards for the step and runs it on
 
 from __future__ import annotations
 
+import copy
 import random
+from collections.abc import Callable
+from datetime import datetime
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Path, Request
@@ -114,18 +117,23 @@ def _out(number: int, sheet: dict[str, Any], rules: Rules, pack: RulesPack) -> d
         raise HTTPException(409, f"This character's lifepath can't be read: {exc}") from None
 
 
-async def _save(request: Request, ctx: SessionContext, number: int, sheet: dict[str, Any]) -> None:
+async def _save(
+    request: Request, ctx: SessionContext, number: int, sheet: dict[str, Any], seen: datetime
+) -> None:
+    """Write the sheet only if nobody has since: two taps at once (a pick and a take-back, two
+    picks) would otherwise both see the dice, and the later write would undo the earlier."""
     try:
-        await _rpg(request).save_character(ctx, number, sheet=sheet)
+        saved = await _rpg(request).save_character(ctx, number, sheet=sheet, seen=seen)
     except StoreError as exc:
         raise HTTPException(422, str(exc)) from None
-
-
-# ---------- handlers, shared by the owner and the debug routes ----------
+    if not saved:
+        raise HTTPException(409, "The character changed meanwhile; read it again.")
 
 
 async def _start(request: Request, ctx: SessionContext, body: StartIn) -> dict[str, Any]:
-    pack = await _pack(request, ctx, body.pack)
+    pack = await _library(request).get(ctx, body.pack)
+    if pack is None:
+        raise HTTPException(422, f"There is no rules pack {body.pack!r} on this box.")
     rules = _rules(pack)
     try:
         sheet = creation.new_sheet(body.name, pack.id, rules)
@@ -141,48 +149,60 @@ async def _read(request: Request, ctx: SessionContext, number: int) -> dict[str,
     return _out(number, dict(found.sheet), _rules(pack), pack)
 
 
-async def _changing(
-    request: Request, ctx: SessionContext, number: int
-) -> tuple[dict[str, Any], Rules, RulesPack]:
+async def _change(
+    request: Request,
+    ctx: SessionContext,
+    number: int,
+    do: Callable[[dict[str, Any], Rules], dict[str, Any]],
+) -> dict[str, Any]:
+    """Read, change and save one character. Dice seen by a step the rules then refused stay
+    on the sheet (`creation._run`), so a refusal saves whatever changed before it answers."""
     found = await _traveller(request, ctx, number)
     if await _rpg(request).character_seated(ctx, number):
         raise HTTPException(409, "That character is in a game that is still going.")
     pack = await _pack(request, ctx, found.sheet.get("pack"))
-    return dict(found.sheet), _rules(pack), pack
+    rules = _rules(pack)
+    before = copy.deepcopy(dict(found.sheet))
+    sheet = copy.deepcopy(before)
+    try:
+        done = do(sheet, rules)
+    except RuleError as exc:
+        if sheet != before:
+            await _save(request, ctx, number, sheet, found.updated_at)
+        raise HTTPException(422, str(exc)) from None
+    except Exception:
+        if sheet != before:
+            await _save(request, ctx, number, sheet, found.updated_at)
+        raise
+    await _save(request, ctx, number, sheet, found.updated_at)
+    return {**_out(number, sheet, rules, pack), **done}
 
 
 async def _step(request: Request, ctx: SessionContext, number: int, body: StepIn) -> dict[str, Any]:
-    sheet, rules, pack = await _changing(request, ctx, number)
-    try:
-        done = creation.act(
-            sheet, rules, body.action, body.args, own_dice=body.dice == "mine", rng=_RNG
-        )
-    except RuleError as exc:
-        raise HTTPException(422, str(exc)) from None
-    await _save(request, ctx, number, sheet)
-    return {**_out(number, sheet, rules, pack), **done}
+    own = body.dice == "mine"
+    return await _change(
+        request,
+        ctx,
+        number,
+        lambda sheet, rules: creation.act(
+            sheet, rules, body.action, body.args, own_dice=own, rng=_RNG
+        ),
+    )
 
 
 async def _pick(request: Request, ctx: SessionContext, number: int, body: PickIn) -> dict[str, Any]:
-    sheet, rules, pack = await _changing(request, ctx, number)
-    try:
-        done = creation.pick(sheet, rules, body.section, rng=_RNG)
-    except RuleError as exc:
-        # The roll is spent even when the step it was for is refused: save that, then say why.
-        await _save(request, ctx, number, sheet)
-        raise HTTPException(422, str(exc)) from None
-    await _save(request, ctx, number, sheet)
-    return {**_out(number, sheet, rules, pack), **done}
+    return await _change(
+        request, ctx, number, lambda sheet, rules: creation.pick(sheet, rules, body.section)
+    )
+
+
+def _take_back(sheet: dict[str, Any], _rules: Rules) -> dict[str, Any]:
+    creation.cancel(sheet)
+    return {}
 
 
 async def _cancel(request: Request, ctx: SessionContext, number: int) -> dict[str, Any]:
-    sheet, rules, pack = await _changing(request, ctx, number)
-    try:
-        creation.cancel(sheet)
-    except RuleError as exc:
-        raise HTTPException(422, str(exc)) from None
-    await _save(request, ctx, number, sheet)
-    return _out(number, sheet, rules, pack)
+    return await _change(request, ctx, number, _take_back)
 
 
 # ---------- the owner ----------

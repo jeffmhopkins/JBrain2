@@ -184,12 +184,16 @@ both:
 
 | Route | Does |
 |---|---|
-| `POST ""` `{name, pack}` | Starts a roster character with `ruleset: traveller` on a loaded pack (201; 409 if the pack isn't on the box). |
+| `POST ""` `{name, pack}` | Starts a roster character with `ruleset: traveller` on a loaded pack (201; 422 if the pack isn't on the box). |
 | `GET /{n}` | Where it stands: the step, the lifepath so far (UPP, skills, careers, log), what the step offers (`options`), the step's glossary boxes (`help`), and which steps roll (`rolls`). |
 | `POST /{n}/step` `{action, args, dice}` | Takes a step (one per `Lifepath` method: `qualify` `{career, assignment}`, `skill_roll` `{table}`, `muster_roll` `{column}`, …). `dice: "engine"` rolls on the box; `"mine"` (the default) deals hidden boards bound to this step and its args, and answers `roll`. 422 with the rule that refused it. |
-| `POST /{n}/pick` `{section}` | Reveals the next die (0-5); the last runs the bound step. A step refused then still spends the roll. |
+| `POST /{n}/pick` `{section}` | Reveals the next die (0-5); the last runs the bound step. |
 | `POST /{n}/cancel` | Takes dealt dice back, only before any is picked. |
 
-No client ever sends a face. A step whose roll the rules can skip (an automatic qualification,
+No client ever sends a face. Dice seen by a step the rules then refuse are kept (`held` in the
+view) and read again when that step is retried, with other arguments if need be, so a refusal
+is never a second roll. A step refused whatever the dice is refused before any are dealt. Each
+change is saved only if the character is unchanged since it was read (409 otherwise), so two
+taps at once cannot both see the dice. A step whose roll the rules can skip (an automatic qualification,
 an event's promotion) runs with no dice. A seated character is refused (409), and the boards
 never leave the box: the roster's own routes show a Traveller's sheet through `creation.public`.

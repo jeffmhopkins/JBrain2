@@ -14,6 +14,7 @@ strips them from anything a client is sent.
 from __future__ import annotations
 
 import copy
+import json
 import random
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -21,10 +22,16 @@ from typing import Any, Final
 
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.traveller import dice
-from jbrain.rpg.traveller.careers import Rules
+from jbrain.rpg.traveller.careers import ASSIGNMENT_TRAINING, Rules
 from jbrain.rpg.traveller.characteristics import NAMES
 from jbrain.rpg.traveller.dice import whole
-from jbrain.rpg.traveller.lifepath import BACKGROUND_SKILLS, PAROLE_DICE, Lifepath, Step
+from jbrain.rpg.traveller.lifepath import (
+    BACKGROUND_SKILLS,
+    CASH_ROLLS_MAX,
+    PAROLE_DICE,
+    Lifepath,
+    Step,
+)
 from jbrain.rpg.traveller.lifepath import from_dict as path_from_dict
 from jbrain.rpg.traveller.lifepath import to_dict as path_to_dict
 from jbrain.rpg.traveller.pack import RulesPack
@@ -34,6 +41,7 @@ NAME_MAX: Final = 80
 ARG_TEXT_MAX: Final = 120
 LIST_MAX: Final = 12
 LOG_SHOWN: Final = 60
+ARGS_CHARS_MAX: Final = 2000
 
 Args = Mapping[str, Any]
 
@@ -50,6 +58,7 @@ def new_sheet(name: str, pack_id: str, rules: Rules) -> dict[str, Any]:
         "pack": pack_id,
         "lifepath": path_to_dict(Lifepath(clean, rules)),
         "roll": None,
+        "held": None,
     }
 
 
@@ -71,11 +80,11 @@ def public(sheet: Mapping[str, Any]) -> dict[str, Any]:
 
 def _roll_view(roll: Mapping[str, Any]) -> dict[str, Any]:
     return {
-        "action": roll["action"],
-        "args": roll["args"],
-        "dice": len(roll["boards"]),
+        "action": roll.get("action"),
+        "args": roll.get("args") or {},
+        "dice": len(roll.get("boards") or ()),
         "sides": SIDES,
-        "picked": list(roll["picked"]),
+        "picked": list(roll.get("picked") or ()),
     }
 
 
@@ -207,7 +216,7 @@ ACTIONS: Final[Mapping[str, Action]] = {
         lambda p, a, f: p.education_skills(_text(a, "level_0"), _text(a, "level_1"))
     ),
     "education_event": Action(lambda p, a, f: p.education_event(f), _fixed(2)),
-    "graduate": Action(lambda p, a, f: p.graduate(f), _fixed(2)),
+    "graduate": Action(lambda p, a, f: p.graduate(f), _fixed(2), optional=True),
     "qualify": Action(
         lambda p, a, f: p.qualify(
             _text(a, "career"),
@@ -298,20 +307,67 @@ def _action(name: str) -> Action:
 def _settle(path: Lifepath, sheet: dict[str, Any], result: Any) -> dict[str, Any]:
     sheet["lifepath"] = path_to_dict(path)
     sheet["roll"] = None
+    sheet["held"] = None
     return {"result": result}
+
+
+def _copy(path: Lifepath) -> Lifepath:
+    return path_from_dict(path_to_dict(path), path.rules)
 
 
 def _needs(path: Lifepath, action: Action, args: Args) -> int:
     """The dice the action takes now. An optional roll is tried without dice on a copy: if the
     rules skip it, none are needed."""
     if action.optional:
-        trial = copy.deepcopy(path)
         try:
-            action.run(trial, args, [])
+            action.run(_copy(path), args, [])
             return 0
         except RuleError:
             pass
     return action.needs(path, args)
+
+
+def _allowed(path: Lifepath, action: Action, args: Args, count: int) -> None:
+    """Refuse, before any die is dealt, a step the rules refuse whatever the dice: a wrong
+    step or bad arguments. Tried on copies with each face in turn, as some steps (a benefit
+    row, a skill-table entry) are refused only for some faces."""
+    last: RuleError | None = None
+    for face in range(1, SIDES + 1):
+        try:
+            action.run(_copy(path), args, [face] * count)
+            return
+        except RuleError as exc:
+            last = exc
+    if last is not None:
+        raise last
+
+
+def _run(
+    path: Lifepath, sheet: dict[str, Any], name: str, args: Args, faces: list[int]
+) -> dict[str, Any]:
+    """Run a step on dice already seen. If anything refuses it, the faces stay held for this
+    step: retried (with other arguments, if need be) it reads them again, so a refusal is never
+    a second roll."""
+    try:
+        result = _action(name).run(path, args, faces)
+    except Exception:
+        sheet["roll"] = None
+        sheet["held"] = {"action": name, "faces": list(faces)}
+        raise
+    out = _settle(path, sheet, result)
+    out["dice"] = list(faces)
+    return out
+
+
+def _check_args(args: Args) -> None:
+    if not isinstance(args, Mapping):
+        raise RuleError("A step's arguments are an object.")
+    try:
+        size = len(json.dumps(args))
+    except (TypeError, ValueError):
+        raise RuleError("A step's arguments are plain JSON.") from None
+    if size > ARGS_CHARS_MAX:
+        raise RuleError("A step's arguments are too long.")
 
 
 def act(
@@ -325,25 +381,24 @@ def act(
 ) -> dict[str, Any]:
     """Take a creation step. With the engine's dice it runs at once. With the owner's, a step
     that needs dice deals one hidden board per die, bound to this step and these arguments, and
-    answers `{"roll": ...}`; `pick` runs it when the last die is picked. A refused step changes
-    nothing on the sheet."""
+    answers `{"roll": ...}`; `pick` runs it when the last die is picked. A step refused before
+    its dice are seen changes nothing; one refused after keeps its faces (`_run`), and the
+    caller saves the sheet."""
     if sheet.get("roll"):
         raise RuleError("Finish picking the dice already dealt first.")
+    _check_args(args)
     action = _action(name)
     path = load(sheet, rules)
+    held = sheet.get("held")
+    if isinstance(held, Mapping) and held.get("action") == name:
+        return _run(path, sheet, name, args, [whole(f, "A held die") for f in held["faces"]])
     count = _needs(path, action, args)
     if count == 0:
         result = action.run(path, args, [])
-        return _settle(path, sheet, result)
+        return {**_settle(path, sheet, result), "dice": []}
+    _allowed(path, action, args, count)
     if not own_dice:
-        faces = list(dice.throw(count, rng))
-        result = action.run(path, args, faces)
-        out = _settle(path, sheet, result)
-        out["dice"] = faces
-        return out
-    # Refuse a step the rules would refuse before any die is dealt: a dry run on a copy with
-    # placeholder faces finds a wrong step or bad arguments without spending the owner's roll.
-    action.run(copy.deepcopy(path), args, [1] * count)
+        return _run(path, sheet, name, args, list(dice.throw(count, rng)))
     sheet["roll"] = {
         "action": name,
         "args": copy.deepcopy(dict(args)),
@@ -354,12 +409,9 @@ def act(
     return {"roll": _roll_view(sheet["roll"])}
 
 
-def pick(
-    sheet: dict[str, Any], rules: Rules, section: int, *, rng: random.Random
-) -> dict[str, Any]:
+def pick(sheet: dict[str, Any], rules: Rules, section: int) -> dict[str, Any]:
     """Reveal the next die under the section the owner tapped; on the last, run the step the
-    roll was dealt for. Should the rules refuse it then, the roll is spent all the same, as a
-    die once seen cannot be unseen."""
+    roll was dealt for. Every call changes the sheet, refused or not: the caller saves it."""
     roll = sheet.get("roll")
     if not isinstance(roll, Mapping):
         raise RuleError("There are no dice to pick.")
@@ -371,12 +423,7 @@ def pick(
     if len(picked) < len(boards):
         sheet["roll"] = {**roll, "picked": picked}
         return {"roll": _roll_view(sheet["roll"])}
-    path = load(sheet, rules)
-    sheet["roll"] = None
-    result = _action(str(roll["action"])).run(path, roll["args"], picked)
-    out = _settle(path, sheet, result)
-    out["dice"] = picked
-    return out
+    return _run(load(sheet, rules), sheet, str(roll["action"]), roll["args"], picked)
 
 
 def cancel(sheet: dict[str, Any]) -> None:
@@ -458,6 +505,23 @@ def _options(path: Lifepath, rules: Rules) -> dict[str, Any]:
         }
     if step is Step.SKILL_ROLL:
         return {"tables": path.tables()}
+    if step is Step.EDUCATION_SKILLS:
+        return {"skills": list(rules.education[path.education["id"]].skills)}
+    if step in (Step.BASIC_TRAINING, Step.ACADEMY_SKILLS):
+        record = path.careers[path.current or 0]
+        career = rules.career(record.career)
+        own = record.assignment if career.id in ASSIGNMENT_TRAINING else "service_skills"
+        table = own if step is Step.BASIC_TRAINING else "service_skills"
+        return {
+            "table": list(career.tables[table]),
+            "every_skill": bool(path.term.get("first_ever")) and step is Step.BASIC_TRAINING,
+        }
+    if step is Step.MUSTER:
+        return {
+            "rolls": path.muster.get("rolls", 0),
+            "cash_rolls_left": max(0, CASH_ROLLS_MAX - path.cash_rolls),
+            "columns": ["cash", "benefits"],
+        }
     if step is Step.DONE:
         return {"packages": {k: list(v) for k, v in rules.packages.items()}}
     return {}
@@ -478,6 +542,8 @@ def view(sheet: Mapping[str, Any], rules: Rules, pack: RulesPack) -> dict[str, A
         "options": _options(path, rules),
         "help": _help(pack, STEP_TERMS.get(path.step, ())),
         "roll": _roll_view(sheet["roll"]) if isinstance(sheet.get("roll"), Mapping) else None,
+        # Faces already seen for a step the rules refused: that step reads them again.
+        "held": sheet.get("held"),
         # Which steps roll, so a screen offers the dice before it sends the step.
         "rolls": sorted(name for name, a in ACTIONS.items() if a.dice is not None),
     }

@@ -118,15 +118,15 @@ def test_the_owners_dice_are_bound_to_the_step_and_run_on_the_last_pick() -> Non
     sections = [2, 3, 3, 3, 3, 3, 3, 4, 3, 4, 2, 3]  # faces one higher than the section
     shown: dict[str, Any] = {}
     for s in sections[:-1]:
-        shown = cr.pick(sheet, RULES, s, rng=Dice())
+        shown = cr.pick(sheet, RULES, s)
     assert shown["roll"]["picked"] == [s + 1 for s in sections[:-1]]
     with pytest.raises(RuleError):
         cr.cancel(sheet)  # a die is showing
-    done = cr.pick(sheet, RULES, sections[-1], rng=Dice())
+    done = cr.pick(sheet, RULES, sections[-1])
     assert done["result"] == [7, 8, 8, 9, 9, 7] and sheet["roll"] is None
     assert sheet["lifepath"]["step"] == "assign"
     with pytest.raises(RuleError):
-        cr.pick(sheet, RULES, 0, rng=Dice())
+        cr.pick(sheet, RULES, 0)
 
 
 def test_a_step_the_rules_refuse_deals_no_dice() -> None:
@@ -150,14 +150,14 @@ def test_dice_dealt_can_be_taken_back_before_a_pick_and_never_leave_the_box() ->
         cr.cancel(sheet)
 
 
-def _ready(sheet: dict[str, Any]) -> None:
+def _ready(sheet: dict[str, Any], rules: Any = RULES) -> None:
     faces = [3, 4, 4, 4, 4, 4, 4, 5, 4, 5, 3, 4]
-    cr.act(sheet, RULES, "roll_characteristics", {}, own_dice=False, rng=Dice(*faces))
-    cr.act(sheet, RULES, "assign", {"order": ORDER}, own_dice=False, rng=Dice())
-    picks = cr.view(sheet, RULES, PACK_OBJ)["options"]
+    cr.act(sheet, rules, "roll_characteristics", {}, own_dice=False, rng=Dice(*faces))
+    cr.act(sheet, rules, "assign", {"order": ORDER}, own_dice=False, rng=Dice())
+    picks = cr.view(sheet, rules, PACK_OBJ)["options"]
     cr.act(
         sheet,
-        RULES,
+        rules,
         "background",
         {"skills": picks["skills"][: picks["count"]]},
         own_dice=False,
@@ -226,7 +226,46 @@ def test_paying_for_an_ageing_crisis_rolls_and_refusing_does_not() -> None:
         )
     dealt = cr.act(sheet, RULES, "ageing_crisis", {"pay": True}, own_dice=True, rng=Dice())
     assert dealt["roll"]["dice"] == 1
-    done = cr.pick(sheet, RULES, 2, rng=Dice())
+    done = cr.pick(sheet, RULES, 2)
     assert sheet["lifepath"]["debt"] == 30000 and done["dice"] == [3]
     died = cr.act(held, RULES, "ageing_crisis", {"pay": False}, own_dice=True, rng=Dice())
     assert "roll" not in died and held["lifepath"]["step"] == "dead"
+
+
+def test_dice_seen_by_a_refused_step_are_read_again_never_rolled_again() -> None:
+    raw = copy.deepcopy(PACK)
+    raw["careers"][0]["mustering_out"]["benefits"][0] = "Pilot (warp drive)"
+    rules = rules_from_pack(raw)
+    sheet = cr.new_sheet("Ash", "invented_rules", rules)
+    _ready(sheet, rules)
+
+    def step(action: str, *faces: int, **args: Any) -> Any:
+        return cr.act(sheet, rules, action, args, own_dice=False, rng=Dice(*faces))
+
+    step("qualify", 4, 4, career="navy", assignment="long_haul")
+    step("basic_training")
+    step("survival", 4, 4)
+    step("event", 3, 4)
+    step("close_event")
+    step("skip_commission")
+    step("advancement", 3, 3)
+    if sheet["lifepath"]["step"] == "skill roll":
+        step("skill_roll", 1, table="personal_development")
+    step("leave")
+    left = sheet["lifepath"]["muster"]["rolls"]
+    # Only a 1 lands on the bad row, so the step is allowed and dealt; the 1 is refused.
+    with pytest.raises(RuleError):
+        step("muster_roll", 1, column="benefits")
+    assert sheet["held"] == {"action": "muster_roll", "faces": [1]}
+    assert sheet["lifepath"]["muster"]["rolls"] == left
+    assert cr.view(sheet, rules, PACK_OBJ)["held"]["faces"] == [1]
+    # The retry reads the held 1 (an empty RNG would fail on any new throw).
+    done = step("muster_roll", column="cash")
+    assert done["dice"] == [1] and sheet["held"] is None
+    assert sheet["lifepath"]["credits"] == 100
+
+
+def test_a_step_argument_too_big_is_refused() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    with pytest.raises(RuleError):
+        cr.act(sheet, RULES, "assign", {"order": "x" * 5000}, own_dice=False, rng=Dice())
