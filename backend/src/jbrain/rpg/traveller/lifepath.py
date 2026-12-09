@@ -53,6 +53,9 @@ from jbrain.rpg.traveller.checks import DM, check
 from jbrain.rpg.traveller.dice import whole
 from jbrain.rpg.traveller.skills import JOAT, WITH_SPECIALITIES, Skills, fold, label
 
+# A worded event's steps, one per sentence: a bound on what a screen can name.
+STEP_MAX = 64
+
 # p8: the background skills, all at level 0.
 BACKGROUND_SKILLS: Final = (
     "admin",
@@ -1048,6 +1051,10 @@ class Lifepath:
                     self.forced_next["assignment"] = str(row.extra["assignment"])
                 self.drafted = True
         held["rolls"].pop(0)
+        if "untyped" not in held:
+            # Held before the words were kept: the event's own text counts when nothing typed.
+            typed = any("by_hand" not in a for a in held["applied"])
+            held["untyped"] = [] if typed else [{"text": held["text"], "table": None}]
         held["text"] += f"\n{table_id.replace('_', ' ')}: {row_text}"
         self._note("event roll", table=table_id, dice=list(faces), text=row_text)
         self._effects(effects, held["source"], held, row_text, table=table_id)
@@ -1059,10 +1066,11 @@ class Lifepath:
                 return p
         raise RuleError("No event is open.")
 
-    def adjust(self, kind: str, **args: Any) -> None:
+    def adjust(self, kind: str, step: int | None = None, **args: Any) -> None:
         """Apply, by hand, what an event, mishap or benefit says in words. Each change is
-        logged with the event it answers."""
+        logged with the event it answers, and kept on the event's step when one is named."""
         held = self._held_event() if any(p["kind"] == "event" for p in self.pending) else None
+        done = self._step_record(held, step) if held is not None else None
         if held is None and self.step not in (Step.MUSTER, Step.TERM_END, Step.DONE):
             raise RuleError("Nothing open to apply.")
         why = held["source"] if held else self.step.value
@@ -1148,17 +1156,37 @@ class Lifepath:
             )
         else:
             raise RuleError(f"Unknown adjustment {kind!r}.")
+        if done is not None:
+            done.setdefault("applied", []).append({"kind": kind, "args": dict(args)})
         self._note("adjusted", kind=kind, args={k: v for k, v in args.items()}, why=why)
 
-    def injury_roll(self, characteristic: str, faces: Sequence[int]) -> int:
+    @staticmethod
+    def _step_record(held: dict[str, Any], step: int | None) -> dict[str, Any] | None:
+        """What the screen's step `step` of a worded event has done: its check's result, its
+        injury roll, the changes tapped. Kept on the event, so an earlier term's identical
+        event never reads as done, and a step's roll is made once."""
+        if step is None:
+            return None
+        if not 0 <= step < STEP_MAX:
+            raise RuleError("No such step in the event.")
+        return held.setdefault("steps", {}).setdefault(str(step), {})
+
+    def injury_roll(
+        self, characteristic: str, faces: Sequence[int], step: int | None = None
+    ) -> int:
         """An injury that costs 1D of a physical characteristic: the die is rolled once the
         characteristic is named, and the loss counts as an injury for medical care."""
-        self._held_event()
+        held = self._held_event()
         char = name(characteristic)
         if char not in ("STR", "DEX", "END"):
             raise RuleError("An injury reduces STR, DEX or END.")
+        record = self._step_record(held, step)
+        if record is not None and "injury" in record:
+            raise RuleError("That injury is already rolled.")
         lost = dice.read("1D", faces).total
         self.change(char, -lost, injury=True)
+        if record is not None:
+            record["injury"] = {"characteristic": char, "lost": lost}
         self._note("injury", characteristic=char, lost=lost)
         return lost
 
@@ -1169,15 +1197,25 @@ class Lifepath:
         *,
         characteristic: str | None = None,
         skill: str | None = None,
+        step: int | None = None,
     ) -> bool:
-        """A roll an event asks for in words ('throw Gambler 8+', 'roll SOC 8+')."""
+        """A roll an event asks for in words ('throw Gambler 8+', 'roll SOC 8+'). Named by
+        its step, it is made once: a step's result stands."""
         held = self._held_event()
+        record = self._step_record(held, step)
+        if record is not None and "check" in record:
+            raise RuleError("That step's roll is already made.")
         dms: list[DM] = []
         if characteristic:
-            dms.append(DM(name(characteristic), self._body().dm(characteristic)))
+            char = name(characteristic) if characteristic.upper() != "PSI" else "PSI"
+            dms.append(DM(char, self._char_dm(char)))
         if skill:
             dms.append(DM(skill, self.skills.check_dm(skill)))
         ok, _, _ = self._roll(f"check for {held['source']}", faces, None, dms, target_number=target)
+        outcome = "success" if ok else "failure"
+        held["outcome"] = outcome
+        if record is not None:
+            record["check"] = outcome
         return ok
 
     def close_event(self) -> None:

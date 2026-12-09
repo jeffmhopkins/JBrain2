@@ -269,10 +269,13 @@ ACTIONS: Final[Mapping[str, Action]] = {
             _int(a, "target"),
             characteristic=_maybe_text(a, "characteristic"),
             skill=_maybe_text(a, "skill"),
+            step=_maybe_int(a, "step"),
         ),
         _fixed(2),
     ),
-    "adjust": Action(lambda p, a, f: p.adjust(_text(a, "kind"), **_adjust_args(a))),
+    "adjust": Action(
+        lambda p, a, f: p.adjust(_text(a, "kind"), _maybe_int(a, "step"), **_adjust_args(a))
+    ),
     "close_event": Action(lambda p, a, f: p.close_event()),
     "injury_roll": Action(lambda p, a, f: p.injury_roll(_text(a, "characteristic"), f), _fixed(1)),
     "commission": Action(lambda p, a, f: p.commission(f), _fixed(2)),

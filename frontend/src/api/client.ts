@@ -5309,6 +5309,16 @@ export interface TravellerPending {
   any_skills?: { skill: string; specialities: string[] | null }[];
   /** What the pack typed and the engine already applied, in words. */
   done?: string[];
+  /** What each step of a worded event did, kept by the engine: its check, injury, changes. */
+  steps?: Record<string, TravellerEventStep>;
+  /** The result of the event's last check. */
+  outcome?: "success" | "failure";
+}
+
+export interface TravellerEventStep {
+  check?: "success" | "failure";
+  injury?: { characteristic: string; lost: number };
+  applied?: { kind: string; args: Record<string, unknown> }[];
 }
 
 export interface TravellerHintAction {

@@ -29,6 +29,7 @@ _ASSOCIATES = {
     "enemies": "enemy",
 }
 _DM_KINDS = ("qualification", "advancement", "commission", "benefit", "survival")
+SENTENCE_MAX = 1000
 _TARGET = re.compile(r"(\d+)\+")
 _SKILL_LEVEL = re.compile(r"([A-Z][\w\-]*(?: [A-Za-z][\w\-]*)*(?: \([^)]*\))?) (\d)(?!\d|\+)")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
@@ -111,7 +112,8 @@ def _checks(sentence: str, skills: Mapping[str, str]) -> list[dict[str, Any]]:
                     {
                         "label": f"Roll {shown} {target}+",
                         "action": "event_check",
-                        "args": {"target": target, "skill": base},
+                        # The speciality stays: a check reads its own level, not the base.
+                        "args": {"target": target, "skill": shown},
                         "dice": True,
                     }
                 )
@@ -214,7 +216,7 @@ def _numbers(sentence: str, injury: bool = False) -> list[dict[str, Any]]:
     for m in re.finditer(
         r"(gain|lose|reduce your|increase your|reduce|raise)\s+(?:one\s+|your\s+)?"
         r"((?:str|dex|end|int|edu|soc)(?:\s+or\s+(?:str|dex|end|int|edu|soc))*)\b"
-        r"(?:\s+by\s+(\d))?",
+        r"(?!\s+by\s+\d+d)(?:\s+by\s+(\d)(?![d\d]))?",
         low,
     ):
         sign = -1 if m.group(1).startswith(("lose", "reduce")) else 1
@@ -311,6 +313,8 @@ def event_hints(
     drops 'leave/stay' for words that cannot decide it."""
     out = []
     for sentence in _sentences(text):
+        # A pack sentence is short; a cap keeps a pathological one from stalling every view.
+        sentence = sentence[:SENTENCE_MAX]
         actions: list[dict[str, Any]] = []
         found_all = [
             _checks(sentence, skills),

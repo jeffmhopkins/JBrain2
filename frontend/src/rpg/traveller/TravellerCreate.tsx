@@ -7,6 +7,7 @@
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
+  type TravellerEventStep,
   type TravellerHint,
   type TravellerHintAction,
   type TravellerOdds,
@@ -28,7 +29,8 @@ import { CHECK_RULE, COACH, ROLL_NAMES, STAGES, stageOf } from "./coach";
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
 const HIDDEN_KEY = "traveller.coach.hidden";
 
-type Run = (action: string, args?: Record<string, unknown>) => void;
+/** Runs a step; resolves true once the box took it, false when it refused. */
+type Run = (action: string, args?: Record<string, unknown>) => Promise<boolean>;
 
 function useHiddenCoach(): [Set<string>, (step: string) => void] {
   const [hidden, setHidden] = useState<Set<string>>(() => {
@@ -190,10 +192,12 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
         const v = await api.travellerStep(id, action, args, dice);
         show(v);
         if (v.roll) setRolling(true);
+        return true;
       } catch (e) {
         setError(errorText(e));
         // A refusal after dice were seen keeps them: the view shows them held.
         void load();
+        return false;
       } finally {
         setBusy(false);
       }
@@ -226,7 +230,7 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
     terms,
     // Dealt dice must be picked or taken back before any other step can run.
     busy: busy || rolling || view.roll !== null,
-    run: (a, args) => void run(a, args),
+    run: (a, args) => run(a, args),
     roll: (a, args, engine) => void run(a, args, engine ? "engine" : "mine"),
     close: onClose,
   };
@@ -1724,22 +1728,22 @@ function Pick({
   );
 }
 
-/** The adjustments this event already made, so a tapped action shows as done. */
-function appliedKeys(view: TravellerView, source: string): Set<string> {
-  const out = new Set<string>();
-  for (const e of view.lifepath.log) {
-    if (e.what === "adjusted" && e.why === source) out.add(JSON.stringify([e.kind, e.args]));
-  }
-  return out;
+/** A change as the event's steps keep it, without the speciality the player picked, so a
+ *  tapped action matches the hint that offered it. */
+function changeKey(kind: unknown, args: unknown): string {
+  const { speciality: _, ...rest } = (args ?? {}) as Record<string, unknown>;
+  return JSON.stringify([kind, rest]);
 }
 
-function lastOutcome(view: TravellerView, source: string): "success" | "failure" | null {
-  const e = [...view.lifepath.log].reverse().find((x) => x.what === `check for ${source}`);
-  if (!e) return null;
-  return String(e.outcome ?? "").includes("success") ? "success" : "failure";
+type StepDone = TravellerEventStep | undefined;
+
+/** The changes a step of this event has applied: kept on the event by the engine, so an
+ *  identical event in an earlier term never reads as done. */
+function appliedKeys(step: StepDone): Set<string> {
+  return new Set((step?.applied ?? []).map((x) => changeKey(x.kind, x.args)));
 }
 
-/** The last check rolled for this event, read from the log: "11 against 8+: success". */
+/** This step's check, in words, from the last matching log line: "11 against 8+: success". */
 function lastCheck(view: TravellerView, source: string): string | null {
   const e = [...view.lifepath.log].reverse().find((x) => x.what === `check for ${source}`);
   if (!e) return null;
@@ -1753,6 +1757,8 @@ function HintButton({
   item,
   action,
   done,
+  step,
+  record,
   onApplied,
   locked = false,
 }: {
@@ -1760,6 +1766,9 @@ function HintButton({
   item: TravellerPending;
   action: TravellerHintAction;
   done: Set<string>;
+  /** The event step this action answers: the engine keeps what each step did. */
+  step: number;
+  record: StepDone;
   onApplied?: (() => void) | undefined;
   /** Another answer to this step's "or" was taken: this one is closed. */
   locked?: boolean;
@@ -1767,6 +1776,24 @@ function HintButton({
   const [spec, setSpec] = useState("");
   const [skill, setSkill] = useState("");
   const { busy, run } = ctx;
+  // A pick (an injury, one of your skills, any skill) is made once per step.
+  const picked = (record?.applied ?? []).find((x) => x.kind === "skill");
+  if (action.pick === "injury_dice" && record?.injury) {
+    return (
+      <span className="rpg-msg">
+        ✓ Lost {record.injury.lost} {record.injury.characteristic}.
+      </span>
+    );
+  }
+  if ((action.pick === "own_skill" || action.pick === "any_skill") && picked) {
+    const a = picked.args as Record<string, unknown>;
+    return (
+      <span className="rpg-msg">
+        ✓ {String(a.skill)}
+        {a.speciality ? ` (${String(a.speciality)})` : ""} raised.
+      </span>
+    );
+  }
   if (action.pick === "injury_dice") {
     return (
       <div className="tv-col">
@@ -1780,7 +1807,7 @@ function HintButton({
           <RollButtons
             ctx={ctx}
             action="injury_roll"
-            args={{ characteristic: skill }}
+            args={{ characteristic: skill, step }}
             label={`Roll 1D: lose that much ${skill}`}
           />
         )}
@@ -1816,6 +1843,7 @@ function HintButton({
           onClick={() =>
             run("adjust", {
               kind: "skill",
+              step,
               args: { skill, ...(spec ? { speciality: spec } : {}) },
             })
           }
@@ -1854,6 +1882,7 @@ function HintButton({
           onClick={() =>
             run("adjust", {
               kind: "skill",
+              step,
               args: {
                 skill,
                 ...(spec ? { speciality: spec } : {}),
@@ -1870,11 +1899,16 @@ function HintButton({
   }
   if (action.action === "event_check") {
     return (
-      <RollButtons ctx={ctx} action="event_check" args={action.args ?? {}} label={action.label} />
+      <RollButtons
+        ctx={ctx}
+        action="event_check"
+        args={{ ...action.args, step }}
+        label={action.label}
+      />
     );
   }
   const args = action.args as { kind: string; args: Record<string, unknown> };
-  const isDone = done.has(JSON.stringify([args.kind, args.args]));
+  const isDone = done.has(changeKey(args.kind, args.args));
   const needs = action.specialities ?? null;
   return (
     <div className="tv-col">
@@ -1885,13 +1919,13 @@ function HintButton({
         type="button"
         className={`rpg-btn${isDone ? " done" : ""}`}
         disabled={busy || isDone || locked || (needs !== null && needs.length > 0 && !spec)}
-        onClick={() => {
-          run("adjust", {
+        onClick={() =>
+          void run("adjust", {
             kind: args.kind,
+            step,
             args: { ...args.args, ...(spec ? { speciality: spec } : {}) },
-          });
-          onApplied?.();
-        }}
+          }).then((ok) => ok && onApplied?.())
+        }
       >
         {isDone ? "✓ " : ""}
         {action.label}
@@ -1910,9 +1944,8 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   const hints = item.hints ?? [];
   const [at, setAt] = useState(0);
   const [using, setUsing] = useState<string | null>(null);
-  const done = appliedKeys(view, item.source);
-  const checks = view.lifepath.log.filter((x) => x.what === `check for ${item.source}`).length;
-  const [checksAtStep, setChecksAtStep] = useState(checks);
+  const stepDone = (i: number): StepDone => item.steps?.[String(i)];
+  const done = appliedKeys(stepDone(at));
   const title = sourceTitle(item.source);
   if (rolls.length > 0) {
     return (
@@ -1927,7 +1960,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   }
   // A step written for the other result of this event's check ("If you fail, ...") is
   // passed over once that check is rolled.
-  const outcome = lastOutcome(view, item.source);
+  const outcome = item.outcome ?? null;
   const fits = (i: number) => {
     const w = hints[i]?.when;
     return !w || !outcome || w === outcome;
@@ -1938,7 +1971,6 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
     while (i >= 0 && i < hints.length && !fits(i)) i += forward ? 1 : -1;
     setAt(Math.max(0, i));
     setUsing(null);
-    setChecksAtStep(checks);
   };
   const finish = (
     <button
@@ -1991,7 +2023,8 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   }
   const tests = h.actions.filter((a) => a.action === "event_check");
   const changes = h.actions.filter((a) => a.action !== "event_check");
-  const rolled = checks > checksAtStep;
+  // The engine keeps each step's check: once made it stands, through Back and reloads.
+  const rolled = stepDone(at)?.check !== undefined;
   const result = rolled ? lastCheck(view, item.source) : null;
   const test = tests.length === 1 ? tests[0] : tests.find((a) => a.label === using);
   // "A or B": one answer closes the rest. "Two other ... by 2": that many, then closed.
@@ -1999,7 +2032,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   const exclusive = /\bor\b|\beither\b/i.test(rewards);
   const key = (a: TravellerHintAction) => {
     const x = a.args as { kind?: string; args?: unknown } | undefined;
-    return JSON.stringify([x?.kind, x?.args]);
+    return changeKey(x?.kind, x?.args);
   };
   const taken = changes.filter((a) => done.has(key(a))).length;
   const limit = Math.max(1, ...changes.map((a) => a.count ?? 1));
@@ -2043,7 +2076,12 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
         </>
       )}
       {tests.length > 0 && !rolled && test && (
-        <RollButtons ctx={ctx} action="event_check" args={test.args ?? {}} label={test.label} />
+        <RollButtons
+          ctx={ctx}
+          action="event_check"
+          args={{ ...test.args, step: at }}
+          label={test.label}
+        />
       )}
       {result && (
         <span className={`rpg-msg${result.endsWith("success.") ? "" : " bad"}`}>{result}</span>
@@ -2066,6 +2104,8 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
               item={item}
               action={a}
               done={done}
+              step={at}
+              record={stepDone(at)}
               locked={closed && !done.has(key(a))}
               onApplied={tests.length === 0 && changes.length === 1 ? () => go(at + 1) : undefined}
             />

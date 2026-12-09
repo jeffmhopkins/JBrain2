@@ -31,7 +31,7 @@ def test_a_check_names_each_skill_or_characteristic_it_may_use() -> None:
     assert _labels("Throw Gambler or Streetwise 7+.") == [["Roll Gambler 7+", "Roll Streetwise 7+"]]
     hint = event_hints("Roll Pilot (spacecraft) 8+.", RULES, SKILLS, {})[0]["actions"][0]
     assert hint["label"] == "Roll Pilot (spacecraft) 8+"
-    assert hint["args"] == {"target": 8, "skill": "Pilot"}
+    assert hint["args"] == {"target": 8, "skill": "Pilot (spacecraft)"}
 
 
 def test_a_list_of_skills_at_a_level_offers_each_and_a_speciality_list_when_open() -> None:
@@ -203,3 +203,7 @@ def test_a_step_after_a_check_says_which_result_it_follows() -> None:
     )
     assert [h["when"] for h in hints] == [None, "success", "failure", None]
     assert hints[2]["actions"][0]["args"] == {"kind": "table", "args": {"table": "mishap"}}
+
+
+def test_a_change_by_1d_is_not_read_as_by_1() -> None:
+    assert "SOC -1" not in str(_labels("Reduce your SOC by 1D."))

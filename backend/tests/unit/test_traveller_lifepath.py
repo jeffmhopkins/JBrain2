@@ -22,7 +22,7 @@ from jbrain.rpg.traveller.careers import (
     rules_from_pack,
     text_dm,
 )
-from jbrain.rpg.traveller.lifepath import Lifepath, Step
+from jbrain.rpg.traveller.lifepath import STEP_MAX, Lifepath, Step
 
 SIX = ["+1 STR", "+1 DEX", "+1 END", "+1 INT", "+1 EDU", "+1 SOC"]
 
@@ -1449,3 +1449,43 @@ def test_an_event_can_send_the_traveller_to_the_careers_mishaps() -> None:
     assert path.pending[0]["rolls"] == [{"table": "mishap"}]
     path.event_roll([1])
     assert "\nmishap: " in path.pending[0]["text"]
+
+
+def test_a_worded_events_steps_keep_what_they_did_and_roll_once() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path._hold("words", "Roll SOC 8+. If you succeed, gain a Contact.", [], Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
+    path.pending[:] = path.pending[-1:]
+    held = path.pending[0]
+    assert path.event_check([6, 6], 8, characteristic="SOC", step=0) is True
+    assert held["outcome"] == "success"
+    assert held["steps"]["0"]["check"] == "success"
+    with pytest.raises(RuleError):
+        path.event_check([1, 1], 8, characteristic="SOC", step=0)
+    path.adjust("contact", 1)
+    assert held["steps"]["1"]["applied"] == [{"kind": "contact", "args": {}}]
+    path.injury_roll("STR", [2], step=2)
+    with pytest.raises(RuleError):
+        path.injury_roll("STR", [2], step=2)
+    with pytest.raises(RuleError):
+        path.adjust("contact", STEP_MAX)
+    with pytest.raises(RuleError):
+        path.event_check([1, 1], 8, characteristic="PSI", step=3)  # untested PSI has no DM
+    path.psi = 9
+    path.event_check([4, 4], 8, characteristic="PSI", step=3)
+
+
+def test_an_event_held_before_words_were_kept_keeps_its_own_words_after_a_table_roll() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path._hold("old", "Roll on the Mishap Table.", [], Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
+    path.pending[:] = path.pending[-1:]
+    held = path.pending[0]
+    del held["untyped"]
+    held["rolls"].append({"table": "mishap"})
+    path.event_roll([2])
+    assert held["untyped"][0] == {"text": "Roll on the Mishap Table.", "table": None}
