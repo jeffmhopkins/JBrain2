@@ -17,8 +17,9 @@ export interface ComposerMode<M extends string> {
 }
 
 const MOVE_MODES: ComposerMode<MoveMode>[] = [
-  { id: "do", label: "Do", placeholder: "What does your character do?" },
-  { id: "say", label: "Say", placeholder: "What does your character say?" },
+  { id: "do", label: "Do", placeholder: "What does your character do? This ends your turn." },
+  // Talk without ending the turn, as at a real table: say something, then act (2026-12-09).
+  { id: "say", label: "Say", placeholder: "Say something in character. Your turn goes on." },
   // Out of character: a rules or lore question the DM answers privately (owner, 2026-12-08).
   {
     id: "ask",

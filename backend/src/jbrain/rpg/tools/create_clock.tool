@@ -10,7 +10,7 @@ params:
       description: What fills it, such as 'Corvex patrol arrives'.
     segments:
       type: integer
-      description: 4, 6 or 8 (12 for a long plot thread).
+      description: 'A threat: 4, 6 or 8. A goal: 6 or 8 (12 for a long plot thread).'
     kind:
       type: string
       description: threat (danger closing in; fills only as a consequence) or goal (what the crew works

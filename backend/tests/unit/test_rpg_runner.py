@@ -965,7 +965,7 @@ async def test_a_persona_brings_its_voice_not_its_tools() -> None:
     await settle(r)
     # A whole persona prompt is far longer (jerv's is ~36k): only its voice comes through.
     for c in llm.calls:
-        assert len(c["system"]) < (8000 if "game master" in c["system"] else 4000)
+        assert len(c["system"]) < (12000 if "game master" in c["system"] else 4000)
         assert "web_fetch" not in c["system"] and "current_location" not in c["system"]
     assert any("You are jerv" in c["system"] for c in llm.calls)
 
@@ -1152,3 +1152,61 @@ async def test_resume_on_a_game_under_way_is_quiet_and_reruns_a_dead_one() -> No
     store.games_[number]["status"] = "done"
     with pytest.raises(GameError, match="only a new or paused"):
         await r.start(CTX, number)
+
+
+async def test_session_zero_sets_out_the_world_then_each_player_introduces_their_own() -> None:
+    store = FakeStore()
+    world(store)
+    preamble = "The Kestrel Reach is a belt of dead ships the Synod taxes and Corvex polices. " * 12
+    llm = FakeLlm(
+        [
+            [call("spotlight", seat="s1", ask="Rook, tell us who you are.")],
+            [call("spotlight", seat="s2", ask="Vex, and you?")],
+            [
+                call("create_clock", name="Run the gate", segments=8, kind="goal"),
+                call("frame_scene", title="The gate", text="Blue light sweeps the hull."),
+                call("spotlight", seat="s1"),
+            ],
+        ]
+    )
+    original = llm.converse
+
+    async def converse(task: str, **kw: Any) -> Any:
+        got = await original(task, **kw)
+        if "game master" in kw["system"] and len(llm.calls) == 1:
+            got = turn(preamble, *got.tool_calls)
+        return got
+
+    llm.converse = converse  # type: ignore[method-assign]
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    gm = [c["messages"][0].text for c in llm.calls if "game master" in c["system"]]
+    assert "session zero" in gm[0] and "Rook (s1)" in gm[0] and "do not frame_scene" in gm[0]
+    assert "Session zero goes on" in gm[1] and "Vex (s2)" in gm[1]
+    assert "Everyone has introduced" in gm[2] and "six or eight" in gm[2]
+    said = store.games_[number]["transcript"]
+    # The preamble is the one long speech, kept whole past the everyday cap.
+    first = next(e for e in said if e["t"] == "narration")
+    assert first["text"].startswith("The Kestrel Reach") and len(first["text"]) > 800
+    assert [e["t"] for e in said].index("scene") > [e["t"] for e in said].index("speech")
+
+
+async def test_the_owner_says_a_line_and_the_turn_stays_his() -> None:
+    store = FakeStore()
+    world(store, s1="owner")
+    llm = FakeLlm(
+        [[call("frame_scene", title="Gate", text="Lights."), call("spotlight", seat="s1")]]
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats(s1="owner"))
+    await r.start(CTX, number)
+    await settle(r)
+    pending = store.games_[number]["state"]["pending"]["id"]
+    calls = len(llm.calls)
+    await r.say(CTX, number, pending, "“Easy, everyone.”")
+    await settle(r)
+    g = store.games_[number]
+    assert g["status"] == "waiting" and g["state"]["pending"]["id"] == pending
+    assert g["transcript"][-1]["said"] is True and len(llm.calls) == calls

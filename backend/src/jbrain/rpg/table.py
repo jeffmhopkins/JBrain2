@@ -46,6 +46,7 @@ _TOOL_ECHO: Final = re.compile(
     re.IGNORECASE,
 )
 SIDES: Final = 6
+GOAL_MIN: Final = 6
 _POSITIONS: Final = (Position.CONTROLLED, Position.RISKY, Position.DESPERATE)
 _EFFECTS: Final = (Effect.LIMITED, Effect.STANDARD, Effect.GREAT)
 
@@ -228,7 +229,8 @@ class Table:
             raise TableError(f"{character.name} is out of play and cannot take the spotlight.")
         if not unpaid:
             self._unpaid_cost()
-        self.narrate(ask)
+        if not self._handed_off(character.name):
+            self.narrate(ask)
         self._close_roll()
         self.state["spotlight"] = {"seat": seat, "since": self.now().isoformat()}
         self._wait_on({"type": "move", "seat": seat})
@@ -238,6 +240,18 @@ class Table:
         if not rnd:
             self._t["round"] = [s["seat"] for s in self.in_play() if s["seat"] != seat]
         return f"The spotlight is on {found['sheet']['name']} ({seat}). Wait for their move."
+
+    def _handed_off(self, name: str) -> bool:
+        """Whether the GM's last line already put a question to this crew member, by name.
+        The GM tends to end
+        its narration on the handoff and then say it again in the spotlight's ask: the owner's
+        first game showed the same question twice in a row eight times (2026-12-09)."""
+        last = self.transcript[-1] if self.transcript else None
+        if not last or last.get("t") != "narration":
+            return False
+        text = str(last.get("text", ""))
+        first = name.split()[0] if name.split() else name
+        return text.rstrip().rstrip("\"\u201d'").endswith("?") and first in text
 
     def next_in_round(self) -> str | None:
         """The seat the spotlight owes a turn this round, or any seat still in play."""
@@ -466,7 +480,11 @@ class Table:
             opened["progress_used"] = True
         engine.tick(clock, ticks)
         target["filled"] = clock.filled
-        self._change("ship" if hull else "clock", None, {"clock": clock_id, "filled": clock.filled})
+        self._change(
+            "ship" if hull else "clock",
+            None,
+            {"clock": clock_id, "name": clock.name, "ticks": ticks, "filled": clock.filled},
+        )
         done = " It is full." if clock.complete else ""
         return f"{clock.name}: {clock.filled}/{clock.segments}.{done}"
 
@@ -479,6 +497,9 @@ class Table:
             clock = engine.new_clock(str(name), int(segments))
         except RuleError as exc:
             raise TableError(str(exc)) from None
+        if kind == "goal" and clock.segments < GOAL_MIN:
+            # A four-segment goal let one critical finish the owner's first job in two rolls.
+            raise TableError(f"A goal takes at least {GOAL_MIN} segments, so no one roll ends it.")
         if len(self.state["clocks"]) >= 12:
             raise TableError("A game keeps at most twelve clocks; tick or reuse one.")
         taken = {c["id"] for c in self.state["clocks"]}
@@ -588,6 +609,14 @@ class Table:
         self._add({"t": "speech", "seat": seat, "text": text[:TEXT_MAX]})
         self.state["pending"] = None
 
+    def say(self, seat: str, text: str, pending_id: str | None = None) -> None:
+        """A line spoken on the seat's turn that does not end it: the move is still owed."""
+        self._check(pending_id, seat, "move")
+        text = str(text).strip()
+        if not text:
+            raise TableError("Say something.")
+        self._add({"t": "speech", "seat": seat, "text": text[:TEXT_MAX], "said": True})
+
     def choose(
         self,
         seat: str,
@@ -695,9 +724,17 @@ class Table:
         self._put(seat, character)
         if helper is not None:
             self._put(choice["help"], helper)
-            self._change("stress", choice["help"], {"stress": helper.stress, "why": "help"})
+            self._change(
+                "stress",
+                choice["help"],
+                {"stress": helper.stress, "by": engine.HELP_COST, "why": "help"},
+            )
         if rolled.stress_paid:
-            self._change("stress", seat, {"stress": character.stress, "why": "push"})
+            self._change(
+                "stress",
+                seat,
+                {"stress": character.stress, "by": rolled.stress_paid, "why": "push"},
+            )
         if rolled.trauma_marked:
             self._change("trauma", seat, {"trauma": list(character.trauma)})
         entry = {
@@ -779,7 +816,9 @@ class Table:
         self._add(entry)
         if picked is None:
             self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
-        self._change("stress", seat, {"stress": character.stress, "why": "resist"})
+        self._change(
+            "stress", seat, {"stress": character.stress, "by": got.stress, "why": "resist"}
+        )
         if got.new_trauma:
             self._change("trauma", seat, {"trauma": list(character.trauma)})
         self.state["pending"] = None

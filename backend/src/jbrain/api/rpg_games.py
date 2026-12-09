@@ -370,6 +370,16 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         await _guard(_runner(request).move(ctx, game, body.pending_id, body.text))
         return StatusOut(status="accepted")
 
+    @r.post("/games/{game}/say")
+    async def say(
+        request: Request, ctx: Annotated[SessionContext, Depends(who)], game: Id, body: MoveIn
+    ) -> StatusOut:
+        """Talk in character on your turn without ending it, as at a real table: the line
+        joins the story and the spotlight stays on you until you say what you do."""
+        note(request, f"say {game}")
+        await _guard(_runner(request).say(ctx, game, body.pending_id, body.text))
+        return StatusOut(status="accepted")
+
     @r.post("/games/{game}/roll/choose")
     async def choose(
         request: Request, ctx: Annotated[SessionContext, Depends(who)], game: Id, body: ChooseIn

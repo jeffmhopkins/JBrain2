@@ -9123,6 +9123,11 @@ export const api = {
     await request(`/api/rpg/games/${id}/move`, jsonInit("POST", { pending_id: pendingId, text }));
   },
 
+  /** A line in character on the owner's turn that does not end it. */
+  async rpgSay(id: number, pendingId: string, text: string): Promise<void> {
+    await request(`/api/rpg/games/${id}/say`, jsonInit("POST", { pending_id: pendingId, text }));
+  },
+
   async rpgRollChoose(id: number, pendingId: string, choice: RpgChoice): Promise<void> {
     await request(
       `/api/rpg/games/${id}/roll/choose`,

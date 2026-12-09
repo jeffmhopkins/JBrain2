@@ -107,6 +107,8 @@ _TOOLS: Final[dict[str, LlmTool]] = {
 _SEAT_TOOL: Final = {"move": "declare", "action": "choose_roll", "resist": "resist", "help": "help"}
 # A GM turn's tool rounds before the runner hands the spotlight on itself.
 GM_ROUNDS: Final = 8
+# Session zero's preamble (the world, the ship, the crew) runs to about 250 words.
+OPENING_MAX: Final = 2000
 # Both reason first, and on the box the reasoning alone filled a 3000-token GM turn and cut a
 # 1500-token seat turn off mid tool call (the first live game).
 GM_MAX_TOKENS: Final = 8000
@@ -562,10 +564,42 @@ class RpgRunner:
             hooks = info.setting.starter_hooks
             title = table.state["scene"].get("title")
             pitch = next((h for h in hooks if h.title == title), hooks[0]).pitch
+        job = f"\n\nThe job: {pitch}" if pitch else ""
+        # Session zero, as real tables open (Critical Role's first episode: the DM sets out the
+        # world, then each player describes their own character): the owner's first live game
+        # jumped straight to "how do you get past them?" and he never learned who anyone was.
+        crew = table.in_play()
+        spoke = {e.get("seat") for e in table.transcript if e.get("t") == "speech"}
+        left = [s for s in crew if s["seat"] not in spoke]
+        opened = any(e.get("t") == "narration" for e in table.transcript)
+
+        def named(seat: dict[str, Any]) -> str:
+            return f"{seat['sheet']['name']} ({seat['seat']})"
+
+        if not opened:
+            first = named(left[0]) + "'s" if left else "the first crew member's"
+            return (
+                "The game begins with session zero, before any scene: do not frame_scene or call"
+                " for a roll yet. In plain text, up to about 250 words, set the table the way a"
+                " GM does out loud: first the world (where this is, who runs it, who to fear,"
+                " from the setting, in plain words), then the crew's ship and where the crew is"
+                " right now, naming each crew member with their role. Do not describe their"
+                " looks or feelings: each player will. Then put the spotlight on"
+                f" {first} player and ask them to introduce their character: what they look"
+                " like, how they carry themselves, and what they are doing right now." + job
+            )
+        if left:
+            return (
+                "Session zero goes on, still before any scene. In a sentence or two, react to"
+                " the introduction you just heard if it fits, then put the spotlight on"
+                f" {named(left[0])} and ask them to introduce their character the same way." + job
+            )
         return (
-            "The game begins. Frame the first scene (frame_scene) from this job, introduce the"
-            " crew's situation, then put the spotlight on one of them."
-            + (f"\n\nThe job: {pitch}" if pitch else "")
+            "Everyone has introduced their character. Now give the job as a GM would: who"
+            " hired the crew, what it pays and what the catch is, in a few sentences, with the"
+            " client's face and manner if they are here. Then create the job's goal clock (six"
+            " or eight segments) and frame the first scene (frame_scene), and put the spotlight"
+            " on one of the crew." + job
         )
 
     async def _gm_turn(
@@ -588,7 +622,9 @@ class RpgRunner:
         ]
         tools = [_TOOLS[n] for n in GM_TOOLS]
         tuning = await self._tuning(ctx)
-        table.narration_max = tuning.cap("narration_max")
+        # Session zero's preamble is the one long speech a GM makes; the cap stays a safety net.
+        opening = table.state["scene"].get("number", 0) == 0
+        table.narration_max = max(tuning.cap("narration_max"), OPENING_MAX if opening else 0)
         for _ in range(GM_ROUNDS):
             try:
                 turn = await self._llm.converse(
@@ -1061,6 +1097,13 @@ class RpgRunner:
         async def act(table: Table) -> None:
             assert table.pending is not None
             table.move(table.pending["seat"], text, pending_id)
+
+        await self._owner_act(ctx, game, act)
+
+    async def say(self, ctx: SessionContext, game: int, pending_id: str, text: str) -> None:
+        async def act(table: Table) -> None:
+            assert table.pending is not None
+            table.say(table.pending["seat"], text, pending_id)
 
         await self._owner_act(ctx, game, act)
 
