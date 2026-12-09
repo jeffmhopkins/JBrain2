@@ -39,7 +39,7 @@ from jbrain.rpg.seat_links import (
     guest_view,
     token_hash,
 )
-from jbrain.rpg.store import CharacterRow, GameRow
+from jbrain.rpg.store import CharacterRow, GameRow, StoreError
 from jbrain.rpg.table import StalePendingError, TableError
 
 OWNER = PrincipalInfo(id="o1", kind="owner", label="owner")
@@ -615,6 +615,7 @@ def test_a_guest_pick_answers_the_tapped_board_and_nothing_of_the_next() -> None
         (TableError("push or bargain"), 422),
         (GameError("the game is paused"), 422),
         (NotFoundError("no game"), 404),
+        (LinkDeadError("revoked under the lock"), 401),
     ],
 )
 def test_a_refused_guest_move_maps_to_http_and_is_settled_refused(
@@ -626,6 +627,32 @@ def test_a_refused_guest_move_maps_to_http_and_is_settled_refused(
     assert got.status_code == status
     # A refused move gives back the turn its claim counted.
     assert links.calls[-1] == ("settle", SYSTEM_CTX, "m0", "refused", True)
+
+
+def test_a_move_that_fails_otherwise_keeps_its_turn_spent() -> None:
+    # A store error may follow an applied move, so it is no refusal: no turn comes back.
+    runner, _, links, client = world()
+    runner.raise_ = StoreError("save failed")
+    got = client.post("/api/rpg-seat/move", json={"pending_id": "p1", "text": "x"}, headers=H)
+    assert got.status_code == 422
+    assert links.calls[-1] == ("settle", SYSTEM_CTX, "m0", "refused", False)
+
+
+async def test_a_move_cancelled_after_it_applied_gives_no_turn_back() -> None:
+    # The guest hung up while the runner was finishing a move it had already applied: the
+    # cancel must not refund a turn that was played.
+    runner, store, links = Runner(), Store(), Links()
+    app = app_with(runner, store, links)
+    applied: list[str] = []
+
+    async def apply(m: SeatMove) -> None:
+        applied.append(m.id)
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await rpg_seat_links._act(_Request(app, 0), guest(), "move", {"text": "x"}, apply)  # type: ignore[arg-type]
+    assert applied == ["m0"]
+    assert links.calls[-1] == ("settle", SYSTEM_CTX, "m0", "refused", False)
 
 
 def test_a_guest_move_is_refused_when_busy_dead_or_out_of_turns() -> None:

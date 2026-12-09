@@ -191,6 +191,11 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+# The game's own refusals, raised before it changes anything: a move refused with one of these
+# gives its turn back. Anything else (a store error included) cannot promise that.
+_REFUSALS = (TableError, GameError, RuleError, NotFoundError, LinkDeadError)
+
+
 async def _guard(work: Awaitable[T]) -> T:
     try:
         return await work
@@ -400,15 +405,27 @@ async def _act(
         if isinstance(exc, MoveGoneError):
             raise HTTPException(409, str(exc)) from None
         raise HTTPException(401, _DEAD) from None
-    outcome = "refused"
+    outcome, refund = "refused", False
+
+    async def run() -> T:
+        nonlocal refund
+        try:
+            return await apply(move)
+        except _REFUSALS:
+            # The game said no before changing anything, so the turn was never spent.
+            refund = True
+            raise
+
     try:
-        result = await _guard(apply(move))
+        result = await _guard(run())
         outcome = "applied"
         return result
     except LinkDeadError:
         raise HTTPException(401, _DEAD) from None
     finally:
-        await links.settle(SYSTEM_CTX, move_id, outcome, refund=outcome == "refused")
+        # Anything else (a cancel, a crash) may have landed after the move applied: refunding
+        # it would hand back a turn the guest already played, so it settles with none.
+        await links.settle(SYSTEM_CTX, move_id, outcome, refund=refund)
 
 
 @public_router.post("/move", status_code=202)
