@@ -31,6 +31,7 @@ import {
   ownerSeat,
   personaName,
   pickPending,
+  playsOn,
   seatLine,
   seatName,
   speaker,
@@ -901,7 +902,6 @@ function SeatSheet({
   onHand: (seat: string, persona: string) => void;
   onClose: () => void;
 }) {
-  const fallback = personas.find((p) => p.name === "crew")?.name ?? "crew";
   return (
     <Sheet title="Take a seat" onClose={onClose}>
       <p className="rpg-f rpg-sheet-note">
@@ -925,7 +925,7 @@ function SeatSheet({
                 type="button"
                 className="rpg-btn sm"
                 disabled={busy}
-                onClick={() => onHand(s.seat, s.persona ?? fallback)}
+                onClick={() => onHand(s.seat, playsOn(s.persona, personas))}
               >
                 Give back
               </button>

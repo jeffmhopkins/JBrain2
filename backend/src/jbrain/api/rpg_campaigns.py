@@ -29,6 +29,7 @@ from jbrain.rpg.campaign import (
     NotFoundError,
     setting_view,
 )
+from jbrain.rpg.personas import GM_PERSONA
 from jbrain.rpg.setting import MAX_PACK_CHARS
 
 router = APIRouter(prefix="/rpg", tags=["rpg"])
@@ -73,7 +74,7 @@ class SeatIn(BaseModel):
 
 class GameIn(BaseModel):
     kind: Literal["starter", "mid", "end", "one_off"]
-    gm_persona: str = Field(default="jerv", min_length=1, max_length=64)
+    gm_persona: str = Field(default=GM_PERSONA, min_length=1, max_length=64)
     seats: list[SeatIn] = Field(min_length=1, max_length=4)
     plot: str | None = Field(default=None, max_length=64)
     title: str | None = Field(default=None, max_length=120)

@@ -1,13 +1,14 @@
 """Making and editing a roster character (plan §3a): the intake conversation, and the rules
 every build is held to.
 
-The owner describes who he wants to play in his own words; Jerv (`intake.prompt`) asks a
-question or two, then proposes a build as a JSON block at the end of its reply. The model
-never decides what is legal: a proposal reaches the owner only after `check_build` passes it,
-and one the engine refuses goes back to the model once with the engine's reason. The intake
-is kept in `app.rpg_intakes` between messages, and one left alone for a week is pruned.
+The owner describes who he wants to play in his own words; the table's game master
+(`intake.prompt`) asks a question or two, then proposes a build as a JSON block at the end of
+its reply. The model never decides what is legal: a proposal reaches the owner only after
+`check_build` passes it, and one the engine refuses goes back to the model once with the
+engine's reason. The intake is kept in `app.rpg_intakes` between messages, and one left alone
+for a week is pruned.
 
-A build, whether Jerv proposed it in the intake or the owner typed it, becomes a character
+A build, whether the GM proposed it in the intake or the owner typed it, becomes a character
 only through `check_build`, which holds it to the creation rules: a playbook the setting has,
 the engine's seven action dots, one of that playbook's special abilities to start, and a story
 of short plain fields. `edit_character` lets the owner change a saved one: the story and the
@@ -34,6 +35,7 @@ from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import AssistantMessage, LlmMessage, UserMessage
 from jbrain.rpg.engine import ACTIONS, RuleError, new_character
+from jbrain.rpg.personas import GAME_MASTER
 from jbrain.rpg.setting import Setting
 from jbrain.rpg.store import _dump
 
@@ -214,6 +216,8 @@ def system_prompt(setting: Setting) -> str:
         f"  - {p.name}: {p.blurb} Abilities: {', '.join(p.abilities)}." for p in setting.playbooks
     )
     return _PROMPT.render(
+        gm_name=GAME_MASTER.label,
+        gm_manner=GAME_MASTER.manner,
         setting_name=setting.name,
         premise=setting.premise,
         playbooks=playbooks,
@@ -277,7 +281,7 @@ async def take_turn(
     proposal: dict[str, Any] | None,
     owner_text: str,
 ) -> Turn:
-    """One owner message and Jerv's answer. The stored conversation keeps the model's reply
+    """One owner message and the GM's answer. The stored conversation keeps the model's reply
     whole, its JSON included, so it sees the build it proposed; the owner sees the prose."""
     words = owner_text.strip()
     if not words:
@@ -343,7 +347,7 @@ def accept(
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """The proposal with the owner's edits laid over it, as a sheet and story to save."""
     if proposal is None:
-        raise IntakeError("Jerv hasn't proposed a character yet.")
+        raise IntakeError("The GM hasn't proposed a character yet.")
     unknown = set(edits or {}) - BUILD_KEYS - set(STORY_FIELDS)
     if unknown:
         raise RuleError(

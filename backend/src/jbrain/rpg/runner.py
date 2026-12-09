@@ -31,7 +31,6 @@ from typing import Any, Final, Protocol
 
 import structlog
 
-from jbrain.agent.agents import AGENTS, OWNER_AGENTS, runs_in_agent_loop
 from jbrain.agent.toolfile import load_tool
 from jbrain.db.session import SessionContext
 from jbrain.llm.errors import LlmToolArgumentsError
@@ -47,6 +46,7 @@ from jbrain.llm.types import (
 )
 from jbrain.rpg import engine
 from jbrain.rpg.engine import HiddenRoll, RuleError
+from jbrain.rpg.personas import GM_PERSONA, can_gm, can_play, voice_text
 from jbrain.rpg.setting import Setting, load_settings
 from jbrain.rpg.sheet import (
     SEAT_TRANSCRIPT_CHARS,
@@ -115,12 +115,8 @@ GM_MAX_TOKENS: Final = 8000
 SEAT_MAX_TOKENS: Final = 4000
 ASK_MAX_TOKENS: Final = 4000
 SESSION_HOURS: Final = 2
-# The persona a seat may name that is no JBrain agent: the roster character played from its
-# own story (drive, flaw, voice), with no agent's voice over it.
-CREW_PERSONA: Final = "crew"
-DEFAULT_GM: Final = "jerv"
+DEFAULT_GM: Final = GM_PERSONA
 _WAIT_POLL = 5.0
-VOICE_CHARS: Final = 800
 # How long an owner's move waits for a turn in flight before it is told to try again.
 _LOCK_WAIT = 5.0
 WATCHERS_MAX: Final = 8
@@ -154,27 +150,11 @@ class NotFoundError(LookupError):
     """No such game for this caller (the routes' 404)."""
 
 
-def personas() -> list[dict[str, str]]:
-    """The personas a seat or the GM may name (§11 `GET /personas`). Checked here because
-    `agent_for` falls back to another agent on an unknown name."""
-    names = sorted(n for n in OWNER_AGENTS if runs_in_agent_loop(n))
-    names.sort(key=lambda n: n != DEFAULT_GM)
-    out = [{"name": n, "label": n.replace("_", " ").title()} for n in names]
-    out.append({"name": CREW_PERSONA, "label": "The character itself"})
-    return out
-
-
-def _persona_names() -> set[str]:
-    return {p["name"] for p in personas()}
-
-
 def _voice(persona: str | None) -> str:
-    """The persona's voice: the opening paragraph of its prompt, where each agent says who it
-    is, and never the rest. The rest is its tools and duties, which do not exist in a game, and
-    the owner's context, which a game (and later a guest at the table) has no need of."""
-    if not persona or persona == CREW_PERSONA or persona not in AGENTS:
+    """The persona's voice over the role's prompt, fenced as who it is outside the game."""
+    opening = voice_text(persona)
+    if not opening:
         return ""
-    opening = AGENTS[persona].prompt.strip().split("\n\n")[0][:VOICE_CHARS]
     return (
         "\n\nWho you are outside this game. Bring this personality to the table, but nothing"
         " else from it: in this game you have only the game's tools.\n"
@@ -277,8 +257,7 @@ class RpgRunner:
         campaign = await self._store.campaign(ctx, campaign_id)
         if campaign is None:
             raise NotFoundError("There is no such campaign.")
-        known = _persona_names()
-        if gm_persona not in known or gm_persona == CREW_PERSONA:
+        if not can_gm(gm_persona):
             raise GameError(f"{gm_persona!r} cannot run the game.")
         title = str(title).strip()
         if not title:
@@ -303,7 +282,7 @@ class RpgRunner:
             entry: dict[str, Any] = {"seat": seat, "kind": seat_kind}
             if seat_kind == "persona":
                 persona = str(raw.get("persona") or "")
-                if persona not in known:
+                if not can_play(persona):
                     raise GameError(f"{persona!r} is not a persona that can play.")
                 entry["persona"] = persona
             character_id = raw.get("character_id")
@@ -1214,7 +1193,7 @@ class RpgRunner:
         await self._reseat(ctx, game, lambda t: t.take(seat))
 
     async def hand(self, ctx: SessionContext, game: int, seat: str, persona: str) -> None:
-        if persona not in _persona_names():
+        if not can_play(persona):
             raise GameError(f"{persona!r} is not a persona that can play.")
         await self._reseat(ctx, game, lambda t: t.hand(seat, persona))
 

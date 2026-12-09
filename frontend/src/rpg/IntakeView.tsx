@@ -1,5 +1,5 @@
 // Making a character (docs/mocks/rpg/hub-d-campaign.html, "Making a character"): the owner
-// tells Jerv who they are in the main chat's composer, Jerv asks a question or two, then
+// tells the GM (Vesper) who they are in the main chat's composer, the GM asks a question or two, then
 // proposes a build as a card the owner saves or changes. "Edit by hand" types a build instead. The
 // engine checks either against the creation rules, and a refusal is shown in its own words.
 

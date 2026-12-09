@@ -24,7 +24,6 @@ from fastapi import APIRouter, HTTPException, Path, Request, Response, UploadFil
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictInt
 
-from jbrain.agent.agents import is_owner_agent
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
 from jbrain.llm.errors import LlmError
@@ -39,6 +38,7 @@ from jbrain.rpg.intake import (
     edit_character,
     take_turn,
 )
+from jbrain.rpg.personas import at_table
 from jbrain.rpg.portrait import MAX_UPLOAD_BYTES, PERSONA_KEY, PortraitError, make_portrait
 from jbrain.rpg.setting import Setting, load_settings
 from jbrain.rpg.store import CharacterRow, SqlRpg, StoreError
@@ -394,9 +394,9 @@ async def upload_character_portrait(
 
 
 def _persona(name: str) -> str:
-    # `agent_for` falls back to another agent on an unknown name, so only a persona the owner
-    # may seat gets a portrait (§3).
-    if not is_owner_agent(name):
+    # Only a persona the table offers gets a portrait (§3): a name off that list could be any
+    # string, and `agent_for` would quietly resolve an unknown one to another agent.
+    if not at_table(name):
         raise HTTPException(404, "no such persona")
     return name
 

@@ -23,6 +23,15 @@ export function personaName(id: string | undefined, personas: RpgPersona[]): str
   return personas.find((p) => p.name === id)?.label ?? id;
 }
 
+/** Who plays a seat the owner gives back: the persona it was taken from, unless that one may
+ *  no longer play (a game from before the table's allow-list), when the character plays
+ *  itself. */
+export function playsOn(name: string | undefined, personas: RpgPersona[]): string {
+  return name && personas.some((p) => p.name === name && p.roles.includes("player"))
+    ? name
+    : "crew";
+}
+
 /** What a seat is called: its character, or for the GM seat its persona. */
 export function seatName(seat: RpgSeat | undefined, personas: RpgPersona[]): string {
   if (!seat) return "";
