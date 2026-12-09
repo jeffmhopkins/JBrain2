@@ -288,6 +288,28 @@ def test_pairing_again_restarts_and_forget_stops(pool) -> None:
     assert pool.forget("Desk PC") is False
 
 
+def test_forget_drops_jcontrols_own_record_of_the_pc(pool) -> None:
+    # Kept, a stale pin is all a fresh pairing looks at: the PC's offer goes unseen.
+    pool.pair("Desk PC")
+    pin = agents.pin_file(pool.key_dir, "Desk PC")
+    pin.parent.mkdir(parents=True, exist_ok=True)
+    pin.write_text("jcontrol-pinned-pc-v1\n")
+    other = agents.pin_file(pool.key_dir, "Laptop")
+    other.write_text("jcontrol-pinned-pc-v1\n")
+    assert pool.forget("Desk PC") is True
+    assert not pin.exists() and other.exists()
+
+
+def test_the_pin_file_is_named_as_jcontrol_names_it(tmp_path: Path) -> None:
+    # keys.rs file_for: non-alphanumerics to "-", then 4 bytes of sha256.
+    import hashlib
+
+    want = hashlib.sha256(b"pinned-pc:desk pc").hexdigest()[:8]
+    assert agents.pin_file(tmp_path, " Desk PC ") == (
+        tmp_path / f"pinned-pc-desk-pc.{want}.key"
+    )
+
+
 def test_a_stopped_agent_refuses_and_resume_starts_it_again(pool) -> None:
     pool.pair("Desk PC")
     agent = pool._agents["Desk PC"]

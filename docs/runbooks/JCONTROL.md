@@ -134,7 +134,10 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   adverts at all (a network that drops multicast between them, or the firewall). Listed:
   the box hears it but can't connect, which is Windows Firewall blocking JControl's own
   port, or the PC's identity changed (a reinstall), whose certificate no longer matches the
-  pinned one and also reads "the connection failed": **Forget**, then pair afresh.
+  pinned one and also reads "the connection failed": **Forget**, then pair afresh. Forget
+  deletes JControl's own record of the PC (its pin file in `jcontrol_data/keys`) as well
+  as the box's; until it did, a stale pin made every new pairing look only at the PC's old
+  address and tags, never at its offer, so **Pair again** could never succeed.
 - **Ops → Services shows jcontrol "unhealthy"**: open its row. The **health check** line
   shows what the container's probe (`deploy/jcontrol/health.py`) printed on its last failed
   run, because the container's own log says nothing about the probe. Its first two lines
