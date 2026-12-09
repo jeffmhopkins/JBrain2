@@ -118,5 +118,7 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   run, because the container's own log says nothing about the probe. Its first two lines
   are `starting; resuming N paired PC(s)` and `serving on <address>:<port>`; if the second
   is missing, the server never started listening. The probe ignores proxy variables and
-  the server starts listening before it resumes the paired PCs; whatever is left, that
-  line names.
+  the server starts listening before it resumes the paired PCs, and `/healthz` answers
+  ahead of the docker-bridge filter (on the box the probe's source was refused with a
+  403, so the filter no longer decides health). A refusal of any other route names the
+  source address the filter saw; whatever is left, that line names.

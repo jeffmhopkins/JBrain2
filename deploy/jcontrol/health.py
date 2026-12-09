@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import sys
+import urllib.error
 import urllib.request
 
 import server
@@ -27,6 +28,9 @@ def main() -> int:
             if resp.status == 200:
                 return 0
             print(f"{url} answered {resp.status}")
+    except urllib.error.HTTPError as exc:
+        # Whatever answered, its body says why (a proxy or another listener on the port).
+        print(f"{url} answered {exc.code}: {exc.read()[:200].decode(errors='replace')}")
     except Exception as exc:  # noqa: BLE001 - the reason is the whole point of this file
         print(f"{url}: {exc!r}")
     return 1
