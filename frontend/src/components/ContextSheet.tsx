@@ -295,7 +295,7 @@ function CompactionCard({
     const wanted = tokens || (fallback ?? served[level]);
     const shown =
       level === "suggest"
-        ? Math.max(Math.min(wanted, served.force), served.keep)
+        ? Math.max(Math.min(wanted, c.force), c.keep)
         : Math.min(wanted, served.max_level ?? wanted);
     setPicked((p) => ({ ...p, [level]: shown }));
     setLevelFailed(false);
