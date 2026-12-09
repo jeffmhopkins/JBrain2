@@ -768,7 +768,7 @@ function StepImages({ data }: ViewProps): ReactNode {
   const alt = caption || "picture the agent looked at";
   return (
     <div className="tv-stepimages">
-      {ids.map((image) => {
+      {ids.map((image, n) => {
         const id = String(image.image_id);
         const width = asDim(image.width);
         const height = asDim(image.height);
@@ -777,7 +777,7 @@ function StepImages({ data }: ViewProps): ReactNode {
             key={id}
             type="button"
             className="tv-stepimages-open"
-            aria-label={`Open ${alt}`}
+            aria-label={ids.length > 1 ? `Open ${alt} (${n + 1} of ${ids.length})` : `Open ${alt}`}
             onClick={() => setZoom(id)}
           >
             <img
