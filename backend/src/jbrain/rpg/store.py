@@ -1,4 +1,5 @@
-"""The RPG's store (migrations 0281-0282): the character roster, campaigns, games and GM notes.
+"""The RPG's store (migrations 0281-0282 and 0286): the character roster, campaigns, games and
+GM notes, each character, campaign and game on a `ruleset` (`setting.RULESETS`).
 
 Characters are the owner's and outlive any game (plan §3a); a campaign enrols them and a game
 borrows them. A game's state and shared transcript are rewritten as it runs and are never
@@ -19,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.rpg.setting import DEFAULT_RULESET, RULESETS
 from jbrain.rpg.tuning import KEY as TUNING_KEY
 from jbrain.rpg.tuning import Tuning
 from jbrain.rpg.tuning import parse as parse_tuning
@@ -78,6 +80,7 @@ class CharacterRow:
     story: dict[str, Any]
     portrait_key: str | None
     updated_at: datetime
+    ruleset: str = DEFAULT_RULESET
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,7 @@ class CampaignRow:
     stage: str
     state: dict[str, Any]
     character_ids: tuple[int, ...]
+    ruleset: str = DEFAULT_RULESET
 
 
 @dataclass(frozen=True)
@@ -101,6 +105,7 @@ class GameRow:
     state: dict[str, Any]
     updated_at: datetime
     transcript: list[dict[str, Any]] | None = None
+    ruleset: str = DEFAULT_RULESET
 
 
 @dataclass(frozen=True)
@@ -115,7 +120,13 @@ class NoteRow:
 
 def _character(r: Any) -> CharacterRow:
     return CharacterRow(
-        r["id"], r["name"], r["sheet"], r["story"], r["portrait_key"], r["updated_at"]
+        r["id"],
+        r["name"],
+        r["sheet"],
+        r["story"],
+        r["portrait_key"],
+        r["updated_at"],
+        r["ruleset"],
     )
 
 
@@ -130,11 +141,12 @@ def _game(r: Any, *, transcript: bool = False) -> GameRow:
         r["state"],
         r["updated_at"],
         r["transcript"] if transcript else None,
+        r["ruleset"],
     )
 
 
-_CHAR_COLS = "id, name, sheet, story, portrait_key, updated_at"
-_GAME_COLS = "id, campaign_id, kind, title, status, sessions, state, updated_at"
+_CHAR_COLS = "id, name, sheet, story, portrait_key, updated_at, ruleset"
+_GAME_COLS = "id, campaign_id, kind, title, status, sessions, state, updated_at, ruleset"
 
 
 def _name(sheet: dict[str, Any]) -> str:
@@ -142,6 +154,12 @@ def _name(sheet: dict[str, Any]) -> str:
     if not name:
         raise StoreError("A character's sheet needs a name.")
     return _clean(name)
+
+
+def _ruleset(ruleset: str) -> str:
+    if ruleset not in RULESETS:
+        raise StoreError(f"A ruleset is one of {', '.join(RULESETS)}.")
+    return ruleset
 
 
 class SqlRpg:
@@ -175,15 +193,25 @@ class SqlRpg:
     # ---------- the roster ----------
 
     async def add_character(
-        self, ctx: SessionContext, *, sheet: dict[str, Any], story: dict[str, Any]
+        self,
+        ctx: SessionContext,
+        *,
+        sheet: dict[str, Any],
+        story: dict[str, Any],
+        ruleset: str = DEFAULT_RULESET,
     ) -> int:
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
-                    "INSERT INTO app.rpg_characters (name, sheet, story)"
-                    " VALUES (:name, CAST(:sheet AS jsonb), CAST(:story AS jsonb)) RETURNING id"
+                    "INSERT INTO app.rpg_characters (name, sheet, story, ruleset) VALUES"
+                    " (:name, CAST(:sheet AS jsonb), CAST(:story AS jsonb), :ruleset) RETURNING id"
                 ),
-                {"name": _name(sheet), "sheet": _dump(sheet), "story": _dump(story)},
+                {
+                    "name": _name(sheet),
+                    "sheet": _dump(sheet),
+                    "story": _dump(story),
+                    "ruleset": _ruleset(ruleset),
+                },
             )
             return int(got.scalar_one())
 
@@ -265,15 +293,26 @@ class SqlRpg:
     # ---------- campaigns ----------
 
     async def add_campaign(
-        self, ctx: SessionContext, *, setting: str, title: str, state: dict[str, Any]
+        self,
+        ctx: SessionContext,
+        *,
+        setting: str,
+        title: str,
+        state: dict[str, Any],
+        ruleset: str = DEFAULT_RULESET,
     ) -> int:
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
-                    "INSERT INTO app.rpg_campaigns (setting, title, state)"
-                    " VALUES (:setting, :title, CAST(:state AS jsonb)) RETURNING id"
+                    "INSERT INTO app.rpg_campaigns (setting, title, state, ruleset)"
+                    " VALUES (:setting, :title, CAST(:state AS jsonb), :ruleset) RETURNING id"
                 ),
-                {"setting": setting, "title": _clean(title), "state": _dump(state)},
+                {
+                    "setting": setting,
+                    "title": _clean(title),
+                    "state": _dump(state),
+                    "ruleset": _ruleset(ruleset),
+                },
             )
             return int(got.scalar_one())
 
@@ -321,7 +360,7 @@ class SqlRpg:
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
-                    "SELECT c.id, c.setting, c.title, c.stage, c.state,"
+                    "SELECT c.id, c.setting, c.title, c.stage, c.state, c.ruleset,"
                     " COALESCE(array_agg(cc.character_id ORDER BY cc.character_id)"
                     " FILTER (WHERE cc.character_id IS NOT NULL), '{}') AS chars"
                     " FROM app.rpg_campaigns c"
@@ -340,13 +379,14 @@ class SqlRpg:
                 r["stage"],
                 r["state"],
                 tuple(int(x) for x in r["chars"]),
+                r["ruleset"],
             )
 
     async def campaigns(self, ctx: SessionContext) -> list[CampaignRow]:
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
-                    "SELECT c.id, c.setting, c.title, c.stage, c.state,"
+                    "SELECT c.id, c.setting, c.title, c.stage, c.state, c.ruleset,"
                     " COALESCE(array_agg(cc.character_id ORDER BY cc.character_id)"
                     " FILTER (WHERE cc.character_id IS NOT NULL), '{}') AS chars"
                     " FROM app.rpg_campaigns c"
@@ -363,6 +403,7 @@ class SqlRpg:
                     r["stage"],
                     r["state"],
                     tuple(int(x) for x in r["chars"]),
+                    r["ruleset"],
                 )
                 for r in got.mappings()
             ]
@@ -411,10 +452,18 @@ class SqlRpg:
             async with scoped_session(self._maker, ctx) as session:
                 got = await session.execute(
                     text(
-                        "INSERT INTO app.rpg_games (campaign_id, kind, title, state)"
-                        " VALUES (:c, :kind, :title, CAST(:state AS jsonb)) RETURNING id"
+                        # A game runs on its campaign's rules, copied so a game's own row says
+                        # which engine plays it.
+                        "INSERT INTO app.rpg_games (campaign_id, kind, title, state, ruleset)"
+                        " VALUES (:c, :kind, :title, CAST(:state AS jsonb), :ruleset) RETURNING id"
                     ),
-                    {"c": campaign, "kind": kind, "title": _clean(title), "state": _dump(state)},
+                    {
+                        "c": campaign,
+                        "kind": kind,
+                        "title": _clean(title),
+                        "state": _dump(state),
+                        "ruleset": found.ruleset,
+                    },
                 )
                 return int(got.scalar_one())
         except IntegrityError as exc:

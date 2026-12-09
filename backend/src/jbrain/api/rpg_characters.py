@@ -66,6 +66,7 @@ class CharacterOut(BaseModel):
     id: int
     name: str
     setting: str | None
+    ruleset: str
     sheet: dict[str, Any]
     story: dict[str, Any]
     portrait_url: str | None
@@ -164,6 +165,7 @@ def _out(character: CharacterRow) -> CharacterOut:
         id=character.id,
         name=character.name,
         setting=setting if isinstance(setting, str) else None,
+        ruleset=character.ruleset,
         sheet=character.sheet,
         story=character.story,
         portrait_url=portrait_url(character),
@@ -274,6 +276,9 @@ async def edit(
 ) -> CharacterOut:
     ctx = _owner(owner)
     character = await _found(request, ctx, number)
+    if character.ruleset != "fitd":
+        # This edit checks a dice-pool build; a Traveller sheet changes through its own rules.
+        raise HTTPException(409, "That character is edited through its own ruleset's screens.")
     await _not_seated(request, ctx, number)
     try:
         sheet, story = edit_character(

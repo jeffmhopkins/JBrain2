@@ -17,6 +17,7 @@ describe how JBrain2 *is* built. These are `Living` docs (per
 | `ANALYSIS.md` | The note→fact→entity pipeline (extract → Integrator → arbiter), supersession, the review inbox. |
 | `entity.md` | The entity & soft-schema model: predicates, facets, names, relationships, resolution. |
 | `ENTITY_GRAPH_REFOCUS_PLAN.md` | The two-tier predicate model + entity-graph refocus (shipped; kept as the canonical description). |
+| `TRAVELLER_RULES_PACK.md` | The formats of the owner's private Traveller data (`../plans/TRAVELLER_PLAN.md` T0): the rules-pack YAML (glossary, skills, dice tables, careers and the other sections), the book-corpus JSON and its `rules`/`gm` visibility, where each is kept, and the owner and debug routes that load and read them. |
 | `PREDICATE_CANONICALIZATION.md` | The original predicate-registry design (Superseded by `ENTITY_GRAPH_REFOCUS_PLAN.md`; kept — still cited). |
 | `ASSISTANT.md` | The tool-calling agent design: runtime, two-tier memory, security non-negotiables. |
 | `MODEL_ACCESS_INVENTORY.md` | Evidence-only inventory of every place that loads, unloads, admits, warms, evicts, measures or demands a model, across all five consumers of box memory. Every row carries a `file:line` and a verbatim quote. The evidence base for `../plans/LOCAL_MODEL_ACCESS_PLAN.md`. |

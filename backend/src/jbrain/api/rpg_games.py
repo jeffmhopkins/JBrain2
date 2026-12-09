@@ -88,6 +88,7 @@ class GameOut(BaseModel):
     sessions: int
     state: dict[str, Any]
     updated_at: datetime
+    ruleset: str = "fitd"
 
 
 class GameDetailOut(GameOut):
@@ -174,6 +175,7 @@ def _out(g: GameRow) -> GameOut:
         sessions=g.sessions,
         state=g.state,
         updated_at=g.updated_at,
+        ruleset=g.ruleset,
     )
 
 

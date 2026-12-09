@@ -189,6 +189,7 @@ from jbrain.api import rpg_campaigns as rpg_campaigns_api
 from jbrain.api import rpg_characters as rpg_characters_api
 from jbrain.api import rpg_games as rpg_games_api
 from jbrain.api import rpg_seat_links as rpg_seat_links_api
+from jbrain.api import rpg_traveller as rpg_traveller_api
 from jbrain.api import settings as settings_api
 from jbrain.api import (
     tasks as tasks_api,
@@ -297,6 +298,8 @@ from jbrain.rpg.portrait import NAMESPACE as PORTRAIT_NAMESPACE
 from jbrain.rpg.runner import RpgRunner
 from jbrain.rpg.seat_links import SqlSeatLinks
 from jbrain.rpg.store import SqlRpg
+from jbrain.rpg.traveller.books import SqlBooks
+from jbrain.rpg.traveller.pack import RulesLibrary
 from jbrain.sdr.aprslog import AprsLog, run_aprs_backfill_loop, run_aprs_log_loop
 from jbrain.sdr.gate import CommandGate, heard_from_row
 from jbrain.sdr.resolve import for_purpose
@@ -1794,6 +1797,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.blob_store.namespace("rpg-settings"), app.state.settings_store
             ),
         )
+        # Traveller's private data (docs/plans/TRAVELLER_PLAN.md §2): the owner's rules packs,
+        # stored like his private settings, and the book corpus (migration 0286).
+        app.state.rpg_rules = RulesLibrary(
+            app.state.blob_store.namespace("rpg-rules"), app.state.settings_store
+        )
+        app.state.rpg_books = SqlBooks(maker)
         app.state.drill_runner = DrillRunner(
             router=app.state.llm_router,
             store=app.state.drill_runs,
@@ -2275,6 +2284,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(drills_api.debug_router, prefix="/api")
         app.include_router(rpg_games_api.debug_router, prefix="/api")
         app.include_router(rpg_campaigns_api.debug_router, prefix="/api")
+        app.include_router(rpg_traveller_api.debug_router, prefix="/api")
         app.include_router(rpg_characters_api.debug_router, prefix="/api")
     app.include_router(devices.router, prefix="/api")
     app.include_router(owner_devices.router, prefix="/api")
@@ -2322,6 +2332,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(drills_api.router, prefix="/api")
     app.include_router(rpg_games_api.router, prefix="/api")
     app.include_router(rpg_campaigns_api.router, prefix="/api")
+    app.include_router(rpg_traveller_api.router, prefix="/api")
     app.include_router(rpg_characters_api.router, prefix="/api")
     app.include_router(rpg_seat_links_api.router, prefix="/api")
     # A seat link's guest: public, no owner dependency; the token is the credential.

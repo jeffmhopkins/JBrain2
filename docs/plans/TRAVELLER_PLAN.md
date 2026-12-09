@@ -181,7 +181,7 @@ campaign corpus.
 
 | Wave | Scope |
 |---|---|
-| **T0** | `ruleset` on settings, characters and games; the rules-pack format and loader (private, validated, fenced as data); `app.rpg_book_sections` with its RLS test and search; debug upload routes; the glossary API. Invented fixtures only. |
+| **T0** ✅ | `ruleset` on settings, characters and games; the rules-pack format and loader (private, validated, fenced as data); `app.rpg_book_sections` with its RLS test and search; debug upload routes; the glossary API. Invented fixtures only. Shipped: the formats and routes are `../reference/TRAVELLER_RULES_PACK.md`. A Traveller setting loads, but a campaign in it is refused until T3 brings its play. |
 | **T1** | The engine of §3, with tests against invented data and against hand-worked examples of each rule. |
 | **T2** | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
 | **T3** | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. |
