@@ -59,7 +59,10 @@ def _skill_action(
     needs = (
         sorted(rules.specialities.get(key, ())) if key in WITH_SPECIALITIES and not spec else None
     )
-    if level is None:
+    if level is None and needs:
+        # A speciality rises, not the skill: which one, and to what, is picked next.
+        label = f"Raise a {shown} speciality by one level"
+    elif level is None:
         label = f"Raise {shown} to {1 if have is None else have + 1}"
     else:
         label = f"Gain {shown} {level}"
@@ -183,7 +186,7 @@ def _associates(sentence: str) -> list[dict[str, Any]]:
     return out
 
 
-def _numbers(sentence: str) -> list[dict[str, Any]]:
+def _numbers(sentence: str, injury: bool = False) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     low = sentence.lower()
     for m in re.finditer(
@@ -216,13 +219,14 @@ def _numbers(sentence: str) -> list[dict[str, Any]]:
     ):
         sign = -1 if m.group(1).startswith(("lose", "reduce")) else 1
         size = int(m.group(3) or 1)
+        hurt = {"injury": True} if injury and sign < 0 else {}
         for c in re.split(r"\s+or\s+", m.group(2)):
             out.append(
                 {
                     "label": f"{c.upper()} {sign * size:+d}",
                     "action": "adjust",
                     "args": {"kind": "characteristic",
-                             "args": {"characteristic": c.upper(), "change": sign * size}},
+                             "args": {"characteristic": c.upper(), "change": sign * size, **hurt}},
                 }
             )  # fmt: skip
     for m in re.finditer(r"([+-]\d) (str|dex|end|int|edu|soc)\b", low):
@@ -257,7 +261,9 @@ def _tables(sentence: str, rules: Rules) -> list[dict[str, Any]]:
 def _career(sentence: str, rules: Rules) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     low = sentence.lower()
-    if re.search(r"not ejected|may (?:stay|continue)|you do not have to leave", low):
+    if re.search(r"not ejected", low):
+        pass  # Staying is what happens anyway; offering it only reads as a choice.
+    elif re.search(r"may (?:stay|continue)|you do not have to leave", low):
         out.append({"label": "Stay in this career", "action": "adjust",
                     "args": {"kind": "stay", "args": {}}})  # fmt: skip
     elif re.search(r"ejected|leave (?:this|the) career|ending your career|job is gone|must leave",
@@ -284,25 +290,60 @@ def _career(sentence: str, rules: Rules) -> list[dict[str, Any]]:
 
 
 def event_hints(
-    text: str, rules: Rules, skills: Mapping[str, str], have: Mapping[str, int]
+    text: str,
+    rules: Rules,
+    skills: Mapping[str, str],
+    have: Mapping[str, int],
+    *,
+    injury: bool = False,
+    career_moves: bool = True,
 ) -> list[dict[str, Any]]:
     """Each sentence of an event that names something to do, with those things as actions.
     `skills` is every skill the pack names (folded to display name); `have` is the
-    Traveller's own (folded name to level), for the 'raise X to N' labels."""
+    Traveller's own (folded name to level), for the 'raise X to N' labels. `injury` marks
+    a characteristic lost as an injury (medical care can restore it); `career_moves` off
+    drops 'leave/stay' for words that cannot decide it."""
     out = []
     for sentence in _sentences(text):
         actions: list[dict[str, Any]] = []
-        for found in (
+        found_all = [
             _checks(sentence, skills),
             _gains(sentence, rules, skills, have),
             _associates(sentence),
-            _numbers(sentence),
+            _numbers(sentence, injury),
             _tables(sentence, rules),
-            _career(sentence, rules),
-        ):
+            _physical(sentence),
+        ]
+        if career_moves:
+            found_all.append(_career(sentence, rules))
+        for found in found_all:
             actions.extend(a for a in found if a not in actions)
         if actions:
             out.append({"sentence": sentence, "actions": actions})
+    return out
+
+
+def _physical(sentence: str) -> list[dict[str, Any]]:
+    """'reduce one physical characteristic by 1D' (rolled once one is named), and 'reduce any
+    physical characteristic by 2' or 'two other physical characteristics by 2' (picked)."""
+    low = sentence.lower()
+    out: list[dict[str, Any]] = []
+    for m in re.finditer(r"(one|any|two other|another) physical characteristics? by (1d|\d)", low):
+        count = 2 if m.group(1) == "two other" else 1
+        if m.group(2) == "1d":
+            out.append({"label": "Lose 1D from STR, DEX or END", "pick": "injury_dice"})
+            continue
+        size = int(m.group(2))
+        out.extend(
+            {
+                "label": f"{c} -{size}",
+                "action": "adjust",
+                "args": {"kind": "characteristic",
+                         "args": {"characteristic": c, "change": -size, "injury": True}},
+                "count": count,
+            }
+            for c in ("STR", "DEX", "END")
+        )  # fmt: skip
     return out
 
 

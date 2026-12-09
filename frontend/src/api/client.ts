@@ -5307,6 +5307,8 @@ export interface TravellerPending {
   own_skills?: { label: string; skill: string; specialities: string[] | null }[];
   /** For an "any skill of your choice" hint: every skill, with its specialities if any. */
   any_skills?: { skill: string; specialities: string[] | null }[];
+  /** What the pack typed and the engine already applied, in words. */
+  done?: string[];
 }
 
 export interface TravellerHintAction {
@@ -5316,7 +5318,9 @@ export interface TravellerHintAction {
   /** A skill whose speciality the words leave open: pick one of these. */
   specialities?: string[] | null;
   /** The pick is from a list the event card shows (own_skills or any_skills). */
-  pick?: "own_skill" | "any_skill";
+  pick?: "own_skill" | "any_skill" | "injury_dice";
+  /** How many of this step's actions to take ("two other characteristics"). */
+  count?: number;
   level?: number | null;
   dice?: boolean;
   /** An event check's chance for this Traveller, in percent (null before PSI is tested). */

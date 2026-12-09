@@ -393,6 +393,64 @@ describe("TravellerCreate", () => {
     );
   });
 
+  it("says what a step just did, in words", async () => {
+    const before = view({ step: "survival" });
+    const after = view({ step: "event" });
+    after.lifepath.log = [
+      { term: 1, what: "survival", total: 9, target: 6, outcome: "success" },
+      { term: 1, what: "gained", entry: "Vacc Suit 1", source: "service_skills table" },
+    ];
+    vi.spyOn(api, "traveller").mockResolvedValue(before);
+    vi.spyOn(api, "travellerStep").mockResolvedValue(after);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Roll for me" }));
+    const fresh = await screen.findByRole("region", { name: "What just happened" });
+    expect(fresh).toHaveTextContent("Survival roll: rolled 9 against 6+, success.");
+    expect(fresh).toHaveTextContent("Gained Vacc Suit 1 (service skills table).");
+  });
+
+  it("asks stay or leave once, and staying starts the next term", async () => {
+    const end = view({ step: "term end" });
+    end.lifepath.terms = 1;
+    const term = view({ step: "term" });
+    term.lifepath.careers = [
+      { career: "scout", assignment: "courier", terms: 1, rank: 0, mustered: false } as never,
+    ];
+    term.lifepath.current = 0;
+    vi.spyOn(api, "traveller").mockResolvedValue(end);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(term);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("Term 1 is over. Stay or leave?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Stay for another term/ }));
+    await waitFor(() => expect(step).toHaveBeenCalledWith(7, "continue_career", {}, "mine"));
+  });
+
+  it("after a career ends asks: another career, or finish", async () => {
+    const term = view({ step: "term" });
+    term.lifepath.careers = [
+      { career: "scout", assignment: "courier", terms: 2, rank: 1, mustered: true } as never,
+    ];
+    vi.spyOn(api, "traveller").mockResolvedValue(term);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("Your career is over. What next?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Finish this Traveller/ }));
+    expect(step).toHaveBeenCalledWith(7, "finish", {}, "mine");
+  });
+
+  it("musters out one roll at a time: benefit or cash, then the roll", async () => {
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({ step: "muster out", options: { rolls: 3, cash_rolls_left: 3 } }),
+    );
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("Mustering out: 3 rolls left")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /· pick/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Cash/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Roll 1D · pick/ }));
+    expect(step).toHaveBeenCalledWith(7, "muster_roll", { column: "cash" }, "mine");
+  });
+
   it("lets the box roll instead", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(view());
     const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view({ step: "assign" }));

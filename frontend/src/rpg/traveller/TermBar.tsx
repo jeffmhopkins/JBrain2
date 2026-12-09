@@ -7,14 +7,15 @@ const BEATS = [
   { id: "join", label: "Join", hint: "Qualify for the career (only when starting one)" },
   { id: "train", label: "Train", hint: "Basic training, or a skill roll" },
   { id: "survive", label: "Survive", hint: "Roll to get through the four years" },
-  { id: "event", label: "Event", hint: "What happened (a mishap if survival failed)" },
+  { id: "event", label: "Event", hint: "Something that happened in these four years" },
   { id: "promote", label: "Promote", hint: "Commission and advancement rolls" },
   { id: "age", label: "Age", hint: "From the fourth term, the body starts to slip" },
   { id: "next", label: "Next", hint: "Stay another term, or leave and muster out" },
 ] as const;
 
 /** Where each lifepath step sits in the term's run of beats. */
-function beatOf(step: string, term: TravellerLifepath["term"]): number {
+function beatOf(step: string, path: TravellerLifepath): number {
+  const term = path.term;
   switch (step) {
     case "term":
       return 0;
@@ -24,7 +25,10 @@ function beatOf(step: string, term: TravellerLifepath["term"]): number {
       return 1;
     case "skill roll":
       // The skill roll a promotion earns comes after it; the term's own roll is training.
-      return term.after_roll === "ageing" ? 4 : 1;
+      return term.after_roll === "ageing" ||
+        path.log.some((e) => e.term === path.terms + 1 && /advancement|commission/.test(e.what))
+        ? 4
+        : 1;
     case "survival":
       return 2;
     case "mishap":
@@ -47,10 +51,11 @@ function title(id: string): string {
 }
 
 export function TermBar({ step, path }: { step: string; path: TravellerLifepath }) {
-  const at = beatOf(step, path.term);
+  const at = beatOf(step, path);
   if (at < 0) return null;
-  const n = path.terms + 1;
-  const from = 18 + path.terms * 4;
+  // The term is counted as served once it ends, so its last beat still names it.
+  const n = step === "term end" ? path.terms : path.terms + 1;
+  const from = 18 + (n - 1) * 4;
   const record = path.current === null ? null : path.careers[path.current];
   const career = record && !record.mustered ? record : null;
   const mishap = Boolean(path.term.mishap);

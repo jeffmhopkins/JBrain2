@@ -962,21 +962,34 @@ class Lifepath:
             "then": then.value,
             "applied": [],
             "rolls": [],
+            # The parts of the text the pack left in words, which a screen offers as steps, each
+            # with the table it was rolled on (None for the event itself).
+            "untyped": [],
         }
         self.pending.append(held)
-        self._effects(effects, source, held)
+        self._effects(effects, source, held, text)
 
     def _effects(
-        self, effects: Sequence[Mapping[str, Any]], source: str, held: dict[str, Any]
+        self,
+        effects: Sequence[Mapping[str, Any]],
+        source: str,
+        held: dict[str, Any],
+        text: str = "",
+        table: str | None = None,
     ) -> None:
         """Apply the effects the pack typed; anything else (a rolled count, 'all', an unknown
         key) is listed on the event for the player to apply with `adjust`. An effect can queue
-        a choice behind the event, so the event is passed in, never found by position."""
+        a choice behind the event, so the event is passed in, never found by position. Text
+        with no typed effect, or one left by hand, is kept as words still to apply."""
+        by_hand = False
         for e in effects:
             if not self._effect(e, source, held):
                 held["applied"].append({"by_hand": dict(e)})
+                by_hand = True
             else:
                 held["applied"].append(dict(e))
+        if text and (by_hand or not effects):
+            held.setdefault("untyped", []).append({"text": text, "table": table})
 
     def _effect(self, e: Mapping[str, Any], source: str, held: dict[str, Any]) -> bool:
         kind = next((k for k in ASSOCIATE_KINDS if k in e), None)
@@ -1037,7 +1050,7 @@ class Lifepath:
         held["rolls"].pop(0)
         held["text"] += f"\n{table_id.replace('_', ' ')}: {row_text}"
         self._note("event roll", table=table_id, dice=list(faces), text=row_text)
-        self._effects(effects, held["source"], held)
+        self._effects(effects, held["source"], held, row_text, table=table_id)
         return row_text
 
     def _held_event(self) -> dict[str, Any]:
@@ -1132,6 +1145,18 @@ class Lifepath:
         else:
             raise RuleError(f"Unknown adjustment {kind!r}.")
         self._note("adjusted", kind=kind, args={k: v for k, v in args.items()}, why=why)
+
+    def injury_roll(self, characteristic: str, faces: Sequence[int]) -> int:
+        """An injury that costs 1D of a physical characteristic: the die is rolled once the
+        characteristic is named, and the loss counts as an injury for medical care."""
+        self._held_event()
+        char = name(characteristic)
+        if char not in ("STR", "DEX", "END"):
+            raise RuleError("An injury reduces STR, DEX or END.")
+        lost = dice.read("1D", faces).total
+        self.change(char, -lost, injury=True)
+        self._note("injury", characteristic=char, lost=lost)
+        return lost
 
     def event_check(
         self,

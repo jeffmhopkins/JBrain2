@@ -274,6 +274,7 @@ ACTIONS: Final[Mapping[str, Action]] = {
     ),
     "adjust": Action(lambda p, a, f: p.adjust(_text(a, "kind"), **_adjust_args(a))),
     "close_event": Action(lambda p, a, f: p.close_event()),
+    "injury_roll": Action(lambda p, a, f: p.injury_roll(_text(a, "characteristic"), f), _fixed(1)),
     "commission": Action(lambda p, a, f: p.commission(f), _fixed(2)),
     "skip_commission": Action(lambda p, a, f: p.skip_commission()),
     "advancement": Action(
@@ -682,7 +683,10 @@ def _options(path: Lifepath, rules: Rules) -> dict[str, Any]:
             "forced": path.forced_next,
         }
     if step is Step.SKILL_ROLL:
-        return {"tables": path.tables()}
+        career = path.careers[path.current or 0].career
+        rows = rules.career(career).tables
+        # What each table can give, so the pick isn't blind.
+        return {"tables": path.tables(), "rows": {t: list(rows.get(t, ())) for t in path.tables()}}
     if step is Step.EDUCATION_SKILLS:
         listed = rules.education[path.education["id"]].skills
         return {
@@ -803,7 +807,28 @@ def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[di
     for p in path.pending:
         item = dict(p)
         if p["kind"] == "event" and p.get("text"):
-            item["hints"] = event_hints(str(p["text"]), rules, skills, have)
+            # A sheet saved before `untyped` was kept: words count when nothing was typed.
+            words = p.get("untyped")
+            if words is None:
+                typed = any("by_hand" not in a for a in p.get("applied") or ())
+                words = [] if typed else [{"text": p["text"], "table": None}]
+            item["hints"] = [
+                h
+                for w in words
+                for h in event_hints(
+                    str(w["text"]),
+                    rules,
+                    skills,
+                    have,
+                    injury=w.get("table") == "injury",
+                    # A mishap an event sends you to never ends the career by itself: the
+                    # event says whether you stay.
+                    career_moves=w.get("table") != "mishap",
+                )
+            ]
+            item["done"] = [
+                t for a in p.get("applied") or () if "by_hand" not in a and (t := _typed_label(a))
+            ]
             for hint in item["hints"]:
                 for a in hint["actions"]:
                     if a.get("action") == "event_check":
@@ -827,6 +852,34 @@ def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[di
             ]
         out.append(item)
     return out
+
+
+def _typed_label(e: Mapping[str, Any]) -> str | None:
+    """A typed effect the engine applied, in words, so the screen says what already happened.
+    None for a table roll, which the screen asks for as its own step."""
+    kind = next((k for k in ("contact", "ally", "rival", "enemy") if k in e), None)
+    if kind:
+        n = e[kind]
+        return (
+            f"Gained {'a' if kind[0] not in 'ae' else 'an'} {kind.title()}"
+            if n == 1
+            else (f"Gained {n} {kind.title()}s")
+        )
+    if "dm_next" in e:
+        return f"DM{int(e.get('value', 0)):+d} on your next {e['dm_next']} roll"
+    if "ejected" in e:
+        return "Leave this career" if e["ejected"] else "You stay in this career"
+    if e.get("promotion") or e.get("promoted"):
+        return "Promoted"
+    if "lose_benefit" in e:
+        return f"Lost {e['lose_benefit']} Benefit roll"
+    if "characteristic" in e and "change" in e:
+        return f"{e['characteristic']} {e['change']}"
+    if "gain" in e:
+        return f"Gained {e['gain']} {e.get('level', '')}".strip()
+    if "next_career" in e:
+        return f"Next term: {str(e['next_career']).title()}"
+    return None
 
 
 def _check_chance(path: Lifepath, args: Mapping[str, Any]) -> int | None:

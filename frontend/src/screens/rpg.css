@@ -1834,3 +1834,24 @@ blockquote.tv-event {
   flex-direction: column;
   gap: 12px;
 }
+/* What the last step did, in words: the roll against its target, what was gained. */
+.tv-fresh {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--steel);
+  border-radius: 14px;
+  background: var(--steel-tint);
+}
+.tv-fresh p {
+  margin: 0;
+}
+.tv-fresh p.bad {
+  color: var(--danger-text, var(--text));
+}
+.tv-done-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+}

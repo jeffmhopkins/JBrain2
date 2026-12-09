@@ -22,7 +22,7 @@ import { DiceSheet } from "../DiceSheet";
 import { errorText } from "../bits";
 import { TermBar } from "./TermBar";
 import { TravellerSummary } from "./TravellerSheet";
-import { TermInfo, characteristicDm, logLine, skillTerm } from "./bits";
+import { TermInfo, characteristicDm, freshEntries, logLine, resultLine, skillTerm } from "./bits";
 import { CHECK_RULE, COACH, ROLL_NAMES, STAGES, stageOf } from "./coach";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
@@ -139,6 +139,18 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
   const latest = useRef<TravellerView | null>(null);
 
   const [cancelling, setCancelling] = useState(false);
+  // What the last step did, in words, until the next one starts.
+  const [fresh, setFresh] = useState<string[]>([]);
+  const shown = useRef<TravellerView | null>(null);
+  const show = useCallback((v: TravellerView) => {
+    const before = shown.current?.lifepath.log ?? v.lifepath.log;
+    shown.current = v;
+    const lines = freshEntries(before, v.lifepath.log)
+      .map(resultLine)
+      .filter((x): x is string => x !== null);
+    if (lines.length > 0) setFresh(lines);
+    setView(v);
+  }, []);
 
   // Reloads never reopen the dice sheet: closing it must leave the "Take them back" card
   // reachable. Only the first load (a roll dealt before a page reload) and a fresh deal open it.
@@ -147,17 +159,18 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
       api
         .traveller(id)
         .then((v) => {
-          setView(v);
+          show(v);
           if (open && v.roll) setRolling(true);
         })
         .catch((e: unknown) => setError(errorText(e))),
-    [id],
+    [id, show],
   );
 
   useEffect(() => {
     void load(true);
   }, [load]);
 
+  const last = useRef("");
   const run = useCallback(
     async (
       action: string,
@@ -166,9 +179,11 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
     ) => {
       setBusy(true);
       setError("");
+      setFresh([]);
+      last.current = action;
       try {
         const v = await api.travellerStep(id, action, args, dice);
-        setView(v);
+        show(v);
         if (v.roll) setRolling(true);
       } catch (e) {
         setError(errorText(e));
@@ -178,8 +193,16 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
         setBusy(false);
       }
     },
-    [id, load],
+    [id, load, show],
   );
+
+  // Choosing to stay is the whole decision: the next term starts without asking again.
+  useEffect(() => {
+    if (view?.step === "term" && last.current === "stay" && !busy) {
+      last.current = "";
+      void run("continue_career");
+    }
+  }, [view, busy, run]);
 
   if (!view) {
     return (
@@ -245,6 +268,17 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
       )}
 
       {error && <p className="rpg-msg bad">{error}</p>}
+      {fresh.length > 0 && (
+        <section className="tv-fresh" aria-label="What just happened">
+          <span className="rpg-label">What just happened</span>
+          {fresh.map((l, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list shown once
+            <p key={i} className={/failed\.$/.test(l) ? "bad" : ""}>
+              {l}
+            </p>
+          ))}
+        </section>
+      )}
       {view.held && (
         <p className="rpg-msg">
           Dice already seen for {ROLL_NAMES[view.held.action]?.toLowerCase() ?? view.held.action}:{" "}
@@ -337,7 +371,7 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
           }}
           onDone={() => {
             setRolling(false);
-            if (latest.current) setView(latest.current);
+            if (latest.current) show(latest.current);
             void load();
           }}
           onClose={() => {
@@ -543,19 +577,44 @@ function StepControls({ ctx }: { ctx: StepContext }) {
           <RollButtons ctx={ctx} action="age_roll" />
         </section>
       );
-    case "term end":
+    case "term end": {
+      const t = view.lifepath.term;
+      const rec =
+        view.lifepath.current === null ? null : view.lifepath.careers[view.lifepath.current];
+      const served = rec?.terms ?? 0;
       return (
-        <section className="rpg-card rpg-pad tv-col">
-          <button type="button" className="rpg-btn pri" disabled={busy} onClick={() => run("stay")}>
-            Stay for another term
-          </button>
-          <button type="button" className="rpg-btn" disabled={busy} onClick={() => run("leave")}>
-            Leave and muster out
-          </button>
-        </section>
+        <Ask
+          title={`Term ${view.lifepath.terms} is over. Stay or leave?`}
+          why={
+            t.must_leave
+              ? "The rules force you out this time."
+              : t.must_stay
+                ? "The rules keep you in for another term."
+                : "Staying keeps your rank and skips the roll to join. Leaving cashes in your service: one Benefit roll per term served, more for high rank."
+          }
+          info={ctx.terms.mustering_out}
+        >
+          {!t.must_leave && (
+            <Choice
+              title="Stay for another term"
+              sub="Four more years: survive, an event, a promotion roll."
+              disabled={busy}
+              onClick={() => run("stay")}
+            />
+          )}
+          {!t.must_stay && (
+            <Choice
+              title="Leave and muster out"
+              sub={`Collect your benefits (${served} ${served === 1 ? "term" : "terms"} served). You can start another career or finish after.`}
+              disabled={busy}
+              onClick={() => run("leave")}
+            />
+          )}
+        </Ask>
       );
+    }
     case "muster out":
-      return <Muster ctx={ctx} />;
+      return <Muster key={String((o as { rolls?: number }).rolls)} ctx={ctx} />;
     case "done":
       return <Finished ctx={ctx} />;
     default:
@@ -771,7 +830,8 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
   const current = path.current === null ? null : path.careers[path.current];
   const inCareer = current && !current.mustered ? current : null;
   const showEducation = (o.education ?? []).length > 0 && path.careers.length === 0;
-  const first: TermScreen = inCareer || showEducation ? { at: "start" } : { at: "careers" };
+  const first: TermScreen =
+    inCareer || showEducation || path.careers.length > 0 ? { at: "start" } : { at: "careers" };
   const [screen, setScreen] = useState<TermScreen>(first);
   const [forcedAssignment, setForcedAssignment] = useState("");
   const forced = o.forced;
@@ -824,38 +884,61 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
   if (view.lifepath.term?.failed_qualification) return <AfterFailing ctx={ctx} careers={all} />;
 
   if (screen.at === "start") {
-    return (
-      <Ask
-        title={inCareer ? `Term ${path.terms + 1}: what next?` : "How does your Traveller start?"}
-        why={
-          inCareer
-            ? "Staying keeps your rank and needs no roll to get in. Changing means a new application."
-            : "Study first (university or an academy) and enter a career a few years later, better trained. Or go straight into a career now."
-        }
-      >
-        {inCareer && (
-          <Choice
-            title={`Another term as ${name(inCareer.career)}`}
-            sub="No roll to stay in."
-            badge={<span className="tv-odds hi">automatic</span>}
+    if (inCareer) {
+      return (
+        <Ask
+          title={`Term ${path.terms + 1} as ${name(inCareer.career)}`}
+          why="You chose to stay: no roll to get back in."
+        >
+          <button
+            type="button"
+            className="rpg-btn pri"
             disabled={busy}
             onClick={() => run("continue_career")}
+          >
+            Begin the term
+          </button>
+        </Ask>
+      );
+    }
+    if (path.careers.length > 0) {
+      return (
+        <Ask
+          title="Your career is over. What next?"
+          why={`Your Traveller is ${path.age}. Another career adds skills and benefits, but every term risks injury, and from term 4 age starts to cost you.`}
+        >
+          <Choice
+            title="Start another career"
+            sub="Apply to a new career: one roll to get in."
+            info={ctx.terms.qualification}
+            onClick={() => setScreen({ at: "careers" })}
           />
-        )}
+          <Choice
+            title="Finish this Traveller"
+            sub="Stop here and start adventuring with what you have."
+            disabled={busy}
+            onClick={() => run("finish")}
+          />
+        </Ask>
+      );
+    }
+    return (
+      <Ask
+        title="How does your Traveller start?"
+        why="Study first (university or an academy) and enter a career a few years later, better trained. Or go straight into a career now."
+      >
         <Choice
-          title={inCareer ? "Try a different career" : "Go into a career"}
+          title="Go into a career"
           sub="Pick a career and roll to be accepted."
           info={ctx.terms.qualification}
           onClick={() => setScreen({ at: "careers" })}
         />
-        {showEducation && (
-          <Choice
-            title="Study first"
-            sub="One try per term, in terms 1 to 3."
-            info={ctx.terms.pre_career_education}
-            onClick={() => setScreen({ at: "education" })}
-          />
-        )}
+        <Choice
+          title="Study first"
+          sub="One try per term, in terms 1 to 3."
+          info={ctx.terms.pre_career_education}
+          onClick={() => setScreen({ at: "education" })}
+        />
       </Ask>
     );
   }
@@ -1239,41 +1322,86 @@ function AcademySkills({ ctx }: { ctx: StepContext }) {
 }
 
 function SkillRoll({ ctx, tables }: { ctx: StepContext; tables: string[] }) {
-  const [table, setTable] = useState(tables[0] ?? "");
+  const rows = (ctx.view.options as { rows?: Record<string, string[]> }).rows ?? {};
+  const [table, setTable] = useState("");
+  const name = (t: string) => {
+    const w = t.replaceAll("_", " ");
+    return w[0]?.toUpperCase() + w.slice(1);
+  };
+  if (table) {
+    return (
+      <Ask
+        title={`Roll on ${name(table)}`}
+        why="One die picks which line you gain: a skill goes up a level, or a characteristic rises."
+        onBack={() => setTable("")}
+      >
+        {(rows[table] ?? []).length > 0 && (
+          <ol className="tv-done-list">
+            {(rows[table] ?? []).map((r, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the table's rows by die face
+              <li key={i}>{r}</li>
+            ))}
+          </ol>
+        )}
+        <RollButtons ctx={ctx} action="skill_roll" args={{ table }} label="Roll 1D" />
+      </Ask>
+    );
+  }
   return (
-    <section className="rpg-card rpg-pad tv-col">
-      <span className="rpg-label">Which table</span>
-      <div className="tv-chips">
-        {tables.map((t) => (
-          <button
-            key={t}
-            type="button"
-            className={`tv-chip wide${t === table ? " on" : ""}`}
-            onClick={() => setTable(t)}
-          >
-            {t.replaceAll("_", " ")}
-          </button>
-        ))}
-      </div>
-      <RollButtons ctx={ctx} action="skill_roll" args={{ table }} />
-    </section>
+    <Ask
+      title="Which skill table?"
+      why="Each table is a list of six things you might learn. Pick the one whose list suits the Traveller you want."
+    >
+      {tables.map((t) => (
+        <Choice
+          key={t}
+          title={name(t)}
+          sub={(rows[t] ?? []).join(", ")}
+          onClick={() => setTable(t)}
+        />
+      ))}
+    </Ask>
   );
 }
 
 function Muster({ ctx }: { ctx: StepContext }) {
   const o = ctx.view.options as { rolls?: number; cash_rolls_left?: number };
+  const [column, setColumn] = useState("");
+  const rolls = o.rolls ?? 0;
+  const cash = o.cash_rolls_left ?? 0;
+  if (column) {
+    return (
+      <Ask
+        title={column === "cash" ? "Roll for cash" : "Roll for a benefit"}
+        why={`${rolls} ${rolls === 1 ? "roll" : "rolls"} left.`}
+        onBack={() => setColumn("")}
+        info={ctx.terms.mustering_out}
+      >
+        <RollButtons ctx={ctx} action="muster_roll" args={{ column }} label="Roll 1D" />
+      </Ask>
+    );
+  }
   return (
-    <section className="rpg-card rpg-pad tv-col">
-      <span className="rpg-f">
-        {o.rolls ?? 0} {o.rolls === 1 ? "roll" : "rolls"} left · cash rolls left in a life:{" "}
-        {o.cash_rolls_left ?? 0}
-        <TermInfo term={ctx.terms.mustering_out} />
-      </span>
-      <RollButtons ctx={ctx} action="muster_roll" args={{ column: "benefits" }} label="Benefits" />
-      {(o.cash_rolls_left ?? 0) > 0 && (
-        <RollButtons ctx={ctx} action="muster_roll" args={{ column: "cash" }} label="Cash" />
+    <Ask
+      title={`Mustering out: ${rolls} ${rolls === 1 ? "roll" : "rolls"} left`}
+      why="Each roll is either money or a benefit. Pick one for this roll; you'll be asked again for the next."
+      info={ctx.terms.mustering_out}
+    >
+      <Choice
+        title="A benefit"
+        sub="Gear, a better characteristic, ship shares or even a ship."
+        info={ctx.terms.other_benefits}
+        onClick={() => setColumn("benefits")}
+      />
+      {cash > 0 && (
+        <Choice
+          title="Cash"
+          sub={`Credits to start with. At most three cash rolls in a whole life (${cash} left).`}
+          info={ctx.terms.cash_benefits}
+          onClick={() => setColumn("cash")}
+        />
       )}
-    </section>
+    </Ask>
   );
 }
 
@@ -1606,16 +1734,39 @@ function HintButton({
   action,
   done,
   onApplied,
+  locked = false,
 }: {
   ctx: StepContext;
   item: TravellerPending;
   action: TravellerHintAction;
   done: Set<string>;
   onApplied?: (() => void) | undefined;
+  /** Another answer to this step's "or" was taken: this one is closed. */
+  locked?: boolean;
 }) {
   const [spec, setSpec] = useState("");
   const [skill, setSkill] = useState("");
   const { busy, run } = ctx;
+  if (action.pick === "injury_dice") {
+    return (
+      <div className="tv-col">
+        <Pick
+          label="Which characteristic"
+          value={skill}
+          options={["STR", "DEX", "END"]}
+          onChange={setSkill}
+        />
+        {skill && (
+          <RollButtons
+            ctx={ctx}
+            action="injury_roll"
+            args={{ characteristic: skill }}
+            label={`Roll 1D: lose that much ${skill}`}
+          />
+        )}
+      </div>
+    );
+  }
   if (action.pick === "own_skill") {
     const own = item.own_skills ?? [];
     const chosen = own.find((o) => o.skill === skill);
@@ -1706,14 +1857,14 @@ function HintButton({
   const isDone = done.has(JSON.stringify([args.kind, args.args]));
   const needs = action.specialities ?? null;
   return (
-    <div className="tv-row">
-      {needs && needs.length > 0 && !isDone && (
+    <div className="tv-col">
+      {needs && needs.length > 0 && !isDone && !locked && (
         <Pick label="Speciality" value={spec} options={needs} onChange={setSpec} />
       )}
       <button
         type="button"
         className={`rpg-btn tv-grow${isDone ? " done" : ""}`}
-        disabled={busy || isDone || (needs !== null && needs.length > 0 && !spec)}
+        disabled={busy || isDone || locked || (needs !== null && needs.length > 0 && !spec)}
         onClick={() => {
           run("adjust", {
             kind: args.kind,
@@ -1782,7 +1933,9 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
         {quote}
         <span className="rpg-f">
           {hints.length === 0
-            ? "Nothing to do: it's already on your sheet."
+            ? (item.done ?? []).length > 0
+              ? `Already done for you: ${(item.done ?? []).join("; ")}.`
+              : "Nothing to do: it's already on your sheet."
             : "That's everything the event asks for. Missed something it says?"}
         </span>
         {hints.length > 0 && <SomethingElse ctx={ctx} />}
@@ -1796,6 +1949,15 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   const rolled = checks > checksAtStep;
   const result = rolled ? lastCheck(view, item.source) : null;
   const test = tests.length === 1 ? tests[0] : tests.find((a) => a.label === using);
+  // "A or B": one answer closes the rest. "Two other ... by 2": that many, then closed.
+  const exclusive = /\bor\b|\beither\b/i.test(h.sentence);
+  const key = (a: TravellerHintAction) => {
+    const x = a.args as { kind?: string; args?: unknown } | undefined;
+    return JSON.stringify([x?.kind, x?.args]);
+  };
+  const taken = changes.filter((a) => done.has(key(a))).length;
+  const limit = Math.max(1, ...changes.map((a) => a.count ?? 1));
+  const closed = (exclusive || changes.some((a) => a.count)) && taken >= limit;
   return (
     <section className="tv-col tv-ask" aria-label="Event">
       {at > 0 && (
@@ -1807,6 +1969,16 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
         {title} · step {at + 1} of {hints.length}
       </span>
       {quote}
+      {at === 0 && (item.done ?? []).length > 0 && (
+        <>
+          <span className="rpg-f">Already done for you:</span>
+          <ul className="tv-done-list">
+            {(item.done ?? []).map((d) => (
+              <li key={d}>{d}</li>
+            ))}
+          </ul>
+        </>
+      )}
       <div className="tv-hint">
         <span className="tv-hint-n">{at + 1}</span>
         <span className="tv-hint-s">{h.sentence}</span>
@@ -1846,6 +2018,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
               item={item}
               action={a}
               done={done}
+              locked={closed && !done.has(key(a))}
               onApplied={tests.length === 0 && changes.length === 1 ? () => go(at + 1) : undefined}
             />
           ))}

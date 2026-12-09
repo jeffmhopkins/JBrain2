@@ -78,7 +78,9 @@ def test_tables_careers_and_promotion() -> None:
     assert _labels("Roll on the Weather Table.") == []
     assert _labels("You must take the Scout career in your next term.") == [["Next term: Scout"]]
     assert _labels("You are ejected from the service.") == [["Leave this career"]]
-    assert _labels("You are not ejected from this career.") == [["Stay in this career"]]
+    # Staying is what happens anyway; offering it would read as a choice.
+    assert _labels("You are not ejected from this career.") == []
+    assert _labels("You may continue in this career.") == [["Stay in this career"]]
     assert _labels("You are automatically promoted.") == [["Promotion"]]
 
 
@@ -141,3 +143,51 @@ def test_an_event_check_carries_this_travellers_chance() -> None:
     psi = {**event, "text": "Roll PSI 8+."}
     (item,) = _pending(SimpleNamespace(**{**vars(path), "pending": [psi]}), RULES, SKILLS)  # pyright: ignore[reportArgumentType]
     assert item["hints"][0]["actions"][0]["chance"] is None
+
+
+def test_an_injury_row_offers_its_losses_as_injuries() -> None:
+    hints = event_hints(
+        "Nearly hurt - reduce one physical characteristic by 1D, reduce two other physical "
+        "characteristics by 2",
+        RULES,
+        SKILLS,
+        {},
+        injury=True,
+    )
+    actions = hints[0]["actions"]
+    assert actions[0] == {"label": "Lose 1D from STR, DEX or END", "pick": "injury_dice"}
+    assert [a["label"] for a in actions[1:]] == ["STR -2", "DEX -2", "END -2"]
+    assert actions[1]["args"]["args"] == {"characteristic": "STR", "change": -2, "injury": True}
+    assert actions[1]["count"] == 2
+    lost = event_hints("Reduce STR or DEX by 2.", RULES, SKILLS, {}, injury=True)
+    assert lost[0]["actions"][0]["args"]["args"]["injury"] is True
+
+
+def test_a_mishap_rolled_from_an_event_does_not_offer_leaving() -> None:
+    text = "You are ejected from the service. Gain an Enemy."
+    assert [h["actions"][0]["label"] for h in event_hints(text, RULES, SKILLS, {})] == [
+        "Leave this career",
+        "Add an Enemy",
+    ]
+    kept = event_hints(text, RULES, SKILLS, {}, career_moves=False)
+    assert [[a["label"] for a in h["actions"]] for h in kept] == [["Add an Enemy"]]
+
+
+def test_typed_words_get_no_hints_and_say_what_was_done() -> None:
+    from types import SimpleNamespace
+
+    from jbrain.rpg.traveller.creation import _pending  # pyright: ignore[reportPrivateUsage]
+
+    typed = {
+        "kind": "event",
+        "source": "navy event 5",
+        "text": "Gain an Ally. Roll on the Injury Table.",
+        "applied": [{"ally": 1}, {"dm_next": "advancement", "value": 2}, {"roll": "injury"}],
+        "untyped": [{"text": "injury: Hurt - reduce STR or DEX by 2", "table": "injury"}],
+        "rolls": [],
+    }
+    path = SimpleNamespace(pending=[typed], skills=Skills(), chars=None, psi=None)
+    (item,) = _pending(path, RULES, SKILLS)  # pyright: ignore[reportArgumentType]
+    assert item["done"] == ["Gained an Ally", "DM+2 on your next advancement roll"]
+    assert [[a["label"] for a in h["actions"]] for h in item["hints"]] == [["STR -2", "DEX -2"]]
+    assert item["hints"][0]["actions"][0]["args"]["args"]["injury"] is True

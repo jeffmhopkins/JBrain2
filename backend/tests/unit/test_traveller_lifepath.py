@@ -1417,3 +1417,22 @@ def test_an_untested_psi_is_passed_over_in_an_either_roll() -> None:
     assert ok and total == 8
     with pytest.raises(RuleError):
         path._roll("test", [3, 4], Target(("PSI",), 8))
+
+
+def test_an_event_keeps_the_words_its_pack_left_untyped_and_an_injury_rolls_1d() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path._hold("words", "Something in words.", [], Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
+    path._hold("typed", "Gain a Contact.", [{"contact": 1}], Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
+    words, typed = path.pending[-2:]
+    assert words["untyped"] == [{"text": "Something in words.", "table": None}]
+    assert typed["untyped"] == []
+    path.pending[:] = [words]
+    dex = path._body().full["DEX"]  # pyright: ignore[reportPrivateUsage]
+    assert path.injury_roll("dex", [3]) == 3
+    assert path._body().full["DEX"] == max(0, dex - 3)  # pyright: ignore[reportPrivateUsage]
+    assert path.injuries[-1]["characteristic"] == "DEX"
+    with pytest.raises(RuleError):
+        path.injury_roll("INT", [3])
