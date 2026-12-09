@@ -193,7 +193,7 @@ class Lifepath:
     ship_shares: int = 0
     cash_rolls: int = 0
     drafted: bool = False
-    forced_next: dict[str, str] | None = None
+    forced_next: dict[str, Any] | None = None
     crisis: bool = False
     parole: int | None = None
     injuries: list[dict[str, Any]] = field(default_factory=list)
