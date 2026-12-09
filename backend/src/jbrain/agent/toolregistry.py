@@ -223,7 +223,7 @@ class ToolRegistry:
         without them, and the template renders the tool list into the prompt's leading
         tokens, so a revealed `jcontrol` slotted in alphabetically diverged mid-list and
         made a hybrid model (which reuses only from a checkpoint before the first
-        difference) re-read the whole ~30k-token prefix. Appended, everything before it
+        difference) re-read the whole ~30k-token prefix. After every other tool, all before it
         stays a cache hit."""
         return [
             self._by_name[name].as_llm_tool()

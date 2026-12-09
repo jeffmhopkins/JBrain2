@@ -47,10 +47,13 @@ prefix. That vendored template exists for that one reason and applies to gpt-oss
 
 **On-request tools go last.** The warm prefix is primed with `toolregistry.ON_REQUEST`
 (`jcontrol`, `jstream`) hidden, and a chat whose owner names one reveals it. `schemas_for` sorts
-those after every other tool, so a reveal only appends to the tool list. Sorted in among the rest
+those after every other tool, so a reveal leaves every ordinary tool's position, and the prefix
+through them, unchanged. Sorted in among the rest
 (as until 2026-12-09), a revealed `jcontrol` diverged mid-list, ahead of every context checkpoint
 the hybrid engine had, and each chat that asked for JControl re-read the whole prefix (about a
-minute of "Reading your prompt").
+minute of "Reading your prompt"). The gain needs the chat to land in jerv's warm slot: a disk
+restore is still keyed on the turn's exact tool set, so a JControl chat placed elsewhere (the
+warm slot busy, or just after an api restart) finds no file and still reads the prefix cold.
 
 Known gaps, with reasons, in `../archive/PROMPT_CACHE_HARDENING_PLAN.md`: the chat template's
 *content* and the llama-server build are not in the fingerprint, because neither is reachable
