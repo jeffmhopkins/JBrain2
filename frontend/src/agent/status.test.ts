@@ -189,6 +189,11 @@ describe("agentStatus", () => {
       label: "Stopped — tools kept failing",
       turnKey: "#1",
     });
+    expect(stop("repetition")).toEqual({
+      kind: "error",
+      label: "Stopped — the model was repeating itself",
+      turnKey: "#1",
+    });
     expect(stop("max_tokens")).toEqual({
       kind: "error",
       label: "Stopped — ran out of room for one reply; ask it to continue",

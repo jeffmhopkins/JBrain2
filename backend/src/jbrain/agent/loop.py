@@ -100,14 +100,10 @@ SYSTEM_STRENGTH: str = _SYSTEM.strength
 # not per chain.
 TURN_MAX_TOKENS: int = 16384
 
-# The same step's budget for a STREAMED owner's-chat step on a pooled local model, granted as far
-# as its slot has room (the router gates it to the interactive role). Only streamed: an unstreamed
-# call sends nothing until it ends, so a 65k think would outrun the local read timeout. A
-# thinking model on the box spends the base cap on reasoning alone for a big ask (a 4-page SVG
-# comic thought for 16,384 tokens, ~4m50s, and was cut before writing a word), and nothing is
-# billed here — the slot's cap is the only limit that matters. The router clamps it to the
-# role's room, never below `TURN_MAX_TOKENS`.
-POOLED_TURN_MAX_TOKENS: int = 65536
+# A STREAMED step of the owner's chat on a pooled local model runs to its slot's room instead
+# (`fill_slot`): a fixed cap cut a 4-page SVG comic off after 16,384 tokens of thinking (~4m50s)
+# with no answer, and the owner's Stop is the guard against a runaway. Only streamed: an
+# unstreamed call sends nothing until it ends, so a long think would outrun the read timeout.
 
 
 # Live context-meter cadence: while a step generates, emit a running token count at most this
@@ -781,8 +777,8 @@ def _round_stop(turn: LlmTurn) -> str:
     Both matter because `models/note_conversation.state_for_stop` reads this string:
     `end_turn` alone lands a note conversation in `settled`, which is the ONE state its
     whole-note sweep fires on (plan constraint 6). Everything else lands `failed`."""
-    if turn.stop_reason == "max_tokens":
-        return "max_tokens"
+    if turn.stop_reason in ("max_tokens", "repetition"):
+        return turn.stop_reason
     if turn.stop_reason == "tool_use":
         return "empty_tool_use"
     return "end_turn"
@@ -964,7 +960,7 @@ class AgentLoop:
             messages=messages,
             tools=tools,  # type: ignore[arg-type]
             max_tokens=TURN_MAX_TOKENS,
-            pooled_max_tokens=POOLED_TURN_MAX_TOKENS,
+            fill_slot=True,
             strength=SYSTEM_STRENGTH,
             effort_override=effort,
             spec_override=self._model_override,
@@ -1432,7 +1428,7 @@ class AgentLoop:
                 messages=messages,
                 tools=tools,
                 max_tokens=TURN_MAX_TOKENS,
-                pooled_max_tokens=POOLED_TURN_MAX_TOKENS,
+                fill_slot=True,
                 strength=SYSTEM_STRENGTH,
                 effort_override=self._effort_override,
                 spec_override=self._model_override,

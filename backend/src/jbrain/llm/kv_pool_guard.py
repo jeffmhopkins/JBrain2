@@ -149,10 +149,25 @@ def _held(slot: Mapping[str, object]) -> int:
 # around; a prompt past it shows in `n_prompt_tokens` as it grows, and is charged that.
 PREFILL_CHARGE_TOKENS: Final = 262_144
 
+# How far ahead of what a call has generated its output is booked. The owner's chat may run to
+# its slot's whole room (`fill_slot`), so `n_remain` says where it is allowed to stop, not where
+# it will: booking all of it would erase warm slots for a reply that ends a page later. Cells are
+# taken as tokens are produced, and each placement reads `/slots` again, so a long reply is
+# charged what it holds plus this much. The pre-`fill_slot` per-step cap, which every other call
+# stays within.
+BOOKED_OUTPUT_TOKENS: Final = 16_384
+# While a call that may outrun its booking generates, how often its buffer is re-checked: once
+# fewer than `BOOKED_OUTPUT_TOKENS` cells lie ahead of what it holds, idle slots are evicted as
+# for a new placement. At the box's ~60 tok/s a 10 s tick is ~600 tokens of the buffer.
+TEND_S: Final = 10.0
+# How long one tend may spend erasing before it waits for the next tick.
+TEND_ERASE_S: Final = 5.0
+
 
 def _projected(slot: Mapping[str, object], cap: int) -> int:
-    """Cells the slot will hold at most. A busy one grows by what it may still generate,
-    bounded by its cap; an unbounded generation (`n_remain` < 0) is charged the whole cap.
+    """Cells the slot is charged. A busy one grows by what it may still generate, booked at
+    most `BOOKED_OUTPUT_TOKENS` ahead and bounded by its cap; an unbounded generation
+    (`n_remain` < 0) is charged the whole cap.
 
     A slot still PREFILLING (busy, nothing decoded) is charged at least its cap, up to
     `PREFILL_CHARGE_TOKENS`: there `n_prompt_tokens` grows a batch at a time and says nothing
@@ -162,10 +177,15 @@ def _projected(slot: Mapping[str, object], cap: int) -> int:
     token = _next_token(slot)
     remain = token.get("n_remain")
     if _prefilling(slot):
-        return max(_held(slot) + _int(remain), min(cap, PREFILL_CHARGE_TOKENS))
+        ahead = min(_int(remain), BOOKED_OUTPUT_TOKENS)
+        return max(_held(slot) + ahead, min(cap, PREFILL_CHARGE_TOKENS))
     if not isinstance(remain, int) or remain < 0:
         return cap
-    return min(_held(slot) + remain, cap)
+    return min(_held(slot) + min(remain, BOOKED_OUTPUT_TOKENS), cap)
+
+
+def _booked(prompt_tokens: int, admission: SlotAdmission) -> int:
+    return prompt_tokens + min(admission.max_tokens, BOOKED_OUTPUT_TOKENS)
 
 
 def _charge(slot: Mapping[str, object], cap: int, pending: int) -> int:
@@ -367,7 +387,9 @@ class KvPoolGuard:
             # The layout matched moments ago, so the slot id is safe to send; only the
             # projection needs a read. The call is still recorded for the next decision.
             log.info("llm.slot_pinned_unread", model=model, role=str(admission.role))
-            self._hold(model, slot, ticket, prompt_tokens + admission.max_tokens)
+            self._hold(
+                model, slot, ticket, prompt_tokens + min(admission.max_tokens, BOOKED_OUTPUT_TOKENS)
+            )
         else:
             if read is not None:
                 self._layout_seen.pop(model, None)
@@ -382,13 +404,46 @@ class KvPoolGuard:
             return
         self._log_clamp(model, admission, prompt_tokens, max_tokens)
         key = (model, slot)
+        tender = (
+            asyncio.create_task(self._tend(model, pool, slot, ticket))
+            if admission.max_tokens > BOOKED_OUTPUT_TOKENS
+            else None
+        )
         try:
             yield Placement(slot, admission.role, admission.max_tokens, prompt_tokens)
         finally:
+            if tender is not None:
+                tender.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await tender
             held = self._pending.get(key, {})
             held.pop(ticket, None)
             if not held:
                 self._pending.pop(key, None)
+
+    async def _tend(self, model: str, pool: KvPool, slot: int, ticket: int) -> None:
+        """Keep `BOOKED_OUTPUT_TOKENS` of room ahead of a long generation in `slot`.
+
+        It was placed booking only that much, and it grows a cell per token: each tick re-reads
+        the pool, re-books the call at what it holds now plus the buffer, and evicts idle slots
+        until that fits, as a new placement would. A tick that cannot make room waits for the
+        next; a failed read or erase never ends the call."""
+        while True:
+            await self._sleep(TEND_S)
+            try:
+                read = await self._layout(model, pool)
+                if read is None:
+                    continue
+                need = _held(_by_id(read).get(slot, {})) + BOOKED_OUTPUT_TOKENS
+                async with self._lock:
+                    self._hold(model, slot, ticket, need)
+                    fits = await self._evict_until_fits(
+                        model, pool, slot, need, read, self._clock() + TEND_ERASE_S
+                    )
+                if not fits:
+                    log.warning("llm.slot_tend_short", model=model, slot=slot, need=need)
+            except Exception:  # noqa: BLE001 — tending is best effort; the call goes on
+                log.warning("llm.slot_tend_failed", model=model, slot=slot, exc_info=True)
 
     @staticmethod
     def _log_clamp(model: str, admission: SlotAdmission, prompt_tokens: int, asked: int) -> None:
@@ -592,7 +647,7 @@ class KvPoolGuard:
         # The read `placed` just made is reused when nothing else was deciding; after waiting
         # for the lock it may be stale (another call erased or placed), so it is read again.
         current: Sequence[Mapping[str, object]] | None = None if self._lock.locked() else slots
-        need = prompt_tokens + admission.max_tokens
+        need = _booked(prompt_tokens, admission)
         while True:
             async with self._lock:
                 if current is None:

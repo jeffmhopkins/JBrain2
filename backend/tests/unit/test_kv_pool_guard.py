@@ -1009,3 +1009,51 @@ async def test_a_restore_erase_asks_its_caller_last_thing_before_erasing() -> No
     assert gw.erased == []
     assert await guard.erase_for_restore(MODEL, POOL, 4, None, still=lambda: True)
     assert gw.erased == [4]
+
+
+async def test_a_long_generation_keeps_a_buffer_by_evicting_as_it_grows() -> None:
+    # Placed booking only 16k of a 200k budget: room enough then. Once the reply holds 240k,
+    # the buffer ahead of it no longer fits beside the idle caches and the tender frees one.
+    roomy = _layout(s1=_slot(1, 400_000), s5=_slot(5, 100_000), s7=_slot(7, 300_000))
+    grown = _layout(
+        s0=_slot(0, 240_000, busy=True, remain=20_000, decoded=230_000),
+        s1=_slot(1, 400_000),
+        s5=_slot(5, 100_000),
+        s7=_slot(7, 300_000),
+    )
+    gw = _Gateway(roomy, grown)
+
+    class _Yielding(_Clock):
+        async def sleep(self, seconds: float) -> None:
+            self.now += seconds
+            await asyncio.sleep(0)
+
+    async with _guard(gw, clock=_Yielding()).placed(
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=10_000,
+        max_tokens=200_000,
+    ) as placed:
+        assert placed.max_tokens == 200_000
+        assert gw.erased == []
+        for _ in range(20):
+            await asyncio.sleep(0)
+    assert gw.erased == [7]
+
+
+async def test_a_generation_within_its_booking_is_not_tended() -> None:
+    gw = _Gateway(_layout())
+    async with _guard(gw).placed(
+        MODEL,
+        POOL,
+        SlotRole.INTERACTIVE,
+        slot=AT[SlotRole.INTERACTIVE],
+        prompt_tokens=10_000,
+        max_tokens=16_384,
+    ):
+        reads = gw.reads
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert gw.reads == reads
