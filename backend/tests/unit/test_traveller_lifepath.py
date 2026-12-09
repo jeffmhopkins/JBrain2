@@ -1374,3 +1374,23 @@ def test_a_refused_benefit_spends_no_roll() -> None:
     with pytest.raises(RuleError):
         path.muster_roll("benefits", 9)
     assert path.muster["rolls"] == left and path.dms == {"benefit": 1}
+
+
+def test_an_event_naming_the_current_career_keeps_the_traveller_on() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path.event([3, 4])
+    path.adjust("next_career", career="navy")
+    path.close_event()
+    path.skip_commission()
+    path.advancement([3, 3])
+    path.skill_roll("personal_development", 1) if path.step is Step.SKILL_ROLL else None
+    assert path.forced_next is None and path.term["must_stay"]
+    with pytest.raises(RuleError):
+        path.leave()
+    first = start()
+    first.qualify("navy", "long_haul", [4, 4])
+    with pytest.raises(RuleError):
+        first.basic_training(option=0)

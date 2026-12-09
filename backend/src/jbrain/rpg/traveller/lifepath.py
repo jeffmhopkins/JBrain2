@@ -794,7 +794,7 @@ class Lifepath:
             record.assignment if career.id in ASSIGNMENT_TRAINING else "service_skills"
         ]
         if self.term.get("first_ever"):
-            if pick is not None:
+            if pick is not None or option is not None:
                 raise RuleError("A first career trains in every skill; nothing to pick.")
             for text in table:
                 self._train(text)
@@ -1006,7 +1006,7 @@ class Lifepath:
         elif "roll" in e:
             held["rolls"].append({"table": str(e["roll"])})
         elif "next_career" in e:
-            self.forced_next = {"career": str(e["next_career"]), "why": source}
+            self.forced_next = {"career": str(e["next_career"]), "why": source, "term": self.terms}
         else:
             return False
         return True
@@ -1063,7 +1063,8 @@ class Lifepath:
         if kind == "skill":
             base, spec = _split(text("skill"))
             level = number("level") if args.get("level") is not None else None
-            named = text("speciality") if args.get("speciality") is not None else None
+            given = args.get("speciality")
+            named = text("speciality") if given is not None and given != "" else None
             self.gain(base, named or spec, level)
         elif kind == "characteristic":
             self.change(text("characteristic"), number("change"), injury=bool(args.get("injury")))
@@ -1099,7 +1100,11 @@ class Lifepath:
         elif kind == "must_continue":
             self.term["must_stay"] = True
         elif kind == "next_career":
-            self.forced_next = {"career": self.rules.career(text("career")).id, "why": why}
+            self.forced_next = {
+                "career": self.rules.career(text("career")).id,
+                "why": why,
+                "term": self.terms,
+            }
         elif kind == "no_graduation":
             self.term["no_graduation"] = True
         elif kind == "promotion":
@@ -1326,6 +1331,9 @@ class Lifepath:
         if self.forced_next and self.forced_next["career"] != record.career:
             forced_out = True
         elif self.forced_next:
+            # Named during this term, it binds the next one: the Traveller stays on.
+            if self.forced_next.get("term") == self.terms - 1:
+                self.term["must_stay"] = True
             self.forced_next = None
         if forced_out and not (self.term.get("must_stay") and not self.term.get("ejected")):
             self._leave()
@@ -1460,7 +1468,9 @@ class Lifepath:
         base, spec = _split(skill)
         if fold(base) == JOAT:
             raise RuleError("A connection cannot give Jack-of-all-Trades.")
-        held = self.skills.level(label(fold(base), fold(spec) if spec else None)) or 0
+        key = fold(base)
+        canon = self.rules.speciality(key, fold(spec)) if spec else None
+        held = self.skills.level(label(key, canon)) or 0
         if held >= CONNECTION_SKILL_MAX:
             raise RuleError(f"A connection cannot raise a skill above {CONNECTION_SKILL_MAX}.")
         got = self.gain(base, spec, None, cap=CONNECTION_SKILL_MAX)

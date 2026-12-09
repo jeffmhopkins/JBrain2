@@ -132,6 +132,8 @@ change logged against the event, as on a paper sheet. Readings taken where the b
   career trains every skill named.
 - A career left by a mishap or a failed advancement cannot be re-entered the next term, in any
   assignment.
+- An event that names the Traveller's current career as the next one keeps them in it for
+  another term.
 - Bad dice, an unknown speciality or a missing argument change nothing: event DMs, pending
   choices and rolls stay as they were, so the step can be retried.
 - A rules pack whose events or tables name a career or table it does not have is refused at
