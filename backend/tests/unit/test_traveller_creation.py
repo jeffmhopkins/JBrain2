@@ -40,6 +40,8 @@ def pack_text() -> str:
              "summary": "Rolled to join a career.", "pages": "1"},
             {"id": "characteristics", "term": "Characteristics", "kind": "rule",
              "summary": "Six numbers for body and mind.", "pages": "1"},
+            {"id": "strength", "term": "Strength (STR)", "aka": ["STR"],
+             "kind": "characteristic", "summary": "Lifting and hitting.", "pages": "1"},
         ],
         "skills": [
             {"id": _id(s["name"]), "name": s["name"], "summary": "A skill.", "pages": "1",
@@ -586,3 +588,11 @@ def test_university_offers_each_skill_as_it_can_be_taken() -> None:
         sheet, RULES, "education_skills", {"level_0": choices[-1], "level_1": "Admin"},
         own_dice=False, rng=Dice(),
     )  # fmt: skip
+
+
+def test_the_view_explains_each_characteristic_and_skill() -> None:
+    shown = cr.view(cr.new_sheet("Ash", "invented_rules", RULES), RULES, PACK_OBJ)
+    assert shown["characteristics"]["STR"]["summary"] == "Lifting and hitting."
+    assert set(shown["characteristics"]) == {"STR"}  # only what the pack explains
+    pilot = shown["skills"]["pilot"]
+    assert pilot["term"] == "Pilot" and "Specialities:" in pilot["summary"]

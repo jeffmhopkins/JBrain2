@@ -12,7 +12,7 @@ import {
 } from "../../api/client";
 import { useBackLayer } from "../../backLayers";
 import { errorText } from "../bits";
-import { TermInfo, characteristicDm, logLine } from "./bits";
+import { TermInfo, characteristicDm, logLine, skillTerm } from "./bits";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
 type Tab = "stats" | "skills" | "career" | "gear";
@@ -42,9 +42,13 @@ function skillRows(path: TravellerLifepath): { name: string; level: number }[] {
 export function TravellerSummary({
   path,
   terms,
+  chars,
+  skills,
 }: {
   path: TravellerLifepath;
   terms: Record<string, TravellerTerm>;
+  chars?: Record<string, TravellerTerm> | undefined;
+  skills?: Record<string, TravellerTerm> | undefined;
 }) {
   const [tab, setTab] = useState<Tab>("stats");
   if (!path.chars) return null;
@@ -66,8 +70,8 @@ export function TravellerSummary({
         ))}
       </div>
       <section className="rpg-card rpg-pad tv-col" role="tabpanel">
-        {tab === "stats" && <Stats path={path} terms={terms} />}
-        {tab === "skills" && <Skills path={path} terms={terms} />}
+        {tab === "stats" && <Stats path={path} terms={terms} chars={chars} />}
+        {tab === "skills" && <Skills path={path} terms={terms} skills={skills} />}
         {tab === "career" && <Career path={path} />}
         {tab === "gear" && <Gear path={path} terms={terms} />}
       </section>
@@ -75,7 +79,15 @@ export function TravellerSummary({
   );
 }
 
-function Stats({ path, terms }: { path: TravellerLifepath; terms: Record<string, TravellerTerm> }) {
+function Stats({
+  path,
+  terms,
+  chars,
+}: {
+  path: TravellerLifepath;
+  terms: Record<string, TravellerTerm>;
+  chars?: Record<string, TravellerTerm> | undefined;
+}) {
   const full = path.chars?.full ?? {};
   return (
     <>
@@ -98,7 +110,10 @@ function Stats({ path, terms }: { path: TravellerLifepath; terms: Record<string,
           return (
             <div key={c} className="tv-ch">
               <b>{v}</b>
-              <span>{c}</span>
+              <span className="tv-with-info">
+                {c}
+                <TermInfo term={chars?.[c]} />
+              </span>
               <em>{dm >= 0 ? `+${dm}` : dm}</em>
             </div>
           );
@@ -111,14 +126,22 @@ function Stats({ path, terms }: { path: TravellerLifepath; terms: Record<string,
 function Skills({
   path,
   terms,
-}: { path: TravellerLifepath; terms: Record<string, TravellerTerm> }) {
+  skills,
+}: {
+  path: TravellerLifepath;
+  terms: Record<string, TravellerTerm>;
+  skills?: Record<string, TravellerTerm> | undefined;
+}) {
   const rows = skillRows(path);
   if (rows.length === 0) return <p className="rpg-empty">No skills yet.</p>;
   return (
     <>
       {rows.map((r) => (
         <div key={r.name} className="tv-row">
-          <span className="tv-grow tv-cap">{r.name}</span>
+          <span className="tv-grow tv-cap tv-with-info">
+            {r.name}
+            <TermInfo term={skillTerm(skills, r.name)} />
+          </span>
           <span className={`tv-lvl${r.level === 0 ? " z" : ""}`}>{r.level}</span>
         </div>
       ))}
@@ -230,7 +253,12 @@ export function TravellerSheet({
   return (
     <main className="screen-body rpg-screen tv">
       <span className="rpg-label">{view.name}</span>
-      <TravellerSummary path={view.lifepath} terms={terms} />
+      <TravellerSummary
+        path={view.lifepath}
+        terms={terms}
+        chars={view.characteristics}
+        skills={view.skills}
+      />
       <button type="button" className="rpg-btn pri" onClick={onLifepath}>
         {made ? "Group steps and history" : "Carry on making this Traveller"}
       </button>

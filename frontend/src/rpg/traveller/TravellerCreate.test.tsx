@@ -50,6 +50,8 @@ function view(over: Partial<TravellerView> = {}): TravellerView {
     check: null,
     help: [TERM],
     glossary: [],
+    characteristics: {},
+    skills: {},
     roll: null,
     held: null,
     rolls: ["roll_characteristics", "survival"],
@@ -150,6 +152,91 @@ describe("TravellerCreate", () => {
     expect(await screen.findByText(/Injury: STR −2/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Pay to restore it · pick/ }));
     expect(step).toHaveBeenCalledWith(7, "medical_care", { injury: 0 }, "mine");
+  });
+
+  const TERM_VIEW = {
+    step: "term",
+    options: {
+      careers: [
+        {
+          id: "scout",
+          name: "Scout",
+          assignments: [
+            { id: "courier", name: "Courier" },
+            { id: "survey", name: "Survey" },
+          ],
+          drafted_only: false,
+        },
+        {
+          id: "drifter",
+          name: "Drifter",
+          assignments: [{ id: "wanderer", name: "Wanderer" }],
+          drafted_only: false,
+        },
+      ],
+      education: [],
+      forced: null,
+    },
+    guide: {
+      careers: [
+        {
+          id: "scout",
+          summary: "Invented explorers.",
+          pages: "1",
+          qualify: { label: "INT 5+", characteristic: "INT", dm: 1, chance: 92 },
+          qualify_dms: [],
+          military: false,
+          assignments: [
+            {
+              id: "courier",
+              summary: "Invented couriers.",
+              survival: { label: "END 5+", chance: 83 },
+              advancement: { label: "EDU 9+", chance: 28 },
+            },
+            { id: "survey", summary: "", survival: null, advancement: null },
+          ],
+        },
+      ],
+      education: [],
+    },
+  } as const;
+
+  it("shows each career with the odds, and its assignments once opened", async () => {
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view(TERM_VIEW as unknown as Partial<TravellerView>),
+    );
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    const scout = await screen.findByRole("button", { name: /Scout/ });
+    expect(scout).toHaveTextContent("92%");
+    expect(screen.queryByText("Courier")).toBeNull();
+    fireEvent.click(scout);
+    fireEvent.click(screen.getByRole("button", { name: /Survey/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Roll to join Scout · pick/ }));
+    expect(step).toHaveBeenCalledWith(
+      7,
+      "qualify",
+      { career: "scout", assignment: "survey" },
+      "mine",
+    );
+  });
+
+  it("after a failed qualification offers only the draft and Drifter", async () => {
+    const failed = view(TERM_VIEW as unknown as Partial<TravellerView>);
+    failed.lifepath.term = { failed_qualification: true };
+    vi.spyOn(api, "traveller").mockResolvedValue(failed);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("You didn't get in.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Scout/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Roll the draft · pick/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Become a Drifter" }));
+    expect(step).toHaveBeenCalledWith(
+      7,
+      "qualify",
+      { career: "drifter", assignment: "wanderer" },
+      "mine",
+    );
   });
 
   it("lets the box roll instead", async () => {

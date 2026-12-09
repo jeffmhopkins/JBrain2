@@ -171,3 +171,18 @@ describe("DiceSheet", () => {
     expect(p.onDone).not.toHaveBeenCalled();
   });
 });
+
+describe("many dice", () => {
+  it("groups twelve dice as six pairs, so a phone wraps them instead of scrolling", () => {
+    sheet({ picks: 12 });
+    const pairs = document.querySelectorAll(".rpg-slot-pair");
+    expect(pairs).toHaveLength(6);
+    for (const pair of pairs) expect(pair.querySelectorAll(".rpg-slot")).toHaveLength(2);
+  });
+
+  it("keeps two dice ungrouped", () => {
+    sheet();
+    expect(document.querySelectorAll(".rpg-slot-pair")).toHaveLength(0);
+    expect(document.querySelectorAll(".rpg-slot")).toHaveLength(2);
+  });
+});
