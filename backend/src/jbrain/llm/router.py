@@ -1112,13 +1112,18 @@ class LlmRouter:
         max_tokens: int,
         video_tokens: int = 0,
         slot: int | None = None,
+        pooled_max_tokens: int | None = None,
     ) -> AsyncIterator[tuple[int | None, int]]:
         """The slot to pin and the output budget to send, held for the duration of the call.
 
         Only a pooled local model is pinned, in the slot it was placed in. Its call is admitted
         against its role's cap first — `SlotCapError` before anything is sent, or the output
         clamped — then the pool guard makes room for it and checks the live layout (unpinned
-        on a mismatch, or when no slot was placed)."""
+        on a mismatch, or when no slot was placed).
+
+        `pooled_max_tokens` is the larger budget a caller wants on a pool, granted only as far as
+        the role's cap has room beyond the prompt: never below `max_tokens`, so a full slot
+        behaves exactly as without it."""
         pool = local_catalog.pool_of(model) if provider == local_catalog.LOCAL_PROVIDER else None
         if pool is None:
             yield None, max_tokens
@@ -1127,6 +1132,9 @@ class LlmRouter:
         prompt_tokens = slot_roles.estimate_prompt_tokens(
             model, chars=chars, n_images=n_images, video_tokens=video_tokens
         )
+        if pooled_max_tokens is not None and pooled_max_tokens > max_tokens:
+            room = pool.cap(role) - prompt_tokens
+            max_tokens = max(max_tokens, min(pooled_max_tokens, room))
         if self._pool_guard is None:
             admission = slot_roles.admit(
                 pool, role, prompt_tokens=prompt_tokens, max_tokens=max_tokens
@@ -1359,6 +1367,7 @@ class LlmRouter:
         conversation_key: str | None = None,
         chat_key: str | None = None,
         exact_slot: int | None = None,
+        pooled_max_tokens: int | None = None,
     ) -> LlmTurn:
         """One tool-aware turn for the agent loop. Unlike `complete` there is no
         JSON re-ask — tool calls are structured by the provider, and the loop
@@ -1399,6 +1408,7 @@ class LlmRouter:
                 chat_key=chat_key,
                 exact_slot=exact_slot,
                 slot=slot,
+                pooled_max_tokens=pooled_max_tokens,
             )
         finally:
             await self._release(model, slot, placed)
@@ -1421,6 +1431,7 @@ class LlmRouter:
         chat_key: str | None,
         exact_slot: int | None = None,
         slot: int | None = None,
+        pooled_max_tokens: int | None = None,
     ) -> LlmTurn:
         """`converse` once its route and slot are chosen."""
         prepare_seq = await self._ensure_agent_prefix(
@@ -1461,6 +1472,7 @@ class LlmRouter:
                 max_tokens=max_tokens,
                 video_tokens=video_tokens,
                 slot=slot,
+                pooled_max_tokens=pooled_max_tokens,
             ) as (id_slot, max_tokens),
             self._tracked(task, provider, model),
         ):
@@ -1528,6 +1540,7 @@ class LlmRouter:
         conversation_key: str | None = None,
         chat_key: str | None = None,
         exact_slot: int | None = None,
+        pooled_max_tokens: int | None = None,
     ) -> AsyncIterator[StreamPart]:
         """Stream a tool-aware turn for the agent loop (StreamPart events). Usage
         is recorded once from the closing LlmTurn — the streamed text chunks
@@ -1563,6 +1576,7 @@ class LlmRouter:
             chat_key=chat_key,
             exact_slot=exact_slot,
             slot=slot,
+            pooled_max_tokens=pooled_max_tokens,
         )
         try:
             async with contextlib.aclosing(inner):
@@ -1589,6 +1603,7 @@ class LlmRouter:
         chat_key: str | None,
         exact_slot: int | None = None,
         slot: int | None = None,
+        pooled_max_tokens: int | None = None,
     ) -> AsyncGenerator[StreamPart]:
         """`converse_stream` once its route and slot are chosen."""
         final: LlmTurn | None = None
@@ -1640,6 +1655,7 @@ class LlmRouter:
                 max_tokens=max_tokens,
                 video_tokens=video_tokens,
                 slot=slot,
+                pooled_max_tokens=pooled_max_tokens,
             ) as (id_slot, max_tokens),
             self._tracked(task, provider, model),
             box_events.lazy_span(box_events.PREFILL, model, detail=_reading(messages)) as (

@@ -91,6 +91,9 @@ const STOP_LABELS: Record<string, string> = {
   budget: "Stopped — hit the budget",
   max_steps: "Stopped — too many steps",
   too_many_errors: "Stopped — tools kept failing",
+  // The model's one-step output cap ran out, usually mid-thought on a very long ask. Without a
+  // label the turn read as a clean "Answered" with no answer under it.
+  max_tokens: "Stopped — ran out of room for one reply; ask it to continue",
   context_overflow:
     "This model ran out of context — raise its window in Settings or start a new chat",
   kv_pool_busy: "The model's memory is busy — try again shortly",
