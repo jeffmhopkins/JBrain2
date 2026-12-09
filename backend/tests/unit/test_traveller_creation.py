@@ -16,6 +16,7 @@ import yaml
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.traveller import creation as cr
 from jbrain.rpg.traveller.careers import rules_from_pack, rules_from_rules_pack
+from jbrain.rpg.traveller.lifepath import CareerRecord, Step
 from jbrain.rpg.traveller.lifepath import to_dict as path_to_dict
 from jbrain.rpg.traveller.pack import parse_rules_pack
 from tests.unit.test_traveller_lifepath import PACK
@@ -205,6 +206,9 @@ def test_a_whole_term_with_the_engines_dice() -> None:
     step("finish")
     shown = cr.view(sheet, RULES, PACK_OBJ)
     assert shown["step"] == "done" and shown["options"]["packages"]["crew"]
+    step("package_skill", package="crew", index=1)
+    crew = cr.view(sheet, RULES, PACK_OBJ)["options"]["packages"]["crew"]
+    assert [e["taken"] for e in crew] == [False, True, False]
     assert shown["lifepath"]["careers"][0]["career"] == "navy"
     with pytest.raises(RuleError):
         step("adjust", kind="credits", args={"change": [1]})
@@ -322,4 +326,82 @@ def test_the_view_shows_a_roll_before_it_is_made() -> None:
     check = cr.view(sheet, RULES, PACK_OBJ)["check"]
     assert check["roll"] == "survival" and check["target"] == 5
     assert [c["name"] for c in check["characteristics"]] == ["DEX", "INT"]
-    assert check["characteristics"][1]["dm"] == 1 and check["event_dm"] == 0
+    assert check["characteristics"][1]["dm"] == 1 and check["dms"] == []
+
+
+def _shown_check(sheet: dict[str, Any], change: Any) -> Any:
+    lifepath = cr.load(sheet, RULES)
+    change(lifepath)
+    sheet["lifepath"] = path_to_dict(lifepath)
+    return cr.view(sheet, RULES, PACK_OBJ)["check"]
+
+
+def test_the_commission_check_shows_every_dm_the_roll_applies() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+
+    def to_commission(p: Any) -> None:
+        p.step = Step.COMMISSION
+        p.careers = [CareerRecord("navy", "dock", terms=2)]
+        p.current = 0
+        p.dms = {"advancement": 1, "commission": 2}
+
+    check = _shown_check(sheet, to_commission)
+    assert check["roll"] == "commission"
+    assert check["dms"] == [
+        {"label": "terms after the first", "value": -2},
+        {"label": "advancement DM from an event", "value": 1},
+        {"label": "commission DM from an event", "value": 2},
+    ]
+
+
+def test_no_check_is_shown_for_a_roll_that_will_not_be_made() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+
+    def promoted(p: Any) -> None:
+        p.step = Step.ADVANCEMENT
+        p.careers = [CareerRecord("navy", "dock")]
+        p.current = 0
+        p.term["promoted"] = True
+
+    assert _shown_check(sheet, promoted) is None
+
+
+def test_an_academy_graduation_check_shows_its_end_and_soc_dms() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)  # END 8, SOC 7
+
+    def graduating(p: Any) -> None:
+        p.step = Step.GRADUATION
+        p.education = {"id": "military_academy_navy", "academy": True}
+        p.dms = {"graduation": 3}  # graduation takes no event DM, so the card shows none
+
+    check = _shown_check(sheet, graduating)
+    assert check["roll"] == "graduation"
+    assert check["dms"] == [{"label": "END 8+", "value": 1}]
+
+
+def test_basic_training_offers_each_rows_options_as_the_engine_reads_them() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+    cr.act(
+        sheet,
+        RULES,
+        "qualify",
+        {"career": "navy", "assignment": "dock"},
+        own_dice=False,
+        rng=Dice(4, 4),
+    )
+    options = cr.view(sheet, RULES, PACK_OBJ)["options"]
+    assert len(options["choices"]) == len(options["table"])
+    row = options["table"].index("Drive or Flyer")
+    assert options["choices"][row] == ["drive", "flyer"]
+
+
+def test_a_package_entry_without_a_speciality_asks_for_one() -> None:
+    assert cr._package_specialities("Pilot (spacecraft) 1", RULES) is None
+    assert cr._package_specialities("Medic 1", RULES) is None
+    wanted = sorted(RULES.specialities["pilot"])
+    assert wanted and cr._package_specialities("Pilot 1", RULES) == wanted
+    assert cr._package_specialities("Pilot (any) 1", RULES) == wanted

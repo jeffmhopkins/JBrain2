@@ -95,6 +95,36 @@ describe("TravellerCreate", () => {
     await waitFor(() => expect(pick).toHaveBeenCalledWith(7, 0));
   });
 
+  it("closing the dice leaves them dealt, to pick later or take back", async () => {
+    const dealt = view({
+      roll: { action: "survival", args: {}, dice: 2, sides: 6, picked: [] },
+    });
+    vi.spyOn(api, "traveller").mockResolvedValue(dealt);
+    const cancel = vi.spyOn(api, "travellerCancel").mockResolvedValue(view());
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    await screen.findAllByRole("button", { name: /Section 1/ });
+    const closes = screen.getAllByRole("button", { name: "Close" });
+    fireEvent.click(closes[closes.length - 1] as HTMLElement);
+    const back = await screen.findByRole("button", { name: "Take them back" });
+    expect(screen.queryByRole("button", { name: /Section 1/ })).toBeNull();
+    fireEvent.click(back);
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith(7));
+  });
+
+  it("closes the dice and shows the refusal when the last die's step is refused", async () => {
+    const dealt = view({
+      roll: { action: "survival", args: {}, dice: 1, sides: 6, picked: [] },
+    });
+    const traveller = vi.spyOn(api, "traveller").mockResolvedValue(dealt);
+    vi.spyOn(api, "travellerPick").mockRejectedValue(new Error("The rules refuse that."));
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    const sections = await screen.findAllByRole("button", { name: /Section 1/ });
+    traveller.mockResolvedValue(view({ held: { action: "survival", faces: [2] } }));
+    fireEvent.click(sections[0] as HTMLElement);
+    expect(await screen.findByText(/Dice already seen for/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Section 1/ })).toBeNull();
+  });
+
   it("lets the box roll instead", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(view());
     const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view({ step: "assign" }));
@@ -135,13 +165,13 @@ describe("TravellerCreate", () => {
           roll: "survival",
           target: 7,
           characteristics: [{ name: "END", value: 9, dm: 1 }],
-          event_dm: -1,
+          dms: [{ label: "survival DM from an event", value: -1 }],
         },
       }),
     );
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
     expect(await screen.findByText(/END 7\+/)).toBeInTheDocument();
-    expect(screen.getByText("From an event").nextSibling).toHaveTextContent("-1");
+    expect(screen.getByText("Survival DM from an event").nextSibling).toHaveTextContent("-1");
   });
 
   it("settles a choice with its speciality", async () => {
@@ -165,7 +195,7 @@ describe("TravellerCreate", () => {
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
     const electronics = await screen.findByRole("button", { name: "electronics" });
     expect(electronics).toBeDisabled();
-    fireEvent.change(screen.getByRole("combobox", { name: "Speciality" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Speciality of electronics" }), {
       target: { value: "sensors" },
     });
     fireEvent.click(electronics);

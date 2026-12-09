@@ -46,7 +46,7 @@ from jbrain.rpg.traveller.lifepath import (
 from jbrain.rpg.traveller.lifepath import from_dict as path_from_dict
 from jbrain.rpg.traveller.lifepath import to_dict as path_to_dict
 from jbrain.rpg.traveller.pack import RulesPack
-from jbrain.rpg.traveller.skills import WITH_SPECIALITIES, label
+from jbrain.rpg.traveller.skills import WITH_SPECIALITIES, fold, label
 
 SIDES: Final = 6
 NAME_MAX: Final = 80
@@ -582,8 +582,15 @@ def _options(path: Lifepath, rules: Rules) -> dict[str, Any]:
         career = rules.career(record.career)
         own = record.assignment if career.id in ASSIGNMENT_TRAINING else "service_skills"
         table = own if step is Step.BASIC_TRAINING else "service_skills"
+        rows = career.tables[table]
         return {
-            "table": list(career.tables[table]),
+            "table": list(rows),
+            # Each row's options as the engine parses them, so `option` indexes the same list
+            # a screen shows (an "or" inside brackets is not a choice).
+            "choices": [
+                [", ".join(_effect_label(e) for e in opt) for opt in _parsed(row, rules)]
+                for row in rows
+            ],
             "every_skill": bool(path.term.get("first_ever")) and step is Step.BASIC_TRAINING,
         }
     if step is Step.MUSTER:
@@ -593,8 +600,42 @@ def _options(path: Lifepath, rules: Rules) -> dict[str, Any]:
             "columns": ["cash", "benefits"],
         }
     if step is Step.DONE:
-        return {"packages": {k: list(v) for k, v in rules.packages.items()}}
+        return {
+            "packages": {
+                pid: [
+                    {
+                        "label": text,
+                        "specialities": _package_specialities(text, rules),
+                        "taken": f"{pid}:{i}" in path.package_skills,
+                    }
+                    for i, text in enumerate(entries)
+                ]
+                for pid, entries in rules.packages.items()
+            }
+        }
     return {}
+
+
+def _package_specialities(text: str, rules: Rules) -> list[str] | None:
+    """A package entry with no named speciality ("Pilot 1", "Pilot (any) 1") asks for one,
+    as `Lifepath.package_skill` does; None when it needs none."""
+    raw = text.strip()
+    base = raw[:-1].strip() if raw[-1:].isdigit() else raw
+    named = None
+    if "(" in base and base.endswith(")"):
+        base, named = base[:-1].split("(", 1)
+        named = None if fold(named) == "any" else named.strip()
+    skill = fold(base)
+    if named or skill not in WITH_SPECIALITIES:
+        return None
+    return sorted(rules.specialities.get(skill, ()))
+
+
+def _parsed(text: str, rules: Rules) -> tuple[tuple[Effect, ...], ...]:
+    try:
+        return parse_entry(text, items=rules.items).options
+    except RuleError:
+        return ((Text(text),),)
 
 
 def _effect_label(e: Effect) -> str:
@@ -655,9 +696,13 @@ def _pending(path: Lifepath, rules: Rules) -> list[dict[str, Any]]:
 
 def _check(path: Lifepath, rules: Rules) -> dict[str, Any] | None:
     """The roll the step makes, shown before it is rolled: which characteristics, the target,
-    and the DMs already known."""
+    and the DMs already known. These mirror the DMs each `Lifepath` roll applies, so the card
+    never states a target the roll then reads differently; None when no roll will be made."""
     step = path.step
-    target = None
+    chars = path.chars
+    if chars is None:
+        return None
+    dms: list[tuple[str, int]] = []
     kind = step.value
     if step in (Step.SURVIVAL, Step.ADVANCEMENT, Step.COMMISSION, Step.EARLY_COMMISSION):
         record = path.careers[path.current or 0]
@@ -665,22 +710,44 @@ def _check(path: Lifepath, rules: Rules) -> dict[str, Any] | None:
         if step is Step.SURVIVAL:
             target = career.assignment(record.assignment).survival
         elif step is Step.ADVANCEMENT:
+            if path.term.get("promoted"):
+                return None
             target = career.assignment(record.assignment).advancement
+        elif step is Step.COMMISSION:
+            target = career.commission
+            if record.terms:
+                dms.append(("terms after the first", -record.terms))
+            if path.dms.get("advancement"):
+                dms.append(("advancement DM from an event", path.dms["advancement"]))
         else:
-            target, kind = career.commission, "commission"
+            edu = path.education
+            if edu.get("academy") and edu.get("honours"):
+                return None
+            target, kind = career.commission, ""
+            if edu.get("academy") or edu.get("honours"):
+                dms.append(("graduate", 2))
     elif step is Step.GRADUATION:
-        target = rules.education[path.education["id"]].graduation
-    if target is None or path.chars is None:
+        if path.term.get("no_graduation"):
+            return None
+        edu = rules.education[path.education["id"]]
+        target, kind = edu.graduation, ""
+        if edu.academy_of:
+            dms += [(f"{c} 8+", 1) for c in ("END", "SOC") if chars.full[c] >= 8]
+    else:
         return None
+    if target is None:
+        return None
+    if kind and path.dms.get(kind):
+        dms.append((f"{kind} DM from an event", path.dms[kind]))
     return {
-        "roll": kind,
+        "roll": step.value,
         "target": target.target,
         "characteristics": [
-            {"name": c, "value": path.chars.full[c], "dm": path.chars.dm(c)}
+            {"name": c, "value": chars.current(c), "dm": chars.dm(c)}
             for c in target.characteristics
-            if c in path.chars.full
+            if c in chars.full
         ],
-        "event_dm": path.dms.get(kind, 0),
+        "dms": [{"label": what, "value": value} for what, value in dms],
     }
 
 

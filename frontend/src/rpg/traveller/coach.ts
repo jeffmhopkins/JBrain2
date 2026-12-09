@@ -3,6 +3,8 @@
 // is the rules pack's glossary, opened by the ⓘ beside each term; these lines only say what
 // happens now and what comes next.
 
+import type { Rule } from "../rules";
+
 export interface Coach {
   title: string;
   body?: string;
@@ -157,4 +159,14 @@ export const ROLL_NAMES: Record<string, string> = {
   muster_roll: "Roll the benefit",
   medical_care: "Roll for medical care",
   roll_shares: "Roll ship shares",
+};
+
+/** How a Traveller roll reads, in our own words: the dice sheet's ⓘ, not the dice-pool rule. */
+export const CHECK_RULE: Rule = {
+  title: "Two dice against a target",
+  body: [
+    "Most rolls here are 2D: add two six-sided dice together.",
+    "Add the DM the roll names (a characteristic's DM, and any DM an event gave you), then compare with the target. Meeting or beating it succeeds.",
+    "Rolls on a table read the 1D or 2D total as the row to take instead.",
+  ],
 };

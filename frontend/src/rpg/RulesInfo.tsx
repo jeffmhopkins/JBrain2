@@ -50,7 +50,7 @@ export function RulesInfo({
   label,
 }: {
   topic?: RuleTopic;
-  given?: Rule;
+  given?: Rule | undefined;
   lead?: ReactNode;
   /** What the ⓘ is about, for a screen reader; the rule's title when left out. */
   label?: string;

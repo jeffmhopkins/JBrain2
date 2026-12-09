@@ -23,7 +23,7 @@ import {
   labelAt,
   wedge,
 } from "./dice";
-import type { RuleTopic } from "./rules";
+import type { Rule, RuleTopic } from "./rules";
 
 interface Picked {
   face: number;
@@ -37,6 +37,8 @@ interface DiceSheetProps {
   note: string;
   /** The rule the note's ⓘ explains: how the dice read for this kind of roll. */
   info?: RuleTopic;
+  /** A rule given whole, for a ruleset whose dice read differently (Traveller's 2D). */
+  infoRule?: Rule;
   sides: number;
   /** Boards to pick (a d100 die is two). */
   picks: number;
@@ -54,6 +56,7 @@ export function DiceSheet({
   title,
   note,
   info = "roll",
+  infoRule,
   sides,
   picks,
   picked,
@@ -168,7 +171,7 @@ export function DiceSheet({
     <Sheet title={title} onClose={onClose}>
       <div className="rpg-dice">
         <p className="rpg-dice-note">
-          {note} <RulesInfo topic={info} />
+          {note} <RulesInfo topic={info} given={infoRule} />
         </p>
         <div className="rpg-slots">{slots}</div>
         {prompt}

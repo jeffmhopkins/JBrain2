@@ -5281,6 +5281,14 @@ export interface TravellerLogEntry {
 }
 
 /** One item holding the lifepath; a `choice` carries its options in words. */
+/** A skill package's entry at the end of creation: whether it asks for a speciality and
+ *  whether this Traveller has already taken it. */
+export interface TravellerPackageEntry {
+  label: string;
+  specialities: string[] | null;
+  taken: boolean;
+}
+
 export interface TravellerPending {
   kind: "choice" | "event" | "text" | "shares" | "parole" | "ageing" | "crisis";
   source: string;
@@ -5341,7 +5349,8 @@ export interface TravellerView {
     roll: string;
     target: number;
     characteristics: { name: string; value: number; dm: number }[];
-    event_dm: number;
+    /** Every other DM the roll applies (terms served, an event, a graduate's bonus). */
+    dms: { label: string; value: number }[];
   } | null;
   /** The step's own terms, for its coach card. */
   help: TravellerTerm[];

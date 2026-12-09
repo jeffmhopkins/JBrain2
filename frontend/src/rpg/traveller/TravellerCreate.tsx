@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type TravellerPack,
+  type TravellerPackageEntry,
   type TravellerPending,
   type TravellerTerm,
   type TravellerView,
@@ -18,7 +19,7 @@ import { DiceSheet } from "../DiceSheet";
 import { errorText } from "../bits";
 import { TravellerSummary } from "./TravellerSheet";
 import { TermInfo, characteristicDm, logLine } from "./bits";
-import { COACH, ROLL_NAMES, STAGES, stageOf } from "./coach";
+import { CHECK_RULE, COACH, ROLL_NAMES, STAGES, stageOf } from "./coach";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
 const HIDDEN_KEY = "traveller.coach.hidden";
@@ -133,20 +134,24 @@ function Lifepath({ id }: { id: number }) {
   const [hidden, toggleCoach] = useHiddenCoach();
   const latest = useRef<TravellerView | null>(null);
 
+  const [cancelling, setCancelling] = useState(false);
+
+  // Reloads never reopen the dice sheet: closing it must leave the "Take them back" card
+  // reachable. Only the first load (a roll dealt before a page reload) and a fresh deal open it.
   const load = useCallback(
-    () =>
+    (open = false) =>
       api
         .traveller(id)
         .then((v) => {
           setView(v);
-          if (v.roll) setRolling(true);
+          if (open && v.roll) setRolling(true);
         })
         .catch((e: unknown) => setError(errorText(e))),
     [id],
   );
 
   useEffect(() => {
-    void load();
+    void load(true);
   }, [load]);
 
   const run = useCallback(
@@ -194,7 +199,7 @@ function Lifepath({ id }: { id: number }) {
 
   return (
     <main className="screen-body rpg-screen tv">
-      <div className="tv-steps" aria-label={`Stage ${stage + 1} of ${STAGES.length}`}>
+      <div className="tv-steps" role="img" aria-label={`Stage ${stage + 1} of ${STAGES.length}`}>
         {STAGES.map((s, i) => (
           <i key={s.name} className={i < stage ? "d" : i === stage ? "c" : ""} />
         ))}
@@ -241,7 +246,11 @@ function Lifepath({ id }: { id: number }) {
       )}
 
       {view.pending.length > 0 ? (
-        <PendingCard ctx={ctx} item={view.pending[0] as TravellerPending} />
+        <PendingCard
+          key={`${view.pending[0]?.kind}:${view.pending[0]?.source}:${JSON.stringify(view.lifepath.log.at(-1))}`}
+          ctx={ctx}
+          item={view.pending[0] as TravellerPending}
+        />
       ) : (
         <StepControls ctx={ctx} />
       )}
@@ -258,12 +267,15 @@ function Lifepath({ id }: { id: number }) {
             <button
               type="button"
               className="rpg-btn"
-              onClick={() =>
+              disabled={cancelling}
+              onClick={() => {
+                setCancelling(true);
                 void api
                   .travellerCancel(id)
                   .then(setView)
                   .catch((e: unknown) => setError(errorText(e)))
-              }
+                  .finally(() => setCancelling(false));
+              }}
             >
               Take them back
             </button>
@@ -279,13 +291,23 @@ function Lifepath({ id }: { id: number }) {
           key={`${view.roll.action}:${view.roll.dice}`}
           title={ROLL_NAMES[view.roll.action] ?? "Roll"}
           note={rollNote(view)}
+          infoRule={CHECK_RULE}
           sides={view.roll.sides}
           picks={view.roll.dice}
           picked={view.roll.picked.length}
           onPick={async (section) => {
-            const v = await api.travellerPick(id, section);
-            latest.current = v;
-            return { face: v.face ?? 0, faces: v.faces ?? [], done: Boolean(v.done) };
+            try {
+              const v = await api.travellerPick(id, section);
+              latest.current = v;
+              return { face: v.face ?? 0, faces: v.faces ?? [], done: Boolean(v.done) };
+            } catch (e) {
+              // The last die ran a step the rules refused: the roll is gone and its faces are
+              // held, so the sheet has nothing left to pick. Close it and show the refusal.
+              setRolling(false);
+              setError(errorText(e));
+              void load();
+              throw e;
+            }
           }}
           onDone={() => {
             setRolling(false);
@@ -306,7 +328,7 @@ function rollNote(view: TravellerView): string {
   const c = view.check;
   if (!c) return "Tap a section on each board; each hides a fair die.";
   const dms = c.characteristics.map((x) => `${x.name} ${x.dm >= 0 ? "+" : ""}${x.dm}`).join(" or ");
-  const extra = c.event_dm ? `, ${c.event_dm > 0 ? "+" : ""}${c.event_dm} from an event` : "";
+  const extra = c.dms.map((d) => `, ${d.value > 0 ? "+" : ""}${d.value} ${d.label}`).join("");
   return `2D ${dms}${extra}: ${c.target}+ to succeed.`;
 }
 
@@ -375,15 +397,15 @@ function CheckCard({ ctx }: { ctx: StepContext }) {
             </dd>
           </div>
         ))}
-        {c.event_dm !== 0 && (
-          <div>
-            <dt>From an event</dt>
+        {c.dms.map((d) => (
+          <div key={d.label}>
+            <dt>{d.label[0]?.toUpperCase() + d.label.slice(1)}</dt>
             <dd>
-              {c.event_dm > 0 ? "+" : ""}
-              {c.event_dm}
+              {d.value > 0 ? "+" : ""}
+              {d.value}
             </dd>
           </div>
-        )}
+        ))}
       </dl>
     </div>
   );
@@ -774,7 +796,7 @@ function EducationSkills({ ctx }: { ctx: StepContext }) {
 }
 
 function Training({ ctx }: { ctx: StepContext }) {
-  const o = ctx.view.options as { table?: string[]; every_skill?: boolean };
+  const o = ctx.view.options as { table?: string[]; choices?: string[][]; every_skill?: boolean };
   if (o.every_skill) {
     return (
       <section className="rpg-card rpg-pad tv-col">
@@ -798,10 +820,11 @@ function Training({ ctx }: { ctx: StepContext }) {
     <section className="rpg-card rpg-pad tv-col">
       <span className="rpg-f">Pick one to train in at 0.</span>
       {(o.table ?? []).map((t, i) =>
-        t.includes(" or ") ? (
-          t.split(" or ").map((side, j) => (
+        (o.choices?.[i]?.length ?? 1) > 1 ? (
+          (o.choices?.[i] ?? []).map((side, j) => (
             <button
-              key={`${t}:${side}`}
+              // biome-ignore lint/suspicious/noArrayIndexKey: a fixed table; the engine picks rows by position
+              key={`${i}:${j}`}
               type="button"
               className="rpg-btn"
               disabled={ctx.busy}
@@ -812,7 +835,8 @@ function Training({ ctx }: { ctx: StepContext }) {
           ))
         ) : (
           <button
-            key={t}
+            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed table; the engine picks rows by position
+            key={i}
             type="button"
             className="rpg-btn"
             disabled={ctx.busy}
@@ -835,7 +859,11 @@ function AcademySkills({ ctx }: { ctx: StepContext }) {
       {table.map((t, i) => {
         const on = i in picks;
         return (
-          <div key={t} className="tv-row">
+          <div
+            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed table; the engine picks rows by position
+            key={i}
+            className="tv-row"
+          >
             <button
               type="button"
               className={`tv-chip wide${on ? " on" : ""}`}
@@ -916,9 +944,13 @@ function Muster({ ctx }: { ctx: StepContext }) {
 }
 
 function Finished({ ctx }: { ctx: StepContext }) {
-  const packages = (ctx.view.options as { packages?: Record<string, string[]> }).packages ?? {};
+  const packages =
+    (ctx.view.options as { packages?: Record<string, TravellerPackageEntry[]> }).packages ?? {};
   const [who, setWho] = useState("");
   const [skill, setSkill] = useState("");
+  const [specs, setSpecs] = useState<Record<string, string>>({});
+  // A group takes from one package: once a pick is made, only that package stays open.
+  const using = Object.entries(packages).find(([, es]) => es.some((e) => e.taken))?.[0];
   return (
     <section className="rpg-card rpg-pad tv-col">
       <span className="rpg-t">{ctx.view.name} is made.</span>
@@ -943,26 +975,49 @@ function Finished({ ctx }: { ctx: StepContext }) {
       >
         Add the connection
       </button>
-      {Object.entries(packages).map(([pid, skills]) => (
-        <div key={pid} className="tv-col">
-          <span className="rpg-label tv-with-info">
-            Skill package: {pid.replaceAll("_", " ")} <TermInfo term={ctx.terms.skill_package} />
-          </span>
-          <div className="tv-chips">
-            {skills.map((s, i) => (
-              <button
-                key={s}
-                type="button"
-                className="tv-chip wide"
-                disabled={ctx.busy}
-                onClick={() => ctx.run("package_skill", { package: pid, index: i })}
-              >
-                {s}
-              </button>
-            ))}
+      {Object.entries(packages)
+        .filter(([pid]) => !using || pid === using)
+        .map(([pid, entries]) => (
+          <div key={pid} className="tv-col">
+            <span className="rpg-label tv-with-info">
+              Skill package: {pid.replaceAll("_", " ")} <TermInfo term={ctx.terms.skill_package} />
+            </span>
+            {entries.map((e, i) => {
+              const at = `${pid}:${i}`;
+              const spec = specs[at] ?? "";
+              return (
+                <div key={at} className="tv-row">
+                  {e.specialities !== null && !e.taken && (
+                    <select
+                      value={spec}
+                      onChange={(ev) => setSpecs((was) => ({ ...was, [at]: ev.target.value }))}
+                      aria-label={`Speciality of ${e.label}`}
+                    >
+                      <option value="">Speciality…</option>
+                      {e.specialities.map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    className={`tv-chip wide${e.taken ? " on" : ""}`}
+                    disabled={ctx.busy || e.taken || (e.specialities !== null && !spec)}
+                    onClick={() =>
+                      ctx.run("package_skill", {
+                        package: pid,
+                        index: i,
+                        ...(spec ? { speciality: spec } : {}),
+                      })
+                    }
+                  >
+                    {e.label}
+                  </button>
+                </div>
+              );
+            })}
           </div>
-        </div>
-      ))}
+        ))}
       {ctx.view.lifepath.debt > 0 && (
         <button
           type="button"
@@ -979,44 +1034,50 @@ function Finished({ ctx }: { ctx: StepContext }) {
 
 function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
   const { run, busy } = ctx;
-  const [spec, setSpec] = useState("");
+  // One speciality per option: a value picked for one skill never rides along on another.
+  const [specs, setSpecs] = useState<Record<number, string>>({});
   switch (item.kind) {
     case "choice":
       return (
         <section className="rpg-card rpg-pad tv-col" aria-label="Choose">
           <span className="rpg-label">{item.source}</span>
           <span className="rpg-f">{item.entry}</span>
-          {(item.options ?? []).map((opt, i) => (
-            <div key={opt.label} className="tv-col">
-              {opt.specialities !== null &&
-                (opt.specialities.length > 0 ? (
-                  <select
-                    value={spec}
-                    onChange={(e) => setSpec(e.target.value)}
-                    aria-label="Speciality"
-                  >
-                    <option value="">Speciality…</option>
-                    {opt.specialities.map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    placeholder="Speciality"
-                    value={spec}
-                    onChange={(e) => setSpec(e.target.value)}
-                  />
-                ))}
-              <button
-                type="button"
-                className="rpg-btn"
-                disabled={busy || (opt.specialities !== null && !spec)}
-                onClick={() => run("choose", { option: i, speciality: spec || null })}
-              >
-                {opt.label}
-              </button>
-            </div>
-          ))}
+          {(item.options ?? []).map((opt, i) => {
+            const spec = specs[i] ?? "";
+            const setSpec = (v: string) => setSpecs((was) => ({ ...was, [i]: v }));
+            return (
+              <div key={`${i}:${opt.label}`} className="tv-col">
+                {opt.specialities !== null &&
+                  (opt.specialities.length > 0 ? (
+                    <select
+                      value={spec}
+                      onChange={(e) => setSpec(e.target.value)}
+                      aria-label={`Speciality of ${opt.label}`}
+                    >
+                      <option value="">Speciality…</option>
+                      {opt.specialities.map((s) => (
+                        <option key={s}>{s}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      placeholder="Speciality"
+                      aria-label={`Speciality of ${opt.label}`}
+                      value={spec}
+                      onChange={(e) => setSpec(e.target.value)}
+                    />
+                  ))}
+                <button
+                  type="button"
+                  className="rpg-btn"
+                  disabled={busy || (opt.specialities !== null && !spec)}
+                  onClick={() => run("choose", { option: i, speciality: spec || null })}
+                >
+                  {opt.label}
+                </button>
+              </div>
+            );
+          })}
         </section>
       );
     case "event":
@@ -1109,7 +1170,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
     const n = Number.parseInt(value, 10);
     const args: Record<string, unknown> =
       kind === "skill"
-        ? { skill: text }
+        ? skillArgs(text)
         : kind === "characteristic"
           ? { characteristic: text.toUpperCase(), change: n }
           : kind === "dm"
@@ -1187,6 +1248,12 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   );
 }
 
+/** "Gambler 1" → {skill: "Gambler", level: 1}: the engine reads the level from its own key. */
+function skillArgs(text: string): Record<string, unknown> {
+  const m = /^(.*?)\s+(\d+)$/.exec(text.trim());
+  return m ? { skill: m[1], level: Number(m[2]) } : { skill: text.trim() };
+}
+
 function AgeingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
   const [p2, p1, m1] = item.effect ?? [0, 0, 0];
   const [two, setTwo] = useState<string[]>([]);
@@ -1229,8 +1296,20 @@ function AgeingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending })
       <span className="rpg-label tv-with-info">
         Ageing <TermInfo term={ctx.terms.ageing} />
       </span>
-      {pickRow("Lose 2 from a physical characteristic", p2, physical, two, setTwo)}
-      {pickRow("Lose 1 from a physical characteristic", p1, physical, one, setOne)}
+      {pickRow(
+        "Lose 2 from a physical characteristic",
+        p2,
+        physical.filter((c) => !one.includes(c)),
+        two,
+        setTwo,
+      )}
+      {pickRow(
+        "Lose 1 from a physical characteristic",
+        p1,
+        physical.filter((c) => !two.includes(c)),
+        one,
+        setOne,
+      )}
       {pickRow("Lose 1 from a mental characteristic", m1, mind, mental, setMental)}
       <button
         type="button"
