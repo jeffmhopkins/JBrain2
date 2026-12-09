@@ -16,7 +16,7 @@ import { attributeTopic } from "./rules";
 
 type Mode = "describe" | "hand";
 const MODES = [
-  { id: "describe" as const, label: "Describe", placeholder: "Tell Jerv who they are…" },
+  { id: "describe" as const, label: "Describe", placeholder: "Tell the GM who they are…" },
   { id: "hand" as const, label: "Edit by hand", placeholder: "" },
 ];
 const START_DOTS = 7;
@@ -118,7 +118,7 @@ export function IntakeView({
           {lines.length === 0 && (
             <p className="rpg-note">
               Say who they are in your own words: where they come from, what they want, what gets
-              them in trouble. Jerv asks a question or two, then proposes a character.
+              them in trouble. The GM asks a question or two, then proposes a character.
             </p>
           )}
           <div className="rpg-lines" role="log">
@@ -132,13 +132,13 @@ export function IntakeView({
               ) : (
                 // biome-ignore lint/suspicious/noArrayIndexKey: the conversation only grows
                 <div key={i} className="rpg-gm">
-                  <span className="rpg-who">Jerv</span>
+                  <span className="rpg-who">GM</span>
                   <span className="rpg-tx">{l.text}</span>
                 </div>
               ),
             )}
           </div>
-          {busy && !proposal && <p className="rpg-f">Jerv is thinking…</p>}
+          {busy && !proposal && <p className="rpg-f">The GM is thinking…</p>}
           {proposal && (
             <ProposalCard
               build={proposal}
@@ -156,7 +156,7 @@ export function IntakeView({
         inputLabel="Describe your character"
         enabled={mode === "describe" && !!setting && !busy}
         busy={busy}
-        waiting="Jerv is thinking…"
+        waiting="The GM is thinking…"
         collapsed={mode === "hand"}
         onSend={say}
       />
@@ -191,7 +191,7 @@ function ProposalCard({
   const story = STORY_FIELDS.filter((f) => build[f]).map((f) => `${title(f)}: ${build[f]}`);
   return (
     <div className="rpg-yours">
-      <span className="rpg-yours-t">Jerv proposes</span>
+      <span className="rpg-yours-t">The GM proposes</span>
       <div className="rpg-proposal-hd">
         <Face name={build.name} />
         <span className="rpg-grow">

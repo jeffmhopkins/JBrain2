@@ -66,7 +66,7 @@ const RULES = {
   actions: {
     title: "Actions and dots",
     body: [
-      "Each action is something your character does, rated 0 to 3 dots. When you try something risky, Jerv picks the action that fits and you roll one six-sided die per dot. More dots, more dice, better odds of a 6.",
+      "Each action is something your character does, rated 0 to 3 dots. When you try something risky, the GM picks the action that fits and you roll one six-sided die per dot. More dots, more dice, better odds of a 6.",
       "A new character spreads 7 dots, no more than 2 in any one action. Advancing can raise an action to 3.",
       "An action with no dots can still be tried: you roll two dice and keep the lower one, which rarely goes well.",
     ],
@@ -94,7 +94,7 @@ const RULES = {
     title: "Special abilities",
     body: [
       "A special ability is something your character is unusually good at, from your playbook's list. You start with one and can buy more by filling the playbook xp track.",
-      "It doesn't change the dice on its own. It tells Jerv what your character can pull off, so lean on it in the story.",
+      "It doesn't change the dice on its own. It tells the GM what your character can pull off, so lean on it in the story.",
     ],
   },
   roll: {
@@ -114,7 +114,7 @@ const RULES = {
   position: {
     title: "Position",
     body: [
-      "Position is how dangerous the situation is. Jerv sets it when calling for the roll, and on a 1 to 5 it caps how bad the consequences can be in all: harm levels and clock ticks together.",
+      "Position is how dangerous the situation is. The GM sets it when calling for the roll, and on a 1 to 5 it caps how bad the consequences can be in all: harm levels and clock ticks together.",
       "A consequence is harm, a danger clock ticking, or the situation getting worse.",
     ],
     list: [
@@ -129,7 +129,7 @@ const RULES = {
   effect: {
     title: "Effect",
     body: [
-      "Effect is how much a success achieves. Jerv sets it from your approach, your tools and what you're up against.",
+      "Effect is how much a success achieves. The GM sets it from your approach, your tools and what you're up against.",
       "When a roll moves one of the crew's own clocks in a scene (cracking the vault, say), a critical fills 5, a 6 fills 3, a 4 or 5 fills 2 and a 1 to 3 fills 1; limited effect fills one less and great effect one more. Downtime clocks always tick at standard.",
     ],
     list: [
@@ -142,9 +142,9 @@ const RULES = {
   bestFits: {
     title: "Your move",
     body: [
-      "Say what your character does, in your own words. Jerv decides whether it needs a roll and which action fits.",
+      "Say what your character does, in your own words. The GM decides whether it needs a roll and which action fits.",
       "Best fits are your highest-rated actions, so describing something that uses them gives you the most dice. Nothing stops you trying anything else.",
-      "Once you've said what you do, Jerv sets the position (how risky) and the effect (how much you'll get done) before you roll.",
+      "Once you've said what you do, the GM sets the position (how risky) and the effect (how much you'll get done) before you roll.",
     ],
   },
   addDie: {
@@ -156,7 +156,7 @@ const RULES = {
       ["Push", "You dig deep: +1 die for 2 stress."],
       [
         "Bargain",
-        "+1 die, free of stress, but Jerv names a cost (shown when you pick it) that happens whatever you roll.",
+        "+1 die, free of stress, but the GM names a cost (shown when you pick it) that happens whatever you roll.",
       ],
       ["Help", "A crewmate pitches in: +1 die, and they take 1 stress."],
     ],
@@ -182,7 +182,7 @@ const RULES = {
   resist: {
     title: "Resisting",
     body: [
-      "When harm is coming, you can resist it. It always works: the harm drops one level (lesser harm is gone), and on two 6s it's gone entirely. Jerv picks the attribute that fits: Insight for the mind and tech, Prowess for the body, Resolve for will.",
+      "When harm is coming, you can resist it. It always works: the harm drops one level (lesser harm is gone), and on two 6s it's gone entirely. The GM picks the attribute that fits: Insight for the mind and tech, Prowess for the body, Resolve for will.",
       "You roll one die per action under that attribute with a dot (none: two dice, keep the lower). The dice only decide what it costs: 6 minus your highest die in stress (a 6 costs nothing, a 1 costs 5). Two 6s clears 1 stress instead.",
       "Or take it: no stress, but the full harm.",
     ],
@@ -205,7 +205,7 @@ const RULES = {
   harm: {
     title: "Harm",
     body: [
-      "Harm is injury, from a consequence Jerv applies. Each level has slots: two lesser, two moderate, one severe. When a level is full, new harm moves up to the next.",
+      "Harm is injury, from a consequence the GM applies. Each level has slots: two lesser, two moderate, one severe. When a level is full, new harm moves up to the next.",
       "Recover in downtime heals it: each full healing clock steps every harm down one level.",
     ],
     list: [
@@ -226,13 +226,13 @@ const RULES = {
     title: "Clocks",
     body: [
       "A clock is a circle of 4, 6, 8 or 12 segments that tracks something unfolding: guards closing in, a reactor overloading, the crew cracking a vault.",
-      "Bad rolls tick danger clocks; successes tick the crew's own. When a clock fills, the thing happens. If Jerv mentions a threat that isn't a clock, it isn't on a timer yet.",
+      "Bad rolls tick danger clocks; successes tick the crew's own. When a clock fills, the thing happens. If the GM mentions a threat that isn't a clock, it isn't on a timer yet.",
     ],
   },
   seats: {
     title: "The table",
     body: [
-      "Each seat is a crew member. Jerv runs the world as GM and never rolls for the crew (the engine rolls a job's opening, shown under the GM). An AI persona plays any seat you haven't taken, and you can take a seat or give it back any time.",
+      "Each seat is a crew member. The GM runs the world and never rolls for the crew (the engine rolls a job's opening, shown under the GM). An AI persona plays any seat you haven't taken, and you can take a seat or give it back any time.",
       "The ringed seat has the spotlight: it's their turn to act. Under each AI player's character is its stress out of 9.",
     ],
   },
@@ -240,7 +240,7 @@ const RULES = {
     title: "Threads",
     body: [
       "Threads are the campaign's long stories, each on a 12-segment clock that jobs move on.",
-      "Jerv proposes new ones as the story turns; choose one to make it part of the campaign. The end stage closes one open thread as the final arc.",
+      "The GM proposes new ones as the story turns; choose one to make it part of the campaign. The end stage closes one open thread as the final arc.",
     ],
   },
   stage: {
@@ -259,7 +259,7 @@ const RULES = {
     title: "Credits and heat",
     body: [
       "Credits are the crew's money. Jobs earn them and Acquire an asset in downtime spends them.",
-      "Heat (0 to 9) is how much attention the crew has drawn. Jerv sees it and can bring trouble to match. Reduce heat in downtime brings it down.",
+      "Heat (0 to 9) is how much attention the crew has drawn. The GM sees it and can bring trouble to match. Reduce heat in downtime brings it down.",
     ],
   },
   downtime: {
@@ -275,7 +275,7 @@ const RULES = {
       ["Train", "Mark 1 xp on an attribute or the playbook."],
       [
         "Indulge a vice",
-        "Roll your lowest attribute (at 0, two dice, keep the lower) and clear stress equal to the die that counts. Rolling more than you have is overindulging, and Jerv makes trouble of it.",
+        "Roll your lowest attribute (at 0, two dice, keep the lower) and clear stress equal to the die that counts. Rolling more than you have is overindulging, and the GM makes trouble of it.",
       ],
       [
         "Long-term project",
