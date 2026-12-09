@@ -213,6 +213,11 @@ def test_resisting_takes_a_level_off_and_costs_stress() -> None:
     assert resist["picked_by"] == "engine"
     harm = t.character("s2").harm
     assert harm[2] == [] and (harm[1] == ["broken arm"] or resist["outcome"] == "critical")
+    # The screen is told the real change: from 0, a critical clears nothing.
+    paid = next(
+        e for e in t.transcript if e["t"] == "change" and e["detail"].get("why") == "resist"
+    )
+    assert paid["detail"]["by"] == t.character("s2").stress
 
 
 def test_progress_ticks_once_and_only_as_far_as_the_roll_earned() -> None:
@@ -302,6 +307,10 @@ def test_the_owner_resists_with_his_own_dice() -> None:
     t.finish_pick(hidden)
     assert t.character("s1").harm[1] == ["whiplash"]
     assert t.character("s1").stress == 0
+    paid = next(
+        e for e in t.transcript if e["t"] == "change" and e["detail"].get("why") == "resist"
+    )
+    assert paid["detail"]["by"] == 0
 
 
 def test_a_persona_asking_the_owner_for_help_waits_on_him() -> None:
@@ -504,6 +513,16 @@ def test_a_handoff_already_asked_by_name_is_not_asked_twice() -> None:
     t.narrate("A drone drifts in.")
     t.spotlight("s1", "Rook, it sees you. Run?")
     assert t.transcript[-1]["text"] == "Rook, it sees you. Run?"
+    # Only the closing question to that name, whole: one put to Vex, or a name that merely
+    # contains it, still leaves Rook's ask to be asked.
+    t.move("s1", "I run.", t.state["pending"]["id"])
+    t.narrate("Rook covers Vex. Vex, what do you do?")
+    t.spotlight("s1", "Rook, and you?")
+    assert t.transcript[-1]["text"] == "Rook, and you?"
+    t.move("s1", "I wait.", t.state["pending"]["id"])
+    t.narrate("The Rookery hums. Who goes?")
+    t.spotlight("s1", "Rook, you go.")
+    assert t.transcript[-1]["text"] == "Rook, you go."
 
 
 def test_changes_carry_what_the_screen_shows() -> None:

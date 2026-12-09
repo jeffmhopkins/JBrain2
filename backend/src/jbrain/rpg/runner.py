@@ -594,6 +594,15 @@ class RpgRunner:
                 " the introduction you just heard if it fits, then put the spotlight on"
                 f" {named(left[0])} and ask them to introduce their character the same way." + job
             )
+        if table.state.get("pitched"):
+            # The job was given and no scene came of it: ask once more for the scene alone, so
+            # the pitch is never told twice.
+            return (
+                "You have already given the job: do not tell it again. Create the job's goal"
+                " clock (six or eight segments) if it is not there, frame the first scene now"
+                " (frame_scene), and put the spotlight on one of the crew." + job
+            )
+        table.state["pitched"] = True
         return (
             "Everyone has introduced their character. Now give the job as a GM would: who"
             " hired the crew, what it pays and what the catch is, in a few sentences, with the"

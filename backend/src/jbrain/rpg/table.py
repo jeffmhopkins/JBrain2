@@ -249,9 +249,13 @@ class Table:
         last = self.transcript[-1] if self.transcript else None
         if not last or last.get("t") != "narration":
             return False
-        text = str(last.get("text", ""))
-        first = name.split()[0] if name.split() else name
-        return text.rstrip().rstrip("\"\u201d'").endswith("?") and first in text
+        text = str(last.get("text", "")).rstrip().rstrip("\"\u201d'")
+        if not text.endswith("?") or not name.split():
+            return False
+        # Only the closing question counts, and only the name as a whole word: "Rin covers
+        # Kade. Kade, what do you do?" hands off to Kade, not Rin.
+        question = re.split(r"(?<=[.!?])\s+", text)[-1]
+        return re.search(rf"\b{re.escape(name.split()[0])}\b", question) is not None
 
     def next_in_round(self) -> str | None:
         """The seat the spotlight owes a turn this round, or any seat still in play."""
@@ -796,6 +800,7 @@ class Table:
     def _resolve_resist(self, pending: dict[str, Any], picked: HiddenRoll | None) -> None:
         seat = pending["seat"]
         character = self.character(seat)
+        before = character.stress
         try:
             got = engine.resist(character, pending["attribute"], self.rng, picked=picked)
         except RuleError as exc:
@@ -816,9 +821,10 @@ class Table:
         self._add(entry)
         if picked is None:
             self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
-        self._change(
-            "stress", seat, {"stress": character.stress, "by": got.stress, "why": "resist"}
-        )
+        # The real change, not the cost: a critical at 0 stress clears nothing. A track that
+        # filled reset to 0 with a trauma, so there the cost is what was taken.
+        by = got.stress if got.new_trauma else character.stress - before
+        self._change("stress", seat, {"stress": character.stress, "by": by, "why": "resist"})
         if got.new_trauma:
             self._change("trauma", seat, {"trauma": list(character.trauma)})
         self.state["pending"] = None

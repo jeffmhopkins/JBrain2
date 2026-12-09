@@ -1193,6 +1193,30 @@ async def test_session_zero_sets_out_the_world_then_each_player_introduces_their
     assert [e["t"] for e in said].index("scene") > [e["t"] for e in said].index("speech")
 
 
+async def test_a_job_told_without_a_scene_is_not_told_again() -> None:
+    store = FakeStore()
+    world(store)
+    llm = FakeLlm(
+        [
+            [call("spotlight", seat="s1", ask="Rook, tell us who you are.")],
+            [call("spotlight", seat="s2", ask="Vex, and you?")],
+            [call("spotlight", seat="s1", ask="Rook, the Synod pays well. Take it?")],
+            [
+                call("create_clock", name="Run the gate", segments=8, kind="goal"),
+                call("frame_scene", title="The gate", text="Blue light sweeps the hull."),
+                call("spotlight", seat="s1"),
+            ],
+        ]
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    gm = [c["messages"][0].text for c in llm.calls if "game master" in c["system"]]
+    assert "Everyone has introduced" in gm[2]
+    assert "already given the job" in gm[3] and "Everyone has introduced" not in gm[3]
+
+
 async def test_the_owner_says_a_line_and_the_turn_stays_his() -> None:
     store = FakeStore()
     world(store, s1="owner")
