@@ -523,6 +523,12 @@ def test_a_handoff_already_asked_by_name_is_not_asked_twice() -> None:
     t.narrate("The Rookery hums. Who goes?")
     t.spotlight("s1", "Rook, you go.")
     assert t.transcript[-1]["text"] == "Rook, you go."
+    # The name opening the line, with no one else named after it, is the handoff: game 6
+    # doubled "Dave, the crystal's warm ... Push it in blind, or make him talk?"
+    t.move("s1", "I go.", t.state["pending"]["id"])
+    t.narrate("Rook, the crystal's warm. Push it in blind, or make him talk first?")
+    t.spotlight("s1", "Rook, push it in or make him talk?")
+    assert t.transcript[-1]["text"].startswith("Rook, the crystal's warm")
 
 
 def test_changes_carry_what_the_screen_shows() -> None:
@@ -552,3 +558,19 @@ def test_a_goal_is_never_so_small_one_roll_ends_it() -> None:
         t.create_clock("Clear the gate", 4, "goal")
     assert "a threat of 4" in t.create_clock("Patrol", 4, "threat")
     assert "a goal of 6" in t.create_clock("Clear the gate", 6, "goal")
+
+
+def test_a_handoff_told_rather_than_asked_is_not_asked_again() -> None:
+    t = table()
+    t.narrate("The ring turns.\nNow, Rook, you fly the Magpie. Tell me about your character.")
+    t.spotlight("s1", "Rook, introduce yourself.")
+    assert [e["t"] for e in t.transcript].count("narration") == 1
+    t.move("s1", "I am Rook.", t.state["pending"]["id"])
+    t.narrate("Nice. Rook \u2014 you're the pilot. Introduce yourself: looks and bearing.")
+    t.spotlight("s1", "Rook, introduce yourself.")
+    assert t.transcript[-1]["text"].startswith("Nice.")
+    # Telling what Rook did is not speaking to him: he still gets the ask.
+    t.move("s1", "I wave.", t.state["pending"]["id"])
+    t.narrate("Rook waves from the hatch.")
+    t.spotlight("s1", "Rook, the guard waves back. Go in?")
+    assert t.transcript[-1]["text"] == "Rook, the guard waves back. Go in?"

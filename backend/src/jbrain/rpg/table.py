@@ -64,6 +64,12 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _last_word(word: str, text: str) -> re.Match[str] | None:
+    """The last whole-word mention of `word` in `text`."""
+    found = list(re.finditer(rf"\b{re.escape(word)}\b", text))
+    return found[-1] if found else None
+
+
 def _new_id() -> str:
     return secrets.token_hex(6)
 
@@ -243,19 +249,34 @@ class Table:
 
     def _handed_off(self, name: str) -> bool:
         """Whether the GM's last line already put a question to this crew member, by name.
-        The GM tends to end
-        its narration on the handoff and then say it again in the spotlight's ask: the owner's
-        first game showed the same question twice in a row eight times (2026-12-09)."""
+        The GM tends to end its narration on the handoff and then say it again in the
+        spotlight's ask: the owner's first game showed the same question twice in a row eight
+        times (2026-12-09)."""
         last = self.transcript[-1] if self.transcript else None
         if not last or last.get("t") != "narration":
             return False
         text = str(last.get("text", "")).rstrip().rstrip("\"\u201d'")
-        if not text.endswith("?") or not name.split():
+        if not name.split():
             return False
-        # Only the closing question counts, and only the name as a whole word: "Rin covers
-        # Kade. Kade, what do you do?" hands off to Kade, not Rin.
-        question = re.split(r"(?<=[.!?])\s+", text)[-1]
-        return re.search(rf"\b{re.escape(name.split()[0])}\b", question) is not None
+        # The handoff goes to the crew member named last, as a whole word: "Rin covers Kade.
+        # Kade, what do you do?" asks Kade, while "Dave, the crystal's warm. Push on, or
+        # wait?" asks Dave though his name opens the line.
+        named: dict[str, int] = {}
+        for seat in self.in_play():
+            words = str(seat["sheet"].get("name", "")).split()
+            if words and (m := _last_word(words[0], text)):
+                named[words[0]] = m.end()
+        first = name.split()[0]
+        if first not in named or named[first] != max(named.values()):
+            return False
+        if text.endswith("?"):
+            return True
+        # Or the closing paragraph speaks to them by name ("Now, Dave Vance, you fly the
+        # Magpie. Tell me about your character."), a handoff with no question mark.
+        closing = text.split("\n")[-1]
+        return (
+            re.search(rf"\b{re.escape(first)}(\s+[A-Z][\w'-]*)?\s*[,:\u2014]", closing) is not None
+        )
 
     def next_in_round(self) -> str | None:
         """The seat the spotlight owes a turn this round, or any seat still in play."""
