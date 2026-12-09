@@ -27,7 +27,7 @@ the box with someone else's machine. The build plan is `../plans/JCONTROL_PLAN.m
 
 JBrain is then listed as a paired agent on that PC's MCP page, "on <box name>". While Jerv
 takes a screenshot the PC shows its agent banner; moving the real mouse, any key, **Stop**
-or `Ctrl+Alt+Esc` ends it, as with any agent. Removing JBrain there revokes it; Jerv's next
+or `Ctrl+Alt+Esc` ends it, as with any agent. Removing JBrain there revokes it; the next
 pairing then makes a new key and asks again. **Forget** on the card stops the box serving
 it, but JControl keeps JBrain approved until the owner removes it there.
 
@@ -53,7 +53,7 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   `jcontrol mcp --remote "<PC name>" --name JBrain`, MCP on stdio. The sidecar is its MCP
   client; its `initialized` notification is what makes the process ask the PC to pair, so
   pairing again means a fresh process. The process's stderr (each step, both fingerprints,
-  how the PC answered) is kept, and the newest status line says whether it is paired. Its
+  how the PC answered) is kept, and the newest status line about pairing says where it stands, even once it scrolls out. Its
   keys (the box's machine identity, JBrain's agent key, the pinned PC with its tag secret)
   are `0600` files in the `jcontrol_data` volume. The PCs served are in `targets.json`
   there, and are served again after a restart.
@@ -81,7 +81,7 @@ Other PCs JControl pairs with are reached through the paired one only if their o
 - **"No PC is offering to pair"**: on the PC, "Agents from other machines on my network" or
   Agent pairing is off (Agent pairing turns itself off after two minutes).
 - **Stuck at "waiting for the owner to press Approve"**: the prompt is on the PC. If it timed
-  out, turn Agent pairing on again and ask Jerv to pair again.
+  out, turn Agent pairing on again and press Pair again in Settings → Connections → JControl.
 - **A protocol mismatch**: the agent's log names both versions and which side to update.
   Update JControl on the PC with its own updater; the box follows the newest release.
 - **Jerv says JControl is turned off**: Jerv's access is Off on the card.

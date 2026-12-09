@@ -640,7 +640,8 @@ def test_only_docker_bridge_peers_are_served(tmp_path: Path) -> None:
         "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
         "eth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\n"  # 192.168.1.0/24, the LAN
         "docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\n"  # 172.17.0.0/16
-        "br-1a2b\t0000E60A\t00000000\t0001\t0\t0\t0\t00FFFFFF\n"  # 10.230.0.0/24
+        "br-lan\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\n"  # a host bridge
+        "br-1a2b3c4d5e6f\t0000E60A\t00000000\t0001\t0\t0\t0\t00FFFFFF\n"  # 10.230/24
     )
     nets = server.bridge_networks(str(table))
     assert [str(n) for n in nets] == ["172.17.0.0/16", "10.230.0.0/24"]

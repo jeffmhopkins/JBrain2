@@ -297,12 +297,13 @@ class Agents:
         except OSError as exc:
             # Not executable, the wrong build, a full disk: said, never a dead thread.
             raise AgentError(f"couldn't start JControl's agent for {pc}: {exc}") from exc
-        with self._lock:
-            self._agents[pc] = agent
         try:
             agent.start()
         except AgentError as exc:
             agent.log.append((time.time(), f"couldn't start the MCP session: {exc}"))
+        # Listed only once the handshake is done, so no call reaches an uninitialised one.
+        with self._lock:
+            self._agents[pc] = agent
         return agent
 
     def pair(self, pc: str) -> dict[str, Any]:

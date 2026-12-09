@@ -34,6 +34,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import socket
 import struct
 import threading
@@ -53,8 +54,9 @@ MAX_BODY = 64 * 1024
 # The owner's PCs update themselves; the box looks for a newer build this often.
 RECHECK_S = 6 * 3600
 SIOCGIFADDR = 0x8915
-# Docker names its bridges `docker0` and `br-<id>`; their routes are the only peers.
-BRIDGE_PREFIXES = ("docker", "br-")
+# Docker names its bridges `docker0` and `br-<12 hex>`; their routes are the only peers.
+# Exact, so a host bridge like `br-lan` doesn't admit the LAN.
+BRIDGE_NAME = re.compile(r"docker\d+|br-[0-9a-f]{12}")
 
 Reply = tuple[int, bytes]
 
@@ -101,7 +103,7 @@ def bridge_networks(route_table: str = "/proc/net/route") -> list[ipaddress.IPv4
         return []
     for row in rows:
         cols = row.split()
-        if len(cols) < 8 or not cols[0].startswith(BRIDGE_PREFIXES):
+        if len(cols) < 8 or not BRIDGE_NAME.fullmatch(cols[0]):
             continue
         try:
             dest = socket.inet_ntoa(struct.pack("<I", int(cols[1], 16)))
