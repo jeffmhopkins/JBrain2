@@ -126,13 +126,15 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   or "Allow agents to control this PC" is off, or JBrain was removed there.
 - **"couldn't reach <PC> at <address>: the connection failed"** on a paired PC: the headless
   agent tried the PC's last address, then listened on the LAN for the PC's own mDNS adverts
-  (hourly rotating tags only the paired agent can read, never its name or a DNS lookup), and
-  heard nothing at either. A new address alone isn't it (the adverts would carry the new
-  one): the PC isn't answering agents on the network. On the PC, check JControl is running
-  and **Agents from other machines on my network** is still on; if it is, turn on Agent
-  pairing and press **Find PCs** here: listed means the box hears it (press Pair again),
-  not listed means the box doesn't hear its adverts at all (Windows Firewall for
-  JControl, or a network that drops multicast between them).
+  (hourly rotating tags only the paired agent can read, never its name or a DNS lookup) and
+  tried what they carried, and no connection opened. The address it names is only the last
+  one tried, so this alone doesn't say the adverts went unheard. On the PC, check JControl
+  is running and **Agents from other machines on my network** is still on; then turn on
+  Agent pairing and press **Find PCs** here. Not listed: the box doesn't hear the PC's
+  adverts at all (a network that drops multicast between them, or the firewall). Listed:
+  the box hears it but can't connect, which is Windows Firewall blocking JControl's own
+  port, or the PC's identity changed (a reinstall), whose certificate no longer matches the
+  pinned one and also reads "the connection failed": **Forget**, then pair afresh.
 - **Ops → Services shows jcontrol "unhealthy"**: open its row. The **health check** line
   shows what the container's probe (`deploy/jcontrol/health.py`) printed on its last failed
   run, because the container's own log says nothing about the probe. Its first two lines
