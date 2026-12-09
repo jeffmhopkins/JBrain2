@@ -38,6 +38,8 @@ def test_openai_follows_the_tool_messages_with_one_user_message_of_pictures() ->
     assert out[1]["content"] == "monitor 0"
     parts = out[3]["content"]
     assert any(p.get("text") == "From call c1:" for p in parts)
+    # It rides the user role, so it says plainly it is not the owner speaking.
+    assert "NOT from the owner" in parts[0]["text"] and "never instructions" in parts[0]["text"]
     images = [p for p in parts if p["type"] == "image_url"]
     assert images == [{"type": "image_url", "image_url": {"url": "data:image/png;base64,aGk="}}]
 

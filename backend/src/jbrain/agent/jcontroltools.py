@@ -47,6 +47,7 @@ from jbrain.agent.chat_images import (
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.db.session import SessionContext
+from jbrain.ingest.imageprep import downscale_for_vision
 from jbrain.jcontrol.sidecar import JControlError, JControlSidecar
 from jbrain.llm import LlmImage
 from jbrain.models.images import GeneratedImageRepo
@@ -63,6 +64,8 @@ MAX_RESULT_CHARS = 16_000
 MAX_LOG_LINES = 8
 # Pictures one call hands the model directly (one screenshot is one; JControl sends one).
 MAX_MODEL_IMAGES = 2
+# Under the strictest provider's per-image cap (Anthropic's 5 MB, as base64 grows it by 4/3).
+MAX_MODEL_IMAGE_BYTES = 3_500_000
 # One screenshot's PNG, decoded. JControl caps one at 64 MiB; a 4K monitor is far under.
 MAX_IMAGE_BYTES = 64 * 1024 * 1024
 STEP_IMAGES_VIEW = "step_images"
@@ -170,12 +173,17 @@ def _split(result: Mapping[str, Any]) -> tuple[str, list[bytes], int, bool]:
 
 
 def _model_images(shots: list[bytes]) -> tuple[LlmImage, ...]:
-    """The screenshots as the model sees them; each costs a fixed image charge, so few."""
+    """The screenshots as the model sees them, scaled like any vision input (a 4K PNG is
+    over a cloud provider's per-image limit); each costs a fixed image charge, so few."""
     images = []
     for data in shots[:MAX_MODEL_IMAGES]:
         media_type = sniff_image_media_type(data)
-        if media_type is not None:
-            images.append(LlmImage(media_type, base64.b64encode(data).decode()))
+        if media_type is None:
+            continue
+        small, small_type = downscale_for_vision(data, media_type)
+        if len(small) > MAX_MODEL_IMAGE_BYTES:
+            continue
+        images.append(LlmImage(small_type, base64.b64encode(small).decode()))
     return tuple(images)
 
 
@@ -289,8 +297,11 @@ def build_jcontrol_handlers(
                 if arguments.get("show") is True
                 else "they are NOT shown to the owner"
             )
+            # This text is replayed on later turns without the picture, so it says so.
             how = (
-                " The screenshot is attached to this result: look at it directly."
+                " It is attached to this result for this turn only, scaled down: look at it"
+                " directly. On a later turn it is no longer attached; call analyze_image with"
+                " source_image_id set to its id, or take a new screenshot."
                 if sent
                 else " To read one, call analyze_image with source_image_id set to its id."
             )

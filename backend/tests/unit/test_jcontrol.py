@@ -402,7 +402,20 @@ async def test_a_model_that_can_see_gets_the_screenshot_itself(
     out, _ = await _screenshot(monkeypatch, secrets, fake, show=False, can_see=True)
     assert len(out.images) == 1 and out.images[0].media_type == "image/png"
     assert base64.b64decode(out.images[0].data) == _png()
-    assert "attached to this result" in out and "analyze_image" not in out
+    # Replayed later without the picture, so the text must not claim it is still there.
+    assert "attached to this result for this turn only" in out
+    assert "On a later turn it is no longer attached" in out
+
+
+def test_a_huge_screenshot_is_scaled_for_the_model() -> None:
+    import io
+
+    buf = io.BytesIO()
+    Image.new("RGB", (3840, 2160), (40, 80, 120)).save(buf, format="PNG")
+    (sent,) = jcontroltools._model_images([buf.getvalue()])
+    with Image.open(io.BytesIO(base64.b64decode(sent.data))) as img:
+        assert max(img.size) <= 2048
+    assert sent.media_type == "image/jpeg"
 
 
 async def test_a_blind_model_is_told_to_use_analyze_image(
