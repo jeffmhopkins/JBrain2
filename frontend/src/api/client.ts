@@ -5237,10 +5237,135 @@ export interface RpgCharacter {
   id: number;
   name: string;
   setting: string | null;
+  /** "fitd" for the dice-pool games; "traveller" for a Traveller (its sheet is a lifepath). */
+  ruleset?: string;
   sheet: RpgSheet & { setting?: string };
   story: Record<string, string>;
   portrait_url: string | null;
   updated_at: string;
+}
+
+/** A rules pack on the box (`api/rpg_traveller.py`). */
+export interface TravellerPack {
+  id: string;
+  name: string;
+  edition: string;
+  credit: string;
+  ruleset: string;
+}
+
+/** A glossary entry from the owner's rules pack: the text of every Traveller ⓘ. */
+export interface TravellerTerm {
+  id: string;
+  term: string;
+  kind: string;
+  summary: string;
+  pages: string;
+  aka?: string[];
+  see?: string[];
+}
+
+export interface TravellerCareerRecord {
+  career: string;
+  assignment: string;
+  terms: number;
+  rank: number;
+  officer_rank: number | null;
+  mustered: boolean;
+}
+
+export interface TravellerLogEntry {
+  term: number;
+  what: string;
+  [part: string]: unknown;
+}
+
+/** One item holding the lifepath; a `choice` carries its options in words. */
+/** A skill package's entry at the end of creation: whether it asks for a speciality and
+ *  whether this Traveller has already taken it. */
+export interface TravellerPackageEntry {
+  label: string;
+  specialities: string[] | null;
+  taken: boolean;
+}
+
+export interface TravellerPending {
+  kind: "choice" | "event" | "text" | "shares" | "parole" | "ageing" | "crisis";
+  source: string;
+  text?: string;
+  entry?: string;
+  options?: { label: string; specialities: string[] | null }[];
+  applied?: Record<string, unknown>[];
+  rolls?: { table: string }[];
+  effect?: [number, number, number];
+  dice?: string;
+}
+
+export interface TravellerLifepath {
+  name: string;
+  step: string;
+  upp: string | null;
+  rolled: number[] | null;
+  chars: { full: Record<string, number> } | null;
+  skills: { base: Record<string, number>; specialities: Record<string, Record<string, number>> };
+  age: number;
+  terms: number;
+  careers: TravellerCareerRecord[];
+  current: number | null;
+  education: Record<string, unknown>;
+  associates: { kind: string; note: string }[];
+  items: string[];
+  credits: number;
+  debt: number;
+  pension: number;
+  ship_shares: number;
+  cash_rolls: number;
+  dms: Record<string, number>;
+  injuries: { characteristic: string; points: number }[];
+  forced_next: { career: string; why: string; assignment?: string } | null;
+  term: { failed_qualification?: boolean; [flag: string]: unknown };
+  muster: { rolls?: number };
+  log: TravellerLogEntry[];
+}
+
+export interface TravellerRoll {
+  action: string;
+  args: Record<string, unknown>;
+  dice: number;
+  sides: number;
+  picked: number[];
+}
+
+/** A Traveller in the making (`rpg/traveller/creation.py` `view`). */
+export interface TravellerView {
+  id: number;
+  name: string;
+  pack: string;
+  step: string;
+  lifepath: TravellerLifepath;
+  options: Record<string, unknown>;
+  pending: TravellerPending[];
+  check: {
+    roll: string;
+    target: number;
+    characteristics: { name: string; value: number; dm: number }[];
+    /** Every other DM the roll applies (terms served, an event, a graduate's bonus). */
+    dms: { label: string; value: number }[];
+  } | null;
+  /** The step's own terms, for its coach card. */
+  help: TravellerTerm[];
+  /** The sheet's terms (UPP, money, skills), on every step. */
+  glossary: TravellerTerm[];
+  roll: TravellerRoll | null;
+  held: { action: string; args?: Record<string, unknown>; faces: number[] } | null;
+  rolls: string[];
+  /** After a step: what it returned, and the faces it read. */
+  result?: unknown;
+  dice?: number[];
+  /** After a pick: the die just shown and its whole board. */
+  face?: number;
+  faces?: number[];
+  done?: boolean;
 }
 
 /** What the intake proposes, the owner edits and the engine checks. */
@@ -9264,6 +9389,52 @@ export const api = {
   ): Promise<RpgCharacter> {
     const response = await request(`/api/rpg/characters/${id}`, jsonInit("PUT", edit));
     return (await response.json()) as RpgCharacter;
+  },
+
+  async travellerPacks(): Promise<TravellerPack[]> {
+    return (await (await request("/api/rpg/rules")).json()) as TravellerPack[];
+  },
+
+  async travellerStart(name: string, pack: string): Promise<TravellerView> {
+    const response = await request(
+      "/api/rpg/traveller/characters",
+      jsonInit("POST", { name, pack }),
+    );
+    return (await response.json()) as TravellerView;
+  },
+
+  async traveller(id: number): Promise<TravellerView> {
+    return (await (await request(`/api/rpg/traveller/characters/${id}`)).json()) as TravellerView;
+  },
+
+  /** One creation step. `dice: "mine"` answers with `roll` to pick when the step rolls. */
+  async travellerStep(
+    id: number,
+    action: string,
+    args: Record<string, unknown> = {},
+    dice: "mine" | "engine" = "mine",
+  ): Promise<TravellerView> {
+    const response = await request(
+      `/api/rpg/traveller/characters/${id}/step`,
+      jsonInit("POST", { action, args, dice }),
+    );
+    return (await response.json()) as TravellerView;
+  },
+
+  async travellerPick(id: number, section: number): Promise<TravellerView> {
+    const response = await request(
+      `/api/rpg/traveller/characters/${id}/pick`,
+      jsonInit("POST", { section }),
+    );
+    return (await response.json()) as TravellerView;
+  },
+
+  async travellerCancel(id: number): Promise<TravellerView> {
+    const response = await request(
+      `/api/rpg/traveller/characters/${id}/cancel`,
+      jsonInit("POST", {}),
+    );
+    return (await response.json()) as TravellerView;
   },
 
   async rpgDeleteCharacter(id: number): Promise<void> {

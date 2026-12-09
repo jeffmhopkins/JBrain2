@@ -1,0 +1,249 @@
+// The Traveller character sheet (docs/mocks/traveller/b-coach.html): four tabs, Stats, Skills,
+// Career and Gear, with an ⓘ on the terms. While the Traveller is still being made, the
+// lifepath shows the same sheet under its steps (`TravellerSummary`); once made, the roster
+// opens it here, with a way back into the lifepath for the group steps.
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  type TravellerLifepath,
+  type TravellerTerm,
+  type TravellerView,
+  api,
+} from "../../api/client";
+import { useBackLayer } from "../../backLayers";
+import { errorText } from "../bits";
+import { TermInfo, characteristicDm, logLine } from "./bits";
+
+const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
+type Tab = "stats" | "skills" | "career" | "gear";
+
+function credits(n: number): string {
+  return `Cr${n.toLocaleString("en-GB")}`;
+}
+
+function title(id: string): string {
+  return id.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** Skills as rows, specialities spelt out: "Pilot (small craft)". */
+function skillRows(path: TravellerLifepath): { name: string; level: number }[] {
+  const rows: { name: string; level: number }[] = [];
+  for (const [skill, level] of Object.entries(path.skills.base)) {
+    const specs = path.skills.specialities[skill];
+    if (specs && Object.keys(specs).length > 0) {
+      for (const [spec, l] of Object.entries(specs))
+        rows.push({ name: `${skill} (${spec})`, level: l });
+      if (level > 0) rows.push({ name: skill, level });
+    } else rows.push({ name: skill, level });
+  }
+  return rows.sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
+}
+
+export function TravellerSummary({
+  path,
+  terms,
+}: {
+  path: TravellerLifepath;
+  terms: Record<string, TravellerTerm>;
+}) {
+  const [tab, setTab] = useState<Tab>("stats");
+  if (!path.chars) return null;
+  return (
+    <>
+      <div className="tv-tabs" role="tablist">
+        {(["stats", "skills", "career", "gear"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            className={tab === t ? "on" : ""}
+            onClick={() => setTab(t)}
+          >
+            {t[0]?.toUpperCase()}
+            {t.slice(1)}
+          </button>
+        ))}
+      </div>
+      <section className="rpg-card rpg-pad tv-col" role="tabpanel">
+        {tab === "stats" && <Stats path={path} terms={terms} />}
+        {tab === "skills" && <Skills path={path} terms={terms} />}
+        {tab === "career" && <Career path={path} />}
+        {tab === "gear" && <Gear path={path} terms={terms} />}
+      </section>
+    </>
+  );
+}
+
+function Stats({ path, terms }: { path: TravellerLifepath; terms: Record<string, TravellerTerm> }) {
+  const full = path.chars?.full ?? {};
+  return (
+    <>
+      <span className="rpg-f">
+        Age {path.age} · {path.terms} {path.terms === 1 ? "term" : "terms"}
+      </span>
+      {path.upp && (
+        <span className="tv-upp tv-with-info">
+          {path.upp}
+          <TermInfo
+            term={terms.upp}
+            lead={`Yours: ${CHARS.map((c) => `${c} ${full[c]}`).join(", ")}.`}
+          />
+        </span>
+      )}
+      <div className="tv-chars">
+        {CHARS.map((c) => {
+          const v = full[c] ?? 0;
+          const dm = characteristicDm(v);
+          return (
+            <div key={c} className="tv-ch">
+              <b>{v}</b>
+              <span>{c}</span>
+              <em>{dm >= 0 ? `+${dm}` : dm}</em>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function Skills({
+  path,
+  terms,
+}: { path: TravellerLifepath; terms: Record<string, TravellerTerm> }) {
+  const rows = skillRows(path);
+  if (rows.length === 0) return <p className="rpg-empty">No skills yet.</p>;
+  return (
+    <>
+      {rows.map((r) => (
+        <div key={r.name} className="tv-row">
+          <span className="tv-grow tv-cap">{r.name}</span>
+          <span className={`tv-lvl${r.level === 0 ? " z" : ""}`}>{r.level}</span>
+        </div>
+      ))}
+      <span className="rpg-f tv-with-info">
+        Anything else: unskilled, DM −3 <TermInfo term={terms.unskilled} />
+      </span>
+    </>
+  );
+}
+
+function Career({ path }: { path: TravellerLifepath }) {
+  const careers = path.careers;
+  return (
+    <>
+      {careers.length === 0 && <p className="rpg-empty">No career yet.</p>}
+      {careers.map((c, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: careers in the order served
+        <div key={i} className="tv-row">
+          <span className="tv-grow">
+            {title(c.career)} · {title(c.assignment)}
+            <small>
+              {c.terms} {c.terms === 1 ? "term" : "terms"} · rank {c.officer_rank ?? c.rank}
+              {c.officer_rank !== null ? " (officer)" : ""}
+              {c.mustered ? " · mustered out" : ""}
+            </small>
+          </span>
+        </div>
+      ))}
+      {path.associates.length > 0 && (
+        <>
+          <span className="rpg-label">People</span>
+          {path.associates.map((a, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: associates in the order met
+            <div key={i} className="tv-row">
+              <span className="tv-grow tv-cap">
+                {a.kind}
+                <small>{a.note}</small>
+              </span>
+            </div>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+function Gear({ path, terms }: { path: TravellerLifepath; terms: Record<string, TravellerTerm> }) {
+  const money: [string, string, TravellerTerm | undefined][] = [
+    ["Credits", credits(path.credits), undefined],
+    ["Pension", path.pension ? `${credits(path.pension)} a year` : "None", terms.pensions],
+    ["Debt", credits(path.debt), terms.medical_debt],
+    ["Ship shares", String(path.ship_shares), terms.ship_shares],
+  ];
+  return (
+    <>
+      {money.map(([k, v, t]) => (
+        <div key={k} className="tv-row">
+          <span className="tv-grow tv-with-info">
+            {k} <TermInfo term={t} />
+          </span>
+          <span className="tv-val">{v}</span>
+        </div>
+      ))}
+      <span className="rpg-label">Items</span>
+      {path.items.length === 0 && <p className="rpg-empty">Nothing yet.</p>}
+      {path.items.map((it, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: items may repeat
+        <div key={i} className="tv-row">
+          <span className="tv-grow">{it}</span>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** A Traveller opened from the roster: the sheet, the history, and the lifepath again. */
+export function TravellerSheet({
+  id,
+  onLifepath,
+  onClose,
+}: {
+  id: number;
+  onLifepath: () => void;
+  onClose: () => void;
+}) {
+  useBackLayer(onClose);
+  const [view, setView] = useState<TravellerView | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(
+    () =>
+      api
+        .traveller(id)
+        .then(setView)
+        .catch((e: unknown) => setError(errorText(e))),
+    [id],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+  if (!view) {
+    return (
+      <main className="screen-body rpg-screen">
+        {error ? <p className="rpg-msg bad">{error}</p> : <p className="rpg-empty">Loading…</p>}
+      </main>
+    );
+  }
+  const terms = Object.fromEntries([...view.glossary, ...view.help].map((t) => [t.id, t]));
+  const made = view.step === "done" || view.step === "dead";
+  return (
+    <main className="screen-body rpg-screen tv">
+      <span className="rpg-label">{view.name}</span>
+      <TravellerSummary path={view.lifepath} terms={terms} />
+      <button type="button" className="rpg-btn pri" onClick={onLifepath}>
+        {made ? "Group steps and history" : "Carry on making this Traveller"}
+      </button>
+      <span className="rpg-label">History</span>
+      <section className="rpg-card rpg-pad tv-log">
+        {view.lifepath.log.map((e, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the log only grows
+          <div key={i} className="tv-log-row">
+            <span className="tv-log-term">T{e.term}</span>
+            <span>{logLine(e)}</span>
+          </div>
+        ))}
+      </section>
+    </main>
+  );
+}
