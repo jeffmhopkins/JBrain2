@@ -19,6 +19,7 @@ def test_status_maps_containers(client: TestClient) -> None:
             "health": "healthy",
             "started_at": "2026-06-10T00:00:00Z",
             "image": "ghcr.io/jeff/jbrain-api:edge",
+            "health_log": None,
         },
         {
             "service": "postgres",
@@ -26,6 +27,7 @@ def test_status_maps_containers(client: TestClient) -> None:
             "health": "healthy",
             "started_at": "2026-06-10T00:00:00Z",
             "image": "postgres:16",
+            "health_log": None,
         },
         {
             "service": "supervisor",
@@ -33,5 +35,6 @@ def test_status_maps_containers(client: TestClient) -> None:
             "health": None,
             "started_at": "2026-06-10T00:00:00Z",
             "image": "ghcr.io/jeff/jbrain-supervisor:edge",
+            "health_log": None,
         },
     ]

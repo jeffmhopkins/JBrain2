@@ -188,7 +188,7 @@ function container(service: string, state = "running") {
   return {
     service,
     state,
-    health: null,
+    health: null as string | null,
     started_at: state === "running" ? "2026-06-10T08:00:00Z" : null,
     image: `jbrain2-${service}:local`,
   };
@@ -465,7 +465,9 @@ describe("OpsScreen", () => {
     });
   }
 
-  function serveContainers(containers: ReturnType<typeof container>[]) {
+  function serveContainers(
+    containers: (ReturnType<typeof container> & { health_log?: string | null })[],
+  ) {
     serve((path) => (path === "/api/ops/status" ? json({ containers }) : null));
   }
 
@@ -528,6 +530,22 @@ describe("OpsScreen", () => {
     expect(screen.getByText("exited")).toBeInTheDocument();
     // Each row says what the service is, in plain words.
     expect(screen.getByText(/app server/)).toBeInTheDocument();
+  });
+
+  it("says why a service is unhealthy, in the probe's own words", async () => {
+    serveContainers([
+      {
+        ...container("jcontrol"),
+        health: "unhealthy",
+        health_log: "http://172.17.0.1:19191/healthz: ConnectionRefusedError(111)",
+      },
+    ]);
+    render(<OpsScreen />);
+    await openTile("Services");
+    fireEvent.click(await screen.findByRole("button", { name: /^Other/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^jcontrol.*unhealthy/ }));
+    expect(await screen.findByText("health check")).toBeInTheDocument();
+    expect(screen.getByText(/ConnectionRefusedError/)).toBeInTheDocument();
   });
 
   it("files every running service under its purpose, with nothing left in Other", async () => {

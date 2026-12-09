@@ -6340,6 +6340,13 @@ button.small {
   color: var(--text-3);
 }
 
+/* A failed healthcheck's own words: long, and the reason the row is red. */
+.ops-health-log span:last-child {
+  text-align: right;
+  overflow-wrap: anywhere;
+  color: var(--danger);
+}
+
 /* Per-service log viewer */
 
 .ops-logbar {

@@ -132,6 +132,7 @@ class ContainerStatus(BaseModel):
     health: str | None
     started_at: str | None
     image: str
+    health_log: str | None = None
 
 
 class StatusResponse(BaseModel):
@@ -558,6 +559,7 @@ def create_app(
                 health=c.health,
                 started_at=c.started_at,
                 image=c.image,
+                health_log=c.health_log,
             )
 
         return StatusResponse(

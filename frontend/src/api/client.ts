@@ -443,6 +443,8 @@ export interface ContainerStatus {
   health: string | null;
   started_at: string | null;
   image: string;
+  /** What the newest failed healthcheck printed; absent when the last one passed. */
+  health_log?: string | null;
 }
 
 export interface OpsStatus {

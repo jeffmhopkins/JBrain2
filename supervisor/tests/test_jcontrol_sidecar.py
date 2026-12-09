@@ -655,6 +655,56 @@ def test_only_docker_bridge_peers_are_served(tmp_path: Path) -> None:
     assert server.bridge_networks(str(tmp_path / "missing")) == []
 
 
+def test_the_box_itself_is_served_even_with_no_bridge_route() -> None:
+    # The healthcheck shares the host's network and arrives from the address it
+    # dialled; a docker0 with nothing attached must not leave it refused (and the
+    # container unhealthy).
+    assert server.peer_allowed("172.17.0.1", lambda: [], own="172.17.0.1")
+    assert not server.peer_allowed("172.17.0.2", lambda: [], own="172.17.0.1")
+    assert not server.peer_allowed("192.168.1.20", lambda: [], own="172.17.0.1")
+
+
+# health.py imports `server` by its bare name, which another sidecar's suite may hold.
+sys.modules["server"] = server
+health = _load("jcontrol_health", "health.py")
+
+
+def test_the_healthcheck_passes_against_a_live_server(monkeypatch, capsys) -> None:
+    import http.server
+    import threading
+
+    class Ok(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            self.send_response(200 if self.path == "/healthz" else 404)
+            self.end_headers()
+
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ok)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    monkeypatch.setenv("JCONTROL_BIND", "127.0.0.1")
+    monkeypatch.setenv("JCONTROL_PORT", str(httpd.server_address[1]))
+    # A proxy in the environment is never asked: the probe is a local call.
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    try:
+        assert health.main() == 0
+    finally:
+        httpd.shutdown()
+
+
+def test_the_healthcheck_says_why_it_failed(monkeypatch, capsys) -> None:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    monkeypatch.setenv("JCONTROL_BIND", "127.0.0.1")
+    monkeypatch.setenv("JCONTROL_PORT", str(port))
+    assert health.main() == 1
+    assert f"127.0.0.1:{port}/healthz" in capsys.readouterr().out
+
+
 def test_a_release_check_that_raises_never_ends_the_checks(
     tmp_path: Path, monkeypatch
 ) -> None:

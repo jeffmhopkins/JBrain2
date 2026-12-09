@@ -18,17 +18,19 @@ WORKDIR /app
 COPY deploy/jcontrol/release.py ./release.py
 COPY deploy/jcontrol/agents.py ./agents.py
 COPY deploy/jcontrol/server.py ./server.py
+COPY deploy/jcontrol/health.py ./health.py
 
 # Fail the BUILD, not the first probe: the box builds this during Ops -> Update with no
 # terminal to read a traceback with (CLAUDE.md #10).
-RUN python -c "import server, agents, release; assert agents.parse_list('PC\tfingerprint AB12 CD34, squares red, blue\t192.168.1.9:47000')[0]['name'] == 'PC'"
+RUN python -c "import server, agents, release, health; assert agents.parse_list('PC\tfingerprint AB12 CD34, squares red, blue\t192.168.1.9:47000')[0]['name'] == 'PC'"
 
 USER jcontrol
 # The keys (the machine identity, the agent key, the pinned PC) and the binaries. A fresh
 # named volume takes this folder's ownership and modes from the image.
 VOLUME /data
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["python", "-c", "import os, sys, urllib.request, server; sys.exit(0 if urllib.request.urlopen('http://' + server.bridge_address() + ':' + os.environ.get('JCONTROL_PORT', '19191') + '/healthz', timeout=3).status == 200 else 1)"]
+# health.py prints why a probe failed; Docker keeps it, and Ops → Services shows it.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["python", "health.py"]
 
 CMD ["python", "server.py"]
