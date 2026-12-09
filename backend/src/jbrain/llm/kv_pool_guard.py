@@ -167,8 +167,10 @@ TEND_S: Final = 10.0
 TEND_ERASE_S: Final = 5.0
 # When even this much room cannot be kept ahead of a long generation, it is stopped: past it
 # llama-server would fail every busy request in the pool and clear their caches. About 35 s of
-# tokens at the box's ~60 tok/s: three ticks to stop it in.
+# tokens at the box's ~60 tok/s: room for `OUT_OF_ROOM_TICKS` ticks to stop it in.
 OUT_OF_ROOM_TOKENS: Final = 2_048
+# Consecutive tends that must find no room before the call is stopped (~20 s, inside the margin).
+OUT_OF_ROOM_TICKS: Final = 2
 
 
 def _projected(slot: Mapping[str, object], cap: int) -> int:
@@ -446,6 +448,9 @@ class KvPoolGuard:
         `OUT_OF_ROOM_TOKENS` ahead, the call is marked out of room (`out_of_room`) so the router
         stops it cleanly before llama-server fails every busy request. A failed read or erase
         never ends the call: only a pool whose every other cell is held by busy work does."""
+        # The projection is conservative (a foreign prefill is charged up to 262k whatever its
+        # size), and a stop cannot be taken back: the pool must read full on consecutive ticks.
+        full_ticks = 0
         while True:
             await self._sleep(TEND_S)
             try:
@@ -464,10 +469,12 @@ class KvPoolGuard:
                     fits = await self._evict_until_fits(
                         model, pool, slot, need, read, self._clock() + TEND_ERASE_S
                     )
-                    if not fits and await self._no_room_left(model, pool, slot, limit):
-                        self._out_of_room.add((model, slot, ticket))
-                        log.warning("llm.slot_out_of_room", model=model, slot=slot, held=held)
-                        return
+                    full = not fits and await self._no_room_left(model, pool, slot, limit)
+                full_ticks = full_ticks + 1 if full else 0
+                if full_ticks >= OUT_OF_ROOM_TICKS:
+                    self._out_of_room.add((model, slot, ticket))
+                    log.warning("llm.slot_out_of_room", model=model, slot=slot, held=held)
+                    return
                 if not fits:
                     log.warning("llm.slot_tend_short", model=model, slot=slot, need=need)
             except Exception:  # noqa: BLE001 — tending is best effort; the call goes on
