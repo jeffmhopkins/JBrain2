@@ -116,6 +116,7 @@ change logged against the event, as on a paper sheet. Readings taken where the b
 - A term cut short by a mishap counts as a full term served; only its benefit roll is lost.
 - A pension is earned for each career of five or more terms, and pensions add up.
 - A graduate who fails the early commission may still try the first term's commission.
+- University's level-0 skill names its speciality when chosen, since graduating raises it to 1.
 - Gambler at any level, 0 included, gives the cash DM.
 - A roll on "X or Y" uses whichever the player names; unnamed, it takes the better DM.
 - Basic training gives every skill named in an entry at 0, so "Drive or Flyer" trains both.

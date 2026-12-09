@@ -783,12 +783,10 @@ function EducationSkills({ ctx }: { ctx: StepContext }) {
   return (
     <section className="rpg-card rpg-pad tv-col">
       <label className="tv-field">
-        <span>At level 0</span>
-        <select value={zero} onChange={(e) => setZero(e.target.value)}>
-          {skills.map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
+        <span>
+          At level 0 (graduating raises it to 1, so add a speciality in brackets if it needs one)
+        </span>
+        <input value={zero} onChange={(e) => setZero(e.target.value)} list="tv-edu-skills" />
       </label>
       <label className="tv-field">
         <span>At level 1 (add a speciality in brackets if it needs one)</span>
@@ -1301,8 +1299,6 @@ function skillArgs(text: string): Record<string, unknown> {
   return m ? { skill: m[1], level: Number(m[2]) } : { skill: text.trim() };
 }
 
-const CHARACTERISTICS = ["STR", "DEX", "END", "INT", "EDU", "SOC"];
-
 /** A roll an event asks for only in words ("roll Gambler 8+", "SOC 8+"): the owner reads
  *  the target and what it adds from the text, and the engine rolls it with the right DM. */
 function EventCheck({ ctx }: { ctx: StepContext }) {
@@ -1329,7 +1325,7 @@ function EventCheck({ ctx }: { ctx: StepContext }) {
       </label>
       <select value={char} onChange={(e) => setChar(e.target.value)} aria-label="Characteristic DM">
         <option value="">No characteristic</option>
-        {CHARACTERISTICS.map((c) => (
+        {CHARS.map((c) => (
           <option key={c}>{c}</option>
         ))}
       </select>

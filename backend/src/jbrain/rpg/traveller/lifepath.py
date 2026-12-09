@@ -565,8 +565,9 @@ class Lifepath:
             raise RuleError("Pick two different skills.")
         base0, spec0 = _split(level_0)
         base1, spec1 = _split(level_1)
-        if spec0:
-            self._check_speciality(fold(base0), fold(spec0))
+        # The level-0 skill rises to 1 on graduation, so it names its speciality now: a
+        # graduation that then asked for one would have no way to take it.
+        self._check_speciality(fold(base0), fold(spec0) if spec0 else None)
         self._check_speciality(fold(base1), fold(spec1) if spec1 else None)
         self.gain(base0, spec0, 0)
         self.gain(base1, spec1, 1)

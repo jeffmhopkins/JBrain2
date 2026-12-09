@@ -174,6 +174,7 @@ NOBLE = _civil("noble", "court")
 AGENT = _civil("agent", "law")
 AGENT["assignments"].append({**AGENT["assignments"][0], "id": "intel", "name": "intel"})
 AGENT["skill_tables"]["intel"] = AGENT["skill_tables"]["law"]
+AGENT["ranks"]["intel"] = AGENT["ranks"]["law"]
 NOBLE["qualification"]["dms"] = ["Automatic qualification if your SOC is 10 or higher"]
 
 
@@ -425,6 +426,9 @@ def test_university_entry_skills_event_and_honours() -> None:
         path.education_skills("Admin", "Pilot")
     with pytest.raises(RuleError):
         path.education_skills("Admin", "Admin")
+    with pytest.raises(RuleError, match="speciality of electronics"):
+        # Graduation raises the level-0 skill to 1, which could not then pick a speciality.
+        path.education_skills("Electronics", "Science (physics)")
     path.education_skills("Admin", "Science (physics)")
     assert path.skills.level("science (physics)") == 1
     path.education_event([2, 3])  # row 5: two allies, typed

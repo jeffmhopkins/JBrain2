@@ -499,7 +499,7 @@ def _candidates(v, rnd):
                 out.append(("enter_education", {"education": e["id"]}))
         return out
     if step == "education skills":
-        s = [x.replace("(any)", "").strip() for x in o["skills"]]
+        s = [_with_speciality(x.replace("(any)", "").strip(), rnd) for x in o["skills"]]
         return [("education_skills", {"level_0": a, "level_1": b}) for a in s for b in s if a != b][
             :30
         ]
@@ -538,14 +538,17 @@ def _candidates(v, rnd):
         "commission": "commission",
         "ageing": "age_roll",
         "education event": "education_event",
-        "injury": "injury",
-        "medical": "medical_care",
         "leaving": "leave",
     }
     acts = [m[step]] if step in m else []
     acts += [a for a in cr.ACTIONS if step.replace(" ", "_") in a and a not in acts]
     acts += ["leave", "stay", "skip_commission", "skip_early_commission", "muster"]
     return [(a, {}) for a in acts]
+
+
+def _with_speciality(skill: str, rnd: random.Random) -> str:
+    specs = sorted(RULES.specialities.get(skill.casefold(), ()))
+    return f"{skill} ({rnd.choice(specs)})" if specs and "(" not in skill else skill
 
 
 @pytest.mark.parametrize("seed", range(40))
@@ -565,4 +568,5 @@ def test_random_lifepaths_never_crash(seed: int) -> None:
             except RuleError:
                 continue
         else:
-            return  # nothing this walk offers fits; a refusal, not a crash
+            pytest.fail(f"seed {seed}: nothing the screens offer fits at {shown['step']}")
+    pytest.fail(f"seed {seed}: never finished")
