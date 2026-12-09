@@ -11,6 +11,7 @@ import {
   api,
 } from "../api/client";
 import { Sheet } from "../components/Sheet";
+import { RulesInfo } from "./RulesInfo";
 import { errorText } from "./bits";
 import { OUTCOME_WORD } from "./dice";
 import { title } from "./game";
@@ -111,7 +112,8 @@ export function DowntimeSheet({
       <p className="rpg-f rpg-sheet-note">
         {left > 0
           ? `${left} action${left === 1 ? "" : "s"} left before the next job.`
-          : "No actions left this gap."}
+          : "No actions left this gap."}{" "}
+        <RulesInfo topic="downtime" />
       </p>
       {result && <output className="rpg-msg ok rpg-result">{result}</output>}
       {error && <p className="rpg-msg bad">{error}</p>}

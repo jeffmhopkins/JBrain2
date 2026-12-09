@@ -1071,3 +1071,160 @@
   font-size: var(--fs-micro);
   color: var(--text-3);
 }
+
+/* The ⓘ beside a rule (RulesInfo.tsx). Small and quiet so it never competes with the number
+   it explains; the ::after widens the hit area to 44px across without moving the line it sits
+   in. Only 32px tall: the sheet's stress, harm and trauma lines stack closer than 44px, and
+   a taller area let one line's ⓘ swallow the tap meant for the next. */
+.rpg-info-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: -4px 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-3);
+  vertical-align: middle;
+  cursor: pointer;
+}
+.rpg-info-btn::after {
+  content: "";
+  position: absolute;
+  inset: -6px -12px;
+}
+.rpg-info-btn:hover,
+.rpg-info-btn.on {
+  color: var(--steel-text);
+}
+.rpg-info-btn.on {
+  background: var(--steel-tint);
+}
+.rpg-info-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* A label with its ⓘ: the label's own look, the ⓘ beside it. */
+.rpg-with-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+/* Above every sheet (80): the ⓘ lives inside the dice, downtime and advance sheets. */
+.rpg-info-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: default;
+}
+.rpg-info-pop {
+  position: fixed;
+  z-index: 91;
+  margin: 0;
+  max-width: none;
+  max-height: min(60vh, 440px);
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.rpg-info-hd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rpg-info-t {
+  flex: 1;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--steel-text);
+}
+.rpg-info-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -14px -12px -14px 0;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.rpg-info-x:hover {
+  color: var(--text);
+}
+.rpg-info-x:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.rpg-info-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.rpg-info-body p {
+  margin: 0;
+}
+.rpg-info-lead {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--steel-tint);
+  color: var(--text);
+}
+.rpg-info-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.rpg-info-list dt {
+  display: inline;
+  font-weight: 600;
+  color: var(--text);
+}
+.rpg-info-list dt::after {
+  content: " · ";
+  font-weight: 400;
+  color: var(--text-3);
+}
+.rpg-info-list dd {
+  display: inline;
+  margin: 0;
+}
+/* The ⓘ at the end of the seat strip and the clocks row, centred on the row. */
+.rpg-strip-info {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  padding: 0 4px;
+}
+.rpg-stage-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rpg-stage-row > .seg-row {
+  flex: 1;
+}

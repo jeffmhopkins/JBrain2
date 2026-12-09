@@ -12,6 +12,7 @@ import {
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
+import { RulesInfo } from "./RulesInfo";
 import { Face, PickRow, errorText } from "./bits";
 import { title } from "./game";
 
@@ -152,7 +153,10 @@ export function SeatSetup({
         </div>
       </section>
 
-      <span className="rpg-label">Crew</span>
+      <span className="rpg-label rpg-with-info">
+        Crew
+        <RulesInfo topic="seats" />
+      </span>
       <section className="rpg-card rpg-rows">
         {seats.map((s, i) => {
           const who = crew.find((c) => c.id === s.character_id);

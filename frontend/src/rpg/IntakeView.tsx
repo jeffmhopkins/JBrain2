@@ -9,8 +9,10 @@ import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
 import { ATTRIBUTES, STORY_FIELDS } from "./CharacterView";
 import { RpgComposer } from "./RpgComposer";
+import { RulesInfo } from "./RulesInfo";
 import { Dots, Face, errorText } from "./bits";
 import { title } from "./game";
+import { attributeTopic } from "./rules";
 
 type Mode = "describe" | "hand";
 const MODES = [
@@ -193,12 +195,20 @@ function ProposalCard({
       <div className="rpg-proposal-hd">
         <Face name={build.name} />
         <span className="rpg-grow">
-          <span className="rpg-t">
+          <span className="rpg-t rpg-with-info">
             {build.name} · {build.playbook}
+            <RulesInfo topic="playbook" />
           </span>
-          <span className="rpg-f">Ability: {build.ability}</span>
+          <span className="rpg-f rpg-with-info">
+            Ability: {build.ability}
+            <RulesInfo topic="ability" />
+          </span>
         </span>
       </div>
+      <span className="rpg-label rpg-with-info">
+        Action dots
+        <RulesInfo topic="actions" />
+      </span>
       <div className="rpg-dotgrid">
         {dots.map(([a, v]) => (
           <span key={a} className="rpg-act">
@@ -238,7 +248,10 @@ function BuildForm({
         <input value={build.name} onChange={(e) => onChange({ ...build, name: e.target.value })} />
       </label>
       <label className="rpg-field">
-        <span className="rpg-label">Playbook</span>
+        <span className="rpg-label rpg-with-info">
+          Playbook
+          <RulesInfo topic="playbook" lead={book?.blurb} />
+        </span>
         <select
           value={build.playbook}
           onChange={(e) => {
@@ -254,7 +267,10 @@ function BuildForm({
         </select>
       </label>
       <label className="rpg-field">
-        <span className="rpg-label">Special ability</span>
+        <span className="rpg-label rpg-with-info">
+          Special ability
+          <RulesInfo topic="ability" />
+        </span>
         <select
           value={build.ability}
           onChange={(e) => onChange({ ...build, ability: e.target.value })}
@@ -266,12 +282,16 @@ function BuildForm({
           ))}
         </select>
       </label>
-      <span className="rpg-label">
+      <span className="rpg-label rpg-with-info">
         Action dots · {spent} of {START_DOTS}, none above 2
+        <RulesInfo topic="actions" />
       </span>
       {Object.entries(ATTRIBUTES).map(([attr, acts]) => (
         <div key={attr} className="rpg-attr">
-          <span className="rpg-f">{title(attr)}</span>
+          <span className="rpg-f rpg-with-info">
+            {title(attr)}
+            <RulesInfo topic={attributeTopic(attr)} />
+          </span>
           <span className="rpg-attr-acts">
             {acts.map((a) => {
               const v = build.actions[a] ?? 0;
