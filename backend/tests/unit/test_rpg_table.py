@@ -569,7 +569,19 @@ def test_a_handoff_told_rather_than_asked_is_not_asked_again() -> None:
     t.narrate("Nice. Rook \u2014 you're the pilot. Introduce yourself: looks and bearing.")
     t.spotlight("s1", "Rook, introduce yourself.")
     assert t.transcript[-1]["text"].startswith("Nice.")
-    # Telling what Rook did is not speaking to him: he still gets the ask.
+    # Telling what Rook did is not speaking to him, and a question someone else asks or a
+    # name in passing is not a handoff: he still gets the ask.
+    for told in (
+        "Rook cuts the seal. The vault is dark. Did the drone see?",
+        "Rook cuts the seal. The broker frowns: 'Where is the rest?'",
+        "Behind Rook, the hatch seals. The guard waves.",
+        "The guard turns to Rook, hand on her pistol.",
+    ):
+        t.move("s1", "I go on.", t.state["pending"]["id"])
+        t.narrate(told)
+        t.spotlight("s1", "Rook, what now?")
+        assert t.transcript[-1]["text"] == "Rook, what now?", told
+
     t.move("s1", "I wave.", t.state["pending"]["id"])
     t.narrate("Rook waves from the hatch.")
     t.spotlight("s1", "Rook, the guard waves back. Go in?")
