@@ -15,6 +15,7 @@ def test_only_the_table_s_gm_runs_a_game_and_only_allowed_players_sit() -> None:
     assert can_play("jerv") and can_play("minecraft_dave") and can_play(CREW_PERSONA)
     assert not can_play(GM_PERSONA) and not can_play("archivist") and not can_play("research")
     assert at_table(GM_PERSONA) and at_table("jerv") and not at_table("curator")
+    assert not at_table(CREW_PERSONA)
 
 
 def test_a_voice_is_the_table_persona_s_own_or_an_agent_s_opening_only() -> None:

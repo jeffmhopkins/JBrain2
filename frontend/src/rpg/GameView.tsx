@@ -31,6 +31,7 @@ import {
   ownerSeat,
   personaName,
   pickPending,
+  playsOn,
   seatLine,
   seatName,
   speaker,
@@ -901,10 +902,6 @@ function SeatSheet({
   onHand: (seat: string, persona: string) => void;
   onClose: () => void;
 }) {
-  // A seat goes back to the persona it was taken from, unless that one may no longer play (a
-  // game from before the table's allow-list): then the character plays itself.
-  const playsOn = (name: string | undefined) =>
-    name && personas.some((p) => p.name === name && p.roles.includes("player")) ? name : "crew";
   return (
     <Sheet title="Take a seat" onClose={onClose}>
       <p className="rpg-f rpg-sheet-note">
@@ -928,7 +925,7 @@ function SeatSheet({
                 type="button"
                 className="rpg-btn sm"
                 disabled={busy}
-                onClick={() => onHand(s.seat, playsOn(s.persona))}
+                onClick={() => onHand(s.seat, playsOn(s.persona, personas))}
               >
                 Give back
               </button>

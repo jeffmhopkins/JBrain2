@@ -57,10 +57,6 @@ class PersonaRow(TypedDict):
     roles: list[str]
 
 
-def gm_name() -> str:
-    return GAME_MASTER.label
-
-
 def personas() -> list[PersonaRow]:
     """The personas the table offers (§11 `GET /personas`), the game master first, each with
     the roles it may take."""
@@ -85,8 +81,9 @@ def can_play(name: str) -> bool:
 
 
 def at_table(name: str) -> bool:
-    """A persona the table offers in any role: the ones that may have a portrait."""
-    return any(p["name"] == name for p in personas())
+    """A persona the table offers that has a face of its own, so may have a portrait. The
+    character itself wears the character's portrait, so it has none."""
+    return name != CREW_PERSONA and any(p["name"] == name for p in personas())
 
 
 def voice_text(persona: str | None) -> str:

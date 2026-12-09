@@ -589,6 +589,23 @@ async def test_the_owner_takes_a_seat_mid_game_and_hands_it_back() -> None:
         await r.take(CTX, number, "s1")
 
 
+async def test_a_game_saved_with_jerv_as_gm_still_plays_in_his_voice() -> None:
+    # Games from before the table had its own GM (owner, 2026-12-09) keep theirs: only new
+    # seats are held to the allow-list.
+    store = FakeStore()
+    world(store)
+    llm = FakeLlm([[call("spotlight", seat="s1")]])
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    store.games_[number]["state"]["seats"][0]["persona"] = "jerv"
+    await r.start(CTX, number)
+    await settle(r)
+    gm_turn = llm.calls[0]["system"]
+    assert "<persona>\nYou are jerv" in gm_turn and "Vesper" not in gm_turn
+    with pytest.raises(GameError, match="persona that can play"):
+        await r.hand(CTX, number, "s2", "archivist")
+
+
 async def test_pause_resume_and_the_session_budget() -> None:
     store = FakeStore()
     world(store)

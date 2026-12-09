@@ -8,6 +8,7 @@ import {
   ownerPending,
   personaName,
   pickPending,
+  playsOn,
   seatLine,
   seatName,
   speaker,
@@ -16,7 +17,7 @@ import {
 } from "./game";
 
 const PERSONAS: RpgPersona[] = [
-  { name: "jerv", label: "Jerv", roles: ["gm"] },
+  { name: "jerv", label: "Jerv", roles: ["player"] },
   { name: "minecraft_dave", label: "Minecraft_Dave", roles: ["player"] },
 ];
 
@@ -179,5 +180,13 @@ describe("helpers", () => {
 
   it("capitalises a word", () => {
     expect(title("fly")).toBe("Fly");
+  });
+});
+
+describe("playsOn", () => {
+  it("hands a seat back to its persona, or to the character when that one may not play", () => {
+    expect(playsOn("jerv", PERSONAS)).toBe("jerv");
+    expect(playsOn("archivist", PERSONAS)).toBe("crew");
+    expect(playsOn(undefined, PERSONAS)).toBe("crew");
   });
 });

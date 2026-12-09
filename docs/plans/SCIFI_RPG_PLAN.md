@@ -353,7 +353,7 @@ B writes it, C renders it, and D reads it. Every key is always present (empty, n
   "seats": [{
     "seat": "s1",                                          // stable id, s1..s4; "gm" for the GM
     "kind": "owner|persona|empty",                         // "guest" only from R5
-    "persona": "jerv",                                     // persona seats and the GM only
+    "persona": "jerv",                                     // persona seats and the GM ("game_master") only
     "character_id": 12,                                    // crew seats only
     "sheet": { /* engine.Character.to_dict(): name, playbook, actions, stress, trauma, harm, xp, abilities, dead */ }
   }],

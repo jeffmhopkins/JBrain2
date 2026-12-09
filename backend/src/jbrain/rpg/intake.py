@@ -5,8 +5,8 @@ The owner describes who he wants to play in his own words; the table's game mast
 (`intake.prompt`) asks a question or two, then proposes a build as a JSON block at the end of
 its reply. The model never decides what is legal: a proposal reaches the owner only after
 `check_build` passes it, and one the engine refuses goes back to the model once with the
-engine's reason. The intake
-is kept in `app.rpg_intakes` between messages, and one left alone for a week is pruned.
+engine's reason. The intake is kept in `app.rpg_intakes` between messages, and one left alone
+for a week is pruned.
 
 A build, whether the GM proposed it in the intake or the owner typed it, becomes a character
 only through `check_build`, which holds it to the creation rules: a playbook the setting has,
