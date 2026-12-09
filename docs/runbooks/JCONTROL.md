@@ -63,7 +63,10 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   and (JControl 0.1.6) `screenshot_window`, a window's own pixels even where others cover
   it; the sidecar refuses any tool outside its look and act lists (403). A window shot is a
   frame an act can name points on, placed from JControl's "its corner at (x, y) of monitor
-  N" line, and an act on it returns that window again.
+  N" line. A pointer act on it runs, or its card is approved, only while `list_windows`
+  says that window has the focus (a click lands on whatever covers it), and returns that
+  window again. A focus card runs out after 30 minutes, like a click card, since a closed
+  window's id can be reused.
 - **Settings** (`backend/src/jbrain/api/jcontrol.py`, `frontend/src/components/JControlCard.tsx`).
   The owner's routes `GET /api/jcontrol` and `POST /api/jcontrol/{discover,pair,forget,update}`
   pass straight to the sidecar; none of them looks at a screen. `GET`/`PUT /api/jcontrol/access`

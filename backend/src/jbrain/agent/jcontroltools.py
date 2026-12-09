@@ -135,6 +135,9 @@ MIN_OWNER_TEXT = 4
 COORD_SCALE = 1000
 # How long a screenshot stays usable as the frame for an act.
 SHOT_TTL_S = 30 * 60
+# How far off its monitor a window's frame may start and a point on it still be moved to the
+# monitor's edge (a maximized window's is 8 pixels on Windows).
+FRAME_SLACK = 16
 # The screen a moment after an act: long enough for a click's menu to open.
 SETTLE_S = 0.6
 MAX_TYPE_CHARS = 2000
@@ -300,8 +303,14 @@ class Shot:
             return "x and y must be from 0 to 1000 (0,0 the screenshot's top left)."
         px = self.left + min(self.width - 1, round(x / COORD_SCALE * self.width))
         py = self.top + min(self.height - 1, round(y / COORD_SCALE * self.height))
-        # A maximized window's frame starts a few pixels off its monitor (-8 on Windows);
-        # the edge of the monitor is the nearest point there is.
+        # A maximized window's frame starts a few pixels off its monitor (-8 on Windows),
+        # where the monitor's edge is the nearest point there is. Further out, the window
+        # spills onto another monitor, and its edge would be far from the point meant.
+        if px < -FRAME_SLACK or py < -FRAME_SLACK:
+            return (
+                "That point is off the monitor this window is placed on; take a screenshot"
+                " of the monitor it is on to act there."
+            )
         return max(0, px), max(0, py)
 
 
@@ -551,6 +560,7 @@ def build_jcontrol_handlers(
         args: Mapping[str, Any],
         shot_id: str,
         arguments: Mapping[str, Any],
+        on_window: int | None = None,
     ) -> ToolOutput:
         """An act the owner hasn't cleared waits on an approval card in the chat; the
         executor (jcontrol_executor) runs it when they approve, checking the switches
@@ -566,11 +576,13 @@ def build_jcontrol_handlers(
             what, shown = f"Press {args['keys']}", {"keys": args["keys"]}
         elif tool in _CLICK_TOOLS:
             what, shown = _click_card(tool, args, shot_id, arguments)
+            if on_window is not None:
+                shown["on_window"] = on_window
         elif tool == "focus_window":
             what = (
                 f"Bring {arguments.get('_named') or 'window ' + str(args['window'])} to the front"
             )
-            shown = {"window": args["window"]}
+            shown = {"window": args["window"], "staged_at": time.time()}
         else:
             what = "Type this" if tool == "type_text" else "Put this on the clipboard"
             shown = {"text": args["text"], "body": args["text"]}
@@ -681,7 +693,13 @@ def build_jcontrol_handlers(
                 else " JControl didn't say where it lies, so it can't be acted on; take a"
                 " monitor screenshot to act."
             )
-            note = f"\n\nScreenshot {shot_id} ({size[0]}x{size[1]} pixels); {seen}.{how}{act}"
+            only = (
+                " It shows this window alone: a menu or dialog it opened is a window of its"
+                " own, so list_windows (or a monitor screenshot) finds it."
+                if window is not None
+                else ""
+            )
+            note = f"\n\nScreenshot {shot_id} ({size[0]}x{size[1]} pixels); {seen}.{how}{act}{only}"
         elif count:
             note = f"\n\n({count} picture(s) came back and could not be kept.)"
         return ToolOutput(
@@ -765,6 +783,18 @@ def build_jcontrol_handlers(
         args = _act_arguments(tool, shot, arguments)
         if isinstance(args, str):
             return ToolOutput(args, result_brief="bad arguments")
+        # A window shot shows the window's own pixels even where others cover it, but the
+        # pointer lands on whatever is on top: only a window in front takes it.
+        if (
+            shot.window is not None
+            and tool in _POINTER_TOOLS
+            and not await window_in_front(sidecar, shot.via, shot.pc, shot.window)
+        ):
+            return ToolOutput(
+                f"Not done: window {shot.window} isn't in front, so {tool} would land on"
+                " whatever covers it. Bring it forward with focus_window first.",
+                result_brief="window not in front",
+            )
         # Text the owner didn't write could have come off a screen or a page, and a
         # Windows-key combination launches things: run only when the owner's Settings or a
         # grant from an approval card allow it, otherwise staged on a card.
@@ -776,7 +806,9 @@ def build_jcontrol_handlers(
         if needs_card and not (
             text_free is not None and await text_free(ctx.session, ctx.agent_session_id)
         ):
-            return await stage_act(ctx, shot.via, shot.pc, tool, args, shot_id, arguments)
+            return await stage_act(
+                ctx, shot.via, shot.pc, tool, args, shot_id, arguments, shot.window
+            )
         result = await sidecar.call(shot.via, tool, args)
         text, _, _, is_error = _split(result)
         if is_error:
@@ -823,7 +855,9 @@ def build_jcontrol_handlers(
             return None
         for w in listed if isinstance(listed, list) else []:
             if isinstance(w, Mapping) and w.get("window") == window:
-                said = f"{w.get('program') or 'a window'}: {w.get('title') or 'untitled'}"
+                # The program comes from the OS; the title is the window's own (a web page's
+                # <title>), so it is quoted as a title and never read as the program.
+                said = f"{w.get('program') or 'a window'} titled “{w.get('title') or ''}”"
                 shown = "".join(c for c in said if c.isprintable())
                 return shown[:80] + ("…" if len(shown) > 80 else "")
         return None
@@ -936,6 +970,19 @@ def _card_click(preview: Mapping[str, Any], pc: str, tool: str) -> dict[str, Any
     }
 
 
+async def window_in_front(sidecar: JControlSidecar, via: str, pc: str, window: int) -> bool:
+    """Whether list_windows says this window has the keyboard focus (so it is in front and
+    a pointer act on its shot lands on it). Unknown counts as no."""
+    try:
+        listed = json.loads(_split(await sidecar.call(via, "list_windows", {"pc": pc}))[0])
+    except (JControlError, ValueError):
+        return False
+    return any(
+        isinstance(w, Mapping) and w.get("window") == window and w.get("focused") is True
+        for w in (listed if isinstance(listed, list) else [])
+    )
+
+
 def jcontrol_executor(
     sidecar: JControlSidecar,
     enabled: Callable[[SessionContext], Awaitable[bool]],
@@ -965,6 +1012,11 @@ def jcontrol_executor(
                 raise LeafRefused("that key combination is never pressed")
             args: dict[str, Any] = {"pc": pc, "keys": keys.strip()}
         elif tool == "focus_window":
+            # A window id can be reused once its window closes; past a screenshot's life
+            # the window the card named may not be the one with that id.
+            staged = preview.get("staged_at")
+            if not isinstance(staged, int | float) or time.time() - staged > SHOT_TTL_S:
+                raise LeafRefused("the windows may have changed since; ask Jerv to look again")
             args = {"pc": pc, "window": _whole(preview.get("window"), 0, (1 << 64) - 1)}
         elif tool in _CLICK_TOOLS:
             # A click lands on whatever is at that pixel NOW; past a screenshot's life the
@@ -973,6 +1025,11 @@ def jcontrol_executor(
             if not isinstance(staged, int | float) or time.time() - staged > SHOT_TTL_S:
                 raise LeafRefused("the screen may have changed since; ask Jerv to look again")
             args = _card_click(preview, pc, str(tool))
+            window = preview.get("on_window")
+            if window is not None and not await window_in_front(
+                sidecar, via, pc, _whole(window, 0, (1 << 64) - 1)
+            ):
+                raise LeafRefused("the window it was on isn't in front any more")
         elif tool in _TEXT_TOOLS:
             text = preview.get("text")
             if not isinstance(text, str) or not text or len(text) > MAX_TYPE_CHARS:

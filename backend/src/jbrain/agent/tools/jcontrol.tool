@@ -85,8 +85,9 @@ on the PC. action="find" shows which PCs are offering to pair now.
 To see a screen: action="look" with tool="list_monitors" for the monitor indexes, then
 tool="screenshot" with `monitor`. To see one window, tool="list_windows" gives each one's
 id (`window`); tool="screenshot_window" with that `window` captures the window's own
-pixels even where others cover it (a minimized one fails: bring it forward first). An act
-on a window's shot returns that window again. To type into a window, act with
+pixels even where others cover it (a minimized one fails: bring it forward first). A
+pointer act on a window's shot needs that window in front (a click lands on whatever is on
+top), and returns that window again. To type into a window, act with
 tool="focus_window" and its `window` (no `shot` needed) to bring it to the front with the
 keyboard focus; it returns the window's screenshot.
 

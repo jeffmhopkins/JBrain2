@@ -1773,7 +1773,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "jcontrol.tool": (
             "jcontrol",
             6,
-            "512091129e39d777f6560ef99269e24b4200b01f7e0c15f7f0dc4b3fff41db65",
+            "3ad7ec37ebafb6761049576b8d844af86da652186a9791fe4ec1e8b048cdf3aa",
         ),
         "ask_owner.tool": (
             "ask_owner",
