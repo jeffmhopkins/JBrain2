@@ -29,7 +29,7 @@ def main() -> int:
                 return 0
             print(f"{url} answered {resp.status}")
     except urllib.error.HTTPError as exc:
-        # The body names the refusal (the 403 says which source address it saw).
+        # Whatever answered, its body says why (a proxy or another listener on the port).
         print(f"{url} answered {exc.code}: {exc.read()[:200].decode(errors='replace')}")
     except Exception as exc:  # noqa: BLE001 - the reason is the whole point of this file
         print(f"{url}: {exc!r}")

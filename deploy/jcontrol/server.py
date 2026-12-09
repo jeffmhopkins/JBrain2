@@ -266,8 +266,8 @@ def gate(
     if method == "GET" and path == "/healthz":
         return _json(200, {"ok": True})
     if not peer_ok:
-        # The refused address goes back to its own sender: it tells the health log (or
-        # whoever hits this) which source the filter saw, and tells them nothing new.
+        # The refused address goes back to its own sender: it tells a caller debugging a
+        # refusal which source the filter saw, and tells them nothing new.
         return _json(403, {"error": f"not from a docker bridge: {peer}"})
     if not authorised(auth_header, token()):
         # Before the body is read: an unauthenticated caller costs nothing.
