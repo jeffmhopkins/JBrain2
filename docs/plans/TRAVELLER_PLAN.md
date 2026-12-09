@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** T0✅ T1✅ T2◐(engine) T3◻️ T4◐(mocks picked: B) T5◻️ T6◻️
+> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** T0✅ T1✅ T2✅ T3◻️ T4◐(mocks picked: B) T5◻️ T6◻️
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -139,9 +139,16 @@ change logged against the event, as on a paper sheet. Readings taken where the b
 - A rules pack whose events or tables name a career or table it does not have is refused at
   load.
 
-Not in this wave: anagathics, alien Travellers, and psionics (an optional rule, off). The
-storage, the owner API (with the owner's own dice for every roll) and the screens are the next
-T2 PR. A campaign pack may bring its own skill package beside the book's.
+Not in this wave: anagathics, alien Travellers, and psionics (an optional rule, off). A campaign
+pack may bring its own skill package beside the book's.
+
+**T2 API as built** (`creation.py`, `api/rpg_traveller_creation.py`; routes in
+`../reference/TRAVELLER_RULES_PACK.md`). A Traveller in the making is a roster row with
+`ruleset: traveller`; its sheet holds the pack id and the lifepath JSON, so creation stops and
+resumes between visits. Every roll is the owner's hidden-board picks or the box's own RNG,
+never a client's number. A picked roll is bound to its step and arguments before any die
+shows and runs on the last pick, so dice cannot be moved to another choice once seen. The
+screens are T4.
 
 ## 5. Play
 
@@ -182,8 +189,8 @@ campaign corpus.
 | Wave | Scope |
 |---|---|
 | **T0** ✅ | `ruleset` on settings, characters and games; the rules-pack format and loader (private, validated, fenced as data); `app.rpg_book_sections` with its RLS test and search; debug upload routes; the glossary API. Invented fixtures only. Shipped: the formats and routes are `../reference/TRAVELLER_RULES_PACK.md`. A Traveller setting loads, but a campaign in it is refused until T3 brings its play. |
-| **T1** | The engine of §3, with tests against invented data and against hand-worked examples of each rule. |
-| **T2** | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
+| **T1** ✅ | The engine of §3, with tests against invented data and against hand-worked examples of each rule. |
+| **T2** ✅ | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
 | **T3** | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. |
 | **T4** | The PWA (§6), mocks first. |
 | **T5** | Ships and the wider game: ship sheets from the pack, travel (jump, fuel, the 100-diameter limit, time in jump), space combat, ship upkeep, and trade, passengers and freight. |

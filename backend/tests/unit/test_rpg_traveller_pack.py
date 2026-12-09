@@ -271,3 +271,19 @@ async def test_the_library_is_capped_and_skips_what_it_cannot_read() -> None:
     assert await lib.all(CTX) == {}
     with pytest.raises(p.RulesPackError):
         await lib.add(CTX, "kind: setting\n")
+
+
+def test_a_table_row_keeps_what_it_does_beside_its_words() -> None:
+    rows = [
+        {
+            "roll": "2-",
+            "text": "Lose a finger.",
+            "effects": [{"characteristic": "DEX", "change": -1}],
+        },
+        {"roll": "3+", "text": "Hauled.", "career": "hauler", "assignment": "any"},
+    ]
+    table = {**GOOD["tables"][0], "rows": rows}
+    got = p.parse_rules_pack(text(tables=[table])).tables[0]
+    assert got.rows[0].fields == {"effects": [{"characteristic": "DEX", "change": -1}]}
+    assert got.rows[1].fields == {"career": "hauler", "assignment": "any"}
+    assert got.rows[1].text == "Hauled."

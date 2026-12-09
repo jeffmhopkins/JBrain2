@@ -1,0 +1,483 @@
+"""Character creation as the owner plays it (`docs/plans/TRAVELLER_PLAN.md` §4, T2).
+
+A Traveller in the making is a roster character (`ruleset: traveller`) whose sheet holds the
+rules pack it is made from and its `lifepath.Lifepath` as JSON, so creation can stop and pick
+up again between requests and the finished character is the same row.
+
+Every roll comes from one of two places, never from a client's numbers and never from a model:
+the engine's RNG, or the owner's own picks (`engine.HiddenRoll`). A picked roll is bound to the
+action it is for before any die is seen, and runs as soon as the last die is picked, so dice
+cannot be shopped between actions or arguments. The boards stay on the sheet and `public`
+strips them from anything a client is sent.
+"""
+
+from __future__ import annotations
+
+import copy
+import random
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Final
+
+from jbrain.rpg.engine import RuleError
+from jbrain.rpg.traveller import dice
+from jbrain.rpg.traveller.careers import Rules
+from jbrain.rpg.traveller.characteristics import NAMES
+from jbrain.rpg.traveller.dice import whole
+from jbrain.rpg.traveller.lifepath import BACKGROUND_SKILLS, PAROLE_DICE, Lifepath, Step
+from jbrain.rpg.traveller.lifepath import from_dict as path_from_dict
+from jbrain.rpg.traveller.lifepath import to_dict as path_to_dict
+from jbrain.rpg.traveller.pack import RulesPack
+
+SIDES: Final = 6
+NAME_MAX: Final = 80
+ARG_TEXT_MAX: Final = 120
+LIST_MAX: Final = 12
+LOG_SHOWN: Final = 60
+
+Args = Mapping[str, Any]
+
+
+# ---------- the sheet ----------
+
+
+def new_sheet(name: str, pack_id: str, rules: Rules) -> dict[str, Any]:
+    clean = " ".join(name.split())[:NAME_MAX]
+    if not clean:
+        raise RuleError("A Traveller needs a name.")
+    return {
+        "name": clean,
+        "pack": pack_id,
+        "lifepath": path_to_dict(Lifepath(clean, rules)),
+        "roll": None,
+    }
+
+
+def load(sheet: Mapping[str, Any], rules: Rules) -> Lifepath:
+    raw = sheet.get("lifepath")
+    if not isinstance(raw, Mapping):
+        raise RuleError("This character has no lifepath.")
+    return path_from_dict(raw, rules)
+
+
+def public(sheet: Mapping[str, Any]) -> dict[str, Any]:
+    """The sheet as a client may see it: a pending roll shows how many dice it takes and the
+    faces picked so far, never the boards that hide the rest."""
+    out = {k: v for k, v in sheet.items() if k != "roll"}
+    roll = sheet.get("roll")
+    out["roll"] = _roll_view(roll) if isinstance(roll, Mapping) else None
+    return out
+
+
+def _roll_view(roll: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "action": roll["action"],
+        "args": roll["args"],
+        "dice": len(roll["boards"]),
+        "sides": SIDES,
+        "picked": list(roll["picked"]),
+    }
+
+
+# ---------- arguments, as JSON brings them ----------
+
+
+def _text(args: Args, key: str) -> str:
+    value = args.get(key)
+    if not isinstance(value, str) or not value.strip() or len(value) > ARG_TEXT_MAX:
+        raise RuleError(f"This step needs {key}.")
+    return value.strip()
+
+
+def _maybe_text(args: Args, key: str) -> str | None:
+    return None if args.get(key) in (None, "") else _text(args, key)
+
+
+def _int(args: Args, key: str) -> int:
+    if key not in args:
+        raise RuleError(f"This step needs {key}.")
+    return whole(args[key], key)
+
+
+def _maybe_int(args: Args, key: str) -> int | None:
+    return None if args.get(key) is None else _int(args, key)
+
+
+def _list(args: Args, key: str) -> list[Any]:
+    value = args.get(key, [])
+    if not isinstance(value, list) or len(value) > LIST_MAX:
+        raise RuleError(f"{key} is a list of at most {LIST_MAX}.")
+    return value
+
+
+def _texts(args: Args, key: str) -> list[str]:
+    out = []
+    for v in _list(args, key):
+        if not isinstance(v, str) or not v.strip() or len(v) > ARG_TEXT_MAX:
+            raise RuleError(f"{key} is a list of names.")
+        out.append(v.strip())
+    return out
+
+
+def _ints(args: Args, key: str) -> list[int]:
+    return [whole(v, key) for v in _list(args, key)]
+
+
+def _order(args: Args) -> dict[str, int]:
+    """Which rolled total (0 to 5, in the order thrown) goes to each characteristic."""
+    raw = args.get("order")
+    if not isinstance(raw, Mapping) or set(raw) != set(NAMES):
+        raise RuleError(f"Give each of {', '.join(NAMES)} one of the six rolls.")
+    return {str(k): whole(v, k) for k, v in raw.items()}
+
+
+def _academy(args: Args) -> list[tuple[int, str | None]]:
+    picks = []
+    for p in _list(args, "picks"):
+        if not isinstance(p, Mapping):
+            raise RuleError("Each academy pick is a skill and, if it needs one, a speciality.")
+        picks.append((_int(p, "index"), _maybe_text(p, "speciality")))
+    return picks
+
+
+def _adjust_args(args: Args) -> dict[str, Any]:
+    raw = args.get("args", {})
+    if not isinstance(raw, Mapping) or len(raw) > LIST_MAX:
+        raise RuleError("An adjustment's details are a small object.")
+    for k, v in raw.items():
+        if not isinstance(k, str) or not (v is None or isinstance(v, str | int | bool)):
+            raise RuleError("An adjustment's details are names, numbers and yes or no.")
+        if isinstance(v, str) and len(v) > ARG_TEXT_MAX:
+            raise RuleError(f"{k} is too long.")
+    return dict(raw)
+
+
+# ---------- the actions ----------
+
+
+@dataclass(frozen=True)
+class Action:
+    """What one player action does. `dice` says how many dice it needs now (0 for none),
+    `run` does it with those faces, and `optional` marks the actions whose roll can be
+    skipped by the rules (an automatic entry, an event's promotion): those are tried with no
+    dice first, and the owner is asked to roll only if the rules want one."""
+
+    run: Callable[[Lifepath, Args, list[int]], Any]
+    dice: Callable[[Lifepath, Args], int] | None = None
+    optional: bool = False
+
+    def needs(self, path: Lifepath, args: Args) -> int:
+        return 0 if self.dice is None else self.dice(path, args)
+
+
+def _fixed(n: int) -> Callable[[Lifepath, Args], int]:
+    return lambda _p, _a: n
+
+
+def _one(faces: list[int]) -> int:
+    return faces[0]
+
+
+def _event_roll_dice(path: Lifepath, _a: Args) -> int:
+    held = next((p for p in path.pending if p["kind"] == "event"), None)
+    if held is None or not held["rolls"]:
+        raise RuleError("The event asks for no roll.")
+    table = held["rolls"][0]["table"]
+    return 1 if table == "mishap" else dice.parse(path.rules.table(table).dice).faces_needed
+
+
+def _shares_dice(path: Lifepath, _a: Args) -> int:
+    if not path.pending or path.pending[0]["kind"] != "shares":
+        raise RuleError("No ship shares to roll.")
+    return dice.parse(str(path.pending[0]["dice"])).faces_needed
+
+
+ACTIONS: Final[Mapping[str, Action]] = {
+    "roll_characteristics": Action(lambda p, a, f: p.roll_characteristics(f), _fixed(12)),
+    "assign": Action(lambda p, a, f: p.assign(_order(a)).to_dict()),
+    "background": Action(lambda p, a, f: p.background(_texts(a, "skills"))),
+    "choose": Action(lambda p, a, f: p.choose(_int(a, "option"), _maybe_text(a, "speciality"))),
+    "roll_shares": Action(lambda p, a, f: p.roll_shares(f), _shares_dice),
+    "acknowledge": Action(lambda p, a, f: p.acknowledge()),
+    "enter_education": Action(
+        lambda p, a, f: p.enter_education(_text(a, "education"), f, applies=_ints(a, "applies")),
+        _fixed(2),
+    ),
+    "education_skills": Action(
+        lambda p, a, f: p.education_skills(_text(a, "level_0"), _text(a, "level_1"))
+    ),
+    "education_event": Action(lambda p, a, f: p.education_event(f), _fixed(2)),
+    "graduate": Action(lambda p, a, f: p.graduate(f), _fixed(2)),
+    "qualify": Action(
+        lambda p, a, f: p.qualify(
+            _text(a, "career"),
+            _text(a, "assignment"),
+            f,
+            applies=_ints(a, "applies"),
+            characteristic=_maybe_text(a, "characteristic"),
+        ),
+        _fixed(2),
+        optional=True,
+    ),
+    "draft": Action(lambda p, a, f: p.draft(_one(f)), _fixed(1)),
+    "take_forced": Action(lambda p, a, f: p.take_forced(_text(a, "assignment"))),
+    "continue_career": Action(lambda p, a, f: p.continue_career()),
+    "roll_parole": Action(
+        lambda p, a, f: p.roll_parole(f), _fixed(dice.parse(PAROLE_DICE).faces_needed)
+    ),
+    "basic_training": Action(
+        lambda p, a, f: p.basic_training(_maybe_int(a, "pick"), _maybe_int(a, "option"))
+    ),
+    "early_commission": Action(lambda p, a, f: p.early_commission(f), _fixed(2), optional=True),
+    "skip_early_commission": Action(lambda p, a, f: p.skip_early_commission()),
+    "academy_skills": Action(lambda p, a, f: p.academy_skills(_academy(a))),
+    "skill_roll": Action(lambda p, a, f: p.skill_roll(_text(a, "table"), _one(f)), _fixed(1)),
+    "survival": Action(lambda p, a, f: p.survival(f, _maybe_text(a, "characteristic")), _fixed(2)),
+    "mishap": Action(lambda p, a, f: p.mishap(_one(f)), _fixed(1)),
+    "event": Action(lambda p, a, f: p.event(f), _fixed(2)),
+    "event_roll": Action(lambda p, a, f: p.event_roll(f), _event_roll_dice),
+    "event_check": Action(
+        lambda p, a, f: p.event_check(
+            f,
+            _int(a, "target"),
+            characteristic=_maybe_text(a, "characteristic"),
+            skill=_maybe_text(a, "skill"),
+        ),
+        _fixed(2),
+    ),
+    "adjust": Action(lambda p, a, f: p.adjust(_text(a, "kind"), **_adjust_args(a))),
+    "close_event": Action(lambda p, a, f: p.close_event()),
+    "commission": Action(lambda p, a, f: p.commission(f), _fixed(2)),
+    "skip_commission": Action(lambda p, a, f: p.skip_commission()),
+    "advancement": Action(
+        lambda p, a, f: p.advancement(f, _maybe_text(a, "characteristic")),
+        _fixed(2),
+        optional=True,
+    ),
+    "age_roll": Action(lambda p, a, f: _ageing(p.age_roll(f)), _fixed(2)),
+    "age_picks": Action(
+        lambda p, a, f: p.age_picks(_texts(a, "by_two"), _texts(a, "by_one"), _texts(a, "mental"))
+    ),
+    # Paying for care is a roll; refusing it is death, with nothing to roll.
+    "ageing_crisis": Action(
+        lambda p, a, f: p.ageing_crisis(_one(f) if f else None),
+        lambda _p, a: 1 if a.get("pay", True) is not False else 0,
+    ),
+    "stay": Action(lambda p, a, f: p.stay()),
+    "leave": Action(lambda p, a, f: p.leave()),
+    "muster_roll": Action(lambda p, a, f: p.muster_roll(_text(a, "column"), _one(f)), _fixed(1)),
+    "finish": Action(lambda p, a, f: p.finish()),
+    "medical_care": Action(lambda p, a, f: p.medical_care(_int(a, "injury"), f), _fixed(2)),
+    "settle_debt": Action(lambda p, a, f: p.settle_debt()),
+    "connection": Action(
+        lambda p, a, f: p.connection(_text(a, "skill"), _text(a, "with_traveller"))
+    ),
+    "package_skill": Action(
+        lambda p, a, f: p.package_skill(
+            _text(a, "package"), _int(a, "index"), _maybe_text(a, "speciality")
+        )
+    ),
+}
+
+
+def _ageing(effect: Any) -> dict[str, int]:
+    return {
+        "physical_2": effect.physical_2,
+        "physical_1": effect.physical_1,
+        "mental_1": effect.mental_1,
+    }
+
+
+def _action(name: str) -> Action:
+    found = ACTIONS.get(name)
+    if found is None:
+        raise RuleError(f"There is no creation step {name!r}.")
+    return found
+
+
+def _settle(path: Lifepath, sheet: dict[str, Any], result: Any) -> dict[str, Any]:
+    sheet["lifepath"] = path_to_dict(path)
+    sheet["roll"] = None
+    return {"result": result}
+
+
+def _needs(path: Lifepath, action: Action, args: Args) -> int:
+    """The dice the action takes now. An optional roll is tried without dice on a copy: if the
+    rules skip it, none are needed."""
+    if action.optional:
+        trial = copy.deepcopy(path)
+        try:
+            action.run(trial, args, [])
+            return 0
+        except RuleError:
+            pass
+    return action.needs(path, args)
+
+
+def act(
+    sheet: dict[str, Any],
+    rules: Rules,
+    name: str,
+    args: Args,
+    *,
+    own_dice: bool,
+    rng: random.Random,
+) -> dict[str, Any]:
+    """Take a creation step. With the engine's dice it runs at once. With the owner's, a step
+    that needs dice deals one hidden board per die, bound to this step and these arguments, and
+    answers `{"roll": ...}`; `pick` runs it when the last die is picked. A refused step changes
+    nothing on the sheet."""
+    if sheet.get("roll"):
+        raise RuleError("Finish picking the dice already dealt first.")
+    action = _action(name)
+    path = load(sheet, rules)
+    count = _needs(path, action, args)
+    if count == 0:
+        result = action.run(path, args, [])
+        return _settle(path, sheet, result)
+    if not own_dice:
+        faces = list(dice.throw(count, rng))
+        result = action.run(path, args, faces)
+        out = _settle(path, sheet, result)
+        out["dice"] = faces
+        return out
+    # Refuse a step the rules would refuse before any die is dealt: a dry run on a copy with
+    # placeholder faces finds a wrong step or bad arguments without spending the owner's roll.
+    action.run(copy.deepcopy(path), args, [1] * count)
+    sheet["roll"] = {
+        "action": name,
+        "args": copy.deepcopy(dict(args)),
+        # Each board is a shuffle of the six faces: any section is a fair die.
+        "boards": [rng.sample(range(1, SIDES + 1), SIDES) for _ in range(count)],
+        "picked": [],
+    }
+    return {"roll": _roll_view(sheet["roll"])}
+
+
+def pick(
+    sheet: dict[str, Any], rules: Rules, section: int, *, rng: random.Random
+) -> dict[str, Any]:
+    """Reveal the next die under the section the owner tapped; on the last, run the step the
+    roll was dealt for. Should the rules refuse it then, the roll is spent all the same, as a
+    die once seen cannot be unseen."""
+    roll = sheet.get("roll")
+    if not isinstance(roll, Mapping):
+        raise RuleError("There are no dice to pick.")
+    boards: Sequence[Sequence[int]] = roll["boards"]
+    picked: list[int] = list(roll["picked"])
+    if not 0 <= whole(section, "The section") < SIDES:
+        raise RuleError(f"Pick a section from 1 to {SIDES}.")
+    picked.append(int(boards[len(picked)][section]))
+    if len(picked) < len(boards):
+        sheet["roll"] = {**roll, "picked": picked}
+        return {"roll": _roll_view(sheet["roll"])}
+    path = load(sheet, rules)
+    sheet["roll"] = None
+    result = _action(str(roll["action"])).run(path, roll["args"], picked)
+    out = _settle(path, sheet, result)
+    out["dice"] = picked
+    return out
+
+
+def cancel(sheet: dict[str, Any]) -> None:
+    """Take back dice dealt for a step, before any is picked."""
+    roll = sheet.get("roll")
+    if not isinstance(roll, Mapping):
+        raise RuleError("There are no dice to take back.")
+    if roll["picked"]:
+        raise RuleError("A die is already showing; finish the roll.")
+    sheet["roll"] = None
+
+
+# ---------- what the screens show ----------
+
+# The glossary entries (by id or name) each step's coach card opens. Ids a pack lacks are
+# skipped, so a pack with other ids still works, only with fewer boxes.
+STEP_TERMS: Final[Mapping[Step, tuple[str, ...]]] = {
+    Step.CHARACTERISTICS: ("characteristics", "characteristic_dm", "upp"),
+    Step.ASSIGN: ("characteristics", "characteristic_dm", "upp"),
+    Step.BACKGROUND: ("background_skills", "skill_limits"),
+    Step.TERM: (
+        "term",
+        "qualification",
+        "pre_career_education",
+        "draft",
+        "drifter_fallback",
+        "changing_assignments",
+    ),
+    Step.EDUCATION_SKILLS: ("pre_career_education", "university", "military_academy"),
+    Step.EDUCATION_EVENT: ("education_events",),
+    Step.GRADUATION: ("graduation_honours",),
+    Step.BASIC_TRAINING: ("basic_training",),
+    Step.ACADEMY_SKILLS: ("military_academy",),
+    Step.EARLY_COMMISSION: ("commission",),
+    Step.SKILL_ROLL: ("skill_limits", "jack_of_all_trades"),
+    Step.SURVIVAL: ("survival", "mishap"),
+    Step.MISHAP: ("mishap", "injury"),
+    Step.EVENT: ("career_events", "life_events"),
+    Step.COMMISSION: ("commission", "rank"),
+    Step.ADVANCEMENT: ("advancement", "rank", "benefits_of_rank"),
+    Step.AGEING: ("ageing", "ageing_crisis"),
+    Step.TERM_END: ("term", "mustering_out"),
+    Step.MUSTER: ("mustering_out", "cash_benefits", "other_benefits", "pensions", "ship_shares"),
+    Step.DONE: ("connections_rule", "skill_package", "medical_debt"),
+    Step.DEAD: ("ageing_crisis",),
+}
+
+
+def _help(pack: RulesPack, names: Sequence[str]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    out = []
+    for n in names:
+        entry = pack.term(n)
+        if entry is not None and entry.id not in seen:
+            seen.add(entry.id)
+            out.append(entry.to_dict())
+    return out
+
+
+def _options(path: Lifepath, rules: Rules) -> dict[str, Any]:
+    """What the current step offers to pick from, so a screen never guesses an id."""
+    step = path.step
+    if step is Step.BACKGROUND:
+        return {"count": path.background_count(), "skills": list(BACKGROUND_SKILLS)}
+    if step is Step.TERM:
+        return {
+            "careers": [
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "assignments": [{"id": a.id, "name": a.name} for a in c.assignments],
+                    "drafted_only": c.forced_only,
+                }
+                for c in rules.careers.values()
+                if not c.optional
+            ],
+            "education": [{"id": e.id, "name": e.name} for e in rules.education.values()],
+            "forced": path.forced_next,
+        }
+    if step is Step.SKILL_ROLL:
+        return {"tables": path.tables()}
+    if step is Step.DONE:
+        return {"packages": {k: list(v) for k, v in rules.packages.items()}}
+    return {}
+
+
+def view(sheet: Mapping[str, Any], rules: Rules, pack: RulesPack) -> dict[str, Any]:
+    """Everything a creation screen shows: the Traveller so far, the step, what it offers,
+    the coach card's glossary boxes and the roll log."""
+    path = load(sheet, rules)
+    data = path_to_dict(path)
+    data["log"] = data["log"][-LOG_SHOWN:]
+    data["upp"] = path.chars.upp() if path.chars else None
+    return {
+        "name": path.name,
+        "pack": sheet.get("pack"),
+        "step": path.step.value,
+        "lifepath": data,
+        "options": _options(path, rules),
+        "help": _help(pack, STEP_TERMS.get(path.step, ())),
+        "roll": _roll_view(sheet["roll"]) if isinstance(sheet.get("roll"), Mapping) else None,
+        # Which steps roll, so a screen offers the dice before it sends the step.
+        "rolls": sorted(name for name, a in ACTIONS.items() if a.dice is not None),
+    }
