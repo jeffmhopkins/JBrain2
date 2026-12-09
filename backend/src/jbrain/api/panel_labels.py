@@ -249,6 +249,7 @@ ING: dict[str, str] = {
     "Transported": "Transporting",
     "Tuned": "Tuning",
     "Updated": "Updating",
+    "Used": "Using",
     "Voted": "Voting",
     "Worked": "Working",
     "Wrote": "Writing",
