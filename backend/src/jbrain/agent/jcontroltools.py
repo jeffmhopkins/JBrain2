@@ -206,8 +206,10 @@ def keys_denied(keys: str) -> bool:
 
 def from_owner(text: str, owner_words: Sequence[str]) -> bool:
     """Whether `text` is the owner's own: it appears, exactly (case aside), in something they
-    wrote in this chat. Exact, so a newline (an Enter, in a terminal) the owner didn't write
-    can't be added; long enough that it isn't one letter of anything."""
+    wrote in this chat, and is long enough that it isn't one letter of anything. A narrowing,
+    not a proof: an Enter can still follow as a key_press, words they quoted or negated still
+    match, and fragments could be typed one call at a time. What stops the screen steering
+    Jerv is that screen text never matches; the rest is the prompt's ask-first rule."""
     if len("".join(text.split())) < MIN_OWNER_TEXT:
         return False
     wanted = text.casefold()

@@ -684,6 +684,8 @@ def test_a_release_check_that_raises_never_ends_the_checks(
         ("key_press", {"keys": "control+alt+del"}, True),
         ("key_press", {"keys": "rctrl+shift+escape"}, True),
         ("key_press", {"keys": "ctrl+esc"}, True),
+        ("key_press", {"keys": "lctrl+altgr+del"}, True),
+        ("key_press", {"keys": "ctrl+rshift+esc"}, True),
         ("key_press", {"keys": "ctrl+s"}, False),
         ("set_clipboard", {"image_png_base64": "aGk="}, True),
         ("set_clipboard", {"text": "hi"}, False),

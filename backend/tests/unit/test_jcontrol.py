@@ -892,6 +892,21 @@ def test_every_alias_of_a_denied_combination_is_denied(keys: str) -> None:
     assert jcontroltools.keys_denied(keys)
 
 
+@pytest.mark.parametrize("keys", ["ＷＩＮ+r", "ctrl++", "+", ""])
+def test_odd_key_strings_do_not_crash_the_check(keys: str) -> None:
+    # JControl's parser rejects all of these, so allowing them here presses nothing.
+    assert jcontroltools.keys_denied(keys) in (True, False)
+
+
+def test_a_yes_holds_only_for_the_same_pc_link() -> None:
+    held = jcontroltools._Confirmations(clock=lambda: 0.0)
+    first, later = _ctx(), replace(_ctx(), run_id="run-2")
+    call = {"tool": "type_text", "via": "a", "pc": "Desk PC", "text": "rm -rf /"}
+    assert not held.check(first, call, confirm=True)
+    assert not held.check(later, {**call, "via": "b"}, confirm=True)
+    assert held.check(later, call, confirm=True)
+
+
 @pytest.mark.parametrize("keys", ["ctrl+s", "alt+tab", "enter", "ctrl+shift+t", "esc", "delete"])
 def test_ordinary_keys_are_not_denied(keys: str) -> None:
     assert not jcontroltools.keys_denied(keys)
