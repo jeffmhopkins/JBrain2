@@ -1394,3 +1394,13 @@ def test_an_event_naming_the_current_career_keeps_the_traveller_on() -> None:
     first.qualify("navy", "long_haul", [4, 4])
     with pytest.raises(RuleError):
         first.basic_training(option=0)
+
+
+def test_an_either_characteristic_roll_takes_the_better_dm_unless_one_is_named() -> None:
+    path = start()  # DEX 8 (DM+0), INT 9 (DM+1); dock survival is DEX or INT 5+
+    path.qualify("navy", "dock", [4, 4])
+    path.basic_training()
+    snap = lp.to_dict(path)
+    assert path.survival([1, 3]) is True  # 4 + INT's +1
+    named = lp.from_dict(snap, RULES)
+    assert named.survival([1, 3], characteristic="DEX") is False

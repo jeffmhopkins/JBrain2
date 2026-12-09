@@ -244,7 +244,8 @@ class Lifepath:
         parts = list(dms)
         try:
             if target is not None:
-                char = characteristic or target.characteristic
+                # "DEX or INT" is the player's pick; unnamed, take the better DM, as anyone would.
+                char = characteristic or max(target.characteristics, key=self._char_dm)
                 if char not in target.characteristics:
                     raise RuleError(f"This roll uses {' or '.join(target.characteristics)}.")
                 parts.insert(0, DM(char, self._char_dm(char)))

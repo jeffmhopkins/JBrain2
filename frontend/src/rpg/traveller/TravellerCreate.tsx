@@ -192,7 +192,8 @@ function Lifepath({ id }: { id: number }) {
   const ctx: StepContext = {
     view,
     terms,
-    busy: busy || rolling,
+    // Dealt dice must be picked or taken back before any other step can run.
+    busy: busy || rolling || view.roll !== null,
     run: (a, args) => void run(a, args),
     roll: (a, args, engine) => void run(a, args, engine ? "engine" : "mine"),
   };
@@ -324,9 +325,21 @@ function Lifepath({ id }: { id: number }) {
   );
 }
 
+/** The step each check describes, by the action that rolls it. */
+const CHECK_ACTIONS: Record<string, string> = {
+  graduation: "graduate",
+  "early commission": "early_commission",
+  commission: "commission",
+  survival: "survival",
+  advancement: "advancement",
+};
+
 function rollNote(view: TravellerView): string {
   const c = view.check;
-  if (!c) return "Tap a section on each board; each hides a fair die.";
+  // A pending roll (ship shares, an event's table) is dealt during a step with a check of its
+  // own: only the step's own roll reads that target.
+  if (!c || CHECK_ACTIONS[c.roll] !== view.roll?.action)
+    return "Tap a section on each board; each hides a fair die.";
   const dms = c.characteristics.map((x) => `${x.name} ${x.dm >= 0 ? "+" : ""}${x.dm}`).join(" or ");
   const extra = c.dms.map((d) => `, ${d.value > 0 ? "+" : ""}${d.value} ${d.label}`).join("");
   return `2D ${dms}${extra}: ${c.target}+ to succeed.`;
@@ -385,6 +398,9 @@ function CheckCard({ ctx }: { ctx: StepContext }) {
         {c.roll.slice(1)}
         <TermInfo term={term} />: {c.characteristics.map((x) => x.name).join(" or ")} {c.target}+
       </span>
+      {c.characteristics.length > 1 && (
+        <span className="rpg-f">Either characteristic may be used; the better DM counts.</span>
+      )}
       <dl className="tv-parts">
         {c.characteristics.map((x) => (
           <div key={x.name}>
@@ -796,7 +812,11 @@ function EducationSkills({ ctx }: { ctx: StepContext }) {
 }
 
 function Training({ ctx }: { ctx: StepContext }) {
-  const o = ctx.view.options as { table?: string[]; choices?: string[][]; every_skill?: boolean };
+  const o = ctx.view.options as {
+    table?: string[];
+    choices?: { label: string; skill: boolean }[][];
+    every_skill?: boolean;
+  };
   if (o.every_skill) {
     return (
       <section className="rpg-card rpg-pad tv-col">
@@ -827,10 +847,10 @@ function Training({ ctx }: { ctx: StepContext }) {
               key={`${i}:${j}`}
               type="button"
               className="rpg-btn"
-              disabled={ctx.busy}
+              disabled={ctx.busy || !side.skill}
               onClick={() => ctx.run("basic_training", { pick: i, option: j })}
             >
-              {side}
+              {side.label}
             </button>
           ))
         ) : (
@@ -839,7 +859,7 @@ function Training({ ctx }: { ctx: StepContext }) {
             key={i}
             type="button"
             className="rpg-btn"
-            disabled={ctx.busy}
+            disabled={ctx.busy || o.choices?.[i]?.[0]?.skill === false}
             onClick={() => ctx.run("basic_training", { pick: i })}
           >
             {t}
@@ -987,18 +1007,27 @@ function Finished({ ctx }: { ctx: StepContext }) {
               const spec = specs[at] ?? "";
               return (
                 <div key={at} className="tv-row">
-                  {e.specialities !== null && !e.taken && (
-                    <select
-                      value={spec}
-                      onChange={(ev) => setSpecs((was) => ({ ...was, [at]: ev.target.value }))}
-                      aria-label={`Speciality of ${e.label}`}
-                    >
-                      <option value="">Speciality…</option>
-                      {e.specialities.map((x) => (
-                        <option key={x}>{x}</option>
-                      ))}
-                    </select>
-                  )}
+                  {e.specialities !== null &&
+                    !e.taken &&
+                    (e.specialities.length > 0 ? (
+                      <select
+                        value={spec}
+                        onChange={(ev) => setSpecs((was) => ({ ...was, [at]: ev.target.value }))}
+                        aria-label={`Speciality of ${e.label}`}
+                      >
+                        <option value="">Speciality…</option>
+                        {e.specialities.map((x) => (
+                          <option key={x}>{x}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        placeholder="Speciality"
+                        aria-label={`Speciality of ${e.label}`}
+                        value={spec}
+                        onChange={(ev) => setSpecs((was) => ({ ...was, [at]: ev.target.value }))}
+                      />
+                    ))}
                   <button
                     type="button"
                     className={`tv-chip wide${e.taken ? " on" : ""}`}
@@ -1260,7 +1289,7 @@ function AgeingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending })
   const [one, setOne] = useState<string[]>([]);
   const [mental, setMental] = useState<string[]>([]);
   const physical = ["STR", "DEX", "END"];
-  const mind = ["INT", "EDU", "SOC"];
+  const mind = ["INT", "EDU"];
   const pickRow = (
     label: string,
     need: number,

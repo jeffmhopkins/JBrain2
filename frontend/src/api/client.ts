@@ -5357,7 +5357,7 @@ export interface TravellerView {
   /** The sheet's terms (UPP, money, skills), on every step. */
   glossary: TravellerTerm[];
   roll: TravellerRoll | null;
-  held: { action: string; faces: number[] } | null;
+  held: { action: string; args?: Record<string, unknown>; faces: number[] } | null;
   rolls: string[];
   /** After a step: what it returned, and the faces it read. */
   result?: unknown;

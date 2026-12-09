@@ -396,7 +396,10 @@ def test_basic_training_offers_each_rows_options_as_the_engine_reads_them() -> N
     options = cr.view(sheet, RULES, PACK_OBJ)["options"]
     assert len(options["choices"]) == len(options["table"])
     row = options["table"].index("Drive or Flyer")
-    assert options["choices"][row] == ["drive", "flyer"]
+    assert options["choices"][row] == [
+        {"label": "drive", "skill": True},
+        {"label": "flyer", "skill": True},
+    ]
 
 
 def test_a_package_entry_without_a_speciality_asks_for_one() -> None:

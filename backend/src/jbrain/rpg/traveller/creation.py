@@ -587,8 +587,15 @@ def _options(path: Lifepath, rules: Rules) -> dict[str, Any]:
             "table": list(rows),
             # Each row's options as the engine parses them, so `option` indexes the same list
             # a screen shows (an "or" inside brackets is not a choice).
+            # `skill` false marks an option basic training cannot train (a characteristic change).
             "choices": [
-                [", ".join(_effect_label(e) for e in opt) for opt in _parsed(row, rules)]
+                [
+                    {
+                        "label": ", ".join(_effect_label(e) for e in opt),
+                        "skill": any(isinstance(e, SkillGain) for e in opt),
+                    }
+                    for opt in _parsed(row, rules)
+                ]
                 for row in rows
             ],
             "every_skill": bool(path.term.get("first_ever")) and step is Step.BASIC_TRAINING,

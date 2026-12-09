@@ -117,6 +117,7 @@ change logged against the event, as on a paper sheet. Readings taken where the b
 - A pension is earned for each career of five or more terms, and pensions add up.
 - A graduate who fails the early commission may still try the first term's commission.
 - Gambler at any level, 0 included, gives the cash DM.
+- A roll on "X or Y" uses whichever the player names; unnamed, it takes the better DM.
 - Basic training gives every skill named in an entry at 0, so "Drive or Flyer" trains both.
 - Medical bills (p50) list no cover for Prisoner or Psion, so those pay in full.
 - A career's first term trains in place of the skill roll: the p10 flowchart sends a first
