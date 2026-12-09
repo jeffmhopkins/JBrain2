@@ -71,13 +71,23 @@ describe("RpgScreen", () => {
 
   it("plays a whole roll: move, choose, pick every die, and the roll lands in the game", async () => {
     await openGame("The Lantern job");
+    // Say talks without ending the turn; Do is the move.
     fireEvent.click(screen.getByRole("tab", { name: "Say" }));
     fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Hold on" } });
     await act(async () => {
       fireEvent.click(screen.getByLabelText("Send"));
     });
+    const said = calls.find((c) => c.path.endsWith("/say"));
+    expect(said?.body).toMatchObject({ text: "“Hold on”" });
+    expect(calls.some((c) => c.path.endsWith("/move"))).toBe(false);
+    expect(await screen.findByText("“Hold on”")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Do" }));
+    fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "I grab the case" } });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
     const move = calls.find((c) => c.path.endsWith("/move"));
-    expect(move?.body).toMatchObject({ text: "“Hold on”" });
+    expect(move?.body).toMatchObject({ text: "I grab the case" });
 
     // The roll card: a push and a bargain are one or the other, never both.
     await screen.findByText("Push: +1d, 2 stress");
@@ -185,7 +195,7 @@ describe("RpgScreen", () => {
     await act(async () => {
       fireEvent.click(screen.getByText("Take it"));
     });
-    expect(await screen.findByText("Rook: level 2 harm, Burned hands")).toBeTruthy();
+    expect(await screen.findByText("Rook: moderate harm, Burned hands")).toBeTruthy();
     vi.restoreAllMocks();
   });
 

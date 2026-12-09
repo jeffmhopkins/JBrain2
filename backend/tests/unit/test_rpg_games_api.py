@@ -101,6 +101,9 @@ class Runner:
     async def move(self, ctx: SessionContext, game: int, pending: str, text: str) -> None:
         self._go("move", ctx, game, pending, text)
 
+    async def say(self, ctx: SessionContext, game: int, pending: str, text: str) -> None:
+        self._go("say", ctx, game, pending, text)
+
     async def choose(self, ctx: SessionContext, game: int, pending: str, **kw: Any) -> str:
         self._go("choose", ctx, game, pending, kw)
         return "pick"
@@ -168,6 +171,7 @@ ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/games/3/resume", None),
     ("POST", "/games/3/pause", None),
     ("POST", "/games/3/move", {"pending_id": "p", "text": "I fly."}),
+    ("POST", "/games/3/say", {"pending_id": "p", "text": "“Hold on.”"}),
     ("POST", "/games/3/roll/choose", {"pending_id": "p"}),
     ("POST", "/games/3/roll/pick", {"pending_id": "p", "section": 2}),
     ("POST", "/games/3/help", {"pending_id": "p", "help": True}),

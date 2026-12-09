@@ -189,7 +189,12 @@ function lanternTable(): Table {
         picked_by: "engine",
         at: AT,
       },
-      { t: "change", kind: "clock", detail: { clock: "Crack the vault", ticks: 2 }, at: AT },
+      {
+        t: "change",
+        kind: "clock",
+        detail: { clock: "c3", name: "Crack the vault", ticks: 2, filled: 5 },
+        at: AT,
+      },
       {
         t: "narration",
         seat: "gm",
@@ -242,7 +247,12 @@ const DUST_SCRIPT: RpgEntry[] = [
     text: "She lowers the pistol a hand's width. “Half. And your mechanic carries it.”",
     at: "",
   },
-  { t: "change", kind: "clock", detail: { clock: "Corvex patrol arrives", ticks: 1 }, at: "" },
+  {
+    t: "change",
+    kind: "clock",
+    detail: { clock: "c1", name: "Corvex patrol arrives", ticks: 1, filled: 4 },
+    at: "",
+  },
   { t: "speech", seat: "s2", text: "“Course I carry it. I always carry it.”", at: "" },
 ];
 
@@ -427,7 +437,13 @@ function stress(t: Table, seatId: string, by: number): void {
   const s = seat(t, seatId);
   if (!s?.sheet) return;
   s.sheet.stress = Math.min(9, s.sheet.stress + by);
-  push(t, { t: "change", kind: "stress", seat: seatId, detail: { by }, at: now() });
+  push(t, {
+    t: "change",
+    kind: "stress",
+    seat: seatId,
+    detail: { by, stress: s.sheet.stress },
+    at: now(),
+  });
 }
 
 function startPick(t: Table, pool: number): void {
@@ -669,6 +685,10 @@ export function rpgRoute(
   const p = t.game.state.pending;
   const sent = body(init);
   if (!p || sent.pending_id !== p.id) return json({ detail: "That decision has passed." }, 409);
+  if (rest === "say" && p.type === "move") {
+    push(t, { t: "speech", seat: p.seat, text: String(sent.text ?? "").slice(0, 2000), at: now() });
+    return json({ status: "accepted" }, 202);
+  }
   if (rest === "move" && p.type === "move") {
     afterMove(t, String(sent.text ?? "").slice(0, 2000));
     return json({ ok: true }, 202);
@@ -682,7 +702,7 @@ export function rpgRoute(
           t: "change",
           kind: "harm",
           seat: p.seat,
-          detail: { level: 2, harm: "Burned hands" },
+          detail: { level: 2, description: "Burned hands" },
           at: now(),
         });
         t.game.state.pending = { id: pid(), seat: p.seat, type: "move" };

@@ -213,6 +213,11 @@ def test_resisting_takes_a_level_off_and_costs_stress() -> None:
     assert resist["picked_by"] == "engine"
     harm = t.character("s2").harm
     assert harm[2] == [] and (harm[1] == ["broken arm"] or resist["outcome"] == "critical")
+    # The screen is told the real change: from 0, a critical clears nothing.
+    paid = next(
+        e for e in t.transcript if e["t"] == "change" and e["detail"].get("why") == "resist"
+    )
+    assert paid["detail"]["by"] == t.character("s2").stress
 
 
 def test_progress_ticks_once_and_only_as_far_as_the_roll_earned() -> None:
@@ -302,6 +307,10 @@ def test_the_owner_resists_with_his_own_dice() -> None:
     t.finish_pick(hidden)
     assert t.character("s1").harm[1] == ["whiplash"]
     assert t.character("s1").stress == 0
+    paid = next(
+        e for e in t.transcript if e["t"] == "change" and e["detail"].get("why") == "resist"
+    )
+    assert paid["detail"]["by"] == 0
 
 
 def test_a_persona_asking_the_owner_for_help_waits_on_him() -> None:
@@ -473,3 +482,73 @@ def test_model_lines_read_like_a_table_not_a_novel() -> None:
     t.narrate("**Dust** drifts. " + "The hull groans on and on, " * 60)
     said = t.transcript[-1]["text"]
     assert said == "Dust drifts." and len(said) <= NARRATION_MAX
+
+
+def test_the_owner_talks_on_his_turn_without_ending_it() -> None:
+    t = table()
+    t.spotlight("s1", "Rook, the guard's waiting.")
+    pending = t.state["pending"]["id"]
+    with pytest.raises(StalePendingError):
+        t.say("s2", "Hey.", pending)
+    with pytest.raises(TableError, match="Say something"):
+        t.say("s1", " ", pending)
+    t.say("s1", "“Evening, officer.”", pending)
+    assert t.transcript[-1]["t"] == "speech" and t.transcript[-1]["said"] is True
+    assert t.state["pending"]["id"] == pending
+    t.move("s1", "I hand over the forged pass.", pending)
+    assert t.state["pending"] is None
+
+
+def test_a_handoff_already_asked_by_name_is_not_asked_twice() -> None:
+    t = table()
+    t.narrate("The seal's going. Rook, hold it or run?")
+    t.spotlight("s1", "Rook, the seal's going. Hold it or run?")
+    assert [e["t"] for e in t.transcript].count("narration") == 1
+    # A question to someone else, or no question, still gets the ask.
+    t.move("s1", "I hold it.", t.state["pending"]["id"])
+    t.narrate("The seal holds. Rook, are you hurt?")
+    t.spotlight("s2", "Vex, the door behind you opens.")
+    assert t.transcript[-1]["text"] == "Vex, the door behind you opens."
+    t.move("s2", "I turn.", t.state["pending"]["id"])
+    t.narrate("A drone drifts in.")
+    t.spotlight("s1", "Rook, it sees you. Run?")
+    assert t.transcript[-1]["text"] == "Rook, it sees you. Run?"
+    # Only the closing question to that name, whole: one put to Vex, or a name that merely
+    # contains it, still leaves Rook's ask to be asked.
+    t.move("s1", "I run.", t.state["pending"]["id"])
+    t.narrate("Rook covers Vex. Vex, what do you do?")
+    t.spotlight("s1", "Rook, and you?")
+    assert t.transcript[-1]["text"] == "Rook, and you?"
+    t.move("s1", "I wait.", t.state["pending"]["id"])
+    t.narrate("The Rookery hums. Who goes?")
+    t.spotlight("s1", "Rook, you go.")
+    assert t.transcript[-1]["text"] == "Rook, you go."
+
+
+def test_changes_carry_what_the_screen_shows() -> None:
+    t = table(seed=4)
+    t.create_clock("Hack the vault", 8, "goal")
+    assert t.transcript[-1]["detail"] == {"clock": "c1", "name": "Hack the vault", "filled": 0}
+    t.call_for_roll("s2", "wreck", "risky", "standard", "vault door")
+    rolled(t, "s2", "success")
+    t.tick_clock("c1", 2, "progress")
+    assert t.transcript[-1]["detail"] == {
+        "clock": "c1",
+        "name": "Hack the vault",
+        "ticks": 2,
+        "filled": 2,
+    }
+    t.call_for_roll("s2", "fight", "desperate", "standard", "a mob")
+    rolled(t, "s2", "bad")
+    t.inflict_harm("s2", 2, "broken arm", "prowess")
+    t.resist_choice("s2", None, True)
+    stress = next(e for e in reversed(t.transcript) if e.get("kind") == "stress")
+    assert stress["detail"]["why"] == "resist" and "by" in stress["detail"]
+
+
+def test_a_goal_is_never_so_small_one_roll_ends_it() -> None:
+    t = table()
+    with pytest.raises(TableError, match="at least 6"):
+        t.create_clock("Clear the gate", 4, "goal")
+    assert "a threat of 4" in t.create_clock("Patrol", 4, "threat")
+    assert "a goal of 6" in t.create_clock("Clear the gate", 6, "goal")

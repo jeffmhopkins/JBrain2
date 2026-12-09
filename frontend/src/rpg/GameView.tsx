@@ -344,7 +344,11 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
             mode === "ask"
               ? ask(text)
               : pending?.type === "move"
-                ? act(() => api.rpgMove(game.id, pending.id, moveText(mode, text)))
+                ? act(() =>
+                    mode === "say"
+                      ? api.rpgSay(game.id, pending.id, moveText(mode, text))
+                      : api.rpgMove(game.id, pending.id, moveText(mode, text)),
+                  )
                 : Promise.resolve(false)
           }
         />
@@ -479,6 +483,13 @@ function Line({
   }
 }
 
+const HARM: Record<number, string> = {
+  1: "lesser harm",
+  2: "moderate harm",
+  3: "severe harm",
+  4: "fatal harm",
+};
+
 function changeText(
   e: Extract<RpgEntry, { t: "change" }>,
   game: RpgGame,
@@ -493,13 +504,33 @@ function changeText(
   const d = e.detail as Record<string, string | number | undefined>;
   switch (e.kind) {
     case "stress": {
+      // The box sends the new total and, since 2026-12-09, `by`: what this change cost.
       const by = Number(d.by ?? 0);
-      return by < 0 ? `${who} clears ${-by} stress` : `${who} takes ${by} stress`;
+      const why = d.why
+        ? ` (${d.why === "resist" ? "resisting" : d.why === "push" ? "pushing" : "helping"})`
+        : "";
+      if (by < 0) return `${who} clears ${-by} stress`;
+      if (by > 0) return `${who} takes ${by} stress${why}`;
+      return `${who}: stress ${d.stress ?? "?"}/9`;
     }
-    case "harm":
-      return `${who}: level ${d.level ?? "?"} harm, ${d.harm ?? ""}`.trim();
-    case "clock":
-      return `${d.clock ?? "A clock"} +${d.ticks ?? 1}`;
+    case "harm": {
+      const what = d.description ?? d.harm ?? "";
+      if (Number(d.level ?? 0) < 1) return `${who} shrugs off ${what || "the harm"}`.trim();
+      return `${who}: ${HARM[Number(d.level)] ?? `level ${d.level} harm`}, ${what}`.replace(
+        /, $/,
+        "",
+      );
+    }
+    case "clock": {
+      const clock = game.state.clocks.find((c) => c.id === d.clock);
+      const name = d.name ?? clock?.name ?? "A clock";
+      if (d.ticks === undefined && Number(d.filled ?? 0) === 0) return `New clock: ${name}`;
+      return d.ticks === undefined ? `${name}: ${d.filled}` : `${name} +${d.ticks}`;
+    }
+    case "ship":
+      return d.ticks === undefined ? "The hull takes damage" : `Hull damage +${d.ticks}`;
+    case "xp":
+      return `${who} marks xp`;
     case "trauma":
       return `${who} marks trauma${d.trauma ? `: ${d.trauma}` : ""}`;
     default:
