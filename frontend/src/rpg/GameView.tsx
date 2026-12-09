@@ -150,6 +150,15 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
     setRolling((r) => (r?.id === pickNow.id ? r : pickNow));
   }, [pickNow?.id, shelved, rolling?.id]);
 
+  // The box creates a game in setup and nothing plays until it is started: opening one starts
+  // it, once. A start that fails says why, and the header's Start tries again.
+  const startTried = useRef(false);
+  useEffect(() => {
+    if (game?.status !== "setup" || startTried.current) return;
+    startTried.current = true;
+    void act(() => api.rpgLifecycle(id, "start"));
+  }, [game?.status, id]);
+
   // Keep the newest line in view as the table plays.
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when a line lands
   useEffect(() => {

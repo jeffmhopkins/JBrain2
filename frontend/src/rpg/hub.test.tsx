@@ -175,6 +175,7 @@ describe("A campaign", () => {
     });
     const start = await screen.findByRole("button", { name: "Start" });
     expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+    expect(await screen.findByText("busy")).toBeTruthy();
     vi.stubGlobal("fetch", real);
     await act(async () => {
       fireEvent.click(start);

@@ -624,7 +624,8 @@ export function rpgRoute(
     return json({ ...t.game, transcript: t.transcript.slice(from) });
   }
   if (rest === "pause") t.game.status = "paused";
-  if (rest === "start" && t.opening) {
+  // The box resumes as it starts, so either plays a new game's opening.
+  if ((rest === "start" || rest === "resume") && t.opening) {
     t.opening();
     t.opening = undefined;
   } else if (rest === "resume" || rest === "start") {

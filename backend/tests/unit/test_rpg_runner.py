@@ -1140,12 +1140,15 @@ async def test_resume_on_a_game_under_way_is_quiet_and_reruns_a_dead_one() -> No
     assert await r.start(CTX, number) == "waiting"
     await settle(r)
     assert len(llm.calls) == calls and store.games_[number]["status"] == "waiting"
-    # A game saved as playing whose run died (no task) is run again, not refused.
+    # A game saved as playing whose run died (no task) is run again, not refused: the GM
+    # takes the turn the dead run owed.
     store.games_[number]["status"] = "playing"
     store.games_[number]["state"]["pending"] = None
+    llm.gm.append([call("spotlight", seat="s1")])
     assert await r.resume(CTX, number) == "playing"
-    assert r._live(number) or store.games_[number]["status"] != "playing"
+    assert r._live(number)
     await settle(r)
+    assert len(llm.calls) > calls and store.games_[number]["status"] == "waiting"
+    store.games_[number]["status"] = "done"
     with pytest.raises(GameError, match="only a new or paused"):
-        store.games_[number]["status"] = "done"
         await r.start(CTX, number)
