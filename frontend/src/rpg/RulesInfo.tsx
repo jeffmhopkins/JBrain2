@@ -15,7 +15,7 @@ import {
 import { createPortal } from "react-dom";
 import { useBackLayer } from "../backLayers";
 import { InfoIcon, XIcon } from "../components/icons";
-import { type RuleTopic, rule } from "./rules";
+import { type Rule, type RuleTopic, rule } from "./rules";
 
 const MARGIN = 8;
 const MAX_WIDTH = 340;
@@ -40,21 +40,24 @@ function place(anchor: DOMRect, height: number): Placement {
   return { left, top, width };
 }
 
-/** An ⓘ that explains `topic`. `lead` puts something specific first, such as what this
- *  roll's own dice mean, above the general rule. */
+/** An ⓘ that explains `topic`, or a rule given whole (a Traveller glossary entry from the
+ *  owner's rules pack). `lead` puts something specific first, such as what this roll's own
+ *  dice mean, above the general rule. */
 export function RulesInfo({
   topic,
+  given,
   lead,
   label,
 }: {
-  topic: RuleTopic;
+  topic?: RuleTopic;
+  given?: Rule;
   lead?: ReactNode;
   /** What the ⓘ is about, for a screen reader; the rule's title when left out. */
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
-  const r = rule(topic);
+  const r = given ?? rule(topic ?? "roll");
   return (
     <>
       <button
@@ -71,23 +74,22 @@ export function RulesInfo({
       >
         <InfoIcon size={14} />
       </button>
-      {open && <RulesBox topic={topic} lead={lead} anchor={btn} onClose={() => setOpen(false)} />}
+      {open && <RulesBox r={r} lead={lead} anchor={btn} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
 function RulesBox({
-  topic,
+  r,
   lead,
   anchor,
   onClose,
 }: {
-  topic: RuleTopic;
+  r: Rule;
   lead?: ReactNode;
   anchor: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }) {
-  const r = rule(topic);
   const panel = useRef<HTMLDialogElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<Placement | null>(null);

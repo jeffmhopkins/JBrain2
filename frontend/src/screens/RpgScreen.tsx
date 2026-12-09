@@ -32,6 +32,8 @@ import { IntakeView } from "../rpg/IntakeView";
 import { SeatSetup } from "../rpg/SeatSetup";
 import { errorText } from "../rpg/bits";
 import { gameBadge, ownerPending, ownerSeat, seatName, title } from "../rpg/game";
+import { TravellerCreate } from "../rpg/traveller/TravellerCreate";
+import { TravellerSheet } from "../rpg/traveller/TravellerSheet";
 import "./rpg.css";
 
 type View =
@@ -40,6 +42,9 @@ type View =
   | { at: "campaign"; id: number }
   | { at: "character"; id: number }
   | { at: "intake" }
+  | { at: "traveller-new" }
+  | { at: "traveller"; id: number }
+  | { at: "traveller-sheet"; id: number }
   | { at: "setup"; campaign: RpgCampaign; plot: RpgPlot | null };
 
 export function RpgScreen() {
@@ -71,6 +76,24 @@ export function RpgScreen() {
       );
     case "character":
       return <CharacterView key={view.id} id={view.id} onClose={pop} />;
+    case "traveller-new":
+      return (
+        <TravellerCreate
+          id={null}
+          onStarted={(id) => replace(view, { at: "traveller", id })}
+          onClose={pop}
+        />
+      );
+    case "traveller":
+      return <TravellerCreate id={view.id} onStarted={() => {}} onClose={pop} />;
+    case "traveller-sheet":
+      return (
+        <TravellerSheet
+          id={view.id}
+          onLifepath={() => push({ at: "traveller", id: view.id })}
+          onClose={pop}
+        />
+      );
     case "intake":
       return (
         <IntakeView onSaved={(c) => replace(view, { at: "character", id: c.id })} onClose={pop} />
@@ -87,6 +110,13 @@ export function RpgScreen() {
     default:
       return <Home onOpen={push} />;
   }
+}
+
+/** A Traveller opens on its own sheet; a dice-pool character on the roster's. */
+function characterView(ch: RpgCharacter): View {
+  return ch.ruleset === "traveller"
+    ? { at: "traveller-sheet", id: ch.id }
+    : { at: "character", id: ch.id };
 }
 
 function Home({ onOpen }: { onOpen: (v: View) => void }) {
@@ -322,7 +352,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
             label={`Open ${ch.name}`}
             more={`Actions for ${ch.name}`}
             {...railOpen(`ch:${ch.id}`)}
-            onTap={() => onOpen({ at: "character", id: ch.id })}
+            onTap={() => onOpen(characterView(ch))}
             actions={[
               {
                 key: "edit",
@@ -331,7 +361,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
                 icon: <PencilIcon size={18} />,
                 onClick: () => {
                   setRail(null);
-                  onOpen({ at: "character", id: ch.id });
+                  onOpen(characterView(ch));
                 },
               },
               del(`ch:${ch.id}`, () => api.rpgDeleteCharacter(ch.id)),
@@ -340,7 +370,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
             <Portrait c={ch} size="sm" />
             <span className="rpg-grow">
               <span className="rpg-t">
-                {ch.name} · {ch.sheet.playbook}
+                {ch.name} · {ch.ruleset === "traveller" ? "Traveller" : ch.sheet.playbook}
               </span>
               <span className="rpg-f">
                 {ch.story.drive || ch.story.look || settingName(ch.setting ?? "")}
@@ -351,6 +381,9 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
       </section>
       <button type="button" className="rpg-btn pri" onClick={() => onOpen({ at: "intake" })}>
         New character
+      </button>
+      <button type="button" className="rpg-btn" onClick={() => onOpen({ at: "traveller-new" })}>
+        New Traveller
       </button>
 
       {creating && (

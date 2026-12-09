@@ -16,6 +16,7 @@ import yaml
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.traveller import creation as cr
 from jbrain.rpg.traveller.careers import rules_from_pack, rules_from_rules_pack
+from jbrain.rpg.traveller.lifepath import to_dict as path_to_dict
 from jbrain.rpg.traveller.pack import parse_rules_pack
 from tests.unit.test_traveller_lifepath import PACK
 
@@ -287,3 +288,38 @@ def test_a_step_argument_too_big_or_misnamed_is_refused() -> None:
         )
     with pytest.raises(RuleError):
         cr.act(sheet, RULES, "assign", {"order": "x" * 5000}, own_dice=False, rng=Dice())
+
+
+def test_a_pick_shows_its_board_and_the_view_explains_what_is_pending() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    cr.act(sheet, RULES, "roll_characteristics", {}, own_dice=True, rng=Dice())
+    first = cr.pick(sheet, RULES, 4)
+    assert first["face"] == 5 and first["faces"] == [1, 2, 3, 4, 5, 6] and not first["done"]
+    path_sheet = cr.new_sheet("Cy", "invented_rules", RULES)
+    _ready(path_sheet)
+    lifepath = cr.load(path_sheet, RULES)
+    lifepath._entry("Electronics or Gambler 1", "test")
+    path_sheet["lifepath"] = path_to_dict(lifepath)
+    shown = cr.view(path_sheet, RULES, PACK_OBJ)
+    options = shown["pending"][0]["options"]
+    assert [o["label"] for o in options] == ["electronics", "gambler 1"]
+    assert options[0]["specialities"] == ["comms", "computers", "sensors"]
+    assert options[1]["specialities"] is None
+
+
+def test_the_view_shows_a_roll_before_it_is_made() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+    cr.act(
+        sheet,
+        RULES,
+        "qualify",
+        {"career": "navy", "assignment": "dock"},
+        own_dice=False,
+        rng=Dice(4, 4),
+    )
+    cr.act(sheet, RULES, "basic_training", {}, own_dice=False, rng=Dice())
+    check = cr.view(sheet, RULES, PACK_OBJ)["check"]
+    assert check["roll"] == "survival" and check["target"] == 5
+    assert [c["name"] for c in check["characteristics"]] == ["DEX", "INT"]
+    assert check["characteristics"][1]["dm"] == 1 and check["event_dm"] == 0

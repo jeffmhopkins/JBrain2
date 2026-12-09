@@ -185,9 +185,9 @@ both:
 | Route | Does |
 |---|---|
 | `POST ""` `{name, pack}` | Starts a roster character with `ruleset: traveller` on a loaded pack (201; 422 if the pack isn't on the box). |
-| `GET /{n}` | Where it stands: the step, the lifepath so far (UPP, skills, careers, log), what the step offers (`options`), the step's glossary boxes (`help`), and which steps roll (`rolls`). |
+| `GET /{n}` | Where it stands: the step, the lifepath so far (UPP, skills, careers, log), what the step offers (`options`), the step's glossary boxes (`help`), the sheet's glossary boxes (`glossary`), which steps roll (`rolls`), an open choice with its options (`pending`), the next check's target and DMs (`check`), and dice kept from a refused step (`held`). |
 | `POST /{n}/step` `{action, args, dice}` | Takes a step (one per `Lifepath` method: `qualify` `{career, assignment}`, `skill_roll` `{table}`, `muster_roll` `{column}`, …). `dice: "engine"` rolls on the box; `"mine"` (the default) deals hidden boards bound to this step and its args, and answers `roll`. 422 with the rule that refused it. |
-| `POST /{n}/pick` `{section}` | Reveals the next die (0-5); the last runs the bound step. |
+| `POST /{n}/pick` `{section}` | Reveals the next die (0-5) as `face`, with the whole tapped board as `faces`; `done` on the last, which runs the bound step. |
 | `POST /{n}/cancel` | Takes dealt dice back, only before any is picked. |
 
 No client ever sends a face. Dice seen by a step the rules then refuse are kept (`held` in the

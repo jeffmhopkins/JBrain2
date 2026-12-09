@@ -22,7 +22,18 @@ from typing import Any, Final
 
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.traveller import dice
-from jbrain.rpg.traveller.careers import ASSIGNMENT_TRAINING, Rules
+from jbrain.rpg.traveller.careers import (
+    ASSIGNMENT_TRAINING,
+    Associate,
+    CharChange,
+    Effect,
+    Item,
+    Rules,
+    ShipShares,
+    SkillGain,
+    Text,
+    parse_entry,
+)
 from jbrain.rpg.traveller.characteristics import NAMES
 from jbrain.rpg.traveller.dice import whole
 from jbrain.rpg.traveller.lifepath import (
@@ -35,6 +46,7 @@ from jbrain.rpg.traveller.lifepath import (
 from jbrain.rpg.traveller.lifepath import from_dict as path_from_dict
 from jbrain.rpg.traveller.lifepath import to_dict as path_to_dict
 from jbrain.rpg.traveller.pack import RulesPack
+from jbrain.rpg.traveller.skills import WITH_SPECIALITIES, label
 
 SIDES: Final = 6
 NAME_MAX: Final = 80
@@ -461,11 +473,15 @@ def pick(sheet: dict[str, Any], rules: Rules, section: int) -> dict[str, Any]:
     picked: list[int] = list(roll["picked"])
     if not 0 <= whole(section, "The section") < SIDES:
         raise RuleError(f"Pick a section from 1 to {SIDES}.")
-    picked.append(int(boards[len(picked)][section]))
+    board = [int(f) for f in boards[len(picked)]]
+    picked.append(board[section])
+    # The tapped board is shown whole once tapped, so the owner sees his die was one of six.
+    shown = {"face": board[section], "faces": board, "done": len(picked) == len(boards)}
     if len(picked) < len(boards):
         sheet["roll"] = {**roll, "picked": picked}
-        return {"roll": _roll_view(sheet["roll"])}
-    return _run(load(sheet, rules), sheet, str(roll["action"]), roll["args"], picked)
+        return {"roll": _roll_view(sheet["roll"]), **shown}
+    out = _run(load(sheet, rules), sheet, str(roll["action"]), roll["args"], picked)
+    return {**out, **shown}
 
 
 def cancel(sheet: dict[str, Any]) -> None:
@@ -512,6 +528,18 @@ STEP_TERMS: Final[Mapping[Step, tuple[str, ...]]] = {
     Step.DONE: ("connections_rule", "skill_package", "medical_debt"),
     Step.DEAD: ("ageing_crisis",),
 }
+
+
+# The sheet's own ⓘs, on every step: what the UPP, money and skill rows mean.
+SHEET_TERMS: Final = (
+    "upp",
+    "characteristic_dm",
+    "unskilled",
+    "skill_limits",
+    "pensions",
+    "medical_debt",
+    "ship_shares",
+)
 
 
 def _help(pack: RulesPack, names: Sequence[str]) -> list[dict[str, Any]]:
@@ -569,6 +597,93 @@ def _options(path: Lifepath, rules: Rules) -> dict[str, Any]:
     return {}
 
 
+def _effect_label(e: Effect) -> str:
+    if isinstance(e, SkillGain):
+        name = label(e.skill, e.speciality if e.speciality not in (None, "any") else None)
+        return name if e.level is None else f"{name} {e.level}"
+    if isinstance(e, CharChange):
+        floor = f" (at least {e.at_least})" if e.at_least is not None else ""
+        return f"{e.characteristic} {e.change:+d}{floor}"
+    if isinstance(e, ShipShares):
+        return f"{e.dice or e.count} ship shares"
+    if isinstance(e, Associate):
+        return e.kind if e.count == 1 else f"{e.count} {e.kind}s"
+    if isinstance(e, Item):
+        return e.name
+    if isinstance(e, Text):
+        return e.text
+    return str(e)
+
+
+def _speciality_choices(e: Effect, rules: Rules) -> list[str] | None:
+    """What a skill in an option asks to be specialised in: its listed choices, the pack's
+    specialities, or [] for any name; None when it needs no speciality."""
+    if not isinstance(e, SkillGain) or e.level == 0:
+        return None
+    if e.choices:
+        return list(e.choices)
+    if e.speciality == "any" or (e.speciality is None and e.skill in WITH_SPECIALITIES):
+        return sorted(rules.specialities.get(e.skill, ()))
+    return None
+
+
+def _pending(path: Lifepath, rules: Rules) -> list[dict[str, Any]]:
+    """The items holding the lifepath, with what a screen needs to settle each: a choice's
+    options as words, and which of them asks for a speciality."""
+    out = []
+    for p in path.pending:
+        item = dict(p)
+        if p["kind"] == "choice":
+            entry = parse_entry(p["entry"], items=rules.items)
+            item["options"] = [
+                {
+                    "label": ", ".join(_effect_label(e) for e in option),
+                    "specialities": next(
+                        (
+                            c
+                            for c in (_speciality_choices(e, rules) for e in option)
+                            if c is not None
+                        ),
+                        None,
+                    ),
+                }
+                for option in entry.options
+            ]
+        out.append(item)
+    return out
+
+
+def _check(path: Lifepath, rules: Rules) -> dict[str, Any] | None:
+    """The roll the step makes, shown before it is rolled: which characteristics, the target,
+    and the DMs already known."""
+    step = path.step
+    target = None
+    kind = step.value
+    if step in (Step.SURVIVAL, Step.ADVANCEMENT, Step.COMMISSION, Step.EARLY_COMMISSION):
+        record = path.careers[path.current or 0]
+        career = rules.career(record.career)
+        if step is Step.SURVIVAL:
+            target = career.assignment(record.assignment).survival
+        elif step is Step.ADVANCEMENT:
+            target = career.assignment(record.assignment).advancement
+        else:
+            target, kind = career.commission, "commission"
+    elif step is Step.GRADUATION:
+        target = rules.education[path.education["id"]].graduation
+    if target is None or path.chars is None:
+        return None
+    return {
+        "roll": kind,
+        "target": target.target,
+        "characteristics": [
+            {"name": c, "value": path.chars.full[c], "dm": path.chars.dm(c)}
+            for c in target.characteristics
+            if c in path.chars.full
+        ],
+        "event_dm": path.dms.get(kind, 0),
+    }
+
+
 def view(sheet: Mapping[str, Any], rules: Rules, pack: RulesPack) -> dict[str, Any]:
     """Everything a creation screen shows: the Traveller so far, the step, what it offers,
     the coach card's glossary boxes and the roll log."""
@@ -582,7 +697,10 @@ def view(sheet: Mapping[str, Any], rules: Rules, pack: RulesPack) -> dict[str, A
         "step": path.step.value,
         "lifepath": data,
         "options": _options(path, rules),
+        "pending": _pending(path, rules),
+        "check": _check(path, rules),
         "help": _help(pack, STEP_TERMS.get(path.step, ())),
+        "glossary": _help(pack, SHEET_TERMS),
         "roll": _roll_view(sheet["roll"]) if isinstance(sheet.get("roll"), Mapping) else None,
         # Faces already seen for a step the rules refused: that step reads them again.
         "held": sheet.get("held"),
