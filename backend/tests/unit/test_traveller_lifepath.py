@@ -14,6 +14,7 @@ from jbrain.rpg.traveller.careers import (
     Item,
     ShipShares,
     SkillGain,
+    Target,
     Text,
     parse_career,
     parse_entry,
@@ -1404,3 +1405,11 @@ def test_an_either_characteristic_roll_takes_the_better_dm_unless_one_is_named()
     assert path.survival([1, 3]) is True  # 4 + INT's +1
     named = lp.from_dict(snap, RULES)
     assert named.survival([1, 3], characteristic="DEX") is False
+
+
+def test_an_untested_psi_is_passed_over_in_an_either_roll() -> None:
+    path = start()  # INT 9, DM+1; PSI never tested
+    ok, total, _ = path._roll("test", [3, 4], Target(("PSI", "INT"), 8))
+    assert ok and total == 8
+    with pytest.raises(RuleError):
+        path._roll("test", [3, 4], Target(("PSI",), 8))
