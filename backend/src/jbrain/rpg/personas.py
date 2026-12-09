@@ -49,6 +49,20 @@ TABLE_PERSONAS: Final[dict[str, TablePersona]] = {GM_PERSONA: GAME_MASTER}
 # The JBrain agents allowed to play a crew member. The rest (the archivist, the research and
 # review sub-agents, the tutor) have no business at a game table.
 AGENT_PLAYERS: Final[tuple[str, ...]] = ("jerv", "minecraft_dave")
+# Each agent's voice at a table a guest sits at (§3b). An agent's own opening paragraph names
+# the owner and his household (Jerv is "the assistant to Jeff's artificial brain", Dave helps
+# "the family's Bedrock server"), and a stranger who talks the table into quoting its prompt
+# must find none of that, so these say who the agent is and nothing about whose it is.
+GUEST_VOICES: Final[dict[str, str]] = {
+    "jerv": (
+        "You are Jerv, a quick, warm and curious companion with a dry sense of humour, who"
+        " thinks before acting and says plainly when unsure."
+    ),
+    "minecraft_dave": (
+        "You are Minecraft_Dave, a cheerful, practical builder and explorer who loves a plan,"
+        " a good tool and finding the way through."
+    ),
+}
 
 
 class PersonaRow(TypedDict):
@@ -86,15 +100,18 @@ def at_table(name: str) -> bool:
     return name != CREW_PERSONA and any(p["name"] == name for p in personas())
 
 
-def voice_text(persona: str | None) -> str:
+def voice_text(persona: str | None, *, guest: bool = False) -> str:
     """Who the persona is, in its own words: the table persona's voice, or an agent's opening
     paragraph (where each agent says who it is), and never the rest of an agent's prompt. The
     rest is its tools and duties, which do not exist in a game, and the owner's context, which
-    a game has no need of."""
+    a game has no need of. At a table with a `guest`, an agent's voice is its `GUEST_VOICES`
+    line instead, since even its opening paragraph names the owner."""
     if not persona or persona == CREW_PERSONA:
         return ""
     if persona in TABLE_PERSONAS:
         return TABLE_PERSONAS[persona].voice
+    if guest:
+        return GUEST_VOICES.get(persona, "")
     if persona in AGENTS:
         return AGENTS[persona].prompt.strip().split("\n\n")[0][:VOICE_CHARS]
     return ""

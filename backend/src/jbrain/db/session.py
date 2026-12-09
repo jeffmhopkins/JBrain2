@@ -235,6 +235,23 @@ def mc_share_context(link_id: str = "") -> SessionContext:
     )
 
 
+def rpg_seat_context(token_sha256: str) -> SessionContext:
+    """The session an RPG seat-link guest (an unauthenticated stranger) runs under.
+
+    The same non-owner, scope-less shape as the other share contexts, so every owner-only
+    table (games, GM notes, hidden rolls, intakes, characters) denies it. Unlike them it is
+    pinned by the token's SHA-256, not a resolved link id: the hash is what the guest holds,
+    so there is no unpinned resolve step that could list other links. Its grants are the two
+    policies of migration 0285: SELECT on its own link while live, and INSERT of a move for
+    that link's own game and seat. It has no UPDATE or DELETE anywhere.
+    """
+    return SessionContext(
+        principal_id=token_sha256,
+        principal_kind="rpg_seat",
+        auth_context="rpg_seat",
+    )
+
+
 def jshare_context(slug: str = "") -> SessionContext:
     """The session a JShare visitor (an unauthenticated stranger) runs under.
 

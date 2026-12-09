@@ -24,6 +24,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, OwnerDep
+from jbrain.api.rpg_seat_links import suspend_seat
 from jbrain.db.session import SessionContext
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.personas import GM_PERSONA, personas
@@ -440,6 +441,7 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
     ) -> StatusOut:
         note(request, f"take {game} {seat}")
         await _guard(_runner(request).take(ctx, game, seat))
+        await suspend_seat(request, ctx, game, seat)
         return StatusOut(status="taken")
 
     @r.post("/games/{game}/seats/{seat}/hand")
@@ -452,6 +454,7 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
     ) -> StatusOut:
         note(request, f"hand {game} {seat}")
         await _guard(_runner(request).hand(ctx, game, seat, body.persona))
+        await suspend_seat(request, ctx, game, seat)
         return StatusOut(status="handed")
 
     @r.delete("/games/{game}", status_code=204)
@@ -474,7 +477,7 @@ async def debug_run(request: Request, _p: DebugDep, game: Id) -> StatusOut:
     row = await _store(request).game(_DEBUG_OWNER, game)
     if row is None:
         raise HTTPException(404, "There is no such game.")
-    if any(s.get("kind") == "owner" for s in row.state.get("seats", [])):
+    if any(s.get("kind") in ("owner", "guest") for s in row.state.get("seats", [])):
         raise HTTPException(422, "A headless run needs every filled seat played by a persona.")
     return StatusOut(status=await _guard(_runner(request).start(_DEBUG_OWNER, game)))
 

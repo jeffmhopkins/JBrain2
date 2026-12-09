@@ -62,6 +62,7 @@ from jbrain.rpg.sheet import (
 from jbrain.rpg.store import MissingCampaignError, SqlRpg, StoreError
 from jbrain.rpg.table import (
     CREW_SEATS,
+    HUMAN_KINDS,
     SPEECH_MAX,
     TEXT_MAX,
     StalePendingError,
@@ -150,9 +151,10 @@ class NotFoundError(LookupError):
     """No such game for this caller (the routes' 404)."""
 
 
-def _voice(persona: str | None) -> str:
-    """The persona's voice over the role's prompt, fenced as who it is outside the game."""
-    opening = voice_text(persona)
+def _voice(persona: str | None, *, guest: bool = False) -> str:
+    """The persona's voice over the role's prompt, fenced as who it is outside the game. At a
+    table with a guest it carries no owner or household context (§3b)."""
+    opening = voice_text(persona, guest=guest)
     if not opening:
         return ""
     return (
@@ -214,8 +216,10 @@ class RpgRunner:
         """The game holding the slot, if any."""
         return self._holder
 
-    def can_watch(self, game: int) -> bool:
-        return len(self._watchers.get(game, ())) < WATCHERS_MAX
+    def can_watch(self, game: int, *, reserve: int = 0) -> bool:
+        """Whether a stream may open; `reserve` keeps that many places free for others (a seat
+        link's guest leaves the owner's)."""
+        return len(self._watchers.get(game, ())) < WATCHERS_MAX - reserve
 
     def watch(self, game: int) -> asyncio.Queue[dict[str, Any]] | None:
         """A queue of the game's events, or None when it already has its share of streams."""
@@ -273,7 +277,11 @@ class RpgRunner:
                 raise GameError(f"Seats are s1 to s4, each once; {seat!r} is not.")
             seen_seats.add(seat)
             if seat_kind == "guest":
-                raise GameError("Guest seats come with seat links, which are not built yet.")
+                # A guest's seat is made by minting its link, which checks the seat holds a
+                # character and returns the token once.
+                raise GameError(
+                    "A guest seat comes from seat links: seat the character, then send its link."
+                )
             if seat_kind == "empty":
                 built.append({"seat": seat, "kind": "empty"})
                 continue
@@ -488,7 +496,7 @@ class RpgRunner:
                 # Time spent behind a drill is not the session's either.
                 began, spent = self._now(), float(budget["seconds"])
             actor, seat = table.actor()
-            if actor == "owner":
+            if actor in HUMAN_KINDS:
                 await self._save(
                     ctx, game, table, "waiting", sent=sent, campaign_id=info.campaign_id
                 )
@@ -531,7 +539,8 @@ class RpgRunner:
     def _gm_system(self, table: Table, info: _Ctx, tuning: Tuning) -> str:
         gm = next((s for s in table.state["seats"] if s["seat"] == "gm"), {})
         setting = setting_block(info.setting) if info.setting else ""
-        return f"{tuning.system('gm', _GM_PROMPT)}\n\n{setting}{_voice(gm.get('persona'))}"
+        voice = _voice(gm.get("persona"), guest=table.has_guest)
+        return f"{tuning.system('gm', _GM_PROMPT)}\n\n{setting}{voice}"
 
     def _opening(self, table: Table, info: _Ctx) -> str:
         if table.state["scene"].get("number", 0) > 0:
@@ -796,7 +805,11 @@ class RpgRunner:
         me = table.seat(seat)
         story = info.stories.get(seat, {})
         sheet = seat_sheet(table.state, seat, story=story, notes=await self._table_notes(ctx, info))
-        seen = transcript_text(table.state, table.transcript, SEAT_TRANSCRIPT_CHARS)
+        # A guest's words reach a persona seat fenced, as they reach the GM: a player's lines,
+        # never instructions.
+        seen = transcript_text(
+            table.state, table.transcript, SEAT_TRANSCRIPT_CHARS, fence=table.has_guest
+        )
         asks = {
             "move": "The spotlight is on you. Say what your character does (declare).",
             "action": "You are asked to roll. Make your choices (choose_roll).",
@@ -808,7 +821,8 @@ class RpgRunner:
         try:
             turn = await self._llm.converse(
                 _TASK,
-                system=f"{tuning.system('player', _PLAYER_PROMPT)}{_voice(me.get('persona'))}",
+                system=tuning.system("player", _PLAYER_PROMPT)
+                + _voice(me.get("persona"), guest=table.has_guest),
                 messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{asks[decision]}")],
                 tools=[_TOOLS[tool]],
                 max_tokens=SEAT_MAX_TOKENS,
@@ -1041,7 +1055,8 @@ class RpgRunner:
             ask_prompt = (await self._tuning(ctx)).system("ask", _ASK_PROMPT)
             turn = await self._llm.converse(
                 _TASK,
-                system=f"{ask_prompt}\n\n{setting}{_voice(gm.get('persona'))}",
+                system=f"{ask_prompt}\n\n{setting}"
+                + _voice(gm.get("persona"), guest=table.has_guest),
                 messages=[
                     UserMessage(
                         f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n<question>{fenced}</question>"
@@ -1058,17 +1073,32 @@ class RpgRunner:
             raise GameError("The GM had no answer; ask again.")
         return answer
 
-    async def _owner_act(self, ctx: SessionContext, game: int, act: Callable[[Table], Any]) -> Any:
+    async def _owner_act(
+        self,
+        ctx: SessionContext,
+        game: int,
+        act: Callable[[Table], Any],
+        guest_seat: str | None = None,
+    ) -> Any:
+        """A person's answer to the pending decision: the owner's on any seat of his, or with
+        `guest_seat` a guest's on that one seat, and only while it is a guest's."""
         async with self._held(game):
             row, table = await self._load(ctx, game)
             if row.status not in ("waiting", "playing"):
                 raise GameError(f"The game is {row.status}.")
             pending = table.pending
-            if pending is None or table.seat(pending["seat"])["kind"] != "owner":
+            if guest_seat is None:
+                if pending is None or table.seat(pending["seat"])["kind"] != "owner":
+                    raise StalePendingError("The game is not waiting on your seat.")
+            elif (
+                pending is None
+                or pending["seat"] != guest_seat
+                or table.seat(guest_seat)["kind"] != "guest"
+            ):
                 raise StalePendingError("The game is not waiting on your seat.")
             sent = len(table.transcript)
             result = await act(table)
-            waiting = table.actor()[0] == "owner"
+            waiting = table.actor()[0] in HUMAN_KINDS
             await self._save(
                 ctx,
                 game,
@@ -1081,12 +1111,20 @@ class RpgRunner:
             self._spawn(ctx, game)
         return result
 
-    async def move(self, ctx: SessionContext, game: int, pending_id: str, text: str) -> None:
+    async def move(
+        self,
+        ctx: SessionContext,
+        game: int,
+        pending_id: str,
+        text: str,
+        *,
+        guest_seat: str | None = None,
+    ) -> None:
         async def act(table: Table) -> None:
             assert table.pending is not None
             table.move(table.pending["seat"], text, pending_id)
 
-        await self._owner_act(ctx, game, act)
+        await self._owner_act(ctx, game, act, guest_seat)
 
     async def say(self, ctx: SessionContext, game: int, pending_id: str, text: str) -> None:
         async def act(table: Table) -> None:
@@ -1106,6 +1144,7 @@ class RpgRunner:
         trade: str | None = None,
         help_from: str | None = None,
         resist: bool | None = None,
+        guest_seat: str | None = None,
     ) -> str:
         async def act(table: Table) -> str:
             pending = table.pending
@@ -1128,10 +1167,16 @@ class RpgRunner:
                 await self._store.deal_boards(ctx, game, pending_id, dealt.boards)
             return got
 
-        return await self._owner_act(ctx, game, act)
+        return await self._owner_act(ctx, game, act, guest_seat)
 
     async def pick(
-        self, ctx: SessionContext, game: int, pending_id: str, section: int
+        self,
+        ctx: SessionContext,
+        game: int,
+        pending_id: str,
+        section: int,
+        *,
+        guest_seat: str | None = None,
     ) -> dict[str, Any]:
         """One tap on the next board. The faces stay on the server until tapped; the tapped
         board's faces come back so the die can show what was under every section."""
@@ -1163,9 +1208,17 @@ class RpgRunner:
                 out["roll"] = next(e for e in reversed(table.transcript) if e["t"] == "roll")
             return out
 
-        return await self._owner_act(ctx, game, act)
+        return await self._owner_act(ctx, game, act, guest_seat)
 
-    async def help(self, ctx: SessionContext, game: int, pending_id: str, help_: bool) -> str:
+    async def help(
+        self,
+        ctx: SessionContext,
+        game: int,
+        pending_id: str,
+        help_: bool,
+        *,
+        guest_seat: str | None = None,
+    ) -> str:
         async def act(table: Table) -> str:
             assert table.pending is not None
             got = table.answer_help(table.pending["seat"], pending_id, help_)
@@ -1174,7 +1227,7 @@ class RpgRunner:
                 await self._store.deal_boards(ctx, game, table.pending["id"], dealt.boards)
             return got
 
-        return await self._owner_act(ctx, game, act)
+        return await self._owner_act(ctx, game, act, guest_seat)
 
     async def end(self, ctx: SessionContext, game: int, summary: str = "") -> None:
         await self._cancel(game)
@@ -1197,8 +1250,21 @@ class RpgRunner:
             raise GameError(f"{persona!r} is not a persona that can play.")
         await self._reseat(ctx, game, lambda t: t.hand(seat, persona))
 
+    async def seat_guest(self, ctx: SessionContext, game: int, seat: str) -> None:
+        """The seat is played through a seat link from now on: the game waits on it as on
+        the owner's (R5). The link itself is the seat-link store's to mint."""
+        await self._reseat(ctx, game, lambda t: t.seat_guest(seat))
+
+    async def unseat_guest(self, ctx: SessionContext, game: int, seat: str) -> None:
+        """A revoked link's seat goes back to the owner; a seat that is no longer a guest's
+        (taken or handed since) is left as it is, its run not stopped for nothing."""
+        row, table = await self._load(ctx, game)
+        if row.status == "done" or table.seat(seat)["kind"] != "guest":
+            return
+        await self._reseat(ctx, game, lambda t: t.unseat_guest(seat))
+
     async def _reseat(
-        self, ctx: SessionContext, game: int, change: Callable[[Table], None]
+        self, ctx: SessionContext, game: int, change: Callable[[Table], object]
     ) -> None:
         """Take a seat or hand it over, mid-game: the run stops, the seat changes, and a game
         that was playing or waiting goes on with the new seat (a persona now owed a decision
@@ -1212,7 +1278,7 @@ class RpgRunner:
             table.state["queued"] = False
             status = row.status
             if status in ("playing", "waiting"):
-                status = "waiting" if table.actor()[0] == "owner" else "playing"
+                status = "waiting" if table.actor()[0] in HUMAN_KINDS else "playing"
             await self._save(
                 ctx, game, table, status, sent=len(table.transcript), campaign_id=row.campaign_id
             )

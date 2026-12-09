@@ -220,7 +220,9 @@ def gm_sheet(
     for s in state["seats"]:
         if s["seat"] == "gm" or s["kind"] == "empty":
             continue
-        who = "the owner" if s["kind"] == "owner" else f"the persona {s.get('persona')}"
+        who = {"owner": "the owner", "guest": "a guest player"}.get(
+            s["kind"], f"the persona {s.get('persona')}"
+        )
         c = Character.from_dict(s["sheet"])
         crew.append(f"{s['seat']}, played by {who}: {_character_line(c, private=True)}")
     t = state.get("table", {})
