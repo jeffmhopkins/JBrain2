@@ -189,6 +189,24 @@ def test_schemas_for_is_stable_order(tmp_path: Path) -> None:
     assert names == sorted(names)
 
 
+def _named(name: str) -> str:
+    head = f"---\nname: {name}\nversion: 1\npermission: read\n"
+    return head + "params: {type: object}\n---\nA tool.\n"
+
+
+def test_revealing_an_on_request_tool_only_appends(tmp_path: Path) -> None:
+    # Every chat starts from a warm prefix primed with the on-request tools hidden; revealing
+    # one must extend that tool list, never splice into it, or the whole prefix re-reads.
+    names = ["browse", "jcontrol", "jstream", "list_notes", "web_search"]
+    registry = ToolRegistry([registered(_named(n), tmp_path, f"{n}.tool") for n in names])
+    base = [t.name for t in registry.schemas_for((), hidden={"jcontrol", "jstream"})]
+    one = [t.name for t in registry.schemas_for((), hidden={"jstream"})]
+    both = [t.name for t in registry.schemas_for(())]
+    assert base == ["browse", "list_notes", "web_search"]
+    assert one == [*base, "jcontrol"]
+    assert both == [*base, "jcontrol", "jstream"]
+
+
 def test_registry_get_and_unknown(tmp_path: Path) -> None:
     registry = ToolRegistry([registered(SEARCH_TOOL, tmp_path, "search.tool")])
     assert registry.get("search").permission == "read"

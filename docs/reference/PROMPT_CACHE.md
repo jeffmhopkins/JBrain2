@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-09 — the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
+> **Status:** Living · **Last verified:** 2026-12-09 — an on-request tool (`jcontrol`, `jstream`) a chat reveals is appended after every other tool, so a chat that names JControl extends the warm prefix instead of re-reading all of it. Prior: the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
@@ -44,6 +44,16 @@ deliberately stay OUT: the GGUF's bytes and the rendered date. The date is handl
 template layer instead — `deploy/chat-templates/gpt-oss-120b.jinja` moves harmony's
 `Current date` to the *tail* of the developer block, so midnight does not invalidate the
 prefix. That vendored template exists for that one reason and applies to gpt-oss only.
+
+**On-request tools go last.** The warm prefix is primed with `toolregistry.ON_REQUEST`
+(`jcontrol`, `jstream`) hidden, and a chat whose owner names one reveals it. `schemas_for` sorts
+those after every other tool, so a reveal leaves every ordinary tool's position, and the prefix
+through them, unchanged. Sorted in among the rest
+(as until 2026-12-09), a revealed `jcontrol` diverged mid-list, ahead of every context checkpoint
+the hybrid engine had, and each chat that asked for JControl re-read the whole prefix (about a
+minute of "Reading your prompt"). The gain needs the chat to land in jerv's warm slot: a disk
+restore is still keyed on the turn's exact tool set, so a JControl chat placed elsewhere (the
+warm slot busy, or just after an api restart) finds no file and still reads the prefix cold.
 
 Known gaps, with reasons, in `../archive/PROMPT_CACHE_HARDENING_PLAN.md`: the chat template's
 *content* and the llama-server build are not in the fingerprint, because neither is reachable
