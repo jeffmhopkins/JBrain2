@@ -267,7 +267,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   web_fetch: ["url"],
   browse: ["goal"],
   jstream: ["tool", "action"],
-  jcontrol: ["pc", "tool", "action"],
+  jcontrol: ["tool", "action", "keys"],
   news_search: ["query"],
   news_feed: ["category"],
   sdr_listen: ["frequency_mhz"],
@@ -574,9 +574,18 @@ function jstreamInline(args: Record<string, unknown>): string | undefined {
   return action;
 }
 
+// What a JControl call did: JControl's own tool ("screenshot", "mouse_click") and, for keys,
+// the combo. The PC stays off: the result phrase on the right already names it.
+function jcontrolInline(args: Record<string, unknown>): string | undefined {
+  const tool = scalarPiece(args.tool);
+  if (!tool) return scalarPiece(args.action);
+  return tool === "key_press" ? [tool, scalarPiece(args.keys)].filter(Boolean).join(" ") : tool;
+}
+
 function inlineArg(name: string, args: Record<string, unknown> | undefined): string | undefined {
   if (!args || NO_INLINE.has(name)) return undefined;
   if (name === "jstream") return jstreamInline(args);
+  if (name === "jcontrol") return jcontrolInline(args);
   const keys = INLINE_ARGS[name];
   const pieces: string[] = [];
   for (const key of keys ?? []) {
