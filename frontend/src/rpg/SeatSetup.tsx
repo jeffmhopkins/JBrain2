@@ -103,6 +103,9 @@ export function SeatSetup({
         seats: body,
         ...(plot ? { plot: plot.id, title: plot.title } : {}),
       });
+      // The box creates a game in setup; nothing plays until it is started. A start that fails
+      // still opens the game, whose own Start button tries again.
+      await api.rpgLifecycle(id, "start").catch(() => undefined);
       onStarted(id);
     } catch (e) {
       setError(errorText(e));

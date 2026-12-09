@@ -935,10 +935,20 @@ class RpgRunner:
             lock.release()
 
     async def start(self, ctx: SessionContext, game: int) -> str:
+        """Start a new game or resume a paused one. A game already under way answers with its
+        status rather than an error: a second tap, or a start racing a resume, is not a fault
+        (the owner hit "already playing" pausing and resuming as a game opened, 2026-12-09).
+        A game saved as playing with no turn running (one whose run died) is run again."""
         if self._live(game):
-            raise GameError("The game is already playing.")
+            return "playing"
         async with self._held(game):
             row, table = await self._load(ctx, game)
+            if row.status == "waiting":
+                return "waiting"
+            if row.status == "playing":
+                if not self._live(game):
+                    self._spawn(ctx, game)
+                return "playing"
             if row.status not in ("setup", "paused"):
                 raise GameError(f"The game is {row.status}; only a new or paused game starts.")
             table.state["budget"] = {

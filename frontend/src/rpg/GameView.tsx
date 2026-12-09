@@ -217,6 +217,8 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const pick = rolling;
   const pickSeat = pick ? game.state.seats.find((s) => s.seat === pick.seat) : undefined;
 
+  const lifecycle =
+    game.status === "setup" ? "start" : game.status === "paused" ? "resume" : "pause";
   // Pause and the seats: a bar under an AI-only table, and in the header while the owner
   // plays, so his composer keeps the bottom of the screen as it does in the chat.
   const controls = (
@@ -226,11 +228,9 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           type="button"
           className={`rpg-btn${mine ? " sm" : ""}`}
           disabled={busy}
-          onClick={() =>
-            void act(() => api.rpgLifecycle(game.id, game.status === "paused" ? "resume" : "pause"))
-          }
+          onClick={() => void act(() => api.rpgLifecycle(game.id, lifecycle))}
         >
-          {game.status === "paused" ? "Resume" : "Pause"}
+          {lifecycle === "start" ? "Start" : lifecycle === "resume" ? "Resume" : "Pause"}
         </button>
       )}
       <button
@@ -325,9 +325,11 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
               ? `${dm} is answering…`
               : game.status === "paused"
                 ? "The game is paused."
-                : pending
-                  ? "Answer the card above first."
-                  : "The table is playing…"
+                : game.status === "setup"
+                  ? "The game hasn't started. Press Start."
+                  : pending
+                    ? "Answer the card above first."
+                    : "The table is playing…"
           }
           onSend={(mode, text) =>
             mode === "ask"

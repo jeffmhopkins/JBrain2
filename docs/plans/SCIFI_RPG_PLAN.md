@@ -1,6 +1,6 @@
 # Sci-fi RPG: Jerv runs a game on the drill engine
 
-> **Status:** In progress · **Last verified:** 2026-12-08 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5◻️
+> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5◻️
 
 The owner, after the crisis drills (`CRISIS_DRILL_PLAN.md`), asked (2026-12-08) for a
 role-playing game the local agent runs: science fiction, not D&D, "not too mathy, but there
@@ -421,7 +421,7 @@ in the dice mock: critical and success green, partial yellow, bad red.
 | `GET /games/{id}` | Returns the game, its state and the transcript. Accepts `?after=<index>` for the tail: `transcript` then holds entries `index + 1` onward. |
 | `GET /games/{id}/stream` | SSE. Pushes `{"index", "entry"}` per transcript entry, and `{"state"}` when the state changes. |
 | `POST /games` | Creates the game in `setup`, through `runner.create_game` (below). |
-| `POST /games/{id}/start` · `/pause` · `/resume` | Runs, pauses or resumes the game. |
+| `POST /games/{id}/start` · `/pause` · `/resume` | Runs, pauses or resumes the game. A new game sits in `setup` until started: the PWA starts it as soon as it is created (and shows Start, not Pause, for one still in setup). Starting or resuming a game already under way answers its status, never an error, and a game saved as playing with no run behind it is run again. |
 | `POST /games/{id}/move` | `{pending_id, text}`. |
 | `POST /games/{id}/roll/choose` | `{pending_id, push, bargain: bool, trade: "effect"\|"position"\|null, help: "s2"\|null}`. For a resistance roll, `{pending_id, resist: bool}`. |
 | `POST /games/{id}/roll/pick` | `{pending_id, section}` → `{"face": 4, "faces": [2, 4, 6, 1, 5, 3], "done": false}`. `faces` is the board just tapped, in section order, so the die can show every face with the pick highlighted (owner, 2026-12-08); a board no tap has opened never leaves the server. The last pick returns `{"face", "faces", "done": true, "roll": <transcript roll entry>}`. |
