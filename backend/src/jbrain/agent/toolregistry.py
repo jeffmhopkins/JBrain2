@@ -217,10 +217,17 @@ class ToolRegistry:
         """The adapter tool definitions a session may see — visibility only; RLS at
         the DB layer is the boundary, and `allowed_names` is the dispatch-time gate.
         Stable order so a prompt's tool list does not churn between turns. `hidden`
-        names tools a runtime backend outage removes for this turn (see `_admits`)."""
+        names tools a runtime backend outage removes for this turn (see `_admits`).
+
+        On-request tools sort LAST: the warm prefix every chat starts from was primed
+        without them, and the template renders the tool list into the prompt's leading
+        tokens, so a revealed `jcontrol` slotted in alphabetically diverged mid-list and
+        made a hybrid model (which reuses only from a checkpoint before the first
+        difference) re-read the whole ~30k-token prefix. Appended, everything before it
+        stays a cache hit."""
         return [
             self._by_name[name].as_llm_tool()
-            for name in sorted(self._by_name)
+            for name in sorted(self._by_name, key=lambda n: (n in ON_REQUEST, n))
             if self._admits(self._by_name[name], scopes, allow, extra, hidden)
         ]
 
