@@ -57,6 +57,7 @@ from jbrain.agent.attachments import (
 )
 from jbrain.agent.brainevents import brain_text_enabled
 from jbrain.agent.clock import now_block
+from jbrain.agent.compact_override import CompactOverride
 from jbrain.agent.continuation import maybe_schedule_continuation
 from jbrain.agent.contracts import HistoryCompactedEvent
 from jbrain.agent.identity import me_block
@@ -1040,6 +1041,15 @@ async def _exact_replay(router: LlmRouter, model_override: str | None) -> bool:
     return provider == local_catalog.LOCAL_PROVIDER
 
 
+async def _compact_override(request: Request, ctx: SessionContext) -> CompactOverride | None:
+    """The owner's compaction levels; an unreadable setting keeps the window's defaults."""
+    try:
+        return await get_settings_store(request).llm_compact_override(ctx)
+    except Exception:  # noqa: BLE001 - a settings hiccup must not fail the owner's turn
+        log.warning("agent.compact_override_unread", exc_info=True)
+        return None
+
+
 async def _replayed_history(
     request: Request,
     ctx: SessionContext,
@@ -1049,6 +1059,7 @@ async def _replayed_history(
     context_window: int | None = None,
     pending_chars: int = 0,
     compact_now: bool = False,
+    override: CompactOverride | None = None,
 ) -> tuple[list[history_replay.Entry], bool] | None:
     """The transcript-built history, with the replay boundary moved (and stored) first so
     every render after this one agrees on it, and whether this render moved it. None when
@@ -1056,7 +1067,7 @@ async def _replayed_history(
     failing. `exact` (a local route) replays each recorded turn exactly as it was sent
     (`history_replay.build`) and compacts against `context_window`, the turn's slot cap;
     `pending_chars` is the owner's new message, which the stored rows do not hold yet;
-    `compact_now` is the owner's Compact now."""
+    `compact_now` is the owner's Compact now; `override` the owner's own levels."""
     try:
         turns = await get_agent_transcript(request).load(ctx, session_id, with_wire=True)
         sessions = get_agent_sessions(request)
@@ -1068,6 +1079,7 @@ async def _replayed_history(
             context_window=context_window,
             pending_chars=pending_chars,
             compact_now=compact_now,
+            override=override,
         )
         if moved != floor:
             await sessions.advance_replay_floor(ctx, session_id, moved)
@@ -1427,6 +1439,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             context_window=context_window,
             pending_chars=len(body.message),
             compact_now=body.compact,
+            override=await _compact_override(request, owner_ctx),
         )
         if session.agent == "jerv"
         else None

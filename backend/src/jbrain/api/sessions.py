@@ -462,7 +462,9 @@ async def session_context(
                 window = (saved.get(model_id) if model_id is not None else None) or (
                     local_catalog.context_window(served)
                 )
-            out.compaction = context_view.compaction_view(found, window)
+            out.compaction = context_view.compaction_view(
+                found, window, await settings_store.llm_compact_override(ctx)
+            )
         else:
             out.model = context_view.ContextModelOut(label=model, reasoning_effort=effort)
     except Exception:  # noqa: BLE001 — a routing or settings hiccup blanks the live part only

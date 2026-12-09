@@ -16,5 +16,10 @@ built component at a 1M Qwen4 chat slot.
 - **Asked, or past the force level:** *Compacts with your next message*. A requested compact
   can be cancelled; a forced one has nothing to press.
 
+- **The owner's own levels** (2026-12-09, owner's ask): under the sentence, *Suggest compacting
+  at* and *Compact by itself at* pickers move the two ticks (`built-levels.png`). Picking the
+  level marked *(default)* puts the window's own back. The prompt's fill follows the running
+  turn instead of the last settled one.
+
 Not built from the mock: the re-read's minutes ("about 6 min") — the box measures no prefill
 rate the sheet could read yet.

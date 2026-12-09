@@ -17,7 +17,12 @@ from typing import Any
 import structlog
 from pydantic import BaseModel
 
-from jbrain.agent.history_replay import EXACT_OVERHEAD_TOKENS, compact_levels
+from jbrain.agent.compact_override import CompactOverride
+from jbrain.agent.history_replay import (
+    EXACT_OVERHEAD_TOKENS,
+    OVERRIDE_MAX_FRACTION,
+    compact_levels,
+)
 from jbrain.agent.session import AgentSessionInfo
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_conversation, local_catalog
@@ -131,13 +136,21 @@ class ContextDiskOut(BaseModel):
 class CompactionOut(BaseModel):
     """Where this chat stands against its compaction levels (`history_replay.compact_levels`):
     past `suggest` the sheet offers Compact now, past `force` the next turn compacts anyway,
-    and either trims to `keep`. `prompt` is the chat slot's fill after its last turn."""
+    and either trims to `keep`. `prompt` is the chat slot's fill after its last turn. The
+    owner may set `suggest` and `force` from the sheet; `*_default` are the levels the window
+    alone gives, `*_custom` whether the owner's own is in force, and `max_level` the highest
+    the box takes for this window."""
 
     window: int
     prompt: int
     suggest: int
     force: int
     keep: int
+    suggest_default: int = 0
+    force_default: int = 0
+    suggest_custom: bool = False
+    force_custom: bool = False
+    max_level: int = 0
 
 
 class ContextViewOut(BaseModel):
@@ -148,14 +161,17 @@ class ContextViewOut(BaseModel):
     compaction: CompactionOut | None = None
 
 
-def compaction_view(session: AgentSessionInfo, window: int) -> CompactionOut | None:
+def compaction_view(
+    session: AgentSessionInfo, window: int, override: CompactOverride | None = None
+) -> CompactionOut | None:
     """The chat's own slot fill against the levels for `window`. The interactive figure is the
     chat's own prompt; a plan step or a research child filling another slot is not what
     compaction trims. A chat stored before per-slot fill falls back to its headline."""
     if session.agent != "jerv":
         # Only jerv's history replays (`api/agent.py`), so only its chats compact.
         return None
-    levels = compact_levels(window)
+    levels = compact_levels(window, override)
+    default = compact_levels(window)
     if levels.keep < EXACT_OVERHEAD_TOKENS:
         # A small window (32k, 64k) compacts by the replay budget instead (`advance_floor`),
         # where these levels and Compact now do not apply.
@@ -169,6 +185,11 @@ def compaction_view(session: AgentSessionInfo, window: int) -> CompactionOut | N
         suggest=levels.suggest,
         force=levels.force,
         keep=levels.keep,
+        suggest_default=default.suggest,
+        force_default=default.force,
+        suggest_custom=override is not None and override.suggest is not None,
+        force_custom=override is not None and override.force is not None,
+        max_level=int(window * OVERRIDE_MAX_FRACTION),
     )
 
 

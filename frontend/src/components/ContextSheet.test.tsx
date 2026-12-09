@@ -437,8 +437,11 @@ describe("ContextSheet", () => {
 
 describe("compaction card", () => {
   const LEVELS = { window: 1_048_576, suggest: 393_216, force: 524_288, keep: 196_608 };
+  // No slot of this chat's in the pool, so the card reads the server's figure alone.
+  const POOL = VIEW.pool ? { ...VIEW.pool, slots: VIEW.pool.slots.filter((s) => !s.mine) } : null;
   const at = (prompt: number): SessionContextView => ({
     ...VIEW,
+    pool: POOL,
     compaction: { ...LEVELS, prompt },
   });
 
@@ -510,6 +513,7 @@ describe("compaction card", () => {
     localStorage.setItem("jbrain.compactLater.c7", "160000");
     const view = (prompt: number): SessionContextView => ({
       ...VIEW,
+      pool: POOL,
       compaction: { ...small, prompt },
     });
     const { unmount } = render(
@@ -568,6 +572,95 @@ describe("compaction card", () => {
     const card = await screen.findByRole("region", { name: "Compaction" });
     expect(card).toHaveTextContent("Compacts with your next message");
     expect(within(card).queryByRole("button")).toBeNull();
+  });
+
+  it("follows the prompt live while a turn runs, before the server has a figure", async () => {
+    // A first turn: the server has 0, the engine's slot for this chat already 188k.
+    const { unmount } = render(
+      <ContextSheet
+        sessionId="c8"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => ({ ...VIEW, compaction: { ...LEVELS, prompt: 0 } })}
+        onCompactRequest={vi.fn()}
+      />,
+    );
+    const card = await screen.findByRole("region", { name: "Compaction" });
+    expect(card).toHaveTextContent("184k / 1M");
+    unmount();
+    // The stream's own count wins once it has got further than the slot's last read.
+    render(
+      <ContextSheet
+        sessionId="c8"
+        usage={{ ...USAGE, slots: { interactive: { used: 400_000, window: 1_048_576 } } }}
+        onClose={vi.fn()}
+        load={async () => at(0)}
+        onCompactRequest={vi.fn()}
+      />,
+    );
+    const live = await screen.findByRole("region", { name: "Compaction" });
+    expect(live).toHaveTextContent("391k / 1M");
+    expect(live).toHaveTextContent("Time to compact");
+  });
+
+  it("lets the owner move both levels, and picking the default stores 0", async () => {
+    const setLevel = vi.fn(async () => ({}));
+    const own = {
+      ...LEVELS,
+      suggest_default: LEVELS.suggest,
+      force_default: LEVELS.force,
+      max_level: 996_147,
+    };
+    render(
+      <ContextSheet
+        sessionId="c9"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => ({ ...at(0), compaction: { ...own, prompt: 100_000 } })}
+        onCompactRequest={vi.fn()}
+        setCompactLevel={setLevel}
+      />,
+    );
+    const auto = (await screen.findByLabelText("Compact by itself at")) as HTMLSelectElement;
+    expect(auto.value).toBe(String(LEVELS.force));
+    expect(within(auto).getByRole("option", { name: "512k (default)" })).toBeTruthy();
+    // Suggest offers nothing past the auto level.
+    const suggest = screen.getByLabelText("Suggest compacting at") as HTMLSelectElement;
+    const offered = [...suggest.options].map((o) => Number(o.value));
+    expect(Math.max(...offered)).toBe(LEVELS.force);
+    // Nor anything under the trim level, which would leave a compaction nothing to trim.
+    expect(Math.min(...offered)).toBe(LEVELS.keep);
+    fireEvent.change(auto, { target: { value: String(768 * 1024) } });
+    expect(setLevel).toHaveBeenCalledWith("force", 768 * 1024);
+    // The pick shows at once, before the next read agrees.
+    expect(auto.value).toBe(String(768 * 1024));
+    expect(screen.getByRole("region", { name: "Compaction" })).toHaveTextContent("auto 768k");
+    fireEvent.change(auto, { target: { value: String(LEVELS.force) } });
+    expect(setLevel).toHaveBeenLastCalledWith("force", 0);
+  });
+
+  it("puts a level back and says so when the box refuses it", async () => {
+    const setLevel = vi.fn(() => Promise.reject(new Error("422")));
+    const own = {
+      ...LEVELS,
+      suggest_default: LEVELS.suggest,
+      force_default: LEVELS.force,
+      max_level: 996_147,
+    };
+    render(
+      <ContextSheet
+        sessionId="c10"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => ({ ...at(0), compaction: { ...own, prompt: 100_000 } })}
+        onCompactRequest={vi.fn()}
+        setCompactLevel={setLevel}
+      />,
+    );
+    const auto = (await screen.findByLabelText("Compact by itself at")) as HTMLSelectElement;
+    fireEvent.change(auto, { target: { value: String(768 * 1024) } });
+    await waitFor(() => expect(screen.getByText(/didn't take that/)).toBeInTheDocument());
+    expect(auto.value).toBe(String(LEVELS.force));
   });
 
   it("is absent on a route without levels, and for a chat on a picked model", async () => {

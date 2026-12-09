@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from jbrain.agent import history_replay
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.clock import _CLOCK_FRAME
+from jbrain.agent.compact_override import CompactOverride
 from jbrain.agent.contracts import EntityRef, NoteSource, ProposalRef, ToolSpec, ViewPayload
 from jbrain.agent.identity import _ME_FRAME
 from jbrain.agent.loop import ToolOutput
@@ -4560,6 +4561,7 @@ def test_a_local_turn_sizes_its_compaction_against_its_own_slot(
             "context_window": window,
             "pending_chars": len("and the five?"),
             "compact_now": False,
+            "override": CompactOverride(),
         }
     ]
     assert window == 262_144
@@ -4567,6 +4569,12 @@ def test_a_local_turn_sizes_its_compaction_against_its_own_slot(
     seen.clear()
     client.post("/api/chat", json={"session_id": "sess-j", "message": "go", "compact": True})
     assert seen[0]["compact_now"] is True
+    # So do the owner's own levels, set from the Context sheet.
+    seen.clear()
+    store = client.app.state.settings_store  # type: ignore[attr-defined]
+    store.values["llm_compact_force_tokens"] = 200 * 1024
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "again"})
+    assert seen[0]["override"] == CompactOverride(force=200 * 1024)
 
 
 def test_a_cloud_route_keeps_the_prose_replay_even_with_a_record(
@@ -4813,7 +4821,17 @@ def test_session_context_reads_the_model_pool_and_disk(
         "suggest": levels.suggest,
         "force": levels.force,
         "keep": levels.keep,
+        "suggest_default": levels.suggest,
+        "force_default": levels.force,
+        "suggest_custom": False,
+        "force_custom": False,
+        "max_level": int(cap * history_replay.OVERRIDE_MAX_FRACTION),
     }
+    # The owner's own levels, set from the sheet, are the ones it shows.
+    app.state.settings_store.values["llm_compact_suggest_tokens"] = 160 * 1024  # type: ignore[attr-defined]
+    mine = client.get("/api/sessions/sess-1/context?disk=false").json()["compaction"]
+    assert mine["suggest"] == 160 * 1024 and mine["suggest_custom"] is True
+    assert mine["suggest_default"] == levels.suggest and mine["force"] == levels.force
     # The Live tab's poll skips the SSD walk behind the Disk tab, not the slots' titles.
     live_only = client.get("/api/sessions/sess-1/context?disk=false").json()
     assert live_only["disk"] is None and live_only["pool"]["slots"][0]["mine"] is True

@@ -70,6 +70,8 @@ def test_get_settings_defaults_to_full_analysis(
         "llm_kv_prefix_budget_gb": 40,
         "llm_kv_conversation_cache": True,
         "llm_slot_idle_timeout_min": 720,
+        "llm_compact_suggest_tokens": None,
+        "llm_compact_force_tokens": None,
         "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
@@ -100,6 +102,8 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "llm_kv_prefix_budget_gb": 40,
         "llm_kv_conversation_cache": True,
         "llm_slot_idle_timeout_min": 720,
+        "llm_compact_suggest_tokens": None,
+        "llm_compact_force_tokens": None,
         "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
@@ -125,6 +129,8 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "llm_kv_prefix_budget_gb": 40,
         "llm_kv_conversation_cache": True,
         "llm_slot_idle_timeout_min": 720,
+        "llm_compact_suggest_tokens": None,
+        "llm_compact_force_tokens": None,
         "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
@@ -150,6 +156,8 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "llm_kv_prefix_budget_gb": 40,
         "llm_kv_conversation_cache": True,
         "llm_slot_idle_timeout_min": 720,
+        "llm_compact_suggest_tokens": None,
+        "llm_compact_force_tokens": None,
         "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
@@ -182,6 +190,8 @@ def test_put_settings_round_trips_the_timezone(
         "llm_kv_prefix_budget_gb": 40,
         "llm_kv_conversation_cache": True,
         "llm_slot_idle_timeout_min": 720,
+        "llm_compact_suggest_tokens": None,
+        "llm_compact_force_tokens": None,
         "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
@@ -406,6 +416,8 @@ def test_put_settings_with_empty_patch_changes_nothing(
         "llm_kv_prefix_budget_gb": 40,
         "llm_kv_conversation_cache": True,
         "llm_slot_idle_timeout_min": 720,
+        "llm_compact_suggest_tokens": None,
+        "llm_compact_force_tokens": None,
         "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
@@ -577,3 +589,20 @@ def test_put_settings_round_trips_growbot_priority(
     assert resp.status_code == 200 and resp.json()["growbot_priority"] is False
     assert store.values["growbot_priority"] is False
     assert c.put("/api/settings", json={"growbot_priority": True}).json()["growbot_priority"]
+
+
+def test_the_compaction_levels_take_a_level_or_0_and_nothing_between(
+    client: tuple[TestClient, FakeSettingsStore],
+) -> None:
+    c, store = client
+    resp = c.put("/api/settings", json={"llm_compact_force_tokens": 300 * 1024})
+    assert resp.status_code == 200
+    assert resp.json()["llm_compact_force_tokens"] == 300 * 1024
+    assert resp.json()["llm_compact_suggest_tokens"] is None
+    # 0 is "back to the window's default".
+    resp = c.put("/api/settings", json={"llm_compact_force_tokens": 0})
+    assert resp.json()["llm_compact_force_tokens"] is None
+    for junk in (1, 64 * 1024, 8 * 1024 * 1024, -5):
+        resp = c.put("/api/settings", json={"llm_compact_suggest_tokens": junk})
+        assert resp.status_code == 422
+    assert store.values.get("llm_compact_suggest_tokens") is None

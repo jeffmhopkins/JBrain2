@@ -1230,6 +1230,34 @@ button.chip-ask {
   color: var(--text-2);
 }
 
+/* The owner's own levels, under the sentence that names them: one row each, like the idle
+   timeout's, so a phone-width sheet never squeezes the label. */
+.ctxs-compact-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.ctxs-compact-level {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+.ctxs-compact-level select {
+  width: auto;
+  padding: 4px 6px;
+  font-size: var(--fs-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .ctxs-compact-actions {
   display: flex;
   gap: 8px;

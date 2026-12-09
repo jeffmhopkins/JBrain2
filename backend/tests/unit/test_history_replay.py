@@ -539,3 +539,36 @@ def test_compact_now_on_a_small_window_keeps_the_replay_budget_rule() -> None:
     assert hr.advance_floor(
         turns, 0, exact=True, context_window=small, compact_now=True
     ) == hr.advance_floor(turns, 0, exact=True, context_window=small)
+
+
+def test_the_owners_levels_replace_the_windows_and_stay_usable() -> None:
+    from jbrain.agent.compact_override import CompactOverride
+
+    big = 1_048_576
+    default = hr.compact_levels(big)
+    assert hr.compact_levels(big, CompactOverride()) == default
+    # A higher auto level keeps the default trim; a lower one trims to half of it.
+    assert hr.compact_levels(big, CompactOverride(force=768 * 1024)) == hr.CompactLevels(
+        suggest=default.suggest, force=768 * 1024, keep=default.keep
+    )
+    low = hr.compact_levels(big, CompactOverride(force=256 * 1024))
+    assert low == hr.CompactLevels(suggest=256 * 1024, force=256 * 1024, keep=128 * 1024)
+    # Suggest stays between the trim and the auto level; auto stays under the window's cap.
+    assert hr.compact_levels(big, CompactOverride(suggest=128 * 1024)).suggest == default.keep
+    assert hr.compact_levels(big, CompactOverride(suggest=900 * 1024)).suggest == default.force
+    # A small window's trim level never drops under the fixed overhead.
+    small = hr.compact_levels(100 * 1024, CompactOverride(force=128 * 1024))
+    assert small.keep == hr.EXACT_OVERHEAD_TOKENS < small.force
+    capped = hr.compact_levels(262_144, CompactOverride(force=4 * big))
+    assert capped.force == int(262_144 * hr.OVERRIDE_MAX_FRACTION)
+
+
+def test_the_owners_auto_level_is_where_a_chat_compacts_by_itself() -> None:
+    from jbrain.agent.compact_override import CompactOverride
+
+    turns = _chat(12)
+    size = _estimate(turns, 0)
+    assert KEEP_TO < size <= FORCE_AT
+    assert hr.advance_floor(turns, 0, exact=True) == 0
+    lowered = CompactOverride(force=int(size * hr.EXACT_CONTEXT_WINDOW) - 1024)
+    assert hr.advance_floor(turns, 0, exact=True, override=lowered) > 0

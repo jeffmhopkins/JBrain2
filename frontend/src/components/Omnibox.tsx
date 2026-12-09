@@ -14,9 +14,10 @@ import {
   useState,
 } from "react";
 import { attachmentKind } from "../agent/attachmentKind";
-import { compactLevels } from "../agent/compaction";
+import { type CompactOverride, compactLevels } from "../agent/compaction";
 import type { AppointmentRef } from "../agent/types";
 import type { ContextUsage } from "../agent/useFullBrain";
+import { api } from "../api/client";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
 import type { SendInput } from "../notes/useNotes";
 import { ContextSheet } from "./ContextSheet";
@@ -610,9 +611,9 @@ function fmtTokens(n: number): string {
 // below any share of the window that would otherwise look worth a warning. A cloud chat tints
 // at the same 60% / 80% (it was 70% / 90%) though its replay budget is its own: the meter has
 // no route to tell them apart, and on a cloud window that is still just "getting full".
-export function fillLevel(used: number, window: number): string {
+export function fillLevel(used: number, window: number, override?: CompactOverride): string {
   if (window <= 0) return "";
-  const levels = compactLevels(window);
+  const levels = compactLevels(window, override);
   return used >= levels.force ? "high" : used >= levels.suggest ? "mid" : "";
 }
 
@@ -621,13 +622,24 @@ export function fillLevel(used: number, window: number): string {
 // context is getting. It tints toward the warning hue at the chat's compaction levels —
 // calm until it actually matters. Tapping it opens the Context sheet: every slot of the shared
 // KV pool with which hold this chat, and the prompt caches saved on the SSD.
+const readLevels = async (): Promise<CompactOverride> => {
+  const s = await api.getSettings();
+  return {
+    suggest: s.llm_compact_suggest_tokens ?? null,
+    force: s.llm_compact_force_tokens ?? null,
+  };
+};
+
 function ContextMeter({
   usage,
   open,
   onToggle,
+  loadLevels = readLevels,
 }: {
   usage: ContextUsage;
   open: boolean;
+  /** Injected in tests; the settings read otherwise. */
+  loadLevels?: () => Promise<CompactOverride>;
   /** Absent with no chat to read: the meter is a plain readout, not a sheet opener. */
   onToggle?: (() => void) | undefined;
 }): ReactNode {
@@ -637,7 +649,23 @@ function ContextMeter({
   // overruns the transient one it sits on (window guards a zero/garbage window).
   const baseFrac = usage.window > 0 ? Math.min(usage.base / usage.window, frac) : 0;
   const basePct = Math.round(baseFrac * 100);
-  const level = fillLevel(usage.used, usage.window);
+  // The owner's own levels, read on mount and again each time the sheet that sets them closes.
+  const [override, setOverride] = useState<CompactOverride | undefined>();
+  useEffect(() => {
+    if (open) return;
+    let stale = false;
+    loadLevels()
+      .then((o) => {
+        if (!stale) setOverride(o);
+      })
+      .catch(() => {
+        // Unread: the meter keeps the levels it had, or the window's defaults.
+      });
+    return () => {
+      stale = true;
+    };
+  }, [open, loadLevels]);
+  const level = fillLevel(usage.used, usage.window, override);
   const transient = Math.max(usage.used - usage.base, 0);
   return (
     <button

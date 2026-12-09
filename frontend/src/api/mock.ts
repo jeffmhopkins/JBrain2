@@ -10,6 +10,7 @@ import type {
   CastNotice,
   CastSendIn,
   CastTv,
+  CompactionView,
   ContainerStatus,
   DeviceSummary,
   EgoGraph,
@@ -1674,7 +1675,31 @@ function sessionContextView(): SessionContextView {
       })),
     },
     disk: null,
-    compaction: null,
+    compaction: mockCompaction(),
+  };
+}
+
+// The 1M chat slot's levels as the server derives them, with the owner's own over them.
+function mockCompaction(): CompactionView {
+  const window = 1024 * K;
+  const dSuggest = 384 * K;
+  const dForce = 512 * K;
+  const force = Math.min(SETTINGS.llm_compact_force_tokens || dForce, Math.floor(window * 0.95));
+  const keep = SETTINGS.llm_compact_force_tokens
+    ? Math.min(192 * K, Math.floor(force / 2))
+    : 192 * K;
+  const suggest = Math.max(Math.min(SETTINGS.llm_compact_suggest_tokens || dSuggest, force), keep);
+  return {
+    window,
+    prompt: 0,
+    suggest,
+    force,
+    keep,
+    suggest_default: dSuggest,
+    force_default: dForce,
+    suggest_custom: !!SETTINGS.llm_compact_suggest_tokens,
+    force_custom: !!SETTINGS.llm_compact_force_tokens,
+    max_level: Math.floor(window * 0.95),
   };
 }
 
@@ -6645,6 +6670,12 @@ export const mockFetch: typeof fetch = async (input, init) => {
           return json({ detail: "bad llm_slot_idle_timeout_min" }, 422);
         }
         SETTINGS.llm_slot_idle_timeout_min = value;
+      } else if (key === "llm_compact_suggest_tokens" || key === "llm_compact_force_tokens") {
+        const ok =
+          typeof value === "number" &&
+          (value === 0 || (value >= 128 * 1024 && value <= 4 * 1024 * 1024));
+        if (!ok) return json({ detail: `bad ${key}` }, 422);
+        SETTINGS[key] = value || null;
       } else if (key === "browse_loop") {
         if (value !== "fast" && value !== "b1") return json({ detail: "bad browse_loop" }, 422);
         SETTINGS.browse_loop = value;

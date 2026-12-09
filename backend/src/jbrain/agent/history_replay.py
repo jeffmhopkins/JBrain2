@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from jbrain.agent.attachment_content import decorated_history_text
+from jbrain.agent.compact_override import CompactOverride
 from jbrain.agent.loop import TURN_MAX_TOKENS
 from jbrain.agent.transcript_store import TurnRecord
 from jbrain.agent.url_provenance import SeenSites
@@ -82,12 +83,30 @@ class CompactLevels:
     keep: int
 
 
-def compact_levels(window: int) -> CompactLevels:
-    return CompactLevels(
+# The owner's own levels, set from the Context sheet (owner, 2026-12-09), are held under this
+# share of the window: past it a turn is too close to the cap to compact before it overflows.
+OVERRIDE_MAX_FRACTION = 0.95
+
+
+def compact_levels(window: int, override: CompactOverride | None = None) -> CompactLevels:
+    default = CompactLevels(
         suggest=min(int(window * SUGGEST_FRACTION), SUGGEST_CEILING_TOKENS),
         force=min(int(window * FORCE_FRACTION), FORCE_CEILING_TOKENS),
         keep=min(int(window * KEEP_FRACTION), KEEP_CEILING_TOKENS),
     )
+    if override is None or (override.suggest is None and override.force is None):
+        return default
+    force = default.force
+    keep = default.keep
+    if override.force is not None:
+        force = min(override.force, int(window * OVERRIDE_MAX_FRACTION))
+        # A compaction must leave the chat well under the level that fires the next one, but
+        # never under the fixed overhead, where the whole-prompt rule (and the sheet's card)
+        # would stop applying on a small window.
+        keep = min(default.keep, max(force // 2, EXACT_OVERHEAD_TOKENS))
+    suggest = default.suggest if override.suggest is None else override.suggest
+    # Suggesting below the keep level would offer a compaction with nothing to trim.
+    return CompactLevels(suggest=max(min(suggest, force), keep), force=force, keep=keep)
 
 
 # The window when the caller cannot name one: the local chat slot's cap.
@@ -271,6 +290,7 @@ def advance_floor(
     overhead_tokens: int = EXACT_OVERHEAD_TOKENS,
     pending_chars: int = 0,
     compact_now: bool = False,
+    override: CompactOverride | None = None,
 ) -> int:
     """The boundary this render uses: `floor`, moved forward by whole turns when the bulk
     it keeps exceeds the budget, until it is under the low water mark. The newest turn with
@@ -284,14 +304,15 @@ def advance_floor(
     `exact` sizes the whole prompt against `context_window` instead (`_whole_prompt`), unless
     the window is too small for that to leave the history any room. `pending_chars` is the
     message this render adds, which no stored row holds yet. `compact_now` is the owner's
-    Compact now: on the exact path it trims to the keep level whatever the size."""
+    Compact now: on the exact path it trims to the keep level whatever the size. `override` is
+    the owner's own suggest and force levels."""
     kept = [
         t for t in turns if t.role == "assistant" and t.seq >= floor and _turn_chars(t, exact=exact)
     ]
     if not kept:
         return floor
     window = context_window or EXACT_CONTEXT_WINDOW
-    levels = compact_levels(window)
+    levels = compact_levels(window, override)
     if exact and overhead_tokens <= levels.keep:
         return _whole_prompt(
             turns, kept, floor, levels, window, overhead_tokens, pending_chars, compact_now
