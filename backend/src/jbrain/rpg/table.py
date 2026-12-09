@@ -67,6 +67,12 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _last_word(word: str, text: str) -> re.Match[str] | None:
+    """The last whole-word mention of `word` in `text`."""
+    found = list(re.finditer(rf"\b{re.escape(word)}\b", text))
+    return found[-1] if found else None
+
+
 def _new_id() -> str:
     return secrets.token_hex(6)
 
@@ -263,20 +269,35 @@ class Table:
         return f"The spotlight is on {found['sheet']['name']} ({seat}). Wait for their move."
 
     def _handed_off(self, name: str) -> bool:
-        """Whether the GM's last line already put a question to this crew member, by name.
-        The GM tends to end
-        its narration on the handoff and then say it again in the spotlight's ask: the owner's
-        first game showed the same question twice in a row eight times (2026-12-09)."""
+        """Whether the GM's last line already handed off to this crew member, so the spotlight's
+        ask would say it twice: the owner's first games showed the same question twice in a row
+        again and again (2026-12-09)."""
         last = self.transcript[-1] if self.transcript else None
-        if not last or last.get("t") != "narration":
+        if not last or last.get("t") != "narration" or not name.split():
             return False
-        text = str(last.get("text", "")).rstrip().rstrip("\"\u201d'")
-        if not text.endswith("?") or not name.split():
+        # Only the closing two sentences count: a handoff is how a turn ends, and the name
+        # anywhere earlier is usually the GM telling what that character just did.
+        closing = str(last.get("text", "")).strip().split("\n")[-1]
+        span = re.split(r"(?<=[.!?])\s+", closing)[-2:]
+        first = name.split()[0]
+        crew = {s["seat"]: str(s["sheet"].get("name", "")).split()[:1] for s in self.in_play()}
+        named = [
+            (m.end(), seat)
+            for seat, words in crew.items()
+            if words and (m := _last_word(words[0], " ".join(span)))
+        ]
+        mine = [seat for seat, words in crew.items() if words == [first]]
+        if not named or max(named)[1] not in mine:
             return False
-        # Only the closing question counts, and only the name as a whole word: "Rin covers
-        # Kade. Kade, what do you do?" hands off to Kade, not Rin.
-        question = re.split(r"(?<=[.!?])\s+", text)[-1]
-        return re.search(rf"\b{re.escape(name.split()[0])}\b", question) is not None
+        # Spoken to by name at the start of a sentence ("Dave, the crystal's warm.", "Now,
+        # Dave Vance, you fly the Magpie."), or asked a question that names them. A line
+        # ending in a quote is someone else's question.
+        to_them = (
+            rf"(?:(?:Now|So|Okay|Right),?\s+)?{re.escape(first)}(?:\s+[A-Z][\w'-]*)?\s*[,:\u2014]"
+        )
+        if any(re.match(to_them, sentence) for sentence in span):
+            return True
+        return span[-1].endswith("?") and _last_word(first, span[-1]) is not None
 
     def next_in_round(self) -> str | None:
         """The seat the spotlight owes a turn this round, or any seat still in play."""
