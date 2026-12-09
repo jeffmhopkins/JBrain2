@@ -248,6 +248,33 @@ def route(
         return _json(409, {"error": str(exc)})
 
 
+def gate(
+    method: str,
+    path: str,
+    peer: str,
+    peer_ok: bool,
+    auth_header: str,
+    token: Callable[[], bytes | None] = read_token,
+) -> Reply | None:
+    """The answer a request gets before its body is read, or None to go on to route().
+
+    /healthz is answered ahead of the peer filter: Docker's probe on the box reached this
+    port from a source the filter refused (a 403 in the health log while the api's calls
+    from the bridge worked), and the answer is a fixed {"ok": true} that reads nothing,
+    runs nothing and holds no secret. Everything else keeps the filter, then the token.
+    """
+    if method == "GET" and path == "/healthz":
+        return _json(200, {"ok": True})
+    if not peer_ok:
+        # The refused address goes back to its own sender: it tells the health log (or
+        # whoever hits this) which source the filter saw, and tells them nothing new.
+        return _json(403, {"error": f"not from a docker bridge: {peer}"})
+    if not authorised(auth_header, token()):
+        # Before the body is read: an unauthenticated caller costs nothing.
+        return _json(401, {"error": "unauthorized"})
+    return None
+
+
 def serve(
     pool: agents.Agents,
     binary: Binary,
@@ -262,11 +289,10 @@ def serve(
         def _reply(self, method: str) -> None:
             auth = self.headers.get("Authorization", "")
             length = body_length(self.headers.get("Content-Length"))
-            if not peer_allowed(self.client_address[0], networks, address):
-                code, raw = _json(403, {"error": "not from a docker bridge"})
-            elif self.path != "/healthz" and not authorised(auth, read_token()):
-                # Before the body is read: an unauthenticated caller costs nothing.
-                code, raw = _json(401, {"error": "unauthorized"})
+            peer = self.client_address[0]
+            early = gate(method, self.path, peer, peer_allowed(peer, networks, address), auth)
+            if early is not None:
+                code, raw = early
             elif length is None:
                 code, raw = _json(413, {"error": "body too large or no valid length"})
             else:
