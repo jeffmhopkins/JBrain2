@@ -47,7 +47,9 @@ from jbrain.agent.chat_images import (
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.db.session import SessionContext
+from jbrain.ingest.imageprep import downscale_for_vision
 from jbrain.jcontrol.sidecar import JControlError, JControlSidecar
+from jbrain.llm import LlmImage
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.storage import BlobStore
 
@@ -60,6 +62,10 @@ _MENTION = re.compile(r"\bj[\s-]?control\b", re.IGNORECASE)
 LOOK_TOOLS = frozenset({"list_pcs", "list_monitors", "list_windows", "screenshot"})
 MAX_RESULT_CHARS = 16_000
 MAX_LOG_LINES = 8
+# Pictures one call hands the model directly (one screenshot is one; JControl sends one).
+MAX_MODEL_IMAGES = 2
+# Under the strictest provider's per-image cap (Anthropic's 5 MB, as base64 grows it by 4/3).
+MAX_MODEL_IMAGE_BYTES = 3_500_000
 # One screenshot's PNG, decoded. JControl caps one at 64 MiB; a 4K monitor is far under.
 MAX_IMAGE_BYTES = 64 * 1024 * 1024
 STEP_IMAGES_VIEW = "step_images"
@@ -166,6 +172,21 @@ def _split(result: Mapping[str, Any]) -> tuple[str, list[bytes], int, bool]:
     return text, images, count, bool(result.get("isError"))
 
 
+def _model_images(shots: list[bytes]) -> tuple[LlmImage, ...]:
+    """The screenshots as the model sees them, scaled like any vision input (a 4K PNG is
+    over a cloud provider's per-image limit); each costs a fixed image charge, so few."""
+    images = []
+    for data in shots[:MAX_MODEL_IMAGES]:
+        media_type = sniff_image_media_type(data)
+        if media_type is None:
+            continue
+        small, small_type = downscale_for_vision(data, media_type)
+        if len(small) > MAX_MODEL_IMAGE_BYTES:
+            continue
+        images.append(LlmImage(small_type, base64.b64encode(small).decode()))
+    return tuple(images)
+
+
 def build_jcontrol_handlers(
     sidecar: JControlSidecar,
     *,
@@ -267,16 +288,24 @@ def build_jcontrol_handlers(
         kept, view = await keep(shots, ctx, label, show=arguments.get("show") is True)
         body, cut = _clip(text)
         note = ""
+        # Seen by the model itself when its route can see (the owner, 2026-12-08: a native
+        # vision model shouldn't wait a minute on analyze_image's separate call).
+        sent = _model_images(shots) if ctx.can_see_images else ()
         if kept:
             seen = (
                 "the first is shown to the owner in the chat"
                 if arguments.get("show") is True
                 else "they are NOT shown to the owner"
             )
-            note = (
-                f"\n\nKept {len(kept)} screenshot(s) as image_id {', '.join(kept)}; {seen}."
-                " To read one, call analyze_image with source_image_id set to its id."
+            # This text is replayed on later turns without the picture, so it says so.
+            how = (
+                " It is attached to this result for this turn only, scaled down: look at it"
+                " directly. On a later turn it is no longer attached; call analyze_image with"
+                " source_image_id set to its id, or take a new screenshot."
+                if sent
+                else " To read one, call analyze_image with source_image_id set to its id."
             )
+            note = f"\n\nKept {len(kept)} screenshot(s) as image_id {', '.join(kept)}; {seen}.{how}"
         elif count:
             note = f"\n\n({count} picture(s) came back and could not be kept.)"
         return ToolOutput(
@@ -284,6 +313,7 @@ def build_jcontrol_handlers(
             view=view,
             result_brief=f"{tool} · {pc}",
             truncated=cut,
+            images=sent,
         )
 
     async def jcontrol_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:

@@ -92,7 +92,13 @@ def _anthropic_message(msg: LlmMessage) -> dict[str, Any]:
             {
                 "type": "tool_result",
                 "tool_use_id": r.tool_call_id,
-                "content": r.content,
+                # A tool_result takes image blocks beside its text, so a picture stays with
+                # the call that returned it.
+                "content": (
+                    [{"type": "text", "text": r.content}, *(_image_block(i) for i in r.images)]
+                    if r.images
+                    else r.content
+                ),
                 "is_error": r.is_error,
             }
             for r in msg.results

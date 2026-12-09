@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-06 — compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
+> **Status:** Living · **Last verified:** 2026-12-09 — a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
@@ -324,6 +324,13 @@ provider; a cloud provider keeps the prose replay it has always had. It is kept 
 transcript reopen defers the column). A turn stored without a
 usable record (older turns, the buffered reflexion path, a round cut mid-dispatch) replays from
 its prose, and so diverges once.
+
+**A picture a tool returned is a second, accepted divergence.** A tool's `ToolOutput.images`
+(a JControl screenshot) ride its result for the rest of that turn, but are not recorded in
+`wire`: the next turn replays the result's text only (which says the picture is no longer
+attached), so its prompt diverges at that turn's first such result and re-reads from there.
+Keeping several MB of screen per step in the record, and re-encoding it every turn, would cost
+more than one re-read after a turn that looked at a screen.
 
 **The ONE deliberate divergence is compaction — rare and deep.** When the boundary
 (`agent_sessions.replay_floor_seq`) moves, the turns it passes re-render compact (stubbed

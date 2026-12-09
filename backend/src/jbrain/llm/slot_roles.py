@@ -508,7 +508,9 @@ def prompt_chars(
 
 
 def image_count(messages: Sequence[LlmMessage]) -> int:
-    return sum(len(m.images) for m in messages if isinstance(m, UserMessage))
+    return sum(len(m.images) for m in messages if isinstance(m, UserMessage)) + sum(
+        len(r.images) for m in messages if isinstance(m, ToolResultMessage) for r in m.results
+    )
 
 
 def message_video_tokens(messages: Sequence[LlmMessage]) -> int:

@@ -69,8 +69,12 @@ Other PCs JControl pairs with are reached through the paired one only if their o
 - **On request only** (`backend/src/jbrain/agent/jcontroltools.py`). `jcontrol` is in
   `toolregistry.ON_REQUEST`: a chat turn reveals it only when the owner's own messages in
   that chat name JControl. Background runs and sub-agents never see it.
-- **Screenshots** are kept as chat images (provenance `jcontrol`) that Jerv reads with
-  `analyze_image`, shown in the expanded step, not the chat, unless Jerv passes `show=true`.
+- **Screenshots** go straight to Jerv's model, attached to the call's result, when its route
+  can see pictures (Qwen4 on the box, or a cloud vision model): no separate `analyze_image`
+  call, which took over a minute. A text-only route gets the image id and uses
+  `analyze_image`. They are also kept as chat images (provenance `jcontrol`), shown in the
+  expanded step, not the chat, unless Jerv passes `show=true`. A later turn's replay carries
+  the result's text, not the picture, so Jerv looks again for a fresh one.
   Everything from a PC, window titles and screen text included, is framed as data.
 
 ## When it doesn't work

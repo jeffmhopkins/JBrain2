@@ -1374,6 +1374,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # each attachment note (build_attachment_content) so a vision model is told to look
     # directly instead of being primed to delegate to analyze_image.
     can_see_images = await router.supports_vision("agent.turn", spec_override=model_override)
+    # A picture a tool returns (a JControl screenshot) goes to a model that can see it, beside
+    # the call's result, rather than through analyze_image's separate vision call.
+    loop.see_tool_images(can_see_images)
     # Record WHAT this turn was asked to do, now that the route is resolved — the run
     # row was opened before any of it was known. This is the provenance the vitals
     # detail surface reads to answer "which model is answering, set up how". Wrapped
