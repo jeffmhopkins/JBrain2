@@ -93,7 +93,8 @@ default) or **Read and write** (`jcontrol_write`). `action="act"` runs `mouse_mo
   (`agents.refused`), which also refuses a clipboard image and never passes `send_file`;
 - text typed or put on the clipboard that isn't in the owner's own messages in the chat
   (`ToolContext.owner_words`), and Windows-key combinations (owner, 2026-12-08: "it should
-  be able to run commands like Windows r"), wait on an inline approval card (Proposal kind
+  be able to run commands like Windows r"), and clicks and drags (owner, 2026-12-09: "mouse
+  clicks should also be through the approval card"), wait on an inline approval card (Proposal kind
   `jcontrol`, `jcontrol_executor`) with Just once / 5 min / 30 min / This chat, unless
   Settings say Always allow (`jcontrol_text`). This replaced the first cut's two-turn
   confirm, which the owner found too restrictive;

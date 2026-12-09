@@ -503,3 +503,32 @@ async def test_a_proposal_whose_every_leaf_is_declined_is_rejected(
     proposal, _ = await repo.load(OWNER, prop_id)
     assert ran == [] and plan.enactable == () and proposal.status == "rejected"
     assert prop_id not in {p.id for p in await repo.list_open(OWNER, None)}
+
+
+async def test_a_jcontrol_card_from_an_unscoped_chat_can_be_staged(
+    maker: async_sessionmaker,
+) -> None:
+    """Jerv's ordinary chat holds no scopes, and an owner-scoped context with none passes
+    no domain's check: its JControl cards broke the proposals policy on the box. The tool
+    stages them under `general` alone (jcontroltools._card_scope)."""
+    from dataclasses import replace
+
+    from jbrain.agent.jcontroltools import _card_scope
+    from jbrain.agent.loop import ToolContext
+
+    pid = await _owner_principal(maker)
+    repo = ProposalRepo(maker)
+    chat = SessionContext(principal_id=pid, principal_kind="owner", owner_scoped=True)
+    spec = ProposalSpec(
+        kind="jcontrol",
+        domain="general",
+        title="Click on Desk PC",
+        nodes=[NodeSpec(str(uuid.uuid4()), "leaf", op="jcontrol_act", label="Click on Desk PC")],
+    )
+    with pytest.raises(Exception, match="row-level security"):
+        await repo.stage(chat, principal_id=pid, spec=spec)
+    domain, stager = _card_scope(ToolContext(session=chat, scopes=()))
+    spec = replace(spec, domain=domain)
+    prop_id = await repo.stage(stager, principal_id=pid, spec=spec)
+    proposal, _ = await repo.load(OWNER, prop_id)
+    assert proposal.domain == "general" and proposal.kind == "jcontrol"

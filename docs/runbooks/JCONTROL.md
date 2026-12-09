@@ -71,10 +71,11 @@ Other PCs JControl pairs with are reached through the paired one only if their o
 - **Acting** (Read and write only). Jerv acts on a screenshot it took in the last 30
   minutes of the same chat (`shot`), naming points on that screenshot's 0-1000 scale; the
   tool maps them to the monitor's pixels, so Jerv never converts the scaled picture it was
-  shown. Every act returns the screen just after it. Text Jerv types or puts on the
+  shown. Every act returns the screen just after it. Clicks and drags (owner, 2026-12-09;
+  the card shows the screenshot with the point ringed), text Jerv types or puts on the
   clipboard that isn't in the owner's own messages in that chat, and Windows-key
   combinations (Win+R and the like, Ctrl+Esc), wait on an **approval card** in the chat
-  (Proposal kind `jcontrol`): **Just once**, **5 min**, **30 min** or **This chat**, the last
+  (Proposal kind `jcontrol`; moving the pointer and scrolling never ask): **Just once**, **5 min**, **30 min** or **This chat**, the last
   three also letting that chat skip the card for that long (`POST /api/jcontrol/grant`,
   kept in `jcontrol_text_grants`; "This chat" runs out after a week). Settings' **Ask me
   first / Always allow** switch (`jcontrol_text`) turns the card off everywhere; with it
@@ -82,7 +83,9 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   the Settings and card copy say. A card shows newlines and tabs as the keys they press and
   refuses text with invisible or control characters; a declined card settles as rejected.
   An approved card is checked again when it runs (access on, Read and write, the PC still
-  paired, a text or key act). Ctrl+Alt+Del and Ctrl+Shift+Esc
+  paired, a click, text or key act; a click or drag card older than 30 minutes is refused,
+  since the screen it ringed may have changed). A card from a chat with no domain scopes (jerv's
+  ordinary chat) is filed under `general`; a narrowed chat files it in its own domain. Ctrl+Alt+Del and Ctrl+Shift+Esc
   are refused by the tool and again by the sidecar, which also never passes `send_file` or
   a clipboard image. Jerv is told to ask before anything
   that sends, deletes or can't be undone; that one is the model's judgement, so the hard

@@ -1769,11 +1769,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "5e10262d1aceff0b016c01bbb5336b85f09bbdef15728b1f70be6f8280a01cbd",
         ),
         # jerv's look at the owner's PCs through JControl, on request only
-        # (agent/jcontroltools.py). v4: unasked text and Windows-key combos wait on a card.
+        # (agent/jcontroltools.py). v5: clicks and drags wait on a card too.
         "jcontrol.tool": (
             "jcontrol",
-            4,
-            "29f34786be61b61f7e61538931126ff44bd18187e1b4fc0d705524734d1e37fd",
+            5,
+            "edcae7a4c5a29e9f385f7125dd0940cbdf47bd639155592cfc1a3cb4f0bd89c9",
         ),
         "ask_owner.tool": (
             "ask_owner",
