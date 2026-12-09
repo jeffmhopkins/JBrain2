@@ -16,6 +16,7 @@ which the api holds; the sidecar's job is the hard floor under it.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import threading
@@ -130,6 +131,15 @@ def valid_pc(name: Any) -> str | None:
     if any(not c.isprintable() for c in cleaned):
         return None
     return cleaned
+
+
+def pin_file(key_dir: Path, pc: str) -> Path:
+    """Where JControl's headless build keeps its record of a paired PC (identity, tag secret,
+    last address): crates/jcontrol/src/remote/pins.rs `account` and keys.rs `file_for`."""
+    account = f"pinned-pc:{pc.strip().lower()}"
+    readable = "".join(c if c.isascii() and c.isalnum() else "-" for c in account)[:48]
+    short = hashlib.sha256(account.encode()).hexdigest()[:8]
+    return key_dir / f"{readable}.{short}.key"
 
 
 def pairing_said(line: str) -> str | None:
@@ -371,7 +381,13 @@ class Agents:
                 agent.stop()
             names = self.targets()
             self._save([n for n in names if n != pc])
-            return agent is not None or pc in names
+            # JControl's own record goes too. Kept, it pins the PC as it was: a PC whose
+            # identity or tag secret changed is then only ever looked for at its old address
+            # and old tags, never by its offer to pair, so pairing it again can't succeed.
+            pin = pin_file(self.key_dir, pc)
+            known = pin.exists()
+            pin.unlink(missing_ok=True)
+            return agent is not None or pc in names or known
 
     def resume(self) -> None:
         """Serve every saved PC whose process isn't running (start-up, a new binary)."""
