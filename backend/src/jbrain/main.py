@@ -188,6 +188,7 @@ from jbrain.api import pet as pet_api
 from jbrain.api import rpg_campaigns as rpg_campaigns_api
 from jbrain.api import rpg_characters as rpg_characters_api
 from jbrain.api import rpg_games as rpg_games_api
+from jbrain.api import rpg_seat_links as rpg_seat_links_api
 from jbrain.api import settings as settings_api
 from jbrain.api import (
     tasks as tasks_api,
@@ -294,6 +295,7 @@ from jbrain.rpg.campaign import Campaigns, SettingLibrary
 from jbrain.rpg.intake import SqlIntakes
 from jbrain.rpg.portrait import NAMESPACE as PORTRAIT_NAMESPACE
 from jbrain.rpg.runner import RpgRunner
+from jbrain.rpg.seat_links import SqlSeatLinks
 from jbrain.rpg.store import SqlRpg
 from jbrain.sdr.aprslog import AprsLog, run_aprs_backfill_loop, run_aprs_log_loop
 from jbrain.sdr.gate import CommandGate, heard_from_row
@@ -1774,6 +1776,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # and the portraits' own blob namespace.
         app.state.rpg = SqlRpg(maker)
         app.state.rpg_intakes = SqlIntakes(maker)
+        # Seat share links (SCIFI_RPG_PLAN §3b): a guest plays one seat with no login, so its
+        # routes are bounded per address (a scanner) and per link (one eager guest).
+        app.state.rpg_seat_links = SqlSeatLinks(maker)
+        app.state.rpg_seat_rate_limiter = TokenBucket(capacity=60, refill_per_sec=1.0)
+        app.state.rpg_seat_link_rate_limiter = TokenBucket(capacity=40, refill_per_sec=0.5)
         app.state.rpg_portraits = FsBlobStore(settings.blob_dir).namespace(PORTRAIT_NAMESPACE)
         try:
             await app.state.drill_runs.abandon_running(SYSTEM_CTX)
@@ -2315,6 +2322,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(rpg_games_api.router, prefix="/api")
     app.include_router(rpg_campaigns_api.router, prefix="/api")
     app.include_router(rpg_characters_api.router, prefix="/api")
+    app.include_router(rpg_seat_links_api.router, prefix="/api")
+    # A seat link's guest: public, no owner dependency; the token is the credential.
+    app.include_router(rpg_seat_links_api.public_router, prefix="/api")
     # The box's LAN root as a download, so a phone can trust jbrain.local with no terminal.
     app.include_router(lan_ca.router, prefix="/api")
     app.include_router(images.generated_router, prefix="/api")
