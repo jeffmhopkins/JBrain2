@@ -95,6 +95,11 @@ GL = {
     "tl": ("Tech level", "What the world can build and repair. Higher is more advanced."),
 }
 
+# The app's InfoIcon (frontend/src/components/icons.tsx), not a text "i": a font's glyph sits
+# off-centre in the circle, the drawn one does not.
+INFO_SVG = ('<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" '
+            'stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>')
+
 ME = "Ines Corra"
 UPP = [("STR", 7, 0, "str"), ("DEX", 10, 1, "dex"), ("END", 8, 0, "end"),
        ("INT", 11, 1, "int"), ("EDU", 9, 1, "edu"), ("SOC", 5, -1, "soc")]
@@ -121,7 +126,7 @@ class D:
         o = ' data-open="1"' if open_ else ""
         if self.k == "c":
             return f'<span class="term" data-k="{key}"{y}{o}>{label}</span>'
-        return f'<span class="wi">{label}<button class="i" data-k="{key}"{y}{o}>i</button></span>'
+        return f'<span class="wi">{label}<button class="i" data-k="{key}"{y}{o}>{INFO_SVG}</button></span>'
 
     def coach(self, head, body):
         if self.k != "b":

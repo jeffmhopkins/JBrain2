@@ -4,11 +4,11 @@ body { width: 1720px; }
 .body { overflow-y: auto; }
 
 /* The ⓘ, as the RPG's RulesInfo draws it. */
-.i { position: relative; display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%;
-  border: 1px solid var(--text-3); color: var(--text-3); font-size: 11px; font-weight: 600; font-style: normal; line-height: 1;
-  background: transparent; padding: 0; cursor: pointer; vertical-align: middle; font-family: Georgia, serif; }
+.i { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px;
+  border-radius: 50%; border: 0; color: var(--text-3); background: transparent; padding: 0; cursor: pointer; vertical-align: middle; }
+.i svg { display: block; }
 .i::after { content: ""; position: absolute; inset: -7px -12px; }
-.i.on { color: var(--steel-text); border-color: var(--steel); background: var(--steel-tint); }
+.i.on { color: var(--steel-text); background: var(--steel-tint); }
 .wi { display: inline-flex; align-items: center; gap: 5px; }
 
 /* The floating box (A and B). */
