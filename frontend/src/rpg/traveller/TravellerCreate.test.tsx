@@ -164,16 +164,21 @@ describe("TravellerCreate", () => {
         },
       ],
     });
-    event.lifepath.log = [
+    const after = structuredClone(event);
+    after.lifepath.log = [
       { term: 1, what: "check for spacers event 8", total: 9, target: 8, outcome: "success" },
     ];
     vi.spyOn(api, "traveller").mockResolvedValue(event);
-    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(event);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(after);
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
-    expect(await screen.findByText("You rolled 9 against 8+: success.")).toBeInTheDocument();
+    expect(await screen.findByText(/step 1 of 2/)).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Gain Pilot 1" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Roll Gambler 8\+ · pick/ }));
     expect(step).toHaveBeenCalledWith(7, "event_check", { target: 8, skill: "Gambler" }, "mine");
+    expect(await screen.findByText("You rolled 9 against 8+: success.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    expect(screen.getByText(/step 2 of 2/)).toBeInTheDocument();
 
     const pilot = screen.getByRole("button", { name: "Gain Pilot 1" });
     expect(pilot).toBeDisabled();
@@ -229,6 +234,34 @@ describe("TravellerCreate", () => {
     vi.spyOn(api, "traveller").mockResolvedValue(event);
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
     expect(await screen.findByRole("button", { name: "✓ Add an Enemy" })).toBeInTheDocument();
+  });
+
+  it("asks which skill to roll when the words give a choice, then shows just that roll", async () => {
+    const tests = ["Melee", "Stealth"].map((k) => ({
+      label: `Roll ${k} 8+`,
+      action: "event_check" as const,
+      args: { target: 8, skill: k },
+      dice: true,
+    }));
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({
+        step: "event",
+        pending: [
+          {
+            kind: "event",
+            source: "drifter event 8",
+            text: "Roll Melee 8+ or Stealth 8+.",
+            hints: [{ sentence: "Roll Melee 8+ or Stealth 8+.", actions: tests }],
+          },
+        ],
+      }),
+    );
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText(/Which do you roll/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /· pick/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Stealth 8+" }));
+    expect(screen.getAllByRole("button", { name: /· pick/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Roll Stealth 8\+ · pick/ })).toBeInTheDocument();
   });
 
   it("sends an event's table roll first, alone", async () => {

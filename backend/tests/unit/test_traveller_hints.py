@@ -125,3 +125,19 @@ def test_a_pending_event_in_words_carries_its_hints_and_pickers() -> None:
     assert item["own_skills"] == [{"label": "Admin 1 → 2", "skill": "Admin", "specialities": None}]
     plain = SimpleNamespace(pending=[{"kind": "text", "text": "x"}], skills=Skills())
     assert "hints" not in _pending(plain, RULES, SKILLS)[0]  # pyright: ignore[reportArgumentType]
+
+
+def test_an_event_check_carries_this_travellers_chance() -> None:
+    from types import SimpleNamespace
+
+    from jbrain.rpg.traveller.creation import _pending  # pyright: ignore[reportPrivateUsage]
+
+    event = {"kind": "event", "source": "e", "text": "Roll Gambler 8+ or Admin 8+.", "rolls": []}
+    path = SimpleNamespace(pending=[event], skills=Skills(base={"admin": 2}), chars=None, psi=None)
+    (item,) = _pending(path, RULES, SKILLS)  # pyright: ignore[reportArgumentType]
+    gambler, admin = item["hints"][0]["actions"]
+    assert gambler["chance"] == 8  # unskilled: DM-3, so 11+ on 2D
+    assert admin["chance"] == 72  # Admin 2: 6+
+    psi = {**event, "text": "Roll PSI 8+."}
+    (item,) = _pending(SimpleNamespace(**{**vars(path), "pending": [psi]}), RULES, SKILLS)  # pyright: ignore[reportArgumentType]
+    assert item["hints"][0]["actions"][0]["chance"] is None

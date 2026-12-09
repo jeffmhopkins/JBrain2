@@ -7,6 +7,7 @@
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
+  type TravellerHint,
   type TravellerHintAction,
   type TravellerOdds,
   type TravellerPack,
@@ -253,7 +254,8 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
 
       {view.pending.length > 0 ? (
         <PendingCard
-          key={`${view.pending[0]?.kind}:${view.pending[0]?.source}:${JSON.stringify(view.lifepath.log.at(-1))}`}
+          // A new log line resets a choice's picks; an event keeps its place in its own steps.
+          key={`${view.pending[0]?.kind}:${view.pending[0]?.source}:${view.pending[0]?.kind === "event" ? "" : JSON.stringify(view.lifepath.log.at(-1))}`}
           ctx={ctx}
           item={view.pending[0] as TravellerPending}
         />
@@ -1282,97 +1284,15 @@ function Finished({ ctx }: { ctx: StepContext }) {
   const [skill, setSkill] = useState("");
   const [specs, setSpecs] = useState<Record<string, string>>({});
   // A group takes from one package: once a pick is made, only that package stays open.
-  const using = Object.entries(packages).find(([, es]) => es.some((e) => e.taken))?.[0];
+  const taken = Object.entries(packages).find(([, es]) => es.some((e) => e.taken))?.[0];
+  const [chosen, setChosen] = useState("");
+  const using = taken ?? (chosen || undefined);
   return (
     <section className="tv-col tv-ask">
       <span className="rpg-t">{ctx.view.name} is made.</span>
       <span className="rpg-f">
         The life is written. Anything below is optional; tap Done to see the finished sheet.
       </span>
-      <button type="button" className="rpg-btn pri" disabled={ctx.busy} onClick={ctx.close}>
-        Done: see {ctx.view.name}
-      </button>
-      <details className="tv-adjust">
-        <summary className="tv-with-info">
-          Playing with others? <TermInfo term={ctx.terms.connections_rule} />
-        </summary>
-        <span className="rpg-f">
-          If another player's Traveller shared part of this life, each of you gains a skill for it.
-        </span>
-        <Pick
-          label="Skill you gain"
-          value={skill}
-          options={Object.values(ctx.view.skills ?? {})
-            .map((t) => t.term)
-            .sort()}
-          onChange={setSkill}
-        />
-        <input
-          placeholder="Their Traveller's name"
-          value={who}
-          onChange={(e) => setWho(e.target.value)}
-        />
-        <button
-          type="button"
-          className="rpg-btn"
-          disabled={ctx.busy || !who.trim() || !skill}
-          onClick={() => ctx.run("connection", { skill, with_traveller: who })}
-        >
-          Add the connection
-        </button>
-      </details>
-      {Object.entries(packages)
-        .filter(([pid]) => !using || pid === using)
-        .map(([pid, entries]) => (
-          <div key={pid} className="tv-col">
-            <span className="rpg-label tv-with-info">
-              Skill package: {pid.replaceAll("_", " ")} <TermInfo term={ctx.terms.skill_package} />
-            </span>
-            {entries.map((e, i) => {
-              const at = `${pid}:${i}`;
-              const spec = specs[at] ?? "";
-              return (
-                <div key={at} className="tv-row">
-                  {e.specialities !== null &&
-                    !e.taken &&
-                    (e.specialities.length > 0 ? (
-                      <select
-                        value={spec}
-                        onChange={(ev) => setSpecs((was) => ({ ...was, [at]: ev.target.value }))}
-                        aria-label={`Speciality of ${e.label}`}
-                      >
-                        <option value="">Speciality…</option>
-                        {e.specialities.map((x) => (
-                          <option key={x}>{x}</option>
-                        ))}
-                      </select>
-                    ) : (
-                      <Pick
-                        label={`Speciality of ${e.label}`}
-                        value={spec}
-                        options={specsOf(ctx, e.label)}
-                        onChange={(v) => setSpecs((was) => ({ ...was, [at]: v }))}
-                      />
-                    ))}
-                  <button
-                    type="button"
-                    className={`tv-chip wide${e.taken ? " on" : ""}`}
-                    disabled={ctx.busy || e.taken || (e.specialities !== null && !spec)}
-                    onClick={() =>
-                      ctx.run("package_skill", {
-                        package: pid,
-                        index: i,
-                        ...(spec ? { speciality: spec } : {}),
-                      })
-                    }
-                  >
-                    {e.label}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        ))}
       {ctx.view.lifepath.injuries.map((hurt, i) => (
         <div
           // biome-ignore lint/suspicious/noArrayIndexKey: the engine names an injury by position
@@ -1399,6 +1319,122 @@ function Finished({ ctx }: { ctx: StepContext }) {
         >
           Pay debts from cash
         </button>
+      )}
+      <button type="button" className="rpg-btn pri" disabled={ctx.busy} onClick={ctx.close}>
+        Done: see {ctx.view.name}
+      </button>
+      <details className="tv-adjust">
+        <summary>
+          <span className="tv-with-info">
+            Playing with others? <TermInfo term={ctx.terms.connections_rule} />
+          </span>
+        </summary>
+        <span className="rpg-f">
+          If another player's Traveller shared part of this life, each of you gains a skill for it.
+        </span>
+        <Pick
+          label="Skill you gain"
+          value={skill}
+          options={Object.values(ctx.view.skills ?? {})
+            .map((t) => t.term)
+            .sort()}
+          onChange={setSkill}
+        />
+        <input
+          placeholder="Their Traveller's name"
+          value={who}
+          onChange={(e) => setWho(e.target.value)}
+        />
+        <button
+          type="button"
+          className="rpg-btn"
+          disabled={ctx.busy || !who.trim() || !skill}
+          onClick={() => ctx.run("connection", { skill, with_traveller: who })}
+        >
+          Add the connection
+        </button>
+      </details>
+      {Object.keys(packages).length > 0 && (
+        <details className="tv-adjust">
+          <summary>
+            <span className="tv-with-info">
+              Did your referee give the group a skill package?{" "}
+              <TermInfo term={ctx.terms.skill_package} />
+            </span>
+          </summary>
+          <span className="rpg-f">
+            The group shares one package; each player takes skills from it in turn.
+          </span>
+          {using && !taken && (
+            <button type="button" className="rpg-link tv-back" onClick={() => setChosen("")}>
+              ← Other packages
+            </button>
+          )}
+          {!using &&
+            Object.keys(packages).map((pid) => (
+              <Choice
+                key={pid}
+                title={pid.replaceAll("_", " ")}
+                sub={(packages[pid] ?? []).map((e) => e.label).join(", ")}
+                onClick={() => setChosen(pid)}
+              />
+            ))}
+          {Object.entries(packages)
+            .filter(([pid]) => pid === using)
+            .map(([pid, entries]) => (
+              <div key={pid} className="tv-col">
+                <span className="rpg-label tv-with-info">
+                  Skill package: {pid.replaceAll("_", " ")}{" "}
+                  <TermInfo term={ctx.terms.skill_package} />
+                </span>
+                {entries.map((e, i) => {
+                  const at = `${pid}:${i}`;
+                  const spec = specs[at] ?? "";
+                  return (
+                    <div key={at} className="tv-row">
+                      {e.specialities !== null &&
+                        !e.taken &&
+                        (e.specialities.length > 0 ? (
+                          <select
+                            value={spec}
+                            onChange={(ev) =>
+                              setSpecs((was) => ({ ...was, [at]: ev.target.value }))
+                            }
+                            aria-label={`Speciality of ${e.label}`}
+                          >
+                            <option value="">Speciality…</option>
+                            {e.specialities.map((x) => (
+                              <option key={x}>{x}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <Pick
+                            label={`Speciality of ${e.label}`}
+                            value={spec}
+                            options={specsOf(ctx, e.label)}
+                            onChange={(v) => setSpecs((was) => ({ ...was, [at]: v }))}
+                          />
+                        ))}
+                      <button
+                        type="button"
+                        className={`tv-chip wide${e.taken ? " on" : ""}`}
+                        disabled={ctx.busy || e.taken || (e.specialities !== null && !spec)}
+                        onClick={() =>
+                          ctx.run("package_skill", {
+                            package: pid,
+                            index: i,
+                            ...(spec ? { speciality: spec } : {}),
+                          })
+                        }
+                      >
+                        {e.label}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+        </details>
       )}
     </section>
   );
@@ -1569,11 +1605,13 @@ function HintButton({
   item,
   action,
   done,
+  onApplied,
 }: {
   ctx: StepContext;
   item: TravellerPending;
   action: TravellerHintAction;
   done: Set<string>;
+  onApplied?: (() => void) | undefined;
 }) {
   const [spec, setSpec] = useState("");
   const [skill, setSkill] = useState("");
@@ -1674,14 +1712,15 @@ function HintButton({
       )}
       <button
         type="button"
-        className={`tv-chip wide${isDone ? " on" : ""}`}
-        disabled={busy || (needs !== null && needs.length > 0 && !spec)}
-        onClick={() =>
+        className={`rpg-btn tv-grow${isDone ? " done" : ""}`}
+        disabled={busy || isDone || (needs !== null && needs.length > 0 && !spec)}
+        onClick={() => {
           run("adjust", {
             kind: args.kind,
             args: { ...args.args, ...(spec ? { speciality: spec } : {}) },
-          })
-        }
+          });
+          onApplied?.();
+        }}
       >
         {isDone ? "✓ " : ""}
         {action.label}
@@ -1690,19 +1729,23 @@ function HintButton({
   );
 }
 
-/** An open event. What the pack typed is already applied; what it says in words comes as one
- *  step per sentence, each with the actions it names, so the owner taps instead of typing. */
+/** An open event, one step at a time. What the pack typed is already applied; what it says in
+ *  words comes as one step per sentence. A step with a roll asks which skill to use, then shows
+ *  that one roll and its result; a step with changes offers them to tap, and tapping one moves
+ *  on. A table the event sends you to always comes first, alone. */
 function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
   const { run, busy, view } = ctx;
   const rolls = item.rolls ?? [];
   const hints = item.hints ?? [];
+  const [at, setAt] = useState(0);
+  const [using, setUsing] = useState<string | null>(null);
   const done = appliedKeys(view, item.source);
-  const checked = lastCheck(view, item.source);
-  const byHand = (item.applied ?? []).some((a) => "by_hand" in a) || hints.length > 0;
+  const checks = view.lifepath.log.filter((x) => x.what === `check for ${item.source}`).length;
+  const [checksAtStep, setChecksAtStep] = useState(checks);
+  const title = sourceTitle(item.source);
   if (rolls.length > 0) {
-    // A table the event sends you to comes first, alone: its result may change what follows.
     return (
-      <Ask title={sourceTitle(item.source)} why={item.text}>
+      <Ask title={title} why={item.text}>
         <RollButtons
           ctx={ctx}
           action="event_roll"
@@ -1711,43 +1754,113 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
       </Ask>
     );
   }
+  const go = (n: number) => {
+    setAt(n);
+    setUsing(null);
+    setChecksAtStep(checks);
+  };
+  const finish = (
+    <button
+      type="button"
+      className="rpg-btn pri"
+      disabled={busy}
+      onClick={() => run("close_event")}
+    >
+      Done with this event
+    </button>
+  );
+  const quote = <blockquote className="tv-event">{item.text}</blockquote>;
+  if (hints.length === 0 || at >= hints.length) {
+    return (
+      <section className="tv-col tv-ask" aria-label="Event">
+        {at > 0 && (
+          <button type="button" className="rpg-link tv-back" onClick={() => go(at - 1)}>
+            ← Back
+          </button>
+        )}
+        <span className="rpg-t">{title}</span>
+        {quote}
+        <span className="rpg-f">
+          {hints.length === 0
+            ? "Nothing to do: it's already on your sheet."
+            : "That's everything the event asks for. Missed something it says?"}
+        </span>
+        {hints.length > 0 && <SomethingElse ctx={ctx} />}
+        {finish}
+      </section>
+    );
+  }
+  const h = hints[at] as TravellerHint;
+  const tests = h.actions.filter((a) => a.action === "event_check");
+  const changes = h.actions.filter((a) => a.action !== "event_check");
+  const rolled = checks > checksAtStep;
+  const result = rolled ? lastCheck(view, item.source) : null;
+  const test = tests.length === 1 ? tests[0] : tests.find((a) => a.label === using);
   return (
     <section className="tv-col tv-ask" aria-label="Event">
-      <span className="rpg-t">{sourceTitle(item.source)}</span>
-      <blockquote className="tv-event">{item.text}</blockquote>
-      {byHand ? (
-        <span className="rpg-f">
-          Go through it in order. Where it says "if you succeed" or "if you fail", roll first, then
-          tap only what your result gives you. Where it says "or", tap one.
-        </span>
-      ) : (
-        <span className="rpg-f">Nothing to do: it's already on your sheet.</span>
+      {at > 0 && (
+        <button type="button" className="rpg-link tv-back" onClick={() => go(at - 1)}>
+          ← Back
+        </button>
       )}
-      {hints.map((h, i) => (
-        <div key={`${i}:${h.sentence}`} className="tv-hint">
-          <span className="tv-hint-n">{i + 1}</span>
-          <div className="tv-col tv-grow">
-            <span className="tv-hint-s">{h.sentence}</span>
-            {h.actions.map((a) => (
-              <HintButton key={a.label} ctx={ctx} item={item} action={a} done={done} />
-            ))}
-            {h.actions.some((a) => a.action === "event_check") && checked && (
-              <span className={`rpg-msg${checked.endsWith("success.") ? "" : " bad"}`}>
-                {checked}
-              </span>
-            )}
-          </div>
-        </div>
-      ))}
-      <SomethingElse ctx={ctx} />
-      <button
-        type="button"
-        className="rpg-btn pri"
-        disabled={busy}
-        onClick={() => run("close_event")}
-      >
-        Done with this event
-      </button>
+      <span className="rpg-t">
+        {title} · step {at + 1} of {hints.length}
+      </span>
+      {quote}
+      <div className="tv-hint">
+        <span className="tv-hint-n">{at + 1}</span>
+        <span className="tv-hint-s">{h.sentence}</span>
+      </div>
+      {tests.length > 0 && !rolled && !test && (
+        <>
+          <span className="rpg-f">Which do you roll? The percentage is your chance with each.</span>
+          {tests.map((a) => (
+            <Choice
+              key={a.label}
+              title={a.label.replace(/^Roll /, "")}
+              badge={a.chance != null && <Odds label="" odds={{ label: "", chance: a.chance }} />}
+              onClick={() => setUsing(a.label)}
+            />
+          ))}
+        </>
+      )}
+      {tests.length > 0 && !rolled && test && (
+        <RollButtons ctx={ctx} action="event_check" args={test.args ?? {}} label={test.label} />
+      )}
+      {result && (
+        <span className={`rpg-msg${result.endsWith("success.") ? "" : " bad"}`}>{result}</span>
+      )}
+      {changes.length > 0 && (tests.length === 0 || rolled) && (
+        <>
+          <span className="rpg-f">
+            {tests.length > 0
+              ? "Tap what your result gives you, if anything."
+              : changes.length > 1
+                ? 'Tap what applies to you (where it says "or", just one).'
+                : "Tap it if it applies to you."}
+          </span>
+          {changes.map((a) => (
+            <HintButton
+              key={a.label}
+              ctx={ctx}
+              item={item}
+              action={a}
+              done={done}
+              onApplied={tests.length === 0 && changes.length === 1 ? () => go(at + 1) : undefined}
+            />
+          ))}
+        </>
+      )}
+      {(tests.length === 0 || rolled) && (
+        <button type="button" className="rpg-btn" disabled={busy} onClick={() => go(at + 1)}>
+          {at + 1 < hints.length ? "Next step" : "Finish this event"}
+        </button>
+      )}
+      {tests.length > 0 && !rolled && (
+        <button type="button" className="rpg-link" disabled={busy} onClick={() => go(at + 1)}>
+          This roll doesn't apply to me: skip it
+        </button>
+      )}
     </section>
   );
 }

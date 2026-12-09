@@ -37,6 +37,7 @@ from jbrain.rpg.traveller.careers import (
     parse_entry,
 )
 from jbrain.rpg.traveller.characteristics import NAMES
+from jbrain.rpg.traveller.characteristics import dm as char_dm
 from jbrain.rpg.traveller.dice import whole
 from jbrain.rpg.traveller.hints import event_hints, picker
 from jbrain.rpg.traveller.lifepath import (
@@ -606,7 +607,7 @@ def _guide(path: Lifepath, rules: Rules, pack: RulesPack) -> dict[str, Any]:
                 "qualify_dms": [d.text for d in c.qualification_dms]
                 + (
                     [f"DM{c.previous_career_dm:+d} for every previous career"]
-                    if c.previous_career_dm
+                    if c.previous_career_dm and path.careers
                     else []
                 ),
                 "military": c.military,
@@ -803,6 +804,10 @@ def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[di
         item = dict(p)
         if p["kind"] == "event" and p.get("text"):
             item["hints"] = event_hints(str(p["text"]), rules, skills, have)
+            for hint in item["hints"]:
+                for a in hint["actions"]:
+                    if a.get("action") == "event_check":
+                        a["chance"] = _check_chance(path, a["args"])
             item.update(picker(item["hints"], rules, skills, path.skills))
         if p["kind"] == "choice":
             entry = parse_entry(p["entry"], items=rules.items)
@@ -822,6 +827,20 @@ def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[di
             ]
         out.append(item)
     return out
+
+
+def _check_chance(path: Lifepath, args: Mapping[str, Any]) -> int | None:
+    """An event check's chance, with the DMs `Lifepath.event_check` adds, so a player picks
+    the skill they're best at by its number. None for PSI before it is tested."""
+    dm = 0
+    if "characteristic" in args:
+        char = str(args["characteristic"])
+        if path.chars is None or (char == "PSI" and path.psi is None):
+            return None
+        dm = char_dm(path.psi or 0) if char == "PSI" else path.chars.dm(char)
+    if "skill" in args:
+        dm += path.skills.check_dm(str(args["skill"]))
+    return _chance(int(args["target"]) - dm)
 
 
 def _check(path: Lifepath, rules: Rules) -> dict[str, Any] | None:

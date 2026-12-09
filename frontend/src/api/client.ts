@@ -5319,6 +5319,8 @@ export interface TravellerHintAction {
   pick?: "own_skill" | "any_skill";
   level?: number | null;
   dice?: boolean;
+  /** An event check's chance for this Traveller, in percent (null before PSI is tested). */
+  chance?: number | null;
 }
 
 export interface TravellerHint {

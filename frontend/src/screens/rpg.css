@@ -1745,6 +1745,10 @@ div.tv-pick > .tv-row {
 .tv-ask {
   gap: 10px;
 }
+.tv-ask > .rpg-t {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
 .tv-back {
   align-self: flex-start;
 }
