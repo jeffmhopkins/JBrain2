@@ -1,7 +1,8 @@
 """`/api/jcontrol/*`: Settings → Connections → JControl, pairing the box with the owner's PCs.
 
-docs/plans/JCONTROL_PLAN.md. Pairing was chat-only, but it is setup rather than a question
-for Jerv, and the owner asked for it in Settings. Two routers over the sidecar client:
+docs/plans/JCONTROL_PLAN.md. Pairing is here and only here: it is the owner's setup, and a
+pair the model could start is one a web page could talk it into. Two routers over the
+sidecar client:
 
 - `router` — the owner (`OwnerDep`): `GET /jcontrol` (the installed JControl and each PC
   served, with whether it is paired), `POST /jcontrol/discover` (the PCs offering to pair

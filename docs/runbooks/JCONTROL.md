@@ -6,8 +6,11 @@ JControl (the owner's separate project, `jeffmhopkins/JControl`) lets an AI agen
 PCs over MCP. Since its ADR-0024 that agent may run on another machine on the LAN, which is
 how the box reaches it. Jerv reaches it with one tool, `jcontrol`, on request only, and for
 now it only **looks**: it lists the PCs, their monitors and windows, and takes screenshots.
-It cannot click, type, press keys, set the clipboard or send files. There is no setting for
-it in JBrain. The build plan is `../plans/JCONTROL_PLAN.md`.
+It cannot click, type, press keys, set the clipboard or send files. Pairing, and **Jerv's
+access** (an On/Off switch: Off keeps every pairing, but Jerv is neither offered the tool
+nor able to run it until it is back On), live in **Settings → Connections → JControl**. Only
+the owner pairs or forgets a PC: Jerv can't, so nothing it reads can talk it into pairing
+the box with someone else's machine. The build plan is `../plans/JCONTROL_PLAN.md`.
 
 ## Turning it on (once per PC, in JControl)
 
@@ -17,7 +20,7 @@ it in JBrain. The build plan is `../plans/JCONTROL_PLAN.md`.
    once an agent pairs).
 2. In the PWA, open **Settings → Connections → JControl** and press **Find PCs**. It lists
    the PCs offering to pair, each with its short fingerprint and colour squares. Press
-   **Pair** on yours. (Or, in a Jerv chat, name JControl: "JControl, pair with my desk PC".)
+   **Pair** on yours.
 3. The PC shows the prompt with the box's name and address ("Another machine on your
    network, not one of your PCs"). Check that its fingerprint and squares match the ones
    the card showed, and press **Approve**. The card reads "Paired" within a few seconds.
@@ -25,7 +28,7 @@ it in JBrain. The build plan is `../plans/JCONTROL_PLAN.md`.
 JBrain is then listed as a paired agent on that PC's MCP page, "on <box name>". While Jerv
 takes a screenshot the PC shows its agent banner; moving the real mouse, any key, **Stop**
 or `Ctrl+Alt+Esc` ends it, as with any agent. Removing JBrain there revokes it; Jerv's next
-pairing then makes a new key and asks again. **Forget** on the card (or asking Jerv) stops the box serving
+pairing then makes a new key and asks again. **Forget** on the card stops the box serving
 it, but JControl keeps JBrain approved until the owner removes it there.
 
 Other PCs JControl pairs with are reached through the paired one only if their own
@@ -34,10 +37,12 @@ Other PCs JControl pairs with are reached through the paired one only if their o
 ## How it works
 
 - **The `jcontrol` sidecar** (`deploy/jcontrol/`). Host-networked, because JControl's agent
-  finds PCs by mDNS multicast; its control port (19191) listens on the docker bridge gateway
-  only, never the LAN, and takes `jcontrol.token`, which the api mints into the
-  `jcontrol_secrets` volume. That volume holds that token alone, because this container
-  runs a binary fetched from GitHub.
+  finds PCs by mDNS multicast; its control port (19191) listens on the docker bridge gateway,
+  answers only peers on a docker bridge's subnet (read from the host's routing table, since
+  Linux answers for a local address on any interface), and checks `jcontrol.token`, which
+  the api mints into the `jcontrol_secrets` volume, before reading a body. That volume holds
+  that token alone, and the container is read-only with no capabilities, because it runs a
+  binary fetched from GitHub. It serves at most 8 PCs.
 - **The binary.** At start, every 6 hours, and on `POST /update`, the sidecar looks for the
   newest non-draft JControl release that carries `jcontrol-headless-<version>-x86_64-linux`
   and its `.sha256`, downloads it, and keeps it only if the checksum matches

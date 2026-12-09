@@ -8,15 +8,15 @@ params:
   properties:
     action:
       type: string
-      enum: [status, find, pair, forget, look]
-      description: '"status" says what JBrain is paired with; "find" lists the PCs offering to pair now; "pair" asks the PC named `pc` to pair JBrain; "forget" stops JBrain serving `pc`; "look" runs one of JControl''s looking tools (`tool`).'
+      enum: [status, find, look]
+      description: '"status" says what JBrain is paired with; "find" lists the PCs offering to pair now; "look" runs one of JControl''s looking tools (`tool`).'
     tool:
       type: string
       enum: [list_pcs, list_monitors, list_windows, screenshot]
       description: For look. list_pcs lists the PCs JControl reaches; list_monitors a PC's monitors and their indexes; list_windows a PC's windows on screen with each one's monitor and rectangle; screenshot one monitor, or a region of it.
     pc:
       type: string
-      description: For pair and forget, the PC's name. For look, the PC to look at, by its name or id from list_pcs; defaults to the paired PC.
+      description: For look, the PC to look at, by its name or id from list_pcs; defaults to the paired PC.
     via:
       type: string
       description: For look, when JBrain is paired with more than one PC, the paired PC to go through. Other PCs are reached through it only if they allow it.
@@ -45,12 +45,11 @@ are, their monitors, the windows open on them, and screenshots. You are offered 
 only because the owner asked about JControl; use it for that and nothing else. You can only
 LOOK: you cannot click, type, press keys or change anything on a PC.
 
-The first time, JBrain is not paired. Tell the owner to open JControl's MCP page on the PC
-and turn on "Allow agents to control this PC", "Screenshots", "Agents from other machines on
-my network" and Agent pairing. Then call action="find" to see it offering to pair, and
-action="pair" with its name. Tell the owner to check that the fingerprint and colour squares
-in the prompt on the PC match the ones the result gives, and press Approve. Then
-action="status" shows it paired.
+Only the owner pairs or forgets a PC, in Settings → Connections → JControl; you cannot. If
+action="status" shows nothing paired, tell the owner to open JControl's MCP page on the PC,
+turn on "Allow agents to control this PC", "Screenshots", "Agents from other machines on my
+network" and Agent pairing, then press Find PCs and Pair on that Settings card and Approve
+on the PC. action="find" shows which PCs are offering to pair now.
 
 To see a screen: action="look" with tool="list_monitors" for the monitor indexes, then
 tool="screenshot" with `monitor`. To see one window, tool="list_windows" gives each one's

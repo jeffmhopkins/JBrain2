@@ -32,6 +32,8 @@ CALL_TIMEOUT_S = 90.0
 LIST_TIMEOUT_S = 30.0
 # A PC name is shown on the PC's This PC page; JControl caps its own at 63 characters.
 MAX_PC_CHARS = 63
+# One process per PC served; the owner has a handful, and each is ~10 MB of RAM.
+MAX_PCS = 8
 
 Spawn = Callable[[list[str], dict[str, str]], "Child"]
 
@@ -90,18 +92,26 @@ def valid_pc(name: Any) -> str | None:
     return cleaned
 
 
+def pairing_said(line: str) -> str | None:
+    """What one stderr line says of the pairing, if anything."""
+    if " is paired with " in line:
+        return "paired"
+    if "Approve it in JControl's prompt" in line:
+        return "waiting"
+    if "was declined on" in line:
+        return "declined"
+    if line.startswith("couldn't ask") or ("protocol" in line.lower() and "update" in line):
+        return "failed"
+    return None
+
+
 def pairing_of(lines: Iterable[str]) -> str:
     """Where the pairing stands, from the newest stderr line that says: `paired`,
     `waiting` (the PC shows the prompt), `declined`, `failed` or `unknown`."""
     for line in reversed(list(lines)):
-        if " is paired with " in line:
-            return "paired"
-        if "Approve it in JControl's prompt" in line:
-            return "waiting"
-        if "was declined on" in line:
-            return "declined"
-        if line.startswith("couldn't ask") or ("protocol" in line.lower() and "update" in line):
-            return "failed"
+        said = pairing_said(line)
+        if said is not None:
+            return said
     return "unknown"
 
 
@@ -113,6 +123,12 @@ class Agent:
         self.binary = binary
         self.log: deque[tuple[float, str]] = deque(maxlen=LOG_LINES)
         self._lock = threading.Lock()
+        # Writes have their own lock: a child slow to drain stdin must not stop the reader
+        # from delivering replies, which needs `_lock`.
+        self._write_lock = threading.Lock()
+        # Sticky, set as each line arrives: the log keeps only the newest lines, and the
+        # "is paired with" line must not scroll out of it after a few calls.
+        self.pairing = "unknown"
         self._pending: dict[int, tuple[threading.Event, list[dict[str, Any]]]] = {}
         self._next = 1
         self.exit_code: int | None = None
@@ -129,7 +145,9 @@ class Agent:
         for raw in self._child.stderr:
             line = raw.decode("utf-8", "replace").rstrip()
             if line:
-                self._note(line.removeprefix("jcontrol mcp: "))
+                line = line.removeprefix("jcontrol mcp: ")
+                self.pairing = pairing_said(line) or self.pairing
+                self._note(line)
 
     def _read_out(self) -> None:
         for raw in self._child.stdout:
@@ -153,7 +171,7 @@ class Agent:
 
     def _send(self, message: dict[str, Any]) -> None:
         line = json.dumps(message, separators=(",", ":")).encode() + b"\n"
-        with self._lock:
+        with self._write_lock:
             self._child.stdin.write(line)
             self._child.stdin.flush()
 
@@ -170,9 +188,12 @@ class Agent:
             self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
         except OSError as exc:
             raise AgentError(f"the agent for {self.pc} stopped: {exc}") from exc
-        if not event.wait(timeout) or not box:
+        answered = event.wait(timeout)
+        if not answered or not box:
             with self._lock:
                 self._pending.pop(rid, None)
+            if answered:
+                raise AgentError(f"the agent for {self.pc} stopped (exit {self.exit_code})")
             raise AgentError(f"the agent for {self.pc} didn't answer {method} in time")
         reply = box[0]
         if "error" in reply:
@@ -212,12 +233,11 @@ class Agent:
         self._child.stop()
 
     def state(self) -> dict[str, Any]:
-        lines = [line for _, line in self.log]
         return {
             "pc": self.pc,
             "running": self.running,
             "exit_code": None if self.running else self._child.poll(),
-            "pairing": pairing_of(lines),
+            "pairing": self.pairing,
             "log": [{"at": at, "line": line} for at, line in self.log],
         }
 
@@ -237,7 +257,10 @@ class Agents:
         self._binary = binary
         self._spawn = spawn
         self.allowed = allowed
+        # `_lock` guards the dict alone, held for moments, so `state` and `call` never wait
+        # on a start; `_ops` serialises the slow changes (stop, spawn, the 20 s handshake).
         self._lock = threading.Lock()
+        self._ops = threading.Lock()
         self._agents: dict[str, Agent] = {}
 
     @property
@@ -249,7 +272,9 @@ class Agents:
             names = json.loads(self._targets_file.read_text())
         except (OSError, ValueError):
             return []
-        return [n for n in (valid_pc(x) for x in names if isinstance(names, list)) if n]
+        if not isinstance(names, list):
+            return []
+        return [n for n in (valid_pc(x) for x in names) if n]
 
     def _save(self, names: list[str]) -> None:
         self.data.mkdir(parents=True, exist_ok=True)
@@ -266,9 +291,14 @@ class Agents:
         binary = self._binary()
         if binary is None:
             raise AgentError("JControl's headless build isn't installed yet")
-        self.ensure_key_dir()
-        agent = Agent(binary, pc, self.key_dir, self._spawn)
-        self._agents[pc] = agent
+        try:
+            self.ensure_key_dir()
+            agent = Agent(binary, pc, self.key_dir, self._spawn)
+        except OSError as exc:
+            # Not executable, the wrong build, a full disk: said, never a dead thread.
+            raise AgentError(f"couldn't start JControl's agent for {pc}: {exc}") from exc
+        with self._lock:
+            self._agents[pc] = agent
         try:
             agent.start()
         except AgentError as exc:
@@ -277,17 +307,22 @@ class Agents:
 
     def pair(self, pc: str) -> dict[str, Any]:
         """Serve `pc`, asking it to pair: a fresh process, since the ask is made at start."""
-        with self._lock:
-            old = self._agents.pop(pc, None)
+        with self._ops:
+            names = self.targets()
+            if pc not in names and len(names) >= MAX_PCS:
+                raise AgentError(f"JBrain already serves {MAX_PCS} PCs; forget one first")
+            with self._lock:
+                old = self._agents.pop(pc, None)
             if old is not None:
                 old.stop()
             agent = self._launch(pc)
-            self._save([*self.targets(), pc])
+            self._save([*names, pc])
         return agent.state()
 
     def forget(self, pc: str) -> bool:
-        with self._lock:
-            agent = self._agents.pop(pc, None)
+        with self._ops:
+            with self._lock:
+                agent = self._agents.pop(pc, None)
             if agent is not None:
                 agent.stop()
             names = self.targets()
@@ -296,21 +331,26 @@ class Agents:
 
     def resume(self) -> None:
         """Serve every saved PC whose process isn't running (start-up, a new binary)."""
-        with self._lock:
-            for pc in self.targets():
+        with self._ops:
+            self._resume()
+
+    def _resume(self) -> None:
+        for pc in self.targets():
+            with self._lock:
                 agent = self._agents.get(pc)
-                if agent is None or not agent.running:
-                    try:
-                        self._launch(pc)
-                    except AgentError:
-                        return
+            if agent is None or not agent.running:
+                try:
+                    self._launch(pc)
+                except AgentError:
+                    return
 
     def restart_all(self) -> None:
-        with self._lock:
-            for agent in self._agents.values():
+        with self._ops:
+            with self._lock:
+                agents, self._agents = list(self._agents.values()), {}
+            for agent in agents:
                 agent.stop()
-            self._agents.clear()
-        self.resume()
+            self._resume()
 
     def call(self, pc: str, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
@@ -352,12 +392,19 @@ def parse_list(text: str) -> list[dict[str, Any]]:
 
 def discover(binary: Path, key_dir: Path, timeout: float = LIST_TIMEOUT_S) -> dict[str, Any]:
     """The PCs offering to pair right now, and JControl's own words when there are none."""
-    done = subprocess.run(
-        [str(binary), "mcp", "--remote", "--list"],
-        capture_output=True,
-        timeout=timeout,
-        env={"JCONTROL_KEY_DIR": str(key_dir), "HOME": str(key_dir.parent), "PATH": "/usr/bin:/bin"},
-        check=False,
-    )
+    try:
+        done = subprocess.run(
+            [str(binary), "mcp", "--remote", "--list"],
+            capture_output=True,
+            timeout=timeout,
+            env={
+                "JCONTROL_KEY_DIR": str(key_dir),
+                "HOME": str(key_dir.parent),
+                "PATH": "/usr/bin:/bin",
+            },
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise AgentError(f"couldn't list the PCs offering to pair: {exc}") from exc
     text = done.stderr.decode("utf-8", "replace").strip()
     return {"pcs": parse_list(text), "said": text[:2000]}

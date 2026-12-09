@@ -33,7 +33,8 @@ the same protocol version. The headless binary is published on each release with
 
 - **The `jcontrol` sidecar** (`deploy/jcontrol/`, stock stack). Host-networked, because the
   headless agent finds PCs by mDNS multicast; its control port listens on the docker bridge
-  gateway only and takes `jcontrol.token` from its own secrets volume. It fetches the newest
+  gateway, answers docker-bridge peers only, and takes `jcontrol.token` from its own
+  secrets volume. Read-only, no capabilities. It fetches the newest
   JControl release's headless build at run time and keeps it only if its SHA-256 matches, so
   the box follows the release the owner's PCs update to. It runs one
   `jcontrol mcp --remote <pc> --name JBrain` process per paired PC and is their MCP client:
@@ -61,6 +62,9 @@ JControl release carries `jcontrol-headless-<version>-x86_64-linux` and its `.sh
   `list_monitors`, `list_windows` and `screenshot` (whole monitor or a region). The sidecar
   holds the same list and refuses anything else, so acting is absent at two layers.
 - Nothing is asked of a PC before the sidecar reports it paired.
+- Pairing is the owner's alone: Jerv's tool has `status`, `find` and `look` only, so text it
+  reads (a web page, a window title) can't steer it into pairing the box with a PC an
+  attacker advertises on the LAN (the PR's security review).
 - Pairing in **Settings → Connections → JControl** (the owner asked, 2026-12-08): Find,
   Pair, Forget and a release check, through owner-only `/api/jcontrol` routes that pass to
   the sidecar and never look at a screen. A debug token reads the state but cannot pair.
@@ -99,6 +103,11 @@ Gate: a 5 to 10 step job finishes on its own, and its trace reads clearly in the
 
 ## Open
 
+- Release provenance. The `.sha256` comes from the same GitHub release as the binary, so it
+  catches a broken download, not a compromised release; the box follows the newest release
+  on its own because a PC refuses an agent on another protocol version. A signature checked
+  against a key pinned here (minisign or cosign, published by JControl's release workflow)
+  would close it, and needs JControl to sign first.
 - Screenshot retention. Kept screenshots are ordinary chat images today; the roadmap
   proposed expiring them after 7 days and never ingesting them, which needs an expiry for
   `generated_images` by provenance.

@@ -459,6 +459,9 @@ def test_the_jcontrol_token_has_its_own_volume_only_the_api_writes() -> None:
     )
     # Host-networked for mDNS, with no published port: it listens on the bridge gateway.
     assert jcontrol["network_mode"] == "host" and not jcontrol.get("ports")
+    # A binary from GitHub on the host network: locked down like the fenced sidecars.
+    assert jcontrol["read_only"] is True and jcontrol["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in jcontrol["security_opt"]
 
 
 def test_the_enrollment_screen_is_published_to_the_box_alone() -> None:

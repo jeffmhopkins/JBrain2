@@ -171,7 +171,7 @@ def test_the_api_reveals_both_on_request_tools_from_the_owners_words_only() -> N
     assert "reveal |= jcontroltools.reveal_for(owner_texts)" in block
 
 
-# --- status, find, pair, forget ---------------------------------------------------------
+# --- status, find, and no pairing by the model -------------------------------------------
 
 
 async def test_status_with_nothing_paired_says_how_to_start(
@@ -217,31 +217,19 @@ async def test_find_with_none_offering_passes_on_jcontrols_words(
     assert "No PC is offering to pair." in out
 
 
-async def test_pair_asks_the_named_pc_and_says_to_compare_the_fingerprint(
-    secrets: FsInternalSecrets, fake: FakeSidecar
-) -> None:
-    out = await _handler(secrets)({"action": "pair", "pc": "Desk PC"}, _ctx())
-    assert fake.seen[0][:3] == ("POST", "/pair", {"pc": "Desk PC"})
-    assert "press Approve" in out and "waiting for the owner" in out
-
-
 @pytest.mark.parametrize("action", ["pair", "forget"])
-async def test_pair_and_forget_need_a_pc(
+async def test_the_model_can_never_pair_or_forget(
     secrets: FsInternalSecrets, fake: FakeSidecar, action: str
 ) -> None:
-    out = await _handler(secrets)({"action": action}, _ctx())
-    assert "needs `pc`" in out and not fake.seen
+    # A pair the model could start is one a web page or window title could talk it into.
+    out = await _handler(secrets)({"action": action, "pc": "Evil PC"}, _ctx())
+    assert "Only the owner" in out and "Settings" in out
+    assert not fake.seen
 
 
-async def test_forget_stops_serving_and_says_jcontrol_keeps_its_record(
-    secrets: FsInternalSecrets, fake: FakeSidecar
-) -> None:
-    fake.pcs = [_paired()]
-    handler = _handler(secrets)
-    out = await handler({"action": "forget", "pc": "Desk PC"}, _ctx())
-    assert "stopped serving Desk PC" in out and "MCP page" in out
-    out = await handler({"action": "forget", "pc": "Laptop"}, _ctx())
-    assert "wasn't serving" in out
+def test_the_tool_offers_only_status_find_and_look() -> None:
+    text = (Path(jcontroltools.__file__).parent / "tools" / "jcontrol.tool").read_text()
+    assert "enum: [status, find, look]" in text
 
 
 async def test_an_unknown_action_is_explained(

@@ -57,6 +57,8 @@ for raw in sys.stdin:
         continue
     elif method == "tools/call" and pc == "Silent":
         continue
+    elif method == "tools/call" and pc == "Dies":
+        sys.exit(3)
     elif method == "tools/call" and msg["params"]["name"] == "boom":
         err = {"message": "no such tool"}
         out = {"jsonrpc": "2.0", "id": msg["id"], "error": err}
@@ -526,3 +528,143 @@ def test_the_control_port_binds_the_bridge_never_every_address(monkeypatch) -> N
     monkeypatch.delenv("JCONTROL_BIND")
     assert server.bridge_address("no-such-if0") is None
     assert server.read_token("/nonexistent/jcontrol.token") is None
+
+
+# --- review fixes ---------------------------------------------------------------------
+
+
+def test_prerelease_numbers_compare_as_numbers() -> None:
+    # alpha.10 after alpha.9, or the box sticks on .9 while the PCs move on.
+    picked = release.newest([_release("0.2.0-alpha.9"), _release("0.2.0-alpha.10")])
+    assert picked is not None and picked.version == "0.2.0-alpha.10"
+    assert release._version_key("0.2.0") > release._version_key("0.2.0-alpha.10")
+    assert release._version_key("0.2.0-alpha.2") < release._version_key("0.2.0-beta.1")
+
+
+def test_a_paired_agent_stays_paired_after_its_log_scrolls(pool) -> None:
+    pool.pair("Desk PC")
+    agent = pool._agents["Desk PC"]
+    _wait(lambda: agent.pairing == "paired")
+    for i in range(agents.LOG_LINES + 5):
+        agent._note(f"link {i} opened")
+    assert agent.state()["pairing"] == "paired"
+
+
+def test_a_binary_that_cannot_start_is_an_error_not_a_crash(tmp_path: Path) -> None:
+    def broken(argv: list[str], env: dict[str, str]) -> Any:
+        raise OSError(8, "Exec format error")
+
+    pool = agents.Agents(tmp_path / "data", lambda: tmp_path / "jcontrol", spawn=broken)
+    with pytest.raises(agents.AgentError, match="Exec format error"):
+        pool.pair("Desk PC")
+    pool._save(["Desk PC"])
+    pool.resume()
+    pool.restart_all()
+
+
+def test_a_process_that_dies_says_so_rather_than_timing_out(pool) -> None:
+    pool.pair("Dies")
+    with pytest.raises(agents.AgentError, match="stopped"):
+        pool.call("Dies", "list_pcs", {})
+
+
+def test_only_eight_pcs_are_served(pool, monkeypatch) -> None:
+    monkeypatch.setattr(agents, "MAX_PCS", 2)
+    pool.pair("A")
+    pool.pair("B")
+    with pytest.raises(agents.AgentError, match="already serves 2"):
+        pool.pair("C")
+    pool.pair("A")  # pairing one already served again is not a new one
+
+
+def test_a_malformed_targets_file_reads_as_none(tmp_path: Path) -> None:
+    pool = agents.Agents(tmp_path, lambda: None)
+    for junk in ("null", "3", '{"a": 1}'):
+        (tmp_path / "targets.json").write_text(junk)
+        assert pool.targets() == []
+
+
+def test_state_answers_while_a_pair_is_starting(
+    tmp_path: Path, fake_binary: Path
+) -> None:
+    import threading
+
+    gate = threading.Event()
+
+    def slow(argv: list[str], env: dict[str, str]) -> Any:
+        gate.wait(5)
+        return _spawn(argv, env)
+
+    pool = agents.Agents(tmp_path / "data", lambda: fake_binary, spawn=slow)
+    worker = threading.Thread(target=pool.pair, args=("Desk PC",))
+    worker.start()
+    time.sleep(0.1)
+    started = time.monotonic()
+    pool.state()
+    assert time.monotonic() - started < 1.0
+    gate.set()
+    worker.join(10)
+    pool.forget("Desk PC")
+
+
+def test_discover_that_cannot_run_is_a_503(pool) -> None:
+    def broken(exe: Path, keys: Path) -> dict[str, Any]:
+        raise agents.AgentError("couldn't list the PCs offering to pair: boom")
+
+    code, out = server.route(
+        "POST",
+        "/discover",
+        AUTH,
+        b"{}",
+        pool,
+        FakeBinary(Path("/bin/true")),
+        token=lambda: TOKEN,
+        discover=broken,
+    )
+    assert code == 503 and "boom" in json.loads(out)["error"]
+
+
+@pytest.mark.parametrize(
+    ("header", "length"),
+    [(None, 0), ("12", 12), ("-1", None), ("junk", None), ("99999999", None)],
+)
+def test_a_body_length_must_be_a_small_non_negative_number(
+    header: str | None, length: int | None
+) -> None:
+    assert server.body_length(header) == length
+
+
+def test_only_docker_bridge_peers_are_served(tmp_path: Path) -> None:
+    table = tmp_path / "route"
+    table.write_text(
+        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+        "eth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\n"  # 192.168.1.0/24, the LAN
+        "docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\n"  # 172.17.0.0/16
+        "br-1a2b\t0000E60A\t00000000\t0001\t0\t0\t0\t00FFFFFF\n"  # 10.230.0.0/24
+    )
+    nets = server.bridge_networks(str(table))
+    assert [str(n) for n in nets] == ["172.17.0.0/16", "10.230.0.0/24"]
+    assert server.peer_allowed("172.17.0.5", lambda: nets)
+    assert server.peer_allowed("10.230.0.3", lambda: nets)
+    assert server.peer_allowed("127.0.0.1", lambda: nets)
+    assert not server.peer_allowed("192.168.1.20", lambda: nets)
+    assert not server.peer_allowed("not an ip", lambda: nets)
+    assert server.bridge_networks(str(tmp_path / "missing")) == []
+
+
+def test_a_release_check_that_raises_never_ends_the_checks(
+    tmp_path: Path, monkeypatch
+) -> None:
+    calls: list[int] = []
+
+    class Boom:
+        def refresh(self) -> None:
+            calls.append(1)
+            if len(calls) >= 2:
+                raise SystemExit  # ends the loop for the test
+            raise RuntimeError("restart failed")
+
+    monkeypatch.setattr(server.time, "sleep", lambda _s: None)
+    with pytest.raises(SystemExit):
+        server.keep_current(Boom())  # type: ignore[arg-type]
+    assert calls == [1, 1]

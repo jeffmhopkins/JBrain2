@@ -65,11 +65,15 @@ def fetch(url: str, limit: int) -> bytes:
     return body
 
 
-def _version_key(version: str) -> tuple[tuple[int, int, int], int, str]:
+def _version_key(
+    version: str,
+) -> tuple[tuple[int, int, int], int, tuple[tuple[int, int, str], ...]]:
     core, _, pre = version.partition("-")
     major, minor, patch = (int(p) for p in core.split("."))
-    # A final release sorts after its own prereleases.
-    return (major, minor, patch), 0 if pre else 1, pre
+    # Semver: a final release sorts after its own prereleases, and a prerelease's numeric
+    # parts compare as numbers (alpha.10 after alpha.9), below any word part.
+    parts = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".") if p)
+    return (major, minor, patch), 0 if pre else 1, parts
 
 
 def newest(releases: list[dict[str, Any]]) -> Asset | None:

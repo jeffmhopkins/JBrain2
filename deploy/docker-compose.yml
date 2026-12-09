@@ -1367,10 +1367,10 @@ services:
   # Jerv's way onto the owner's PCs through JControl (docs/runbooks/JCONTROL.md): runs
   # JControl's headless `jcontrol mcp --remote` agent, one process per PC JBrain pairs
   # with. STOCK STACK, for the CLAUDE.md #10 reason `cast` gives: it does nothing until the
-  # owner turns on network agents on a PC and asks Jerv to pair. HOST NETWORK, because
+  # owner turns on network agents on a PC and pairs it in Settings. HOST NETWORK, because
   # the agent finds PCs by mDNS multicast; its control port listens on the docker bridge
-  # gateway only (adguard's rule), so the api reaches it as host.docker.internal and no
-  # LAN device can. It takes `jcontrol.token` from `jcontrol_secrets`, which holds that
+  # gateway (adguard's rule), so the api reaches it as host.docker.internal, and answers
+  # docker-bridge peers only (Linux would answer a LAN host routing to that address). It takes `jcontrol.token` from `jcontrol_secrets`, which holds that
   # token alone: this container runs a binary fetched from JControl's GitHub releases,
   # so it mounts no other caller's secrets.
   jcontrol:
@@ -1382,6 +1382,12 @@ services:
     restart: unless-stopped
     mem_limit: ${JCONTROL_MEM_LIMIT:-256m}
     network_mode: host
+    # It runs a binary fetched from GitHub on the host network: nothing to escalate to, and
+    # nothing writable but its own volume.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     environment:
       JCONTROL_PORT: ${JCONTROL_PORT:-19191}
     volumes:

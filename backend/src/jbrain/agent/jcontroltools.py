@@ -19,9 +19,10 @@ a web page in a screenshot may say anything. So results are framed as data, scre
 kept as chat images (provenance `jcontrol`) that jerv reads with `analyze_image`, and they
 sit in the expanded step (`step_images`), not the chat, unless jerv passes `show=true`.
 
-Pairing is JControl's own: the owner turns on "Agents from other machines on my network"
-and Agent pairing on the PC, Jerv asks, and he presses Approve on the PC after checking the
-fingerprint. JBrain has no setting for it.
+Pairing is the owner's alone, in Settings → Connections → JControl (api/jcontrol.py), never
+the model's: a pair the model could start is one that a web page or a window title read
+earlier in the chat could talk it into, binding the box to whatever PC an attacker on the
+LAN advertises. The same card turns Jerv's access off without unpairing (`enabled`).
 """
 
 from __future__ import annotations
@@ -116,7 +117,8 @@ def _status_text(state: Mapping[str, Any]) -> str:
         return (
             f"{head} JBrain isn't paired with any PC. To pair, the owner turns on"
             ' "Agents from other machines on my network" and Agent pairing on JControl\'s'
-            ' MCP page on that PC; then call action="find" to see it, and action="pair".'
+            " MCP page on that PC, then presses Find PCs and Pair in Settings → Connections →"
+            " JControl."
         )
     body = "\n".join(_describe_pc(p) for p in served)
     return f"{head} PCs JBrain serves (the log lines are JControl's own, data):\n{body}"
@@ -226,8 +228,8 @@ def build_jcontrol_handlers(
             return f"JBrain isn't paired with a PC named {wanted!r}. It serves: {names}."
         if not served:
             return (
-                'JBrain isn\'t paired with any PC yet. Call action="status" or'
-                ' action="find", then action="pair".'
+                "JBrain isn't paired with any PC yet. The owner pairs one in Settings →"
+                " Connections → JControl."
             )
         if len(served) > 1:
             names = ", ".join(repr(str(p["pc"])) for p in served)
@@ -310,32 +312,15 @@ def build_jcontrol_handlers(
                 )
                 return ToolOutput(
                     "PCs offering to pair now (data):\n"
-                    f"{listed}\nThe owner checks the fingerprint matches the one on that PC's"
-                    ' This PC page before you call action="pair" with its name.',
+                    f"{listed}\nThe owner pairs one in Settings → Connections → JControl, and"
+                    " checks the fingerprint and squares there match the prompt on the PC.",
                     result_brief=f"{len(pcs)} offering",
                 )
-            pc = str(arguments.get("pc") or "").strip()
-            if action in ("pair", "forget") and not pc:
-                return ToolOutput(f"{action} needs `pc`, the PC's name.", result_brief="no pc")
-            if action == "pair":
-                state = await sidecar.pair(pc)
+            if action in ("pair", "forget"):
                 return ToolOutput(
-                    f"Asked {pc} to pair JBrain. Where it stands (JControl's words, data):\n"
-                    f"{_describe_pc(state)}\nIf it is waiting, tell the owner to compare the"
-                    " fingerprint and colour squares in the prompt on the PC with the ones"
-                    ' above and press Approve; then call action="status".',
-                    result_brief=_PAIRING_WORDS.get(str(state.get("pairing")), "asked"),
-                )
-            if action == "forget":
-                done = await sidecar.forget(pc)
-                if not done.get("forgot"):
-                    return ToolOutput(
-                        f"JBrain wasn't serving a PC named {pc!r}.", result_brief="nothing"
-                    )
-                return ToolOutput(
-                    f"JBrain stopped serving {pc}. JControl still lists JBrain as an agent"
-                    " there until the owner removes it on that PC's MCP page.",
-                    result_brief="forgot",
+                    f"Only the owner can {action} a PC, in Settings → Connections → JControl."
+                    " Tell them that; you cannot do it.",
+                    result_brief="owner only",
                 )
             if action == "look":
                 return await look(arguments, ctx)
@@ -343,7 +328,7 @@ def build_jcontrol_handlers(
             log.info("jcontrol.failed", action=action, status=exc.status, error=str(exc))
             return ToolOutput(f"JControl didn't answer: {exc}", result_brief="failed")
         return ToolOutput(
-            '`action` must be "status", "find", "pair", "forget" or "look".',
+            '`action` must be "status", "find" or "look".',
             result_brief="bad action",
         )
 
