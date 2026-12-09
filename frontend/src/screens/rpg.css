@@ -1454,7 +1454,8 @@
 .tv-skill-lvl.z {
   color: var(--text-3);
 }
-.tv-list {
+/* Not .tv-list: the agent's list card owns that name. */
+.tv-bullets {
   margin: 0;
   padding-left: 18px;
   font-size: var(--fs-secondary);

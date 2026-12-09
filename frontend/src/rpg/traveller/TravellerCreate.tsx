@@ -1029,7 +1029,7 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
           <Odds label="Chance to get in" odds={g?.qualify} />
         </div>
         {(g?.qualify_dms ?? []).length > 0 && (
-          <ul className="tv-list">
+          <ul className="tv-bullets">
             {g?.qualify_dms.map((d) => (
               <li key={d}>{d}</li>
             ))}
@@ -1222,7 +1222,7 @@ function Training({ ctx }: { ctx: StepContext }) {
   if (o.every_skill) {
     return (
       <section className="rpg-card rpg-pad tv-col">
-        <ul className="tv-list">
+        <ul className="tv-bullets">
           {(o.table ?? []).map((t) => (
             <li key={t}>{t}</li>
           ))}
