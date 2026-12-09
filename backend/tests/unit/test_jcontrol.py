@@ -13,6 +13,7 @@ import base64
 import io
 import json
 import re
+import time
 import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -1045,6 +1046,7 @@ async def test_a_click_waits_on_a_card_showing_where_it_lands(
     assert len(fake.calls()) == before and out.proposal is not None
     (leaf,) = props.staged[0][1].nodes
     assert leaf.label == "Right-click on Desk PC"
+    assert abs(leaf.preview.pop("staged_at") - time.time()) < 60
     assert leaf.preview == {
         "via": "Desk PC",
         "pc": "Desk PC",
@@ -1187,7 +1189,15 @@ async def test_an_approved_card_presses_its_keys(
     assert fake.calls()[-1]["arguments"] == {"pc": "Desk PC", "keys": "win+r"}
 
 
-_CLICK = {"tool": "mouse_click", "monitor": 1, "x": -40, "y": 30, "button": "left", "clicks": 2}
+_CLICK = {
+    "tool": "mouse_click",
+    "monitor": 1,
+    "x": 40,
+    "y": 30,
+    "button": "left",
+    "clicks": 2,
+    "staged_at": time.time(),
+}
 
 
 async def test_an_approved_card_clicks_and_drags(
@@ -1200,13 +1210,13 @@ async def test_an_approved_card_clicks_and_drags(
     assert fake.calls()[-1]["arguments"] == {
         "pc": "Desk PC",
         "monitor": 1,
-        "x": -40,
+        "x": 40,
         "y": 30,
         "button": "left",
         "clicks": 2,
     }
     drag = {"tool": "mouse_drag", "monitor": 0, "from_x": 1, "from_y": 2, "to_x": 3, "to_y": 4}
-    await run(CTX, _ROW, _leaf(**drag))
+    await run(CTX, _ROW, _leaf(**drag, staged_at=time.time()))
     sent = {k: v for k, v in drag.items() if k != "tool"}
     assert fake.calls()[-1] == {
         "pc": "Desk PC",
@@ -1228,7 +1238,10 @@ async def test_an_approved_card_clicks_and_drags(
         (_yes, _yes, {**_CLICK, "clicks": 4}),
         (_yes, _yes, {**_CLICK, "x": True}),
         (_yes, _yes, {**_CLICK, "y": "30"}),
-        (_yes, _yes, {"tool": "mouse_drag", "monitor": 1, "from_x": 1}),
+        (_yes, _yes, {**_CLICK, "x": -40}),
+        (_yes, _yes, {**_CLICK, "staged_at": time.time() - 31 * 60}),
+        (_yes, _yes, {**_CLICK, "staged_at": None}),
+        (_yes, _yes, {"tool": "mouse_drag", "monitor": 1, "from_x": 1, "staged_at": time.time()}),
         (_yes, _yes, {"tool": "mouse_move", "monitor": 1, "x": 1, "y": 1}),
         (_no, _yes, {}),
         (_yes, _no, {}),

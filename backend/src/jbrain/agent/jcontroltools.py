@@ -406,21 +406,29 @@ def _click_card(
             "at": [arguments["x"], arguments["y"]],
             "to": [arguments["to_x"], arguments["to_y"]],
         }
-        return "Drag", {**held, **shown, "image": shot_id}
+        return "Drag", {**held, **shown, **_picture(shot_id)}
     what = {1: "Click", 2: "Double-click", 3: "Triple-click"}[args["clicks"]]
     if args["button"] != "left":
         what = f"{args['button'].capitalize()}-{what.lower()}"
     held = {k: args[k] for k in ("monitor", "x", "y", "button", "clicks")}
-    return what, {**held, "at": [arguments["x"], arguments["y"]], "image": shot_id}
+    return what, {**held, "at": [arguments["x"], arguments["y"]], **_picture(shot_id)}
+
+
+def _picture(shot_id: str) -> dict[str, Any]:
+    """The kept screenshot a click card rings its point on, and when the card was made. A
+    shot that couldn't be kept has a made-up id (`shot-…`), and a card can't show it."""
+    seen = {"staged_at": time.time()}
+    return seen if shot_id.startswith("shot-") else seen | {"image": shot_id}
 
 
 def _card_scope(ctx: ToolContext) -> tuple[str, SessionContext]:
     """The domain an approval card is filed under, and the context that can write it.
 
-    A chat narrowed to domains files the card in one of its own (text a health chat read
-    off a screen stays a health row). Jerv's ordinary chat holds no scopes at all, and the
-    proposals policy refused every card staged from it: there the card goes to `general`
-    under that one scope only, the way researchtools stages under `external`.
+    A chat whose reads are narrowed to domains files the card in one of them (text a
+    health-scoped Brain chat read off a screen stays a health row). Jerv's ordinary chat,
+    and any profile that reads no knowledge base, carries no read scopes, and the proposals
+    policy refused every card staged from it: there the card goes to `general` under that
+    one scope only, the way researchtools stages under `external`.
     """
     if ctx.scopes:
         return ("general" if "general" in ctx.scopes else ctx.scopes[0]), ctx.session
@@ -552,8 +560,8 @@ def build_jcontrol_handlers(
             log.warning("jcontrol.stage_failed", tool=tool, error=repr(exc))
             return ToolOutput(
                 f"Not done: {tool} needs the owner's approval and the approval card couldn't"
-                " be made, so nothing was typed. Don't retry it or work around it with"
-                " another tool; tell the owner what you meant to type and where.",
+                " be made, so nothing ran. Don't retry it or work around it with another"
+                " tool; tell the owner what you meant to do and where.",
                 result_brief="couldn't stage",
             )
         return ToolOutput(
@@ -793,8 +801,8 @@ def build_jcontrol_handlers(
 __all__ = ["build_jcontrol_handlers", "mentions_jcontrol", "reveal_for"]
 
 
-def _whole(value: Any, low: int = -(1 << 16), high: int = 1 << 16) -> int:
-    # Pixels, so negative too: a monitor left of the primary sits at negative x.
+def _whole(value: Any, low: int = 0, high: int = 1 << 16) -> int:
+    # Monitor-relative pixels, as Shot.point makes them: never negative.
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
         raise LeafRefused("a click card's point isn't a pixel")
     return value
@@ -847,6 +855,11 @@ def jcontrol_executor(
                 raise LeafRefused("that key combination is never pressed")
             args: dict[str, Any] = {"pc": pc, "keys": keys.strip()}
         elif tool in _CLICK_TOOLS:
+            # A click lands on whatever is at that pixel NOW; past a screenshot's life the
+            # ringed picture the owner approved may no longer be what is there.
+            staged = preview.get("staged_at")
+            if not isinstance(staged, int | float) or time.time() - staged > SHOT_TTL_S:
+                raise LeafRefused("the screen may have changed since; ask Jerv to look again")
             args = _card_click(preview, pc, str(tool))
         elif tool in _TEXT_TOOLS:
             text = preview.get("text")
