@@ -375,7 +375,7 @@ describe("Making a character", () => {
     await say("A salvage pilot who owes everyone");
     expect(await screen.findByText(/talk her way out/)).toBeTruthy();
     await say("She flies");
-    expect(await screen.findByText("Jerv proposes")).toBeTruthy();
+    expect(await screen.findByText("The GM proposes")).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Save Kit" }));
     });

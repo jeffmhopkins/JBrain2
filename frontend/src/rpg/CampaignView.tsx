@@ -248,7 +248,7 @@ export function CampaignView({
       <span className="rpg-label">Next job</span>
       <section className="rpg-card rpg-swipe-list" aria-label="Jobs">
         {plots.length === 0 && (
-          <p className="rpg-empty">Jerv makes the next job from where the campaign stands.</p>
+          <p className="rpg-empty">The GM makes the next job from where the campaign stands.</p>
         )}
         {plots.map((p) => {
           const on = chosen?.id === p.id;

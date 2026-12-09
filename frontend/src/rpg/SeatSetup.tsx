@@ -118,7 +118,7 @@ export function SeatSetup({
       </header>
       <section className="rpg-card rpg-pad">
         <span className="rpg-label">Job</span>
-        <span className="rpg-t">{plot ? plot.title : "A job of Jerv's making"}</span>
+        <span className="rpg-t">{plot ? plot.title : "A job of the GM's making"}</span>
         <span className="rpg-f">{plot ? plot.pitch : campaign.setting_name}</span>
         {!plot && campaign.kinds.length > 1 && (
           <div className="seg-row rpg-mini" role="radiogroup" aria-label="Kind of game">
