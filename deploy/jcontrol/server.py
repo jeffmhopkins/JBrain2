@@ -297,6 +297,13 @@ def keep_current(binary: Binary, every: float = RECHECK_S) -> None:
         time.sleep(every)
 
 
+def resume(pool: agents.Agents) -> None:
+    try:
+        pool.resume()
+    except Exception as exc:  # noqa: BLE001 - serve anyway, so /state and /update can say why
+        print(f"[jcontrol] couldn't resume the saved PCs: {exc!r}", flush=True)
+
+
 def main() -> int:
     address = bridge_address()
     if address is None:
@@ -308,10 +315,9 @@ def main() -> int:
     pool = agents.Agents(DATA, binary.path)
     holder.append(pool)
     print(f"[jcontrol] starting; resuming {len(pool.targets())} paired PC(s)", flush=True)
-    try:
-        pool.resume()
-    except Exception as exc:  # noqa: BLE001 - serve anyway, so /state and /update can say why
-        print(f"[jcontrol] couldn't resume the saved PCs: {exc!r}", flush=True)
+    # In the background: each PC's handshake can take INIT_TIMEOUT_S, and /healthz (and the
+    # api's /state) should answer from the first second, not after every PC has.
+    threading.Thread(target=resume, args=(pool,), daemon=True).start()
     threading.Thread(target=keep_current, args=(binary,), daemon=True).start()
     # Said once, so an empty log is never the only thing the owner's Services page shows.
     print(f"[jcontrol] serving on {address}:{PORT}", flush=True)

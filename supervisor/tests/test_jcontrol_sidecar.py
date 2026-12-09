@@ -669,7 +669,7 @@ sys.modules["server"] = server
 health = _load("jcontrol_health", "health.py")
 
 
-def test_the_healthcheck_passes_against_a_live_server(monkeypatch, capsys) -> None:
+def test_the_healthcheck_passes_against_a_live_server(monkeypatch) -> None:
     import http.server
     import threading
 
@@ -747,3 +747,14 @@ def test_the_sidecar_has_a_floor_under_the_api(
 ) -> None:
     assert (agents.refused(tool, arguments) is not None) is refused
     assert "send_file" not in agents.LOOK_TOOLS | agents.ACT_TOOLS
+
+
+def test_a_resume_that_raises_is_said_not_fatal(capsys) -> None:
+    # main() resumes in the background so /healthz answers at once; a failure there
+    # must not end the thread silently.
+    class Boom:
+        def resume(self) -> None:
+            raise RuntimeError("disk")
+
+    server.resume(Boom())  # type: ignore[arg-type]
+    assert "couldn't resume the saved PCs" in capsys.readouterr().out

@@ -117,5 +117,6 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   shows what the container's probe (`deploy/jcontrol/health.py`) printed on its last failed
   run, because the container's own log says nothing about the probe. Its first two lines
   are `starting; resuming N paired PC(s)` and `serving on <address>:<port>`; if the second
-  is missing, the server never started listening. The probe ignores proxy variables, and
-  the server answers the box's own address, so neither of those can fail it any more.
+  is missing, the server never started listening. The probe ignores proxy variables and
+  the server starts listening before it resumes the paired PCs; whatever is left, that
+  line names.

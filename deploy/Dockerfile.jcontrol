@@ -30,7 +30,7 @@ USER jcontrol
 VOLUME /data
 
 # health.py prints why a probe failed; Docker keeps it, and Ops → Services shows it.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD ["python", "health.py"]
 
 CMD ["python", "server.py"]
