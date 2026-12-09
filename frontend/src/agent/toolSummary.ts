@@ -267,7 +267,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   web_fetch: ["url"],
   browse: ["goal"],
   jstream: ["tool", "action"],
-  jcontrol: ["pc", "tool", "action"],
+  jcontrol: ["action", "tool", "keys", "pc"],
   news_search: ["query"],
   news_feed: ["category"],
   sdr_listen: ["frequency_mhz"],
@@ -574,9 +574,24 @@ function jstreamInline(args: Record<string, unknown>): string | undefined {
   return action;
 }
 
+// JControl's PC is the same on every call of a run, so it trails; what leads is what the call
+// did: "look", or for an act JControl's own tool ("mouse_click") and, for keys, the combo.
+function jcontrolInline(args: Record<string, unknown>): string | undefined {
+  const action = scalarPiece(args.action);
+  const did =
+    action === "act"
+      ? [scalarPiece(args.tool), args.tool === "key_press" ? scalarPiece(args.keys) : undefined]
+          .filter(Boolean)
+          .join(" ")
+      : action;
+  const pieces = [did, scalarPiece(args.pc)].filter(Boolean);
+  return pieces.length > 0 ? pieces.join(" · ") : undefined;
+}
+
 function inlineArg(name: string, args: Record<string, unknown> | undefined): string | undefined {
   if (!args || NO_INLINE.has(name)) return undefined;
   if (name === "jstream") return jstreamInline(args);
+  if (name === "jcontrol") return jcontrolInline(args);
   const keys = INLINE_ARGS[name];
   const pieces: string[] = [];
   for (const key of keys ?? []) {

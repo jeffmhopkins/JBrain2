@@ -372,3 +372,19 @@ describe("jstream inline", () => {
     ).toBe("item.add");
   });
 });
+
+describe("jcontrol inline", () => {
+  const inline = (args: Record<string, unknown>) =>
+    toolStep(tool({ name: "jcontrol", args })).inline;
+
+  it("leads with what the call did and trails the PC", () => {
+    expect(inline({ action: "look", pc: "Desk PC" })).toBe("look · Desk PC");
+    expect(inline({ action: "act", tool: "mouse_click", pc: "Desk PC", shot: "s1" })).toBe(
+      "mouse_click · Desk PC",
+    );
+    expect(inline({ action: "act", tool: "key_press", keys: "ctrl+s", pc: "Desk PC" })).toBe(
+      "key_press ctrl+s · Desk PC",
+    );
+    expect(inline({ action: "status" })).toBe("status");
+  });
+});

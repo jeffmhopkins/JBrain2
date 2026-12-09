@@ -79,3 +79,12 @@ describe("failures and the group's row", () => {
     expect(groupedResult(step("b", "web_search"), "3 results")).toBe("3 results");
   });
 });
+
+describe("a JControl run", () => {
+  it("folds into one row like any other tool's", () => {
+    const steps = ["a", "b", "c", "d"].map((id) => step(id, "jcontrol"));
+    const items = groupSteps(steps);
+    expect(items).toHaveLength(1);
+    expect(items[0]?.kind === "group" && items[0].steps.length).toBe(4);
+  });
+});
