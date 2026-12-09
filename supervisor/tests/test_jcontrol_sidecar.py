@@ -790,6 +790,13 @@ def test_the_sidecar_has_a_floor_under_the_api(
     assert "send_file" not in agents.LOOK_TOOLS | agents.ACT_TOOLS
 
 
+def test_the_0_1_6_window_tools_pass() -> None:
+    # screenshot_window only looks; focus_window acts (JControl's Mouse switch).
+    assert "screenshot_window" in agents.LOOK_TOOLS
+    assert "focus_window" in agents.ACT_TOOLS
+    assert agents.refused("focus_window", {"pc": "Desk", "window": 5}) is None
+
+
 def test_a_resume_that_raises_is_said_not_fatal(capsys) -> None:
     # main() resumes in the background so /healthz answers at once; a failure there
     # must not end the thread silently.

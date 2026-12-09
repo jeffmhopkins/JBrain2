@@ -1,6 +1,6 @@
 ---
 name: jcontrol
-version: 5
+version: 6
 permission: web
 side_effecting: true
 params:
@@ -12,14 +12,17 @@ params:
       description: '"status" says what JBrain is paired with and whether you may act; "find" lists the PCs offering to pair now; "look" runs one of JControl''s looking tools (`tool`); "act" runs one that clicks, types or presses keys, on a screenshot you took (`shot`).'
     tool:
       type: string
-      enum: [list_pcs, list_monitors, list_windows, screenshot, mouse_move, mouse_click, mouse_drag, scroll, key_press, type_text, set_clipboard]
-      description: For look, list_pcs, list_monitors, list_windows or screenshot (one monitor, or a region of it). For act, mouse_move, mouse_click, mouse_drag, scroll, key_press, type_text (into whatever has the keyboard focus) or set_clipboard (text).
+      enum: [list_pcs, list_monitors, list_windows, screenshot, screenshot_window, mouse_move, mouse_click, mouse_drag, scroll, key_press, type_text, set_clipboard, focus_window]
+      description: For look, list_pcs, list_monitors, list_windows, screenshot (one monitor, or a region of it) or screenshot_window (one window's own pixels, even where others cover it). For act, mouse_move, mouse_click, mouse_drag, scroll, key_press, type_text (into whatever has the keyboard focus), set_clipboard (text) or focus_window (bring a window to the front with the keyboard focus).
     pc:
       type: string
-      description: For look, the PC to look at, by its name or id from list_pcs; defaults to the paired PC. An act goes to the PC its `shot` shows.
+      description: For look and focus_window, the PC, by its name or id from list_pcs; defaults to the paired PC. Any other act goes to the PC its `shot` shows.
     via:
       type: string
       description: For look, when JBrain is paired with more than one PC, the paired PC to go through. Other PCs are reached through it only if they allow it.
+    window:
+      type: integer
+      description: For screenshot_window and focus_window, the window's id (`window`) from list_windows.
     monitor:
       type: integer
       description: For a screenshot, the monitor's index from list_monitors.
@@ -40,7 +43,7 @@ params:
       description: For a screenshot only. True to also show the owner the screenshot as a card in the chat. Default false.
     shot:
       type: string
-      description: For act, the id of the screenshot your points are on (each screenshot's result gives it). Every act returns a new screenshot and its id.
+      description: For act (not focus_window), the id of the screenshot your points are on (each screenshot's result gives it). Every act returns a new screenshot and its id.
     to_x:
       type: integer
       description: For mouse_drag, where the drag ends, on the shot's 0-1000 scale.
@@ -81,8 +84,12 @@ on the PC. action="find" shows which PCs are offering to pair now.
 
 To see a screen: action="look" with tool="list_monitors" for the monitor indexes, then
 tool="screenshot" with `monitor`. To see one window, tool="list_windows" gives each one's
-monitor and rectangle; pass those as the screenshot's monitor, x, y, width and height. A
-window covered by another shows what is on top of it.
+id (`window`); tool="screenshot_window" with that `window` captures the window's own
+pixels even where others cover it (a minimized one fails: bring it forward first). A
+pointer act on a window's shot needs that window in front (a click lands on whatever is on
+top), and returns that window again. To type into a window, act with
+tool="focus_window" and its `window` (no `shot` needed) to bring it to the front with the
+keyboard focus; it returns the window's screenshot.
 
 A screenshot comes back attached to its result, so you look at it yourself; only when the
 result says to (your model can't see pictures) read it with analyze_image and its id. It is
@@ -94,7 +101,7 @@ screenshot, then action="act" with `shot` set to its id and points on that scree
 the screen just after it, with a new shot id: check that the act did what you meant before
 the next one, and use the newest shot. Do only what the owner asked, one step at a time.
 Before anything that sends, posts, buys, deletes, closes unsaved work or can't be undone,
-stop and ask the owner first. A click or a drag, text you type or put on the clipboard
+stop and ask the owner first. A click or a drag, bringing a window forward, text you type or put on the clipboard
 that isn't the owner's own words from this chat, and Windows-key combinations (win+r for
 Run, win+e, win+x) may wait on an approval card the owner taps (the result says so); then
 stop and tell them it is waiting, and don't stage it again. You hear the outcome when they decide. Ctrl+Alt+Del

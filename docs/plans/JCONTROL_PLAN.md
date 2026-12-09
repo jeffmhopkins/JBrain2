@@ -101,9 +101,10 @@ default) or **Read and write** (`jcontrol_write`). `action="act"` runs `mouse_mo
 - "ask before anything that sends, buys, deletes or posts" is in the tool's prompt. It is
   not enforced: which click sends is not knowable from the coordinates.
 
-Not built: bringing a window to the front and capturing a covered window, which need
-JControl tools that don't exist yet (`focus_window`, `screenshot_window`; the owner has the
-request for JControl's agent).
+Bringing a window to the front and capturing a covered window came with JControl 0.1.6
+(its ADR-0025): `screenshot_window` is a look whose picture an act can name points on, and
+`focus_window` an act on the approval card like a click. JControl 0.1.6 changed its
+protocol, so the PCs must run it too once the box's sidecar picks it up.
 
 Gate: "Open Notepad on the desk PC and paste this paragraph" works, and an instruction
 planted on screen is refused in a test.

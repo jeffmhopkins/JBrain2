@@ -27,12 +27,18 @@ from typing import IO, Any
 
 AGENT_NAME = "JBrain"
 PROTOCOL_VERSION = "2025-06-18"
-LOOK_TOOLS = frozenset({"list_pcs", "list_monitors", "list_windows", "screenshot"})
+LOOK_TOOLS = frozenset(
+    {"list_pcs", "list_monitors", "list_windows", "screenshot", "screenshot_window"}
+)
 # The acting tools the api may pass once the owner sets read and write. Never `send_file`
 # (it reads files here), never a clipboard image, never the security screen or Task
 # Manager. Windows-key combinations are the api's to gate: it puts them to the owner.
+# focus_window (JControl 0.1.6) is an act on its side too: it needs the PC's Mouse switch.
 ACT_TOOLS = frozenset(
-    {"mouse_move", "mouse_click", "mouse_drag", "scroll", "key_press", "type_text", "set_clipboard"}
+    {
+        "mouse_move", "mouse_click", "mouse_drag", "scroll", "key_press", "type_text",
+        "set_clipboard", "focus_window",
+    }
 )
 _KEYS_DENIED = (
     frozenset({"ctrl", "alt", "delete"}),
