@@ -224,6 +224,14 @@ def _cast(raw: dict[str, Any], where: str) -> tuple[CastMember, ...]:
     )
     if len({c.id for c in cast}) != len(cast):
         raise SettingError(f"{where}: cast ids must be unique")
+    # The roster files people by a key made from the name, so two names that make one key
+    # would leave the second off it.
+    keys = [
+        "-".join("".join(ch for ch in c.name.lower() if ch.isalnum() or ch == " ").split())
+        for c in cast
+    ]
+    if len(set(keys)) != len(keys):
+        raise SettingError(f"{where}: cast names must differ by more than case and punctuation")
     return cast
 
 

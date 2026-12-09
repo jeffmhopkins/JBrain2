@@ -735,8 +735,9 @@ class Campaigns:
             if key in have:
                 continue
             have.add(key)
-            common = {"npc": key, "name": c.name, "faction": c.faction}
-            hidden = {**common, "wants": c.wants}
+            # A faction can be a secret (a mole's real masters), so it stays on the GM's row.
+            common = {"npc": key, "name": c.name, "from_pack": True}
+            hidden = {**common, "faction": c.faction, "wants": c.wants}
             if c.notes:
                 hidden["notes"] = c.notes
             await self._store.add_note(ctx, campaign_id, kind="npc", body=hidden, game=game_id)
@@ -811,6 +812,7 @@ class Campaigns:
             # The plot's own secrets, for the GM's sheet only: never `plot`, which the table's
             # side questions read.
             "plot_notes": source.gm_notes if source is not None else "",
+            "private": setting.private,
             "clocks": [{"id": f"c{i}", **c} for i, c in enumerate(clocks, start=1)],
             "story_so_far": [note_text(s, "text") for s in state["summaries"][-STORY_SO_FAR:]],
             "threads": open_threads,

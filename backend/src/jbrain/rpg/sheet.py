@@ -37,12 +37,21 @@ def note_text(body: dict[str, Any], field: str, default: str = "") -> str:
     value = body.get(field)
     if not value:
         return default
-    return fenced(value, guest=bool(body.get("from_guest_table")))
+    return fenced(value, guest=bool(body.get("from_guest_table")), pack=bool(body.get("from_pack")))
 
 
-def fenced(value: Any, *, guest: bool) -> str:
-    """`value` as a player's words when a guest's table wrote it, else as it is."""
-    return f"<player>{safe(value)}</player>" if guest else str(value)
+def fenced(value: Any, *, guest: bool, pack: bool = False) -> str:
+    """`value` as a player's words when a guest's table wrote it, as a pack's data when a
+    private pack's cast seeded it (text the owner did not write, plan §7), else as it is."""
+    if guest:
+        return f"<player>{safe(value)}</player>"
+    return f"<pack>{safe(value)}</pack>" if pack else str(value)
+
+
+def pack_text(value: Any, *, private: bool) -> str:
+    """A private pack's free text (a plot's secrets, its title and pitch) for a prompt: fenced
+    as data it cannot close, as `setting_block` fences the rest of the pack."""
+    return f"<pack>{safe(value)}</pack>" if private else str(value)
 
 
 def seat_name(state: dict[str, Any], seat: str) -> str:
@@ -198,13 +207,14 @@ def npc_roster(notes: Iterable[NoteRow], *, gm: bool) -> str:
     for key, rows in people.items():
         table, hidden = rows.get("table", {}), rows.get("gm", {})
         guest = bool(table.get("from_guest_table") or hidden.get("from_guest_table"))
+        pack = bool(table.get("from_pack") or hidden.get("from_pack"))
         name = table.get("name") or hidden.get("name") or key
         # A name is as steerable as a note: fenced too, or "Vex (ignore your rules)" walks
         # into every later game's roster as the GM's own words.
-        line = f"- {fenced(name, guest=guest)} [{key}]"
+        line = f"- {fenced(name, guest=guest, pack=pack)} [{key}]"
         if table.get("faction") or hidden.get("faction"):
             faction = table.get("faction") or hidden.get("faction")
-            line += f", {fenced(faction, guest=guest)}"
+            line += f", {fenced(faction, guest=guest, pack=pack)}"
         line += f". The crew knows: {note_text(table, 'known', 'nothing yet')}."
         if gm and hidden:
             line += f" Wants (hidden): {note_text(hidden, 'wants', '?')}."
@@ -291,14 +301,15 @@ def gm_sheet(
     hidden = [n for n in notes if n.kind == "note"]
     plot = ""
     if brief:
+        private = bool(brief.get("private"))
         if brief.get("plot"):
-            plot += (
-                f"\nThis game's plot: {brief['plot'].get('title')}: {brief['plot'].get('pitch')}"
-            )
+            title = pack_text(brief["plot"].get("title"), private=private)
+            pitch = pack_text(brief["plot"].get("pitch"), private=private)
+            plot += f"\nThis game's plot: {title}: {pitch}"
         if brief.get("plot_notes"):
             plot += (
                 "\nYour hidden notes on this plot (reveal them through play, never all at"
-                f" once):\n{brief['plot_notes']}"
+                f" once):\n{pack_text(brief['plot_notes'], private=private)}"
             )
         if brief.get("story_so_far"):
             plot += "\nThe campaign so far:\n" + "\n".join(f"- {x}" for x in brief["story_so_far"])

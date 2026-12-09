@@ -1280,13 +1280,23 @@ async def test_a_cast_member_the_crew_has_not_met_joins_the_table_when_first_kno
     world(store)
     # Seeded by a pack's cast with nothing known yet: the GM's row alone.
     await store.add_note(
-        CTX, 7, kind="npc", body={"npc": "the-lodger", "name": "The Lodger", "wants": "quiet"}
+        CTX,
+        7,
+        kind="npc",
+        body={
+            "npc": "the-lodger",
+            "name": "The Lodger",
+            "faction": "Moles",
+            "wants": "quiet",
+            "from_pack": True,
+        },
     )
     llm = FakeLlm(
         [
             [
                 call("frame_scene", title="The dead hauler", text="Dust."),
-                call("npc_update", npc="the-lodger", known="Lives in the walls."),
+                call("npc_update", npc="the-lodger", known="  "),
+                call("npc_update", npc="the-lodger", known="Lives in the walls.", wants="out"),
                 call("end_game", summary="Met the lodger."),
             ],
         ]
@@ -1297,5 +1307,12 @@ async def test_a_cast_member_the_crew_has_not_met_joins_the_table_when_first_kno
     await settle(r)
     table_rows = [n for n in store.notes_ if n.kind == "npc" and n.visibility == "table"]
     assert [n.body for n in table_rows] == [
-        {"npc": "the-lodger", "name": "The Lodger", "known": "Lives in the walls."}
+        {
+            "npc": "the-lodger",
+            "name": "The Lodger",
+            "from_pack": True,
+            "known": "Lives in the walls.",
+        }
     ]
+    hidden = next(n for n in store.notes_ if n.kind == "npc" and n.visibility == "gm")
+    assert hidden.body["wants"] == "out"
