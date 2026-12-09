@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-07
+> **Status:** Living · **Last verified:** 2026-12-09
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -256,6 +256,12 @@ The location + family + intake slices shipped; build records are under
 - **Location assistant** ✅ (`archive/LOCATION_ASSISTANT_PLAN.md`) — owner-only
   `where_is`/dwell/`save_place` tools. *Deferred:* the L5 dwell segmenter (waits
   on the analytics tier).
+
+- **JControl** — In progress, J1 built (`plans/JCONTROL_PLAN.md`) — Jerv looks at the owner's
+  PCs through JControl's network agent, run by a host-networked `jcontrol` sidecar that follows
+  JControl's newest release: monitors, windows and screenshots, on request only, paired from
+  Settings → Connections → JControl. Acting (J2) and a desktop sub-agent (J3) are next; J0, the
+  headless release in JControl, is the box's last missing piece.
 
 - **GrowBot on the box** — In progress, G1, G2 and G4 shipped (G2 built; first real flash pending) (`plans/GROWBOT_PLAN.md`) — the GrowBot desk robot's brain run entirely on the box under `growbot/`: the upstream creature app vendored with a patch set, a `/api` shim onto the local LLM, whisper and Kokoro, a keyed LAN relay in place of Cloudflare's, its own `jbrain.local:8444` origin with a no-egress CSP, and the Pico flashed from PWA → Endpoints; settings, the creature and switchable profiles live on the box, owned by the PWA.
 

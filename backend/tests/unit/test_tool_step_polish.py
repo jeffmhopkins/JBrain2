@@ -140,6 +140,7 @@ _AUTHORS_BRIEF = {
     "ask_owner",
     "browse",
     "jstream",
+    "jcontrol",
     "calculate",
     "canvas",
     "chart_measurements",

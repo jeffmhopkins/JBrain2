@@ -154,6 +154,9 @@ jobs:
               # (test_cast_sidecar.py), and its image is built on the box.
               - 'deploy/cast/**'
               - 'deploy/Dockerfile.cast'
+              # The jcontrol sidecar, for the same reason (test_jcontrol_sidecar.py).
+              - 'deploy/jcontrol/**'
+              - 'deploy/Dockerfile.jcontrol'
               # The house's DNS, likewise: its config pinning is tested here
               # (test_adguard_deploy.py), and its image is built on the box.
               - 'deploy/adguard/**'
@@ -490,6 +493,10 @@ jobs:
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
         working-directory: .
         run: docker build -f deploy/Dockerfile.cast .
+      # The jcontrol sidecar's image: built on the box, and its build imports its modules.
+      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
+        working-directory: .
+        run: docker build -f deploy/Dockerfile.jcontrol .
       # The house's DNS: built on the box, and its build runs htpasswd and pin.awk.
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
         working-directory: .

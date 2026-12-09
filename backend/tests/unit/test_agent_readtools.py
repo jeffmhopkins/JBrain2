@@ -1768,6 +1768,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "5e10262d1aceff0b016c01bbb5336b85f09bbdef15728b1f70be6f8280a01cbd",
         ),
+        # jerv's look at the owner's PCs through JControl, on request only
+        # (agent/jcontroltools.py). v1 only looks: no click, key or typing.
+        "jcontrol.tool": (
+            "jcontrol",
+            1,
+            "51fbc7f11308c05ab188d56245e901388a5ee3efc0ce94ed49a94c366bc79f64",
+        ),
         "ask_owner.tool": (
             "ask_owner",
             5,

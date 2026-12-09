@@ -15,6 +15,7 @@ import type {
 } from "../api/client";
 import { ApiError, api } from "../api/client";
 import { BUILD_SHA, BUILD_TIME } from "../buildInfo";
+import { JControlCard } from "../components/JControlCard";
 import { PageLayer } from "../components/PageLayer";
 import { SdrRadiosCard } from "../components/SdrRadiosCard";
 import {
@@ -1651,6 +1652,8 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
           )}
           {category === "connections" && (
             <>
+              <JControlCard />
+
               <section className="settings-card">
                 <h2 className="settings-label">Gmail (Archivist)</h2>
                 <p className="settings-meta">

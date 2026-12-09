@@ -29,7 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from jbrain.agent import history_replay
+from jbrain.agent import history_replay, jcontroltools, jstreamtools
 from jbrain.agent.agents import (
     CITES_COMPUTATIONS,
     DEEP_RESEARCH_TOOL,
@@ -66,7 +66,6 @@ from jbrain.agent.inline_video import (
     InlineVideos,
     clip_note,
 )
-from jbrain.agent.jstreamtools import reveal_for
 from jbrain.agent.live_turn import _LiveTurn
 from jbrain.agent.loop import AgentLoop, guardrails_for_effort
 from jbrain.agent.media_results import MediaResults
@@ -300,6 +299,14 @@ SPOKEN_TURN_BLOCK = (
 
 
 MINECRAFT_INTRO_FALLBACK = "## This chat\nCall mc_player to see whose chat this is."
+
+
+async def _jcontrol_on(request: Request, owner_ctx: SessionContext) -> bool:
+    # A failed read leaves it hidden: a switch the owner turned off must not reopen on a hiccup.
+    try:
+        return await get_settings_store(request).jcontrol_enabled(owner_ctx)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 async def _minecraft_intro(request: Request, owner_ctx: SessionContext, session_id: str) -> str:
@@ -1427,14 +1434,17 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         if replayed is not None
         else body.history
     )
-    # On-request tools (JStream's studio): offered only once the owner's own words in this
-    # chat ask for them, so the rest of the time they cost jerv no context at all. Never on
-    # a system-resumed turn: its new run would otherwise count as the "later turn" a
-    # JStream step's two-turn confirm waits for, with no owner message in between.
+    # On-request tools (JStream's studio, JControl's PCs): offered only once the owner's own
+    # words in this chat ask for them, so the rest of the time they cost jerv no context at
+    # all. Never on a system-resumed turn: its new run would otherwise count as the "later
+    # turn" a JStream step's two-turn confirm waits for, with no owner message in between.
     if body.owner_authored:
-        loop.reveal(
-            reveal_for([body.message, *(m.content for m in history_text if m.role == "user")])
-        )
+        owner_texts = [body.message, *(m.content for m in history_text if m.role == "user")]
+        reveal = jstreamtools.reveal_for(owner_texts)
+        # JControl off in Settings keeps its pairings but leaves the tool unseen.
+        if jcontroltools.mentions_jcontrol(owner_texts) and await _jcontrol_on(request, owner_ctx):
+            reveal |= jcontroltools.reveal_for(owner_texts)
+        loop.reveal(reveal)
     content = await build_attachment_content(
         get_turn_attachments(request),
         get_blob_store(request),

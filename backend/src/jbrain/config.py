@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # The GrowBot sidecar's token alone, in a volume only the api and that sidecar mount
     # (docs/plans/GROWBOT_PLAN.md §2).
     growbot_secrets_dir: str = "/run/jbrain-growbot"
+    # The jcontrol sidecar's token alone, in a volume only the api and that sidecar mount:
+    # the sidecar runs a binary fetched from GitHub (docs/runbooks/JCONTROL.md).
+    jcontrol_secrets_dir: str = "/run/jbrain-jcontrol"
     # The Coder relay-secret key, in the `coder_secrets` volume only the api mounts
     # (docs/plans/CODER_SESSIONS_PLAN.md §3 step 1).
     coder_secrets_dir: str = "/var/lib/jbrain/coder_secrets"
@@ -342,6 +345,10 @@ class Settings(BaseSettings):
     # Host-networked like Minecraft, for mDNS; its bearer is `cast.token` from the
     # internal secrets, so there is no setting for it. Empty disables the debug routes.
     cast_url: str = "http://host.docker.internal:19190"
+    # The jcontrol sidecar (deploy/jcontrol): Jerv's agent on the owner's PCs through
+    # JControl. Host-networked for mDNS, listening on the bridge gateway only; its bearer
+    # is `jcontrol.token`. Empty drops the `jcontrol` tool.
+    jcontrol_url: str = "http://host.docker.internal:19191"
     # The house's DNS (deploy/adguard). Host-networked for port 53 on the LAN; its UI and
     # API listen only on the docker bridge gateway, which is what host.docker.internal
     # names. Its password is `adguard.token`, so there is no setting for it. Empty

@@ -23,6 +23,9 @@ os.environ.setdefault(
 os.environ.setdefault(
     "JBRAIN_GROWBOT_SECRETS_DIR", tempfile.mkdtemp(prefix="jbrain-growbot-secrets-")
 )
+os.environ.setdefault(
+    "JBRAIN_JCONTROL_SECRETS_DIR", tempfile.mkdtemp(prefix="jbrain-jcontrol-secrets-")
+)
 
 
 if TYPE_CHECKING:

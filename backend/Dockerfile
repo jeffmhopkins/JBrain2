@@ -58,6 +58,9 @@ RUN mkdir -p /run/jbrain-enroll && chown appuser /run/jbrain-enroll \
 # The `growbot_secrets` volume: the GrowBot sidecar's token alone (docs/plans/GROWBOT_PLAN.md §2).
 RUN mkdir -p /run/jbrain-growbot && chown appuser /run/jbrain-growbot \
  && chmod 0700 /run/jbrain-growbot
+# The `jcontrol_secrets` volume: the jcontrol sidecar's token alone (docs/runbooks/JCONTROL.md).
+RUN mkdir -p /run/jbrain-jcontrol && chown appuser /run/jbrain-jcontrol \
+ && chmod 0700 /run/jbrain-jcontrol
 # The owner tunnel's two key volumes (jbrain/owner_tunnel/keys.py). The CA keys stay 0700;
 # the site volume is read by the proxy, as root.
 RUN mkdir -p /run/jbrain-owner-keys /run/jbrain-owner-site \

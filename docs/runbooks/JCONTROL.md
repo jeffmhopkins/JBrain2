@@ -1,0 +1,84 @@
+# JControl — Jerv looking at the owner's PCs
+
+> **Status:** Living · **Last verified:** 2026-12-09
+
+JControl (the owner's separate project, `jeffmhopkins/JControl`) lets an AI agent use his
+PCs over MCP. Since its ADR-0024 that agent may run on another machine on the LAN, which is
+how the box reaches it. Jerv reaches it with one tool, `jcontrol`, on request only, and for
+now it only **looks**: it lists the PCs, their monitors and windows, and takes screenshots.
+It cannot click, type, press keys, set the clipboard or send files. There is no setting for
+it in JBrain. The build plan is `../plans/JCONTROL_PLAN.md`.
+
+## Turning it on (once per PC, in JControl)
+
+1. On the PC, open JControl's **MCP** page and turn on **Allow agents to control this PC**,
+   **Screenshots**, and under "Where agents may connect from", **Agents from other machines
+   on my network**. Then turn on **Agent pairing** (it turns itself off after two minutes or
+   once an agent pairs).
+2. In the PWA, open **Settings → Connections → JControl** and press **Find PCs**. It lists
+   the PCs offering to pair, each with its short fingerprint and colour squares. Press
+   **Pair** on yours. (Or, in a Jerv chat, name JControl: "JControl, pair with my desk PC".)
+3. The PC shows the prompt with the box's name and address ("Another machine on your
+   network, not one of your PCs"). Check that its fingerprint and squares match the ones
+   the card showed, and press **Approve**. The card reads "Paired" within a few seconds.
+
+JBrain is then listed as a paired agent on that PC's MCP page, "on <box name>". While Jerv
+takes a screenshot the PC shows its agent banner; moving the real mouse, any key, **Stop**
+or `Ctrl+Alt+Esc` ends it, as with any agent. Removing JBrain there revokes it; Jerv's next
+pairing then makes a new key and asks again. **Forget** on the card (or asking Jerv) stops the box serving
+it, but JControl keeps JBrain approved until the owner removes it there.
+
+Other PCs JControl pairs with are reached through the paired one only if their own
+"Agents from other machines on my network" switch is on.
+
+## How it works
+
+- **The `jcontrol` sidecar** (`deploy/jcontrol/`). Host-networked, because JControl's agent
+  finds PCs by mDNS multicast; its control port (19191) listens on the docker bridge gateway
+  only, never the LAN, and takes `jcontrol.token`, which the api mints into the
+  `jcontrol_secrets` volume. That volume holds that token alone, because this container
+  runs a binary fetched from GitHub.
+- **The binary.** At start, every 6 hours, and on `POST /update`, the sidecar looks for the
+  newest non-draft JControl release that carries `jcontrol-headless-<version>-x86_64-linux`
+  and its `.sha256`, downloads it, and keeps it only if the checksum matches
+  (`deploy/jcontrol/release.py`). A new version restarts the agent processes. It follows the
+  newest release because a PC refuses an agent on another protocol version before JControl
+  1.0, and the PCs update themselves.
+- **One agent process per PC** (`deploy/jcontrol/agents.py`):
+  `jcontrol mcp --remote "<PC name>" --name JBrain`, MCP on stdio. The sidecar is its MCP
+  client; its `initialized` notification is what makes the process ask the PC to pair, so
+  pairing again means a fresh process. The process's stderr (each step, both fingerprints,
+  how the PC answered) is kept, and the newest status line says whether it is paired. Its
+  keys (the box's machine identity, JBrain's agent key, the pinned PC with its tag secret)
+  are `0600` files in the `jcontrol_data` volume. The PCs served are in `targets.json`
+  there, and are served again after a restart.
+- **Only looking passes.** The tool offers `list_pcs`, `list_monitors`, `list_windows` and
+  `screenshot`, and the sidecar refuses any other tool too (403).
+- **Settings** (`backend/src/jbrain/api/jcontrol.py`, `frontend/src/components/JControlCard.tsx`).
+  The owner's routes `GET /api/jcontrol` and `POST /api/jcontrol/{discover,pair,forget,update}`
+  pass straight to the sidecar; none of them looks at a screen. `GET`/`PUT /api/jcontrol/access`
+  is the switch, kept in the api's settings (`jcontrol_enabled`) so it flips with the sidecar
+  down. Off is enforced twice: the chat doesn't reveal the tool, and the tool refuses if
+  called anyway. A debug token reads
+  `GET /api/debug/jcontrol` (the same state, with each agent's log) but cannot pair.
+- **On request only** (`backend/src/jbrain/agent/jcontroltools.py`). `jcontrol` is in
+  `toolregistry.ON_REQUEST`: a chat turn reveals it only when the owner's own messages in
+  that chat name JControl. Background runs and sub-agents never see it.
+- **Screenshots** are kept as chat images (provenance `jcontrol`) that Jerv reads with
+  `analyze_image`, shown in the expanded step, not the chat, unless Jerv passes `show=true`.
+  Everything from a PC, window titles and screen text included, is framed as data.
+
+## When it doesn't work
+
+- **"JControl isn't installed on the box"** with "no release has the headless build yet":
+  JControl hasn't published a release with the headless asset. The box picks it up within
+  6 hours of its release, or at once with **Check for a new JControl** on the card.
+- **"No PC is offering to pair"**: on the PC, "Agents from other machines on my network" or
+  Agent pairing is off (Agent pairing turns itself off after two minutes).
+- **Stuck at "waiting for the owner to press Approve"**: the prompt is on the PC. If it timed
+  out, turn Agent pairing on again and ask Jerv to pair again.
+- **A protocol mismatch**: the agent's log names both versions and which side to update.
+  Update JControl on the PC with its own updater; the box follows the newest release.
+- **Jerv says JControl is turned off**: Jerv's access is Off on the card.
+- **"The PC refused this machine"**: on the PC, "Agents from other machines on my network"
+  or "Allow agents to control this PC" is off, or JBrain was removed there.
