@@ -15,10 +15,11 @@ line of a `gm` book, only its title and size, and search reads `rules` books onl
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal, TypeVar, cast
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
-from pydantic import BaseModel, Field
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
@@ -50,6 +51,10 @@ _ID = r"^[a-z][a-z0-9_]{1,39}$"
 PackId = Annotated[str, Path(min_length=2, max_length=40, pattern=_ID)]
 BookId = Annotated[str, Path(min_length=2, max_length=40, pattern=_ID)]
 GLOSSARY_LIMIT = 2000
+# A body is read counted, before any JSON is decoded: the models' per-field limits alone would
+# let thousands of maximal sections, hundreds of megabytes, be decoded before a total is checked.
+RULES_BODY_MAX = 12 * 1024 * 1024
+BOOK_BODY_MAX = 16 * 1024 * 1024
 
 
 class RulesIn(BaseModel):
@@ -67,6 +72,26 @@ class BookIn(BaseModel):
     title: str = Field(min_length=1, max_length=TITLE_MAX)
     visibility: Literal["rules", "gm"]
     sections: list[SectionIn] = Field(min_length=1, max_length=SECTIONS_MAX)
+
+
+_M = TypeVar("_M", bound=BaseModel)
+
+
+async def _bounded(request: Request, model: type[_M], cap: int) -> _M:
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > cap:
+        raise HTTPException(413, f"An upload is at most {cap // (1024 * 1024)} MiB.")
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > cap:
+            raise HTTPException(413, f"An upload is at most {cap // (1024 * 1024)} MiB.")
+        chunks.append(chunk)
+    try:
+        return model.model_validate_json(b"".join(chunks))
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from None
 
 
 def _library(request: Request) -> RulesLibrary:
@@ -218,8 +243,9 @@ async def debug_list_rules(request: Request, _p: DebugDep) -> list[dict[str, Any
 
 
 @debug_router.post("/rules", status_code=201)
-async def debug_add_rules(request: Request, _p: DebugDep, body: RulesIn) -> dict[str, Any]:
+async def debug_add_rules(request: Request, _p: DebugDep) -> dict[str, Any]:
     request.state.debug_detail = "rpg rules add"
+    body = await _bounded(request, RulesIn, RULES_BODY_MAX)
     return await _add_rules(request, _DEBUG_OWNER, body)
 
 
@@ -261,7 +287,9 @@ async def debug_list_books(request: Request, _p: DebugDep) -> list[dict[str, Any
 
 
 @debug_router.post("/books", status_code=201)
-async def debug_add_book(request: Request, _p: DebugDep, body: BookIn) -> dict[str, Any]:
+async def debug_add_book(request: Request, _p: DebugDep) -> dict[str, Any]:
+    request.state.debug_detail = "rpg book add"
+    body = await _bounded(request, BookIn, BOOK_BODY_MAX)
     request.state.debug_detail = f"rpg book add {body.book}"
     return await _add_book(request, _DEBUG_OWNER, body)
 

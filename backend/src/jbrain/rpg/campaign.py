@@ -279,6 +279,13 @@ class SettingLibrary:
         if setting.id in self._builtin:
             raise ConflictError(f"{setting.id!r} is a built-in setting.")
         index = await self._index(ctx)
+        if setting.id in index:
+            old = await self._private(ctx, index[setting.id], setting.id)
+            if old is not None and old.ruleset != setting.ruleset:
+                # A campaign already played in it runs on the old ruleset's state and screens.
+                raise ConflictError(
+                    f"{setting.id!r} runs on {old.ruleset}; a new pack can't change its ruleset."
+                )
         if setting.id not in index and len(index) >= PRIVATE_MAX:
             raise ConflictError(f"The box holds at most {PRIVATE_MAX} private settings.")
         sha = await self._blobs.put(text.encode("utf-8"))

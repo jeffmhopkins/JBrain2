@@ -24,6 +24,7 @@ module was written for and the default, or `traveller`, which runs on a private 
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +44,7 @@ CAST_NAME_MAX: Final = 120
 
 
 RULESETS: Final = ("fitd", "traveller")
+_PACK_ID = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 DEFAULT_RULESET: Final = "fitd"
 
 
@@ -62,6 +64,7 @@ class _NoAliasLoader(yaml.SafeLoader):
 
 
 _ALIASES: Final = "a pack may not use YAML anchors or aliases"
+MAX_DEPTH: Final = 64
 _CLoader: Any = getattr(yaml, "CSafeLoader", None)
 
 
@@ -71,8 +74,18 @@ def _load(text: str) -> Any:
     can't be hooked as `_NoAliasLoader` hooks the Python one."""
     if _CLoader is None:
         return yaml.load(text, Loader=_NoAliasLoader)  # noqa: S506 — a SafeLoader subclass
-    if any(isinstance(e, yaml.AliasEvent) for e in yaml.parse(text, Loader=_CLoader)):
-        raise SettingError(_ALIASES)
+    depth = 0
+    for event in yaml.parse(text, Loader=_CLoader):
+        if isinstance(event, yaml.AliasEvent):
+            raise SettingError(_ALIASES)
+        if isinstance(event, yaml.MappingStartEvent | yaml.SequenceStartEvent):
+            depth += 1
+            # libyaml's composer recurses in C, unchecked: tens of thousands of levels
+            # overflow the stack and kill the process, where Python would raise.
+            if depth > MAX_DEPTH:
+                raise SettingError("nested too deeply")
+        elif isinstance(event, yaml.MappingEndEvent | yaml.SequenceEndEvent):
+            depth -= 1
     return yaml.load(text, Loader=_CLoader)  # noqa: S506 — libyaml's SafeLoader
 
 
@@ -388,6 +401,8 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
     if traveller:
         ship_name, ship_systems = _traveller_ship(raw, where), {}
         rules_pack = _text(raw, "rules_pack", where)
+        if not _PACK_ID.match(rules_pack):
+            raise SettingError(f"{where}: `rules_pack` is a rules pack's id")
         lists = _optional_list
     else:
         ship_name, ship_systems = _fitd_ship(raw, where)

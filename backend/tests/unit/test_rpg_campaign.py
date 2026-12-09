@@ -918,3 +918,12 @@ async def test_enrol_refuses_a_character_of_another_ruleset(world) -> None:
     other = await rpg.add_character(CTX, sheet=sheet("Ash"), story={}, ruleset="traveller")
     with pytest.raises(cm.CampaignError, match="other rules"):
         await svc.enrol(CTX, camp, other)
+
+
+async def test_a_reupload_cannot_change_a_settings_ruleset() -> None:
+    lib = cm.SettingLibrary(Blobs(), Kv())
+    await lib.add_private(CTX, PRIVATE)
+    swapped = TRAVELLER_SETTING.replace("far_lanes", "my_reach")
+    with pytest.raises(cm.ConflictError, match="can't change its ruleset"):
+        await lib.add_private(CTX, swapped)
+    assert (await lib.get(CTX, "my_reach")).ruleset == "fitd"

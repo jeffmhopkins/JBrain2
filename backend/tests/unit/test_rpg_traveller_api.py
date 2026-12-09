@@ -195,3 +195,26 @@ def test_unwired_services_answer_503() -> None:
     assert client.get("/api/rpg/rules").status_code == 503
     assert client.get("/api/rpg/books").status_code == 503
     assert client.post("/api/debug/rpg/books", json=book()).status_code == 503
+
+
+def test_an_upload_past_its_body_cap_is_refused_before_it_is_decoded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rpg_traveller, "BOOK_BODY_MAX", 1000)
+    monkeypatch.setattr(rpg_traveller, "RULES_BODY_MAX", 1000)
+    client = _app()
+    big = book(sections=[{"section": "A", "pages": "1", "text": "x" * 2000}])
+    assert client.post("/api/debug/rpg/books", json=big).status_code == 413
+    assert client.post("/api/debug/rpg/rules", json={"text": "x" * 2000}).status_code == 413
+
+    def chunks() -> Any:
+        yield b'{"text": "'
+        yield b"x" * 2000
+        yield b'"}'
+
+    # A body with no length is counted as it arrives.
+    streamed = client.post(
+        "/api/debug/rpg/rules", content=chunks(), headers={"content-type": "application/json"}
+    )
+    assert streamed.status_code == 413
+    assert client.post("/api/debug/rpg/books", content=b"{not json").status_code == 422

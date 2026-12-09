@@ -1,6 +1,8 @@
 """Setting packs: the built-in one loads, and a bad pack is refused with a reason."""
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -216,6 +218,29 @@ def test_a_pack_nested_past_the_parsers_depth_is_refused() -> None:
         s.parse_setting("a: " + "[" * 5_000)
 
 
+def test_deep_nesting_is_refused_before_libyaml_can_overflow_its_stack() -> None:
+    # Run apart: a regression would kill the process with SIGSEGV, not fail an assertion.
+    code = (
+        "from jbrain.rpg import setting as s\n"
+        "assert s._CLoader is not None\n"
+        "for text in ('[' * 100000 + ']' * 100000, 'a: {' * 50000 + '}' * 50000):\n"
+        "    try:\n"
+        "        s.read_yaml(text, 'x', 10**7)\n"
+        "    except s.SettingError as exc:\n"
+        "        assert 'nested too deeply' in str(exc), exc\n"
+        "    else:\n"
+        "        raise AssertionError('parsed')\n"
+        "print('ok')\n"
+    )
+    got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert got.returncode == 0 and got.stdout.strip() == "ok", got.stderr[-2000:]
+    # The top mapping is one level: the cap holds exactly MAX_DEPTH.
+    lists = s.MAX_DEPTH - 1
+    assert "a" in s.read_yaml("a: " + "[" * lists + "]" * lists, "x", 10_000)
+    with pytest.raises(s.SettingError, match="nested too deeply"):
+        s.read_yaml("a: " + "[" * (lists + 1) + "]" * (lists + 1), "x", 10_000)
+
+
 TRAVELLER = {
     "id": "lanes",
     "name": "Far Lanes",
@@ -244,6 +269,7 @@ def test_a_pack_runs_on_the_dice_pool_rules_unless_it_names_another() -> None:
         (pack(ruleset="gurps"), "`ruleset` is one of"),
         (pack(rules_pack="x"), "only a Traveller setting"),
         (traveller(rules_pack=None), "missing `rules_pack`"),
+        (traveller(rules_pack="../core"), "a rules pack's id"),
         (traveller(ship={"name": "K", "systems": {"drive": 1}}), "no FitD systems"),
         (traveller(ship="K"), "`ship` must be a mapping"),
         (traveller(playbooks=GOOD["playbooks"]), "a career, not a playbook"),
