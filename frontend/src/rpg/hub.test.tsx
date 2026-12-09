@@ -313,6 +313,16 @@ describe("Picking options", () => {
     expect(input.closest(".omnibox-body")?.hasAttribute("hidden")).toBe(false);
   });
 
+  it("names the playbook and ability selects by their labels, not their ⓘ", async () => {
+    await home();
+    fireEvent.click(screen.getByRole("button", { name: "New character" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Edit by hand" }));
+    expect((await screen.findByLabelText("Playbook")).tagName).toBe("SELECT");
+    expect(screen.getByLabelText("Special ability").tagName).toBe("SELECT");
+    fireEvent.click(screen.getByRole("button", { name: "About playbook" }));
+    expect(screen.getByRole("dialog", { name: "Playbook" })).toBeTruthy();
+  });
+
   it("says when no track is ready to advance", async () => {
     const { characters } = await home();
     fireEvent.click(await within(characters).findByText("Rook · Pilot"));

@@ -3,7 +3,7 @@
 // proposes a build as a card the owner saves or changes. "Edit by hand" types a build instead. The
 // engine checks either against the creation rules, and a refusal is shown in its own words.
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { type RpgBuild, type RpgCharacter, type RpgSetting, api } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
@@ -241,18 +241,21 @@ function BuildForm({
 }) {
   const book = setting?.playbooks.find((p) => p.name === build.playbook);
   const spent = Object.values(build.actions).reduce((a, d) => a + d, 0);
+  const ids = useId();
   return (
     <div className="rpg-form">
       <label className="rpg-field">
         <span className="rpg-label">Name</span>
         <input value={build.name} onChange={(e) => onChange({ ...build, name: e.target.value })} />
       </label>
-      <label className="rpg-field">
+      {/* A div, not a label: a label wrapping the ⓘ would name the ⓘ, not the select. */}
+      <div className="rpg-field">
         <span className="rpg-label rpg-with-info">
-          Playbook
+          <label htmlFor={`${ids}-playbook`}>Playbook</label>
           <RulesInfo topic="playbook" lead={book?.blurb} />
         </span>
         <select
+          id={`${ids}-playbook`}
           value={build.playbook}
           onChange={(e) => {
             const next = setting?.playbooks.find((p) => p.name === e.target.value);
@@ -265,13 +268,14 @@ function BuildForm({
             </option>
           ))}
         </select>
-      </label>
-      <label className="rpg-field">
+      </div>
+      <div className="rpg-field">
         <span className="rpg-label rpg-with-info">
-          Special ability
+          <label htmlFor={`${ids}-ability`}>Special ability</label>
           <RulesInfo topic="ability" />
         </span>
         <select
+          id={`${ids}-ability`}
           value={build.ability}
           onChange={(e) => onChange({ ...build, ability: e.target.value })}
         >
@@ -281,7 +285,7 @@ function BuildForm({
             </option>
           ))}
         </select>
-      </label>
+      </div>
       <span className="rpg-label rpg-with-info">
         Action dots · {spent} of {START_DOTS}, none above 2
         <RulesInfo topic="actions" />

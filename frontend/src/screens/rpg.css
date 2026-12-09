@@ -1115,6 +1115,12 @@
   align-items: center;
   gap: 4px;
 }
+/* A name line that was a block (the proposal card's two lines, a sheet line's name) stays one,
+   so the lines stack rather than run together. */
+.rpg-t.rpg-with-info,
+.rpg-f.rpg-with-info {
+  display: flex;
+}
 /* Above every sheet (80): the ⓘ lives inside the dice, downtime and advance sheets. */
 .rpg-info-scrim {
   position: fixed;
@@ -1220,10 +1226,11 @@
   align-self: center;
   padding: 0 4px;
 }
+/* 16px, so the ⓘ's widened hit area keeps clear of the End segment. */
 .rpg-stage-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 16px;
 }
 .rpg-stage-row > .seg-row {
   flex: 1;

@@ -59,4 +59,16 @@ describe("the rules' words", () => {
     expect(stakesReading("desperate")).toMatch(/marks xp/);
     expect(stakesReading()).toBe("");
   });
+
+  it("reads a resist or an engagement with no pool and the lower die kept as a zero pool", () => {
+    expect(rollReading({ roll: "resist", dice: [5, 2], kept: 2, outcome: "bad" })).toMatch(
+      /^With no dice in the pool you rolled two \(5, 2\) and kept the lower, 2\. .*4 stress\.$/,
+    );
+    expect(rollReading({ roll: "engagement", dice: [6, 6], kept: 6, outcome: "critical" })).toMatch(
+      /opens the job controlled/,
+    );
+    expect(rollReading({ roll: "resist", dice: [2, 5], kept: 5, outcome: "partial" })).toMatch(
+      /^You rolled 2 dice/,
+    );
+  });
 });

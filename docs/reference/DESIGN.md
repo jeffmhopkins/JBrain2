@@ -4782,7 +4782,9 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   and it closes on a tap outside, Escape or Back without closing the sheet under it. A roll
   card's box leads with that roll read aloud (*You rolled 2 dice (1, 2) and the highest, 2,
   counts. A 2 is a bad outcome…*) and what its position and effect mean. The words live in
-  one place, `frontend/src/rpg/rules.ts`, and follow the engine's numbers.
+  one place, `frontend/src/rpg/rules.ts`, and follow the engine's numbers. The ⓘ's hit area is 44px
+  wide but 32px tall, a deliberate exception to the 44 × 44 floor: the sheet's stress, harm and
+  trauma lines stack closer than 44px, and a taller area let one line's ⓘ take the next one's tap.
 
 ### Around the table (owner, 2026-12-08 — binding mock: `docs/mocks/rpg/hub-d-campaign.html`, the campaign is the hub)
 

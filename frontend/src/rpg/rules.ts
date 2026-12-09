@@ -55,7 +55,7 @@ function attributeRule(attr: string): Rule {
     title: titled(attr),
     body: [
       `${ATTRIBUTE_GIST[attr]} It groups four actions: ${acts.map(titled).join(", ")}.`,
-      `You don't roll ${titled(attr)} on its own. Its rating is how many of those four actions have at least one dot (0 to 4), and you roll that many dice to resist ${RESIST_WITH[attr]}.`,
+      `You don't roll ${titled(attr)} on its own. Its rating is how many of those four actions have at least one dot (0 to 4), and you roll that many dice to resist ${RESIST_WITH[attr]} (at 0, two dice and keep the lower).`,
       `${titled(attr)} has its own xp track. When it fills, you add a dot to one of these four actions.`,
     ],
     list: acts.map((a) => [titled(a), ACTION_INFO[a] ?? ""]),
@@ -86,7 +86,7 @@ const RULES = {
   playbook: {
     title: "Playbook",
     body: [
-      "Your playbook is your role on the crew: Pilot, Mechanic, Medic, Face, Muscle or Hacker. It decides which special abilities you can take.",
+      "Your playbook is your role on the crew, from the setting's list (a Pilot, say, or a Medic). It decides which special abilities you can take.",
       "It doesn't limit what you can roll. A Pilot can still Fight.",
     ],
   },
@@ -100,7 +100,7 @@ const RULES = {
   roll: {
     title: "How a roll works",
     body: [
-      "You roll one die per dot in the action, plus any you add, and only the highest die counts.",
+      "You roll one die per dot in the action, plus any you add (minus one if you carry moderate harm), and only the highest die counts.",
       "With no dice in the pool you roll two and keep the lower, and you can't get a critical.",
       "Position says how bad it gets if it goes wrong; effect says how much you get done if it goes right.",
     ],
@@ -114,7 +114,7 @@ const RULES = {
   position: {
     title: "Position",
     body: [
-      "Position is how dangerous the situation is. Jerv sets it when he calls for the roll, and it caps how bad a consequence can be on a 1 to 5.",
+      "Position is how dangerous the situation is. Jerv sets it when calling for the roll, and on a 1 to 5 it caps how bad the consequences can be in all: harm levels and clock ticks together.",
       "A consequence is harm, a danger clock ticking, or the situation getting worse.",
     ],
     list: [
@@ -130,7 +130,7 @@ const RULES = {
     title: "Effect",
     body: [
       "Effect is how much a success achieves. Jerv sets it from your approach, your tools and what you're up against.",
-      "On a clock of the crew's own (a project, healing), a critical fills 5, a 6 fills 3, a 4 or 5 fills 2 and a 1 to 3 fills 1; limited effect fills one less and great effect one more.",
+      "When a roll moves one of the crew's own clocks in a scene (cracking the vault, say), a critical fills 5, a 6 fills 3, a 4 or 5 fills 2 and a 1 to 3 fills 1; limited effect fills one less and great effect one more. Downtime clocks always tick at standard.",
     ],
     list: [
       ["Zero", "Nothing gets done this way; you need a better angle."],
@@ -163,10 +163,13 @@ const RULES = {
   },
   trade: {
     title: "Trading position for effect",
-    body: ["You can shift the odds before rolling, moving both dials one step."],
+    body: ["You can shift the odds before rolling. Each trade moves both dials one step."],
     list: [
-      ["More risk, more effect", "Desperate position, great effect: bigger win, bigger fall."],
-      ["Less risk, less effect", "Controlled position, limited effect: play it safe."],
+      [
+        "More risk, more effect",
+        "Position one step worse, effect one step better: bigger win, bigger fall.",
+      ],
+      ["Less risk, less effect", "Position one step safer, effect one step less: play it safe."],
     ],
   },
   help: {
@@ -179,9 +182,9 @@ const RULES = {
   resist: {
     title: "Resisting",
     body: [
-      "When a consequence lands, you can resist it to reduce it or shrug it off entirely. Jerv picks the attribute that fits: Insight for the mind and tech, Prowess for the body, Resolve for will.",
-      "You roll one die per action under that attribute with a dot. Resisting always works; the dice only decide what it costs: 6 minus your highest die in stress (a 6 costs nothing, a 1 costs 5). Two 6s clears 1 stress instead.",
-      "Or take it: no stress, but the full consequence.",
+      "When harm is coming, you can resist it. It always works: the harm drops one level (lesser harm is gone), and on two 6s it's gone entirely. Jerv picks the attribute that fits: Insight for the mind and tech, Prowess for the body, Resolve for will.",
+      "You roll one die per action under that attribute with a dot (none: two dice, keep the lower). The dice only decide what it costs: 6 minus your highest die in stress (a 6 costs nothing, a 1 costs 5). Two 6s clears 1 stress instead.",
+      "Or take it: no stress, but the full harm.",
     ],
   },
   stress: {
@@ -229,8 +232,8 @@ const RULES = {
   seats: {
     title: "The table",
     body: [
-      "Each seat is a crew member. Jerv runs the world as GM and never rolls. An AI persona plays any seat you haven't taken, and you can take a seat or give it back any time.",
-      "The ringed seat has the spotlight: it's their turn to act. The line under each name is their stress out of 9.",
+      "Each seat is a crew member. Jerv runs the world as GM and never rolls for the crew (the engine rolls a job's opening, shown under the GM). An AI persona plays any seat you haven't taken, and you can take a seat or give it back any time.",
+      "The ringed seat has the spotlight: it's their turn to act. Under each AI player's character is its stress out of 9.",
     ],
   },
   threads: {
@@ -248,15 +251,15 @@ const RULES = {
     ],
     list: [
       ["Early", "One-session starter jobs to meet the crew."],
-      ["Mid", "Bigger jobs of two or three sessions."],
-      ["End", "A final arc of three to five sessions that closes one thread."],
+      ["Mid", "Bigger jobs of two or three sessions, or a one-session one-off."],
+      ["End", "A final arc of three to five sessions that closes one thread, or a one-off."],
     ],
   },
   ship: {
     title: "Credits and heat",
     body: [
       "Credits are the crew's money. Jobs earn them and Acquire an asset in downtime spends them.",
-      "Heat (0 to 9) is how much attention the crew has drawn. The higher it is, the more trouble comes looking. Reduce heat in downtime brings it down.",
+      "Heat (0 to 9) is how much attention the crew has drawn. Jerv sees it and can bring trouble to match. Reduce heat in downtime brings it down.",
     ],
   },
   downtime: {
@@ -272,14 +275,17 @@ const RULES = {
       ["Train", "Mark 1 xp on an attribute or the playbook."],
       [
         "Indulge a vice",
-        "Roll your lowest attribute and clear that much stress (the highest die). Rolling more than you have is overindulging, and Jerv makes trouble of it.",
+        "Roll your lowest attribute (at 0, two dice, keep the lower) and clear stress equal to the die that counts. Rolling more than you have is overindulging, and Jerv makes trouble of it.",
       ],
       [
         "Long-term project",
         "Name a goal on an 8-segment clock; each go rolls an action and ticks it.",
       ],
       ["Acquire an asset", "Spend credits on gear, a contact or a favour."],
-      ["Reduce heat", "Lie low: roll an action and take that much off the heat."],
+      [
+        "Reduce heat",
+        "Lie low and roll an action: a 1 to 3 takes 1 off the heat, a 4 or 5 takes 2, a 6 takes 3, a critical 5.",
+      ],
     ],
   },
 } satisfies Record<string, Rule>;
@@ -310,7 +316,10 @@ export function rollReading(r: {
   outcome: RpgOutcome;
   pool?: number;
 }): string {
-  const zero = r.pool !== undefined ? r.pool <= 0 : false;
+  // Resist and engagement entries carry no pool: two dice with the lower kept is a zero pool,
+  // since a real pool keeps the highest.
+  const zero =
+    r.pool !== undefined ? r.pool <= 0 : r.dice.length === 2 && r.kept < Math.max(...r.dice);
   const thrown = r.dice.join(", ");
   const counted = zero
     ? `With no dice in the pool you rolled two (${thrown}) and kept the lower, ${r.kept}.`
@@ -320,14 +329,14 @@ export function rollReading(r: {
   if (r.roll === "resist") {
     const cost =
       r.outcome === "critical"
-        ? "Two 6s: resisting cleared 1 stress instead of costing any."
+        ? "Two 6s: the harm is gone, and resisting cleared 1 stress instead of costing any."
         : `Resisting costs 6 minus ${r.kept}: ${6 - r.kept} stress.`;
     return `${counted} ${cost}`;
   }
-  if (r.outcome === "critical") return `${counted} Two or more 6s make ${OUTCOME_MEANS.critical}.`;
   if (r.roll === "vice") return `${counted} Indulging clears that much stress, if you have it.`;
   if (r.roll === "engagement")
     return `${counted} A 6 opens the job controlled, a 4 or 5 risky, and 1 to 3 desperate.`;
+  if (r.outcome === "critical") return `${counted} Two or more 6s make ${OUTCOME_MEANS.critical}.`;
   return `${counted} A ${r.kept} is ${OUTCOME_MEANS[r.outcome]}.`;
 }
 
