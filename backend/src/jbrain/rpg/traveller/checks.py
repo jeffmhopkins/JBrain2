@@ -35,6 +35,10 @@ class Difficulty(IntEnum):
 
 
 def difficulty(value: str | int) -> Difficulty:
+    """A named difficulty or its target. `check` also takes a bare int target, for opposed
+    rolls and the book's odd targets; tool inputs go through here."""
+    if isinstance(value, str) and value.strip().isdigit():
+        value = int(value)
     if isinstance(value, int):
         try:
             return Difficulty(value)

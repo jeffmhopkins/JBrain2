@@ -11,10 +11,10 @@ from collections.abc import Mapping
 from typing import Final
 
 from jbrain.rpg.engine import RuleError
-from jbrain.rpg.traveller.characteristics import MENTAL, PHYSICAL, Characteristics
+from jbrain.rpg.traveller.characteristics import MENTAL, PHYSICAL, Characteristics, names
 from jbrain.rpg.traveller.checks import DM, Check
+from jbrain.rpg.traveller.dice import whole
 
-FIRST_AID_WINDOW_S: Final = 60
 SURGERY_FAILURE_BASE: Final = 3
 CARE_BASE: Final = 3
 MENTAL_PER_DAY: Final = 1
@@ -32,21 +32,29 @@ def can_have_medical_care(body: Characteristics) -> bool:
     return 0 < len(hurt) <= 2
 
 
-def _split(body: Characteristics, points: int, split: Mapping[str, int]) -> dict[str, int]:
-    if sum(split.values()) != points or any(v < 0 for v in split.values()):
+def _shares(split: Mapping[str, int], points: int) -> dict[str, int]:
+    """Check a split before anything changes, so a refused one leaves the patient as found."""
+    shares = {k: whole(split[raw], k) for raw, k in zip(split, names(split), strict=True)}
+    if any(v < 0 for v in shares.values()) or sum(shares.values()) != points:
         raise RuleError(f"Share out exactly {points} point(s).")
-    for k, v in split.items():
+    for k, v in shares.items():
         if v and k not in PHYSICAL:
             raise RuleError(f"{k} is not a physical characteristic.")
-        if v > body.lost.get(k, 0):
-            raise RuleError(f"{k} has only {body.lost.get(k, 0)} point(s) to heal.")
-    return {k: body.restore(k, v) for k, v in split.items() if v}
+    return {k: v for k, v in shares.items() if v}
+
+
+def _split(body: Characteristics, points: int, split: Mapping[str, int]) -> dict[str, int]:
+    shares = _shares(split, points)
+    for k, v in shares.items():
+        if v > body.wounded(k):
+            raise RuleError(f"{k} has only {body.wounded(k)} point(s) to heal.")
+    return {k: body.restore(k, v) for k, v in shares.items()}
 
 
 def even(body: Characteristics, points: int) -> dict[str, int]:
     """Share `points` in turn across the damaged physical characteristics, a point each round,
     most hurt first, for when the book says 'divided evenly'."""
-    room = {k: body.lost.get(k, 0) for k in PHYSICAL if body.lost.get(k, 0)}
+    room = {k: body.wounded(k) for k in PHYSICAL if body.wounded(k) > 0}
     order = sorted(room, key=lambda k: (-room[k], PHYSICAL.index(k)))
     share: dict[str, int] = {}
     left = max(0, points)
@@ -59,12 +67,13 @@ def even(body: Characteristics, points: int) -> dict[str, int]:
 
 
 def healable(body: Characteristics, points: int) -> int:
-    return min(max(0, points), sum(body.lost.get(k, 0) for k in PHYSICAL))
+    return min(max(0, points), sum(body.wounded(k) for k in PHYSICAL))
 
 
 def first_aid(body: Characteristics, medic: Check, split: Mapping[str, int]) -> dict[str, int]:
-    """First aid, within a minute of the injury, restores the Medic check's Effect in points,
-    shared as the player likes across damaged physical characteristics (p78)."""
+    """First aid, begun within a minute of the injury (the caller's to judge), restores the
+    Medic check's Effect in points, shared as the player likes across damaged physical
+    characteristics (p78)."""
     return _split(body, healable(body, medic.effect), split)
 
 
@@ -73,16 +82,21 @@ def surgery(body: Characteristics, medic: Check, split: Mapping[str, int]) -> di
     failure in points instead (p78: '3 + the Effect', read as the Effect's magnitude, since a
     negative Effect added to 3 would make a worse failure hurt less). Losses go to the
     physical characteristics named in `split`. Returns signed changes."""
+    if not needs_surgery(body):
+        raise RuleError("Surgery is for a patient with all three physical characteristics hurt.")
     if medic.succeeded:
         return _split(body, healable(body, medic.effect), split)
     loss = SURGERY_FAILURE_BASE + abs(medic.effect)
-    if sum(split.values()) != loss or any(k not in PHYSICAL for k in split):
-        raise RuleError(f"Share the {loss} point(s) lost across physical characteristics.")
-    return {k: -body.lose(k, v) for k, v in split.items() if v}
+    shares = _shares(split, loss)
+    for k, v in shares.items():
+        if v > body.current(k):
+            raise RuleError(f"{k} has only {body.current(k)} point(s) left to lose.")
+    return {k: -body.lose(k, v) for k, v in shares.items()}
 
 
 def medical_care_points(end_dm: int, doctor_medic: int) -> int:
-    """A day of medical care: 3 + the patient's END DM + the doctor's Medic (p78)."""
+    """A day of medical care: 3 + the patient's END DM + the doctor's Medic DM (p78); an
+    untrained doctor's is `Skills.check_dm`'s unskilled penalty."""
     return max(0, CARE_BASE + end_dm + doctor_medic)
 
 
@@ -95,13 +109,15 @@ def medical_care_day(body: Characteristics, doctor_medic: int) -> dict[str, int]
 
 def natural_healing_day(body: Characteristics, face: int | None) -> dict[str, int]:
     """A day of full rest: 1D + END DM points (p79). A patient who needs surgery gets only the
-    END DM, which with a negative DM makes them worse. `face` is unused then."""
+    END DM, which with a negative DM makes them worse: the loss goes to the most hurt
+    characteristic that still has points, and the caller checks `combat.unconscious` and
+    `combat.dead` after. `face` is unused then."""
     end_dm = body.dm("END")
     if needs_surgery(body):
         if end_dm >= 0:
             points = healable(body, end_dm)
             return _split(body, points, even(body, points))
-        worst = max(PHYSICAL, key=lambda k: (body.current(k) > 0, body.lost.get(k, 0)))
+        worst = max(PHYSICAL, key=lambda k: (body.current(k) > 0, body.wounded(k)))
         return {worst: -body.lose(worst, -end_dm)}
     if face is None or not 1 <= face <= 6:
         raise RuleError("Natural healing rolls 1D.")
@@ -111,7 +127,7 @@ def natural_healing_day(body: Characteristics, face: int | None) -> dict[str, in
 
 def mental_healing_day(body: Characteristics) -> dict[str, int]:
     """INT and EDU heal a point each a day (p79)."""
-    return {k: body.restore(k, MENTAL_PER_DAY) for k in MENTAL if body.lost.get(k)}
+    return {k: body.restore(k, MENTAL_PER_DAY) for k in MENTAL if body.wounded(k)}
 
 
 def waking_dm(failed_before: int) -> DM | None:

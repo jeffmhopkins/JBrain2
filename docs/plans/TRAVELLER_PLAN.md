@@ -67,14 +67,19 @@ each wave merges, and every rule cites its page in a comment, never the rulebook
   as he does now (`engine.HiddenRoll`, one board per die), so his rolls are his and stay fair.
 
 **T1 as built** (`dice.py`, `characteristics.py`, `skills.py`, `checks.py`, `combat.py`,
-`healing.py`, `aging.py`). Three places where the book leaves room, and the reading taken:
+`healing.py`, `aging.py`). Places where the book leaves room, and the reading taken:
 
 - A failed surgery costs "3 + the Effect" (p78). Read as 3 plus the size of the failure, since
-  adding a negative Effect would make a worse failure hurt less.
+  adding a negative Effect would make a worse failure hurt less. The referee says where the
+  lost points go, among the physical characteristics.
+- A patient who needs surgery and rests with a negative END DM gets worse (p79). The loss
+  goes to the most hurt characteristic that still has points.
 - Jack-of-all-Trades above 3 gives nothing further (p66); it never turns into a bonus.
 - Where healing is "divided evenly" (medical care), and where the book does not say (natural
   healing), points go round the damaged characteristics a point at a time, most hurt first.
   First aid's split is the player's.
+- Stun damage is tracked apart from wounds: it lowers END and its DM, but healing does not
+  count it, and `recover_stun` clears it after an hour's rest (p75).
 
 Every roll's record shows its parts (dice, each DM with its source, the total, the target,
 the Effect), and the PWA renders each part with an info box.

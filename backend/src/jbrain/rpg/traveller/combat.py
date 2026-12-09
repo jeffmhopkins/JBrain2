@@ -17,7 +17,7 @@ from typing import Final
 
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.traveller import dice as d
-from jbrain.rpg.traveller.characteristics import Characteristics, dm
+from jbrain.rpg.traveller.characteristics import Characteristics, dm, name
 from jbrain.rpg.traveller.checks import DM, Check
 
 ROUND_SECONDS: Final = 6
@@ -93,7 +93,15 @@ class Range(StrEnum):
     OUT_OF_RANGE = "out of range"
 
 
-RANGE_DM: Final = {Range.SHORT: 1, Range.NORMAL: 0, Range.LONG: -2, Range.EXTREME: -4}
+RANGE_DM: Final = {Range.SHORT: 1, Range.LONG: -2, Range.EXTREME: -4}
+
+
+def range_dm(band: Range) -> DM | None:
+    """The attack DM for a range band (p71, p73); a target out of range cannot be attacked."""
+    if band is Range.OUT_OF_RANGE:
+        raise RuleError("The target is out of range.")
+    mod = RANGE_DM.get(band)
+    return DM(f"{band.value} range", mod) if mod else None
 
 
 def weapon_range(
@@ -137,6 +145,8 @@ ENCOUNTER_BANDS: Final = (
 
 def encounter_band(distance_m: float) -> str:
     """The range band an encounter is described in (p79)."""
+    if distance_m < 0:
+        raise RuleError("A distance is never negative.")
     for top, band in ENCOUNTER_BANDS:
         if distance_m <= top:
             return band
@@ -170,6 +180,25 @@ def dodge_dm(dex: int, athletics_dex: int | None) -> DM:
 
 def parry_dm(melee_level: int | None) -> DM:
     return DM("target parrying", -max(0, melee_level or 0))
+
+
+def cover_dm() -> DM:
+    """A target fighting from cover is DM-2 to hit with ranged attacks (p74)."""
+    return DM("target in cover", COVER_DM)
+
+
+def prone_dm() -> DM:
+    return DM("prone target", PRONE_DM)
+
+
+def dual_weapons_dm() -> DM:
+    """Attacking with a weapon in each hand is DM-2 on both, and neither can aim (p75)."""
+    return DM("two weapons", DUAL_WEAPONS_DM)
+
+
+def break_away_dm() -> DM:
+    """A free attack, at DM+2, on a foe who moves away while locked in close combat (p72)."""
+    return DM("foe breaking away", BREAK_AWAY_DM)
 
 
 def dive_dm(cover_nearby: bool) -> DM:
@@ -213,9 +242,13 @@ class Fire:
     damage_bonus: int
 
 
-def fire(mode: FireMode, auto: int = 0) -> Fire:
+def fire(mode: FireMode | str, auto: int = 0) -> Fire:
     """p75's Auto X: a burst adds X damage for X rounds; full auto is X attacks (targets within
     six metres of each other) for 3X rounds."""
+    try:
+        mode = FireMode(str(mode).strip().lower())
+    except ValueError:
+        raise RuleError("Fire is single, burst or full auto.") from None
     if mode is FireMode.SINGLE:
         return Fire(1, 1, 0)
     if auto < 1:
@@ -289,6 +322,7 @@ class Wound:
 def wound(body: Characteristics, points: int, *, second: str = "STR") -> Wound:
     """Damage comes off END first; what is left comes off STR or DEX, the target's choice
     (`second`), then the other. STR or DEX at 0 is unconscious; all three at 0 is dead (p74)."""
+    second = name(second)
     if second not in ("STR", "DEX"):
         raise RuleError("The second characteristic to take damage is STR or DEX.")
     third = "DEX" if second == "STR" else "STR"
@@ -305,9 +339,9 @@ def wound(body: Characteristics, points: int, *, second: str = "STR") -> Wound:
 def stun(body: Characteristics, points: int) -> Wound:
     """Stun damage, already past armour, only comes off END. Taken to 0, the target can do
     nothing for as many rounds as the damage went past END; an hour's rest heals all of it
-    (p75)."""
+    (p75), through `Characteristics.recover_stun`."""
     end = body.current("END")
-    got = body.lose("END", points)
+    got = body.lose("END", points, stun=True)
     rounds = max(0, points - end)
     return Wound({"END": got} if got else {}, unconscious(body), dead(body), rounds)
 

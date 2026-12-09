@@ -15,9 +15,9 @@ from dataclasses import dataclass
 from jbrain.rpg.engine import RuleError
 
 _EXPR = re.compile(
-    r"^\s*(?P<count>\d*)\s*D(?P<destructive>D?)\s*(?P<sides>3)?"
+    r"^\s*(?P<count>\d*)\s*D(?P<destructive>D?)\s*(?P<sides>[36])?"
     r"\s*(?:(?P<sign>[+-])\s*(?P<mod>\d+))?"
-    r"\s*(?:[x×*]\s*(?P<mult>[\d,]+))?\s*$",
+    r"\s*(?:[x×*]\s*(?P<mult>\d[\d,]*))?\s*$",
     re.IGNORECASE,
 )
 MAX_DICE = 20
@@ -79,11 +79,21 @@ def parse(text: str) -> DiceExpr:
         modifier=-mod if m["sign"] == "-" else mod,
         multiplier=mult,
         destructive=bool(m["destructive"]),
-        d3=bool(m["sides"]),
+        # "2D6" is how most games write the book's "2D"; only D3 changes the die.
+        d3=m["sides"] == "3",
     )
 
 
+def whole(value: object, what: str) -> int:
+    """Refuse anything but a real whole number, since tool calls and saved games arrive as
+    JSON where 3.0, "3" and true would otherwise slip through as numbers."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise RuleError(f"{what} is a whole number, not {value!r}.")
+    return value
+
+
 def check_face(face: int) -> int:
+    whole(face, "A die face")
     if not 1 <= face <= 6:
         raise RuleError(f"A die shows 1 to 6, not {face}.")
     return face

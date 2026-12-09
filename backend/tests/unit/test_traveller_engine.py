@@ -138,7 +138,7 @@ def test_skill_levels_specialities_and_the_unskilled_penalty() -> None:
     s = Skills()
     s.set("Engineer", 0)
     s.set("Engineer (power plant)", 2)
-    s.set("Pilot", 1, has_specialities=False)
+    s.set("Admin", 1)
     assert s.check_dm("Engineer (power plant)") == 2
     assert s.check_dm("Engineer (jump drive)") == 0
     assert s.check_dm("engineer") == 0
@@ -514,7 +514,7 @@ def test_applying_ageing_and_a_crisis() -> None:
     b = body(STR=2)
     crisis = aging.apply_ageing(b, aging.Ageing(1, 2, 0), by_two=["STR"], by_one=["DEX", "END"])
     assert crisis and b.full["STR"] == 0 and b.full["DEX"] == 8
-    assert aging.survive_crisis(b) == 1 and b.full["STR"] == 1
+    assert aging.survive_crisis(b, ["STR", "DEX", "END"]) == 1 and b.full["STR"] == 1
     assert aging.crisis_cost(4) == 40_000
     with pytest.raises(RuleError):
         aging.crisis_cost(0)
@@ -534,3 +534,134 @@ PHYS = ["STR", "DEX", "END"]
 def test_pensions(terms, pay) -> None:
     assert aging.pension(terms) == pay
     assert aging.pension(terms, eligible=False) == 0
+
+
+# ---------- review hardening ----------
+
+
+def test_names_fold_case_full_names_and_duplicates() -> None:
+    b = Characteristics.of(
+        {"strength": 7, "Dex": 9, "END": 8, "int": 10, "Education": 6, "social standing": 5}
+    )
+    assert b.upp() == "798A65"
+    with pytest.raises(RuleError):
+        Characteristics.of({"STR": 7, "str": 3, "DEX": 1, "END": 1, "INT": 1, "EDU": 1, "SOC": 1})
+    with pytest.raises(RuleError):
+        body().current("Strawberry")
+    w = combat.wound(body(END=2), 4, second="dex")
+    assert w.taken == {"END": 2, "DEX": 2}
+
+
+@pytest.mark.parametrize("bad", ["7", 7.0, True, None])
+def test_json_shaped_values_are_refused_not_coerced(bad) -> None:
+    with pytest.raises(RuleError):
+        Characteristics.of({"STR": bad, "DEX": 1, "END": 1, "INT": 1, "EDU": 1, "SOC": 1})
+    with pytest.raises(RuleError):
+        dice.read("1D", (bad,))
+
+
+def test_saved_data_is_checked() -> None:
+    with pytest.raises(RuleError):
+        Characteristics.from_dict({"full": [1]})
+    good = body().to_dict()
+    with pytest.raises(RuleError):
+        Characteristics.from_dict({**good, "lost": {"STR": 9}})
+    with pytest.raises(RuleError):
+        Characteristics.from_dict({**good, "lost": {"END": 1}, "stunned": 2})
+    with pytest.raises(RuleError):
+        Skills.from_dict({"base": [1]})
+    with pytest.raises(RuleError):
+        Skills.from_dict({"base": {"Pilot": 2}})  # needs a speciality
+    with pytest.raises(RuleError):
+        dice.parse("2D x ,")
+    assert dice.read("2D6", (3, 4)).total == 7
+    with pytest.raises(RuleError):
+        combat.encounter_band(-5)
+
+
+def test_skill_names_fold_hyphens_and_spacing() -> None:
+    s = Skills()
+    s.set("Jack of all Trades", 2)
+    assert s.check_dm("Recon") == -1
+    s.set("Gun  Combat (Slug)", 1)
+    assert s.level("gun combat (slug)") == 1
+
+
+def test_skills_know_which_need_a_speciality() -> None:
+    s = Skills()
+    with pytest.raises(RuleError):
+        s.set("Pilot", 2)
+    with pytest.raises(RuleError):
+        s.raise_by_one("Engineer")
+    s.set("Pilot", 0)
+    assert s.raise_by_one("Pilot (spacecraft)") == 1
+    assert s.raise_by_one("Streetwise") == 1
+
+
+def test_setting_a_speciality_to_zero_drops_it() -> None:
+    s = Skills()
+    s.set("Engineer (power plant)", 2)
+    s.set("Engineer (power plant)", 0)
+    assert s.level("Engineer (power plant)") == 0 and s.specialities == {}
+    assert s.base == {"engineer": 0}
+
+
+def test_fire_mode_from_a_tool_string() -> None:
+    assert combat.fire("burst", 3) == combat.Fire(1, 3, 3)
+    assert combat.fire("Single") == combat.Fire(1, 1, 0)
+    with pytest.raises(RuleError):
+        combat.fire("spray", 3)
+
+
+def test_range_and_target_dms() -> None:
+    assert combat.range_dm(combat.Range.SHORT) == DM("short range", 1)
+    assert combat.range_dm(combat.Range.NORMAL) is None
+    assert combat.range_dm(combat.Range.CLOSE_COMBAT) is None
+    assert combat.range_dm(combat.Range.EXTREME).value == -4  # type: ignore[union-attr]
+    with pytest.raises(RuleError):
+        combat.range_dm(combat.Range.OUT_OF_RANGE)
+    assert combat.weapon_range(50, 12.5) is combat.Range.SHORT
+    assert combat.weapon_range(50, 50) is combat.Range.NORMAL
+    assert combat.cover_dm().value == -2 and combat.prone_dm().value == -1
+    assert combat.dual_weapons_dm().value == -2 and combat.break_away_dm().value == 2
+    assert combat.dodge_dm(5, 2).value == -2 and combat.dodge_dm(1, None).value == 0
+
+
+def test_stun_is_not_a_wound_and_rest_clears_it() -> None:
+    b = body(END=6)
+    combat.stun(b, 4)
+    assert b.current("END") == 2 and b.damaged() == () and b.wounded("END") == 0
+    combat.wound(b, 1)
+    assert b.damaged() == ("END",) and b.restore("END", 5) == 1
+    assert b.recover_stun() == 4 and b.current("END") == 6
+    again = Characteristics.from_dict(b.to_dict())
+    assert again.stunned == 0
+    with pytest.raises(RuleError):
+        b.lose("STR", 1, stun=True)
+
+
+def test_surgery_checks_the_split_before_touching_the_patient() -> None:
+    b = body(STR=4)
+    for k in ("STR", "DEX", "END"):
+        b.lose(k, 1)
+    before = b.to_dict()
+    with pytest.raises(RuleError):
+        healing.surgery(b, check((3, 4)), {"STR": 6, "DEX": -2})  # effect -1, loses 4
+    with pytest.raises(RuleError):
+        healing.surgery(b, check((3, 4)), {"STR": 4})  # STR has only 3 left
+    assert b.to_dict() == before
+    assert healing.surgery(b, check((3, 4)), {"str": 2, "dex": 2}) == {"STR": -2, "DEX": -2}
+    with pytest.raises(RuleError):
+        healing.surgery(_hurt(), check((6, 6)), {"END": 2})
+
+
+def test_ageing_crisis_only_counts_what_ageing_lowered() -> None:
+    b = body(SOC=0)
+    assert not aging.apply_ageing(b, aging.NO_EFFECT)
+    assert aging.survive_crisis(b, []) == 0 and b.full["SOC"] == 0
+    assert not aging.apply_ageing(b, aging.Ageing(0, 1, 0), by_one=["dex"])
+    assert b.full["DEX"] == 8
+
+
+def test_difficulty_from_a_numeric_string() -> None:
+    assert difficulty("10") is Difficulty.DIFFICULT

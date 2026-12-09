@@ -12,12 +12,10 @@ from dataclasses import dataclass
 from typing import Final
 
 from jbrain.rpg.engine import RuleError
-from jbrain.rpg.traveller.characteristics import MENTAL, NAMES, PHYSICAL, Characteristics
+from jbrain.rpg.traveller.characteristics import MENTAL, PHYSICAL, Characteristics, names
 from jbrain.rpg.traveller.checks import DM
 
 FIRST_AGEING_TERM: Final = 4
-TERM_YEARS: Final = 4
-START_AGE: Final = 18
 CRISIS_COST_PER_DIE: Final = 10_000
 PENSION_MIN_TERMS: Final = 5
 PENSION_TABLE: Final = {5: 10_000, 6: 12_000, 7: 14_000, 8: 16_000}
@@ -82,25 +80,29 @@ def apply_ageing(
             f"Pick {effect.physical_2} physical to lose 2, {effect.physical_1} to lose 1 and "
             f"{effect.mental_1} mental to lose 1."
         )
-    physical = [*by_two, *by_one]
+    two, one, mind = names(list(by_two)), names(list(by_one)), names(list(mental))
+    physical = [*two, *one]
     if len(set(physical)) != len(physical) or any(k not in PHYSICAL for k in physical):
         raise RuleError("Each reduction is to a different physical characteristic.")
-    if len(set(mental)) != len(mental) or any(k not in MENTAL for k in mental):
+    if any(k not in MENTAL for k in mind):
         raise RuleError("A mental reduction is to INT or EDU.")
-    for k in by_two:
+    for k in two:
         body.reduce(k, 2)
-    for k in [*by_one, *mental]:
+    for k in [*one, *mind]:
         body.reduce(k, 1)
-    return any(body.full[k] == 0 for k in NAMES)
+    # Only what this roll lowered can cause the crisis; a SOC of 0 is not ageing.
+    return any(body.full[k] == 0 for k in [*physical, *mind])
 
 
-def survive_crisis(body: Characteristics) -> int:
-    """Paid-for medical care brings every characteristic at 0 back to 1; returns how many."""
+def survive_crisis(body: Characteristics, aged: Sequence[str]) -> int:
+    """Paid-for medical care brings the aged characteristics at 0 back to 1; returns how many."""
     raised = 0
-    for k in NAMES:
+    for k in names(list(aged)):
         if body.full[k] == 0:
             body.full[k] = 1
             body.lost.pop(k, None)
+            if k == "END":
+                body.stunned = 0
             raised += 1
     return raised
 
