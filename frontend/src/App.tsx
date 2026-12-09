@@ -1,4 +1,4 @@
-import { type TouchEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, type TouchEvent, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { type Principal, type SearchResult, api, setUnauthorizedHandler } from "./api/client";
 import { closeTopModalLayer, useModalLayerCount } from "./backLayers";
 import { EditLayer } from "./components/EditLayer";
@@ -49,7 +49,6 @@ import { RadioScreen } from "./screens/RadioScreen";
 import { ResearchDetailScreen } from "./screens/ResearchDetailScreen";
 import { type ResearchKind, ResearchScreen } from "./screens/ResearchScreen";
 import { ReviewScreen } from "./screens/ReviewScreen";
-import { RpgScreen } from "./screens/RpgScreen";
 import { RunsScreen } from "./screens/RunsScreen";
 import { SearchScreen } from "./screens/SearchScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
@@ -60,6 +59,10 @@ import { WikiLandingScreen } from "./screens/WikiLandingScreen";
 import { WikiScreen } from "./screens/WikiScreen";
 import { swipeDismisses } from "./swipeDismiss";
 import { useBackGesture } from "./useBackGesture";
+
+// The RPG (rules engine screens, dice, sheets) is the largest screen by far; loading it on
+// open keeps the main bundle under the service worker's 2 MiB precache limit.
+const RpgScreen = lazy(() => import("./screens/RpgScreen").then((m) => ({ default: m.RpgScreen })));
 
 type Session =
   | { status: "loading" }
@@ -727,7 +730,11 @@ export function App() {
             {card === "cast" && <CastScreen />}
             {card === "homenet" && <HomeNetworkScreen />}
             {card === "drills" && <DrillsScreen onOpenModels={() => setCard("llm-settings")} />}
-            {card === "rpg" && <RpgScreen />}
+            {card === "rpg" && (
+              <Suspense fallback={null}>
+                <RpgScreen />
+              </Suspense>
+            )}
             {card === "growbot" && (
               <GrowbotScreen openAdd={growbotAdd} onOpenAddConsumed={clearGrowbotAdd} />
             )}
