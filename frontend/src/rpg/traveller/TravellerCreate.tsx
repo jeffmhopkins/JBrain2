@@ -1047,6 +1047,23 @@ function Finished({ ctx }: { ctx: StepContext }) {
             })}
           </div>
         ))}
+      {ctx.view.lifepath.injuries.map((hurt, i) => (
+        <div
+          // biome-ignore lint/suspicious/noArrayIndexKey: the engine names an injury by position
+          key={i}
+          className="tv-col"
+        >
+          <span className="rpg-label tv-with-info">
+            Injury: {hurt.characteristic} −{hurt.points} <TermInfo term={ctx.terms.medical_debt} />
+          </span>
+          <RollButtons
+            ctx={ctx}
+            action="medical_care"
+            args={{ injury: i }}
+            label="Pay to restore it"
+          />
+        </div>
+      ))}
       {ctx.view.lifepath.debt > 0 && (
         <button
           type="button"
@@ -1265,6 +1282,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
           Apply
         </button>
       </details>
+      <EventCheck ctx={ctx} />
       <button
         type="button"
         className="rpg-btn pri"
@@ -1281,6 +1299,51 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
 function skillArgs(text: string): Record<string, unknown> {
   const m = /^(.*?)\s+(\d+)$/.exec(text.trim());
   return m ? { skill: m[1], level: Number(m[2]) } : { skill: text.trim() };
+}
+
+const CHARACTERISTICS = ["STR", "DEX", "END", "INT", "EDU", "SOC"];
+
+/** A roll an event asks for only in words ("roll Gambler 8+", "SOC 8+"): the owner reads
+ *  the target and what it adds from the text, and the engine rolls it with the right DM. */
+function EventCheck({ ctx }: { ctx: StepContext }) {
+  const [target, setTarget] = useState("8");
+  const [char, setChar] = useState("");
+  const [skill, setSkill] = useState("");
+  const n = Number.parseInt(target, 10);
+  const args: Record<string, unknown> = {
+    target: n,
+    ...(char ? { characteristic: char } : {}),
+    ...(skill.trim() ? { skill: skill.trim() } : {}),
+  };
+  return (
+    <details className="tv-adjust">
+      <summary>Roll a check the event names</summary>
+      <label className="tv-field">
+        <span>Target</span>
+        <input
+          inputMode="numeric"
+          value={target}
+          onChange={(e) => setTarget(e.target.value)}
+          aria-label="Check target"
+        />
+      </label>
+      <select value={char} onChange={(e) => setChar(e.target.value)} aria-label="Characteristic DM">
+        <option value="">No characteristic</option>
+        {CHARACTERISTICS.map((c) => (
+          <option key={c}>{c}</option>
+        ))}
+      </select>
+      <input
+        placeholder="Skill, e.g. Gambler"
+        aria-label="Skill DM"
+        value={skill}
+        onChange={(e) => setSkill(e.target.value)}
+      />
+      {Number.isFinite(n) && n > 0 && (
+        <RollButtons ctx={ctx} action="event_check" args={args} label={`Roll ${n}+`} />
+      )}
+    </details>
+  );
 }
 
 function AgeingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {

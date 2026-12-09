@@ -125,6 +125,33 @@ describe("TravellerCreate", () => {
     expect(screen.queryByRole("button", { name: /Section 1/ })).toBeNull();
   });
 
+  it("rolls a check an event names in words", async () => {
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({
+        step: "event",
+        pending: [{ kind: "event", source: "Spacers event 8", text: "Roll Gambler 8+." }],
+      }),
+    );
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Skill DM" }), {
+      target: { value: "Gambler" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Roll 8\+ · pick/ }));
+    expect(step).toHaveBeenCalledWith(7, "event_check", { target: 8, skill: "Gambler" }, "mine");
+  });
+
+  it("offers medical care for each injury once the lifepath is done", async () => {
+    const done = view({ step: "done" });
+    done.lifepath.injuries = [{ characteristic: "STR", points: 2, career: "navy", rank: 1 }];
+    vi.spyOn(api, "traveller").mockResolvedValue(done);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText(/Injury: STR −2/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Pay to restore it · pick/ }));
+    expect(step).toHaveBeenCalledWith(7, "medical_care", { injury: 0 }, "mine");
+  });
+
   it("lets the box roll instead", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(view());
     const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view({ step: "assign" }));

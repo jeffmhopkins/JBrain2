@@ -408,3 +408,161 @@ def test_a_package_entry_without_a_speciality_asks_for_one() -> None:
     wanted = sorted(RULES.specialities["pilot"])
     assert wanted and cr._package_specialities("Pilot 1", RULES) == wanted
     assert cr._package_specialities("Pilot (any) 1", RULES) == wanted
+
+
+# ---------- whole lifepaths at random ----------
+# Any step a screen offers, in any order the rules allow, ends in a RuleError or a step:
+# never another exception. The same walk ran over the owner's real pack before it was loaded.
+
+
+def _candidates(v, rnd):
+    step = v["step"]
+    o = v["options"]
+    out = []
+    for p in v["pending"][:1]:
+        k = p["kind"]
+        if k == "choice":
+            for i, opt in enumerate(p["options"]):
+                sp = opt["specialities"]
+                out.append(
+                    (
+                        "choose",
+                        {
+                            "option": i,
+                            "speciality": (rnd.choice(sp) if sp else ("x" if sp == [] else None)),
+                        },
+                    )
+                )
+        elif k == "event":
+            if p.get("rolls"):
+                out.append(("event_roll", {}))
+            out.append(("close_event", {}))
+        elif k == "text":
+            out.append(("acknowledge", {}))
+        elif k == "shares":
+            out.append(("roll_shares", {}))
+        elif k == "parole":
+            out.append(("roll_parole", {}))
+        elif k == "ageing":
+            p2, p1, m1 = p["effect"]
+            phys = ["STR", "DEX", "END"]
+            rnd.shuffle(phys)
+            out.append(
+                (
+                    "age_picks",
+                    {
+                        "by_two": phys[:p2],
+                        "by_one": phys[p2 : p2 + p1],
+                        "mental": rnd.sample(["INT", "EDU"], m1),
+                    },
+                )
+            )
+        elif k == "crisis":
+            out.append(("ageing_crisis", {"pay": rnd.random() < 0.5}))
+        return out
+    if step == "characteristics":
+        return [("roll_characteristics", {})]
+    if step == "assign":
+        idx = list(range(6))
+        rnd.shuffle(idx)
+        return [
+            (
+                "assign",
+                {"order": dict(zip(["STR", "DEX", "END", "INT", "EDU", "SOC"], idx, strict=True))},
+            )
+        ]
+    if step == "background":
+        return [("background", {"skills": rnd.sample(o["skills"], o["count"])})]
+    if step == "term":
+        if v["lifepath"]["terms"] >= rnd.randint(2, 7):
+            out.append(("finish", {}))
+        if o.get("forced"):
+            f = o["forced"]
+            c = next(
+                c
+                for c in o["careers"] + [{"id": f["career"], "assignments": []}]
+                if c["id"] == f["career"]
+            )
+            names = (
+                [f["assignment"]]
+                if f.get("assignment")
+                else [a["id"] for a in c["assignments"]]
+                or [a.id for a in RULES.career(f["career"]).assignments]
+            )
+            out += [("take_forced", {"assignment": a}) for a in names]
+        for c in o["careers"]:
+            for a in c["assignments"]:
+                out.append(("qualify", {"career": c["id"], "assignment": a["id"]}))
+        out += [("draft", {}), ("continue_career", {})]
+        if v["lifepath"]["terms"] == 0:
+            for e in o["education"]:
+                out.append(("enter_education", {"education": e["id"]}))
+        return out
+    if step == "education skills":
+        s = [x.replace("(any)", "").strip() for x in o["skills"]]
+        return [("education_skills", {"level_0": a, "level_1": b}) for a in s for b in s if a != b][
+            :30
+        ]
+    if step == "basic training":
+        if o.get("every_skill"):
+            return [("basic_training", {})]
+        return [
+            ("basic_training", {"pick": i, "option": j})
+            for i, row in enumerate(o["choices"])
+            for j, x in enumerate(row)
+            if x["skill"]
+        ]
+    if step == "academy skills":
+        return [
+            (
+                "academy_skills",
+                {"picks": [[i, None] for i in rnd.sample(range(len(o["table"])), 3)]},
+            )
+        ]
+    if step == "skill roll":
+        return [("skill_roll", {"table": rnd.choice(o["tables"])})]
+    if step == "muster out":
+        return [
+            ("muster_roll", {"column": rnd.choice(o["columns"])}),
+            ("muster_roll", {"column": "benefits"}),
+        ]
+    if step == "done":
+        return []
+    m = {
+        "survival": "survival",
+        "mishap": "mishap",
+        "event": "event",
+        "advancement": "advancement",
+        "graduation": "graduate",
+        "early commission": "early_commission",
+        "commission": "commission",
+        "ageing": "age_roll",
+        "education event": "education_event",
+        "injury": "injury",
+        "medical": "medical_care",
+        "leaving": "leave",
+    }
+    acts = [m[step]] if step in m else []
+    acts += [a for a in cr.ACTIONS if step.replace(" ", "_") in a and a not in acts]
+    acts += ["leave", "stay", "skip_commission", "skip_early_commission", "muster"]
+    return [(a, {}) for a in acts]
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_random_lifepaths_never_crash(seed: int) -> None:
+    rnd = random.Random(seed)
+    sheet = cr.new_sheet("F", "invented_rules", RULES)
+    for _ in range(300):
+        shown = cr.view(sheet, RULES, PACK_OBJ)
+        if shown["step"] in ("done", "dead"):
+            return
+        options = _candidates(shown, rnd)
+        rnd.shuffle(options)
+        for action, args in options:
+            try:
+                cr.act(sheet, RULES, action, args, own_dice=False, rng=random.Random(rnd.random()))
+                break
+            except RuleError:
+                continue
+        else:
+            return  # nothing this walk offers fits; a refusal, not a crash
