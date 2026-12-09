@@ -223,7 +223,12 @@ class SqlRpg:
         sheet: dict[str, Any] | None = None,
         story: dict[str, Any] | None = None,
         portrait_key: str | None = None,
+        seen: datetime | None = None,
     ) -> bool:
+        """False if no row changed: none with that id, or (given `seen`, the `updated_at` the
+        caller read) one another request has written since, so a read-change-write that raced
+        another is refused rather than overwriting it."""
+        guard = " AND updated_at = :seen" if seen is not None else ""
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
@@ -232,10 +237,11 @@ class SqlRpg:
                     " name = COALESCE(:name, name),"
                     " story = COALESCE(CAST(:story AS jsonb), story),"
                     " portrait_key = COALESCE(:portrait, portrait_key), updated_at = now()"
-                    " WHERE id = :id"
+                    " WHERE id = :id" + guard
                 ),
                 {
                     "id": number,
+                    "seen": seen,
                     "sheet": None if sheet is None else _dump(sheet),
                     "name": None if sheet is None else _name(sheet),
                     "story": None if story is None else _dump(story),

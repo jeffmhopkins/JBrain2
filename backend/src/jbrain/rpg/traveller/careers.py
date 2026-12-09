@@ -11,11 +11,14 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.traveller.characteristics import NAMES
 from jbrain.rpg.traveller.skills import fold
+
+if TYPE_CHECKING:
+    from jbrain.rpg.traveller.pack import RulesPack
 
 TABLE_SIZE: Final = 6
 EVENT_ROLLS: Final = range(2, 13)
@@ -574,3 +577,27 @@ BENEFIT_ITEMS: Final = frozenset(
         "personal vehicle",
     }
 )
+
+
+def rules_from_rules_pack(pack: RulesPack) -> Rules:
+    """The creation rules from a loaded rules pack (`pack.py`), which keeps each table row's
+    typed fields beside its words."""
+    return rules_from_pack(
+        {
+            "careers": list(pack.section("careers").values()),
+            "education": list(pack.section("education").values()),
+            "packages": list(pack.section("packages").values()),
+            "tables": [
+                {
+                    "id": t.id,
+                    "dice": t.dice,
+                    "rows": [{"roll": r.roll, "text": r.text, **r.fields} for r in t.rows],
+                }
+                for t in pack.tables
+            ],
+            "skills": [
+                {"name": s.name, "specialities": [{"name": x.name} for x in s.specialities]}
+                for s in pack.skills
+            ],
+        }
+    )

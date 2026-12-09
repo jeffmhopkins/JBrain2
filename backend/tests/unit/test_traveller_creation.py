@@ -1,0 +1,289 @@
+"""Character creation as the owner plays it: steps on a stored sheet, the engine's dice or his own
+picks bound to a step before any die shows, and boards that never leave the box. Invented
+rules only (the lifepath tests' pack, written out as a rules pack)."""
+
+from __future__ import annotations
+
+import copy
+import json
+import random
+import re
+from typing import Any
+
+import pytest
+import yaml
+
+from jbrain.rpg.engine import RuleError
+from jbrain.rpg.traveller import creation as cr
+from jbrain.rpg.traveller.careers import rules_from_pack, rules_from_rules_pack
+from jbrain.rpg.traveller.pack import parse_rules_pack
+from tests.unit.test_traveller_lifepath import PACK
+
+ORDER = {"STR": 0, "DEX": 1, "END": 2, "INT": 3, "EDU": 4, "SOC": 5}
+
+
+def _id(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.casefold()).strip("_")
+
+
+def pack_text() -> str:
+    """The lifepath tests' invented pack in the rules pack's own format (`pack.py`)."""
+    raw: dict[str, Any] = {
+        "kind": "rules",
+        "ruleset": "traveller",
+        "id": "invented_rules",
+        "name": "Invented Rules",
+        "glossary": [
+            {"id": "qualification", "term": "Qualification", "kind": "rule",
+             "summary": "Rolled to join a career.", "pages": "1"},
+            {"id": "characteristics", "term": "Characteristics", "kind": "rule",
+             "summary": "Six numbers for body and mind.", "pages": "1"},
+        ],
+        "skills": [
+            {"id": _id(s["name"]), "name": s["name"], "summary": "A skill.", "pages": "1",
+             "specialities": [{"id": _id(x["name"]), "name": x["name"]}
+                              for x in s["specialities"]]}
+            for s in PACK["skills"]
+        ],
+        "careers": copy.deepcopy(PACK["careers"]),
+        "education": copy.deepcopy(PACK["education"]),
+        "packages": [{**p, "name": p["id"].title()} for p in PACK["packages"]],
+        "tables": [{**t, "name": t["id"], "pages": "1"} for t in copy.deepcopy(PACK["tables"])],
+    }  # fmt: skip
+    return yaml.safe_dump(json.loads(json.dumps(raw)))
+
+
+PACK_OBJ = parse_rules_pack(pack_text())
+RULES = rules_from_rules_pack(PACK_OBJ)
+
+
+class Dice(random.Random):
+    """An RNG whose throws come from a list, and whose shuffles are the identity, so a board's
+    section n hides face n + 1."""
+
+    def __init__(self, *faces: int) -> None:
+        super().__init__(0)
+        self.faces = list(faces)
+
+    def randint(self, a: int, b: int) -> int:
+        return self.faces.pop(0)
+
+    def shuffle(self, x: Any) -> None:
+        return None
+
+
+def test_a_loaded_pack_gives_the_same_rules_as_its_source() -> None:
+    plain = rules_from_pack(PACK)
+    assert RULES.careers.keys() == plain.careers.keys()
+    assert RULES.tables == plain.tables and RULES.packages == plain.packages
+    assert RULES.specialities == plain.specialities
+
+
+def test_a_new_sheet_starts_at_the_characteristics() -> None:
+    sheet = cr.new_sheet("  Ash   Vey ", "invented_rules", RULES)
+    assert sheet["name"] == "Ash Vey" and sheet["pack"] == "invented_rules"
+    assert sheet["roll"] is None and sheet["lifepath"]["step"] == "characteristics"
+    with pytest.raises(RuleError):
+        cr.new_sheet("   ", "invented_rules", RULES)
+    shown = cr.view(sheet, RULES, PACK_OBJ)
+    assert shown["step"] == "characteristics"
+    assert [h["id"] for h in shown["help"]] == ["characteristics"]  # absent ids are skipped
+    assert "roll_characteristics" in shown["rolls"] and "assign" not in shown["rolls"]
+
+
+def test_engine_dice_run_a_step_at_once() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    faces = [3, 4, 4, 4, 4, 4, 4, 5, 4, 5, 3, 4]
+    done = cr.act(sheet, RULES, "roll_characteristics", {}, own_dice=False, rng=Dice(*faces))
+    assert done["dice"] == faces and done["result"] == [7, 8, 8, 9, 9, 7]
+    cr.act(sheet, RULES, "assign", {"order": ORDER}, own_dice=False, rng=Dice())
+    assert cr.view(sheet, RULES, PACK_OBJ)["lifepath"]["upp"] == "788997"
+
+
+def test_the_owners_dice_are_bound_to_the_step_and_run_on_the_last_pick() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    dealt = cr.act(sheet, RULES, "roll_characteristics", {}, own_dice=True, rng=Dice())
+    assert dealt == {
+        "roll": {
+            "action": "roll_characteristics",
+            "args": {},
+            "dice": 12,
+            "sides": 6,
+            "picked": [],
+        }
+    }
+    assert sheet["lifepath"]["step"] == "characteristics"
+    with pytest.raises(RuleError):
+        cr.act(sheet, RULES, "roll_characteristics", {}, own_dice=False, rng=Dice())
+    sections = [2, 3, 3, 3, 3, 3, 3, 4, 3, 4, 2, 3]  # faces one higher than the section
+    shown: dict[str, Any] = {}
+    for s in sections[:-1]:
+        shown = cr.pick(sheet, RULES, s)
+    assert shown["roll"]["picked"] == [s + 1 for s in sections[:-1]]
+    with pytest.raises(RuleError):
+        cr.cancel(sheet)  # a die is showing
+    done = cr.pick(sheet, RULES, sections[-1])
+    assert done["result"] == [7, 8, 8, 9, 9, 7] and sheet["roll"] is None
+    assert sheet["lifepath"]["step"] == "assign"
+    with pytest.raises(RuleError):
+        cr.pick(sheet, RULES, 0)
+
+
+def test_a_step_the_rules_refuse_deals_no_dice() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    with pytest.raises(RuleError):
+        cr.act(sheet, RULES, "survival", {}, own_dice=True, rng=Dice())
+    with pytest.raises(RuleError):
+        cr.act(sheet, RULES, "warp", {}, own_dice=True, rng=Dice())
+    assert sheet["roll"] is None
+
+
+def test_dice_dealt_can_be_taken_back_before_a_pick_and_never_leave_the_box() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    cr.act(sheet, RULES, "roll_characteristics", {}, own_dice=True, rng=Dice())
+    shown = cr.public(sheet)
+    assert "boards" not in json.dumps(shown) and shown["roll"]["dice"] == 12
+    assert "boards" not in json.dumps(cr.view(sheet, RULES, PACK_OBJ))
+    cr.cancel(sheet)
+    assert sheet["roll"] is None
+    with pytest.raises(RuleError):
+        cr.cancel(sheet)
+
+
+def _ready(sheet: dict[str, Any], rules: Any = RULES) -> None:
+    faces = [3, 4, 4, 4, 4, 4, 4, 5, 4, 5, 3, 4]
+    cr.act(sheet, rules, "roll_characteristics", {}, own_dice=False, rng=Dice(*faces))
+    cr.act(sheet, rules, "assign", {"order": ORDER}, own_dice=False, rng=Dice())
+    picks = cr.view(sheet, rules, PACK_OBJ)["options"]
+    cr.act(
+        sheet,
+        rules,
+        "background",
+        {"skills": picks["skills"][: picks["count"]]},
+        own_dice=False,
+        rng=Dice(),
+    )
+
+
+def test_a_roll_the_rules_skip_needs_no_dice() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+    options = cr.view(sheet, RULES, PACK_OBJ)["options"]
+    assert {c["id"] for c in options["careers"]} >= {"navy", "drifter"}
+    done = cr.act(
+        sheet,
+        RULES,
+        "qualify",
+        {"career": "drifter", "assignment": "wanderer"},
+        own_dice=True,
+        rng=Dice(),
+    )
+    assert done["result"] is True and "roll" not in done
+    assert sheet["lifepath"]["step"] == "basic training"
+
+
+def test_a_whole_term_with_the_engines_dice() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+
+    def step(action: str, *faces: int, **args: Any) -> Any:
+        return cr.act(sheet, RULES, action, args, own_dice=False, rng=Dice(*faces))["result"]
+
+    assert step("qualify", 4, 4, career="navy", assignment="long_haul") is True
+    step("basic_training")
+    assert step("survival", 4, 4) is True
+    step("event", 3, 4)
+    step("close_event")
+    step("skip_commission")
+    step("advancement", 3, 3)
+    if sheet["lifepath"]["step"] == "skill roll":
+        step("skill_roll", 1, table="personal_development")
+    step("leave")
+    while sheet["lifepath"]["step"] == "muster out":
+        step("muster_roll", 2, column="cash")
+    step("finish")
+    shown = cr.view(sheet, RULES, PACK_OBJ)
+    assert shown["step"] == "done" and shown["options"]["packages"]["crew"]
+    assert shown["lifepath"]["careers"][0]["career"] == "navy"
+    with pytest.raises(RuleError):
+        step("adjust", kind="credits", args={"change": [1]})
+    with pytest.raises(RuleError):
+        step("background", skills="Admin")
+
+
+def test_paying_for_an_ageing_crisis_rolls_and_refusing_does_not() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+    held = copy.deepcopy(sheet)
+    for s in (sheet, held):
+        s["lifepath"].update(
+            pending=[{"kind": "crisis", "source": "ageing crisis", "aged": []}],
+            careers=[{"career": "navy", "assignment": "long_haul", "terms": 3}],
+            current=0,
+            terms=3,
+            term={"kind": "career"},
+            step="ageing",
+        )
+    dealt = cr.act(sheet, RULES, "ageing_crisis", {"pay": True}, own_dice=True, rng=Dice())
+    assert dealt["roll"]["dice"] == 1
+    done = cr.pick(sheet, RULES, 2)
+    assert sheet["lifepath"]["debt"] == 30000 and done["dice"] == [3]
+    died = cr.act(held, RULES, "ageing_crisis", {"pay": False}, own_dice=True, rng=Dice())
+    assert "roll" not in died and held["lifepath"]["step"] == "dead"
+
+
+def test_dice_seen_by_a_refused_step_are_read_again_never_rolled_again() -> None:
+    raw = copy.deepcopy(PACK)
+    raw["careers"][0]["mustering_out"]["benefits"][0] = "Pilot (warp drive)"
+    rules = rules_from_pack(raw)
+    sheet = cr.new_sheet("Ash", "invented_rules", rules)
+    _ready(sheet, rules)
+
+    def step(action: str, *faces: int, **args: Any) -> Any:
+        return cr.act(sheet, rules, action, args, own_dice=False, rng=Dice(*faces))
+
+    step("qualify", 4, 4, career="navy", assignment="long_haul")
+    step("basic_training")
+    step("survival", 4, 4)
+    step("event", 3, 4)
+    step("close_event")
+    step("skip_commission")
+    step("advancement", 3, 3)
+    if sheet["lifepath"]["step"] == "skill roll":
+        step("skill_roll", 1, table="personal_development")
+    step("leave")
+    left = sheet["lifepath"]["muster"]["rolls"]
+    # Only a 1 lands on the bad row, so the step is allowed and dealt; the 1 is refused.
+    with pytest.raises(RuleError):
+        step("muster_roll", 1, column="benefits")
+    assert sheet["held"] == {
+        "action": "muster_roll",
+        "args": {"column": "benefits"},
+        "faces": [1],
+    }
+    assert sheet["lifepath"]["muster"]["rolls"] == left
+    # Another step in between does not free them.
+    step("adjust", kind="dm", args={"which": "benefit", "value": 0})
+    assert sheet["held"]["faces"] == [1]
+    with pytest.raises(RuleError):
+        step("muster_roll", column="benefits")
+    assert cr.view(sheet, rules, PACK_OBJ)["held"]["faces"] == [1]
+    # The retry reads the held 1 (an empty RNG would fail on any new throw).
+    done = step("muster_roll", column="cash")
+    assert done["dice"] == [1] and sheet["held"] is None
+    assert sheet["lifepath"]["credits"] == 100
+
+
+def test_a_step_argument_too_big_or_misnamed_is_refused() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    with pytest.raises(RuleError):
+        cr.act(
+            sheet,
+            RULES,
+            "adjust",
+            {"kind": "dm", "args": {"kind": "x"}},
+            own_dice=False,
+            rng=Dice(),
+        )
+    with pytest.raises(RuleError):
+        cr.act(sheet, RULES, "assign", {"order": "x" * 5000}, own_dice=False, rng=Dice())

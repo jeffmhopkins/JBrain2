@@ -131,6 +131,9 @@ class TableRow:
     low: int | None
     high: int | None
     text: str
+    # What the row does beyond its words, as the pack typed it (`effects`, a draft row's
+    # `career` and `assignment`): plain JSON, read by character creation (`careers.py`).
+    fields: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
     def matches(self, total: int) -> bool:
         return (self.low is None or total >= self.low) and (self.high is None or total <= self.high)
@@ -370,7 +373,10 @@ def _row(raw: Mapping[str, Any], where: str) -> TableRow:
         low, high = None, first
     else:
         low = high = first
-    return TableRow(roll, low, high, _text(raw, "text", where, ROW_TEXT_MAX))
+    extra = {k: v for k, v in raw.items() if k not in ("roll", "text")}
+    return TableRow(
+        roll, low, high, _text(raw, "text", where, ROW_TEXT_MAX), MappingProxyType(extra)
+    )
 
 
 def _overlap(a: TableRow, b: TableRow) -> bool:

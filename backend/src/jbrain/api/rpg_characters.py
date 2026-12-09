@@ -42,6 +42,7 @@ from jbrain.rpg.personas import at_table
 from jbrain.rpg.portrait import MAX_UPLOAD_BYTES, PERSONA_KEY, PortraitError, make_portrait
 from jbrain.rpg.setting import Setting, load_settings
 from jbrain.rpg.store import CharacterRow, SqlRpg, StoreError
+from jbrain.rpg.traveller.creation import public
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
 
@@ -166,7 +167,8 @@ def _out(character: CharacterRow) -> CharacterOut:
         name=character.name,
         setting=setting if isinstance(setting, str) else None,
         ruleset=character.ruleset,
-        sheet=character.sheet,
+        # A Traveller in the making holds the boards that hide the owner's next dice.
+        sheet=public(character.sheet) if character.ruleset == "traveller" else character.sheet,
         story=character.story,
         portrait_url=portrait_url(character),
         updated_at=character.updated_at,

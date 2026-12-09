@@ -53,6 +53,8 @@ tables:                    # generic dice tables (draft, aging, injury, events, 
       - {roll: "3-6", text: "…"}
       - {roll: "7", text: "…"}
       - {roll: "12+", text: "…"}    # 12 or more
+      # A row may carry typed fields beside its words, kept as `TableRow.fields`:
+      # `effects` (as a career event's), and a draft row's `career` and `assignment`.
 
 # Each of these is a list of entries with a unique `id`, a `name`, and an optional
 # `summary` (≤ 800) and `pages`. T0 checks only that much; the wave that plays a section
@@ -173,3 +175,26 @@ sources, never from a screen a guest can reach):
 | `DELETE /rules/{id}` | Forgets a pack (204; 404). |
 | `POST /books` (the JSON above) | Loads or replaces a book (201; 422 with the reason). |
 | `DELETE /books/{id}` | Removes a book and its sections (204; 404). |
+
+### Character creation
+
+`backend/src/jbrain/api/rpg_traveller_creation.py`, over `rpg/traveller/creation.py`. The owner
+(`/api/rpg/traveller/characters`) and a debug token (`/api/debug/rpg/traveller/characters`)
+both:
+
+| Route | Does |
+|---|---|
+| `POST ""` `{name, pack}` | Starts a roster character with `ruleset: traveller` on a loaded pack (201; 422 if the pack isn't on the box). |
+| `GET /{n}` | Where it stands: the step, the lifepath so far (UPP, skills, careers, log), what the step offers (`options`), the step's glossary boxes (`help`), and which steps roll (`rolls`). |
+| `POST /{n}/step` `{action, args, dice}` | Takes a step (one per `Lifepath` method: `qualify` `{career, assignment}`, `skill_roll` `{table}`, `muster_roll` `{column}`, …). `dice: "engine"` rolls on the box; `"mine"` (the default) deals hidden boards bound to this step and its args, and answers `roll`. 422 with the rule that refused it. |
+| `POST /{n}/pick` `{section}` | Reveals the next die (0-5); the last runs the bound step. |
+| `POST /{n}/cancel` | Takes dealt dice back, only before any is picked. |
+
+No client ever sends a face. Dice seen by a step the rules then refuse are kept (`held` in the
+view) and read again when that step is retried, whatever other steps come between. Other
+arguments are allowed only where the ones the dice were dealt for still cannot work, so a
+refusal is never a second roll and a seen face never moves to a better choice. A step refused whatever the dice is refused before any are dealt. Each
+change is saved only if the character is unchanged since it was read (409 otherwise), so two
+taps at once cannot both see the dice. A step whose roll the rules can skip (an automatic qualification,
+an event's promotion) runs with no dice. A seated character is refused (409), and the boards
+never leave the box: the roster's own routes show a Traveller's sheet through `creation.public`.

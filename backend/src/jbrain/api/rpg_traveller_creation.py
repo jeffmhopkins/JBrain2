@@ -1,0 +1,274 @@
+"""Traveller character creation (`docs/plans/TRAVELLER_PLAN.md` §4, T2): a roster character
+made step by step through the rulebook's lifepath, from a rules pack on the box.
+
+- `router` — the owner (`OwnerDep`), under `/api/rpg/traveller/characters`: start a Traveller,
+  read where it stands, take a step, and pick or take back the dice a step was dealt.
+- `debug_router` — a debug token, the same under `/api/debug/rpg/traveller/characters`, so a
+  creation can be driven and checked from a debug session (owner rule 10).
+
+Dice: `"dice": "mine"` deals the owner hidden boards for the step and runs it on his last pick;
+`"engine"` rolls them on the box. A client never sends a face. Responses carry the sheet through
+`creation.public`, so the boards that hide his dice never leave the box.
+"""
+
+from __future__ import annotations
+
+import copy
+import random
+from collections.abc import Callable
+from datetime import datetime
+from typing import Annotated, Any, Literal, cast
+
+from fastapi import APIRouter, HTTPException, Path, Request
+from pydantic import BaseModel, Field
+
+from jbrain.api.deps import DebugDep, OwnerDep
+from jbrain.db.session import SessionContext
+from jbrain.rpg.engine import RuleError
+from jbrain.rpg.store import CharacterRow, SqlRpg, StoreError
+from jbrain.rpg.traveller import creation
+from jbrain.rpg.traveller.careers import Rules, rules_from_rules_pack
+from jbrain.rpg.traveller.pack import RulesLibrary, RulesPack
+
+router = APIRouter(prefix="/rpg/traveller/characters", tags=["rpg"])
+debug_router = APIRouter(prefix="/debug/rpg/traveller/characters")
+
+_DEBUG_OWNER = SessionContext(principal_id="debug-console", principal_kind="owner")
+_ID = r"^[a-z][a-z0-9_]{1,39}$"
+_ACTION = r"^[a-z_]{2,40}$"
+CharacterId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+# A step's arguments are a handful of names and numbers; the cap keeps a body small.
+ARGS_MAX = 12
+# The engine's dice and the boards' shuffles: unpredictable, so neither can be foreseen.
+_RNG = random.SystemRandom()
+
+
+class StartIn(BaseModel):
+    name: str = Field(min_length=1, max_length=creation.NAME_MAX)
+    pack: str = Field(min_length=2, max_length=40, pattern=_ID)
+
+
+class StepIn(BaseModel):
+    action: str = Field(min_length=2, max_length=40, pattern=_ACTION)
+    args: dict[str, Any] = Field(default_factory=dict, max_length=ARGS_MAX)
+    dice: Literal["mine", "engine"] = "mine"
+
+
+class PickIn(BaseModel):
+    section: int = Field(ge=0, lt=creation.SIDES)
+
+
+def _rpg(request: Request) -> SqlRpg:
+    found = getattr(request.app.state, "rpg", None)
+    if found is None:
+        raise HTTPException(503, "The RPG isn't available on this box.")
+    return cast(SqlRpg, found)
+
+
+def _library(request: Request) -> RulesLibrary:
+    found = getattr(request.app.state, "rpg_rules", None)
+    if found is None:
+        raise HTTPException(503, "The RPG isn't available on this box.")
+    return cast(RulesLibrary, found)
+
+
+def _owner(owner: Any) -> SessionContext:
+    return SessionContext(principal_id=owner.id, principal_kind="owner")
+
+
+# Typing a pack's careers is a few milliseconds of work per request otherwise; a pack is
+# immutable, so its rules are kept with it until the library replaces it.
+_RULES: dict[int, tuple[RulesPack, Rules]] = {}
+
+
+def _rules(pack: RulesPack) -> Rules:
+    held = _RULES.get(id(pack))
+    if held is not None and held[0] is pack:
+        return held[1]
+    try:
+        rules = rules_from_rules_pack(pack)
+    except RuleError as exc:
+        raise HTTPException(409, f"The rules pack can't make characters: {exc}") from None
+    _RULES.clear()
+    _RULES[id(pack)] = (pack, rules)
+    return rules
+
+
+async def _pack(request: Request, ctx: SessionContext, pack_id: Any) -> RulesPack:
+    pack = await _library(request).get(ctx, str(pack_id))
+    if pack is None:
+        raise HTTPException(409, f"The rules pack {pack_id!r} isn't on this box.")
+    return pack
+
+
+async def _traveller(request: Request, ctx: SessionContext, number: int) -> CharacterRow:
+    found = await _rpg(request).character(ctx, number)
+    if found is None:
+        raise HTTPException(404, "no such character")
+    if found.ruleset != "traveller":
+        raise HTTPException(409, "That character plays by other rules.")
+    return found
+
+
+def _out(number: int, sheet: dict[str, Any], rules: Rules, pack: RulesPack) -> dict[str, Any]:
+    try:
+        return {"id": number, **creation.view(sheet, rules, pack)}
+    except RuleError as exc:
+        raise HTTPException(409, f"This character's lifepath can't be read: {exc}") from None
+
+
+async def _save(
+    request: Request, ctx: SessionContext, number: int, sheet: dict[str, Any], seen: datetime
+) -> None:
+    """Write the sheet only if nobody has since: two taps at once (a pick and a take-back, two
+    picks) would otherwise both see the dice, and the later write would undo the earlier."""
+    try:
+        saved = await _rpg(request).save_character(ctx, number, sheet=sheet, seen=seen)
+    except StoreError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if not saved:
+        raise HTTPException(409, "The character changed meanwhile; read it again.")
+
+
+async def _start(request: Request, ctx: SessionContext, body: StartIn) -> dict[str, Any]:
+    pack = await _library(request).get(ctx, body.pack)
+    if pack is None:
+        raise HTTPException(422, f"There is no rules pack {body.pack!r} on this box.")
+    rules = _rules(pack)
+    try:
+        sheet = creation.new_sheet(body.name, pack.id, rules)
+        number = await _rpg(request).add_character(ctx, sheet=sheet, story={}, ruleset="traveller")
+    except (RuleError, StoreError) as exc:
+        raise HTTPException(422, str(exc)) from None
+    return _out(number, sheet, rules, pack)
+
+
+async def _read(request: Request, ctx: SessionContext, number: int) -> dict[str, Any]:
+    found = await _traveller(request, ctx, number)
+    pack = await _pack(request, ctx, found.sheet.get("pack"))
+    return _out(number, dict(found.sheet), _rules(pack), pack)
+
+
+async def _change(
+    request: Request,
+    ctx: SessionContext,
+    number: int,
+    do: Callable[[dict[str, Any], Rules], dict[str, Any]],
+) -> dict[str, Any]:
+    """Read, change and save one character. Dice seen by a step the rules then refused stay
+    on the sheet (`creation._run`), so a refusal saves whatever changed before it answers."""
+    found = await _traveller(request, ctx, number)
+    if await _rpg(request).character_seated(ctx, number):
+        raise HTTPException(409, "That character is in a game that is still going.")
+    pack = await _pack(request, ctx, found.sheet.get("pack"))
+    rules = _rules(pack)
+    before = copy.deepcopy(dict(found.sheet))
+    sheet = copy.deepcopy(before)
+    try:
+        done = do(sheet, rules)
+    except RuleError as exc:
+        if sheet != before:
+            await _save(request, ctx, number, sheet, found.updated_at)
+        raise HTTPException(422, str(exc)) from None
+    except Exception:
+        if sheet != before:
+            await _save(request, ctx, number, sheet, found.updated_at)
+        raise
+    await _save(request, ctx, number, sheet, found.updated_at)
+    return {**_out(number, sheet, rules, pack), **done}
+
+
+async def _step(request: Request, ctx: SessionContext, number: int, body: StepIn) -> dict[str, Any]:
+    own = body.dice == "mine"
+    return await _change(
+        request,
+        ctx,
+        number,
+        lambda sheet, rules: creation.act(
+            sheet, rules, body.action, body.args, own_dice=own, rng=_RNG
+        ),
+    )
+
+
+async def _pick(request: Request, ctx: SessionContext, number: int, body: PickIn) -> dict[str, Any]:
+    return await _change(
+        request, ctx, number, lambda sheet, rules: creation.pick(sheet, rules, body.section)
+    )
+
+
+def _take_back(sheet: dict[str, Any], _rules: Rules) -> dict[str, Any]:
+    creation.cancel(sheet)
+    return {}
+
+
+async def _cancel(request: Request, ctx: SessionContext, number: int) -> dict[str, Any]:
+    return await _change(request, ctx, number, _take_back)
+
+
+# ---------- the owner ----------
+
+
+@router.post("", status_code=201)
+async def start(request: Request, owner: OwnerDep, body: StartIn) -> dict[str, Any]:
+    return await _start(request, _owner(owner), body)
+
+
+@router.get("/{number}")
+async def read(request: Request, owner: OwnerDep, number: CharacterId) -> dict[str, Any]:
+    return await _read(request, _owner(owner), number)
+
+
+@router.post("/{number}/step")
+async def step(
+    request: Request, owner: OwnerDep, number: CharacterId, body: StepIn
+) -> dict[str, Any]:
+    return await _step(request, _owner(owner), number, body)
+
+
+@router.post("/{number}/pick")
+async def pick(
+    request: Request, owner: OwnerDep, number: CharacterId, body: PickIn
+) -> dict[str, Any]:
+    return await _pick(request, _owner(owner), number, body)
+
+
+@router.post("/{number}/cancel")
+async def cancel(request: Request, owner: OwnerDep, number: CharacterId) -> dict[str, Any]:
+    return await _cancel(request, _owner(owner), number)
+
+
+# ---------- a debug token ----------
+
+
+@debug_router.post("", status_code=201)
+async def debug_start(request: Request, _p: DebugDep, body: StartIn) -> dict[str, Any]:
+    request.state.debug_detail = "rpg traveller start"
+    return await _start(request, _DEBUG_OWNER, body)
+
+
+@debug_router.get("/{number}")
+async def debug_read(request: Request, _p: DebugDep, number: CharacterId) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number}"
+    return await _read(request, _DEBUG_OWNER, number)
+
+
+@debug_router.post("/{number}/step")
+async def debug_step(
+    request: Request, _p: DebugDep, number: CharacterId, body: StepIn
+) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number} {body.action}"
+    return await _step(request, _DEBUG_OWNER, number, body)
+
+
+@debug_router.post("/{number}/pick")
+async def debug_pick(
+    request: Request, _p: DebugDep, number: CharacterId, body: PickIn
+) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number} pick"
+    return await _pick(request, _DEBUG_OWNER, number, body)
+
+
+@debug_router.post("/{number}/cancel")
+async def debug_cancel(request: Request, _p: DebugDep, number: CharacterId) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number} cancel"
+    return await _cancel(request, _DEBUG_OWNER, number)
