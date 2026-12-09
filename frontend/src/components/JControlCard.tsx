@@ -163,8 +163,8 @@ export function JControlCard() {
 
       {write === true && (
         <div className="settings-field">
-          Text and Windows-key shortcuts Jerv picks
-          <div className="theme-picker" aria-label="Text and Windows-key shortcuts Jerv picks">
+          Clicks, text and Windows-key shortcuts
+          <div className="theme-picker" aria-label="Clicks, text and Windows-key shortcuts">
             {(["ask", "allow"] as const).map((mode) => (
               <button
                 key={mode}
@@ -180,8 +180,8 @@ export function JControlCard() {
           </div>
           <p className="settings-meta">
             {text === "allow"
-              ? "always allow: Jerv types any text and presses shortcuts like Win+R without asking, in every chat. Anything on a screen it looks at could then get it to open Run and run a command on that PC."
-              : "ask me first: your own words are typed straight away. Anything else, and shortcuts like Win+R, wait on an approval card in the chat, where you can approve just once, for 5 or 30 minutes, or for the rest of that chat."}
+              ? "always allow: Jerv clicks, types any text and presses shortcuts like Win+R without asking, in every chat. Anything on a screen it looks at could then get it to open Run and run a command on that PC."
+              : "ask me first: your own words are typed straight away, and moving the pointer or scrolling never asks. Clicks, any other text, and shortcuts like Win+R wait on an approval card in the chat, where you can approve just once, for 5 or 30 minutes, or for the rest of that chat."}
           </p>
         </div>
       )}

@@ -19,7 +19,7 @@ export interface JControlState {
 export interface JControlAccess {
   enabled: boolean;
   write: boolean;
-  /** Text Jerv didn't get from you, and Windows-key shortcuts: an approval card, or not. */
+  /** Clicks, text Jerv didn't get from you, and Windows-key shortcuts: an approval card, or not. */
   text: "ask" | "allow";
 }
 

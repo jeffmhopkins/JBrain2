@@ -16435,6 +16435,50 @@ button.small {
 .fb-shell .ip-value-text:disabled {
   cursor: default;
 }
+/* A JControl click card's screenshot with the point marked (InlineProposal ClickSpot). The
+   ring is a fixed size over a scaled picture, so it reads the same on any screen. */
+.fb-shell .ip-click {
+  position: relative;
+  margin-top: calc(6px * var(--font-scale));
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  line-height: 0;
+}
+.fb-shell .ip-click img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.fb-shell .ip-click svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.fb-shell .ip-click line {
+  stroke: var(--warn);
+  stroke-width: 4;
+  vector-effect: non-scaling-stroke;
+}
+.fb-shell .ip-click-to {
+  fill: none;
+  stroke: var(--warn);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.fb-shell .ip-click-ring {
+  position: absolute;
+  width: calc(22px * var(--font-scale));
+  height: calc(22px * var(--font-scale));
+  margin: calc(-11px * var(--font-scale)) 0 0 calc(-11px * var(--font-scale));
+  border: 3px solid var(--warn);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.6);
+  pointer-events: none;
+}
 .fb-shell .ip-leaf.corrected .ip-value-text {
   border-color: var(--warn);
 }

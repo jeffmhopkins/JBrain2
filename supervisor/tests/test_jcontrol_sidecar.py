@@ -664,6 +664,21 @@ def test_the_box_itself_is_served_even_with_no_bridge_route() -> None:
     assert not server.peer_allowed("192.168.1.20", lambda: [], own="172.17.0.1")
 
 
+def test_health_answers_any_peer_and_the_filter_guards_the_rest() -> None:
+    # On the box Docker's probe arrived from a source the filter refused (403 in the
+    # health log) while the api's calls worked: /healthz must not depend on the filter.
+    tok = lambda: TOKEN  # noqa: E731
+    assert server.gate("GET", "/healthz", "10.9.9.9", False, "", tok) == (
+        200,
+        b'{"ok": true}',
+    )
+    code, raw = server.gate("GET", "/state", "10.9.9.9", False, AUTH, tok)
+    assert code == 403 and b"10.9.9.9" in raw
+    assert server.gate("POST", "/healthz", "10.9.9.9", False, AUTH, tok)[0] == 403
+    assert server.gate("GET", "/state", "172.17.0.2", True, "", tok)[0] == 401
+    assert server.gate("GET", "/state", "172.17.0.2", True, AUTH, tok) is None
+
+
 # health.py imports `server` by its bare name, which another sidecar's suite may hold.
 sys.modules["server"] = server
 health = _load("jcontrol_health", "health.py")
@@ -703,6 +718,32 @@ def test_the_healthcheck_says_why_it_failed(monkeypatch, capsys) -> None:
     monkeypatch.setenv("JCONTROL_PORT", str(port))
     assert health.main() == 1
     assert f"127.0.0.1:{port}/healthz" in capsys.readouterr().out
+
+
+def test_the_healthcheck_prints_a_refusal_body(monkeypatch, capsys) -> None:
+    import http.server
+    import threading
+
+    class No(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            raw = b'{"error": "not from a docker bridge: 10.9.9.9"}'
+            self.send_response(403)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), No)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    monkeypatch.setenv("JCONTROL_BIND", "127.0.0.1")
+    monkeypatch.setenv("JCONTROL_PORT", str(httpd.server_address[1]))
+    try:
+        assert health.main() == 1
+    finally:
+        httpd.shutdown()
+    assert "answered 403" in (out := capsys.readouterr().out) and "10.9.9.9" in out
 
 
 def test_a_release_check_that_raises_never_ends_the_checks(

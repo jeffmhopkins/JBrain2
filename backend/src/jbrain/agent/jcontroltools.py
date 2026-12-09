@@ -39,7 +39,7 @@ import time
 import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import structlog
@@ -90,6 +90,10 @@ ACT_TOOLS = frozenset(
 )
 _POINTER_TOOLS = frozenset({"mouse_move", "mouse_click", "mouse_drag", "scroll"})
 _TEXT_TOOLS = frozenset({"type_text", "set_clipboard"})
+# A click or a drag commits something on the PC (a button, a send, a file moved), so it asks
+# like text does (owner, 2026-12-09: "mouse clicks should also be through the approval
+# card"); a move or a scroll only changes what is seen and runs.
+_CLICK_TOOLS = frozenset({"mouse_click", "mouse_drag"})
 # Key combinations never pressed for the model: the security screen and Task Manager, the
 # ways around everything else on the PC.
 _DENIED_KEYS = (
@@ -391,6 +395,46 @@ def _model_images(shots: list[bytes]) -> tuple[LlmImage, ...]:
     return tuple(images)
 
 
+def _click_card(
+    tool: str, args: Mapping[str, Any], shot_id: str, arguments: Mapping[str, Any]
+) -> tuple[str, dict[str, Any]]:
+    """A click card's words and what it holds: the monitor pixels the executor sends, and
+    the screenshot with the point on it (0-1000), so the owner sees what would be hit."""
+    if tool == "mouse_drag":
+        held = {k: args[k] for k in ("monitor", "from_x", "from_y", "to_x", "to_y")}
+        shown = {
+            "at": [arguments["x"], arguments["y"]],
+            "to": [arguments["to_x"], arguments["to_y"]],
+        }
+        return "Drag", {**held, **shown, **_picture(shot_id)}
+    what = {1: "Click", 2: "Double-click", 3: "Triple-click"}[args["clicks"]]
+    if args["button"] != "left":
+        what = f"{args['button'].capitalize()}-{what.lower()}"
+    held = {k: args[k] for k in ("monitor", "x", "y", "button", "clicks")}
+    return what, {**held, "at": [arguments["x"], arguments["y"]], **_picture(shot_id)}
+
+
+def _picture(shot_id: str) -> dict[str, Any]:
+    """The kept screenshot a click card rings its point on, and when the card was made. A
+    shot that couldn't be kept has a made-up id (`shot-…`), and a card can't show it."""
+    seen = {"staged_at": time.time()}
+    return seen if shot_id.startswith("shot-") else seen | {"image": shot_id}
+
+
+def _card_scope(ctx: ToolContext) -> tuple[str, SessionContext]:
+    """The domain an approval card is filed under, and the context that can write it.
+
+    A chat whose reads are narrowed to domains files the card in one of them (text a
+    health-scoped Brain chat read off a screen stays a health row). Jerv's ordinary chat,
+    and any profile that reads no knowledge base, carries no read scopes, and the proposals
+    policy refused every card staged from it: there the card goes to `general` under that
+    one scope only, the way researchtools stages under `external`.
+    """
+    if ctx.scopes:
+        return ("general" if "general" in ctx.scopes else ctx.scopes[0]), ctx.session
+    return "general", replace(ctx.session, domain_scopes=("general",), owner_scoped=True)
+
+
 def build_jcontrol_handlers(
     sidecar: JControlSidecar,
     *,
@@ -469,7 +513,12 @@ def build_jcontrol_handlers(
     shots = _Shots()
 
     async def stage_act(
-        ctx: ToolContext, shot: Shot, tool: str, args: Mapping[str, Any]
+        ctx: ToolContext,
+        shot: Shot,
+        tool: str,
+        args: Mapping[str, Any],
+        shot_id: str,
+        arguments: Mapping[str, Any],
     ) -> ToolOutput:
         """An act the owner hasn't cleared waits on an approval card in the chat; the
         executor (jcontrol_executor) runs it when they approve, checking the switches
@@ -483,6 +532,8 @@ def build_jcontrol_handlers(
             )
         if tool == "key_press":
             what, shown = f"Press {args['keys']}", {"keys": args["keys"]}
+        elif tool in _CLICK_TOOLS:
+            what, shown = _click_card(tool, args, shot_id, arguments)
         else:
             what = "Type this" if tool == "type_text" else "Put this on the clipboard"
             shown = {"text": args["text"], "body": args["text"]}
@@ -494,18 +545,28 @@ def build_jcontrol_handlers(
             label=label,
             preview={"via": shot.via, "pc": shot.pc, "tool": tool, **shown},
         )
+        domain, stager = _card_scope(ctx)
         spec = ProposalSpec(
             kind="jcontrol",  # = PROPOSAL_KIND; a literal so the CHECK test sees it
-            domain="general",
+            domain=domain,
             title=label,
             nodes=[node],
             provenance={"source": "chat"},
             session_id=ctx.agent_session_id,
         )
-        prop_id = await proposals.stage(ctx.session, principal_id=pid, spec=spec)
+        try:
+            prop_id = await proposals.stage(stager, principal_id=pid, spec=spec)
+        except Exception as exc:  # noqa: BLE001 - "internal error" tells the model nothing
+            log.warning("jcontrol.stage_failed", tool=tool, error=repr(exc))
+            return ToolOutput(
+                f"Not done: {tool} needs the owner's approval and the approval card couldn't"
+                " be made, so nothing ran. Don't retry it or work around it with another"
+                " tool; tell the owner what you meant to do and where.",
+                result_brief="couldn't stage",
+            )
         return ToolOutput(
             f"Not done yet: it is on an approval card in the chat ({label}). It goes to"
-            f" whatever has the focus on {shot.pc} when they approve, and you hear the"
+            f" whatever is on {shot.pc}'s screen when they approve, and you hear the"
             " outcome then. Don't stage it again; stop here and tell the owner it is waiting"
             " on their approval.",
             proposal=ProposalRef(proposal_id=prop_id, kind=PROPOSAL_KIND),
@@ -649,13 +710,15 @@ def build_jcontrol_handlers(
         # Text the owner didn't write could have come off a screen or a page, and a
         # Windows-key combination launches things: run only when the owner's Settings or a
         # grant from an approval card allow it, otherwise staged on a card.
-        needs_card = (tool in _TEXT_TOOLS and not from_owner(args["text"], ctx.owner_words)) or (
-            tool == "key_press" and keys_asked(args["keys"])
+        needs_card = (
+            (tool in _TEXT_TOOLS and not from_owner(args["text"], ctx.owner_words))
+            or (tool == "key_press" and keys_asked(args["keys"]))
+            or tool in _CLICK_TOOLS
         )
         if needs_card and not (
             text_free is not None and await text_free(ctx.session, ctx.agent_session_id)
         ):
-            return await stage_act(ctx, shot, tool, args)
+            return await stage_act(ctx, shot, tool, args, shot_id, arguments)
         result = await sidecar.call(shot.via, tool, args)
         text, _, _, is_error = _split(result)
         if is_error:
@@ -738,6 +801,31 @@ def build_jcontrol_handlers(
 __all__ = ["build_jcontrol_handlers", "mentions_jcontrol", "reveal_for"]
 
 
+def _whole(value: Any, low: int = 0, high: int = 1 << 16) -> int:
+    # Monitor-relative pixels, as Shot.point makes them: never negative.
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise LeafRefused("a click card's point isn't a pixel")
+    return value
+
+
+def _card_click(preview: Mapping[str, Any], pc: str, tool: str) -> dict[str, Any]:
+    """A click card's JControl arguments, checked again: the card is stored data."""
+    args: dict[str, Any] = {"pc": pc, "monitor": _whole(preview.get("monitor"), 0, 64)}
+    if tool == "mouse_drag":
+        for k in ("from_x", "from_y", "to_x", "to_y"):
+            args[k] = _whole(preview.get(k))
+        return args | {"button": "left"}
+    button = preview.get("button")
+    if button not in ("left", "right", "middle"):
+        raise LeafRefused("a click card's button isn't left, right or middle")
+    return args | {
+        "x": _whole(preview.get("x")),
+        "y": _whole(preview.get("y")),
+        "button": button,
+        "clicks": _whole(preview.get("clicks"), 1, 3),
+    }
+
+
 def jcontrol_executor(
     sidecar: JControlSidecar,
     enabled: Callable[[SessionContext], Awaitable[bool]],
@@ -766,6 +854,13 @@ def jcontrol_executor(
             if keys_denied(keys):
                 raise LeafRefused("that key combination is never pressed")
             args: dict[str, Any] = {"pc": pc, "keys": keys.strip()}
+        elif tool in _CLICK_TOOLS:
+            # A click lands on whatever is at that pixel NOW; past a screenshot's life the
+            # ringed picture the owner approved may no longer be what is there.
+            staged = preview.get("staged_at")
+            if not isinstance(staged, int | float) or time.time() - staged > SHOT_TTL_S:
+                raise LeafRefused("the screen may have changed since; ask Jerv to look again")
+            args = _card_click(preview, pc, str(tool))
         elif tool in _TEXT_TOOLS:
             text = preview.get("text")
             if not isinstance(text, str) or not text or len(text) > MAX_TYPE_CHARS:
