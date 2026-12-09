@@ -354,6 +354,41 @@ describe("a JControl card", () => {
     expect(INLINE_KINDS.has("jcontrol")).toBe(true);
   });
 
+  it("shows a click on the screenshot it would land on", async () => {
+    const click = card();
+    click.nodes = click.nodes.map((n) => ({
+      ...n,
+      label: "Click on Desk PC",
+      preview: { tool: "mouse_click", at: [250, 500], image: "img-1", x: 500, y: 500 },
+    }));
+    const { container } = render(
+      <InlineProposal
+        proposalId="p1"
+        onOutcome={vi.fn(async () => true)}
+        getProposal={async () => click}
+      />,
+    );
+    const img = await screen.findByAltText("Where: Click on Desk PC");
+    expect(img.getAttribute("src")).toContain("img-1");
+    const ring = container.querySelector<HTMLElement>(".ip-click-ring");
+    expect(ring?.style.left).toBe("25%");
+    expect(ring?.style.top).toBe("50%");
+  });
+
+  it("shows no picture for a point it can't place", async () => {
+    const click = card();
+    click.nodes = click.nodes.map((n) => ({ ...n, preview: { at: [2000, 1], image: "img-1" } }));
+    render(
+      <InlineProposal
+        proposalId="p1"
+        onOutcome={vi.fn(async () => true)}
+        getProposal={async () => click}
+      />,
+    );
+    await screen.findByText("Press win+r on Desk PC", { selector: ".ip-leaf-label" });
+    expect(screen.queryByAltText(/^Where:/)).toBeNull();
+  });
+
   it("approves just once in one tap, with no grant", async () => {
     const { decideNode, enactProposal, grant } = renderJControl();
     fireEvent.click(await screen.findByRole("button", { name: "Approve just once" }));

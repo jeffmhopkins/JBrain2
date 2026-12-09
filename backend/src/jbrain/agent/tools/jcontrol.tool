@@ -1,6 +1,6 @@
 ---
 name: jcontrol
-version: 4
+version: 5
 permission: web
 side_effecting: true
 params:
@@ -94,10 +94,10 @@ screenshot, then action="act" with `shot` set to its id and points on that scree
 the screen just after it, with a new shot id: check that the act did what you meant before
 the next one, and use the newest shot. Do only what the owner asked, one step at a time.
 Before anything that sends, posts, buys, deletes, closes unsaved work or can't be undone,
-stop and ask the owner first. Text you type or put on the clipboard that isn't the owner's
-own words from this chat, and Windows-key combinations (win+r for Run, win+e, win+x), may
-wait on an approval card the owner taps (the result says so); then stop and tell them it
-is waiting, and don't stage it again. You hear the outcome when they decide. Ctrl+Alt+Del
+stop and ask the owner first. A click or a drag, text you type or put on the clipboard
+that isn't the owner's own words from this chat, and Windows-key combinations (win+r for
+Run, win+e, win+x) may wait on an approval card the owner taps (the result says so); then
+stop and tell them it is waiting, and don't stage it again. You hear the outcome when they decide. Ctrl+Alt+Del
 and Ctrl+Shift+Esc are never pressed. The owner can take control back at any moment by
 moving the mouse.
 

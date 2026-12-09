@@ -215,7 +215,7 @@ describe("text and Windows-key shortcuts", () => {
       .spyOn(api, "setJControlAccess")
       .mockResolvedValue({ enabled: true, write: true, text: "allow" });
     render(<JControlCard />);
-    const group = await screen.findByLabelText("Text and Windows-key shortcuts Jerv picks");
+    const group = await screen.findByLabelText("Clicks, text and Windows-key shortcuts");
     await waitFor(() =>
       expect(group.querySelector("[aria-pressed=true]")).toHaveTextContent("Ask me first"),
     );
@@ -231,6 +231,6 @@ describe("text and Windows-key shortcuts", () => {
     vi.spyOn(api, "getJControl").mockResolvedValue(state());
     render(<JControlCard />);
     await screen.findByLabelText("What Jerv may do on your PCs");
-    expect(screen.queryByLabelText("Text and Windows-key shortcuts Jerv picks")).toBeNull();
+    expect(screen.queryByLabelText("Clicks, text and Windows-key shortcuts")).toBeNull();
   });
 });

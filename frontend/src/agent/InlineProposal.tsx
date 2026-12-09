@@ -6,7 +6,7 @@
 // for browsing older / cross-session proposals.
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api/client";
+import { api, generatedImageUrl } from "../api/client";
 import { CheckIcon, XIcon } from "../components/icons";
 import { MergeHead } from "./ProposalTree";
 import type { Decision, EnactResult, ProposalDetail, ProposalNode } from "./types";
@@ -330,8 +330,8 @@ export function InlineProposal({
         </span>
         {detail.kind === "jcontrol" && readyCount > 0 && (
           <span className="ip-grant-note">
-            5 min, 30 min and This chat also let Jerv type anything and use shortcuts like Win+R in
-            this chat without asking, including when a screen tells it to.
+            5 min, 30 min and This chat also let Jerv click, type anything and use shortcuts like
+            Win+R in this chat without asking, including when a screen tells it to.
           </span>
         )}
         {detail.kind === "jcontrol" ? (
@@ -505,6 +505,7 @@ function Leaf({
             )}
           </div>
         )}
+        {node.op === "jcontrol_act" && <ClickSpot preview={node.preview} label={node.label} />}
         {held && <span className="ip-held-badge">held — a prerequisite is declined</span>}
       </div>
       <div className="ip-ctl">
@@ -544,6 +545,38 @@ function Leaf({
       )}
     </div>
   );
+}
+
+// Where a JControl click card would land: the screenshot Jerv acted on, a ring on the point
+// (and, for a drag, a line to where it lets go). Coordinates are that screenshot's 0-1000.
+function ClickSpot({
+  preview,
+  label,
+}: {
+  preview: ProposalNode["preview"];
+  label: string;
+}): ReactNode {
+  const at = scalePoint(preview.at);
+  if (typeof preview.image !== "string" || !preview.image || !at) return null;
+  const to = scalePoint(preview.to);
+  return (
+    <div className="ip-click">
+      <img src={generatedImageUrl(preview.image)} alt={`Where: ${label}`} loading="lazy" />
+      <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+        {to && <line x1={at[0]} y1={at[1]} x2={to[0]} y2={to[1]} />}
+        {to && <circle className="ip-click-to" cx={to[0]} cy={to[1]} r={10} />}
+      </svg>
+      <span className="ip-click-ring" style={{ left: `${at[0] / 10}%`, top: `${at[1] / 10}%` }} />
+    </div>
+  );
+}
+
+function scalePoint(value: unknown): [number, number] | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const [x, y] = value;
+  if (typeof x !== "number" || typeof y !== "number") return null;
+  if (x < 0 || x > 1000 || y < 0 || y > 1000) return null;
+  return [x, y];
 }
 
 // What a JControl card would type, with nothing hidden: a newline presses Enter and a tab

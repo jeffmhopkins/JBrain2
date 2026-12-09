@@ -823,6 +823,10 @@ async def _no(_session: Any) -> bool:
     return False
 
 
+async def _free(_session: Any, _chat: str | None) -> bool:
+    return True
+
+
 def _shot_result(w: int = 2000, h: int = 1000) -> dict[str, Any]:
     return {
         "content": [
@@ -888,7 +892,11 @@ async def test_a_click_lands_on_the_monitor_pixel_and_returns_the_screen_after(
 ) -> None:
     # A region shot at (100, 50) of 2000x1000: 0-1000 points map onto it, offset.
     handler, shot = await _first_shot(
-        monkeypatch, secrets, fake, region={"x": 100, "y": 50, "width": 2000, "height": 1000}
+        monkeypatch,
+        secrets,
+        fake,
+        region={"x": 100, "y": 50, "width": 2000, "height": 1000},
+        text_free=_free,
     )
     out = await handler(
         {"action": "act", "tool": "mouse_click", "shot": shot, "x": 250, "y": 500, "clicks": 2},
@@ -952,8 +960,13 @@ async def test_typing_the_owners_own_words_runs(
 @dataclass
 class FakeProposals:
     staged: list[Any] = field(default_factory=list)
+    under: list[Any] = field(default_factory=list)
+    fail: Exception | None = None
 
-    async def stage(self, _ctx: Any, *, principal_id: str, spec: Any) -> str:
+    async def stage(self, ctx: Any, *, principal_id: str, spec: Any) -> str:
+        if self.fail is not None:
+            raise self.fail
+        self.under.append(ctx)
         self.staged.append((principal_id, spec))
         return "prop-1"
 
@@ -981,6 +994,88 @@ async def test_text_not_from_the_owner_waits_on_an_approval_card(
         "text": "rm -rf /",
         "body": "rm -rf /",
     }
+
+
+async def test_a_card_from_an_unscoped_chat_is_filed_under_general(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    # Jerv's ordinary chat holds no scopes; staging under its own context broke the
+    # proposals policy on the box, so the card is written under `general` alone.
+    props = FakeProposals()
+    handler, shot = await _first_shot(monkeypatch, secrets, fake, proposals=props)
+    call = {"action": "act", "tool": "type_text", "shot": shot, "text": "gmail.com"}
+    await handler(call, _ctx())
+    (under,) = props.under
+    assert props.staged[0][1].domain == "general"
+    assert tuple(under.domain_scopes) == ("general",) and under.owner_scoped
+    assert under.principal_id == CTX.principal_id
+
+
+async def test_a_card_from_a_narrowed_chat_stays_in_its_domain(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    props = FakeProposals()
+    handler, shot = await _first_shot(monkeypatch, secrets, fake, proposals=props)
+    ctx = replace(_ctx(), scopes=("health",))
+    await handler({"action": "act", "tool": "type_text", "shot": shot, "text": "x"}, ctx)
+    assert props.staged[0][1].domain == "health" and props.under == [ctx.session]
+
+
+async def test_a_card_that_cannot_be_made_says_so(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    props = FakeProposals(fail=RuntimeError("new row violates row-level security policy"))
+    handler, shot = await _first_shot(monkeypatch, secrets, fake, proposals=props)
+    before = len(fake.calls())
+    out = await handler(
+        {"action": "act", "tool": "set_clipboard", "shot": shot, "text": "gmail.com"}, _ctx()
+    )
+    assert "couldn't be made" in str(out) and len(fake.calls()) == before
+
+
+async def test_a_click_waits_on_a_card_showing_where_it_lands(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    # Owner, 2026-12-09: clicks go through the approval card too.
+    props = FakeProposals()
+    handler, shot = await _first_shot(monkeypatch, secrets, fake, proposals=props)
+    before = len(fake.calls())
+    call = {"action": "act", "tool": "mouse_click", "shot": shot, "x": 250, "y": 500}
+    out = await handler({**call, "button": "right"}, _ctx())
+    assert len(fake.calls()) == before and out.proposal is not None
+    (leaf,) = props.staged[0][1].nodes
+    assert leaf.label == "Right-click on Desk PC"
+    assert leaf.preview == {
+        "via": "Desk PC",
+        "pc": "Desk PC",
+        "tool": "mouse_click",
+        "monitor": 1,
+        "x": 500,
+        "y": 500,
+        "button": "right",
+        "clicks": 1,
+        "at": [250, 500],
+        "image": shot,
+    }
+    drag = {**call, "tool": "mouse_drag", "to_x": 750, "to_y": 100}
+    await handler(drag, _ctx())
+    (leaf,) = props.staged[1][1].nodes
+    assert leaf.label == "Drag on Desk PC" and leaf.preview["to"] == [750, 100]
+    assert (leaf.preview["from_x"], leaf.preview["to_x"]) == (500, 1500)
+
+
+async def test_a_grant_lets_a_click_run_and_a_scroll_never_asks(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    props = FakeProposals()
+    handler, shot = await _first_shot(monkeypatch, secrets, fake, proposals=props)
+    await handler(
+        {"action": "act", "tool": "scroll", "shot": shot, "x": 1, "y": 1, "down": 3}, _ctx()
+    )
+    assert fake.calls()[-2]["tool"] == "scroll" and props.staged == []
+    handler, shot = await _first_shot(monkeypatch, secrets, fake, proposals=props, text_free=_free)
+    await handler({"action": "act", "tool": "mouse_click", "shot": shot, "x": 1, "y": 1}, _ctx())
+    assert fake.calls()[-2]["tool"] == "mouse_click" and props.staged == []
 
 
 async def test_a_windows_key_combination_waits_on_a_card(
@@ -1092,6 +1187,34 @@ async def test_an_approved_card_presses_its_keys(
     assert fake.calls()[-1]["arguments"] == {"pc": "Desk PC", "keys": "win+r"}
 
 
+_CLICK = {"tool": "mouse_click", "monitor": 1, "x": -40, "y": 30, "button": "left", "clicks": 2}
+
+
+async def test_an_approved_card_clicks_and_drags(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    fake.pcs = [_paired()]
+    side = JControlSidecar(secrets, "http://host.docker.internal:19191")
+    run = jcontroltools.jcontrol_executor(side, _yes, _yes)
+    await run(CTX, _ROW, _leaf(**_CLICK, text=None, at=[1, 2], image="i"))
+    assert fake.calls()[-1]["arguments"] == {
+        "pc": "Desk PC",
+        "monitor": 1,
+        "x": -40,
+        "y": 30,
+        "button": "left",
+        "clicks": 2,
+    }
+    drag = {"tool": "mouse_drag", "monitor": 0, "from_x": 1, "from_y": 2, "to_x": 3, "to_y": 4}
+    await run(CTX, _ROW, _leaf(**drag))
+    sent = {k: v for k, v in drag.items() if k != "tool"}
+    assert fake.calls()[-1] == {
+        "pc": "Desk PC",
+        "tool": "mouse_drag",
+        "arguments": {"pc": "Desk PC", **sent, "button": "left"},
+    }
+
+
 @pytest.mark.parametrize(
     ("enabled", "write", "preview"),
     [
@@ -1101,6 +1224,12 @@ async def test_an_approved_card_presses_its_keys(
         (_yes, _yes, {"via": "Old PC"}),
         (_yes, _yes, {"tool": "key_press", "keys": ""}),
         (_yes, _yes, {"tool": "mouse_click"}),
+        (_yes, _yes, {**_CLICK, "button": "back"}),
+        (_yes, _yes, {**_CLICK, "clicks": 4}),
+        (_yes, _yes, {**_CLICK, "x": True}),
+        (_yes, _yes, {**_CLICK, "y": "30"}),
+        (_yes, _yes, {"tool": "mouse_drag", "monitor": 1, "from_x": 1}),
+        (_yes, _yes, {"tool": "mouse_move", "monitor": 1, "x": 1, "y": 1}),
         (_no, _yes, {}),
         (_yes, _no, {}),
         (_yes, _yes, {"tool": "key_press"}),
