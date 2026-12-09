@@ -9,7 +9,7 @@ private notes.
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import httpx
@@ -165,7 +165,7 @@ async def stream_sse(
     request_timeout: float,
     transport: httpx.AsyncBaseTransport | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-) -> AsyncIterator[dict[str, Any]]:
+) -> AsyncGenerator[dict[str, Any]]:
     """POST a streaming request and yield each parsed SSE event.
 
     Retries the same failures `post_json` does — but only *until the response is

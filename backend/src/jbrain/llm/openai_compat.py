@@ -7,6 +7,7 @@ docs/reference/ANALYSIS.md "Privacy routing".
 """
 
 import asyncio
+import contextlib
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from typing import Any, cast
@@ -526,32 +527,35 @@ class OpenAiCompatClient:
         # it was cut mid-generation, and the difference is invisible in the deltas — see
         # the raise below.
         saw_finish = False
-        async for event in events:
-            usage_body = event.get("usage")
-            if usage_body:
-                input_tokens = int(usage_body.get("prompt_tokens", input_tokens))
-                output_tokens = int(usage_body.get("completion_tokens", output_tokens))
-                cached_tokens = _cached_tokens(usage_body) or cached_tokens
-            cached_tokens = cached_tokens or _timings_cached(event)
-            for choice in event.get("choices") or ():
-                delta = choice.get("delta") or {}
-                # A reasoning model (gpt-oss/GLM via the local gateway) streams its
-                # thinking on a separate `reasoning_content` channel; surface it as a
-                # ReasoningChunk — never folded into the answer text.
-                reasoning = delta.get("reasoning_content")
-                if reasoning:
-                    reasoning_parts.append(reasoning)
-                    yield ReasoningChunk(text=reasoning)
-                content = delta.get("content")
-                if content:
-                    text_parts.append(content)
-                    yield TextChunk(text=content)
-                for tc in delta.get("tool_calls") or ():
-                    self._accumulate_tool_call(calls_by_index, tc)
-                finish = choice.get("finish_reason")
-                if finish:
-                    saw_finish = True
-                    stop = _OPENAI_STOP.get(finish, "end_turn")
+        # Closed explicitly so a caller that stops early (the router's repetition stop) drops
+        # the request now, not when the generator is collected.
+        async with contextlib.aclosing(events):
+            async for event in events:
+                usage_body = event.get("usage")
+                if usage_body:
+                    input_tokens = int(usage_body.get("prompt_tokens", input_tokens))
+                    output_tokens = int(usage_body.get("completion_tokens", output_tokens))
+                    cached_tokens = _cached_tokens(usage_body) or cached_tokens
+                cached_tokens = cached_tokens or _timings_cached(event)
+                for choice in event.get("choices") or ():
+                    delta = choice.get("delta") or {}
+                    # A reasoning model (gpt-oss/GLM via the local gateway) streams its
+                    # thinking on a separate `reasoning_content` channel; surface it as a
+                    # ReasoningChunk — never folded into the answer text.
+                    reasoning = delta.get("reasoning_content")
+                    if reasoning:
+                        reasoning_parts.append(reasoning)
+                        yield ReasoningChunk(text=reasoning)
+                    content = delta.get("content")
+                    if content:
+                        text_parts.append(content)
+                        yield TextChunk(text=content)
+                    for tc in delta.get("tool_calls") or ():
+                        self._accumulate_tool_call(calls_by_index, tc)
+                    finish = choice.get("finish_reason")
+                    if finish:
+                        saw_finish = True
+                        stop = _OPENAI_STOP.get(finish, "end_turn")
         if not saw_finish:
             # The body ended cleanly but early: no finish_reason ever arrived, so the turn
             # was cut mid-generation and whatever we accumulated is a fragment. Yielding it

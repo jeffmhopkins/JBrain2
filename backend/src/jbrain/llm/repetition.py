@@ -3,9 +3,11 @@
 The owner's chat on a pooled local model runs to its slot's room (`fill_slot`), so a model
 caught in a loop would otherwise generate until the slot is full: hours on a 1M slot, with the
 stuck-turn watchdog never firing because tokens keep arriving. A loop is exact: the tail of the
-stream equals itself shifted by one period. Ordinary repetitive output (an SVG's run of similar
-shapes, a table) differs in its numbers and names, so it is not periodic character for character
-over thousands of characters.
+stream equals itself shifted by one period. Repetitive output whose lines differ (an SVG's shapes
+at changing coordinates, numbered cases, real data) is not periodic character for character over
+thousands of characters and passes. Output that IS one block repeated is stopped whatever the
+intent: a blank base64 image, a table of identical empty rows, "write this line 500 times".
+That trade is accepted; only the owner's chat is watched, and he can ask again.
 """
 
 from __future__ import annotations

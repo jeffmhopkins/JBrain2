@@ -114,6 +114,9 @@ class Placement:
     role: SlotRole
     max_tokens: int
     prompt_tokens: int
+    # Which placement this is, for `KvPoolGuard.out_of_room`.
+    model: str = ""
+    ticket: int = -1
 
 
 def _next_token(slot: Mapping[str, object]) -> Mapping[str, object]:
@@ -162,6 +165,10 @@ BOOKED_OUTPUT_TOKENS: Final = 16_384
 TEND_S: Final = 10.0
 # How long one tend may spend erasing before it waits for the next tick.
 TEND_ERASE_S: Final = 5.0
+# When even this much room cannot be kept ahead of a long generation, it is stopped: past it
+# llama-server would fail every busy request in the pool and clear their caches. About 35 s of
+# tokens at the box's ~60 tok/s: three ticks to stop it in.
+OUT_OF_ROOM_TOKENS: Final = 2_048
 
 
 def _projected(slot: Mapping[str, object], cap: int) -> int:
@@ -274,6 +281,8 @@ class KvPoolGuard:
         self._no_erase: dict[str, float] = {}
         # Model -> when a `/slots` read last matched its pool's layout.
         self._layout_seen: dict[str, float] = {}
+        # Placements (model, slot, ticket) the tender found the pool full ahead of.
+        self._out_of_room: set[tuple[str, int, int]] = set()
         # (served model, slot) -> tokens the disk prefix store restored there and no request
         # has used yet. Such a slot's `/slots` entry carries no `n_prompt_tokens` when it never
         # ran a request, so without this it would read as free while its cells are taken.
@@ -410,12 +419,15 @@ class KvPoolGuard:
             else None
         )
         try:
-            yield Placement(slot, admission.role, admission.max_tokens, prompt_tokens)
+            yield Placement(
+                slot, admission.role, admission.max_tokens, prompt_tokens, model, ticket
+            )
         finally:
             if tender is not None:
                 tender.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await tender
+                self._out_of_room.discard((model, slot, ticket))
             held = self._pending.get(key, {})
             held.pop(ticket, None)
             if not held:
@@ -426,24 +438,49 @@ class KvPoolGuard:
 
         It was placed booking only that much, and it grows a cell per token: each tick re-reads
         the pool, re-books the call at what it holds now plus the buffer, and evicts idle slots
-        until that fits, as a new placement would. A tick that cannot make room waits for the
-        next; a failed read or erase never ends the call."""
+        until that fits, as a new placement would. Until the slot is decoding its size says
+        nothing (a prefill grows a batch at a time, and a request not yet picked up still shows
+        the last occupant), so the booking is only ever raised. When no eviction can keep even
+        `OUT_OF_ROOM_TOKENS` ahead, the call is marked out of room (`out_of_room`) so the router
+        stops it cleanly before llama-server fails every busy request. A failed read or erase
+        never ends the call."""
         while True:
             await self._sleep(TEND_S)
             try:
                 read = await self._layout(model, pool)
                 if read is None:
                     continue
-                need = _held(_by_id(read).get(slot, {})) + BOOKED_OUTPUT_TOKENS
+                live = _by_id(read).get(slot, {})
+                if not _busy(live) or _prefilling(live):
+                    continue
+                held = _held(live)
+                need = max(
+                    held + BOOKED_OUTPUT_TOKENS, self._pending.get((model, slot), {}).get(ticket, 0)
+                )
                 async with self._lock:
                     self._hold(model, slot, ticket, need)
                     fits = await self._evict_until_fits(
                         model, pool, slot, need, read, self._clock() + TEND_ERASE_S
                     )
+                    if not fits:
+                        fresh = await self._layout(model, pool) or read
+                        total, _ = self._occupancy(
+                            model, pool, fresh, slot, held + OUT_OF_ROOM_TOKENS
+                        )
+                        if total > pool.n_ctx:
+                            self._out_of_room.add((model, slot, ticket))
+                            log.warning("llm.slot_out_of_room", model=model, slot=slot, held=held)
+                            return
                 if not fits:
                     log.warning("llm.slot_tend_short", model=model, slot=slot, need=need)
             except Exception:  # noqa: BLE001 — tending is best effort; the call goes on
                 log.warning("llm.slot_tend_failed", model=model, slot=slot, exc_info=True)
+
+    def out_of_room(self, placement: Placement) -> bool:
+        """Whether the pool can no longer hold this placed call's next tokens."""
+        return placement.slot is not None and (
+            (placement.model, placement.slot, placement.ticket) in self._out_of_room
+        )
 
     @staticmethod
     def _log_clamp(model: str, admission: SlotAdmission, prompt_tokens: int, asked: int) -> None:
