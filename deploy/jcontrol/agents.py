@@ -33,8 +33,21 @@ LOOK_TOOLS = frozenset({"list_pcs", "list_monitors", "list_windows", "screenshot
 ACT_TOOLS = frozenset(
     {"mouse_move", "mouse_click", "mouse_drag", "scroll", "key_press", "type_text", "set_clipboard"}
 )
-_KEYS_DENIED = (frozenset({"ctrl", "alt", "delete"}), frozenset({"ctrl", "shift", "esc"}))
-_WIN_KEYS = frozenset({"win", "windows", "super", "meta", "cmd"})
+_KEYS_DENIED = (
+    frozenset({"ctrl", "alt", "delete"}),
+    frozenset({"ctrl", "shift", "esc"}),
+    frozenset({"ctrl", "esc"}),
+)
+# Every alias JControl's key parser takes for these (crates/jc-mcp/src/keys.rs).
+_KEY_ALIASES = {
+    "control": "ctrl", "lctrl": "ctrl", "rctrl": "ctrl",
+    "lshift": "shift", "rshift": "shift",
+    "option": "alt", "lalt": "alt", "ralt": "alt", "altgr": "alt",
+    "windows": "win", "super": "win", "meta": "win", "cmd": "win", "command": "win",
+    "rwin": "win",
+    "escape": "esc",
+    "del": "delete",
+}
 LOG_LINES = 60
 INIT_TIMEOUT_S = 20.0
 CALL_TIMEOUT_S = 90.0
@@ -93,7 +106,8 @@ def refused(tool: str, arguments: dict[str, Any]) -> str | None:
     """Why the sidecar won't pass these arguments on, whatever the api allowed."""
     if tool == "key_press":
         names = {k.strip().lower() for k in str(arguments.get("keys", "")).split("+")}
-        if names & _WIN_KEYS or any(denied <= names for denied in _KEYS_DENIED):
+        names = {_KEY_ALIASES.get(n, n) for n in names}
+        if "win" in names or any(denied <= names for denied in _KEYS_DENIED):
             return "that key combination is never pressed from JBrain"
     if tool == "set_clipboard" and arguments.get("image_png_base64") is not None:
         return "JBrain puts text on the clipboard, not images"

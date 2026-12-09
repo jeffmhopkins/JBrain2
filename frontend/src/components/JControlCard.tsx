@@ -146,7 +146,7 @@ export function JControlCard() {
         </div>
         <p className="settings-meta">
           {write
-            ? "read and write: Jerv may click, type and press keys on a screen it has looked at. It asks before anything that sends, deletes or can't be undone, types only your own words unless you say yes, and never presses Windows-key or security combinations. Moving your mouse takes control back."
+            ? "read and write: Jerv may click, type and press keys on a screen it has looked at. It is told to ask before anything that sends, deletes or can't be undone, types only your own words unless you say yes, and never presses Windows-key or security combinations. Moving your mouse takes control back."
             : "read only: Jerv can list windows and take screenshots, but can't click, type or press keys."}
         </p>
       </div>

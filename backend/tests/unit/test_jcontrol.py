@@ -810,6 +810,8 @@ async def test_a_click_lands_on_the_monitor_pixel_and_returns_the_screen_after(
         ({"tool": "key_press", "keys": "win+r"}, "never presses"),
         ({"tool": "key_press", "keys": "ctrl+alt+delete"}, "never presses"),
         ({"tool": "key_press", "keys": "Ctrl+Shift+Esc"}, "never presses"),
+        ({"tool": "mouse_click", "x": 1, "y": 1, "clicks": True}, "1, 2 or 3"),
+        ({"tool": "mouse_click", "x": 1, "y": 1, "clicks": 2.0}, "1, 2 or 3"),
         ({"tool": "type_text", "text": ""}, "needs `text`"),
         ({"tool": "send_file"}, "must be one of"),
     ],
@@ -876,3 +878,37 @@ def test_shots_expire_and_stay_in_their_chat() -> None:
     assert shots.get(replace(_ctx(), agent_session_id="other"), "s1") is None
     now[0] = jcontroltools.SHOT_TTL_S + 1
     assert shots.get(_ctx(), "s1") is None
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        "win+r", "rwin+r", "command+x", "cmd+l", "super+e", "meta+d", "windows+x",
+        "ctrl+alt+del", "control+alt+delete", "rctrl+lalt+del", "ctrl+altgr+delete",
+        "ctrl+shift+escape", "lctrl+rshift+esc", "ctrl+esc", "control+escape", " WIN ",
+    ],
+)  # fmt: skip
+def test_every_alias_of_a_denied_combination_is_denied(keys: str) -> None:
+    assert jcontroltools.keys_denied(keys)
+
+
+@pytest.mark.parametrize("keys", ["ctrl+s", "alt+tab", "enter", "ctrl+shift+t", "esc", "delete"])
+def test_ordinary_keys_are_not_denied(keys: str) -> None:
+    assert not jcontroltools.keys_denied(keys)
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("hello world", True),
+        ("Hello World", True),
+        ("run\ndir", False),  # a newline the owner didn't write is an Enter
+        ("cmd\r\n", False),
+        ("r", False),  # one letter of anything is not the owner's text
+        ("  ", False),
+        ("dir", False),
+    ],
+)
+def test_owner_text_is_exact_and_long_enough(text: str, ok: bool) -> None:
+    said = ("open cmd and run dir, then type hello world",)
+    assert jcontroltools.from_owner(text, said) is ok

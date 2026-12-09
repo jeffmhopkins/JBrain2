@@ -81,7 +81,22 @@ _TEXT_TOOLS = frozenset({"type_text", "set_clipboard"})
 _DENIED_KEYS = (
     frozenset({"ctrl", "alt", "delete"}),
     frozenset({"ctrl", "shift", "esc"}),
+    frozenset({"ctrl", "esc"}),  # the Start menu, like the Windows key alone
 )
+# Every name JControl's key parser accepts for these (crates/jc-mcp/src/keys.rs), so an alias
+# can't slip past the list. The sidecar keeps the same table.
+_KEY_ALIASES = {
+    "control": "ctrl", "lctrl": "ctrl", "rctrl": "ctrl",
+    "lshift": "shift", "rshift": "shift",
+    "option": "alt", "lalt": "alt", "ralt": "alt", "altgr": "alt",
+    "windows": "win", "super": "win", "meta": "win", "cmd": "win", "command": "win",
+    "rwin": "win",
+    "escape": "esc",
+    "del": "delete",
+}  # fmt: skip
+# Typed text excused from the confirm because the owner wrote it must be at least this long,
+# so a screen can't be typed out one common letter at a time.
+MIN_OWNER_TEXT = 4
 # Coordinates come on the screenshot's own 0-1000 scale (Qwen's native grounding base), so
 # the model never sees or converts the scaled pixels it was shown.
 COORD_SCALE = 1000
@@ -185,20 +200,18 @@ def _arguments(tool: str, pc: str, arguments: Mapping[str, Any]) -> dict[str, An
 def keys_denied(keys: str) -> bool:
     """Whether a key_press combination is one JBrain never presses."""
     names = {k.strip().lower() for k in keys.split("+") if k.strip()}
-    if names & {"win", "windows", "super", "meta", "cmd"}:
-        return True
-    return any(denied <= names for denied in _DENIED_KEYS)
-
-
-def _norm(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    names = {_KEY_ALIASES.get(n, n) for n in names}
+    return "win" in names or any(denied <= names for denied in _DENIED_KEYS)
 
 
 def from_owner(text: str, owner_words: Sequence[str]) -> bool:
-    """Whether `text` is the owner's own: it appears in something they wrote in this chat.
-    A command read off a screen or a web page is never that, so it is never typed unasked."""
-    wanted = _norm(text)
-    return bool(wanted) and any(wanted in _norm(w) for w in owner_words)
+    """Whether `text` is the owner's own: it appears, exactly (case aside), in something they
+    wrote in this chat. Exact, so a newline (an Enter, in a terminal) the owner didn't write
+    can't be added; long enough that it isn't one letter of anything."""
+    if len("".join(text.split())) < MIN_OWNER_TEXT:
+        return False
+    wanted = text.casefold()
+    return any(wanted in w.casefold() for w in owner_words)
 
 
 @dataclass(frozen=True)
@@ -296,7 +309,7 @@ def _act_arguments(tool: str, shot: Shot, arguments: Mapping[str, Any]) -> dict[
         if button not in ("left", "right", "middle"):
             return "`button` must be left, right or middle."
         clicks = arguments.get("clicks") or 1
-        if clicks not in (1, 2, 3):
+        if isinstance(clicks, bool) or not isinstance(clicks, int) or clicks not in (1, 2, 3):
             return "`clicks` must be 1, 2 or 3."
         out |= {"button": button, "clicks": clicks}
     elif tool == "mouse_drag":
@@ -572,7 +585,7 @@ def build_jcontrol_handlers(
             return ToolOutput(args, result_brief="bad arguments")
         # Text the owner didn't write could have come off a screen or a page; it is typed only
         # once they say yes on a later turn.
-        call = {"tool": tool, "pc": shot.pc, "text": args.get("text")}
+        call = {"tool": tool, "via": shot.via, "pc": shot.pc, "text": args.get("text")}
         if (
             tool in _TEXT_TOOLS
             and not from_owner(args["text"], ctx.owner_words)
