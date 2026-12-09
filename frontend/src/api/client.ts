@@ -5321,7 +5321,7 @@ export interface TravellerLifepath {
   ship_shares: number;
   cash_rolls: number;
   dms: Record<string, number>;
-  injuries: { characteristic: string; points: number }[];
+  injuries: { characteristic: string; points: number; career: string | null; rank: number }[];
   forced_next: { career: string; why: string; assignment?: string } | null;
   term: { failed_qualification?: boolean; [flag: string]: unknown };
   muster: { rolls?: number };

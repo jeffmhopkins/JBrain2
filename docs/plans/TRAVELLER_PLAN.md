@@ -116,6 +116,7 @@ change logged against the event, as on a paper sheet. Readings taken where the b
 - A term cut short by a mishap counts as a full term served; only its benefit roll is lost.
 - A pension is earned for each career of five or more terms, and pensions add up.
 - A graduate who fails the early commission may still try the first term's commission.
+- University's level-0 skill names its speciality when chosen, since graduating raises it to 1.
 - Gambler at any level, 0 included, gives the cash DM.
 - A roll on "X or Y" uses whichever the player names; unnamed, it takes the better DM.
 - Basic training gives every skill named in an entry at 0, so "Drive or Flyer" trains both.
@@ -193,7 +194,7 @@ campaign corpus.
 | **T1** ✅ | The engine of §3, with tests against invented data and against hand-worked examples of each rule. |
 | **T2** ✅ | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
 | **T3** | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. |
-| **T4** ◐ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice) and the character sheet (`frontend/src/rpg/traveller/`). Left: check and attack cards, combat tracker, ship sheet, world card. |
+| **T4** ◐ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`). Left: check and attack cards, combat tracker, ship sheet, world card. |
 | **T5** | Ships and the wider game: ship sheets from the pack, travel (jump, fuel, the 100-diameter limit, time in jump), space combat, ship upkeep, and trade, passengers and freight. |
 | **T6** | Off-repo: the rules pack, corpora and campaign pack built from the owner's books and loaded on his box; then play, and fix what play finds. |
 
