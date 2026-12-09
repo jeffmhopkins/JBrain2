@@ -612,3 +612,24 @@ def test_the_term_step_explains_each_career_with_this_travellers_odds() -> None:
     cr.act(sheet, RULES, "qualify", {"career": "navy", "assignment": "dock"},
            own_dice=False, rng=Dice(4, 4))  # fmt: skip
     assert cr.view(sheet, RULES, PACK_OBJ)["guide"] is None
+
+
+def test_qualify_odds_count_what_the_engine_counts() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+    path = cr.load(sheet, RULES)
+    noble = RULES.career("noble")
+    plain = cr._qualify_odds(path, noble)
+    assert plain is not None and plain["label"] != "automatic"
+    assert noble.automatic_at is not None
+    path.chars.full[noble.automatic_at[0]] = noble.automatic_at[1]  # type: ignore[union-attr]
+    assert cr._qualify_odds(path, noble) == {"label": "automatic", "chance": 100}
+    path.crisis = True
+    assert cr._qualify_odds(path, noble)["chance"] == 0  # type: ignore[index]
+    path.crisis = False
+    navy = RULES.career("navy")
+    before = cr._qualify_odds(path, navy)
+    path.careers = [CareerRecord("scout", "courier", terms=1, mustered=True)]
+    after = cr._qualify_odds(path, navy)
+    assert before is not None and after is not None
+    assert after["dm"] == before["dm"] + navy.previous_career_dm

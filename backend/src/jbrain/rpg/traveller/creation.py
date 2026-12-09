@@ -25,6 +25,7 @@ from jbrain.rpg.traveller import dice
 from jbrain.rpg.traveller.careers import (
     ASSIGNMENT_TRAINING,
     Associate,
+    Career,
     CharChange,
     Effect,
     Item,
@@ -549,7 +550,7 @@ def _chance(need: int) -> int:
     return round(100 * ways / 36)
 
 
-def _odds(path: Lifepath, target: Target | None) -> dict[str, Any] | None:
+def _odds(path: Lifepath, target: Target | None, extra: int = 0) -> dict[str, Any] | None:
     """A roll as the screen states it: its characteristic (the better, for "X or Y"), the
     target, the DM this Traveller brings, and the chance before any event's DM."""
     if target is None or path.chars is None:
@@ -559,13 +560,29 @@ def _odds(path: Lifepath, target: Target | None) -> dict[str, Any] | None:
     if not usable:
         return {"label": f"{' or '.join(target.characteristics)} {target.target}+", "chance": None}
     best = max(usable, key=chars.dm)
-    dm = chars.dm(best)
+    dm = chars.dm(best) + extra
     return {
         "label": f"{' or '.join(target.characteristics)} {target.target}+",
         "characteristic": best,
         "dm": dm,
         "chance": _chance(target.target - dm),
     }
+
+
+def _qualify_odds(path: Lifepath, career: Career) -> dict[str, Any] | None:
+    """Qualification as `Lifepath.qualify` reads it: barred in an ageing crisis, automatic by
+    a characteristic or an academy, otherwise the roll with every DM already known."""
+    target = career.qualification
+    if target is None or path.chars is None:
+        return None
+    label = f"{' or '.join(target.characteristics)} {target.target}+"
+    if path.crisis:
+        return {"label": label, "chance": 0}
+    auto = career.automatic_at
+    if (auto and path.chars.full[auto[0]] >= auto[1]) or path._academy_entry(career.id):
+        return {"label": "automatic", "chance": 100}
+    dms = path._qualify_dms(career, career.assignments[0].id, ())
+    return _odds(path, target, sum(d.value for d in dms))
 
 
 def _guide(path: Lifepath, rules: Rules, pack: RulesPack) -> dict[str, Any]:
@@ -584,7 +601,7 @@ def _guide(path: Lifepath, rules: Rules, pack: RulesPack) -> dict[str, Any]:
                 "id": c.id,
                 "summary": str(raw.get("summary", "")),
                 "pages": c.pages,
-                "qualify": _odds(path, c.qualification),
+                "qualify": _qualify_odds(path, c),
                 "qualify_dms": [d.text for d in c.qualification_dms]
                 + (
                     [f"DM{c.previous_career_dm:+d} for every previous career"]
@@ -655,7 +672,9 @@ def _options(path: Lifepath, rules: Rules) -> dict[str, Any]:
                 for c in rules.careers.values()
                 if not c.optional
             ],
-            "education": [{"id": e.id, "name": e.name} for e in rules.education.values()],
+            "education": [{"id": e.id, "name": e.name} for e in rules.education.values()]
+            if path._education_open()
+            else [],
             "forced": path.forced_next,
         }
     if step is Step.SKILL_ROLL:
@@ -874,7 +893,11 @@ def view(sheet: Mapping[str, Any], rules: Rules, pack: RulesPack) -> dict[str, A
         "glossary": _help(pack, SHEET_TERMS),
         # What each characteristic and skill is for, keyed as the sheet names them, so every one
         # a screen shows can open its own box.
-        "characteristics": {c: e.to_dict() for c in NAMES if (e := pack.term(c)) is not None},
+        "characteristics": {
+            c: e.to_dict()
+            for c in NAMES
+            if (e := pack.term(c)) is not None and e.kind == "characteristic"
+        },
         "skills": {fold(k.name): _skill_term(k) for k in pack.skills},
         "roll": _roll_view(sheet["roll"]) if isinstance(sheet.get("roll"), Mapping) else None,
         # Faces already seen for a step the rules refused: that step reads them again.

@@ -920,6 +920,9 @@ function AfterFailing({ ctx, careers }: { ctx: StepContext; careers: CareerOptio
           </button>
         </section>
       )}
+      <button type="button" className="rpg-link" disabled={busy} onClick={() => run("finish")}>
+        Or stop here and finish this Traveller
+      </button>
     </section>
   );
 }

@@ -31,7 +31,10 @@ export function skillTerm(
     .replace(/\s+\d+$/, "")
     .split(" (")[0]
     ?.trim()
-    .toLowerCase();
+    .toLowerCase()
+    // As the engine folds a name: "Jack-of-all-Trades" is "jack of all trades".
+    .replace(/[-_]/g, " ")
+    .replace(/\s+/g, " ");
   return base ? skills?.[base] : undefined;
 }
 
