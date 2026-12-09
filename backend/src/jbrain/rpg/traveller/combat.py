@@ -19,6 +19,8 @@ from jbrain.rpg.engine import RuleError
 from jbrain.rpg.traveller import dice as d
 from jbrain.rpg.traveller.characteristics import Characteristics, dm, name
 from jbrain.rpg.traveller.checks import DM, Check
+from jbrain.rpg.traveller.dice import whole
+from jbrain.rpg.traveller.skills import fold
 
 ROUND_SECONDS: Final = 6
 MOVEMENT_M: Final = 6
@@ -96,8 +98,12 @@ class Range(StrEnum):
 RANGE_DM: Final = {Range.SHORT: 1, Range.LONG: -2, Range.EXTREME: -4}
 
 
-def range_dm(band: Range) -> DM | None:
+def range_dm(band: Range | str) -> DM | None:
     """The attack DM for a range band (p71, p73); a target out of range cannot be attacked."""
+    try:
+        band = Range(fold(str(band)))
+    except ValueError:
+        raise RuleError(f"Range is one of {', '.join(r.value for r in Range)}.") from None
     if band is Range.OUT_OF_RANGE:
         raise RuleError("The target is out of range.")
     mod = RANGE_DM.get(band)
@@ -246,9 +252,10 @@ def fire(mode: FireMode | str, auto: int = 0) -> Fire:
     """p75's Auto X: a burst adds X damage for X rounds; full auto is X attacks (targets within
     six metres of each other) for 3X rounds."""
     try:
-        mode = FireMode(str(mode).strip().lower())
+        mode = FireMode(fold(str(mode)))
     except ValueError:
         raise RuleError("Fire is single, burst or full auto.") from None
+    auto = whole(auto, "Auto")
     if mode is FireMode.SINGLE:
         return Fire(1, 1, 0)
     if auto < 1:
@@ -351,7 +358,9 @@ def unconscious(body: Characteristics) -> bool:
 
 
 def dead(body: Characteristics) -> bool:
-    return all(body.current(k) == 0 for k in ("STR", "DEX", "END"))
+    """Stun never kills: END counts only its wounds here, so a stunned body at 0 is out cold."""
+    wounded_end = body.full["END"] - body.wounded("END")
+    return body.current("STR") == 0 and body.current("DEX") == 0 and wounded_end == 0
 
 
 def grapple_damage(effect: int) -> int:

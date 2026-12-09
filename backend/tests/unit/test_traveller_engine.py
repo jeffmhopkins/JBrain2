@@ -571,8 +571,6 @@ def test_saved_data_is_checked() -> None:
     with pytest.raises(RuleError):
         Skills.from_dict({"base": [1]})
     with pytest.raises(RuleError):
-        Skills.from_dict({"base": {"Pilot": 2}})  # needs a speciality
-    with pytest.raises(RuleError):
         dice.parse("2D x ,")
     assert dice.read("2D6", (3, 4)).total == 7
     with pytest.raises(RuleError):
@@ -665,3 +663,38 @@ def test_ageing_crisis_only_counts_what_ageing_lowered() -> None:
 
 def test_difficulty_from_a_numeric_string() -> None:
     assert difficulty("10") is Difficulty.DIFFICULT
+
+
+def test_stun_never_kills_and_reduction_keeps_wounds() -> None:
+    b = body(STR=7, DEX=7, END=7)
+    combat.stun(b, 7)
+    w = combat.wound(b, 14)
+    assert w.unconscious and not w.dead
+    b = body(END=7)
+    combat.stun(b, 5)
+    b.lose("END", 2)
+    b.reduce("END", 3)
+    assert b.full["END"] == 4 and b.wounded("END") == 2 and b.stunned == 2
+
+
+def test_more_tool_strings_and_strict_faces() -> None:
+    assert combat.range_dm("short") == DM("short range", 1)
+    with pytest.raises(RuleError):
+        combat.range_dm("out of range")
+    with pytest.raises(RuleError):
+        combat.range_dm("miles")
+    assert combat.fire("full-auto", 2) == combat.Fire(2, 6, 0)
+    with pytest.raises(RuleError):
+        combat.fire("burst", True)  # type: ignore[arg-type]
+    with pytest.raises(RuleError):
+        difficulty("²")
+    with pytest.raises(RuleError):
+        aging.crisis_cost(2.5)  # type: ignore[arg-type]
+    with pytest.raises(RuleError):
+        healing.natural_healing_day(_hurt(), True)
+
+
+def test_a_pack_split_skill_survives_a_save() -> None:
+    s = Skills()
+    s.set("Pilot", 1, has_specialities=False)
+    assert Skills.from_dict(s.to_dict()).level("Pilot") == 1

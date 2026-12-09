@@ -145,10 +145,12 @@ class Characteristics:
         if whole(points, "A reduction") < 0:
             raise RuleError("A reduction is never negative.")
         taken = min(points, self.full[k])
+        # Wounds outrank stun when the cap bites, so rest never heals a real wound.
+        wounds = self.wounded(k)
         self.full[k] -= taken
         self.lost[k] = min(self.lost.get(k, 0), self.full[k])
         if k == "END":
-            self.stunned = min(self.stunned, self.lost[k])
+            self.stunned = self.lost[k] - min(wounds, self.lost[k])
         if not self.lost[k]:
             del self.lost[k]
         return taken

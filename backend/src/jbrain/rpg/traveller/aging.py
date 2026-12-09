@@ -14,6 +14,7 @@ from typing import Final
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.traveller.characteristics import MENTAL, PHYSICAL, Characteristics, names
 from jbrain.rpg.traveller.checks import DM
+from jbrain.rpg.traveller.dice import check_face
 
 FIRST_AGEING_TERM: Final = 4
 CRISIS_COST_PER_DIE: Final = 10_000
@@ -109,8 +110,7 @@ def survive_crisis(body: Characteristics, aged: Sequence[str]) -> int:
 
 def crisis_cost(face: int) -> int:
     """1D x Cr10000, or the Traveller dies (p47)."""
-    if not 1 <= face <= 6:
-        raise RuleError("The cost rolls 1D.")
+    check_face(face)
     return face * CRISIS_COST_PER_DIE
 
 

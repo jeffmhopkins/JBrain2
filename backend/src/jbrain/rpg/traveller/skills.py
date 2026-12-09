@@ -46,7 +46,7 @@ WITH_SPECIALITIES: Final = frozenset(
 _NAME = re.compile(r"^\s*([^()]+?)\s*(?:\(\s*([^()]+?)\s*\))?\s*$")
 
 
-def _fold(text: str) -> str:
+def fold(text: str) -> str:
     # Hyphens and spacing vary between tables and between models ("Jack-of-all-Trades").
     return " ".join(re.sub(r"[-_]", " ", text).lower().split())
 
@@ -56,9 +56,9 @@ def split(text: str) -> tuple[str, str | None]:
     m = _NAME.match(str(text))
     if not m or not m[1].strip():
         raise RuleError(f"{text!r} is not a skill like 'Pilot' or 'Engineer (jump drive)'.")
-    spec = _fold(m[2]) if m[2] else None
+    spec = fold(m[2]) if m[2] else None
     # "(any)" in a career table means the Traveller picks; it is never a held speciality.
-    return _fold(m[1]), None if spec == "any" else spec
+    return fold(m[1]), None if spec == "any" else spec
 
 
 def label(skill: str, speciality: str | None) -> str:
@@ -131,7 +131,8 @@ class Skills:
             raise RuleError("Saved skills need 'base' and 'specialities' mappings.")
         made = cls()
         for k, v in base.items():
-            made.set(str(k), whole(v, "A skill level"))
+            # Saved data may come from a pack that splits skills differently from our list.
+            made.set(str(k), whole(v, "A skill level"), has_specialities=False)
         for k, specs in specialities.items():
             if not isinstance(specs, Mapping):
                 raise RuleError(f"{k}'s specialities must be a mapping.")

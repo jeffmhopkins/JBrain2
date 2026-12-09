@@ -13,7 +13,7 @@ from typing import Final
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.traveller.characteristics import MENTAL, PHYSICAL, Characteristics, names
 from jbrain.rpg.traveller.checks import DM, Check
-from jbrain.rpg.traveller.dice import whole
+from jbrain.rpg.traveller.dice import check_face, whole
 
 SURGERY_FAILURE_BASE: Final = 3
 CARE_BASE: Final = 3
@@ -119,8 +119,9 @@ def natural_healing_day(body: Characteristics, face: int | None) -> dict[str, in
             return _split(body, points, even(body, points))
         worst = max(PHYSICAL, key=lambda k: (body.current(k) > 0, body.wounded(k)))
         return {worst: -body.lose(worst, -end_dm)}
-    if face is None or not 1 <= face <= 6:
+    if face is None:
         raise RuleError("Natural healing rolls 1D.")
+    check_face(face)
     points = healable(body, face + end_dm)
     return _split(body, points, even(body, points))
 
