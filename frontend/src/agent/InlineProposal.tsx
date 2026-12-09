@@ -25,7 +25,18 @@ export const INLINE_KINDS = new Set([
   // A Minecraft_Dave server change (a console command or a server action): one labelled
   // leaf naming exactly what runs on approval.
   "minecraft",
+  // Something Jerv wants to type or press on the owner's PC through JControl: one leaf, and
+  // the foot offers "just once / 5 min / 30 min / this chat" in place of Enact.
+  "jcontrol",
 ]);
+
+// How long a JControl approval also frees its chat from asking (null: the rest of it).
+const JCONTROL_GRANTS: { label: string; minutes: 5 | 30 | null | undefined }[] = [
+  { label: "Just once", minutes: undefined },
+  { label: "5 min", minutes: 5 },
+  { label: "30 min", minutes: 30 },
+  { label: "This chat", minutes: null },
+];
 
 // A leaf whose proposed text the owner may correct in place (the executor reads
 // preview.body at enact) — the same ops the backend's patch_node_body accepts.
@@ -47,6 +58,7 @@ interface Props {
   decideNode?: (id: string, nodeId: string, decision: Decision, reason?: string) => Promise<void>;
   editNode?: (id: string, nodeId: string, body: string) => Promise<void>;
   enactProposal?: (id: string) => Promise<EnactResult>;
+  grantJControl?: (id: string, minutes: 5 | 30 | null) => Promise<void>;
 }
 
 type LeafState = "in" | "out";
@@ -60,6 +72,7 @@ export function InlineProposal({
   decideNode = api.decideNode,
   editNode = api.editNode,
   enactProposal = api.enactProposal,
+  grantJControl = api.grantJControl,
 }: Props): ReactNode {
   const [detail, setDetail] = useState<ProposalDetail | null>(null);
   const [state, setState] = useState<Record<string, LeafState>>({});
@@ -85,7 +98,8 @@ export function InlineProposal({
       // Default every leaf to approved — the mock's starting point; the owner declines
       // or corrects the exceptions, then enacts once.
       const init: Record<string, LeafState> = {};
-      for (const n of d.nodes) if (n.type === "leaf") init[n.id] = "in";
+      for (const n of d.nodes)
+        if (n.type === "leaf") init[n.id] = n.status === "rejected" ? "out" : "in";
       setState(init);
     });
     return () => {
@@ -161,6 +175,30 @@ export function InlineProposal({
       return;
     }
     enacting.current = true;
+    await run();
+  }
+
+  // One tap on a JControl card is the approval: the label says exactly what runs, and the
+  // grant (if any) lands first so it is in force for whatever Jerv does next.
+  async function approveJControl(minutes: 5 | 30 | null | undefined): Promise<void> {
+    if (busy || chatBusy || enacting.current) return;
+    enacting.current = true;
+    if (minutes !== undefined && readyCount > 0) {
+      setBusy(true);
+      try {
+        await grantJControl(proposalId, minutes);
+      } catch {
+        // The grant didn't land: nothing runs, and the card stays for another tap.
+        enacting.current = false;
+        setBusy(false);
+        return;
+      }
+    }
+    await run();
+  }
+
+  // The decide-then-enact sequence; the caller has already set `enacting`.
+  async function run(): Promise<void> {
     disarm();
     setBusy(true);
     try {
@@ -189,6 +227,43 @@ export function InlineProposal({
 
   if (detail === null) {
     return <output className="fb-inline-prop loading">Loading proposal…</output>;
+  }
+
+  // A card settled before this render (the chat reopened): say how, never offer it again.
+  if (resolved === null && (detail.status === "enacted" || detail.status === "rejected")) {
+    return (
+      <output className="fb-inline-prop done">
+        <span className="ip-check" aria-hidden="true">
+          {detail.status === "enacted" ? "✓" : "✕"}
+        </span>
+        <span>
+          {detail.title}
+          <span className="ip-sub">{detail.status === "enacted" ? "approved" : "declined"}</span>
+        </span>
+      </output>
+    );
+  }
+
+  if (
+    resolved !== null &&
+    resolved.result.enacted.length === 0 &&
+    resolved.result.held.length === 0
+  ) {
+    return (
+      <output className="fb-inline-prop done">
+        <span className="ip-check" aria-hidden="true">
+          ✕
+        </span>
+        <span>
+          Declined
+          <span className="ip-sub">
+            {resolved.sent
+              ? "one message sent to the assistant"
+              : "the assistant will hear this after the current reply"}
+          </span>
+        </span>
+      </output>
+    );
   }
 
   if (resolved !== null) {
@@ -253,15 +328,55 @@ export function InlineProposal({
           {declinedCount > 0 && <span className="ip-no"> · {declinedCount} declined</span>}
           {heldCount > 0 && <span className="ip-held"> · {heldCount} held</span>}
         </span>
-        <button
-          type="button"
-          className={`ip-enact${armed ? " armed" : ""}`}
-          disabled={busy || chatBusy || readyCount === 0}
-          title={chatBusy ? "Wait for the current reply to finish" : undefined}
-          onClick={() => void enact()}
-        >
-          {armed ? `Tap to enact ${readyCount}` : `Enact${readyCount ? ` ${readyCount}` : ""}`}
-        </button>
+        {detail.kind === "jcontrol" && readyCount > 0 && (
+          <span className="ip-grant-note">
+            5 min, 30 min and This chat also let Jerv type anything and use shortcuts like Win+R in
+            this chat without asking, including when a screen tells it to.
+          </span>
+        )}
+        {detail.kind === "jcontrol" ? (
+          <span className="ip-grants">
+            {readyCount === 0 ? (
+              <button
+                type="button"
+                className="ip-enact"
+                disabled={busy || chatBusy}
+                title={chatBusy ? "Wait for the current reply to finish" : undefined}
+                onClick={() => void approveJControl(undefined)}
+              >
+                Decline
+              </button>
+            ) : (
+              JCONTROL_GRANTS.map((g) => (
+                <button
+                  key={g.label}
+                  type="button"
+                  className="ip-enact"
+                  disabled={busy || chatBusy}
+                  title={chatBusy ? "Wait for the current reply to finish" : undefined}
+                  aria-label={
+                    g.minutes === undefined
+                      ? "Approve just once"
+                      : `Approve, and don't ask again ${g.minutes === null ? "in this chat" : `for ${g.minutes} minutes`}`
+                  }
+                  onClick={() => void approveJControl(g.minutes)}
+                >
+                  {g.label}
+                </button>
+              ))
+            )}
+          </span>
+        ) : (
+          <button
+            type="button"
+            className={`ip-enact${armed ? " armed" : ""}`}
+            disabled={busy || chatBusy || readyCount === 0}
+            title={chatBusy ? "Wait for the current reply to finish" : undefined}
+            onClick={() => void enact()}
+          >
+            {armed ? `Tap to enact ${readyCount}` : `Enact${readyCount ? ` ${readyCount}` : ""}`}
+          </button>
+        )}
       </div>
     </section>
   );
@@ -380,7 +495,7 @@ function Leaf({
                 onClick={() => onStartEdit(node.id)}
                 title={editable ? "Tap to correct" : undefined}
               >
-                {value}
+                {node.op === "jcontrol_act" ? shownKeystrokes(value) : value}
                 {editable && (
                   <span className="ip-pen" aria-hidden="true">
                     ✎
@@ -429,4 +544,10 @@ function Leaf({
       )}
     </div>
   );
+}
+
+// What a JControl card would type, with nothing hidden: a newline presses Enter and a tab
+// moves focus, so each is shown as its key, and the text keeps its line breaks.
+export function shownKeystrokes(text: string): string {
+  return text.replace(/\t/g, "⇥").replace(/\r?\n/g, "⏎\n");
 }

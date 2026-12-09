@@ -565,7 +565,9 @@ export type ProposalKind =
   // Guided intake (W6): an editable mint-a-link draft, and a captured submission
   // materialized into a single note for review.
   | "intake-link"
-  | "intake-submission";
+  | "intake-submission"
+  // Something Jerv wants to type or press on the owner's PC (JControl).
+  | "jcontrol";
 
 export interface ProposalSummary {
   id: string;

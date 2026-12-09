@@ -372,3 +372,16 @@ describe("jstream inline", () => {
     ).toBe("item.add");
   });
 });
+
+describe("jcontrol inline", () => {
+  const inline = (args: Record<string, unknown>) =>
+    toolStep(tool({ name: "jcontrol", args })).inline;
+
+  it("names what the call did, leaving the PC to the result phrase", () => {
+    expect(inline({ action: "look", tool: "screenshot", pc: "Desk PC" })).toBe("screenshot");
+    expect(inline({ action: "act", tool: "mouse_click", shot: "s1" })).toBe("mouse_click");
+    expect(inline({ action: "act", tool: " key_press ", keys: "ctrl+s" })).toBe("key_press ctrl+s");
+    expect(inline({ action: "act", tool: "type_text", text: "secret words" })).toBe("type_text");
+    expect(inline({ action: "status" })).toBe("status");
+  });
+});

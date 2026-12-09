@@ -6,7 +6,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "../api/client";
-import { type JControlState, type Offering, binaryNote, pairingNote, swatch } from "../jcontrol";
+import {
+  type JControlAccess,
+  type JControlState,
+  type Offering,
+  binaryNote,
+  pairingNote,
+  swatch,
+} from "../jcontrol";
 
 /** How often to re-read while a PC is waiting on Approve, and for how long at most:
  *  JControl's Agent pairing switch turns itself off after two minutes. */
@@ -20,6 +27,7 @@ export function JControlCard() {
   const [error, setError] = useState<string | null>(null);
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [write, setWrite] = useState<boolean | null>(null);
+  const [text, setText] = useState<JControlAccess["text"] | null>(null);
   const waitingSince = useRef<number | null>(null);
 
   const load = useCallback(async () => {
@@ -39,6 +47,7 @@ export function JControlCard() {
       .then((a) => {
         setEnabled(a.enabled);
         setWrite(a.write);
+        setText(a.text);
       })
       .catch(() => setEnabled(null));
   }, [load]);
@@ -80,11 +89,12 @@ export function JControlCard() {
       await api.forgetJControlPc(pc);
       await load();
     });
-  const setAccess = (change: { enabled?: boolean; write?: boolean }) =>
+  const setAccess = (change: Partial<JControlAccess>) =>
     act("access", async () => {
       const now = await api.setJControlAccess(change);
       setEnabled(now.enabled);
       setWrite(now.write);
+      setText(now.text);
     });
   const update = () =>
     act("update", async () => {
@@ -146,10 +156,35 @@ export function JControlCard() {
         </div>
         <p className="settings-meta">
           {write
-            ? "read and write: Jerv may click, type and press keys on a screen it has looked at. It is told to ask before anything that sends, deletes or can't be undone, types only your own words unless you say yes, and never presses Windows-key or security combinations. Moving your mouse takes control back."
+            ? "read and write: Jerv may click, type and press keys on a screen it has looked at. It is told to ask before anything that sends, deletes or can't be undone, and never presses Ctrl+Alt+Del or Ctrl+Shift+Esc. Moving your mouse takes control back."
             : "read only: Jerv can list windows and take screenshots, but can't click, type or press keys."}
         </p>
       </div>
+
+      {write === true && (
+        <div className="settings-field">
+          Text and Windows-key shortcuts Jerv picks
+          <div className="theme-picker" aria-label="Text and Windows-key shortcuts Jerv picks">
+            {(["ask", "allow"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={text === mode}
+                className={`seg${text === mode ? " seg-on" : ""}`}
+                disabled={text === null || enabled !== true || busy !== null}
+                onClick={() => void setAccess({ text: mode })}
+              >
+                {mode === "ask" ? "Ask me first" : "Always allow"}
+              </button>
+            ))}
+          </div>
+          <p className="settings-meta">
+            {text === "allow"
+              ? "always allow: Jerv types any text and presses shortcuts like Win+R without asking, in every chat. Anything on a screen it looks at could then get it to open Run and run a command on that PC."
+              : "ask me first: your own words are typed straight away. Anything else, and shortcuts like Win+R, wait on an approval card in the chat, where you can approve just once, for 5 or 30 minutes, or for the rest of that chat."}
+          </p>
+        </div>
+      )}
 
       {state !== null && (
         <div className="settings-value" aria-label="JControl on the box">

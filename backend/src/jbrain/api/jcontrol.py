@@ -20,16 +20,22 @@ sidecar, or one not up yet, answers 503 with why, never a 500.
 
 from __future__ import annotations
 
-from typing import Any
+import uuid
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from jbrain.agent.jcontroltools import PROPOSAL_KIND
 from jbrain.api.deps import DebugDep, OwnerDep, SettingsDep
 from jbrain.api.notes import ctx_for
 from jbrain.api.settings import get_settings_store
 from jbrain.jcontrol.sidecar import JControlError, JControlSidecar
-from jbrain.settings_store import JCONTROL_ENABLED_KEY, JCONTROL_WRITE_KEY
+from jbrain.settings_store import (
+    JCONTROL_ENABLED_KEY,
+    JCONTROL_TEXT_KEY,
+    JCONTROL_WRITE_KEY,
+)
 
 router = APIRouter(prefix="/jcontrol", tags=["jcontrol"])
 debug_router = APIRouter(prefix="/debug/jcontrol")
@@ -44,6 +50,16 @@ class AccessIn(BaseModel):
     # Either or both; one left out keeps its value.
     enabled: bool | None = None
     write: bool | None = None
+    # Text Jerv wants to type that the owner didn't write: an approval card, or straight in.
+    text: Literal["ask", "allow"] | None = None
+
+
+class GrantIn(BaseModel):
+    # From an approval card: let its chat type without a card for a while, or (None) for
+    # the rest of the chat. Only the two lengths the card offers. The chat is the card's
+    # own, read from the stored proposal, never named by the caller.
+    proposal_id: str = Field(min_length=1, max_length=64)
+    minutes: Literal[5, 30] | None = None
 
 
 def _sidecar(request: Request, settings: Any) -> JControlSidecar:
@@ -89,25 +105,49 @@ async def update(request: Request, settings: SettingsDep, _o: OwnerDep) -> dict[
     return await _ask(_sidecar(request, settings).update())
 
 
-async def _access(store: Any, ctx: Any) -> dict[str, bool]:
-    return {"enabled": await store.jcontrol_enabled(ctx), "write": await store.jcontrol_write(ctx)}
+async def _access(store: Any, ctx: Any) -> dict[str, Any]:
+    return {
+        "enabled": await store.jcontrol_enabled(ctx),
+        "write": await store.jcontrol_write(ctx),
+        "text": "allow" if await store.get(ctx, JCONTROL_TEXT_KEY, "ask") == "allow" else "ask",
+    }
 
 
 @router.get("/access")
-async def access(request: Request, principal: OwnerDep) -> dict[str, bool]:
+async def access(request: Request, principal: OwnerDep) -> dict[str, Any]:
     # The store, not the sidecar: the switches must read and flip with the sidecar down.
     return await _access(get_settings_store(request), ctx_for(principal))
 
 
 @router.put("/access")
-async def set_access(request: Request, principal: OwnerDep, body: AccessIn) -> dict[str, bool]:
+async def set_access(request: Request, principal: OwnerDep, body: AccessIn) -> dict[str, Any]:
     ctx = ctx_for(principal)
     store = get_settings_store(request)
     if body.enabled is not None:
         await store.upsert(ctx, JCONTROL_ENABLED_KEY, body.enabled)
     if body.write is not None:
         await store.upsert(ctx, JCONTROL_WRITE_KEY, body.write)
+    if body.text is not None:
+        await store.upsert(ctx, JCONTROL_TEXT_KEY, body.text)
     return await _access(store, ctx)
+
+
+@router.post("/grant", status_code=204)
+async def grant(request: Request, principal: OwnerDep, body: GrantIn) -> None:
+    """The owner's "for 5 min / 30 min / this chat" on an approval card. Owner-only, like
+    every switch here: the model can stage a card, never answer one."""
+    ctx = ctx_for(principal)
+    try:
+        uuid.UUID(body.proposal_id)
+        proposal, _ = await request.app.state.agent_proposals.load(ctx, body.proposal_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="no such approval card") from None
+    if proposal.kind != PROPOSAL_KIND or not proposal.session_id:
+        raise HTTPException(status_code=404, detail="not a JControl card from a chat")
+    # Only from a card still waiting: a settled one is no answer to anything now.
+    if proposal.status != "staged":
+        raise HTTPException(status_code=409, detail="that card is already settled")
+    await get_settings_store(request).grant_jcontrol_text(ctx, proposal.session_id, body.minutes)
 
 
 @debug_router.get("")
