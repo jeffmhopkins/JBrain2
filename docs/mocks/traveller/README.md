@@ -5,7 +5,7 @@
 The GUI gate for wave **T4** of [`../../plans/TRAVELLER_PLAN.md`](../../plans/TRAVELLER_PLAN.md).
 `gen.py` builds three directions over `../rpg/shared.css`, `../rpg/rpg.css` and
 `traveller.css`; each page is eight phone screens, and the PNGs are the pages at 2×. The pages
-are clickable: every term opens its explanation, and one is open on each phone.
+are clickable: every term opens its explanation (one is open on each phone), C's related terms hop, its *Learn* switch hides the dots, and B's coach cards fold.
 
 The owner's ask (2026-12-09): the game teaches itself, so every Traveller term and every step
 of character creation and play is explainable where it appears. **All data here is invented**

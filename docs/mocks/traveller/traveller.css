@@ -105,3 +105,8 @@ body { width: 1720px; }
 .stat span { font-size: 10px; color: var(--text-3); display: flex; align-items: center; gap: 4px; }
 .ph { color: var(--text-3); font-size: 10px; text-align: center; padding: 4px 0 0; }
 .row .n > .term, .row .n > .wi { align-self: flex-start; }
+.nolearn .term { border-bottom-color: transparent; cursor: default; }
+.nolearn .tog { background: var(--surface-2); }
+.nolearn .tog::after { right: auto; left: 2px; background: var(--text-3); }
+.coach.folded > :not(.k) { display: none; }
+.coach .k span:last-child { cursor: pointer; }

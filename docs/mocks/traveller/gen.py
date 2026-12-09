@@ -36,7 +36,7 @@ GL = {
     "aging": ("Aging", "From the end of the fourth term (age 34), you roll for aging each term. A low "
               "roll lowers physical characteristics, and later mental ones."),
     "muster": ("Mustering out", "When you leave a career you get one benefit roll per term served, more "
-               "for high rank. Each roll is on the career's Cash table or its Benefits table, and at most "
+               "once you hold rank. Each roll is on the career's Cash table or its Benefits table, and at most "
                "three of all your rolls may be on Cash."),
     "credits": ("Credits (Cr)", "Money. Cr1,000 is written KCr1; a million is MCr1."),
     "pension": ("Pension", "Staying long enough in some careers pays a yearly pension for life."),
@@ -55,17 +55,17 @@ GL = {
              "Formidable 14+, Impossible 16+."),
     "effect": ("Effect", "Your total minus the target. −6 or worse: exceptional failure. −2 to −5: failure. "
                "−1: marginal failure. 0: marginal success. 1 to 5: success. 6 or more: exceptional success. "
-               "Effect also adds to damage and can speed a task up."),
+               "Effect also adds to damage and can give a DM to a follow-on check."),
     "boonbane": ("Boon and bane", "A boon rolls three dice and keeps the best two. A bane rolls three and "
                  "keeps the worst two. One of each cancels out."),
     "timeframe": ("Timeframe", "How long a task takes. The referee may let you take longer for a better DM, "
                   "or rush it for a worse one."),
     "twod": ("2D", "Two six-sided dice added together. 7 comes up most; 2 and 12 are rare."),
-    "initiative": ("Initiative", "At the start of a fight each side rolls 2D plus DEX or INT DM. Highest "
+    "initiative": ("Initiative", "At the start of a fight every combatant rolls 2D plus DEX or INT DM. Highest "
                    "acts first, in that order each round."),
     "round": ("Combat round", "About six seconds. You get one significant action and one minor one, or "
               "three minor ones."),
-    "range": ("Range", "Each weapon has a range. Shooting past it costs DMs, and far past it you cannot hit."),
+    "range": ("Range", "Each weapon has a range. Close in can help; past it is long range and costs a DM, and far past it is extreme."),
     "damage": ("Damage", "The weapon's dice plus the attack's Effect, minus the target's armour."),
     "dmgorder": ("Where damage goes", "Damage comes off END first. Once END is 0, the rest comes off STR or "
                  "DEX. Two of the three at 0 knocks you out; all three at 0 is death."),
@@ -81,7 +81,7 @@ GL = {
     "fuel": ("Fuel", "Hydrogen in tons, for the jump drive and the power plant. Refined fuel is safe; "
              "unrefined can make a jump go wrong."),
     "payment": ("Ship payments", "Most ships are bought on a mortgage paid every month for decades."),
-    "upkeep": ("Maintenance", "A ship needs paid maintenance every year, or things start to fail."),
+    "upkeep": ("Maintenance", "A ship needs maintenance paid for every year, usually spread across monthly payments, or things start to fail."),
     "uwp": ("UWP", "A world in one line: starport, size, atmosphere, hydrographics, population, government, "
             "law level, then its tech level after the dash."),
     "starport": ("Starport", "A to E, best to worst, or X for none. It sets what fuel, repairs and "
@@ -134,9 +134,9 @@ class D:
         return f'<div class="topbar"><button class="back">‹ Back</button><span class="ttl">{title}</span>{right}</div>'
 
 
-def chars(d, open_key=""):
+def chars(d):
     cells = "".join(
-        f'<div class="ch"><span>{d.t(n, k, open_=(k == open_key))}</span><b>{v}</b><em>{sg(m)}</em></div>'
+        f'<div class="ch"><span>{d.t(n, k)}</span><b>{v}</b><em>{sg(m)}</em></div>'
         for n, v, m, k in UPP)
     return f'<div class="chars">{cells}</div>'
 
@@ -152,19 +152,19 @@ def head_card(d, open_upp=False):
 
 def skills(d, open_key=""):
     rows = "".join(
-        f'<div class="row"><div class="n">{d.t(n + (f" ({s})" if s else ""), "spec" if s and open_key == "spec" and n == "Pilot" else "skill", open_=(open_key == "spec" and n == "Pilot"))}</div><span class="lvl{" z" if lv == 0 else ""}">{lv}</span></div>'
+        f'<div class="row"><div class="n">{d.t(n + (f" ({s})" if s else ""), "spec" if s else "skill")}</div><span class="lvl{" z" if lv == 0 else ""}">{lv}</span></div>'
         for n, s, lv in SKILLS)
     foot = f'<div class="micro dim3" style="padding-top:6px">Anything else: {d.t("unskilled", "unskilled", open_=(open_key == "unskilled"))}, DM −3</div>'
     return f'<div class="card" style="padding:4px 14px 10px">{rows}{foot}</div>'
 
 
-def career(d, open_key=""):
+def career(d):
     rows = "".join(f'<div class="term-row"><span class="age">{a}</span><div><b>{h}</b><div class="dim" style="margin-top:2px">{x}</div></div></div>' for a, h, x in TERMS)
     return f'''<div class="card" style="padding:4px 14px">{rows}</div>
 <div class="note">Career names are placeholders; the rules pack supplies the real ones.</div>'''
 
 
-def money(d, open_key=""):
+def money(d):
     return f'''<div class="card" style="padding:6px 14px">
 <div class="kv"><span>{d.t("Credits", "credits")}</span><b class="mono">Cr12,400</b></div>
 <div class="kv"><span>{d.t("Pension", "pension")}</span><b>None</b></div>
@@ -192,7 +192,7 @@ def sheet2(d):
 <div class="sec">Career</div>{career(d)}</div>'''
     return f'''{d.top(ME)}<div class="body" style="padding-top:8px"><div class="micro dim3" style="text-align:center">scrolled down</div>
 <div class="sec">{d.t("Career history", "career")}</div>{career(d)}
-<div class="sec">{d.t("Mustered out", "muster", "Yours: 4 terms gave 4 benefit rolls; 2 went on Cash.", True)}</div>{money(d)}</div>'''
+<div class="sec">{d.t("Mustered out", "muster", "Yours: 4 terms and rank 1 gave 5 benefit rolls; 2 went on Cash.", True)}</div>{money(d)}</div>'''
 
 
 STEPS = ["Characteristics", "Background", "Education", "Careers", "Mustering out", "Connections"]
@@ -213,7 +213,7 @@ def life1(d):
     return f'''{d.top("New Traveller")}<div class="body">{stepper(0)}
 {d.coach("Step 1 · Characteristics", "<p>You rolled 2D six times. Now place each total on the characteristic you want it on. High numbers where your character is strong.</p>")}
 <div class="card scard"><div class="micro dim">{d.t("Your six rolls", "assign", "Rolled 5+6, 4+6, 3+6, 2+6, 3+4, 1+4.")}</div><div class="chiprow">{chips}</div>
-<div class="micro dim3">11 and 7, 5 left to place</div></div>
+<div class="micro dim3">7 and 5 left to place</div></div>
 <div class="card" style="padding:4px 14px">{slots}</div>
 <div class="msg info micro">Each number gives a {d.t("DM", "dm", "Your 11 on INT gives +1; a 5 would give −1.", True)}: the bands show beside it as you place.</div>
 <button class="btn block" disabled style="opacity:.5">Next: background skills</button></div>'''
@@ -223,12 +223,12 @@ def life2(d):
     return f'''{d.top("New Traveller")}<div class="body">{stepper(3)}
 {d.coach("Term 2 · Survival", "<ol><li>Roll survival (now)</li><li>Event or mishap</li><li>Pick a skill table, roll it</li><li>Try to advance</li><li>Stay or leave</li></ol>")}
 <div class="card scard"><div class="micro dim3">Survey service · Term 2 · age 22</div>
-<h3><span>{d.t("Survival", "survival", "", d.k == "c")}: END 7+</span></h3>
+<h3><span>{d.t("Survival", "survival", "", True)}: END 7+</span></h3>
 <div class="parts"><span>{d.t("2D", "twod")}</span><span class="v">?</span>
 <span>END 8 {d.t("DM", "dm")}</span><span class="v">+0</span>
 <span class="tot">You need 7 or more on the dice</span><span class="v tot">7+</span></div>
 <div class="micro" style="line-height:1.6"><span class="ok-t">7 or more:</span> the term goes on, roll an event.<br>
-<span class="bad-t">6 or less:</span> a mishap. This career ends after this term.<br>
+<span class="bad-t">6 or less:</span> a mishap. You leave this career at once, with no benefit roll for this term.<br>
 <span class="dim3">That is a 58% chance to make it.</span></div></div>
 <button class="btn pri block">Pick your dice (2D)</button>
 <div class="note">Career, target and outcomes are placeholders; the rules pack supplies them.</div></div>'''
@@ -280,10 +280,10 @@ def combat(d):
             return f'<span>{n}<span class="m"><i class="{tone}" style="width:{w}%"></i></span>{cur}</span>'
         return f'''<div class="cb{" now" if now else ""}"><span class="init">{init}</span><div style="display:flex;gap:9px;align-items:center"><span class="av {cls}" style="width:30px;height:30px;font-size:12px">{av}</span>
 <div style="min-width:0"><div class="sm">{name}</div><div class="meters">{m(*s, "STR")}{m(*dx, "DEX")}{m(*e, "END")}</div></div></div><span class="micro dim3">{sub}</span></div>'''
-    rows = (row(11, "I", "me", "Ines · you", "Short", (7, 7), (10, 10), (3, 8), True)
-            + row(9, "G", "", "Dock guard 1", "Short", (8, 8), (7, 7), (7, 7))
+    rows = (row(11, "I", "me", "Ines · you", "In range", (7, 7), (10, 10), (3, 8), True)
+            + row(9, "G", "", "Dock guard 1", "In range", (8, 8), (7, 7), (7, 7))
             + row(8, "T", "ai", "Tolle", "Cover", (9, 9), (6, 6), (9, 9))
-            + row(6, "G", "", "Dock guard 2", "Medium", (4, 8), (6, 6), (0, 7)))
+            + row(6, "G", "", "Dock guard 2", "In range", (4, 8), (6, 6), (0, 7)))
     return f'''{d.top("Fight · Bay 4", '<span class="badge n">Round 2</span>')}<div class="body" style="gap:10px">
 {d.coach("Round 2 · your turn", "<p>One significant action (shoot, run, first aid) and one minor (move, draw, aim), or three minor.</p>")}
 <div class="card" style="padding:4px 10px"><div class="micro dim3" style="display:flex;justify-content:space-between;padding:6px 0 2px"><span>{d.t("Initiative", "initiative")}</span><span>{d.t("Round", "round")} 2 · 6 s</span></div>{rows}</div>
@@ -349,40 +349,41 @@ DIRS = {
 
 RELATED = {"upp": ["dm", "str", "dex"], "dm": ["check", "upp"], "effect": ["check", "diff", "damage"],
            "boonbane": ["check", "twod"], "survival": ["term", "career"], "muster": ["credits", "pension"],
-           "jump": ["fuel", "dton", "thrust"], "starport": ["uwp", "fuel"], "dmgorder": ["damage", "armour", "end"],
-           "dm2": []}
+           "jump": ["fuel", "dton", "thrust"], "starport": ["uwp", "fuel"], "dmgorder": ["damage", "armour", "end"]}
 
 JS = """
 const GL = %s, REL = %s, MODE = %s;
 function close(ph) { ph.querySelectorAll('.pop,.gsheet').forEach(e => e.remove()); ph.querySelectorAll('.on[data-k]').forEach(e => e.classList.remove('on')); }
+function fill(box, k, yours, sheet) {
+  const [t, b] = GL[k], y = yours ? `<p class="yours">${yours}</p>` : '';
+  const rel = sheet ? (REL[k] || []).map(r => `<button class="chip" data-hop="${r}">${GL[r][0]}</button>`).join('') : '';
+  box.innerHTML = (sheet ? '<div class="grab"></div>' : '') + `<div class="hd"><span class="t">${t}</span><button class="x">✕</button></div><p>${b}</p>${y}` +
+    (rel ? `<div class="rel">${rel}</div>` : '') + `<span class="src">Core Rulebook, page from the rules pack</span>`;
+  box.querySelector('.x').onclick = () => close(box.closest('.phone'));
+  box.querySelectorAll('[data-hop]').forEach(c => c.onclick = ev => { ev.stopPropagation(); fill(box, c.dataset.hop, '', sheet); });
+}
 function open(el) {
-  const ph = el.closest('.phone'), k = el.dataset.k, [t, b] = GL[k];
+  const ph = el.closest('.phone'), sheet = MODE === 'c';
+  if (sheet && ph.classList.contains('nolearn')) return;
   const was = el.classList.contains('on'); close(ph); if (was) return;
   el.classList.add('on');
-  const y = el.dataset.y ? `<p class="yours">${el.dataset.y}</p>` : '';
   const box = document.createElement('div');
-  if (MODE === 'c') {
-    const rel = (REL[k] || []).map(r => `<button class="chip" data-hop="${r}">${GL[r][0]}</button>`).join('');
-    box.className = 'gsheet';
-    box.innerHTML = `<div class="grab"></div><div class="hd"><span class="t">${t}</span><button class="x">✕</button></div><p>${b}</p>${y}` +
-      (rel ? `<div class="rel">${rel}</div>` : '') + `<span class="src">Core Rulebook, page from the rules pack</span>`;
-  } else {
-    box.className = 'pop';
-    box.innerHTML = `<div class="hd"><span class="t">${t}</span><button class="x">✕</button></div><p>${b}</p>${y}<span class="src">Core Rulebook, page from the rules pack</span>`;
-  }
+  box.className = sheet ? 'gsheet' : 'pop';
   ph.appendChild(box);
-  if (MODE !== 'c') {
+  fill(box, el.dataset.k, el.dataset.y, sheet);
+  if (!sheet) {
     const pr = ph.getBoundingClientRect(), r = el.getBoundingClientRect();
     let top = r.bottom - pr.top + 6;
     if (top + box.offsetHeight > pr.height - 8) top = r.top - pr.top - box.offsetHeight - 6;
     box.style.top = top + 'px';
   }
-  box.querySelector('.x').onclick = () => close(ph);
-  box.querySelectorAll('[data-hop]').forEach(c => c.onclick = () => {
-    const [t2, b2] = GL[c.dataset.hop]; box.querySelector('.t').textContent = t2; box.querySelector('p').textContent = b2;
-    box.querySelector('.yours')?.remove();
-  });
 }
+document.querySelectorAll('.learn').forEach(l => l.addEventListener('click', ev => {
+  ev.stopPropagation(); const ph = l.closest('.phone'); close(ph); ph.classList.toggle('nolearn');
+}));
+document.querySelectorAll('.coach .k span:last-child').forEach(h => h.addEventListener('click', ev => {
+  ev.stopPropagation(); const c = h.closest('.coach'), hid = c.classList.toggle('folded'); h.textContent = hid ? 'Show' : 'Hide';
+}));
 document.querySelectorAll('[data-k]').forEach(e => e.addEventListener('click', ev => { ev.stopPropagation(); open(e); }));
 document.querySelectorAll('.phone').forEach(ph => ph.addEventListener('click', ev => { if (!ev.target.closest('.pop,.gsheet')) close(ph); }));
 document.querySelectorAll('[data-open]').forEach(open);
@@ -405,7 +406,7 @@ def world_page():
     """The world card, the same in all three, shown once in each pattern."""
     cols = "".join(f'<div><p class="cap">{DIRS[k][0].split(" — ")[0]}: world card</p><div class="phone">{world(D(k))}</div></div>' for k in "abc")
     js = JS.replace("MODE = %s", "MODE = 'a'") % (json.dumps(GL, ensure_ascii=False), json.dumps(RELATED))
-    js = js.replace("const GL", "let GL").replace("MODE === 'c'", "el.classList.contains('term')").replace("MODE !== 'c'", "!el.classList.contains('term')")
+    js = js.replace("MODE === 'c'", "el.classList.contains('term')")
     (OUT / "world.html").write_text(
         f'''<!doctype html><html data-theme="dark"><head><meta charset="utf-8"><title>World card, UWP decoded</title>
 <link rel="stylesheet" href="../rpg/shared.css"><link rel="stylesheet" href="../rpg/rpg.css"><link rel="stylesheet" href="traveller.css"></head>
