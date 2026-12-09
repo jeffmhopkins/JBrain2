@@ -440,6 +440,30 @@ def test_the_growbot_token_has_its_own_volume_only_the_api_writes() -> None:
     assert not any(str(m).startswith("enroll_secrets:") for m in growbot.get("volumes") or [])
 
 
+def test_the_jcontrol_token_has_its_own_volume_only_the_api_writes() -> None:
+    # The sidecar runs a binary fetched from JControl's GitHub releases: it holds its own
+    # token alone, read-only, and no other caller's.
+    compose = _compose()
+    assert "jcontrol_secrets" in compose["volumes"]
+    users = {
+        name: [m for m in spec.get("volumes") or [] if str(m).startswith("jcontrol_secrets:")]
+        for name, spec in compose["services"].items()
+    }
+    assert {name for name, mounts in users.items() if mounts} == {"api", "jcontrol"}
+    assert users["api"] == ["jcontrol_secrets:/run/jbrain-jcontrol"]
+    assert users["jcontrol"] == ["jcontrol_secrets:/run/jbrain-jcontrol:ro"]
+    jcontrol = compose["services"]["jcontrol"]
+    assert not any(
+        "secrets:" in str(m) and not str(m).startswith("jcontrol_secrets:")
+        for m in jcontrol.get("volumes") or []
+    )
+    # Host-networked for mDNS, with no published port: it listens on the bridge gateway.
+    assert jcontrol["network_mode"] == "host" and not jcontrol.get("ports")
+    # A binary from GitHub on the host network: locked down like the fenced sidecars.
+    assert jcontrol["read_only"] is True and jcontrol["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in jcontrol["security_opt"]
+
+
 def test_the_enrollment_screen_is_published_to_the_box_alone() -> None:
     published = [
         (name, port)
@@ -470,3 +494,5 @@ def test_the_image_pre_owns_the_secrets_mount_for_the_app_user() -> None:
     assert dockerfile.index("/run/jbrain-internal") < dockerfile.index("USER appuser")
     assert "mkdir -p /run/jbrain-growbot && chown appuser /run/jbrain-growbot" in dockerfile
     assert dockerfile.index("/run/jbrain-growbot") < dockerfile.index("USER appuser")
+    assert "mkdir -p /run/jbrain-jcontrol && chown appuser /run/jbrain-jcontrol" in dockerfile
+    assert dockerfile.index("/run/jbrain-jcontrol") < dockerfile.index("USER appuser")

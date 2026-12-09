@@ -933,8 +933,8 @@ def test_a_system_resumed_turn_never_reveals_jstream() -> None:
     from jbrain.api import agent as api_agent
 
     source = inspect.getsource(api_agent)
-    at = source.index("loop.reveal(")
-    assert "if body.owner_authored:" in source[at - 200 : at]
+    at = source.index("loop.reveal(reveal)")
+    assert "if body.owner_authored:" in source[at - 500 : at]
 
 
 async def test_a_catalog_fetch_that_fails_never_spends_a_yes_on_the_retry(

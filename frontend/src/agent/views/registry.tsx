@@ -729,7 +729,9 @@ function GeneratedImage({ data }: ViewProps): ReactNode {
               ? "rendered page"
               : provenance === "jstream"
                 ? "from JStream"
-                : "";
+                : provenance === "jcontrol"
+                  ? "from JControl"
+                  : "";
   const meta = originLabel
     ? `${width} × ${height} · ${originLabel}`
     : `${width} × ${height}${seed !== null ? ` · seed ${seed}` : ""}${model ? ` · ${model}` : ""}`;

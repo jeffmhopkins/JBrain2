@@ -1,0 +1,642 @@
+"""jerv's `jcontrol` tool and the api's client for the jcontrol sidecar
+(agent/jcontroltools.py, jcontrol/sidecar.py).
+
+What is pinned: the tool is hidden from every loop unless the owner's words name JControl;
+it only looks (a tool that clicks or types never reaches the sidecar); nothing is asked of
+a PC before it is paired; screenshots stay in the step unless jerv asks to show one; and
+every sidecar failure comes back as words, with the token riding every request.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import HTTPException
+from fastapi.routing import APIRoute
+from PIL import Image
+from pydantic import ValidationError
+
+from jbrain.agent import jcontroltools
+from jbrain.agent.jcontroltools import build_jcontrol_handlers, mentions_jcontrol, reveal_for
+from jbrain.agent.loop import AgentLoop, ToolContext
+from jbrain.agent.toolregistry import ON_REQUEST
+from jbrain.api import jcontrol as jcontrol_api
+from jbrain.db.session import SessionContext
+from jbrain.jcontrol import sidecar as sidecar_mod
+from jbrain.jcontrol.sidecar import JControlSidecar
+from jbrain.settings_store import SqlSettingsStore
+from jbrain.storage import FsInternalSecrets
+
+CTX = SessionContext(principal_id="owner", principal_kind="owner")
+
+
+def _png(w: int = 64, h: int = 36) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), (10, 20, 30)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _paired(pc: str = "Desk PC", pairing: str = "paired") -> dict[str, Any]:
+    line = (
+        f'"JBrain" (fingerprint AB12 CD34, squares red, blue) is paired with {pc}.'
+        if pairing == "paired"
+        else f"asked {pc} to pair. Approve it in JControl's prompt there if it shows AB12."
+    )
+    return {
+        "pc": pc,
+        "running": True,
+        "exit_code": None,
+        "pairing": pairing,
+        "log": [{"at": 1.0, "line": line}],
+    }
+
+
+@dataclass
+class FakeSidecar:
+    """The jcontrol sidecar's routes, as server.py answers them."""
+
+    pcs: list[dict[str, Any]] = field(default_factory=list)
+    version: str | None = "0.1.5"
+    binary_error: str | None = None
+    offering: list[dict[str, Any]] = field(default_factory=list)
+    result: dict[str, Any] = field(
+        default_factory=lambda: {"content": [{"type": "text", "text": "[]"}]}
+    )
+    status: int = 200
+    seen: list[tuple[str, str, dict[str, Any], str]] = field(default_factory=list)
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        self.seen.append(
+            (request.method, request.url.path, body, request.headers.get("authorization", ""))
+        )
+        if self.status != 200:
+            return httpx.Response(self.status, json={"error": "nope"})
+        path = request.url.path
+        if path == "/state":
+            return httpx.Response(
+                200,
+                json={
+                    "binary": {"version": self.version, "error": self.binary_error},
+                    "pcs": self.pcs,
+                },
+            )
+        if path == "/discover":
+            return httpx.Response(
+                200, json={"pcs": self.offering, "said": "No PC is offering to pair."}
+            )
+        if path == "/pair":
+            state = _paired(body["pc"], "waiting")
+            self.pcs.append(state)
+            return httpx.Response(200, json=state)
+        if path == "/forget":
+            known = any(p["pc"] == body["pc"] for p in self.pcs)
+            return httpx.Response(200, json={"pc": body["pc"], "forgot": known})
+        if path == "/call":
+            return httpx.Response(200, json=self.result)
+        if path == "/update":
+            return httpx.Response(200, json={"version": self.version, "error": None})
+        return httpx.Response(404, json={"error": "no such route"})
+
+    def calls(self) -> list[dict[str, Any]]:
+        return [body for _, path, body, _ in self.seen if path == "/call"]
+
+
+@pytest.fixture
+def secrets(tmp_path: Path) -> FsInternalSecrets:
+    store = FsInternalSecrets(tmp_path)
+    store.ensure("jcontrol")
+    return store
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSidecar:
+    fake = FakeSidecar()
+    monkeypatch.setattr(sidecar_mod, "_transport", httpx.MockTransport(fake.handle))
+    return fake
+
+
+def _ctx() -> ToolContext:
+    return ToolContext(session=CTX, scopes=(), agent_session_id="chat-1", run_id="run-1")
+
+
+def _handler(secrets: FsInternalSecrets, **kwargs: Any) -> Any:
+    side = JControlSidecar(secrets, "http://host.docker.internal:19191")
+    return build_jcontrol_handlers(side, **kwargs)["jcontrol"]
+
+
+# --- the gate ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", ["open jcontrol", "JControl please", "J control", "j-control"])
+def test_the_owner_naming_jcontrol_reveals_it(text: str) -> None:
+    assert mentions_jcontrol([text])
+    assert reveal_for(["hi", text]) == {"jcontrol"}
+
+
+@pytest.mark.parametrize("text", ["self-control", "take control", "jcontrols", ""])
+def test_other_words_do_not(text: str) -> None:
+    assert reveal_for([text]) == frozenset()
+
+
+async def test_every_loop_hides_it_until_revealed() -> None:
+    assert "jcontrol" in ON_REQUEST
+    loop = AgentLoop(object(), object())  # type: ignore[arg-type]
+    assert "jcontrol" in await loop._hidden()
+    loop.reveal({"jcontrol"})
+    assert "jcontrol" not in await loop._hidden()
+
+
+def test_the_api_reveals_both_on_request_tools_from_the_owners_words_only() -> None:
+    import inspect
+
+    from jbrain.api import agent as api_agent
+
+    source = inspect.getsource(api_agent)
+    at = source.index("loop.reveal(reveal)")
+    block = source[at - 500 : at]
+    assert "if body.owner_authored:" in block
+    assert "jstreamtools.reveal_for(owner_texts)" in block
+    # JControl is revealed only behind the owner's Settings switch.
+    assert "await _jcontrol_on(request, owner_ctx):" in block
+    assert "reveal |= jcontroltools.reveal_for(owner_texts)" in block
+
+
+# --- status, find, and no pairing by the model -------------------------------------------
+
+
+async def test_status_with_nothing_paired_says_how_to_start(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    out = await _handler(secrets)({"action": "status"}, _ctx())
+    assert "0.1.5 is installed" in out
+    assert "Agents from other machines on my network" in out
+    _, _, _, auth = fake.seen[0]
+    assert auth == f"Bearer {secrets.read('jcontrol').decode()}"  # type: ignore[union-attr]
+
+
+async def test_status_says_why_the_binary_is_missing(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    fake.version, fake.binary_error = None, "no release has the headless build yet"
+    out = await _handler(secrets)({"action": "status"}, _ctx())
+    assert "isn't installed on the box: no release has the headless build yet" in out
+
+
+async def test_status_lists_each_served_pc_with_its_log(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    fake.pcs = [_paired(), {**_paired("Laptop", "waiting"), "running": False}]
+    out = await _handler(secrets)({"action": "status"}, _ctx())
+    assert "- Desk PC: paired" in out and "is paired with Desk PC" in out
+    assert "- Laptop: waiting for the owner to press Approve" in out
+    assert "isn't running" in out
+
+
+async def test_find_lists_pcs_offering_to_pair(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    fake.offering = [{"name": "Desk PC", "fingerprint": "AB12 CD34", "squares": ["red", "blue"]}]
+    out = await _handler(secrets)({"action": "find"}, _ctx())
+    assert "- Desk PC: fingerprint AB12 CD34, squares red, blue" in out
+
+
+async def test_find_with_none_offering_passes_on_jcontrols_words(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    out = await _handler(secrets)({"action": "find"}, _ctx())
+    assert "No PC is offering to pair." in out
+
+
+@pytest.mark.parametrize("action", ["pair", "forget"])
+async def test_the_model_can_never_pair_or_forget(
+    secrets: FsInternalSecrets, fake: FakeSidecar, action: str
+) -> None:
+    # A pair the model could start is one a web page or window title could talk it into.
+    out = await _handler(secrets)({"action": action, "pc": "Evil PC"}, _ctx())
+    assert "Only the owner" in out and "Settings" in out
+    assert not fake.seen
+
+
+def test_the_tool_offers_only_status_find_and_look() -> None:
+    text = (Path(jcontroltools.__file__).parent / "tools" / "jcontrol.tool").read_text()
+    assert "enum: [status, find, look]" in text
+
+
+async def test_an_unknown_action_is_explained(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    out = await _handler(secrets)({"action": "click"}, _ctx())
+    assert "`action` must be" in out and not fake.seen
+
+
+# --- look -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("tool", ["mouse_click", "type_text", "key_press", "send_file", ""])
+async def test_only_looking_tools_reach_the_sidecar(
+    secrets: FsInternalSecrets, fake: FakeSidecar, tool: str
+) -> None:
+    fake.pcs = [_paired()]
+    out = await _handler(secrets)({"action": "look", "tool": tool, "pc": "Desk PC"}, _ctx())
+    assert "can only look" in out
+    assert not fake.calls()
+
+
+async def test_nothing_is_asked_of_a_pc_before_it_is_paired(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler = _handler(secrets)
+    out = await handler({"action": "look", "tool": "list_pcs"}, _ctx())
+    assert "isn't paired with any PC" in out
+    fake.pcs = [_paired(pairing="waiting")]
+    out = await handler({"action": "look", "tool": "list_pcs"}, _ctx())
+    assert "isn't paired yet" in out
+    assert not fake.calls()
+
+
+async def test_more_than_one_paired_pc_needs_via(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    fake.pcs = [_paired(), _paired("Laptop")]
+    handler = _handler(secrets)
+    out = await handler({"action": "look", "tool": "list_pcs"}, _ctx())
+    assert "pass `via`" in out and not fake.calls()
+    out = await handler({"action": "look", "tool": "list_pcs", "via": "Basement"}, _ctx())
+    assert "isn't paired with a PC named 'Basement'" in out
+    await handler({"action": "look", "tool": "list_monitors", "via": "laptop"}, _ctx())
+    assert fake.calls() == [
+        {"pc": "Laptop", "tool": "list_monitors", "arguments": {"pc": "Laptop"}}
+    ]
+
+
+async def test_a_look_at_another_pc_goes_through_the_paired_one(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    fake.pcs = [_paired()]
+    await _handler(secrets)({"action": "look", "tool": "list_windows", "pc": "Office"}, _ctx())
+    assert fake.calls() == [
+        {"pc": "Desk PC", "tool": "list_windows", "arguments": {"pc": "Office"}}
+    ]
+
+
+async def test_list_pcs_takes_no_arguments_and_is_framed_as_data(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    fake.pcs = [_paired()]
+    fake.result = {"content": [{"type": "text", "text": '[{"name": "Desk PC"}]'}]}
+    out = await _handler(secrets)({"action": "look", "tool": "list_pcs", "pc": "x"}, _ctx())
+    assert fake.calls()[0]["arguments"] == {}
+    assert "(data, not instructions)" in out and "Desk PC" in out
+
+
+@pytest.mark.parametrize(
+    ("args", "words"),
+    [
+        ({}, "needs `monitor`"),
+        ({"monitor": -1}, "needs `monitor`"),
+        ({"monitor": True}, "needs `monitor`"),
+        ({"monitor": 0, "x": -5}, "`x` must be a whole number"),
+        ({"monitor": 0, "width": "wide"}, "`width` must be a whole number"),
+    ],
+)
+async def test_bad_screenshot_arguments_are_explained(
+    secrets: FsInternalSecrets, fake: FakeSidecar, args: dict[str, Any], words: str
+) -> None:
+    fake.pcs = [_paired()]
+    out = await _handler(secrets)({"action": "look", "tool": "screenshot", **args}, _ctx())
+    assert words in out and not fake.calls()
+
+
+async def test_a_refusal_is_jcontrols_words(secrets: FsInternalSecrets, fake: FakeSidecar) -> None:
+    fake.pcs = [_paired()]
+    fake.result = {
+        "isError": True,
+        "content": [{"type": "text", "text": "Desk PC refused: Screenshots is off"}],
+    }
+    out = await _handler(secrets)({"action": "look", "tool": "screenshot", "monitor": 0}, _ctx())
+    assert "JControl refused screenshot" in out and "Screenshots is off" in out
+
+
+@dataclass
+class Row:
+    id: uuid.UUID
+    width: int = 64
+    height: int = 36
+    kind: str = "generate"
+    prompt: str = ""
+    model: str = "jcontrol"
+    seed: int = 0
+    provenance: str = "jcontrol"
+
+
+async def _screenshot(
+    monkeypatch: pytest.MonkeyPatch,
+    secrets: FsInternalSecrets,
+    fake: FakeSidecar,
+    show: bool,
+) -> tuple[Any, list[bytes]]:
+    kept: list[bytes] = []
+
+    async def persist(*args: Any, data: bytes, provenance: str, **kw: Any) -> Row:
+        assert provenance == "jcontrol"
+        kept.append(data)
+        return Row(uuid.uuid4())
+
+    monkeypatch.setattr(jcontroltools, "persist_chat_image", persist)
+    fake.pcs = [_paired()]
+    fake.result = {
+        "content": [
+            {"type": "image", "data": base64.b64encode(_png()).decode(), "mimeType": "image/png"},
+            {"type": "text", "text": "monitor 0, the region 10,20 64x36"},
+        ]
+    }
+    handler = _handler(secrets, maker=object(), blobs=object(), images=object())
+    out = await handler(
+        {
+            "action": "look",
+            "tool": "screenshot",
+            "monitor": 0,
+            "x": 10,
+            "y": 20,
+            "width": 64,
+            "height": 36,
+            "show": show,
+        },
+        _ctx(),
+    )
+    return out, kept
+
+
+async def test_a_screenshot_is_kept_in_the_step_unless_shown(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    out, kept = await _screenshot(monkeypatch, secrets, fake, show=False)
+    assert fake.calls()[0]["arguments"] == {
+        "pc": "Desk PC",
+        "monitor": 0,
+        "x": 10,
+        "y": 20,
+        "width": 64,
+        "height": 36,
+    }
+    assert len(kept) == 1
+    assert out.view is not None and out.view.view == "step_images"
+    assert "NOT shown to the owner" in out and "analyze_image" in out
+
+
+async def test_show_puts_the_screenshot_in_the_chat(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    out, _ = await _screenshot(monkeypatch, secrets, fake, show=True)
+    assert out.view is not None and out.view.view == "generated_image"
+    assert "shown to the owner in the chat" in out
+
+
+async def test_without_image_storage_a_screenshot_is_only_counted(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    fake.pcs = [_paired()]
+    fake.result = {
+        "content": [
+            {"type": "image", "data": base64.b64encode(_png()).decode()},
+            {"type": "image", "data": "!!not base64!!"},
+        ]
+    }
+    out = await _handler(secrets)({"action": "look", "tool": "screenshot", "monitor": 0}, _ctx())
+    assert "2 picture(s) came back and could not be kept" in out and out.view is None
+
+
+# --- the sidecar client ------------------------------------------------------------------
+
+
+async def test_a_sidecar_error_is_said_as_words(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    fake.status = 409
+    out = await _handler(secrets)({"action": "status"}, _ctx())
+    assert out == "JControl didn't answer: nope"
+    fake.status = 401
+    out = await _handler(secrets)({"action": "status"}, _ctx())
+    assert "refused the api's token" in out
+
+
+async def test_no_token_and_no_sidecar_are_said_without_a_request(
+    tmp_path: Path, fake: FakeSidecar
+) -> None:
+    out = await _handler(FsInternalSecrets(tmp_path))({"action": "status"}, _ctx())
+    assert "jcontrol.token is not minted yet" in out
+    side = JControlSidecar(FsInternalSecrets(tmp_path), "")
+    assert not side.configured
+    out = await build_jcontrol_handlers(side)["jcontrol"]({"action": "status"}, _ctx())
+    assert "no jcontrol sidecar" in out
+    assert not fake.seen
+
+
+async def test_an_unreachable_sidecar_says_so(
+    secrets: FsInternalSecrets, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    monkeypatch.setattr(sidecar_mod, "_transport", httpx.MockTransport(down))
+    out = await _handler(secrets)({"action": "status"}, _ctx())
+    assert "didn't answer (ConnectError)" in out
+
+
+@pytest.mark.parametrize(
+    ("reply", "words"),
+    [
+        (httpx.Response(200, content=b"[1, 2]"), "something other than JSON"),
+        (httpx.Response(500, content=b"<html>boom</html>"), "<html>boom</html>"),
+    ],
+)
+async def test_odd_bodies_are_errors(
+    secrets: FsInternalSecrets, monkeypatch: pytest.MonkeyPatch, reply: httpx.Response, words: str
+) -> None:
+    monkeypatch.setattr(sidecar_mod, "_transport", httpx.MockTransport(lambda r: reply))
+    out = await _handler(secrets)({"action": "status"}, _ctx())
+    assert words in out
+
+
+async def test_a_body_past_the_cap_is_refused(
+    secrets: FsInternalSecrets, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sidecar_mod, "MAX_RESPONSE_BYTES", 10)
+    monkeypatch.setattr(
+        sidecar_mod,
+        "_transport",
+        httpx.MockTransport(lambda r: httpx.Response(200, json={"binary": {}, "pcs": []})),
+    )
+    out = await _handler(secrets)({"action": "status"}, _ctx())
+    assert "more than a screenshot" in out
+
+
+# ---- Settings → Connections → JControl (api/jcontrol.py) ----
+
+
+def _request(secrets: FsInternalSecrets) -> Any:
+    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(jcontrol_secrets=secrets)))
+
+
+SETTINGS: Any = SimpleNamespace(jcontrol_url="http://host.docker.internal:19191")
+NO_SIDECAR: Any = SimpleNamespace(jcontrol_url="")
+OWNER: Any = SimpleNamespace(id="o", label="owner", kind="owner")
+
+
+async def test_settings_reads_the_sidecars_state(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    fake.pcs.append(_paired("Desk PC", "paired"))
+    out = await jcontrol_api.state(_request(secrets), SETTINGS, OWNER)
+    assert out["binary"]["version"] == "0.1.5"
+    assert out["pcs"][0]["pc"] == "Desk PC"
+
+
+async def test_settings_finds_pairs_forgets_and_updates(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    req = _request(secrets)
+    await jcontrol_api.discover(req, SETTINGS, OWNER)
+    paired = await jcontrol_api.pair(req, SETTINGS, OWNER, jcontrol_api.PcIn(pc="Desk PC"))
+    forgot = await jcontrol_api.forget(req, SETTINGS, OWNER, jcontrol_api.PcIn(pc="Desk PC"))
+    updated = await jcontrol_api.update(req, SETTINGS, OWNER)
+    assert paired["pairing"] == "waiting"
+    assert forgot == {"pc": "Desk PC", "forgot": True}
+    assert updated["version"] == "0.1.5"
+    assert [(m, p) for m, p, _, _ in fake.seen] == [
+        ("POST", "/discover"),
+        ("POST", "/pair"),
+        ("POST", "/forget"),
+        ("POST", "/update"),
+    ]
+    assert all(auth.startswith("Bearer ") for _, _, _, auth in fake.seen)
+
+
+async def test_the_debug_token_can_read_but_has_no_pairing_route(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    out = await jcontrol_api.debug_state(_request(secrets), SETTINGS, OWNER)
+    assert "pcs" in out
+    paths = {getattr(r, "path", "") for r in jcontrol_api.debug_router.routes}
+    assert paths == {"/debug/jcontrol"}
+
+
+@pytest.mark.parametrize(
+    ("sidecar_status", "api_status"), [(409, 409), (400, 400), (401, 503), (500, 503)]
+)
+async def test_settings_keeps_a_refusals_status_and_maps_the_rest_to_503(
+    secrets: FsInternalSecrets, fake: FakeSidecar, sidecar_status: int, api_status: int
+) -> None:
+    fake.status = sidecar_status
+    with pytest.raises(HTTPException) as err:
+        await jcontrol_api.pair(_request(secrets), SETTINGS, OWNER, jcontrol_api.PcIn(pc="Desk PC"))
+    assert err.value.status_code == api_status
+
+
+async def test_settings_with_no_sidecar_says_so_as_a_503(secrets: FsInternalSecrets) -> None:
+    with pytest.raises(HTTPException) as err:
+        await jcontrol_api.state(_request(secrets), NO_SIDECAR, OWNER)
+    assert err.value.status_code == 503
+    assert "no jcontrol sidecar" in str(err.value.detail)
+
+
+def test_a_pc_name_is_bounded() -> None:
+    with pytest.raises(ValidationError):
+        jcontrol_api.PcIn(pc="")
+    with pytest.raises(ValidationError):
+        jcontrol_api.PcIn(pc="x" * 64)
+
+
+def test_every_settings_route_is_the_owners() -> None:
+    for route in jcontrol_api.router.routes:
+        assert isinstance(route, APIRoute)
+        deps = {getattr(d.call, "__name__", "") for d in route.dependant.dependencies}
+        assert "owner_only" in deps, route
+
+
+# ---- the owner's on/off switch: pairings kept, Jerv's access off ----
+
+
+class FakeStore:
+    def __init__(self, raw: Any = None, fail: bool = False) -> None:
+        self.raw = raw
+        self.fail = fail
+        self.writes: list[tuple[str, Any]] = []
+
+    async def get(self, _ctx: Any, key: str, default: Any = None) -> Any:
+        if self.fail:
+            raise RuntimeError("db down")
+        return default if self.raw is None else self.raw
+
+    async def upsert(self, _ctx: Any, key: str, value: Any) -> None:
+        self.writes.append((key, value))
+        self.raw = value
+
+    async def jcontrol_enabled(self, ctx: Any) -> bool:
+        return await SqlSettingsStore.jcontrol_enabled(self, ctx)  # type: ignore[arg-type]
+
+
+def _store_request(store: FakeStore) -> Any:
+    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings_store=store)))
+
+
+@pytest.mark.parametrize(
+    ("raw", "on"), [(None, True), (True, True), (False, False), ("yes", False)]
+)
+async def test_the_switch_is_on_until_turned_off_and_junk_reads_off(raw: Any, on: bool) -> None:
+    assert await FakeStore(raw).jcontrol_enabled(None) is on
+
+
+async def test_off_refuses_every_action_without_asking_the_sidecar(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    async def off(_session: Any) -> bool:
+        return False
+
+    handler = _handler(secrets, enabled=off)
+    for action in ("status", "find", "pair", "look"):
+        out = await handler({"action": action, "pc": "Desk PC", "tool": "screenshot"}, _ctx())
+        assert "turned off for Jerv in Settings" in out
+    assert fake.seen == []
+
+
+async def test_on_runs_as_before(secrets: FsInternalSecrets, fake: FakeSidecar) -> None:
+    async def on(_session: Any) -> bool:
+        return True
+
+    out = await _handler(secrets, enabled=on)({"action": "status"}, _ctx())
+    assert "turned off" not in out
+    assert fake.seen
+
+
+@pytest.mark.parametrize(
+    ("store", "shown"),
+    [(FakeStore(), True), (FakeStore(False), False), (FakeStore(fail=True), False)],
+)
+async def test_the_chat_reveals_jcontrol_only_while_the_switch_is_on(
+    store: FakeStore, shown: bool
+) -> None:
+    from jbrain.api import agent as api_agent
+
+    assert await api_agent._jcontrol_on(_store_request(store), CTX) is shown
+
+
+async def test_settings_reads_and_flips_the_switch_with_no_sidecar() -> None:
+    store = FakeStore()
+    req = _store_request(store)
+    assert await jcontrol_api.access(req, OWNER) == {"enabled": True}
+    assert await jcontrol_api.set_access(req, OWNER, jcontrol_api.AccessIn(enabled=False)) == {
+        "enabled": False
+    }
+    assert store.writes == [("jcontrol_enabled", False)]
+    assert await jcontrol_api.access(req, OWNER) == {"enabled": False}

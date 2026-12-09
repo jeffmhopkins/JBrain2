@@ -1,6 +1,6 @@
 # Runbooks — how to operate the box
 
-> **Status:** Living · **Last verified:** 2026-12-05
+> **Status:** Living · **Last verified:** 2026-12-09
 
 Operational runbooks: setup, access, and recovery procedures for a running
 JBrain2 box. `Living` docs (per `../DOC_LIFECYCLE.md`) — kept true as the ops
@@ -20,4 +20,5 @@ surface changes.
 | `MINECRAFT_HOME_TEST.md` | The at-home Minecraft checks in one sitting: the test kit (custom items, recipe, a resource pack the server pushes on join), the eight checks on Windows and Xbox, and how the assistant reads each answer off the server log. |
 | `EXTERNAL_VIDEO_WATCH.md` | Auto-ingesting a YouTube channel's new videos into the search corpus via a recurring Jerv Task (`check_channel` → `analyze_stream` → `search_external_video`). |
 | `JSTREAM.md` | Jerv driving the owner's JStream studio over MCP: turning on network access in JStream, pairing by Allow, the on-request tool and its guards. |
+| `JCONTROL.md` | Jerv looking at the owner's PCs through JControl's network agent: the per-PC switches, pairing in Settings → Connections → JControl, the sidecar, and why a pairing is stuck. |
 | `JSHARE.md` | Publishing pictures, audio, video, HTML and zipped sites at their own public links from the PWA, and why shared code can't reach the app. |

@@ -61,6 +61,7 @@ include = [
     "../deploy/endpoint",
     "../deploy/minecraft",
     "../deploy/cast",
+    "../deploy/jcontrol",
     "../deploy/coder",
     "../deploy/mtpgraft",
 ]
@@ -107,6 +108,12 @@ pythonVersion = "3.13"
 root = "../deploy/cast"
 extraPaths = ["../deploy/cast"]
 # python:3.12-slim, like the panel flasher.
+pythonVersion = "3.12"
+
+# The jcontrol sidecar, same bare-name imports. Stdlib only, on python:3.12-slim.
+[[tool.pyright.executionEnvironments]]
+root = "../deploy/jcontrol"
+extraPaths = ["../deploy/jcontrol"]
 pythonVersion = "3.12"
 
 [tool.pytest.ini_options]

@@ -321,6 +321,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # `toolregistry.ON_REQUEST` too, so being allowlisted here is not enough: a /chat turn
         # offers it only when the owner's words in that chat name JStream.
         "jstream",
+        # A look at the owner's PCs through JControl (agent/jcontroltools.py), on request
+        # only like jstream: offered when the owner's words in the chat name JControl.
+        "jcontrol",
     }
 )
 

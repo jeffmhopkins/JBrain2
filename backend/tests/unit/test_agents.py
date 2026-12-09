@@ -168,6 +168,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "name_session",
             # The owner's JStream studio; ON_REQUEST too, so offered only when asked for.
             "jstream",
+            # A look at the owner's PCs through JControl; ON_REQUEST like jstream.
+            "jcontrol",
         }
     )
     assert jerv.reads_knowledge_base is False

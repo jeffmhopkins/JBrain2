@@ -92,7 +92,8 @@ NEVER_DEFAULT: frozenset[str] = frozenset(
 # studio with ~50 tools and hundreds of KB of schema; the owner wants none of it in jerv's
 # context unless a message asks for JStream (agent/jstreamtools.py). Hidden by default means
 # a background run, a sub-agent or any loop built without a reveal can never see it.
-ON_REQUEST: frozenset[str] = frozenset({"jstream"})
+# `jcontrol` (agent/jcontroltools.py) is the owner's private screens: likewise only when asked.
+ON_REQUEST: frozenset[str] = frozenset({"jstream", "jcontrol"})
 
 
 class ToolRegistryError(ValueError):

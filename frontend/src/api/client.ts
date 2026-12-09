@@ -60,6 +60,7 @@ import type {
   PublicJlaunchRun,
 } from "../jlaunch/types";
 
+import type { JControlPc, JControlState, Offering } from "../jcontrol";
 import type { PanelReport } from "../panelStatus";
 import { publicOrigin } from "../publicOrigin";
 import type { SdrBands, SpectrumRange } from "../sdrBands";
@@ -5905,6 +5906,56 @@ export const api = {
   // Which radio does what (docs/mocks/sdr-dongles/a-named-roles.html). Keyed by serial
   // because everything else about a dongle moves — one of this box's went from
   // /dev/bus/usb/001/005 to 001/011 across a single re-plug.
+  // Settings → Connections → JControl (api/jcontrol.py): pairing the box with the owner's
+  // PCs. Looking at a screen is Jerv's tool alone; nothing here does.
+  async getJControl(): Promise<JControlState> {
+    const response = await request("/api/jcontrol");
+    return (await response.json()) as JControlState;
+  },
+
+  // Whether Jerv may use JControl at all. Off keeps every pairing (the owner, 2026-12-08).
+  async getJControlAccess(): Promise<{ enabled: boolean }> {
+    const response = await request("/api/jcontrol/access");
+    return (await response.json()) as { enabled: boolean };
+  },
+
+  async setJControlAccess(enabled: boolean): Promise<{ enabled: boolean }> {
+    const response = await request("/api/jcontrol/access", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    });
+    return (await response.json()) as { enabled: boolean };
+  },
+
+  async findJControlPcs(): Promise<Offering> {
+    const response = await request("/api/jcontrol/discover", { method: "POST" });
+    return (await response.json()) as Offering;
+  },
+
+  async pairJControlPc(pc: string): Promise<JControlPc> {
+    const response = await request("/api/jcontrol/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pc }),
+    });
+    return (await response.json()) as JControlPc;
+  },
+
+  async forgetJControlPc(pc: string): Promise<{ pc: string; forgot: boolean }> {
+    const response = await request("/api/jcontrol/forget", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pc }),
+    });
+    return (await response.json()) as { pc: string; forgot: boolean };
+  },
+
+  async updateJControl(): Promise<JControlState["binary"]> {
+    const response = await request("/api/jcontrol/update", { method: "POST" });
+    return (await response.json()) as JControlState["binary"];
+  },
+
   async getSdrRadios(): Promise<SdrRadios> {
     const response = await request("/api/sdr/radios");
     return (await response.json()) as SdrRadios;

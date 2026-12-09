@@ -187,6 +187,8 @@ services:
       JBRAIN_CAST_URL: ${CAST_URL:-http://host.docker.internal:19190}
       # The house's DNS (`adguard`), whose UI/API listen on the bridge gateway only.
       JBRAIN_ADGUARD_URL: ${ADGUARD_URL:-http://host.docker.internal:3053}
+      # The `jcontrol` sidecar (Jerv on the owner's PCs), on the bridge gateway likewise.
+      JBRAIN_JCONTROL_URL: ${JCONTROL_URL:-http://host.docker.internal:19191}
       JBRAIN_MINECRAFT_TOKEN: ${MINECRAFT_TOKEN:-}
       # The radio sidecar (docs/plans/SDR_RADIO_PLAN.md). Deliberately defaults EMPTY
       # rather than to http://sdr:8000: the service is profile-gated and absent on a box
@@ -288,6 +290,9 @@ services:
       # `growbot` service and nothing else: that sidecar serves vendored upstream code on a
       # LAN port, so it must not hold every caller's token (docs/plans/GROWBOT_PLAN.md §2).
       - growbot_secrets:/run/jbrain-growbot
+      # The `jcontrol` sidecar's token alone (`jcontrol.token`), mounted by the api and
+      # that sidecar and nothing else: it runs a binary fetched from GitHub.
+      - jcontrol_secrets:/run/jbrain-jcontrol
       # The owner tunnel's keys (docs/plans/OWNER_TUNNEL_PLAN.md §3.1), written by the
       # `owner-keys ensure` one-shot each update. `owner_keys` holds the CA private keys and
       # is mounted nowhere else; `owner_site` is what the proxy will read.
@@ -1359,6 +1364,36 @@ services:
     volumes:
       - internal_secrets:/run/jbrain-internal:ro
 
+  # Jerv's way onto the owner's PCs through JControl (docs/runbooks/JCONTROL.md): runs
+  # JControl's headless `jcontrol mcp --remote` agent, one process per PC JBrain pairs
+  # with. STOCK STACK, for the CLAUDE.md #10 reason `cast` gives: it does nothing until the
+  # owner turns on network agents on a PC and pairs it in Settings. HOST NETWORK, because
+  # the agent finds PCs by mDNS multicast; its control port listens on the docker bridge
+  # gateway (adguard's rule), so the api reaches it as host.docker.internal, and answers
+  # docker-bridge peers only (Linux would answer a LAN host routing to that address). It takes `jcontrol.token` from `jcontrol_secrets`, which holds that
+  # token alone: this container runs a binary fetched from JControl's GitHub releases,
+  # so it mounts no other caller's secrets.
+  jcontrol:
+    logging: *logbound
+    image: jbrain2-jcontrol:local
+    build:
+      context: ./src
+      dockerfile: deploy/Dockerfile.jcontrol
+    restart: unless-stopped
+    mem_limit: ${JCONTROL_MEM_LIMIT:-256m}
+    network_mode: host
+    # It runs a binary fetched from GitHub on the host network: nothing to escalate to, and
+    # nothing writable but its own volume.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      JCONTROL_PORT: ${JCONTROL_PORT:-19191}
+    volumes:
+      - jcontrol_data:/data
+      - jcontrol_secrets:/run/jbrain-jcontrol:ro
+
   # The house's DNS (docs/runbooks/HOME_DNS.md, docs/archive/HOME_DNS_PLAN.md): AdGuard Home
   # blocking ads and smart-TV telemetry for every device whose router hands out the box as
   # DNS, and logging which device asked for what. STOCK STACK, for the CLAUDE.md #10 reason
@@ -1553,6 +1588,11 @@ volumes:
   enroll_secrets:
   # growbot.token alone (api writes, growbot reads), split out like enroll_secrets.
   growbot_secrets:
+  # jcontrol.token alone (api writes, jcontrol reads), split out like growbot_secrets.
+  jcontrol_secrets:
+  # The jcontrol sidecar's keys (its machine identity, JBrain's agent key, the pinned PCs)
+  # and the headless binaries it fetched. Not backed up: losing it means pairing again.
+  jcontrol_data:
   # The house's DNS: AdGuard's config (blocklists and rules the owner added) and its week
   # of query log and stats.
   adguard_conf:

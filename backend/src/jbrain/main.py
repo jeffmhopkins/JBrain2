@@ -34,6 +34,7 @@ from jbrain.agent.htmltools import build_html_handlers
 from jbrain.agent.hurricanetools import build_hurricane_handlers
 from jbrain.agent.imagegentools import build_image_handlers
 from jbrain.agent.inline_video import InlineVideos
+from jbrain.agent.jcontroltools import build_jcontrol_handlers
 from jbrain.agent.jmolt_digest import JmoltDigest
 from jbrain.agent.jmolt_integrity import JmoltIntegrity, run_jmolt_integrity_loop
 from jbrain.agent.jmolt_night import (
@@ -176,6 +177,7 @@ from jbrain.api import (
 )
 from jbrain.api import gmail_settings as gmail_settings_api
 from jbrain.api import image_settings as image_settings_api
+from jbrain.api import jcontrol as jcontrol_api
 from jbrain.api import jpanel as jpanel_api
 from jbrain.api import lists as lists_api
 from jbrain.api import llm_settings as llm_settings_api
@@ -243,6 +245,7 @@ from jbrain.image_gen.render import ImageRenderService
 from jbrain.intake.repo import SqlIntakeRepo
 from jbrain.intake.sweep import intake_reaper_loop
 from jbrain.jcode import JcodeClient
+from jbrain.jcontrol.sidecar import JControlSidecar
 from jbrain.jlaunch import JlaunchClient
 from jbrain.jpanel.notice_service import NoticeService
 from jbrain.jpanel.sweep import jpanel_retention_loop
@@ -523,6 +526,14 @@ def _mint_growbot_secret(store: InternalSecrets) -> None:
         structlog.get_logger().error("growbot_secrets.mint_failed", error=repr(exc))
 
 
+def _mint_jcontrol_secret(store: InternalSecrets) -> None:
+    """Best-effort, like the others: without it the jcontrol sidecar refuses the api."""
+    try:
+        store.ensure(internal_auth.JCONTROL)
+    except OSError as exc:
+        structlog.get_logger().error("jcontrol_secrets.mint_failed", error=repr(exc))
+
+
 async def _warn_unroled_panels(maker: async_sessionmaker[AsyncSession]) -> None:
     """Log the live device keys with no `device_role` that have reported as panels.
 
@@ -556,6 +567,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _mint_internal_secrets(app.state.internal_secrets)
         _mint_enroll_secret(app.state.enroll_secrets)
         _mint_growbot_secret(app.state.growbot_secrets)
+        _mint_jcontrol_secret(app.state.jcontrol_secrets)
         # The box's narration of its own GPU work (model loads, evictions, renders), which
         # the vitals surface reads back so a pinned trace with an empty roster explains
         # itself. Wired per PROCESS, not per request: the writers sit inside the gateway
@@ -1508,6 +1520,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             blobs=app.state.blob_store,
             images=app.state.generated_image_repo,
         )
+        # jerv's `jcontrol` tool (agent/jcontroltools.py): a look at the owner's PCs through
+        # JControl's network agent, which the host-networked jcontrol sidecar runs. Paired by
+        # an Approve on the PC; Settings can turn Jerv's access off while keeping pairings.
+        # Dropped when no sidecar URL is configured.
+        jcontrol_sidecar = JControlSidecar(app.state.jcontrol_secrets, settings.jcontrol_url)
+        jcontrol_handlers = (
+            build_jcontrol_handlers(
+                jcontrol_sidecar,
+                maker=maker,
+                blobs=app.state.blob_store,
+                images=app.state.generated_image_repo,
+                enabled=app.state.settings_store.jcontrol_enabled,
+            )
+            if jcontrol_sidecar.configured
+            else None
+        )
         # jerv's canvas (docs/plans/AGENT_CANVAS_PLAN.md): mark up the owner's photo,
         # or sketch on a blank sheet, through a retained scene the model edits by id.
         # The `html` op renders through the egress-free htmlrender sidecar; with no
@@ -1607,6 +1635,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             python_handlers=python_handlers,
             browse_handlers=browse_handlers,
             jstream_handlers=jstream_handlers,
+            jcontrol_handlers=jcontrol_handlers,
             canvas_handlers=canvas_handlers,
             crop_handlers=crop_handlers,
             panel_handlers=panel_handlers,
@@ -2140,6 +2169,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.internal_secrets = FsInternalSecrets(settings.internal_secrets_dir)
     app.state.enroll_secrets = FsInternalSecrets(settings.enroll_secrets_dir)
     app.state.growbot_secrets = FsInternalSecrets(settings.growbot_secrets_dir)
+    app.state.jcontrol_secrets = FsInternalSecrets(settings.jcontrol_secrets_dir)
     # In memory only: the enrollment code is never written anywhere (owner_tunnel/enrollment.py).
     app.state.owner_enrollment = EnrollmentWindow()
     # The enroll route is unauthenticated until the MAC checks: ~10 tries a burst per source.
@@ -2217,6 +2247,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(debug_jlaunch.router, prefix="/api")
         app.include_router(debug_cast.router, prefix="/api")
         app.include_router(home_network.debug_router, prefix="/api")
+        app.include_router(jcontrol_api.debug_router, prefix="/api")
         app.include_router(cast_notices.debug_router, prefix="/api")
         app.include_router(debug_panel.router, prefix="/api")
         app.include_router(panel_agent.debug_router, prefix="/api")
@@ -2259,6 +2290,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(cast_notices.router, prefix="/api")
     # The house's DNS (HOME_DNS_PLAN): what AdGuard blocked, and which device asked.
     app.include_router(home_network.router, prefix="/api")
+    app.include_router(jcontrol_api.router, prefix="/api")
     # The owner's Minecraft screen (MINECRAFT_BEDROCK_PLAN §M1). Owner-gated; a box
     # whose sidecar is stopped or unconfigured answers with that state, not a 500.
     app.include_router(minecraft_api.router, prefix="/api")

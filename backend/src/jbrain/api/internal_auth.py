@@ -41,6 +41,10 @@ WALL_ENROLL = "wall-enroll"
 # for the same reason: it serves vendored upstream code on a LAN-facing port, so it must not
 # mount the volume holding every other caller's token (docs/plans/GROWBOT_PLAN.md §2).
 GROWBOT = "growbot"
+# The api's bearer TO the host-networked `jcontrol` sidecar (deploy/jcontrol), minted into
+# its own `jcontrol_secrets` volume: that sidecar runs a binary fetched from GitHub, so it
+# must not mount the volume holding every other caller's token (docs/runbooks/JCONTROL.md).
+JCONTROL = "jcontrol"
 
 
 def _expected(request: Request, caller: str, store: str = "internal_secrets") -> bytes | None:

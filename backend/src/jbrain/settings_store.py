@@ -359,6 +359,10 @@ GROWBOT_PRIORITY_KEY = "growbot_priority"
 GROWBOT_PRIORITY_DEFAULT = True
 GROWBOT_AWAKE_UNTIL_KEY = "growbot_awake_until"
 GROWBOT_AWAKE_S = 180.0
+# Whether Jerv may use JControl at all (owner, 2026-12-08: "keep it paired but disable tool
+# access"). Pairings live in the jcontrol sidecar and survive it being off. Absent is on;
+# only an explicit `true` keeps it on once set, so a junk value reads as off.
+JCONTROL_ENABLED_KEY = "jcontrol_enabled"
 BRAIN_LLM_STREAM_KEY = "brain_llm_stream"
 BRAIN_LLM_STREAM_DEFAULT = False
 
@@ -1231,6 +1235,10 @@ class SqlSettingsStore:
         await self.upsert(
             ctx, GROWBOT_AWAKE_UNTIL_KEY, (time.time() if now is None else now) + GROWBOT_AWAKE_S
         )
+
+    async def jcontrol_enabled(self, ctx: SessionContext) -> bool:
+        """Whether Jerv's `jcontrol` tool may run. On until the owner turns it off."""
+        return await self.get(ctx, JCONTROL_ENABLED_KEY, True) is True
 
     async def brain_llm_stream(self, ctx: SessionContext) -> bool:
         """Whether real LLM prompt/answer text is streamed to the on-box wall display.
