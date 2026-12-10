@@ -284,3 +284,20 @@ def test_either_way_takes_no_condition_and_a_grant_before_becomes_is_a_grant() -
     )
     assert hints[1]["when"] is None
     assert _labels("Gain a Contact, who becomes an Ally later.") == [["Add a Contact"]]
+
+
+def test_a_result_after_a_semicolon_is_its_own_step_and_avoiding_injury_hurts_on_a_fail() -> None:
+    hints = event_hints(
+        "A riot breaks out. Roll END 8+ to avoid injury; if you succeed, gain Gun Combat 1.",
+        RULES,
+        SKILLS,
+        {},
+    )
+    assert [(h["sentence"], h["when"]) for h in hints] == [
+        ("Roll END 8+ to avoid injury", None),
+        ("If you fail, you are injured: roll on the Injury table.", "failure"),
+        ("If you succeed, gain Gun Combat 1.", "success"),
+    ]
+    assert hints[1]["actions"][0]["args"] == {"kind": "table", "args": {"table": "injury"}}
+    lose = event_hints("Roll Gambler 8+; if you fail, gain Admin 1.", RULES, SKILLS, {})
+    assert [h["when"] for h in lose] == [None, "failure"]

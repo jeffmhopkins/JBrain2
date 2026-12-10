@@ -2672,7 +2672,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
             ? (item.done ?? []).length > 0
               ? `Already done for you: ${(item.done ?? []).join("; ")}.`
               : "Nothing to do: it's already on your sheet."
-            : "That's everything the event asks for. Missed something it says?"}
+            : "That's everything the event asks for."}
         </span>
         {hints.length > 0 && <SomethingElse ctx={ctx} />}
         {finish}
@@ -2890,7 +2890,7 @@ function SomethingElse({ ctx }: { ctx: StepContext }) {
               : null;
   return (
     <details className="tv-adjust">
-      <summary>Something else the words say</summary>
+      <summary>Fix something by hand (only if the guide missed part of the event)</summary>
       <Pick label="What" value={kind} options={ELSE_KINDS} onChange={setKind} />
       {kind === "skill" && (
         <>

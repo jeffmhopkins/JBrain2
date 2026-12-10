@@ -2072,7 +2072,12 @@ blockquote.tv-event {
 .tv-pick-on {
   color: var(--steel);
 }
+/* A card pick is a full-width column; the bare .tv-pick above is an inline control. */
 fieldset.tv-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   margin: 0;
   padding: 0;
   border: 0;

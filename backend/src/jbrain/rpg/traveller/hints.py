@@ -56,8 +56,23 @@ def _bare_bound(m: re.Match[str]) -> tuple[int, bool] | None:
     return (2, False) if low == 2 else (12, True) if low == 12 else None
 
 
+# "Roll EDU 8+ to avoid injury; if you succeed, gain ...": a clause after a semicolon that
+# names a result is its own step, so it applies only on that result.
+_CLAUSE = re.compile(
+    r";\s*(?=(?:if you succeed|if successful|if you are successful|on a success|if you fail"
+    r"|if you do not succeed|if unsuccessful|on a failure)\b)",
+    re.I,
+)
+# A check made "to avoid injury": failing it means a roll on the Injury table.
+_AVOID_INJURY = re.compile(r"\bto avoid (?:an? |being )?injur(?:y|ies|ed)\b", re.I)
+
+
 def _sentences(text: str) -> list[str]:
-    return [s.strip() for s in _SENTENCE.split(" ".join(text.split())) if s.strip()]
+    out: list[str] = []
+    for sentence in _SENTENCE.split(" ".join(text.split())):
+        parts = [p.strip() for p in _CLAUSE.split(sentence) if p.strip()]
+        out.extend(p[0].upper() + p[1:] for p in parts)
+    return out
 
 
 def _base(name: str) -> tuple[str, str | None]:
@@ -399,6 +414,20 @@ def event_hints(
             when = carry
         carry = None
         out.append({"sentence": sentence, "actions": actions, "when": when})
+        if checks and _AVOID_INJURY.search(sentence) and "injury" in rules.tables:
+            out.append(
+                {
+                    "sentence": "If you fail, you are injured: roll on the Injury table.",
+                    "actions": [
+                        {
+                            "label": "Roll on the Injury table",
+                            "action": "adjust",
+                            "args": {"kind": "table", "args": {"table": "injury"}},
+                        }
+                    ],
+                    "when": "failure",
+                }
+            )
     return out
 
 
