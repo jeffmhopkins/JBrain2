@@ -1200,7 +1200,7 @@ print(json.dumps(body))
 
   rpg-pack) # DIR — load a private RPG pack directory from its pack.json manifest
     dir="${1:?usage: debug-connect.sh rpg-pack <dir>}"
-    # The manifest is checked whole before anything is sent, so a typo can't half-load a pack.
+    # Every file is checked and read before anything is sent, so a typo can't half-load a pack.
     plan="$(python3 -I - "$dir" <<'PY'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1]).resolve()
@@ -1215,6 +1215,7 @@ routes = {"rules": "/api/debug/rpg/rules", "books": "/api/debug/rpg/books",
           "settings": "/api/debug/rpg/settings"}
 if not isinstance(doc, dict) or not doc or set(doc) - set(routes):
     sys.exit("pack.json holds only rules, books and settings, each a list of file names")
+lines = []
 for kind in routes:
     files = doc.get(kind, [])
     if not isinstance(files, list) or not all(isinstance(f, str) and f for f in files):
@@ -1222,9 +1223,18 @@ for kind in routes:
     for name in files:
         path = (root / name).resolve()
         # A manifest names files in its own directory, never one elsewhere on the machine.
-        if root not in path.parents or not path.is_file():
+        if root not in path.parents or not path.is_file() or "\t" in name or "\n" in name:
             sys.exit(f"pack.json: {name} is not a file inside {root}")
-        print(f"{kind}\t{routes[kind]}\t{path}")
+        try:
+            text = path.read_text(encoding="utf-8")
+            if kind == "books":
+                json.loads(text)
+        except ValueError as exc:
+            sys.exit(f"pack.json: {name} does not read as {'JSON' if kind == 'books' else 'UTF-8'}: {exc}")
+        lines.append(f"{kind}\t{routes[kind]}\t{path}")
+if not lines:
+    sys.exit("pack.json names no files")
+print("\n".join(lines))
 PY
 )" || exit 2
     body="$(mktemp)"

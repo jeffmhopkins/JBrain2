@@ -536,6 +536,10 @@ def test_rpg_pack_stops_at_the_first_refusal(box: str, tmp_path: pathlib.Path) -
         {"setting": ["glass_moon.yaml"]},
         {"settings": "glass_moon.yaml"},
         {},
+        {"rules": []},
+        {"settings": ["glass_moon.yaml"], "books": ["broken.json"]},
+        {"settings": ["glass_moon.yaml", "latin1.yaml"]},
+        {"settings": ["escape.yaml"]},
     ],
 )
 def test_rpg_pack_refuses_a_bad_manifest_before_sending_anything(
@@ -545,7 +549,10 @@ def test_rpg_pack_refuses_a_bad_manifest_before_sending_anything(
     (tmp_path / "outside.yaml").write_text(_SETTING, encoding="utf-8")
     pack = tmp_path / "pack"
     pack.mkdir()
-    _pack(pack, manifest, {"glass_moon.yaml": _SETTING})
+    _pack(pack, manifest, {"glass_moon.yaml": _SETTING, "broken.json": '{"book": '})
+    (pack / "latin1.yaml").write_bytes("name: caf\u00e9\n".encode("latin-1"))
+    # A symlink resolves outside the pack, so it is refused like a `..` path.
+    (pack / "escape.yaml").symlink_to(tmp_path / "outside.yaml")
     result = _run(box, "rpg-pack", str(pack))
     assert result.returncode == 2
     assert _Handler.rpg_posts == []
