@@ -540,6 +540,8 @@ def test_a_handoff_already_asked_by_name_is_not_asked_twice() -> None:
     for told in (
         "Rook, you're through. Vex, the turret swings your way: fire or duck?",
         "Rook, your shot lands clean. Vex drops behind the crate.",
+        "Rook, nice shot. What does Vex do?",
+        "Rook, the drone fires. Vex, Rook's hit: drag him or shoot back?",
     ):
         t.move("s1", "I go on.", t.state["pending"]["id"])
         t.narrate(told)

@@ -326,13 +326,24 @@ class Table:
         # up: do you answer her?" got its ask again (2026-12-10). Naming them in a closing
         # statement ("Rook, your shot lands. Vex drops behind the crate.") does not.
         addressed = [
-            seat
-            for sentence in span[-2:]
+            (i, seat)
+            for i in range(max(len(span) - 2, 0), len(span))
             for seat, words in crew.items()
-            if words and re.match(to(words[0]), sentence)
+            if words and re.match(to(words[0]), span[i])
         ]
-        if addressed and addressed[-1] in mine and (last_named or span[-1].endswith("?")):
-            return True
+        if addressed and addressed[-1][1] not in mine:
+            return False
+        if addressed:
+            # A closing question about someone named after ("Rook, nice shot. What does Vex
+            # do?") is theirs, not this crew member's.
+            after = " ".join(span[addressed[-1][0] + 1 :])
+            others = any(
+                _last_word(words[0], after)
+                for seat, words in crew.items()
+                if words and seat not in mine
+            )
+            if last_named or (span[-1].endswith("?") and not others):
+                return True
         if not last_named:
             return False
         # Earlier in the paragraph only a plain handoff counts ("Mesa, your turn." and then
