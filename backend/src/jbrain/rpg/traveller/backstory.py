@@ -14,6 +14,7 @@ from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmMessage, UserMessage
 from jbrain.rpg.engine import RuleError
+from jbrain.rpg.intake import STORY_FIELDS
 from jbrain.rpg.traveller.lifepath import CareerRecord, Lifepath, Step
 
 _PROMPT = load_prompt(Path(__file__).parent / "backstory.prompt")
@@ -21,8 +22,8 @@ _PROMPT = load_prompt(Path(__file__).parent / "backstory.prompt")
 _TASK = "agent.turn"
 _ROLE = SlotRole.WORKSHOP
 _MAX_TOKENS = 1200
-# The story field's own cap (`intake.STORY_FIELDS`): the history goes on every turn's sheet.
-HISTORY_MAX: Final = 1500
+# The story field's own cap: the history goes on every turn's sheet.
+HISTORY_MAX: Final = STORY_FIELDS["history"]
 _WORDS: Final = 220
 # The roll's mechanics, which the history is told without.
 _DROP: Final = frozenset(

@@ -260,3 +260,20 @@ def test_a_history_without_a_model_or_too_long_is_refused(base: str) -> None:
     long = client.put(f"{base}/{number}/history", json={"text": "x" * 1501})
     assert long.status_code == 422
     assert client.put(f"{base}/9/history", json={"text": "Hi."}).status_code == 404
+    store.seated.add(number)
+    seated = client.put(f"{base}/{number}/history", json={"text": "Mid-game."})
+    assert seated.status_code == 409 and "history" not in store.rows[number].story
+
+
+def test_a_history_saved_over_a_change_meanwhile_is_refused() -> None:
+    client, store = _app()
+    base = BASES[0]
+    number = client.post(base, json={"name": "Ash", "pack": "invented_rules"}).json()["id"]
+    real = store.save_character
+
+    async def raced(*args: Any, **kw: Any) -> bool:
+        return await real(*args, **{**kw, "seen": _AT})
+
+    store.save_character = raced  # type: ignore[method-assign]
+    stale = client.put(f"{base}/{number}/history", json={"text": "Too late."})
+    assert stale.status_code == 409 and "history" not in store.rows[number].story

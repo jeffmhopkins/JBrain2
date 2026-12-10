@@ -56,6 +56,13 @@ def test_a_note_is_only_for_a_term_lived(term: int) -> None:
         path.term_note(term, "Something happened.")
 
 
+def test_a_finished_life_has_no_term_under_way() -> None:
+    path = _served()
+    path.step = Step.DONE
+    with pytest.raises(RuleError):
+        path.term_note(path.terms + 1, "A term that never was.")
+
+
 def test_a_note_too_long_is_refused() -> None:
     path = _served()
     with pytest.raises(RuleError):

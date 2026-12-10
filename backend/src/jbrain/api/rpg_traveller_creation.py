@@ -247,6 +247,9 @@ async def _history(
     request: Request, ctx: SessionContext, number: int, body: HistoryIn
 ) -> dict[str, Any]:
     found = await _traveller(request, ctx, number)
+    # The referee reads the history every turn: a game under way keeps the one it began with.
+    if await _rpg(request).character_seated(ctx, number):
+        raise HTTPException(409, "That character is in a game that is still going.")
     pack = await _pack(request, ctx, found.sheet.get("pack"))
     story = dict(found.story)
     words = body.text.strip()

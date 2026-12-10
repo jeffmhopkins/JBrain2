@@ -599,9 +599,11 @@ class Lifepath:
 
     def term_note(self, term: int, text: str | None) -> None:
         """The player's account of a term: what happened, who they met, what it meant. Any
-        term so far or the one under way; empty text takes the note away. The rules never
+        term lived; empty text takes the note away. The rules never
         read it; the written history at the end does."""
-        if not 1 <= whole(term, "A term") <= self.terms + 1:
+        # The term under way counts until the life is done; after that there is none.
+        last = self.terms if self.step in (Step.DONE, Step.DEAD) else self.terms + 1
+        if not 1 <= whole(term, "A term") <= last:
             raise RuleError("Write about a term this Traveller has lived.")
         words = (text or "").strip()
         if len(words) > NOTE_MAX:

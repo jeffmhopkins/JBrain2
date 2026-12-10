@@ -1502,6 +1502,7 @@ function Finished({ ctx }: { ctx: StepContext }) {
           Pay debts from cash
         </button>
       )}
+      <TermNotes ctx={ctx} />
       <HistoryCard ctx={ctx} />
       <button type="button" className="rpg-btn pri" disabled={ctx.busy} onClick={ctx.close}>
         Done: see {ctx.view.name}
@@ -1740,8 +1741,6 @@ const ABOUT: Record<string, string> = {
   enemy: "someone who wants you dead, jailed or ruined",
 };
 
-/** A new associate, in the player's own words: who they are and how you know them, in a
- *  sentence or two. The referee plays them from this line. */
 const NOTE_GUIDE: TravellerTerm = {
   id: "term_note",
   term: "Your notes on a term",
@@ -1815,6 +1814,52 @@ function TermEnd({ ctx }: { ctx: StepContext }) {
   );
 }
 
+/** Every term's note, on the finished sheet: education, a mishap or a forced move ends a term
+ *  without the stay-or-leave step, and those are often the terms most worth a line. */
+function TermNotes({ ctx }: { ctx: StepContext }) {
+  const count = ctx.view.lifepath.terms;
+  if (count < 1) return null;
+  return (
+    <details className="tv-adjust">
+      <summary>
+        <span className="tv-with-info">
+          Your notes on each term <TermInfo term={NOTE_GUIDE} />
+        </span>
+      </summary>
+      {Array.from({ length: count }, (_, i) => i + 1).map((term) => (
+        <TermNoteField key={term} ctx={ctx} term={term} />
+      ))}
+    </details>
+  );
+}
+
+function TermNoteField({ ctx, term }: { ctx: StepContext; term: number }) {
+  const saved = ctx.view.lifepath.notes?.[String(term)] ?? "";
+  const [note, setNote] = useState(saved);
+  return (
+    <label className="tv-field">
+      <span>Term {term}</span>
+      <textarea
+        aria-label={`Your notes on term ${term}`}
+        rows={2}
+        maxLength={1000}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      {note.trim() !== saved && (
+        <button
+          type="button"
+          className="rpg-btn"
+          disabled={ctx.busy}
+          onClick={() => ctx.run("term_note", { term, text: note })}
+        >
+          Save the note on term {term}
+        </button>
+      )}
+    </label>
+  );
+}
+
 const HISTORY_GUIDE: TravellerTerm = {
   id: "written_history",
   term: "Your character's history",
@@ -1871,7 +1916,7 @@ function HistoryCard({ ctx }: { ctx: StepContext }) {
       )}
       {(text || saved) && (
         <label className="tv-field">
-          <span>History{text === saved && saved ? " (saved)" : ""}</span>
+          <span>History{text.trim() === saved && saved ? " (saved)" : ""}</span>
           <textarea
             rows={8}
             maxLength={1500}
@@ -1882,7 +1927,13 @@ function HistoryCard({ ctx }: { ctx: StepContext }) {
       )}
       {error && <p className="rpg-msg bad">{error}</p>}
       <button type="button" className="rpg-btn" disabled={off} onClick={() => void draft()}>
-        {working === "draft" ? "Writing…" : text ? "Write another for me" : "Write it for me"}
+        {working === "draft"
+          ? "Writing…"
+          : !text
+            ? "Write it for me"
+            : text.trim() === saved
+              ? "Write another for me"
+              : "Drop these edits and write another"}
       </button>
       {text.trim() !== saved && (
         <button type="button" className="rpg-btn pri" disabled={off} onClick={() => void save()}>
@@ -1893,6 +1944,8 @@ function HistoryCard({ ctx }: { ctx: StepContext }) {
   );
 }
 
+/** A new associate, in the player's own words: who they are and how you know them, in a
+ *  sentence or two. The referee plays them from this line. */
 function AboutCard({ ctx, index }: { ctx: StepContext; index: number }) {
   const { run, busy, view, terms } = ctx;
   const who = view.lifepath.associates[index];
