@@ -5631,6 +5631,8 @@ export interface TravellerView {
   unchosen_items?: number[];
   /** The written history the owner saved (the character's `history` story field). */
   history?: string | null;
+  /** How the Traveller looks now (the `look` story field), editable mid-game. */
+  appearance?: string | null;
   check: {
     roll: string;
     target: number;
@@ -9751,6 +9753,16 @@ export const api = {
   async travellerSaveHistory(id: number, text: string): Promise<TravellerView> {
     const response = await request(
       `/api/rpg/traveller/characters/${id}/history`,
+      jsonInit("PUT", { text }),
+    );
+    return (await response.json()) as TravellerView;
+  },
+
+  /** How the Traveller looks now; unlike the history it may change while they are in a game,
+   *  which reads it from the owner's next move. */
+  async travellerSaveAppearance(id: number, text: string): Promise<TravellerView> {
+    const response = await request(
+      `/api/rpg/traveller/characters/${id}/appearance`,
       jsonInit("PUT", { text }),
     );
     return (await response.json()) as TravellerView;

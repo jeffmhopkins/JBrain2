@@ -523,6 +523,20 @@ def test_the_referee_and_the_seat_both_read_each_travellers_past() -> None:
         stories={"s1": {"history": "Ines ran guns for the Navy."}},
     )
     assert sheet.count("Their past:") == 2 and "Ines ran guns for the Navy." in sheet
+    looked = ref.referee_sheet(
+        t.state,
+        kind="starter",
+        stage="early",
+        sessions=1,
+        notes=[],
+        brief=None,
+        books=(),
+        sections=(),
+        stories={"s2": {"look": "Shaved head, new burn scar."}},
+    )
+    assert looked.count("How they look now:") == 1 and "new burn scar" in looked
+    me = ref.traveller_seat_sheet(t.state, "s2", story={"look": "Shaved head."}, notes=[])
+    assert "How they look now: Shaved head." in me
     seat = ref.traveller_seat_sheet(t.state, "s2", story={}, notes=[])
     assert "Your past, from your careers:" in seat
     written = ref.traveller_seat_sheet(t.state, "s1", story={"history": "Gun runner."}, notes=[])

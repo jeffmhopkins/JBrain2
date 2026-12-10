@@ -72,12 +72,17 @@ def _crew(
             continue
         line = f"- {s['seat']}: {traveller_line(s['sheet'], private=private)}"
         if stories is not None:
-            line += f"\n  Their past: {past(s['sheet'], stories.get(s['seat']) or {})}"
+            story = stories.get(s["seat"]) or {}
+            line += f"\n  Their past: {past(s['sheet'], story)}"
+            look = story.get("look")
+            if isinstance(look, str) and look.strip():
+                line += f"\n  How they look now: {safe(look.strip())}"
         out.append(line)
     return out
 
 
 PAST_MAX: Final = 900
+_LABELS: Final = {"look": "How they look now"}
 _EVENTS: Final = ("event", "mishap", "event roll")
 
 
@@ -229,7 +234,9 @@ def traveller_seat_sheet(
 ) -> str:
     me = next(s for s in state["seats"] if s["seat"] == seat)
     story_lines = "\n".join(
-        f"  {k.capitalize()}: {v}" for k, v in story.items() if isinstance(v, str) and v.strip()
+        f"  {_LABELS.get(k, k.capitalize())}: {v}"
+        for k, v in story.items()
+        if isinstance(v, str) and v.strip()
     )
     return (
         "YOUR SHEET (code keeps these numbers; trust them over memory)\n"

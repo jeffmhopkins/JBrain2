@@ -235,6 +235,59 @@ function byTerm<T extends { term?: unknown }>(log: readonly T[]): [number, T[]][
   return out;
 }
 
+/** How the Traveller looks now, in the owner's words. The referee and the Traveller's own AI
+ *  seat read it, so it can change in play: a wound, a disguise, a new coat. */
+function AppearanceCard({
+  view,
+  onSaved,
+}: {
+  view: TravellerView;
+  onSaved: (v: TravellerView) => void;
+}) {
+  const saved = view.appearance ?? "";
+  const [text, setText] = useState(saved);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      const next = await api.travellerSaveAppearance(view.id, text);
+      setText(next.appearance ?? "");
+      onSaved(next);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <section className="rpg-card rpg-pad tv-col" aria-label="Current appearance">
+      <label className="tv-field">
+        <span className="rpg-t">
+          Current appearance{text.trim() === saved && saved ? " (saved)" : ""}
+        </span>
+        <textarea
+          rows={3}
+          maxLength={400}
+          value={text}
+          placeholder="What they look like right now: build, face, clothes, any fresh scars."
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      <span className="rpg-f">
+        Vesper and the AI crew read this. In a game, it counts from your next move.
+      </span>
+      {error && <p className="rpg-msg bad">{error}</p>}
+      {text.trim() !== saved && (
+        <button type="button" className="rpg-btn pri" disabled={saving} onClick={() => void save()}>
+          {saving ? "Saving…" : "Save appearance"}
+        </button>
+      )}
+    </section>
+  );
+}
+
 export function TravellerSheet({
   id,
   onLifepath,
@@ -279,6 +332,7 @@ export function TravellerSheet({
       <button type="button" className="rpg-btn pri" onClick={onLifepath}>
         {made ? "Group steps and history" : "Carry on making this Traveller"}
       </button>
+      <AppearanceCard view={view} onSaved={setView} />
       {view.history && (
         <section className="rpg-card rpg-pad tv-log" aria-label="Character history">
           <span className="rpg-t">Who they are</span>

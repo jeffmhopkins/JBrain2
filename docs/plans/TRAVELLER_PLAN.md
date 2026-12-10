@@ -244,6 +244,11 @@ adventure. Readings taken:
   (2026-12-10). The referee is told not to rush (answer a player's question first, let every
   Traveller answer a new situation, never pick for a Traveller, end a scene only once it is
   settled, keep a stated price) and the seat to play a person from that past.
+- A Traveller's sheet keeps a **current appearance** the owner writes and edits
+  (`PUT /rpg/traveller/characters/{id}/appearance`, the `look` story field, 400 characters).
+  Unlike the history it may change mid-game, as a character does; the referee reads it as *How
+  they look now* under each crew member, and the Traveller's own seat on its sheet, from the
+  game's next run (the owner's next move starts one) (owner, 2026-12-10).
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 
