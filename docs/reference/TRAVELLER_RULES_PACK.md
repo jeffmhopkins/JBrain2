@@ -1,6 +1,6 @@
 # Traveller rules pack and book corpus: the formats
 
-> **Status:** Living · **Last verified:** 2026-12-10 — a Traveller's term notes and its drafted, editable history
+> **Status:** Living · **Last verified:** 2026-12-10 — a term's note and the appearance can be drafted by the model, reading the whole life so far
 
 How the owner's private Traveller data is shaped and loaded (`../plans/TRAVELLER_PLAN.md` §2,
 wave T0). The data itself is the owner's own extraction from books he bought, so **none of it
@@ -267,6 +267,8 @@ both:
 | `POST /{n}/pick` `{section}` | Reveals the next die (0-5) as `face`, with the whole tapped board as `faces`; `done` on the last, which runs the bound step. |
 | `POST /{n}/cancel` | Takes dealt dice back, only before any is picked. |
 | `POST /{n}/history/draft` | Once creation is done, the model drafts the Traveller's history from the lifepath (careers, ranks, skills, associates and their `about`, items, each term's record) and the term notes, which it treats as canon (`rpg/traveller/backstory.py`, `backstory.prompt`, through the LLM adapter). Answers `{draft}` and saves nothing (409 before the end; 503 with no model or when it fails). |
+| `POST /{n}/notes/{term}/draft` | Drafts the note on one term lived (or the one under way, until the life is done) from that term's record, agreeing with the whole lifepath so far, every term note (a note already on this term is kept and improved) and any saved history (`backstory_term.prompt`, at most 1,000 characters). Answers `{draft}`; the owner saves what they keep with `term_note`. 409 for a term not lived, 503 with no model. |
+| `POST /{n}/appearance/draft` | Drafts how the Traveller looks now from the characteristics, age, careers, injuries, the term notes and any saved history (`backstory_look.prompt`, at most 400 characters, the `look` story field's cap). Answers `{draft}` and saves nothing. 409 before the characteristics are assigned. |
 | `PUT /{n}/history` `{text}` | Saves the history the owner kept or edited as the character's `history` story field (at most 1,500 characters; empty removes it), which a referee reads as "who they are" at the table. Refused (409) while the character sits in a game still going, or if it changed since it was read. |
 
 No client ever sends a face. Dice seen by a step the rules then refuse are kept (`held` in the

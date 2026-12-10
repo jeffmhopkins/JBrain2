@@ -1,8 +1,10 @@
-"""A finished Traveller's written history: the lifepath the rules made and the player's own
-notes on each term, drafted by a model the owner then edits or keeps (`TRAVELLER_PLAN.md` §4).
+"""A Traveller's words, drafted by a model the owner then edits or keeps (`TRAVELLER_PLAN.md`
+§4): the finished history, one term's note, and the current appearance. Each draft reads the
+whole life so far (the lifepath the rules made, every term note and any saved history), so it
+agrees with what is already written.
 
-The draft is only offered; nothing is saved until the owner saves it, as the character's
-`history` story field, which is what a referee reads at the table."""
+A draft is only offered; nothing is saved until the owner saves it: the history and the look
+as the character's story fields, which a referee reads at the table, a note on the lifepath."""
 
 from __future__ import annotations
 
@@ -10,20 +12,23 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Final, Protocol
 
-from jbrain.llm.promptfile import load_prompt
+from jbrain.llm.promptfile import PromptFile, load_prompt
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmMessage, UserMessage
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.intake import STORY_FIELDS
-from jbrain.rpg.traveller.lifepath import CareerRecord, Lifepath, Step
+from jbrain.rpg.traveller.lifepath import NOTE_MAX, CareerRecord, Lifepath, Step
 
 _PROMPT = load_prompt(Path(__file__).parent / "backstory.prompt")
+_TERM_PROMPT = load_prompt(Path(__file__).parent / "backstory_term.prompt")
+_LOOK_PROMPT = load_prompt(Path(__file__).parent / "backstory_look.prompt")
 # The owner is waiting on the creation screen: the workshop slot, as the character intake.
 _TASK = "agent.turn"
 _ROLE = SlotRole.WORKSHOP
 _MAX_TOKENS = 1200
 # The story field's own cap: the history goes on every turn's sheet.
 HISTORY_MAX: Final = STORY_FIELDS["history"]
+LOOK_MAX: Final = STORY_FIELDS["look"]
 _WORDS: Final = 220
 # The roll's mechanics, which the history is told without.
 _DROP: Final = frozenset(
@@ -118,29 +123,67 @@ def notes(path: Lifepath) -> str:
     return "\n".join(told) or "(none)"
 
 
-def _fit(text: str) -> str:
+def _fit(text: str, cap: int) -> str:
     """Within the field's cap, cut at the last sentence that fits rather than mid-word."""
     words = text.strip()
-    if len(words) <= HISTORY_MAX:
+    if len(words) <= cap:
         return words
-    cut = words[:HISTORY_MAX]
+    cut = words[:cap]
     end = cut.rfind(". ")
     return cut[: end + 1] if end > 0 else cut.rsplit(" ", 1)[0]
+
+
+async def _ask(llm: Conversant, prompt: PromptFile, system: str, ask: str, cap: int) -> str:
+    result = await llm.converse(
+        _TASK,
+        system=system,
+        messages=[UserMessage(text=ask)],
+        max_tokens=_MAX_TOKENS,
+        strength=prompt.strength,
+        slot_role=_ROLE,
+    )
+    text = _fit(str(getattr(result, "text", "") or ""), cap)
+    if not text:
+        raise RuleError("The model wrote nothing; try again.")
+    return text
+
+
+def _written(history: str | None) -> str:
+    return (history or "").strip() or "(none yet)"
 
 
 async def draft(llm: Conversant, path: Lifepath) -> str:
     if path.step is not Step.DONE:
         raise RuleError("Finish making the Traveller first.")
     system = _PROMPT.render(name=path.name, facts=facts(path), notes=notes(path), words=_WORDS)
-    result = await llm.converse(
-        _TASK,
-        system=system,
-        messages=[UserMessage(text="Write the history.")],
-        max_tokens=_MAX_TOKENS,
-        strength=_PROMPT.strength,
-        slot_role=_ROLE,
+    return await _ask(llm, _PROMPT, system, "Write the history.", HISTORY_MAX)
+
+
+async def draft_term(llm: Conversant, path: Lifepath, term: int, history: str | None) -> str:
+    """One term's note, told from that term's record and consistent with everything before
+    it: the life so far, the other terms' notes and any history already saved."""
+    last = path.terms if path.step in (Step.DONE, Step.DEAD) else path.terms + 1
+    if not 1 <= term <= last:
+        raise RuleError("Write about a term this Traveller has lived.")
+    system = _TERM_PROMPT.render(
+        name=path.name,
+        term=term,
+        facts=facts(path),
+        notes=notes(path),
+        history=_written(history),
+        cap=NOTE_MAX,
     )
-    text = _fit(str(getattr(result, "text", "") or ""))
-    if not text:
-        raise RuleError("The model wrote nothing; try again.")
-    return text
+    return await _ask(llm, _TERM_PROMPT, system, f"Write the note on term {term}.", NOTE_MAX)
+
+
+async def draft_look(llm: Conversant, path: Lifepath, history: str | None) -> str:
+    if path.chars is None:
+        raise RuleError("Roll characteristics first: they shape how a Traveller looks.")
+    system = _LOOK_PROMPT.render(
+        name=path.name,
+        facts=facts(path),
+        notes=notes(path),
+        history=_written(history),
+        cap=LOOK_MAX,
+    )
+    return await _ask(llm, _LOOK_PROMPT, system, "Describe how they look now.", LOOK_MAX)

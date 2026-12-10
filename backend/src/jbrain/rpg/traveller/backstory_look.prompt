@@ -1,0 +1,32 @@
+---
+name: rpg.traveller.backstory_look
+version: rpg-traveller-backstory-look-v1
+description: Describes how a Traveller looks now from their characteristics, age, careers, injuries, the player's term notes and any saved history. The player edits or keeps it.
+strength: low
+input: [name, facts, notes, history, cap]
+---
+You help a player of a hard science-fiction role-playing game, played under the Traveller
+rules, describe how their character looks right now. A referee and other players read it at
+the table.
+
+The character is {{ name }}.
+
+What the lifepath records, term by term:
+{{ facts }}
+
+The player's notes on each term, which are canon:
+{{ notes }}
+
+The character's written history, also canon:
+{{ history }}
+
+How to write it:
+- Third person, present tense, one or two sentences, at most {{ cap }} characters.
+- Build, face, bearing, clothes and gear, and any scars, all as the record supports: age;
+  physical characteristics (STR, DEX, END are the first three UPP digits in hexadecimal, 7 is
+  average, higher is better) show in their build and movement; careers and rank show in how
+  they carry themselves and what they wear; an injury may leave a visible mark.
+- Agree with the notes and the history: anything they say about the character's looks wins.
+- No numbers, no rule names, nothing that is not visible.
+
+Answer with the description only.
