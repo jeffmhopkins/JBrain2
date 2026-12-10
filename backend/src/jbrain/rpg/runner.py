@@ -1006,7 +1006,11 @@ class RpgRunner:
                     return await self._look_up_rules(ctx, info, str(a.get("query", ""))), False
                 case "read_book":
                     return await self._read_book(
-                        ctx, info, str(a.get("section") or ""), str(a.get("query") or "")
+                        ctx,
+                        info,
+                        str(a.get("section") or ""),
+                        str(a.get("query") or ""),
+                        str(a.get("book") or ""),
                     ), False
                 case _:
                     return f"There is no tool {name!r}.", True
@@ -1033,7 +1037,9 @@ class RpgRunner:
             return f"Nothing in the rules matches {q!r}. Use a plainer word, or leave it unnamed."
         return "\n".join(out)
 
-    async def _read_book(self, ctx: SessionContext, info: _Ctx, section: str, query: str) -> str:
+    async def _read_book(
+        self, ctx: SessionContext, info: _Ctx, section: str, query: str, book: str = ""
+    ) -> str:
         """The adventure's GM-only book, scoped to this campaign's books and, where the pack
         names them, to this chapter's sections: an Act One game must not read Act Two."""
         books = self._books()
@@ -1045,21 +1051,70 @@ class RpgRunner:
             raise TableError(
                 "This game has no chapter of the book to read; play from your sheet and notes."
             )
+        # A chapter names sections, not (book, section): which books hold a name is decided here,
+        # by the same folding as the chapter's own list, never by the database's lower(), so a
+        # name two books share can't slip through as one.
+        shared: set[str] = set()
+        if allowed:
+            held: dict[str, int] = {}
+            for b in info.books:
+                for key in {
+                    _section_key(n) for n, _p in await books.sections(ctx, b, visibility=("gm",))
+                }:
+                    held[key] = held.get(key, 0) + 1
+            shared = {k for k, n in held.items() if n > 1}
         if section.strip():
             if allowed and _section_key(section) not in allowed:
                 raise TableError("That section is not this chapter's; read one from your sheet.")
-            for book in info.books:
-                found = await books.section(ctx, book, section, visibility=("gm",))
-                if found is not None:
-                    body = found.text[:BOOK_READ_MAX]
-                    return f"{safe(found.section)} (p{found.pages}):\n{fence(body)}"
+            # A chapter's sections are names only, not (book, name): letting the model pick the
+            # book would let a chapter read another book's section of the same name.
+            if allowed and book.strip():
+                raise TableError("This chapter's sections need no book; read one by name.")
+            if book.strip() and book.strip() not in info.books:
+                raise TableError(f"book is one of {', '.join(info.books)}.")
+            # Two books of one setting can share a section's name (each has an "Introduction"):
+            # reading the first would hand over the wrong one, so a shared name needs `book`, and
+            # in a chapter-scoped game it is refused outright until the pack renames it.
+            if _section_key(section) in shared:
+                raise TableError(
+                    f"{section!r} names more than one section; play from your sheet and notes."
+                )
+            found = [
+                (b, hit)
+                for b in ([book.strip()] if book.strip() else info.books)
+                if (hit := await books.section(ctx, b, section, visibility=("gm",))) is not None
+            ]
+            if len(found) > 1 and allowed:
+                raise TableError(
+                    f"{section!r} names more than one section; play from your sheet and notes."
+                )
+            if len(found) > 1:
+                raise TableError(
+                    f"{section!r} is in more than one book ({', '.join(b for b, _ in found)});"
+                    " say which with book."
+                )
+            if found:
+                hit = found[0][1]
+                # The gate checks the name asked for; this checks the section the store served,
+                # whose case folding is the database's, not Python's.
+                if allowed and _section_key(hit.section) not in allowed:
+                    raise TableError(
+                        "That section is not this chapter's; read one from your sheet."
+                    )
+                body = hit.text[:BOOK_READ_MAX]
+                return f"{safe(hit.section)} (p{hit.pages}):\n{fence(body)}"
             raise TableError(f"No section {section!r}; use one of the names on your sheet.")
         if query.strip():
             hits = await books.search(
                 ctx, query, visibility=("gm",), books=info.books, limit=BOOK_HITS * 3
             )
             if allowed:
-                hits = [h for h in hits if _section_key(h.section) in allowed]
+                # A hit under a name two books share may be the other book's: dropped, not guessed.
+                hits = [
+                    h
+                    for h in hits
+                    if _section_key(h.section) in allowed and _section_key(h.section) not in shared
+                ]
             hits = hits[:BOOK_HITS]
             if not hits:
                 return "Nothing in this chapter matches."

@@ -916,6 +916,7 @@ async def test_a_traveller_campaign_needs_an_opening_adventure_and_names_its_shi
     camp = await svc.create(CTX, setting_id="far_hooks", title="Lanes")
     summary = await svc.summary(CTX, camp)
     assert summary["ruleset"] == "traveller" and summary["ship"] == {"name": "The Kettle"}
+    assert summary["rules_pack"] == "starwright_rules"
     assert cm.setting_view(await lib.get(CTX, "kestrel_reach"))["ruleset"] == "fitd"
 
 

@@ -382,6 +382,8 @@ class Campaigns:
             "setting": found.setting,
             "setting_name": setting.name,
             "ruleset": found.ruleset,
+            # A Traveller campaign enrols the Travellers made on this pack.
+            "rules_pack": setting.rules_pack,
             "stage": found.stage,
             "archived": bool(state.get("archived")),
             "kinds": list(KINDS_BY_STAGE[found.stage]),

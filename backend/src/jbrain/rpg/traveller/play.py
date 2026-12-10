@@ -685,6 +685,7 @@ class TravellerTable(Table):
             ap=int(attack.get("ap") or 0),
             effect=got.effect,
             dice=list(dealt.rolled.dice),
+            dice_total=dealt.rolled.total,
             expr=dealt.rolled.expr,
             bonuses=[{"source": b.source, "value": b.value} for b in dealt.bonuses],
             by=seat,
@@ -701,6 +702,7 @@ class TravellerTable(Table):
         stun: bool = False,
         second: str = "STR",
         dice: list[int] | None = None,
+        dice_total: int | None = None,
         expr: str = "",
         bonuses: list[dict[str, Any]] | None = None,
         by: str | None = None,
@@ -732,6 +734,9 @@ class TravellerTable(Table):
             "dice": dice or [],
             "expr": expr,
             "bonuses": bonuses or [],
+            # What the dice came to before bonuses (a D3 halves its faces), or null for damage
+            # set without dice: `raw` is floored at 0 after a negative DM, so it can't stand in.
+            "dice_total": dice_total,
             "raw": raw,
             "armour": armour,
             "ap": ap,

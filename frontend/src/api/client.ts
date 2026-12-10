@@ -5126,8 +5126,134 @@ export type RpgPending =
       picks?: number | null;
       picked?: number;
     }
+  | TravellerCheckPending
   | { id: string; seat: string; type: "help"; for_seat: string; action: string }
   | { id: string; seat: string; type: "downtime"; left: number };
+
+/** A DM as the Traveller engine names it: where it comes from and what it adds. */
+export interface TravellerDm {
+  source: string;
+  value: number;
+}
+
+/** A Traveller check the referee called, waiting on its dice (rpg/traveller/play.py). */
+export interface TravellerCheckPending {
+  id: string;
+  seat: string;
+  type: "roll";
+  roll: "check";
+  /** Null for a check on a characteristic alone. */
+  skill: string | null;
+  characteristic: string | null;
+  difficulty: string;
+  /** What the dice plus every DM must reach. */
+  target: number;
+  dms: TravellerDm[];
+  boon: boolean;
+  bane: boolean;
+  why: string;
+  stage: "pick";
+  pool: number;
+  sides: number;
+  picks: number | null;
+  picked: number;
+  attack?: { target: string; target_name: string; damage: string; melee?: boolean };
+}
+
+export type TravellerOutcome =
+  | "exceptional failure"
+  | "failure"
+  | "marginal failure"
+  | "marginal success"
+  | "success"
+  | "exceptional success";
+
+/** A Traveller roll in the transcript: a check or an attack, an initiative, or damage. */
+export type TravellerRollEntry =
+  | {
+      t: "roll";
+      seat: string;
+      roll: "check" | "attack" | "initiative";
+      skill?: string | null;
+      characteristic?: string | null;
+      difficulty?: string | null;
+      /** Initiative: whose it is (an NPC's has the GM's seat). */
+      who?: string;
+      dice: number[];
+      kept: number[];
+      dms: TravellerDm[];
+      boon: boolean;
+      bane: boolean;
+      total: number;
+      target: number;
+      effect: number;
+      outcome: TravellerOutcome;
+      why?: string;
+      target_id?: string;
+      target_name?: string;
+      picked_by: "owner" | "engine";
+      at: string;
+    }
+  | {
+      t: "roll";
+      seat: string;
+      roll: "damage";
+      target_id: string;
+      target_name: string;
+      dice: number[];
+      expr: string;
+      /** The dice before bonuses; null for damage set without dice (a fall, fire). */
+      dice_total?: number | null;
+      bonuses: TravellerDm[];
+      raw: number;
+      armour: number;
+      ap: number;
+      points: number;
+      stun: boolean;
+      /** Where the points went, characteristic by characteristic, in order. */
+      taken: Record<string, number>;
+      upp: string;
+      unconscious: boolean;
+      dead: boolean;
+      why?: string;
+      picked_by: "owner" | "engine";
+      at: string;
+    };
+
+/** One side of a fight, in initiative order. */
+export interface TravellerCombatant {
+  id: string;
+  name: string;
+  initiative: number;
+  dex: number;
+  first_round?: number;
+}
+
+export interface TravellerNpc {
+  id: string;
+  name: string;
+  chars: TravellerBody;
+  armour: number;
+  attack_dm: number;
+  weapon: string;
+  out?: boolean;
+  dead?: boolean;
+}
+
+/** Characteristics as the engine stores them: each at full, what is lost, and stun. */
+export interface TravellerBody {
+  full: Record<string, number>;
+  lost?: Record<string, number>;
+  /** END points lost to stun, which come back on their own. */
+  stunned?: number;
+}
+
+export interface TravellerCombat {
+  round: number;
+  order: TravellerCombatant[];
+  npcs: TravellerNpc[];
+  why: string;
+}
 
 export interface RpgGameState {
   version: number;
@@ -5139,6 +5265,10 @@ export interface RpgGameState {
   pending: RpgPending | null;
   queued: boolean;
   budget: { turns: number; turn_cap: number; started_at: string };
+  /** Set on a Traveller game, which also carries its fight and the time played. */
+  ruleset?: "traveller";
+  combat?: TravellerCombat | null;
+  time?: { seconds: number };
   /** The runner's own bookkeeping; the PWA does not read it. */
   table?: unknown;
 }
@@ -5164,9 +5294,21 @@ export interface RpgRollEntry {
 export type RpgEntry =
   | { t: "narration" | "speech"; seat: string; text: string; at: string }
   | RpgRollEntry
+  | TravellerRollEntry
   | {
       t: "change";
-      kind: "harm" | "stress" | "trauma" | "clock" | "ship" | "credits" | "heat" | "xp";
+      kind:
+        | "harm"
+        | "stress"
+        | "trauma"
+        | "clock"
+        | "ship"
+        | "credits"
+        | "heat"
+        | "xp"
+        | "heal"
+        | "combat"
+        | "time";
       seat?: string;
       detail: Record<string, unknown>;
       at: string;
@@ -5224,7 +5366,7 @@ export interface RpgPickResult {
   face: number;
   faces: number[];
   done: boolean;
-  roll?: RpgRollEntry;
+  roll?: RpgRollEntry | TravellerRollEntry;
 }
 
 export type RpgChoice =
@@ -5546,12 +5688,17 @@ export interface RpgCampaign {
   title: string;
   setting: string;
   setting_name: string;
+  /** "traveller" for a Traveller campaign: no playbooks, stress or downtime. */
+  ruleset?: string;
+  /** The rules pack a Traveller campaign plays by; its Travellers are made on it. */
+  rules_pack?: string | null;
   stage: RpgStage;
   kinds: string[];
   characters: {
     id: number;
     name: string;
-    playbook: string;
+    /** Null for a Traveller. */
+    playbook: string | null;
     out: boolean;
     downtime_left: number;
   }[];
@@ -9503,6 +9650,12 @@ export const api = {
 
   async travellerPacks(): Promise<TravellerPack[]> {
     return (await (await request("/api/rpg/rules")).json()) as TravellerPack[];
+  },
+
+  /** A rules pack's whole glossary: the text of every ⓘ on a Traveller game's screen. */
+  async travellerGlossary(pack: string): Promise<TravellerTerm[]> {
+    const path = `/api/rpg/rules/${encodeURIComponent(pack)}/glossary`;
+    return (await (await request(path)).json()) as TravellerTerm[];
   },
 
   async travellerStart(name: string, pack: string): Promise<TravellerView> {

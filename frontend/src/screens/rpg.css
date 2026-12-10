@@ -1871,3 +1871,82 @@ blockquote.tv-event {
   text-transform: none;
   color: var(--text);
 }
+
+/* ===== Traveller play (docs/mocks/traveller/b-coach.html, "A check, read" and "Combat
+   tracker"): a check's parts and Effect, the owner's roll before it is made, the fight. */
+.tv-play-roll {
+  gap: 8px;
+}
+.tv-parts .tv-total {
+  border-top: 1px solid var(--border);
+  padding-top: 3px;
+  font-weight: 500;
+}
+.tv-effect {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.tv-effect-n {
+  font-family: var(--font-mono);
+  font-size: var(--fs-title);
+  font-weight: 600;
+}
+.tv-fight {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 12px;
+}
+.tv-fight-hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  padding: 2px 0 4px;
+}
+.tv-fighter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.tv-fighter.out {
+  opacity: 0.55;
+}
+.tv-init {
+  width: 24px;
+  text-align: center;
+  font-family: var(--font-mono);
+  color: var(--text-2);
+}
+.tv-fighter-n {
+  display: block;
+  font-size: var(--fs-secondary);
+}
+.tv-meters {
+  display: flex;
+  gap: 10px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.tv-meter-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tv-meter-k .rpg-meter {
+  width: 32px;
+}
+.tv-meter-k .rpg-meter > span.tv-hurt {
+  background: var(--amber);
+}
+.tv-meter-k .rpg-meter > span.tv-zero {
+  background: var(--rose);
+}
+.tv-fighter.now {
+  background: var(--amber-tint);
+  margin: 0 -12px;
+  padding: 6px 12px;
+}

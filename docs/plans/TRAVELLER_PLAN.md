@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-10 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, book reading built) T4◐(guided lifepath wizard + sheet built) T5◻️ T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-10 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, book reading built) T4◐(lifepath wizard, sheet and play screens built; ship and world left) T5◻️ T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -229,10 +229,31 @@ adventure. Readings taken:
   sets: its skill and characteristic together.
 - `read_book` reads only the setting's `books` (a setting naming none reads the book of its own
   id), and where the hook or plot names `sections`, only those: an Act One game cannot read Act
-  Two. Text comes back fenced as `<book>`. `look_up_rules` reads the glossary and `rules`
+  Two. Text comes back fenced as `<book>`. A section name two of the setting's
+  books share is refused unless the call names its `book`, so a shared "Introduction" never
+  reads the wrong one. A chapter-scoped game may not name a `book`, refuses a shared name
+  outright and drops search hits under a shared name, deciding "shared" by the chapter list's
+  own case folding rather than the database's, so it never reaches another book's section of
+  the same name. `look_up_rules` reads the glossary and `rules`
   books only.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
-  come, as are the PWA's Traveller play screens (T4) and the ship and world (T5).
+  come, as are the ship and world (T5).
+
+**T4 play screens as built (2026-12-10).** A Traveller game uses the same play screen as the
+dice-pool game, with its own pieces (`frontend/src/rpg/traveller/TravellerPlay.tsx`): the seat
+strip reads each Traveller's condition (fit, wounded, unconscious, dead) in place of stress; a
+check or attack in the transcript shows its dice (dropped ones dimmed), each DM by source, the
+total against the target, and the Effect with its word (*Hit*/*Miss* for an attack); damage shows
+its dice, the attack's Effect and armour, then where the points went (*7 off END, then 4 off
+STR*); the owner's roll waiting on him shows the target, every DM, any boon or bane, the dice he
+needs and the chance, then *Pick your dice (N)*; a fight shows its round's coach card and the
+combat tracker. Every ⓘ is read from the pack's glossary (`GET /rules/{pack}/glossary`), found by
+id, term or aka; a term the pack lacks shows no ⓘ. A Traveller campaign enrols finished, living
+Travellers made on its rules pack, opens a Traveller's own sheet, and has no downtime.
+A guest seat at a Traveller game gets the same cards and the fight tracker (its view carries
+`ruleset` and the fight, with each NPC's name, characteristics and state; its weapon and the
+fight's reason stay home, while its armour and attack DM show, as they do to every player, in
+the rolls themselves) and opens its own Traveller sheet.
 
 ## 6. The PWA
 
@@ -256,7 +277,7 @@ campaign corpus.
 | **T1** ✅ | The engine of §3, with tests against invented data and against hand-worked examples of each rule. |
 | **T2** ✅ | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
 | **T3** ◐ | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. Built: all but the term bound's run-log flag (see §5 "T3 as built"). |
-| **T4** ◐ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`). Left: check and attack cards, combat tracker, ship sheet, world card. |
+| **T4** ◐ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`), and the play screens (check, attack and damage cards, the owner's roll before he makes it, the combat tracker; see §5 "T4 play screens as built"). Left: ship sheet, world card. |
 | **T5** | Ships and the wider game: ship sheets from the pack, travel (jump, fuel, the 100-diameter limit, time in jump), space combat, ship upkeep, and trade, passengers and freight. |
 | **T6** ◐ | Off-repo: the rules pack, corpora and campaign packs built from the owner's books and loaded on his box, Death Station first, then Singularity; then play, and fix what play finds. Loaded so far: the rules pack, `death_station` and `singularity` (settings and GM-only corpora; Singularity's later chapters are titled only "Act One, part 3" and so on, since the owner's screens list every plot). |
 
