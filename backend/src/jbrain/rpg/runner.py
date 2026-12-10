@@ -148,14 +148,18 @@ BOOK_HITS: Final = 6
 OPENING_MAX: Final = 2000
 # Both reason first, and on the box the reasoning alone filled a 3000-token GM turn and cut a
 # 1500-token seat turn off mid tool call (the first live game).
-GM_MAX_TOKENS: Final = 8000
-SEAT_MAX_TOKENS: Final = 4000
-ASK_MAX_TOKENS: Final = 4000
+# The owner wants room to think (2026-12-10: "all the budgets should be about 50k"), after a
+# referee's thinking filled 8000 three turns running. The GM's stays where a whole turn
+# finishes inside the box's 600 s call timeout at its ~47 tokens/s: past that a turn fails
+# and is re-sent rather than cut, and the game pauses after.
+GM_MAX_TOKENS: Final = 28000
+SEAT_MAX_TOKENS: Final = 50000
+ASK_MAX_TOKENS: Final = 50000
 SESSION_HOURS: Final = 2
 # A player's private questions the GM sees on its turn, newest last, and how much of each
 # answer is kept.
 ASIDES_SHOWN: Final = 8
-TALK_MAX_TOKENS: Final = 1000
+TALK_MAX_TOKENS: Final = 50000
 ASIDE_ANSWER_MAX: Final = 1500
 DEFAULT_GM: Final = GM_PERSONA
 _WAIT_POLL = 5.0
