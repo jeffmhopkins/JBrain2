@@ -45,11 +45,14 @@ export function TravellerSummary({
   terms,
   chars,
   skills,
+  items,
 }: {
   path: TravellerLifepath;
   terms: Record<string, TravellerTerm>;
   chars?: Record<string, TravellerTerm> | undefined;
   skills?: Record<string, TravellerTerm> | undefined;
+  /** What each item on the sheet is, keyed by the name it shows. */
+  items?: Record<string, TravellerTerm> | undefined;
 }) {
   const [tab, setTab] = useState<Tab>("stats");
   if (!path.chars) return null;
@@ -74,7 +77,7 @@ export function TravellerSummary({
         {tab === "stats" && <Stats path={path} terms={terms} chars={chars} />}
         {tab === "skills" && <Skills path={path} terms={terms} skills={skills} />}
         {tab === "career" && <Career path={path} />}
-        {tab === "gear" && <Gear path={path} terms={terms} />}
+        {tab === "gear" && <Gear path={path} terms={terms} items={items ?? {}} />}
       </section>
     </>
   );
@@ -192,7 +195,15 @@ function Career({ path }: { path: TravellerLifepath }) {
   );
 }
 
-function Gear({ path, terms }: { path: TravellerLifepath; terms: Record<string, TravellerTerm> }) {
+function Gear({
+  path,
+  terms,
+  items,
+}: {
+  path: TravellerLifepath;
+  terms: Record<string, TravellerTerm>;
+  items: Record<string, TravellerTerm>;
+}) {
   const money: [string, string, TravellerTerm | undefined][] = [
     ["Credits", credits(path.credits), undefined],
     ["Pension", path.pension ? `${credits(path.pension)} a year` : "None", terms.pensions],
@@ -216,7 +227,11 @@ function Gear({ path, terms }: { path: TravellerLifepath; terms: Record<string, 
       {path.items.map((it, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: items may repeat
         <div key={i} className="tv-row">
-          <span className="tv-grow">{it}</span>
+          <span className="tv-grow">
+            <span className="tv-with-info">
+              {it} <TermInfo term={Object.hasOwn(items, it) ? items[it] : undefined} />
+            </span>
+          </span>
         </div>
       ))}
     </>
@@ -425,6 +440,7 @@ export function TravellerSheet({
         terms={terms}
         chars={view.characteristics}
         skills={view.skills}
+        items={view.item_terms}
       />
       <button type="button" className="rpg-btn pri" onClick={onLifepath}>
         {made ? "Group steps and history" : "Carry on making this Traveller"}
