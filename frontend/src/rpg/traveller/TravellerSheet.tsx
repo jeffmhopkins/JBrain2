@@ -138,11 +138,13 @@ function Skills({
     <>
       {rows.map((r) => (
         <div key={r.name} className="tv-row">
-          <span className="tv-grow tv-cap tv-with-info">
-            {r.name}
-            <TermInfo term={skillTerm(skills, r.name)} />
+          <span className="tv-grow">
+            <span className="tv-cap tv-with-info">
+              {r.name}
+              <TermInfo term={skillTerm(skills, r.name)} />
+            </span>
           </span>
-          <span className={`tv-lvl${r.level === 0 ? " z" : ""}`}>{r.level}</span>
+          <span className={`tv-skill-lvl${r.level === 0 ? " z" : ""}`}>{r.level}</span>
         </div>
       ))}
       <span className="rpg-f tv-with-info">
@@ -199,8 +201,10 @@ function Gear({ path, terms }: { path: TravellerLifepath; terms: Record<string, 
     <>
       {money.map(([k, v, t]) => (
         <div key={k} className="tv-row">
-          <span className="tv-grow tv-with-info">
-            {k} <TermInfo term={t} />
+          <span className="tv-grow">
+            <span className="tv-with-info">
+              {k} <TermInfo term={t} />
+            </span>
           </span>
           <span className="tv-val">{v}</span>
         </div>

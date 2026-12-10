@@ -5263,6 +5263,8 @@ export interface TravellerTerm {
   pages: string;
   aka?: string[];
   see?: string[];
+  /** A skill's specialities, to pick from instead of typing one. */
+  specialities?: string[];
 }
 
 export interface TravellerCareerRecord {
@@ -5299,6 +5301,50 @@ export interface TravellerPending {
   rolls?: { table: string }[];
   effect?: [number, number, number];
   dice?: string;
+  /** An event the pack left in words: each sentence that asks for something, as actions. */
+  hints?: TravellerHint[];
+  /** For a "raise one of your skills" hint: the skills held and what each becomes. */
+  own_skills?: { label: string; skill: string; specialities: string[] | null }[];
+  /** For an "any skill of your choice" hint: every skill, with its specialities if any. */
+  any_skills?: { skill: string; specialities: string[] | null }[];
+  /** What the pack typed and the engine already applied, in words. */
+  done?: string[];
+  /** What each step of a worded event did, kept by the engine: its check, injury, changes. */
+  steps?: Record<string, TravellerEventStep>;
+  /** The result of the event's last check. */
+  outcome?: "success" | "failure";
+}
+
+export interface TravellerEventStep {
+  check?: "success" | "failure";
+  /** The check's total and target, kept with the step so Back shows this step's own roll. */
+  total?: number;
+  target?: number;
+  injury?: { characteristic: string; lost: number };
+  applied?: { kind: string; args: Record<string, unknown> }[];
+}
+
+export interface TravellerHintAction {
+  label: string;
+  action?: "adjust" | "event_check";
+  args?: Record<string, unknown>;
+  /** A skill whose speciality the words leave open: pick one of these. */
+  specialities?: string[] | null;
+  /** The pick is from a list the event card shows (own_skills or any_skills). */
+  pick?: "own_skill" | "any_skill" | "injury_dice";
+  /** How many of this step's actions to take ("two other characteristics"). */
+  count?: number;
+  level?: number | null;
+  dice?: boolean;
+  /** An event check's chance for this Traveller, in percent (null before PSI is tested). */
+  chance?: number | null;
+}
+
+export interface TravellerHint {
+  sentence: string;
+  actions: TravellerHintAction[];
+  /** The step follows a check's result ("If you succeed, ..."), or either (null). */
+  when?: "success" | "failure" | null;
 }
 
 export interface TravellerLifepath {
