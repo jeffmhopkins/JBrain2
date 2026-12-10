@@ -619,6 +619,9 @@ def test_a_handoff_told_rather_than_asked_is_not_asked_again() -> None:
         "Rook cuts the seal. The broker frowns: 'Where is the rest?'",
         "Behind Rook, the hatch seals. The guard waves.",
         "The guard turns to Rook, hand on her pistol.",
+        "Vex fires. And Rook, ducking low, reaches the door. What now?",
+        "The hull groans. Finally Rook, exhausted, slumps. Does the ship hold?",
+        "Then Rook Vance, the pilot, banks hard. The ship shakes.",
     ):
         t.move("s1", "I go on.", t.state["pending"]["id"])
         t.narrate(told)

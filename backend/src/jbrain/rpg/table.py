@@ -341,9 +341,12 @@ class Table:
 
         def to(word: str) -> str:
             # "And now, Freya — same question." went unheard and the ask came again (2026-12-10).
+            # A bare "And Rook, ducking low, reaches the door." tells what he does: "and" counts
+            # only before a lead word, and the wider lead words only with their comma.
             lead = (
-                r"(?:(?i:and|but|so)\s+)?"
-                r"(?:(?i:now|so|okay|right|then|alright|all right|well|first|next|finally),?\s+)?"
+                r"(?:(?:(?i:and|but|so)\s+)?"
+                r"(?:(?i:now|so|okay|right),?"
+                r"|(?i:then|alright|all\s+right|well|first|next|finally),)\s+)?"
             )
             return lead + rf"{re.escape(word)}(?:\s+[A-Z][\w'-]*)?\s*[,:\u2014]"
 
