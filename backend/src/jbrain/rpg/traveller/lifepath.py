@@ -521,10 +521,10 @@ class Lifepath:
         if not 0 <= whole(index, "An item") < len(self.items):
             raise RuleError("Name one of this Traveller's items.")
         name = self.items[index]
-        if fold(name) not in self.rules.item_picks:
+        if fold(name) not in self.rules.item_picks or not self.rules.gear_for(name):
             raise RuleError(f"{name} is not a benefit to choose within a budget.")
-        if any(p["kind"] == "item" for p in self.pending):
-            raise RuleError("Choose the item already open first.")
+        if self.pending:
+            raise RuleError("Settle what is open first.")
         self.items.pop(index)
         self.pending.insert(
             0, {"kind": "item", "source": "a benefit kept by name", "benefit": name}

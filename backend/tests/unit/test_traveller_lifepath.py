@@ -1604,3 +1604,18 @@ def test_a_budget_benefit_kept_by_name_can_be_chosen_later() -> None:
     path.reopen_item(1)
     assert path.items == ["Trinket"] and path.pending[0]["benefit"] == "Weapon"
     assert path.pick_item("weapons:club") == "Club" and path.items == ["Trinket", "Club"]
+
+
+def test_a_benefit_is_reopened_only_when_nothing_is_open_and_there_is_gear() -> None:
+    path = start()
+    path.rules = rules_from_pack(GEAR_PACK)
+    path.items[:] = ["Weapon"]
+    path.pending.append({"kind": "text", "source": "x", "text": "y"})
+    with pytest.raises(RuleError):
+        path.reopen_item(0)  # something else is open
+    path.pending.clear()
+    path.rules = rules_from_pack(
+        {**GEAR_PACK, "benefit_items": [{"name": "Weapon", "budget": 0, "from": ["armour"]}]}
+    )
+    with pytest.raises(RuleError):
+        path.reopen_item(0)

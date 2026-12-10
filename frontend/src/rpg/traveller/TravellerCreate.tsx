@@ -806,7 +806,13 @@ function Choice({
 }) {
   return (
     <div className={`tv-choice${on ? " on" : ""}`}>
-      <button type="button" className="tv-choice-b" disabled={disabled} onClick={onClick}>
+      <button
+        type="button"
+        className="tv-choice-b"
+        aria-pressed={on ?? undefined}
+        disabled={disabled}
+        onClick={onClick}
+      >
         <span className="tv-choice-t">
           <span className="tv-opt-name">{title}</span>
           {badge}
@@ -1668,7 +1674,7 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
                       label={`Which ${opt.label} speciality`}
                       value={spec}
                       options={opt.specialities}
-                      skill={opt.label}
+                      skill={specSkill(ctx, opt.label, opt.specialities)}
                       onChange={setSpec}
                     />
                   ) : (
@@ -1676,7 +1682,7 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
                       label={`Speciality of ${opt.label}`}
                       value={spec}
                       options={specsOf(ctx, opt.label)}
-                      skill={opt.label}
+                      skill={specSkill(ctx, opt.label, opt.specialities)}
                       onChange={setSpec}
                     />
                   ))}
@@ -1982,6 +1988,18 @@ function ItemCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
   );
 }
 
+/** Which skill of an option ("Vacc Suit 1, Pilot 1") its speciality list belongs to. */
+function specSkill(ctx: StepContext, label: string, specs: string[] | null): string {
+  const parts = label.split(/,\s*/);
+  const all = specs ?? [];
+  const owner = parts.find((p) => {
+    const term = skillTerm(ctx.view.skills, p);
+    const theirs = (term?.specialities ?? []).map(fold);
+    return all.length > 0 ? all.some((x) => theirs.includes(fold(x))) : theirs.length > 0;
+  });
+  return owner ?? label;
+}
+
 /** A skill's specialities from the rules pack, to pick from instead of typing. */
 function specsOf(ctx: StepContext, skill: string): string[] {
   return skillTerm(ctx.view.skills, skill)?.specialities ?? [];
@@ -2027,7 +2045,7 @@ function infoFor(view: TravellerView): InfoOf {
     if (skill) {
       const base = skillTerm(view.skills, skill);
       const info = base?.speciality_info ?? {};
-      const key = Object.keys(info).find((k) => k.toLowerCase() === value.toLowerCase());
+      const key = Object.keys(info).find((k) => fold(k) === fold(value));
       if (base && key) {
         return {
           id: `${base.id}_${key.toLowerCase().replace(/\W+/g, "_")}`,

@@ -1024,7 +1024,9 @@ def view(sheet: Mapping[str, Any], rules: Rules, pack: RulesPack) -> dict[str, A
         "pending": _pending(path, rules, {fold(k.name): k.name for k in pack.skills}),
         "check": _check(path, rules),
         # Items still named only by their budget benefit ("Weapon"): each can be chosen.
-        "unchosen_items": [i for i, n in enumerate(path.items) if fold(n) in rules.item_picks],
+        "unchosen_items": [
+            i for i, n in enumerate(path.items) if fold(n) in rules.item_picks and rules.gear_for(n)
+        ],
         "help": _help(pack, STEP_TERMS.get(path.step, ())),
         "glossary": _help(pack, SHEET_TERMS),
         # What each characteristic and skill is for, keyed as the sheet names them, so every one

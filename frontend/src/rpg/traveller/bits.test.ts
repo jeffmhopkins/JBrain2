@@ -23,3 +23,15 @@ describe("storyLine", () => {
     );
   });
 });
+
+describe("storyLine options", () => {
+  it("reads an option as the engine splits it", () => {
+    expect(
+      storyLine({ what: "chose", entry: "Gain Admin 1, Pilot 1 or Gambler 1", option: 1 }),
+    ).toBe(`Chose Pilot 1, from "Gain Admin 1, Pilot 1 or Gambler 1".`);
+    expect(
+      storyLine({ what: "chose", entry: "Pilot (small craft or spacecraft)", option: 0 }),
+    ).toBe("Chose Pilot (small craft or spacecraft).");
+    expect(storyLine({ what: "cash", result: "Cr5000" })).toBe("Mustering-out cash: Cr5000.");
+  });
+});

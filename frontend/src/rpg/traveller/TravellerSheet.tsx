@@ -282,10 +282,16 @@ export function TravellerSheet({
       <span className="rpg-label">History</span>
       {byTerm(view.lifepath.log).map(([term, entries]) => (
         <section key={term} className="rpg-card rpg-pad tv-log" aria-label={`Term ${term}`}>
-          <span className="rpg-t">Term {term}</span>
-          <span className="rpg-f">
-            Age {18 + (term - 1) * 4} to {18 + term * 4}
-          </span>
+          {term > view.lifepath.terms ? (
+            <span className="rpg-t">After the last term</span>
+          ) : (
+            <>
+              <span className="rpg-t">Term {term}</span>
+              <span className="rpg-f">
+                Age {18 + (term - 1) * 4} to {18 + term * 4}
+              </span>
+            </>
+          )}
           {entries.map((e, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the log only grows
             <p key={i} className="tv-log-line">

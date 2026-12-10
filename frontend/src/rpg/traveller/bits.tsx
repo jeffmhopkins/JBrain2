@@ -157,7 +157,26 @@ export function freshEntries<T>(before: readonly T[], after: readonly T[]): T[] 
 /** The option a "chose" entry took, in words: "Ship's Boat or two Ship Shares", option 1 is
  *  "two Ship Shares". A single-option entry is itself. */
 function chosen(entry: string, option: unknown): string {
-  const parts = entry.split(/\s+or\s+/);
+  // As the engine's parse_entry reads it: "Gain " dropped, split on commas and "or", never
+  // inside brackets ("Pilot (small craft or spacecraft)" is one option).
+  const body = entry.replace(/^Gain\s+/i, "");
+  const parts: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c === "(") depth++;
+    if (c === ")") depth--;
+    const or = depth === 0 && /^\s+or\s+/.test(body.slice(i));
+    if (depth === 0 && (c === "," || or)) {
+      parts.push(cur.trim());
+      cur = "";
+      i += or ? (body.slice(i).match(/^\s+or\s+/)?.[0].length ?? 1) - 1 : 0;
+      continue;
+    }
+    cur += c;
+  }
+  parts.push(cur.trim());
   const i = typeof option === "number" ? option : 0;
   return parts.length > 1 && parts[i] ? parts[i] : entry;
 }
@@ -197,7 +216,7 @@ export function storyLine(e: Record<string, unknown>): string {
     case "benefits":
       return `Mustering-out benefit: ${entry}.`;
     case "cash":
-      return `Mustering-out cash: Cr${Number(e.result ?? e.value ?? 0).toLocaleString("en-US")}.`;
+      return `Mustering-out cash: ${entry}.`;
     case "item chosen":
       return e.item
         ? `${String(e.benefit)} benefit: took ${String(e.item)}.`
