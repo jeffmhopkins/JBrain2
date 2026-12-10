@@ -357,9 +357,12 @@ export function App() {
   function openCard(next: Card) {
     applyNav(openFrom(nav, next));
   }
-  // The engine banner's navigator is registered once; it reaches the latest openCard here.
+  // The engine banner's navigator and the map opener are registered once; they reach the
+  // latest of these through refs.
   const openCardRef = useRef(openCard);
   openCardRef.current = openCard;
+  const applyNavRef = useRef(applyNav);
+  applyNavRef.current = applyNav;
 
   /** Climb one level from a card: back to the card it was opened from, else close it to
    * what lies beneath (the launcher it was picked from, or home). */
@@ -391,6 +394,7 @@ export function App() {
       setCard(null);
       return;
     }
+    if (cardExitTimer.current !== undefined) return finishCardClose();
     setCardClosing(true);
     cardExitTimer.current = setTimeout(finishCardClose, CARD_EXIT_MS);
   }
@@ -678,10 +682,8 @@ export function App() {
   // Minecraft screen, then back to the chat (the card closes to what was under it).
   useEffect(() => {
     setMapOpener((intent) => {
-      setCardTrail([]);
-      setLauncherOpen(false);
+      applyNavRef.current({ card: "minecraft", trail: [], launcher: false });
       setMinecraftMap(intent);
-      setCard("minecraft");
     });
     return () => setMapOpener(null);
   }, []);

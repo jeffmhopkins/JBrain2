@@ -5270,6 +5270,8 @@ button.small {
 
 .subscreen-closing {
   animation: launcher-out 150ms ease-out forwards;
+  /* Gone as far as navigation goes: a tap mid-exit must not open a card from it. */
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
