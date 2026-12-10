@@ -458,6 +458,7 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
               terms={terms}
               chars={view.characteristics}
               skills={view.skills}
+              items={view.item_terms}
             />
             <Log view={view} />
             {step === "term" && (

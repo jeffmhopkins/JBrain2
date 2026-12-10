@@ -1051,6 +1051,18 @@ describe("TravellerSheet", () => {
           },
         ],
         credits: 12400,
+        items: ["Survey Ship", "Survey Ship", "Mystery Box"],
+      },
+      item_terms: {
+        "Survey Ship": {
+          id: "item_survey_ship",
+          term: "Survey Ship",
+          kind: "item",
+          summary: "A small survey hull. As a benefit: use of a survey ship.",
+          pages: "70",
+          aka: [],
+          see: [],
+        },
       },
     });
     vi.spyOn(api, "traveller").mockResolvedValue(made);
@@ -1062,6 +1074,11 @@ describe("TravellerSheet", () => {
     expect(screen.getByText(/Navy · Long Haul/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Gear" }));
     expect(screen.getByText("Cr12,400")).toBeInTheDocument();
+    // Each item opens its own box; one the pack says nothing of has none.
+    expect(screen.getAllByRole("button", { name: "About Survey Ship" })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "About Mystery Box" })).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: "About Survey Ship" })[0] as HTMLElement);
+    expect(await screen.findByText(/A small survey hull/)).toBeInTheDocument();
   });
 
   it("shows the saved history and each term's notes", async () => {

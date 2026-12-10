@@ -5656,6 +5656,8 @@ export interface TravellerView {
   help: TravellerTerm[];
   /** The sheet's terms (UPP, money, skills), on every step. */
   glossary: TravellerTerm[];
+  /** What each item on the sheet is (gear, ship, benefit), keyed by the name it shows. */
+  item_terms?: Record<string, TravellerTerm>;
   /** What each characteristic is for, keyed STR … SOC (only those the pack explains). */
   characteristics: Record<string, TravellerTerm>;
   /** What each skill is for, keyed by its lower-case name ("vacc suit"). */

@@ -681,6 +681,112 @@ def _skill_term(skill: Skill) -> dict[str, Any]:
     }
 
 
+# Pack sections whose entries are things a Traveller can own, by name.
+_GEAR_SECTIONS: Final = ("weapons", "armour", "equipment", "vehicles")
+# A ship's line: the handful of numbers a player asks first.
+_SHIP_STATS: Final = (
+    ("type_code", "{}"),
+    ("hull_tons", "{} tons"),
+    ("jump", "Jump-{}"),
+    ("thrust", "Thrust {}"),
+    ("cargo", "cargo {} tons"),
+    ("staterooms", "{} staterooms"),
+)
+_GEAR_STATS: Final = (
+    ("tl", "TL{}"),
+    ("cost", "Cr{}"),
+    ("damage", "damage {}"),
+    ("range", "range {}"),
+    ("protection", "protection {}"),
+    ("skill", "uses {}"),
+)
+
+
+def _named(section: Mapping[str, Mapping[str, Any]], name: str) -> Mapping[str, Any] | None:
+    key = fold(name)
+    for entry in section.values():
+        names = [entry.get("name"), entry.get("id"), *(entry.get("aka") or ())]
+        if any(isinstance(n, str) and fold(n) == key for n in names):
+            return entry
+    return None
+
+
+def _line(entry: Mapping[str, Any], stats: Sequence[tuple[str, str]]) -> str:
+    return ", ".join(
+        form.format(entry[k]) for k, form in stats if entry.get(k) not in (None, "", 0)
+    )
+
+
+def item_term(pack: RulesPack, name: str) -> dict[str, Any] | None:
+    """What an item on the sheet is, from whatever the pack says of it: the gear or ship it
+    names (a benefit item may point at its ship, as "Scout Ship" at the Scout/Courier), its
+    glossary entry, and what the mustering-out table says the benefit gives."""
+    parts: list[str] = []
+    pages = ""
+    benefit = _named(pack.section("benefit_items"), name) or {}
+    ship_id = benefit.get("spacecraft")
+    ship = (
+        pack.section("spacecraft").get(ship_id) if isinstance(ship_id, str) else None
+    ) or _named(pack.section("spacecraft"), name)
+    gear = next(
+        (g for sec in _GEAR_SECTIONS if (g := _named(pack.section(sec), name)) is not None), None
+    )
+    glossary = pack.term(name)
+    for found, stats in ((ship, _SHIP_STATS), (gear, _GEAR_STATS)):
+        if found is None:
+            continue
+        summary = str(found.get("summary") or "").strip()
+        line = _line(found, stats)
+        # A ship the benefit points at by another name says which hull it is.
+        other = fold(str(found.get("name", name))) != fold(name)
+        head = f"{found.get('name')}: {line}." if other and line else ""
+        parts += [p for p in (summary, head or (f"{line}." if line else "")) if p]
+        pages = pages or str(found.get("pages") or "")
+    # The book's own entry already says what the benefit gives; the table's words would
+    # repeat it, so they stand in only where it is silent.
+    told = False
+    if not parts and glossary is not None:
+        parts.append(glossary.summary)
+        pages, told = glossary.pages, True
+    if not parts and benefit.get("summary"):
+        parts.append(str(benefit["summary"]))
+        pages, told = pages or str(benefit.get("pages") or ""), True
+    tables = [] if told else pack.section("reference_tables").values()
+    for table in tables:
+        rows = table.get("rows") or ()
+        row = next(
+            (
+                r
+                for r in rows
+                if isinstance(r, Mapping) and fold(str(r.get("benefit", ""))) == fold(name)
+            ),
+            None,
+        )
+        if row and row.get("text"):
+            parts.append(f"As a benefit: {row['text']}")
+            pages = pages or str(table.get("pages") or "")
+            break
+    if not parts:
+        return None
+    return {
+        "id": f"item_{fold(name).replace(' ', '_')}",
+        "term": name,
+        "kind": "item",
+        "summary": " ".join(parts),
+        "pages": pages,
+        "aka": [],
+        "see": [],
+    }
+
+
+def item_terms(pack: RulesPack, items: Sequence[str]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for name in items:
+        if name not in out and (term := item_term(pack, name)) is not None:
+            out[name] = term
+    return out
+
+
 def _help(pack: RulesPack, names: Sequence[str]) -> list[dict[str, Any]]:
     seen: set[str] = set()
     out = []
@@ -1038,6 +1144,8 @@ def view(sheet: Mapping[str, Any], rules: Rules, pack: RulesPack) -> dict[str, A
         ],
         "help": _help(pack, STEP_TERMS.get(path.step, ())),
         "glossary": _help(pack, SHEET_TERMS),
+        # Each item on the sheet's own box, keyed by the name the sheet shows.
+        "item_terms": item_terms(pack, path.items),
         # What each characteristic and skill is for, keyed as the sheet names them, so every one
         # a screen shows can open its own box.
         "characteristics": {
