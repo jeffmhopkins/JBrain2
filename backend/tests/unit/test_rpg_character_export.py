@@ -191,6 +191,14 @@ def test_a_dice_pool_character_round_trips(tmp_path: Path) -> None:
             lambda b: b["character"]["sheet"]["lifepath"]["chars"]["full"].update(STR=99),
             "doesn't fit",
         ),
+        (lambda b: b["character"]["sheet"]["lifepath"].update(pending=[{}]), "no kind"),
+        (lambda b: b["character"]["sheet"]["lifepath"].update(current=7), "current career"),
+        (lambda b: b["character"]["sheet"]["lifepath"].update(skills=[1]), "skills"),
+        (
+            lambda b: b["character"]["sheet"]["lifepath"]["skills"].update(specialities=[]),
+            "skills",
+        ),
+        (lambda b: b["character"]["sheet"]["lifepath"].update(notes={"²": "x"}), "note"),
         (lambda b: b["character"].update(story={"look": "x" * 5000}), "story"),
         (lambda b: b["character"].update(portrait_webp="!!notbase64"), "portrait"),
         (
@@ -263,6 +271,7 @@ def test_deep_json_and_an_unknown_setting_are_refused(tmp_path: Path) -> None:
     client, store, _ = _app(tmp_path)
     url = "/api/rpg/characters/import"
     assert client.post(url, content=b"[" * 100_000 + b"]" * 100_000).status_code == 422
+    assert client.post(url, content=b'{"stress": Infinity}').status_code == 422
     _fitd(store)
     body = client.get("/api/rpg/characters/50/export").json()
     body["character"]["sheet"]["setting"] = "nowhere"

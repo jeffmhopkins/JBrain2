@@ -51,6 +51,8 @@ VERSION: Final = 1
 # A whole export: the sheet and story are a few tens of KB, the portrait a 512 px WebP.
 IMPORT_MAX_BYTES: Final = 4_000_000
 _SKILL: Final = re.compile(r"^[A-Za-z][A-Za-z0-9 ()'/&-]{0,59}$")
+# A term number as a JSON key: ASCII digits only, since `"²".isdigit()` holds and `int` refuses it.
+_TERM_KEY: Final = re.compile(r"[0-9]{1,3}")
 _STORY_LABELS: Final = {
     "look": "Current appearance",
     "drive": "Drive",
@@ -255,7 +257,7 @@ def _terms_md(path: Mapping[str, Any]) -> list[str]:
         term = e.get("term")
         by_term.setdefault(term if isinstance(term, int) else 0, []).append(e)
     for key in notes or {}:
-        if str(key).isdigit():
+        if _TERM_KEY.fullmatch(str(key)):
             by_term.setdefault(int(key), [])
     if not by_term:
         return []
@@ -350,14 +352,29 @@ def check_lifepath(raw: Mapping[str, Any]) -> None:
         raise ImportError_("The lifepath's rolled characteristics must be numbers.")
     notes = raw.get("notes", {})
     if not isinstance(notes, Mapping) or any(
-        not str(k).isdigit() or not isinstance(v, str) or len(v) > NOTE_MAX
+        not _TERM_KEY.fullmatch(str(k)) or not isinstance(v, str) or len(v) > NOTE_MAX
         for k, v in notes.items()
     ):
         raise ImportError_(f"Each term's note is text of {NOTE_MAX} characters or fewer.")
     for a in raw.get("associates", []):
         if a.get("kind") not in ASSOCIATE_KINDS:
             raise ImportError_(f"An associate is one of: {', '.join(ASSOCIATE_KINDS)}.")
+    for p in raw.get("pending", []):
+        if not isinstance(p.get("kind"), str):
+            raise ImportError_("A choice still to make has no kind.")
+    careers = raw.get("careers", [])
+    current = raw.get("current")
+    if not isinstance(careers, list) or any(not isinstance(c, Mapping) for c in careers):
+        raise ImportError_("The lifepath's careers must be a list of records.")
+    if current is not None and (
+        not isinstance(current, int) or isinstance(current, bool) or not 0 <= current < len(careers)
+    ):
+        raise ImportError_("The lifepath's current career isn't one of its careers.")
     skills = raw.get("skills") or {}
+    if not isinstance(skills, Mapping) or any(
+        not isinstance(skills.get(k) or {}, Mapping) for k in ("base", "specialities")
+    ):
+        raise ImportError_("The lifepath's skills must be records.")
     names = [*(skills.get("base") or {}), *(skills.get("specialities") or {})]
     names += [
         n for v in (skills.get("specialities") or {}).values() if isinstance(v, Mapping) for n in v
@@ -469,7 +486,7 @@ def fitd_sheet(sheet: Mapping[str, Any], settings: Collection[str]) -> dict[str,
     """A dice-pool character rebuilt through the engine, with the setting it was made in."""
     try:
         character = Character.from_dict(dict(sheet))
-    except (RuleError, KeyError, TypeError, ValueError, AttributeError) as exc:
+    except (RuleError, KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
         raise ImportError_(f"The sheet doesn't read as a character: {exc}") from None
     name = " ".join(character.name.split())[:NAME_MAX]
     if not name:

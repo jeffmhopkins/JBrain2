@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import cache
 from typing import Annotated, Any, cast
 
@@ -47,6 +47,7 @@ from jbrain.rpg.setting import Setting, load_settings
 from jbrain.rpg.store import CharacterRow, SqlRpg, StoreError
 from jbrain.rpg.traveller.careers import rules_from_rules_pack
 from jbrain.rpg.traveller.creation import public
+from jbrain.rpg.traveller.creation import view as creation_view
 from jbrain.rpg.traveller.pack import RulesLibrary
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
@@ -343,6 +344,11 @@ async def _export_md(request: Request, ctx: SessionContext, number: int) -> Resp
     )
 
 
+def _no_constant(name: str) -> Any:
+    # Python's json reads NaN and Infinity, which no sheet holds and `int()` can't take.
+    raise ValueError(f"{name} isn't a number a sheet holds")
+
+
 async def _read_body(request: Request) -> Any:
     length = request.headers.get("content-length", "")
     too_big = f"An export is at most {export.IMPORT_MAX_BYTES // 1_000_000} MB."
@@ -356,7 +362,7 @@ async def _read_body(request: Request) -> Any:
             raise HTTPException(413, too_big)
         chunks.append(chunk)
     try:
-        return json.loads(b"".join(chunks))
+        return json.loads(b"".join(chunks), parse_constant=_no_constant)
     except (ValueError, UnicodeDecodeError, RecursionError):
         raise HTTPException(422, "That file isn't JSON.") from None
 
@@ -380,6 +386,15 @@ async def _import(request: Request, ctx: SessionContext) -> CharacterOut:
             except RuleError as exc:
                 raise HTTPException(409, f"The rules pack can't read characters: {exc}") from None
             sheet = export.traveller_sheet(sheet, rules)
+            # The creation screen and the sheet read every record the lifepath kept, so a
+            # file that would break either is refused here, not stored to fail every load.
+            try:
+                creation_view(sheet, rules, pack)
+                export.markdown(
+                    CharacterRow(0, "", sheet, {}, None, datetime.now(UTC), "traveller")
+                )
+            except Exception as exc:  # noqa: BLE001 — any failure is the file's, so a 422
+                raise export.ImportError_(f"The lifepath doesn't read back: {exc!r}") from None
         else:
             sheet = export.fitd_sheet(sheet, settings().keys())
     except export.ImportError_ as exc:
