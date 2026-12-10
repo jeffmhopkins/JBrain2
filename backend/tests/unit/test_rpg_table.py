@@ -524,12 +524,37 @@ def test_a_handoff_already_asked_by_name_is_not_asked_twice() -> None:
     t.narrate("The Rookery hums. Who goes?")
     t.spotlight("s1", "Rook, you go.")
     assert t.transcript[-1]["text"].endswith("Rook, you go.")
-    # The name opening the line, with no one else named after it, is the handoff: game 6
+    # The name opening one of the closing sentences is the handoff: game 6
     # doubled "Dave, the crystal's warm ... Push it in blind, or make him talk?"
     t.move("s1", "I go.", t.state["pending"]["id"])
     t.narrate("Rook, the crystal's warm. Push it in blind, or make him talk first?")
     t.spotlight("s1", "Rook, push it in or make him talk?")
     assert "push it in or" not in t.transcript[-1]["text"]
+    # Nor does the rest of the crew named after it: Scene 5 asked Mesa "Mesa, ... your pistol
+    # and Dave's snub both up: do you answer her?" and then asked her again.
+    t.move("s1", "I push.", t.state["pending"]["id"])
+    t.narrate("The humming stops. Rook, your pistol and Vex's snub both up: answer her?")
+    t.spotlight("s1", "Rook, do you answer her?")
+    assert "do you answer her" not in t.transcript[-1]["text"]
+    # But not when someone else is spoken to after, or named last in a closing statement.
+    for told in (
+        "Rook, you're through. Vex, the turret swings your way: fire or duck?",
+        "Rook, your shot lands clean. Vex drops behind the crate.",
+        "Rook, nice shot. What does Vex do?",
+        "Rook, the drone fires. Vex, Rook's hit: drag him or shoot back?",
+    ):
+        t.move("s1", "I go on.", t.state["pending"]["id"])
+        t.narrate(told)
+        t.spotlight("s1", "Rook, what now?")
+        assert t.transcript[-1]["text"].endswith("Rook, what now?"), told
+
+
+def test_a_framed_scene_tells_the_gm_not_to_say_it_again() -> None:
+    # The model narrated the framing again on its next line ("The humming stops mid-tune"
+    # twice in a row).
+    t = table()
+    said = t.frame_scene("Breakfast", "The mess hall hums.")
+    assert "Breakfast" in said and "never say it again" in said
 
 
 def test_changes_carry_what_the_screen_shows() -> None:

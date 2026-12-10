@@ -265,7 +265,12 @@ class Table:
         scene["title"] = title
         self._add({"t": "scene", "number": scene["number"], "title": title})
         self.narrate(text)
-        return f"Scene {scene['number']}, {title!r}, is framed."
+        # Told only "framed", the model opened its next narration by telling the framing again
+        # ("The humming stops mid-tune" twice in a row, 2026-12-10).
+        return (
+            f"Scene {scene['number']}, {title!r}, is framed, and the players have read its"
+            " text: go on from it, never say it again."
+        )
 
     def spotlight(self, seat: str, ask: str = "", *, unpaid: bool = False) -> str:
         """`unpaid` moves on past a roll's unpaid cost: the runner's own fallback, which must
@@ -309,21 +314,45 @@ class Table:
             if words and (m := _last_word(words[0], " ".join(span)))
         ]
         mine = [seat for seat, words in crew.items() if words == [first]]
-        if not named or max(named)[1] not in mine:
-            return False
+        last_named = bool(named) and max(named)[1] in mine
+
+        def to(word: str) -> str:
+            lead = r"(?:(?:Now|So|Okay|Right),?\s+)?"
+            return lead + rf"{re.escape(word)}(?:\s+[A-Z][\w'-]*)?\s*[,:\u2014]"
+
         # Spoken to by name at the start of a sentence ("Dave, the crystal's warm.", "Now,
-        # Dave Vance, you fly the Magpie."), or asked a question that names them. A line
-        # ending in a quote is someone else's question.
-        to_them = (
-            rf"(?:(?:Now|So|Okay|Right),?\s+)?{re.escape(first)}(?:\s+[A-Z][\w'-]*)?\s*[,:\u2014]"
-        )
-        if any(re.match(to_them, sentence) for sentence in span[-2:]):
-            return True
+        # Dave Vance, you fly the Magpie."), and nobody spoken to after. Naming others later
+        # in a closing question still hands off: "Mesa, ... your pistol and Dave's snub both
+        # up: do you answer her?" got its ask again (2026-12-10). Naming them in a closing
+        # statement ("Rook, your shot lands. Vex drops behind the crate.") does not.
+        addressed = [
+            (i, seat)
+            for i in range(max(len(span) - 2, 0), len(span))
+            for seat, words in crew.items()
+            if words and re.match(to(words[0]), span[i])
+        ]
+        if addressed and addressed[-1][1] not in mine:
+            return False
+        if addressed:
+            # A closing question about someone named after ("Rook, nice shot. What does Vex
+            # do?") is theirs, not this crew member's.
+            after = " ".join(span[addressed[-1][0] + 1 :])
+            others = any(
+                _last_word(words[0], after)
+                for seat, words in crew.items()
+                if words and seat not in mine
+            )
+            if last_named or (span[-1].endswith("?") and not others):
+                return True
+        if not last_named:
+            return False
         # Earlier in the paragraph only a plain handoff counts ("Mesa, your turn." and then
         # two sentences more), never a sentence telling them what happened.
-        turn = to_them + r"\s*(?:your turn|you're up|over to you)\b"
+        turn = to(first) + r"\s*(?:your turn|you're up|over to you)\b"
         if any(re.match(turn, sentence, re.IGNORECASE) for sentence in span):
             return True
+        # Or asked a question that names them last. A line ending in a quote is someone else's
+        # question.
         return span[-1].endswith("?") and _last_word(first, span[-1]) is not None
 
     def next_in_round(self) -> str | None:
