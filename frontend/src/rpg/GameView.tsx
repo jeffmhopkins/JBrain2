@@ -273,8 +273,9 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const traveller = isTraveller(game);
   const seats = [gmSeat(game), ...crewSeats(game)].filter((s) => s !== undefined);
   const spot = game.state.spotlight?.seat;
-  const spotSeat = game.state.seats.find((s) => s.seat === spot);
-  const guestTurn = game.status !== "done" && spotSeat?.kind === "guest" ? spotSeat : null;
+  // By what is pending, not the spotlight, which stays on a guest after it has moved.
+  const pendingSeat = game.state.seats.find((s) => s.seat === game.state.pending?.seat);
+  const guestTurn = game.status !== "done" && pendingSeat?.kind === "guest" ? pendingSeat : null;
   const stranded = game.status === "done" ? [] : strandedGuests(game, seatLinks);
   const pick = rolling;
   const pickSeat = pick ? game.state.seats.find((s) => s.seat === pick.seat) : undefined;

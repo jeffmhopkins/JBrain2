@@ -12,7 +12,9 @@ game goes on, and the model's prompt cache holds everything before it.
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Iterable, Sequence
+from itertools import accumulate
 from typing import Any, Final
 
 from jbrain.rpg.engine import ATTRIBUTES, Character, attribute_rating
@@ -25,8 +27,6 @@ TRAVELLER_ROLLS: Final = ("check", "attack", "damage", "initiative")
 # Past this, the oldest transcript entries give way to the scene summaries so far.
 TRANSCRIPT_CHARS: Final = 60_000
 SEAT_TRANSCRIPT_CHARS: Final = 24_000
-# How many lines a cut transcript drops at once (see transcript_text).
-TRANSCRIPT_PAGE: Final = 32
 
 
 def safe(text: Any) -> str:
@@ -126,10 +126,13 @@ def transcript_text(
         start -= 1
         size += len(lines[start]) + 1
     if 0 < start < len(lines):
-        # The cut moves a page of lines at a time, not one line a turn: the prompt's text up to
-        # the newest lines then stays the same from turn to turn, so the model's slot reuses
-        # its cached prefix instead of reading the whole window again every turn.
-        paged = -(-start // TRANSCRIPT_PAGE) * TRANSCRIPT_PAGE
+        # The cut moves a quarter-window at a time, not one line a turn: the prompt's text up
+        # to the newest lines then stays the same from turn to turn, so the model's slot reuses
+        # its cached prefix instead of reading the whole window again every turn. By size, so
+        # at least three quarters of the window is always kept, however long the lines.
+        offsets = list(accumulate((len(x) + 1 for x in lines), initial=0))
+        step = max(1, limit // 4)
+        paged = bisect_left(offsets, -(-offsets[start] // step) * step)
         start = paged if paged < len(lines) else start
     kept = lines[start:]
     head = ""

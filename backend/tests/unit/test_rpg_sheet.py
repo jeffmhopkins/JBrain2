@@ -94,6 +94,18 @@ def test_a_cut_transcript_moves_a_page_at_a_time() -> None:
     assert after.startswith(before) and after.endswith("Line 200")
 
 
+def test_a_cut_transcript_of_long_lines_keeps_most_of_its_window() -> None:
+    for n in range(30, 120):
+        t = table()
+        t.narration_max = 2000
+        for i in range(n):
+            t.narrate(f"Line {i} " + "x" * 1000)
+            t.sealed = len(t.transcript)
+        text = transcript_text(t.state, t.transcript, 24_000)
+        kept = text.split("\n", 2)[-1] if text.startswith("(The start") else text
+        assert 0.7 * 24_000 <= len(kept) <= 24_000, n
+
+
 def test_the_gm_sheet_and_a_seat_sheet() -> None:
     t = table()
     t.create_clock("Patrol", 6)

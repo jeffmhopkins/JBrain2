@@ -1308,10 +1308,11 @@ class RpgRunner:
                 messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{asks[decision]}")],
                 tools=[_TOOLS[tool]],
                 max_tokens=SEAT_MAX_TOKENS,
-                slot_role=SlotRole.SCHEDULED,
                 # Each AI seat keeps its own warm slot, as the GM does: unkeyed, every seat
-                # shared the role's one slot with the box's scheduled work and read its whole
-                # transcript again each turn.
+                # shared the scheduled role's one slot with the box's scheduled work and read
+                # its whole transcript again each turn. Research, as the GM's, because a keyed
+                # call on the scheduled role would take that role's warm jerv slot.
+                slot_role=SlotRole.RESEARCH,
                 chat_key=f"rpg-seat-{game}-{seat}",
             )
         except Exception as exc:  # noqa: BLE001 — a seat that cannot answer makes the plain choice

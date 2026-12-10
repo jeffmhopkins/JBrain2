@@ -81,7 +81,6 @@ export function ownerPending(game: RpgGame): RpgPending | null {
   return seat?.kind === "owner" ? p : null;
 }
 
-/** A persona seat is mid-turn: the spotlight is on it and nothing waits on the owner. */
 /** Who the table is waiting on while no person is: an AI seat with a decision of its own
  *  pending, else the GM, whose turn it is whenever nothing is pending. The spotlight stays on a
  *  seat after it moves, so reading it alone left "Mesa · thinking" up while the GM answered. */
