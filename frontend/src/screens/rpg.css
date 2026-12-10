@@ -1324,6 +1324,7 @@
 .tv-col input,
 .tv-col select,
 .tv-field input,
+.tv-field textarea,
 .tv-field select {
   min-height: 40px;
   padding: 0 10px;
@@ -1860,4 +1861,13 @@ blockquote.tv-event {
 .tv-beat.fail .tv-beat-dot {
   border-color: var(--danger);
   color: var(--danger-text);
+}
+.tv-field textarea {
+  padding: 8px 10px;
+  resize: vertical;
+}
+.tv-about {
+  display: block;
+  text-transform: none;
+  color: var(--text);
 }

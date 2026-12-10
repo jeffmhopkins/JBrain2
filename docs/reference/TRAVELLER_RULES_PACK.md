@@ -68,11 +68,31 @@ vehicles: []
 spacecraft: []
 trade: []
 packages: []               # skill packages: {id, name, pages, skills: [names]}
+benefit_items: []          # benefits that are things ("Weapon", "Yacht"); see below
 reference_tables: []       # tables read by lookup, not a roll (DM bands, difficulty, ranges);
                            # rows are free: labels and typed columns
 ```
 
 A top-level key not listed here is refused, so a misspelt section fails at upload, not in play.
+
+### Benefit items
+
+A benefits-table entry whose name is a `benefit_items` entry is a thing, not a skill (a pack
+with none falls back to the book's list). An entry with a `budget` is one the book gives as a
+budget: rolling it holds a pending `item` until the player names the thing, from the pack's
+priced `weapons`, `armour` or `equipment` within it. A repeat may instead raise one of
+`repeat_skills`.
+
+```yaml
+benefit_items:
+  - id: weapon
+    name: Weapon
+    budget: 1000                     # Cr, at most
+    tl: 12                           # at most
+    from: ["weapons:melee", "weapons:slug", armour]   # section, or section:category
+    repeat_skills: [Melee, Gun Combat]                 # optional
+  - {id: yacht, name: Yacht}         # a plain item: kept by name
+```
 
 ### Careers (shape agreed for T2)
 
@@ -213,7 +233,7 @@ both:
 | Route | Does |
 |---|---|
 | `POST ""` `{name, pack}` | Starts a roster character with `ruleset: traveller` on a loaded pack (201; 422 if the pack isn't on the box). |
-| `GET /{n}` | Where it stands: the step, the lifepath so far (UPP, skills, careers, log), what the step offers (`options`), the step's glossary boxes (`help`), the sheet's glossary boxes (`glossary`), which steps roll (`rolls`), an open choice with its options (`pending`), the next check's target with every DM that roll applies (`check`, null when no roll will be made), and dice kept from a refused step (`held`). Training options carry each row's options as the engine parses them (`choices`); skill package entries say whether they ask for a speciality and whether they are taken. University's skills come as `choices`, one per speciality where a skill has them. Every view also carries `characteristics` (STR … SOC) and `skills` (by lower-case name): the pack's own box for each, so every one a screen shows opens its ⓘ. On the term step, `guide` explains each career, assignment and education from the pack's summaries, with this Traveller's chance at each roll. An open event carries `hints`: each sentence of the words the pack left untyped, with the actions it names (`event_check` with this Traveller's `chance`, or `adjust` args) and `when` (`success`, `failure` or null) for a step that follows a check; `own_skills` / `any_skills` for a "raise one of your skills" or "any skill" pick; a `convert` pick (`from` / `to` kinds) for "that Ally becomes an Enemy", with the Traveller's `associates` by index for `adjust` kind `convert_associate`; a bare "roll 2D" that the next sentence reads ("If you roll 2, ...") as an `event_check` with only a target, and that next step's `when`; a condition standing alone ("If successful, you become a leading figure.") gives its `when` to the next step that names a change; `done`, what the typed effects already applied; and `steps` (what each step did: its `check` result with its `total` and `target`, its `injury`, the changes `applied`) with `outcome`, the last check's result. `event_check`, `injury_roll` and `adjust` take that step as `step`: the engine keeps the record on the event and refuses a second roll for one step. A skill roll's options carry each table's `rows`. |
+| `GET /{n}` | Where it stands: the step, the lifepath so far (UPP, skills, careers, log), what the step offers (`options`), the step's glossary boxes (`help`), the sheet's glossary boxes (`glossary`), which steps roll (`rolls`), an open choice with its options (`pending`), the next check's target with every DM that roll applies (`check`, null when no roll will be made), and dice kept from a refused step (`held`). Training options carry each row's options as the engine parses them (`choices`); skill package entries say whether they ask for a speciality and whether they are taken. University's skills come as `choices`, one per speciality where a skill has them. Every view also carries `characteristics` (STR … SOC) and `skills` (by lower-case name): the pack's own box for each, so every one a screen shows opens its ⓘ. On the term step, `guide` explains each career, assignment and education from the pack's summaries, with this Traveller's chance at each roll. An open event carries `hints`: each sentence of the words the pack left untyped, with the actions it names (`event_check` with this Traveller's `chance`, or `adjust` args) and `when` (`success`, `failure` or null) for a step that follows a check; `own_skills` / `any_skills` for a "raise one of your skills" or "any skill" pick; a `convert` pick (`from` / `to` kinds) for "that Ally becomes an Enemy", with the Traveller's `associates` by index for `adjust` kind `convert_associate`; a bare "roll 2D" that the next sentence reads ("If you roll 2, ...") as an `event_check` with only a target, and that next step's `when`; a condition standing alone ("If successful, you become a leading figure.") gives its `when` to the next step that names a change; `done`, what the typed effects already applied; and `steps` (what each step did: its `check` result with its `total` and `target`, its `injury`, the changes `applied`) with `outcome`, the last check's result. `event_check`, `injury_roll` and `adjust` take that step as `step`: the engine keeps the record on the event and refuses a second roll for one step. A skill roll's options carry each table's `rows`. A pending `item` (a budget benefit) carries its `benefit`, `budget`, `tl`, the pack's `gear` within them (id, name, cost, TL, summary, `stats`), and on a repeat its `repeat_skills`; `pick_item` `{gear}` or `{skill, speciality}` settles it (`{}` keeps the bare name when the pack lists nothing within it). Each associate carries the player's `about` line once asked (`describe_associate` `{index, about}`, at most 400 characters; null leaves it blank and stops the asking). |
 | `POST /{n}/step` `{action, args, dice}` | Takes a step (one per `Lifepath` method: `qualify` `{career, assignment}`, `skill_roll` `{table}`, `muster_roll` `{column}`, …). `dice: "engine"` rolls on the box; `"mine"` (the default) deals hidden boards bound to this step and its args, and answers `roll`. 422 with the rule that refused it. |
 | `POST /{n}/pick` `{section}` | Reveals the next die (0-5) as `face`, with the whole tapped board as `faces`; `done` on the last, which runs the bound step. |
 | `POST /{n}/cancel` | Takes dealt dice back, only before any is picked. |

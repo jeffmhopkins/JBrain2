@@ -472,6 +472,111 @@ def parse_table(raw: Mapping[str, Any]) -> RollTable:
 
 
 @dataclass(frozen=True)
+class Gear:
+    """One thing a budget benefit can buy, from the pack's weapons, armour or equipment."""
+
+    id: str
+    name: str
+    section: str
+    category: str | None
+    cost: int
+    tl: int
+    summary: str = ""
+    # What a picker shows beside the name: a weapon's damage, armour's protection.
+    stats: Mapping[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "section": self.section,
+            "category": self.category,
+            "cost": self.cost,
+            "tl": self.tl,
+            "summary": self.summary,
+            "stats": dict(self.stats),
+        }
+
+
+@dataclass(frozen=True)
+class ItemPick:
+    """A benefit the book gives as a budget: anything from these sections (and categories)
+    costing at most `budget` at `tl` or lower. A repeat may instead raise one of
+    `repeat_skills` (the book: "another item or a related skill level")."""
+
+    name: str
+    budget: int
+    tl: int
+    sources: tuple[tuple[str, str | None], ...]
+    repeat_skills: tuple[str, ...] = ()
+
+    def allows(self, gear: Gear) -> bool:
+        return (
+            gear.cost <= self.budget
+            and gear.tl <= self.tl
+            and any(
+                gear.section == sec and (cat is None or gear.category == cat)
+                for sec, cat in self.sources
+            )
+        )
+
+
+_GEAR_SECTIONS: Final = ("weapons", "armour", "equipment")
+_GEAR_STATS: Final = ("damage", "range", "protection", "skill", "traits", "kg")
+
+
+def _whole(value: Any, where: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise RuleError(f"{where} must be a whole number.")
+    return value
+
+
+def parse_item_pick(raw: Mapping[str, Any]) -> ItemPick | None:
+    """A `benefit_items` entry with a budget; one with only a name is a plain item."""
+    name = str(raw.get("name", "")).strip()
+    if raw.get("budget") is None:
+        return None
+    where = f"benefit item {name!r}"
+    sources: list[tuple[str, str | None]] = []
+    raw_from, raw_skills = raw.get("from") or [], raw.get("repeat_skills") or []
+    if not isinstance(raw_from, list) or not isinstance(raw_skills, list):
+        raise RuleError(f"{where}: `from` and `repeat_skills` are lists.")
+    for src in raw_from:
+        sec, _, cat = str(src).partition(":")
+        if sec not in _GEAR_SECTIONS:
+            raise RuleError(f"{where}: `from` names one of {', '.join(_GEAR_SECTIONS)}.")
+        sources.append((sec, cat or None))
+    if not sources:
+        raise RuleError(f"{where} needs `from`.")
+    return ItemPick(
+        name=name,
+        budget=_whole(raw["budget"], f"{where} budget"),
+        tl=_whole(raw.get("tl", 99), f"{where} tl"),
+        sources=tuple(sources),
+        repeat_skills=tuple(str(x) for x in raw_skills),
+    )
+
+
+def parse_gear(section: str, raw: Mapping[str, Any]) -> Gear | None:
+    """A priced, TL-rated entry of a gear section; one without a price can't be bought."""
+    cost, tl = raw.get("cost"), raw.get("tl")
+    if any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in (cost, tl)):
+        return None
+    assert isinstance(cost, int) and isinstance(tl, int)
+    stats = {k: raw[k] for k in _GEAR_STATS if raw.get(k) not in (None, [], "")}
+    return Gear(
+        id=f"{section}:{raw['id']}",
+        name=str(raw.get("name", raw["id"])),
+        section=section,
+        category=str(raw["category"]) if raw.get("category") else None,
+        cost=cost,
+        tl=tl,
+        summary=str(raw.get("summary") or ""),
+        stats=stats,
+    )
+
+
+@dataclass(frozen=True)
 class Rules:
     """What a lifepath reads from the rules pack (and a campaign pack's skill packages)."""
 
@@ -481,6 +586,20 @@ class Rules:
     packages: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     items: frozenset[str] = frozenset()
     specialities: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    # A benefit that is a budget ("Weapon: up to Cr1000, TL12"), by folded name, and the
+    # pack's gear it is chosen from.
+    item_picks: Mapping[str, ItemPick] = field(default_factory=dict)
+    catalogue: Mapping[str, Gear] = field(default_factory=dict)
+
+    def gear_for(self, benefit: str) -> list[Gear]:
+        """What a budget benefit may be: the pack's gear within its sections, cost and TL."""
+        pick = self.item_picks.get(fold(benefit))
+        if pick is None:
+            return []
+        return sorted(
+            (g for g in self.catalogue.values() if pick.allows(g)),
+            key=lambda g: (g.section, g.category or "", g.cost, g.name),
+        )
 
     def speciality(self, skill: str, speciality: str) -> str:
         """The pack's own spelling of a speciality, or a refusal naming the real ones. The
@@ -522,7 +641,26 @@ def rules_from_pack(raw: Mapping[str, Any]) -> Rules:
         for sk in raw.get("skills") or ()
         if sk.get("specialities")
     }
-    rules = Rules(careers, education, tables, packages, items or BENEFIT_ITEMS, specialities)
+    picks = {
+        fold(p.name): p for p in (parse_item_pick(i) for i in raw.get("benefit_items") or ()) if p
+    }
+    catalogue = {
+        g.id: g
+        for sec in _GEAR_SECTIONS
+        for g in (parse_gear(sec, x) for x in raw.get(sec) or ())
+        if g
+    }
+    rules = Rules(
+        careers,
+        education,
+        tables,
+        packages,
+        # A pack's list adds to the book's: one naming only its budgets keeps a Yacht an item.
+        items | BENEFIT_ITEMS,
+        specialities,
+        picks,
+        catalogue,
+    )
     _check_references(rules)
     return rules
 
@@ -599,5 +737,7 @@ def rules_from_rules_pack(pack: RulesPack) -> Rules:
                 {"name": s.name, "specialities": [{"name": x.name} for x in s.specialities]}
                 for s in pack.skills
             ],
+            "benefit_items": list(pack.section("benefit_items").values()),
+            **{sec: list(pack.section(sec).values()) for sec in _GEAR_SECTIONS},
         }
     )

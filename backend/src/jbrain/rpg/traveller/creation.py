@@ -118,6 +118,14 @@ def _maybe_text(args: Args, key: str) -> str | None:
     return None if args.get(key) in (None, "") else _text(args, key)
 
 
+def _about(args: Args) -> str | None:
+    """A sentence or two in the player's words: longer than a name, capped by the lifepath."""
+    value = args.get("about")
+    if value is not None and not isinstance(value, str):
+        raise RuleError("Describe them in words.")
+    return value
+
+
 def _int(args: Args, key: str) -> int:
     if key not in args:
         raise RuleError(f"This step needs {key}.")
@@ -226,6 +234,12 @@ ACTIONS: Final[Mapping[str, Action]] = {
     "choose": Action(lambda p, a, f: p.choose(_int(a, "option"), _maybe_text(a, "speciality"))),
     "roll_shares": Action(lambda p, a, f: p.roll_shares(f), _shares_dice),
     "acknowledge": Action(lambda p, a, f: p.acknowledge()),
+    "describe_associate": Action(lambda p, a, f: p.describe_associate(_int(a, "index"), _about(a))),
+    "pick_item": Action(
+        lambda p, a, f: p.pick_item(
+            _maybe_text(a, "gear"), _maybe_text(a, "skill"), _maybe_text(a, "speciality")
+        )
+    ),
     "enter_education": Action(
         lambda p, a, f: p.enter_education(_text(a, "education"), f, applies=_ints(a, "applies")),
         _fixed(2),
@@ -416,7 +430,7 @@ def _check_args(args: Args) -> None:
     if not isinstance(args, Mapping):
         raise RuleError("A step's arguments are an object.")
     try:
-        size = len(json.dumps(args))
+        size = len(json.dumps(args, ensure_ascii=False))
     except (TypeError, ValueError):
         raise RuleError("A step's arguments are plain JSON.") from None
     if size > ARGS_CHARS_MAX:
@@ -843,9 +857,33 @@ def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[di
             if any(a.get("pick") == "convert" for h in item["hints"] for a in h["actions"]):
                 # "That Ally becomes an Enemy" names one the Traveller has: list them to pick.
                 item["associates"] = [
-                    {"index": i, "kind": a["kind"], "note": a.get("note", "")}
+                    {
+                        "index": i,
+                        "kind": a["kind"],
+                        "note": a.get("note", ""),
+                        "about": a.get("about", ""),
+                    }  # fmt: skip
                     for i, a in enumerate(path.associates)
                 ]
+        if p["kind"] == "item":
+            # A budget benefit: every piece of the pack's gear it may be, and on a repeat
+            # the skills it may be instead.
+            benefit = str(p["benefit"])
+            pick = rules.item_picks.get(fold(benefit))
+            item["budget"] = pick.budget if pick else None
+            item["tl"] = pick.tl if pick else None
+            item["gear"] = [g.to_dict() for g in rules.gear_for(benefit)]
+            item["repeat_skills"] = (
+                [
+                    {
+                        "skill": name,
+                        "specialities": sorted(rules.specialities.get(fold(name), ())) or None,
+                    }
+                    for name in pick.repeat_skills
+                ]
+                if pick and path.repeats(benefit)
+                else []
+            )
         if p["kind"] == "choice":
             entry = parse_entry(p["entry"], items=rules.items)
             item["options"] = [

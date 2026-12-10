@@ -5292,7 +5292,14 @@ export interface TravellerPackageEntry {
 }
 
 export interface TravellerPending {
-  kind: "choice" | "event" | "text" | "shares" | "parole" | "ageing" | "crisis";
+  kind: "choice" | "event" | "text" | "shares" | "parole" | "ageing" | "crisis" | "item";
+  /** A budget benefit ("Weapon"): its limits, the pack's gear within them, and on a repeat
+   *  the skills it may be instead. */
+  benefit?: string;
+  budget?: number | null;
+  tl?: number | null;
+  gear?: TravellerGear[];
+  repeat_skills?: { skill: string; specialities: string[] | null }[];
   source: string;
   text?: string;
   entry?: string;
@@ -5308,7 +5315,7 @@ export interface TravellerPending {
   /** For an "any skill of your choice" hint: every skill, with its specialities if any. */
   any_skills?: { skill: string; specialities: string[] | null }[];
   /** For a convert hint: the Traveller's associates, by their place on the sheet. */
-  associates?: { index: number; kind: string; note: string }[];
+  associates?: { index: number; kind: string; note: string; about?: string }[];
   /** What the pack typed and the engine already applied, in words. */
   done?: string[];
   /** What each step of a worded event did, kept by the engine: its check, injury, changes. */
@@ -5324,6 +5331,17 @@ export interface TravellerEventStep {
   target?: number;
   injury?: { characteristic: string; lost: number };
   applied?: { kind: string; args: Record<string, unknown> }[];
+}
+
+export interface TravellerGear {
+  id: string;
+  name: string;
+  section: string;
+  category: string | null;
+  cost: number;
+  tl: number;
+  summary: string;
+  stats: Record<string, unknown>;
 }
 
 export interface TravellerHintAction {
@@ -5364,7 +5382,8 @@ export interface TravellerLifepath {
   careers: TravellerCareerRecord[];
   current: number | null;
   education: Record<string, unknown>;
-  associates: { kind: string; note: string }[];
+  /** `about`: the player's own line on who they are; "" when skipped, absent until asked. */
+  associates: { kind: string; note: string; about?: string }[];
   items: string[];
   credits: number;
   debt: number;

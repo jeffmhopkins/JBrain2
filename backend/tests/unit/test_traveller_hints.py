@@ -260,7 +260,7 @@ def test_a_turning_event_lists_the_travellers_associates() -> None:
         pending=[event], skills=Skills(), associates=[{"kind": "ally", "note": "school"}]
     )
     (item,) = _pending(path, RULES, SKILLS)  # pyright: ignore[reportArgumentType]
-    assert item["associates"] == [{"index": 0, "kind": "ally", "note": "school"}]
+    assert item["associates"] == [{"index": 0, "kind": "ally", "note": "school", "about": ""}]
 
 
 def test_a_bare_roll_is_read_only_from_a_bound_it_can_mean() -> None:

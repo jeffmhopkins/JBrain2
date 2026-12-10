@@ -180,6 +180,7 @@ function Career({ path }: { path: TravellerLifepath }) {
             <div key={i} className="tv-row">
               <span className="tv-grow tv-cap">
                 {a.kind}
+                {a.about && <span className="tv-about">{a.about}</span>}
                 <small>{a.note}</small>
               </span>
             </div>

@@ -655,3 +655,38 @@ def test_an_events_step_is_named_through_the_action_and_made_once() -> None:
     assert held["steps"]["1"] == {"check": "success", "total": 10, "target": 8}
     with pytest.raises(RuleError):
         step("adjust", kind="dm", args={"which": "benefit", "value": 1, "step": 2})
+
+
+def test_a_budget_benefit_lists_its_gear_and_is_chosen_through_the_action() -> None:
+    from jbrain.rpg.traveller.careers import rules_from_pack
+    from tests.unit.test_traveller_lifepath import GEAR_PACK
+
+    rules = rules_from_pack(GEAR_PACK)
+    sheet = cr.new_sheet("Ash", "invented_rules", rules)
+    _ready(sheet, rules)
+    sheet["lifepath"]["pending"] = [{"kind": "item", "source": "navy benefit", "benefit": "Weapon"}]
+    (item,) = cr.view(sheet, rules, PACK_OBJ)["pending"]
+    assert (item["budget"], item["tl"], item["repeat_skills"]) == (500, 9, [])
+    assert [g["id"] for g in item["gear"]] == ["weapons:club", "weapons:rifle"]
+    assert item["gear"][0]["stats"] == {"damage": "2D"}
+    cr.act(sheet, rules, "pick_item", {"gear": "weapons:rifle"}, own_dice=False, rng=Dice())
+    assert sheet["lifepath"]["items"][-1] == "Rifle" and not sheet["lifepath"]["pending"]
+    sheet["lifepath"]["pending"] = [{"kind": "item", "source": "navy benefit", "benefit": "Weapon"}]
+    (item,) = cr.view(sheet, rules, PACK_OBJ)["pending"]
+    assert item["repeat_skills"] == [
+        {"skill": "Gun Combat", "specialities": ["archaic", "energy", "slug"]}
+    ]
+
+
+def test_an_associate_is_described_through_the_action() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    sheet["lifepath"]["associates"] = [{"kind": "enemy", "note": "x"}]
+    cr.act(
+        sheet, RULES, "describe_associate", {"index": 0, "about": "A rival captain."},
+        own_dice=False, rng=Dice(),
+    )  # fmt: skip
+    assert sheet["lifepath"]["associates"][0]["about"] == "A rival captain."
+    with pytest.raises(RuleError):
+        cr.act(
+            sheet, RULES, "describe_associate", {"index": 0, "about": 5}, own_dice=False, rng=Dice()
+        )
