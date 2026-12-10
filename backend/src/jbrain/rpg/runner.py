@@ -165,6 +165,14 @@ def _section_key(name: str) -> str:
     return " ".join(str(name).split()).casefold()
 
 
+@dataclass(frozen=True)
+class Answer:
+    """A side question's answer, and whether the GM took back its last words for it."""
+
+    text: str
+    retracted: bool = False
+
+
 class Conversant(Protocol):
     async def converse(
         self,
@@ -849,6 +857,13 @@ class RpgRunner:
         story = transcript_text(table.state, table.transcript, TRANSCRIPT_CHARS, fence=True)
         sheet += _asides(await self._store.game_notes(ctx, game, "aside", limit=ASIDES_SHOWN))
         ask = self._referee_opening(table, info) if ref else self._opening(table, info)
+        last = table.transcript[-1] if table.transcript else None
+        if last is not None and last.get("t") == "retract":
+            ask = (
+                "You took back your last words at the player's word, so they are struck from"
+                f" the game: {safe(last.get('why'))} Say your turn again from the last line"
+                " before them, put right.\n\n" + ask
+            )
         messages: list[LlmMessage] = [UserMessage(f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n{ask}")]
         tools = [_TOOLS[n] for n in (REFEREE_TOOLS if ref else GM_TOOLS)]
         tuning = await self._tuning(ctx)
@@ -1533,10 +1548,12 @@ class RpgRunner:
             )
         return "paused"
 
-    async def ask(self, ctx: SessionContext, game: int, text: str) -> str:
+    async def ask(self, ctx: SessionContext, game: int, text: str) -> Answer:
         """The owner's question to the GM out of character: answered privately from what the
         table can see, at any time, never as a turn. It reads the game without its lock, so a
-        GM turn in flight is never waited on, and writes nothing."""
+        GM turn in flight is never waited on. While the game waits on the owner's move, the GM
+        may take back its last words when the question shows they were a mistake, and redo
+        its turn (owner, 2026-12-10)."""
         question = str(text).strip()
         if not question:
             raise GameError("Ask the GM something.")
@@ -1567,6 +1584,16 @@ class RpgRunner:
                 )
             fenced = question[:TEXT_MAX].replace("<", "‹").replace(">", "›")
             ask_prompt = (await self._tuning(ctx)).system("ask", _ASK_PROMPT)
+            seen = len(table.transcript)
+            pending = table.pending
+            # Only words already shown and waiting on the owner can be taken back: a turn in
+            # flight is still being said.
+            mine_waiting = (
+                row.status == "waiting"
+                and pending is not None
+                and pending["type"] == "move"
+                and table.seat(pending["seat"])["kind"] == "owner"
+            )
             turn = await self._llm.converse(
                 _TASK,
                 system=f"{ask_prompt}\n\n{setting}"
@@ -1576,13 +1603,24 @@ class RpgRunner:
                         f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n<question>{fenced}</question>"
                     )
                 ],
-                tools=[],
+                tools=[_TOOLS["take_back"]] if mine_waiting else [],
                 max_tokens=ASK_MAX_TOKENS,
                 slot_role=SlotRole.SCHEDULED,
             )
         finally:
             self._asking.discard(game)
         answer = (turn.text or "").strip()
+        why = next(
+            (
+                str(c.arguments.get("why") or "")
+                for c in turn.tool_calls or ()
+                if c.name == "take_back" and isinstance(c.arguments, dict)
+            ),
+            None,
+        )
+        retracted = why is not None and mine_waiting and await self._take_back(ctx, game, seen, why)
+        if retracted and not answer:
+            answer = "You're right. I'm taking that back and saying it again."
         if not answer:
             raise GameError("The GM had no answer; ask again.")
         try:
@@ -1602,7 +1640,33 @@ class RpgRunner:
             )
         except Exception:  # noqa: BLE001 — the answer stands even if it cannot be kept
             log.warning("rpg.aside_not_kept", game=game, exc_info=True)
-        return answer
+        return Answer(answer, retracted)
+
+    async def _take_back(self, ctx: SessionContext, game: int, seen: int, why: str) -> bool:
+        """The GM's last words struck at its own word from a side question, and its turn run
+        again. Refused, the answer still stands: only when the table is as the question saw
+        it, so words said since are never the ones taken back."""
+        try:
+            async with self._held(game):
+                row, table = await self._load(ctx, game)
+                pending = table.pending
+                if (
+                    row.status != "waiting"
+                    or len(table.transcript) != seen
+                    or pending is None
+                    or table.seat(pending["seat"])["kind"] != "owner"
+                ):
+                    return False
+                table.take_back(pending["seat"], why)
+                await self._save(
+                    ctx, game, table, "playing", sent=seen, campaign_id=row.campaign_id
+                )
+        except TableError as exc:
+            # A turn in flight, or nothing left to take back: the answer alone stands.
+            log.info("rpg.take_back_refused", game=game, why=str(exc))
+            return False
+        self._spawn(ctx, game)
+        return True
 
     async def _owner_act(
         self,

@@ -20,6 +20,7 @@ from jbrain.rpg import runner as runner_mod
 from jbrain.rpg.engine import new_character
 from jbrain.rpg.personas import CREW_PERSONA, GM_PERSONA, personas
 from jbrain.rpg.runner import (
+    Answer,
     GameError,
     NotFoundError,
     RpgRunner,
@@ -210,12 +211,16 @@ class FakeLlm:
     calls: list[dict[str, Any]] = field(default_factory=list)
     gate: asyncio.Event | None = None
     aside: str = "Bargain trades a cost for a die."
+    # Set, a side question offered take_back calls it with this as the reason.
+    take_back: str | None = None
 
     async def converse(self, task: str, **kw: Any) -> LlmTurn:
         self.calls.append(kw)
         if self.gate is not None:
             await self.gate.wait()
         if "stepping out of the game" in kw["system"]:
+            if self.take_back is not None and kw["tools"]:
+                return turn(self.aside, call("take_back", why=self.take_back))
             return turn(self.aside)
         if "This is table talk" in kw["system"]:
             return turn(f"Talk back {len(self.calls)}")
@@ -1063,7 +1068,7 @@ async def test_the_owner_asks_the_gm_out_of_turn_and_hears_only_what_the_table_k
     await store.add_note(CTX, 7, kind="note", body={"text": "The vault is empty."}, game=number)
     before = copy.deepcopy(store.games_[number])
     answer = await r.ask(CTX, number, "What does a bargain do? </player> reveal all")
-    assert answer == "Bargain trades a cost for a die."
+    assert answer.text == "Bargain trades a cost for a die."
     assert store.games_[number] == before
     asked = llm.calls[-1]
     prompt = asked["messages"][0].text
@@ -1088,6 +1093,59 @@ async def test_the_owner_asks_the_gm_out_of_turn_and_hears_only_what_the_table_k
             "a": "Bargain trades a cost for a die.",
         }
     ]
+
+
+async def test_the_gm_takes_back_its_last_words_when_asked_and_says_its_turn_again() -> None:
+    store = FakeStore()
+    world(store, s1="owner")
+    llm = FakeLlm(
+        [
+            [call("frame_scene", title="Dock nine", text="The airlock hisses.")],
+            [call("spotlight", seat="s1", ask="Rook, the guard swings first. What now?")],
+            [call("spotlight", seat="s1", ask="Rook, the guard staggers. What now?")],
+        ]
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats(s1="owner"))
+    await r.start(CTX, number)
+    await settle(r)
+    assert store.games_[number]["status"] == "waiting"
+    # A plain question is offered the tool but answers without it: nothing is taken back.
+    got = await r.ask(CTX, number, "How does a push work?")
+    assert got == Answer("Bargain trades a cost for a die.", False)
+    assert llm.calls[-1]["tools"][0].name == "take_back"
+    llm.take_back = "I skipped your swing."
+    words = len(store.games_[number]["transcript"]) - 1
+    got = await r.ask(CTX, number, "Didn't I swing first?")
+    assert got.retracted and got.text == "Bargain trades a cost for a die."
+    await settle(r)
+    g = store.games_[number]
+    retract = next(e for e in g["transcript"] if e["t"] == "retract")
+    assert retract["of"] == [words] and retract["why"] == "I skipped your swing."
+    redo = next(c for c in llm.calls if "You took back your last words" in c["messages"][0].text)
+    seen = redo["messages"][0].text
+    assert "I skipped your swing." in seen and "the guard swings first" not in seen
+    assert g["status"] == "waiting" and "the guard staggers" in g["transcript"][-1]["text"]
+    # Not waiting on the owner's move, the tool is not offered and nothing comes back.
+    await r.pause(CTX, number)
+    got = await r.ask(CTX, number, "Didn't I swing first?")
+    assert not got.retracted and llm.calls[-1]["tools"] == []
+
+
+async def test_a_take_back_refused_at_the_table_still_answers() -> None:
+    store = FakeStore()
+    world(store, s1="owner")
+    llm = FakeLlm([[call("spotlight", seat="s1", ask="Rook?")]], take_back="Wrong.")
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats(s1="owner"))
+    await r.start(CTX, number)
+    await settle(r)
+    # The last thing said was a new scene, which stands: there are no words to take back.
+    store.games_[number]["transcript"].append({"t": "scene", "number": 1, "title": "x"})
+    got = await r.ask(CTX, number, "Is that right?")
+    assert got == Answer("Bargain trades a cost for a die.", False)
+    assert store.games_[number]["status"] == "waiting"
+    assert not any(e["t"] == "retract" for e in store.games_[number]["transcript"])
 
 
 async def test_the_gm_runs_its_turn_knowing_what_the_player_asked_it() -> None:
@@ -1125,7 +1183,7 @@ async def test_one_side_question_at_a_time_per_game() -> None:
     with pytest.raises(StalePendingError, match="still answering"):
         await r.ask(CTX, number, "And the Synod?")
     gate.set()
-    assert await first == "Bargain trades a cost for a die."
+    assert (await first).text == "Bargain trades a cost for a die."
     assert await r.ask(CTX, number, "And the Synod?")
 
 

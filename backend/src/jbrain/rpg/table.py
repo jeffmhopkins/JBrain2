@@ -66,6 +66,21 @@ class StalePendingError(TableError):
     """A move answering a decision that is no longer the current one (the routes' 409)."""
 
 
+RETRACT_WHY_MAX: Final = 300
+
+
+def taken_back(transcript: list[dict[str, Any]]) -> set[int]:
+    """The indices of the GM's words withdrawn by a later retract entry: they stay in the record,
+    struck through, and no prompt reads them again."""
+    return {
+        int(i)
+        for e in transcript
+        if e.get("t") == "retract"
+        for i in e.get("of") or ()
+        if isinstance(i, int)
+    }
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -208,6 +223,14 @@ class Table:
     def had_guest(self) -> bool:
         return had_guest(self.state)
 
+    def last_live(self) -> dict[str, Any] | None:
+        """The newest entry that still stands: past a retract and the words it took back."""
+        gone = taken_back(self.transcript)
+        for i in range(len(self.transcript) - 1, -1, -1):
+            if i not in gone and self.transcript[i].get("t") != "retract":
+                return self.transcript[i]
+        return None
+
     def actor(self) -> tuple[str, str | None]:
         """Who the game is waiting on: ("gm", None), or the seat's kind and the seat."""
         pending = self.pending
@@ -292,7 +315,7 @@ class Table:
         """Whether the GM's last line already handed off to this crew member, so the spotlight's
         ask would say it twice: the owner's first games showed the same question twice in a row
         again and again (2026-12-09)."""
-        last = self.transcript[-1] if self.transcript else None
+        last = self.last_live()
         if not last or last.get("t") != "narration" or not name.split():
             return False
         # Only the closing paragraph counts: a handoff is how a turn ends, and the name
@@ -671,6 +694,37 @@ class Table:
         self._add({"t": "end", "summary": summary[:TEXT_MAX]})
         self.ended = summary
         return "The game is over."
+
+    def take_back(self, seat: str, why: str) -> list[int]:
+        """The GM's last words withdrawn when the owner's seat points out its mistake, so the GM
+        can say them again right (owner, 2026-12-10). Only words: a roll, a change or a new
+        scene stands, since the dice and the sheets already moved on it, so the take-back runs
+        back over the GM's narration only to the last entry that is not. Table talk in between
+        stays as it is."""
+        pending = self.pending
+        if pending is None or pending["seat"] != seat or pending["type"] != "move":
+            raise StalePendingError("Only the GM's words that wait on your move can be taken back.")
+        why = tidy(why, RETRACT_WHY_MAX)
+        if not why:
+            raise TableError("Say what was wrong with it.")
+        gone = taken_back(self.transcript)
+        taken: list[int] = []
+        for i in range(len(self.transcript) - 1, -1, -1):
+            e = self.transcript[i]
+            if e.get("t") == "talk" or i in gone:
+                continue
+            if e.get("t") != "narration" or e.get("seat") != "gm":
+                break
+            taken.append(i)
+        if not taken:
+            raise TableError("The GM's last move was not words, and dice and changes stand.")
+        self._add({"t": "retract", "seat": "gm", "of": sorted(taken), "why": why})
+        # The spotlight took this seat off the round; the GM's redo hands it back as it sees fit.
+        rnd = self._t["round"]
+        if seat not in rnd:
+            rnd.insert(0, seat)
+        self.state["pending"] = None
+        return sorted(taken)
 
     # ---------- a seat's moves ----------
 

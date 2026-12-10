@@ -474,7 +474,7 @@ async def test_the_owner_asks_and_hears_the_table_sheet() -> None:
     llm = Asker([])
     r = make(llm, store)
     number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
-    assert await r.ask(CTX, number, "How long is a fold?") == "A fold takes a week."
+    assert (await r.ask(CTX, number, "How long is a fold?")).text == "A fold takes a week."
     seen = llm.calls[0]["messages"][0].text
     assert "THE TABLE" in seen and "The Travellers:" in seen and "beacon" not in seen
 

@@ -247,7 +247,7 @@ class TravellerTable(Table):
         name = self._name(seat)
         if self.out(seat):
             raise TableError(f"{name} is out of the action and cannot take the spotlight.")
-        last = self.transcript[-1] if self.transcript else None
+        last = self.last_live()
         if (
             not unpaid
             # Session zero's introductions hand on from one to the next: nothing to resolve.

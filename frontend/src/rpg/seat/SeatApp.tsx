@@ -11,7 +11,7 @@ import { LinkIcon } from "../../components/icons";
 import "../../screens/rpg.css";
 import { useForeground } from "../../visibility";
 import { DiceSheet } from "../DiceSheet";
-import { Line, PendingCard, type PickPending, rollNote, rollTitle } from "../GameView";
+import { Line, PendingCard, type PickPending, rollNote, rollTitle, takenBack } from "../GameView";
 import { type ComposerMode, RpgComposer } from "../RpgComposer";
 import { RulesInfo } from "../RulesInfo";
 import { SeatCharacter } from "../SeatCharacter";
@@ -341,6 +341,7 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
   }, [phase, foreground, load]);
 
   const game = useMemo(() => (view ? tableGame(view) : null), [view]);
+  const taken = useMemo(() => takenBack(view?.transcript ?? []), [view?.transcript]);
   const pending = view?.pending ?? null;
   const pickNow =
     pending && pending.type === "roll" && pending.stage === "pick" && pending.picks
@@ -444,7 +445,7 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
         <div className="rpg-lines" role="log">
           {view.transcript.map((e, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the transcript is append-only
-            <Line key={i} entry={e} game={game} personas={[]} />
+            <Line key={i} entry={e} game={game} personas={[]} taken={taken.has(i)} />
           ))}
         </div>
         {!pending && !done && spot && spot !== view.seat && spotName && (

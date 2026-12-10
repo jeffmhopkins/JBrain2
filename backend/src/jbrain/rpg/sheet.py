@@ -20,6 +20,7 @@ from typing import Any, Final
 from jbrain.rpg.engine import ATTRIBUTES, Character, attribute_rating
 from jbrain.rpg.setting import Setting
 from jbrain.rpg.store import NoteRow
+from jbrain.rpg.table import taken_back
 from jbrain.rpg.traveller.play import roll_line
 
 TRAVELLER_ROLLS: Final = ("check", "attack", "damage", "initiative")
@@ -100,6 +101,8 @@ def entry_line(state: dict[str, Any], e: dict[str, Any], *, fence: bool = False)
         return f"--- Scene {e['number']}: {safe(e['title'])} ---"
     if t == "end":
         return f"--- The end: {safe(e['summary'])} ---"
+    if t == "retract":
+        return f"(The GM took back what it last said, at the player's word: {safe(e.get('why'))})"
     if t == "roll":
         kind = e.get("roll")
         dice = e.get("dice")
@@ -138,7 +141,14 @@ def entry_line(state: dict[str, Any], e: dict[str, Any], *, fence: bool = False)
 def transcript_text(
     state: dict[str, Any], transcript: Sequence[dict[str, Any]], limit: int, *, fence: bool = False
 ) -> str:
-    lines = [line for line in (entry_line(state, e, fence=fence) for e in transcript) if line]
+    gone = taken_back(list(transcript))
+    lines = [
+        line
+        for line in (
+            entry_line(state, e, fence=fence) for i, e in enumerate(transcript) if i not in gone
+        )
+        if line
+    ]
     start = len(lines)
     size = 0
     while start > 0 and size + len(lines[start - 1]) + 1 <= limit:

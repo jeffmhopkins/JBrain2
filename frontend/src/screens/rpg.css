@@ -358,6 +358,14 @@
 .rpg-gm .rpg-who {
   color: var(--violet-text);
 }
+/* Words the DM took back: still in the record, plainly not part of the story now. */
+.rpg-taken {
+  border-left-style: dashed;
+  opacity: 0.6;
+}
+.rpg-taken .rpg-tx {
+  text-decoration: line-through;
+}
 .rpg-pc {
   display: flex;
   flex-direction: column;
