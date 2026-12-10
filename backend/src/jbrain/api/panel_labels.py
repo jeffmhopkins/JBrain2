@@ -186,7 +186,7 @@ STEP_LABELS: dict[str, str] = {
     "rpg_game_log": "Read a game's log",
     "traveller_rules_search": "Searched the rulebook",
     "traveller_rules_read": "Read the rulebook",
-    "rpg_character_describe": "Rewrote a character's description",
+    "rpg_character_describe": "Updated a character's description",
 }
 
 #: Each label's leading verb, in the present.
