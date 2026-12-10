@@ -291,9 +291,8 @@ export function AppearanceCard({
       </span>
       {error && <p className="rpg-msg bad">{error}</p>}
       <DraftButton
-        draft={() => api.travellerAppearanceDraft(view.id)}
+        draft={(idea) => api.travellerAppearanceDraft(view.id, idea)}
         text={text}
-        saved={saved}
         onDraft={setText}
         onBusy={(on) => {
           setDrafting(on);
@@ -361,9 +360,8 @@ function SheetTermNote({
       </label>
       {error && <p className="rpg-msg bad">{error}</p>}
       <DraftButton
-        draft={() => api.travellerTermNoteDraft(view.id, term)}
+        draft={(idea) => api.travellerTermNoteDraft(view.id, term, idea)}
         text={note}
-        saved={saved}
         onDraft={setNote}
         onBusy={(on) => {
           setDrafting(on);

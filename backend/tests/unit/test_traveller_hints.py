@@ -284,3 +284,45 @@ def test_either_way_takes_no_condition_and_a_grant_before_becomes_is_a_grant() -
     )
     assert hints[1]["when"] is None
     assert _labels("Gain a Contact, who becomes an Ally later.") == [["Add a Contact"]]
+
+
+def test_a_result_after_a_semicolon_is_its_own_step_and_avoiding_injury_hurts_on_a_fail() -> None:
+    hints = event_hints(
+        "A riot breaks out. Roll END 8+ to avoid injury; if you succeed, gain Gun Combat 1.",
+        RULES,
+        SKILLS,
+        {},
+    )
+    assert [(h["sentence"], h["when"]) for h in hints] == [
+        ("Roll END 8+ to avoid injury", None),
+        ("If you fail, you are injured: roll on the Injury table.", "failure"),
+        ("If you succeed, gain Gun Combat 1.", "success"),
+    ]
+    assert hints[1]["actions"][0]["args"] == {"kind": "table", "args": {"table": "injury"}}
+    lose = event_hints("Roll Gambler 8+; if you fail, gain Admin 1.", RULES, SKILLS, {})
+    assert [h["when"] for h in lose] == [None, "failure"]
+
+
+def test_an_injury_the_words_already_spell_out_is_not_added_twice() -> None:
+    table = event_hints(
+        "Roll END 8+ to avoid injury. If you fail, roll on the Injury table.", RULES, SKILLS, {}
+    )
+    assert [h["when"] for h in table] == [None, "failure"]
+    gains = event_hints(
+        "Roll END 8+ to avoid injury. If you fail, gain Admin 1.", RULES, SKILLS, {}
+    )
+    assert [h["when"] for h in gains] == [None, "failure", "failure"]
+    assert gains[1]["actions"][0]["args"]["args"] == {"table": "injury"}
+    assert gains[2]["sentence"] == "If you fail, gain Admin 1."
+    hurt = event_hints(
+        "Roll END 8+ to avoid injury. If you fail, you are injured and lose 1 STR.",
+        RULES,
+        SKILLS,
+        {},
+    )
+    assert len(hurt) == 2
+
+
+def test_a_result_clause_without_a_check_stays_with_its_sentence() -> None:
+    hints = event_hints("Gain Admin 1; if you succeed, gain Gambler 1.", RULES, SKILLS, {})
+    assert len(hints) == 1 and hints[0]["when"] is None

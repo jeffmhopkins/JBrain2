@@ -740,14 +740,14 @@ describe("TravellerCreate", () => {
     );
     const box = await screen.findByRole("textbox", { name: /^History/ });
     expect(box).toHaveValue("Ash flew couriers for the Scouts.");
-    expect(draft).toHaveBeenCalledWith(7);
+    expect(draft).toHaveBeenCalledWith(7, "");
     fireEvent.change(box, { target: { value: "Ash flew couriers. Edited." } });
     fireEvent.click(screen.getByRole("button", { name: "Save this history" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(7, "Ash flew couriers. Edited."));
     expect(await screen.findByText("History (saved)")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save this history" })).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Write another for me: character history" }),
+      screen.getByRole("button", { name: "Write it all for me: character history" }),
     ).toBeInTheDocument();
   });
 
@@ -783,10 +783,8 @@ describe("TravellerCreate", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Write it for me" }));
     const box = screen.getByRole("textbox", { name: "Your notes on term 1" });
     await waitFor(() => expect(box).toHaveValue("A hard first term."));
-    expect(draft).toHaveBeenCalledWith(7, 1);
-    expect(
-      screen.getByRole("button", { name: "Drop these edits and write another" }),
-    ).toBeVisible();
+    expect(draft).toHaveBeenCalledWith(7, 1, "");
+    expect(screen.getByRole("button", { name: "Expand my idea" })).toBeVisible();
     fireEvent.change(box, { target: { value: "A hard first term. Edited." } });
     fireEvent.click(screen.getByRole("button", { name: /Leave and muster out/ }));
     await waitFor(() => expect(step).toHaveBeenCalledWith(7, "leave", {}, "mine"));
@@ -812,7 +810,7 @@ describe("TravellerCreate", () => {
         "Thrown out.",
       ),
     );
-    expect(draft).toHaveBeenCalledWith(7, 2);
+    expect(draft).toHaveBeenCalledWith(7, 2, "");
     expect(screen.getByRole("button", { name: "Save the note on term 2" })).toBeInTheDocument();
   });
 
@@ -851,7 +849,7 @@ describe("TravellerCreate", () => {
     const card = within(screen.getByRole("region", { name: "Current appearance" }));
     const box = card.getByRole("textbox");
     await waitFor(() => expect(box).toHaveValue("Lean, scarred."));
-    expect(draft).toHaveBeenCalledWith(7);
+    expect(draft).toHaveBeenCalledWith(7, "");
     fireEvent.change(box, { target: { value: "Lean, scarred, grey coat." } });
     fireEvent.click(card.getByRole("button", { name: "Save appearance" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(7, "Lean, scarred, grey coat."));
@@ -867,6 +865,45 @@ describe("TravellerCreate", () => {
     expect(
       await screen.findByRole("button", { name: "Write it for me: current appearance" }),
     ).toBeDisabled();
+  });
+
+  it("expands the words in the box into a fuller rewrite", async () => {
+    const end = view({ step: "term end" });
+    end.lifepath.terms = 1;
+    vi.spyOn(api, "traveller").mockResolvedValue(end);
+    const draft = vi
+      .spyOn(api, "travellerTermNoteDraft")
+      .mockResolvedValue("Ash fled the farm at dawn and signed on with the first ship out.");
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    const box = await screen.findByRole("textbox", { name: "Your notes on term 1" });
+    fireEvent.change(box, { target: { value: "ran from the farm" } });
+    fireEvent.click(screen.getByRole("button", { name: "Expand my idea" }));
+    await waitFor(() =>
+      expect(box).toHaveValue("Ash fled the farm at dawn and signed on with the first ship out."),
+    );
+    expect(draft).toHaveBeenCalledWith(7, 1, "ran from the farm");
+    fireEvent.click(screen.getByRole("button", { name: "Write it all for me" }));
+    await waitFor(() => expect(draft).toHaveBeenLastCalledWith(7, 1, ""));
+  });
+
+  it("generates a name by culture, with a box for each, and fills it in", async () => {
+    vi.spyOn(api, "travellerPacks").mockResolvedValue([]);
+    render(<TravellerCreate id={null} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Generate a name" }));
+    const sheet = within(await screen.findByRole("dialog"));
+    fireEvent.click(sheet.getByRole("button", { name: /^Vargr/ }));
+    expect(sheet.queryByRole("button", { name: /^Feminine/ })).toBeNull();
+    fireEvent.click(sheet.getByRole("button", { name: /^Solomani/ }));
+    fireEvent.click(sheet.getByRole("button", { name: /^Add a nickname or callsign/ }));
+    const before = sheet.getAllByRole("button").map((b) => b.textContent);
+    fireEvent.click(sheet.getByRole("button", { name: "Roll again" }));
+    const offered = sheet.getAllByRole("button").filter((b) => /"/.test(b.textContent ?? ""));
+    expect(offered.length).toBeGreaterThan(0);
+    expect(sheet.getAllByRole("button").map((b) => b.textContent)).not.toEqual(before);
+    const pickedName = offered[0]?.textContent ?? "";
+    fireEvent.click(offered[0] as HTMLElement);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("textbox")).toHaveValue(pickedName);
   });
 
   it("says why a draft failed", async () => {

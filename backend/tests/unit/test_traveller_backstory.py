@@ -188,3 +188,16 @@ def test_an_empty_answer_is_asked_for_once_more() -> None:
     with pytest.raises(RuleError):
         asyncio.run(backstory.draft_look(blank, path, None))
     assert len(blank.calls) == 2
+
+
+def test_an_idea_is_rewritten_in_full_and_no_idea_asks_plainly() -> None:
+    path = _served()
+    llm = Llm("Ash, a lean spacer with a cybernetic eye, keeps to the shadows.")
+    asyncio.run(backstory.draft_look(llm, path, None, "  cyber eye, quiet  "))
+    ask = llm.calls[0]["messages"][0].text
+    assert "cyber eye, quiet" in ask and "Rewrite it in full" in ask
+    asyncio.run(backstory.draft_term(llm, path, 1, None, ""))
+    assert llm.calls[1]["messages"][0].text == "Write the note on term 1."
+    path.step = Step.DONE
+    asyncio.run(backstory.draft(llm, path, "Grew up poor."))
+    assert "Grew up poor." in llm.calls[2]["messages"][0].text
