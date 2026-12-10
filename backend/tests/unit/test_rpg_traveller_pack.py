@@ -105,6 +105,7 @@ def test_a_good_pack_parses() -> None:
         "spacecraft": 0,
         "trade": 0,
         "packages": 1,
+        "benefit_items": 0,
         "reference_tables": 0,
     }
     hauler = got.section("careers")["hauler"]

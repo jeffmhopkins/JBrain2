@@ -8,6 +8,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   type TravellerEventStep,
+  type TravellerGear,
   type TravellerHint,
   type TravellerHintAction,
   type TravellerOdds,
@@ -235,6 +236,9 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
     close: onClose,
   };
 
+  // A new Ally, Contact, Rival or Enemy is asked about once, before anything else goes on.
+  const asking = view.lifepath.associates.findIndex((a) => a.about === undefined);
+
   return (
     <main className="screen-body rpg-screen tv">
       <div className="tv-steps" role="img" aria-label={`Stage ${stage + 1} of ${STAGES.length}`}>
@@ -295,16 +299,20 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
         </p>
       )}
 
-      {view.pending.length > 0 ? (
-        <PendingCard
-          // A new log line resets a choice's picks; an event keeps its place in its own steps.
-          key={`${view.pending[0]?.kind}:${view.pending[0]?.source}:${view.pending[0]?.kind === "event" ? "" : JSON.stringify(view.lifepath.log.at(-1))}`}
-          ctx={ctx}
-          item={view.pending[0] as TravellerPending}
-        />
-      ) : (
-        <StepControls ctx={ctx} />
-      )}
+      {asking >= 0 && <AboutCard key={asking} ctx={ctx} index={asking} />}
+      {/* Kept mounted while asking, so an event keeps its place among its steps. */}
+      <div className="tv-col" style={asking >= 0 ? { display: "none" } : undefined}>
+        {view.pending.length > 0 ? (
+          <PendingCard
+            // A new log line resets a choice's picks; an event keeps its place in its own steps.
+            key={`${view.pending[0]?.kind}:${view.pending[0]?.source}:${view.pending[0]?.kind === "event" ? "" : JSON.stringify(view.lifepath.log.at(-1))}`}
+            ctx={ctx}
+            item={view.pending[0] as TravellerPending}
+          />
+        ) : (
+          <StepControls ctx={ctx} />
+        )}
+      </div>
 
       {view.roll && !rolling && (
         <section className="rpg-card rpg-pad tv-col">
@@ -1636,6 +1644,8 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
       );
     case "event":
       return <EventCard ctx={ctx} item={item} />;
+    case "item":
+      return <ItemCard key={item.source + (item.benefit ?? "")} ctx={ctx} item={item} />;
     case "text":
       return (
         <section className="rpg-card rpg-pad tv-col">
@@ -1694,6 +1704,230 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
     default:
       return null;
   }
+}
+
+const ABOUT: Record<string, string> = {
+  contact: "someone with useful skills or a useful position who has had friendly dealings with you",
+  ally: "a friend who will go out of their way to help you",
+  rival: "someone who opposes you and gets in your way, usually within the law",
+  enemy: "someone who wants you dead, jailed or ruined",
+};
+
+/** A new associate, in the player's own words: who they are and how you know them, in a
+ *  sentence or two. The referee plays them from this line. */
+function AboutCard({ ctx, index }: { ctx: StepContext; index: number }) {
+  const { run, busy, view, terms } = ctx;
+  const who = view.lifepath.associates[index];
+  const [text, setText] = useState("");
+  if (!who) return null;
+  const kind = title(who.kind);
+  const guide: TravellerTerm = {
+    id: `about_${who.kind}`,
+    term: `Describing your ${kind}`,
+    kind: "rule",
+    summary: [
+      "Write one or two short sentences: who they are, and how you know them.",
+      `A ${kind} is ${ABOUT[who.kind] ?? "someone from your past"}.`,
+      'Give them a name and one detail the referee can use, e.g. "Sela Okafor, the',
+      'quartermaster I covered for; she still owes me."',
+    ].join(" "),
+    pages: "",
+  };
+  return (
+    <Ask title={`Who is your new ${kind}?`} info={terms[who.kind]}>
+      <span className="rpg-f tv-with-info">
+        From: {sourceTitle(who.note)}. A sentence or two about them.
+        <TermInfo term={guide} />
+      </span>
+      <label className="tv-field">
+        <span>About your {kind}</span>
+        <textarea
+          rows={3}
+          maxLength={400}
+          value={text}
+          placeholder="Name, who they are, how you know them."
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      <button
+        type="button"
+        className="rpg-btn pri"
+        disabled={busy || !text.trim()}
+        onClick={() => run("describe_associate", { index, about: text })}
+      >
+        Save
+      </button>
+      <button
+        type="button"
+        className="rpg-link"
+        disabled={busy}
+        onClick={() => run("describe_associate", { index, about: null })}
+      >
+        Skip: I'll leave it to the referee
+      </button>
+    </Ask>
+  );
+}
+
+const credits = (n: number) => `Cr${n.toLocaleString("en-US")}`;
+
+function gearStats(g: TravellerGear): string {
+  const s = g.stats;
+  const bits = [
+    s.damage != null ? `Damage ${String(s.damage)}` : null,
+    s.protection != null ? `Protection ${String(s.protection)}` : null,
+    s.range != null && s.range !== "melee" ? `Range ${String(s.range)}` : null,
+    Array.isArray(s.traits) && s.traits.length > 0 ? s.traits.join(", ") : null,
+  ].filter(Boolean);
+  return [bits.join(" · "), g.summary].filter(Boolean).join(". ");
+}
+
+/** A benefit the book gives as a budget ("Weapon": up to Cr1000 at TL12): one question at a
+ *  time, first the kind of thing, then the thing itself, then a confirm. A repeat may be a
+ *  level in a related skill instead. */
+function ItemCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
+  const { run, busy } = ctx;
+  const benefit = item.benefit ?? "item";
+  const gear = item.gear ?? [];
+  const skills = item.repeat_skills ?? [];
+  const [mode, setMode] = useState<"item" | "skill" | null>(skills.length ? null : "item");
+  const kinds = [...new Set(gear.map((g) => g.category ?? g.section))];
+  const [kind, setKind] = useState<string | null>(kinds.length === 1 ? (kinds[0] ?? null) : null);
+  const [chosen, setChosen] = useState<TravellerGear | null>(null);
+  const [skill, setSkill] = useState("");
+  const [spec, setSpec] = useState("");
+  const limits =
+    item.budget != null
+      ? `anything up to ${credits(item.budget)}${item.tl != null ? `, TL${item.tl} or lower` : ""}`
+      : "the thing itself";
+  const why = `Your ${benefit} benefit is ${limits}. Choose what it actually is.`;
+  if (mode === null) {
+    return (
+      <Ask title={`Choose your ${benefit}`} info={ctx.terms.other_benefits} why={why}>
+        <span className="rpg-f">
+          You already took a {benefit}, so the rules let you take a skill level instead.
+        </span>
+        <Choice title={`Another ${benefit}`} onClick={() => setMode("item")} />
+        <Choice
+          title="A skill level instead"
+          sub={skills.map((s) => s.skill).join(" or ")}
+          onClick={() => setMode("skill")}
+        />
+      </Ask>
+    );
+  }
+  const back = skills.length ? () => setMode(null) : undefined;
+  if (mode === "skill") {
+    const pickedSkill =
+      skills.find((s) => s.skill === skill) ?? (skills.length === 1 ? skills[0] : undefined);
+    return (
+      <Ask title="Which skill goes up one level?" onBack={back}>
+        {skills.length > 1 && (
+          <Pick
+            label="Skill"
+            value={skill}
+            options={skills.map((s) => s.skill)}
+            onChange={(v) => {
+              setSkill(v);
+              setSpec("");
+            }}
+          />
+        )}
+        {pickedSkill?.specialities && (
+          <Pick
+            label="Speciality"
+            value={spec}
+            options={pickedSkill.specialities}
+            onChange={setSpec}
+          />
+        )}
+        <button
+          type="button"
+          className="rpg-btn pri"
+          disabled={busy || !pickedSkill || (pickedSkill.specialities !== null && !spec)}
+          onClick={() =>
+            run("pick_item", { skill: pickedSkill?.skill, ...(spec ? { speciality: spec } : {}) })
+          }
+        >
+          Raise {pickedSkill?.skill ?? "the skill"}
+          {spec ? ` (${spec})` : ""}
+        </button>
+      </Ask>
+    );
+  }
+  if (gear.length === 0) {
+    return (
+      <Ask title={`Choose your ${benefit}`} why={why} onBack={back}>
+        <span className="rpg-f">
+          The rules pack lists nothing that fits this budget, so your referee decides what it is.
+        </span>
+        <button
+          type="button"
+          className="rpg-btn pri"
+          disabled={busy}
+          onClick={() => run("pick_item", {})}
+        >
+          Keep it as "{benefit}" for now
+        </button>
+      </Ask>
+    );
+  }
+  if (chosen) {
+    return (
+      <Ask title={`Take the ${chosen.name}?`} onBack={() => setChosen(null)}>
+        <span className="rpg-f">
+          {credits(chosen.cost)} · TL{chosen.tl}
+        </span>
+        <span>{gearStats(chosen)}</span>
+        <button
+          type="button"
+          className="rpg-btn pri"
+          disabled={busy}
+          onClick={() => run("pick_item", { gear: chosen.id })}
+        >
+          Take the {chosen.name}
+        </button>
+      </Ask>
+    );
+  }
+  if (kind === null) {
+    return (
+      <Ask title={`Choose your ${benefit}`} info={ctx.terms.other_benefits} why={why} onBack={back}>
+        <span className="rpg-f">First, what kind?</span>
+        {kinds.map((k) => (
+          <Choice
+            key={k}
+            title={title(k.replaceAll("_", " "))}
+            sub={`${gear.filter((g) => (g.category ?? g.section) === k).length} to choose from`}
+            onClick={() => setKind(k)}
+          />
+        ))}
+      </Ask>
+    );
+  }
+  return (
+    <Ask
+      title={`Which ${title(kind.replaceAll("_", " ")).toLowerCase()}?`}
+      why={kinds.length === 1 ? why : undefined}
+      onBack={kinds.length > 1 ? () => setKind(null) : back}
+    >
+      {gear
+        .filter((g) => (g.category ?? g.section) === kind)
+        .map((g) => (
+          <Choice
+            key={g.id}
+            title={g.name}
+            badge={
+              <span className="tv-odds">
+                <b>{credits(g.cost)}</b> TL{g.tl}
+              </span>
+            }
+            sub={gearStats(g)}
+            onClick={() => setChosen(g)}
+          />
+        ))}
+    </Ask>
+  );
 }
 
 /** A skill's specialities from the rules pack, to pick from instead of typing. */
@@ -1927,13 +2161,15 @@ function HintButton({
           <Pick
             label="Which one"
             value={skill}
-            options={mine.map((x) => [String(x.index), `${title(x.kind)}: ${x.note}`] as const)}
+            options={mine.map(
+              (x) => [String(x.index), `${title(x.kind)}: ${x.about || x.note}`] as const,
+            )}
             onChange={setSkill}
           />
         )}
         {mine.length === 1 && who && (
           <span className="rpg-f">
-            Your {title(who.kind)} ({who.note}) turns on you.
+            Your {title(who.kind)} ({who.about || who.note}) turns on you.
           </span>
         )}
         {(action.to ?? []).map((to) => (

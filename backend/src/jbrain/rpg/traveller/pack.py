@@ -55,6 +55,8 @@ SECTIONS: Final = (
     "spacecraft",
     "trade",
     "packages",
+    # Benefits named as things ("Weapon"), with a budget where the book gives one.
+    "benefit_items",
     # Tables read by lookup, not by a roll (DM bands, difficulty, range bands, trade codes):
     # their rows are labels and typed columns, so they keep the section shape.
     "reference_tables",
