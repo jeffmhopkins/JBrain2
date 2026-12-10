@@ -35,7 +35,7 @@ _SKILL_LEVEL = re.compile(r"([A-Z][\w\-]*(?: [A-Za-z][\w\-]*)*(?: \([^)]*\))?) (
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 _BARE_ROLL = re.compile(r"\broll (?:2d|two dice)\b", re.I)
 _IF_ROLL = re.compile(
-    r"^(?:if you roll|if the roll is|on an?)\s+(\d+)(?:\s*[-–]\s*(\d+))?"
+    r"^(?:if you roll|if the roll is|on an?)\s+(\d+)(?:\s*(?:[-–]|or)\s*(\d+))?"
     r"(\+| or (?:less|lower)| or (?:more|higher))?",
     re.I,
 )
@@ -203,6 +203,9 @@ def _associates(sentence: str) -> list[dict[str, Any]]:
     turn = re.search(r"\b(becomes?|turns? into)\b", sentence, re.I)
     # "Gain a Contact, who becomes an Ally" grants first: that one is read as a grant.
     granted = re.search(r"\bgains?\b", sentence[: turn.start()], re.I) if turn else None
+    if granted and turn:
+        # One associate, gained as what they are now; what they may become is the story's.
+        kinds = [(at, k) for at, k in kinds if granted.start() < at < turn.start()][:1]
     if turn and not granted:
         before = list(dict.fromkeys(k for at, k in kinds if at < turn.start()))
         after = list(dict.fromkeys(k for at, k in kinds if at > turn.start()))
@@ -215,10 +218,9 @@ def _associates(sentence: str) -> list[dict[str, Any]]:
     grant = re.search(r"\b(gain|gains|becomes?|as an?|or an?)\b", sentence, re.I)
     if not grant:
         return out
-    for m in re.finditer(r"\b(Contacts?|Ally|Allies|Rivals?|Enemy|Enemies)\b", sentence):
-        if m.start() < grant.start():
+    for at, kind in kinds:
+        if at < grant.start():
             continue
-        kind = _ASSOCIATES[m.group(1).lower()]
         label = f"Add {'an' if kind[0] in 'ae' else 'a'} {kind.title()}"
         action = {"label": label, "action": "adjust", "args": {"kind": kind, "args": {}}}
         if action not in out:

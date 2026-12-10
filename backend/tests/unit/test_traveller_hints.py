@@ -271,6 +271,8 @@ def test_a_bare_roll_is_read_only_from_a_bound_it_can_mean() -> None:
     assert first("Roll 2D. On a 2-6, gain an Enemy.")["args"] == {"target": 7}
     assert first("Roll 2D. On a 10-12, gain an Ally.")["args"] == {"target": 10}
     assert _labels("Roll 2D. If you roll 7, gain an Ally.") == [["Add an Ally"]]
+    assert first("Roll 2D. If you roll 2 or 3, gain an Enemy.")["args"] == {"target": 4}
+    assert first("Roll 2D. If you roll 11 or 12, gain an Ally.")["args"] == {"target": 11}
 
 
 def test_either_way_takes_no_condition_and_a_grant_before_becomes_is_a_grant() -> None:
@@ -281,6 +283,4 @@ def test_either_way_takes_no_condition_and_a_grant_before_becomes_is_a_grant() -
         {},
     )
     assert hints[1]["when"] is None
-    assert _labels("Gain a Contact, who becomes an Ally later.") == [
-        ["Add a Contact", "Add an Ally"]
-    ]
+    assert _labels("Gain a Contact, who becomes an Ally later.") == [["Add a Contact"]]
