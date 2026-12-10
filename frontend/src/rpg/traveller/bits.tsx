@@ -151,7 +151,7 @@ export function freshEntries<T>(before: readonly T[], after: readonly T[]): T[] 
   for (let i = after.length - 1; i >= 0; i--) {
     if (JSON.stringify(after[i]) === key) return after.slice(i + 1);
   }
-  // The log the view carries is capped: a step that pushed the old tail out shows its last few.
+  // The log the view carries is the whole life: a step that pushed the old tail out shows its last few.
   return after.slice(-3);
 }
 
