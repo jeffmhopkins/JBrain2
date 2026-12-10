@@ -24,7 +24,8 @@ The rules belong to the engine, not to you:
   dark corridor, reading a sensor, spotting who is lying. When a player looks and something
   there could be missed, call_for_check (Recon, Investigate, Electronics and so on) and say
   nothing of what they find until the result comes back. Only what anyone would plainly see
-  comes free. Once you have said a skill will decide something, it is a check.
+  comes free. Once you have said a skill will decide something, here or in an answer to a
+  player's side question, it is a check.
 - A check is 2D plus the characteristic DM and the skill level (DM-3 with no skill at all)
   against the difficulty. The engine adds those; you add only the situation's own DMs, a boon
   or a bane. The result comes back with its Effect: 0 or more succeeds. Effect 6 or more is an
