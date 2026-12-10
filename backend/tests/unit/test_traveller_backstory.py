@@ -207,6 +207,10 @@ def test_an_associate_is_drafted_from_the_event_that_brought_them() -> None:
     path = _served()
     path.log.append({"what": "event", "roll": 8, "text": "You pull a pilot from a wreck."})
     path.associates.append({"kind": "ally", "note": "Navy event 8"})
+    # A later event with the same roll is not theirs once entries carry their source.
+    path.log.append(
+        {"what": "event", "roll": 8, "text": "A quiet posting.", "source": "Army event 8"}
+    )
     llm = Llm("Tamsin Vey, a salvage pilot: owes Ash her life.")
     told = asyncio.run(backstory.draft_associate(llm, path, len(path.associates) - 1, None))
     assert told == "Tamsin Vey, a salvage pilot: owes Ash her life."
@@ -234,3 +238,16 @@ def test_an_associate_draft_needs_an_associate() -> None:
     with pytest.raises(RuleError):
         asyncio.run(backstory.draft_associate(llm, path, len(path.associates), None))
     assert llm.calls == []
+
+
+def test_an_associate_finds_its_own_logged_event_among_same_rolls() -> None:
+    path = _served()
+    path.log += [
+        {"what": "event", "text": "Rescued a stranded crew.", "source": "life events 8"},
+        {"what": "event", "roll": 8, "text": "A dull term.", "source": "Navy event 8"},
+    ]
+    path.associates.append({"kind": "contact", "note": "life events 8"})
+    llm = Llm("Quorra Lane, a freighter mate: remembers the rescue.")
+    asyncio.run(backstory.draft_associate(llm, path, len(path.associates) - 1, None))
+    system = llm.calls[0]["system"]
+    assert "Rescued a stranded crew." in system and "A dull term." not in system.split("What")[0]

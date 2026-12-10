@@ -232,13 +232,17 @@ _MEANING: Final = {
 
 def _event(path: Lifepath, note: str) -> str:
     """The words of the event an associate came from: the event still open if it is theirs,
-    else the latest logged one whose roll ends their source ("Scout event 8")."""
+    else the logged one with their source ("Scout event 8"). A life logged before entries
+    kept their source matches on the kind and roll alone, which the career can't narrow."""
     for p in path.pending:
         if p.get("kind") == "event" and p.get("source") == note:
             return str(p.get("text") or "")
     for e in reversed(path.log):
-        rolled = e.get("roll", e.get("total"))
-        if e.get("text") and rolled is not None and note.endswith(f" {rolled}"):
+        if e.get("text") and e.get("source") == note:
+            return str(e["text"])
+    for e in reversed(path.log):
+        legacy = e.get("text") and "source" not in e and e.get("roll") is not None
+        if legacy and note.endswith(f" {e.get('what')} {e['roll']}"):
             return str(e["text"])
     return "(not recorded)"
 
