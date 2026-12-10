@@ -238,6 +238,7 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
     run: (a, args) => run(a, args),
     roll: (a, args, engine) => void run(a, args, engine ? "engine" : "mine"),
     close: onClose,
+    show,
   };
 
   // A new Ally, Contact, Rival or Enemy is asked about once, before anything else goes on.
@@ -453,6 +454,8 @@ interface StepContext {
   run: Run;
   roll: (action: string, args?: Record<string, unknown>, engine?: boolean) => void;
   close: () => void;
+  /** Take a view the screen fetched itself (a saved history), as a step's would be. */
+  show: (v: TravellerView) => void;
 }
 
 /** The two ways to roll: pick your own dice (the default), or let the box roll. */
@@ -619,42 +622,8 @@ function StepControls({ ctx }: { ctx: StepContext }) {
           <RollButtons ctx={ctx} action="age_roll" />
         </section>
       );
-    case "term end": {
-      const t = view.lifepath.term;
-      const rec =
-        view.lifepath.current === null ? null : view.lifepath.careers[view.lifepath.current];
-      const served = rec?.terms ?? 0;
-      return (
-        <Ask
-          title={`Term ${view.lifepath.terms} is over. Stay or leave?`}
-          why={
-            t.must_leave
-              ? "The rules force you out this time."
-              : t.must_stay
-                ? "The rules keep you in for another term."
-                : "Staying keeps your rank and skips the roll to join. Leaving cashes in your service: one Benefit roll per term served, more for high rank."
-          }
-          info={ctx.terms.mustering_out}
-        >
-          {!t.must_leave && (
-            <Choice
-              title="Stay for another term"
-              sub="Four more years: survive, an event, a promotion roll."
-              disabled={busy}
-              onClick={() => run("stay")}
-            />
-          )}
-          {!t.must_stay && (
-            <Choice
-              title="Leave and muster out"
-              sub={`Collect your benefits (${served} ${served === 1 ? "term" : "terms"} served). You can start another career or finish after.`}
-              disabled={busy}
-              onClick={() => run("leave")}
-            />
-          )}
-        </Ask>
-      );
-    }
+    case "term end":
+      return <TermEnd ctx={ctx} />;
     case "muster out":
       return <Muster key={String((o as { rolls?: number }).rolls)} ctx={ctx} />;
     case "done":
@@ -1533,6 +1502,7 @@ function Finished({ ctx }: { ctx: StepContext }) {
           Pay debts from cash
         </button>
       )}
+      <HistoryCard ctx={ctx} />
       <button type="button" className="rpg-btn pri" disabled={ctx.busy} onClick={ctx.close}>
         Done: see {ctx.view.name}
       </button>
@@ -1772,6 +1742,157 @@ const ABOUT: Record<string, string> = {
 
 /** A new associate, in the player's own words: who they are and how you know them, in a
  *  sentence or two. The referee plays them from this line. */
+const NOTE_GUIDE: TravellerTerm = {
+  id: "term_note",
+  term: "Your notes on a term",
+  kind: "rule",
+  summary: [
+    "Optional, and only for you and the story: the rules never read it.",
+    "Write what this term was like for your Traveller: where they served, who they met,",
+    "what went wrong, what they still think about. A few sentences is plenty.",
+    "At the end, these notes and the record of each term are written up into your",
+    "character's history, which you can edit or keep.",
+  ].join(" "),
+  pages: "",
+};
+
+/** The end of a term: the player's own words on it, then stay or leave. The note is saved
+ *  before either choice, so typing it and tapping on never loses it. */
+function TermEnd({ ctx }: { ctx: StepContext }) {
+  const { view, run, busy } = ctx;
+  const term = view.lifepath.terms;
+  const saved = view.lifepath.notes?.[String(term)] ?? "";
+  const [note, setNote] = useState(saved);
+  const t = view.lifepath.term;
+  const rec = view.lifepath.current === null ? null : view.lifepath.careers[view.lifepath.current];
+  const served = rec?.terms ?? 0;
+  const go = async (action: string) => {
+    if (note.trim() !== saved && !(await run("term_note", { term, text: note }))) return;
+    await run(action);
+  };
+  return (
+    <Ask
+      title={`Term ${term} is over. Stay or leave?`}
+      why={
+        t.must_leave
+          ? "The rules force you out this time."
+          : t.must_stay
+            ? "The rules keep you in for another term."
+            : "Staying keeps your rank and skips the roll to join. Leaving cashes in your service: one Benefit roll per term served, more for high rank."
+      }
+      info={ctx.terms.mustering_out}
+    >
+      <label className="tv-field">
+        <span className="tv-with-info">
+          Your notes on term {term} (optional) <TermInfo term={NOTE_GUIDE} />
+        </span>
+        <textarea
+          aria-label={`Your notes on term ${term}`}
+          rows={3}
+          maxLength={1000}
+          value={note}
+          placeholder="What happened, who you met, what it meant to them."
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
+      {!t.must_leave && (
+        <Choice
+          title="Stay for another term"
+          sub="Four more years: survive, an event, a promotion roll."
+          disabled={busy}
+          onClick={() => void go("stay")}
+        />
+      )}
+      {!t.must_stay && (
+        <Choice
+          title="Leave and muster out"
+          sub={`Collect your benefits (${served} ${served === 1 ? "term" : "terms"} served). You can start another career or finish after.`}
+          disabled={busy}
+          onClick={() => void go("leave")}
+        />
+      )}
+    </Ask>
+  );
+}
+
+const HISTORY_GUIDE: TravellerTerm = {
+  id: "written_history",
+  term: "Your character's history",
+  kind: "rule",
+  summary: [
+    "A few paragraphs on who your Traveller is and how they got here, for you and the",
+    "referee, who reads it at the table. Tap Write it for me and the AI drafts one from",
+    "everything this life recorded (careers, ranks, events, allies and enemies, benefits)",
+    "and your notes on each term, which it treats as true. Edit it as you like, ask for",
+    "another, or keep it as is, then save. Nothing is saved until you tap Save.",
+  ].join(" "),
+  pages: "",
+};
+
+/** The finished Traveller's written history: drafted by the model on request, then the
+ *  owner's to edit or keep. */
+function HistoryCard({ ctx }: { ctx: StepContext }) {
+  const saved = ctx.view.history ?? "";
+  const [text, setText] = useState(saved);
+  const [working, setWorking] = useState<"" | "draft" | "save">("");
+  const [error, setError] = useState("");
+  const draft = async () => {
+    setWorking("draft");
+    setError("");
+    try {
+      setText(await api.travellerHistoryDraft(ctx.view.id));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setWorking("");
+    }
+  };
+  const save = async () => {
+    setWorking("save");
+    setError("");
+    try {
+      ctx.show(await api.travellerSaveHistory(ctx.view.id, text));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setWorking("");
+    }
+  };
+  const off = ctx.busy || working !== "";
+  return (
+    <div className="tv-col">
+      <span className="rpg-label tv-with-info">
+        Character history <TermInfo term={HISTORY_GUIDE} />
+      </span>
+      {!text && (
+        <span className="rpg-f">
+          Let the AI write it from this life and your notes, then edit it or keep it.
+        </span>
+      )}
+      {(text || saved) && (
+        <label className="tv-field">
+          <span>History{text === saved && saved ? " (saved)" : ""}</span>
+          <textarea
+            rows={8}
+            maxLength={1500}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>
+      )}
+      {error && <p className="rpg-msg bad">{error}</p>}
+      <button type="button" className="rpg-btn" disabled={off} onClick={() => void draft()}>
+        {working === "draft" ? "Writing…" : text ? "Write another for me" : "Write it for me"}
+      </button>
+      {text.trim() !== saved && (
+        <button type="button" className="rpg-btn pri" disabled={off} onClick={() => void save()}>
+          {working === "save" ? "Saving…" : "Save this history"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function AboutCard({ ctx, index }: { ctx: StepContext; index: number }) {
   const { run, busy, view, terms } = ctx;
   const who = view.lifepath.associates[index];

@@ -279,6 +279,17 @@ export function TravellerSheet({
       <button type="button" className="rpg-btn pri" onClick={onLifepath}>
         {made ? "Group steps and history" : "Carry on making this Traveller"}
       </button>
+      {view.history && (
+        <section className="rpg-card rpg-pad tv-log" aria-label="Character history">
+          <span className="rpg-t">Who they are</span>
+          {view.history.split(/\n\s*\n/).map((para, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs of one saved text
+            <p key={i} className="tv-log-line">
+              {para}
+            </p>
+          ))}
+        </section>
+      )}
       <span className="rpg-label">History</span>
       {byTerm(view.lifepath.log).map(([term, entries]) => (
         <section key={term} className="rpg-card rpg-pad tv-log" aria-label={`Term ${term}`}>
@@ -298,6 +309,11 @@ export function TravellerSheet({
               {storyLine(e)}
             </p>
           ))}
+          {view.lifepath.notes?.[String(term)] && (
+            <p className="tv-log-line tv-note">
+              <em>Your notes:</em> {view.lifepath.notes[String(term)]}
+            </p>
+          )}
         </section>
       ))}
     </main>

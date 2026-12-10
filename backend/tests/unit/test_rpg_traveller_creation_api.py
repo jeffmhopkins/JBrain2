@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -17,6 +18,7 @@ from jbrain.api import rpg_characters, rpg_traveller_creation
 from jbrain.api.deps import current_debug_principal, owner_only
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
+from jbrain.llm.errors import LlmError
 from jbrain.rpg.store import CharacterRow, StoreError
 from jbrain.rpg.traveller import pack as p
 from tests.unit.test_rpg_campaign import Blobs, Kv
@@ -48,9 +50,15 @@ class Rpg:
         return number
 
     async def save_character(
-        self, ctx: SessionContext, number: int, *, sheet: dict[str, Any], seen: datetime
+        self,
+        ctx: SessionContext,
+        number: int,
+        *,
+        sheet: dict[str, Any] | None = None,
+        story: dict[str, Any] | None = None,
+        seen: datetime,
     ) -> bool:
-        if not sheet.get("name"):
+        if sheet is not None and not sheet.get("name"):
             raise StoreError("A character's sheet needs a name.")
         row = self.rows[number]
         if row.updated_at != seen:
@@ -59,8 +67,8 @@ class Rpg:
         self.rows[number] = CharacterRow(
             number,
             row.name,
-            json.loads(json.dumps(sheet)),
-            row.story,
+            json.loads(json.dumps(row.sheet if sheet is None else sheet)),
+            row.story if story is None else json.loads(json.dumps(story)),
             None,
             self._now(),
             row.ruleset,
@@ -198,3 +206,57 @@ def test_an_unwired_box_or_a_pack_gone_is_refused() -> None:
     assert client.post(BASES[0], json={"name": "Ash", "pack": "invented_rules"}).status_code == 503
     client, store = _app(loaded=False)
     assert client.post(BASES[0], json={"name": "Ash", "pack": "invented_rules"}).status_code == 422
+
+
+class _Llm:
+    def __init__(self, reply: str | Exception) -> None:
+        self.reply = reply
+        self.calls = 0
+
+    async def converse(self, task: str, **_: Any) -> Any:
+        self.calls += 1
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return SimpleNamespace(text=self.reply)
+
+
+def _finished(store: Rpg, number: int) -> None:
+    row = store.rows[number]
+    sheet = json.loads(json.dumps(row.sheet))
+    sheet["lifepath"]["step"] = "done"
+    store.rows[number] = CharacterRow(
+        number, row.name, sheet, row.story, None, row.updated_at, row.ruleset
+    )
+
+
+@pytest.mark.parametrize("base", BASES)
+def test_a_history_is_drafted_when_done_and_saved_as_kept_or_edited(base: str) -> None:
+    client, store = _app()
+    number = client.post(base, json={"name": "Ash", "pack": "invented_rules"}).json()["id"]
+    llm = _Llm("Ash grew up on a station.")
+    client.app.state.llm_router = llm  # type: ignore[attr-defined]
+    early = client.post(f"{base}/{number}/history/draft")
+    assert early.status_code == 409 and llm.calls == 0
+    _finished(store, number)
+    drafted = client.post(f"{base}/{number}/history/draft")
+    assert drafted.status_code == 200 and drafted.json() == {"draft": "Ash grew up on a station."}
+    assert "history" not in store.rows[number].story  # a draft is only offered
+    saved = client.put(f"{base}/{number}/history", json={"text": " Edited by hand. "})
+    assert saved.status_code == 200 and saved.json()["history"] == "Edited by hand."
+    assert store.rows[number].story["history"] == "Edited by hand."
+    assert client.get(f"{base}/{number}").json()["history"] == "Edited by hand."
+    cleared = client.put(f"{base}/{number}/history", json={"text": ""})
+    assert cleared.json()["history"] is None and "history" not in store.rows[number].story
+
+
+@pytest.mark.parametrize("base", BASES)
+def test_a_history_without_a_model_or_too_long_is_refused(base: str) -> None:
+    client, store = _app()
+    number = client.post(base, json={"name": "Ash", "pack": "invented_rules"}).json()["id"]
+    _finished(store, number)
+    assert client.post(f"{base}/{number}/history/draft").status_code == 503
+    client.app.state.llm_router = _Llm(LlmError("down"))  # type: ignore[attr-defined]
+    assert client.post(f"{base}/{number}/history/draft").status_code == 503
+    long = client.put(f"{base}/{number}/history", json={"text": "x" * 1501})
+    assert long.status_code == 422
+    assert client.put(f"{base}/9/history", json={"text": "Hi."}).status_code == 404

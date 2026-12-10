@@ -3,6 +3,8 @@ made step by step through the rulebook's lifepath, from a rules pack on the box.
 
 - `router` — the owner (`OwnerDep`), under `/api/rpg/traveller/characters`: start a Traveller,
   read where it stands, take a step, and pick or take back the dice a step was dealt.
+  At the end, draft the Traveller's written history from the lifepath and the owner's notes on
+  each term, and save it (edited or as drafted) as the character's `history` story field.
 - `debug_router` — a debug token, the same under `/api/debug/rpg/traveller/characters`, so a
   creation can be driven and checked from a debug session (owner rule 10).
 
@@ -24,9 +26,10 @@ from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
+from jbrain.llm.errors import LlmError
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.store import CharacterRow, SqlRpg, StoreError
-from jbrain.rpg.traveller import creation
+from jbrain.rpg.traveller import backstory, creation
 from jbrain.rpg.traveller.careers import Rules, rules_from_rules_pack
 from jbrain.rpg.traveller.pack import RulesLibrary, RulesPack
 
@@ -56,6 +59,10 @@ class StepIn(BaseModel):
 
 class PickIn(BaseModel):
     section: int = Field(ge=0, lt=creation.SIDES)
+
+
+class HistoryIn(BaseModel):
+    text: str = Field(max_length=backstory.HISTORY_MAX)
 
 
 def _rpg(request: Request) -> SqlRpg:
@@ -110,9 +117,19 @@ async def _traveller(request: Request, ctx: SessionContext, number: int) -> Char
     return found
 
 
-def _out(number: int, sheet: dict[str, Any], rules: Rules, pack: RulesPack) -> dict[str, Any]:
+def _out(
+    number: int,
+    sheet: dict[str, Any],
+    rules: Rules,
+    pack: RulesPack,
+    story: dict[str, Any],
+) -> dict[str, Any]:
     try:
-        return {"id": number, **creation.view(sheet, rules, pack)}
+        return {
+            "id": number,
+            **creation.view(sheet, rules, pack),
+            "history": story.get("history"),
+        }
     except RuleError as exc:
         raise HTTPException(409, f"This character's lifepath can't be read: {exc}") from None
 
@@ -140,13 +157,13 @@ async def _start(request: Request, ctx: SessionContext, body: StartIn) -> dict[s
         number = await _rpg(request).add_character(ctx, sheet=sheet, story={}, ruleset="traveller")
     except (RuleError, StoreError) as exc:
         raise HTTPException(422, str(exc)) from None
-    return _out(number, sheet, rules, pack)
+    return _out(number, sheet, rules, pack, {})
 
 
 async def _read(request: Request, ctx: SessionContext, number: int) -> dict[str, Any]:
     found = await _traveller(request, ctx, number)
     pack = await _pack(request, ctx, found.sheet.get("pack"))
-    return _out(number, dict(found.sheet), _rules(pack), pack)
+    return _out(number, dict(found.sheet), _rules(pack), pack, found.story)
 
 
 async def _change(
@@ -175,7 +192,7 @@ async def _change(
             await _save(request, ctx, number, sheet, found.updated_at)
         raise
     await _save(request, ctx, number, sheet, found.updated_at)
-    return {**_out(number, sheet, rules, pack), **done}
+    return {**_out(number, sheet, rules, pack, found.story), **done}
 
 
 async def _step(request: Request, ctx: SessionContext, number: int, body: StepIn) -> dict[str, Any]:
@@ -203,6 +220,47 @@ def _take_back(sheet: dict[str, Any], _rules: Rules) -> dict[str, Any]:
 
 async def _cancel(request: Request, ctx: SessionContext, number: int) -> dict[str, Any]:
     return await _change(request, ctx, number, _take_back)
+
+
+def _llm(request: Request) -> backstory.Conversant:
+    found = getattr(request.app.state, "llm_router", None)
+    if found is None:
+        raise HTTPException(503, "No model is available on this box.")
+    return cast(backstory.Conversant, found)
+
+
+async def _draft(request: Request, ctx: SessionContext, number: int) -> dict[str, Any]:
+    """A draft only: the owner reads it, edits it or asks again, and saves what they keep."""
+    found = await _traveller(request, ctx, number)
+    pack = await _pack(request, ctx, found.sheet.get("pack"))
+    try:
+        path = creation.load(found.sheet, _rules(pack))
+        text = await backstory.draft(_llm(request), path)
+    except RuleError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except LlmError:
+        raise HTTPException(503, "The model isn't answering; try again in a moment.") from None
+    return {"draft": text}
+
+
+async def _history(
+    request: Request, ctx: SessionContext, number: int, body: HistoryIn
+) -> dict[str, Any]:
+    found = await _traveller(request, ctx, number)
+    pack = await _pack(request, ctx, found.sheet.get("pack"))
+    story = dict(found.story)
+    words = body.text.strip()
+    if words:
+        story["history"] = words
+    else:
+        story.pop("history", None)
+    try:
+        saved = await _rpg(request).save_character(ctx, number, story=story, seen=found.updated_at)
+    except StoreError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if not saved:
+        raise HTTPException(409, "The character changed meanwhile; read it again.")
+    return _out(number, dict(found.sheet), _rules(pack), pack, story)
 
 
 # ---------- the owner ----------
@@ -235,6 +293,18 @@ async def pick(
 @router.post("/{number}/cancel")
 async def cancel(request: Request, owner: OwnerDep, number: CharacterId) -> dict[str, Any]:
     return await _cancel(request, _owner(owner), number)
+
+
+@router.post("/{number}/history/draft")
+async def draft_history(request: Request, owner: OwnerDep, number: CharacterId) -> dict[str, Any]:
+    return await _draft(request, _owner(owner), number)
+
+
+@router.put("/{number}/history")
+async def save_history(
+    request: Request, owner: OwnerDep, number: CharacterId, body: HistoryIn
+) -> dict[str, Any]:
+    return await _history(request, _owner(owner), number, body)
 
 
 # ---------- a debug token ----------
@@ -272,3 +342,19 @@ async def debug_pick(
 async def debug_cancel(request: Request, _p: DebugDep, number: CharacterId) -> dict[str, Any]:
     request.state.debug_detail = f"rpg traveller {number} cancel"
     return await _cancel(request, _DEBUG_OWNER, number)
+
+
+@debug_router.post("/{number}/history/draft")
+async def debug_draft_history(
+    request: Request, _p: DebugDep, number: CharacterId
+) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number} history draft"
+    return await _draft(request, _DEBUG_OWNER, number)
+
+
+@debug_router.put("/{number}/history")
+async def debug_save_history(
+    request: Request, _p: DebugDep, number: CharacterId, body: HistoryIn
+) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number} history"
+    return await _history(request, _DEBUG_OWNER, number, body)

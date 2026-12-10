@@ -1,0 +1,125 @@
+"""A Traveller's written history: the player's notes on each term, and the model's draft made
+from them and the lifepath, offered only once creation is done. The model is faked; the rules
+are invented (`test_traveller_lifepath`)."""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from jbrain.rpg.engine import RuleError
+from jbrain.rpg.traveller import backstory
+from jbrain.rpg.traveller import creation as cr
+from jbrain.rpg.traveller.lifepath import NOTE_MAX, Lifepath, Step, from_dict, to_dict
+from tests.unit.test_traveller_creation import RULES as CR_RULES
+from tests.unit.test_traveller_creation import Dice
+from tests.unit.test_traveller_lifepath import RULES, navy_term, start
+
+
+class Llm:
+    def __init__(self, reply: str = "Ash flew for the Navy.") -> None:
+        self.reply = reply
+        self.calls: list[dict[str, Any]] = []
+
+    async def converse(self, task: str, **kw: Any) -> Any:
+        self.calls.append({"task": task, **kw})
+        return SimpleNamespace(text=self.reply)
+
+
+def _served() -> Lifepath:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    navy_term(path, advancement=(4, 4))
+    return path
+
+
+def test_a_term_note_is_kept_changed_and_taken_away() -> None:
+    path = _served()
+    path.term_note(1, "  Met Quorra on the long haul out to the rim.  ")
+    assert path.notes == {"1": "Met Quorra on the long haul out to the rim."}
+    kept = from_dict(to_dict(path), RULES)
+    assert kept.notes == path.notes
+    path.term_note(1, "")
+    assert path.notes == {}
+    path.term_note(1, None)
+    assert path.notes == {}
+
+
+@pytest.mark.parametrize("term", [0, 3, -1])
+def test_a_note_is_only_for_a_term_lived(term: int) -> None:
+    path = _served()
+    with pytest.raises(RuleError):
+        path.term_note(term, "Something happened.")
+
+
+def test_a_note_too_long_is_refused() -> None:
+    path = _served()
+    with pytest.raises(RuleError):
+        path.term_note(1, "x" * (NOTE_MAX + 1))
+
+
+def test_an_old_lifepath_without_notes_reads() -> None:
+    data = to_dict(_served())
+    del data["notes"]
+    assert from_dict(data, RULES).notes == {}
+
+
+def test_the_note_action_takes_words_only() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", CR_RULES)
+    cr.act(
+        sheet,
+        CR_RULES,
+        "term_note",
+        {"term": 1, "text": "Grew up on a station."},
+        own_dice=False,
+        rng=Dice(),
+    )
+    assert sheet["lifepath"]["notes"] == {"1": "Grew up on a station."}
+    with pytest.raises(RuleError):
+        cr.act(sheet, CR_RULES, "term_note", {"term": 1, "text": 5}, own_dice=False, rng=Dice())
+
+
+def test_the_facts_name_careers_associates_and_each_term() -> None:
+    path = _served()
+    path.associates.append({"kind": "ally", "note": "a rescue", "about": "Tamsin, a medic."})
+    path.term_note(1, "Learned to fly.")
+    told = backstory.facts(path)
+    assert "Career: Spacers, " in told and "Term 1:" in told
+    assert "Ally (from a rescue): Tamsin, a medic." in told
+    assert "faces" not in told
+    assert backstory.notes(path) == "Term 1: Learned to fly."
+    assert backstory.notes(start()) == "(none)"
+
+
+def test_a_draft_waits_for_a_finished_traveller() -> None:
+    llm = Llm()
+    with pytest.raises(RuleError):
+        asyncio.run(backstory.draft(llm, _served()))
+    assert llm.calls == []
+
+
+def test_a_draft_reads_the_notes_and_the_record_through_the_adapter() -> None:
+    path = _served()
+    path.term_note(1, "Took the blame for a wreck.")
+    path.step = Step.DONE
+    llm = Llm("  Ash served a term on the long haul.  ")
+    assert asyncio.run(backstory.draft(llm, path)) == "Ash served a term on the long haul."
+    call = llm.calls[0]
+    assert "Took the blame for a wreck." in call["system"] and path.name in call["system"]
+    assert call["max_tokens"] and call["slot_role"] is not None
+
+
+def test_a_long_draft_is_cut_at_a_sentence_and_an_empty_one_refused() -> None:
+    path = _served()
+    path.step = Step.DONE
+    long = ("A sentence about the Navy. " * 80).strip()
+    cut = asyncio.run(backstory.draft(Llm(long), path))
+    assert len(cut) <= backstory.HISTORY_MAX and cut.endswith(".")
+    unbroken = "x" * (backstory.HISTORY_MAX + 50)
+    assert len(asyncio.run(backstory.draft(Llm(unbroken), path))) <= backstory.HISTORY_MAX
+    with pytest.raises(RuleError):
+        asyncio.run(backstory.draft(Llm("   "), path))

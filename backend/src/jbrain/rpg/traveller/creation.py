@@ -126,6 +126,13 @@ def _about(args: Args) -> str | None:
     return value
 
 
+def _words(args: Args) -> str | None:
+    value = args.get("text")
+    if value is not None and not isinstance(value, str):
+        raise RuleError("Write the note in words.")
+    return value
+
+
 def _int(args: Args, key: str) -> int:
     if key not in args:
         raise RuleError(f"This step needs {key}.")
@@ -235,6 +242,7 @@ ACTIONS: Final[Mapping[str, Action]] = {
     "roll_shares": Action(lambda p, a, f: p.roll_shares(f), _shares_dice),
     "acknowledge": Action(lambda p, a, f: p.acknowledge()),
     "describe_associate": Action(lambda p, a, f: p.describe_associate(_int(a, "index"), _about(a))),
+    "term_note": Action(lambda p, a, f: p.term_note(_int(a, "term"), _words(a))),
     "reopen_item": Action(lambda p, a, f: p.reopen_item(_int(a, "index"))),
     "pick_item": Action(
         lambda p, a, f: p.pick_item(
