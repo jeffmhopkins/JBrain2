@@ -837,7 +837,6 @@ class RpgRunner:
                 # happens while they lie there, and heals or wakes them.
                 table.state["table"]["down_turns"] = table.state["table"].get("down_turns", 0) + 1
                 return
-            table.state["table"]["down_turns"] = 0
             if nxt is None:
                 table.end_game("The crew is out of play; the story ends here.")
             else:
