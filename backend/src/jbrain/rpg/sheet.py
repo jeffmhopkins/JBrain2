@@ -25,6 +25,8 @@ TRAVELLER_ROLLS: Final = ("check", "attack", "damage", "initiative")
 # Past this, the oldest transcript entries give way to the scene summaries so far.
 TRANSCRIPT_CHARS: Final = 60_000
 SEAT_TRANSCRIPT_CHARS: Final = 24_000
+# How many lines a cut transcript drops at once (see transcript_text).
+TRANSCRIPT_PAGE: Final = 32
 
 
 def safe(text: Any) -> str:
@@ -118,16 +120,20 @@ def transcript_text(
     state: dict[str, Any], transcript: Sequence[dict[str, Any]], limit: int, *, fence: bool = False
 ) -> str:
     lines = [line for line in (entry_line(state, e, fence=fence) for e in transcript) if line]
-    kept: list[str] = []
+    start = len(lines)
     size = 0
-    for line in reversed(lines):
-        size += len(line) + 1
-        if size > limit:
-            break
-        kept.append(line)
-    kept.reverse()
+    while start > 0 and size + len(lines[start - 1]) + 1 <= limit:
+        start -= 1
+        size += len(lines[start]) + 1
+    if 0 < start < len(lines):
+        # The cut moves a page of lines at a time, not one line a turn: the prompt's text up to
+        # the newest lines then stays the same from turn to turn, so the model's slot reuses
+        # its cached prefix instead of reading the whole window again every turn.
+        paged = -(-start // TRANSCRIPT_PAGE) * TRANSCRIPT_PAGE
+        start = paged if paged < len(lines) else start
+    kept = lines[start:]
     head = ""
-    if len(kept) < len(lines):
+    if start > 0:
         so_far = state["scene"].get("summary_so_far") or "(no summary yet)"
         head = f"(The start of the game is cut. What happened before, in short:\n{so_far})\n"
     return head + "\n".join(kept) if kept else head + "(Nothing has happened yet.)"
