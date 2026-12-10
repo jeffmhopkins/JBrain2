@@ -31,6 +31,14 @@ describe("names", () => {
     expect(names("solomani", "masculine", false, 1, seq(0))).toEqual(["Tomas Okafor"]);
   });
 
+  it("offers American names and near-future spacer names", () => {
+    expect(names("american", "feminine", false, 1, seq(0))).toEqual(["Emily Smith"]);
+    const spacer = names("spacer", "any", false, 40);
+    expect(spacer.length).toBe(40);
+    expect(spacer.some((n) => n.includes("-"))).toBe(true);
+    for (const n of spacer) expect(n).not.toMatch(/(\w+)-\1$/);
+  });
+
   it("falls back to the first culture for an unknown one", () => {
     expect(names("nowhere", "any", false, 2).length).toBe(2);
   });
