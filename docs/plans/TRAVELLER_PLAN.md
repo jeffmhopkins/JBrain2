@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-10 · **Waves:** T0✅ T1✅ T2✅ T3◻️ T4◐(guided lifepath wizard + sheet built) T5◻️ T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-10 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, book reading built) T4◐(guided lifepath wizard + sheet built) T5◻️ T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -204,6 +204,35 @@ knew nothing of Traveller, driving the real screens):
 - **Ask the referee.** It answers rules questions from the rulebook corpus with page
   references. It answers world questions from what the table has seen, never from the
   campaign's pages.
+
+**T3 as built** (`rpg/traveller/play.py`, `rpg/traveller/referee.py`, `rpg/referee.prompt`,
+`rpg/traveller_player.prompt`, the referee's tools in `rpg/tools/`). A campaign on a Traveller
+setting is created (it needs a starter hook, the adventure's opening), enrols finished Travellers
+made on the setting's rules pack, and its games run on `TravellerTable`, the dice-pool `Table`
+with Traveller's rules in place of Forged in the Dark's: shared transcript, seats, scenes,
+spotlight and owner moves; no clocks, no downtime, no advances. The referee (Vesper's voice on
+`referee.prompt`, tunable live as `referee`) has `call_for_check`, `start_combat`, `attack`,
+`apply_damage`, `next_round`, `end_combat`, `heal`, `credits`, `pass_time`, `look_up_rules`,
+`read_book` and the shared scene, NPC and note tools. A check names its skill and
+characteristic; the engine adds the characteristic DM as it stands (damage lowers it), the
+skill's level or the unskilled DM, and the referee's own DMs (at most four), each named on the
+roll. A persona seat only declares (`traveller_player.prompt`, tunable as `traveller`) and the
+engine rolls its checks; the owner's or a guest's check waits on their picks, two boards or three
+with a boon or bane. Play changes the seat's lifepath (characteristics' damage, credits), and the
+game's end writes it back to the roster, so a Traveller carries wounds and money to the next
+adventure. Readings taken:
+
+- Initiative is the engine's for everyone (2D plus the better of DEX or INT DM against 8, the
+  Effect is the initiative, p70): one roll before anyone has a turn. Damage dice are the engine's
+  too; the owner picks the attack's dice.
+- An NPC in a fight has the six characteristics (unnamed ones 7) and one attack DM the referee
+  sets: its skill and characteristic together.
+- `read_book` reads only the setting's `books` (a setting naming none reads the book of its own
+  id), and where the hook or plot names `sections`, only those: an Act One game cannot read Act
+  Two. Text comes back fenced as `<book>`. `look_up_rules` reads the glossary and `rules`
+  books only.
+- The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
+  come, as are the PWA's Traveller play screens (T4) and the ship and world (T5).
 
 ## 6. The PWA
 

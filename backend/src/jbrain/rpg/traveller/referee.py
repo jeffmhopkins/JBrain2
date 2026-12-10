@@ -1,0 +1,214 @@
+"""What the Traveller referee and each Traveller seat are told (`TRAVELLER_PLAN.md` §5, T3).
+
+The dice-pool game's sheets (`rpg/sheet.py`) render playbooks, stress and clocks; a Traveller
+game has none of those. These render the same turn shape (the numbers handed over afresh every
+turn, the referee's copy with what only it may see) from Traveller's own sheet: the UPP and each
+characteristic's DM, skills, condition, credits, the fight in initiative order and the time
+passed. The chapter's book sections are listed for the referee, never their text: it reads one
+with `read_book` when the scene needs it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any, Final
+
+from jbrain.rpg.sheet import note_text, npc_roster, pack_text, safe, seat_name
+from jbrain.rpg.store import NoteRow
+from jbrain.rpg.traveller.play import combat_text, elapsed, traveller_line
+
+REFEREE_TOOLS: Final = (
+    "frame_scene",
+    "spotlight",
+    "call_for_check",
+    "start_combat",
+    "attack",
+    "apply_damage",
+    "next_round",
+    "end_combat",
+    "heal",
+    "credits",
+    "pass_time",
+    "look_up_rules",
+    "read_book",
+    "npc_add",
+    "npc_update",
+    "gm_note",
+    "end_scene",
+    "end_game",
+)
+SECTIONS_SHOWN: Final = 60
+
+
+def pending_text(state: dict[str, Any]) -> str:
+    p = state.get("pending")
+    if p is None:
+        return "Nothing: it is the referee's turn."
+    who = seat_name(state, p["seat"])
+    if p["type"] == "move":
+        return f"{who} to say what they do."
+    task = p.get("skill") or p.get("characteristic")
+    return (
+        f"{who} to roll a {p.get('difficulty')} ({p.get('target')}+) {task} check:"
+        f" {p.get('why', '')}"
+    )
+
+
+def _crew(state: dict[str, Any], *, private: bool, skip: str | None = None) -> list[str]:
+    out = []
+    for s in state["seats"]:
+        if s["seat"] in ("gm", skip) or s["kind"] == "empty":
+            continue
+        out.append(f"- {s['seat']}: {traveller_line(s['sheet'], private=private)}")
+    return out
+
+
+def _plot(brief: dict[str, Any] | None) -> str:
+    if not brief:
+        return ""
+    private = bool(brief.get("private"))
+    out = ""
+    if brief.get("plot"):
+        title = pack_text(brief["plot"].get("title"), private=private)
+        pitch = pack_text(brief["plot"].get("pitch"), private=private)
+        out += f"\nThis game's chapter: {title}: {pitch}"
+    if brief.get("plot_notes"):
+        out += (
+            "\nYour hidden notes on this chapter (reveal them through play, never all at"
+            f" once):\n{pack_text(brief['plot_notes'], private=private)}"
+        )
+    if brief.get("story_so_far"):
+        out += "\nThe campaign so far:\n" + "\n".join(f"- {x}" for x in brief["story_so_far"])
+    return out
+
+
+def referee_sheet(
+    state: dict[str, Any],
+    *,
+    kind: str,
+    stage: str,
+    sessions: int,
+    notes: Sequence[NoteRow],
+    brief: dict[str, Any] | None,
+    books: Sequence[str],
+    sections: Sequence[str],
+) -> str:
+    hidden = [n for n in notes if n.kind == "note"]
+    owed = ", ".join(seat_name(state, s) for s in state["table"].get("round", [])) or "nobody"
+    if sections:
+        shown = list(sections)[:SECTIONS_SHOWN]
+        book_line = "This chapter's book sections (read_book reads one by name): " + "; ".join(
+            safe(x) for x in shown
+        )
+    elif books:
+        book_line = "The adventure's book is " + ", ".join(books) + ": read_book lists or finds"
+        book_line += " its sections."
+    else:
+        book_line = "This campaign has no adventure book on the box: play from your notes."
+    ship = state.get("ship") or {}
+    return (
+        "THE STATE SHEET (code keeps these numbers; trust them over memory)\n"
+        f"Game: {kind} game, campaign stage {stage}, session {sessions or 1}.{_plot(brief)}\n"
+        f"{book_line}\n"
+        f"Scene {state['scene'].get('number', 0)}: {safe(state['scene'].get('title'))}\n"
+        f"Time since the game began: {elapsed((state.get('time') or {}).get('seconds', 0))}.\n"
+        "The Travellers (UPP is STR DEX END INT EDU SOC):\n"
+        + "\n".join(_crew(state, private=True))
+        + (f"\nTheir ship: {safe(ship.get('name'))}" if ship.get("name") else "")
+        + f"\nFight: {combat_text(state, gm=True)}\n"
+        f"NPCs:\n{npc_roster(notes, gm=True)}\n"
+        "Your hidden notes:\n"
+        + ("\n".join(f"- {note_text(n.body, 'text')}" for n in hidden[-20:]) or "- (none)")
+        + f"\nStill owed the spotlight this round: {owed}.\n"
+        f"Turns this session: {state['budget']['turns']} of {state['budget']['turn_cap']}.\n"
+        f"Waiting on: {pending_text(state)}"
+    )
+
+
+def traveller_seat_sheet(
+    state: dict[str, Any], seat: str, *, story: dict[str, Any], notes: Sequence[NoteRow]
+) -> str:
+    me = next(s for s in state["seats"] if s["seat"] == seat)
+    story_lines = "\n".join(
+        f"  {k.capitalize()}: {v}" for k, v in story.items() if isinstance(v, str) and v.strip()
+    )
+    return (
+        "YOUR SHEET (code keeps these numbers; trust them over memory)\n"
+        f"You play {seat}: {traveller_line(me['sheet'], private=True)}\n"
+        + (f"Who they are:\n{story_lines}\n" if story_lines else "")
+        + "The rest of the crew:\n"
+        + ("\n".join(_crew(state, private=False, skip=seat)) or "- (nobody)")
+        + f"\nFight: {combat_text(state, gm=False)}\n"
+        f"People you have met:\n{npc_roster(notes, gm=False)}\n"
+        f"Scene {state['scene'].get('number', 0)}: {safe(state['scene'].get('title'))}\n"
+        f"Waiting on: {pending_text(state)}"
+    )
+
+
+def traveller_table_sheet(
+    state: dict[str, Any], *, notes: Sequence[NoteRow], brief: dict[str, Any] | None
+) -> str:
+    """What every player can see, for the owner's side questions: no referee notes, no NPC's
+    hidden side, nothing of the adventure's pages."""
+    scene = state["scene"]
+    plot = (brief or {}).get("plot") or {}
+    return (
+        "THE TABLE (what every player can see)\n"
+        + (f"The job: {safe(plot.get('pitch'))}\n" if plot.get("pitch") else "")
+        + "The Travellers:\n"
+        + ("\n".join(_crew(state, private=True)) or "- (nobody)")
+        + f"\nFight: {combat_text(state, gm=False)}\n"
+        f"People the crew has met:\n{npc_roster(notes, gm=False)}\n"
+        f"Scene {scene.get('number', 0)}: {safe(scene.get('title'))}\n"
+        + (
+            f"Earlier scenes:\n{safe(scene['summary_so_far'])}\n"
+            if scene.get("summary_so_far")
+            else ""
+        )
+        + f"Waiting on: {pending_text(state)}"
+    )
+
+
+def opening(state: dict[str, Any], transcript: Sequence[dict[str, Any]], pitch: str) -> str:
+    """What the referee is asked to do this turn: session zero first, as the dice-pool game's
+    runner does, with no clocks (a Forged in the Dark rule, not a Traveller one)."""
+    if state["scene"].get("number", 0) > 0:
+        return "It is your turn. Go on with the game."
+    crew = [s for s in state["seats"] if s["seat"] not in ("gm",) and s["kind"] != "empty"]
+    spoke = {e.get("seat") for e in transcript if e.get("t") == "speech"}
+    left = [s for s in crew if s["seat"] not in spoke]
+    opened = any(e.get("t") == "narration" for e in transcript)
+    job = f"\n\nThe adventure's opening: {pitch}" if pitch else ""
+
+    def named(seat: dict[str, Any]) -> str:
+        return f"{safe(seat['sheet']['name'])} ({seat['seat']})"
+
+    if not opened:
+        first = named(left[0]) + "'s" if left else "the first Traveller's"
+        return (
+            "The game begins with session zero, before any scene: do not frame_scene or call"
+            " for a check yet. In plain text, up to about 250 words, set the table as a"
+            " referee does out loud: where in Charted Space this is, as the adventure's opening"
+            " and your notes give it, and where the Travellers are now, naming each with a few"
+            " words of their career from their sheet. Do not describe their looks or"
+            f" feelings: each player will. Then put the spotlight on {first} player and ask"
+            " them to introduce their Traveller." + job
+        )
+    if left:
+        return (
+            "Session zero goes on, still before any scene. In a sentence or two, react to"
+            " the introduction you just heard if it fits, then put the spotlight on"
+            f" {named(left[0])} and ask them to introduce their Traveller the same way." + job
+        )
+    if state.get("pitched"):
+        return (
+            "You have already set up the adventure: do not tell it again. Frame the first"
+            " scene now (frame_scene) and put the spotlight on one of the Travellers." + job
+        )
+    state["pitched"] = True
+    return (
+        "Everyone has introduced their Traveller. Now open the adventure the way its book"
+        " does, in a few sentences: read_book its opening section first if you have not."
+        " Then frame the first scene (frame_scene) and put the spotlight on one of the"
+        " Travellers." + job
+    )

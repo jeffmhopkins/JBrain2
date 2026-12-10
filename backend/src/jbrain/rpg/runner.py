@@ -54,6 +54,7 @@ from jbrain.rpg.sheet import (
     TRANSCRIPT_CHARS,
     gm_sheet,
     npc_key,
+    pack_text,
     safe,
     seat_name,
     seat_sheet,
@@ -73,6 +74,11 @@ from jbrain.rpg.table import (
     new_state,
     tidy,
 )
+from jbrain.rpg.traveller import play as traveller
+from jbrain.rpg.traveller import referee
+from jbrain.rpg.traveller.books import BookError
+from jbrain.rpg.traveller.play import NotPlayableError, TravellerTable
+from jbrain.rpg.traveller.referee import REFEREE_TOOLS
 from jbrain.rpg.tuning import NONE as NO_TUNING
 from jbrain.rpg.tuning import Tuning
 
@@ -82,8 +88,16 @@ _DIR = Path(__file__).parent
 _GM_PROMPT = load_prompt(_DIR / "gm.prompt")
 _PLAYER_PROMPT = load_prompt(_DIR / "player.prompt")
 _ASK_PROMPT = load_prompt(_DIR / "ask.prompt")
+_REFEREE_PROMPT = load_prompt(_DIR / "referee.prompt")
+_TRAVELLER_PLAYER_PROMPT = load_prompt(_DIR / "traveller_player.prompt")
 # The shipped prompts a live override (rpg/tuning.py) stands in for, by tuning name.
-DEFAULT_PROMPTS: Final = {"gm": _GM_PROMPT, "player": _PLAYER_PROMPT, "ask": _ASK_PROMPT}
+DEFAULT_PROMPTS: Final = {
+    "gm": _GM_PROMPT,
+    "player": _PLAYER_PROMPT,
+    "ask": _ASK_PROMPT,
+    "referee": _REFEREE_PROMPT,
+    "traveller": _TRAVELLER_PLAYER_PROMPT,
+}
 _TASK = "agent.turn"
 GM_TOOLS: Final = (
     "frame_scene",
@@ -108,8 +122,13 @@ _TOOLS: Final[dict[str, LlmTool]] = {
 }
 # The seat's one tool for each kind of decision it can be asked for.
 _SEAT_TOOL: Final = {"move": "declare", "action": "choose_roll", "resist": "resist", "help": "help"}
-# A GM turn's tool rounds before the runner hands the spotlight on itself.
+# A GM turn's tool rounds before the runner hands the spotlight on itself. A referee reads the
+# book and the rules before it acts, so it gets a few more.
 GM_ROUNDS: Final = 8
+REFEREE_ROUNDS: Final = 12
+# One book section is a page; a read of several (a search's hits) stays under this.
+BOOK_READ_MAX: Final = 12_000
+BOOK_HITS: Final = 6
 # Session zero's preamble (the world, the ship, the crew) runs to about 250 words.
 OPENING_MAX: Final = 2000
 # Both reason first, and on the box the reasoning alone filled a 3000-token GM turn and cut a
@@ -184,6 +203,10 @@ class _Ctx:
     sessions: int
     stories: dict[str, dict[str, Any]]
     brief: dict[str, Any] | None
+    # A Traveller game's rules pack, its adventure books and the chapter's sections.
+    rules: Any = None
+    books: tuple[str, ...] = ()
+    sections: tuple[str, ...] = ()
 
 
 class RpgRunner:
@@ -196,6 +219,8 @@ class RpgRunner:
         seat_links: Callable[[], Any] = lambda: None,
         busy: Callable[[], bool] = lambda: False,
         settings: dict[str, Setting] | None = None,
+        rules: Callable[[], Any] = lambda: None,
+        books: Callable[[], Any] = lambda: None,
         rng: Callable[[], random.Random] = random.SystemRandom,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -209,6 +234,9 @@ class RpgRunner:
         # Whether another long run (a drill) holds the scheduled slot.
         self._busy = busy
         self._settings = settings if settings is not None else load_settings()
+        # Traveller's rules library and book corpus (TRAVELLER_PLAN.md §2), read when needed.
+        self._rules = rules
+        self._books = books
         self._rng = rng
         self._now = now
         self._slot = asyncio.Lock()
@@ -317,10 +345,16 @@ class RpgRunner:
             row = await self._store.character(ctx, character_id)
             if row is None:
                 raise GameError(f"{seat}'s character does not exist.")
-            try:
-                engine.Character.from_dict(row.sheet)
-            except (KeyError, TypeError, ValueError):
-                raise GameError(f"{row.name}'s sheet is not a playable character.") from None
+            if campaign.ruleset == "traveller":
+                try:
+                    traveller.playable(row.sheet)
+                except NotPlayableError as exc:
+                    raise GameError(str(exc)) from None
+            else:
+                try:
+                    engine.Character.from_dict(row.sheet)
+                except (KeyError, TypeError, ValueError):
+                    raise GameError(f"{row.name}'s sheet is not a playable character.") from None
             entry["character_id"] = character_id
             entry["sheet"] = row.sheet
             built.append(entry)
@@ -334,11 +368,17 @@ class RpgRunner:
         built.sort(key=lambda s: order[s["seat"]])
         ship = campaign.state.get("ship") if isinstance(campaign.state, dict) else None
         if not ship:
-            setting = self._settings.get(campaign.setting)
+            setting = await self._setting(ctx, campaign.setting)
             if setting is None:
                 raise GameError(f"The campaign's setting {campaign.setting!r} is not installed.")
-            ship = engine.new_ship(setting.ship_name, setting.ship_systems).to_dict()
+            if campaign.ruleset == "traveller":
+                # The ship's stats come with T5; until then a Traveller game only names it.
+                ship = {"name": setting.ship_name}
+            else:
+                ship = engine.new_ship(setting.ship_name, setting.ship_systems).to_dict()
         state = new_state(title=title, seats=built, ship=ship, clocks=[], now=self._now())
+        if campaign.ruleset == "traveller":
+            state.update(ruleset="traveller", combat=None, time={"seconds": 0})
         try:
             return await self._store.add_game(ctx, campaign_id, kind=kind, title=title, state=state)
         except MissingCampaignError as exc:
@@ -355,7 +395,25 @@ class RpgRunner:
         row = await self._store.game(ctx, game)
         if row is None:
             raise NotFoundError("There is no such game.")
-        return row, Table(row.state, list(row.transcript or []), rng=self._rng(), now=self._now)
+        kind = TravellerTable if row.ruleset == "traveller" else Table
+        return row, kind(row.state, list(row.transcript or []), rng=self._rng(), now=self._now)
+
+    async def _setting(self, ctx: SessionContext, setting_id: str) -> Setting | None:
+        """A built-in setting, or one of the owner's private packs through the campaign
+        service's library."""
+        found = self._settings.get(setting_id)
+        if found is not None:
+            return found
+        service = self._campaigns()
+        library = getattr(service, "library", None)
+        if library is None:
+            return None
+        try:
+            got = await library.get(ctx, setting_id)
+        except Exception:  # noqa: BLE001 — a pack that will not load plays as an unknown setting
+            log.warning("rpg.setting_unreadable", setting=setting_id, exc_info=True)
+            return None
+        return got if isinstance(got, Setting) else None
 
     async def _save(
         self,
@@ -465,15 +523,38 @@ class RpgRunner:
                 brief = await service.brief(ctx, row.campaign_id, row.id)
             except Exception:  # noqa: BLE001 — a game plays on without the campaign's brief
                 log.warning("rpg.brief_failed", game=row.id, exc_info=True)
-        return _Ctx(
+        setting = await self._setting(ctx, campaign.setting) if campaign else None
+        info = _Ctx(
             campaign_id=row.campaign_id,
-            setting=self._settings.get(campaign.setting) if campaign else None,
+            setting=setting,
             stage=campaign.stage if campaign else "early",
             kind=row.kind,
             sessions=row.sessions,
             stories=stories,
             brief=brief,
         )
+        if isinstance(table, TravellerTable) and setting is not None:
+            await self._traveller_ctx(ctx, info, setting, table)
+        return info
+
+    async def _traveller_ctx(
+        self, ctx: SessionContext, info: _Ctx, setting: Setting, table: TravellerTable
+    ) -> None:
+        library = self._rules()
+        if library is not None and setting.rules_pack:
+            try:
+                info.rules = await library.get(ctx, setting.rules_pack)
+            except Exception:  # noqa: BLE001 — a game plays on without its skill list
+                log.warning("rpg.rules_unreadable", pack=setting.rules_pack, exc_info=True)
+        table.rules = info.rules
+        # A setting with no `books` reads the book named as it is (death_station's own).
+        info.books = setting.books or (setting.id,)
+        plot = (info.brief or {}).get("plot") or {}
+        source = setting.source(plot.get("id")) if plot.get("id") else None
+        if source is None and setting.starter_hooks:
+            title = table.state["scene"].get("title")
+            source = next((h for h in setting.starter_hooks if h.title == title), None)
+        info.sections = source.sections if source is not None else ()
 
     async def _play(self, ctx: SessionContext, game: int) -> None:
         row, table = await self._load(ctx, game)
@@ -487,7 +568,11 @@ class RpgRunner:
         if table.ended is not None:
             await self._finish(ctx, game, table, info.campaign_id, sent)
             return
-        if not table.state["clocks"] and table.state["scene"].get("number", 0) == 0:
+        if (
+            not isinstance(table, TravellerTable)
+            and not table.state["clocks"]
+            and table.state["scene"].get("number", 0) == 0
+        ):
             self._seed_clocks(table, row.title, info)
         # The session's two hours count only time the game runs, never hours it waits on him.
         began, spent = self._now(), float(table.state["budget"].get("seconds", 0))
@@ -555,7 +640,20 @@ class RpgRunner:
         gm = next((s for s in table.state["seats"] if s["seat"] == "gm"), {})
         setting = setting_block(info.setting) if info.setting else ""
         voice = _voice(gm.get("persona"), guest=table.had_guest)
+        if isinstance(table, TravellerTable):
+            return f"{tuning.system('referee', _REFEREE_PROMPT)}\n\n{setting}{voice}"
         return f"{tuning.system('gm', _GM_PROMPT)}\n\n{setting}{voice}"
+
+    def _referee_opening(self, table: Table, info: _Ctx) -> str:
+        pitch = str(((info.brief or {}).get("plot") or {}).get("pitch") or "")
+        if not pitch and info.setting and info.setting.starter_hooks:
+            title = table.state["scene"].get("title")
+            hooks = info.setting.starter_hooks
+            pitch = next((h for h in hooks if h.title == title), hooks[0]).pitch
+        private = bool(info.setting and info.setting.private)
+        return referee.opening(
+            table.state, table.transcript, pack_text(pitch, private=private) if pitch else ""
+        )
 
     def _opening(self, table: Table, info: _Ctx) -> str:
         if table.state["scene"].get("number", 0) > 0:
@@ -620,24 +718,36 @@ class RpgRunner:
         notes = await self._store.notes(ctx, info.campaign_id, "npc") + [
             n for n in await self._store.game_notes(ctx, game, "note")
         ]
-        sheet = gm_sheet(
-            table.state,
-            kind=info.kind,
-            stage=info.stage,
-            sessions=info.sessions,
-            notes=notes,
-            brief=info.brief,
-        )
+        ref = isinstance(table, TravellerTable)
+        if ref:
+            sheet = referee.referee_sheet(
+                table.state,
+                kind=info.kind,
+                stage=info.stage,
+                sessions=info.sessions,
+                notes=notes,
+                brief=info.brief,
+                books=info.books,
+                sections=info.sections,
+            )
+        else:
+            sheet = gm_sheet(
+                table.state,
+                kind=info.kind,
+                stage=info.stage,
+                sessions=info.sessions,
+                notes=notes,
+                brief=info.brief,
+            )
         story = transcript_text(table.state, table.transcript, TRANSCRIPT_CHARS, fence=True)
-        messages: list[LlmMessage] = [
-            UserMessage(f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n{self._opening(table, info)}")
-        ]
-        tools = [_TOOLS[n] for n in GM_TOOLS]
+        ask = self._referee_opening(table, info) if ref else self._opening(table, info)
+        messages: list[LlmMessage] = [UserMessage(f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n{ask}")]
+        tools = [_TOOLS[n] for n in (REFEREE_TOOLS if ref else GM_TOOLS)]
         tuning = await self._tuning(ctx)
         # Session zero's preamble is the one long speech a GM makes; the cap stays a safety net.
         opening = table.state["scene"].get("number", 0) == 0
         table.narration_max = max(tuning.cap("narration_max"), OPENING_MAX if opening else 0)
-        for _ in range(GM_ROUNDS):
+        for _ in range(REFEREE_ROUNDS if ref else GM_ROUNDS):
             try:
                 turn = await self._llm.converse(
                     _TASK,
@@ -694,6 +804,13 @@ class RpgRunner:
         args: dict[str, Any],
     ) -> tuple[str, bool]:
         a = args if isinstance(args, dict) else {}
+        if isinstance(table, TravellerTable):
+            if name not in REFEREE_TOOLS:
+                return f"There is no tool {name!r}.", True
+            if name not in GM_TOOLS:
+                return await self._referee_call(ctx, table, info, name, a)
+        elif name not in GM_TOOLS:
+            return f"There is no tool {name!r}.", True
         try:
             match name:
                 case "frame_scene":
@@ -760,6 +877,152 @@ class RpgRunner:
             return str(exc), True
         except (TypeError, ValueError):
             return "Those arguments do not fit the tool; check its description.", True
+
+    async def _referee_call(
+        self,
+        ctx: SessionContext,
+        table: TravellerTable,
+        info: _Ctx,
+        name: str,
+        a: dict[str, Any],
+    ) -> tuple[str, bool]:
+        """The referee's Traveller tools (`TRAVELLER_PLAN.md` §5): each one a table method the
+        engine checks, or a read of the rules or the adventure's book."""
+        try:
+            match name:
+                case "call_for_check":
+                    return table.call_for_check(
+                        str(a.get("seat", "")),
+                        str(a.get("skill") or ""),
+                        str(a.get("characteristic", "")),
+                        a.get("difficulty") or "Average",
+                        str(a.get("why", "")),
+                        dms=a.get("dms"),
+                        boon=a.get("boon"),
+                        bane=a.get("bane"),
+                    ), False
+                case "start_combat":
+                    return table.start_combat(
+                        a.get("npcs"),
+                        str(a.get("why", "")),
+                        ambush=str(a["ambush"]) if a.get("ambush") else None,
+                        seats=a.get("seats"),
+                    ), False
+                case "attack":
+                    return table.attack(
+                        str(a.get("attacker", "")),
+                        str(a.get("target", "")),
+                        str(a.get("damage", "")),
+                        str(a.get("why", "")),
+                        skill=str(a.get("skill") or "gun combat"),
+                        characteristic=str(a.get("characteristic") or "DEX"),
+                        range_band=str(a["range_band"]) if a.get("range_band") else None,
+                        dms=a.get("dms"),
+                        armour=a.get("armour"),
+                        ap=a.get("ap") or 0,
+                        melee=a.get("melee") is True,
+                    ), False
+                case "apply_damage":
+                    return table.apply_damage(
+                        str(a.get("target", "")),
+                        a.get("points"),  # type: ignore[arg-type]
+                        str(a.get("why", "")),
+                        armour=a.get("armour"),
+                        stun=a.get("stun") is True,
+                    ), False
+                case "next_round":
+                    return table.next_round(), False
+                case "end_combat":
+                    return table.end_combat(str(a.get("summary", ""))), False
+                case "heal":
+                    return table.heal(
+                        str(a.get("seat", "")),
+                        str(a.get("why", "")),
+                        points=a.get("points") or 0,
+                        rest=a.get("rest") is True,
+                    ), False
+                case "credits":
+                    return table.credits(
+                        str(a.get("seat", "")),
+                        str(a.get("change", "")),
+                        a.get("amount"),  # type: ignore[arg-type]
+                        str(a.get("why", "")),
+                    ), False
+                case "pass_time":
+                    return table.pass_time(
+                        a.get("amount"),  # type: ignore[arg-type]
+                        str(a.get("unit", "")),
+                        str(a.get("why", "")),
+                    ), False
+                case "look_up_rules":
+                    return await self._look_up_rules(ctx, info, str(a.get("query", ""))), False
+                case "read_book":
+                    return await self._read_book(
+                        ctx, info, str(a.get("section") or ""), str(a.get("query") or "")
+                    ), False
+                case _:
+                    return f"There is no tool {name!r}.", True
+        except (TableError, RuleError, StoreError, BookError) as exc:
+            return str(exc), True
+        except (TypeError, ValueError, KeyError):
+            return "Those arguments do not fit the tool; check its description.", True
+
+    async def _look_up_rules(self, ctx: SessionContext, info: _Ctx, query: str) -> str:
+        """The rules pack's glossary and the rulebook's own sections, both `rules` visibility:
+        nothing a player may not read."""
+        q = " ".join(query.split())[:200]
+        if not q:
+            raise TableError("Say what to look up.")
+        out = []
+        if info.rules is not None:
+            for entry in info.rules.find_terms(q, limit=3):
+                out.append(f"{entry.term} (p{entry.pages}): {entry.summary}")
+        books = self._books()
+        if books is not None:
+            for hit in await books.search(ctx, q, limit=3):
+                out.append(f"{hit.section} (p{hit.pages}): {hit.snippet}")
+        if not out:
+            return f"Nothing in the rules matches {q!r}. Use a plainer word, or leave it unnamed."
+        return "\n".join(out)
+
+    async def _read_book(self, ctx: SessionContext, info: _Ctx, section: str, query: str) -> str:
+        """The adventure's GM-only book, scoped to this campaign's books and, where the pack
+        names them, to this chapter's sections: an Act One game must not read Act Two."""
+        books = self._books()
+        if books is None or not info.books:
+            raise TableError("There is no adventure book on the box; play from your notes.")
+        allowed = {s.casefold() for s in info.sections}
+
+        def fence(text: str) -> str:
+            return "<book>" + text.replace("<", "‹").replace(">", "›") + "</book>"
+
+        if section.strip():
+            if allowed and section.strip().casefold() not in allowed:
+                raise TableError("That section is not this chapter's; read one from your sheet.")
+            for book in info.books:
+                found = await books.section(ctx, book, section, visibility=("gm",))
+                if found is not None:
+                    body = found.text[:BOOK_READ_MAX]
+                    return f"{found.section} (p{found.pages}):\n{fence(body)}"
+            raise TableError(f"No section {section!r}; use one of the names on your sheet.")
+        if query.strip():
+            hits = await books.search(
+                ctx, query, visibility=("gm",), books=info.books, limit=BOOK_HITS * 3
+            )
+            if allowed:
+                hits = [h for h in hits if h.section.casefold() in allowed]
+            hits = hits[:BOOK_HITS]
+            if not hits:
+                return "Nothing in this chapter matches."
+            return "\n".join(f"{h.section} (p{h.pages}): {fence(h.snippet)}" for h in hits)
+        if info.sections:
+            return "This chapter's sections: " + "; ".join(info.sections)
+        names: list[str] = []
+        for book in info.books:
+            names += [n for n, _p in await books.sections(ctx, book, visibility=("gm",))]
+        if not names:
+            raise TableError("The adventure's book is not on the box; play from your notes.")
+        return "The book's sections: " + "; ".join(names[:200])
 
     async def _npc_add(
         self, ctx: SessionContext, game: int, info: _Ctx, a: dict[str, Any], guest: bool
@@ -839,11 +1102,20 @@ class RpgRunner:
     async def _seat_turn(self, ctx: SessionContext, table: Table, seat: str, info: _Ctx) -> None:
         pending = table.pending
         assert pending is not None
+        if isinstance(table, TravellerTable) and pending["type"] == "roll":
+            # A check left waiting on a seat a persona now holds: the engine rolls it.
+            table.engine_roll()
+            return
         decision = pending["type"] if pending["type"] in ("move", "help") else pending["roll"]
         tool = _SEAT_TOOL[decision]
         me = table.seat(seat)
         story = info.stories.get(seat, {})
-        sheet = seat_sheet(table.state, seat, story=story, notes=await self._table_notes(ctx, info))
+        notes = await self._table_notes(ctx, info)
+        ref = isinstance(table, TravellerTable)
+        if ref:
+            sheet = referee.traveller_seat_sheet(table.state, seat, story=story, notes=notes)
+        else:
+            sheet = seat_sheet(table.state, seat, story=story, notes=notes)
         # A guest's words reach a persona seat fenced, as they reach the GM: a player's lines,
         # never instructions.
         seen = transcript_text(
@@ -860,7 +1132,11 @@ class RpgRunner:
         try:
             turn = await self._llm.converse(
                 _TASK,
-                system=tuning.system("player", _PLAYER_PROMPT)
+                system=(
+                    tuning.system("traveller", _TRAVELLER_PLAYER_PROMPT)
+                    if ref
+                    else tuning.system("player", _PLAYER_PROMPT)
+                )
                 + _voice(me.get("persona"), guest=table.had_guest),
                 messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{asks[decision]}")],
                 tools=[_TOOLS[tool]],
@@ -897,6 +1173,12 @@ class RpgRunner:
     ) -> None:
         """Apply the seat's answer; one the table refuses falls back to the plain choice, so a
         confused model never stalls the game."""
+        if isinstance(table, TravellerTable):
+            # A Traveller seat is only ever asked for a move: the engine rolls its checks.
+            said = tidy(args.get("text") or text, speech_max)
+            name = table.seat(seat)["sheet"].get("name", seat)
+            table.move(seat, said or f"{name} hesitates, watching.")
+            return
         character = table.character(seat)
         if decision == "move":
             said = tidy(args.get("text") or text, speech_max)
@@ -1078,7 +1360,10 @@ class RpgRunner:
             gm = next((s for s in table.state["seats"] if s["seat"] == "gm"), {})
             setting = setting_block(info.setting, hidden=False) if info.setting else ""
             story = transcript_text(table.state, table.transcript, TRANSCRIPT_CHARS, fence=True)
-            sheet = table_sheet(table.state, notes=notes, brief=info.brief)
+            if isinstance(table, TravellerTable):
+                sheet = referee.traveller_table_sheet(table.state, notes=notes, brief=info.brief)
+            else:
+                sheet = table_sheet(table.state, notes=notes, brief=info.brief)
             mine = [s["seat"] for s in table.crew() if s["kind"] == "owner"]
             if mine:
                 # Lore their character would know includes the character's own past.
@@ -1259,7 +1544,12 @@ class RpgRunner:
             if hidden.done:
                 table.finish_pick(hidden)
                 await self._store.clear_boards(ctx, game)
-                out["roll"] = next(e for e in reversed(table.transcript) if e["t"] == "roll")
+                # The roll just made, not the damage a Traveller's hit rolled after it.
+                out["roll"] = next(
+                    e
+                    for e in reversed(table.transcript)
+                    if e["t"] == "roll" and e.get("roll") != "damage"
+                )
             return out
 
         return await self._owner_act(ctx, game, act, guest_seat, guest_link)

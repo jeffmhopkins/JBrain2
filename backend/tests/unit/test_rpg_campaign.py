@@ -899,15 +899,23 @@ TRAVELLER_SETTING = yaml.safe_dump(
 )
 
 
-async def test_a_traveller_setting_loads_but_waits_for_its_rules_to_be_played() -> None:
+async def test_a_traveller_campaign_needs_an_opening_adventure_and_names_its_ship() -> None:
     lib = cm.SettingLibrary(Blobs(), Kv())
     added = await lib.add_private(CTX, TRAVELLER_SETTING)
     view = cm.setting_view(added)
     assert view["ruleset"] == "traveller" and view["rules_pack"] == "starwright_rules"
     assert view["playbooks"] == [] and view["ship"] == {"name": "The Kettle", "systems": {}}
-    svc = cm.Campaigns(FakeRpg(), lib, random.Random(1))  # type: ignore[arg-type]
-    with pytest.raises(cm.ConflictError, match="ruleset comes later"):
+    rpg = FakeRpg()
+    svc = cm.Campaigns(rpg, lib, random.Random(1))  # type: ignore[arg-type]
+    with pytest.raises(cm.CampaignError, match="no opening adventure"):
         await svc.create(CTX, setting_id="far_lanes", title="Lanes")
+    hooked = yaml.safe_load(TRAVELLER_SETTING)
+    hooked["id"] = "far_hooks"
+    hooked["starter_hooks"] = [{"id": "open", "title": "Open", "pitch": "Begin."}]
+    await lib.add_private(CTX, yaml.safe_dump(hooked))
+    camp = await svc.create(CTX, setting_id="far_hooks", title="Lanes")
+    summary = await svc.summary(CTX, camp)
+    assert summary["ruleset"] == "traveller" and summary["ship"] == {"name": "The Kettle"}
     assert cm.setting_view(await lib.get(CTX, "kestrel_reach"))["ruleset"] == "fitd"
 
 
@@ -927,3 +935,31 @@ async def test_a_reupload_cannot_change_a_settings_ruleset() -> None:
     with pytest.raises(cm.ConflictError, match="can't change its ruleset"):
         await lib.add_private(CTX, swapped)
     assert (await lib.get(CTX, "my_reach")).ruleset == "fitd"
+
+
+async def test_a_traveller_campaign_enrols_finished_travellers_of_its_rules() -> None:
+    from tests.unit.test_rpg_traveller_play import traveller
+
+    lib = cm.SettingLibrary(Blobs(), Kv())
+    hooked = yaml.safe_load(TRAVELLER_SETTING)
+    hooked["starter_hooks"] = [{"id": "open", "title": "Open", "pitch": "Begin."}]
+    await lib.add_private(CTX, yaml.safe_dump(hooked))
+    rpg = FakeRpg()
+    svc = cm.Campaigns(rpg, lib, random.Random(1))  # type: ignore[arg-type]
+    camp = await svc.create(CTX, setting_id="far_lanes", title="Lanes")
+    ines = await rpg.add_character(CTX, sheet=traveller("Ines"), story={}, ruleset="traveller")
+    await svc.enrol(CTX, camp, ines)
+    other_rules = traveller("Ash")
+    other_rules["pack"] = "other_rules"
+    for sheet_, match in (
+        (other_rules, "other rules"),
+        (traveller("Bo", step="term"), "still being made"),
+        ({**traveller("Cy"), "dead": True}, "is dead"),
+    ):
+        n = await rpg.add_character(CTX, sheet=sheet_, story={}, ruleset="traveller")
+        with pytest.raises(cm.CampaignError, match=match):
+            await svc.enrol(CTX, camp, n)
+    with pytest.raises(cm.CampaignError, match="Traveller has none"):
+        await svc.downtime(CTX, camp, ines, "recover", {})
+    with pytest.raises(cm.CampaignError, match="grows by play"):
+        await svc.advance(CTX, ines, action="fly")

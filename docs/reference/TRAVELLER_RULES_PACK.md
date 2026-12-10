@@ -139,6 +139,24 @@ The box's blob store (namespace `rpg-rules`), indexed in `app.settings` under
 `rpg_rules_packs` as `{pack id: sha256}`, at most 5 packs, parsed on first use after a restart.
 A re-upload of the same id replaces it.
 
+## A Traveller setting pack
+
+A campaign pack is a setting pack (`rpg/setting.py`) with `ruleset: traveller` and
+`rules_pack: <id>`; it has no playbooks and its `ship` only names the ship. Two optional
+fields scope what the referee may read of the GM-only books (T3):
+
+```yaml
+books: [starwright_adventure]        # the book ids read_book may read; default: [<setting id>]
+starter_hooks:
+  - id: opening
+    title: The Opening
+    pitch: …
+    sections: ["Arrival, p4", "The dock, p5"]   # optional; read_book reads only these
+```
+
+A plot takes `sections` the same way. At most 40 of each; a book id is a pack id. A dice-pool
+setting may not name `books`.
+
 ## The book corpus (one JSON per book)
 
 ```json
