@@ -45,8 +45,7 @@ career's event table, an item's traits), it comes from the private pack.
 **Play order (owner, 2026-12-09).** The group's first adventure is Mongoose's *Death Station*, a
 short standalone, before *Singularity* Act 1. Its pack loads on its own as `death_station` for a
 one-off, and the `singularity` pack opens with the same adventure as its first starter hook, so
-one campaign runs from the first session through the finale with the same Travellers. Death
-Station's payout (a middle passage offworld) carries the crew to where Act 1 begins.
+one campaign runs from the first session through the finale with the same Travellers.
 
 A pack directory (its files and a `pack.json` naming them) goes onto the box with
 `scripts/debug-connect.sh rpg-pack <dir>`, which loads rules packs, then books, then settings.
