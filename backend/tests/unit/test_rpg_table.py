@@ -524,7 +524,7 @@ def test_a_handoff_already_asked_by_name_is_not_asked_twice() -> None:
     t.narrate("The Rookery hums. Who goes?")
     t.spotlight("s1", "Rook, you go.")
     assert t.transcript[-1]["text"].endswith("Rook, you go.")
-    # The name opening the line, with no one else named after it, is the handoff: game 6
+    # The name opening one of the closing sentences is the handoff: game 6
     # doubled "Dave, the crystal's warm ... Push it in blind, or make him talk?"
     t.move("s1", "I go.", t.state["pending"]["id"])
     t.narrate("Rook, the crystal's warm. Push it in blind, or make him talk first?")
@@ -536,6 +536,15 @@ def test_a_handoff_already_asked_by_name_is_not_asked_twice() -> None:
     t.narrate("The humming stops. Rook, your pistol and Vex's snub both up: answer her?")
     t.spotlight("s1", "Rook, do you answer her?")
     assert "do you answer her" not in t.transcript[-1]["text"]
+    # But not when someone else is spoken to after, or named last in a closing statement.
+    for told in (
+        "Rook, you're through. Vex, the turret swings your way: fire or duck?",
+        "Rook, your shot lands clean. Vex drops behind the crate.",
+    ):
+        t.move("s1", "I go on.", t.state["pending"]["id"])
+        t.narrate(told)
+        t.spotlight("s1", "Rook, what now?")
+        assert t.transcript[-1]["text"].endswith("Rook, what now?"), told
 
 
 def test_a_framed_scene_tells_the_gm_not_to_say_it_again() -> None:

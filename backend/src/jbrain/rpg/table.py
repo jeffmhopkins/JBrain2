@@ -314,24 +314,34 @@ class Table:
             if words and (m := _last_word(words[0], " ".join(span)))
         ]
         mine = [seat for seat, words in crew.items() if words == [first]]
+        last_named = bool(named) and max(named)[1] in mine
+
+        def to(word: str) -> str:
+            lead = r"(?:(?:Now|So|Okay|Right),?\s+)?"
+            return lead + rf"{re.escape(word)}(?:\s+[A-Z][\w'-]*)?\s*[,:\u2014]"
+
         # Spoken to by name at the start of a sentence ("Dave, the crystal's warm.", "Now,
-        # Dave Vance, you fly the Magpie."), however many crew that sentence names after it:
-        # "Mesa, ... your pistol and Dave's snub both up: do you answer her?" still got its
-        # ask (2026-12-10).
-        to_them = (
-            rf"(?:(?:Now|So|Okay|Right),?\s+)?{re.escape(first)}(?:\s+[A-Z][\w'-]*)?\s*[,:\u2014]"
-        )
-        if any(re.match(to_them, sentence) for sentence in span[-2:]):
+        # Dave Vance, you fly the Magpie."), and nobody spoken to after. Naming others later
+        # in a closing question still hands off: "Mesa, ... your pistol and Dave's snub both
+        # up: do you answer her?" got its ask again (2026-12-10). Naming them in a closing
+        # statement ("Rook, your shot lands. Vex drops behind the crate.") does not.
+        addressed = [
+            seat
+            for sentence in span[-2:]
+            for seat, words in crew.items()
+            if words and re.match(to(words[0]), sentence)
+        ]
+        if addressed and addressed[-1] in mine and (last_named or span[-1].endswith("?")):
             return True
+        if not last_named:
+            return False
         # Earlier in the paragraph only a plain handoff counts ("Mesa, your turn." and then
         # two sentences more), never a sentence telling them what happened.
-        turn = to_them + r"\s*(?:your turn|you're up|over to you)\b"
+        turn = to(first) + r"\s*(?:your turn|you're up|over to you)\b"
         if any(re.match(turn, sentence, re.IGNORECASE) for sentence in span):
             return True
         # Or asked a question that names them last. A line ending in a quote is someone else's
         # question.
-        if not named or max(named)[1] not in mine:
-            return False
         return span[-1].endswith("?") and _last_word(first, span[-1]) is not None
 
     def next_in_round(self) -> str | None:
