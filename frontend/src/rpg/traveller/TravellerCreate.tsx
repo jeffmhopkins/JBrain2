@@ -11,6 +11,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -28,6 +29,7 @@ import {
   api,
 } from "../../api/client";
 import { useBackLayer } from "../../backLayers";
+import { Sheet } from "../../components/Sheet";
 import { DiceSheet } from "../DiceSheet";
 import { errorText } from "../bits";
 import { TermBar } from "./TermBar";
@@ -42,6 +44,7 @@ import {
   storyLine,
 } from "./bits";
 import { CHECK_RULE, COACH, ROLL_NAMES, STAGES, stageOf } from "./coach";
+import { CALLSIGN_TERM, CULTURES, type Gender, cultureTerm, names } from "./names";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
 const HIDDEN_KEY = "traveller.coach.hidden";
@@ -83,10 +86,70 @@ export function TravellerCreate({
   return <Lifepath key={id} id={id} onClose={onClose} />;
 }
 
+/** Names to choose from, by the culture the Traveller grew up in; reroll as often as liked. */
+function NameSheet({ onPick, onClose }: { onPick: (name: string) => void; onClose: () => void }) {
+  const [culture, setCulture] = useState(CULTURES[0]?.id ?? "");
+  const [gender, setGender] = useState<Gender>("any");
+  const [callsign, setCallsign] = useState(false);
+  const [roll, setRoll] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `roll` is the reroll itself
+  const offered = useMemo(
+    () => names(culture, gender, callsign),
+    [culture, gender, callsign, roll],
+  );
+  const chosen = CULTURES.find((c) => c.id === culture);
+  return (
+    <Sheet title="Generate a name" onClose={onClose}>
+      <div className="tv-col">
+        <span className="rpg-f">Where they grew up</span>
+        {CULTURES.map((c) => (
+          <Choice
+            key={c.id}
+            title={c.name}
+            on={c.id === culture}
+            info={cultureTerm(c)}
+            onClick={() => setCulture(c.id)}
+          />
+        ))}
+        {chosen?.gendered && (
+          <>
+            <span className="rpg-f">Given name</span>
+            {(
+              [
+                ["any", "Any"],
+                ["feminine", "Feminine"],
+                ["masculine", "Masculine"],
+              ] as const
+            ).map(([g, label]) => (
+              <Choice key={g} title={label} on={gender === g} onClick={() => setGender(g)} />
+            ))}
+          </>
+        )}
+        <Choice
+          title="Add a nickname or callsign"
+          on={callsign}
+          info={CALLSIGN_TERM}
+          onClick={() => setCallsign(!callsign)}
+        />
+        <span className="rpg-f">Tap a name to use it</span>
+        {offered.map((n) => (
+          <button key={n} type="button" className="rpg-btn" onClick={() => onPick(n)}>
+            {n}
+          </button>
+        ))}
+        <button type="button" className="rpg-btn pri" onClick={() => setRoll(roll + 1)}>
+          Roll again
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
 function StartForm({ onStarted }: { onStarted: (id: number) => void }) {
   const [packs, setPacks] = useState<TravellerPack[] | null>(null);
   const [pack, setPack] = useState("");
   const [name, setName] = useState("");
+  const [naming, setNaming] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -123,6 +186,18 @@ function StartForm({ onStarted }: { onStarted: (id: number) => void }) {
           <span>Name</span>
           <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
         </label>
+        <button type="button" className="rpg-btn" onClick={() => setNaming(true)}>
+          Generate a name
+        </button>
+        {naming && (
+          <NameSheet
+            onPick={(n) => {
+              setName(n);
+              setNaming(false);
+            }}
+            onClose={() => setNaming(false)}
+          />
+        )}
         {packs && packs.length > 1 && (
           <div className="tv-col">
             <span className="rpg-f">Rules</span>

@@ -848,6 +848,26 @@ describe("TravellerCreate", () => {
     await waitFor(() => expect(draft).toHaveBeenLastCalledWith(7, 1, ""));
   });
 
+  it("generates a name by culture, with a box for each, and fills it in", async () => {
+    vi.spyOn(api, "travellerPacks").mockResolvedValue([]);
+    render(<TravellerCreate id={null} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Generate a name" }));
+    const sheet = within(await screen.findByRole("dialog"));
+    fireEvent.click(sheet.getByRole("button", { name: /^Vargr/ }));
+    expect(sheet.queryByRole("button", { name: /^Feminine/ })).toBeNull();
+    fireEvent.click(sheet.getByRole("button", { name: /^Solomani/ }));
+    fireEvent.click(sheet.getByRole("button", { name: /^Add a nickname or callsign/ }));
+    const before = sheet.getAllByRole("button").map((b) => b.textContent);
+    fireEvent.click(sheet.getByRole("button", { name: "Roll again" }));
+    const offered = sheet.getAllByRole("button").filter((b) => /"/.test(b.textContent ?? ""));
+    expect(offered.length).toBeGreaterThan(0);
+    expect(sheet.getAllByRole("button").map((b) => b.textContent)).not.toEqual(before);
+    const pickedName = offered[0]?.textContent ?? "";
+    fireEvent.click(offered[0] as HTMLElement);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("textbox")).toHaveValue(pickedName);
+  });
+
   it("says why a draft failed", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
     vi.spyOn(api, "travellerHistoryDraft").mockRejectedValue(new Error("The model is down."));
