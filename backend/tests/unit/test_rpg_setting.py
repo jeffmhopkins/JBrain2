@@ -278,3 +278,34 @@ def test_a_pack_runs_on_the_dice_pool_rules_unless_it_names_another() -> None:
 def test_a_bad_traveller_setting_is_refused(text: str, match: str) -> None:
     with pytest.raises(s.SettingError, match=match):
         s.parse_setting(text)
+
+
+def test_a_traveller_setting_names_its_books_and_a_chapter_its_sections() -> None:
+    raw = {
+        "id": "far_lanes",
+        "name": "Far Lanes",
+        "ruleset": "traveller",
+        "rules_pack": "starwright_rules",
+        "premise": "An invented crew.",
+        "books": ["far_book", "far_book_two"],
+        "starter_hooks": [
+            {"id": "open", "title": "Open", "pitch": "Go.", "sections": ["Arrival,  p4"]}
+        ],
+        "plots": [
+            {"id": "m", "kind": "one_off", "title": "M", "pitch": "P.", "sections": ["Dock, p5"]}
+        ],
+    }
+    got = s.parse_setting(yaml.safe_dump(raw))
+    assert got.books == ("far_book", "far_book_two")
+    assert got.starter_hooks[0].sections == ("Arrival, p4",)
+    assert got.plots[0].sections == ("Dock, p5",)
+    for change, match in (
+        ({"books": ["Bad Id"]}, "book ids"),
+        ({"books": "far_book"}, "list of names"),
+        ({"books": [f"b{i:02d}" for i in range(41)]}, "at most 40"),
+    ):
+        with pytest.raises(s.SettingError, match=match):
+            s.parse_setting(yaml.safe_dump({**raw, **change}))
+    fitd = yaml.safe_load((Path(s.__file__).parent / "settings" / "kestrel_reach.yaml").read_text())
+    with pytest.raises(s.SettingError, match="only a Traveller setting reads"):
+        s.parse_setting(yaml.safe_dump({**fitd, "books": ["far_book"]}))

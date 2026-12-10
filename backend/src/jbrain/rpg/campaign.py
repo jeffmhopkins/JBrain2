@@ -40,6 +40,7 @@ from jbrain.rpg.setting import (
 from jbrain.rpg.sheet import note_text, npc_key
 from jbrain.rpg.store import KINDS_BY_STAGE, STAGES, CampaignBusyError, SqlRpg, StoreError
 from jbrain.rpg.table import had_guest
+from jbrain.rpg.traveller.play import NotPlayableError, playable
 
 STATE_VERSION: Final = 1
 FACTION_MIN: Final = -3
@@ -118,10 +119,15 @@ def slug(name: str) -> str:
 
 
 def new_state(setting: Setting) -> dict[str, Any]:
-    ship = engine.new_ship(setting.ship_name, setting.ship_systems)
+    # A Traveller ship's stats come from the rules pack in T5; until then it is only named.
+    ship = (
+        {"name": setting.ship_name}
+        if setting.ruleset == "traveller"
+        else engine.new_ship(setting.ship_name, setting.ship_systems).to_dict()
+    )
     return {
         "version": STATE_VERSION,
-        "ship": ship.to_dict(),
+        "ship": ship,
         "factions": {slug(f.name): 0 for f in setting.factions},
         "summaries": [],
         "arc": {"thread_note_id": None},
@@ -447,10 +453,9 @@ class Campaigns:
         setting = await self.library.get(ctx, setting_id)
         if not title.strip():
             raise CampaignError("A campaign needs a title.")
-        if setting.ruleset != "fitd":
-            # A campaign's state, stages and downtime are the dice-pool game's; Traveller play
-            # brings its own (TRAVELLER_PLAN.md T3).
-            raise ConflictError(f"{setting.name} can't be played yet: its ruleset comes later.")
+        if setting.ruleset == "traveller" and not setting.starter_hooks:
+            # A Traveller campaign plays a published adventure from its first chapter.
+            raise CampaignError(f"{setting.name} has no opening adventure to play.")
         return await self._store.add_campaign(
             ctx,
             setting=setting.id,
@@ -468,12 +473,26 @@ class Campaigns:
             raise CampaignError(
                 f"{char.name} plays by other rules; a campaign enrols its own ruleset's characters."
             )
-        if char.sheet.get("setting") != found.setting:
+        if found.ruleset == "traveller":
+            # A Traveller is made on a rules pack, not for one setting, and is kept from one
+            # adventure to the next (TRAVELLER_PLAN.md §4): Death Station's crew plays on.
+            setting = await self.library.get(ctx, found.setting)
+            if char.sheet.get("pack") != setting.rules_pack:
+                raise CampaignError(
+                    f"{char.name} was made with other rules than {setting.name} plays by."
+                )
+            try:
+                playable(char.sheet)
+            except NotPlayableError as exc:
+                raise CampaignError(str(exc)) from None
+            if char.sheet.get("dead"):
+                raise CampaignError(f"{char.name} is dead.")
+        elif char.sheet.get("setting") != found.setting:
             raise CampaignError(
                 f"{char.name} was made for another setting; a campaign enrols its own setting's"
                 " characters."
             )
-        if char.sheet.get("dead") or len(char.sheet.get("trauma") or []) >= engine.TRAUMA_MAX:
+        elif char.sheet.get("dead") or len(char.sheet.get("trauma") or []) >= engine.TRAUMA_MAX:
             raise CampaignError(f"{char.name} is out of play.")
         await self._store.enrol(ctx, campaign_id, character_id)
 
@@ -857,7 +876,10 @@ class Campaigns:
         if play.get("closed"):
             return
         gstate = game.state or {}
-        if isinstance(gstate.get("ship"), dict) and gstate["ship"]:
+        if game.ruleset == "traveller":
+            if isinstance(gstate.get("ship"), dict) and gstate["ship"].get("name"):
+                state["ship"] = {"name": str(gstate["ship"]["name"])}
+        elif isinstance(gstate.get("ship"), dict) and gstate["ship"]:
             try:
                 state["ship"] = Ship.from_dict(gstate["ship"]).to_dict()
             except (KeyError, TypeError, ValueError):
@@ -880,7 +902,12 @@ class Campaigns:
                 summary["from_guest_table"] = True
             state["summaries"].append(summary)
         play["closed"] = True
-        state["downtime"] = {"open": True, "after_game": game_id, "used": {}}
+        # Downtime is a Forged in the Dark rule; a Traveller game's gap is played, not taken.
+        state["downtime"] = {
+            "open": game.ruleset == "fitd",
+            "after_game": game_id,
+            "used": {},
+        }
         state["log"].append({"t": "end", "game_id": game_id})
         await self._save(ctx, campaign_id, state)
 
@@ -933,6 +960,8 @@ class Campaigns:
     ) -> dict[str, Any]:
         """One downtime action between games: two per character per gap (SRD)."""
         found, state = await self._campaign(ctx, campaign_id)
+        if found.ruleset != "fitd":
+            raise CampaignError("Downtime actions are the dice-pool game's; Traveller has none.")
         if character_id not in found.character_ids:
             raise NotFoundError("That character is not in this campaign.")
         if await self._unfinished(ctx, campaign_id):
@@ -1056,6 +1085,8 @@ class Campaigns:
         row = await self._store.character(ctx, character_id)
         if row is None:
             raise NotFoundError("There is no such character.")
+        if row.ruleset != "fitd":
+            raise CampaignError("Advances are the dice-pool game's; a Traveller grows by play.")
         for camp in await self._store.campaigns(ctx):
             if character_id in camp.character_ids and await self._unfinished(ctx, camp.id):
                 # The game's end writes its sheet back over this one, so wait for it.

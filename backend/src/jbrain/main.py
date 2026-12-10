@@ -1818,6 +1818,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             campaigns=lambda: getattr(app.state, "rpg_campaigns", None),
             seat_links=lambda: getattr(app.state, "rpg_seat_links", None),
             busy=lambda: app.state.drill_runner.running is not None,
+            rules=lambda: getattr(app.state, "rpg_rules", None),
+            books=lambda: getattr(app.state, "rpg_books", None),
         )
         try:
             await app.state.rpg_runner.resume_playing(SYSTEM_CTX)

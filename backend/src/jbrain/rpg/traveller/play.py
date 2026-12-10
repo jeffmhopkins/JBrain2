@@ -1,0 +1,942 @@
+"""Traveller at the table: checks, combat, damage, healing, money and time, changed only through
+the engine (`docs/plans/TRAVELLER_PLAN.md` §5, wave T3).
+
+`TravellerTable` is the dice-pool `Table` with Traveller's rules in place of Forged in the
+Dark's: the transcript, seats, scenes, spotlight, owner's moves and seat handovers are shared,
+and the referee's tools call the methods here. As there, the model only chooses: the engine
+rolls (or the owner picks his own dice through hidden boards) and code applies every number.
+
+A seat's sheet is the roster character as creation finished it (`creation.new_sheet`): its
+`lifepath` holds the characteristics with their damage, the skills and the credits, so play
+changes the same record the character sheet shows, and the game's write-back saves it.
+
+Readings taken where the book leaves room, beside those of the engine modules:
+
+- Initiative is rolled by the engine for everyone, the owner's Traveller included: it is one
+  roll for the whole fight, made as the fight starts, before anyone has a turn to pick on.
+- Damage dice are the engine's. The owner picks the attack's dice; the weapon's dice follow
+  from a hit, as a referee rolls them at a real table.
+- A non-player character in a fight has the six characteristics (unnamed ones are 7, an average
+  person) and one attack DM that the referee sets: its skill and characteristic together.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Final
+
+from jbrain.rpg.engine import HiddenRoll, RuleError
+from jbrain.rpg.table import StalePendingError, Table, TableError
+from jbrain.rpg.traveller import checks, healing
+from jbrain.rpg.traveller import combat as fight
+from jbrain.rpg.traveller import dice as d
+from jbrain.rpg.traveller.characteristics import NAMES, PHYSICAL, Characteristics
+from jbrain.rpg.traveller.characteristics import name as char_name
+from jbrain.rpg.traveller.checks import DM, Check, Difficulty
+from jbrain.rpg.traveller.pack import RulesPack
+from jbrain.rpg.traveller.skills import Skills, fold, split
+
+SIDES: Final = 6
+SKILL_MAX: Final = 80
+# A personal weapon's damage is a few dice with a small modifier (p118's tables); a bound keeps
+# a confused or steered model from dealing a billion points.
+DAMAGE_TEXT_MAX: Final = 24
+DAMAGE_MOD_MAX: Final = 20
+DAMAGE_DICE_MAX: Final = 10
+ARMOUR_MAX: Final = 30
+AP_MAX: Final = 50
+DMS_MAX: Final = 4
+DM_LIMIT: Final = 8
+NPCS_MAX: Final = 12
+NPC_DEFAULT: Final = 7
+CREDITS_MAX: Final = 1_000_000_000
+# The longest single stretch pass_time moves the clock: a jump is about a week, a voyage
+# several, so a quarter of a year covers any one step of play.
+TIME_MAX_SECONDS: Final = 90 * 86_400
+_UNITS: Final = {
+    "rounds": fight.ROUND_SECONDS,
+    "seconds": 1,
+    "minutes": 60,
+    "hours": 3_600,
+    "days": 86_400,
+    "weeks": 7 * 86_400,
+}
+_NPC_ID = re.compile(r"[^a-z0-9]+")
+
+
+class NotPlayableError(ValueError):
+    """A roster character that cannot sit at a Traveller table yet."""
+
+
+# ---------- the seat's character ----------
+
+
+def playable(sheet: Mapping[str, Any]) -> None:
+    """Refuse a sheet that is not a finished Traveller: creation must have reached its end."""
+    path = sheet.get("lifepath")
+    if not isinstance(path, Mapping) or not path.get("chars"):
+        raise NotPlayableError(f"{sheet.get('name', 'This character')} is not a Traveller.")
+    if path.get("step") == "dead":
+        raise NotPlayableError(f"{sheet.get('name')} died in creation.")
+    if sheet.get("dead"):
+        raise NotPlayableError(f"{sheet.get('name')} is dead.")
+    if path.get("step") != "done":
+        raise NotPlayableError(f"{sheet.get('name')} is still being made; finish creation first.")
+    try:
+        Characteristics.from_dict(path["chars"])
+        Skills.from_dict(path.get("skills") or {})
+    except (RuleError, TypeError, KeyError, ValueError):
+        raise NotPlayableError(f"{sheet.get('name')}'s sheet is unreadable.") from None
+
+
+def body_of(sheet: Mapping[str, Any]) -> Characteristics:
+    return Characteristics.from_dict(sheet["lifepath"]["chars"])
+
+
+def skills_of(sheet: Mapping[str, Any]) -> Skills:
+    return Skills.from_dict(sheet["lifepath"].get("skills") or {})
+
+
+def skill_label(key: str) -> str:
+    """`"gun combat (slug)"` as `"Gun Combat (slug)"`."""
+    skill, spec = split(key)
+    shown = " ".join(w.capitalize() for w in skill.split())
+    return f"{shown} ({spec})" if spec else shown
+
+
+def skill_list(skills: Skills) -> list[tuple[str, int]]:
+    out: list[tuple[str, int]] = []
+    for skill, level in sorted(skills.base.items()):
+        out.append((skill_label(skill), level))
+        for spec, lvl in sorted(skills.specialities.get(skill, {}).items()):
+            out.append((skill_label(f"{skill} ({spec})"), lvl))
+    for skill, specs in sorted(skills.specialities.items()):
+        if skill not in skills.base:
+            out += [(skill_label(f"{skill} ({s})"), lvl) for s, lvl in sorted(specs.items())]
+    return out
+
+
+def condition(body: Characteristics, *, dead: bool = False) -> str:
+    if dead or fight.dead(body):
+        return "dead"
+    if fight.unconscious(body):
+        return "unconscious"
+    if body.stunned and body.current("END") == 0:
+        return "stunned"
+    return "wounded" if body.damaged() or body.stunned else "fit"
+
+
+def _dms(raw: Any) -> list[DM]:
+    """The referee's own DMs on a roll: at most four, each named, each within ±8."""
+    if raw in (None, ""):
+        return []
+    if not isinstance(raw, list):
+        raise TableError("dms is a list of {source, value}.")
+    if all(isinstance(item, DM) for item in raw):
+        # Already checked: the referee's own, plus what the engine added (a range DM).
+        return list(raw)
+    if len(raw) > DMS_MAX:
+        raise TableError(f"Give at most {DMS_MAX} extra DMs; fold the rest into the difficulty.")
+    out = []
+    for item in raw:
+        if isinstance(item, DM):
+            out.append(item)
+            continue
+        if not isinstance(item, Mapping):
+            raise TableError("Each DM is {source, value}.")
+        source = " ".join(str(item.get("source", "")).split())[:80]
+        value = item.get("value")
+        if isinstance(value, str) and re.fullmatch(r"[+-]?\d+", value.strip()):
+            value = int(value)
+        if not source or isinstance(value, bool) or not isinstance(value, int):
+            raise TableError("Each DM needs a source and a whole-number value.")
+        if not -DM_LIMIT <= value <= DM_LIMIT:
+            raise TableError(f"A DM is between -{DM_LIMIT} and +{DM_LIMIT}.")
+        if value:
+            out.append(DM(source, value))
+    return out
+
+
+def _damage_dice(damage: Any) -> d.DiceExpr:
+    text = str(damage).strip()
+    if not text or len(text) > DAMAGE_TEXT_MAX:
+        raise TableError("damage is a weapon's dice, such as 3D or 2D+2.")
+    try:
+        expr = d.parse(text)
+    except RuleError as exc:
+        raise TableError(f"damage: {exc}") from None
+    if (
+        expr.multiplier != 1
+        or expr.d66
+        or expr.destructive
+        or expr.count > DAMAGE_DICE_MAX
+        or abs(expr.modifier) > DAMAGE_MOD_MAX
+    ):
+        raise TableError(
+            f"damage is a personal weapon's dice, such as 3D or 2D+2: up to {DAMAGE_DICE_MAX}D,"
+            " with no multiplier and no destructive (DD) dice."
+        )
+    return expr
+
+
+def _armour(armour: Any, ap: Any) -> None:
+    for label, v, top in (("armour", armour, ARMOUR_MAX), ("ap", ap, AP_MAX)):
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= top:
+            raise TableError(f"{label} is a whole number 0 to {top}.")
+
+
+def _flag(value: Any) -> bool:
+    return value is True or (isinstance(value, str) and value.strip().lower() == "true")
+
+
+@dataclass
+class TravellerTable(Table):
+    """The table for a game whose ruleset is Traveller. `rules` is the setting's rules pack,
+    when the box has it: a check then names only skills the pack knows."""
+
+    rules: RulesPack | None = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.state.setdefault("combat", None)
+        self.state.setdefault("time", {"seconds": 0})
+
+    # ---------- reading ----------
+
+    def _sheet(self, seat: str) -> dict[str, Any]:
+        return self._crew_seat(seat)["sheet"]
+
+    def body(self, seat: str) -> Characteristics:
+        return body_of(self._sheet(seat))
+
+    def _put_body(self, seat: str, body: Characteristics) -> None:
+        sheet = self._sheet(seat)
+        sheet["lifepath"] = {**sheet["lifepath"], "chars": body.to_dict()}
+        if fight.dead(body):
+            sheet["dead"] = True
+
+    def out(self, seat: str) -> bool:
+        sheet = self.seat(seat)["sheet"]
+        if sheet.get("dead"):
+            return True
+        return fight.unconscious(body_of(sheet))
+
+    def in_play(self) -> list[dict[str, Any]]:
+        return [s for s in self.crew() if not self.out(s["seat"])]
+
+    def alive(self) -> list[dict[str, Any]]:
+        """Crew not dead: an unconscious Traveller wakes (p79), so only death ends their game."""
+        return [s for s in self.crew() if not self.seat(s["seat"])["sheet"].get("dead")]
+
+    def _name(self, seat: str) -> str:
+        return str(self.seat(seat)["sheet"].get("name") or seat)
+
+    def _unpaid_cost(self) -> None:
+        # Forged in the Dark's rule that a roll must cost something; Traveller has none.
+        return
+
+    # ---------- the referee's moves ----------
+
+    def spotlight(self, seat: str, ask: str = "", *, unpaid: bool = False) -> str:
+        found = self._crew_seat(seat)
+        name = self._name(seat)
+        if self.out(seat):
+            raise TableError(f"{name} is out of the action and cannot take the spotlight.")
+        if not self._handed_off(name):
+            self.narrate(ask)
+        self._close_roll()
+        self.state["spotlight"] = {"seat": seat, "since": self.now().isoformat()}
+        self._wait_on({"type": "move", "seat": seat})
+        rnd = self._t["round"]
+        if seat in rnd:
+            rnd.remove(seat)
+        if not rnd:
+            self._t["round"] = [s["seat"] for s in self.in_play() if s["seat"] != seat]
+        return f"The spotlight is on {found['sheet']['name']} ({seat}). Wait for their move."
+
+    def _skill(self, skill: str) -> str | None:
+        text = " ".join(str(skill or "").split())
+        if not text or fold(text) in ("none", "no skill"):
+            return None
+        if len(text) > SKILL_MAX:
+            raise TableError(f"A skill name is at most {SKILL_MAX} characters.")
+        base, _spec = split(text)
+        if self.rules is not None and self.rules.skill(base) is None:
+            near = [s.name for s in self.rules.skills if fold(base)[:3] in fold(s.name)][:6]
+            hint = f" Did you mean {', '.join(near)}?" if near else ""
+            raise TableError(f"The rules have no skill {skill!r}.{hint}")
+        return fold(text)
+
+    def _check_parts(
+        self,
+        seat: str,
+        skill: str | None,
+        characteristic: str,
+        extra: Sequence[DM],
+    ) -> tuple[str, list[DM]]:
+        try:
+            char = char_name(characteristic)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        body = self.body(seat)
+        parts = [DM(f"{char} {body.current(char)}", body.dm(char))]
+        if skill is not None:
+            held = skills_of(self._sheet(seat)).level(skill)
+            level = skills_of(self._sheet(seat)).check_dm(skill)
+            label = skill_label(skill)
+            parts.append(DM(f"{label} {held}" if held is not None else f"{label} unskilled", level))
+        return char, parts + list(extra)
+
+    def call_for_check(
+        self,
+        seat: str,
+        skill: str,
+        characteristic: str,
+        difficulty: str | int,
+        why: str,
+        *,
+        dms: Any = None,
+        boon: Any = False,
+        bane: Any = False,
+        attack: dict[str, Any] | None = None,
+    ) -> str:
+        """Ask a Traveller for a check (p57). A persona's is rolled at once; the owner's or a
+        guest's waits on their picks."""
+        self._crew_seat(seat)
+        if self.out(seat):
+            raise TableError(f"{self._name(seat)} is out of the action.")
+        if self.pending is not None and self.pending["type"] == "roll":
+            raise TableError("A roll is already waiting; let it land first.")
+        if not str(why).strip():
+            raise TableError("Say why: what the check is for and what is at stake.")
+        if isinstance(difficulty, bool) or not isinstance(difficulty, str | int):
+            raise TableError("difficulty is a name such as Average, or its target such as 8.")
+        try:
+            target = checks.difficulty(difficulty)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        key = self._skill(skill)
+        char, parts = self._check_parts(seat, key, characteristic, _dms(dms))
+        boon, bane = _flag(boon), _flag(bane)
+        pool = checks.dice_needed(boon=boon, bane=bane)
+        self._close_roll()
+        self.state["spotlight"] = {"seat": seat, "since": self.now().isoformat()}
+        pending: dict[str, Any] = {
+            "type": "roll",
+            "seat": seat,
+            "roll": "check",
+            "skill": skill_label(key) if key else None,
+            "characteristic": char,
+            "difficulty": target.label,
+            "target": int(target),
+            "dms": [{"source": p.source, "value": p.value} for p in parts],
+            "boon": boon,
+            "bane": bane,
+            "why": str(why).strip()[:1000],
+            "stage": "pick",
+            "pool": pool,
+            "sides": SIDES,
+            "picks": pool,
+            "picked": 0,
+        }
+        if attack is not None:
+            pending["attack"] = attack
+        self._wait_on(pending)
+        if not self.picks_own_dice(seat):
+            self._resolve_check(self.state["pending"], d.throw(pool, self.rng), "engine")
+            return self._last_result()
+        need = int(target) - sum(p.value for p in parts)
+        return (
+            f"{self._name(seat)} ({seat}) is asked for a {target.label} ({int(target)}+) check,"
+            f" needing {need}+ on the dice. Wait for the roll."
+        )
+
+    def _last_result(self) -> str:
+        lines = []
+        for e in reversed(self.transcript):
+            if e.get("t") != "roll":
+                break
+            lines.append(_roll_words(self.state, e))
+        return " ".join(reversed(lines))
+
+    def _resolve_check(self, pending: dict[str, Any], faces: Sequence[int], by: str) -> None:
+        seat = pending["seat"]
+        parts = [DM(p["source"], int(p["value"])) for p in pending["dms"]]
+        try:
+            got = checks.check(
+                faces, parts, int(pending["target"]), boon=pending["boon"], bane=pending["bane"]
+            )
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        entry: dict[str, Any] = {
+            "t": "roll",
+            "seat": seat,
+            "roll": "attack" if pending.get("attack") else "check",
+            "skill": pending.get("skill"),
+            "characteristic": pending.get("characteristic"),
+            "difficulty": pending.get("difficulty"),
+            **got.to_dict(),
+            "why": pending.get("why", ""),
+            "picked_by": by,
+        }
+        attack = pending.get("attack")
+        if attack:
+            entry["target_id"] = attack["target"]
+            entry["target_name"] = attack["target_name"]
+        self._add(entry)
+        if by == "engine":
+            self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
+        self.state["pending"] = None
+        self._t["open_roll"] = {"seat": seat, "effect": got.effect, "outcome": got.outcome.value}
+        if attack and got.succeeded:
+            self._hit(seat, attack, got)
+
+    def finish_pick(self, picked: HiddenRoll) -> None:
+        pending = self.pending
+        if pending is None or pending["type"] != "roll" or pending.get("stage") != "pick":
+            raise StalePendingError("No roll is waiting on picks.")
+        self._resolve_check(pending, list(picked.picked), "owner")
+
+    def engine_roll(self) -> None:
+        """Roll the waiting check on the box's dice."""
+        pending = self.pending
+        if pending is None or pending["type"] != "roll":
+            raise StalePendingError("No roll is waiting.")
+        self._resolve_check(pending, d.throw(int(pending["pool"]), self.rng), "engine")
+
+    # ---------- combat ----------
+
+    def _combat(self) -> dict[str, Any]:
+        found = self.state.get("combat")
+        if not found:
+            raise TableError("There is no fight on; start_combat first.")
+        return found
+
+    def _npc(self, npc_id: str) -> dict[str, Any]:
+        for n in self._combat()["npcs"]:
+            if n["id"] == npc_id:
+                return n
+        ids = ", ".join(f"{n['id']} ({n['name']})" for n in self._combat()["npcs"]) or "none"
+        raise TableError(f"There is no combatant {npc_id!r}. The others in the fight: {ids}.")
+
+    def start_combat(
+        self, npcs: Any, why: str, *, ambush: str | None = None, seats: Any = None
+    ) -> str:
+        """Roll initiative for the crew and the referee's people (p70): 2D plus the better of
+        DEX or INT DM against 8, the Effect is the initiative, highest first."""
+        if self.state.get("combat"):
+            raise TableError("A fight is already on; end_combat first.")
+        if not isinstance(npcs, list) or not npcs:
+            raise TableError("A fight needs the people the crew faces, in npcs.")
+        if len(npcs) > NPCS_MAX:
+            raise TableError(f"At most {NPCS_MAX} others in one fight; group the rest.")
+        made: list[dict[str, Any]] = []
+        for raw in npcs:
+            if not isinstance(raw, Mapping):
+                raise TableError("Each NPC is {name, STR, DEX, END, armour, attack_dm}.")
+            made.append(self._make_npc(raw, {n["id"] for n in made}))
+        crew = [s["seat"] for s in self.in_play()]
+        if isinstance(seats, list) and seats:
+            crew = [s for s in crew if s in {str(x) for x in seats}]
+        if not crew:
+            raise TableError("Nobody in the crew is able to fight.")
+        side_dm: dict[str, tuple[DM, ...]] = {"crew": (), "them": ()}
+        if ambush:
+            try:
+                if ambush == "crew":
+                    side_dm = {
+                        "crew": fight.initiative_dms(ambush="ambusher"),
+                        "them": fight.initiative_dms(ambush="ambushed"),
+                    }
+                elif ambush == "them":
+                    side_dm = {
+                        "crew": fight.initiative_dms(ambush="ambushed"),
+                        "them": fight.initiative_dms(ambush="ambusher"),
+                    }
+                else:
+                    raise TableError("ambush is 'crew' (they spring it) or 'them'.")
+            except RuleError as exc:
+                raise TableError(str(exc)) from None
+        order: list[dict[str, Any]] = []
+        for seat in crew:
+            order.append(self._initiative(seat, self._name(seat), self.body(seat), side_dm["crew"]))
+        for n in made:
+            body = Characteristics.from_dict(n["chars"])
+            order.append(self._initiative(n["id"], n["name"], body, side_dm["them"]))
+        sides = [side_dm["crew"]] * len(crew) + [side_dm["them"]] * len(made)
+        for c, side in zip(order, sides, strict=True):
+            # An ambush DM counts in the first round only (p70): it comes off after it.
+            if side:
+                c["first_round"] = sum(x.value for x in side)
+        order.sort(key=lambda c: (c["initiative"], c["dex"]), reverse=True)
+        self.state["combat"] = {
+            "round": 1,
+            "order": order,
+            "npcs": made,
+            "why": str(why).strip()[:500],
+        }
+        self._change("combat", None, {"started": True, "round": 1})
+        listed = ", ".join(f"{c['name']} {c['initiative']:+d}" for c in order)
+        return f"The fight is on, round 1. Initiative, first to last: {listed}."
+
+    def _make_npc(self, raw: Mapping[str, Any], taken: set[str]) -> dict[str, Any]:
+        name = " ".join(str(raw.get("name", "")).split())[:80]
+        if not name:
+            raise TableError("Each NPC needs a name.")
+        values = {}
+        for k in NAMES:
+            v = raw.get(k, raw.get(k.lower(), NPC_DEFAULT))
+            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 15:
+                raise TableError(f"{name}'s {k} is a whole number 0 to 15.")
+            values[k] = v
+        armour = raw.get("armour", 0)
+        attack_dm = raw.get("attack_dm", 0)
+        for label, v, lo, hi in (("armour", armour, 0, 30), ("attack_dm", attack_dm, -6, 10)):
+            if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+                raise TableError(f"{name}'s {label} is a whole number {lo} to {hi}.")
+        base = _NPC_ID.sub("-", name.lower()).strip("-")[:30] or "npc"
+        npc_id, n = base, 2
+        while npc_id in taken or npc_id in {s["seat"] for s in self.state["seats"]}:
+            npc_id, n = f"{base}-{n}", n + 1
+        return {
+            "id": npc_id,
+            "name": name,
+            "chars": Characteristics.of(values).to_dict(),
+            "armour": armour,
+            "attack_dm": attack_dm,
+            "weapon": str(raw.get("weapon") or "")[:80],
+        }
+
+    def _initiative(
+        self, cid: str, name: str, body: Characteristics, side: Sequence[DM]
+    ) -> dict[str, Any]:
+        char = "DEX" if body.dm("DEX") >= body.dm("INT") else "INT"
+        parts = [DM(f"{char} {body.current(char)}", body.dm(char)), *side]
+        got = checks.check(d.throw(2, self.rng), parts, Difficulty.AVERAGE)
+        entry = {
+            "t": "roll",
+            "seat": cid if cid in {s["seat"] for s in self.crew()} else "gm",
+            "roll": "initiative",
+            "who": name,
+            **got.to_dict(),
+            "picked_by": "engine",
+        }
+        self._add(entry)
+        self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
+        return {"id": cid, "name": name, "initiative": got.effect, "dex": body.current("DEX")}
+
+    def next_round(self) -> str:
+        found = self._combat()
+        found["round"] += 1
+        if found["round"] == 2 and any(c.get("first_round") for c in found["order"]):
+            for c in found["order"]:
+                c["initiative"] -= c.pop("first_round", 0)
+            found["order"].sort(key=lambda c: (c["initiative"], c["dex"]), reverse=True)
+        self._change("combat", None, {"round": found["round"]})
+        return f"Round {found['round']} begins, in the same order."
+
+    def end_combat(self, summary: str) -> str:
+        self._combat()
+        self.state["combat"] = None
+        self._change("combat", None, {"ended": str(summary).strip()[:500]})
+        return "The fight is over."
+
+    def _target(self, target: str) -> tuple[str, str]:
+        """(id, name) of a crew seat or a combatant."""
+        t = str(target).strip()
+        if any(s["seat"] == t for s in self.crew()):
+            return t, self._name(t)
+        npc = self._npc(t)
+        return npc["id"], npc["name"]
+
+    def attack(
+        self,
+        attacker: str,
+        target: str,
+        damage: str,
+        why: str,
+        *,
+        skill: str = "gun combat",
+        characteristic: str = "DEX",
+        range_band: str | None = None,
+        dms: Any = None,
+        armour: int | None = None,
+        ap: int = 0,
+        melee: bool = False,
+        boon: Any = False,
+        bane: Any = False,
+    ) -> str:
+        """An attack (p71): a check with the weapon's skill, then on a hit its damage dice plus
+        the Effect, less the target's armour, off END first (p74)."""
+        self._combat()
+        _damage_dice(damage)
+        target_id, target_name = self._target(target)
+        if target_id == attacker:
+            raise TableError("An attacker cannot target themself.")
+        extra = _dms(dms)
+        _armour(armour, ap)
+        if range_band:
+            try:
+                band = fight.range_dm(range_band)
+            except RuleError as exc:
+                raise TableError(str(exc)) from None
+            if band is not None:
+                extra.insert(0, band)
+        info = {
+            "target": target_id,
+            "target_name": target_name,
+            "damage": str(damage),
+            "armour": armour,
+            "ap": ap,
+            "melee": bool(melee),
+        }
+        if any(s["seat"] == attacker for s in self.crew()):
+            return self.call_for_check(
+                attacker,
+                skill,
+                characteristic,
+                Difficulty.AVERAGE,
+                why,
+                dms=extra,
+                boon=boon,
+                bane=bane,
+                attack=info,
+            )
+        npc = self._npc(attacker)
+        if npc.get("out"):
+            raise TableError(f"{npc['name']} is out of the fight.")
+        if self.pending is not None and self.pending["type"] == "roll":
+            raise TableError("A roll is already waiting; let it land first.")
+        parts = (
+            [DM(f"{npc['name']}'s attack", int(npc["attack_dm"])), *extra]
+            if npc["attack_dm"]
+            else extra
+        )
+        pending = {
+            "type": "roll",
+            "seat": attacker,
+            "roll": "attack",
+            "skill": None,
+            "characteristic": None,
+            "difficulty": Difficulty.AVERAGE.label,
+            "target": int(Difficulty.AVERAGE),
+            "dms": [{"source": p.source, "value": p.value} for p in parts],
+            "boon": _flag(boon),
+            "bane": _flag(bane),
+            "why": str(why).strip()[:1000],
+            "attack": info,
+        }
+        self._resolve_npc_attack(pending, npc)
+        return self._last_result()
+
+    def _resolve_npc_attack(self, pending: dict[str, Any], npc: dict[str, Any]) -> None:
+        pool = checks.dice_needed(boon=pending["boon"], bane=pending["bane"])
+        parts = [DM(p["source"], int(p["value"])) for p in pending["dms"]]
+        got = checks.check(
+            d.throw(pool, self.rng),
+            parts,
+            int(pending["target"]),
+            boon=pending["boon"],
+            bane=pending["bane"],
+        )
+        attack = pending["attack"]
+        entry = {
+            "t": "roll",
+            "seat": "gm",
+            "roll": "attack",
+            "who": npc["name"],
+            "difficulty": pending["difficulty"],
+            "target_id": attack["target"],
+            "target_name": attack["target_name"],
+            **got.to_dict(),
+            "why": pending["why"],
+            "picked_by": "engine",
+        }
+        self._add(entry)
+        self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
+        if got.succeeded:
+            body = Characteristics.from_dict(npc["chars"])
+            self._hit(None, attack, got, melee_str=body.current("STR") if attack["melee"] else None)
+
+    def _hit(
+        self,
+        seat: str | None,
+        attack: Mapping[str, Any],
+        got: Check,
+        *,
+        melee_str: int | None = None,
+    ) -> None:
+        if seat is not None and attack.get("melee"):
+            melee_str = self.body(seat).current("STR")
+        expr = d.parse(str(attack["damage"]))
+        faces = d.throw(expr.faces_needed, self.rng)
+        try:
+            dealt = fight.damage(str(attack["damage"]), faces, got, melee_str=melee_str)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        self._take(
+            str(attack["target"]),
+            dealt.total,
+            armour=attack.get("armour"),
+            ap=int(attack.get("ap") or 0),
+            effect=got.effect,
+            dice=list(dealt.rolled.dice),
+            expr=dealt.rolled.expr,
+            bonuses=[{"source": b.source, "value": b.value} for b in dealt.bonuses],
+            by=seat,
+        )
+
+    def _take(
+        self,
+        target: str,
+        raw: int,
+        *,
+        armour: int | None,
+        ap: int = 0,
+        effect: int = 0,
+        stun: bool = False,
+        second: str = "STR",
+        dice: list[int] | None = None,
+        expr: str = "",
+        bonuses: list[dict[str, Any]] | None = None,
+        by: str | None = None,
+        why: str = "",
+    ) -> dict[str, Any]:
+        is_seat = any(s["seat"] == target for s in self.crew())
+        npc = None if is_seat else self._npc(target)
+        if armour is None:
+            armour = 0 if is_seat or npc is None else int(npc.get("armour") or 0)
+        points = fight.after_armour(raw, armour, ap=ap, effect=effect)
+        body = self.body(target) if is_seat else Characteristics.from_dict(npc["chars"])  # type: ignore[index]
+        try:
+            hurt = fight.stun(body, points) if stun else fight.wound(body, points, second=second)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        if is_seat:
+            self._put_body(target, body)
+        else:
+            assert npc is not None
+            npc["chars"] = body.to_dict()
+            npc["out"] = hurt.unconscious or hurt.dead
+            npc["dead"] = hurt.dead
+        entry = {
+            "t": "roll",
+            "seat": by if by is not None else "gm",
+            "roll": "damage",
+            "target_id": target,
+            "target_name": self._name(target) if is_seat else npc["name"],  # type: ignore[index]
+            "dice": dice or [],
+            "expr": expr,
+            "bonuses": bonuses or [],
+            "raw": raw,
+            "armour": armour,
+            "ap": ap,
+            "points": points,
+            "stun": stun,
+            "taken": hurt.taken,
+            "upp": body.upp(),
+            "unconscious": hurt.unconscious,
+            "dead": hurt.dead,
+            "why": why[:500],
+            "picked_by": "engine",
+        }
+        self._add(entry)
+        self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
+        if is_seat and (hurt.unconscious or hurt.dead):
+            self._fell(target)
+        return entry
+
+    def _fell(self, seat: str) -> None:
+        pending = self.pending
+        if pending is not None and pending["seat"] == seat:
+            self.state["pending"] = None
+        if seat in self._t["round"]:
+            self._t["round"].remove(seat)
+
+    def apply_damage(
+        self,
+        target: str,
+        points: int,
+        why: str,
+        *,
+        armour: int | None = None,
+        stun: bool = False,
+        second: str = "STR",
+    ) -> str:
+        """Damage from anything but an attack roll: a fall, fire, vacuum, a blast (p74-75)."""
+        if isinstance(points, bool) or not isinstance(points, int) or not 0 < points <= 200:
+            raise TableError("points is a whole number of damage, 1 to 200.")
+        if not str(why).strip():
+            raise TableError("Say what caused the damage.")
+        _armour(armour, 0)
+        if not any(s["seat"] == target for s in self.crew()) and not self.state.get("combat"):
+            raise TableError(f"{target!r} is not a crew seat.")
+        self._take(target, points, armour=armour, stun=_flag(stun), second=second, why=str(why))
+        return self._last_result()
+
+    # ---------- healing, money, time ----------
+
+    def heal(self, seat: str, why: str, *, points: int = 0, rest: Any = False) -> str:
+        """Restore wound points (spread evenly over the hurt physical characteristics, as the
+        book's medical care), or clear stun with an hour's rest (p75, p78-79). A Medic check
+        that decides the points comes first, through call_for_check."""
+        self._crew_seat(seat)
+        body = self.body(seat)
+        if self._sheet(seat).get("dead"):
+            raise TableError(f"{self._name(seat)} is dead.")
+        done: dict[str, int] = {}
+        if _flag(rest):
+            back = body.recover_stun()
+            if back:
+                done["END (stun)"] = back
+        if points:
+            if isinstance(points, bool) or not isinstance(points, int) or not 0 < points <= 60:
+                raise TableError("points is a whole number 1 to 60.")
+            for k, v in healing.even(body, healing.healable(body, points)).items():
+                done[k] = body.restore(k, v)
+        if not done:
+            raise TableError(f"{self._name(seat)} has nothing that heals that way.")
+        self._put_body(seat, body)
+        self._change("heal", seat, {"healed": done, "upp": body.upp(), "why": str(why)[:300]})
+        return f"{self._name(seat)} recovers {done}; UPP now {body.upp()}."
+
+    def credits(self, seat: str, change: str, amount: int, why: str) -> str:
+        """A Traveller's own money, in credits (Cr): earned, paid or spent."""
+        self._crew_seat(seat)
+        if isinstance(amount, bool) or not isinstance(amount, int) or not 0 < amount < CREDITS_MAX:
+            raise TableError("amount is a whole number of credits above 0.")
+        path = self._sheet(seat)["lifepath"]
+        have = int(path.get("credits") or 0)
+        if change == "gain":
+            now = have + amount
+        elif change == "spend":
+            if amount > have:
+                raise TableError(f"{self._name(seat)} has only Cr{have:,}.")
+            now = have - amount
+        else:
+            raise TableError("change is gain or spend.")
+        self._sheet(seat)["lifepath"] = {**path, "credits": now}
+        self._change(
+            "credits", seat, {"credits": now, "by": now - have, "why": str(why).strip()[:300]}
+        )
+        return f"{self._name(seat)} has Cr{now:,}."
+
+    def pass_time(self, amount: int, unit: str, why: str) -> str:
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1:
+            raise TableError("amount is a whole number above 0.")
+        key = str(unit).strip().lower()
+        key = key if key.endswith("s") else f"{key}s"
+        if key not in _UNITS:
+            raise TableError(f"unit is one of {', '.join(_UNITS)}.")
+        seconds = amount * _UNITS[key]
+        if seconds > TIME_MAX_SECONDS:
+            raise TableError("Pass at most about three months at a time.")
+        clock = self.state["time"]
+        clock["seconds"] = int(clock.get("seconds", 0)) + seconds
+        self._change("time", None, {"passed": f"{amount} {key}", "why": str(why).strip()[:300]})
+        return f"{amount} {key} pass. Time since the game began: {elapsed(clock['seconds'])}."
+
+
+def elapsed(seconds: int) -> str:
+    days, rest = divmod(int(seconds), 86_400)
+    hours, rest = divmod(rest, 3_600)
+    minutes = rest // 60
+    out = [f"{days}d"] if days else []
+    if hours or days:
+        out.append(f"{hours}h")
+    out.append(f"{minutes}m")
+    return " ".join(out)
+
+
+# ---------- words for the model ----------
+
+
+def _dm_text(dms: Sequence[Mapping[str, Any]]) -> str:
+    return ", ".join(f"{p['source']} {int(p['value']):+d}" for p in dms) or "no DMs"
+
+
+def _roll_words(state: Mapping[str, Any], e: Mapping[str, Any]) -> str:
+    kind = e.get("roll")
+    who = _who(state, e)
+    if kind in ("check", "attack"):
+        task = e.get("skill") or e.get("characteristic") or "attack"
+        against = f" on {e['target_name']}" if e.get("target_name") else ""
+        return (
+            f"[{kind}] {who}, {task}{against}, {e.get('difficulty')} {e.get('target')}+:"
+            f" dice {e.get('dice')} kept {e.get('kept')}, {_dm_text(e.get('dms') or [])},"
+            f" total {e.get('total')}, Effect {int(e.get('effect') or 0):+d}: {e.get('outcome')}."
+        )
+    if kind == "damage":
+        state_word = "dead" if e.get("dead") else "unconscious" if e.get("unconscious") else ""
+        return (
+            f"[damage] {e.get('target_name')} takes {e.get('points')}"
+            f"{' stun' if e.get('stun') else ''} ({e.get('expr') or 'set'}"
+            f" {e.get('dice') or ''} = {e.get('raw')}, armour {e.get('armour')}), lost"
+            f" {e.get('taken')}, UPP now {e.get('upp')}"
+            + (f", {state_word}." if state_word else ".")
+        )
+    if kind == "initiative":
+        return f"[initiative] {e.get('who')}: {int(e.get('effect') or 0):+d}."
+    return ""
+
+
+def _who(state: Mapping[str, Any], e: Mapping[str, Any]) -> str:
+    if e.get("who"):
+        return str(e["who"])
+    seat = str(e.get("seat") or "gm")
+    for s in state.get("seats") or []:
+        if s["seat"] == seat and s.get("sheet"):
+            return f"{s['sheet'].get('name')} ({seat})"
+    return seat
+
+
+def roll_line(state: Mapping[str, Any], e: Mapping[str, Any]) -> str:
+    """A Traveller roll in the transcript the models read."""
+    return _roll_words(state, e)
+
+
+def traveller_line(sheet: Mapping[str, Any], *, private: bool) -> str:
+    """One crew member: name, UPP (current, with what is lost), condition, skills, and for
+    their own player or the referee the credits and gear."""
+    try:
+        body = body_of(sheet)
+    except (RuleError, KeyError, TypeError):
+        return f"{sheet.get('name')}: (unreadable sheet)"
+    path = sheet["lifepath"]
+    lost = {k: body.full[k] - body.current(k) for k in NAMES if body.current(k) != body.full[k]}
+    hurt = f" (lost {', '.join(f'{k} {v}' for k, v in lost.items())})" if lost else ""
+    skills = ", ".join(f"{n} {lvl}" for n, lvl in skill_list(skills_of(sheet))) or "none"
+    dms = " ".join(f"{k} {body.current(k)}({body.dm(k):+d})" for k in NAMES)
+    line = (
+        f"{sheet.get('name')}, age {path.get('age')}: UPP {body.upp()}{hurt}, {dms};"
+        f" {condition(body, dead=bool(sheet.get('dead')))}. Skills: {skills}."
+    )
+    if private:
+        items = ", ".join(str(i) for i in path.get("items") or []) or "none listed"
+        line += f" Credits Cr{int(path.get('credits') or 0):,}. Gear and benefits: {items}."
+    return line
+
+
+def combat_text(state: Mapping[str, Any], *, gm: bool) -> str:
+    found = state.get("combat")
+    if not found:
+        return "No fight is on."
+    rows = []
+    npcs = {n["id"]: n for n in found.get("npcs") or []}
+    for c in found["order"]:
+        line = f"- {c['name']} [{c['id']}] initiative {c['initiative']:+d}"
+        n = npcs.get(c["id"])
+        if n is not None:
+            body = Characteristics.from_dict(n["chars"])
+            phys = " ".join(f"{k} {body.current(k)}" for k in PHYSICAL)
+            line += f": {phys}" + (", out" if n.get("out") else "")
+            if gm:
+                line += f", armour {n.get('armour', 0)}, attack DM {n.get('attack_dm', 0):+d}"
+                if n.get("weapon"):
+                    line += f", {n['weapon']}"
+        rows.append(line)
+    return f"Round {found['round']}, in initiative order:\n" + "\n".join(rows)

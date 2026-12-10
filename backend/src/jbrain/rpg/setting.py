@@ -41,6 +41,8 @@ MAX_PACK_CHARS: Final = 200_000
 PLOT_NOTES_MAX: Final = 12_000
 CAST_MAX: Final = 200
 CAST_NAME_MAX: Final = 120
+NAMES_MAX: Final = 40
+SECTION_NAME_MAX: Final = 300
 
 
 RULESETS: Final = ("fitd", "traveller")
@@ -132,6 +134,7 @@ class Hook:
     clocks: tuple[tuple[str, int], ...]
     gm_notes: str = ""
     cast: tuple[str, ...] = ()
+    sections: tuple[str, ...] = ()
 
 
 PLOT_KINDS: Final = ("mid", "end", "one_off")
@@ -158,6 +161,7 @@ class Plot:
     thread: Thread | None
     gm_notes: str = ""
     cast: tuple[str, ...] = ()
+    sections: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -178,6 +182,9 @@ class Setting:
     cast: tuple[CastMember, ...] = ()
     ruleset: str = DEFAULT_RULESET
     rules_pack: str = ""
+    # A Traveller campaign's GM-only book corpora (TRAVELLER_PLAN.md §5): the referee reads
+    # and searches these and no other, so one adventure's game never reads another's pages.
+    books: tuple[str, ...] = ()
 
     @property
     def playbook_names(self) -> tuple[str, ...]:
@@ -307,6 +314,7 @@ def _hook(raw: dict[str, Any], where: str) -> Hook:
         _clocks(raw, where),
         gm_notes=_plot_notes(raw, where),
         cast=_cast_ids(raw, where),
+        sections=_names(raw, "sections", where, SECTION_NAME_MAX),
     )
 
 
@@ -340,7 +348,18 @@ def _plot(raw: dict[str, Any], where: str) -> Plot:
         ),
         gm_notes=_plot_notes(raw, where),
         cast=_cast_ids(raw, where),
+        sections=_names(raw, "sections", where, SECTION_NAME_MAX),
     )
+
+
+def _names(raw: dict[str, Any], key: str, where: str, longest: int) -> tuple[str, ...]:
+    """An optional list of short names (book ids, book section names), at most `NAMES_MAX`."""
+    value = raw.get(key) or []
+    if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+        raise SettingError(f"{where}: `{key}` must be a list of names")
+    if len(value) > NAMES_MAX or any(len(v) > longest for v in value):
+        raise SettingError(f"{where}: `{key}` holds at most {NAMES_MAX} names of {longest} chars")
+    return tuple(" ".join(v.split()) for v in value)
 
 
 def read_yaml(text: str, where: str, max_chars: int) -> dict[str, Any]:
@@ -404,12 +423,18 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         if not _PACK_ID.match(rules_pack):
             raise SettingError(f"{where}: `rules_pack` is a rules pack's id")
         lists = _optional_list
+        books = _names(raw, "books", where, 40)
+        if any(not _PACK_ID.match(b) for b in books):
+            raise SettingError(f"{where}: `books` are book ids")
     else:
         ship_name, ship_systems = _fitd_ship(raw, where)
         if raw.get("rules_pack") is not None:
             raise SettingError(f"{where}: only a Traveller setting names a `rules_pack`")
         rules_pack = ""
         lists = _list
+        if raw.get("books") is not None:
+            raise SettingError(f"{where}: only a Traveller setting reads `books`")
+        books = ()
     playbooks = tuple(
         Playbook(
             _text(p, "name", where),
@@ -456,6 +481,7 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         cast=cast,
         ruleset=ruleset,
         rules_pack=rules_pack,
+        books=books,
     )
 
 

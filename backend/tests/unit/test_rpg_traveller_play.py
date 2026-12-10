@@ -1,0 +1,474 @@
+"""Traveller at the table (TRAVELLER_PLAN.md §5, T3): checks with every DM named, the owner's
+picked dice, a fight from initiative to the last wound, healing, credits and time, and the
+sheets the referee and a seat are handed. All data is invented (plan §1)."""
+
+from __future__ import annotations
+
+import copy
+import random
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from jbrain.rpg.engine import HiddenRoll
+from jbrain.rpg.table import StalePendingError, TableError, new_state
+from jbrain.rpg.traveller import pack as p
+from jbrain.rpg.traveller import play
+from jbrain.rpg.traveller import referee as ref
+from jbrain.rpg.traveller.play import NotPlayableError, TravellerTable
+from tests.unit.test_rpg_traveller_pack import text as pack_text
+
+AT = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+
+def traveller(
+    name: str,
+    chars: dict[str, int] | None = None,
+    skills: dict[str, Any] | None = None,
+    *,
+    credits: int = 1000,
+    step: str = "done",
+) -> dict[str, Any]:
+    full = chars or {"STR": 7, "DEX": 10, "END": 8, "INT": 11, "EDU": 9, "SOC": 5}
+    return {
+        "name": name,
+        "pack": "starwright_rules",
+        "lifepath": {
+            "name": name,
+            "step": step,
+            "age": 34,
+            "chars": {"full": full, "lost": {}, "stunned": 0},
+            "skills": skills or {"base": {"star reading": 2}, "specialities": {}},
+            "credits": credits,
+            "items": ["Vacc suit"],
+        },
+        "roll": None,
+        "held": None,
+    }
+
+
+def table(s1: str = "persona", s2: str = "owner", seed: int = 3) -> TravellerTable:
+    seats = [
+        {"seat": "gm", "kind": "persona", "persona": "jerv"},
+        {
+            "seat": "s1",
+            "kind": s1,
+            "persona": "crew",
+            "character_id": 1,
+            "sheet": traveller("Ines"),
+        },
+        {
+            "seat": "s2",
+            "kind": s2,
+            "character_id": 2,
+            "sheet": traveller(
+                "Tolle",
+                {"STR": 9, "DEX": 6, "END": 9, "INT": 7, "EDU": 8, "SOC": 6},
+                {"base": {"hull welding": 0}, "specialities": {"hull welding": {"arc": 2}}},
+            ),
+        },
+        {"seat": "s3", "kind": "empty"},
+        {"seat": "s4", "kind": "empty"},
+    ]
+    state = new_state(title="Open", seats=seats, ship={"name": "Kettle"}, clocks=[], now=AT)
+    state.update(ruleset="traveller", combat=None, time={"seconds": 0})
+    t = TravellerTable(state, [], rng=random.Random(seed), now=lambda: AT)
+    t.rules = p.parse_rules_pack(pack_text())
+    return t
+
+
+def last(t: TravellerTable, kind: str) -> dict[str, Any]:
+    return next(e for e in reversed(t.transcript) if e.get("roll") == kind)
+
+
+# ---------- the character ----------
+
+
+def test_only_a_finished_traveller_sits_at_the_table() -> None:
+    play.playable(traveller("Ines"))
+    with pytest.raises(NotPlayableError, match="still being made"):
+        play.playable(traveller("Ines", step="term"))
+    with pytest.raises(NotPlayableError, match="died"):
+        play.playable(traveller("Ines", step="dead"))
+    with pytest.raises(NotPlayableError, match="is dead"):
+        play.playable({**traveller("Ines"), "dead": True})
+    with pytest.raises(NotPlayableError, match="not a Traveller"):
+        play.playable({"name": "Rook", "playbook": "Pilot"})
+    broken = traveller("Ines")
+    broken["lifepath"]["chars"]["full"]["STR"] = "x"
+    with pytest.raises(NotPlayableError, match="unreadable"):
+        play.playable(broken)
+
+
+def test_a_line_for_the_model_shows_upp_dms_skills_and_condition() -> None:
+    line = play.traveller_line(traveller("Ines"), private=True)
+    assert "UPP 7A8B95" in line and "DEX 10(+1)" in line and "Star Reading 2" in line
+    assert "fit" in line and "Cr1,000" in line and "Vacc suit" in line
+    assert "Cr" not in play.traveller_line(traveller("Ines"), private=False)
+    assert "unreadable" in play.traveller_line({"name": "X", "lifepath": {}}, private=False)
+
+
+# ---------- checks ----------
+
+
+def test_a_persona_check_rolls_at_once_with_every_dm_named() -> None:
+    t = table()
+    said = t.call_for_check(
+        "s1",
+        "Star Reading",
+        "int",
+        "Difficult",
+        "Plot the course before the patrol arrives.",
+        dms=[{"source": "good charts", "value": "+1"}],
+    )
+    e = last(t, "check")
+    assert [d["source"] for d in e["dms"]] == ["INT 11", "Star Reading 2", "good charts"]
+    assert [d["value"] for d in e["dms"]] == [1, 2, 1]
+    assert e["target"] == 10 and e["difficulty"] == "Difficult" and e["picked_by"] == "engine"
+    assert e["total"] == sum(e["kept"]) + 4 and e["effect"] == e["total"] - 10
+    assert t.pending is None and "[check] Ines (s1)" in said and t.roll_log
+
+
+def test_untrained_and_speciality_levels_come_from_the_sheet() -> None:
+    t = table(s2="persona")
+    t.call_for_check("s2", "Star Reading", "EDU", 8, "Read the chart.")
+    assert last(t, "check")["dms"][1] == {"source": "Star Reading unskilled", "value": -3}
+    t.call_for_check("s2", "Hull Welding (arc)", "DEX", "Average", "Seal the breach.")
+    assert last(t, "check")["dms"][1] == {"source": "Hull Welding (arc) 2", "value": 2}
+    t.call_for_check("s2", "none", "STR", "Routine", "Force the hatch.")
+    assert len(last(t, "check")["dms"]) == 1 and last(t, "check")["skill"] is None
+
+
+def test_a_check_refuses_what_the_rules_do_not_have() -> None:
+    t = table()
+    with pytest.raises(TableError, match="no skill 'Warp Weaving'"):
+        t.call_for_check("s1", "Warp Weaving", "INT", "Average", "Why.")
+    with pytest.raises(TableError, match="not a difficulty"):
+        t.call_for_check("s1", "Star Reading", "INT", "Tricky", "Why.")
+    with pytest.raises(TableError, match="not a characteristic"):
+        t.call_for_check("s1", "Star Reading", "Luck", "Average", "Why.")
+    with pytest.raises(TableError, match="Say why"):
+        t.call_for_check("s1", "Star Reading", "INT", "Average", " ")
+    with pytest.raises(TableError, match="at most 4"):
+        t.call_for_check(
+            "s1", "Star Reading", "INT", 8, "Why.", dms=[{"source": "a", "value": 1}] * 5
+        )
+    with pytest.raises(TableError, match="between"):
+        t.call_for_check("s1", "Star Reading", "INT", 8, "Why.", dms=[{"source": "a", "value": 9}])
+    with pytest.raises(TableError, match="source and a whole"):
+        t.call_for_check("s1", "Star Reading", "INT", 8, "Why.", dms=[{"value": 1}])
+    with pytest.raises(TableError, match="list"):
+        t.call_for_check("s1", "Star Reading", "INT", 8, "Why.", dms="+2")
+    with pytest.raises(TableError, match="Each DM is"):
+        t.call_for_check("s1", "Star Reading", "INT", 8, "Why.", dms=[3])
+
+
+def test_the_owner_picks_his_check_dice_and_a_bane_rolls_three() -> None:
+    t = table()
+    said = t.call_for_check("s2", "Hull Welding (arc)", "DEX", "Average", "Seal it.", bane=True)
+    pending = t.pending
+    assert pending is not None and pending["stage"] == "pick" and pending["picks"] == 3
+    assert "needing 6+" in said
+    with pytest.raises(TableError, match="already waiting"):
+        t.call_for_check("s1", "Star Reading", "INT", 8, "Why.")
+    dealt = t.deal()
+    assert len(dealt.boards) == 3
+    picked = HiddenRoll(dealt.boards, zero_pool=False, picked=[6, 2, 5])
+    t.finish_pick(picked)
+    e = last(t, "check")
+    assert e["dice"] == [6, 2, 5] and e["kept"] == [2, 5] and e["picked_by"] == "owner"
+    assert t.pending is None and not t.roll_log
+    with pytest.raises(StalePendingError):
+        t.finish_pick(picked)
+
+
+def test_a_waiting_check_rolls_on_the_box_when_a_persona_takes_the_seat() -> None:
+    t = table()
+    t.call_for_check("s2", "none", "STR", 8, "Lift.")
+    t.engine_roll()
+    assert last(t, "check")["picked_by"] == "engine" and t.pending is None
+    with pytest.raises(StalePendingError):
+        t.engine_roll()
+
+
+# ---------- a fight ----------
+
+
+GUARDS = [
+    {
+        "name": "Dock guard",
+        "STR": 8,
+        "DEX": 7,
+        "END": 7,
+        "armour": 2,
+        "attack_dm": 1,
+        "weapon": "pistol 3D-3",
+    },
+    {"name": "Dock guard", "END": 1},
+]
+
+
+def test_combat_rolls_initiative_and_tracks_the_round() -> None:
+    t = table()
+    said = t.start_combat(copy.deepcopy(GUARDS), "The guards draw.")
+    fight = t.state["combat"]
+    assert fight["round"] == 1 and len(fight["order"]) == 4
+    assert [n["id"] for n in fight["npcs"]] == ["dock-guard", "dock-guard-2"]
+    assert fight["npcs"][1]["chars"]["full"]["STR"] == 7
+    order = [(c["initiative"], c["dex"]) for c in fight["order"]]
+    assert order == sorted(order, reverse=True)
+    assert "round 1" in said and sum(1 for e in t.transcript if e.get("roll") == "initiative") == 4
+    assert "Round 1" in play.combat_text(t.state, gm=True)
+    assert "attack DM" in play.combat_text(t.state, gm=True)
+    assert "attack DM" not in play.combat_text(t.state, gm=False)
+    with pytest.raises(TableError, match="already on"):
+        t.start_combat(GUARDS, "Again.")
+    assert "Round 2" in t.next_round()
+    assert t.end_combat("They run.") == "The fight is over." and t.state["combat"] is None
+    assert play.combat_text(t.state, gm=True) == "No fight is on."
+    with pytest.raises(TableError, match="no fight"):
+        t.next_round()
+
+
+def test_combat_refuses_bad_npcs_and_an_ambush_moves_initiative() -> None:
+    t = table()
+    for npcs, match in (
+        ([], "needs the people"),
+        ([{"name": ""}], "needs a name"),
+        ([{"name": "A", "DEX": 20}], "DEX"),
+        ([{"name": "A", "armour": -1}], "armour"),
+        ([5], "Each NPC"),
+        ([{"name": f"n{i}"} for i in range(13)], "At most"),
+    ):
+        with pytest.raises(TableError, match=match):
+            t.start_combat(npcs, "Why.")
+    with pytest.raises(TableError, match="ambush is"):
+        t.start_combat([{"name": "A"}], "Why.", ambush="sideways")
+    t.start_combat([{"name": "A"}], "Why.", ambush="crew", seats=["s1"])
+    ids = [c["id"] for c in t.state["combat"]["order"]]
+    assert ids == ["s1", "a"]
+    dms = [e["dms"] for e in t.transcript if e.get("roll") == "initiative"]
+    assert dms[0][1] == {"source": "ambush", "value": 6}
+    assert dms[1][1] == {"source": "ambushed", "value": -6}
+    first = {c["id"]: c["initiative"] for c in t.state["combat"]["order"]}
+    t.next_round()
+    later = {c["id"]: c["initiative"] for c in t.state["combat"]["order"]}
+    assert later == {"s1": first["s1"] - 6, "a": first["a"] + 6}
+    assert "first_round" not in str(t.state["combat"]["order"])
+
+
+def test_a_crew_attack_hits_rolls_damage_and_drops_a_guard() -> None:
+    t = table()
+    t.start_combat(copy.deepcopy(GUARDS), "Fight.")
+    for _ in range(20):
+        t.attack(
+            "s1",
+            "dock-guard-2",
+            "3D",
+            "Ines fires.",
+            skill="Star Reading",
+            range_band="short",
+        )
+        if t.state["combat"]["npcs"][1].get("out"):
+            break
+    a = last(t, "attack")
+    assert a["dms"][2] == {"source": "short range", "value": 1}
+    dmg = last(t, "damage")
+    assert dmg["target_name"] == "Dock guard" and dmg["taken"]["END"] == 1
+    assert dmg["armour"] == 0 and "[damage] Dock guard takes" in play.roll_line(t.state, dmg)
+    assert t.state["combat"]["npcs"][1]["out"]
+
+
+def test_an_npc_attack_wounds_a_traveller_and_can_knock_them_out() -> None:
+    t = table(s1="persona", s2="persona")
+    t.start_combat([{"name": "Brute", "attack_dm": 10, "STR": 15}], "Fight.")
+    t.attack("brute", "s2", "4D", "The brute swings.", melee=True, armour=1)
+    e = last(t, "attack")
+    assert e["who"] == "Brute" and e["dms"][0] == {"source": "Brute's attack", "value": 10}
+    assert "Average 8+" in play.roll_line(t.state, e)
+    dmg = last(t, "damage")
+    assert dmg["armour"] == 1 and dmg["bonuses"][-1]["source"] == "STR DM (melee)"
+    body = t.body("s2")
+    assert body.current("END") < 9
+    while not t.out("s2"):
+        t.attack("brute", "s2", "4D", "Again.", melee=True)
+    assert "s2" not in [s["seat"] for s in t.in_play()]
+    with pytest.raises(TableError, match="out of the action"):
+        t.spotlight("s2")
+    assert play.condition(t.body("s2"), dead=bool(t.seat("s2")["sheet"].get("dead"))) in (
+        "unconscious",
+        "dead",
+    )
+
+
+def test_the_owner_attack_waits_on_his_dice_then_hits() -> None:
+    t = table()
+    t.start_combat([{"name": "Target", "END": 3, "STR": 3, "DEX": 3}], "Fight.")
+    said = t.attack(
+        "s2", "target", "2D", "Tolle swings.", skill="none", characteristic="STR", melee=True
+    )
+    pending = t.pending
+    assert pending is not None and pending["attack"]["target"] == "target"
+    assert "Wait for the roll" in said
+    t.finish_pick(HiddenRoll(t.deal().boards, zero_pool=False, picked=[6, 6]))
+    assert last(t, "attack")["picked_by"] == "owner"
+    dmg = last(t, "damage")
+    assert dmg["seat"] == "s2" and dmg["bonuses"][-1] == {"source": "STR DM (melee)", "value": 1}
+
+
+def test_attack_refuses_nonsense() -> None:
+    t = table()
+    with pytest.raises(TableError, match="no fight"):
+        t.attack("s1", "x", "3D", "Why.")
+    t.start_combat([{"name": "A"}], "Fight.")
+    for args, match in (
+        (("s1", "a", "lots", "Why."), "damage"),
+        (("s1", "nobody", "3D", "Why."), "no combatant"),
+        (("a", "a", "3D", "Why."), "themself"),
+    ):
+        with pytest.raises(TableError, match=match):
+            t.attack(*args)
+    with pytest.raises(TableError, match="Range is"):
+        t.attack("s1", "a", "3D", "Why.", range_band="miles")
+    with pytest.raises(TableError, match="armour"):
+        t.attack("s1", "a", "3D", "Why.", armour=-2)
+    with pytest.raises(TableError, match="no multiplier"):
+        t.attack("s1", "a", "2D+30", "Why.")
+    with pytest.raises(TableError, match="destructive"):
+        t.attack("s1", "a", "2DD", "Why.")
+    with pytest.raises(TableError, match="up to 10D"):
+        t.attack("s1", "a", "11D", "Why.")
+    with pytest.raises(TableError, match="weapon's dice"):
+        t.attack("s1", "a", "", "Why.")
+    with pytest.raises(TableError, match="at most 80"):
+        t.attack("s1", "a", "3D", "Why.", skill="Gun Combat (" + "x" * 90 + ")")
+    with pytest.raises(TableError, match="difficulty is a name"):
+        t.call_for_check("s1", "none", "STR", 8.0, "Why.")  # type: ignore[arg-type]
+    four = [{"source": f"d{i}", "value": 1} for i in range(4)]
+    t.attack("s1", "a", "3D", "Why.", skill="Star Reading", range_band="long", dms=four)
+    assert len(last(t, "attack")["dms"]) == 7
+    t.state["combat"]["npcs"][0]["out"] = True
+    with pytest.raises(TableError, match="out of the fight"):
+        t.attack("a", "s1", "3D", "Why.")
+
+
+def test_damage_stun_healing_and_rest() -> None:
+    t = table()
+    t.apply_damage("s1", 5, "A fall down the shaft.")
+    assert t.body("s1").current("END") == 3
+    with pytest.raises(TableError, match="points"):
+        t.apply_damage("s1", 0, "Nothing.")
+    with pytest.raises(TableError, match="what caused"):
+        t.apply_damage("s1", 2, "")
+    with pytest.raises(TableError, match="not a crew seat"):
+        t.apply_damage("nobody", 2, "Why.")
+    t.apply_damage("s1", 2, "A stunner.", stun=True)
+    assert t.body("s1").stunned == 2
+    said = t.heal("s1", "First aid", points=3, rest=True)
+    assert "UPP now" in said and t.body("s1").current("END") == 8 - 5 + 3
+    heals = [e for e in t.transcript if e.get("kind") == "heal"]
+    assert heals[-1]["detail"]["healed"] == {"END (stun)": 2, "END": 3}
+    with pytest.raises(TableError, match="1 to 60"):
+        t.heal("s1", "Why", points=99)
+    t.heal("s1", "Rest", points=2)
+    with pytest.raises(TableError, match="nothing that heals"):
+        t.heal("s1", "Rest", points=1)
+    t.seat("s1")["sheet"]["dead"] = True
+    with pytest.raises(TableError, match="dead"):
+        t.heal("s1", "Why", points=1)
+
+
+def test_credits_and_time() -> None:
+    t = table()
+    assert t.credits("s1", "spend", 400, "A berth.") == "Ines has Cr600."
+    assert t.seat("s1")["sheet"]["lifepath"]["credits"] == 600
+    with pytest.raises(TableError, match="only Cr600"):
+        t.credits("s1", "spend", 700, "Too much.")
+    with pytest.raises(TableError, match="gain or spend"):
+        t.credits("s1", "steal", 1, "Why.")
+    with pytest.raises(TableError, match="above 0"):
+        t.credits("s1", "gain", 0, "Why.")
+    t.credits("s1", "gain", 50, "Pay.")
+    assert "1d 2h 0m" in t.pass_time(26, "hour", "Waiting at the port.")
+    with pytest.raises(TableError, match="unit is"):
+        t.pass_time(1, "fortnights", "Why.")
+    with pytest.raises(TableError, match="three months"):
+        t.pass_time(20, "weeks", "Why.")
+    with pytest.raises(TableError, match="above 0"):
+        t.pass_time(0, "days", "Why.")
+    assert play.elapsed(90) == "1m"
+
+
+# ---------- the sheets ----------
+
+
+def test_the_referee_sees_the_chapter_sections_and_the_seat_its_own_sheet() -> None:
+    t = table()
+    t.call_for_check("s2", "none", "STR", 8, "Lift the crate.")
+    sheet = ref.referee_sheet(
+        t.state,
+        kind="starter",
+        stage="early",
+        sessions=1,
+        notes=[],
+        brief={"plot": {"title": "Open", "pitch": "Go."}, "plot_notes": "Secret.", "private": True},
+        books=("adventure",),
+        sections=("Arrival, p4", "The dock, p5"),
+    )
+    assert "Arrival, p4; The dock, p5" in sheet and "<pack>Secret.</pack>" in sheet
+    assert "Tolle (s2) to roll a Average (8+) STR check" in sheet and "Their ship: Kettle" in sheet
+    no_sections = ref.referee_sheet(
+        t.state,
+        kind="starter",
+        stage="early",
+        sessions=1,
+        notes=[],
+        brief=None,
+        books=("adventure",),
+        sections=(),
+    )
+    assert "adventure: read_book lists" in no_sections
+    bare = ref.referee_sheet(
+        t.state,
+        kind="starter",
+        stage="early",
+        sessions=1,
+        notes=[],
+        brief=None,
+        books=(),
+        sections=(),
+    )
+    assert "no adventure book" in bare
+    seat = ref.traveller_seat_sheet(t.state, "s1", story={"drive": "home"}, notes=[])
+    assert "You play s1: Ines" in seat and "Drive: home" in seat and "Cr1,000" in seat
+    assert "Tolle" in seat and "Cr" not in seat.split("The rest of the crew:")[1]
+    table_view = ref.traveller_table_sheet(t.state, notes=[], brief={"plot": {"pitch": "Go."}})
+    assert "The job: Go." in table_view and "Secret" not in table_view
+    t.state["pending"] = None
+    assert ref.pending_text(t.state).startswith("Nothing")
+
+
+def test_session_zero_then_the_adventure_opens() -> None:
+    t = table()
+    first = ref.opening(t.state, t.transcript, "A distress call.")
+    assert "session zero" in first and "Ines (s1)'s player" in first
+    t.narrate("The world.")
+    t._add({"t": "speech", "seat": "s1", "text": "I am Ines."})
+    assert "Tolle (s2)" in ref.opening(t.state, t.transcript, "")
+    t._add({"t": "speech", "seat": "s2", "text": "I am Tolle."})
+    assert "read_book its opening" in ref.opening(t.state, t.transcript, "")
+    assert "already set up" in ref.opening(t.state, t.transcript, "")
+    t.frame_scene("Docks", "Rain.")
+    assert ref.opening(t.state, t.transcript, "") == "It is your turn. Go on with the game."
+
+
+def test_the_transcript_reads_traveller_rolls() -> None:
+    from jbrain.rpg.sheet import transcript_text
+
+    t = table()
+    t.call_for_check("s1", "Star Reading", "INT", 8, "Plot.")
+    t.start_combat([{"name": "A"}], "Fight.")
+    text = transcript_text(t.state, t.transcript, 10_000)
+    assert "[check] Ines (s1), Star Reading" in text and "[initiative] A:" in text
+    assert play.roll_line(t.state, {"roll": "other"}) == ""

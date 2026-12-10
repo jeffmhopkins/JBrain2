@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-10 · **Waves:** T0✅ T1✅ T2✅ T3◻️ T4◐(guided lifepath wizard + sheet built) T5◻️ T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-10 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, book reading built) T4◐(guided lifepath wizard + sheet built) T5◻️ T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -205,6 +205,35 @@ knew nothing of Traveller, driving the real screens):
   references. It answers world questions from what the table has seen, never from the
   campaign's pages.
 
+**T3 as built** (`rpg/traveller/play.py`, `rpg/traveller/referee.py`, `rpg/referee.prompt`,
+`rpg/traveller_player.prompt`, the referee's tools in `rpg/tools/`). A campaign on a Traveller
+setting is created (it needs a starter hook, the adventure's opening), enrols finished Travellers
+made on the setting's rules pack, and its games run on `TravellerTable`, the dice-pool `Table`
+with Traveller's rules in place of Forged in the Dark's: shared transcript, seats, scenes,
+spotlight and owner moves; no clocks, no downtime, no advances. The referee (Vesper's voice on
+`referee.prompt`, tunable live as `referee`) has `call_for_check`, `start_combat`, `attack`,
+`apply_damage`, `next_round`, `end_combat`, `heal`, `credits`, `pass_time`, `look_up_rules`,
+`read_book` and the shared scene, NPC and note tools. A check names its skill and
+characteristic; the engine adds the characteristic DM as it stands (damage lowers it), the
+skill's level or the unskilled DM, and the referee's own DMs (at most four), each named on the
+roll. A persona seat only declares (`traveller_player.prompt`, tunable as `traveller`) and the
+engine rolls its checks; the owner's or a guest's check waits on their picks, two boards or three
+with a boon or bane. Play changes the seat's lifepath (characteristics' damage, credits), and the
+game's end writes it back to the roster, so a Traveller carries wounds and money to the next
+adventure. Readings taken:
+
+- Initiative is the engine's for everyone (2D plus the better of DEX or INT DM against 8, the
+  Effect is the initiative, p70): one roll before anyone has a turn. Damage dice are the engine's
+  too; the owner picks the attack's dice.
+- An NPC in a fight has the six characteristics (unnamed ones 7) and one attack DM the referee
+  sets: its skill and characteristic together.
+- `read_book` reads only the setting's `books` (a setting naming none reads the book of its own
+  id), and where the hook or plot names `sections`, only those: an Act One game cannot read Act
+  Two. Text comes back fenced as `<book>`. `look_up_rules` reads the glossary and `rules`
+  books only.
+- The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
+  come, as are the PWA's Traveller play screens (T4) and the ship and world (T5).
+
 ## 6. The PWA
 
 The binding mocks come first, in wave T4. The owner picked direction B of `docs/mocks/traveller/` (2026-12-09): a coach card on every step, an ⓘ on every term. Expected screens:
@@ -226,7 +255,7 @@ campaign corpus.
 | **T0** ✅ | `ruleset` on settings, characters and games; the rules-pack format and loader (private, validated, fenced as data); `app.rpg_book_sections` with its RLS test and search; debug upload routes; the glossary API. Invented fixtures only. Shipped: the formats and routes are `../reference/TRAVELLER_RULES_PACK.md`. A Traveller setting loads, but a campaign in it is refused until T3 brings its play. |
 | **T1** ✅ | The engine of §3, with tests against invented data and against hand-worked examples of each rule. |
 | **T2** ✅ | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
-| **T3** | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. |
+| **T3** ◐ | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. Built: all but the term bound's run-log flag (see §5 "T3 as built"). |
 | **T4** ◐ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`). Left: check and attack cards, combat tracker, ship sheet, world card. |
 | **T5** | Ships and the wider game: ship sheets from the pack, travel (jump, fuel, the 100-diameter limit, time in jump), space combat, ship upkeep, and trade, passengers and freight. |
 | **T6** ◐ | Off-repo: the rules pack, corpora and campaign packs built from the owner's books and loaded on his box, Death Station first, then Singularity; then play, and fix what play finds. Loaded so far: the rules pack, `death_station` and `singularity` (settings and GM-only corpora; Singularity's later chapters are titled only "Act One, part 3" and so on, since the owner's screens list every plot). |

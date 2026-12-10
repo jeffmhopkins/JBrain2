@@ -18,6 +18,9 @@ from typing import Any, Final
 from jbrain.rpg.engine import ATTRIBUTES, Character, attribute_rating
 from jbrain.rpg.setting import Setting
 from jbrain.rpg.store import NoteRow
+from jbrain.rpg.traveller.play import roll_line
+
+TRAVELLER_ROLLS: Final = ("check", "attack", "damage", "initiative")
 
 # Past this, the oldest transcript entries give way to the scene summaries so far.
 TRANSCRIPT_CHARS: Final = 60_000
@@ -97,6 +100,8 @@ def entry_line(state: dict[str, Any], e: dict[str, Any], *, fence: bool = False)
                 f"[roll] {who} rolls {e['action']} ({e['position']}, {e['effect']}{more}):"
                 f" dice {dice}, kept {e['kept']}: {e['outcome']}"
             )
+        if kind in TRAVELLER_ROLLS:
+            return roll_line(state, e)
         if kind == "resist":
             return (
                 f"[roll] {who} resists with {e.get('attribute')}: dice {dice}, kept"
@@ -248,9 +253,11 @@ def _setting_text(setting: Setting, *, hidden: bool) -> str:
     factions = "\n".join(f"- {f.name}: {f.about}" for f in setting.factions)
     places = "\n".join(f"- {p.name}: {p.about}" for p in setting.places)
     books = "\n".join(f"- {p.name}: {p.blurb}" for p in setting.playbooks)
+    # A Traveller setting has no playbooks: its characters take careers (setting.py).
+    playbooks = f"\n\nPlaybooks:\n{books}" if books else ""
     return (
         f"The setting: {setting.name}\n\n{setting.premise}\n\nFactions:\n{factions}\n\n"
-        f"Places:\n{places}\n\nPlaybooks:\n{books}"
+        f"Places:\n{places}{playbooks}"
         + (
             "\n\nYour hidden notes on the setting (never tell the players these outright):\n"
             f"{setting.gm_notes or '(none)'}"
