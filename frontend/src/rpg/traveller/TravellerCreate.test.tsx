@@ -944,6 +944,54 @@ describe("TravellerCreate", () => {
     expect(step).toHaveBeenCalledWith(7, "finish", {}, "mine");
   });
 
+  it("offers a note on a term that ended without the stay-or-leave step", async () => {
+    // Failed schooling: the term ends at graduation and the next term's choice comes straight on.
+    const term = view({ step: "term" });
+    term.lifepath.careers = [
+      { career: "scout", assignment: "courier", terms: 1, rank: 0, mustered: true } as never,
+    ];
+    term.lifepath.terms = 1;
+    term.lifepath.between = true;
+    // An id of its own: a note offered on another test's Traveller 7 stays offered.
+    term.id = 71;
+    const noted = structuredClone(term);
+    noted.lifepath.notes = { "1": "Flunked out of the academy." };
+    vi.spyOn(api, "traveller").mockResolvedValue(term);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(noted);
+    render(<TravellerCreate id={71} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("Term 1 is over")).toBeInTheDocument();
+    expect(screen.queryByText("Your career is over. What next?")).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Your notes on term 1" }), {
+      target: { value: "Flunked out of the academy." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save and go on" }));
+    await waitFor(() =>
+      expect(step).toHaveBeenCalledWith(
+        71,
+        "term_note",
+        { term: 1, text: "Flunked out of the academy." },
+        "mine",
+      ),
+    );
+    expect(await screen.findByText("Your career is over. What next?")).toBeInTheDocument();
+  });
+
+  it("goes straight on when the note is left blank", async () => {
+    const term = view({ step: "term" });
+    term.lifepath.careers = [
+      { career: "scout", assignment: "courier", terms: 1, rank: 0, mustered: true } as never,
+    ];
+    term.lifepath.terms = 2;
+    term.lifepath.between = true;
+    term.id = 72;
+    vi.spyOn(api, "traveller").mockResolvedValue(term);
+    const step = vi.spyOn(api, "travellerStep");
+    render(<TravellerCreate id={72} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Go on to term 3" }));
+    expect(await screen.findByText("Your career is over. What next?")).toBeInTheDocument();
+    expect(step).not.toHaveBeenCalled();
+  });
+
   it("musters out one roll at a time: benefit or cash, then the roll", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(
       view({ step: "muster out", options: { rolls: 3, cash_rolls_left: 3 } }),
