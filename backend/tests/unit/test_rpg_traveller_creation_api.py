@@ -320,6 +320,8 @@ def test_a_term_note_and_appearance_are_drafted_from_the_saved_history(base: str
     assert long.status_code == 422
     assert client.post(f"{base}/{number}/notes/2/draft").status_code == 409
     assert client.post(f"{base}/{number}/notes/0/draft").status_code == 422
+    assert client.post(f"{base}/{number}/associates/0/draft").status_code == 409  # none yet
+    assert client.post(f"{base}/{number}/associates/-1/draft").status_code == 422
     client.post(f"{base}/{number}/step", json={"action": "roll_characteristics", "dice": "engine"})
     client.post(f"{base}/{number}/step", json={"action": "assign", "args": {"order": ORDER}})
     row = store.rows[number]

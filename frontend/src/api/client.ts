@@ -9778,6 +9778,16 @@ export const api = {
     return ((await response.json()) as { draft: string }).draft;
   },
 
+  /** A model's draft of who one associate is (name, descriptor, a sentence or two), from the
+   *  event that brought them in and the life so far; saved with `describe_associate`. */
+  async travellerAssociateDraft(id: number, index: number, idea = ""): Promise<string> {
+    const response = await request(
+      `/api/rpg/traveller/characters/${id}/associates/${index}/draft`,
+      jsonInit("POST", { idea }),
+    );
+    return ((await response.json()) as { draft: string }).draft;
+  },
+
   /** A model's draft of how the Traveller looks now; saved only by the owner. */
   async travellerAppearanceDraft(id: number, idea = ""): Promise<string> {
     const response = await request(

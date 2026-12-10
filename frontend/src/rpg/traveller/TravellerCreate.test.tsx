@@ -361,7 +361,19 @@ describe("TravellerCreate", () => {
     expect(await screen.findByText("Who is your new Ally?")).toBeInTheDocument();
     const save = screen.getByRole("button", { name: "Save" });
     expect(save).toBeDisabled();
-    fireEvent.change(screen.getByRole("textbox", { name: "About your Ally" }), {
+    const drafted = vi
+      .spyOn(api, "travellerAssociateDraft")
+      .mockResolvedValueOnce("Mara Venn, a quartermaster: owes me a favour.")
+      .mockResolvedValueOnce("Mara Venn, my old CO: she covered for me once.");
+    fireEvent.click(screen.getByRole("button", { name: "Write it for me: your Ally" }));
+    const box = screen.getByRole("textbox", { name: "About your Ally" });
+    await waitFor(() => expect(box).toHaveValue("Mara Venn, a quartermaster: owes me a favour."));
+    expect(drafted).toHaveBeenLastCalledWith(7, 0, "");
+    fireEvent.change(box, { target: { value: "my CO" } });
+    fireEvent.click(screen.getByRole("button", { name: "Expand my idea: your Ally" }));
+    await waitFor(() => expect(box).toHaveValue("Mara Venn, my old CO: she covered for me once."));
+    expect(drafted).toHaveBeenLastCalledWith(7, 0, "my CO");
+    fireEvent.change(box, {
       target: { value: "Mara, my CO." },
     });
     fireEvent.click(save);
