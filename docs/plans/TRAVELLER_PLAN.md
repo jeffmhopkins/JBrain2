@@ -295,7 +295,8 @@ campaign corpus.
 - **Export and import.** A character's screen downloads it as a JSON backup or a readable
   Markdown sheet, and the hub's **Import character** brings a backup back as a new character,
   rebuilt through its rules pack (`rpg/export.py`; the routes are in `SCIFI_RPG_PLAN.md`
-  "Character and intake routes").
+  "Character and intake routes"). The backup never carries dealt dice; one taken mid-roll is
+  refused, while faces already seen for a refused step (`held`) come back as they were.
 - **The Traveller rules persona** (`traveller_rules`, Research's new-chat picker; migration
   0288). Its system prompt holds the `rules` books on the box: whole when they fit half the turn's
   model window (a 3.5-characters-a-token count; Qwen4's 1M interactive slot holds the core
@@ -303,7 +304,9 @@ campaign corpus.
   `traveller_rules_read` to open a section. No book text is committed: the books come from the
   corpus the owner uploads (§2). Its tools read the owner's characters, campaigns and game logs
   as the table knows them, never a GM-only note or a `gm` book, and write one thing, a
-  character's `look` or `history` (`agent/rpgtools.py`). No web and no knowledge base, since a
+  character's `look` or `history` (`agent/rpgtools.py`), and that write only on a turn the
+  owner typed (`agent_for_owner_reply`), never a task run. The book is sized from the corpus
+  listing before its text is read. No web and no knowledge base, since a
   game log carries guests' words and model-written narration.
 
 ## 7. Waves

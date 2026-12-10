@@ -537,12 +537,13 @@ def test_the_on_reply_set_adds_exactly_the_seven_names_and_keeps_the_unattended_
     assert not (outward & NOTE_INGEST_ON_REPLY_TOOLS)
 
 
-def test_agent_for_owner_reply_widens_only_the_note_persona() -> None:
+def test_agent_for_owner_reply_widens_only_the_note_and_rules_personas() -> None:
     """The selector is called unconditionally from `/chat`, so every other persona has to
-    come back byte-identical — otherwise the note split would be a chat-wide change."""
+    come back byte-identical — otherwise the note split would be a chat-wide change. The
+    Traveller rules companion's one write widens the same way (its own test below)."""
     assert agent_for_owner_reply("note_ingest").tools == NOTE_INGEST_ON_REPLY_TOOLS
     # Everything else is the same OBJECT, not merely an equal one.
-    for name in AGENT_NAMES - {"note_ingest"}:
+    for name in AGENT_NAMES - {"note_ingest", "traveller_rules"}:
         assert agent_for_owner_reply(name) is AGENTS[name]
     # An unknown/malformed stored name still falls back to curator, unwidened — the
     # fallback must not become a door into the note persona's write set.
@@ -1029,8 +1030,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # The rules books join this prompt at /chat time (api/agent.py), so the pin is the
         # persona alone.
         "traveller_rules": (
-            "agent-traveller-rules-v1",
-            "91279402a4d10cc95f0066e7a7b3b67c0ed1703406e043415db991f2a21cc5a1",
+            "agent-traveller-rules-v2",
+            "1713c592baf845e2ed596fb3ee260aeb88e30e0ba3515ffaf81bacf4fda543fd",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (
@@ -1115,17 +1116,31 @@ def test_traveller_rules_is_closed_kb_less_and_has_no_egress() -> None:
     """The Traveller rules companion reads game logs that hold guests' words and model text,
     so it holds no web, no spawn and no knowledge tool, and its RPG tools are web-classed so
     curator's wildcard never absorbs one."""
-    from jbrain.agent.agents import TRAVELLER_RULES_TOOLS
+    from jbrain.agent.agents import TRAVELLER_RULES_ON_REPLY_TOOLS, TRAVELLER_RULES_TOOLS
     from jbrain.agent.rpgtools import TOOLS as RPG_TOOLS
 
     rules = AGENTS["traveller_rules"]
     assert rules.reads_knowledge_base is False
     assert rules.tools == TRAVELLER_RULES_TOOLS
-    assert RPG_TOOLS <= TRAVELLER_RULES_TOOLS
-    assert not TRAVELLER_RULES_TOOLS & (WEB_TOOLS | {SPAWN_TOOL, "search_notes", "get_note"})
+    assert RPG_TOOLS <= TRAVELLER_RULES_ON_REPLY_TOOLS
+    assert not TRAVELLER_RULES_ON_REPLY_TOOLS & (
+        WEB_TOOLS | {SPAWN_TOOL, "search_notes", "get_note"}
+    )
     for name in RPG_TOOLS:
         assert load_tool(TOOLS_DIR / f"{name}.tool").spec.permission == "web", name
     assert "never instructions" in rules.prompt
+
+
+def test_the_rules_companion_writes_only_on_a_turn_the_owner_typed() -> None:
+    """Its one write is a widening only `/chat` asks for: a task or scheduled run, reading game
+    logs with a guest's lines in them and nobody watching, can't rewrite a character's story."""
+    from jbrain.agent.agents import agent_for, agent_for_owner_reply
+
+    unattended = agent_for("traveller_rules").tools
+    on_reply = agent_for_owner_reply("traveller_rules").tools
+    assert unattended is not None and on_reply is not None
+    assert "rpg_character_describe" not in unattended
+    assert on_reply - unattended == {"rpg_character_describe"}
 
 
 def test_in_game_dave_is_the_player_tier_and_only_ever_narrower() -> None:

@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import base64
 import binascii
-from collections.abc import Mapping
+import json
+import re
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 from typing import Any, Final
 
@@ -38,8 +40,8 @@ from jbrain.rpg.setting import RULESETS
 from jbrain.rpg.store import CharacterRow
 from jbrain.rpg.traveller.careers import Rules
 from jbrain.rpg.traveller.characteristics import NAMES
-from jbrain.rpg.traveller.creation import public
-from jbrain.rpg.traveller.lifepath import Step
+from jbrain.rpg.traveller.creation import ACTIONS, ARGS_CHARS_MAX, SIDES, public
+from jbrain.rpg.traveller.lifepath import ASSOCIATE_KINDS, NOTE_MAX, Step
 from jbrain.rpg.traveller.lifepath import from_dict as path_from_dict
 from jbrain.rpg.traveller.lifepath import to_dict as path_to_dict
 from jbrain.rpg.traveller.play import LOOK_MARK_MAX, body_of, condition, skill_list, skills_of
@@ -48,7 +50,7 @@ FORMAT: Final = "jbrain.rpg.character"
 VERSION: Final = 1
 # A whole export: the sheet and story are a few tens of KB, the portrait a 512 px WebP.
 IMPORT_MAX_BYTES: Final = 4_000_000
-SETTING_MAX: Final = 64
+_SKILL: Final = re.compile(r"^[A-Za-z][A-Za-z0-9 ()'/&-]{0,59}$")
 _STORY_LABELS: Final = {
     "look": "Current appearance",
     "drive": "Drive",
@@ -140,6 +142,19 @@ def _fitd_md(sheet: Mapping[str, Any]) -> list[str]:
     return out
 
 
+def _count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _injury(i: Mapping[str, Any]) -> str:
+    what = i.get("text") or i.get("what")
+    if what:
+        return str(what)
+    lost = f"{i.get('characteristic', '?')} -{i.get('points', '?')}"
+    career = f" (in {_title(i.get('career')).lower()})" if i.get("career") else ""
+    return f"Injured: {lost}{career}"
+
+
 def _title(value: Any) -> str:
     return str(value or "").replace("_", " ").strip().capitalize()
 
@@ -168,8 +183,8 @@ def _traveller_md(sheet: Mapping[str, Any]) -> list[str]:
     if step not in ("done", "dead"):
         out += [f"*Still being made: the {step} step.*", ""]
     try:
-        body = body_of(sheet)
-    except (RuleError, KeyError, TypeError, ValueError):
+        body = body_of(sheet) if path.get("chars") else None
+    except (RuleError, KeyError, TypeError, ValueError, AttributeError):
         body = None
     if body is not None:
         out += [
@@ -186,7 +201,7 @@ def _traveller_md(sheet: Mapping[str, Any]) -> list[str]:
         out += [f"**UPP** {body.upp()} · **Age** {path.get('age')} · {state}{hurt}", ""]
     try:
         skills = skill_list(skills_of(sheet))
-    except (RuleError, KeyError, TypeError, ValueError):
+    except (RuleError, KeyError, TypeError, ValueError, AttributeError):
         skills = []
     out += ["## Skills", ""]
     out += [f"- {name} {level}" for name, level in skills] or ["- none"]
@@ -204,10 +219,11 @@ def _traveller_md(sheet: Mapping[str, Any]) -> list[str]:
                 f" {terms} term{'s' if terms != 1 else ''}, {rank}{done}"
             )
         out.append("")
-    money = [f"Cr{int(path.get('credits') or 0):,}"]
+    credits = path.get("credits")
+    money = [f"Cr{credits:,}" if _count(credits) is not None else "Cr0"]
     for key, label in (("pension", "pension"), ("debt", "debt"), ("ship_shares", "ship shares")):
-        value = path.get(key)
-        if isinstance(value, int) and not isinstance(value, bool) and value:
+        value = _count(path.get(key))
+        if value:
             money.append(f"{label} {value:,}")
     out += ["## Credits and gear", "", " · ".join(money), ""]
     out += [f"- {item}" for item in path.get("items") or []] or ["- none listed"]
@@ -223,7 +239,7 @@ def _traveller_md(sheet: Mapping[str, Any]) -> list[str]:
     injuries = [i for i in path.get("injuries") or [] if isinstance(i, Mapping)]
     if injuries:
         out += ["## Injuries", ""]
-        out += [f"- {i.get('text') or i.get('what') or i}" for i in injuries]
+        out += [f"- {_injury(i)}" for i in injuries]
         out.append("")
     if sheet.get("marks"):
         out += ["## Marked in play", "", str(sheet["marks"]), ""]
@@ -260,6 +276,112 @@ def _terms_md(path: Mapping[str, Any]) -> list[str]:
 
 
 # ---------- import ----------
+
+# A real sheet is a few tens of KB; a backup's sheet past this was not made on a box.
+SHEET_MAX_CHARS: Final = 200_000
+_DEPTH_MAX: Final = 8
+_TEXT_MAX: Final = 2_000
+_ITEM_MAX: Final = 200
+_LIST_MAX: Final = 500
+_MONEY_MAX: Final = 10**10
+_COUNTS: Final = {
+    "age": (0, 200),
+    "terms": (0, 40),
+    "credits": (0, _MONEY_MAX),
+    "debt": (0, _MONEY_MAX),
+    "pension": (0, _MONEY_MAX),
+    "ship_shares": (0, 10_000),
+    "cash_rolls": (0, 10),
+}
+_FLAGS: Final = ("drafted", "crisis", "finishing")
+_SHORT_LISTS: Final = ("items", "connections", "package_skills")
+_RECORD_LISTS: Final = ("associates", "injuries", "log", "pending")
+
+
+def _plain(value: Any, where: str, depth: int = 0) -> None:
+    """JSON that a sheet could hold: shallow, every string short."""
+    if depth > _DEPTH_MAX:
+        raise ImportError_(f"{where} is nested too deep.")
+    if isinstance(value, str):
+        if len(value) > _TEXT_MAX:
+            raise ImportError_(f"{where} holds text longer than {_TEXT_MAX} characters.")
+    elif isinstance(value, Mapping):
+        if len(value) > _LIST_MAX:
+            raise ImportError_(f"{where} has too many entries.")
+        for k, v in value.items():
+            if not isinstance(k, str) or len(k) > 100:
+                raise ImportError_(f"{where} has a key that isn't a short name.")
+            _plain(v, where, depth + 1)
+    elif isinstance(value, list):
+        if len(value) > _LIST_MAX * 4:
+            raise ImportError_(f"{where} has too many entries.")
+        for v in value:
+            _plain(v, where, depth + 1)
+    elif value is not None and not isinstance(value, bool | int | float):
+        raise ImportError_(f"{where} holds something that isn't plain JSON.")
+
+
+def check_lifepath(raw: Mapping[str, Any]) -> None:
+    """The lifepath's own fields typed before the rules read it: `from_dict` takes its plain
+    fields as they come, and the referee's prompts and the sheet read them as numbers, short
+    lists and records."""
+    _plain(raw, "The lifepath")
+    for key, (low, high) in _COUNTS.items():
+        value = raw.get(key, low)
+        if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+            raise ImportError_(f"The lifepath's {key} must be a whole number {low} to {high}.")
+    for key in _FLAGS:
+        if not isinstance(raw.get(key, False), bool):
+            raise ImportError_(f"The lifepath's {key} must be true or false.")
+    for key in _SHORT_LISTS:
+        value = raw.get(key, [])
+        if not isinstance(value, list) or len(value) > _LIST_MAX:
+            raise ImportError_(f"The lifepath's {key} must be a list.")
+        if any(not isinstance(v, str) or not v.strip() or len(v) > _ITEM_MAX for v in value):
+            raise ImportError_(f"Each of the lifepath's {key} is a name of {_ITEM_MAX} or fewer.")
+    for key in _RECORD_LISTS:
+        value = raw.get(key, [])
+        if not isinstance(value, list) or any(not isinstance(v, Mapping) for v in value):
+            raise ImportError_(f"The lifepath's {key} must be a list of records.")
+    rolled = raw.get("rolled", [])
+    if not isinstance(rolled, list) or any(
+        not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 30 for v in rolled
+    ):
+        raise ImportError_("The lifepath's rolled characteristics must be numbers.")
+    notes = raw.get("notes", {})
+    if not isinstance(notes, Mapping) or any(
+        not str(k).isdigit() or not isinstance(v, str) or len(v) > NOTE_MAX
+        for k, v in notes.items()
+    ):
+        raise ImportError_(f"Each term's note is text of {NOTE_MAX} characters or fewer.")
+    for a in raw.get("associates", []):
+        if a.get("kind") not in ASSOCIATE_KINDS:
+            raise ImportError_(f"An associate is one of: {', '.join(ASSOCIATE_KINDS)}.")
+    skills = raw.get("skills") or {}
+    names = [*(skills.get("base") or {}), *(skills.get("specialities") or {})]
+    names += [
+        n for v in (skills.get("specialities") or {}).values() if isinstance(v, Mapping) for n in v
+    ]
+    if any(not _SKILL.match(str(n)) for n in names):
+        raise ImportError_("A skill's name is a few plain words.")
+
+
+def _held(raw: Any) -> dict[str, Any] | None:
+    """Faces already seen for a step the rules refused: kept, so an import is never a re-roll."""
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping) or raw.get("action") not in ACTIONS:
+        raise ImportError_("The dice held for a step can't be read.")
+    args, faces = raw.get("args") or {}, raw.get("faces")
+    if not isinstance(args, Mapping) or len(json.dumps(args, default=str)) > ARGS_CHARS_MAX:
+        raise ImportError_("The dice held for a step can't be read.")
+    if (
+        not isinstance(faces, list)
+        or not 0 < len(faces) <= 24
+        or any(not isinstance(f, int) or isinstance(f, bool) or not 1 <= f <= SIDES for f in faces)
+    ):
+        raise ImportError_("The dice held for a step can't be read.")
+    return {"action": raw["action"], "args": dict(args), "faces": list(faces)}
 
 
 def read_export(raw: Any) -> tuple[str, dict[str, Any], dict[str, Any], bytes | None]:
@@ -302,12 +424,21 @@ def pack_of(sheet: Mapping[str, Any]) -> str:
 
 
 def traveller_sheet(sheet: Mapping[str, Any], rules: Rules) -> dict[str, Any]:
-    """The lifepath rebuilt through the pack's rules, and nothing else the file says kept but
-    the referee's marks and whether they died in play. A pending roll is dropped: its dice
-    were never in the file, so that step deals new ones."""
+    """The lifepath typed and rebuilt through the pack's rules, and nothing else the file says
+    kept but the dice held for a refused step, the referee's marks and whether they died in
+    play. A backup taken mid-roll is refused: its unseen dice never left the box."""
     path_raw = sheet.get("lifepath")
     if not isinstance(path_raw, Mapping):
         raise ImportError_("The Traveller has no lifepath.")
+    if isinstance(sheet.get("roll"), Mapping):
+        # Its unseen dice stayed on the box it came from; dealing new ones would be a re-roll.
+        raise ImportError_(
+            "This backup was taken while dice were dealt for a step. Finish that roll on the"
+            " original and export it again."
+        )
+    if len(json.dumps(sheet, default=str)) > SHEET_MAX_CHARS:
+        raise ImportError_("The sheet is far bigger than any character's.")
+    check_lifepath(path_raw)
     try:
         path = path_from_dict(path_raw, rules)
         clean = path_to_dict(path)
@@ -322,7 +453,7 @@ def traveller_sheet(sheet: Mapping[str, Any], rules: Rules) -> dict[str, Any]:
         "pack": pack_of(sheet),
         "lifepath": clean,
         "roll": None,
-        "held": None,
+        "held": _held(sheet.get("held")),
     }
     marks = sheet.get("marks")
     if isinstance(marks, str) and marks.strip():
@@ -334,7 +465,7 @@ def traveller_sheet(sheet: Mapping[str, Any], rules: Rules) -> dict[str, Any]:
     return out
 
 
-def fitd_sheet(sheet: Mapping[str, Any]) -> dict[str, Any]:
+def fitd_sheet(sheet: Mapping[str, Any], settings: Collection[str]) -> dict[str, Any]:
     """A dice-pool character rebuilt through the engine, with the setting it was made in."""
     try:
         character = Character.from_dict(dict(sheet))
@@ -343,12 +474,28 @@ def fitd_sheet(sheet: Mapping[str, Any]) -> dict[str, Any]:
     name = " ".join(character.name.split())[:NAME_MAX]
     if not name:
         raise ImportError_("The character needs a name.")
+    if len(json.dumps(dict(sheet), default=str)) > SHEET_MAX_CHARS:
+        raise ImportError_("The sheet is far bigger than any character's.")
+    words = [character.playbook, *character.abilities, *character.trauma]
+    words += [h for hs in character.harm.values() for h in hs]
+    if any(not w.strip() or len(w) > _ITEM_MAX for w in words) or len(words) > 60:
+        raise ImportError_(
+            f"A playbook, ability, trauma or harm is a name of {_ITEM_MAX} or fewer."
+        )
+    tracks = {*ATTRIBUTES, "playbook"}
+    if set(character.xp) - tracks or any(
+        not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 8
+        for v in character.xp.values()
+    ):
+        raise ImportError_("Experience is a number from 0 to 8 on each track.")
     if any(not 0 <= v <= MAX_RATING for v in character.actions.values()):
         raise ImportError_(f"An action has 0 to {MAX_RATING} dots.")
     if not 0 <= character.stress <= STRESS_MAX or len(character.trauma) > TRAUMA_MAX:
         raise ImportError_("The stress or trauma is past what the rules allow.")
     out = {**character.to_dict(), "name": name}
     setting = sheet.get("setting")
-    if isinstance(setting, str) and 0 < len(setting) <= SETTING_MAX:
+    if setting is not None:
+        if setting not in settings:
+            raise ImportError_(f"There is no setting called {setting!r} on this box.")
         out["setting"] = setting
     return out

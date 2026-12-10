@@ -101,10 +101,6 @@ def test_a_traveller_exports_without_its_hidden_dice_and_imports_as_new(
 ) -> None:
     client, store, blobs = _app(tmp_path)
     number = _traveller(client)
-    # Deal the next step's boards so the sheet holds dice the owner hasn't seen.
-    client.post(
-        f"{TRAVELLER}/{number}/step", json={"action": "roll_characteristics", "dice": "mine"}
-    )
     row = store.rows[number]
     key = asyncio_put(blobs, _webp())
     store.rows[number] = CharacterRow(
@@ -238,6 +234,40 @@ def test_a_missing_character_is_a_404(tmp_path: Path) -> None:
     client, _, _ = _app(tmp_path)
     assert client.get("/api/rpg/characters/9/export").status_code == 404
     assert client.get("/api/rpg/characters/9/export.md").status_code == 404
+
+
+def test_a_traveller_mid_roll_exports_without_its_dice_and_wont_import(tmp_path: Path) -> None:
+    """Dealt dice are the owner's next faces: the backup never carries them, and a backup
+    taken then is refused rather than imported with a fresh roll the owner could keep redoing."""
+    client, store, _ = _app(tmp_path)
+    number = client.post(TRAVELLER, json={"name": "Bo", "pack": "invented_rules"}).json()["id"]
+    dealt = client.post(
+        f"{TRAVELLER}/{number}/step", json={"action": "roll_characteristics", "dice": "mine"}
+    )
+    assert dealt.status_code == 200, dealt.text
+    assert isinstance(store.rows[number].sheet.get("roll"), dict)
+    got = client.get(f"/api/rpg/characters/{number}/export")
+    assert got.status_code == 200
+    assert "boards" not in got.text
+    before = len(store.rows)
+    refused = client.post("/api/rpg/characters/import", json=got.json())
+    assert refused.status_code == 422
+    assert "dice were dealt" in refused.json()["detail"]
+    assert len(store.rows) == before
+    # Its sheet still renders, characteristics not yet rolled.
+    md = client.get(f"/api/rpg/characters/{number}/export.md")
+    assert md.status_code == 200 and md.text.startswith("# Bo\n")
+
+
+def test_deep_json_and_an_unknown_setting_are_refused(tmp_path: Path) -> None:
+    client, store, _ = _app(tmp_path)
+    url = "/api/rpg/characters/import"
+    assert client.post(url, content=b"[" * 100_000 + b"]" * 100_000).status_code == 422
+    _fitd(store)
+    body = client.get("/api/rpg/characters/50/export").json()
+    body["character"]["sheet"]["setting"] = "nowhere"
+    got = client.post(url, json=body)
+    assert got.status_code == 422 and "no setting" in got.json()["detail"]
 
 
 def test_an_odd_sheet_still_renders() -> None:

@@ -130,6 +130,9 @@ async def test_the_rules_books_read_whole_never_the_gms(maker: async_sessionmake
     assert [b.id for b in whole] == ["starwright"]
     assert [s.section for s in whole[0].sections] == ["Fold drives", "Hull welding", "Trade"]
     assert whole[0].sections[1].pages == "40"
+    bare = await books.whole(OWNER, bodies=False)
+    assert [s.section for s in bare[0].sections] == ["Fold drives", "Hull welding", "Trade"]
+    assert all(s.text == "" for s in bare[0].sections)
     both = await books.whole(OWNER, visibility=("rules", "gm"))
     assert [b.id for b in both] == ["lost_beacon", "starwright"]
     for ctx in NON_OWNERS:

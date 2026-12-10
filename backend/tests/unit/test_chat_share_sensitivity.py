@@ -128,9 +128,10 @@ def test_every_firewalled_tool_is_listed() -> None:
 
 # Readers and writers that need no entry: their steps carry domain-tagged note sources,
 # entity refs or fact writes, a required `domain` argument, or nothing private (the agent's
-# own state, a Minecraft player's, the radio, a wiki rebuild, a session title). A new reader,
-# or any tool whose `.tool` says `permission: mutate|sensitive` or `mutating: true`, must be
-# classified here or in `chat_shares`, so one can't publish private rows unnoticed.
+# own state, a Minecraft player's, the radio, the published rules book, a wiki rebuild, a
+# session title). A new reader, or any tool whose `.tool` says `permission: mutate|sensitive`
+# or `mutating: true`, must be classified here or in `chat_shares`, so one can't publish
+# private rows unnoticed.
 _UNTAGGED_OK = frozenset(
     {
         "read_note",
@@ -146,6 +147,7 @@ _UNTAGGED_OK = frozenset(
         "mc_memory_replace",
         "scratch_read",
         "sdr_read",
+        "traveller_rules_read",
         # Writers: facts/entities carry their domain, or `domain` is a required argument.
         "assert_fact",
         "correct_fact",

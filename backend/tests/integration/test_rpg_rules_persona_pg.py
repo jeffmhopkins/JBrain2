@@ -117,6 +117,10 @@ async def test_the_rules_books_never_include_the_gms(maker: async_sessionmaker) 
         {"book": "starwright", "section": "fold drives"}, _ctx()
     )
     assert "one week of folded time" in read and "p. 12-13" in read
+    assert read.rstrip().endswith("[End of the rulebook text.]")
+    # One rules book on the box: a section is read without naming it.
+    bare = await tools["traveller_rules_read"]({"section": "fold drives"}, _ctx())
+    assert "one week of folded time" in bare
     gm = await tools["traveller_rules_read"](
         {"book": "lost_beacon", "section": "The twist"}, _ctx()
     )

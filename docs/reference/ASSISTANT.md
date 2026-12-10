@@ -490,7 +490,7 @@ by a 3.5-characters-a-token count and as their contents otherwise, with `travell
 game logs as the table knows them (`agent/rpgtools.py`: no GM-only note, no `gm` book, a
 taken-back GM line left out) and writes one thing, a character's `look` or `history`
 (`rpg_character_describe`, never the sheet, the history not while a game still going seats
-them); no web, no KB — `../plans/TRAVELLER_PLAN.md`),
+them, and only on a `/chat` turn: `agent_for_owner_reply` adds it); no web, no KB — `../plans/TRAVELLER_PLAN.md`),
 **`note_ingest`** (the note conversation,
 below), the non-owner **`intake`**
 interviewer (no tools, no KB), and the closed **`research`/`review`/`summarize`**

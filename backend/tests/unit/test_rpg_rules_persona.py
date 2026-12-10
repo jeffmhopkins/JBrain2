@@ -4,13 +4,15 @@ window its long reads come back in. Invented text only."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
 from jbrain.agent import rpgtools
 from jbrain.api import agent as agent_api
 from jbrain.db.session import SessionContext
-from jbrain.rpg.traveller.books import Book, Section
+from jbrain.rpg.traveller.books import Book, BookRow, Section
 
 OWNER = SessionContext(principal_id="o1", principal_kind="owner")
 
@@ -64,14 +66,35 @@ async def test_the_chat_turn_degrades_to_the_search_tools() -> None:
     class Books:
         def __init__(self, fail: bool) -> None:
             self.fail = fail
+            self.bodies: list[bool] = []
 
-        async def whole(self, ctx: SessionContext) -> list[Book]:
+        async def books(self, ctx: SessionContext) -> list[BookRow]:
             if self.fail:
                 raise RuntimeError("db down")
-            return [_book(3_500)]
+            now = datetime.now(UTC)
+            return [
+                BookRow("starwright", "S", "rules", 2, 3_500, now),
+                BookRow("adventure", "A", "gm", 9, 9_000_000, now),
+            ]
 
-    got = await agent_api._traveller_rules_block(request(Books(False)), OWNER, 200_000)
+        async def whole(self, ctx: SessionContext, *, bodies: bool = True) -> list[Book]:
+            self.bodies.append(bodies)
+            book = _book(3_500)
+            if bodies:
+                return [book]
+            return [replace(book, sections=tuple(replace(x, text="") for x in book.sections))]
+
+    # Sized from the listing, the GM's book never counted: a window with room reads it whole,
+    # and one without never pulls the text, yet still states the book's real size.
+    fits = Books(False)
+    got = await agent_api._traveller_rules_block(request(fits), OWNER, 200_000)
     assert "The rulebook, whole" in got
+    assert fits.bodies == [True]
+    tight = Books(False)
+    got = await agent_api._traveller_rules_block(request(tight), OWNER, 1_000)
+    assert "The rulebook, by its contents" in got
+    assert "about 1,000 tokens" in got
+    assert tight.bodies == [False]
     failed = await agent_api._traveller_rules_block(request(Books(True)), OWNER, 200_000)
     assert failed == agent_api.TRAVELLER_RULES_FALLBACK
     assert await agent_api._traveller_rules_block(request(None), OWNER, 200_000) == (

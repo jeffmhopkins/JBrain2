@@ -421,9 +421,12 @@ TRAVELLER_RULES_TOOLS = frozenset(
         "rpg_game_log",
         "traveller_rules_search",
         "traveller_rules_read",
-        "rpg_character_describe",
     }
 )
+# Its one write rides only on a turn the owner just typed (`agent_for_owner_reply`): a task
+# or scheduled run of the persona reads game logs nobody is watching, where a guest's line
+# could otherwise talk it into rewriting a character's history.
+TRAVELLER_RULES_ON_REPLY_TOOLS = TRAVELLER_RULES_TOOLS | frozenset({"rpg_character_describe"})
 
 # Minecraft_Dave's allowlist (docs/plans/MINECRAFT_BEDROCK_PLAN.md §P1): the family
 # server's tools — status, players and play history, worldgen `locate`, world info — plus
@@ -1263,8 +1266,9 @@ def agent_for_owner_reply(name: str) -> AgentProfile:
     """The profile for a turn the OWNER just sent — the `/chat` resolution.
 
     This function IS the unattended/on-reply split (D8). It is the only thing that hands
-    out `NOTE_INGEST_ON_REPLY_TOOLS`, and it is called from exactly one place: `chat()` in
-    `api/agent.py`, where a turn exists precisely because the owner typed into the thread.
+    out `NOTE_INGEST_ON_REPLY_TOOLS` (and the Traveller rules persona's one write), and it is
+    called from exactly one place: `chat()` in `api/agent.py`, where a turn exists precisely
+    because the owner typed into the thread.
     Every other resolution path — the worker's unattended note pass, the task runner, a
     sub-agent, the session listing — goes through `agent_for` and gets the unattended set.
 
@@ -1278,6 +1282,8 @@ def agent_for_owner_reply(name: str) -> AgentProfile:
     Non-note personas are returned unchanged, so `/chat` can call this unconditionally
     instead of carrying a persona test at the call site that a later edit could drop."""
     profile = agent_for(name)
+    if profile.name == TRAVELLER_RULES_AGENT:
+        return replace(profile, tools=TRAVELLER_RULES_ON_REPLY_TOOLS)
     if profile.name != NOTE_INGEST_AGENT:
         return profile
     return replace(profile, tools=NOTE_INGEST_ON_REPLY_TOOLS)

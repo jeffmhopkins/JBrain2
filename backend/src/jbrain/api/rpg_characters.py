@@ -357,7 +357,7 @@ async def _read_body(request: Request) -> Any:
         chunks.append(chunk)
     try:
         return json.loads(b"".join(chunks))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
         raise HTTPException(422, "That file isn't JSON.") from None
 
 
@@ -381,7 +381,7 @@ async def _import(request: Request, ctx: SessionContext) -> CharacterOut:
                 raise HTTPException(409, f"The rules pack can't read characters: {exc}") from None
             sheet = export.traveller_sheet(sheet, rules)
         else:
-            sheet = export.fitd_sheet(sheet)
+            sheet = export.fitd_sheet(sheet, settings().keys())
     except export.ImportError_ as exc:
         raise HTTPException(422, str(exc)) from None
     key = None
