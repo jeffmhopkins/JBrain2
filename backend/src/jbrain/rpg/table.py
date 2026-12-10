@@ -340,7 +340,11 @@ class Table:
         last_named = bool(named) and max(named)[1] in mine
 
         def to(word: str) -> str:
-            lead = r"(?:(?:Now|So|Okay|Right),?\s+)?"
+            # "And now, Freya — same question." went unheard and the ask came again (2026-12-10).
+            lead = (
+                r"(?:(?i:and|but|so)\s+)?"
+                r"(?:(?i:now|so|okay|right|then|alright|all right|well|first|next|finally),?\s+)?"
+            )
             return lead + rf"{re.escape(word)}(?:\s+[A-Z][\w'-]*)?\s*[,:\u2014]"
 
         # Spoken to by name at the start of a sentence ("Dave, the crystal's warm.", "Now,
