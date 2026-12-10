@@ -588,3 +588,22 @@ def test_the_referee_marks_a_changed_look_everyone_sees() -> None:
     assert "marks" not in t.seat("s1")["sheet"]
     with pytest.raises(TableError):
         t.mark_look("s9", "soot")
+
+
+def test_a_declared_action_lands_before_anyone_else_acts() -> None:
+    t = table()
+    t.spotlight("s2", "Tolle, the guard turns. What now?")
+    t.move("s2", "I pistol-whip the guard.", t.state["pending"]["id"])
+    # The referee may not hand the moment to Ines to stop Tolle's swing first.
+    with pytest.raises(TableError, match="Resolve Tolle's action first"):
+        t.spotlight("s1", "Ines, Tolle swings. Stop him?")
+    # Asking Tolle himself is fine (a question about his own move), and so is the runner's own
+    # fallback, which must never be refused.
+    t.spotlight("s2", "Tolle, which temple?")
+    t.move("s2", "The left.", t.state["pending"]["id"])
+    t.spotlight("s1", "", unpaid=True)
+    t.move("s1", "I watch.", t.state["pending"]["id"])
+    # Once the referee says how it went, anyone may answer it.
+    t.narrate("Ines watches the guard slump.")
+    t.spotlight("s2", "Tolle, he's down. Search him?")
+    assert t.state["pending"]["seat"] == "s2"

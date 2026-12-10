@@ -247,6 +247,21 @@ class TravellerTable(Table):
         name = self._name(seat)
         if self.out(seat):
             raise TableError(f"{name} is out of the action and cannot take the spotlight.")
+        last = self.transcript[-1] if self.transcript else None
+        if (
+            not unpaid
+            and last is not None
+            and last.get("t") == "speech"
+            and not last.get("said")
+            and last.get("seat") not in (seat, "gm")
+        ):
+            # A declared action lands before anyone else acts: the owner's pistol-whip was handed
+            # to the AI crew member, who stopped it before the referee said a word (2026-12-10).
+            actor = self._name(str(last["seat"]))
+            raise TableError(
+                f"Resolve {actor}'s action first: say what happens, or call for a check or an"
+                f" attack. Only then may anyone else act, in reply to how it turned out."
+            )
         if not self._handed_off(name):
             self.narrate(ask)
         self._close_roll()
