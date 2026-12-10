@@ -240,9 +240,13 @@ function byTerm<T extends { term?: unknown }>(log: readonly T[]): [number, T[]][
 export function AppearanceCard({
   view,
   onSaved,
+  busy = false,
 }: {
   view: TravellerView;
   onSaved: (v: TravellerView) => void;
+  /** A creation step under way: its save would race this one (each checks the sheet is
+   *  unchanged since read), so the card waits. */
+  busy?: boolean;
 }) {
   const saved = view.appearance ?? "";
   const [text, setText] = useState(saved);
@@ -272,7 +276,7 @@ export function AppearanceCard({
           rows={3}
           maxLength={400}
           value={text}
-          disabled={saving || drafting}
+          disabled={busy || saving || drafting}
           placeholder="What they look like right now: build, face, clothes, any fresh scars."
           onChange={(e) => setText(e.target.value)}
         />
@@ -295,14 +299,14 @@ export function AppearanceCard({
           setDrafting(on);
           if (on) setError("");
         }}
-        disabled={saving}
+        disabled={busy || saving}
         what="current appearance"
       />
       {text.trim() !== saved && (
         <button
           type="button"
           className="rpg-btn pri"
-          disabled={saving || drafting}
+          disabled={busy || saving || drafting}
           onClick={() => void save()}
         >
           {saving ? "Saving…" : "Save appearance"}

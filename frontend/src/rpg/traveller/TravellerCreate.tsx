@@ -1512,7 +1512,7 @@ function Finished({ ctx }: { ctx: StepContext }) {
       )}
       <TermNotes ctx={ctx} />
       <HistoryCard ctx={ctx} />
-      <AppearanceCard view={ctx.view} onSaved={ctx.show} />
+      <AppearanceCard view={ctx.view} onSaved={ctx.show} busy={ctx.busy} />
       <button type="button" className="rpg-btn pri" disabled={ctx.busy} onClick={ctx.close}>
         Done: see {ctx.view.name}
       </button>
@@ -1952,6 +1952,7 @@ function HistoryCard({ ctx }: { ctx: StepContext }) {
         text={text}
         saved={saved}
         onDraft={setText}
+        what="character history"
         onBusy={(on) => {
           setWorking(on ? "draft" : "");
           if (on) setError("");
