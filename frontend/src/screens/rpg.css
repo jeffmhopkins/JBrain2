@@ -2095,3 +2095,6 @@ fieldset.tv-pick {
   flex-wrap: wrap;
   gap: 6px;
 }
+.tv-note {
+  color: var(--text-2);
+}

@@ -5571,6 +5571,8 @@ export interface TravellerLifepath {
   forced_next: { career: string; why: string; assignment?: string } | null;
   term: { failed_qualification?: boolean; [flag: string]: unknown };
   muster: { rolls?: number };
+  /** The player's own account of each term, keyed by term number. */
+  notes?: Record<string, string>;
   log: TravellerLogEntry[];
 }
 
@@ -5627,6 +5629,8 @@ export interface TravellerView {
   pending: TravellerPending[];
   /** Items named only by their budget benefit ("Weapon"), by index: each can be chosen. */
   unchosen_items?: number[];
+  /** The written history the owner saved (the character's `history` story field). */
+  history?: string | null;
   check: {
     roll: string;
     target: number;
@@ -9730,6 +9734,24 @@ export const api = {
     const response = await request(
       `/api/rpg/traveller/characters/${id}/pick`,
       jsonInit("POST", { section }),
+    );
+    return (await response.json()) as TravellerView;
+  },
+
+  /** A model's draft of the finished Traveller's history; nothing is saved until the owner
+   *  saves it with `travellerSaveHistory`. */
+  async travellerHistoryDraft(id: number): Promise<string> {
+    const response = await request(
+      `/api/rpg/traveller/characters/${id}/history/draft`,
+      jsonInit("POST", {}),
+    );
+    return ((await response.json()) as { draft: string }).draft;
+  },
+
+  async travellerSaveHistory(id: number, text: string): Promise<TravellerView> {
+    const response = await request(
+      `/api/rpg/traveller/characters/${id}/history`,
+      jsonInit("PUT", { text }),
     );
     return (await response.json()) as TravellerView;
   },

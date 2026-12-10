@@ -57,6 +57,8 @@ from jbrain.rpg.traveller.skills import JOAT, WITH_SPECIALITIES, Skills, fold, l
 STEP_MAX = 64
 # A sentence or two about an Ally, Contact, Rival or Enemy.
 ABOUT_MAX = 400
+# The player's own account of one term: a paragraph, not a diary.
+NOTE_MAX = 1000
 
 # p8: the background skills, all at level 0.
 BACKGROUND_SKILLS: Final = (
@@ -207,6 +209,8 @@ class Lifepath:
     muster: dict[str, Any] = field(default_factory=dict)
     finishing: bool = False
     last_left: dict[str, Any] | None = None
+    # The player's words on each term, by term number as text (JSON keys are strings).
+    notes: dict[str, str] = field(default_factory=dict)
     _spend: list[str] = field(default_factory=list, repr=False)
     log: list[dict[str, Any]] = field(default_factory=list)
 
@@ -592,6 +596,22 @@ class Lifepath:
         if len(text) > ABOUT_MAX:
             raise RuleError(f"Keep it to {ABOUT_MAX} characters: a sentence or two.")
         self.associates[index]["about"] = text
+
+    def term_note(self, term: int, text: str | None) -> None:
+        """The player's account of a term: what happened, who they met, what it meant. Any
+        term lived; empty text takes the note away. The rules never
+        read it; the written history at the end does."""
+        # The term under way counts until the life is done; after that there is none.
+        last = self.terms if self.step in (Step.DONE, Step.DEAD) else self.terms + 1
+        if not 1 <= whole(term, "A term") <= last:
+            raise RuleError("Write about a term this Traveller has lived.")
+        words = (text or "").strip()
+        if len(words) > NOTE_MAX:
+            raise RuleError(f"Keep a term's note to {NOTE_MAX} characters.")
+        if words:
+            self.notes[str(term)] = words
+        else:
+            self.notes.pop(str(term), None)
 
     def acknowledge(self) -> None:
         """Clear a note the engine could not type, once the player has applied it by hand."""
@@ -1690,6 +1710,7 @@ _PLAIN_FIELDS: Final = (
     "muster",
     "finishing",
     "last_left",
+    "notes",
     "log",
 )
 

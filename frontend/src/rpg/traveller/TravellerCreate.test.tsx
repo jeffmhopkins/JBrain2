@@ -656,6 +656,89 @@ describe("TravellerCreate", () => {
     await waitFor(() => expect(step).toHaveBeenCalledWith(7, "continue_career", {}, "mine"));
   });
 
+  it("saves the term's note before staying or leaving", async () => {
+    const end = view({ step: "term end" });
+    end.lifepath.terms = 2;
+    end.lifepath.notes = { "1": "Signed on." };
+    vi.spyOn(api, "traveller").mockResolvedValue(end);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(end);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    const box = await screen.findByRole("textbox", { name: /Your notes on term 2/ });
+    expect(box).toHaveValue("");
+    fireEvent.change(box, { target: { value: "Lost a ship off Quorra's world." } });
+    fireEvent.click(screen.getByRole("button", { name: /Leave and muster out/ }));
+    await waitFor(() => expect(step).toHaveBeenCalledWith(7, "leave", {}, "mine"));
+    expect(step.mock.calls[0]).toEqual([
+      7,
+      "term_note",
+      { term: 2, text: "Lost a ship off Quorra's world." },
+      "mine",
+    ]);
+  });
+
+  it("leaves without a note call when the note is unchanged", async () => {
+    const end = view({ step: "term end" });
+    end.lifepath.terms = 1;
+    vi.spyOn(api, "traveller").mockResolvedValue(end);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(end);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Leave and muster out/ }));
+    await waitFor(() => expect(step).toHaveBeenCalledTimes(1));
+    expect(step).toHaveBeenCalledWith(7, "leave", {}, "mine");
+  });
+
+  it("drafts the history at the end, and saves it edited", async () => {
+    const done = view({ step: "done" });
+    vi.spyOn(api, "traveller").mockResolvedValue(done);
+    const draft = vi
+      .spyOn(api, "travellerHistoryDraft")
+      .mockResolvedValue("Ash flew couriers for the Scouts.");
+    const save = vi
+      .spyOn(api, "travellerSaveHistory")
+      .mockResolvedValue({ ...done, history: "Ash flew couriers. Edited." });
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Write it for me" }));
+    const box = await screen.findByRole("textbox", { name: /^History/ });
+    expect(box).toHaveValue("Ash flew couriers for the Scouts.");
+    expect(draft).toHaveBeenCalledWith(7);
+    fireEvent.change(box, { target: { value: "Ash flew couriers. Edited." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save this history" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(7, "Ash flew couriers. Edited."));
+    expect(await screen.findByText("History (saved)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save this history" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Write another for me" })).toBeInTheDocument();
+  });
+
+  it("lets a finished sheet note any term, even one that skipped stay or leave", async () => {
+    const done = view({ step: "done" });
+    done.lifepath.terms = 2;
+    done.lifepath.notes = { "1": "Signed on." };
+    vi.spyOn(api, "traveller").mockResolvedValue(done);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(done);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByRole("textbox", { name: "Your notes on term 1" })).toHaveValue(
+      "Signed on.",
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Your notes on term 2" }), {
+      target: { value: "Thrown out after the wreck." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save the note on term 2" }));
+    expect(step).toHaveBeenCalledWith(
+      7,
+      "term_note",
+      { term: 2, text: "Thrown out after the wreck." },
+      "mine",
+    );
+  });
+
+  it("says why a draft failed", async () => {
+    vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
+    vi.spyOn(api, "travellerHistoryDraft").mockRejectedValue(new Error("The model is down."));
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Write it for me" }));
+    expect(await screen.findByText(/The model is down/)).toBeInTheDocument();
+  });
+
   it("after a career ends asks: another career, or finish", async () => {
     const term = view({ step: "term" });
     term.lifepath.careers = [
@@ -799,5 +882,17 @@ describe("TravellerSheet", () => {
     expect(screen.getByText(/Navy · Long Haul/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Gear" }));
     expect(screen.getByText("Cr12,400")).toBeInTheDocument();
+  });
+
+  it("shows the saved history and each term's notes", async () => {
+    const made = view({ step: "done", history: "Born on a station.\n\nFlew for the Scouts." });
+    made.lifepath.terms = 1;
+    made.lifepath.notes = { "1": "Met Tamsin." };
+    made.lifepath.log = [{ term: 1, what: "survival", outcome: "success" } as never];
+    vi.spyOn(api, "traveller").mockResolvedValue(made);
+    render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("Flew for the Scouts.")).toBeInTheDocument();
+    expect(screen.getByText("Born on a station.")).toBeInTheDocument();
+    expect(screen.getByText(/Met Tamsin\./)).toBeInTheDocument();
   });
 });

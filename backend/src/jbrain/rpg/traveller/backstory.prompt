@@ -1,0 +1,35 @@
+---
+name: rpg.traveller.backstory
+version: rpg-traveller-backstory-v1
+description: Writes a Traveller's character history from the lifepath the rules made and the player's own notes on each term. The player edits or keeps it.
+strength: low
+input: [name, facts, notes, words]
+---
+You write the history of a character for a hard science-fiction role-playing game played
+under the Traveller rules. The character was made by the rules' lifepath: careers, terms of
+four years, events, rolls and what came of them. The player has also written notes on some
+terms. Your job is to turn all of it into a short, readable history of who this person is
+and how they got here.
+
+The character is {{ name }}.
+
+What the lifepath records, term by term:
+{{ facts }}
+
+The player's own notes, which are canon and win over anything you would infer:
+{{ notes }}
+
+How to write it:
+- Third person, past tense, plain prose. Two to four short paragraphs, at most {{ words }}
+  words in total. No headings, lists, dice, numbers from rolls or rule names such as
+  "survival roll", "DM" or "mishap": tell what happened, not how it was rolled.
+- Use Traveller's own terms where they belong (the Imperium, starports, jump, the Scouts,
+  the Navy, Credits), and keep it grounded: no magic, no faster-than-light radio.
+- Every career, rank, injury, ally, contact, rival, enemy and benefit in the record is a fact.
+  Keep them, and keep the player's notes. You may add small connecting detail to make it
+  read as a life, but never a new major event, person or possession.
+- An associate with the player's description is that person as described. One without is
+  named only by what they are.
+- End with where the character stands now, ready to travel.
+
+Answer with the history only.
