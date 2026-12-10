@@ -130,7 +130,8 @@ def test_start_step_pick_and_read(base: str) -> None:
         f"{base}/{number}/step", json={"action": "assign", "args": {"order": ORDER}}
     )
     assert order.status_code == 200 and order.json()["step"] == "background"
-    assert client.get(f"{base}/{number}").json()["lifepath"]["upp"]
+    read = client.get(f"{base}/{number}").json()
+    assert read["lifepath"]["upp"] and read["term_heads"] == {}
 
 
 @pytest.mark.parametrize("base", BASES)

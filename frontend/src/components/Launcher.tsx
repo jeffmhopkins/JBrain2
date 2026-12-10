@@ -542,12 +542,22 @@ export function Launcher({
   // Focus moves in when the launcher OPENS, once. App passes an inline onClose, so keying
   // this on it re-ran the focus on every App render and pulled focus out of whatever sat on
   // top — a card's confirm Dialog included.
+  // Only while it is the surface on screen: under a card it is inert, and focus returns
+  // to it when the card above closes.
   useEffect(() => {
-    if (open) panelRef.current?.focus();
-  }, [open]);
+    if (open && active) panelRef.current?.focus();
+  }, [open, active]);
 
+  // Beneath a card the launcher stays mounted for the reveal, but out of reach of Tab and
+  // screen readers (this React's types lack the inert prop, so it is set on the node).
   useEffect(() => {
-    if (!open) return;
+    if (panelRef.current) panelRef.current.inert = !active;
+  });
+
+  // Only while the launcher is the surface on screen: under a card, Escape belongs to the
+  // card (and its sheets), not to the grid hidden beneath it.
+  useEffect(() => {
+    if (!open || !active) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (editing) setEditing(false);
@@ -555,7 +565,7 @@ export function Launcher({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose, editing, setEditing]);
+  }, [open, active, onClose, editing, setEditing]);
 
   if (!open && !closing) return null;
 
@@ -699,8 +709,8 @@ export function Launcher({
             }
             // In edit mode a tap does nothing, as on a phone; Done leaves.
             if (editing) return;
-            // The app closes the launcher as the card opens, so leaving the card
-            // lands on home (owner, 2026-11-14).
+            // The card opens over the launcher, which stays open beneath it, so
+            // leaving the card lands back here (owner, 2026-12-10).
             onNavigate(target);
           }}
         >
