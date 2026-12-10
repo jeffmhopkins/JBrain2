@@ -1,6 +1,6 @@
 ---
 name: spotlight
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -11,7 +11,9 @@ params:
     ask:
       type: string
       description: 'Optional, one short sentence that names them and puts a concrete situation
-        or choice in front of them, such as "Rin, the seal''s going. Hold it or run?"'
+        or choice in front of them, such as "Rin, the seal''s going. Hold it or run?" Leave
+        it out when your narration has just asked them: the players would read the question
+        twice.'
   required:
   - seat
 ---

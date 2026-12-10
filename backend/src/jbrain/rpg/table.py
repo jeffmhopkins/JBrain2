@@ -265,7 +265,12 @@ class Table:
         scene["title"] = title
         self._add({"t": "scene", "number": scene["number"], "title": title})
         self.narrate(text)
-        return f"Scene {scene['number']}, {title!r}, is framed."
+        # Told only "framed", the model opened its next narration by telling the framing again
+        # ("The humming stops mid-tune" twice in a row, 2026-12-10).
+        return (
+            f"Scene {scene['number']}, {title!r}, is framed, and the players have read its"
+            " text: go on from it, never say it again."
+        )
 
     def spotlight(self, seat: str, ask: str = "", *, unpaid: bool = False) -> str:
         """`unpaid` moves on past a roll's unpaid cost: the runner's own fallback, which must
@@ -309,11 +314,10 @@ class Table:
             if words and (m := _last_word(words[0], " ".join(span)))
         ]
         mine = [seat for seat, words in crew.items() if words == [first]]
-        if not named or max(named)[1] not in mine:
-            return False
         # Spoken to by name at the start of a sentence ("Dave, the crystal's warm.", "Now,
-        # Dave Vance, you fly the Magpie."), or asked a question that names them. A line
-        # ending in a quote is someone else's question.
+        # Dave Vance, you fly the Magpie."), however many crew that sentence names after it:
+        # "Mesa, ... your pistol and Dave's snub both up: do you answer her?" still got its
+        # ask (2026-12-10).
         to_them = (
             rf"(?:(?:Now|So|Okay|Right),?\s+)?{re.escape(first)}(?:\s+[A-Z][\w'-]*)?\s*[,:\u2014]"
         )
@@ -324,6 +328,10 @@ class Table:
         turn = to_them + r"\s*(?:your turn|you're up|over to you)\b"
         if any(re.match(turn, sentence, re.IGNORECASE) for sentence in span):
             return True
+        # Or asked a question that names them last. A line ending in a quote is someone else's
+        # question.
+        if not named or max(named)[1] not in mine:
+            return False
         return span[-1].endswith("?") and _last_word(first, span[-1]) is not None
 
     def next_in_round(self) -> str | None:
