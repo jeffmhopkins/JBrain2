@@ -253,6 +253,10 @@ adventure. Readings taken:
   soot), as `marks` on the seat's sheet: every player sees it, on the crew lists and as a
   transcript line, and the game's write-back carries it home on the sheet, where the Traveller
   sheet shows it under the appearance.
+- A declared action lands before anyone else acts: the referee's spotlight on another
+  Traveller, right after a player's move and before any narration, check or attack, is refused
+  with "Resolve X's action first" (the runner's own fallback excepted). The owner's pistol-whip
+  was handed to the AI crew member, who blocked it before the referee said a word (2026-12-10).
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 
