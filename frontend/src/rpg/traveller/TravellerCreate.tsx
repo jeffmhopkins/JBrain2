@@ -2879,7 +2879,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
               : changes.some((a) => a.count)
                 ? `Pick ${limit === 1 ? "one" : limit}.`
                 : allApply
-                  ? "You get all of these: tap each one."
+                  ? `You get all ${changes.length} of these: tap each one. ${taken} of ${changes.length} taken.`
                   : changes.length > 1
                     ? 'Tap what applies to you (where it says "or", just one).'
                     : "Tap it if it applies to you."}
@@ -2894,7 +2894,14 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
               step={at}
               record={stepDone(at)}
               locked={closed && !done.has(key(a))}
-              onApplied={tests.length === 0 && changes.length === 1 ? () => go(at + 1) : undefined}
+              onApplied={
+                // The last one claimed moves on by itself: a step that waits after every
+                // tap looks stuck, and taking one more is all it was waiting for.
+                tests.length === 0 &&
+                (changes.length === 1 || (allApply && taken === changes.length - 1))
+                  ? () => go(at + 1)
+                  : undefined
+              }
             />
           ))}
         </>
