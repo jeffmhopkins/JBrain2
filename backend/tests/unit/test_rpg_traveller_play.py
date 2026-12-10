@@ -527,3 +527,20 @@ def test_the_referee_and_the_seat_both_read_each_travellers_past() -> None:
     assert "Your past, from your careers:" in seat
     written = ref.traveller_seat_sheet(t.state, "s1", story={"history": "Gun runner."}, notes=[])
     assert "Your past" not in written and "History: Gun runner." in written
+
+
+def test_a_strange_lifepath_never_costs_the_referee_its_turn() -> None:
+    assert ref.past({"lifepath": "garbage"}, {}) == "(not recorded)"
+    assert ref.past({"lifepath": {"careers": ["x"]}}, {}) == "(not recorded)"
+    odd = {
+        "careers": [{"career": "navy", "terms": "two"}],
+        "log": [
+            {"what": "event", "text": "(DM+2)"},
+            {"what": "event roll", "text": "Navy"},
+            {"what": "event", "text": "You win the lottery!"},
+        ],
+    }
+    told = ref.past({"lifepath": odd}, {})
+    assert told == "Navy (), 0 terms. In service: You win the lottery!"
+    long = ref.past({}, {"history": "One thing happened. " * 80})
+    assert len(long) <= ref.PAST_MAX and long.endswith("happened.")

@@ -87,14 +87,30 @@ def past(sheet: Mapping[str, Any], story: Mapping[str, Any]) -> str:
     instructions). A Traveller with no written history played as nothing but their numbers."""
     written = story.get("history")
     if isinstance(written, str) and written.strip():
-        return safe(written.strip())[:PAST_MAX]
-    path = sheet.get("lifepath") or {}
+        return _clip(safe(written.strip()))
+    try:
+        return _clip(safe(_lifepath_past(sheet.get("lifepath") or {})))
+    except (AttributeError, TypeError, ValueError):
+        # A sheet the engine did not make must not cost the referee its turn.
+        return "(not recorded)"
+
+
+def _clip(text: str) -> str:
+    """At most PAST_MAX, cut at a sentence's end where there is one."""
+    if len(text) <= PAST_MAX:
+        return text
+    cut = text[:PAST_MAX]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[: end + 1] if end > 0 else cut.rsplit(" ", 1)[0] + "\u2026"
+
+
+def _lifepath_past(path: Mapping[str, Any]) -> str:
     left = path.get("last_left") or {}
     bits = []
     for c in path.get("careers") or []:
         career = str(c.get("career", "")).replace("_", " ").capitalize()
         where = str(c.get("assignment", "")).replace("_", " ")
-        terms = int(c.get("terms") or 0)
+        terms = int(c["terms"]) if str(c.get("terms", "")).isdigit() else 0
         officer = " as an officer" if c.get("officer_rank") else ""
         line = f"{career} ({where}), {terms} term{'s' if terms != 1 else ''}{officer}"
         if left.get("career") == c.get("career") and left.get("ejected"):
@@ -102,17 +118,21 @@ def past(sheet: Mapping[str, Any], story: Mapping[str, Any]) -> str:
         bits.append(line)
     said: list[str] = []
     for e in path.get("log") or []:
-        text = str(e.get("text") or "") if e.get("what") in _EVENTS else ""
+        text = str(e.get("text") or "").strip() if e.get("what") in _EVENTS else ""
         # The table's own words up to the rule they then set: "Surrounded and outnumbered by
         # the enemy, you hold out until relief arrives." without "Gain DM+2 to ...".
-        first = re.split(r"(?<=[.!?])\s+", text.strip())[0] if text.strip() else ""
-        first = re.sub(r"\s*\([^)]*\)|\s+-\s.*$", "", first).rstrip(".") + "." if first else ""
-        if first and not first.startswith(("Roll ", "Life Event")) and first not in said:
+        first = re.split(r"(?<=[.!?])\s+", text)[0] if text else ""
+        first = re.sub(r"\s*\([^)]*\)|\s+-\s.*$", "", first).strip()
+        # A bare table result ("Navy.") or a roll instruction says nothing of who they were.
+        if len(first.split()) < 2 or first.startswith(("Roll ", "Life Event")):
+            continue
+        first = first if first[-1] in ".!?" else first + "."
+        if first not in said:
             said.append(first)
     out = "; ".join(bits) or "no career"
     if said:
         out += ". In service: " + " ".join(said)
-    return safe(out)[:PAST_MAX]
+    return out
 
 
 _COUNTS = ("no Travellers", "one Traveller", "two Travellers", "three Travellers")

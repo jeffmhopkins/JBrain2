@@ -314,7 +314,12 @@ class Table:
         to_them = (
             rf"(?:(?:Now|So|Okay|Right),?\s+)?{re.escape(first)}(?:\s+[A-Z][\w'-]*)?\s*[,:\u2014]"
         )
-        if any(re.match(to_them, sentence) for sentence in span):
+        if any(re.match(to_them, sentence) for sentence in span[-2:]):
+            return True
+        # Earlier in the paragraph only a plain handoff counts ("Mesa, your turn." and then
+        # two sentences more), never a sentence telling them what happened.
+        turn = to_them + r"\s*(?:your turn|you're up|over to you)\b"
+        if any(re.match(turn, sentence, re.IGNORECASE) for sentence in span):
             return True
         return span[-1].endswith("?") and _last_word(first, span[-1]) is not None
 
