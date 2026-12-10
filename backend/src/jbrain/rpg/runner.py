@@ -126,6 +126,8 @@ _SEAT_TOOL: Final = {"move": "declare", "action": "choose_roll", "resist": "resi
 # book and the rules before it acts, so it gets a few more.
 GM_ROUNDS: Final = 8
 REFEREE_ROUNDS: Final = 12
+# Referee turns in a row with the whole crew down before the game pauses for the owner.
+DOWN_TURNS_MAX: Final = 4
 # One book section is a page; a read of several (a search's hits) stays under this.
 BOOK_READ_MAX: Final = 12_000
 BOOK_HITS: Final = 6
@@ -566,9 +568,13 @@ class RpgRunner:
             plot = (info.brief or {}).get("plot") or {}
             found = setting.source(plot.get("id")) if plot.get("id") else None
             if found is None:
-                found = next((h for h in setting.starter_hooks if h.title == title), None)
+                found = next(
+                    (x for x in (*setting.starter_hooks, *setting.plots) if x.title == title), None
+                )
+            # Pinned only once found: a brief that failed this once is tried again next turn.
             pinned = found.id if found is not None else ""
-            table.state["source"] = pinned
+            if pinned:
+                table.state["source"] = pinned
         source = setting.source(pinned) if pinned else None
         info.sections = source.sections if source is not None else ()
         # A pack that scopes its chapters but none fits this game reads nothing whole: a
@@ -620,6 +626,23 @@ class RpgRunner:
             if actor in HUMAN_KINDS:
                 await self._save(
                     ctx, game, table, "waiting", sent=sent, campaign_id=info.campaign_id
+                )
+                return
+            if isinstance(table, TravellerTable) and table.in_play():
+                table.state["table"]["down_turns"] = 0
+            if (
+                actor == "gm"
+                and isinstance(table, TravellerTable)
+                and table.state["table"].get("down_turns", 0) >= DOWN_TURNS_MAX
+            ):
+                # A referee that keeps narrating over a crew that never wakes would spend a
+                # session's model calls on nothing: stop and let the owner decide.
+                table.state["table"]["down_turns"] = 0
+                table.narrate(
+                    "(Every Traveller is still down, so the game pauses here. Resume to go on.)"
+                )
+                await self._save(
+                    ctx, game, table, "paused", sent=sent, campaign_id=info.campaign_id
                 )
                 return
             budget["turns"] += 1
@@ -812,7 +835,9 @@ class RpgRunner:
             if nxt is None and isinstance(table, TravellerTable) and table.alive():
                 # Knocked out is not dead in Traveller (p79): the referee's next turn says what
                 # happens while they lie there, and heals or wakes them.
+                table.state["table"]["down_turns"] = table.state["table"].get("down_turns", 0) + 1
                 return
+            table.state["table"]["down_turns"] = 0
             if nxt is None:
                 table.end_game("The crew is out of play; the story ends here.")
             else:

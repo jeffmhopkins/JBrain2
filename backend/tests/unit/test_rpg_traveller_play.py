@@ -335,6 +335,10 @@ def test_attack_refuses_nonsense() -> None:
         t.attack("s1", "a", "3D", "Why.", armour=-2)
     with pytest.raises(TableError, match="no multiplier"):
         t.attack("s1", "a", "2D+30", "Why.")
+    with pytest.raises(TableError, match="destructive"):
+        t.attack("s1", "a", "2DD", "Why.")
+    with pytest.raises(TableError, match="up to 10D"):
+        t.attack("s1", "a", "11D", "Why.")
     with pytest.raises(TableError, match="weapon's dice"):
         t.attack("s1", "a", "", "Why.")
     with pytest.raises(TableError, match="at most 80"):

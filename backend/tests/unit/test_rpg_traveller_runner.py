@@ -433,3 +433,52 @@ async def test_a_dead_traveller_is_not_seated_again() -> None:
     r = make(Referee([]), store)
     with pytest.raises(GameError, match="is dead"):
         await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+
+
+async def test_a_referee_that_never_wakes_the_crew_pauses_the_game() -> None:
+    store = TStore()
+    world(store)
+    for n in (1, 2):
+        store.characters_[n].sheet["lifepath"]["chars"]["lost"] = {"STR": 7}
+    llm = Referee([[] for _ in range(10)])
+    r = make(llm, store)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    g = store.games_[number]
+    assert g["status"] == "paused" and len(llm.calls) == 4
+    assert "still down" in g["transcript"][-1]["text"]
+
+
+async def test_the_chapter_is_pinned_from_a_plot_title_and_not_before_one_is_found() -> None:
+    store = TStore()
+    world(store)
+    plotted = {
+        **SETTING,
+        "plots": [
+            {
+                "id": "act2",
+                "kind": "one_off",
+                "title": "Act Two",
+                "pitch": "P.",
+                "sections": ["Finale, p40"],
+            }
+        ],
+    }
+    llm = Referee([[call("read_book", section="Finale, p40")], [call("end_game", summary="x")]])
+    r = make(llm, store, Books(), plotted)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Act Two", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    assert store.games_[number]["state"]["source"] == "act2"
+    llm2 = Referee([[call("end_game", summary="x")]])
+    r2 = make(llm2, store, Books())
+    number = await r2.create_game(CTX, 7, kind="starter", title="Improvised", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r2.start(CTX, number)
+    await settle(r2)
+    assert "source" not in store.games_[number]["state"]

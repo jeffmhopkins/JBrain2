@@ -44,6 +44,7 @@ SKILL_MAX: Final = 80
 # a confused or steered model from dealing a billion points.
 DAMAGE_TEXT_MAX: Final = 24
 DAMAGE_MOD_MAX: Final = 20
+DAMAGE_DICE_MAX: Final = 10
 ARMOUR_MAX: Final = 30
 AP_MAX: Final = 50
 DMS_MAX: Final = 4
@@ -166,8 +167,17 @@ def _damage_dice(damage: Any) -> d.DiceExpr:
         expr = d.parse(text)
     except RuleError as exc:
         raise TableError(f"damage: {exc}") from None
-    if expr.multiplier != 1 or expr.d66 or abs(expr.modifier) > DAMAGE_MOD_MAX:
-        raise TableError("damage is a weapon's dice, such as 3D or 2D+2, with no multiplier.")
+    if (
+        expr.multiplier != 1
+        or expr.d66
+        or expr.destructive
+        or expr.count > DAMAGE_DICE_MAX
+        or abs(expr.modifier) > DAMAGE_MOD_MAX
+    ):
+        raise TableError(
+            f"damage is a personal weapon's dice, such as 3D or 2D+2: up to {DAMAGE_DICE_MAX}D,"
+            " with no multiplier and no destructive (DD) dice."
+        )
     return expr
 
 
@@ -460,7 +470,8 @@ class TravellerTable(Table):
         sides = [side_dm["crew"]] * len(crew) + [side_dm["them"]] * len(made)
         for c, side in zip(order, sides, strict=True):
             # An ambush DM counts in the first round only (p70): it comes off after it.
-            c["first_round"] = sum(x.value for x in side)
+            if side:
+                c["first_round"] = sum(x.value for x in side)
         order.sort(key=lambda c: (c["initiative"], c["dex"]), reverse=True)
         self.state["combat"] = {
             "round": 1,
