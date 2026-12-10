@@ -477,3 +477,53 @@ def test_the_transcript_reads_traveller_rolls() -> None:
     text = transcript_text(t.state, t.transcript, 10_000)
     assert "[check] Ines (s1), Star Reading" in text and "[initiative] A:" in text
     assert play.roll_line(t.state, {"roll": "other"}) == ""
+
+
+def test_a_traveller_brings_their_past_to_the_table() -> None:
+    sheet = {
+        "name": "Mesa",
+        "lifepath": {
+            "careers": [
+                {"career": "marine", "assignment": "ground_assault", "terms": 2, "officer_rank": 2},
+                {"career": "army", "assignment": "infantry", "terms": 1, "officer_rank": None},
+            ],
+            "last_left": {"career": "army", "ejected": True},
+            "log": [
+                {"what": "event", "text": "Surrounded, you hold out until relief. Gain DM+2."},
+                {"what": "event", "text": "Surrounded, you hold out until relief. Gain DM+2."},
+                {"what": "event", "text": "Life Event. Roll on the Life Events Table."},
+                {"what": "mishap", "text": "Severely injured (as a 2 on the Injury Table)."},
+                {"what": "event roll", "text": "Nearly killed - reduce one characteristic by 1D"},
+                {"what": "gained", "entry": "Gambler"},
+            ],
+        },
+    }
+    told = ref.past(sheet, {})
+    assert told.startswith(
+        "Marine (ground assault), 2 terms as an officer; Army (infantry), 1 term"
+    )
+    assert "forced out" in told and told.count("Surrounded") == 1
+    assert "Severely injured. Nearly killed." in told
+    assert "Gain" not in told and "Life Event" not in told and "Table" not in told
+    # A history the owner saved is the past, as written.
+    assert ref.past(sheet, {"history": "Grew up on a hauler."}) == "Grew up on a hauler."
+
+
+def test_the_referee_and_the_seat_both_read_each_travellers_past() -> None:
+    t = table()
+    sheet = ref.referee_sheet(
+        t.state,
+        kind="starter",
+        stage="early",
+        sessions=1,
+        notes=[],
+        brief=None,
+        books=(),
+        sections=(),
+        stories={"s1": {"history": "Ines ran guns for the Navy."}},
+    )
+    assert sheet.count("Their past:") == 2 and "Ines ran guns for the Navy." in sheet
+    seat = ref.traveller_seat_sheet(t.state, "s2", story={}, notes=[])
+    assert "Your past, from your careers:" in seat
+    written = ref.traveller_seat_sheet(t.state, "s1", story={"history": "Gun runner."}, notes=[])
+    assert "Your past" not in written and "History: Gun runner." in written
