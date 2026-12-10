@@ -545,7 +545,10 @@ export function rollNote(p: Extract<RpgPending, { type: "roll" }>): string {
     const sum = p.dms.reduce((a, d) => a + d.value, 0);
     const dice = p.boon !== p.bane ? `3D, ${p.boon ? "best" : "worst"} 2` : "2D";
     const dms = sum === 0 ? "" : sum > 0 ? ` + ${sum}` : ` − ${-sum}`;
-    return `${dice}${dms} · ${p.difficulty} ${p.target}+ · ${p.target - sum}+ on the dice`;
+    const need = p.target - sum;
+    const shown =
+      need <= 2 ? "any roll succeeds" : need > 12 ? "no roll reaches it" : `${need}+ on the dice`;
+    return `${dice}${dms} · ${p.difficulty} ${p.target}+ · ${shown}`;
   }
   const n = p.pool ?? 0;
   const dice = n <= 0 ? "2d6, keep the lowest" : `${n}d6, keep the highest`;
@@ -1086,7 +1089,7 @@ function SeatSheet({
             <span className="rpg-grow">
               <span className="rpg-t">
                 {seatName(s, personas)}
-                {s.sheet ? ` · ${s.sheet.playbook}` : ""}
+                {s.sheet ? ` · ${s.sheet.playbook ?? "Traveller"}` : ""}
               </span>
               <span className="rpg-f">
                 {s.kind === "owner" ? (

@@ -141,7 +141,11 @@ function useCoach(id: string): [boolean, () => void] {
         all = [];
       }
       const next = was ? all.filter((x) => x !== id) : [...new Set([...all, id])];
-      localStorage.setItem(COACH_KEY, JSON.stringify(next));
+      try {
+        localStorage.setItem(COACH_KEY, JSON.stringify(next));
+      } catch {
+        // Storage refused (private mode, full): the card still folds for this visit.
+      }
       return !was;
     });
   return [hidden, toggle];
@@ -151,10 +155,10 @@ function useCoach(id: string): [boolean, () => void] {
 export function Coach({ id, head, children }: { id: string; head: string; children: string }) {
   const [hidden, toggle] = useCoach(id);
   return (
-    <section className={`tv-coach${hidden ? " folded" : ""}`} aria-label="What now">
+    <section className={`tv-coach${hidden ? " folded" : ""}`} aria-label={head}>
       <div className="tv-coach-k">
         <span>{head}</span>
-        <button type="button" className="rpg-link" onClick={toggle}>
+        <button type="button" className="rpg-link" aria-expanded={!hidden} onClick={toggle}>
           {hidden ? "Show" : "Hide"}
         </button>
       </div>
@@ -183,7 +187,9 @@ function DmRows({ dms, terms }: { dms: TravellerDm[]; terms: Terms }) {
 /** A DM's box: its skill's, or the characteristic DM rule's for "INT 11". */
 function dmTerm(source: string, terms: Terms): TravellerTerm | undefined {
   if (/^(STR|DEX|END|INT|EDU|SOC|PSI)\b/.test(source)) return terms.find("dm", "characteristic dm");
-  return skillTerm(terms.skills, source) ?? terms.find(source);
+  // The engine names an untrained skill "Hull Welding unskilled".
+  const skill = source.replace(/\s+unskilled$/i, "");
+  return skillTerm(terms.skills, skill) ?? terms.find(skill);
 }
 
 function Dice({ dice, kept }: { dice: number[]; kept: number[] }) {
@@ -193,10 +199,11 @@ function Dice({ dice, kept }: { dice: number[]; kept: number[] }) {
       {dice.map((d, i) => {
         const at = left.indexOf(d);
         if (at >= 0) left.splice(at, 1);
-        const tone = d >= 5 ? "hi" : d >= 3 ? "mid" : "lo";
+        const cls = `rpg-die ${d >= 5 ? "hi" : d >= 3 ? "mid" : "lo"}${at < 0 ? " off" : ""}`;
+        const label = at < 0 ? `${d}, dropped` : String(d);
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: dice in the order thrown
-          <span key={i} className={`rpg-die ${tone}${at < 0 ? " off" : ""}`}>
+          <span key={i} className={cls} aria-label={label}>
             {d}
           </span>
         );
@@ -250,9 +257,11 @@ export function TravellerRollCard({
     );
   }
   const attack = entry.roll === "attack";
+  // An NPC's attack sits on the referee's seat and names its attacker in `who`.
+  const by = entry.who ?? name;
   const what = attack
-    ? `${name} attacks ${entry.target_name ?? "a target"}`
-    : `${name} · ${entry.skill ?? entry.characteristic ?? "Check"}`;
+    ? `${by} attacks ${entry.target_name ?? "a target"}`
+    : `${by} · ${entry.skill ?? entry.characteristic ?? "Check"}`;
   const tone = TRAVELLER_OUTCOME_TONE[entry.outcome] ?? "warn";
   const thrown = entry.kept.reduce((a, b) => a + b, 0);
   return (
@@ -334,7 +343,7 @@ function DamageCard({
             {entry.dice.length > 0 ? ` (${entry.dice.join(", ")})` : ""}
             <TermInfo term={terms.find("damage")} />
           </dt>
-          <dd>{entry.raw - entry.bonuses.reduce((a, b) => a + b.value, 0)}</dd>
+          <dd>{diceTotal(entry)}</dd>
         </div>
         {entry.bonuses.map((b, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: bonuses in the order applied
@@ -353,6 +362,12 @@ function DamageCard({
             <dd>−{Math.max(0, entry.armour - entry.ap)}</dd>
           </div>
         )}
+        {entry.points > Math.max(0, entry.raw - Math.max(0, entry.armour - entry.ap)) && (
+          <div>
+            <dt>Effect 6+ always does at least 1</dt>
+            <dd>1</dd>
+          </div>
+        )}
         <div className="tv-total">
           <dt>Damage</dt>
           <dd>{entry.points}</dd>
@@ -364,6 +379,13 @@ function DamageCard({
       </span>
     </div>
   );
+}
+
+/** The damage dice as thrown, with the expression's own modifier ("3D+2"): not read back from
+ *  `raw`, which the engine floors at 0 after a negative DM. */
+export function diceTotal(entry: { dice: number[]; expr: string }): number {
+  const mod = /([+-]\d+)$/.exec(entry.expr.replace(/\s+/g, ""));
+  return entry.dice.reduce((a, b) => a + b, 0) + (mod ? Number(mod[1]) : 0);
 }
 
 function damageLead(entry: Extract<TravellerRollEntry, { roll: "damage" }>): string {
@@ -534,6 +556,7 @@ export function CombatTracker({
           <div
             key={r.id}
             className={`tv-fighter${r.out ? " out" : ""}${r.id === acting ? " now" : ""}`}
+            aria-current={r.id === acting ? "true" : undefined}
           >
             <span className="tv-init">{r.initiative}</span>
             <span className="tv-grow">

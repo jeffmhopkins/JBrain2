@@ -1054,15 +1054,24 @@ class RpgRunner:
         if section.strip():
             if allowed and _section_key(section) not in allowed:
                 raise TableError("That section is not this chapter's; read one from your sheet.")
+            # A chapter's sections are names only, not (book, name): letting the model pick the
+            # book would let a chapter read another book's section of the same name.
+            if allowed and book.strip():
+                raise TableError("This chapter's sections need no book; read one by name.")
             if book.strip() and book.strip() not in info.books:
                 raise TableError(f"book is one of {', '.join(info.books)}.")
             # Two books of one setting can share a section's name (each has an "Introduction"):
-            # reading the first would hand over the wrong chapter, so a shared name needs `book`.
+            # reading the first would hand over the wrong one, so a shared name needs `book`, and
+            # in a chapter-scoped game it is refused outright until the pack renames it.
             found = [
                 (b, hit)
                 for b in ([book.strip()] if book.strip() else info.books)
                 if (hit := await books.section(ctx, b, section, visibility=("gm",))) is not None
             ]
+            if len(found) > 1 and allowed:
+                raise TableError(
+                    f"{section!r} names more than one section; play from your sheet and notes."
+                )
             if len(found) > 1:
                 raise TableError(
                     f"{section!r} is in more than one book ({', '.join(b for b, _ in found)});"

@@ -13,11 +13,15 @@ import "../../screens/rpg.css";
 import { useForeground } from "../../visibility";
 import { ATTRIBUTES, Portrait } from "../CharacterView";
 import { DiceSheet } from "../DiceSheet";
-import { Line, PendingCard, type PickPending, rollNote } from "../GameView";
+import { Line, PendingCard, type PickPending, rollNote, rollTitle } from "../GameView";
 import { type ComposerMode, RpgComposer } from "../RpgComposer";
 import { RulesInfo } from "../RulesInfo";
 import { ClockChip, Dots } from "../bits";
 import { STRESS_MAX, moveText, seatLine, title } from "../game";
+import { CombatTracker, isTraveller, termsFallback } from "../traveller/TravellerPlay";
+import { TravellerSummary } from "../traveller/TravellerSheet";
+import { travellerSheet } from "../traveller/body";
+import { CHECK_RULE } from "../traveller/coach";
 import { type SeatClient, SeatError, type SeatState, type SeatView, seatClient } from "./client";
 import { forgetSeatToken, guardSeatPage, takeSeatToken } from "./link";
 
@@ -89,6 +93,9 @@ export function tableGame(view: SeatView): RpgGame {
       pending: view.pending,
       queued: view.queued,
       budget: { turns: 0, turn_cap: 0, started_at: "" },
+      ...(view.ruleset === "traveller"
+        ? { ruleset: "traveller" as const, combat: view.combat ?? null }
+        : {}),
     },
     transcript: view.transcript,
   };
@@ -446,6 +453,7 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
             <span className="rpg-who">Waiting on {spotName}</span>
           </div>
         )}
+        {isTraveller(game) && <CombatTracker game={game} personas={[]} terms={termsFallback} />}
         {pending && pending.type !== "downtime" && (
           <PendingCard
             key={pending.id}
@@ -490,11 +498,10 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
       {pick && (
         <DiceSheet
           key={pick.id}
-          title={`Roll for ${myName}${
-            pick.roll === "action" ? ` · ${title(pick.action)}` : ` · ${title(pick.roll)}`
-          }`}
+          title={`Roll for ${myName} · ${rollTitle(pick)}`}
           note={rollNote(pick)}
           info={pick.roll === "action" ? "roll" : pick.roll === "vice" ? "stress" : "resist"}
+          {...(pick.roll === "check" ? { infoRule: CHECK_RULE } : {})}
           sides={pick.sides ?? 6}
           picks={pick.picks ?? 0}
           picked={pick.picked ?? 0}
@@ -618,6 +625,20 @@ function MySheet({
   onClose: () => void;
 }) {
   const faces = usePortraits(client, [portrait]);
+  const traveller = travellerSheet(seat);
+  if (traveller) {
+    const name = traveller.lifepath.name ?? seat.seat;
+    return (
+      <Sheet title={`${name} · Traveller`} onClose={onClose}>
+        <div className="rpg-form">
+          <section className="rpg-hero">
+            <Portrait c={{ name, portrait_url: faces.get(portrait ?? "") ?? null }} size="lg" />
+          </section>
+          <TravellerSummary path={traveller.lifepath} terms={{}} />
+        </div>
+      </Sheet>
+    );
+  }
   const s = seat.sheet;
   const name = s?.name ?? seat.seat;
   const harm = Object.entries(s?.harm ?? {}).flatMap(([level, list]) =>

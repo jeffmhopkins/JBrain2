@@ -44,6 +44,9 @@ export interface SeatView {
   transcript: RpgEntry[];
   offset?: number;
   turns_left: number;
+  /** Set on a Traveller game, with its fight as the table sees it. */
+  ruleset?: "traveller";
+  combat?: RpgGameState["combat"];
 }
 
 /** The view a stream's state event carries: the read's, without its transcript. */

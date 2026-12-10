@@ -470,8 +470,29 @@ def guest_view(
         "pending": pending if mine else None,
         "turns_left": link.turns_left,
     }
+    if state.get("ruleset") == "traveller":
+        view["ruleset"] = "traveller"
+        view["combat"] = _guest_fight(state.get("combat"))
     if transcript:
         start = 0 if after is None else after + 1
         view["transcript"] = list((row.transcript or [])[start:])
         view["offset"] = start
     return view
+
+
+def _guest_fight(fight: Any) -> dict[str, Any] | None:
+    """The fight as the table sees it: the order, and each NPC's name and how hurt it is. Its
+    armour, attack DM and weapon are the referee's notes and stay home."""
+    if not isinstance(fight, dict):
+        return None
+    return {
+        "round": fight.get("round"),
+        "order": [
+            {k: c.get(k) for k in ("id", "name", "initiative", "dex")}
+            for c in fight.get("order") or []
+        ],
+        "npcs": [
+            {k: n.get(k) for k in ("id", "name", "chars", "out", "dead")}
+            for n in fight.get("npcs") or []
+        ],
+    }

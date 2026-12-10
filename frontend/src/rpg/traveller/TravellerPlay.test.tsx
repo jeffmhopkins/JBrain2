@@ -13,7 +13,14 @@ import type {
 import { readyTraveller } from "../CampaignView";
 import { Line, PendingCard, rollNote, rollTitle } from "../GameView";
 import { seatLine } from "../game";
-import { CombatTracker, chance, takenText, termsOf, travellerChangeText } from "./TravellerPlay";
+import {
+  CombatTracker,
+  chance,
+  diceTotal,
+  takenText,
+  termsOf,
+  travellerChangeText,
+} from "./TravellerPlay";
 import { bodyState } from "./body";
 
 // Invented fixtures: no rulebook text, names or numbers from any book.
@@ -148,6 +155,12 @@ describe("reading a Traveller's dice", () => {
     expect(rollNote({ ...PENDING, bane: false, dms: [{ source: "x", value: -2 }] })).toBe(
       "2D − 2 · Difficult 10+ · 12+ on the dice",
     );
+    expect(rollNote({ ...PENDING, bane: false, dms: [{ source: "x", value: -4 }] })).toMatch(
+      /no roll reaches it$/,
+    );
+    expect(rollNote({ ...PENDING, bane: false, dms: [{ source: "x", value: 9 }] })).toMatch(
+      /any roll succeeds$/,
+    );
   });
 
   it("says where damage went, in order", () => {
@@ -155,13 +168,24 @@ describe("reading a Traveller's dice", () => {
     expect(takenText({})).toBe("No harm done");
   });
 
-  it("reads a body's state from what is lost", () => {
+  it("reads a body's state as the engine does", () => {
     const full = { STR: 7, DEX: 9, END: 6 };
     expect(bodyState({ full })).toBe("fit");
     expect(bodyState({ full, lost: { END: 2 } })).toBe("wounded");
     expect(bodyState({ full, lost: { END: 6, STR: 7 } })).toBe("unconscious");
+    // STR alone at 0 is out cold, END to spare or not.
+    expect(bodyState({ full, lost: { STR: 7 } })).toBe("unconscious");
     expect(bodyState({ full, lost: { END: 6, STR: 7, DEX: 9 } })).toBe("dead");
+    // Stun never kills: END lost to stun leaves the body unconscious, not dead.
+    expect(bodyState({ full, lost: { END: 6, STR: 7, DEX: 9 }, stunned: 2 })).toBe("unconscious");
+    expect(bodyState({ full, lost: { END: 6 }, stunned: 6 })).toBe("stunned");
     expect(bodyState({ full }, true)).toBe("dead");
+  });
+
+  it("totals the damage dice with their modifier, not from the floored raw", () => {
+    expect(diceTotal({ dice: [4, 2, 5], expr: "3D" })).toBe(11);
+    expect(diceTotal({ dice: [1, 1], expr: "2D + 2" })).toBe(4);
+    expect(diceTotal({ dice: [1], expr: "1D-3" })).toBe(-2);
   });
 
   it("shows a Traveller's condition in the seat strip, not stress", () => {
@@ -196,6 +220,12 @@ describe("a Traveller game's transcript", () => {
     );
     expect(screen.getByText("Quorra attacks Dock guard")).toBeInTheDocument();
     expect(screen.getByText("Miss")).toBeInTheDocument();
+  });
+
+  it("names an NPC as the attacker, not the referee whose seat it sits on", () => {
+    const npc = { ...CHECK, seat: "gm", roll: "attack", who: "Dock guard", target_name: "Quorra" };
+    render(<Line entry={npc as RpgEntry} game={game()} personas={[]} />);
+    expect(screen.getByText("Dock guard attacks Quorra")).toBeInTheDocument();
   });
 
   it("shows damage: the dice, the Effect, armour, and where the points went", () => {

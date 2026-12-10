@@ -336,6 +336,39 @@ async def test_a_section_name_two_books_share_is_read_only_with_its_book() -> No
     assert results[3][0].startswith("Arrival, p4 (p4):")
 
 
+async def test_a_chapter_never_reads_another_book_s_section_of_the_same_name() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("read_book", section="Intro, p1"),
+                call("read_book", section="Intro, p1", book="far_more"),
+                call("read_book", section="Arrival, p4", book="far_book"),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    two = {**SETTING, "books": ["far_book", "far_more"]}
+    two["starter_hooks"] = [
+        {**SETTING["starter_hooks"][0], "sections": ["Intro, p1", "Arrival, p4"]}
+    ]
+    r = make(llm, store, TwoBooks(), two)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    results = llm.results[0]
+    assert results[0] == (
+        "'Intro, p1' names more than one section; play from your sheet and notes.",
+        True,
+    )
+    assert "far_more" not in results[0][0]
+    refused = ("This chapter's sections need no book; read one by name.", True)
+    assert results[1] == refused and results[2] == refused
+
+
 async def test_session_zero_opens_with_the_referee_s_own_ask() -> None:
     store = TStore()
     world(store)

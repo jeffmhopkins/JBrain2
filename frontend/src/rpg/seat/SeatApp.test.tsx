@@ -191,6 +191,61 @@ describe("the guest seat", () => {
   });
 });
 
+describe("a Traveller game", () => {
+  it("shows the guest's check, the fight and its own Traveller sheet", async () => {
+    rewrite = (_p, body) => {
+      const you = body.you as Record<string, unknown>;
+      you.sheet = {
+        name: "Quorra",
+        pack: "starwright_rules",
+        lifepath: {
+          name: "Quorra",
+          step: "done",
+          upp: "797875",
+          chars: { full: { STR: 7, DEX: 9, END: 7, INT: 8, EDU: 7, SOC: 5 }, lost: {} },
+          skills: { base: { "hull welding": 1 }, specialities: {} },
+          careers: [],
+          items: [],
+          associates: [],
+          credits: 100,
+        },
+      };
+      body.ruleset = "traveller";
+      body.combat = {
+        round: 1,
+        order: [{ id: "guard", name: "Dock guard", initiative: 2, dex: 7 }],
+        npcs: [{ id: "guard", name: "Dock guard", chars: { full: { STR: 7, DEX: 7, END: 7 } } }],
+      };
+      body.pending = {
+        id: "c1",
+        seat: body.seat,
+        type: "roll",
+        roll: "check",
+        skill: "Hull Welding",
+        characteristic: "DEX",
+        difficulty: "Average",
+        target: 8,
+        dms: [{ source: "DEX 9", value: 1 }],
+        boon: false,
+        bane: false,
+        why: "Seal the hatch.",
+        stage: "pick",
+        pool: 2,
+        sides: 6,
+        picks: 2,
+        picked: 0,
+      };
+    };
+    render(<SeatApp />);
+    await screen.findByText("The Lantern job", { selector: ".rpg-head-t" });
+    expect(await screen.findByText("Roll for Quorra · Hull Welding")).toBeTruthy();
+    expect(screen.getByText("Your roll, before you make it")).toBeTruthy();
+    expect(screen.getByText("Dock guard")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Quorra" }));
+    expect(await screen.findByText("Quorra · Traveller")).toBeTruthy();
+  });
+});
+
 describe("refusals", () => {
   it("shows one friendly page for a dead link and forgets the token", async () => {
     await open();

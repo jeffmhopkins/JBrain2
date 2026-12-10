@@ -5242,7 +5242,8 @@ export interface TravellerNpc {
 export interface TravellerBody {
   full: Record<string, number>;
   lost?: Record<string, number>;
-  stunned?: boolean;
+  /** END points lost to stun, which come back on their own. */
+  stunned?: number;
 }
 
 export interface TravellerCombat {

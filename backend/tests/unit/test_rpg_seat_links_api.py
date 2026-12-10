@@ -985,3 +985,33 @@ async def test_add_move_says_dead_only_when_the_link_is(
         await store.add_move(DIGEST, link(), kind, {})
     if raised is DBAPIError:
         assert not isinstance(got.value, IntegrityError)
+
+
+def test_a_traveller_guest_sees_the_fight_but_not_the_referee_s_npc_notes() -> None:
+    row = game_row()
+    assert "ruleset" not in guest_view(row, link(), portraits={})
+    row.state["ruleset"] = "traveller"
+    row.state["combat"] = {
+        "round": 2,
+        "why": SECRET_NOTE,
+        "order": [{"id": "guard", "name": "Guard", "initiative": 1, "dex": 7, "first_round": 2}],
+        "npcs": [
+            {
+                "id": "guard",
+                "name": "Guard",
+                "chars": {"full": {"STR": 7}, "lost": {}, "stunned": 0},
+                "armour": 4,
+                "attack_dm": 2,
+                "weapon": SECRET_NOTE,
+                "out": False,
+            }
+        ],
+    }
+    view = guest_view(row, link(), portraits={})
+    assert view["ruleset"] == "traveller"
+    assert SECRET_NOTE not in json.dumps(view)
+    npc = view["combat"]["npcs"][0]
+    assert npc["chars"]["full"] == {"STR": 7} and "armour" not in npc and "attack_dm" not in npc
+    assert view["combat"]["order"][0] == {"id": "guard", "name": "Guard", "initiative": 1, "dex": 7}
+    row.state["combat"] = None
+    assert guest_view(row, link(), portraits={})["combat"] is None

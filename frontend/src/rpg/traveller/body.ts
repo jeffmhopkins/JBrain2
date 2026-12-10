@@ -23,14 +23,16 @@ export function current(body: TravellerBody, k: string): number {
   return Math.max(0, (body.full[k] ?? 0) - (body.lost?.[k] ?? 0));
 }
 
-/** p71: all three physical characteristics at 0 is death; two of them, unconscious. */
+/** The engine's reading (`combat.unconscious` and `combat.dead`, p74): STR or DEX at 0 is out
+ *  cold; dead takes STR, DEX and END's wounds all at 0, since stun alone never kills. */
 export function bodyState(body: TravellerBody | null, dead = false): string {
   if (dead) return "dead";
   if (!body) return "";
-  const zero = PHYSICAL.filter((k) => current(body, k) === 0).length;
-  if (zero >= 3) return "dead";
-  if (zero >= 2) return "unconscious";
-  if (body.stunned && current(body, "END") === 0) return "stunned";
+  const stun = body.stunned ?? 0;
+  const woundedEnd = (body.full.END ?? 0) - ((body.lost?.END ?? 0) - stun);
+  if (current(body, "STR") === 0 && current(body, "DEX") === 0 && woundedEnd <= 0) return "dead";
+  if (current(body, "STR") === 0 || current(body, "DEX") === 0) return "unconscious";
+  if (stun > 0 && current(body, "END") === 0) return "stunned";
   return PHYSICAL.some((k) => current(body, k) < (body.full[k] ?? 0)) ? "wounded" : "fit";
 }
 
