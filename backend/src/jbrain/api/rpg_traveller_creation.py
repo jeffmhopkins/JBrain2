@@ -29,6 +29,7 @@ from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
 from jbrain.llm.errors import LlmError
 from jbrain.rpg.engine import RuleError
+from jbrain.rpg.intake import STORY_FIELDS
 from jbrain.rpg.store import CharacterRow, SqlRpg, StoreError
 from jbrain.rpg.traveller import backstory, creation
 from jbrain.rpg.traveller.careers import Rules, rules_from_rules_pack
@@ -66,6 +67,10 @@ class PickIn(BaseModel):
 
 class HistoryIn(BaseModel):
     text: str = Field(max_length=backstory.HISTORY_MAX)
+
+
+class AppearanceIn(BaseModel):
+    text: str = Field(max_length=STORY_FIELDS["look"])
 
 
 def _rpg(request: Request) -> SqlRpg:
@@ -132,6 +137,8 @@ def _out(
             "id": number,
             **creation.view(sheet, rules, pack),
             "history": story.get("history"),
+            "appearance": story.get("look"),
+            "marks": sheet.get("marks"),
         }
     except RuleError as exc:
         raise HTTPException(409, f"This character's lifepath can't be read: {exc}") from None
@@ -289,6 +296,29 @@ async def _history(
     return _out(number, dict(found.sheet), _rules(pack), pack, story)
 
 
+async def _appearance(
+    request: Request, ctx: SessionContext, number: int, body: AppearanceIn
+) -> dict[str, Any]:
+    """How the Traveller looks now (the `look` story field). Unlike the history it may change
+    mid-game, as a character does (a wound, a disguise, a new coat): a seated game reads it at
+    its next run, which the owner's next move starts."""
+    found = await _traveller(request, ctx, number)
+    pack = await _pack(request, ctx, found.sheet.get("pack"))
+    story = dict(found.story)
+    words = body.text.strip()
+    if words:
+        story["look"] = words
+    else:
+        story.pop("look", None)
+    try:
+        saved = await _rpg(request).save_character(ctx, number, story=story, seen=found.updated_at)
+    except StoreError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if not saved:
+        raise HTTPException(409, "The character changed meanwhile; read it again.")
+    return _out(number, dict(found.sheet), _rules(pack), pack, story)
+
+
 # ---------- the owner ----------
 
 
@@ -345,6 +375,13 @@ async def save_history(
     request: Request, owner: OwnerDep, number: CharacterId, body: HistoryIn
 ) -> dict[str, Any]:
     return await _history(request, _owner(owner), number, body)
+
+
+@router.put("/{number}/appearance")
+async def save_appearance(
+    request: Request, owner: OwnerDep, number: CharacterId, body: AppearanceIn
+) -> dict[str, Any]:
+    return await _appearance(request, _owner(owner), number, body)
 
 
 # ---------- a debug token ----------
@@ -414,3 +451,11 @@ async def debug_save_history(
 ) -> dict[str, Any]:
     request.state.debug_detail = f"rpg traveller {number} history"
     return await _history(request, _DEBUG_OWNER, number, body)
+
+
+@debug_router.put("/{number}/appearance")
+async def debug_save_appearance(
+    request: Request, _p: DebugDep, number: CharacterId, body: AppearanceIn
+) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number} appearance"
+    return await _appearance(request, _DEBUG_OWNER, number, body)

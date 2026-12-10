@@ -652,6 +652,10 @@ export function travellerChangeText(
       if (typeof d.where === "string") parts.push(d.where ? `now ${d.where}` : "leaves port");
       return `The ship ${parts.join(", ") || "changes"}${why}`;
     }
+    case "look": {
+      const marks = typeof d.marks === "string" ? d.marks : "";
+      return marks ? `${who} now: ${marks}` : `${who} looks themselves again`;
+    }
     case "world":
       return `${d.new === false ? "World card updated" : "New world on the card"}: ${String(
         d.name ?? "?",

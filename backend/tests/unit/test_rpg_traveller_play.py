@@ -523,6 +523,20 @@ def test_the_referee_and_the_seat_both_read_each_travellers_past() -> None:
         stories={"s1": {"history": "Ines ran guns for the Navy."}},
     )
     assert sheet.count("Their past:") == 2 and "Ines ran guns for the Navy." in sheet
+    looked = ref.referee_sheet(
+        t.state,
+        kind="starter",
+        stage="early",
+        sessions=1,
+        notes=[],
+        brief=None,
+        books=(),
+        sections=(),
+        stories={"s2": {"look": "Shaved head, new burn scar."}},
+    )
+    assert looked.count("How they look now:") == 1 and "new burn scar" in looked
+    me = ref.traveller_seat_sheet(t.state, "s2", story={"look": "Shaved head."}, notes=[])
+    assert "How they look now: Shaved head." in me
     seat = ref.traveller_seat_sheet(t.state, "s2", story={}, notes=[])
     assert "Your past, from your careers:" in seat
     written = ref.traveller_seat_sheet(t.state, "s1", story={"history": "Gun runner."}, notes=[])
@@ -544,3 +558,33 @@ def test_a_strange_lifepath_never_costs_the_referee_its_turn() -> None:
     assert told == "Navy (), 0 terms. In service: You win the lottery!"
     long = ref.past({}, {"history": "One thing happened. " * 80})
     assert len(long) <= ref.PAST_MAX and long.endswith("happened.")
+
+
+def test_the_referee_marks_a_changed_look_everyone_sees() -> None:
+    t = table()
+    assert "now shows: left sleeve torn off" in t.mark_look("s1", "  left sleeve\ntorn off <b> ")
+    assert t.seat("s1")["sheet"]["marks"] == "left sleeve torn off ‹b›"
+    change = t.transcript[-1]
+    assert change["t"] == "change" and change["kind"] == "look" and change["seat"] == "s1"
+    gm = ref.referee_sheet(
+        t.state,
+        kind="starter",
+        stage="early",
+        sessions=1,
+        notes=[],
+        brief=None,
+        books=(),
+        sections=(),
+    )
+    assert "Marked in play: left sleeve torn off" in gm
+    # The other seat sees it on its crew list, the Traveller on their own sheet.
+    assert "Marked in play: left sleeve torn off" in ref.traveller_seat_sheet(
+        t.state, "s2", story={}, notes=[]
+    )
+    assert "Marked in play: left sleeve" in ref.traveller_seat_sheet(
+        t.state, "s1", story={}, notes=[]
+    )
+    assert "cleared" in t.mark_look("s1", "")
+    assert "marks" not in t.seat("s1")["sheet"]
+    with pytest.raises(TableError):
+        t.mark_look("s9", "soot")

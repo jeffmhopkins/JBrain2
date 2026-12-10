@@ -280,6 +280,25 @@ def test_a_history_saved_over_a_change_meanwhile_is_refused() -> None:
 
 
 @pytest.mark.parametrize("base", BASES)
+def test_a_travellers_appearance_is_kept_and_changes_mid_game(base: str) -> None:
+    client, store = _app()
+    number = client.post(base, json={"name": "Ash", "pack": "invented_rules"}).json()["id"]
+    store.seated.add(number)
+    # Unlike the history, a look changes in play (a wound, a new coat): seated is fine.
+    saved = client.put(f"{base}/{number}/appearance", json={"text": " Scar over one eye. "})
+    assert saved.status_code == 200 and saved.json()["appearance"] == "Scar over one eye."
+    assert store.rows[number].story["look"] == "Scar over one eye."
+    assert client.get(f"{base}/{number}").json()["appearance"] == "Scar over one eye."
+    cleared = client.put(f"{base}/{number}/appearance", json={"text": ""})
+    assert cleared.json()["appearance"] is None and "look" not in store.rows[number].story
+    assert client.put(f"{base}/{number}/appearance", json={"text": "x" * 401}).status_code == 422
+    assert client.put(f"{base}/9/appearance", json={"text": "Hi."}).status_code == 404
+    # What the referee marked in play shows beside it.
+    store.rows[number].sheet["marks"] = "Soot on the collar."
+    assert client.get(f"{base}/{number}").json()["marks"] == "Soot on the collar."
+
+
+@pytest.mark.parametrize("base", BASES)
 def test_a_term_note_and_appearance_are_drafted_from_the_saved_history(base: str) -> None:
     client, store = _app()
     number = client.post(base, json={"name": "Ash", "pack": "invented_rules"}).json()["id"]
