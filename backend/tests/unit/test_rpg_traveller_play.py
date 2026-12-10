@@ -598,6 +598,7 @@ def test_a_declared_action_lands_before_anyone_else_acts() -> None:
     t.spotlight("s1", "Ines, and you?")
     t.move("s1", "A pilot.", t.state["pending"]["id"])
     t.state["scene"]["number"] = 1
+    t.narrate("The hatch opens on the dock.")
     t.spotlight("s2", "Tolle, the guard turns. What now?")
     t.move("s2", "I pistol-whip the guard.", t.state["pending"]["id"])
     # The referee may not hand the moment to Ines to stop Tolle's swing first.
