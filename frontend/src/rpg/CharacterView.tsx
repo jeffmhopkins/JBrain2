@@ -8,6 +8,7 @@ import { type RpgCharacter, type RpgSetting, api } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
 import { useArm } from "../components/growbotArm";
+import { CharacterExport } from "./CharacterExport";
 import { RulesInfo } from "./RulesInfo";
 import { Dots, Meter, errorText } from "./bits";
 import { STRESS_MAX, title } from "./game";
@@ -213,6 +214,7 @@ export function CharacterView({ id, onClose }: { id: number; onClose: () => void
           {ready.length ? `Advance · ${ready.length} ready` : "Advance"}
         </button>
       </div>
+      <CharacterExport id={c.id} name={c.name} />
 
       {editing && (
         <EditSheet

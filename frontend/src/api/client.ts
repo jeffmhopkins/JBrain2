@@ -9811,6 +9811,29 @@ export const api = {
     return (await response.json()) as TravellerView;
   },
 
+  /** The character as a file: `json` is the backup an import reads back, `md` a readable sheet. */
+  async rpgExportCharacter(
+    id: number,
+    kind: "json" | "md",
+  ): Promise<{ blob: Blob; filename: string }> {
+    const response = await request(
+      `/api/rpg/characters/${id}/${kind === "json" ? "export" : "export.md"}`,
+    );
+    const named = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
+    return { blob: await response.blob(), filename: named?.[1] ?? `character.${kind}` };
+  },
+
+  /** A new character from a JSON backup; 409 when its rules pack isn't on the box, 422 when
+   *  the file doesn't rebuild as a character. */
+  async rpgImportCharacter(text: string): Promise<RpgCharacter> {
+    const response = await request("/api/rpg/characters/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: text,
+    });
+    return (await response.json()) as RpgCharacter;
+  },
+
   async rpgDeleteCharacter(id: number): Promise<void> {
     await request(`/api/rpg/characters/${id}`, { method: "DELETE" });
   },

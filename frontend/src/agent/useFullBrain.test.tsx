@@ -754,6 +754,8 @@ describe("useFullBrain — Minecraft_Dave", () => {
     await waitFor(() => expect(research.result.current.sessions.map((s) => s.id)).toEqual(["D"]));
     expect(research.result.current.agentOptions).toContain("minecraft_dave");
     expect(modeForAgent("minecraft_dave")).toBe("research");
+    expect(research.result.current.agentOptions).toContain("traveller_rules");
+    expect(modeForAgent("traveller_rules")).toBe("research");
 
     const fullbrain = renderHook(() => useFullBrain("fullbrain", d));
     await waitFor(() => expect(fullbrain.result.current.agentOptions).toEqual(["curator"]));

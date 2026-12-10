@@ -1,12 +1,13 @@
 """The RPG's character roster and portraits (`docs/plans/SCIFI_RPG_PLAN.md` §3a, §11 row A).
 
 - `router` — the owner (`OwnerDep`), under `/api/rpg`: the intake, where Jerv turns the owner's
-  description into a build; list, read, make, edit and delete roster characters; upload and
+  description into a build; list, read, make, edit and delete roster characters; export one
+  as a JSON backup or a Markdown sheet, and import a backup as a new character; upload and
   serve a character's portrait; and upload and serve a persona's, for the personas that play
   seats and the GM's chair.
-- `debug_router` — a debug token: reads the roster and runs the intake under `/api/debug/rpg`,
-  so the intake prompt can be tuned and a headless game set up from a debug session (owner
-  rule 10).
+- `debug_router` — a debug token: reads, exports and imports the roster and runs the intake
+  under `/api/debug/rpg`, so the intake prompt can be tuned and a headless game set up from a
+  debug session (owner rule 10).
 
 A character outlives its games, but while a game that is not done seats it, the game holds its
 sheet and writes it back at the end: an edit or delete now returns 409. Portraits are served
@@ -15,18 +16,20 @@ only to the owner; a seat link's guest reaches its own seat's in R5, through its
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
 from functools import cache
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, HTTPException, Path, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
 from jbrain.llm.errors import LlmError
+from jbrain.rpg import export
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.intake import (
     TEXT_MAX,
@@ -42,7 +45,9 @@ from jbrain.rpg.personas import at_table
 from jbrain.rpg.portrait import MAX_UPLOAD_BYTES, PERSONA_KEY, PortraitError, make_portrait
 from jbrain.rpg.setting import Setting, load_settings
 from jbrain.rpg.store import CharacterRow, SqlRpg, StoreError
+from jbrain.rpg.traveller.careers import rules_from_rules_pack
 from jbrain.rpg.traveller.creation import public
+from jbrain.rpg.traveller.pack import RulesLibrary
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
 
@@ -306,6 +311,112 @@ async def delete_character(request: Request, owner: OwnerDep, number: CharacterI
     return Response(status_code=204)
 
 
+# ---------- export and import (rpg/export.py) ----------
+
+
+def _attachment(name: str) -> dict[str, str]:
+    return {"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"}
+
+
+async def _portrait_bytes(request: Request, key: str | None) -> bytes | None:
+    if not key or not _DIGEST.fullmatch(key):
+        return None
+    try:
+        return await _portraits(request).get(key)
+    except (FileNotFoundError, OSError):
+        # A backup without its picture is still the character; a lost file mustn't stop it.
+        return None
+
+
+async def _export_json(request: Request, ctx: SessionContext, number: int) -> JSONResponse:
+    character = await _found(request, ctx, number)
+    body = export.export_json(character, await _portrait_bytes(request, character.portrait_key))
+    return JSONResponse(body, headers=_attachment(export.filename(character, "json")))
+
+
+async def _export_md(request: Request, ctx: SessionContext, number: int) -> Response:
+    character = await _found(request, ctx, number)
+    return Response(
+        export.markdown(character),
+        media_type="text/markdown; charset=utf-8",
+        headers=_attachment(export.filename(character, "md")),
+    )
+
+
+async def _read_body(request: Request) -> Any:
+    length = request.headers.get("content-length", "")
+    too_big = f"An export is at most {export.IMPORT_MAX_BYTES // 1_000_000} MB."
+    if length.isdigit() and int(length) > export.IMPORT_MAX_BYTES:
+        raise HTTPException(413, too_big)
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > export.IMPORT_MAX_BYTES:
+            raise HTTPException(413, too_big)
+        chunks.append(chunk)
+    try:
+        return json.loads(b"".join(chunks))
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(422, "That file isn't JSON.") from None
+
+
+async def _import(request: Request, ctx: SessionContext) -> CharacterOut:
+    """A new character from an export. Every field is rebuilt by the code that made it, so a
+    file edited by hand or from elsewhere either reads as a real character or is refused."""
+    raw = await _read_body(request)
+    try:
+        ruleset, sheet, story, picture = export.read_export(raw)
+        if ruleset == "traveller":
+            library = cast(RulesLibrary | None, getattr(request.app.state, "rpg_rules", None))
+            if library is None:
+                raise HTTPException(503, "The RPG isn't available on this box.")
+            pack_id = export.pack_of(sheet)
+            pack = await library.get(ctx, pack_id)
+            if pack is None:
+                raise HTTPException(409, f"The rules pack {pack_id!r} isn't on this box.")
+            try:
+                rules = rules_from_rules_pack(pack)
+            except RuleError as exc:
+                raise HTTPException(409, f"The rules pack can't read characters: {exc}") from None
+            sheet = export.traveller_sheet(sheet, rules)
+        else:
+            sheet = export.fitd_sheet(sheet)
+    except export.ImportError_ as exc:
+        raise HTTPException(422, str(exc)) from None
+    key = None
+    if picture is not None:
+        try:
+            key = await _portraits(request).put(await make_portrait(picture))
+        except PortraitError as exc:
+            raise HTTPException(422, f"The portrait can't be read: {exc}") from None
+    store = _rpg(request)
+    try:
+        number = await store.add_character(ctx, sheet=sheet, story=story, ruleset=ruleset)
+        if key is not None:
+            await store.save_character(ctx, number, portrait_key=key)
+    except StoreError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return _out(await _found(request, ctx, number))
+
+
+@router.get("/characters/{number}/export")
+async def export_character(request: Request, owner: OwnerDep, number: CharacterId) -> JSONResponse:
+    return await _export_json(request, _owner(owner), number)
+
+
+@router.get("/characters/{number}/export.md")
+async def export_character_sheet(
+    request: Request, owner: OwnerDep, number: CharacterId
+) -> Response:
+    return await _export_md(request, _owner(owner), number)
+
+
+@router.post("/characters/import", status_code=201)
+async def import_character(request: Request, owner: OwnerDep) -> CharacterOut:
+    return await _import(request, _owner(owner))
+
+
 # ---------- the intake ----------
 
 
@@ -471,3 +582,25 @@ async def debug_continue_intake(
 async def debug_get_character(request: Request, _p: DebugDep, number: CharacterId) -> CharacterOut:
     request.state.debug_detail = f"rpg character {number}"
     return _out(await _found(request, _DEBUG_OWNER, number))
+
+
+@debug_router.get("/characters/{number}/export")
+async def debug_export_character(
+    request: Request, _p: DebugDep, number: CharacterId
+) -> JSONResponse:
+    request.state.debug_detail = f"rpg character {number} export"
+    return await _export_json(request, _DEBUG_OWNER, number)
+
+
+@debug_router.get("/characters/{number}/export.md")
+async def debug_export_character_sheet(
+    request: Request, _p: DebugDep, number: CharacterId
+) -> Response:
+    request.state.debug_detail = f"rpg character {number} sheet"
+    return await _export_md(request, _DEBUG_OWNER, number)
+
+
+@debug_router.post("/characters/import", status_code=201)
+async def debug_import_character(request: Request, _p: DebugDep) -> CharacterOut:
+    request.state.debug_detail = "rpg character import"
+    return await _import(request, _DEBUG_OWNER)

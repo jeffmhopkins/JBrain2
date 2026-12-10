@@ -101,6 +101,14 @@ const AGENTS: AgentChoice[] = [
     note: "Reads the Minecraft server and its own player records. No access to your notes or other data.",
     hint: "the Minecraft server, not your notes",
   },
+  {
+    id: "traveller_rules",
+    label: "Traveller rules",
+    desc: "Your Traveller rulebook companion — answers rules and lore questions from the book, and reads your characters and games up to now.",
+    readsKb: false,
+    note: "Holds the rulebook and reads your RPG characters and games. It can rewrite a character's appearance or history when you ask, never their stats. No access to your notes or other data.",
+    hint: "the Traveller rulebook and your games",
+  },
 ];
 const agentById = (id: string): AgentChoice => AGENTS.find((a) => a.id === id) ?? CURATOR_AGENT;
 

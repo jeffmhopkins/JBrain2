@@ -587,13 +587,15 @@ playbook; the story fields are short text, any of them optional. A saved charact
 | `PUT /api/rpg/characters/{id}` | `{sheet?: {name, playbook, actions, ability}, story?: {...}}`, any keys of each. The build is re-checked against the creation rules, and only the name changes once a character has grown in play (more than one ability, or dots past the starting seven). A story field sent empty is cleared. |
 | `PUT /api/rpg/characters/{id}/portrait` | Multipart `file`: an image of 8 MB at most (PNG, JPEG, GIF or WebP), resized on the box to 512 px WebP with its EXIF dropped → `{portrait_url}`. |
 | `DELETE /api/rpg/characters/{id}` | Deletes the character, and its portrait if nothing else shows it. |
+| `GET /api/rpg/characters/{id}/export` · `/export.md` | The character as a download (`rpg/export.py`): the JSON backup `{format: "jbrain.rpg.character", version: 1, exported_at, character: {name, ruleset, sheet, story, portrait_webp}}`, the sheet as a client may see it (a part-made Traveller's dice boards stay on the box) and the portrait base64; or a readable Markdown sheet. Both on the character's screen. |
+| `POST /api/rpg/characters/import` | A JSON backup (4 MB at most) → a **new** character (201), never an overwrite. Every field is rebuilt by the code that made it: a Traveller's lifepath through its rules pack (409 when the pack isn't on the box; a pending roll is dropped, so that step deals fresh dice), a dice-pool sheet through the engine (no action past 3, stress and trauma in range), the story through the intake's caps, the portrait through the re-encoder. 422 with the reason for a file that doesn't rebuild. The hub's **Import character**. |
 | `GET` · `PUT /api/rpg/personas/{name}/portrait` | The same for a persona, for the GM's chair and persona seats; only an owner-selectable persona. `api.rpg_characters.persona_portrait_urls(request, ctx)` gives B's `GET /personas` a `{name: url}` map to attach. |
 
 `PUT` and `DELETE` on a character return **409** while it is seated in a game that is not
 `done` (`store.character_seated`). B's write-back copies `sheet` over the roster's, so it keeps
 `setting`: write `{**stored_sheet, **seat_sheet}`, not the seat's dict alone.
 
-`/debug/rpg/characters` and `/debug/rpg/characters/{id}` read the roster for a debug token, and `/debug/rpg/intake` and `/debug/rpg/intake/{id}` run the intake (accepting saves a character), so the intake prompt can be tuned headless.
+`/debug/rpg/characters` and `/debug/rpg/characters/{id}` read the roster for a debug token (with `/export`, `/export.md` and `POST /debug/rpg/characters/import` beside them), and `/debug/rpg/intake` and `/debug/rpg/intake/{id}` run the intake (accepting saves a character), so the intake prompt can be tuned headless.
 
 ### Campaign, downtime and advancement (D's `api/rpg_campaigns.py`)
 

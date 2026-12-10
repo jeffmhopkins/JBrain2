@@ -26,6 +26,7 @@ import {
   UndoIcon,
 } from "../components/icons";
 import { CampaignView } from "../rpg/CampaignView";
+import { ImportCharacter } from "../rpg/CharacterExport";
 import { CharacterView, Portrait } from "../rpg/CharacterView";
 import { GameView } from "../rpg/GameView";
 import { IntakeView } from "../rpg/IntakeView";
@@ -387,6 +388,12 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
       <button type="button" className="rpg-btn" onClick={() => onOpen({ at: "traveller-new" })}>
         New Traveller
       </button>
+      <ImportCharacter
+        onImported={(ch) => {
+          void load();
+          onOpen(characterView(ch));
+        }}
+      />
 
       {creating && (
         <NameSheet

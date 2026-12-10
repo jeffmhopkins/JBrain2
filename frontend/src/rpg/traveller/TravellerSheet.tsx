@@ -11,6 +11,7 @@ import {
   api,
 } from "../../api/client";
 import { useBackLayer } from "../../backLayers";
+import { CharacterExport } from "../CharacterExport";
 import { errorText } from "../bits";
 import { DraftButton, TermInfo, characteristicDm, skillTerm, storyLine } from "./bits";
 
@@ -398,6 +399,7 @@ export function TravellerSheet({
           )}
         </section>
       ))}
+      <CharacterExport id={view.id} name={view.name} />
     </main>
   );
 }

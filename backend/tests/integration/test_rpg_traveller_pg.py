@@ -122,6 +122,20 @@ async def test_search_ranks_by_section_and_reads_only_the_visibilities_asked(
         await books.search(OWNER, "fold", visibility=("everyone",))
 
 
+async def test_the_rules_books_read_whole_never_the_gms(maker: async_sessionmaker) -> None:
+    books = SqlBooks(maker)
+    await books.put(OWNER, RULES)
+    await books.put(OWNER, ADVENTURE)
+    whole = await books.whole(OWNER)
+    assert [b.id for b in whole] == ["starwright"]
+    assert [s.section for s in whole[0].sections] == ["Fold drives", "Hull welding", "Trade"]
+    assert whole[0].sections[1].pages == "40"
+    both = await books.whole(OWNER, visibility=("rules", "gm"))
+    assert [b.id for b in both] == ["lost_beacon", "starwright"]
+    for ctx in NON_OWNERS:
+        assert await books.whole(ctx) == []
+
+
 async def test_a_section_is_read_by_name_within_its_visibility(maker: async_sessionmaker) -> None:
     books = SqlBooks(maker)
     await books.put(OWNER, RULES)

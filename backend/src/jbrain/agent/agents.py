@@ -24,6 +24,11 @@ call, and whether it reads the owner's knowledge base:
   server, players and worldgen tools, each player's goals, progress log and line-level
   memory, and the web for game knowledge. KB-less and closed, because world text is
   player-authored (docs/plans/MINECRAFT_BEDROCK_PLAN.md §P1).
+- `traveller_rules` — the owner's Traveller (Mongoose 2e) rules companion: the rules books on
+  the box in its system prompt (whole when the turn's model has room, else their contents with
+  a search and a section reader), read-only tools over the owner's RPG characters, campaigns
+  and game logs as the table knows them, and one write, a character's appearance or history.
+  KB-less and closed, with no web: a game log holds guests' words and model-written text.
 - `coder` — a Coder session's chat (docs/plans/CODER_SESSIONS_PLAN.md): its turns run in
   the sandbox's own agent through the Coder runner, never in the AgentLoop. KB-blind (no
   domain scopes, no tools), engine-opened (only the Coder create route makes one), never
@@ -401,6 +406,24 @@ JMOLT_OBSERVER_TOOLS = frozenset({*MATH_TOOLS, "jmolt_observe", "current_time"})
 
 MINECRAFT_DAVE_AGENT = "minecraft_dave"
 CODER_AGENT = "coder"
+TRAVELLER_RULES_AGENT = "traveller_rules"
+
+# The Traveller rules persona's allowlist (owner, 2026-12-10): the RPG reads, the rulebook's
+# search and reader, its one descriptive write, the arithmetic pair for the odds of a roll, and
+# the clock. No web and no knowledge base: a game log carries a guest's words and model-written
+# narration, and with no egress tool in the turn nothing it reads can carry the owner's data out.
+TRAVELLER_RULES_TOOLS = frozenset(
+    {
+        *MATH_TOOLS,
+        "current_time",
+        "rpg_characters",
+        "rpg_campaigns",
+        "rpg_game_log",
+        "traveller_rules_search",
+        "traveller_rules_read",
+        "rpg_character_describe",
+    }
+)
 
 # Minecraft_Dave's allowlist (docs/plans/MINECRAFT_BEDROCK_PLAN.md §P1): the family
 # server's tools — status, players and play history, worldgen `locate`, world info — plus
@@ -962,6 +985,17 @@ AGENTS: dict[str, AgentProfile] = {
         MINECRAFT_DAVE_AGENT,
         "minecraft_dave.prompt",
         tools=MINECRAFT_DAVE_TOOLS,
+        reads_knowledge_base=False,
+        budget_multiplier=2,
+    ),
+    # traveller_rules — the owner's Traveller rules companion (Research picker). KB-less and
+    # closed; its turn's system prompt gains the rules books at /chat time (api/agent.py), so
+    # the static prompt here is the persona alone. 2x: a question about a game reads a
+    # character, a campaign and a log before it answers.
+    TRAVELLER_RULES_AGENT: _profile(
+        TRAVELLER_RULES_AGENT,
+        "traveller_rules.prompt",
+        tools=TRAVELLER_RULES_TOOLS,
         reads_knowledge_base=False,
         budget_multiplier=2,
     ),
