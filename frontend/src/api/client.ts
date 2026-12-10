@@ -5350,7 +5350,9 @@ export type RpgEntry =
       at: string;
     }
   | { t: "scene"; number: number; title: string; at: string }
-  | { t: "end"; summary: string; at: string };
+  | { t: "end"; summary: string; at: string }
+  /** The GM took back its words at these indices, at the owner's word, and says them again. */
+  | { t: "retract"; seat: string; of: number[]; why: string; at: string };
 
 export interface RpgGame {
   id: number;
@@ -9631,11 +9633,12 @@ export const api = {
     await request(`/api/rpg/games/${id}/help`, jsonInit("POST", { pending_id: pendingId, help }));
   },
 
-  /** Ask the DM out of character; the answer lives only in this response, never in the game.
+  /** Ask the DM out of character; the answer is never a turn. `retracted`: the question showed
+   *  the DM's last words were a mistake, so it took them back and is saying its turn again.
    *  409 while an earlier question is still being answered. */
-  async rpgAsk(id: number, text: string): Promise<string> {
+  async rpgAsk(id: number, text: string): Promise<{ answer: string; retracted: boolean }> {
     const response = await request(`/api/rpg/games/${id}/ask`, jsonInit("POST", { text }));
-    return ((await response.json()) as { answer: string }).answer;
+    return (await response.json()) as { answer: string; retracted: boolean };
   },
 
   async rpgTakeSeat(id: number, seat: string): Promise<void> {

@@ -17,7 +17,7 @@ from jbrain.api import rpg_games
 from jbrain.api.deps import current_debug_principal, owner_only
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
-from jbrain.rpg.runner import GameError, NotFoundError
+from jbrain.rpg.runner import Answer, GameError, NotFoundError
 from jbrain.rpg.store import GameRow
 from jbrain.rpg.table import NARRATION_MAX, StalePendingError, TableError
 from jbrain.rpg.tuning import Tuning
@@ -115,9 +115,9 @@ class Runner:
         self._go("pick", ctx, game, pending, section)
         return {"face": 4, "faces": [1, 2, 3, 4, 5, 6], "done": False}
 
-    async def ask(self, ctx: SessionContext, game: int, text: str) -> str:
+    async def ask(self, ctx: SessionContext, game: int, text: str) -> Answer:
         self._go("ask", ctx, game, text)
-        return "It costs 2 stress."
+        return Answer("It costs 2 stress.", retracted=True)
 
     async def help(self, ctx: SessionContext, game: int, pending: str, help_: bool) -> str:
         self._go("help", ctx, game, pending, help_)
@@ -210,6 +210,12 @@ def test_every_route_runs_as_the_owner_and_as_the_debug_console(
             assert ctxs and ctxs[-1].principal_id == principal, (prefix, path)
         runner.calls.clear()
         store.seen.clear()
+
+
+def test_a_side_question_answers_and_says_whether_the_gm_took_back_its_words() -> None:
+    client = TestClient(app_with(Runner(), Store()))
+    got = client.post("/api/rpg/games/3/ask", json={"text": "Did I swing first?"})
+    assert got.json() == {"answer": "It costs 2 stress.", "retracted": True}
 
 
 def test_the_routes_carry_the_owner_s_choices_through() -> None:

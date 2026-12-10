@@ -289,6 +289,22 @@ describe("RpgScreen", () => {
     expect(calls.some((c) => c.path.endsWith("/move"))).toBe(false);
   });
 
+  it("strikes the DM's words it took back when a question shows they were wrong", async () => {
+    await openGame("The Lantern job");
+    fireEvent.click(screen.getByRole("tab", { name: "Ask" }));
+    fireEvent.change(screen.getByLabelText("Your move"), {
+      target: { value: "Didn't you skip my roll? That seems wrong." },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText("Send"));
+    });
+    expect(await screen.findByText("Roll for it first: Rook, sneak.")).toBeTruthy();
+    expect(screen.getByText(/took that back: I skipped your roll\./)).toBeTruthy();
+    const struck = document.querySelectorAll(".rpg-taken");
+    expect(struck.length).toBe(1);
+    expect(struck[0]?.textContent).toContain("taken back");
+  });
+
   it("clears the box as a question goes, so a slow answer never wipes a move typed since", async () => {
     await openGame("The Lantern job");
     let answer: (r: Response) => void = () => {};

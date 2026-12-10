@@ -16,6 +16,7 @@ from typing import Any, Final
 
 from jbrain.rpg.sheet import note_text, npc_roster, pack_text, safe, seat_name
 from jbrain.rpg.store import NoteRow
+from jbrain.rpg.table import taken_back
 from jbrain.rpg.traveller.play import body_of, combat_text, condition, elapsed, traveller_line
 
 REFEREE_TOOLS: Final = (
@@ -292,7 +293,9 @@ def opening(state: dict[str, Any], transcript: Sequence[dict[str, Any]], pitch: 
     crew = [s for s in state["seats"] if s["seat"] not in ("gm",) and s["kind"] != "empty"]
     spoke = {e.get("seat") for e in transcript if e.get("t") == "speech"}
     left = [s for s in crew if s["seat"] not in spoke]
-    opened = any(e.get("t") == "narration" for e in transcript)
+    # Struck words never opened the game: a taken-back preamble is said again as one.
+    gone = taken_back(transcript)
+    opened = any(e.get("t") == "narration" and i not in gone for i, e in enumerate(transcript))
     job = f"\n\nThe adventure's opening: {pitch}" if pitch else ""
 
     def named(seat: dict[str, Any]) -> str:

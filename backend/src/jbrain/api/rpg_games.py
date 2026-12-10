@@ -137,6 +137,8 @@ class AskIn(BaseModel):
 
 class AskOut(BaseModel):
     answer: str
+    # The GM took back its last words for this question and is saying its turn again.
+    retracted: bool = False
 
 
 class HelpIn(BaseModel):
@@ -439,7 +441,8 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         request: Request, ctx: Annotated[SessionContext, Depends(who)], game: Id, body: AskIn
     ) -> AskOut:
         note(request, f"ask {game}")
-        return AskOut(answer=await _guard(_runner(request).ask(ctx, game, body.text)))
+        got = await _guard(_runner(request).ask(ctx, game, body.text))
+        return AskOut(answer=got.text, retracted=got.retracted)
 
     @r.post("/games/{game}/end")
     async def end_game(

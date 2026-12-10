@@ -3,7 +3,7 @@
 // game plays while the owner watches, with Pause and Take a seat; a seat he holds gets the main
 // chat's composer and, when it rolls, the dice sheet. Every number on screen is the engine's.
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type RpgChoice,
   type RpgEntry,
@@ -215,6 +215,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   }, [entries.length, asides]);
 
   const terms = useTerms(game);
+  const taken = useMemo(() => takenBack(entries), [entries]);
 
   // Never through act(): a question takes no turn and changes nothing, so there is nothing to
   // reload, and the table's own buttons stay live while the DM answers. The box clears at once
@@ -228,9 +229,11 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
     setAsides((prev) => [...prev, { key, at: entries.length, question, answer: null }]);
     api
       .rpgAsk(id, question)
-      .then((answer) => {
-        if (live.current)
-          setAsides((prev) => prev.map((a) => (a.key === key ? { ...a, answer } : a)));
+      .then(({ answer, retracted }) => {
+        if (!live.current) return;
+        setAsides((prev) => prev.map((a) => (a.key === key ? { ...a, answer } : a)));
+        // The DM took its last words back and is saying its turn again: the table moved.
+        if (retracted) void load();
       })
       .catch((e: unknown) => {
         if (!live.current) return;
@@ -356,7 +359,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           {entries.map((e, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the transcript is append-only, so an index is a line's identity
             <Fragment key={i}>
-              <Line entry={e} game={game} personas={personas} terms={terms} />
+              <Line entry={e} game={game} personas={personas} terms={terms} taken={taken.has(i)} />
               {asides
                 .filter((a) => a.at === i + 1)
                 .map((a) => (
@@ -655,17 +658,27 @@ function AsideLine({ aside, dm }: { aside: Aside; dm: string }) {
   );
 }
 
+/** The transcript indices the DM took back: kept on screen, struck through. */
+export function takenBack(entries: RpgEntry[]): Set<number> {
+  const out = new Set<number>();
+  for (const e of entries) if (e.t === "retract") for (const i of e.of) out.add(i);
+  return out;
+}
+
 export function Line({
   entry,
   game,
   personas,
   terms = termsFallback,
+  taken = false,
 }: {
   entry: RpgEntry;
   game: RpgGame;
   personas: RpgPersona[];
   /** A Traveller game's glossary, for its ⓘ. */
   terms?: Terms;
+  /** The DM took these words back (a later retract entry names them). */
+  taken?: boolean;
 }) {
   switch (entry.t) {
     case "scene":
@@ -676,10 +689,19 @@ export function Line({
       );
     case "narration":
       return (
-        <div className="rpg-gm">
-          <span className="rpg-who">{speaker(entry.seat, game, personas)}</span>
+        <div className={`rpg-gm${taken ? " rpg-taken" : ""}`}>
+          <span className="rpg-who">
+            {speaker(entry.seat, game, personas)}
+            {taken && " · taken back"}
+          </span>
           <span className="rpg-tx">{entry.text}</span>
         </div>
+      );
+    case "retract":
+      return (
+        <p className="rpg-change">
+          {speaker(entry.seat, game, personas)} took that back: {entry.why}
+        </p>
       );
     case "talk": {
       const mine = game.state.seats.find((s) => s.seat === entry.seat)?.kind === "owner";

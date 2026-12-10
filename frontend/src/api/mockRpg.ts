@@ -667,7 +667,20 @@ export function rpgRoute(
   if (rest === "ask" && method === "POST") {
     const q = String(body(init).text ?? "").trim();
     if (!q) return json({ detail: "Ask something." }, 422);
+    // Pointing out the DM's mistake takes its last words back and has it say them again.
+    const last = t.transcript.length - 1;
+    const words = t.transcript[last];
+    if (/wrong|skipped/i.test(q) && words?.t === "narration" && words.seat === "gm") {
+      const at = new Date().toISOString();
+      push(t, { t: "retract", seat: "gm", of: [last], why: "I skipped your roll.", at });
+      push(t, { t: "narration", seat: "gm", text: "Roll for it first: Rook, sneak.", at });
+      return json({
+        answer: "You're right, I skipped your roll. Saying it again.",
+        retracted: true,
+      });
+    }
     return json({
+      retracted: false,
       answer: /push/i.test(q)
         ? "Pushing costs 2 stress and gives you an extra die or more effect. Rook can push once per roll."
         : "As far as Rook knows, the Corvex patrol sweeps this lane every few hours, and the Lantern's vault sits two decks below the bridge.",

@@ -11,12 +11,14 @@ from typing import Any
 import pytest
 
 from jbrain.rpg.engine import new_character, new_ship
+from jbrain.rpg.sheet import transcript_text
 from jbrain.rpg.table import (
     NARRATION_MAX,
     StalePendingError,
     Table,
     TableError,
     new_state,
+    taken_back,
     tidy,
 )
 
@@ -637,3 +639,48 @@ def test_back_to_back_gm_lines_are_one_speech_until_saved() -> None:
     t.narration_max = 4
     t.narrate("Wait")
     assert len(t.transcript) == before + 2
+
+
+def test_the_gm_takes_back_its_last_words_but_never_the_dice() -> None:
+    t = table()
+    t.frame_scene("Dock nine", "The airlock hisses.")
+    t.spotlight("s1", "Rook, the door?")
+    t.move("s1", "I swing at the guard.", t.state["pending"]["id"])
+    t.sealed = len(t.transcript)
+    t.narrate("Vex catches your arm before the blow lands.")
+    t.spotlight("s1", "Rook, what now?")
+    t.sealed = len(t.transcript)
+    t.talk("s1", "wait, that skipped my swing", "gm")
+    with pytest.raises(StalePendingError, match="your move"):
+        t.take_back("s2", "skipped the swing")
+    with pytest.raises(TableError, match="what was wrong"):
+        t.take_back("s1", "  ")
+    words = len(t.transcript) - 2
+    assert t.take_back("s1", "I resolved Vex instead of your swing.") == [words]
+    assert t.transcript[-1]["t"] == "retract" and t.transcript[-1]["of"] == [words]
+    assert t.pending is None and t.actor() == ("gm", None) and "s1" in t.state["table"]["round"]
+    assert taken_back(t.transcript) == {words}
+    text = transcript_text(t.state, t.transcript, 10_000)
+    assert "Vex catches your arm" not in text and "I swing at the guard" in text
+    assert "took back what it last said, at the player's word: I resolved Vex" in text
+    # What stands last is what was said before the struck words, never them or the retract.
+    assert t.last_live() == t.transcript[-2] and t.transcript[-2]["t"] == "talk"
+    t.narrate("Your fist cracks into the guard's jaw.")
+    t.spotlight("s1", "Rook, what now?")
+    # A second take-back reaches only words said since the first.
+    redo = len(t.transcript) - 1
+    assert t.take_back("s1", "Wrong again.") == [redo]
+    # A roll is not words: it stands, and nothing after it but words comes back.
+    t.spotlight("s2", "Vex?")
+    t.move("s2", "I shove him.", t.state["pending"]["id"])
+    t.call_for_roll("s1", "fight", "risky", "standard", "Rook hits")
+    with pytest.raises(StalePendingError):
+        t.take_back("s1", "no")
+
+
+def test_nothing_comes_back_when_the_gm_s_last_move_was_not_words() -> None:
+    t = table()
+    t.frame_scene("Dock nine", "")
+    t.spotlight("s1", "")
+    with pytest.raises(TableError, match="not words"):
+        t.take_back("s1", "The scene was wrong.")
