@@ -1743,6 +1743,14 @@ function appliedKeys(step: StepDone): Set<string> {
   return new Set((step?.applied ?? []).map((x) => changeKey(x.kind, x.args)));
 }
 
+function title(kind: string): string {
+  return kind.charAt(0).toUpperCase() + kind.slice(1);
+}
+
+function article(kind: string): string {
+  return `${/^[aeiou]/i.test(kind) ? "an" : "a"} ${title(kind)}`;
+}
+
 /** This step's own check, in words: "11 against 8+: success". */
 function stepCheck(step: StepDone): string | null {
   if (!step?.check) return null;
@@ -1897,6 +1905,57 @@ function HintButton({
       </div>
     );
   }
+  if (action.pick === "convert") {
+    const turned = (record?.applied ?? []).find((x) => x.kind === "convert_associate");
+    if (turned) {
+      const a = turned.args as { to?: string };
+      return <span className="rpg-msg">✓ They are now {article(String(a.to))}.</span>;
+    }
+    const from = action.from ?? [];
+    const mine = (item.associates ?? []).filter((x) => from.includes(x.kind));
+    if (mine.length === 0) {
+      return (
+        <span className="rpg-f">
+          You have no {from.map(title).join(" or ")}, so nobody turns here.
+        </span>
+      );
+    }
+    const who = mine.length === 1 ? mine[0] : mine.find((x) => String(x.index) === skill);
+    return (
+      <div className="tv-col">
+        {mine.length > 1 && (
+          <Pick
+            label="Which one"
+            value={skill}
+            options={mine.map((x) => [String(x.index), `${title(x.kind)}: ${x.note}`] as const)}
+            onChange={setSkill}
+          />
+        )}
+        {mine.length === 1 && who && (
+          <span className="rpg-f">
+            Your {title(who.kind)} ({who.note}) turns on you.
+          </span>
+        )}
+        {(action.to ?? []).map((to) => (
+          <button
+            key={to}
+            type="button"
+            className="rpg-btn"
+            disabled={busy || !who}
+            onClick={() =>
+              void run("adjust", {
+                kind: "convert_associate",
+                step,
+                args: { index: who?.index ?? -1, to },
+              })
+            }
+          >
+            They become {article(to)}
+          </button>
+        ))}
+      </div>
+    );
+  }
   if (action.action === "event_check") {
     return (
       <RollButtons
@@ -2025,8 +2084,18 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   const changes = h.actions.filter((a) => a.action !== "event_check");
   // The engine keeps each step's check: once made it stands, through Back and reloads.
   const rolled = stepDone(at)?.check !== undefined;
-  const result = rolled ? stepCheck(stepDone(at)) : null;
   const test = tests.length === 1 ? tests[0] : tests.find((a) => a.label === using);
+  // A bare "roll 2D" has no skill or characteristic: its total is all the next step reads.
+  const bare =
+    tests.length === 1 &&
+    !("skill" in (test?.args ?? {})) &&
+    !("characteristic" in (test?.args ?? {}));
+  const total = stepDone(at)?.total;
+  const result = !rolled
+    ? null
+    : bare && total !== undefined
+      ? `You rolled ${total}.`
+      : stepCheck(stepDone(at));
   // "A or B": one answer closes the rest. "Two other ... by 2": that many, then closed.
   const rewards = h.sentence.slice(h.sentence.lastIndexOf("+") + 1);
   const exclusive = /\bor\b|\beither\b/i.test(rewards);
@@ -2037,6 +2106,14 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   const taken = changes.filter((a) => done.has(key(a))).length;
   const limit = Math.max(1, ...changes.map((a) => a.count ?? 1));
   const closed = (exclusive || changes.some((a) => a.count)) && taken >= limit;
+  // "Gain an Ally but gain an Enemy": with no "or", every change applies. The step waits for
+  // all of them (or an explicit skip), so one tap never leaves the rest behind.
+  const allApply =
+    !exclusive &&
+    !changes.some((a) => a.count || a.pick) &&
+    changes.length > 1 &&
+    (tests.length === 0 || rolled);
+  const owed = allApply && taken < changes.length;
   return (
     <section className="tv-col tv-ask" aria-label="Event">
       {at > 0 && (
@@ -2093,9 +2170,11 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
               ? "Tap what your result gives you, if anything."
               : changes.some((a) => a.count)
                 ? `Pick ${limit === 1 ? "one" : limit}.`
-                : changes.length > 1
-                  ? 'Tap what applies to you (where it says "or", just one).'
-                  : "Tap it if it applies to you."}
+                : allApply
+                  ? "You get all of these: tap each one."
+                  : changes.length > 1
+                    ? 'Tap what applies to you (where it says "or", just one).'
+                    : "Tap it if it applies to you."}
           </span>
           {changes.map((a) => (
             <HintButton
@@ -2112,9 +2191,14 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
           ))}
         </>
       )}
-      {(tests.length === 0 || rolled) && (
+      {(tests.length === 0 || rolled) && !owed && (
         <button type="button" className="rpg-btn" disabled={busy} onClick={() => go(at + 1)}>
           {at + 1 < hints.length ? "Next step" : "Finish this event"}
+        </button>
+      )}
+      {owed && (
+        <button type="button" className="rpg-link" disabled={busy} onClick={() => go(at + 1)}>
+          This step doesn't apply to me: skip it
         </button>
       )}
       {tests.length > 0 && !rolled && (

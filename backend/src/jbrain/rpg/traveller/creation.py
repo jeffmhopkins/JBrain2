@@ -840,6 +840,12 @@ def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[di
                     if a.get("action") == "event_check":
                         a["chance"] = _check_chance(path, a["args"])
             item.update(picker(item["hints"], rules, skills, path.skills))
+            if any(a.get("pick") == "convert" for h in item["hints"] for a in h["actions"]):
+                # "That Ally becomes an Enemy" names one the Traveller has: list them to pick.
+                item["associates"] = [
+                    {"index": i, "kind": a["kind"], "note": a.get("note", "")}
+                    for i, a in enumerate(path.associates)
+                ]
         if p["kind"] == "choice":
             entry = parse_entry(p["entry"], items=rules.items)
             item["options"] = [

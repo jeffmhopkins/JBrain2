@@ -5307,6 +5307,8 @@ export interface TravellerPending {
   own_skills?: { label: string; skill: string; specialities: string[] | null }[];
   /** For an "any skill of your choice" hint: every skill, with its specialities if any. */
   any_skills?: { skill: string; specialities: string[] | null }[];
+  /** For a convert hint: the Traveller's associates, by their place on the sheet. */
+  associates?: { index: number; kind: string; note: string }[];
   /** What the pack typed and the engine already applied, in words. */
   done?: string[];
   /** What each step of a worded event did, kept by the engine: its check, injury, changes. */
@@ -5331,7 +5333,10 @@ export interface TravellerHintAction {
   /** A skill whose speciality the words leave open: pick one of these. */
   specialities?: string[] | null;
   /** The pick is from a list the event card shows (own_skills or any_skills). */
-  pick?: "own_skill" | "any_skill" | "injury_dice";
+  pick?: "own_skill" | "any_skill" | "injury_dice" | "convert";
+  /** A convert pick: which of the Traveller's associates may turn, and into what. */
+  from?: string[];
+  to?: string[];
   /** How many of this step's actions to take ("two other characteristics"). */
   count?: number;
   level?: number | null;
