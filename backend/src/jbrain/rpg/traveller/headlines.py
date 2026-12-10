@@ -17,7 +17,13 @@ _AFTER = frozenset({"medical care", "connection", "package skill"})
 
 
 def _starts(what: str) -> bool:
-    return what == "drafted" or "qualification failed" in what or what.endswith(_STARTS)
+    # A Drifter or a forced career (prison, an event's) is entered with no roll before it.
+    return (
+        what == "drafted"
+        or what.startswith("entered ")
+        or "qualification failed" in what
+        or what.endswith(_STARTS)
+    )
 
 
 def regroup_legacy(log: Iterable[dict[str, Any]]) -> bool:
@@ -68,6 +74,8 @@ def headlines(log: Iterable[Mapping[str, Any]], rules: Rules, terms: int) -> dic
             elif what.startswith("entered "):
                 current = what.removeprefix("entered ")
                 where = _assignment(rules, current, e.get("assignment"))
+                if start is not None and start.startswith("Turned down by"):
+                    bits.insert(0, start[0].lower() + start[1:])
                 start = f"{'Drafted into' if drafted else 'Joined'} the {current} ({where})"
             elif what.endswith(" qualification") and not ok:
                 bits.append(f"turned down by the {what.removesuffix(' qualification')}")
@@ -88,8 +96,8 @@ def headlines(log: Iterable[Mapping[str, Any]], rules: Rules, terms: int) -> dic
                 bits.append("injured")
             elif what.startswith("left "):
                 left = what.removeprefix("left ")
-            elif what == "died of old age":
-                bits.append("died of old age")
+            elif what == "did not graduate this term":
+                bits.append("did not graduate")
         if start is None and current is not None:
             start = f"Another term in the {current}"
         if left is not None:

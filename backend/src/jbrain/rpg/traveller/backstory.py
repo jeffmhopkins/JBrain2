@@ -30,6 +30,9 @@ _ROLE = SlotRole.WORKSHOP
 _MAX_TOKENS = 4000
 # An answer still empty (thinking that ran long, a blank reply) is asked for once more.
 _TRIES = 2
+# A short piece of prose needs no deliberation: with thinking off the whole budget is the
+# answer, and the owner waits less. Dropped by the router for a model that cannot think.
+_EFFORT = "none"
 # The story field's own cap: the history goes on every turn's sheet.
 HISTORY_MAX: Final = STORY_FIELDS["history"]
 LOOK_MAX: Final = STORY_FIELDS["look"]
@@ -63,6 +66,7 @@ class Conversant(Protocol):
         max_tokens: int = ...,
         strength: str | None = None,
         slot_role: SlotRole | None = None,
+        effort_override: str | None = None,
     ) -> Any: ...
 
 
@@ -146,6 +150,7 @@ async def _ask(llm: Conversant, prompt: PromptFile, system: str, ask: str, cap: 
             max_tokens=_MAX_TOKENS,
             strength=prompt.strength,
             slot_role=_ROLE,
+            effort_override=_EFFORT,
         )
         text = _fit(str(getattr(result, "text", "") or ""), cap)
         if text:

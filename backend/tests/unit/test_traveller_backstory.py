@@ -183,6 +183,7 @@ def test_an_empty_answer_is_asked_for_once_more() -> None:
     llm = Llm("", "Lean and weathered.")
     assert asyncio.run(backstory.draft_look(llm, path, None)) == "Lean and weathered."
     assert len(llm.calls) == 2 and llm.calls[0]["max_tokens"] >= 4000
+    assert llm.calls[0]["effort_override"] == "none"
     blank = Llm("", "  ")
     with pytest.raises(RuleError):
         asyncio.run(backstory.draft_look(blank, path, None))

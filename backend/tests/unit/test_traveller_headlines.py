@@ -97,3 +97,27 @@ def test_each_term_reads_as_a_line() -> None:
     assert heads["5"] == ("Drafted into the Marine (Star Marine). Turned down by the Navy.")
     assert heads["6"] == "Another term in the Marine. A mishap."
     assert "9" not in heads
+
+
+def test_a_legacy_run_stops_at_a_career_entered_without_a_roll() -> None:
+    log = [
+        {"term": 1, "what": "survival", "outcome": "success"},
+        {"term": 2, "what": "left Army"},
+        {"term": 2, "what": "cash"},
+        {"term": 2, "what": "entered Drifter", "assignment": "wanderer"},
+        {"term": 2, "what": "survival", "outcome": "success"},
+        {"term": 3, "what": "left Drifter"},
+        {"term": 3, "what": "entered Prisoner", "assignment": "inmate"},
+    ]
+    assert regroup_legacy(log) is False
+    assert [e["term"] for e in log] == [1, 1, 1, 2, 2, 2, 3]
+
+
+def test_a_school_that_refused_entry_stays_in_the_line() -> None:
+    log = [
+        {"term": 1, "what": "Uni entry", "outcome": "failure"},
+        {"term": 1, "what": "entered Marine", "assignment": "star_marine"},
+        {"term": 2, "what": "did not graduate this term"},
+    ]
+    heads = headlines(log, RULES, 2)
+    assert heads["1"] == "Joined the Marine (Star Marine). Turned down by Uni."
