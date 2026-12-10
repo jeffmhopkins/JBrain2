@@ -3,6 +3,8 @@ changes, so the owner taps instead of typing an effect. Invented event text only
 
 from __future__ import annotations
 
+from typing import Any
+
 from jbrain.rpg.traveller.hints import event_hints, picker
 from jbrain.rpg.traveller.skills import Skills
 from tests.unit.test_traveller_creation import RULES
@@ -55,9 +57,7 @@ def test_a_check_target_is_never_read_as_a_skill_level() -> None:
 
 
 def test_an_associate_counts_only_when_granted() -> None:
-    assert _labels("One of your Contacts betrays you. That Contact becomes a Rival.") == [
-        ["Add a Rival"]
-    ]
+    assert _labels("One of your Contacts betrays you. You gain a Rival.") == [["Add a Rival"]]
     assert _labels("You take part in a feud with a rival gang.") == []
 
 
@@ -207,3 +207,80 @@ def test_a_step_after_a_check_says_which_result_it_follows() -> None:
 
 def test_a_change_by_1d_is_not_read_as_by_1() -> None:
     assert "SOC -1" not in str(_labels("Reduce your SOC by 1D."))
+
+
+def test_a_reward_after_a_lone_condition_follows_that_result() -> None:
+    hints = event_hints(
+        "A friend asks a favour. Roll INT 8+. If successful, they owe you. Gain an Ally and an "
+        "Enemy. If you fail, they shrug. Gain a Contact.",
+        RULES,
+        SKILLS,
+        {},
+    )
+    assert [(h["when"], len(h["actions"])) for h in hints] == [
+        (None, 1),
+        ("success", 2),
+        ("failure", 1),
+    ]
+
+
+def test_an_associate_that_turns_is_picked_from_those_the_traveller_has() -> None:
+    (hint,) = event_hints("Your old Contact or Ally becomes an Enemy.", RULES, SKILLS, {})
+    assert hint["actions"] == [
+        {
+            "label": "Turn your Contact or Ally into an Enemy",
+            "pick": "convert",
+            "from": ["contact", "ally"],
+            "to": ["enemy"],
+        }
+    ]
+    assert _labels("You gain an Enemy.") == [["Add an Enemy"]]
+
+
+def test_a_bare_2d_roll_is_read_by_the_sentence_after_it() -> None:
+    hints = event_hints(
+        "A deal goes bad. Roll 2D. If you roll 2, gain an Enemy.", RULES, SKILLS, {}
+    )
+    assert hints[0]["actions"][0]["args"] == {"target": 3}
+    assert hints[0]["actions"][0]["label"] == "Roll 2D: 2 or less counts"
+    assert hints[1]["when"] == "failure"
+    (roll, after) = event_hints("Roll two dice. If you roll 9+, gain a Contact.", RULES, SKILLS, {})
+    assert roll["actions"][0]["args"] == {"target": 9}
+    assert after["when"] == "success"
+    assert _labels("Roll 2D and pray.") == []
+
+
+def test_a_turning_event_lists_the_travellers_associates() -> None:
+    from types import SimpleNamespace
+
+    from jbrain.rpg.traveller.creation import _pending  # pyright: ignore[reportPrivateUsage]
+
+    event = {"kind": "event", "source": "x", "text": "That Ally becomes a Rival.", "rolls": []}
+    path = SimpleNamespace(
+        pending=[event], skills=Skills(), associates=[{"kind": "ally", "note": "school"}]
+    )
+    (item,) = _pending(path, RULES, SKILLS)  # pyright: ignore[reportArgumentType]
+    assert item["associates"] == [{"index": 0, "kind": "ally", "note": "school"}]
+
+
+def test_a_bare_roll_is_read_only_from_a_bound_it_can_mean() -> None:
+    def first(text: str) -> Any:
+        return event_hints(text, RULES, SKILLS, {})[0]["actions"][0]
+
+    assert first("Roll 2D. If you roll 12, gain an Ally.")["args"] == {"target": 12}
+    assert first("Roll 2D. On a 2-6, gain an Enemy.")["args"] == {"target": 7}
+    assert first("Roll 2D. On a 10-12, gain an Ally.")["args"] == {"target": 10}
+    assert _labels("Roll 2D. If you roll 7, gain an Ally.") == [["Add an Ally"]]
+    assert first("Roll 2D. If you roll 2 or 3, gain an Enemy.")["args"] == {"target": 4}
+    assert first("Roll 2D. If you roll 11 or 12, gain an Ally.")["args"] == {"target": 11}
+
+
+def test_either_way_takes_no_condition_and_a_grant_before_becomes_is_a_grant() -> None:
+    hints = event_hints(
+        "Roll Gambler 8+. If you fail, you are caught. Either way, gain an Enemy.",
+        RULES,
+        SKILLS,
+        {},
+    )
+    assert hints[1]["when"] is None
+    assert _labels("Gain a Contact, who becomes an Ally later.") == [["Add a Contact"]]

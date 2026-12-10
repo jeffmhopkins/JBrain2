@@ -217,6 +217,79 @@ describe("TravellerCreate", () => {
     );
   });
 
+  it("waits for every change a step gives, then turns an associate the Traveller has", async () => {
+    const event = view({
+      step: "event",
+      pending: [
+        {
+          kind: "event",
+          source: "rogue event 3",
+          text: "Gain an Ally but gain an Enemy. That Ally becomes a Rival or Enemy.",
+          hints: [
+            {
+              sentence: "Gain an Ally but gain an Enemy.",
+              actions: [
+                { label: "Add an Ally", action: "adjust", args: { kind: "ally", args: {} } },
+                { label: "Add an Enemy", action: "adjust", args: { kind: "enemy", args: {} } },
+              ],
+            },
+            {
+              sentence: "That Ally becomes a Rival or Enemy.",
+              actions: [
+                {
+                  label: "Turn your Ally into a Rival or Enemy",
+                  pick: "convert",
+                  from: ["ally"],
+                  to: ["rival", "enemy"],
+                },
+              ],
+            },
+          ],
+          associates: [{ index: 0, kind: "ally", note: "school" }],
+        },
+      ],
+    });
+    const half = structuredClone(event);
+    (half.pending[0] as TravellerPending).steps = {
+      "0": { applied: [{ kind: "ally", args: {} }] },
+    };
+    const both = structuredClone(event);
+    (both.pending[0] as TravellerPending).steps = {
+      "0": {
+        applied: [
+          { kind: "ally", args: {} },
+          { kind: "enemy", args: {} },
+        ],
+      },
+    };
+    vi.spyOn(api, "traveller").mockResolvedValue(event);
+    const step = vi
+      .spyOn(api, "travellerStep")
+      .mockResolvedValueOnce(half)
+      .mockResolvedValueOnce(both)
+      .mockResolvedValue(both);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("You get all of these: tap each one.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next step" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add an Ally" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "✓ Add an Ally" })).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("button", { name: "Next step" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add an Enemy" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next step" }));
+    expect(screen.getByText("Your Ally (school) turns on you.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "They become a Rival" }));
+    await waitFor(() =>
+      expect(step).toHaveBeenLastCalledWith(
+        7,
+        "adjust",
+        { kind: "convert_associate", step: 1, args: { index: 0, to: "rival" } },
+        "mine",
+      ),
+    );
+  });
+
   it("marks done only what this event's own step applied, not an earlier term's", async () => {
     const event = view({
       step: "event",

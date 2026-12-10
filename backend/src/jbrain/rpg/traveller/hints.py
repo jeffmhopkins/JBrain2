@@ -33,6 +33,27 @@ SENTENCE_MAX = 1000
 _TARGET = re.compile(r"(\d+)\+")
 _SKILL_LEVEL = re.compile(r"([A-Z][\w\-]*(?: [A-Za-z][\w\-]*)*(?: \([^)]*\))?) (\d)(?!\d|\+)")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
+_BARE_ROLL = re.compile(r"\broll (?:2d|two dice)\b", re.I)
+_IF_ROLL = re.compile(
+    r"^(?:if you roll|if the roll is|on an?)\s+(\d+)(?:\s*(?:[-–]|or)\s*(\d+))?"
+    r"(\+| or (?:less|lower)| or (?:more|higher))?",
+    re.I,
+)
+_EITHER_WAY = re.compile(r"^(?:in either case|either way|regardless|in any case|whatever)\b", re.I)
+
+
+def _bare_bound(m: re.Match[str]) -> tuple[int, bool] | None:
+    """'If you roll 2', '2 or less', '8+', '2-6', '10-12': the bound and whether a roll at or
+    above it counts. A bare middle number ('If you roll 7') is no bound and gets no roll."""
+    low, high, tail = int(m.group(1)), m.group(2), (m.group(3) or "").lower()
+    if high is not None:
+        top = int(high)
+        return (top, False) if low <= 2 else (low, True) if top >= 12 else None
+    if tail == "+" or "more" in tail or "higher" in tail:
+        return low, True
+    if "less" in tail or "lower" in tail:
+        return low, False
+    return (2, False) if low == 2 else (12, True) if low == 12 else None
 
 
 def _sentences(text: str) -> list[str]:
@@ -174,13 +195,32 @@ def _associates(sentence: str) -> list[dict[str, Any]]:
     """The book capitalises an associate it means as one ("gain an Enemy"); only those named
     after what grants them count, so "one of your Contacts betrays you" adds no Contact."""
     out = []
+    kinds = [
+        (m.start(), _ASSOCIATES[m.group(1).lower()])
+        for m in re.finditer(r"\b(Contacts?|Ally|Allies|Rivals?|Enemy|Enemies)\b", sentence)
+    ]
+    # "That Contact or Ally becomes a Rival or Enemy" turns one the Traveller has; it adds none.
+    turn = re.search(r"\b(becomes?|turns? into)\b", sentence, re.I)
+    # "Gain a Contact, who becomes an Ally" grants first: that one is read as a grant.
+    granted = re.search(r"\bgains?\b", sentence[: turn.start()], re.I) if turn else None
+    if granted and turn:
+        # One associate, gained as what they are now; what they may become is the story's.
+        kinds = [(at, k) for at, k in kinds if granted.start() < at < turn.start()][:1]
+    if turn and not granted:
+        before = list(dict.fromkeys(k for at, k in kinds if at < turn.start()))
+        after = list(dict.fromkeys(k for at, k in kinds if at > turn.start()))
+        if before and after:
+            names = " or ".join(k.title() for k in before)
+            into = " or ".join(k.title() for k in after)
+            article = "an" if after[0][0] in "ae" else "a"
+            label = f"Turn your {names} into {article} {into}"
+            return [{"label": label, "pick": "convert", "from": before, "to": after}]
     grant = re.search(r"\b(gain|gains|becomes?|as an?|or an?)\b", sentence, re.I)
     if not grant:
         return out
-    for m in re.finditer(r"\b(Contacts?|Ally|Allies|Rivals?|Enemy|Enemies)\b", sentence):
-        if m.start() < grant.start():
+    for at, kind in kinds:
+        if at < grant.start():
             continue
-        kind = _ASSOCIATES[m.group(1).lower()]
         label = f"Add {'an' if kind[0] in 'ae' else 'a'} {kind.title()}"
         action = {"label": label, "action": "adjust", "args": {"kind": kind, "args": {}}}
         if action not in out:
@@ -312,9 +352,25 @@ def event_hints(
     a characteristic lost as an injury (medical care can restore it); `career_moves` off
     drops 'leave/stay' for words that cannot decide it."""
     out = []
-    for sentence in _sentences(text):
+    sentences = [sentence[:SENTENCE_MAX] for sentence in _sentences(text)]
+    # "In addition, roll 2D. If you roll 2, ...": a bare roll the next sentence reads.
+    bare: dict[int, tuple[dict[str, Any], str]] = {}
+    for i, (sentence, after) in enumerate(zip(sentences, sentences[1:], strict=False)):
+        if _BARE_ROLL.search(sentence) and not _TARGET.search(sentence):
+            m = _IF_ROLL.match(after)
+            bound = _bare_bound(m) if m else None
+            if bound:
+                n, more = bound
+                check = {
+                    "label": f"Roll 2D: {n} or {'more' if more else 'less'} counts",
+                    "action": "event_check",
+                    "args": {"target": n if more else n + 1},
+                    "dice": True,
+                }
+                bare[i] = (check, "success" if more else "failure")
+    carry: str | None = None
+    for i, sentence in enumerate(sentences):
         # A pack sentence is short; a cap keeps a pathological one from stalling every view.
-        sentence = sentence[:SENTENCE_MAX]
         actions: list[dict[str, Any]] = []
         found_all = [
             _checks(sentence, skills),
@@ -326,10 +382,23 @@ def event_hints(
         ]
         if career_moves:
             found_all.append(_career(sentence, rules))
+        if i in bare:
+            found_all.insert(0, [bare[i][0]])
         for found in found_all:
             actions.extend(a for a in found if a not in actions)
-        if actions:
-            out.append({"sentence": sentence, "actions": actions, "when": _when(sentence)})
+        when = _when(sentence)
+        if i - 1 in bare:
+            when = bare[i - 1][1]
+        if not actions:
+            # "If successful, you become a leading figure. Gain one Ally...": the condition
+            # stands alone and governs the sentence that names the reward.
+            carry = when
+            continue
+        checks = any(a.get("action") == "event_check" for a in actions)
+        if when is None and not checks and not _EITHER_WAY.match(sentence):
+            when = carry
+        carry = None
+        out.append({"sentence": sentence, "actions": actions, "when": when})
     return out
 
 
