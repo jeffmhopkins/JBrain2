@@ -11,9 +11,12 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 
 interface ModalLayer {
   close: () => void;
+  /** Render order: a parent renders before its children, so a lower seq lies beneath. */
+  seq: number;
 }
 
 const stack: ModalLayer[] = [];
+let nextSeq = 0;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -54,9 +57,15 @@ export function useBackLayer(onClose: () => void): void {
   // since re-pushing every render would reorder the stack.
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // Effects run children-first, so a screen whose sheet opens with it (a game mounting
+  // with its dice sheet up) would register BENEATH that sheet's layer, and back would close
+  // the screen from under it. Order by first render instead, where the parent comes first.
+  const seq = useRef<number | null>(null);
+  if (seq.current === null) seq.current = nextSeq++;
   useEffect(() => {
-    const layer: ModalLayer = { close: () => onCloseRef.current() };
-    stack.push(layer);
+    const layer: ModalLayer = { close: () => onCloseRef.current(), seq: seq.current ?? 0 };
+    const above = stack.findIndex((other) => other.seq > layer.seq);
+    stack.splice(above === -1 ? stack.length : above, 0, layer);
     emit();
     return () => {
       const index = stack.indexOf(layer);

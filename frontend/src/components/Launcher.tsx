@@ -699,8 +699,8 @@ export function Launcher({
             }
             // In edit mode a tap does nothing, as on a phone; Done leaves.
             if (editing) return;
-            // The app closes the launcher as the card opens, so leaving the card
-            // lands on home (owner, 2026-11-14).
+            // The card opens over the launcher, which stays open beneath it, so
+            // leaving the card lands back here (owner, 2026-12-10).
             onNavigate(target);
           }}
         >

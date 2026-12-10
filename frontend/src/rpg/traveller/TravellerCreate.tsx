@@ -801,6 +801,17 @@ function Choice({
   );
 }
 
+/** A step's way back to the one before it. The platform back gesture and the RPG's top-bar
+ * chevron take it too, so going back a step never drops the whole lifepath. */
+function StepBack({ onBack }: { onBack: () => void }) {
+  useBackLayer(onBack);
+  return (
+    <button type="button" className="rpg-link tv-back" onClick={onBack}>
+      ← Back
+    </button>
+  );
+}
+
 /** The one question on screen, with a way back to the one before it. */
 function Ask({
   title,
@@ -817,11 +828,7 @@ function Ask({
 }) {
   return (
     <section className="tv-col tv-ask">
-      {onBack && (
-        <button type="button" className="rpg-link tv-back" onClick={onBack}>
-          ← Back
-        </button>
-      )}
+      {onBack && <StepBack onBack={onBack} />}
       <span className="rpg-t tv-with-info">
         {title}
         {info && <TermInfo term={info} />}
@@ -2663,11 +2670,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   if (hints.length === 0 || at >= hints.length) {
     return (
       <section className="tv-col tv-ask" aria-label="Event">
-        {at > 0 && (
-          <button type="button" className="rpg-link tv-back" onClick={() => go(at - 1)}>
-            ← Back
-          </button>
-        )}
+        {at > 0 && <StepBack onBack={() => go(at - 1)} />}
         <span className="rpg-t">{title}</span>
         {quote}
         <span className="rpg-f">
@@ -2737,11 +2740,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   const owed = allApply && taken < changes.length;
   return (
     <section className="tv-col tv-ask" aria-label="Event">
-      {at > 0 && (
-        <button type="button" className="rpg-link tv-back" onClick={() => go(at - 1)}>
-          ← Back
-        </button>
-      )}
+      {at > 0 && <StepBack onBack={() => go(at - 1)} />}
       <span className="rpg-t">
         {title} · step {at + 1} of {hints.length}
       </span>

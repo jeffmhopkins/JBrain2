@@ -1,6 +1,7 @@
 import { Suspense, type TouchEvent, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { type Principal, type SearchResult, api, setUnauthorizedHandler } from "./api/client";
 import { closeTopModalLayer, useModalLayerCount } from "./backLayers";
+import { type CardNav, climb, openFrom, pickTile } from "./cardNav";
 import { EditLayer } from "./components/EditLayer";
 import { Launcher, type LauncherTarget } from "./components/Launcher";
 import { MoveDomainSheet } from "./components/MoveDomainSheet";
@@ -148,6 +149,27 @@ const SCREEN_TITLES: Record<
 
 const CARD_EXIT_MS = 150;
 
+// Cards that bring their own full-screen overlay (own back bar + slide), so leaving one
+// has no subscreen exit to play.
+const OVERLAY_CARDS: ReadonlySet<Card> = new Set<Card>([
+  "automations",
+  "tasks",
+  "image",
+  "radio",
+  "jcode",
+  "jlaunch",
+  "petcontrol",
+  "jpanel",
+  "endpoints",
+]);
+
+/** Where back from a chat a card handed a session to climbs to. */
+interface SessionReturn {
+  card: Card;
+  trail: Card[];
+  launcher: boolean;
+}
+
 export function App() {
   const [session, setSession] = useState<Session>({ status: "loading" });
   // `/panel/send` — the launcher shortcut, the share target and an iPhone home-screen icon —
@@ -158,9 +180,10 @@ export function App() {
       : undefined,
   );
   const [card, setCard] = useState<Card | null>(panelSend ? "jpanel" : null);
-  // Minecraft is reached from the launcher AND from Ops' shortcut row; opened from Ops, its
-  // back returns to Ops rather than home (the binding mock's "back to where you came from").
-  const [minecraftFromOps, setMinecraftFromOps] = useState(false);
+  // The cards a card was opened from (Ops → Minecraft, Drills → LLM Settings, any card's
+  // vitals chart): back pops this before it closes the card, so it returns to where you
+  // came from. Picking a launcher tile starts it fresh.
+  const [cardTrail, setCardTrail] = useState<Card[]>([]);
   // A chat's map card asked for the full map: Minecraft opens and pushes it on that spot.
   const [minecraftMap, setMinecraftMap] = useState<MapIntent | null>(null);
   const clearMinecraftMap = useCallback(() => setMinecraftMap(null), []);
@@ -189,7 +212,7 @@ export function App() {
   // A session opened from a self-contained card (Tasks) drops that card to reveal
   // the chat on home — leaving nothing in the layer stack to pop. Remember the card
   // so the back gesture climbs back to it instead of exiting the app.
-  const [sessionBackTo, setSessionBackTo] = useState<Card | null>(null);
+  const [sessionBackTo, setSessionBackToState] = useState<SessionReturn | null>(null);
   // The note view is its own tree layer above home AND above search results.
   const [noteView, setNoteView] = useState<NoteViewSource | null>(null);
   // A note's CONVERSATION, handed to HomeScreen to load on the Entry surface — the review
@@ -282,6 +305,7 @@ export function App() {
       // Even if the server call fails the local session is done.
     }
     setCard(null);
+    setCardTrail([]);
     setLauncherOpen(false);
     setRunsOpen(false);
     setNoteView(null);
@@ -293,53 +317,63 @@ export function App() {
     setSession({ status: "anonymous" });
   }
 
+  /** Remember the card a session handoff dropped, with the launcher and trail beneath it,
+   * so back from the chat climbs back through exactly what was there. */
+  function setSessionBackTo(back: Card | null) {
+    setSessionBackToState(
+      back === null ? null : { card: back, trail: cardTrail, launcher: launcherOpen },
+    );
+  }
+
+  const nav: CardNav<Card> = { card, trail: cardTrail, launcher: launcherOpen };
+  function applyNav(next: CardNav<Card>) {
+    setCard(next.card);
+    setCardTrail(next.trail);
+    setLauncherOpen(next.launcher);
+  }
+
   function navigate(target: LauncherTarget) {
     // Picking a new card abandons any "return to the session's source card" intent.
     setSessionBackTo(null);
-    setMinecraftFromOps(false);
-    // The launcher goes away once a tile is picked, so leaving the card lands on home,
-    // not back on the grid (owner, 2026-11-14).
-    setLauncherOpen(false);
-    setCard(target);
+    // The launcher stays open beneath the card, so leaving the card lands back on the grid
+    // it was picked from (owner, 2026-12-10; this reverses the 2026-11-14 ruling that
+    // closed the launcher on a pick).
+    applyNav(pickTile(nav, target));
   }
 
-  // Leaving Jobs (its back arrow or the back gesture) lands on the launcher it came from,
-  // not home (owner, 2026-11-14) — the one card that does, since a run is often watched,
-  // left, and checked again from the grid. A job's own screen climbs off first (its back
-  // layer), so back from a run returns to the Jobs list.
-  function closeJobs() {
-    setCard(null);
-    setLauncherOpen(true);
+  /** Open a card from inside another card: back returns to the one it was opened from. */
+  function openCard(next: Card) {
+    applyNav(openFrom(nav, next));
   }
+  // The engine banner's navigator is registered once; it reaches the latest openCard here.
+  const openCardRef = useRef(openCard);
+  openCardRef.current = openCard;
 
-  function openMinecraftFromOps() {
-    setMinecraftFromOps(true);
-    setCard("minecraft");
-  }
-
-  /** Climb one level from a card: Minecraft opened from Ops goes back to Ops. */
+  /** Climb one level from a card: back to the card it was opened from, else close it to
+   * what lies beneath (the launcher it was picked from, or home). */
   function climbFromCard() {
-    if (card === "minecraft" && minecraftFromOps) {
-      setMinecraftFromOps(false);
-      setCard("ops");
-      return;
+    const next = climb(nav);
+    // Back to the card this one was opened from, or out of a self-contained overlay (it
+    // brings its own slide): no subscreen exit to play.
+    if (next.card !== null || (card !== null && OVERLAY_CARDS.has(card))) {
+      setVitalsTurn(null);
+      return applyNav(next);
     }
     closeCardToLauncher();
   }
 
-  // Automations owns its own full-screen overlay, so it closes straight to home (no
-  // subscreen slide-out to play) and drops any open Runs layer.
+  // Automations drops any open Runs layer as it goes.
   function closeAutomations() {
     setRunsOpen(false);
-    setCard(null);
+    climbFromCard();
   }
 
   function reducedMotion(): boolean {
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
-  // Climb one level: the card sinks away, revealing what is beneath (home, since picking
-  // a tile closed the launcher).
+  // The card sinks away, revealing what is beneath: the launcher it was picked from, or
+  // home when it was opened from there.
   function closeCardToLauncher() {
     if (reducedMotion()) {
       setCard(null);
@@ -350,13 +384,6 @@ export function App() {
       setCardClosing(false);
       setCard(null);
     }, CARD_EXIT_MS);
-  }
-
-  // Chevron: jump straight home — drop the launcher instantly (the card
-  // still covers it), then let the card sink to reveal home.
-  function jumpHome() {
-    setLauncherOpen(false);
-    closeCardToLauncher();
   }
 
   function closeNoteView() {
@@ -584,15 +611,6 @@ export function App() {
     if (card === "automations") return closeAutomations();
     // The vitals turn detail is a layer above its card, so it climbs off first.
     if (vitalsTurn !== null) return setVitalsTurn(null);
-    // Tasks/Image/jcode close straight to home (own overlay, no subscreen slide).
-    if (card === "tasks") return setCard(null);
-    if (card === "image") return setCard(null);
-    if (card === "jcode") return setCard(null);
-    if (card === "jlaunch") return closeJobs();
-    if (card === "petcontrol") return setCard(null);
-    // jpanel (either tab) brings its own full-screen wrap and back bar.
-    if (card === "jpanel") return setCard(null);
-    if (card === "endpoints") return setCard(null);
     if (card !== null) return climbFromCard();
     // Back leaves the launcher's arrange mode before it closes the launcher.
     if (launcherOpen && launcherEditing) return setLauncherEditing(false);
@@ -606,8 +624,10 @@ export function App() {
     // to that card rather than letting the platform back gesture exit the app.
     if (sessionBackTo !== null) {
       const back = sessionBackTo;
-      setSessionBackTo(null);
-      return setCard(back);
+      setSessionBackToState(null);
+      setCardTrail(back.trail);
+      setLauncherOpen(back.launcher);
+      return setCard(back.card);
     }
   }
 
@@ -619,12 +639,12 @@ export function App() {
   useEffect(() => {
     setEngineNavigator({
       ops: () => {
-        setSessionBackTo(null);
-        setCard("ops");
+        setSessionBackToState(null);
+        openCardRef.current("ops");
       },
       models: () => {
-        setSessionBackTo(null);
-        setCard("llm-settings");
+        setSessionBackToState(null);
+        openCardRef.current("llm-settings");
       },
     });
     return () => setEngineNavigator(null);
@@ -634,7 +654,7 @@ export function App() {
   // Minecraft screen, then back to the chat (the card closes to what was under it).
   useEffect(() => {
     setMapOpener((intent) => {
-      setMinecraftFromOps(false);
+      setCardTrail([]);
       setLauncherOpen(false);
       setMinecraftMap(intent);
       setCard("minecraft");
@@ -704,15 +724,18 @@ export function App() {
           >
             <TopBar
               title={SCREEN_TITLES[card]}
-              onBack={card === "minecraft" && minecraftFromOps ? climbFromCard : jumpHome}
+              // The chevron is the back gesture made visible: it climbs one level (an RPG
+              // game to its campaign, a card to the launcher it was picked from), never
+              // straight home past the screens the owner came through (owner, 2026-12-10).
+              onBack={closeTopLayer}
               syncStatus={notes.syncStatus}
-              onOpenVitals={card === "vitals" ? undefined : () => setCard("vitals")}
+              onOpenVitals={card === "vitals" ? undefined : () => openCard("vitals")}
             />
             {card === "ops" && (
               <main className="screen-body">
                 <OpsScreen
-                  onOpenMinecraft={openMinecraftFromOps}
-                  onOpenGrowbot={() => setCard("growbot")}
+                  onOpenMinecraft={() => openCard("minecraft")}
+                  onOpenGrowbot={() => openCard("growbot")}
                 />
               </main>
             )}
@@ -729,7 +752,7 @@ export function App() {
             {card === "data" && <DataScreen />}
             {card === "cast" && <CastScreen />}
             {card === "homenet" && <HomeNetworkScreen />}
-            {card === "drills" && <DrillsScreen onOpenModels={() => setCard("llm-settings")} />}
+            {card === "drills" && <DrillsScreen onOpenModels={() => openCard("llm-settings")} />}
             {card === "rpg" && (
               <Suspense fallback={null}>
                 <RpgScreen />
@@ -817,14 +840,14 @@ export function App() {
       {/* The image launcher is a self-contained full-screen overlay (its own
           bespoke top bar — gallery shortcut + residency dot — that the shared
           TopBar can't carry), so it renders outside the shared subscreen wrapper. */}
-      {card === "image" && <ImageScreen onClose={() => setCard(null)} />}
-      {card === "radio" && <RadioScreen onClose={() => setCard(null)} />}
+      {card === "image" && <ImageScreen onClose={climbFromCard} />}
+      {card === "radio" && <RadioScreen onClose={climbFromCard} />}
 
       {/* Tasks is a self-contained full-screen overlay (its own back bar), like
           Automations — so it renders outside the shared subscreen TopBar wrapper. */}
       {card === "tasks" && (
         <TasksScreen
-          onClose={() => setCard(null)}
+          onClose={climbFromCard}
           onOpenSession={(sessionId, agent) => {
             // Drop both the Tasks card AND the launcher beneath it, so home/Full
             // Brain is revealed (not the launcher) to receive the session handoff.
@@ -839,9 +862,9 @@ export function App() {
 
       {/* Code mode (jcode) is a self-contained full-screen overlay (its own back
           bar + internal list↔session navigation), like Tasks/Automations. */}
-      {card === "jcode" && <JcodeScreen onClose={() => setCard(null)} />}
-      {card === "jlaunch" && <JlaunchScreen onClose={closeJobs} />}
-      {card === "petcontrol" && <ControlScreen onClose={() => setCard(null)} />}
+      {card === "jcode" && <JcodeScreen onClose={climbFromCard} />}
+      {card === "jlaunch" && <JlaunchScreen onClose={climbFromCard} />}
+      {card === "petcontrol" && <ControlScreen onClose={climbFromCard} />}
       {/* One surface, two doors: the jpanel tile opens it on Messages, the Endpoints tile
           opens the same screen on its Flash tab. The flasher is no longer a screen of its
           own — it is jpanel's second tab (docs/plans/JPANEL_PLAN.md). */}
@@ -849,10 +872,10 @@ export function App() {
         <JpanelScreen
           initialTab={card === "endpoints" ? "flash" : "messages"}
           send={card === "jpanel" ? panelSend : undefined}
-          onClose={() => setCard(null)}
+          onClose={climbFromCard}
           onOpenGrowbot={() => {
             setGrowbotAdd(true);
-            setCard("growbot");
+            openCard("growbot");
           }}
         />
       )}
@@ -965,7 +988,7 @@ export function App() {
           honest (teal fresh / amber "last known"), self-dismissing. Keyed on the
           principal so it raises once per app-open; "open" jumps to the Location
           surface. Absent when there's no usable fix (the toast renders nothing). */}
-      <PresenceToast key={session.principal.principal_id} onOpen={() => setCard("location")} />
+      <PresenceToast key={session.principal.principal_id} onOpen={() => openCard("location")} />
     </div>
   );
 }

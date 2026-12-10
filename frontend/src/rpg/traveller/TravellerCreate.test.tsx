@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type TravellerPending, type TravellerView, api } from "../../api/client";
+import { closeTopModalLayer } from "../../backLayers";
 import { TravellerCreate } from "./TravellerCreate";
 import { TravellerSheet } from "./TravellerSheet";
 
@@ -319,7 +320,8 @@ describe("TravellerCreate", () => {
     });
     vi.spyOn(api, "traveller").mockResolvedValue(muster);
     const step = vi.spyOn(api, "travellerStep").mockResolvedValue(muster);
-    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    const close = vi.fn();
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={close} />);
     expect(await screen.findByText(/anything up to Cr1,000, TL12 or lower/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /A skill level instead/ }));
     pick("Speciality", "slug");
@@ -332,7 +334,11 @@ describe("TravellerCreate", () => {
         "mine",
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "← Back" }));
+    // The back gesture (and the RPG's chevron) takes the step back, not the whole lifepath.
+    act(() => {
+      closeTopModalLayer();
+    });
+    expect(close).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /Another Weapon/ }));
     expect(screen.queryByRole("button", { name: /Rifle/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Slug/ }));
