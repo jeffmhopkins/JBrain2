@@ -20,13 +20,14 @@ from tests.unit.test_traveller_lifepath import RULES, navy_term, start
 
 
 class Llm:
-    def __init__(self, reply: str = "Ash flew for the Navy.") -> None:
-        self.reply = reply
+    def __init__(self, reply: str = "Ash flew for the Navy.", *more: str) -> None:
+        self.replies = [reply, *more]
         self.calls: list[dict[str, Any]] = []
 
     async def converse(self, task: str, **kw: Any) -> Any:
         self.calls.append({"task": task, **kw})
-        return SimpleNamespace(text=self.reply)
+        # The last reply repeats, so one reply answers every ask.
+        return SimpleNamespace(text=self.replies[min(len(self.calls), len(self.replies)) - 1])
 
 
 def _served() -> Lifepath:
@@ -175,3 +176,14 @@ def test_an_appearance_draft_waits_for_characteristics() -> None:
     with pytest.raises(RuleError):
         asyncio.run(backstory.draft_look(llm, Lifepath("Ash", RULES), None))
     assert llm.calls == []
+
+
+def test_an_empty_answer_is_asked_for_once_more() -> None:
+    path = _served()
+    llm = Llm("", "Lean and weathered.")
+    assert asyncio.run(backstory.draft_look(llm, path, None)) == "Lean and weathered."
+    assert len(llm.calls) == 2 and llm.calls[0]["max_tokens"] >= 4000
+    blank = Llm("", "  ")
+    with pytest.raises(RuleError):
+        asyncio.run(backstory.draft_look(blank, path, None))
+    assert len(blank.calls) == 2

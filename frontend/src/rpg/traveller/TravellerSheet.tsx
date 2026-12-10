@@ -316,6 +316,76 @@ export function AppearanceCard({
   );
 }
 
+/** The player's own note on a term, as at the end of the term in creation, kept editable on
+ *  the finished sheet with the same draft from the life so far. */
+function SheetTermNote({
+  view,
+  term,
+  onSaved,
+}: {
+  view: TravellerView;
+  term: number;
+  onSaved: (v: TravellerView) => void;
+}) {
+  const saved = view.lifepath.notes?.[String(term)] ?? "";
+  const [note, setNote] = useState(saved);
+  const [saving, setSaving] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      const next = await api.travellerStep(view.id, "term_note", { term, text: note });
+      setNote(next.lifepath.notes?.[String(term)] ?? "");
+      onSaved(next);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="tv-col">
+      <label className="tv-field">
+        <span>Your notes{note.trim() === saved && saved ? " (saved)" : ""}</span>
+        <textarea
+          aria-label={`Your notes on term ${term}`}
+          rows={3}
+          maxLength={1000}
+          value={note}
+          disabled={saving || drafting}
+          placeholder="What happened this term, who they met, what it meant to them."
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
+      {error && <p className="rpg-msg bad">{error}</p>}
+      <DraftButton
+        draft={() => api.travellerTermNoteDraft(view.id, term)}
+        text={note}
+        saved={saved}
+        onDraft={setNote}
+        onBusy={(on) => {
+          setDrafting(on);
+          if (on) setError("");
+        }}
+        disabled={saving}
+        what={`the note on term ${term}`}
+      />
+      {note.trim() !== saved && (
+        <button
+          type="button"
+          className="rpg-btn pri"
+          disabled={saving || drafting}
+          onClick={() => void save()}
+        >
+          {saving ? "Saving…" : `Save the note on term ${term}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function TravellerSheet({
   id,
   onLifepath,
@@ -383,6 +453,9 @@ export function TravellerSheet({
               <span className="rpg-f">
                 Age {18 + (term - 1) * 4} to {18 + term * 4}
               </span>
+              {view.term_heads?.[String(term)] && (
+                <p className="tv-log-line tv-head">{view.term_heads[String(term)]}</p>
+              )}
             </>
           )}
           {entries.map((e, i) => (
@@ -391,10 +464,8 @@ export function TravellerSheet({
               {storyLine(e)}
             </p>
           ))}
-          {view.lifepath.notes?.[String(term)] && (
-            <p className="tv-log-line tv-note">
-              <em>Your notes:</em> {view.lifepath.notes[String(term)]}
-            </p>
+          {(term <= view.lifepath.terms || (!made && term === view.lifepath.terms + 1)) && (
+            <SheetTermNote key={term} view={view} term={term} onSaved={setView} />
           )}
         </section>
       ))}

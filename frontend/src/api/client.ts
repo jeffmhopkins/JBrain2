@@ -5637,6 +5637,8 @@ export interface TravellerView {
   pending: TravellerPending[];
   /** Items named only by their budget benefit ("Weapon"), by index: each can be chosen. */
   unchosen_items?: number[];
+  /** What each term was, in a line ("Joined the Army (Infantry). Promoted."), by term. */
+  term_heads?: Record<string, string>;
   /** The written history the owner saved (the character's `history` story field). */
   history?: string | null;
   /** How the Traveller looks now (the `look` story field), editable mid-game. */

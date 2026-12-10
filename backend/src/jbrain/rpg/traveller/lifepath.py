@@ -51,6 +51,7 @@ from jbrain.rpg.traveller.characteristics import (
 )
 from jbrain.rpg.traveller.checks import DM, check
 from jbrain.rpg.traveller.dice import whole
+from jbrain.rpg.traveller.headlines import regroup_legacy
 from jbrain.rpg.traveller.skills import JOAT, WITH_SPECIALITIES, Skills, fold, label
 
 # A worded event's steps, one per sentence: a bound on what a screen can name.
@@ -211,6 +212,9 @@ class Lifepath:
     last_left: dict[str, Any] | None = None
     # The player's words on each term, by term number as text (JSON keys are strings).
     notes: dict[str, str] = field(default_factory=dict)
+    # Between the end of a term and the start of the next: leaving, mustering out and the
+    # choice of what comes next belong to the term just ended, which the log says.
+    between: bool = False
     _spend: list[str] = field(default_factory=list, repr=False)
     log: list[dict[str, Any]] = field(default_factory=list)
 
@@ -236,7 +240,14 @@ class Lifepath:
         return self.rules.career(self._record().career)
 
     def _note(self, what: str, **parts: Any) -> None:
-        self.log.append({"term": self.terms + 1, "what": what, **parts})
+        # Once the life is done, what follows (medical care, the group steps) is after it.
+        closing = self.between and self.step is not Step.DONE
+        term = self.terms if closing else self.terms + 1
+        self.log.append({"term": term, "what": what, **parts})
+
+    def _begin(self) -> None:
+        """A new term starts with this step: its rolls are the new term's, even refused."""
+        self.between = False
 
     def _roll(
         self,
@@ -634,6 +645,7 @@ class Lifepath:
         """University or a military academy, in place of a career in term 1, 2 or 3 (p13).
         `applies` lists which of the entry's worded DMs hold for this Traveller."""
         self._ready(Step.TERM)
+        self._begin()
         if self.current is not None and not self._record().mustered:
             raise RuleError("Leave the current career first.")
         if self.forced_next:
@@ -734,6 +746,7 @@ class Lifepath:
     ) -> bool:
         """Try to enter a career (or a new assignment) at the start of a term (p16, p18)."""
         self._ready(Step.TERM)
+        self._begin()
         if self.forced_next:
             raise RuleError("This term is already decided; take the career it names.")
         career = self.rules.career(career_id)
@@ -813,6 +826,7 @@ class Lifepath:
     def draft(self, face: int) -> str:
         """Once in a life, after failing to qualify: 1D on the draft table (p18)."""
         self._ready(Step.TERM)
+        self._begin()
         if self.drafted:
             raise RuleError("The draft is taken only once in a life.")
         if not self.term.get("failed_qualification"):
@@ -833,6 +847,7 @@ class Lifepath:
     def take_forced(self, assignment: str) -> None:
         """Enter the career an event, the draft or a sentence named, in an assignment."""
         self._ready(Step.TERM)
+        self._begin()
         if not self.forced_next:
             raise RuleError("No career is waiting.")
         record = self.careers[self.current] if self.current is not None else None
@@ -849,6 +864,7 @@ class Lifepath:
 
     def continue_career(self) -> None:
         self._ready(Step.TERM)
+        self._begin()
         record = self._record()
         if record.mustered:
             raise RuleError("That career is over.")
@@ -1498,6 +1514,7 @@ class Lifepath:
 
     def _end_term(self) -> bool:
         self.terms += 1
+        self.between = True
         self.age += TERM_YEARS
         if self.term.get("kind") == "education":
             self.step = Step.TERM
@@ -1711,6 +1728,7 @@ _PLAIN_FIELDS: Final = (
     "finishing",
     "last_left",
     "notes",
+    "between",
     "log",
 )
 
@@ -1734,6 +1752,10 @@ def from_dict(data: Mapping[str, Any], rules: Rules) -> Lifepath:
     path.chars = Characteristics.from_dict(data["chars"]) if data.get("chars") else None
     path.skills = Skills.from_dict(data.get("skills") or {})
     path.careers = [CareerRecord(**c) for c in data.get("careers") or ()]
+    if "between" not in data:
+        # Saved before the engine kept the gap between terms: move leaving and mustering
+        # out back to the term they closed, and carry on from where the log stands.
+        path.between = regroup_legacy(path.log) or path.step is Step.TERM_END
     return path
 
 

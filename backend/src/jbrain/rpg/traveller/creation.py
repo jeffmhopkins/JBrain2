@@ -39,6 +39,7 @@ from jbrain.rpg.traveller.careers import (
 from jbrain.rpg.traveller.characteristics import NAMES
 from jbrain.rpg.traveller.characteristics import dm as char_dm
 from jbrain.rpg.traveller.dice import whole
+from jbrain.rpg.traveller.headlines import headlines
 from jbrain.rpg.traveller.hints import event_hints, picker
 from jbrain.rpg.traveller.lifepath import (
     BACKGROUND_SKILLS,
@@ -56,7 +57,6 @@ SIDES: Final = 6
 NAME_MAX: Final = 80
 ARG_TEXT_MAX: Final = 120
 LIST_MAX: Final = 12
-LOG_SHOWN: Final = 60
 ARGS_CHARS_MAX: Final = 2000
 
 Args = Mapping[str, Any]
@@ -1020,13 +1020,14 @@ def view(sheet: Mapping[str, Any], rules: Rules, pack: RulesPack) -> dict[str, A
     the coach card's glossary boxes and the roll log."""
     path = load(sheet, rules)
     data = path_to_dict(path)
-    data["log"] = data["log"][-LOG_SHOWN:]
     data["upp"] = path.chars.upp() if path.chars else None
     return {
         "name": path.name,
         "pack": sheet.get("pack"),
         "step": path.step.value,
         "lifepath": data,
+        # What each term was, in a line, for the history's term cards.
+        "term_heads": headlines(path.log, rules, path.terms),
         "options": _options(path, rules),
         "guide": _guide(path, rules, pack) if path.step is Step.TERM else None,
         "pending": _pending(path, rules, {fold(k.name): k.name for k in pack.skills}),

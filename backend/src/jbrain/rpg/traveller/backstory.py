@@ -25,7 +25,11 @@ _LOOK_PROMPT = load_prompt(Path(__file__).parent / "backstory_look.prompt")
 # The owner is waiting on the creation screen: the workshop slot, as the character intake.
 _TASK = "agent.turn"
 _ROLE = SlotRole.WORKSHOP
-_MAX_TOKENS = 1200
+# The budget covers a reasoning model's thinking as well as the answer: a long life gives it
+# more to weigh, and at 1,200 its thinking used the budget up and left no answer at all.
+_MAX_TOKENS = 4000
+# An answer still empty (thinking that ran long, a blank reply) is asked for once more.
+_TRIES = 2
 # The story field's own cap: the history goes on every turn's sheet.
 HISTORY_MAX: Final = STORY_FIELDS["history"]
 LOOK_MAX: Final = STORY_FIELDS["look"]
@@ -134,18 +138,19 @@ def _fit(text: str, cap: int) -> str:
 
 
 async def _ask(llm: Conversant, prompt: PromptFile, system: str, ask: str, cap: int) -> str:
-    result = await llm.converse(
-        _TASK,
-        system=system,
-        messages=[UserMessage(text=ask)],
-        max_tokens=_MAX_TOKENS,
-        strength=prompt.strength,
-        slot_role=_ROLE,
-    )
-    text = _fit(str(getattr(result, "text", "") or ""), cap)
-    if not text:
-        raise RuleError("The model wrote nothing; try again.")
-    return text
+    for _ in range(_TRIES):
+        result = await llm.converse(
+            _TASK,
+            system=system,
+            messages=[UserMessage(text=ask)],
+            max_tokens=_MAX_TOKENS,
+            strength=prompt.strength,
+            slot_role=_ROLE,
+        )
+        text = _fit(str(getattr(result, "text", "") or ""), cap)
+        if text:
+            return text
+    raise RuleError("The model wrote nothing; try again.")
 
 
 def _written(history: str | None) -> str:
