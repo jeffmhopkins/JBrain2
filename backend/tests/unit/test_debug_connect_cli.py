@@ -56,6 +56,8 @@ class _Handler(BaseHTTPRequestHandler):
     browse_bodies: list[dict[str, object]] = []
     # What `panel-notify` sent, likewise.
     notice_bodies: list[dict[str, object]] = []
+    # What `rpg-pack` posted, as (path, body), in order.
+    rpg_posts: list[tuple[str, dict[str, object]]] = []
 
     def _send(self, status: int, payload: object) -> None:
         body = json.dumps(payload).encode()
@@ -66,6 +68,19 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _respond(self) -> None:
+        if self.path.startswith("/api/debug/rpg/"):
+            length = int(self.headers.get("Content-Length") or 0)
+            sent = json.loads(self.rfile.read(length))
+            _Handler.rpg_posts.append((self.path, sent))
+            text = str(sent.get("text", ""))
+            if "refuse me" in text:
+                self._send(422, {"detail": "pack: `rules_pack` is a rules pack's id"})
+            elif "book" in sent:
+                self._send(201, {"id": sent["book"], "sections": len(sent["sections"])})  # type: ignore[arg-type]
+            else:
+                pack_id = text.split("id: ", 1)[1].split("\n", 1)[0]
+                self._send(201, {"id": pack_id, "premise": text})
+            return
         if self.path == "/api/debug/panel":
             self._send(
                 200,
@@ -448,3 +463,96 @@ def test_panel_notify_can_return_without_waiting(box: str) -> None:
     result = _run(box, "panel-notify", _DEV, "Hello", "--no-wait")
     assert result.returncode == 0, result.stderr
     assert '"id": "n-1"' in result.stdout and "answered" not in result.stdout
+
+
+def _pack(tmp: pathlib.Path, manifest: object, files: dict[str, str]) -> pathlib.Path:
+    for name, text in files.items():
+        (tmp / name).write_text(text, encoding="utf-8")
+    (tmp / "pack.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return tmp
+
+
+# An invented pack: a rules pack, a GM-only book too big for one shell argument, and a setting.
+_RULES = "kind: rules\nruleset: traveller\nid: starwright_rules\nname: Starwright Rules\n"
+_SETTING = "id: glass_moon\nname: Glass Moon\npremise: The twist is the moon is hollow.\n"
+_BOOK = {
+    "book": "glass_moon",
+    "title": "Glass Moon",
+    "visibility": "gm",
+    # Past the ~128 KiB a single argv string may hold, so `-d "$body"` could not carry it.
+    "sections": [{"section": f"p{n}", "pages": str(n), "text": "x" * 4000} for n in range(60)],
+}
+
+
+@pytest.mark.skipif(not _SCRIPT.exists(), reason="the console script is not in this checkout")
+def test_rpg_pack_loads_rules_then_books_then_settings_from_disk(
+    box: str, tmp_path: pathlib.Path
+) -> None:
+    _Handler.rpg_posts.clear()
+    pack = _pack(
+        tmp_path,
+        {"settings": ["glass_moon.yaml"], "books": ["glass_moon.json"], "rules": ["rules.yaml"]},
+        {"rules.yaml": _RULES, "glass_moon.yaml": _SETTING, "glass_moon.json": json.dumps(_BOOK)},
+    )
+    result = _run(box, "rpg-pack", str(pack))
+    assert result.returncode == 0, result.stderr
+    # A setting names its rules pack, so the rules go first whatever order the manifest uses.
+    assert [p for p, _ in _Handler.rpg_posts] == [
+        "/api/debug/rpg/rules",
+        "/api/debug/rpg/books",
+        "/api/debug/rpg/settings",
+    ]
+    assert _Handler.rpg_posts[0][1] == {"text": _RULES}
+    assert _Handler.rpg_posts[1][1] == _BOOK
+    assert _Handler.rpg_posts[2][1] == {"text": _SETTING}
+    assert "loaded settings glass_moon" in result.stdout
+    assert "3 item(s) loaded" in result.stdout
+    # The box echoes a setting's premise; a campaign's text is a spoiler, so only ids print.
+    assert "hollow" not in result.stdout + result.stderr
+
+
+@pytest.mark.skipif(not _SCRIPT.exists(), reason="the console script is not in this checkout")
+def test_rpg_pack_stops_at_the_first_refusal(box: str, tmp_path: pathlib.Path) -> None:
+    _Handler.rpg_posts.clear()
+    pack = _pack(
+        tmp_path,
+        {"rules": ["bad.yaml"], "settings": ["glass_moon.yaml"]},
+        {"bad.yaml": _RULES + "refuse me\n", "glass_moon.yaml": _SETTING},
+    )
+    result = _run(box, "rpg-pack", str(pack))
+    assert result.returncode == 1
+    assert "rules_pack" in result.stdout
+    assert "refused: rules bad.yaml (0 loaded before it)" in result.stderr
+    assert [p for p, _ in _Handler.rpg_posts] == ["/api/debug/rpg/rules"]
+
+
+@pytest.mark.skipif(not _SCRIPT.exists(), reason="the console script is not in this checkout")
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        {"settings": ["../outside.yaml"]},
+        {"settings": ["/etc/hostname"]},
+        {"settings": ["missing.yaml"]},
+        {"setting": ["glass_moon.yaml"]},
+        {"settings": "glass_moon.yaml"},
+        {},
+    ],
+)
+def test_rpg_pack_refuses_a_bad_manifest_before_sending_anything(
+    box: str, tmp_path: pathlib.Path, manifest: object
+) -> None:
+    _Handler.rpg_posts.clear()
+    (tmp_path / "outside.yaml").write_text(_SETTING, encoding="utf-8")
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    _pack(pack, manifest, {"glass_moon.yaml": _SETTING})
+    result = _run(box, "rpg-pack", str(pack))
+    assert result.returncode == 2
+    assert _Handler.rpg_posts == []
+
+
+@pytest.mark.skipif(not _SCRIPT.exists(), reason="the console script is not in this checkout")
+def test_rpg_pack_needs_a_manifest(box: str, tmp_path: pathlib.Path) -> None:
+    result = _run(box, "rpg-pack", str(tmp_path))
+    assert result.returncode == 2
+    assert "no pack.json" in result.stderr

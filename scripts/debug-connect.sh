@@ -175,6 +175,13 @@
 #      there — a token cannot choose the code it runs. 409 while one is already going.
 #      Read `version` afterwards, not just the status: a restart and a rebuild look the
 #      same from outside and only `git_sha` tells them apart.)
+#   scripts/debug-connect.sh rpg-pack <dir>            # load a private RPG pack directory
+#     (The owner's private rules packs, setting packs and book corpora, kept outside this
+#      repo, e.g. his rpg-sources checkout. <dir>/pack.json names the files, relative to
+#      <dir>: {"rules": [*.yaml], "books": [*.json], "settings": [*.yaml]}, loaded in that
+#      order, since a setting names its rules pack. Each file is sent from disk, so a
+#      megabytes-long book is not squeezed through an argument. Prints only each item's id,
+#      never its text (a campaign's text is a spoiler), and stops at the first refusal.)
 #   scripts/debug-connect.sh raw GET /api/debug/whoami
 set -euo pipefail
 
@@ -265,11 +272,13 @@ except Exception: sys.stdout.write(d)'; }
 # The box stamps a warning header on every response once the token has under a day left
 # (api/debug_expiry.py); it goes to stderr here so a long unattended session sees its own
 # access running out in time to ask for a fresh token, not as a 401 at 04:00.
-_call() { # METHOD PATH [JSON_BODY]
-  local method="$1" path="$2" body="${3:-}" hdr
+_call() { # METHOD PATH [JSON_BODY] [JSON_FILE]
+  local method="$1" path="$2" body="${3:-}" file="${4:-}" hdr
   hdr="$(mktemp)"
   local args=(-sS -X "$method" -H "Authorization: Bearer $KEY" -D "$hdr" -w '\n%{http_code}')
   [ -n "$body" ] && args+=(-H "Content-Type: application/json" -d "$body")
+  # A body read from disk: one argument is capped near 128 KiB, and a book corpus is megabytes.
+  [ -n "$file" ] && args+=(-H "Content-Type: application/json" --data-binary "@$file")
   local out code
   out="$(curl "${args[@]}" "$BASE$path")" || { rm -f "$hdr"; echo "$out"; echo "curl failed: $method $path" >&2; return 1; }
   grep -i '^x-debug-token-warning:' "$hdr" | cut -d: -f2- | tr -d '\r' | sed 's/^ */WARNING: /' >&2 || true
@@ -1187,6 +1196,63 @@ print(json.dumps(body))
       load) _call POST "/api/debug/minecraft/worlds/${1:?usage: debug-connect.sh minecraft load <slot>}/load" | _pp ;;
       *) echo "unknown minecraft subcommand: $sub" >&2; exit 2 ;;
     esac
+    ;;
+
+  rpg-pack) # DIR — load a private RPG pack directory from its pack.json manifest
+    dir="${1:?usage: debug-connect.sh rpg-pack <dir>}"
+    # The manifest is checked whole before anything is sent, so a typo can't half-load a pack.
+    plan="$(python3 -I - "$dir" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1]).resolve()
+manifest = root / "pack.json"
+if not manifest.is_file():
+    sys.exit(f"no pack.json in {root}")
+try:
+    doc = json.loads(manifest.read_text(encoding="utf-8"))
+except ValueError as exc:
+    sys.exit(f"pack.json is not JSON: {exc}")
+routes = {"rules": "/api/debug/rpg/rules", "books": "/api/debug/rpg/books",
+          "settings": "/api/debug/rpg/settings"}
+if not isinstance(doc, dict) or not doc or set(doc) - set(routes):
+    sys.exit("pack.json holds only rules, books and settings, each a list of file names")
+for kind in routes:
+    files = doc.get(kind, [])
+    if not isinstance(files, list) or not all(isinstance(f, str) and f for f in files):
+        sys.exit(f"pack.json: {kind} is a list of file names")
+    for name in files:
+        path = (root / name).resolve()
+        # A manifest names files in its own directory, never one elsewhere on the machine.
+        if root not in path.parents or not path.is_file():
+            sys.exit(f"pack.json: {name} is not a file inside {root}")
+        print(f"{kind}\t{routes[kind]}\t{path}")
+PY
+)" || exit 2
+    body="$(mktemp)"
+    trap 'rm -f "$body"' EXIT
+    loaded=0
+    while IFS=$'\t' read -r kind route path; do
+      [ -n "$kind" ] || continue
+      # A book is the route's own JSON; a rules or setting pack is YAML sent as {text}.
+      python3 -I - "$kind" "$path" "$body" <<'PY' || exit 2
+import json, sys
+kind, src, out = sys.argv[1:]
+text = open(src, encoding="utf-8").read()
+if kind == "books":
+    json.loads(text)
+    open(out, "w", encoding="utf-8").write(text)
+else:
+    json.dump({"text": text}, open(out, "w", encoding="utf-8"))
+PY
+      if ! out="$(_call POST "$route" "" "$body")"; then
+        echo "$out" | _pp
+        echo "refused: $kind $(basename "$path") ($loaded loaded before it)" >&2
+        exit 1
+      fi
+      id="$(printf '%s' "$out" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d.get("id") or d.get("book") or "?")')"
+      echo "loaded $kind $id ($(basename "$path"))"
+      loaded=$((loaded + 1))
+    done <<< "$plan"
+    echo "$loaded item(s) loaded"
     ;;
 
   raw) # METHOD PATH [JSON_BODY] — escape hatch for anything not wrapped above
