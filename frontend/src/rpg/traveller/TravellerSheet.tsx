@@ -12,7 +12,7 @@ import {
 } from "../../api/client";
 import { useBackLayer } from "../../backLayers";
 import { errorText } from "../bits";
-import { TermInfo, characteristicDm, logLine, skillTerm } from "./bits";
+import { TermInfo, characteristicDm, skillTerm, storyLine } from "./bits";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
 type Tab = "stats" | "skills" | "career" | "gear";
@@ -223,6 +223,18 @@ function Gear({ path, terms }: { path: TravellerLifepath; terms: Record<string, 
 }
 
 /** A Traveller opened from the roster: the sheet, the history, and the lifepath again. */
+/** The log, a term at a time, in the order it happened. */
+function byTerm<T extends { term?: unknown }>(log: readonly T[]): [number, T[]][] {
+  const out: [number, T[]][] = [];
+  for (const e of log) {
+    const t = Number(e.term ?? 0);
+    const last = out.at(-1);
+    if (last && last[0] === t) last[1].push(e);
+    else out.push([t, [e]]);
+  }
+  return out;
+}
+
 export function TravellerSheet({
   id,
   onLifepath,
@@ -268,15 +280,20 @@ export function TravellerSheet({
         {made ? "Group steps and history" : "Carry on making this Traveller"}
       </button>
       <span className="rpg-label">History</span>
-      <section className="rpg-card rpg-pad tv-log">
-        {view.lifepath.log.map((e, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the log only grows
-          <div key={i} className="tv-log-row">
-            <span className="tv-log-term">T{e.term}</span>
-            <span>{logLine(e)}</span>
-          </div>
-        ))}
-      </section>
+      {byTerm(view.lifepath.log).map(([term, entries]) => (
+        <section key={term} className="rpg-card rpg-pad tv-log" aria-label={`Term ${term}`}>
+          <span className="rpg-t">Term {term}</span>
+          <span className="rpg-f">
+            Age {18 + (term - 1) * 4} to {18 + term * 4}
+          </span>
+          {entries.map((e, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the log only grows
+            <p key={i} className="tv-log-line">
+              {storyLine(e)}
+            </p>
+          ))}
+        </section>
+      ))}
     </main>
   );
 }

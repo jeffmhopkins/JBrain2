@@ -153,3 +153,67 @@ export function freshEntries<T>(before: readonly T[], after: readonly T[]): T[] 
   // The log the view carries is capped: a step that pushed the old tail out shows its last few.
   return after.slice(-3);
 }
+
+/** The option a "chose" entry took, in words: "Ship's Boat or two Ship Shares", option 1 is
+ *  "two Ship Shares". A single-option entry is itself. */
+function chosen(entry: string, option: unknown): string {
+  const parts = entry.split(/\s+or\s+/);
+  const i = typeof option === "number" ? option : 0;
+  return parts.length > 1 && parts[i] ? parts[i] : entry;
+}
+
+function why(e: Record<string, unknown>): string {
+  const src = e.why ?? e.source;
+  return typeof src === "string" && src ? ` (from ${src.replaceAll("_", " ")})` : "";
+}
+
+/** A history line a person reads: plain sentences that say what was rolled, chosen or gained,
+ *  and why, without dice notation. */
+export function storyLine(e: Record<string, unknown>): string {
+  const what = String(e.what ?? "");
+  const entry = String(e.entry ?? e.result ?? "");
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(String).join(", ") : "");
+  switch (what) {
+    case "characteristics rolled":
+      return `Rolled characteristics: ${list(e.totals)}.`;
+    case "characteristics assigned":
+      return `Placed them: UPP ${String(e.upp ?? "")}.`;
+    case "background skills":
+      return `Background skills from home: ${list(e.skills)}.`;
+    case "drafted":
+      return `Drafted into ${String(e.result ?? "a service")}.`;
+    case "basic training":
+      return `Basic training in ${words(String(e.career ?? ""))}.`;
+    case "event":
+      return `Event: ${String(e.text ?? "")}`;
+    case "mishap":
+      return `Mishap: ${String(e.text ?? "")}`;
+    case "chose":
+      return `Chose ${chosen(entry, e.option)}${e.speciality ? ` (${String(e.speciality)})` : ""}${
+        chosen(entry, e.option) !== entry ? `, from "${entry}"` : ""
+      }.`;
+    case "gained":
+      return `Gained ${entry}${why(e)}.`;
+    case "benefits":
+      return `Mustering-out benefit: ${entry}.`;
+    case "cash":
+      return `Mustering-out cash: Cr${Number(e.result ?? e.value ?? 0).toLocaleString("en-US")}.`;
+    case "item chosen":
+      return e.item
+        ? `${String(e.benefit)} benefit: took ${String(e.item)}.`
+        : `${String(e.benefit)} benefit: took a level in ${String(e.skill)}${e.speciality ? ` (${String(e.speciality)})` : ""} instead.`;
+    case "ship shares":
+      return `Ship shares: ${String(e.count)}.`;
+    case "medical care":
+      return `Medical care: cost Cr${Number(e.cost ?? 0).toLocaleString("en-US")}, ${String(e.covered ?? 0)}% paid by the employer.`;
+    case "applied by hand":
+      return `Applied by hand: ${String(e.text ?? "")}`;
+  }
+  if (what === "adjusted") {
+    const line = resultLine(e);
+    return line
+      ? `${line.replace(/\.$/, "")}${why(e)}.`
+      : `${words(String(e.kind ?? ""))}${why(e)}.`;
+  }
+  return resultLine(e) ?? logLine(e);
+}

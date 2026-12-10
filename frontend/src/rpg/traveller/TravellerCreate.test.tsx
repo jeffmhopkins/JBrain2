@@ -1,8 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type TravellerPending, type TravellerView, api } from "../../api/client";
 import { TravellerCreate } from "./TravellerCreate";
 import { TravellerSheet } from "./TravellerSheet";
+
+/** Tap one card of a pick (they replaced dropdowns): the group by its label, the card by name. */
+function pick(group: string, option: string) {
+  const cards = within(screen.getByRole("group", { name: group }));
+  fireEvent.click(cards.getByRole("button", { name: new RegExp(`^${option}`, "i") }));
+}
 
 // Invented data only: the rules pack's real glossary never enters the repo.
 const TERM = {
@@ -188,13 +194,11 @@ describe("TravellerCreate", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next step" }));
     expect(screen.getByText(/step 2 of 2/)).toBeInTheDocument();
 
-    const pilot = screen.getByRole("button", { name: "Gain Pilot 1" });
+    fireEvent.click(screen.getByRole("button", { name: /Gain Pilot 1/ }));
+    const pilot = screen.getByRole("button", { name: "Gain Pilot (pick one)" });
     expect(pilot).toBeDisabled();
-    fireEvent.change(screen.getByRole("combobox", { name: "Speciality" }), {
-      target: { value: "spacecraft" },
-    });
-    await waitFor(() => expect(pilot).toBeEnabled());
-    fireEvent.click(pilot);
+    pick("Which Pilot?", "spacecraft");
+    fireEvent.click(await screen.findByRole("button", { name: "Gain Pilot (spacecraft)" }));
     await waitFor(() =>
       expect(step).toHaveBeenCalledWith(
         7,
@@ -203,9 +207,7 @@ describe("TravellerCreate", () => {
         "mine",
       ),
     );
-    fireEvent.change(screen.getByRole("combobox", { name: "Which of your skills" }), {
-      target: { value: "Admin" },
-    });
+    pick("Which of your skills", "Admin");
     fireEvent.click(await screen.findByRole("button", { name: "Raise Admin 1 → 2" }));
     await waitFor(() =>
       expect(step).toHaveBeenCalledWith(
@@ -320,9 +322,7 @@ describe("TravellerCreate", () => {
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
     expect(await screen.findByText(/anything up to Cr1,000, TL12 or lower/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /A skill level instead/ }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Speciality" }), {
-      target: { value: "slug" },
-    });
+    pick("Speciality", "slug");
     fireEvent.click(screen.getByRole("button", { name: "Raise Gun Combat (slug)" }));
     await waitFor(() =>
       expect(step).toHaveBeenLastCalledWith(
@@ -454,14 +454,77 @@ describe("TravellerCreate", () => {
     expect(screen.queryByRole("button", { name: "Done with this event" })).toBeNull();
   });
 
+  it("shows each option as a card with what the Traveller already has and its ⓘ", async () => {
+    const event = view({
+      step: "event",
+      pending: [
+        {
+          kind: "event",
+          source: "army event 3",
+          text: "Gain one of Pilot 1 or Admin 1.",
+          hints: [
+            {
+              sentence: "Gain one of Pilot 1 or Admin 1.",
+              actions: [
+                {
+                  label: "Gain Pilot 1",
+                  action: "adjust",
+                  args: { kind: "skill", args: { skill: "Pilot", level: 1 } },
+                  specialities: ["small craft", "spacecraft"],
+                },
+                {
+                  label: "Gain Admin 1",
+                  action: "adjust",
+                  args: { kind: "skill", args: { skill: "Admin", level: 1 } },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    event.lifepath.skills = { base: { admin: 0 }, specialities: { pilot: { "small craft": 1 } } };
+    event.skills = {
+      pilot: {
+        id: "pilot",
+        term: "Pilot",
+        kind: "skill",
+        summary: "Flying things.",
+        pages: "1",
+        speciality_info: { "Small Craft": "Shuttles and boats." },
+      },
+    };
+    vi.spyOn(api, "traveller").mockResolvedValue(event);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("You have 0")).toBeInTheDocument();
+    expect(screen.getByText("You have small craft 1")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Which Pilot?" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Gain Pilot 1/ }));
+    const cards = within(screen.getByRole("group", { name: "Which Pilot?" }));
+    expect(cards.getByText("You have 1")).toBeInTheDocument();
+    expect(cards.getAllByRole("button", { name: /Pilot \(Small Craft\)/ }).length).toBe(1);
+  });
+
+  it("lets a finished sheet choose a benefit kept only by its name", async () => {
+    const done = view({ step: "done" });
+    done.lifepath.items = ["Weapon"];
+    done.unchosen_items = [0];
+    vi.spyOn(api, "traveller").mockResolvedValue(done);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(done);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Choose what your Weapon is" }));
+    expect(step).toHaveBeenCalledWith(7, "reopen_item", { index: 0 }, "mine");
+  });
+
   it("offers medical care for each injury once the lifepath is done", async () => {
     const done = view({ step: "done" });
     done.lifepath.injuries = [{ characteristic: "STR", points: 2, career: "navy", rank: 1 }];
     vi.spyOn(api, "traveller").mockResolvedValue(done);
     const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
-    expect(await screen.findByText(/Injury: STR −2/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Pay to restore it · pick/ }));
+    expect(await screen.findByText(/Medical care: STR −2/)).toBeInTheDocument();
+    expect(screen.getByText(/costs Cr10,000/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Get medical care for .* · pick/ }));
     expect(step).toHaveBeenCalledWith(7, "medical_care", { injury: 0 }, "mine");
   });
 
@@ -689,9 +752,7 @@ describe("TravellerCreate", () => {
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
     const electronics = await screen.findByRole("button", { name: "electronics" });
     expect(electronics).toBeDisabled();
-    fireEvent.change(screen.getByRole("combobox", { name: "Which electronics speciality" }), {
-      target: { value: "sensors" },
-    });
+    pick("Which electronics speciality", "sensors");
     fireEvent.click(electronics);
     expect(step).toHaveBeenCalledWith(7, "choose", { option: 0, speciality: "sensors" }, "mine");
   });

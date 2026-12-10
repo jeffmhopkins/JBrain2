@@ -1591,3 +1591,16 @@ def test_a_budget_with_nothing_to_buy_is_kept_by_name_and_the_books_items_stay()
     path._apply(Item("Relic"), source="x")  # pyright: ignore[reportPrivateUsage]
     path.pick_item(skill="Gambler")
     assert path.skills.level("gambler") is not None and not path.pending
+
+
+def test_a_budget_benefit_kept_by_name_can_be_chosen_later() -> None:
+    path = start()
+    path.rules = rules_from_pack(GEAR_PACK)
+    path.items[:] = ["Trinket", "Weapon"]
+    with pytest.raises(RuleError):
+        path.reopen_item(0)  # a plain item has nothing to choose
+    with pytest.raises(RuleError):
+        path.reopen_item(5)
+    path.reopen_item(1)
+    assert path.items == ["Trinket"] and path.pending[0]["benefit"] == "Weapon"
+    assert path.pick_item("weapons:club") == "Club" and path.items == ["Trinket", "Club"]

@@ -45,7 +45,8 @@ def pack_text() -> str:
         ],
         "skills": [
             {"id": _id(s["name"]), "name": s["name"], "summary": "A skill.", "pages": "1",
-             "specialities": [{"id": _id(x["name"]), "name": x["name"]}
+             "specialities": [{"id": _id(x["name"]), "name": x["name"],
+                               "summary": f"Flying {x['name']}."}
                               for x in s["specialities"]]}
             for s in PACK["skills"]
         ],
@@ -596,6 +597,7 @@ def test_the_view_explains_each_characteristic_and_skill() -> None:
     assert set(shown["characteristics"]) == {"STR"}  # only what the pack explains
     pilot = shown["skills"]["pilot"]
     assert pilot["term"] == "Pilot" and "Specialities:" in pilot["summary"]
+    assert pilot["speciality_info"]["Small Craft"] == "Flying Small Craft."
 
 
 def test_the_term_step_explains_each_career_with_this_travellers_odds() -> None:
@@ -669,6 +671,9 @@ def test_a_budget_benefit_lists_its_gear_and_is_chosen_through_the_action() -> N
     assert (item["budget"], item["tl"], item["repeat_skills"]) == (500, 9, [])
     assert [g["id"] for g in item["gear"]] == ["weapons:club", "weapons:rifle"]
     assert item["gear"][0]["stats"] == {"damage": "2D"}
+    sheet["lifepath"]["items"] = ["Weapon", "Trinket"]
+    assert cr.view(sheet, rules, PACK_OBJ)["unchosen_items"] == [0]
+    sheet["lifepath"]["items"] = []
     cr.act(sheet, rules, "pick_item", {"gear": "weapons:rifle"}, own_dice=False, rng=Dice())
     assert sheet["lifepath"]["items"][-1] == "Rifle" and not sheet["lifepath"]["pending"]
     sheet["lifepath"]["pending"] = [{"kind": "item", "source": "navy benefit", "benefit": "Weapon"}]

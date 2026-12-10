@@ -235,6 +235,7 @@ ACTIONS: Final[Mapping[str, Action]] = {
     "roll_shares": Action(lambda p, a, f: p.roll_shares(f), _shares_dice),
     "acknowledge": Action(lambda p, a, f: p.acknowledge()),
     "describe_associate": Action(lambda p, a, f: p.describe_associate(_int(a, "index"), _about(a))),
+    "reopen_item": Action(lambda p, a, f: p.reopen_item(_int(a, "index"))),
     "pick_item": Action(
         lambda p, a, f: p.pick_item(
             _maybe_text(a, "gear"), _maybe_text(a, "skill"), _maybe_text(a, "speciality")
@@ -562,6 +563,7 @@ SHEET_TERMS: Final = (
     "unskilled",
     "skill_limits",
     "pensions",
+    "medical_care",
     "medical_debt",
     "ship_shares",
 )
@@ -666,6 +668,8 @@ def _skill_term(skill: Skill) -> dict[str, Any]:
         "pages": skill.pages,
         # A screen picks a speciality from these instead of asking for one typed.
         "specialities": [x.name for x in skill.specialities],
+        # What each speciality covers, for the ⓘ on its card.
+        "speciality_info": {x.name: x.summary for x in skill.specialities if x.summary},
     }
 
 
@@ -1019,6 +1023,8 @@ def view(sheet: Mapping[str, Any], rules: Rules, pack: RulesPack) -> dict[str, A
         "guide": _guide(path, rules, pack) if path.step is Step.TERM else None,
         "pending": _pending(path, rules, {fold(k.name): k.name for k in pack.skills}),
         "check": _check(path, rules),
+        # Items still named only by their budget benefit ("Weapon"): each can be chosen.
+        "unchosen_items": [i for i, n in enumerate(path.items) if fold(n) in rules.item_picks],
         "help": _help(pack, STEP_TERMS.get(path.step, ())),
         "glossary": _help(pack, SHEET_TERMS),
         # What each characteristic and skill is for, keyed as the sheet names them, so every one

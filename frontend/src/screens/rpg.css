@@ -1950,3 +1950,16 @@ blockquote.tv-event {
   margin: 0 -12px;
   padding: 6px 12px;
 }
+.tv-pick-on {
+  color: var(--steel);
+}
+fieldset.tv-pick {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.tv-log-line {
+  margin: 0;
+  line-height: 1.4;
+}

@@ -5,7 +5,15 @@
 // before it is made. The owner picks every die from hidden boards (DiceSheet), or asks the
 // box to roll; the server deals the dice only once the step is chosen.
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type TravellerEventStep,
   type TravellerGear,
@@ -24,7 +32,7 @@ import { DiceSheet } from "../DiceSheet";
 import { errorText } from "../bits";
 import { TermBar } from "./TermBar";
 import { TravellerSummary } from "./TravellerSheet";
-import { TermInfo, characteristicDm, freshEntries, logLine, resultLine, skillTerm } from "./bits";
+import { TermInfo, characteristicDm, freshEntries, resultLine, skillTerm, storyLine } from "./bits";
 import { CHECK_RULE, COACH, ROLL_NAMES, STAGES, stageOf } from "./coach";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
@@ -108,16 +116,12 @@ function StartForm({ onStarted }: { onStarted: (id: number) => void }) {
           <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
         </label>
         {packs && packs.length > 1 && (
-          <label className="tv-field">
-            <span>Rules</span>
-            <select value={pack} onChange={(e) => setPack(e.target.value)}>
-              {packs.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="tv-col">
+            <span className="rpg-f">Rules</span>
+            {packs.map((p) => (
+              <Choice key={p.id} title={p.name} on={p.id === pack} onClick={() => setPack(p.id)} />
+            ))}
+          </div>
         )}
         {error && <p className="rpg-msg bad">{error}</p>}
         <button
@@ -240,164 +244,185 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
   const asking = view.lifepath.associates.findIndex((a) => a.about === undefined);
 
   return (
-    <main className="screen-body rpg-screen tv">
-      <div className="tv-steps" role="img" aria-label={`Stage ${stage + 1} of ${STAGES.length}`}>
-        {STAGES.map((s, i) => (
-          <i key={s.name} className={i < stage ? "d" : i === stage ? "c" : ""} />
-        ))}
-      </div>
-      <span className="tv-stage">
-        Step {stage + 1} of {STAGES.length} · {STAGES[stage]?.name}
-      </span>
-      <TermBar step={step} path={view.lifepath} />
-
-      {coach && (
-        <section className={`tv-coach${hidden.has(step) ? " folded" : ""}`} aria-label="What now">
-          <div className="tv-coach-k">
-            <span>{coach.title}</span>
-            <button type="button" className="rpg-link" onClick={() => toggleCoach(step)}>
-              {hidden.has(step) ? "Show" : "Hide"}
-            </button>
-          </div>
-          {!hidden.has(step) && coach.body && <p>{coach.body}</p>}
-          {!hidden.has(step) && coach.steps && (
-            <ol>
-              {coach.steps.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ol>
-          )}
-          {!hidden.has(step) && view.help.length > 0 && (
-            <div className="tv-terms">
-              {view.help.map((t) => (
-                <span key={t.id} className="tv-term">
-                  {t.term}
-                  <TermInfo term={t} />
-                </span>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {error && <p className="rpg-msg bad">{error}</p>}
-      {fresh.length > 0 && (
-        <section className="tv-fresh" aria-label="What just happened">
-          <span className="rpg-label">What just happened</span>
-          {fresh.map((l, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list shown once
-            <p key={i} className={/failed\.$/.test(l) ? "bad" : ""}>
-              {l}
-            </p>
-          ))}
-        </section>
-      )}
-      {view.held && (
-        <p className="rpg-msg">
-          Dice already seen for {ROLL_NAMES[view.held.action]?.toLowerCase() ?? view.held.action}:{" "}
-          {view.held.faces.join(", ")}. That step reads them again.
-        </p>
-      )}
-
-      {asking >= 0 && <AboutCard key={asking} ctx={ctx} index={asking} />}
-      {/* Kept mounted while asking, so an event keeps its place among its steps. */}
-      <div className="tv-col" style={asking >= 0 ? { display: "none" } : undefined}>
-        {view.pending.length > 0 ? (
-          <PendingCard
-            // A new log line resets a choice's picks; an event keeps its place in its own steps.
-            key={`${view.pending[0]?.kind}:${view.pending[0]?.source}:${view.pending[0]?.kind === "event" ? "" : JSON.stringify(view.lifepath.log.at(-1))}`}
-            ctx={ctx}
-            item={view.pending[0] as TravellerPending}
-          />
-        ) : (
-          <StepControls ctx={ctx} />
-        )}
-      </div>
-
-      {view.roll && !rolling && (
-        <section className="rpg-card rpg-pad tv-col">
-          <p className="rpg-f">
-            Dice are dealt for {ROLL_NAMES[view.roll.action]?.toLowerCase() ?? view.roll.action}.
-          </p>
-          <button type="button" className="rpg-btn pri" onClick={() => setRolling(true)}>
-            Pick your dice
-          </button>
-          {view.roll.picked.length === 0 && (
-            <button
-              type="button"
-              className="rpg-btn"
-              disabled={cancelling}
-              onClick={() => {
-                setCancelling(true);
-                void api
-                  .travellerCancel(id)
-                  .then(setView)
-                  .catch((e: unknown) => setError(errorText(e)))
-                  .finally(() => setCancelling(false));
-              }}
-            >
-              Take them back
-            </button>
-          )}
-        </section>
-      )}
-
-      <details className="tv-sofar">
-        <summary>Your Traveller so far</summary>
-        <TravellerSummary
-          path={view.lifepath}
-          terms={terms}
-          chars={view.characteristics}
-          skills={view.skills}
-        />
-        <Log view={view} />
-        {step === "term" && (
-          <button
-            type="button"
-            className="rpg-link"
-            disabled={ctx.busy}
-            onClick={() => ctx.run("finish")}
+    <PickInfo.Provider value={infoFor(view)}>
+      <PickHeld.Provider value={heldFor(view)}>
+        <main className="screen-body rpg-screen tv">
+          <div
+            className="tv-steps"
+            role="img"
+            aria-label={`Stage ${stage + 1} of ${STAGES.length}`}
           >
-            Stop here and finish this Traveller
-          </button>
-        )}
-      </details>
+            {STAGES.map((s, i) => (
+              <i key={s.name} className={i < stage ? "d" : i === stage ? "c" : ""} />
+            ))}
+          </div>
+          <span className="tv-stage">
+            Step {stage + 1} of {STAGES.length} · {STAGES[stage]?.name}
+          </span>
+          <TermBar step={step} path={view.lifepath} />
 
-      {rolling && view.roll && (
-        <DiceSheet
-          key={`${view.roll.action}:${view.roll.dice}`}
-          title={ROLL_NAMES[view.roll.action] ?? "Roll"}
-          note={rollNote(view)}
-          infoRule={CHECK_RULE}
-          sides={view.roll.sides}
-          picks={view.roll.dice}
-          picked={view.roll.picked.length}
-          onPick={async (section) => {
-            try {
-              const v = await api.travellerPick(id, section);
-              latest.current = v;
-              return { face: v.face ?? 0, faces: v.faces ?? [], done: Boolean(v.done) };
-            } catch (e) {
-              // The last die ran a step the rules refused: the roll is gone and its faces are
-              // held, so the sheet has nothing left to pick. Close it and show the refusal.
-              setRolling(false);
-              setError(errorText(e));
-              void load();
-              throw e;
-            }
-          }}
-          onDone={() => {
-            setRolling(false);
-            if (latest.current) show(latest.current);
-            void load();
-          }}
-          onClose={() => {
-            setRolling(false);
-            void load();
-          }}
-        />
-      )}
-    </main>
+          {coach && (
+            <section
+              className={`tv-coach${hidden.has(step) ? " folded" : ""}`}
+              aria-label="What now"
+            >
+              <div className="tv-coach-k">
+                <span>{coach.title}</span>
+                <button type="button" className="rpg-link" onClick={() => toggleCoach(step)}>
+                  {hidden.has(step) ? "Show" : "Hide"}
+                </button>
+              </div>
+              {!hidden.has(step) && coach.body && <p>{coach.body}</p>}
+              {!hidden.has(step) && coach.steps && (
+                <ol>
+                  {coach.steps.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ol>
+              )}
+              {!hidden.has(step) && view.help.length > 0 && (
+                <div className="tv-terms">
+                  {view.help.map((t) => (
+                    <span key={t.id} className="tv-term">
+                      {t.term}
+                      <TermInfo term={t} />
+                    </span>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {error && <p className="rpg-msg bad">{error}</p>}
+          {fresh.length > 0 && (
+            <section className="tv-fresh" aria-label="What just happened">
+              <span className="rpg-label">What just happened</span>
+              {fresh.map((l, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list shown once
+                <p key={i} className={/failed\.$/.test(l) ? "bad" : ""}>
+                  {l}
+                </p>
+              ))}
+              {step !== "done" && fresh.some((l) => /^Injury/.test(l)) && (
+                <p className="rpg-f tv-with-info">
+                  Injuries can be healed with medical care when your careers are over, on the last
+                  screen before play. Your employer may pay part; what you can't pay becomes medical
+                  debt.
+                  <TermInfo term={terms.medical_care ?? terms.medical_debt} />
+                </p>
+              )}
+            </section>
+          )}
+          {view.held && (
+            <p className="rpg-msg">
+              Dice already seen for{" "}
+              {ROLL_NAMES[view.held.action]?.toLowerCase() ?? view.held.action}:{" "}
+              {view.held.faces.join(", ")}. That step reads them again.
+            </p>
+          )}
+
+          {asking >= 0 && <AboutCard key={asking} ctx={ctx} index={asking} />}
+          {/* Kept mounted while asking, so an event keeps its place among its steps. */}
+          <div className="tv-col" style={asking >= 0 ? { display: "none" } : undefined}>
+            {view.pending.length > 0 ? (
+              <PendingCard
+                // A new log line resets a choice's picks; an event keeps its place in its own steps.
+                key={`${view.pending[0]?.kind}:${view.pending[0]?.source}:${view.pending[0]?.kind === "event" ? "" : JSON.stringify(view.lifepath.log.at(-1))}`}
+                ctx={ctx}
+                item={view.pending[0] as TravellerPending}
+              />
+            ) : (
+              <StepControls ctx={ctx} />
+            )}
+          </div>
+
+          {view.roll && !rolling && (
+            <section className="rpg-card rpg-pad tv-col">
+              <p className="rpg-f">
+                Dice are dealt for {ROLL_NAMES[view.roll.action]?.toLowerCase() ?? view.roll.action}
+                .
+              </p>
+              <button type="button" className="rpg-btn pri" onClick={() => setRolling(true)}>
+                Pick your dice
+              </button>
+              {view.roll.picked.length === 0 && (
+                <button
+                  type="button"
+                  className="rpg-btn"
+                  disabled={cancelling}
+                  onClick={() => {
+                    setCancelling(true);
+                    void api
+                      .travellerCancel(id)
+                      .then(setView)
+                      .catch((e: unknown) => setError(errorText(e)))
+                      .finally(() => setCancelling(false));
+                  }}
+                >
+                  Take them back
+                </button>
+              )}
+            </section>
+          )}
+
+          <details className="tv-sofar">
+            <summary>Your Traveller so far</summary>
+            <TravellerSummary
+              path={view.lifepath}
+              terms={terms}
+              chars={view.characteristics}
+              skills={view.skills}
+            />
+            <Log view={view} />
+            {step === "term" && (
+              <button
+                type="button"
+                className="rpg-link"
+                disabled={ctx.busy}
+                onClick={() => ctx.run("finish")}
+              >
+                Stop here and finish this Traveller
+              </button>
+            )}
+          </details>
+
+          {rolling && view.roll && (
+            <DiceSheet
+              key={`${view.roll.action}:${view.roll.dice}`}
+              title={ROLL_NAMES[view.roll.action] ?? "Roll"}
+              note={rollNote(view)}
+              infoRule={CHECK_RULE}
+              sides={view.roll.sides}
+              picks={view.roll.dice}
+              picked={view.roll.picked.length}
+              onPick={async (section) => {
+                try {
+                  const v = await api.travellerPick(id, section);
+                  latest.current = v;
+                  return { face: v.face ?? 0, faces: v.faces ?? [], done: Boolean(v.done) };
+                } catch (e) {
+                  // The last die ran a step the rules refused: the roll is gone and its faces are
+                  // held, so the sheet has nothing left to pick. Close it and show the refusal.
+                  setRolling(false);
+                  setError(errorText(e));
+                  void load();
+                  throw e;
+                }
+              }}
+              onDone={() => {
+                setRolling(false);
+                if (latest.current) show(latest.current);
+                void load();
+              }}
+              onClose={() => {
+                setRolling(false);
+                void load();
+              }}
+            />
+          )}
+        </main>
+      </PickHeld.Provider>
+    </PickInfo.Provider>
   );
 }
 
@@ -1316,6 +1341,7 @@ function AcademySkills({ ctx }: { ctx: StepContext }) {
                 label="Speciality"
                 value={picks[i] ?? ""}
                 options={specsOf(ctx, t)}
+                skill={t}
                 onChange={(v) => setPicks({ ...picks, [i]: v })}
               />
             )}
@@ -1447,6 +1473,25 @@ function Finished({ ctx }: { ctx: StepContext }) {
       <span className="rpg-f">
         The life is written. Anything below is optional; tap Done to see the finished sheet.
       </span>
+      {(ctx.view.unchosen_items ?? []).map((i) => {
+        const name = ctx.view.lifepath.items[i] ?? "item";
+        return (
+          <div key={`${i}:${name}`} className="tv-col">
+            <span className="rpg-label">Your {name} isn't chosen yet</span>
+            <span className="rpg-f">
+              A {name} benefit is a budget: pick the real thing from the rulebook.
+            </span>
+            <button
+              type="button"
+              className="rpg-btn"
+              disabled={ctx.busy}
+              onClick={() => ctx.run("reopen_item", { index: i })}
+            >
+              Choose what your {name} is
+            </button>
+          </div>
+        );
+      })}
       {ctx.view.lifepath.injuries.map((hurt, i) => (
         <div
           // biome-ignore lint/suspicious/noArrayIndexKey: the engine names an injury by position
@@ -1454,13 +1499,21 @@ function Finished({ ctx }: { ctx: StepContext }) {
           className="tv-col"
         >
           <span className="rpg-label tv-with-info">
-            Injury: {hurt.characteristic} −{hurt.points} <TermInfo term={ctx.terms.medical_debt} />
+            Medical care: {hurt.characteristic} −{hurt.points}{" "}
+            <TermInfo term={ctx.terms.medical_care ?? ctx.terms.medical_debt} />
+          </span>
+          <span className="rpg-f">
+            Restoring it costs Cr{(hurt.points * 5000).toLocaleString("en-US")} (Cr5,000 a point).
+            {hurt.career
+              ? ` The ${sourceTitle(String(hurt.career))} may pay part: roll 2D + your rank there.`
+              : ""}{" "}
+            What your cash can't cover becomes medical debt.
           </span>
           <RollButtons
             ctx={ctx}
             action="medical_care"
             args={{ injury: i }}
-            label="Pay to restore it"
+            label={`Get medical care for ${hurt.characteristic}`}
           />
         </div>
       ))}
@@ -1549,23 +1602,19 @@ function Finished({ ctx }: { ctx: StepContext }) {
                       {e.specialities !== null &&
                         !e.taken &&
                         (e.specialities.length > 0 ? (
-                          <select
+                          <Pick
+                            label={`Speciality of ${e.label}`}
                             value={spec}
-                            onChange={(ev) =>
-                              setSpecs((was) => ({ ...was, [at]: ev.target.value }))
-                            }
-                            aria-label={`Speciality of ${e.label}`}
-                          >
-                            <option value="">Speciality…</option>
-                            {e.specialities.map((x) => (
-                              <option key={x}>{x}</option>
-                            ))}
-                          </select>
+                            options={e.specialities}
+                            skill={e.label}
+                            onChange={(v) => setSpecs((was) => ({ ...was, [at]: v }))}
+                          />
                         ) : (
                           <Pick
                             label={`Speciality of ${e.label}`}
                             value={spec}
                             options={specsOf(ctx, e.label)}
+                            skill={e.label}
                             onChange={(v) => setSpecs((was) => ({ ...was, [at]: v }))}
                           />
                         ))}
@@ -1619,6 +1668,7 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
                       label={`Which ${opt.label} speciality`}
                       value={spec}
                       options={opt.specialities}
+                      skill={opt.label}
                       onChange={setSpec}
                     />
                   ) : (
@@ -1626,6 +1676,7 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
                       label={`Speciality of ${opt.label}`}
                       value={spec}
                       options={specsOf(ctx, opt.label)}
+                      skill={opt.label}
                       onChange={setSpec}
                     />
                   ))}
@@ -1838,6 +1889,7 @@ function ItemCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
             label="Speciality"
             value={spec}
             options={pickedSkill.specialities}
+            skill={pickedSkill.skill}
             onChange={setSpec}
           />
         )}
@@ -1936,29 +1988,104 @@ function specsOf(ctx: StepContext, skill: string): string[] {
 }
 
 /** A pick from a list: the one form control the creation screens use, so nothing is typed. */
+/** What a card's ⓘ says: a characteristic, a skill, or (given its skill) a speciality. */
+type InfoOf = (value: string, skill?: string) => TravellerTerm | undefined;
+const PickInfo = createContext<InfoOf>(() => undefined);
+/** What the Traveller already has of a skill (or a speciality, given its skill). */
+type HeldOf = (value: string, skill?: string) => string | null;
+const PickHeld = createContext<HeldOf>(() => null);
+
+const fold = (n: string) => n.toLowerCase().replace(/[-_]/g, " ").replace(/\s+/g, " ").trim();
+
+/** "You have 1", "You have power 1, j drive 2", or null for a skill not held. */
+function heldFor(view: TravellerView): HeldOf {
+  const { base, specialities } = view.lifepath.skills;
+  return (value, skill) => {
+    if (skill) {
+      const key = fold(skill.replace(/\s+\d+$/, "").split(" (")[0] ?? "");
+      const lvl = specialities[key]?.[fold(value)];
+      return lvl === undefined ? null : `You have ${lvl}`;
+    }
+    const name = value.replace(/\s+\d+$/, "");
+    const [b, spec] = name.split(" (");
+    const key = fold(b ?? "");
+    const specs = specialities[key] ?? {};
+    if (spec) {
+      const lvl = specs[fold(spec.replace(/\)$/, ""))];
+      return lvl === undefined ? null : `You have ${lvl}`;
+    }
+    const held = Object.entries(specs);
+    if (held.length > 0) return `You have ${held.map(([k, v]) => `${k} ${v}`).join(", ")}`;
+    return base[key] === undefined ? null : `You have ${base[key]}`;
+  };
+}
+
+function infoFor(view: TravellerView): InfoOf {
+  return (value, skill) => {
+    const char = view.characteristics?.[value.toUpperCase()];
+    if (char) return char;
+    if (skill) {
+      const base = skillTerm(view.skills, skill);
+      const info = base?.speciality_info ?? {};
+      const key = Object.keys(info).find((k) => k.toLowerCase() === value.toLowerCase());
+      if (base && key) {
+        return {
+          id: `${base.id}_${key.toLowerCase().replace(/\W+/g, "_")}`,
+          term: `${base.term} (${key})`,
+          kind: "speciality",
+          summary: `${info[key]} ${base.term}: ${base.summary}`,
+          pages: base.pages,
+        };
+      }
+      return base;
+    }
+    return skillTerm(view.skills, value);
+  };
+}
+
+/** A choice from a short list, as cards to tap, each with its ⓘ: never a dropdown, which can
+ *  hide what an option is for. `skill` says the options are that skill's specialities. */
 function Pick({
   label,
   value,
   options,
   onChange,
+  skill,
 }: {
   label: string;
   value: string;
   options: readonly (string | readonly [string, string])[];
   onChange: (v: string) => void;
+  skill?: string | undefined;
 }) {
+  const info = useContext(PickInfo);
+  const held = useContext(PickHeld);
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
-      <option value="">{label}…</option>
+    <fieldset className="tv-col tv-pick" aria-label={label}>
+      <span className="rpg-f">{label}</span>
       {options.map((o) => {
         const [v, l] = typeof o === "string" ? [o, o] : o;
+        const on = v === value;
+        const term = info(v, skill);
         return (
-          <option key={v} value={v}>
-            {l}
-          </option>
+          <div key={v} className={`tv-choice${on ? " on" : ""}`}>
+            <button
+              type="button"
+              aria-pressed={on}
+              className="tv-choice-b"
+              onClick={() => onChange(v)}
+            >
+              <span className="tv-choice-t">
+                <span className="tv-opt-name">{l.charAt(0).toUpperCase() + l.slice(1)}</span>
+                {on && <span className="tv-pick-on">✓</span>}
+              </span>
+              {held(v, skill) && <span className="tv-opt-sum">{held(v, skill)}</span>}
+            </button>
+            {term && <TermInfo term={term} />}
+          </div>
         );
       })}
-    </select>
+    </fieldset>
   );
 }
 
@@ -2017,6 +2144,9 @@ function HintButton({
 }) {
   const [spec, setSpec] = useState("");
   const [skill, setSkill] = useState("");
+  const [open, setOpen] = useState(false);
+  const info = useContext(PickInfo);
+  const held = useContext(PickHeld);
   const { busy, run } = ctx;
   // A pick (an injury, one of your skills, any skill) is made once per step.
   const picked = (record?.applied ?? []).find((x) => x.kind === "skill");
@@ -2075,6 +2205,7 @@ function HintButton({
             label="Which speciality"
             value={spec}
             options={chosen.specialities}
+            skill={chosen.skill}
             onChange={setSpec}
           />
         )}
@@ -2114,6 +2245,7 @@ function HintButton({
             label="Which speciality"
             value={spec}
             options={chosen.specialities}
+            skill={chosen.skill}
             onChange={setSpec}
           />
         )}
@@ -2204,27 +2336,61 @@ function HintButton({
   }
   const args = action.args as { kind: string; args: Record<string, unknown> };
   const isDone = done.has(changeKey(args.kind, args.args));
-  const needs = action.specialities ?? null;
+  const needs = action.specialities && action.specialities.length > 0 ? action.specialities : null;
+  // A skill's card says what the skill is for and what the Traveller has of it already.
+  const named = typeof args.args.skill === "string" ? args.args.skill : null;
+  const shown = named
+    ? `${named}${typeof args.args.speciality === "string" ? ` (${args.args.speciality})` : ""}`
+    : null;
+  const term = shown ? info(shown) : ctx.terms[args.kind];
+  const has = shown ? held(shown) : null;
+  const apply = (speciality: string) =>
+    void run("adjust", {
+      kind: args.kind,
+      step,
+      args: { ...args.args, ...(speciality ? { speciality } : {}) },
+    }).then((ok) => ok && onApplied?.());
   return (
     <div className="tv-col">
-      {needs && needs.length > 0 && !isDone && !locked && (
-        <Pick label="Speciality" value={spec} options={needs} onChange={setSpec} />
+      <div className={`tv-choice${isDone ? " on" : ""}${open ? " on" : ""}`}>
+        <button
+          type="button"
+          className="tv-choice-b"
+          disabled={busy || isDone || locked}
+          onClick={() => (needs ? setOpen(!open) : apply(""))}
+        >
+          <span className="tv-choice-t">
+            <span className="tv-opt-name">
+              {isDone ? "✓ " : ""}
+              {action.label}
+            </span>
+          </span>
+          {has && <span className="tv-opt-sum">{has}</span>}
+          {needs && !isDone && !open && (
+            <span className="tv-opt-sum">Tap, then pick which speciality.</span>
+          )}
+        </button>
+        {term && <TermInfo term={term} />}
+      </div>
+      {needs && open && !isDone && !locked && (
+        <>
+          <Pick
+            label={`Which ${named ?? "speciality"}?`}
+            value={spec}
+            options={needs}
+            skill={named ?? undefined}
+            onChange={setSpec}
+          />
+          <button
+            type="button"
+            className="rpg-btn pri"
+            disabled={busy || !spec}
+            onClick={() => apply(spec)}
+          >
+            {action.label.replace(/ \d+$/, "")} ({spec || "pick one"})
+          </button>
+        </>
       )}
-      <button
-        type="button"
-        className={`rpg-btn${isDone ? " done" : ""}`}
-        disabled={busy || isDone || locked || (needs !== null && needs.length > 0 && !spec)}
-        onClick={() =>
-          void run("adjust", {
-            kind: args.kind,
-            step,
-            args: { ...args.args, ...(spec ? { speciality: spec } : {}) },
-          }).then((ok) => ok && onApplied?.())
-        }
-      >
-        {isDone ? "✓ " : ""}
-        {action.label}
-      </button>
     </div>
   );
 }
@@ -2525,7 +2691,13 @@ function SomethingElse({ ctx }: { ctx: StepContext }) {
             }}
           />
           {specs.length > 0 && (
-            <Pick label="Speciality" value={spec} options={specs} onChange={setSpec} />
+            <Pick
+              label="Speciality"
+              value={spec}
+              options={specs}
+              skill={skill}
+              onChange={setSpec}
+            />
           )}
           <Pick
             label="Level"
@@ -2641,7 +2813,7 @@ function Log({ view }: { view: TravellerView }) {
           // biome-ignore lint/suspicious/noArrayIndexKey: the log only grows; newest first
           <div key={i} className="tv-log-row">
             <span className="tv-log-term">T{e.term}</span>
-            <span>{resultLine(e) ?? logLine(e)}</span>
+            <span>{storyLine(e)}</span>
           </div>
         ))}
       </section>
