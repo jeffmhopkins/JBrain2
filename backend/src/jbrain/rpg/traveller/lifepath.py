@@ -535,7 +535,7 @@ class Lifepath:
             raise RuleError("There is no benefit item to choose.")
         benefit = str(self.pending[0]["benefit"])
         pick = self.rules.item_picks.get(fold(benefit))
-        if pick is None or not self.rules.gear_for(benefit):
+        if pick is None or (skill is None and not self.rules.gear_for(benefit)):
             # The pack no longer prices this benefit, or lists nothing within it: it is kept
             # by name for the referee, never left blocking the lifepath.
             if gear is not None or skill is not None:

@@ -1582,3 +1582,12 @@ def test_a_budget_with_nothing_to_buy_is_kept_by_name_and_the_books_items_stay()
     with pytest.raises(RuleError):
         path.pick_item("armour:anything")
     assert path.pick_item() == "Relic" and path.items[-1] == "Relic" and not path.pending
+    # A repeat with nothing to buy still offers its skill.
+    rules = rules_from_pack(
+        {**GEAR_PACK, "benefit_items": [{"id": "r", "name": "Relic", "budget": 1,
+                                         "from": ["armour"], "repeat_skills": ["Gambler"]}]}
+    )  # fmt: skip
+    path.rules = rules
+    path._apply(Item("Relic"), source="x")  # pyright: ignore[reportPrivateUsage]
+    path.pick_item(skill="Gambler")
+    assert path.skills.level("gambler") is not None and not path.pending

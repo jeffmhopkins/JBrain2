@@ -2159,13 +2159,15 @@ function HintButton({
           <Pick
             label="Which one"
             value={skill}
-            options={mine.map((x) => [String(x.index), `${title(x.kind)}: ${x.note}`] as const)}
+            options={mine.map(
+              (x) => [String(x.index), `${title(x.kind)}: ${x.about || x.note}`] as const,
+            )}
             onChange={setSkill}
           />
         )}
         {mine.length === 1 && who && (
           <span className="rpg-f">
-            Your {title(who.kind)} ({who.note}) turns on you.
+            Your {title(who.kind)} ({who.about || who.note}) turns on you.
           </span>
         )}
         {(action.to ?? []).map((to) => (

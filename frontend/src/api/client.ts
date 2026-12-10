@@ -5315,7 +5315,7 @@ export interface TravellerPending {
   /** For an "any skill of your choice" hint: every skill, with its specialities if any. */
   any_skills?: { skill: string; specialities: string[] | null }[];
   /** For a convert hint: the Traveller's associates, by their place on the sheet. */
-  associates?: { index: number; kind: string; note: string }[];
+  associates?: { index: number; kind: string; note: string; about?: string }[];
   /** What the pack typed and the engine already applied, in words. */
   done?: string[];
   /** What each step of a worded event did, kept by the engine: its check, injury, changes. */

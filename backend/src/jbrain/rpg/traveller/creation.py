@@ -430,7 +430,7 @@ def _check_args(args: Args) -> None:
     if not isinstance(args, Mapping):
         raise RuleError("A step's arguments are an object.")
     try:
-        size = len(json.dumps(args))
+        size = len(json.dumps(args, ensure_ascii=False))
     except (TypeError, ValueError):
         raise RuleError("A step's arguments are plain JSON.") from None
     if size > ARGS_CHARS_MAX:
@@ -857,7 +857,12 @@ def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[di
             if any(a.get("pick") == "convert" for h in item["hints"] for a in h["actions"]):
                 # "That Ally becomes an Enemy" names one the Traveller has: list them to pick.
                 item["associates"] = [
-                    {"index": i, "kind": a["kind"], "note": a.get("note", "")}
+                    {
+                        "index": i,
+                        "kind": a["kind"],
+                        "note": a.get("note", ""),
+                        "about": a.get("about", ""),
+                    }  # fmt: skip
                     for i, a in enumerate(path.associates)
                 ]
         if p["kind"] == "item":
