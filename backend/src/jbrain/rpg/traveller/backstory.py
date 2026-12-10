@@ -158,7 +158,7 @@ async def _ask(llm: Conversant, prompt: PromptFile, system: str, ask: str, cap: 
     raise RuleError("The model wrote nothing; try again.")
 
 
-def _asking(ask: str, idea: str | None) -> str:
+def _asking(ask: str, idea: str | None, cap: int) -> str:
     """The plain ask, or the owner's own words to rewrite: a whole new text built on them,
     fuller and more vivid, never their words with more appended."""
     words = (idea or "").strip()
@@ -167,7 +167,8 @@ def _asking(ask: str, idea: str | None) -> str:
     return (
         f"{ask} Build it on my own idea below. Rewrite it in full as your answer: keep every "
         "fact, name and idea of mine, give it more description and detail, and make it agree "
-        "with the record. Do not just add to the end of my words.\n\nMy idea:\n" + words
+        f"with the record. Do not just add to the end of my words. Stay within {cap} "
+        "characters.\n\nMy idea:\n" + words
     )
 
 
@@ -179,7 +180,7 @@ async def draft(llm: Conversant, path: Lifepath, idea: str | None = None) -> str
     if path.step is not Step.DONE:
         raise RuleError("Finish making the Traveller first.")
     system = _PROMPT.render(name=path.name, facts=facts(path), notes=notes(path), words=_WORDS)
-    ask = _asking("Write the history.", idea)
+    ask = _asking("Write the history.", idea, HISTORY_MAX)
     return await _ask(llm, _PROMPT, system, ask, HISTORY_MAX)
 
 
@@ -199,7 +200,7 @@ async def draft_term(
         history=_written(history),
         cap=NOTE_MAX,
     )
-    ask = _asking(f"Write the note on term {term}.", idea)
+    ask = _asking(f"Write the note on term {term}.", idea, NOTE_MAX)
     return await _ask(llm, _TERM_PROMPT, system, ask, NOTE_MAX)
 
 
@@ -215,5 +216,5 @@ async def draft_look(
         history=_written(history),
         cap=LOOK_MAX,
     )
-    ask = _asking("Describe how they look now.", idea)
+    ask = _asking("Describe how they look now.", idea, LOOK_MAX)
     return await _ask(llm, _LOOK_PROMPT, system, ask, LOOK_MAX)

@@ -16,7 +16,11 @@ export function TermInfo({
   if (!term) return null;
   return (
     <RulesInfo
-      given={{ title: term.term, body: [term.summary, `Rulebook, p${term.pages}`] }}
+      given={{
+        title: term.term,
+        // A box this screen wrote itself has no page: it cites no book.
+        body: term.pages ? [term.summary, `Rulebook, p${term.pages}`] : [term.summary],
+      }}
       lead={lead}
       label={term.term}
     />

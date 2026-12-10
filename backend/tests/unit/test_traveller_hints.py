@@ -301,3 +301,20 @@ def test_a_result_after_a_semicolon_is_its_own_step_and_avoiding_injury_hurts_on
     assert hints[1]["actions"][0]["args"] == {"kind": "table", "args": {"table": "injury"}}
     lose = event_hints("Roll Gambler 8+; if you fail, gain Admin 1.", RULES, SKILLS, {})
     assert [h["when"] for h in lose] == [None, "failure"]
+
+
+def test_an_injury_the_words_already_spell_out_is_not_added_twice() -> None:
+    table = event_hints(
+        "Roll END 8+ to avoid injury. If you fail, roll on the Injury table.", RULES, SKILLS, {}
+    )
+    assert [h["when"] for h in table] == [None, "failure"]
+    gains = event_hints(
+        "Roll END 8+ to avoid injury. If you fail, gain Admin 1.", RULES, SKILLS, {}
+    )
+    assert [h["sentence"] for h in gains][1] == "If you fail, gain Admin 1."
+    assert len(gains) == 2
+
+
+def test_a_result_clause_without_a_check_stays_with_its_sentence() -> None:
+    hints = event_hints("Gain Admin 1; if you succeed, gain Gambler 1.", RULES, SKILLS, {})
+    assert len(hints) == 1 and hints[0]["when"] is None

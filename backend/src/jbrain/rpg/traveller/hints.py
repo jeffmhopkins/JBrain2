@@ -71,6 +71,9 @@ def _sentences(text: str) -> list[str]:
     out: list[str] = []
     for sentence in _SENTENCE.split(" ".join(text.split())):
         parts = [p.strip() for p in _CLAUSE.split(sentence) if p.strip()]
+        # Only a check ("Roll EDU 8+") has a result for the clause to follow.
+        if len(parts) > 1 and not _TARGET.search(parts[0]):
+            parts = [sentence.strip()]
         out.extend(p[0].upper() + p[1:] for p in parts)
     return out
 
@@ -384,6 +387,9 @@ def event_hints(
                 }
                 bare[i] = (check, "success" if more else "failure")
     carry: str | None = None
+    # Where an injury step was added for "to avoid injury": dropped again if the words go on
+    # to say what failing does, so the Traveller is never hurt twice.
+    pending_injury: int | None = None
     for i, sentence in enumerate(sentences):
         # A pack sentence is short; a cap keeps a pathological one from stalling every view.
         actions: list[dict[str, Any]] = []
@@ -413,8 +419,13 @@ def event_hints(
         if when is None and not checks and not _EITHER_WAY.match(sentence):
             when = carry
         carry = None
+        if pending_injury is not None and (when == "failure" or checks):
+            if when == "failure":
+                del out[pending_injury]
+            pending_injury = None
         out.append({"sentence": sentence, "actions": actions, "when": when})
         if checks and _AVOID_INJURY.search(sentence) and "injury" in rules.tables:
+            pending_injury = len(out)
             out.append(
                 {
                     "sentence": "If you fail, you are injured: roll on the Injury table.",
