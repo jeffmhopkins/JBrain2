@@ -293,7 +293,7 @@ _COUNTS: Final = {
     "ship_shares": (0, 10_000),
     "cash_rolls": (0, 10),
 }
-_FLAGS: Final = ("drafted", "crisis", "finishing")
+_FLAGS: Final = ("drafted", "crisis", "finishing", "between")
 _SHORT_LISTS: Final = ("items", "connections", "package_skills")
 _RECORD_LISTS: Final = ("associates", "injuries", "log", "pending")
 
