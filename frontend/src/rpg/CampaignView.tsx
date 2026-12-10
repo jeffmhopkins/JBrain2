@@ -10,6 +10,7 @@ import {
   type RpgPlot,
   type RpgRecap,
   type RpgStage,
+  type TravellerShip,
   api,
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
@@ -21,6 +22,8 @@ import { DowntimeSheet } from "./DowntimeSheet";
 import { RulesInfo } from "./RulesInfo";
 import { ClockChip, ClockPie, Face, PickRow, errorText } from "./bits";
 import { title } from "./game";
+import { ShipSheet, WorldsSheet, travellerShip } from "./traveller/ShipWorld";
+import { usePackTerms } from "./traveller/TravellerPlay";
 
 const STAGES: RpgStage[] = ["early", "mid", "end"];
 const KIND_WORD: Record<string, string> = {
@@ -55,6 +58,8 @@ export function CampaignView({
   const [moving, setMoving] = useState<RpgStage | null>(null);
   const [recap, setRecap] = useState<RpgRecap | null>(null);
   const [managing, setManaging] = useState(false);
+  const [tvOpen, setTvOpen] = useState<"ship" | "worlds" | null>(null);
+  const terms = usePackTerms(c?.ruleset === "traveller" ? c.rules_pack : null);
 
   const load = useCallback(
     () =>
@@ -155,7 +160,14 @@ export function CampaignView({
           <span className="rpg-f">{c.setting_name}</span>
           {c.ship &&
             (traveller ? (
-              <b>{c.ship.name}</b>
+              <span className="tv-ship-strip">
+                <button type="button" className="rpg-chip" onClick={() => setTvOpen("ship")}>
+                  {c.ship.name}
+                </button>
+                <button type="button" className="rpg-chip" onClick={() => setTvOpen("worlds")}>
+                  Worlds{c.worlds?.length ? ` (${c.worlds.length})` : ""}
+                </button>
+              </span>
             ) : (
               <b className="rpg-with-info">
                 {c.ship.name} · {c.ship.credits} credits · heat {c.ship.heat}
@@ -350,6 +362,25 @@ export function CampaignView({
             void load();
           }}
           onClose={() => setDowntimeFor(null)}
+        />
+      )}
+      {tvOpen === "ship" && travellerShip(c.ship) && (
+        <ShipSheet
+          ship={travellerShip(c.ship) as TravellerShip}
+          crew={c.characters.map((x) => ({
+            name: x.name,
+            line: x.out ? "Out of play" : "Traveller",
+          }))}
+          terms={terms}
+          onClose={() => setTvOpen(null)}
+        />
+      )}
+      {tvOpen === "worlds" && (
+        <WorldsSheet
+          worlds={c.worlds ?? []}
+          pack={c.rules_pack ?? undefined}
+          terms={terms}
+          onClose={() => setTvOpen(null)}
         />
       )}
       {enrolling && (

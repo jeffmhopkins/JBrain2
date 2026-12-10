@@ -43,7 +43,8 @@ from jbrain.rpg.store import CharacterRow, GameRow, StoreError
 from jbrain.rpg.table import StalePendingError, TableError
 
 OWNER = PrincipalInfo(id="o1", kind="owner", label="owner")
-AT = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+# Relative to the wall clock: a link lives 24 hours from AT, and the routes read the real now.
+AT = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
 TOKEN = "the-guest-token"
 DIGEST = "ab" * 32
 SECRET_NOTE = "the GM's secret: the client set them up"

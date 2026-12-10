@@ -32,6 +32,7 @@ from jbrain.rpg.table import StalePendingError, Table, TableError
 from jbrain.rpg.traveller import checks, healing
 from jbrain.rpg.traveller import combat as fight
 from jbrain.rpg.traveller import dice as d
+from jbrain.rpg.traveller import ship as ship_rules
 from jbrain.rpg.traveller.characteristics import NAMES, PHYSICAL, Characteristics
 from jbrain.rpg.traveller.characteristics import name as char_name
 from jbrain.rpg.traveller.checks import DM, Check, Difficulty
@@ -829,6 +830,49 @@ class TravellerTable(Table):
             "credits", seat, {"credits": now, "by": now - have, "why": str(why).strip()[:300]}
         )
         return f"{self._name(seat)} has Cr{now:,}."
+
+    def ship_change(
+        self,
+        why: str,
+        *,
+        fuel: int | None = None,
+        hull: int | None = None,
+        account: int | None = None,
+        where: str | None = None,
+    ) -> str:
+        """The crew's ship spends fuel, takes or mends hull damage, pays or earns into its own
+        account, or moves: the numbers on the ship sheet are this, never the model's text."""
+        if not str(why).strip():
+            raise TableError("Say why the ship changes.")
+        found = self.state.get("ship")
+        if not isinstance(found, dict) or not found.get("name"):
+            raise TableError("This game has no ship.")
+        try:
+            said = ship_rules.change(found, fuel=fuel, hull=hull, account=account, where=where)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        self._change(
+            "ship",
+            None,
+            {
+                "fuel": fuel,
+                "hull": hull,
+                "account": account,
+                "where": found.get("where") if where is not None else None,
+                "why": str(why).strip()[:300],
+            },
+        )
+        return f"{found['name']}: {', '.join(said)}."
+
+    def see_world(self, name: str, uwp: str, note: str = "") -> str:
+        """The table has seen a world: its UWP goes on the world card from now on."""
+        worlds = self.state.setdefault("worlds", [])
+        try:
+            got = ship_rules.see_world(worlds, name, uwp, note, at=self.now().isoformat())
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        self._change("world", None, {"name": got["name"], "uwp": got["uwp"]})
+        return f"{got['name']} ({got['uwp']}) is on the crew's world list."
 
     def pass_time(self, amount: int, unit: str, why: str) -> str:
         if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1:

@@ -26,13 +26,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
 import yaml
 
 from jbrain.rpg.engine import SHIP_SYSTEMS, RuleError, new_clock
+from jbrain.rpg.traveller import ship as traveller_ship
 
 _DIR = Path(__file__).parent / "settings"
 MAX_PACK_CHARS: Final = 200_000
@@ -185,6 +186,8 @@ class Setting:
     # A Traveller campaign's GM-only book corpora (TRAVELLER_PLAN.md §5): the referee reads
     # and searches these and no other, so one adventure's game never reads another's pages.
     books: tuple[str, ...] = ()
+    # A Traveller ship's name, class and the stats the setting gives (traveller/ship.py).
+    ship_spec: dict[str, Any] = field(default_factory=dict)
 
     @property
     def playbook_names(self) -> tuple[str, ...]:
@@ -395,16 +398,26 @@ def _fitd_ship(raw: dict[str, Any], where: str) -> tuple[str, dict[str, int]]:
     return _text(ship, "name", f"{where} ship"), {k: int(v) for k, v in systems.items()}
 
 
-def _traveller_ship(raw: dict[str, Any], where: str) -> str:
-    # The ship's stats come from the rules pack's spacecraft (plan T5); the setting only names it.
+def _traveller_ship(raw: dict[str, Any], where: str) -> dict[str, Any]:
+    """The ship's name, its `class` (a spacecraft id in the rules pack, whose stats fill any the
+    setting leaves out) and any stats the setting gives itself (`traveller/ship.py`)."""
     ship = raw.get("ship")
     if ship is None:
-        return ""
+        return {}
     if not isinstance(ship, dict):
         raise SettingError(f"{where}: `ship` must be a mapping")
     if "systems" in ship:
         raise SettingError(f"{where}: a Traveller ship has no FitD systems")
-    return _text(ship, "name", f"{where} ship")
+    _text(ship, "name", f"{where} ship")
+    unknown = set(ship) - {"name", "class", "account", *traveller_ship.STATS}
+    if unknown:
+        raise SettingError(f"{where}: a Traveller ship has no {sorted(unknown)[0]!r}")
+    if ship.get("class") is not None and not _PACK_ID.match(str(ship["class"])):
+        raise SettingError(f"{where}: the ship's `class` is a spacecraft id in the rules pack")
+    try:
+        return traveller_ship.spec(ship)
+    except RuleError as exc:
+        raise SettingError(f"{where}: {exc}") from None
 
 
 def _optional_list(raw: dict[str, Any], key: str, where: str) -> list[dict[str, Any]]:
@@ -418,7 +431,8 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         raise SettingError(f"{where}: `ruleset` is one of {', '.join(RULESETS)}")
     traveller = ruleset == "traveller"
     if traveller:
-        ship_name, ship_systems = _traveller_ship(raw, where), {}
+        ship_spec = _traveller_ship(raw, where)
+        ship_name, ship_systems = str(ship_spec.get("name") or ""), {}
         rules_pack = _text(raw, "rules_pack", where)
         if not _PACK_ID.match(rules_pack):
             raise SettingError(f"{where}: `rules_pack` is a rules pack's id")
@@ -428,6 +442,7 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
             raise SettingError(f"{where}: `books` are book ids")
     else:
         ship_name, ship_systems = _fitd_ship(raw, where)
+        ship_spec = {}
         if raw.get("rules_pack") is not None:
             raise SettingError(f"{where}: only a Traveller setting names a `rules_pack`")
         rules_pack = ""
@@ -482,6 +497,7 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         ruleset=ruleset,
         rules_pack=rules_pack,
         books=books,
+        ship_spec=ship_spec,
     )
 
 

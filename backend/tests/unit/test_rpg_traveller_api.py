@@ -118,6 +118,18 @@ def test_a_loaded_pack_serves_its_glossary_and_skills(base: str) -> None:
     assert client.get(f"{base}/rules/starwright_rules/glossary?kind=magic").status_code == 422
 
 
+def test_the_world_card_reads_each_uwp_code_in_the_pack_s_words() -> None:
+    client = _app()
+    uwp = [
+        {"id": "starport", "name": "Starport", "codes": {"b": "Good: fuel and repairs", "X": 7}},
+        {"id": "size", "name": "Size", "codes": "not a mapping"},
+    ]
+    assert client.post("/api/debug/rpg/rules", json={"text": text(uwp=uwp)}).status_code == 201
+    got = client.get("/api/rpg/rules/starwright_rules/uwp").json()
+    assert got == {"starport": {"B": "Good: fuel and repairs", "X": "7"}}
+    assert client.get("/api/rpg/rules/nope_pack/uwp").status_code == 404
+
+
 def test_only_a_debug_token_loads_or_removes_a_pack() -> None:
     client = _app(debug=False)
     assert client.post("/api/debug/rpg/rules", json={"text": text()}).status_code == 401

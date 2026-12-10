@@ -5248,6 +5248,34 @@ export interface TravellerBody {
   stunned?: number;
 }
 
+/** A Traveller crew's ship (rpg/traveller/ship.py): each stat only where the setting or the
+ *  pack's spacecraft gives it, and what play has spent of its fuel, hull and account. */
+export interface TravellerShip {
+  name: string;
+  class?: string;
+  class_name?: string;
+  tons?: number;
+  jump?: number;
+  thrust?: number;
+  hull?: number;
+  hull_now?: number;
+  fuel?: number;
+  fuel_now?: number;
+  cargo?: number;
+  payment?: number;
+  maintenance?: number;
+  account?: number;
+  where?: string;
+}
+
+/** A world the table has seen, by its UWP ("B564745-8"). */
+export interface TravellerWorld {
+  name: string;
+  uwp: string;
+  note: string;
+  at: string;
+}
+
 export interface TravellerCombat {
   round: number;
   order: TravellerCombatant[];
@@ -5269,6 +5297,7 @@ export interface RpgGameState {
   ruleset?: "traveller";
   combat?: TravellerCombat | null;
   time?: { seconds: number };
+  worlds?: TravellerWorld[];
   /** The runner's own bookkeeping; the PWA does not read it. */
   table?: unknown;
 }
@@ -5308,7 +5337,8 @@ export type RpgEntry =
         | "xp"
         | "heal"
         | "combat"
-        | "time";
+        | "time"
+        | "world";
       seat?: string;
       detail: Record<string, unknown>;
       at: string;
@@ -5705,6 +5735,8 @@ export interface RpgCampaign {
   threads: RpgThread[];
   arc: { thread_note_id: number | null; closed?: boolean };
   ship: RpgShip | null;
+  /** A Traveller campaign's worlds the crew has seen. */
+  worlds?: TravellerWorld[];
   factions: Record<string, number>;
   downtime_open: boolean;
   projects: Record<string, { name: string; segments: number; filled: number }>;
@@ -9650,6 +9682,12 @@ export const api = {
 
   async travellerPacks(): Promise<TravellerPack[]> {
     return (await (await request("/api/rpg/rules")).json()) as TravellerPack[];
+  },
+
+  /** What each UWP code means, per field, in the pack's words (empty where it gives none). */
+  async travellerUwp(pack: string): Promise<Record<string, Record<string, string>>> {
+    const path = `/api/rpg/rules/${encodeURIComponent(pack)}/uwp`;
+    return (await (await request(path)).json()) as Record<string, Record<string, string>>;
   },
 
   /** A rules pack's whole glossary: the text of every ⓘ on a Traveller game's screen. */

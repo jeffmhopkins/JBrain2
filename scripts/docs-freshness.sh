@@ -54,7 +54,8 @@ done < <( { find "$DOCS" -name '*.md' 2>/dev/null; [ -f "$ROOT/CLAUDE.md" ] && e
 # repo's plans spend most of their life in, and without it a plan whose every wave was
 # 🟡 read as ready to archive — the one thing this rule exists to catch.
 # ⏸️ (on hold) is unfinished too: a held wave is not shipped, so it keeps the plan open.
-EMPTY_BOX='◻|◻️|⬜|▫️|▢|◯|❌|🔲|🟡|🟠|⏸|\[ \]'
+# So is ◐ (part built): a plan whose last open wave is half done is not shipped.
+EMPTY_BOX='◻|◻️|⬜|▫️|▢|◯|❌|🔲|🟡|🟠|⏸|◐|\[ \]'
 while IFS= read -r f; do
   case "$f" in */archive/*) continue;; esac
   header="$(head -n 8 "$f" || true)"

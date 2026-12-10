@@ -39,9 +39,18 @@ export function isTraveller(game: RpgGame): boolean {
 
 /** The glossary of the pack the game's Travellers were made on, read once per game. */
 export function useTerms(game: RpgGame | null): Terms {
-  const pack = game
+  return usePackTerms(gamePack(game));
+}
+
+/** The rules pack a game's Travellers were made on. */
+export function gamePack(game: RpgGame | null): string | undefined {
+  return game
     ? game.state.seats.map((s) => travellerSheet(s)?.pack).find((p): p is string => Boolean(p))
     : undefined;
+}
+
+/** A rules pack's glossary, read once per pack. */
+export function usePackTerms(pack: string | undefined | null): Terms {
   const [terms, setTerms] = useState<Terms>(termsFallback);
   useEffect(() => {
     if (!pack) return;
@@ -627,6 +636,24 @@ export function travellerChangeText(
       if (d.started) return "The fight begins: round 1";
       if (typeof d.ended === "string") return `The fight is over${d.ended ? `: ${d.ended}` : ""}`;
       return `Round ${String(d.round ?? "?")}`;
+    case "ship": {
+      const parts: string[] = [];
+      const fuel = Number(d.fuel ?? 0);
+      const hull = Number(d.hull ?? 0);
+      const account = Number(d.account ?? 0);
+      if (fuel) parts.push(fuel < 0 ? `burns ${-fuel} t of fuel` : `takes on ${fuel} t of fuel`);
+      if (hull) parts.push(hull < 0 ? `takes ${-hull} hull damage` : `repairs ${hull} hull`);
+      if (account)
+        parts.push(
+          account < 0
+            ? `pays Cr${(-account).toLocaleString("en")}`
+            : `banks Cr${account.toLocaleString("en")}`,
+        );
+      if (typeof d.where === "string") parts.push(d.where ? `now ${d.where}` : "leaves port");
+      return `The ship ${parts.join(", ") || "changes"}${why}`;
+    }
+    case "world":
+      return `New world on the card: ${String(d.name ?? "?")} ${String(d.uwp ?? "")}`.trim();
     case "time": {
       // The engine always names the unit in the plural: "1 hours" reads "1 hour".
       const passed = String(d.passed ?? "Time").replace(/^1 (\w+)s$/, "1 $1");

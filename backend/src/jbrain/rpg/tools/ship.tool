@@ -1,0 +1,27 @@
+---
+name: ship
+version: 1
+permission: read
+params:
+  type: object
+  properties:
+    fuel:
+      type: integer
+      description: Tons of fuel to add (refuelling) or take away (a jump, a burn), signed.
+    hull:
+      type: integer
+      description: Hull points to take away (damage) or add back (repairs), signed.
+    account:
+      type: integer
+      description: Credits into (+) or out of (-) the ship's own account, signed.
+    where:
+      type: string
+      description: Where the ship is now, such as "Docked at the highport" or "In jump".
+    why:
+      type: string
+      description: What happened, in a few words.
+  required:
+  - why
+---
+Change the crew's ship: its fuel, its hull, its account (the ship's money, not a Traveller's
+own) or where it is. Give only what changes. The ship sheet the players see is these numbers.

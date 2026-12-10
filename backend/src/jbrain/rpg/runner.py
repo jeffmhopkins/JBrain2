@@ -76,6 +76,7 @@ from jbrain.rpg.table import (
 )
 from jbrain.rpg.traveller import play as traveller
 from jbrain.rpg.traveller import referee
+from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.books import BookError
 from jbrain.rpg.traveller.play import NotPlayableError, TravellerTable
 from jbrain.rpg.traveller.referee import REFEREE_TOOLS
@@ -378,19 +379,23 @@ class RpgRunner:
                 built.append({"seat": seat, "kind": "empty"})
         order = {s: i for i, s in enumerate(("gm", *CREW_SEATS))}
         built.sort(key=lambda s: order[s["seat"]])
-        ship = campaign.state.get("ship") if isinstance(campaign.state, dict) else None
-        if not ship:
+        kept = campaign.state if isinstance(campaign.state, dict) else {}
+        ship = kept.get("ship")
+        if campaign.ruleset == "traveller":
+            ship = await self._traveller_ship(ctx, campaign.setting, ship)
+        elif not ship:
             setting = await self._setting(ctx, campaign.setting)
             if setting is None:
                 raise GameError(f"The campaign's setting {campaign.setting!r} is not installed.")
-            if campaign.ruleset == "traveller":
-                # The ship's stats come with T5; until then a Traveller game only names it.
-                ship = {"name": setting.ship_name}
-            else:
-                ship = engine.new_ship(setting.ship_name, setting.ship_systems).to_dict()
+            ship = engine.new_ship(setting.ship_name, setting.ship_systems).to_dict()
         state = new_state(title=title, seats=built, ship=ship, clocks=[], now=self._now())
         if campaign.ruleset == "traveller":
-            state.update(ruleset="traveller", combat=None, time={"seconds": 0})
+            state.update(
+                ruleset="traveller",
+                combat=None,
+                time={"seconds": 0},
+                worlds=traveller_ship.clean_worlds(kept.get("worlds")),
+            )
         try:
             return await self._store.add_game(ctx, campaign_id, kind=kind, title=title, state=state)
         except MissingCampaignError as exc:
@@ -548,6 +553,38 @@ class RpgRunner:
         if isinstance(table, TravellerTable) and setting is not None:
             await self._traveller_ctx(ctx, info, setting, table, row.title)
         return info
+
+    async def _traveller_ship(
+        self, ctx: SessionContext, setting_id: str, kept: Any
+    ) -> dict[str, Any]:
+        """The ship's stats read fresh from the setting and the rules pack's spacecraft entry
+        (so a corrected pack corrects the sheet), with what play has spent of it (fuel, hull,
+        account, whereabouts) carried from the campaign."""
+        setting = await self._setting(ctx, setting_id)
+        if setting is None:
+            raise GameError(f"The campaign's setting {setting_id!r} is not installed.")
+        craft = None
+        library = self._rules()
+        if setting.ship_spec.get("class") and library is not None and setting.rules_pack:
+            try:
+                pack = await library.get(ctx, setting.rules_pack)
+            except Exception:  # noqa: BLE001 — a pack that won't read leaves the setting's stats
+                log.warning("rpg.rules_unreadable", pack=setting.rules_pack, exc_info=True)
+                pack = None
+            if pack is not None:
+                craft = pack.sections.get("spacecraft", {}).get(setting.ship_spec["class"])
+        try:
+            base = traveller_ship.spec(setting.ship_spec or {"name": setting.ship_name}, craft)
+        except RuleError as exc:
+            raise GameError(f"The setting's ship won't read: {exc}") from None
+        ship = traveller_ship.new_ship(base)
+        held = traveller_ship.clean(kept)
+        if held is not None:
+            for key in ("fuel_now", "hull_now"):
+                if key in held and key in ship:
+                    ship[key] = min(held[key], ship[key.removesuffix("_now")])
+            ship["account"], ship["where"] = held["account"], held["where"]
+        return ship
 
     async def _traveller_ctx(
         self, ctx: SessionContext, info: _Ctx, setting: Setting, table: TravellerTable, title: str
@@ -1001,6 +1038,18 @@ class RpgRunner:
                         a.get("amount"),  # type: ignore[arg-type]
                         str(a.get("unit", "")),
                         str(a.get("why", "")),
+                    ), False
+                case "ship":
+                    return table.ship_change(
+                        str(a.get("why", "")),
+                        fuel=a.get("fuel"),
+                        hull=a.get("hull"),
+                        account=a.get("account"),
+                        where=None if a.get("where") is None else str(a.get("where")),
+                    ), False
+                case "world":
+                    return table.see_world(
+                        str(a.get("name", "")), str(a.get("uwp", "")), str(a.get("note") or "")
                     ), False
                 case "look_up_rules":
                     return await self._look_up_rules(ctx, info, str(a.get("query", ""))), False
