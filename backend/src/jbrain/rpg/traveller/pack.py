@@ -60,7 +60,11 @@ SECTIONS: Final = (
     # Tables read by lookup, not by a roll (DM bands, difficulty, range bands, trade codes):
     # their rows are labels and typed columns, so they keep the section shape.
     "reference_tables",
+    # What each UWP code means, in the owner's own words: an entry per field (starport, size,
+    # atmosphere, hydrographics, population, government, law, tech) with `codes: {B: "..."}`.
+    "uwp",
 )
+UWP_CODE_MAX: Final = 160
 _PACK_ID = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_]{0,63}$")
 # "56", "56-57", or a list of either: "56, 60-61".
@@ -167,6 +171,21 @@ class RulesPack:
     ruleset: str = "traveller"
     private: bool = True
     _names: Mapping[str, GlossaryEntry] = field(default_factory=dict, repr=False, compare=False)
+
+    def uwp_codes(self) -> dict[str, dict[str, str]]:
+        """Each UWP field's codes in words, for the world card; a malformed one is left out,
+        so the card shows the digit and its field's name instead."""
+        out: dict[str, dict[str, str]] = {}
+        for field_id, entry in (self.sections.get("uwp") or {}).items():
+            codes = entry.get("codes")
+            if not isinstance(codes, Mapping):
+                continue
+            out[field_id] = {
+                str(code).upper()[:2]: " ".join(str(text).split())[:UWP_CODE_MAX]
+                for code, text in codes.items()
+                if isinstance(text, str | int)
+            }
+        return out
 
     def term(self, name: str) -> GlossaryEntry | None:
         """A glossary entry by its id, its term or any of its other names, in any case."""

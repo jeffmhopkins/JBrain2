@@ -107,6 +107,7 @@ def test_a_good_pack_parses() -> None:
         "packages": 1,
         "benefit_items": 0,
         "reference_tables": 0,
+        "uwp": 0,
     }
     hauler = got.section("careers")["hauler"]
     # YAML's integer keys and dates come out as JSON would hold them.

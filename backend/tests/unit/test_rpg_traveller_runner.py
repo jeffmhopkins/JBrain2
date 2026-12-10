@@ -133,7 +133,11 @@ async def test_a_traveller_game_is_made_from_finished_travellers_only() -> None:
     r = make(Referee([]), store)
     number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
     state = store.games_[number]["state"]
-    assert state["ruleset"] == "traveller" and state["ship"] == {"name": "The Kettle"}
+    assert state["ruleset"] == "traveller" and state["ship"] == {
+        "name": "The Kettle",
+        "account": 0,
+        "where": "",
+    }
     assert state["combat"] is None and state["time"] == {"seconds": 0}
     unfinished = copy.deepcopy(store.characters_[2])
     unfinished.sheet["lifepath"]["step"] = "term"
