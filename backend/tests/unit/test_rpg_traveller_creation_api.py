@@ -277,3 +277,37 @@ def test_a_history_saved_over_a_change_meanwhile_is_refused() -> None:
     store.save_character = raced  # type: ignore[method-assign]
     stale = client.put(f"{base}/{number}/history", json={"text": "Too late."})
     assert stale.status_code == 409 and "history" not in store.rows[number].story
+
+
+@pytest.mark.parametrize("base", BASES)
+def test_a_term_note_and_appearance_are_drafted_from_the_saved_history(base: str) -> None:
+    client, store = _app()
+    number = client.post(base, json={"name": "Ash", "pack": "invented_rules"}).json()["id"]
+    seen: list[str] = []
+
+    class Llm:
+        async def converse(self, task: str, **kw: Any) -> Any:
+            seen.append(kw["system"])
+            return SimpleNamespace(text="Drafted.")
+
+    client.app.state.llm_router = Llm()  # type: ignore[attr-defined]
+    early = client.post(f"{base}/{number}/appearance/draft")
+    assert early.status_code == 409  # no characteristics yet
+    assert client.post(f"{base}/{number}/notes/1/draft").json() == {"draft": "Drafted."}
+    assert client.post(f"{base}/{number}/notes/2/draft").status_code == 409
+    assert client.post(f"{base}/{number}/notes/0/draft").status_code == 422
+    client.post(f"{base}/{number}/step", json={"action": "roll_characteristics", "dice": "engine"})
+    client.post(f"{base}/{number}/step", json={"action": "assign", "args": {"order": ORDER}})
+    row = store.rows[number]
+    store.rows[number] = CharacterRow(
+        number,
+        row.name,
+        row.sheet,
+        {"history": "Raised on Tamsin's station."},
+        None,
+        row.updated_at,
+        row.ruleset,
+    )
+    assert client.post(f"{base}/{number}/appearance/draft").json() == {"draft": "Drafted."}
+    assert "Raised on Tamsin's station." in seen[-1]
+    assert "history" in store.rows[number].story and "look" not in store.rows[number].story

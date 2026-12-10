@@ -32,7 +32,15 @@ import { DiceSheet } from "../DiceSheet";
 import { errorText } from "../bits";
 import { TermBar } from "./TermBar";
 import { TravellerSummary } from "./TravellerSheet";
-import { TermInfo, characteristicDm, freshEntries, resultLine, skillTerm, storyLine } from "./bits";
+import {
+  DraftButton,
+  TermInfo,
+  characteristicDm,
+  freshEntries,
+  resultLine,
+  skillTerm,
+  storyLine,
+} from "./bits";
 import { CHECK_RULE, COACH, ROLL_NAMES, STAGES, stageOf } from "./coach";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
@@ -1794,6 +1802,13 @@ function TermEnd({ ctx }: { ctx: StepContext }) {
           onChange={(e) => setNote(e.target.value)}
         />
       </label>
+      <DraftButton
+        draft={() => api.travellerTermNoteDraft(view.id, term)}
+        text={note}
+        saved={saved}
+        onDraft={setNote}
+        disabled={busy}
+      />
       {!t.must_leave && (
         <Choice
           title="Stay for another term"
@@ -1846,6 +1861,14 @@ function TermNoteField({ ctx, term }: { ctx: StepContext; term: number }) {
         value={note}
         onChange={(e) => setNote(e.target.value)}
       />
+      <DraftButton
+        draft={() => api.travellerTermNoteDraft(ctx.view.id, term)}
+        text={note}
+        saved={saved}
+        onDraft={setNote}
+        disabled={ctx.busy}
+        what={`the note on term ${term}`}
+      />
       {note.trim() !== saved && (
         <button
           type="button"
@@ -1879,19 +1902,8 @@ const HISTORY_GUIDE: TravellerTerm = {
 function HistoryCard({ ctx }: { ctx: StepContext }) {
   const saved = ctx.view.history ?? "";
   const [text, setText] = useState(saved);
-  const [working, setWorking] = useState<"" | "draft" | "save">("");
+  const [working, setWorking] = useState<"" | "save">("");
   const [error, setError] = useState("");
-  const draft = async () => {
-    setWorking("draft");
-    setError("");
-    try {
-      setText(await api.travellerHistoryDraft(ctx.view.id));
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setWorking("");
-    }
-  };
   const save = async () => {
     setWorking("save");
     setError("");
@@ -1926,15 +1938,13 @@ function HistoryCard({ ctx }: { ctx: StepContext }) {
         </label>
       )}
       {error && <p className="rpg-msg bad">{error}</p>}
-      <button type="button" className="rpg-btn" disabled={off} onClick={() => void draft()}>
-        {working === "draft"
-          ? "Writing…"
-          : !text
-            ? "Write it for me"
-            : text.trim() === saved
-              ? "Write another for me"
-              : "Drop these edits and write another"}
-      </button>
+      <DraftButton
+        draft={() => api.travellerHistoryDraft(ctx.view.id)}
+        text={text}
+        saved={saved}
+        onDraft={setText}
+        disabled={off}
+      />
       {text.trim() !== saved && (
         <button type="button" className="rpg-btn pri" disabled={off} onClick={() => void save()}>
           {working === "save" ? "Saving…" : "Save this history"}

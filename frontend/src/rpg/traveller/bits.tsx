@@ -1,9 +1,10 @@
 // Small pieces the Traveller screens share: the ⓘ for a rules-pack term, a characteristic's
 // DM as the book bands it, and a lifepath log entry in words.
 
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { TravellerTerm } from "../../api/client";
 import { RulesInfo } from "../RulesInfo";
+import { errorText } from "../bits";
 
 export function TermInfo({
   term,
@@ -235,4 +236,59 @@ export function storyLine(e: Record<string, unknown>): string {
       : `${words(String(e.kind ?? ""))}${why(e)}.`;
   }
   return resultLine(e) ?? logLine(e);
+}
+
+/** Asks the box's model for a draft of a text box (a term's note, the appearance, the
+ *  history) and puts it in the box to edit; nothing is saved until the owner saves. Once the
+ *  box holds unsaved words, the label says a new draft replaces them. */
+export function DraftButton({
+  draft,
+  text,
+  saved,
+  onDraft,
+  disabled,
+  what,
+}: {
+  draft: () => Promise<string>;
+  text: string;
+  saved: string;
+  onDraft: (text: string) => void;
+  disabled?: boolean;
+  /** Names the box for a screen reader when a screen has several ("the note on term 2"). */
+  what?: string;
+}) {
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const go = async () => {
+    setWorking(true);
+    setError("");
+    try {
+      onDraft(await draft());
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setWorking(false);
+    }
+  };
+  const label = working
+    ? "Writing…"
+    : !text.trim()
+      ? "Write it for me"
+      : text.trim() === saved
+        ? "Write another for me"
+        : "Drop these edits and write another";
+  return (
+    <>
+      {error && <p className="rpg-msg bad">{error}</p>}
+      <button
+        type="button"
+        className="rpg-btn"
+        aria-label={what ? `${label}: ${what}` : undefined}
+        disabled={disabled || working}
+        onClick={() => void go()}
+      >
+        {label}
+      </button>
+    </>
+  );
 }

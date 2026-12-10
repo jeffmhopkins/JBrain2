@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import copy
 import random
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Annotated, Any, Literal, cast
 
@@ -31,6 +31,7 @@ from jbrain.rpg.engine import RuleError
 from jbrain.rpg.store import CharacterRow, SqlRpg, StoreError
 from jbrain.rpg.traveller import backstory, creation
 from jbrain.rpg.traveller.careers import Rules, rules_from_rules_pack
+from jbrain.rpg.traveller.lifepath import Lifepath
 from jbrain.rpg.traveller.pack import RulesLibrary, RulesPack
 
 router = APIRouter(prefix="/rpg/traveller/characters", tags=["rpg"])
@@ -40,6 +41,7 @@ _DEBUG_OWNER = SessionContext(principal_id="debug-console", principal_kind="owne
 _ID = r"^[a-z][a-z0-9_]{1,39}$"
 _ACTION = r"^[a-z_]{2,40}$"
 CharacterId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+TermNumber = Annotated[int, Path(ge=1, le=99)]
 # A step's arguments are a handful of names and numbers; the cap keeps a body small.
 ARGS_MAX = 12
 # The engine's dice and the boards' shuffles: unpredictable, so neither can be foreseen.
@@ -229,18 +231,38 @@ def _llm(request: Request) -> backstory.Conversant:
     return cast(backstory.Conversant, found)
 
 
-async def _draft(request: Request, ctx: SessionContext, number: int) -> dict[str, Any]:
+DraftOf = Callable[[backstory.Conversant, Lifepath, dict[str, Any]], Awaitable[str]]
+
+
+async def _draft(request: Request, ctx: SessionContext, number: int, of: DraftOf) -> dict[str, Any]:
     """A draft only: the owner reads it, edits it or asks again, and saves what they keep."""
     found = await _traveller(request, ctx, number)
     pack = await _pack(request, ctx, found.sheet.get("pack"))
     try:
         path = creation.load(found.sheet, _rules(pack))
-        text = await backstory.draft(_llm(request), path)
+        text = await of(_llm(request), path, dict(found.story))
     except RuleError as exc:
         raise HTTPException(409, str(exc)) from None
     except LlmError:
         raise HTTPException(503, "The model isn't answering; try again in a moment.") from None
     return {"draft": text}
+
+
+def _of_history(
+    llm: backstory.Conversant, path: Lifepath, _story: dict[str, Any]
+) -> Awaitable[str]:
+    return backstory.draft(llm, path)
+
+
+def _of_look(llm: backstory.Conversant, path: Lifepath, story: dict[str, Any]) -> Awaitable[str]:
+    return backstory.draft_look(llm, path, story.get("history"))
+
+
+def _of_term(term: int) -> DraftOf:
+    def of(llm: backstory.Conversant, path: Lifepath, story: dict[str, Any]) -> Awaitable[str]:
+        return backstory.draft_term(llm, path, term, story.get("history"))
+
+    return of
 
 
 async def _history(
@@ -300,7 +322,21 @@ async def cancel(request: Request, owner: OwnerDep, number: CharacterId) -> dict
 
 @router.post("/{number}/history/draft")
 async def draft_history(request: Request, owner: OwnerDep, number: CharacterId) -> dict[str, Any]:
-    return await _draft(request, _owner(owner), number)
+    return await _draft(request, _owner(owner), number, _of_history)
+
+
+@router.post("/{number}/notes/{term}/draft")
+async def draft_term_note(
+    request: Request, owner: OwnerDep, number: CharacterId, term: TermNumber
+) -> dict[str, Any]:
+    return await _draft(request, _owner(owner), number, _of_term(term))
+
+
+@router.post("/{number}/appearance/draft")
+async def draft_appearance(
+    request: Request, owner: OwnerDep, number: CharacterId
+) -> dict[str, Any]:
+    return await _draft(request, _owner(owner), number, _of_look)
 
 
 @router.put("/{number}/history")
@@ -352,7 +388,23 @@ async def debug_draft_history(
     request: Request, _p: DebugDep, number: CharacterId
 ) -> dict[str, Any]:
     request.state.debug_detail = f"rpg traveller {number} history draft"
-    return await _draft(request, _DEBUG_OWNER, number)
+    return await _draft(request, _DEBUG_OWNER, number, _of_history)
+
+
+@debug_router.post("/{number}/notes/{term}/draft")
+async def debug_draft_term_note(
+    request: Request, _p: DebugDep, number: CharacterId, term: TermNumber
+) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number} term {term} note draft"
+    return await _draft(request, _DEBUG_OWNER, number, _of_term(term))
+
+
+@debug_router.post("/{number}/appearance/draft")
+async def debug_draft_appearance(
+    request: Request, _p: DebugDep, number: CharacterId
+) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number} appearance draft"
+    return await _draft(request, _DEBUG_OWNER, number, _of_look)
 
 
 @debug_router.put("/{number}/history")

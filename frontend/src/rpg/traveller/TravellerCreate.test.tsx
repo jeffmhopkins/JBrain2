@@ -731,6 +731,49 @@ describe("TravellerCreate", () => {
     );
   });
 
+  it("drafts a term's note to edit, and saves the edit before leaving", async () => {
+    const end = view({ step: "term end" });
+    end.lifepath.terms = 1;
+    vi.spyOn(api, "traveller").mockResolvedValue(end);
+    const draft = vi.spyOn(api, "travellerTermNoteDraft").mockResolvedValue("A hard first term.");
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(end);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Write it for me" }));
+    const box = screen.getByRole("textbox", { name: "Your notes on term 1" });
+    await waitFor(() => expect(box).toHaveValue("A hard first term."));
+    expect(draft).toHaveBeenCalledWith(7, 1);
+    expect(
+      screen.getByRole("button", { name: "Drop these edits and write another" }),
+    ).toBeVisible();
+    fireEvent.change(box, { target: { value: "A hard first term. Edited." } });
+    fireEvent.click(screen.getByRole("button", { name: /Leave and muster out/ }));
+    await waitFor(() => expect(step).toHaveBeenCalledWith(7, "leave", {}, "mine"));
+    expect(step.mock.calls[0]).toEqual([
+      7,
+      "term_note",
+      { term: 1, text: "A hard first term. Edited." },
+      "mine",
+    ]);
+  });
+
+  it("drafts any term's note on the finished sheet", async () => {
+    const done = view({ step: "done" });
+    done.lifepath.terms = 2;
+    vi.spyOn(api, "traveller").mockResolvedValue(done);
+    const draft = vi.spyOn(api, "travellerTermNoteDraft").mockResolvedValue("Thrown out.");
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Write it for me: the note on term 2" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Your notes on term 2" })).toHaveValue(
+        "Thrown out.",
+      ),
+    );
+    expect(draft).toHaveBeenCalledWith(7, 2);
+    expect(screen.getByRole("button", { name: "Save the note on term 2" })).toBeInTheDocument();
+  });
+
   it("says why a draft failed", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
     vi.spyOn(api, "travellerHistoryDraft").mockRejectedValue(new Error("The model is down."));
