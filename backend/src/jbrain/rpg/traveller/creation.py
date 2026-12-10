@@ -705,7 +705,9 @@ _GEAR_STATS: Final = (
 def _named(section: Mapping[str, Mapping[str, Any]], name: str) -> Mapping[str, Any] | None:
     key = fold(name)
     for entry in section.values():
-        names = [entry.get("name"), entry.get("id"), *(entry.get("aka") or ())]
+        aka = entry.get("aka")
+        # The loader checks a section entry's name, not its other keys: a stray `aka` is skipped.
+        names = [entry.get("name"), entry.get("id"), *(aka if isinstance(aka, list) else ())]
         if any(isinstance(n, str) and fold(n) == key for n in names):
             return entry
     return None
@@ -753,7 +755,9 @@ def item_term(pack: RulesPack, name: str) -> dict[str, Any] | None:
         pages, told = pages or str(benefit.get("pages") or ""), True
     tables = [] if told else pack.section("reference_tables").values()
     for table in tables:
-        rows = table.get("rows") or ()
+        rows = table.get("rows")
+        if not isinstance(rows, list):
+            continue
         row = next(
             (
                 r

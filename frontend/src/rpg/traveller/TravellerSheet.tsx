@@ -229,7 +229,7 @@ function Gear({
         <div key={i} className="tv-row">
           <span className="tv-grow">
             <span className="tv-with-info">
-              {it} <TermInfo term={items[it]} />
+              {it} <TermInfo term={Object.hasOwn(items, it) ? items[it] : undefined} />
             </span>
           </span>
         </div>

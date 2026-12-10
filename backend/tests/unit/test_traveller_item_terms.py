@@ -90,3 +90,13 @@ def test_only_the_tables_words_and_nothing_at_all() -> None:
     assert cr.item_term(pack, "Mystery Box") is None
     terms = cr.item_terms(pack, ["Survey Ship", "Survey Ship", "Mystery Box", "Lucky Coin"])
     assert list(terms) == ["Survey Ship", "Lucky Coin"]
+
+
+def test_odd_pack_entries_are_skipped_not_fatal() -> None:
+    raw = yaml.safe_load(pack_text())
+    raw["weapons"] = [{"id": "odd", "name": "Odd", "aka": 5, "summary": "Odd one."}]
+    raw["reference_tables"] = [{"id": "t", "name": "T", "pages": "1", "rows": 5}]
+    pack = parse_rules_pack(yaml.safe_dump(raw))
+    assert cr.item_term(pack, "Lucky Coin") is None
+    odd = cr.item_term(pack, "Odd")
+    assert odd is not None and odd["summary"].startswith("Odd one.")
