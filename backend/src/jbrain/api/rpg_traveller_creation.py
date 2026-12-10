@@ -3,9 +3,9 @@ made step by step through the rulebook's lifepath, from a rules pack on the box.
 
 - `router` — the owner (`OwnerDep`), under `/api/rpg/traveller/characters`: start a Traveller,
   read where it stands, take a step, and pick or take back the dice a step was dealt.
-  Have the model draft a term's note, the appearance, or at the end the written history, each
-  from the whole life so far; nothing is saved until the owner saves what they keep (the
-  history as the character's `history` story field).
+  Have the model draft a term's note, an associate, the appearance, or at the end the written
+  history, each from the whole life so far; nothing is saved until the owner saves what they
+  keep (the history as the character's `history` story field).
 - `debug_router` — a debug token, the same under `/api/debug/rpg/traveller/characters`, so a
   creation can be driven and checked from a debug session (owner rule 10).
 
@@ -44,6 +44,7 @@ _ID = r"^[a-z][a-z0-9_]{1,39}$"
 _ACTION = r"^[a-z_]{2,40}$"
 CharacterId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 TermNumber = Annotated[int, Path(ge=1, le=99)]
+AssociateIndex = Annotated[int, Path(ge=0, le=999)]
 # A step's arguments are a handful of names and numbers; the cap keeps a body small.
 ARGS_MAX = 12
 # The engine's dice and the boards' shuffles: unpredictable, so neither can be foreseen.
@@ -286,6 +287,15 @@ def _of_term(term: int) -> DraftOf:
     return of
 
 
+def _of_associate(index: int) -> DraftOf:
+    def of(
+        llm: backstory.Conversant, path: Lifepath, story: dict[str, Any], idea: str
+    ) -> Awaitable[str]:
+        return backstory.draft_associate(llm, path, index, story.get("history"), idea)
+
+    return of
+
+
 async def _history(
     request: Request, ctx: SessionContext, number: int, body: HistoryIn
 ) -> dict[str, Any]:
@@ -389,6 +399,17 @@ async def draft_appearance(
     return await _draft(request, _owner(owner), number, _of_look, body)
 
 
+@router.post("/{number}/associates/{index}/draft")
+async def draft_associate(
+    request: Request,
+    owner: OwnerDep,
+    number: CharacterId,
+    index: AssociateIndex,
+    body: DraftIn | None = None,
+) -> dict[str, Any]:
+    return await _draft(request, _owner(owner), number, _of_associate(index), body)
+
+
 @router.put("/{number}/history")
 async def save_history(
     request: Request, owner: OwnerDep, number: CharacterId, body: HistoryIn
@@ -466,6 +487,18 @@ async def debug_draft_appearance(
 ) -> dict[str, Any]:
     request.state.debug_detail = f"rpg traveller {number} appearance draft"
     return await _draft(request, _DEBUG_OWNER, number, _of_look, body)
+
+
+@debug_router.post("/{number}/associates/{index}/draft")
+async def debug_draft_associate(
+    request: Request,
+    _p: DebugDep,
+    number: CharacterId,
+    index: AssociateIndex,
+    body: DraftIn | None = None,
+) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number} associate {index} draft"
+    return await _draft(request, _DEBUG_OWNER, number, _of_associate(index), body)
 
 
 @debug_router.put("/{number}/history")

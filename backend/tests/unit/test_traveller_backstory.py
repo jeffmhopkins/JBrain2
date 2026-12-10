@@ -201,3 +201,53 @@ def test_an_idea_is_rewritten_in_full_and_no_idea_asks_plainly() -> None:
     path.step = Step.DONE
     asyncio.run(backstory.draft(llm, path, "Grew up poor."))
     assert "Grew up poor." in llm.calls[2]["messages"][0].text
+
+
+def test_an_associate_is_drafted_from_the_event_that_brought_them() -> None:
+    path = _served()
+    path.log.append({"what": "event", "roll": 8, "text": "You pull a pilot from a wreck."})
+    path.associates.append({"kind": "ally", "note": "Navy event 8"})
+    # A later event with the same roll is not theirs once entries carry their source.
+    path.log.append(
+        {"what": "event", "roll": 8, "text": "A quiet posting.", "source": "Army event 8"}
+    )
+    llm = Llm("Tamsin Vey, a salvage pilot: owes Ash her life.")
+    told = asyncio.run(backstory.draft_associate(llm, path, len(path.associates) - 1, None))
+    assert told == "Tamsin Vey, a salvage pilot: owes Ash her life."
+    system = llm.calls[0]["system"]
+    assert "pull a pilot from a wreck" in system and "new Ally" in system
+    assert "at real cost" in system
+    long = "A wiry old smuggler with debts. " * 40
+    assert len(asyncio.run(backstory.draft_associate(Llm(long), path, 0, None, "a smuggler"))) <= (
+        backstory.ABOUT_MAX
+    )
+
+
+def test_an_open_event_is_the_associates_origin() -> None:
+    path = _served()
+    path.pending.append({"kind": "event", "source": "Navy event 5", "text": "A duel of wits."})
+    path.associates.append({"kind": "rival", "note": "Navy event 5"})
+    llm = Llm("Quorra Dask, a rival officer: never forgave the loss.")
+    asyncio.run(backstory.draft_associate(llm, path, len(path.associates) - 1, None))
+    assert "A duel of wits." in llm.calls[0]["system"]
+
+
+def test_an_associate_draft_needs_an_associate() -> None:
+    llm = Llm()
+    path = _served()
+    with pytest.raises(RuleError):
+        asyncio.run(backstory.draft_associate(llm, path, len(path.associates), None))
+    assert llm.calls == []
+
+
+def test_an_associate_finds_its_own_logged_event_among_same_rolls() -> None:
+    path = _served()
+    path.log += [
+        {"what": "event", "text": "Rescued a stranded crew.", "source": "life events 8"},
+        {"what": "event", "roll": 8, "text": "A dull term.", "source": "Navy event 8"},
+    ]
+    path.associates.append({"kind": "contact", "note": "life events 8"})
+    llm = Llm("Quorra Lane, a freighter mate: remembers the rescue.")
+    asyncio.run(backstory.draft_associate(llm, path, len(path.associates) - 1, None))
+    system = llm.calls[0]["system"]
+    assert "Rescued a stranded crew." in system and "A dull term." not in system.split("What")[0]

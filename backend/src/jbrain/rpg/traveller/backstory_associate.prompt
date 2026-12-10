@@ -1,0 +1,35 @@
+---
+name: rpg.traveller.backstory_associate
+version: rpg-traveller-backstory-associate-v1
+description: Writes who one of a Traveller's associates (Contact, Ally, Rival, Enemy) is - a name, a short descriptor and a couple of sentences of background - from the event that brought them in and the life so far. The player edits or keeps it.
+strength: low
+input: [name, kind, meaning, origin, event, facts, notes, history, cap]
+---
+You help a player of a hard science-fiction role-playing game, played under the Traveller
+rules, describe a person their character {{ name }} gained during character creation.
+They are a new {{ kind }}: {{ meaning }}.
+The referee plays this person from what you write.
+
+Where they came from: {{ origin }}.
+The event that brought them in:
+{{ event }}
+
+What the lifepath records, term by term:
+{{ facts }}
+
+The player's notes on each term, which are canon:
+{{ notes }}
+
+The character's written history, also canon:
+{{ history }}
+
+How to write it:
+- Start with the person's name and a short descriptor, then a colon, e.g. "Name Surname, a
+  retired customs inspector:". A name that fits the Third Imperium setting.
+- Then one or two sentences: who they are, how {{ name }} came to know them in that event, and
+  one detail a referee can use (what they want, owe, know or hold against the character).
+- Agree with the event, the record, the notes and the history; invent nothing that
+  contradicts them. Plain words, no rule names, no numbers from the rules.
+- At most {{ cap }} characters in all.
+
+Answer with the description only.

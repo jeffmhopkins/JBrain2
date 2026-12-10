@@ -2067,6 +2067,7 @@ function AboutCard({ ctx, index }: { ctx: StepContext; index: number }) {
   const { run, busy, view, terms } = ctx;
   const who = view.lifepath.associates[index];
   const [text, setText] = useState("");
+  const [writing, setWriting] = useState(false);
   if (!who) return null;
   const kind = title(who.kind);
   const guide: TravellerTerm = {
@@ -2094,13 +2095,22 @@ function AboutCard({ ctx, index }: { ctx: StepContext; index: number }) {
           maxLength={400}
           value={text}
           placeholder="Name, who they are, how you know them."
+          disabled={writing}
           onChange={(e) => setText(e.target.value)}
         />
       </label>
+      <DraftButton
+        draft={(idea) => api.travellerAssociateDraft(view.id, index, idea)}
+        text={text}
+        onDraft={setText}
+        what={`your ${kind}`}
+        onBusy={setWriting}
+        disabled={busy}
+      />
       <button
         type="button"
         className="rpg-btn pri"
-        disabled={busy || !text.trim()}
+        disabled={busy || writing || !text.trim()}
         onClick={() => run("describe_associate", { index, about: text })}
       >
         Save
@@ -2108,7 +2118,7 @@ function AboutCard({ ctx, index }: { ctx: StepContext; index: number }) {
       <button
         type="button"
         className="rpg-link"
-        disabled={busy}
+        disabled={busy || writing}
         onClick={() => run("describe_associate", { index, about: null })}
       >
         Skip: I'll leave it to the referee

@@ -17,11 +17,12 @@ from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmMessage, UserMessage
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.intake import STORY_FIELDS
-from jbrain.rpg.traveller.lifepath import NOTE_MAX, CareerRecord, Lifepath, Step
+from jbrain.rpg.traveller.lifepath import ABOUT_MAX, NOTE_MAX, CareerRecord, Lifepath, Step
 
 _PROMPT = load_prompt(Path(__file__).parent / "backstory.prompt")
 _TERM_PROMPT = load_prompt(Path(__file__).parent / "backstory_term.prompt")
 _LOOK_PROMPT = load_prompt(Path(__file__).parent / "backstory_look.prompt")
+_WHO_PROMPT = load_prompt(Path(__file__).parent / "backstory_associate.prompt")
 # The owner is waiting on the creation screen: the workshop slot, as the character intake.
 _TASK = "agent.turn"
 _ROLE = SlotRole.WORKSHOP
@@ -218,3 +219,53 @@ async def draft_look(
     )
     ask = _asking("Describe how they look now.", idea, LOOK_MAX)
     return await _ask(llm, _LOOK_PROMPT, system, ask, LOOK_MAX)
+
+
+# What each kind of associate is to the Traveller, so the person drafted plays that part.
+_MEANING: Final = {
+    "contact": "someone the Traveller can call on for information or a small favour",
+    "ally": "a friend who will help the Traveller at real cost to themselves",
+    "rival": "someone who competes with the Traveller and wants to beat them, not ruin them",
+    "enemy": "someone who wants to harm the Traveller",
+}
+
+
+def _event(path: Lifepath, note: str) -> str:
+    """The words of the event an associate came from: the event still open if it is theirs,
+    else the logged one with their source ("Scout event 8"). A life logged before entries
+    kept their source matches on the kind and roll alone, which the career can't narrow."""
+    for p in path.pending:
+        if p.get("kind") == "event" and p.get("source") == note:
+            return str(p.get("text") or "")
+    for e in reversed(path.log):
+        if e.get("text") and e.get("source") == note:
+            return str(e["text"])
+    for e in reversed(path.log):
+        legacy = e.get("text") and "source" not in e and e.get("roll") is not None
+        if legacy and note.endswith(f" {e.get('what')} {e['roll']}"):
+            return str(e["text"])
+    return "(not recorded)"
+
+
+async def draft_associate(
+    llm: Conversant, path: Lifepath, index: int, history: str | None, idea: str | None = None
+) -> str:
+    """Who one associate is, told from the event that brought them in and the life so far."""
+    if not 0 <= index < len(path.associates):
+        raise RuleError("Name an associate this Traveller has.")
+    who = path.associates[index]
+    kind = str(who.get("kind", "contact"))
+    note = str(who.get("note") or "their past")
+    system = _WHO_PROMPT.render(
+        name=path.name,
+        kind=kind.capitalize(),
+        meaning=_MEANING.get(kind, "someone from the Traveller's past"),
+        origin=note,
+        event=_event(path, note),
+        facts=facts(path),
+        notes=notes(path),
+        history=_written(history),
+        cap=ABOUT_MAX,
+    )
+    ask = _asking(f"Write who this {kind.capitalize()} is.", idea, ABOUT_MAX)
+    return await _ask(llm, _WHO_PROMPT, system, ask, ABOUT_MAX)

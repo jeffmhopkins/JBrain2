@@ -1064,7 +1064,7 @@ class Lifepath:
         then: Step,
     ) -> None:
         source = f"{self._career().name} {kind} {roll}"
-        self._note(kind, roll=roll, text=text)
+        self._note(kind, roll=roll, text=text, source=source)
         self._hold(source, text, effects, then)
 
     def _table_event(self, table_id: str, faces: Sequence[int], then: Step) -> None:
@@ -1072,7 +1072,7 @@ class Lifepath:
         total = dice.read(table.dice, faces).total
         row = table.row(total)
         source = f"{table_id.replace('_', ' ')} {total}"
-        self._note("event", table=table_id, dice=list(faces), text=row.text)
+        self._note("event", table=table_id, dice=list(faces), text=row.text, source=source)
         self._hold(source, row.text, row.effects, then)
 
     def _hold(
