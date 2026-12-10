@@ -1725,10 +1725,12 @@ function AboutCard({ ctx, index }: { ctx: StepContext; index: number }) {
     id: `about_${who.kind}`,
     term: `Describing your ${kind}`,
     kind: "rule",
-    summary:
-      `Write one or two short sentences: who they are, and how you know them. A ${kind} is ` +
-      `${ABOUT[who.kind] ?? "someone from your past"}. Give them a name and one detail the ` +
-      `referee can use, e.g. "Sela Okafor, the quartermaster I covered for; she still owes me."`,
+    summary: [
+      "Write one or two short sentences: who they are, and how you know them.",
+      `A ${kind} is ${ABOUT[who.kind] ?? "someone from your past"}.`,
+      'Give them a name and one detail the referee can use, e.g. "Sela Okafor, the',
+      'quartermaster I covered for; she still owes me."',
+    ].join(" "),
     pages: "",
   };
   return (
