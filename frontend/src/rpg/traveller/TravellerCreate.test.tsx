@@ -795,6 +795,26 @@ describe("TravellerCreate", () => {
     );
   });
 
+  it("drafts the appearance at the end, to edit and save", async () => {
+    const done = view({ step: "done" });
+    vi.spyOn(api, "traveller").mockResolvedValue(done);
+    const draft = vi.spyOn(api, "travellerAppearanceDraft").mockResolvedValue("Lean, scarred.");
+    const save = vi
+      .spyOn(api, "travellerSaveAppearance")
+      .mockResolvedValue({ ...done, appearance: "Lean, scarred, grey coat." });
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Write it for me: current appearance" }),
+    );
+    const card = within(screen.getByRole("region", { name: "Current appearance" }));
+    const box = card.getByRole("textbox");
+    await waitFor(() => expect(box).toHaveValue("Lean, scarred."));
+    expect(draft).toHaveBeenCalledWith(7);
+    fireEvent.change(box, { target: { value: "Lean, scarred, grey coat." } });
+    fireEvent.click(card.getByRole("button", { name: "Save appearance" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(7, "Lean, scarred, grey coat."));
+  });
+
   it("says why a draft failed", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
     vi.spyOn(api, "travellerHistoryDraft").mockRejectedValue(new Error("The model is down."));
