@@ -1,6 +1,6 @@
 # Connecting a Claude session to a running box (debug console)
 
-> **Status:** Living · **Last verified:** 2026-11-15 — `whoami` reports the token's expiry, and every call warns on stderr once under 24 h remain. Prior: `task-stop <task_id>` added (stops a running task, `POST /api/debug/tasks/{task_id}/stop`). Prior: `disk-clean [--apply] [actions]` added (frees build cache, unused non-stack images, the allowlisted orphan volume; dry run by default) and `disk` now reports `host_dirs`. Prior: `disk [--refresh]` added (host disk usage breakdown, `GET /api/debug/disk`).
+> **Status:** Living · **Last verified:** 2026-12-10 — `rpg-pack <dir>` added (loads a private RPG pack directory from its `pack.json`). Prior: `whoami` reports the token's expiry, and every call warns on stderr once under 24 h remain.
 
 This is the **assistant-facing** runbook for the owner debug console. For the
 design, the auth model, and the security trade-offs, read `docs/runbooks/DEBUG_ACCESS.md`
@@ -294,6 +294,14 @@ from the previous model, and the reply looks perfectly normal.
 > 2026-08-23 — runtime overhead dominates at this size — still nothing next to a
 > 60 GB reload). Pointing it at a cloud model does NOT work here: this box exposes only
 > local ids in `llm`, so any `provider:model` cloud spec is refused.
+
+### Loading the owner's private RPG packs
+
+`scripts/debug-connect.sh rpg-pack <dir>` loads a directory of the owner's private rules packs,
+book corpora and setting packs (from his `rpg-sources` checkout, never this repo) as its
+`pack.json` lists them. The format and the order are in
+`../reference/TRAVELLER_RULES_PACK.md` ("Loading from a pack directory"). It prints ids only: a
+campaign's text is a spoiler for the owner, who plays it.
 
 ### A typical prompt-iteration loop
 

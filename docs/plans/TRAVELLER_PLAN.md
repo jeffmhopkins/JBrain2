@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** T0✅ T1✅ T2✅ T3◻️ T4◐(guided lifepath wizard + sheet built) T5◻️ T6◻️
+> **Status:** In progress · **Last verified:** 2026-12-10 · **Waves:** T0✅ T1✅ T2✅ T3◻️ T4◐(guided lifepath wizard + sheet built) T5◻️ T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -40,7 +40,15 @@ career's event table, an item's traits), it comes from the private pack.
 |---|---|---|
 | **Rules pack** (`traveller_core`) | Careers, assignments and their tables; the skill list with specialities; pre-career education; equipment, weapons, armour; vehicles and common spacecraft; trade tables; and the **glossary**: a short explanation in our own words for each term and rule, with its page. | The engine, the GM, the owner's *Ask*, and the info boxes. Rules are not spoilers. |
 | **Book corpus** | The books' text, split by section, page-tagged, searchable. The core rulebook is one corpus and each campaign book another. | The GM through lookup tools. The rulebook corpus also answers the owner's rules questions. Campaign corpora are GM-only: never the table, the owner's *Ask*, a seat or a guest. |
-| **Campaign pack** (`singularity`) | The campaign as a setting pack (#2056): chapters as plots in play order, each with its hidden notes, its book sections and its recurring cast; the starting ship and world data. | The GM, chapter by chapter (#2056's per-plot secrets). The table sees only what play reveals. |
+| **Campaign packs** (`death_station`, `singularity`) | Each adventure as a setting pack (#2056): chapters as hooks and plots in play order, each with its hidden notes, its book sections and its recurring cast; the starting ship and world data. | The GM, chapter by chapter (#2056's per-plot secrets). The table sees only what play reveals. |
+
+**Play order (owner, 2026-12-09).** The group's first adventure is Mongoose's *Death Station*, a
+short standalone, before *Singularity* Act 1. Its pack loads on its own as `death_station` for a
+one-off, and the `singularity` pack opens with the same adventure as its first starter hook, so
+one campaign runs from the first session through the finale with the same Travellers.
+
+A pack directory (its files and a `pack.json` naming them) goes onto the box with
+`scripts/debug-connect.sh rpg-pack <dir>`, which loads rules packs, then books, then settings.
 
 The corpus is a new owner-only table, `app.rpg_book_sections (book, section, pages, text,
 tsv)`, with Postgres full-text search, an RLS isolation test, and a per-book visibility of
@@ -221,7 +229,7 @@ campaign corpus.
 | **T3** | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. |
 | **T4** ◐ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`). Left: check and attack cards, combat tracker, ship sheet, world card. |
 | **T5** | Ships and the wider game: ship sheets from the pack, travel (jump, fuel, the 100-diameter limit, time in jump), space combat, ship upkeep, and trade, passengers and freight. |
-| **T6** | Off-repo: the rules pack, corpora and campaign pack built from the owner's books and loaded on his box; then play, and fix what play finds. |
+| **T6** ◐ | Off-repo: the rules pack, corpora and campaign packs built from the owner's books and loaded on his box, Death Station first, then Singularity; then play, and fix what play finds. Loaded so far: the rules pack, `death_station` and `singularity` (settings and GM-only corpora; Singularity's later chapters are titled only "Act One, part 3" and so on, since the owner's screens list every plot). |
 
 T0–T2 come first and can be played as character creation alone. Psionics is an optional
 rule in the book and stays off unless the owner turns it on.

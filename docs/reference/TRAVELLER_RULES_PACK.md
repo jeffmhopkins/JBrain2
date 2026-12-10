@@ -1,6 +1,6 @@
 # Traveller rules pack and book corpus: the formats
 
-> **Status:** Living · **Last verified:** 2026-12-09
+> **Status:** Living · **Last verified:** 2026-12-10
 
 How the owner's private Traveller data is shaped and loaded (`../plans/TRAVELLER_PLAN.md` §2,
 wave T0). The data itself is the owner's own extraction from books he bought, so **none of it
@@ -122,6 +122,16 @@ change (`"+1 DEX"`). An event's `effects` are filled only where unambiguous: `{g
 `find_terms(q)` lists entries whose names start with `q`, then those that hold it.
 `skill(name)` finds a skill by id or name, ignoring a speciality (`"hull welding (arc)"`).
 `table(id).row(total)` reads a dice table. `section(name)` is a content section, keyed by id.
+
+### Loading from a pack directory
+
+`scripts/debug-connect.sh rpg-pack <dir>` loads a directory of the owner's private files through
+the debug routes below. `<dir>/pack.json` names them, relative to `<dir>`:
+`{"rules": [...yaml], "books": [...json], "settings": [...yaml]}`. The whole manifest is checked
+first (only those keys, files inside `<dir>`), then the rules packs, books and settings load in
+that order, since a setting names its rules pack. Each body is sent from disk, so a book of
+megabytes is not limited by the shell. It prints each item's id, never its text, and stops at
+the first refusal.
 
 ### Where a pack is kept
 
