@@ -500,6 +500,7 @@ def test_the_owner_talks_on_his_turn_without_ending_it() -> None:
 
 
 def test_a_handoff_already_asked_by_name_is_not_asked_twice() -> None:
+    # The ask joins the narration before it (one GM speech), so it closes that entry.
     t = table()
     t.narrate("The seal's going. Rook, hold it or run?")
     t.spotlight("s1", "Rook, the seal's going. Hold it or run?")
@@ -508,21 +509,21 @@ def test_a_handoff_already_asked_by_name_is_not_asked_twice() -> None:
     t.move("s1", "I hold it.", t.state["pending"]["id"])
     t.narrate("The seal holds. Rook, are you hurt?")
     t.spotlight("s2", "Vex, the door behind you opens.")
-    assert t.transcript[-1]["text"] == "Vex, the door behind you opens."
+    assert t.transcript[-1]["text"].endswith("Vex, the door behind you opens.")
     t.move("s2", "I turn.", t.state["pending"]["id"])
     t.narrate("A drone drifts in.")
     t.spotlight("s1", "Rook, it sees you. Run?")
-    assert t.transcript[-1]["text"] == "Rook, it sees you. Run?"
+    assert t.transcript[-1]["text"].endswith("Rook, it sees you. Run?")
     # Only the closing question to that name, whole: one put to Vex, or a name that merely
     # contains it, still leaves Rook's ask to be asked.
     t.move("s1", "I run.", t.state["pending"]["id"])
     t.narrate("Rook covers Vex. Vex, what do you do?")
     t.spotlight("s1", "Rook, and you?")
-    assert t.transcript[-1]["text"] == "Rook, and you?"
+    assert t.transcript[-1]["text"].endswith("Rook, and you?")
     t.move("s1", "I wait.", t.state["pending"]["id"])
     t.narrate("The Rookery hums. Who goes?")
     t.spotlight("s1", "Rook, you go.")
-    assert t.transcript[-1]["text"] == "Rook, you go."
+    assert t.transcript[-1]["text"].endswith("Rook, you go.")
     # The name opening the line, with no one else named after it, is the handoff: game 6
     # doubled "Dave, the crystal's warm ... Push it in blind, or make him talk?"
     t.move("s1", "I go.", t.state["pending"]["id"])
@@ -580,9 +581,22 @@ def test_a_handoff_told_rather_than_asked_is_not_asked_again() -> None:
         t.move("s1", "I go on.", t.state["pending"]["id"])
         t.narrate(told)
         t.spotlight("s1", "Rook, what now?")
-        assert t.transcript[-1]["text"] == "Rook, what now?", told
+        assert t.transcript[-1]["text"].endswith("Rook, what now?"), told
 
     t.move("s1", "I wave.", t.state["pending"]["id"])
     t.narrate("Rook waves from the hatch.")
     t.spotlight("s1", "Rook, the guard waves back. Go in?")
-    assert t.transcript[-1]["text"] == "Rook, the guard waves back. Go in?"
+    assert t.transcript[-1]["text"].endswith("Rook, the guard waves back. Go in?")
+
+
+def test_back_to_back_gm_lines_are_one_speech_until_saved() -> None:
+    t = table()
+    t.frame_scene("Breakfast", "The mess hall hums.")
+    t.narrate("A Bwap asks for volunteers.")
+    said = [e for e in t.transcript if e["t"] == "narration"]
+    assert [e["text"] for e in said] == ["The mess hall hums.\n\nA Bwap asks for volunteers."]
+    # What was saved and streamed is never rewritten: the next line is its own entry.
+    t.sealed = len(t.transcript)
+    before = len(t.transcript)
+    t.narrate("He waits.")
+    assert t.transcript[-1]["text"] == "He waits." and len(t.transcript) == before + 1

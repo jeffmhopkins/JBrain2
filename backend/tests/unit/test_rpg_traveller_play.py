@@ -442,6 +442,9 @@ def test_the_referee_sees_the_chapter_sections_and_the_seat_its_own_sheet() -> N
         sections=(),
     )
     assert "no adventure book" in bare
+    # The book's party size never stands in for the table's: the sheet counts who is seated.
+    assert "The crew: two Travellers, whatever number the book assumes" in bare
+    assert ref._count(1) == "one Traveller" and ref._count(5) == "5 Travellers"
     seat = ref.traveller_seat_sheet(t.state, "s1", story={"drive": "home"}, notes=[])
     assert "You play s1: Ines" in seat and "Drive: home" in seat and "Cr1,000" in seat
     assert "Tolle" in seat and "Cr" not in seat.split("The rest of the crew:")[1]

@@ -76,6 +76,7 @@ def test_a_long_transcript_keeps_its_end_and_the_summaries() -> None:
     t.state["scene"]["summary_so_far"] = "They broke in."
     for i in range(200):
         t.narrate(f"Line {i} " + "x" * 50)
+        t.sealed = len(t.transcript)
     text = transcript_text(t.state, t.transcript, 2000)
     assert text.startswith("(The start of the game is cut") and "They broke in." in text
     assert "Line 199" in text and "Line 0 " not in text

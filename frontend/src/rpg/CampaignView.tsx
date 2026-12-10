@@ -3,7 +3,7 @@
 // crew can choose); the crew with stress and downtime, each with the swipe menu; the jobs the
 // setting offers at this stage; and Downtime and Set the table at the foot.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   type RpgCampaign,
   type RpgCharacter,
@@ -293,7 +293,7 @@ export function CampaignView({
                   {on && <CheckIcon size={12} />}
                 </span>
               </button>
-              {p.pitch && <JobPitch text={p.pitch} />}
+              {p.pitch?.trim() && <JobPitch text={p.pitch} title={p.title} />}
             </div>
           );
         })}
@@ -563,32 +563,47 @@ export function readyTraveller(r: RpgCharacter, c: RpgCampaign): boolean {
   return sheet.pack === c.rules_pack && sheet.lifepath?.step === "done" && !sheet.dead;
 }
 
-/** Past this a pitch starts folded to a few lines, so a long adventure blurb doesn't push the
-    crew and the table button off the screen. */
-export const PITCH_FOLD = 260;
-
 /** A job's pitch under its row, at reading size and the full width of the card: the books'
     blurbs run to a long paragraph, which the old one-line caption beside the radio squeezed
-    into a dim column. Blank lines in the pitch become paragraphs. */
-export function JobPitch({ text }: { text: string }) {
-  const long = text.length > PITCH_FOLD;
-  const [open, setOpen] = useState(!long);
+    into a dim column. Blank lines in the pitch become paragraphs. It starts folded to its first
+    paragraph's first four lines, and offers *Read more* only when that fold actually hides
+    something: measured, since how many characters fit four lines turns on the width and the
+    owner's text size. */
+export function JobPitch({ text, title }: { text: string; title: string }) {
   const paras = text
     .split(/\n\s*\n/)
     .map((t) => t.trim())
     .filter(Boolean);
+  const first = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [hides, setHides] = useState(paras.length > 1);
+  useLayoutEffect(() => {
+    const p = first.current;
+    if (!p || open) return;
+    const check = () => setHides(paras.length > 1 || p.scrollHeight > p.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(check);
+    watch.observe(p);
+    return () => watch.disconnect();
+  }, [open, paras.length]);
+  if (paras.length === 0) return null;
+  // The clamp stays on until opened, fitting or not, so the measure above sees it.
   return (
     <div className={`rpg-job-pitch${open ? "" : " folded"}`}>
       {paras.map((t, i) => (
         // A pitch's paragraphs never reorder, so their place is their identity.
         // biome-ignore lint/suspicious/noArrayIndexKey: see above
-        <p key={i}>{t}</p>
+        <p key={i} ref={i === 0 ? first : undefined}>
+          {t}
+        </p>
       ))}
-      {long && (
+      {(hides || open) && (
         <button
           type="button"
           className="rpg-job-more"
           aria-expanded={open}
+          aria-label={`${open ? "Show less" : "Read more"}: ${title}`}
           onClick={() => setOpen((o) => !o)}
         >
           {open ? "Show less" : "Read more"}

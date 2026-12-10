@@ -103,16 +103,22 @@
   line-clamp: 4;
   overflow: hidden;
 }
+.rpg-job-pitch.folded p {
+  margin-bottom: 0;
+}
 .rpg-job-pitch.folded p + p {
   display: none;
 }
+/* 44px to tap, the extra height pulled back so the words sit under the pitch. */
 .rpg-job-more {
-  margin-top: 6px;
-  padding: 6px 0;
-  min-height: 32px;
+  margin: -4px 0 -10px;
+  padding: 0;
+  min-height: 44px;
+  min-width: 88px;
+  text-align: left;
   background: none;
   border: 0;
-  color: var(--steel);
+  color: var(--steel-text);
   font-size: var(--fs-micro);
   font-weight: 500;
 }
@@ -238,6 +244,17 @@
   gap: 4px;
   font-size: var(--fs-micro);
   color: var(--text-2);
+}
+/* A seat with a character is a button onto its sheet; it reads as the strip's other seats. */
+.rpg-seat-btn {
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  cursor: pointer;
 }
 .rpg-seat-n {
   max-width: 100%;
@@ -571,9 +588,6 @@
 }
 .rpg-btn:disabled {
   opacity: 0.5;
-}
-.rpg-dock {
-  border-top: 1px solid var(--border);
 }
 .rpg-dock .omnibox-body[hidden] {
   display: none;

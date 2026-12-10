@@ -65,6 +65,13 @@ def _crew(state: dict[str, Any], *, private: bool, skip: str | None = None) -> l
     return out
 
 
+_COUNTS = ("no Travellers", "one Traveller", "two Travellers", "three Travellers")
+
+
+def _count(n: int) -> str:
+    return _COUNTS[n] if n < len(_COUNTS) else f"{n} Travellers"
+
+
 def _plot(brief: dict[str, Any] | None) -> str:
     if not brief:
         return ""
@@ -116,14 +123,18 @@ def referee_sheet(
     else:
         book_line = "This campaign has no adventure book on the box: play from your notes."
     ship = state.get("ship") or {}
+    crew = _crew(state, private=True)
     return (
         "THE STATE SHEET (code keeps these numbers; trust them over memory)\n"
         f"Game: {kind} game, campaign stage {stage}, session {sessions or 1}.{_plot(brief)}\n"
         f"{book_line}\n"
         f"Scene {state['scene'].get('number', 0)}: {safe(state['scene'].get('title'))}\n"
         f"Time since the game began: {elapsed((state.get('time') or {}).get('seconds', 0))}.\n"
-        "The Travellers (UPP is STR DEX END INT EDU SOC):\n"
-        + "\n".join(_crew(state, private=True))
+        # The book's party size is a guess at the table's: the model read "the four of you"
+        # from a pack's opening to a crew of two, so the real count is stated outright.
+        + f"The crew: {_count(len(crew))}, whatever number the book assumes"
+        " (UPP is STR DEX END INT EDU SOC):\n"
+        + "\n".join(crew)
         + (f"\nTheir ship: {ship_line(ship)}" if ship.get("name") else "")
         + (f"\nWorlds the crew has seen: {worlds_line(state)}" if state.get("worlds") else "")
         + f"\nFight: {combat_text(state, gm=True)}\n"

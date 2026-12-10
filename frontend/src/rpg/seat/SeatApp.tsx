@@ -7,20 +7,17 @@
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RpgEntry, RpgGame, RpgSeat } from "../../api/client";
-import { Sheet } from "../../components/Sheet";
 import { LinkIcon } from "../../components/icons";
 import "../../screens/rpg.css";
 import { useForeground } from "../../visibility";
-import { ATTRIBUTES, Portrait } from "../CharacterView";
 import { DiceSheet } from "../DiceSheet";
 import { Line, PendingCard, type PickPending, rollNote, rollTitle } from "../GameView";
 import { type ComposerMode, RpgComposer } from "../RpgComposer";
 import { RulesInfo } from "../RulesInfo";
-import { ClockChip, Dots } from "../bits";
-import { STRESS_MAX, moveText, seatLine, title } from "../game";
+import { SeatCharacter } from "../SeatCharacter";
+import { ClockChip } from "../bits";
+import { moveText, seatLine } from "../game";
 import { CombatTracker, isTraveller, termsFallback } from "../traveller/TravellerPlay";
-import { TravellerSummary } from "../traveller/TravellerSheet";
-import { travellerSheet } from "../traveller/body";
 import { CHECK_RULE } from "../traveller/coach";
 import { type SeatClient, SeatError, type SeatState, type SeatView, seatClient } from "./client";
 import { forgetSeatToken, guardSeatPage, takeSeatToken } from "./link";
@@ -625,74 +622,8 @@ function MySheet({
   onClose: () => void;
 }) {
   const faces = usePortraits(client, [portrait]);
-  const traveller = travellerSheet(seat);
-  if (traveller) {
-    const name = traveller.lifepath.name ?? seat.seat;
-    return (
-      <Sheet title={`${name} · Traveller`} onClose={onClose}>
-        <div className="rpg-form">
-          <section className="rpg-hero">
-            <Portrait c={{ name, portrait_url: faces.get(portrait ?? "") ?? null }} size="lg" />
-          </section>
-          <TravellerSummary path={traveller.lifepath} terms={{}} />
-        </div>
-      </Sheet>
-    );
-  }
-  const s = seat.sheet;
-  const name = s?.name ?? seat.seat;
-  const harm = Object.entries(s?.harm ?? {}).flatMap(([level, list]) =>
-    list.map((h) => `${h} (${level})`),
-  );
   return (
-    <Sheet title={s ? `${name} · ${s.playbook}` : name} onClose={onClose}>
-      <div className="rpg-form">
-        <section className="rpg-hero">
-          <Portrait c={{ name, portrait_url: faces.get(portrait ?? "") ?? null }} size="lg" />
-        </section>
-        {s && (
-          <>
-            <section className="rpg-card rpg-pad" aria-label="Actions">
-              {Object.entries(ATTRIBUTES).map(([attr, acts]) => (
-                <div key={attr} className="rpg-attr">
-                  <span className="rpg-label">{title(attr)}</span>
-                  <span className="rpg-attr-acts">
-                    {acts.map((a) => (
-                      <span key={a} className="rpg-act">
-                        {title(a)} <Dots n={s.actions[a] ?? 0} />
-                      </span>
-                    ))}
-                  </span>
-                </div>
-              ))}
-            </section>
-            <section className="rpg-card rpg-pad">
-              <div className="rpg-kv">
-                <span className="rpg-f">Stress</span>
-                <b>
-                  {s.stress}/{STRESS_MAX}
-                </b>
-              </div>
-              <div className="rpg-kv">
-                <span className="rpg-f">Harm</span>
-                <b>{harm.length ? harm.join(", ") : "None"}</b>
-              </div>
-              {s.trauma.length > 0 && (
-                <div className="rpg-kv">
-                  <span className="rpg-f">Trauma</span>
-                  <b>{s.trauma.join(", ")}</b>
-                </div>
-              )}
-              <div className="rpg-kv">
-                <span className="rpg-f">Abilities</span>
-                <b>{s.abilities.join(", ") || "None"}</b>
-              </div>
-              {s.dead && <p className="rpg-msg bad">Dead.</p>}
-            </section>
-          </>
-        )}
-      </div>
-    </Sheet>
+    <SeatCharacter seat={seat} portraitUrl={faces.get(portrait ?? "") ?? null} onClose={onClose} />
   );
 }
 

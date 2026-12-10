@@ -141,8 +141,12 @@ class Table:
     ended: str | None = None
     # The runner sets this from the live tuning before each GM turn.
     narration_max: int = NARRATION_MAX
+    # Entries before this index have been saved and streamed, so they are never rewritten.
+    sealed: int = -1
 
     def __post_init__(self) -> None:
+        if self.sealed < 0:
+            self.sealed = len(self.transcript)
         # A game saved after its end entry stays ended, whatever stopped its write-back.
         if self.ended is None:
             last_end = next((e for e in reversed(self.transcript) if e.get("t") == "end"), None)
@@ -217,9 +221,16 @@ class Table:
         self._add({"t": "change", "kind": kind, "seat": seat, "detail": detail})
 
     def narrate(self, text: str) -> None:
+        """The GM speaks. Back-to-back lines in one unsent stretch are one speech: a scene's
+        framing and the turn's own words read as two GM messages in a row otherwise."""
         text = tidy(text, self.narration_max)
-        if text:
-            self._add({"t": "narration", "seat": "gm", "text": text})
+        if not text:
+            return
+        last = self.transcript[-1] if len(self.transcript) > self.sealed else None
+        if last is not None and last.get("t") == "narration" and last.get("seat") == "gm":
+            last["text"] = f"{last['text']}\n\n{text}"
+            return
+        self._add({"t": "narration", "seat": "gm", "text": text})
 
     def _check(self, pending_id: str | None, seat: str, kind: str) -> dict[str, Any]:
         pending = self.pending
