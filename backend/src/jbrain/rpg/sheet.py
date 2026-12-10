@@ -25,10 +25,11 @@ from jbrain.rpg.traveller.play import roll_line
 TRAVELLER_ROLLS: Final = ("check", "attack", "damage", "initiative")
 
 # Past this, the oldest transcript entries give way to the scene summaries so far. Sized so a
-# whole session (TURN_CAP turns) fits with room to spare: every AI at the table, the GM and
-# each AI seat alike, keeps the session's full history, never a window of it (owner,
-# 2026-12-10). About 80k tokens at the most, well inside the slots' 262k cap; a real
-# session runs far smaller, and only the text present costs KV.
+# session at the default narration cap (TURN_CAP turns) fits whole: the GM and each AI seat
+# keep the session's full history, not a window of it (owner, 2026-12-10). About 87k tokens
+# at the most, well inside the slots' 262k cap; a real session runs far smaller, and only the
+# text present costs KV. Worst case, a GM and four seats all full take most of Flash-Next's
+# shared pool and push other warm slots out; if that shows on the box, cap seats lower again.
 TRANSCRIPT_CHARS: Final = 320_000
 SEAT_TRANSCRIPT_CHARS: Final = TRANSCRIPT_CHARS
 
