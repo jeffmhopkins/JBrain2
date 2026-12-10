@@ -311,8 +311,16 @@ def test_an_injury_the_words_already_spell_out_is_not_added_twice() -> None:
     gains = event_hints(
         "Roll END 8+ to avoid injury. If you fail, gain Admin 1.", RULES, SKILLS, {}
     )
-    assert [h["sentence"] for h in gains][1] == "If you fail, gain Admin 1."
-    assert len(gains) == 2
+    assert [h["when"] for h in gains] == [None, "failure", "failure"]
+    assert gains[1]["actions"][0]["args"]["args"] == {"table": "injury"}
+    assert gains[2]["sentence"] == "If you fail, gain Admin 1."
+    hurt = event_hints(
+        "Roll END 8+ to avoid injury. If you fail, you are injured and lose 1 STR.",
+        RULES,
+        SKILLS,
+        {},
+    )
+    assert len(hurt) == 2
 
 
 def test_a_result_clause_without_a_check_stays_with_its_sentence() -> None:

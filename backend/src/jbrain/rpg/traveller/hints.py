@@ -65,6 +65,7 @@ _CLAUSE = re.compile(
 )
 # A check made "to avoid injury": failing it means a roll on the Injury table.
 _AVOID_INJURY = re.compile(r"\bto avoid (?:an? |being )?injur(?:y|ies|ed)\b", re.I)
+_INJURED = re.compile(r"\binjur(?:y|ies|ed)\b", re.I)
 
 
 def _sentences(text: str) -> list[str]:
@@ -387,8 +388,8 @@ def event_hints(
                 }
                 bare[i] = (check, "success" if more else "failure")
     carry: str | None = None
-    # Where an injury step was added for "to avoid injury": dropped again if the words go on
-    # to say what failing does, so the Traveller is never hurt twice.
+    # Where an injury step was added for "to avoid injury": dropped again if a failure
+    # sentence spells out the injury itself, so the Traveller is never hurt twice.
     pending_injury: int | None = None
     for i, sentence in enumerate(sentences):
         # A pack sentence is short; a cap keeps a pathological one from stalling every view.
@@ -420,7 +421,9 @@ def event_hints(
             when = carry
         carry = None
         if pending_injury is not None and (when == "failure" or checks):
-            if when == "failure":
+            # Only a failure that names the injury itself replaces the added step: "If you
+            # fail, gain an Enemy" is a further penalty, and the roll still hurts.
+            if when == "failure" and _INJURED.search(sentence):
                 del out[pending_injury]
             pending_injury = None
         out.append({"sentence": sentence, "actions": actions, "when": when})
