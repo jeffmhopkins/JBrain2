@@ -191,6 +191,7 @@ export function App() {
   const [growbotAdd, setGrowbotAdd] = useState(false);
   const clearGrowbotAdd = useCallback(() => setGrowbotAdd(false), []);
   const [cardClosing, setCardClosing] = useState(false);
+  const cardExitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [launcherOpen, setLauncherOpen] = useState(false);
   // The launcher's arrange mode is its own back layer, as on an Android home screen.
   const [launcherEditing, setLauncherEditing] = useState(false);
@@ -327,6 +328,9 @@ export function App() {
 
   const nav: CardNav<Card> = { card, trail: cardTrail, launcher: launcherOpen };
   function applyNav(next: CardNav<Card>) {
+    if (cardExitTimer.current !== undefined) clearTimeout(cardExitTimer.current);
+    cardExitTimer.current = undefined;
+    setCardClosing(false);
     // The vitals turn detail belongs to the vitals card; it never outlives it.
     if (next.card !== "vitals") setVitalsTurn(null);
     setCard(next.card);
@@ -388,10 +392,16 @@ export function App() {
       return;
     }
     setCardClosing(true);
-    setTimeout(() => {
-      setCardClosing(false);
-      setCard(null);
-    }, CARD_EXIT_MS);
+    cardExitTimer.current = setTimeout(finishCardClose, CARD_EXIT_MS);
+  }
+
+  /** End a card's exit now: its timer fires, a second back arrives mid-slide, or another
+   * card opens before the slide is done (which must not be closed by the old timer). */
+  function finishCardClose() {
+    if (cardExitTimer.current !== undefined) clearTimeout(cardExitTimer.current);
+    cardExitTimer.current = undefined;
+    setCardClosing(false);
+    setCard(null);
   }
 
   function closeNoteView() {
@@ -547,7 +557,10 @@ export function App() {
       return;
     }
     const scroller = subRef.current?.querySelector("main");
-    if ((scroller?.scrollTop ?? 0) > 4) {
+    // A sheet or dialog in the card owns its own drags (its body scrolls, and only its grab
+    // dismisses it); the card's swipe-down must not read them.
+    const inLayer = (event.target as Element).closest(".sheet-scrim, .dialog-scrim") !== null;
+    if (inLayer || (scroller?.scrollTop ?? 0) > 4) {
       swipeStart.current = null;
       return;
     }
@@ -591,7 +604,7 @@ export function App() {
     (researchDetail !== null ? 1 : 0) +
     (runsOpen ? 1 : 0) +
     (card === "vitals" && vitalsTurn !== null ? 1 : 0) +
-    (card !== null ? 1 : 0) +
+    (card !== null && !cardClosing ? 1 : 0) +
     (launcherOpen ? 1 : 0) +
     (launcherOpen && launcherEditing ? 1 : 0) +
     (sessionBackTo !== null ? 1 : 0);
@@ -620,7 +633,9 @@ export function App() {
     if (card === "automations") return closeAutomations();
     // The vitals turn detail is a layer above its card, so it climbs off first.
     if (card === "vitals" && vitalsTurn !== null) return setVitalsTurn(null);
-    if (card !== null) return climbFromCard();
+    // A card mid-exit is already gone as far as back is concerned: finish it and climb on.
+    if (card !== null && cardClosing) finishCardClose();
+    else if (card !== null) return climbFromCard();
     // Back leaves the launcher's arrange mode before it closes the launcher.
     if (launcherOpen && launcherEditing) return setLauncherEditing(false);
     // Drops the depth immediately; the launcher plays its retreat off `open`.

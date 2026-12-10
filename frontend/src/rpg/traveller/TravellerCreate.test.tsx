@@ -376,6 +376,38 @@ describe("TravellerCreate", () => {
     await waitFor(() => expect(screen.queryByText("Who is your new Ally?")).toBeNull());
   });
 
+  it("never takes a step back on a card hidden behind a new associate's question", async () => {
+    const muster = view({
+      step: "muster out",
+      pending: [
+        {
+          kind: "item",
+          source: "navy benefit",
+          benefit: "Weapon",
+          budget: 1000,
+          tl: 12,
+          gear: [],
+          repeat_skills: [{ skill: "Gun Combat", specialities: ["slug", "energy"] }],
+        },
+      ],
+    });
+    const asking = structuredClone(muster);
+    asking.lifepath.associates = [{ kind: "ally", note: "navy benefit" }];
+    vi.spyOn(api, "traveller").mockResolvedValue(muster);
+    vi.spyOn(api, "travellerStep").mockResolvedValue(asking);
+    const close = vi.fn();
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={close} />);
+    fireEvent.click(await screen.findByRole("button", { name: /A skill level instead/ }));
+    pick("Speciality", "slug");
+    fireEvent.click(screen.getByRole("button", { name: "Raise Gun Combat (slug)" }));
+    expect(await screen.findByText("Who is your new Ally?")).toBeInTheDocument();
+    // The step's Back is still mounted (hidden), but back leaves the question's screen.
+    act(() => {
+      closeTopModalLayer();
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it("marks done only what this event's own step applied, not an earlier term's", async () => {
     const event = view({
       step: "event",

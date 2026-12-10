@@ -542,9 +542,11 @@ export function Launcher({
   // Focus moves in when the launcher OPENS, once. App passes an inline onClose, so keying
   // this on it re-ran the focus on every App render and pulled focus out of whatever sat on
   // top — a card's confirm Dialog included.
+  // Only while it is the surface on screen: under a card it is inert, and focus returns
+  // to it when the card above closes.
   useEffect(() => {
-    if (open) panelRef.current?.focus();
-  }, [open]);
+    if (open && active) panelRef.current?.focus();
+  }, [open, active]);
 
   // Beneath a card the launcher stays mounted for the reveal, but out of reach of Tab and
   // screen readers (this React's types lack the inert prop, so it is set on the node).
