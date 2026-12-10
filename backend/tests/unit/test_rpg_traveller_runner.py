@@ -296,6 +296,10 @@ async def test_with_no_chapter_sections_the_book_lists_and_no_book_is_said_plain
 class TwoBooks(Books):
     """Two books of one setting that each have an "Intro, p1"."""
 
+    async def sections(self, ctx: Any, book: str, **kw: Any) -> list[tuple[str, str]]:
+        own = await super().sections(ctx, book, **kw)
+        return [*own, ("Intro, p1", "1")] if book in ("far_book", "far_more") else own
+
     async def section(self, ctx: Any, book: str, name: str, **kw: Any) -> Section | None:
         if name.casefold() == "intro, p1" and book in ("far_book", "far_more"):
             return Section("Intro, p1", "1", f"The intro of {book}.")
@@ -396,6 +400,48 @@ async def test_a_chapter_s_search_drops_a_hit_from_a_name_two_books_share() -> N
     await settle(r)
     text, failed = llm.results[0][0]
     assert not failed and "other" not in text and text.startswith("Arrival, p4 (p4):")
+
+
+class FoldedBooks(Books):
+    """Book A has "STRASSE"; book B has "Straße", which only casefold calls the same name."""
+
+    async def section(self, ctx: Any, book: str, name: str, **kw: Any) -> Section | None:
+        # As Postgres lower() matches: "straße" and "strasse" stay apart.
+        if book == "far_more" and name.lower() == "straße":
+            return Section("Straße", "9", "The other book's street.")
+        if book == "far_book" and name.lower() == "strasse":
+            return Section("STRASSE", "8", "This chapter's street.")
+        return await super().section(ctx, book, name, **kw)
+
+    async def sections(self, ctx: Any, book: str, **kw: Any) -> list[tuple[str, str]]:
+        own = await super().sections(ctx, book, **kw)
+        extra = {"far_book": ("STRASSE", "8"), "far_more": ("Straße", "9")}.get(book)
+        return [*own, extra] if extra else own
+
+    async def search(self, ctx: Any, query: str, **kw: Any) -> list[Hit]:
+        return [Hit("far_more", "Straße", "9", "the **other** street", 1.0)]
+
+
+async def test_a_chapter_never_reaches_a_name_only_casefold_calls_the_same() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [call("read_book", section="Straße"), call("read_book", query="street")],
+            [call("end_game", summary="x")],
+        ]
+    )
+    two = {**SETTING, "books": ["far_book", "far_more"]}
+    two["starter_hooks"] = [{**SETTING["starter_hooks"][0], "sections": ["STRASSE"]}]
+    r = make(llm, store, FoldedBooks(), two)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    results = llm.results[0]
+    assert results[0][1] and "other" not in results[0][0]
+    assert results[1] == ("Nothing in this chapter matches.", False)
 
 
 async def test_session_zero_opens_with_the_referee_s_own_ask() -> None:

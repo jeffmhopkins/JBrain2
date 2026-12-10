@@ -187,6 +187,7 @@ describe("reading a Traveller's dice", () => {
     // A D3 halves its faces: the engine's total stands, not the faces summed.
     expect(diceTotal({ dice: [6, 5], raw: 0, dice_total: 6 })).toBe(6);
     expect(diceTotal({ dice: [], raw: 8, dice_total: null })).toBe(8);
+    expect(diceTotal({ dice: [1, 1], raw: 4, expr: "2D+2" })).toBe(4);
   });
 
   it("shows a Traveller's condition in the seat strip, not stress", () => {

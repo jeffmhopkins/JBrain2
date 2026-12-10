@@ -232,8 +232,9 @@ adventure. Readings taken:
   Two. Text comes back fenced as `<book>`. A section name two of the setting's
   books share is refused unless the call names its `book`, so a shared "Introduction" never
   reads the wrong one. A chapter-scoped game may not name a `book`, refuses a shared name
-  outright, drops search hits under a shared name, and rechecks the section the store served,
-  so it never reaches another book's section of the same name. `look_up_rules` reads the glossary and `rules`
+  outright and drops search hits under a shared name, deciding "shared" by the chapter list's
+  own case folding rather than the database's, so it never reaches another book's section of
+  the same name. `look_up_rules` reads the glossary and `rules`
   books only.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).

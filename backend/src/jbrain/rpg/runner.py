@@ -1051,6 +1051,18 @@ class RpgRunner:
             raise TableError(
                 "This game has no chapter of the book to read; play from your sheet and notes."
             )
+        # A chapter names sections, not (book, section): which books hold a name is decided here,
+        # by the same folding as the chapter's own list, never by the database's lower(), so a
+        # name two books share can't slip through as one.
+        shared: set[str] = set()
+        if allowed:
+            held: dict[str, int] = {}
+            for b in info.books:
+                for key in {
+                    _section_key(n) for n, _p in await books.sections(ctx, b, visibility=("gm",))
+                }:
+                    held[key] = held.get(key, 0) + 1
+            shared = {k for k, n in held.items() if n > 1}
         if section.strip():
             if allowed and _section_key(section) not in allowed:
                 raise TableError("That section is not this chapter's; read one from your sheet.")
@@ -1063,6 +1075,10 @@ class RpgRunner:
             # Two books of one setting can share a section's name (each has an "Introduction"):
             # reading the first would hand over the wrong one, so a shared name needs `book`, and
             # in a chapter-scoped game it is refused outright until the pack renames it.
+            if _section_key(section) in shared:
+                raise TableError(
+                    f"{section!r} names more than one section; play from your sheet and notes."
+                )
             found = [
                 (b, hit)
                 for b in ([book.strip()] if book.strip() else info.books)
@@ -1093,19 +1109,12 @@ class RpgRunner:
                 ctx, query, visibility=("gm",), books=info.books, limit=BOOK_HITS * 3
             )
             if allowed:
-                hits = [h for h in hits if _section_key(h.section) in allowed]
-                # A chapter names sections, not books: a hit from a name two books share may be
-                # the other book's, so it is dropped rather than guessed at.
-                shared: set[str] = set()
-                for name in {_section_key(h.section): h.section for h in hits}.values():
-                    holders = [
-                        b
-                        for b in info.books
-                        if await books.section(ctx, b, name, visibility=("gm",)) is not None
-                    ]
-                    if len(holders) > 1:
-                        shared.add(_section_key(name))
-                hits = [h for h in hits if _section_key(h.section) not in shared]
+                # A hit under a name two books share may be the other book's: dropped, not guessed.
+                hits = [
+                    h
+                    for h in hits
+                    if _section_key(h.section) in allowed and _section_key(h.section) not in shared
+                ]
             hits = hits[:BOOK_HITS]
             if not hits:
                 return "Nothing in this chapter matches."

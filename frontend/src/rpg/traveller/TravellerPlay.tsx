@@ -386,10 +386,14 @@ function DamageCard({
 export function diceTotal(entry: {
   dice: number[];
   raw: number;
+  expr?: string;
   dice_total?: number | null;
 }): number {
   if (typeof entry.dice_total === "number") return entry.dice_total;
-  return entry.dice.length ? entry.dice.reduce((a, b) => a + b, 0) : entry.raw;
+  if (!entry.dice.length) return entry.raw;
+  // A hit saved before the engine wrote its total: the faces and the expression's modifier.
+  const mod = /([+-]\d+)$/.exec((entry.expr ?? "").replace(/\s+/g, ""));
+  return entry.dice.reduce((a, b) => a + b, 0) + (mod ? Number(mod[1]) : 0);
 }
 
 function damageLead(entry: Extract<TravellerRollEntry, { roll: "damage" }>): string {
