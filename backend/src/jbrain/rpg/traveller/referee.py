@@ -15,7 +15,7 @@ from typing import Any, Final
 
 from jbrain.rpg.sheet import note_text, npc_roster, pack_text, safe, seat_name
 from jbrain.rpg.store import NoteRow
-from jbrain.rpg.traveller.play import combat_text, elapsed, traveller_line
+from jbrain.rpg.traveller.play import body_of, combat_text, condition, elapsed, traveller_line
 
 REFEREE_TOOLS: Final = (
     "frame_scene",
@@ -82,6 +82,14 @@ def _plot(brief: dict[str, Any] | None) -> str:
     return out
 
 
+def _all_down(state: dict[str, Any]) -> bool:
+    crew = [s for s in state["seats"] if s["seat"] != "gm" and s["kind"] != "empty"]
+    return bool(crew) and all(
+        s["sheet"].get("dead") or condition(body_of(s["sheet"])) in ("unconscious", "dead")
+        for s in crew
+    )
+
+
 def referee_sheet(
     state: dict[str, Any],
     *,
@@ -122,6 +130,12 @@ def referee_sheet(
         + f"\nStill owed the spotlight this round: {owed}.\n"
         f"Turns this session: {state['budget']['turns']} of {state['budget']['turn_cap']}.\n"
         f"Waiting on: {pending_text(state)}"
+        + (
+            "\nEvery Traveller is down. Say what happens while they lie there, then wake or heal"
+            " them as the rules say (heal), let time pass, or end_game if none can come back."
+            if _all_down(state)
+            else ""
+        )
     )
 
 

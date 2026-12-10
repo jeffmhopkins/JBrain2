@@ -91,6 +91,8 @@ def test_only_a_finished_traveller_sits_at_the_table() -> None:
         play.playable(traveller("Ines", step="term"))
     with pytest.raises(NotPlayableError, match="died"):
         play.playable(traveller("Ines", step="dead"))
+    with pytest.raises(NotPlayableError, match="is dead"):
+        play.playable({**traveller("Ines"), "dead": True})
     with pytest.raises(NotPlayableError, match="not a Traveller"):
         play.playable({"name": "Rook", "playbook": "Pilot"})
     broken = traveller("Ines")
@@ -249,6 +251,11 @@ def test_combat_refuses_bad_npcs_and_an_ambush_moves_initiative() -> None:
     dms = [e["dms"] for e in t.transcript if e.get("roll") == "initiative"]
     assert dms[0][1] == {"source": "ambush", "value": 6}
     assert dms[1][1] == {"source": "ambushed", "value": -6}
+    first = {c["id"]: c["initiative"] for c in t.state["combat"]["order"]}
+    t.next_round()
+    later = {c["id"]: c["initiative"] for c in t.state["combat"]["order"]}
+    assert later == {"s1": first["s1"] - 6, "a": first["a"] + 6}
+    assert "first_round" not in str(t.state["combat"]["order"])
 
 
 def test_a_crew_attack_hits_rolls_damage_and_drops_a_guard() -> None:
@@ -279,6 +286,7 @@ def test_an_npc_attack_wounds_a_traveller_and_can_knock_them_out() -> None:
     t.attack("brute", "s2", "4D", "The brute swings.", melee=True, armour=1)
     e = last(t, "attack")
     assert e["who"] == "Brute" and e["dms"][0] == {"source": "Brute's attack", "value": 10}
+    assert "Average 8+" in play.roll_line(t.state, e)
     dmg = last(t, "damage")
     assert dmg["armour"] == 1 and dmg["bonuses"][-1]["source"] == "STR DM (melee)"
     body = t.body("s2")
@@ -325,6 +333,17 @@ def test_attack_refuses_nonsense() -> None:
         t.attack("s1", "a", "3D", "Why.", range_band="miles")
     with pytest.raises(TableError, match="armour"):
         t.attack("s1", "a", "3D", "Why.", armour=-2)
+    with pytest.raises(TableError, match="no multiplier"):
+        t.attack("s1", "a", "2D+30", "Why.")
+    with pytest.raises(TableError, match="weapon's dice"):
+        t.attack("s1", "a", "", "Why.")
+    with pytest.raises(TableError, match="at most 80"):
+        t.attack("s1", "a", "3D", "Why.", skill="Gun Combat (" + "x" * 90 + ")")
+    with pytest.raises(TableError, match="difficulty is a name"):
+        t.call_for_check("s1", "none", "STR", 8.0, "Why.")  # type: ignore[arg-type]
+    four = [{"source": f"d{i}", "value": 1} for i in range(4)]
+    t.attack("s1", "a", "3D", "Why.", skill="Star Reading", range_band="long", dms=four)
+    assert len(last(t, "attack")["dms"]) == 7
     t.state["combat"]["npcs"][0]["out"] = True
     with pytest.raises(TableError, match="out of the fight"):
         t.attack("a", "s1", "3D", "Why.")

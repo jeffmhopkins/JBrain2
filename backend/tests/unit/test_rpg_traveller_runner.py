@@ -108,11 +108,13 @@ def world(store: TStore) -> None:
     store.campaigns_[7] = CampaignRow(7, "far_lanes", "Lanes", "early", {}, (1, 2), "traveller")
 
 
-def make(llm: Referee, store: TStore, books: Books | None = None) -> RpgRunner:
+def make(
+    llm: Referee, store: TStore, books: Books | None = None, setting: dict[str, Any] = SETTING
+) -> RpgRunner:
     return RpgRunner(
         router=llm,
         store=store,  # type: ignore[arg-type]
-        settings={"far_lanes": parse_setting(yaml.safe_dump(SETTING), private=True)},
+        settings={"far_lanes": parse_setting(yaml.safe_dump(setting), private=True)},
         rules=lambda: Rules(),
         books=lambda: books,
         now=lambda: AT,
@@ -265,7 +267,13 @@ async def test_with_no_chapter_sections_the_book_lists_and_no_book_is_said_plain
     llm = Referee(
         [[call("read_book"), call("read_book", section="nope")], [call("end_game", summary="x")]]
     )
-    r = make(llm, store, Books())
+    unscoped = {
+        **SETTING,
+        "starter_hooks": [
+            {k: v for k, v in h.items() if k != "sections"} for h in SETTING["starter_hooks"]
+        ],
+    }
+    r = make(llm, store, Books(), unscoped)
     seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
     number = await r.create_game(CTX, 7, kind="starter", title="Loose", seats=seats)
     store.games_[number]["state"]["scene"]["number"] = 1
@@ -314,3 +322,114 @@ async def test_the_owner_asks_and_hears_the_table_sheet() -> None:
     assert await r.ask(CTX, number, "How long is a fold?") == "A fold takes a week."
     seen = llm.calls[0]["messages"][0].text
     assert "THE TABLE" in seen and "The Travellers:" in seen and "beacon" not in seen
+
+
+async def test_a_game_with_no_chapter_in_a_scoped_pack_reads_nothing_whole() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [call("read_book"), call("read_book", query="beacon")],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store, Books())
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Loose", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    for result in llm.results[0]:
+        assert result[1] and "no chapter" in result[0]
+
+
+async def test_a_new_scene_title_never_moves_the_chapter() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("frame_scene", title="Loose", text="Rain."),
+                call("pass_time", amount=1, unit="hour", why="w"),
+            ],
+            [call("read_book", section="Finale, p40"), call("read_book")],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store, Books())
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    assert store.games_[number]["state"]["source"] == "open"
+    reads = llm.results[-1][-2:]
+    assert reads[0] == ("That section is not this chapter's; read one from your sheet.", True)
+    assert reads[1] == ("This chapter's sections: Arrival, p4; The dock, p5", False)
+
+
+async def test_bad_tool_arguments_are_answered_not_a_pause() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call(
+                    "call_for_check",
+                    seat="s1",
+                    skill="none",
+                    characteristic="STR",
+                    difficulty=8.0,
+                    why="w",
+                ),
+                call(
+                    "call_for_check",
+                    seat="s1",
+                    skill="none",
+                    characteristic="STR",
+                    difficulty=["x"],
+                    why="w",
+                ),
+                call("start_combat", npcs=[{"name": "A"}], why="w"),
+                call("attack", attacker="s1", target="a", damage="1D x 1000000", why="w"),
+                call("apply_damage", target="s1", points=3, why="w", armour=99),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store, Books())
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    got = llm.results[0]
+    assert got[0][1] and "difficulty is a name" in got[0][0]
+    assert got[1][1] and got[3][1] and "no multiplier" in got[3][0]
+    assert got[4][1] and "armour is a whole number 0 to 30" in got[4][0]
+    assert store.games_[number]["status"] == "done"
+
+
+async def test_a_crew_knocked_out_waits_on_the_referee_not_the_end() -> None:
+    store = TStore()
+    world(store)
+    for n in (1, 2):
+        store.characters_[n].sheet["lifepath"]["chars"]["lost"] = {"STR": 7}
+    llm = Referee([[], [call("end_game", summary="They never woke.")]])
+    r = make(llm, store)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    assert "Every Traveller is down" in llm.calls[1]["messages"][0].text
+    assert store.games_[number]["transcript"][-1]["summary"] == "They never woke."
+
+
+async def test_a_dead_traveller_is_not_seated_again() -> None:
+    store = TStore()
+    world(store)
+    store.characters_[2].sheet["dead"] = True
+    r = make(Referee([]), store)
+    with pytest.raises(GameError, match="is dead"):
+        await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)

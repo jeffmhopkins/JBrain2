@@ -145,6 +145,15 @@ WATCHERS_MAX: Final = 8
 _SHUTDOWN_WAIT = 5.0
 
 
+def _fence_book(text: str) -> str:
+    """A book's words for the referee: data in a fence it cannot close, never instructions."""
+    return "<book>" + str(text).replace("<", "‹").replace(">", "›") + "</book>"
+
+
+def _section_key(name: str) -> str:
+    return " ".join(str(name).split()).casefold()
+
+
 class Conversant(Protocol):
     async def converse(
         self,
@@ -207,6 +216,7 @@ class _Ctx:
     rules: Any = None
     books: tuple[str, ...] = ()
     sections: tuple[str, ...] = ()
+    closed: bool = False
 
 
 class RpgRunner:
@@ -534,11 +544,11 @@ class RpgRunner:
             brief=brief,
         )
         if isinstance(table, TravellerTable) and setting is not None:
-            await self._traveller_ctx(ctx, info, setting, table)
+            await self._traveller_ctx(ctx, info, setting, table, row.title)
         return info
 
     async def _traveller_ctx(
-        self, ctx: SessionContext, info: _Ctx, setting: Setting, table: TravellerTable
+        self, ctx: SessionContext, info: _Ctx, setting: Setting, table: TravellerTable, title: str
     ) -> None:
         library = self._rules()
         if library is not None and setting.rules_pack:
@@ -549,12 +559,23 @@ class RpgRunner:
         table.rules = info.rules
         # A setting with no `books` reads the book named as it is (death_station's own).
         info.books = setting.books or (setting.id,)
-        plot = (info.brief or {}).get("plot") or {}
-        source = setting.source(plot.get("id")) if plot.get("id") else None
-        if source is None and setting.starter_hooks:
-            title = table.state["scene"].get("title")
-            source = next((h for h in setting.starter_hooks if h.title == title), None)
+        # The chapter is pinned on the game's first turn and never re-read from anything play can
+        # change (a scene's title), so a referee cannot be steered into another chapter's pages.
+        pinned = table.state.get("source")
+        if pinned is None:
+            plot = (info.brief or {}).get("plot") or {}
+            found = setting.source(plot.get("id")) if plot.get("id") else None
+            if found is None:
+                found = next((h for h in setting.starter_hooks if h.title == title), None)
+            pinned = found.id if found is not None else ""
+            table.state["source"] = pinned
+        source = setting.source(pinned) if pinned else None
         info.sections = source.sections if source is not None else ()
+        # A pack that scopes its chapters but none fits this game reads nothing whole: a
+        # chapter-less game must not open every act of the book.
+        info.closed = not info.sections and any(
+            x.sections for x in (*setting.starter_hooks, *setting.plots)
+        )
 
     async def _play(self, ctx: SessionContext, game: int) -> None:
         row, table = await self._load(ctx, game)
@@ -646,10 +667,9 @@ class RpgRunner:
 
     def _referee_opening(self, table: Table, info: _Ctx) -> str:
         pitch = str(((info.brief or {}).get("plot") or {}).get("pitch") or "")
-        if not pitch and info.setting and info.setting.starter_hooks:
-            title = table.state["scene"].get("title")
-            hooks = info.setting.starter_hooks
-            pitch = next((h for h in hooks if h.title == title), hooks[0]).pitch
+        if not pitch and info.setting is not None:
+            source = info.setting.source(table.state.get("source") or None)
+            pitch = source.pitch if source is not None else ""
         private = bool(info.setting and info.setting.private)
         return referee.opening(
             table.state, table.transcript, pack_text(pitch, private=private) if pitch else ""
@@ -789,6 +809,10 @@ class RpgRunner:
         if table.pending is None and table.ended is None:
             # A GM that only narrated still owes someone the spotlight.
             nxt = table.next_in_round()
+            if nxt is None and isinstance(table, TravellerTable) and table.alive():
+                # Knocked out is not dead in Traveller (p79): the referee's next turn says what
+                # happens while they lie there, and heals or wakes them.
+                return
             if nxt is None:
                 table.end_game("The crew is out of play; the story ends here.")
             else:
@@ -964,7 +988,7 @@ class RpgRunner:
                     return f"There is no tool {name!r}.", True
         except (TableError, RuleError, StoreError, BookError) as exc:
             return str(exc), True
-        except (TypeError, ValueError, KeyError):
+        except (TypeError, ValueError, KeyError, AttributeError):
             return "Those arguments do not fit the tool; check its description.", True
 
     async def _look_up_rules(self, ctx: SessionContext, info: _Ctx, query: str) -> str:
@@ -976,11 +1000,11 @@ class RpgRunner:
         out = []
         if info.rules is not None:
             for entry in info.rules.find_terms(q, limit=3):
-                out.append(f"{entry.term} (p{entry.pages}): {entry.summary}")
+                out.append(f"{safe(entry.term)} (p{entry.pages}): {_fence_book(entry.summary)}")
         books = self._books()
         if books is not None:
             for hit in await books.search(ctx, q, limit=3):
-                out.append(f"{hit.section} (p{hit.pages}): {hit.snippet}")
+                out.append(f"{safe(hit.section)} (p{hit.pages}): {_fence_book(hit.snippet)}")
         if not out:
             return f"Nothing in the rules matches {q!r}. Use a plainer word, or leave it unnamed."
         return "\n".join(out)
@@ -991,38 +1015,39 @@ class RpgRunner:
         books = self._books()
         if books is None or not info.books:
             raise TableError("There is no adventure book on the box; play from your notes.")
-        allowed = {s.casefold() for s in info.sections}
-
-        def fence(text: str) -> str:
-            return "<book>" + text.replace("<", "‹").replace(">", "›") + "</book>"
-
+        allowed = {_section_key(s) for s in info.sections}
+        fence = _fence_book
+        if info.closed and not allowed:
+            raise TableError(
+                "This game has no chapter of the book to read; play from your sheet and notes."
+            )
         if section.strip():
-            if allowed and section.strip().casefold() not in allowed:
+            if allowed and _section_key(section) not in allowed:
                 raise TableError("That section is not this chapter's; read one from your sheet.")
             for book in info.books:
                 found = await books.section(ctx, book, section, visibility=("gm",))
                 if found is not None:
                     body = found.text[:BOOK_READ_MAX]
-                    return f"{found.section} (p{found.pages}):\n{fence(body)}"
+                    return f"{safe(found.section)} (p{found.pages}):\n{fence(body)}"
             raise TableError(f"No section {section!r}; use one of the names on your sheet.")
         if query.strip():
             hits = await books.search(
                 ctx, query, visibility=("gm",), books=info.books, limit=BOOK_HITS * 3
             )
             if allowed:
-                hits = [h for h in hits if h.section.casefold() in allowed]
+                hits = [h for h in hits if _section_key(h.section) in allowed]
             hits = hits[:BOOK_HITS]
             if not hits:
                 return "Nothing in this chapter matches."
-            return "\n".join(f"{h.section} (p{h.pages}): {fence(h.snippet)}" for h in hits)
+            return "\n".join(f"{safe(h.section)} (p{h.pages}): {fence(h.snippet)}" for h in hits)
         if info.sections:
-            return "This chapter's sections: " + "; ".join(info.sections)
+            return "This chapter's sections: " + "; ".join(safe(x) for x in info.sections)
         names: list[str] = []
         for book in info.books:
             names += [n for n, _p in await books.sections(ctx, book, visibility=("gm",))]
         if not names:
             raise TableError("The adventure's book is not on the box; play from your notes.")
-        return "The book's sections: " + "; ".join(names[:200])
+        return "The book's sections: " + "; ".join(safe(n) for n in names[:200])
 
     async def _npc_add(
         self, ctx: SessionContext, game: int, info: _Ctx, a: dict[str, Any], guest: bool

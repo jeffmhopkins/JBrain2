@@ -39,6 +39,13 @@ from jbrain.rpg.traveller.pack import RulesPack
 from jbrain.rpg.traveller.skills import Skills, fold, split
 
 SIDES: Final = 6
+SKILL_MAX: Final = 80
+# A personal weapon's damage is a few dice with a small modifier (p118's tables); a bound keeps
+# a confused or steered model from dealing a billion points.
+DAMAGE_TEXT_MAX: Final = 24
+DAMAGE_MOD_MAX: Final = 20
+ARMOUR_MAX: Final = 30
+AP_MAX: Final = 50
 DMS_MAX: Final = 4
 DM_LIMIT: Final = 8
 NPCS_MAX: Final = 12
@@ -72,6 +79,8 @@ def playable(sheet: Mapping[str, Any]) -> None:
         raise NotPlayableError(f"{sheet.get('name', 'This character')} is not a Traveller.")
     if path.get("step") == "dead":
         raise NotPlayableError(f"{sheet.get('name')} died in creation.")
+    if sheet.get("dead"):
+        raise NotPlayableError(f"{sheet.get('name')} is dead.")
     if path.get("step") != "done":
         raise NotPlayableError(f"{sheet.get('name')} is still being made; finish creation first.")
     try:
@@ -124,6 +133,9 @@ def _dms(raw: Any) -> list[DM]:
         return []
     if not isinstance(raw, list):
         raise TableError("dms is a list of {source, value}.")
+    if all(isinstance(item, DM) for item in raw):
+        # Already checked: the referee's own, plus what the engine added (a range DM).
+        return list(raw)
     if len(raw) > DMS_MAX:
         raise TableError(f"Give at most {DMS_MAX} extra DMs; fold the rest into the difficulty.")
     out = []
@@ -144,6 +156,27 @@ def _dms(raw: Any) -> list[DM]:
         if value:
             out.append(DM(source, value))
     return out
+
+
+def _damage_dice(damage: Any) -> d.DiceExpr:
+    text = str(damage).strip()
+    if not text or len(text) > DAMAGE_TEXT_MAX:
+        raise TableError("damage is a weapon's dice, such as 3D or 2D+2.")
+    try:
+        expr = d.parse(text)
+    except RuleError as exc:
+        raise TableError(f"damage: {exc}") from None
+    if expr.multiplier != 1 or expr.d66 or abs(expr.modifier) > DAMAGE_MOD_MAX:
+        raise TableError("damage is a weapon's dice, such as 3D or 2D+2, with no multiplier.")
+    return expr
+
+
+def _armour(armour: Any, ap: Any) -> None:
+    for label, v, top in (("armour", armour, ARMOUR_MAX), ("ap", ap, AP_MAX)):
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= top:
+            raise TableError(f"{label} is a whole number 0 to {top}.")
 
 
 def _flag(value: Any) -> bool:
@@ -185,6 +218,10 @@ class TravellerTable(Table):
     def in_play(self) -> list[dict[str, Any]]:
         return [s for s in self.crew() if not self.out(s["seat"])]
 
+    def alive(self) -> list[dict[str, Any]]:
+        """Crew not dead: an unconscious Traveller wakes (p79), so only death ends their game."""
+        return [s for s in self.crew() if not self.seat(s["seat"])["sheet"].get("dead")]
+
     def _name(self, seat: str) -> str:
         return str(self.seat(seat)["sheet"].get("name") or seat)
 
@@ -215,6 +252,8 @@ class TravellerTable(Table):
         text = " ".join(str(skill or "").split())
         if not text or fold(text) in ("none", "no skill"):
             return None
+        if len(text) > SKILL_MAX:
+            raise TableError(f"A skill name is at most {SKILL_MAX} characters.")
         base, _spec = split(text)
         if self.rules is not None and self.rules.skill(base) is None:
             near = [s.name for s in self.rules.skills if fold(base)[:3] in fold(s.name)][:6]
@@ -264,6 +303,8 @@ class TravellerTable(Table):
             raise TableError("A roll is already waiting; let it land first.")
         if not str(why).strip():
             raise TableError("Say why: what the check is for and what is at stake.")
+        if isinstance(difficulty, bool) or not isinstance(difficulty, str | int):
+            raise TableError("difficulty is a name such as Average, or its target such as 8.")
         try:
             target = checks.difficulty(difficulty)
         except RuleError as exc:
@@ -416,6 +457,10 @@ class TravellerTable(Table):
         for n in made:
             body = Characteristics.from_dict(n["chars"])
             order.append(self._initiative(n["id"], n["name"], body, side_dm["them"]))
+        sides = [side_dm["crew"]] * len(crew) + [side_dm["them"]] * len(made)
+        for c, side in zip(order, sides, strict=True):
+            # An ambush DM counts in the first round only (p70): it comes off after it.
+            c["first_round"] = sum(x.value for x in side)
         order.sort(key=lambda c: (c["initiative"], c["dex"]), reverse=True)
         self.state["combat"] = {
             "round": 1,
@@ -476,6 +521,10 @@ class TravellerTable(Table):
     def next_round(self) -> str:
         found = self._combat()
         found["round"] += 1
+        if found["round"] == 2 and any(c.get("first_round") for c in found["order"]):
+            for c in found["order"]:
+                c["initiative"] -= c.pop("first_round", 0)
+            found["order"].sort(key=lambda c: (c["initiative"], c["dex"]), reverse=True)
         self._change("combat", None, {"round": found["round"]})
         return f"Round {found['round']} begins, in the same order."
 
@@ -513,14 +562,12 @@ class TravellerTable(Table):
         """An attack (p71): a check with the weapon's skill, then on a hit its damage dice plus
         the Effect, less the target's armour, off END first (p74)."""
         self._combat()
-        try:
-            d.parse(str(damage))
-        except RuleError as exc:
-            raise TableError(f"damage: {exc}") from None
+        _damage_dice(damage)
         target_id, target_name = self._target(target)
         if target_id == attacker:
             raise TableError("An attacker cannot target themself.")
         extra = _dms(dms)
+        _armour(armour, ap)
         if range_band:
             try:
                 band = fight.range_dm(range_band)
@@ -528,9 +575,6 @@ class TravellerTable(Table):
                 raise TableError(str(exc)) from None
             if band is not None:
                 extra.insert(0, band)
-        for label, v in (("armour", armour), ("ap", ap)):
-            if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v < 0):
-                raise TableError(f"{label} is a whole number 0 or more.")
         info = {
             "target": target_id,
             "target_name": target_name,
@@ -594,6 +638,7 @@ class TravellerTable(Table):
             "seat": "gm",
             "roll": "attack",
             "who": npc["name"],
+            "difficulty": pending["difficulty"],
             "target_id": attack["target"],
             "target_name": attack["target_name"],
             **got.to_dict(),
@@ -716,6 +761,7 @@ class TravellerTable(Table):
             raise TableError("points is a whole number of damage, 1 to 200.")
         if not str(why).strip():
             raise TableError("Say what caused the damage.")
+        _armour(armour, 0)
         if not any(s["seat"] == target for s in self.crew()) and not self.state.get("combat"):
             raise TableError(f"{target!r} is not a crew seat.")
         self._take(target, points, armour=armour, stun=_flag(stun), second=second, why=str(why))
