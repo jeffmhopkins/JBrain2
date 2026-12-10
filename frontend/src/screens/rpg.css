@@ -102,8 +102,6 @@
   -webkit-line-clamp: 4;
   line-clamp: 4;
   overflow: hidden;
-}
-.rpg-job-pitch.folded p {
   margin-bottom: 0;
 }
 .rpg-job-pitch.folded p + p {
@@ -344,9 +342,11 @@
   font-size: var(--fs-micro);
   font-weight: 500;
 }
+/* pre-line: a GM message joined from several lines keeps its paragraph breaks. */
 .rpg-tx {
   font-size: var(--fs-secondary);
   line-height: 1.5;
+  white-space: pre-line;
 }
 .rpg-gm {
   display: flex;

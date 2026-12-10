@@ -577,6 +577,7 @@ export function JobPitch({ text, title }: { text: string; title: string }) {
   const first = useRef<HTMLParagraphElement>(null);
   const [open, setOpen] = useState(false);
   const [hides, setHides] = useState(paras.length > 1);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new text re-measures
   useLayoutEffect(() => {
     const p = first.current;
     if (!p || open) return;
@@ -586,7 +587,7 @@ export function JobPitch({ text, title }: { text: string; title: string }) {
     const watch = new ResizeObserver(check);
     watch.observe(p);
     return () => watch.disconnect();
-  }, [open, paras.length]);
+  }, [open, paras.length, text]);
   if (paras.length === 0) return null;
   // The clamp stays on until opened, fitting or not, so the measure above sees it.
   return (

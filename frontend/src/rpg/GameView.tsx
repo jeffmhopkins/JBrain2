@@ -1233,7 +1233,7 @@ function SeatChip({
     <button
       type="button"
       className={`${cls} rpg-seat-btn`}
-      aria-label={`${name}'s sheet`}
+      aria-label={`${name}, ${seat.kind === "guest" ? "guest" : seat.kind === "owner" ? "you" : seatLine(seat)}: open sheet`}
       onClick={onOpen}
     >
       {inner}

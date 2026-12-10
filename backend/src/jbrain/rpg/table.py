@@ -227,7 +227,13 @@ class Table:
         if not text:
             return
         last = self.transcript[-1] if len(self.transcript) > self.sealed else None
-        if last is not None and last.get("t") == "narration" and last.get("seat") == "gm":
+        # Capped at two lines' worth, so one entry never outgrows a seat's transcript window.
+        if (
+            last is not None
+            and last.get("t") == "narration"
+            and last.get("seat") == "gm"
+            and len(last["text"]) + len(text) <= 2 * self.narration_max
+        ):
             last["text"] = f"{last['text']}\n\n{text}"
             return
         self._add({"t": "narration", "seat": "gm", "text": text})

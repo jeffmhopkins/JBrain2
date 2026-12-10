@@ -600,3 +600,7 @@ def test_back_to_back_gm_lines_are_one_speech_until_saved() -> None:
     before = len(t.transcript)
     t.narrate("He waits.")
     assert t.transcript[-1]["text"] == "He waits." and len(t.transcript) == before + 1
+    # Past twice the cap a line starts its own entry, so no entry outgrows a transcript window.
+    t.narration_max = 4
+    t.narrate("Wait")
+    assert len(t.transcript) == before + 2
