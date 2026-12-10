@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { JobPitch } from "./CampaignView";
-import { MOVE_MODES, TRAVELLER_MOVE_MODES } from "./RpgComposer";
+import { MOVE_MODES } from "./RpgComposer";
 
 // jsdom lays nothing out, so a paragraph's overflow is set by hand.
 function overflow(by: number) {
@@ -43,10 +43,14 @@ describe("JobPitch", () => {
   });
 });
 
-describe("Traveller composer", () => {
-  it("says a Traveller's line ends the turn, and keeps the dice-pool Say as talk", () => {
-    const say = (list: typeof MOVE_MODES) => list.find((m) => m.id === "say")?.placeholder;
-    expect(say(TRAVELLER_MOVE_MODES)).toContain("ends your turn");
-    expect(say(MOVE_MODES)).toContain("Your turn goes on");
+describe("the play composer", () => {
+  it("is Turn, Table and Ask, each with its icon, colour and what sending does", () => {
+    expect(MOVE_MODES.map((m) => [m.id, m.tone, Boolean(m.icon)])).toEqual([
+      ["turn", "steel", true],
+      ["table", "amber", true],
+      ["ask", "violet", true],
+    ]);
+    expect(MOVE_MODES.find((m) => m.id === "turn")?.hint).toBe("Ends your turn");
+    expect(MOVE_MODES.find((m) => m.id === "table")?.hint).toContain("your turn stays open");
   });
 });

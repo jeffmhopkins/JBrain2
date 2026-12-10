@@ -376,6 +376,60 @@
   align-self: flex-end;
   max-width: 88%;
 }
+/* Table talk: out of character, so dashed and amber, never mistaken for the story. */
+.rpg-talk {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px dashed color-mix(in srgb, var(--amber) 55%, var(--border));
+  border-radius: var(--r-card);
+  padding: 8px 12px;
+}
+.rpg-talk .rpg-who {
+  color: var(--warn-text);
+}
+.rpg-talk.me {
+  align-self: flex-end;
+  max-width: 88%;
+  background: var(--amber-tint);
+}
+/* Table talk's *To* row, above the text. */
+.rpg-talk-to {
+  margin: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px 0;
+}
+.rpg-talk-to legend {
+  float: left;
+  padding: 0;
+  margin-right: 2px;
+}
+.rpg-talk-chip {
+  min-height: 44px;
+  padding: 0 11px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.rpg-talk-chip.on {
+  border-color: var(--amber);
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.rpg-compose-hint {
+  flex: 1;
+  min-width: 0;
+  padding-left: 8px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
 .rpg-thinking .rpg-who {
   color: var(--text-3);
   font-style: italic;

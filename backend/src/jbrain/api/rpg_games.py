@@ -106,6 +106,11 @@ class MoveIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
+class TalkIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    to: Literal["everyone", "people", "ai", "gm"] = "everyone"
+
+
 class ChooseIn(BaseModel):
     pending_id: str = Field(min_length=1, max_length=64)
     push: bool = False
@@ -383,6 +388,16 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         joins the story and the spotlight stays on you until you say what you do."""
         note(request, f"say {game}")
         await _guard(_runner(request).say(ctx, game, body.pending_id, body.text))
+        return StatusOut(status="accepted")
+
+    @r.post("/games/{game}/talk", status_code=202)
+    async def talk(
+        request: Request, ctx: Annotated[SessionContext, Depends(who)], game: Id, body: TalkIn
+    ) -> StatusOut:
+        """Table talk, out of character, while the game waits on you: it never ends your turn,
+        and whoever `to` names among the GM and the AI seats answers into the stream."""
+        note(request, f"talk {game}")
+        await _guard(_runner(request).talk(ctx, game, body.text, body.to))
         return StatusOut(status="accepted")
 
     @r.post("/games/{game}/roll/choose")

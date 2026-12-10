@@ -29,7 +29,7 @@ GAME_KINDS: Final = ("starter", "mid", "end", "one_off")
 GAME_STATUSES: Final = ("setup", "playing", "waiting", "paused", "done")
 STAGES: Final = ("early", "mid", "end")
 # `roll_log` is the audit of the engine-RNG rolls persona seats make (migration 0282).
-NOTE_KINDS: Final = ("note", "npc", "thread", "roll_log")
+NOTE_KINDS: Final = ("note", "npc", "thread", "roll_log", "aside")
 VISIBILITIES: Final = ("gm", "table")
 LIST_MAX: Final = 200
 # Which kinds of game a campaign may start in each stage (owner, 2026-12-08): one-offs fit

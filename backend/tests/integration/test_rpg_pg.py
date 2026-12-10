@@ -229,6 +229,13 @@ async def test_a_roll_log_note_is_a_kind_of_its_own(maker: async_sessionmaker) -
     assert [n.id for n in await rpg.notes(OWNER, camp, "roll_log")] == [logged]
 
 
+async def test_an_aside_is_a_kind_of_its_own_on_its_game(maker: async_sessionmaker) -> None:
+    rpg = SqlRpg(maker)
+    _, camp, game, _ = await seeded(rpg)
+    kept = await rpg.add_note(OWNER, camp, kind="aside", body={"q": "How?", "a": "So."}, game=game)
+    assert [n.id for n in await rpg.game_notes(OWNER, game, "aside")] == [kept]
+
+
 async def test_a_pending_roll_deals_one_set_of_boards_and_goes_with_its_game(
     maker: async_sessionmaker,
 ) -> None:

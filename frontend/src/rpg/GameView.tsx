@@ -13,6 +13,7 @@ import {
   type RpgRollEntry,
   type RpgSeat,
   type RpgSeatLink,
+  type RpgTalkTo,
   type TravellerRollEntry,
   api,
 } from "../api/client";
@@ -21,7 +22,7 @@ import { Sheet } from "../components/Sheet";
 import { CheckIcon } from "../components/icons";
 import { useForeground } from "../visibility";
 import { DiceSheet } from "./DiceSheet";
-import { MOVE_MODES, RpgComposer, TRAVELLER_MOVE_MODES } from "./RpgComposer";
+import { MOVE_MODES, RpgComposer } from "./RpgComposer";
 import { RulesInfo } from "./RulesInfo";
 import { SeatCharacter } from "./SeatCharacter";
 import { ShareSeatSheet } from "./ShareSeatSheet";
@@ -31,7 +32,6 @@ import {
   crewSeats,
   gameBadge,
   gmSeat,
-  moveText,
   ownerPending,
   ownerSeat,
   personaName,
@@ -73,6 +73,8 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const [seatsOpen, setSeatsOpen] = useState(false);
   // A seat whose character the owner tapped in the strip, its sheet open over the game.
   const [peek, setPeek] = useState<string | null>(null);
+  // Who the owner's table talk is for; it stays as he left it between lines.
+  const [talkTo, setTalkTo] = useState<RpgTalkTo>("everyone");
   const [sharing, setSharing] = useState<string | null>(null);
   // The game's seat links, read while a guest holds a seat, so a seat whose link has run out
   // (expired, or its turns spent) can be taken back from the table itself.
@@ -270,7 +272,6 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const pending = ownerPending(game);
   const thinking = thinkingSeat(game);
   const dm = seatName(gmSeat(game), personas) || "The DM";
-  const traveller = isTraveller(game);
   const seats = [gmSeat(game), ...crewSeats(game)].filter((s) => s !== undefined);
   const spot = game.state.spotlight?.seat;
   // By what is pending, not the spotlight, which stays on a guest after it has moved.
@@ -419,9 +420,16 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
 
       {mine ? (
         <RpgComposer
-          modes={traveller ? TRAVELLER_MOVE_MODES : MOVE_MODES}
+          modes={MOVE_MODES}
+          extra={(mode) =>
+            mode === "table" ? <TalkTo to={talkTo} onTo={setTalkTo} dm={dm} /> : null
+          }
           enabled={(mode) =>
-            mode === "ask" ? !asking : pending?.type === "move" && game.status !== "paused"
+            mode === "ask"
+              ? !asking
+              : mode === "table"
+                ? Boolean(pending) && game.status !== "paused"
+                : pending?.type === "move" && game.status !== "paused"
           }
           busy={(mode) => mode !== "ask" && busy}
           waiting={(mode) =>
@@ -431,20 +439,20 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
                 ? "The game is paused."
                 : game.status === "setup"
                   ? "The game hasn't started. Press Start."
-                  : pending
-                    ? "Answer the card above first."
-                    : "The table is playing…"
+                  : mode === "table" && !pending
+                    ? "Table talk opens while the game waits on you."
+                    : pending
+                      ? "Answer the card above first."
+                      : "The table is playing…"
           }
           onSend={(mode, text) =>
             mode === "ask"
               ? ask(text)
-              : pending?.type === "move"
-                ? act(() =>
-                    mode === "say" && !traveller
-                      ? api.rpgSay(game.id, pending.id, moveText(mode, text))
-                      : api.rpgMove(game.id, pending.id, moveText(mode, text)),
-                  )
-                : Promise.resolve(false)
+              : mode === "table"
+                ? act(() => api.rpgTalk(game.id, text.trim(), talkTo))
+                : pending?.type === "move"
+                  ? act(() => api.rpgMove(game.id, pending.id, text.trim()))
+                  : Promise.resolve(false)
           }
         />
       ) : null}
@@ -673,6 +681,22 @@ export function Line({
           <span className="rpg-tx">{entry.text}</span>
         </div>
       );
+    case "talk": {
+      const mine = game.state.seats.find((s) => s.seat === entry.seat)?.kind === "owner";
+      const to = entry.to ? ` → ${TALK_WORD[entry.to]}` : "";
+      return (
+        <div className={`rpg-talk${mine ? " me" : ""}`}>
+          <span className="rpg-who">
+            {seatName(
+              game.state.seats.find((s) => s.seat === entry.seat),
+              personas,
+            )}
+            {to} · table talk
+          </span>
+          <span className="rpg-tx">{entry.text}</span>
+        </div>
+      );
+    }
     case "speech":
       return (
         <div
@@ -1246,5 +1270,38 @@ function SeatChip({
     </button>
   ) : (
     <div className={cls}>{inner}</div>
+  );
+}
+
+const TALK_WORD: Record<RpgTalkTo, string> = {
+  everyone: "everyone",
+  people: "the people",
+  ai: "the AI players",
+  gm: "the GM",
+};
+
+/** Table talk's *To* row: who at the table should answer (owner, 2026-12-10). */
+function TalkTo({ to, onTo, dm }: { to: RpgTalkTo; onTo: (to: RpgTalkTo) => void; dm: string }) {
+  const options: [RpgTalkTo, string][] = [
+    ["everyone", "Everyone"],
+    ["people", "People"],
+    ["ai", "AI players"],
+    ["gm", dm],
+  ];
+  return (
+    <fieldset className="rpg-talk-to">
+      <legend className="rpg-f">To</legend>
+      {options.map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={to === id}
+          className={`rpg-talk-chip${to === id ? " on" : ""}`}
+          onClick={() => onTo(id)}
+        >
+          {label}
+        </button>
+      ))}
+    </fieldset>
   );
 }
