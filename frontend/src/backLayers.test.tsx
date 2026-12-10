@@ -61,4 +61,17 @@ describe("backLayers", () => {
     // Nothing registered once the tree is gone.
     expect(closeTopModalLayer()).toBe(false);
   });
+
+  it("keeps a screen beneath the sheet it mounts with", () => {
+    // Effects run children-first, so the sheet registers before the screen around it; back
+    // must still close the sheet, not the screen from under it.
+    const closed: string[] = [];
+    function Screen() {
+      useBackLayer(() => closed.push("screen"));
+      return <Layer label="sheet" onClose={() => closed.push("sheet")} />;
+    }
+    render(<Screen />);
+    closeTopModalLayer();
+    expect(closed).toEqual(["sheet"]);
+  });
 });

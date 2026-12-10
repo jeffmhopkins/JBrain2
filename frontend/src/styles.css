@@ -5270,6 +5270,8 @@ button.small {
 
 .subscreen-closing {
   animation: launcher-out 150ms ease-out forwards;
+  /* Gone as far as navigation goes: a tap mid-exit must not open a card from it. */
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -26651,7 +26653,8 @@ button.task-band:active {
   position: fixed;
   inset: 0;
   background: var(--bg);
-  z-index: 40;
+  /* Above the launcher (50), which stays open beneath a card picked from it. */
+  z-index: 60;
   overflow-y: auto;
   padding: 0 14px calc(40px + env(safe-area-inset-bottom));
   max-width: 640px;

@@ -574,6 +574,15 @@ describe("Launcher arranging", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("leaves Escape to the card stacked over it, and is out of Tab's reach there", () => {
+    // A picked card opens over the still-open launcher (owner, 2026-12-10).
+    const onClose = vi.fn();
+    render(<Launcher open active={false} onClose={onClose} onNavigate={() => {}} />);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect((screen.getByRole("navigation", { hidden: true }) as HTMLElement).inert).toBe(true);
+  });
+
   // The launcher's own swipe-down dismiss and the arranging gestures share fingers.
   describe("against the swipe-down dismiss", () => {
     const swipeDown = (el: HTMLElement) => {

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type TravellerPending, type TravellerView, api } from "../../api/client";
+import { closeTopModalLayer } from "../../backLayers";
 import { TravellerCreate } from "./TravellerCreate";
 import { TravellerSheet } from "./TravellerSheet";
 
@@ -319,7 +320,8 @@ describe("TravellerCreate", () => {
     });
     vi.spyOn(api, "traveller").mockResolvedValue(muster);
     const step = vi.spyOn(api, "travellerStep").mockResolvedValue(muster);
-    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    const close = vi.fn();
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={close} />);
     expect(await screen.findByText(/anything up to Cr1,000, TL12 or lower/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /A skill level instead/ }));
     pick("Speciality", "slug");
@@ -332,7 +334,11 @@ describe("TravellerCreate", () => {
         "mine",
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "← Back" }));
+    // The back gesture (and the RPG's chevron) takes the step back, not the whole lifepath.
+    act(() => {
+      closeTopModalLayer();
+    });
+    expect(close).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /Another Weapon/ }));
     expect(screen.queryByRole("button", { name: /Rifle/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Slug/ }));
@@ -368,6 +374,38 @@ describe("TravellerCreate", () => {
       ),
     );
     await waitFor(() => expect(screen.queryByText("Who is your new Ally?")).toBeNull());
+  });
+
+  it("never takes a step back on a card hidden behind a new associate's question", async () => {
+    const muster = view({
+      step: "muster out",
+      pending: [
+        {
+          kind: "item",
+          source: "navy benefit",
+          benefit: "Weapon",
+          budget: 1000,
+          tl: 12,
+          gear: [],
+          repeat_skills: [{ skill: "Gun Combat", specialities: ["slug", "energy"] }],
+        },
+      ],
+    });
+    const asking = structuredClone(muster);
+    asking.lifepath.associates = [{ kind: "ally", note: "navy benefit" }];
+    vi.spyOn(api, "traveller").mockResolvedValue(muster);
+    vi.spyOn(api, "travellerStep").mockResolvedValue(asking);
+    const close = vi.fn();
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={close} />);
+    fireEvent.click(await screen.findByRole("button", { name: /A skill level instead/ }));
+    pick("Speciality", "slug");
+    fireEvent.click(screen.getByRole("button", { name: "Raise Gun Combat (slug)" }));
+    expect(await screen.findByText("Who is your new Ally?")).toBeInTheDocument();
+    // The step's Back is still mounted (hidden), but back leaves the question's screen.
+    act(() => {
+      closeTopModalLayer();
+    });
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it("marks done only what this event's own step applied, not an earlier term's", async () => {

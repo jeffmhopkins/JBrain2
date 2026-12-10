@@ -333,16 +333,18 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
           {asking >= 0 && <AboutCard key={asking} ctx={ctx} index={asking} />}
           {/* Kept mounted while asking, so an event keeps its place among its steps. */}
           <div className="tv-col" style={asking >= 0 ? { display: "none" } : undefined}>
-            {view.pending.length > 0 ? (
-              <PendingCard
-                // A new log line resets a choice's picks; an event keeps its place in its own steps.
-                key={`${view.pending[0]?.kind}:${view.pending[0]?.source}:${view.pending[0]?.kind === "event" ? "" : JSON.stringify(view.lifepath.log.at(-1))}`}
-                ctx={ctx}
-                item={view.pending[0] as TravellerPending}
-              />
-            ) : (
-              <StepControls ctx={ctx} />
-            )}
+            <StepsHidden.Provider value={asking >= 0}>
+              {view.pending.length > 0 ? (
+                <PendingCard
+                  // A new log line resets a choice's picks; an event keeps its place in its own steps.
+                  key={`${view.pending[0]?.kind}:${view.pending[0]?.source}:${view.pending[0]?.kind === "event" ? "" : JSON.stringify(view.lifepath.log.at(-1))}`}
+                  ctx={ctx}
+                  item={view.pending[0] as TravellerPending}
+                />
+              ) : (
+                <StepControls ctx={ctx} />
+              )}
+            </StepsHidden.Provider>
           </div>
 
           {view.roll && !rolling && (
@@ -801,6 +803,29 @@ function Choice({
   );
 }
 
+/** A step's way back to the one before it. The platform back gesture and the RPG's top-bar
+ * chevron take it too, so going back a step never drops the whole lifepath. */
+function StepBack({ onBack }: { onBack: () => void }) {
+  const hidden = useContext(StepsHidden);
+  return (
+    <>
+      {!hidden && <BackLayer onBack={onBack} />}
+      <button type="button" className="rpg-link tv-back" onClick={onBack}>
+        ← Back
+      </button>
+    </>
+  );
+}
+
+/** True while the steps are kept mounted but hidden (a new associate is being asked about):
+ * a back then must not step back on a card the owner cannot see. */
+const StepsHidden = createContext(false);
+
+function BackLayer({ onBack }: { onBack: () => void }) {
+  useBackLayer(onBack);
+  return null;
+}
+
 /** The one question on screen, with a way back to the one before it. */
 function Ask({
   title,
@@ -817,11 +842,7 @@ function Ask({
 }) {
   return (
     <section className="tv-col tv-ask">
-      {onBack && (
-        <button type="button" className="rpg-link tv-back" onClick={onBack}>
-          ← Back
-        </button>
-      )}
+      {onBack && <StepBack onBack={onBack} />}
       <span className="rpg-t tv-with-info">
         {title}
         {info && <TermInfo term={info} />}
@@ -2663,11 +2684,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   if (hints.length === 0 || at >= hints.length) {
     return (
       <section className="tv-col tv-ask" aria-label="Event">
-        {at > 0 && (
-          <button type="button" className="rpg-link tv-back" onClick={() => go(at - 1)}>
-            ← Back
-          </button>
-        )}
+        {at > 0 && <StepBack onBack={() => go(at - 1)} />}
         <span className="rpg-t">{title}</span>
         {quote}
         <span className="rpg-f">
@@ -2737,11 +2754,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   const owed = allApply && taken < changes.length;
   return (
     <section className="tv-col tv-ask" aria-label="Event">
-      {at > 0 && (
-        <button type="button" className="rpg-link tv-back" onClick={() => go(at - 1)}>
-          ← Back
-        </button>
-      )}
+      {at > 0 && <StepBack onBack={() => go(at - 1)} />}
       <span className="rpg-t">
         {title} · step {at + 1} of {hints.length}
       </span>

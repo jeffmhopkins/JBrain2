@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetMockRpg, rpgRoute } from "../api/mockRpg";
+import { closeTopModalLayer } from "../backLayers";
 import { RpgScreen } from "../screens/RpgScreen";
 
 // Everything around the table, driven through the dev:mock routes: the home lists with their
@@ -415,5 +416,29 @@ describe("New campaign without settings", () => {
     expect((screen.getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
+  });
+});
+
+describe("Going back", () => {
+  // The shell's top-bar chevron and the platform back gesture both pop the topmost back
+  // layer, so each must climb ONE screen, not drop the owner out of the RPG.
+  it("climbs setup → campaign → home one screen at a time", async () => {
+    const { campaigns } = await home();
+    fireEvent.click(await within(campaigns).findByText("The Magpie's debt"));
+    await screen.findByText("The Magpie's debt", { selector: ".rpg-head-t" });
+    fireEvent.click(screen.getByRole("button", { name: "Set the table" }));
+    await screen.findByText("New game", { selector: ".rpg-head-t" });
+
+    act(() => {
+      expect(closeTopModalLayer()).toBe(true);
+    });
+    expect(await screen.findByText("The Magpie's debt", { selector: ".rpg-head-t" })).toBeTruthy();
+
+    act(() => {
+      expect(closeTopModalLayer()).toBe(true);
+    });
+    expect(await screen.findByLabelText("Campaigns")).toBeTruthy();
+    // Home is the RPG's root: nothing of its own is left, so the shell closes the card.
+    expect(closeTopModalLayer()).toBe(false);
   });
 });
