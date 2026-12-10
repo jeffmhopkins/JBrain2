@@ -292,10 +292,12 @@ class Table:
         last = self.transcript[-1] if self.transcript else None
         if not last or last.get("t") != "narration" or not name.split():
             return False
-        # Only the closing two sentences count: a handoff is how a turn ends, and the name
-        # anywhere earlier is usually the GM telling what that character just did.
+        # Only the closing paragraph counts: a handoff is how a turn ends, and the name
+        # anywhere earlier is usually the GM telling what that character just did. A Traveller
+        # game's session zero opened its last paragraph "Mesa, your turn." and then two more
+        # sentences, and the ask came again (2026-12-10).
         closing = str(last.get("text", "")).strip().split("\n")[-1]
-        span = re.split(r"(?<=[.!?])\s+", closing)[-2:]
+        span = re.split(r"(?<=[.!?])\s+", closing)
         first = name.split()[0]
         crew = {s["seat"]: str(s["sheet"].get("name", "")).split()[:1] for s in self.in_play()}
         named = [
@@ -312,7 +314,12 @@ class Table:
         to_them = (
             rf"(?:(?:Now|So|Okay|Right),?\s+)?{re.escape(first)}(?:\s+[A-Z][\w'-]*)?\s*[,:\u2014]"
         )
-        if any(re.match(to_them, sentence) for sentence in span):
+        if any(re.match(to_them, sentence) for sentence in span[-2:]):
+            return True
+        # Earlier in the paragraph only a plain handoff counts ("Mesa, your turn." and then
+        # two sentences more), never a sentence telling them what happened.
+        turn = to_them + r"\s*(?:your turn|you're up|over to you)\b"
+        if any(re.match(turn, sentence, re.IGNORECASE) for sentence in span):
             return True
         return span[-1].endswith("?") and _last_word(first, span[-1]) is not None
 

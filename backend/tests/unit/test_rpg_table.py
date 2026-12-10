@@ -504,7 +504,7 @@ def test_a_handoff_already_asked_by_name_is_not_asked_twice() -> None:
     t = table()
     t.narrate("The seal's going. Rook, hold it or run?")
     t.spotlight("s1", "Rook, the seal's going. Hold it or run?")
-    assert [e["t"] for e in t.transcript].count("narration") == 1
+    assert t.transcript[-1]["text"] == "The seal's going. Rook, hold it or run?"
     # A question to someone else, or no question, still gets the ask.
     t.move("s1", "I hold it.", t.state["pending"]["id"])
     t.narrate("The seal holds. Rook, are you hurt?")
@@ -529,7 +529,7 @@ def test_a_handoff_already_asked_by_name_is_not_asked_twice() -> None:
     t.move("s1", "I go.", t.state["pending"]["id"])
     t.narrate("Rook, the crystal's warm. Push it in blind, or make him talk first?")
     t.spotlight("s1", "Rook, push it in or make him talk?")
-    assert t.transcript[-1]["text"].startswith("Rook, the crystal's warm")
+    assert "push it in or" not in t.transcript[-1]["text"]
 
 
 def test_changes_carry_what_the_screen_shows() -> None:
@@ -565,11 +565,19 @@ def test_a_handoff_told_rather_than_asked_is_not_asked_again() -> None:
     t = table()
     t.narrate("The ring turns.\nNow, Rook, you fly the Magpie. Tell me about your character.")
     t.spotlight("s1", "Rook, introduce yourself.")
-    assert [e["t"] for e in t.transcript].count("narration") == 1
+    assert "introduce yourself" not in t.transcript[-1]["text"]
     t.move("s1", "I am Rook.", t.state["pending"]["id"])
     t.narrate("Nice. Rook \u2014 you're the pilot. Introduce yourself: looks and bearing.")
     t.spotlight("s1", "Rook, introduce yourself.")
-    assert t.transcript[-1]["text"].startswith("Nice.")
+    assert "introduce yourself." not in t.transcript[-1]["text"]
+    t.move("s1", "I am Rook.", t.state["pending"]["id"])
+    t.narrate("Vex, noted.\nRook, your turn. Ex-navy, two sidearms. Who are you, and why here?")
+    t.spotlight("s1", "Rook, introduce yourself.")
+    assert "introduce yourself" not in t.transcript[-1]["text"]
+    t.move("s1", "I shoot.", t.state["pending"]["id"])
+    t.narrate("Rook, your round takes the guard. He drops behind the crates. The hall goes quiet.")
+    t.spotlight("s1", "Rook, he's down. Push on or search him?")
+    assert t.transcript[-1]["text"].endswith("Rook, he's down. Push on or search him?")
     # Telling what Rook did is not speaking to him, and a question someone else asks or a
     # name in passing is not a handoff: he still gets the ask.
     for told in (

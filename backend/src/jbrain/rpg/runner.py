@@ -821,6 +821,7 @@ class RpgRunner:
                 brief=info.brief,
                 books=info.books,
                 sections=info.sections,
+                stories=info.stories,
             )
         else:
             sheet = gm_sheet(

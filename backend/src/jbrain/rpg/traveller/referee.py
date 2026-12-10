@@ -10,7 +10,8 @@ with `read_book` when the scene needs it.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 from jbrain.rpg.sheet import note_text, npc_roster, pack_text, safe, seat_name
@@ -56,12 +57,81 @@ def pending_text(state: dict[str, Any]) -> str:
     )
 
 
-def _crew(state: dict[str, Any], *, private: bool, skip: str | None = None) -> list[str]:
+def _crew(
+    state: dict[str, Any],
+    *,
+    private: bool,
+    skip: str | None = None,
+    stories: Mapping[str, Mapping[str, Any]] | None = None,
+) -> list[str]:
+    """`stories` adds each Traveller's past, for the referee: without it the owner's first game
+    introduced an AI crew member as "strong as an ox, army-trained" and nothing else."""
     out = []
     for s in state["seats"]:
         if s["seat"] in ("gm", skip) or s["kind"] == "empty":
             continue
-        out.append(f"- {s['seat']}: {traveller_line(s['sheet'], private=private)}")
+        line = f"- {s['seat']}: {traveller_line(s['sheet'], private=private)}"
+        if stories is not None:
+            line += f"\n  Their past: {past(s['sheet'], stories.get(s['seat']) or {})}"
+        out.append(line)
+    return out
+
+
+PAST_MAX: Final = 900
+_EVENTS: Final = ("event", "mishap", "event roll")
+
+
+def past(sheet: Mapping[str, Any], story: Mapping[str, Any]) -> str:
+    """Who a Traveller was before play: the history the owner saved, or else what the lifepath
+    made of them (careers, how each ended, and what happened in them, without the rules'
+    instructions). A Traveller with no written history played as nothing but their numbers."""
+    written = story.get("history")
+    if isinstance(written, str) and written.strip():
+        return _clip(safe(written.strip()))
+    try:
+        return _clip(safe(_lifepath_past(sheet.get("lifepath") or {})))
+    except (AttributeError, TypeError, ValueError):
+        # A sheet the engine did not make must not cost the referee its turn.
+        return "(not recorded)"
+
+
+def _clip(text: str) -> str:
+    """At most PAST_MAX, cut at a sentence's end where there is one."""
+    if len(text) <= PAST_MAX:
+        return text
+    cut = text[:PAST_MAX]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[: end + 1] if end > 0 else cut.rsplit(" ", 1)[0] + "\u2026"
+
+
+def _lifepath_past(path: Mapping[str, Any]) -> str:
+    left = path.get("last_left") or {}
+    bits = []
+    for c in path.get("careers") or []:
+        career = str(c.get("career", "")).replace("_", " ").capitalize()
+        where = str(c.get("assignment", "")).replace("_", " ")
+        terms = int(c["terms"]) if str(c.get("terms", "")).isdigit() else 0
+        officer = " as an officer" if c.get("officer_rank") else ""
+        line = f"{career} ({where}), {terms} term{'s' if terms != 1 else ''}{officer}"
+        if left.get("career") == c.get("career") and left.get("ejected"):
+            line += ", forced out"
+        bits.append(line)
+    said: list[str] = []
+    for e in path.get("log") or []:
+        text = str(e.get("text") or "").strip() if e.get("what") in _EVENTS else ""
+        # The table's own words up to the rule they then set: "Surrounded and outnumbered by
+        # the enemy, you hold out until relief arrives." without "Gain DM+2 to ...".
+        first = re.split(r"(?<=[.!?])\s+", text)[0] if text else ""
+        first = re.sub(r"\s*\([^)]*\)|\s+-\s.*$", "", first).strip()
+        # A bare table result ("Navy.") or a roll instruction says nothing of who they were.
+        if len(first.split()) < 2 or first.startswith(("Roll ", "Life Event")):
+            continue
+        first = first if first[-1] in ".!?" else first + "."
+        if first not in said:
+            said.append(first)
+    out = "; ".join(bits) or "no career"
+    if said:
+        out += ". In service: " + " ".join(said)
     return out
 
 
@@ -109,6 +179,7 @@ def referee_sheet(
     brief: dict[str, Any] | None,
     books: Sequence[str],
     sections: Sequence[str],
+    stories: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     hidden = [n for n in notes if n.kind == "note"]
     owed = ", ".join(seat_name(state, s) for s in state["table"].get("round", [])) or "nobody"
@@ -123,7 +194,7 @@ def referee_sheet(
     else:
         book_line = "This campaign has no adventure book on the box: play from your notes."
     ship = state.get("ship") or {}
-    crew = _crew(state, private=True)
+    crew = _crew(state, private=True, stories=stories or {})
     return (
         "THE STATE SHEET (code keeps these numbers; trust them over memory)\n"
         f"Game: {kind} game, campaign stage {stage}, session {sessions or 1}.{_plot(brief)}\n"
@@ -164,6 +235,11 @@ def traveller_seat_sheet(
         "YOUR SHEET (code keeps these numbers; trust them over memory)\n"
         f"You play {seat}: {traveller_line(me['sheet'], private=True)}\n"
         + (f"Who they are:\n{story_lines}\n" if story_lines else "")
+        + (
+            ""
+            if str(story.get("history") or "").strip()
+            else f"Your past, from your careers: {past(me['sheet'], story)}\n"
+        )
         + "The rest of the crew:\n"
         + ("\n".join(_crew(state, private=False, skip=seat)) or "- (nobody)")
         + f"\nFight: {combat_text(state, gm=False)}\n"

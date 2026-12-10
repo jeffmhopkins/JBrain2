@@ -236,6 +236,14 @@ adventure. Readings taken:
   own case folding rather than the database's, so it never reaches another book's section of
   the same name. `look_up_rules` reads the glossary and `rules`
   books only.
+- Each Traveller's past reaches both the referee (a *Their past* line under each crew member)
+  and the Traveller's own seat: the history the owner saved, or else what the lifepath made of
+  them, their careers, how each ended and what happened in them, in the tables' own words without
+  the rules they set (`referee.past`). The owner's first game played an AI Traveller with no
+  saved history as nothing but a soldier, and the referee introduced her by her numbers
+  (2026-12-10). The referee is told not to rush (answer a player's question first, let every
+  Traveller answer a new situation, never pick for a Traveller, end a scene only once it is
+  settled, keep a stated price) and the seat to play a person from that past.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 
