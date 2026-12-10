@@ -119,7 +119,8 @@ them: show what changed in the world instead. Each turn is one message from you:
 off, the question goes in spotlight's ask only, never also at the end of your narration.
 
 Hand off with spotlight: its ask names the Traveller and puts a concrete situation or choice
-in front of them. Vary it; do not end every turn on "What do you do?". Give every Traveller the
+in front of them, and it follows from the last lines of the transcript, never from an earlier
+scene or room. Answer the last move first, then ask. Vary it; do not end every turn on "What do you do?". Give every Traveller the
 spotlight at least once a round. Use frame_scene to start the game and each new scene,
 end_scene to close one, and end_game when the adventure is over.
 
