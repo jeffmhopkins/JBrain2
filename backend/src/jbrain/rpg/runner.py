@@ -130,6 +130,14 @@ _SEAT_TOOL: Final = {"move": "declare", "action": "choose_roll", "resist": "resi
 # A GM turn's tool rounds before the runner hands the spotlight on itself. A referee reads the
 # book and the rules before it acts, so it gets a few more.
 GM_ROUNDS: Final = 8
+# A GM turn cut off before it said or did anything is asked again this many times, thinking
+# less, before the spotlight moves on without it.
+GM_RETRIES: Final = 2
+RETRY_EFFORT: Final = "low"
+_RETRY_NUDGE: Final = (
+    "(Your last answer ran out of room while you were still thinking, so nothing reached the"
+    " table. Think briefly this time, then act: say what happens and hand the turn on.)"
+)
 REFEREE_ROUNDS: Final = 12
 # Referee turns in a row with the whole crew down before the game pauses for the owner.
 DOWN_TURNS_MAX: Final = 4
@@ -185,7 +193,19 @@ class Conversant(Protocol):
         max_tokens: int = ...,
         slot_role: SlotRole | None = None,
         chat_key: str | None = None,
+        effort_override: str | None = None,
     ) -> Any: ...
+
+
+def _nudged(messages: Sequence[LlmMessage]) -> list[LlmMessage]:
+    """The turn's messages with the retry's reason joined to its last user message."""
+    out = list(messages)
+    last = out[-1] if out else None
+    if isinstance(last, UserMessage):
+        out[-1] = UserMessage(f"{last.text}\n\n{_RETRY_NUDGE}", last.images, last.videos)
+    else:
+        out.append(UserMessage(_RETRY_NUDGE))
+    return out
 
 
 def _said(exc: BaseException) -> str:
@@ -875,24 +895,39 @@ class RpgRunner:
         # Session zero's preamble is the one long speech a GM makes; the cap stays a safety net.
         opening = table.state["scene"].get("number", 0) == 0
         table.narration_max = max(tuning.cap("narration_max"), OPENING_MAX if opening else 0)
+        retries = 0
         for _ in range(REFEREE_ROUNDS if ref else GM_ROUNDS):
+            # A retry after a turn that ran out of room thinks less and is told why.
+            asked = messages if not retries else _nudged(messages)
             try:
                 turn = await self._llm.converse(
                     _TASK,
                     system=self._gm_system(table, info, tuning),
-                    messages=messages,
+                    messages=asked,
                     tools=tools,
                     max_tokens=GM_MAX_TOKENS,
                     slot_role=SlotRole.RESEARCH,
                     chat_key=f"rpg-gm-{game}",
+                    **({"effort_override": RETRY_EFFORT} if retries else {}),
                 )
             except LlmToolArgumentsError as exc:
                 # A turn cut off mid tool call answers with broken arguments; on the box that
-                # paused the first live game. The spotlight moves on as if the GM had only
-                # narrated. An overflow, a 4xx or an engine that is down would recur every
-                # turn, so those still pause the game.
+                # paused the first live game. It is tried again; past that the spotlight moves
+                # on as if the GM had only narrated. An overflow, a 4xx or an engine that is
+                # down would recur every turn, so those still pause the game.
                 log.warning("rpg.gm_turn_unreadable", game=game, error=_said(exc))
+                if retries < GM_RETRIES:
+                    retries += 1
+                    continue
                 break
+            if not turn.text and not turn.tool_calls and turn.stop_reason != "end_turn":
+                # Its thinking filled the whole turn and it said nothing: on the box the
+                # spotlight then moved on with no word from the GM, and the AI crew's turns
+                # stacked up one after another (2026-12-10).
+                log.warning("rpg.gm_turn_cut", game=game, stop=turn.stop_reason)
+                if retries < GM_RETRIES:
+                    retries += 1
+                    continue
             table.narrate(turn.text or "")
             calls = list(turn.tool_calls or ())
             if not calls:

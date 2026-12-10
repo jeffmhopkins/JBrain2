@@ -226,6 +226,8 @@ class FakeLlm:
             return turn(f"Talk back {len(self.calls)}")
         if "game master" in kw["system"]:
             script = self.gm.pop(0) if self.gm else [call("end_game", summary="It ends.")]
+            if script == "cut":
+                return LlmTurn("", (), "max_tokens", LlmUsage(1, 8000))
             if script is None:
                 raise LlmToolArgumentsError("local: tool_call arguments were not a JSON object")
             if isinstance(script, str):
@@ -753,10 +755,28 @@ async def test_a_gm_that_only_narrates_hands_the_spotlight_on_and_bad_calls_are_
     assert store.games_[number]["status"] == "done"
 
 
+async def test_a_gm_turn_cut_off_before_it_says_anything_is_asked_again() -> None:
+    store = FakeStore()
+    world(store)
+    llm = FakeLlm(["cut", None, [call("end_game", summary="done")]])
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    # Nobody acted on a turn the GM never took: the AI crew's turns stacked up on the box.
+    assert not [e for e in store.games_[number]["transcript"] if e["t"] == "speech"]
+    assert store.games_[number]["status"] == "done"
+    first, *again = llm.calls
+    assert "effort_override" not in first and "ran out of room" not in str(first["messages"])
+    assert [c["effort_override"] for c in again] == ["low", "low"]
+    assert all("ran out of room" in c["messages"][-1].text for c in again)
+
+
 async def test_an_unreadable_gm_answer_moves_the_spotlight_on_not_a_pause() -> None:
     store = FakeStore()
     world(store)
-    llm = FakeLlm([None, [call("end_game", summary="done")]])
+    # Asked again twice, then the spotlight moves on without it.
+    llm = FakeLlm([None, "cut", None, [call("end_game", summary="done")]])
     r = make(llm, store)
     number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
     await r.start(CTX, number)
