@@ -70,8 +70,55 @@
 .rpg-row.on {
   background: var(--steel-tint);
 }
-.rpg-pitch {
-  margin-top: 2px;
+/* A job on the campaign screen: its row, then its pitch at reading size across the card. The
+   rule between jobs sits on the job, since the row is now its first child. */
+.rpg-job {
+  border-top: 1px solid var(--border);
+}
+.rpg-job:first-child {
+  border-top: 0;
+}
+.rpg-job > .rpg-row {
+  border-top: 0;
+}
+.rpg-job.on {
+  background: var(--steel-tint);
+}
+.rpg-job-pitch {
+  padding: 0 14px 14px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  line-height: 1.55;
+}
+.rpg-job-pitch p {
+  margin: 0 0 8px;
+}
+.rpg-job-pitch p:last-of-type {
+  margin-bottom: 0;
+}
+.rpg-job-pitch.folded p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  margin-bottom: 0;
+}
+.rpg-job-pitch.folded p + p {
+  display: none;
+}
+/* 44px to tap, the extra height pulled back so the words sit under the pitch. */
+.rpg-job-more {
+  margin: -4px 0 -10px;
+  padding: 0;
+  min-height: 44px;
+  min-width: 88px;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: var(--steel-text);
+  font-size: var(--fs-micro);
+  font-weight: 500;
 }
 
 /* A picker's options (bits.tsx PickRow): each a bordered row, steel when picked, so every
@@ -196,6 +243,17 @@
   font-size: var(--fs-micro);
   color: var(--text-2);
 }
+/* A seat with a character is a button onto its sheet; it reads as the strip's other seats. */
+.rpg-seat-btn {
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  cursor: pointer;
+}
 .rpg-seat-n {
   max-width: 100%;
   overflow: hidden;
@@ -284,9 +342,11 @@
   font-size: var(--fs-micro);
   font-weight: 500;
 }
+/* pre-line: a GM message joined from several lines keeps its paragraph breaks. */
 .rpg-tx {
   font-size: var(--fs-secondary);
   line-height: 1.5;
+  white-space: pre-line;
 }
 .rpg-gm {
   display: flex;
@@ -528,9 +588,6 @@
 }
 .rpg-btn:disabled {
   opacity: 0.5;
-}
-.rpg-dock {
-  border-top: 1px solid var(--border);
 }
 .rpg-dock .omnibox-body[hidden] {
   display: none;

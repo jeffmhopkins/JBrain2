@@ -21,8 +21,9 @@ import { Sheet } from "../components/Sheet";
 import { CheckIcon } from "../components/icons";
 import { useForeground } from "../visibility";
 import { DiceSheet } from "./DiceSheet";
-import { RpgComposer } from "./RpgComposer";
+import { MOVE_MODES, RpgComposer, TRAVELLER_MOVE_MODES } from "./RpgComposer";
 import { RulesInfo } from "./RulesInfo";
+import { SeatCharacter } from "./SeatCharacter";
 import { ShareSeatSheet } from "./ShareSeatSheet";
 import { ClockChip, Dots, Face, errorText } from "./bits";
 import { OUTCOME_TONE, OUTCOME_WORD, faceTone } from "./dice";
@@ -70,6 +71,8 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [seatsOpen, setSeatsOpen] = useState(false);
+  // A seat whose character the owner tapped in the strip, its sheet open over the game.
+  const [peek, setPeek] = useState<string | null>(null);
   const [sharing, setSharing] = useState<string | null>(null);
   // The game's seat links, read while a guest holds a seat, so a seat whose link has run out
   // (expired, or its turns spent) can be taken back from the table itself.
@@ -266,6 +269,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const pending = ownerPending(game);
   const thinking = thinkingSeat(game);
   const dm = seatName(gmSeat(game), personas) || "The DM";
+  const traveller = isTraveller(game);
   const seats = [gmSeat(game), ...crewSeats(game)].filter((s) => s !== undefined);
   const spot = game.state.spotlight?.seat;
   const spotSeat = game.state.seats.find((s) => s.seat === spot);
@@ -311,17 +315,13 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
 
       <div className="rpg-seats" aria-label="Seats">
         {seats.map((s) => (
-          <div key={s.seat} className={`rpg-seat${s.seat === spot ? " spot" : ""}`}>
-            <span className={`rpg-av${s.seat === "gm" ? " gm" : ""}`} aria-hidden="true">
-              {seatName(s, personas).charAt(0).toUpperCase()}
-            </span>
-            <span className="rpg-seat-n">{seatName(s, personas)}</span>
-            {s.kind === "guest" ? (
-              <span className="rpg-badge steel">Guest</span>
-            ) : (
-              <span className="rpg-seat-l">{s.kind === "owner" ? "you" : seatLine(s)}</span>
-            )}
-          </div>
+          <SeatChip
+            key={s.seat}
+            seat={s}
+            name={seatName(s, personas)}
+            spot={s.seat === spot}
+            onOpen={s.sheet ? () => setPeek(s.seat) : undefined}
+          />
         ))}
         <span className="rpg-strip-info">
           <RulesInfo topic="seats" />
@@ -413,6 +413,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
 
       {mine ? (
         <RpgComposer
+          modes={traveller ? TRAVELLER_MOVE_MODES : MOVE_MODES}
           enabled={(mode) =>
             mode === "ask" ? !asking : pending?.type === "move" && game.status !== "paused"
           }
@@ -433,7 +434,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
               ? ask(text)
               : pending?.type === "move"
                 ? act(() =>
-                    mode === "say"
+                    mode === "say" && !traveller
                       ? api.rpgSay(game.id, pending.id, moveText(mode, text))
                       : api.rpgMove(game.id, pending.id, moveText(mode, text)),
                   )
@@ -443,6 +444,18 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
       ) : null}
       {!mine && <div className="rpg-bar">{controls}</div>}
 
+      {peek &&
+        (() => {
+          const seat = game.state.seats.find((x) => x.seat === peek);
+          return seat ? (
+            <SeatCharacter
+              seat={seat}
+              portraitUrl={null}
+              skills={terms.skills}
+              onClose={() => setPeek(null)}
+            />
+          ) : null;
+        })()}
       {seatsOpen && (
         <SeatSheet
           game={game}
@@ -1186,5 +1199,46 @@ function SeatSheet({
         ))}
       </div>
     </Sheet>
+  );
+}
+
+/** One seat in the play screen's strip. A crew seat with a character is a button onto its
+    sheet; the GM's seat has none to show, so it stays a plain block that reads the same. */
+function SeatChip({
+  seat,
+  name,
+  spot,
+  onOpen,
+}: {
+  seat: RpgSeat;
+  name: string;
+  spot: boolean;
+  onOpen?: (() => void) | undefined;
+}) {
+  const inner = (
+    <>
+      <span className={`rpg-av${seat.seat === "gm" ? " gm" : ""}`} aria-hidden="true">
+        {name.charAt(0).toUpperCase()}
+      </span>
+      <span className="rpg-seat-n">{name}</span>
+      {seat.kind === "guest" ? (
+        <span className="rpg-badge steel">Guest</span>
+      ) : (
+        <span className="rpg-seat-l">{seat.kind === "owner" ? "you" : seatLine(seat)}</span>
+      )}
+    </>
+  );
+  const cls = `rpg-seat${spot ? " spot" : ""}`;
+  return onOpen ? (
+    <button
+      type="button"
+      className={`${cls} rpg-seat-btn`}
+      aria-label={`${name}, ${seat.kind === "guest" ? "guest" : seat.kind === "owner" ? "you" : seatLine(seat)}: open sheet`}
+      onClick={onOpen}
+    >
+      {inner}
+    </button>
+  ) : (
+    <div className={cls}>{inner}</div>
   );
 }

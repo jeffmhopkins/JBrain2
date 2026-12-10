@@ -458,6 +458,7 @@ class RpgRunner:
         ]
         events.append({"state": table.state, "status": status})
         self._publish(game, events)
+        table.sealed = len(table.transcript)
         logged, table.roll_log = table.roll_log, []
         for body in logged:
             try:

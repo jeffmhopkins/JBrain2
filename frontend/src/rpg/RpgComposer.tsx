@@ -16,7 +16,7 @@ export interface ComposerMode<M extends string> {
   maxLength?: number;
 }
 
-const MOVE_MODES: ComposerMode<MoveMode>[] = [
+export const MOVE_MODES: ComposerMode<MoveMode>[] = [
   { id: "do", label: "Do", placeholder: "What does your character do? This ends your turn." },
   // Talk without ending the turn, as at a real table: say something, then act (2026-12-09).
   { id: "say", label: "Say", placeholder: "Say something in character. Your turn goes on." },
@@ -28,6 +28,15 @@ const MOVE_MODES: ComposerMode<MoveMode>[] = [
     maxLength: 4000,
   },
 ];
+
+/** A Traveller table's tabs. Speaking is how a Traveller deals with the people in the
+    adventure, so a line said ends the turn and the referee answers it, as the guest page
+    already plays it: the owner's Say to an NPC waited on a Do before (owner, 2026-12-10). */
+export const TRAVELLER_MOVE_MODES: ComposerMode<MoveMode>[] = MOVE_MODES.map((m) =>
+  m.id === "say"
+    ? { ...m, placeholder: "Say something in character. The referee answers; this ends your turn." }
+    : m,
+);
 
 interface RpgComposerProps<M extends string> {
   /** The header row's tabs; the table's Do | Say | Ask unless given. */
