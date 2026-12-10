@@ -745,8 +745,18 @@ export function rpgRoute(
       text: String(sent.text ?? "").slice(0, 4000),
       at: now(),
     });
-    if (to !== "people") {
-      push(t, { t: "talk", seat: "gm", text: "Fair question. Your call.", reply: true, at: now() });
+    // As the box answers: the GM for "gm" and "everyone", then the AI seats for "ai" and "everyone".
+    const ais = t.game.state.seats.filter((s) => s.seat !== "gm" && s.kind === "persona");
+    const answer =
+      to === "gm"
+        ? ["gm"]
+        : to === "ai"
+          ? ais.map((s) => s.seat)
+          : to === "everyone"
+            ? ["gm", ...ais.map((s) => s.seat)]
+            : [];
+    for (const who of answer) {
+      push(t, { t: "talk", seat: who, text: "Fair question. Your call.", reply: true, at: now() });
     }
     return json({ status: "accepted" }, 202);
   }

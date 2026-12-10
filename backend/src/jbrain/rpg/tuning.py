@@ -15,7 +15,7 @@ from jbrain.llm.promptfile import PromptFile
 from jbrain.rpg.table import NARRATION_MAX, SPEECH_MAX
 
 KEY: Final = "rpg_tuning"
-PROMPTS: Final = ("gm", "player", "ask", "referee", "traveller")
+PROMPTS: Final = ("gm", "player", "ask", "referee", "traveller", "table_talk")
 # A prompt body is a few thousand characters; this bounds one pasted by mistake, not taste.
 PROMPT_MAX: Final = 20000
 PROMPT_MIN: Final = 40

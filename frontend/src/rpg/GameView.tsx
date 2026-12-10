@@ -1289,8 +1289,8 @@ function TalkTo({ to, onTo, dm }: { to: RpgTalkTo; onTo: (to: RpgTalkTo) => void
     ["gm", dm],
   ];
   return (
-    <fieldset className="rpg-talk-to" aria-label="Talk to">
-      <span className="rpg-f">To</span>
+    <fieldset className="rpg-talk-to">
+      <legend className="rpg-f">To</legend>
       {options.map(([id, label]) => (
         <button
           key={id}

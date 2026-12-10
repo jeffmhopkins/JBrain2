@@ -100,6 +100,7 @@ DEFAULT_PROMPTS: Final = {
     "ask": _ASK_PROMPT,
     "referee": _REFEREE_PROMPT,
     "traveller": _TRAVELLER_PLAYER_PROMPT,
+    "table_talk": _TALK_PROMPT,
 }
 _TASK = "agent.turn"
 GM_TOOLS: Final = (
@@ -265,8 +266,9 @@ class RpgRunner:
         # Games with a side question in flight: one at a time each, so a held-down send
         # cannot queue model calls.
         self._asking: set[int] = set()
-        # Table talk being answered, a task per game at a time.
+        # Table talk being answered, a task per game at a time, and the games reserved for one.
         self._talks: dict[int, asyncio.Task[None]] = {}
+        self._talking: set[int] = set()
         self._watchers: dict[int, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._stopping = False
         self._holder: int | None = None
@@ -485,6 +487,9 @@ class RpgRunner:
         self._tasks[game] = asyncio.create_task(self._run(ctx, game))
 
     async def _cancel(self, game: int) -> None:
+        talk = self._talks.get(game)
+        if talk is not None and not talk.done():
+            talk.cancel()
         task = self._tasks.pop(game, None)
         if task is None or task.done():
             return
@@ -1584,7 +1589,12 @@ class RpgRunner:
                 ctx,
                 info.campaign_id,
                 kind="aside",
-                body={"q": question[:TEXT_MAX], "a": answer[:ASIDE_ANSWER_MAX]},
+                body={
+                    "q": question[:TEXT_MAX],
+                    "a": answer[:ASIDE_ANSWER_MAX],
+                    # Read at a guest's table, the answer may carry a guest's words.
+                    **({"from_guest_table": True} if table.had_guest else {}),
+                },
                 game=game,
             )
         except Exception:  # noqa: BLE001 — the answer stands even if it cannot be kept
@@ -1670,18 +1680,32 @@ class RpgRunner:
         each reply joining the stream as it comes (owner, 2026-12-10)."""
         if to not in TALK_TO:
             raise GameError(f"Talk to one of {', '.join(TALK_TO)}.")
-        if game in self._talks and not self._talks[game].done():
+        # Reserved before any await, so two sends at once cannot both start an answer.
+        if game in self._talking:
             raise StalePendingError("The table is still answering; wait a moment.")
+        self._talking.add(game)
+        started = False
+        try:
 
-        async def act(table: Table) -> None:
-            assert table.pending is not None
-            table.talk(table.pending["seat"], text, to)
+            async def act(table: Table) -> str:
+                assert table.pending is not None
+                table.talk(table.pending["seat"], text, to)
+                return str(table.pending["id"])
 
-        await self._owner_act(ctx, game, act)
-        if not self._stopping and to != "people":
-            self._talks[game] = asyncio.create_task(self._answer_talk(ctx, game, to))
+            waiting_on = await self._owner_act(ctx, game, act)
+            if not self._stopping and to != "people":
+                self._talks[game] = asyncio.create_task(
+                    self._answer_talk(ctx, game, to, waiting_on)
+                )
+                started = True
+        finally:
+            if not started:
+                self._talking.discard(game)
 
-    async def _answer_talk(self, ctx: SessionContext, game: int, to: str) -> None:
+    async def _answer_talk(self, ctx: SessionContext, game: int, to: str, waiting_on: str) -> None:
+        """Answers until the table moves on: once the owner's decision `waiting_on` is made (or
+        the game pauses or ends) a reply would answer talk the game has left behind, so the
+        rest are dropped rather than written after the GM's next words."""
         try:
             row, table = await self._load(ctx, game)
             info = await self._read_ctx(ctx, row, table)
@@ -1717,17 +1741,26 @@ class RpgRunner:
                     max_tokens=TALK_MAX_TOKENS,
                     slot_role=SlotRole.SCHEDULED,
                 )
-                async with self._lock(game):
-                    row, table = await self._load(ctx, game)
-                    sent = len(table.transcript)
-                    table.talk_reply(seat, turn.text or "")
-                    await self._save(
-                        ctx, game, table, row.status, sent=sent, campaign_id=row.campaign_id
-                    )
+                try:
+                    async with self._held(game):
+                        row, table = await self._load(ctx, game)
+                        pending = table.pending
+                        if row.status != "waiting" or not pending or pending["id"] != waiting_on:
+                            return
+                        sent = len(table.transcript)
+                        table.talk_reply(seat, turn.text or "")
+                        await self._save(
+                            ctx, game, table, row.status, sent=sent, campaign_id=row.campaign_id
+                        )
+                except StalePendingError:
+                    return  # a turn is running: the owner has moved on
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 — unanswered table talk must not touch the game
             log.warning("rpg.table_talk_failed", game=game, exc_info=True)
+        finally:
+            self._talking.discard(game)
+            self._talks.pop(game, None)
 
     async def choose(
         self,
@@ -1941,6 +1974,8 @@ def _asides(notes: Sequence[NoteRow]) -> str:
     for n in notes:
         q = str(n.body.get("q") or "").replace("<", "‹").replace(">", "›")
         a = safe(n.body.get("a"))
+        if a and n.body.get("from_guest_table"):
+            a = f"<player>{a}</player>"
         if q and a:
             lines.append(
                 f"- <player>{' '.join(q.split())}</player>\n  You answered: {' '.join(a.split())}"
