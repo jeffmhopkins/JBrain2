@@ -37,7 +37,9 @@ from jbrain.rpg.traveller.careers import (
     parse_entry,
 )
 from jbrain.rpg.traveller.characteristics import NAMES
+from jbrain.rpg.traveller.characteristics import dm as char_dm
 from jbrain.rpg.traveller.dice import whole
+from jbrain.rpg.traveller.hints import event_hints, picker
 from jbrain.rpg.traveller.lifepath import (
     BACKGROUND_SKILLS,
     CASH_ROLLS_MAX,
@@ -168,8 +170,8 @@ def _adjust_args(args: Args) -> dict[str, Any]:
     if not isinstance(raw, Mapping) or len(raw) > LIST_MAX:
         raise RuleError("An adjustment's details are a small object.")
     for k, v in raw.items():
-        if k == "kind" or not isinstance(k, str):
-            raise RuleError("An adjustment's details are named, and not by `kind`.")
+        if k in ("kind", "step") or not isinstance(k, str):
+            raise RuleError("An adjustment's details are named, and not by `kind` or `step`.")
         if not (v is None or isinstance(v, str | int | bool)):
             raise RuleError("An adjustment's details are names, numbers and yes or no.")
         if isinstance(v, str) and len(v) > ARG_TEXT_MAX:
@@ -267,11 +269,18 @@ ACTIONS: Final[Mapping[str, Action]] = {
             _int(a, "target"),
             characteristic=_maybe_text(a, "characteristic"),
             skill=_maybe_text(a, "skill"),
+            step=_maybe_int(a, "step"),
         ),
         _fixed(2),
     ),
-    "adjust": Action(lambda p, a, f: p.adjust(_text(a, "kind"), **_adjust_args(a))),
+    "adjust": Action(
+        lambda p, a, f: p.adjust(_text(a, "kind"), _maybe_int(a, "step"), **_adjust_args(a))
+    ),
     "close_event": Action(lambda p, a, f: p.close_event()),
+    "injury_roll": Action(
+        lambda p, a, f: p.injury_roll(_text(a, "characteristic"), f, _maybe_int(a, "step")),
+        _fixed(1),
+    ),
     "commission": Action(lambda p, a, f: p.commission(f), _fixed(2)),
     "skip_commission": Action(lambda p, a, f: p.skip_commission()),
     "advancement": Action(
@@ -605,7 +614,7 @@ def _guide(path: Lifepath, rules: Rules, pack: RulesPack) -> dict[str, Any]:
                 "qualify_dms": [d.text for d in c.qualification_dms]
                 + (
                     [f"DM{c.previous_career_dm:+d} for every previous career"]
-                    if c.previous_career_dm
+                    if c.previous_career_dm and path.careers
                     else []
                 ),
                 "military": c.military,
@@ -641,6 +650,8 @@ def _skill_term(skill: Skill) -> dict[str, Any]:
         "kind": "skill",
         "summary": summary,
         "pages": skill.pages,
+        # A screen picks a speciality from these instead of asking for one typed.
+        "specialities": [x.name for x in skill.specialities],
     }
 
 
@@ -678,7 +689,10 @@ def _options(path: Lifepath, rules: Rules) -> dict[str, Any]:
             "forced": path.forced_next,
         }
     if step is Step.SKILL_ROLL:
-        return {"tables": path.tables()}
+        career = path.careers[path.current or 0].career
+        rows = rules.career(career).tables
+        # What each table can give, so the pick isn't blind.
+        return {"tables": path.tables(), "rows": {t: list(rows.get(t, ())) for t in path.tables()}}
     if step is Step.EDUCATION_SKILLS:
         listed = rules.education[path.education["id"]].skills
         return {
@@ -790,12 +804,42 @@ def _speciality_choices(e: Effect, rules: Rules) -> list[str] | None:
     return None
 
 
-def _pending(path: Lifepath, rules: Rules) -> list[dict[str, Any]]:
+def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[dict[str, Any]]:
     """The items holding the lifepath, with what a screen needs to settle each: a choice's
-    options as words, and which of them asks for a speciality."""
+    options as words, and which of them asks for a speciality. An event the pack left in
+    words carries what its sentences ask for as ready actions, so no one types an effect."""
     out = []
+    have = dict(path.skills.base)
     for p in path.pending:
         item = dict(p)
+        if p["kind"] == "event" and p.get("text"):
+            # A sheet saved before `untyped` was kept: words count when nothing was typed.
+            words = p.get("untyped")
+            if words is None:
+                typed = any("by_hand" not in a for a in p.get("applied") or ())
+                words = [] if typed else [{"text": p["text"], "table": None}]
+            item["hints"] = [
+                h
+                for w in words
+                for h in event_hints(
+                    str(w["text"]),
+                    rules,
+                    skills,
+                    have,
+                    injury=w.get("table") == "injury",
+                    # A mishap an event sends you to never ends the career by itself: the
+                    # event says whether you stay.
+                    career_moves=w.get("table") != "mishap",
+                )
+            ]
+            item["done"] = [
+                t for a in p.get("applied") or () if "by_hand" not in a and (t := _typed_label(a))
+            ]
+            for hint in item["hints"]:
+                for a in hint["actions"]:
+                    if a.get("action") == "event_check":
+                        a["chance"] = _check_chance(path, a["args"])
+            item.update(picker(item["hints"], rules, skills, path.skills))
         if p["kind"] == "choice":
             entry = parse_entry(p["entry"], items=rules.items)
             item["options"] = [
@@ -814,6 +858,48 @@ def _pending(path: Lifepath, rules: Rules) -> list[dict[str, Any]]:
             ]
         out.append(item)
     return out
+
+
+def _typed_label(e: Mapping[str, Any]) -> str | None:
+    """A typed effect the engine applied, in words, so the screen says what already happened.
+    None for a table roll, which the screen asks for as its own step."""
+    kind = next((k for k in ("contact", "ally", "rival", "enemy") if k in e), None)
+    if kind:
+        n = e[kind]
+        return (
+            f"Gained {'a' if kind[0] not in 'ae' else 'an'} {kind.title()}"
+            if n == 1
+            else (f"Gained {n} {kind.title()}s")
+        )
+    if "dm_next" in e:
+        return f"DM{int(e.get('value', 0)):+d} on your next {e['dm_next']} roll"
+    if "ejected" in e:
+        return "Leave this career" if e["ejected"] else "You stay in this career"
+    if e.get("promotion") or e.get("promoted"):
+        return "Promoted"
+    if "lose_benefit" in e:
+        return f"Lost {e['lose_benefit']} Benefit roll"
+    if "characteristic" in e and "change" in e:
+        return f"{e['characteristic']} {e['change']}"
+    if "gain" in e:
+        return f"Gained {e['gain']} {e.get('level', '')}".strip()
+    if "next_career" in e:
+        return f"Next term: {str(e['next_career']).title()}"
+    return None
+
+
+def _check_chance(path: Lifepath, args: Mapping[str, Any]) -> int | None:
+    """An event check's chance, with the DMs `Lifepath.event_check` adds, so a player picks
+    the skill they're best at by its number. None for PSI before it is tested."""
+    dm = 0
+    if "characteristic" in args:
+        char = str(args["characteristic"])
+        if path.chars is None or (char == "PSI" and path.psi is None):
+            return None
+        dm = char_dm(path.psi or 0) if char == "PSI" else path.chars.dm(char)
+    if "skill" in args:
+        dm += path.skills.check_dm(str(args["skill"]))
+    return _chance(int(args["target"]) - dm)
 
 
 def _check(path: Lifepath, rules: Rules) -> dict[str, Any] | None:
@@ -887,7 +973,7 @@ def view(sheet: Mapping[str, Any], rules: Rules, pack: RulesPack) -> dict[str, A
         "lifepath": data,
         "options": _options(path, rules),
         "guide": _guide(path, rules, pack) if path.step is Step.TERM else None,
-        "pending": _pending(path, rules),
+        "pending": _pending(path, rules, {fold(k.name): k.name for k in pack.skills}),
         "check": _check(path, rules),
         "help": _help(pack, STEP_TERMS.get(path.step, ())),
         "glossary": _help(pack, SHEET_TERMS),

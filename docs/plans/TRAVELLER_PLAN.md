@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-10 · **Waves:** T0✅ T1✅ T2✅ T3◻️ T4◐(lifepath wizard + sheet built) T5◻️ T6◐(rules pack, Death Station loaded)
+> **Status:** In progress · **Last verified:** 2026-12-10 · **Waves:** T0✅ T1✅ T2✅ T3◻️ T4◐(guided lifepath wizard + sheet built) T5◻️ T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -160,6 +160,31 @@ never a client's number. A picked roll is bound to its step and arguments before
 shows and runs on the last pick, so dice cannot be moved to another choice once seen. The
 screens are T4.
 
+**Guided creation (T4, 2026-12-09).** The owner played the wizard cold and was guessing, so it
+was rebuilt to ask one thing at a time and checked by two newcomer playtests (an agent that
+knew nothing of Traveller, driving the real screens):
+
+- Every term opens a tracker (join, train, survive, event, promote, age, next) with the term,
+  age, career and rank. Each screen holds one question: career or study, which career (with
+  the chance to get in), which assignment (chance to survive and be promoted), then the one
+  roll. A failed application asks draft or Drifter; a finished career asks another career or
+  finish; the term's end asks stay or leave, and staying starts the next term.
+- After every step a "What just happened" card says the roll in words: the dice, each DM by
+  name (an unskilled DM says so), the target and the result; what was gained; why a career
+  ended.
+- An event the pack left in words is read sentence by sentence (`hints.py`) into ready
+  actions: checks (with this Traveller's chance for each skill or characteristic), skill
+  gains and raises (a speciality picked from the pack's list), associates, DMs, benefit
+  rolls, characteristic and Parole Threshold changes, table rolls (the career's own mishaps
+  included), leaving and the next term's career. A sentence after a check carries which
+  result it follows, and the screen passes over the other's. Only words the pack did not type
+  are read (`untyped` on the held event), so nothing is applied twice. An injury row offers
+  its losses as injuries, and "by 1D" rolls once the characteristic is named
+  (`injury_roll`). Nothing in creation is typed by hand except the optional connection's
+  other Traveller.
+- Mustering out asks Benefit or Cash for each roll; a skill roll shows each table's six
+  results before the pick.
+
 ## 5. Play
 
 - **Ruleset on the setting.** A pack with `ruleset: traveller` gets the Traveller engine, sheet,
@@ -204,7 +229,7 @@ campaign corpus.
 | **T3** | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. |
 | **T4** ◐ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`). Left: check and attack cards, combat tracker, ship sheet, world card. |
 | **T5** | Ships and the wider game: ship sheets from the pack, travel (jump, fuel, the 100-diameter limit, time in jump), space combat, ship upkeep, and trade, passengers and freight. |
-| **T6** ◐ | Off-repo: the rules pack, corpora and campaign packs built from the owner's books and loaded on his box, Death Station first, then Singularity; then play, and fix what play finds. Loaded so far: the rules pack and `death_station` (setting and GM-only corpus). |
+| **T6** ◐ | Off-repo: the rules pack, corpora and campaign packs built from the owner's books and loaded on his box, Death Station first, then Singularity; then play, and fix what play finds. Loaded so far: the rules pack, `death_station` and `singularity` (settings and GM-only corpora; Singularity's later chapters are titled only "Act One, part 3" and so on, since the owner's screens list every plot). |
 
 T0–T2 come first and can be played as character creation alone. Psionics is an optional
 rule in the book and stays off unless the owner turns it on.

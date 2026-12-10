@@ -70,7 +70,7 @@ export const COACH: Record<string, Coach> = {
   },
   term: {
     title: "A new term",
-    body: "Four years of your Traveller's life. Try a career (or a new assignment), go to university or an academy before your first career, or stop here and finish.",
+    body: "A Traveller's past is built four years at a time. Each term you join something, train, try to survive it, have one event, and try for promotion; the tracker above shows where you are. Answer the question below to start this one.",
   },
   "education skills": {
     title: "University",
@@ -128,7 +128,7 @@ export const COACH: Record<string, Coach> = {
   },
   done: {
     title: "Finishing",
-    body: "Your Traveller is made. With the group: connections, then picks from the skill package. Medical bills, if any, are settled here.",
+    body: "Your Traveller is made. Tap Done to see the finished sheet. Injuries can be paid for here first; the two group extras below matter only if you play with others.",
   },
   dead: {
     title: "Your Traveller died",

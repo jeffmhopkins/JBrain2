@@ -1,0 +1,209 @@
+"""An event the pack left in words becomes ready actions: each sentence's checks, gains and
+changes, so the owner taps instead of typing an effect. Invented event text only."""
+
+from __future__ import annotations
+
+from jbrain.rpg.traveller.hints import event_hints, picker
+from jbrain.rpg.traveller.skills import Skills
+from tests.unit.test_traveller_creation import RULES
+
+SKILLS = {
+    "gambler": "Gambler",
+    "streetwise": "Streetwise",
+    "admin": "Admin",
+    "pilot": "Pilot",
+    "gun combat": "Gun Combat",
+    "electronics": "Electronics",
+    "jack of all trades": "Jack-of-All-Trades",
+}
+
+
+def _labels(text: str, have: dict[str, int] | None = None) -> list[list[str]]:
+    return [
+        [a["label"] for a in h["actions"]] for h in event_hints(text, RULES, SKILLS, have or {})
+    ]
+
+
+def test_a_check_names_each_skill_or_characteristic_it_may_use() -> None:
+    assert _labels("A dice game turns sour. Roll Gambler 8+ or INT 9+.") == [
+        ["Roll Gambler 8+", "Roll INT 9+"]
+    ]
+    assert _labels("Throw Gambler or Streetwise 7+.") == [["Roll Gambler 7+", "Roll Streetwise 7+"]]
+    hint = event_hints("Roll Pilot (spacecraft) 8+.", RULES, SKILLS, {})[0]["actions"][0]
+    assert hint["label"] == "Roll Pilot (spacecraft) 8+"
+    assert hint["args"] == {"target": 8, "skill": "Pilot (spacecraft)"}
+
+
+def test_a_list_of_skills_at_a_level_offers_each_and_a_speciality_list_when_open() -> None:
+    hints = event_hints("Gain one of Gambler 1, Pilot 1 or a Contact.", RULES, SKILLS, {})
+    actions = hints[0]["actions"]
+    assert [a["label"] for a in actions] == ["Gain Gambler 1", "Gain Pilot 1", "Add a Contact"]
+    assert actions[0]["specialities"] is None
+    assert actions[1]["specialities"] == ["capital ships", "small craft", "spacecraft"]
+    assert actions[0]["args"] == {"kind": "skill", "args": {"skill": "Gambler", "level": 1}}
+
+
+def test_a_raise_names_what_the_skill_becomes() -> None:
+    assert _labels("Increase Admin or Streetwise by one level.", {"admin": 2}) == [
+        ["Raise Admin to 3", "Raise Streetwise to 1"]
+    ]
+    assert _labels("Gain one of Admin or Gambler.") == [["Raise Admin to 1", "Raise Gambler to 1"]]
+
+
+def test_a_check_target_is_never_read_as_a_skill_level() -> None:
+    assert _labels("Gain an Enemy and roll Gambler 8+.") == [["Roll Gambler 8+", "Add an Enemy"]]
+
+
+def test_an_associate_counts_only_when_granted() -> None:
+    assert _labels("One of your Contacts betrays you. That Contact becomes a Rival.") == [
+        ["Add a Rival"]
+    ]
+    assert _labels("You take part in a feud with a rival gang.") == []
+
+
+def test_dms_benefits_characteristics_and_parole() -> None:
+    assert _labels("Gain DM+2 to your next Advancement roll.") == [
+        ["DM+2 on your next Advancement roll"]
+    ]
+    assert _labels("Gain an extra Benefit roll or +1 SOC.") == [["One more Benefit roll", "SOC +1"]]
+    assert _labels("Reduce your INT or SOC by 1.") == [["INT -1", "SOC -1"]]
+    assert _labels("You gain Streetwise 1.") == [["Gain Streetwise 1"]]
+    assert _labels("Raise your Parole Threshold by +2. Reduce Parole Threshold by 1D.") == [
+        ["Parole threshold +2"]
+    ]
+
+
+def test_tables_careers_and_promotion() -> None:
+    assert _labels("If you fail, roll on the Injury Table.") == [["Roll on the Injury table"]]
+    assert _labels("Roll on the Weather Table.") == []
+    assert _labels("You must take the Scout career in your next term.") == [["Next term: Scout"]]
+    assert _labels("You are ejected from the service.") == [["Leave this career"]]
+    # Staying is what happens anyway; offering it would read as a choice.
+    assert _labels("You are not ejected from this career.") == []
+    assert _labels("You may continue in this career.") == [["Stay in this career"]]
+    assert _labels("You are automatically promoted.") == [["Promotion"]]
+
+
+def test_a_sentence_with_nothing_to_do_offers_nothing() -> None:
+    assert event_hints("Something happened, but you do not know what.", RULES, SKILLS, {}) == []
+
+
+def test_an_open_skill_pick_lists_the_travellers_own_skills_or_every_skill() -> None:
+    own = event_hints("Increase any skill you already have by one level.", RULES, SKILLS, {})
+    held = Skills(base={"admin": 1, "pilot": 0}, specialities={"pilot": {"spacecraft": 1}})
+    picks = picker(own, RULES, SKILLS, held)
+    assert [p["label"] for p in picks["own_skills"]] == [
+        "Admin 1 → 2",
+        "Pilot (Spacecraft) 1 → 2",
+        "Pilot: a new speciality at 1",
+    ]
+    assert picks["own_skills"][2]["specialities"] == ["capital ships", "small craft"]
+    assert "any_skills" not in picks
+
+    anyone = event_hints("Gain any one skill of your choice at level 1.", RULES, SKILLS, {})
+    assert anyone[0]["actions"] == [
+        {"label": "Choose any skill at level 1", "pick": "any_skill", "level": 1}
+    ]
+    every = picker(anyone, RULES, SKILLS, held)["any_skills"]
+    assert {"skill": "Gambler", "specialities": None} in every
+    assert {
+        "skill": "Pilot",
+        "specialities": ["capital ships", "small craft", "spacecraft"],
+    } in every
+
+
+def test_a_pending_event_in_words_carries_its_hints_and_pickers() -> None:
+    from types import SimpleNamespace
+
+    from jbrain.rpg.traveller.creation import _pending  # pyright: ignore[reportPrivateUsage]
+
+    text = "Increase any skill you have by one level."
+    event = {"kind": "event", "source": "navy event 7", "text": text, "rolls": []}
+    path = SimpleNamespace(pending=[event], skills=Skills(base={"admin": 1}))
+    (item,) = _pending(path, RULES, SKILLS)  # pyright: ignore[reportArgumentType]
+    assert item["hints"][0]["actions"] == [
+        {"label": "Raise one of your skills by one level", "pick": "own_skill"}
+    ]
+    assert item["own_skills"] == [{"label": "Admin 1 → 2", "skill": "Admin", "specialities": None}]
+    plain = SimpleNamespace(pending=[{"kind": "text", "text": "x"}], skills=Skills())
+    assert "hints" not in _pending(plain, RULES, SKILLS)[0]  # pyright: ignore[reportArgumentType]
+
+
+def test_an_event_check_carries_this_travellers_chance() -> None:
+    from types import SimpleNamespace
+
+    from jbrain.rpg.traveller.creation import _pending  # pyright: ignore[reportPrivateUsage]
+
+    event = {"kind": "event", "source": "e", "text": "Roll Gambler 8+ or Admin 8+.", "rolls": []}
+    path = SimpleNamespace(pending=[event], skills=Skills(base={"admin": 2}), chars=None, psi=None)
+    (item,) = _pending(path, RULES, SKILLS)  # pyright: ignore[reportArgumentType]
+    gambler, admin = item["hints"][0]["actions"]
+    assert gambler["chance"] == 8  # unskilled: DM-3, so 11+ on 2D
+    assert admin["chance"] == 72  # Admin 2: 6+
+    psi = {**event, "text": "Roll PSI 8+."}
+    (item,) = _pending(SimpleNamespace(**{**vars(path), "pending": [psi]}), RULES, SKILLS)  # pyright: ignore[reportArgumentType]
+    assert item["hints"][0]["actions"][0]["chance"] is None
+
+
+def test_an_injury_row_offers_its_losses_as_injuries() -> None:
+    hints = event_hints(
+        "Nearly hurt - reduce one physical characteristic by 1D, reduce two other physical "
+        "characteristics by 2",
+        RULES,
+        SKILLS,
+        {},
+        injury=True,
+    )
+    actions = hints[0]["actions"]
+    assert actions[0] == {"label": "Lose 1D from STR, DEX or END", "pick": "injury_dice"}
+    assert [a["label"] for a in actions[1:]] == ["STR -2", "DEX -2", "END -2"]
+    assert actions[1]["args"]["args"] == {"characteristic": "STR", "change": -2, "injury": True}
+    assert actions[1]["count"] == 2
+    lost = event_hints("Reduce STR or DEX by 2.", RULES, SKILLS, {}, injury=True)
+    assert lost[0]["actions"][0]["args"]["args"]["injury"] is True
+
+
+def test_a_mishap_rolled_from_an_event_does_not_offer_leaving() -> None:
+    text = "You are ejected from the service. Gain an Enemy."
+    assert [h["actions"][0]["label"] for h in event_hints(text, RULES, SKILLS, {})] == [
+        "Leave this career",
+        "Add an Enemy",
+    ]
+    kept = event_hints(text, RULES, SKILLS, {}, career_moves=False)
+    assert [[a["label"] for a in h["actions"]] for h in kept] == [["Add an Enemy"]]
+
+
+def test_typed_words_get_no_hints_and_say_what_was_done() -> None:
+    from types import SimpleNamespace
+
+    from jbrain.rpg.traveller.creation import _pending  # pyright: ignore[reportPrivateUsage]
+
+    typed = {
+        "kind": "event",
+        "source": "navy event 5",
+        "text": "Gain an Ally. Roll on the Injury Table.",
+        "applied": [{"ally": 1}, {"dm_next": "advancement", "value": 2}, {"roll": "injury"}],
+        "untyped": [{"text": "injury: Hurt - reduce STR or DEX by 2", "table": "injury"}],
+        "rolls": [],
+    }
+    path = SimpleNamespace(pending=[typed], skills=Skills(), chars=None, psi=None)
+    (item,) = _pending(path, RULES, SKILLS)  # pyright: ignore[reportArgumentType]
+    assert item["done"] == ["Gained an Ally", "DM+2 on your next advancement roll"]
+    assert [[a["label"] for a in h["actions"]] for h in item["hints"]] == [["STR -2", "DEX -2"]]
+    assert item["hints"][0]["actions"][0]["args"]["args"]["injury"] is True
+
+
+def test_a_step_after_a_check_says_which_result_it_follows() -> None:
+    hints = event_hints(
+        "Roll Gambler 8+. If you succeed, gain an Ally. If you fail, roll on the Mishap Table. "
+        "Gain an Enemy.",
+        RULES,
+        SKILLS,
+        {},
+    )
+    assert [h["when"] for h in hints] == [None, "success", "failure", None]
+    assert hints[2]["actions"][0]["args"] == {"kind": "table", "args": {"table": "mishap"}}
+
+
+def test_a_change_by_1d_is_not_read_as_by_1() -> None:
+    assert "SOC -1" not in str(_labels("Reduce your SOC by 1D."))

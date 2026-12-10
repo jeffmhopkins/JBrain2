@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type TravellerView, api } from "../../api/client";
+import { type TravellerPending, type TravellerView, api } from "../../api/client";
 import { TravellerCreate } from "./TravellerCreate";
 import { TravellerSheet } from "./TravellerSheet";
 
@@ -127,20 +127,178 @@ describe("TravellerCreate", () => {
     expect(screen.queryByRole("button", { name: /Section 1/ })).toBeNull();
   });
 
-  it("rolls a check an event names in words", async () => {
+  it("turns an event's words into steps to tap, and shows the check's result", async () => {
+    const event = view({
+      step: "event",
+      pending: [
+        {
+          kind: "event",
+          source: "spacers event 8",
+          text: "Roll Gambler 8+. If you succeed, gain Pilot 1 or one level in any skill you have.",
+          hints: [
+            {
+              sentence: "Roll Gambler 8+.",
+              actions: [
+                {
+                  label: "Roll Gambler 8+",
+                  action: "event_check",
+                  args: { target: 8, skill: "Gambler" },
+                  dice: true,
+                },
+              ],
+            },
+            {
+              sentence: "If you succeed, gain Pilot 1 or one level in any skill you have.",
+              actions: [
+                {
+                  label: "Gain Pilot 1",
+                  action: "adjust",
+                  args: { kind: "skill", args: { skill: "Pilot", level: 1 } },
+                  specialities: ["small craft", "spacecraft"],
+                },
+                { label: "Raise one of your skills by one level", pick: "own_skill" },
+              ],
+            },
+          ],
+          own_skills: [{ label: "Admin 1 → 2", skill: "Admin", specialities: null }],
+        },
+      ],
+    });
+    const after = structuredClone(event);
+    const held = after.pending[0] as TravellerPending;
+    held.steps = { "0": { check: "success", total: 9, target: 8 } };
+    held.outcome = "success";
+    after.lifepath.log = [
+      { term: 1, what: "check for spacers event 8", total: 9, target: 8, outcome: "success" },
+    ];
+    vi.spyOn(api, "traveller").mockResolvedValue(event);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(after);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText(/step 1 of 2/)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Gain Pilot 1" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Roll Gambler 8\+ · pick/ }));
+    expect(step).toHaveBeenCalledWith(
+      7,
+      "event_check",
+      { target: 8, skill: "Gambler", step: 0 },
+      "mine",
+    );
+    expect(await screen.findByText("You rolled 9 against 8+: success.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    expect(screen.getByText(/step 2 of 2/)).toBeInTheDocument();
+
+    const pilot = screen.getByRole("button", { name: "Gain Pilot 1" });
+    expect(pilot).toBeDisabled();
+    fireEvent.change(screen.getByRole("combobox", { name: "Speciality" }), {
+      target: { value: "spacecraft" },
+    });
+    await waitFor(() => expect(pilot).toBeEnabled());
+    fireEvent.click(pilot);
+    await waitFor(() =>
+      expect(step).toHaveBeenCalledWith(
+        7,
+        "adjust",
+        { kind: "skill", step: 1, args: { skill: "Pilot", level: 1, speciality: "spacecraft" } },
+        "mine",
+      ),
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Which of your skills" }), {
+      target: { value: "Admin" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Raise Admin 1 → 2" }));
+    await waitFor(() =>
+      expect(step).toHaveBeenCalledWith(
+        7,
+        "adjust",
+        { kind: "skill", step: 1, args: { skill: "Admin" } },
+        "mine",
+      ),
+    );
+  });
+
+  it("marks done only what this event's own step applied, not an earlier term's", async () => {
+    const event = view({
+      step: "event",
+      pending: [
+        {
+          kind: "event",
+          source: "spacers event 9",
+          text: "Gain an Enemy.",
+          hints: [
+            {
+              sentence: "Gain an Enemy.",
+              actions: [
+                { label: "Add an Enemy", action: "adjust", args: { kind: "enemy", args: {} } },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    // The same event in an earlier term: its log line must not mark this one done.
+    event.lifepath.log = [
+      { term: 1, what: "adjusted", kind: "enemy", args: {}, why: "spacers event 9" },
+    ];
+    vi.spyOn(api, "traveller").mockResolvedValue(event);
+    const { unmount } = render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByRole("button", { name: "Add an Enemy" })).toBeEnabled();
+    unmount();
+    (event.pending[0] as TravellerPending).steps = {
+      "0": { applied: [{ kind: "enemy", args: {} }] },
+    };
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByRole("button", { name: "✓ Add an Enemy" })).toBeDisabled();
+  });
+
+  it("asks which skill to roll when the words give a choice, then shows just that roll", async () => {
+    const tests = ["Melee", "Stealth"].map((k) => ({
+      label: `Roll ${k} 8+`,
+      action: "event_check" as const,
+      args: { target: 8, skill: k },
+      dice: true,
+    }));
     vi.spyOn(api, "traveller").mockResolvedValue(
       view({
         step: "event",
-        pending: [{ kind: "event", source: "Spacers event 8", text: "Roll Gambler 8+." }],
+        pending: [
+          {
+            kind: "event",
+            source: "drifter event 8",
+            text: "Roll Melee 8+ or Stealth 8+.",
+            hints: [{ sentence: "Roll Melee 8+ or Stealth 8+.", actions: tests }],
+          },
+        ],
       }),
     );
-    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
-    fireEvent.change(await screen.findByRole("textbox", { name: "Skill DM" }), {
-      target: { value: "Gambler" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Roll 8\+ · pick/ }));
-    expect(step).toHaveBeenCalledWith(7, "event_check", { target: 8, skill: "Gambler" }, "mine");
+    expect(await screen.findByText(/Which do you roll/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /· pick/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Stealth 8+" }));
+    expect(screen.getAllByRole("button", { name: /· pick/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Roll Stealth 8\+ · pick/ })).toBeInTheDocument();
+  });
+
+  it("sends an event's table roll first, alone", async () => {
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({
+        step: "event",
+        pending: [
+          {
+            kind: "event",
+            source: "spacers event 3",
+            text: "Roll on the Injury table.",
+            rolls: [{ table: "injury" }],
+            hints: [{ sentence: "Roll on the Injury table.", actions: [] }],
+          },
+        ],
+      }),
+    );
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(
+      await screen.findByRole("button", { name: /Roll on the injury table · pick/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Done with this event" })).toBeNull();
   });
 
   it("offers medical care for each injury once the lifepath is done", async () => {
@@ -201,42 +359,111 @@ describe("TravellerCreate", () => {
     },
   } as const;
 
-  it("shows each career with the odds, and its assignments once opened", async () => {
+  it("asks one thing at a time: career, then assignment, then the one roll", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(
       view(TERM_VIEW as unknown as Partial<TravellerView>),
     );
     const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
-    const scout = await screen.findByRole("button", { name: /Scout/ });
+    expect(await screen.findByText("Which career?")).toBeInTheDocument();
+    const scout = screen.getByRole("button", { name: /Scout/ });
     expect(scout).toHaveTextContent("92%");
     expect(screen.queryByText("Courier")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Roll to join/ })).toBeNull();
     fireEvent.click(scout);
+    expect(screen.getByText("Which part of Scout?")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Drifter/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Survey/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Roll to join Scout · pick/ }));
+    expect(screen.getByText("Apply to Scout")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Roll to join · pick/ }));
     expect(step).toHaveBeenCalledWith(
       7,
       "qualify",
       { career: "scout", assignment: "survey" },
       "mine",
     );
+    fireEvent.click(screen.getByRole("button", { name: "← Back" }));
+    expect(screen.getByText("Which part of Scout?")).toBeInTheDocument();
   });
 
-  it("after a failed qualification offers only the draft and Drifter", async () => {
+  it("after a failed qualification asks one question: the draft or Drifter", async () => {
     const failed = view(TERM_VIEW as unknown as Partial<TravellerView>);
     failed.lifepath.term = { failed_qualification: true };
     vi.spyOn(api, "traveller").mockResolvedValue(failed);
     const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
-    expect(await screen.findByText("You didn't get in.")).toBeInTheDocument();
+    expect(await screen.findByText("You didn't get in. What now?")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Scout/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /· pick/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Take the draft/ }));
     expect(screen.getByRole("button", { name: /Roll the draft · pick/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Become a Drifter" }));
+    fireEvent.click(screen.getByRole("button", { name: "← Back" }));
+    fireEvent.click(screen.getByRole("button", { name: /Become a Drifter/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Wanderer/ }));
     expect(step).toHaveBeenCalledWith(
       7,
       "qualify",
       { career: "drifter", assignment: "wanderer" },
       "mine",
     );
+  });
+
+  it("says what a step just did, in words", async () => {
+    const before = view({ step: "survival" });
+    const after = view({ step: "event" });
+    after.lifepath.log = [
+      { term: 1, what: "survival", total: 9, target: 6, outcome: "success" },
+      { term: 1, what: "gained", entry: "Vacc Suit 1", source: "service_skills table" },
+    ];
+    vi.spyOn(api, "traveller").mockResolvedValue(before);
+    vi.spyOn(api, "travellerStep").mockResolvedValue(after);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Roll for me" }));
+    const fresh = await screen.findByRole("region", { name: "What just happened" });
+    expect(fresh).toHaveTextContent("Survival roll: rolled 9 against 6+, success.");
+    expect(fresh).toHaveTextContent("Gained Vacc Suit 1 (service skills table).");
+  });
+
+  it("asks stay or leave once, and staying starts the next term", async () => {
+    const end = view({ step: "term end" });
+    end.lifepath.terms = 1;
+    const term = view({ step: "term" });
+    term.lifepath.careers = [
+      { career: "scout", assignment: "courier", terms: 1, rank: 0, mustered: false } as never,
+    ];
+    term.lifepath.current = 0;
+    vi.spyOn(api, "traveller").mockResolvedValue(end);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(term);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("Term 1 is over. Stay or leave?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Stay for another term/ }));
+    await waitFor(() => expect(step).toHaveBeenCalledWith(7, "continue_career", {}, "mine"));
+  });
+
+  it("after a career ends asks: another career, or finish", async () => {
+    const term = view({ step: "term" });
+    term.lifepath.careers = [
+      { career: "scout", assignment: "courier", terms: 2, rank: 1, mustered: true } as never,
+    ];
+    vi.spyOn(api, "traveller").mockResolvedValue(term);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("Your career is over. What next?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Finish this Traveller/ }));
+    expect(step).toHaveBeenCalledWith(7, "finish", {}, "mine");
+  });
+
+  it("musters out one roll at a time: benefit or cash, then the roll", async () => {
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({ step: "muster out", options: { rolls: 3, cash_rolls_left: 3 } }),
+    );
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("Mustering out: 3 rolls left")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /· pick/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Cash/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Roll 1D · pick/ }));
+    expect(step).toHaveBeenCalledWith(7, "muster_roll", { column: "cash" }, "mine");
   });
 
   it("lets the box roll instead", async () => {
@@ -309,7 +536,7 @@ describe("TravellerCreate", () => {
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
     const electronics = await screen.findByRole("button", { name: "electronics" });
     expect(electronics).toBeDisabled();
-    fireEvent.change(screen.getByRole("combobox", { name: "Speciality of electronics" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Which electronics speciality" }), {
       target: { value: "sensors" },
     });
     fireEvent.click(electronics);
