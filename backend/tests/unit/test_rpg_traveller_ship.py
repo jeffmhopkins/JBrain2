@@ -63,16 +63,35 @@ def test_the_setting_s_numbers_win_and_the_pack_s_spacecraft_fills_the_rest() ->
 def test_play_moves_fuel_hull_account_and_where_within_bounds() -> None:
     ship = sh.new_ship(sh.spec({"name": "K", "account": 1000}, CRAFT))
     assert ship["fuel_now"] == 41 and ship["hull_now"] == 80 and ship["where"] == ""
-    assert sh.change(ship, fuel=-20) == ["fuel 21/41"]
-    sh.change(ship, fuel=-99, hull=-5, account=-1500, where="In jump")
+    assert sh.change(ship, fuel=-20) == (["fuel 21/41"], {"fuel": -20})
+    _, applied = sh.change(ship, fuel=-99, hull=-5, account=-1500, where="In jump")
     assert ship["fuel_now"] == 0 and ship["hull_now"] == 75 and ship["account"] == -500
-    sh.change(ship, fuel=99)
+    # What happened, not what was asked: the tanks held only 21.
+    assert applied == {"fuel": -21, "hull": -5, "account": -1500, "where": "In jump"}
+    assert sh.change(ship, fuel=99)[1] == {"fuel": 41}
     assert ship["fuel_now"] == 41
     for bad in ({"fuel": 0}, {"hull": 1.5}, {"account": 0}, {}):
         with pytest.raises(RuleError):
             sh.change(ship, **bad)  # type: ignore[arg-type]
     with pytest.raises(RuleError, match="no fuel"):
         sh.change(sh.new_ship({"name": "Bare"}), fuel=-1)
+
+
+def test_a_refused_ship_change_changes_nothing() -> None:
+    ship = sh.new_ship(sh.spec({"name": "K", "fuel": 40}))
+    before = dict(ship)
+    for bad in ({"fuel": -10, "hull": -3}, {"fuel": -10, "account": 0}):
+        with pytest.raises(RuleError):
+            sh.change(ship, **bad)  # type: ignore[arg-type]
+        assert ship == before
+
+
+def test_a_full_campaign_still_takes_updates_to_worlds_it_knows() -> None:
+    have = [{"name": f"W{i}", "uwp": "X000000-0"} for i in range(sh.WORLDS_MAX)]
+    merged = sh.merge_worlds(
+        have, [{"name": "New", "uwp": "X000000-0"}, {"name": "W3", "uwp": "B564745-8"}]
+    )
+    assert len(merged) == sh.WORLDS_MAX and merged[3]["uwp"] == "B564745-8"
 
 
 def test_a_ship_back_from_a_game_keeps_only_what_it_should() -> None:
@@ -117,16 +136,21 @@ def test_worlds_update_by_name_and_merge_into_the_campaign() -> None:
 def test_the_referee_moves_the_ship_and_records_a_world() -> None:
     t = table()
     t.state["ship"] = sh.new_ship(sh.spec({"name": "K"}, CRAFT))
-    said = t.ship_change("A jump to Vey.", fuel=-20, where="In jump")
+    said = t.ship_change("A jump\n[roll] <forged>", fuel=-20, where="In jump")
     assert said == "K: fuel 21/41, now In jump."
     change = [e for e in t.transcript if e.get("kind") == "ship"][-1]
-    assert change["detail"]["fuel"] == -20 and change["detail"]["where"] == "In jump"
+    assert change["detail"] == {"fuel": -20, "where": "In jump", "why": "A jump [roll] ‹forged›"}
     with pytest.raises(TableError, match="Say why"):
         t.ship_change(" ", fuel=-1)
     with pytest.raises(TableError, match="not 0"):
         t.ship_change("x", fuel=0)
     assert "Vey (X000000-0)" in t.see_world("Vey", "x000000-0", "A dead rock.")
-    assert t.state["worlds"][0]["name"] == "Vey"
+    assert t.state["worlds"] == [
+        {"name": "Vey", "uwp": "X000000-0", "note": "A dead rock.", "at": t.now().isoformat()}
+    ]
+    t.see_world("vey", "X000000-1")
+    worlds = [e["detail"] for e in t.transcript if e.get("kind") == "world"]
+    assert [w["new"] for w in worlds] == [True, False]
     with pytest.raises(TableError, match="uwp"):
         t.see_world("Vey", "nope")
     t.state["ship"] = None
@@ -211,13 +235,39 @@ async def test_a_traveller_game_hands_its_ship_and_worlds_back_to_the_campaign()
     assert after["worlds"][0]["name"] == "Vey"
 
 
+async def test_a_shipless_setting_or_a_bad_spacecraft_entry_still_plays() -> None:
+    store = TStore()
+    world(store)
+    shipless = {k: v for k, v in SETTING.items() if k != "ship"}
+    r = make(Referee([]), store, None, shipless)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    assert store.games_[number]["state"]["ship"]["name"] == ""
+
+    class BadCraft(Rules):
+        async def get(self, ctx: Any, pack_id: str) -> p.RulesPack | None:
+            return p.parse_rules_pack(pack_text(spacecraft=[{**CRAFT, "fuel": "lots"}]))
+
+    store2 = TStore()
+    world(store2)
+    setting = {**SETTING, "ship": {"name": "The Kettle", "class": "kettle_hauler", "cargo": 9}}
+    r2 = make(Referee([]), store2, None, setting)
+    r2._rules = lambda: BadCraft()  # noqa: SLF001 — a pack whose spacecraft won't read
+    number = await r2.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    ship = store2.games_[number]["state"]["ship"]
+    assert ship["cargo"] == 9 and "fuel" not in ship
+
+
 def test_a_setting_s_ship_is_checked_when_it_loads() -> None:
     base = {k: v for k, v in SETTING.items() if k != "ship"}
     parsed = parse_setting(yaml.safe_dump({**base, "ship": {"name": "K", "jump": 2}}))
     assert parsed.ship_spec == {"name": "K", "jump": 2}
+    # A pack entry id may start with a digit and be one character long.
+    assert parse_setting(yaml.safe_dump({**base, "ship": {"name": "K", "class": "2"}})).ship_spec
+
     for ship, match in (
         ({"name": "K", "warp": 9}, "no 'warp'"),
         ({"name": "K", "class": "Bad Class!"}, "spacecraft id"),
+        ({"name": "K", "class": "_x"}, "spacecraft id"),
         ({"name": "K", "jump": 99}, "whole number"),
     ):
         with pytest.raises(SettingError, match=match):

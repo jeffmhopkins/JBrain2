@@ -398,6 +398,10 @@ def _fitd_ship(raw: dict[str, Any], where: str) -> tuple[str, dict[str, int]]:
     return _text(ship, "name", f"{where} ship"), {k: int(v) for k, v in systems.items()}
 
 
+# A rules pack's entry id (`traveller/pack.py`), which a ship's `class` names.
+_ENTRY_ID: Final = re.compile(r"^[a-z0-9][a-z0-9_]{0,63}$")
+
+
 def _traveller_ship(raw: dict[str, Any], where: str) -> dict[str, Any]:
     """The ship's name, its `class` (a spacecraft id in the rules pack, whose stats fill any the
     setting leaves out) and any stats the setting gives itself (`traveller/ship.py`)."""
@@ -412,7 +416,7 @@ def _traveller_ship(raw: dict[str, Any], where: str) -> dict[str, Any]:
     unknown = set(ship) - {"name", "class", "account", *traveller_ship.STATS}
     if unknown:
         raise SettingError(f"{where}: a Traveller ship has no {sorted(unknown)[0]!r}")
-    if ship.get("class") is not None and not _PACK_ID.match(str(ship["class"])):
+    if ship.get("class") is not None and not _ENTRY_ID.match(str(ship["class"])):
         raise SettingError(f"{where}: the ship's `class` is a spacecraft id in the rules pack")
     try:
         return traveller_ship.spec(ship)

@@ -563,20 +563,31 @@ class RpgRunner:
         setting = await self._setting(ctx, setting_id)
         if setting is None:
             raise GameError(f"The campaign's setting {setting_id!r} is not installed.")
+        if not setting.ship_spec and not setting.ship_name:
+            # A setting may leave its ship out: the crew then has a nameless one, no sheet.
+            return traveller_ship.new_ship({"name": ""})
         craft = None
+        cls = setting.ship_spec.get("class")
         library = self._rules()
-        if setting.ship_spec.get("class") and library is not None and setting.rules_pack:
+        if cls and library is not None and setting.rules_pack:
             try:
                 pack = await library.get(ctx, setting.rules_pack)
             except Exception:  # noqa: BLE001 — a pack that won't read leaves the setting's stats
                 log.warning("rpg.rules_unreadable", pack=setting.rules_pack, exc_info=True)
                 pack = None
             if pack is not None:
-                craft = pack.sections.get("spacecraft", {}).get(setting.ship_spec["class"])
+                craft = pack.sections.get("spacecraft", {}).get(cls)
+                if craft is None:
+                    log.warning("rpg.ship_class_missing", pack=setting.rules_pack, cls=cls)
+        spec = setting.ship_spec or {"name": setting.ship_name}
         try:
-            base = traveller_ship.spec(setting.ship_spec or {"name": setting.ship_name}, craft)
-        except RuleError as exc:
-            raise GameError(f"The setting's ship won't read: {exc}") from None
+            base = traveller_ship.spec(spec, craft)
+        except RuleError:
+            # The setting's own numbers were checked when it loaded, so the pack's spacecraft
+            # entry is at fault: play on the setting's numbers rather than refuse every game
+            # over a pack the owner can't fix from his phone.
+            log.warning("rpg.ship_class_unreadable", pack=setting.rules_pack, cls=cls)
+            base = traveller_ship.spec(spec)
         ship = traveller_ship.new_ship(base)
         held = traveller_ship.clean(kept)
         if held is not None:

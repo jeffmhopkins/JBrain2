@@ -91,7 +91,7 @@ export function ShipSheet({
 }: {
   ship: TravellerShip;
   /** Who is aboard, by name with a line under it ("you", "Persona"). */
-  crew: { name: string; line: string }[];
+  crew: { key: string; name: string; line: string }[];
   terms: Terms;
   onClose: () => void;
 }) {
@@ -127,7 +127,7 @@ export function ShipSheet({
             <span className="rpg-label">Crew</span>
             <section className="rpg-card rpg-pad">
               {crew.map((c) => (
-                <div key={c.name} className="rpg-kv">
+                <div key={c.key} className="rpg-kv">
                   <b>{c.name}</b>
                   <span className="rpg-f">{c.line}</span>
                 </div>

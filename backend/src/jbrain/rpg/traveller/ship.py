@@ -117,36 +117,47 @@ def change(
     hull: int | None = None,
     account: int | None = None,
     where: str | None = None,
-) -> list[str]:
+) -> tuple[list[str], dict[str, Any]]:
     """Move the ship's fuel and hull by a signed amount (within 0 and its full measure), its
-    account by a signed amount of credits, or set where it is. Returns what changed, in words."""
-    said: list[str] = []
-    for key, by, of in (("fuel_now", fuel, "fuel"), ("hull_now", hull, "hull")):
+    account by a signed amount of credits, or set where it is. Every argument is checked before
+    any is applied, so a refusal changes nothing and a retry can't spend twice. Returns what
+    changed in words, and the amounts actually applied (a top-up past full adds only the room
+    left), for the log."""
+    for by, of in ((fuel, "fuel"), (hull, "hull")):
         if by is None:
             continue
         if isinstance(by, bool) or not isinstance(by, int) or by == 0:
             raise RuleError(f"{of} is a whole number to add or take away, not 0.")
         if of not in ship:
             raise RuleError(f"This ship's sheet has no {of}; the setting doesn't give one.")
-        now = int(ship.get(key, ship[of]))
-        new = max(0, min(int(ship[of]), now + by))
-        ship[key] = new
-        said.append(f"{of} {new}/{ship[of]}")
+    have = int(ship.get("account") or 0)
     if account is not None:
         if isinstance(account, bool) or not isinstance(account, int) or account == 0:
             raise RuleError("account is a whole number of credits to add or take away, not 0.")
-        have = int(ship.get("account") or 0)
-        if have + account < -ACCOUNT_MAX or have + account > ACCOUNT_MAX:
+        if not -ACCOUNT_MAX <= have + account <= ACCOUNT_MAX:
             raise RuleError("That is more than the ship's account can hold.")
+    if fuel is None and hull is None and account is None and where is None:
+        raise RuleError("Say what changes: fuel, hull, account or where.")
+    said: list[str] = []
+    applied: dict[str, Any] = {}
+    for key, by, of in (("fuel_now", fuel, "fuel"), ("hull_now", hull, "hull")):
+        if by is None:
+            continue
+        now = int(ship.get(key, ship[of]))
+        new = max(0, min(int(ship[of]), now + by))
+        ship[key] = new
+        applied[of] = new - now
+        said.append(f"{of} {new}/{ship[of]}")
+    if account is not None:
         ship["account"] = have + account
+        applied["account"] = account
         said.append(f"account Cr{ship['account']:,}")
     if where is not None:
         text = " ".join(str(where).split())[:WHERE_MAX]
         ship["where"] = text
+        applied["where"] = text
         said.append(f"now {text or 'between places'}")
-    if not said:
-        raise RuleError("Say what changes: fuel, hull, account or where.")
-    return said
+    return said, applied
 
 
 def uwp(code: Any) -> str:
@@ -183,7 +194,8 @@ def see_world(
         raise RuleError(f"The table already knows {WORLDS_MAX} worlds.")
     made = {"name": clean_name, "uwp": read, "note": str(note or "")[:NOTE_MAX], "at": at}
     worlds.append(made)
-    return made
+    # Only for the caller's log line ("a new world" or an update); not stored.
+    return {**made, "new": True}
 
 
 def clean_worlds(raw: Any) -> list[dict[str, Any]]:
@@ -212,5 +224,6 @@ def merge_worlds(have: Any, new: Any) -> list[dict[str, Any]]:
         try:
             see_world(out, w["name"], w["uwp"], w["note"], at=w["at"])
         except RuleError:
-            break
+            # Full: a new world can't join, but later updates to known ones still land.
+            continue
     return out

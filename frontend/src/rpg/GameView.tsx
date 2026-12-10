@@ -526,6 +526,7 @@ function TravellerShipStrip({
   const ship = travellerShip(game.state.ship);
   const worlds = game.state.worlds ?? [];
   const crew = crewSeats(game).map((s) => ({
+    key: s.seat,
     name: seatName(s, personas),
     line:
       s.kind === "owner"
@@ -535,7 +536,7 @@ function TravellerShipStrip({
           : personaName(s.persona, personas) || "Persona",
   }));
   return (
-    <div className="rpg-clocks tv-ship-strip" aria-label="Ship and worlds">
+    <section className="rpg-clocks tv-ship-strip" aria-label="Ship and worlds">
       {ship && (
         <button type="button" className="rpg-chip" onClick={() => setOpen("ship")}>
           {ship.name}
@@ -551,7 +552,7 @@ function TravellerShipStrip({
       {open === "worlds" && (
         <WorldsSheet worlds={worlds} pack={pack} terms={terms} onClose={() => setOpen(null)} />
       )}
-    </div>
+    </section>
   );
 }
 

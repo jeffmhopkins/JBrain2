@@ -653,7 +653,9 @@ export function travellerChangeText(
       return `The ship ${parts.join(", ") || "changes"}${why}`;
     }
     case "world":
-      return `New world on the card: ${String(d.name ?? "?")} ${String(d.uwp ?? "")}`.trim();
+      return `${d.new === false ? "World card updated" : "New world on the card"}: ${String(
+        d.name ?? "?",
+      )} ${String(d.uwp ?? "")}`.trim();
     case "time": {
       // The engine always names the unit in the plural: "1 hours" reads "1 hour".
       const passed = String(d.passed ?? "Time").replace(/^1 (\w+)s$/, "1 $1");

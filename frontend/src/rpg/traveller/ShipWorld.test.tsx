@@ -63,7 +63,7 @@ describe("the ship", () => {
     render(
       <ShipSheet
         ship={SHIP}
-        crew={[{ name: "Quorra", line: "You" }]}
+        crew={[{ key: "s1", name: "Quorra", line: "You" }]}
         terms={termsOf(TERMS)}
         onClose={vi.fn()}
       />,
@@ -123,6 +123,9 @@ describe("a world", () => {
     expect(g("ship", { hull: -3, fuel: null, where: null })).toBe("The ship takes 3 hull damage");
     expect(g("world", { name: "Vey", uwp: "X000000-0" })).toBe(
       "New world on the card: Vey X000000-0",
+    );
+    expect(g("world", { name: "Vey", uwp: "X000000-1", new: false })).toBe(
+      "World card updated: Vey X000000-1",
     );
   });
 });

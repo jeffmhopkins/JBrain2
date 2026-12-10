@@ -848,20 +848,14 @@ class TravellerTable(Table):
         if not isinstance(found, dict) or not found.get("name"):
             raise TableError("This game has no ship.")
         try:
-            said = ship_rules.change(found, fuel=fuel, hull=hull, account=account, where=where)
+            said, applied = ship_rules.change(
+                found, fuel=fuel, hull=hull, account=account, where=where
+            )
         except RuleError as exc:
             raise TableError(str(exc)) from None
-        self._change(
-            "ship",
-            None,
-            {
-                "fuel": fuel,
-                "hull": hull,
-                "account": account,
-                "where": found.get("where") if where is not None else None,
-                "why": str(why).strip()[:300],
-            },
-        )
+        # What happened, not what was asked: a top-up past full logs only what went in. `why`
+        # is the model's and is read back into later prompts, so it is made safe first.
+        self._change("ship", None, {**applied, "why": _one_line(why, 300)})
         return f"{found['name']}: {', '.join(said)}."
 
     def see_world(self, name: str, uwp: str, note: str = "") -> str:
@@ -871,7 +865,11 @@ class TravellerTable(Table):
             got = ship_rules.see_world(worlds, name, uwp, note, at=self.now().isoformat())
         except RuleError as exc:
             raise TableError(str(exc)) from None
-        self._change("world", None, {"name": got["name"], "uwp": got["uwp"]})
+        self._change(
+            "world",
+            None,
+            {"name": _one_line(got["name"], 80), "uwp": got["uwp"], "new": bool(got.get("new"))},
+        )
         return f"{got['name']} ({got['uwp']}) is on the crew's world list."
 
     def pass_time(self, amount: int, unit: str, why: str) -> str:
@@ -888,6 +886,12 @@ class TravellerTable(Table):
         clock["seconds"] = int(clock.get("seconds", 0)) + seconds
         self._change("time", None, {"passed": f"{amount} {key}", "why": str(why).strip()[:300]})
         return f"{amount} {key} pass. Time since the game began: {elapsed(clock['seconds'])}."
+
+
+def _one_line(text: Any, limit: int) -> str:
+    """The model's words as one line that can't open or close a tag, as `sheet.safe` makes them
+    (that module imports this one, so the rule is repeated here rather than imported)."""
+    return " ".join(str(text).split())[:limit].replace("<", "‹").replace(">", "›")
 
 
 def elapsed(seconds: int) -> str:
