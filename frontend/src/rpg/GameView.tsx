@@ -13,6 +13,7 @@ import {
   type RpgRollEntry,
   type RpgSeat,
   type RpgSeatLink,
+  type TravellerRollEntry,
   api,
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
@@ -42,6 +43,18 @@ import {
   title,
 } from "./game";
 import { rollReading, stakesReading } from "./rules";
+import {
+  CombatTracker,
+  type Terms,
+  TravellerMoveCard,
+  TravellerPendingCard,
+  TravellerRollCard,
+  isTraveller,
+  termsFallback,
+  travellerChangeText,
+  useTerms,
+} from "./traveller/TravellerPlay";
+import { CHECK_RULE } from "./traveller/coach";
 
 // A persona turn takes seconds to tens of seconds on the box; this keeps the table live
 // without re-reading the whole transcript (each poll asks only for the tail).
@@ -193,6 +206,8 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
     streamEnd.current?.scrollIntoView?.({ block: "end" });
   }, [entries.length, asides]);
 
+  const terms = useTerms(game);
+
   // Never through act(): a question takes no turn and changes nothing, so there is nothing to
   // reload, and the table's own buttons stay live while the DM answers. The box clears at once
   // (the aside already shows the question), so an answer landing tens of seconds later can't
@@ -332,7 +347,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           {entries.map((e, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the transcript is append-only, so an index is a line's identity
             <Fragment key={i}>
-              <Line entry={e} game={game} personas={personas} />
+              <Line entry={e} game={game} personas={personas} terms={terms} />
               {asides
                 .filter((a) => a.at === i + 1)
                 .map((a) => (
@@ -370,6 +385,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
             </button>
           </div>
         ))}
+        {isTraveller(game) && <CombatTracker game={game} personas={personas} terms={terms} />}
         {pending && (
           <PendingCard
             key={pending.id}
@@ -377,6 +393,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
             pending={pending}
             busy={busy}
             personas={personas}
+            terms={terms}
             onChoose={(choice) => act(() => api.rpgRollChoose(game.id, pending.id, choice))}
             onHelp={(help) => act(() => api.rpgHelp(game.id, pending.id, help))}
             // Re-read first: picks made before the swipe move the board on.
@@ -455,11 +472,10 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
       {pick && (
         <DiceSheet
           key={pick.id}
-          title={`Roll for ${seatName(pickSeat, personas)}${
-            pick.roll === "action" ? ` · ${title(pick.action)}` : ` · ${title(pick.roll)}`
-          }`}
+          title={`Roll for ${seatName(pickSeat, personas)} · ${rollTitle(pick)}`}
           note={rollNote(pick)}
           info={pick.roll === "action" ? "roll" : pick.roll === "vice" ? "stress" : "resist"}
+          {...(pick.roll === "check" ? { infoRule: CHECK_RULE } : {})}
           sides={pick.sides ?? 6}
           picks={pick.picks ?? 0}
           picked={pick.picked ?? 0}
@@ -515,8 +531,22 @@ export function strandedGuests(
   return out;
 }
 
-/** "3d6, keep the highest · Risky · Standard". */
+/** What the dice sheet's title names: the action, the Traveller's skill, or the roll's kind. */
+export function rollTitle(p: Extract<RpgPending, { type: "roll" }>): string {
+  if (p.roll === "action") return title(p.action);
+  if (p.roll === "check") return p.skill ?? p.characteristic ?? "Check";
+  return title(p.roll);
+}
+
+/** "3d6, keep the highest · Risky · Standard"; a Traveller's "2D + 1 · Average 8+ · 7+ on
+ *  the dice". */
 export function rollNote(p: Extract<RpgPending, { type: "roll" }>): string {
+  if (p.roll === "check") {
+    const sum = p.dms.reduce((a, d) => a + d.value, 0);
+    const dice = p.boon !== p.bane ? `3D, ${p.boon ? "best" : "worst"} 2` : "2D";
+    const dms = sum === 0 ? "" : sum > 0 ? ` + ${sum}` : ` − ${-sum}`;
+    return `${dice}${dms} · ${p.difficulty} ${p.target}+ · ${p.target - sum}+ on the dice`;
+  }
   const n = p.pool ?? 0;
   const dice = n <= 0 ? "2d6, keep the lowest" : `${n}d6, keep the highest`;
   if (p.roll === "action") return `${dice} · ${title(p.position)} · ${title(p.effect)}`;
@@ -547,10 +577,13 @@ export function Line({
   entry,
   game,
   personas,
+  terms = termsFallback,
 }: {
   entry: RpgEntry;
   game: RpgGame;
   personas: RpgPersona[];
+  /** A Traveller game's glossary, for its ⓘ. */
+  terms?: Terms;
 }) {
   switch (entry.t) {
     case "scene":
@@ -576,7 +609,11 @@ export function Line({
         </div>
       );
     case "roll":
-      return <RollCard entry={entry} game={game} personas={personas} />;
+      return isTravellerRoll(entry) ? (
+        <TravellerRollCard entry={entry} game={game} personas={personas} terms={terms} />
+      ) : (
+        <RollCard entry={entry} game={game} personas={personas} />
+      );
     case "change":
       return <p className="rpg-change">{changeText(entry, game, personas)}</p>;
     case "end":
@@ -589,6 +626,10 @@ export function Line({
     default:
       return null;
   }
+}
+
+function isTravellerRoll(e: RpgEntry & { t: "roll" }): e is TravellerRollEntry {
+  return ["check", "attack", "initiative", "damage"].includes(e.roll);
 }
 
 const HARM: Record<number, string> = {
@@ -609,6 +650,10 @@ function changeText(
         personas,
       )
     : "";
+  if (isTraveller(game)) {
+    const said = travellerChangeText(e, who);
+    if (said !== null) return said;
+  }
   const d = e.detail as Record<string, string | number | undefined>;
   switch (e.kind) {
     case "stress": {
@@ -711,6 +756,7 @@ export function PendingCard({
   onChoose,
   onHelp,
   onReopenDice,
+  terms = termsFallback,
 }: {
   game: RpgGame;
   pending: RpgPending;
@@ -719,8 +765,33 @@ export function PendingCard({
   onChoose: (choice: RpgChoice) => Promise<boolean>;
   onHelp: (help: boolean) => Promise<boolean>;
   onReopenDice: () => void;
+  terms?: Terms;
 }) {
   const seat = game.state.seats.find((s) => s.seat === pending.seat);
+  if (isTraveller(game)) {
+    const who = seatName(seat, personas);
+    if (pending.type === "move") {
+      return (
+        <TravellerMoveCard
+          seat={seat}
+          name={who}
+          referee={seatName(gmSeat(game), personas) || "The referee"}
+          terms={terms}
+        />
+      );
+    }
+    if (pending.type === "roll" && pending.roll === "check") {
+      return (
+        <TravellerPendingCard
+          pending={pending}
+          name={who}
+          terms={terms}
+          onReopenDice={onReopenDice}
+        />
+      );
+    }
+    return null;
+  }
   const name = `${seatName(seat, personas)}${seat?.sheet ? ` · ${seat.sheet.playbook}` : ""}`;
   if (pending.type === "move") {
     const best = Object.entries(seat?.sheet?.actions ?? {})

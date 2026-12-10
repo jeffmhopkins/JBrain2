@@ -293,6 +293,49 @@ async def test_with_no_chapter_sections_the_book_lists_and_no_book_is_said_plain
     )
 
 
+class TwoBooks(Books):
+    """Two books of one setting that each have an "Intro, p1"."""
+
+    async def section(self, ctx: Any, book: str, name: str, **kw: Any) -> Section | None:
+        if name.casefold() == "intro, p1" and book in ("far_book", "far_more"):
+            return Section("Intro, p1", "1", f"The intro of {book}.")
+        return await super().section(ctx, book, name, **kw)
+
+
+async def test_a_section_name_two_books_share_is_read_only_with_its_book() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("read_book", section="Intro, p1"),
+                call("read_book", section="Intro, p1", book="far_more"),
+                call("read_book", section="Intro, p1", book="act_nine"),
+                call("read_book", section="arrival, p4"),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    two = {**SETTING, "books": ["far_book", "far_more"]}
+    two["starter_hooks"] = [
+        {k: v for k, v in h.items() if k != "sections"} for h in SETTING["starter_hooks"]
+    ]
+    r = make(llm, store, TwoBooks(), two)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Loose", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    results = llm.results[0]
+    assert results[0] == (
+        "'Intro, p1' is in more than one book (far_book, far_more); say which with book.",
+        True,
+    )
+    assert results[1][0] == "Intro, p1 (p1):\n<book>The intro of far_more.</book>"
+    assert results[2] == ("book is one of far_book, far_more.", True)
+    assert results[3][0].startswith("Arrival, p4 (p4):")
+
+
 async def test_session_zero_opens_with_the_referee_s_own_ask() -> None:
     store = TStore()
     world(store)

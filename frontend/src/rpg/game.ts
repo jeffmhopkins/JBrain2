@@ -3,6 +3,7 @@
 // never from the model's text (SCIFI_RPG_PLAN.md §2).
 
 import type { RpgGame, RpgPending, RpgPersona, RpgSeat } from "../api/client";
+import { travellerSeatLine, travellerSheet } from "./traveller/body";
 
 export const STRESS_MAX = 9;
 
@@ -43,6 +44,8 @@ export function seatName(seat: RpgSeat | undefined, personas: RpgPersona[]): str
 export function seatLine(seat: RpgSeat): string {
   if (seat.seat === "gm") return "GM";
   if (!seat.sheet) return "";
+  // A Traveller has no stress: the line is how its body is (fit, wounded, unconscious).
+  if (travellerSheet(seat)) return travellerSeatLine(seat);
   if (seat.sheet.dead) return "dead";
   return `stress ${seat.sheet.stress}/${STRESS_MAX}`;
 }

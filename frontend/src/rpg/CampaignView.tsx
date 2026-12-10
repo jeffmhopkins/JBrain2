@@ -37,7 +37,8 @@ export function CampaignView({
   onClose,
 }: {
   id: number;
-  onOpenCharacter: (id: number) => void;
+  /** A Traveller opens on its own sheet. */
+  onOpenCharacter: (id: number, traveller: boolean) => void;
   onSetTable: (campaign: RpgCampaign, plot: RpgPlot | null) => void;
   onClose: () => void;
 }) {
@@ -99,7 +100,10 @@ export function CampaignView({
   const chosen = plots.find((p) => p.id === plot) ?? plots[0] ?? null;
   const open = c.threads.filter((t) => t.status === "open");
   const enrolled = new Set(c.characters.map((x) => x.id));
-  const canEnrol = roster.filter((r) => r.setting === c.setting && !enrolled.has(r.id));
+  const traveller = c.ruleset === "traveller";
+  const canEnrol = roster.filter(
+    (r) => !enrolled.has(r.id) && (traveller ? readyTraveller(r, c) : r.setting === c.setting),
+  );
   const portrait = (cid: number) => roster.find((r) => r.id === cid)?.portrait_url ?? null;
 
   function crewActions(cid: number, left: number, isOut: boolean): RailAction[] {
@@ -111,7 +115,7 @@ export function CampaignView({
         icon: <PencilIcon size={18} />,
         onClick: () => {
           setRail(null);
-          onOpenCharacter(cid);
+          onOpenCharacter(cid, c?.ruleset === "traveller");
         },
       },
     ];
@@ -149,12 +153,15 @@ export function CampaignView({
       <section className="rpg-card rpg-pad">
         <div className="rpg-kv">
           <span className="rpg-f">{c.setting_name}</span>
-          {c.ship && (
-            <b className="rpg-with-info">
-              {c.ship.name} · {c.ship.credits} credits · heat {c.ship.heat}
-              <RulesInfo topic="ship" />
-            </b>
-          )}
+          {c.ship &&
+            (traveller ? (
+              <b>{c.ship.name}</b>
+            ) : (
+              <b className="rpg-with-info">
+                {c.ship.name} · {c.ship.credits} credits · heat {c.ship.heat}
+                <RulesInfo topic="ship" />
+              </b>
+            ))}
         </div>
         <div className="rpg-stage-row">
           <div className="seg-row rpg-mini" role="radiogroup" aria-label="Stage">
@@ -220,13 +227,13 @@ export function CampaignView({
             more={`Actions for ${x.name}`}
             open={rail === x.id}
             onOpenChange={(o) => setRail(o ? x.id : null)}
-            onTap={() => onOpenCharacter(x.id)}
+            onTap={() => onOpenCharacter(x.id, traveller)}
             actions={crewActions(x.id, x.downtime_left, x.out)}
           >
             <Face name={x.name} src={portrait(x.id)} />
             <span className="rpg-grow">
               <span className="rpg-t">
-                {x.name} · {x.playbook}
+                {x.name} · {x.playbook ?? "Traveller"}
               </span>
               <span className="rpg-f">
                 {x.out
@@ -290,14 +297,16 @@ export function CampaignView({
       </button>
 
       <div className="rpg-bar rpg-bar-sticky">
-        <button
-          type="button"
-          className="rpg-btn"
-          disabled={!c.downtime_open}
-          onClick={() => setPickDowntime(true)}
-        >
-          {c.downtime_open ? "Downtime" : "No downtime now"}
-        </button>
+        {!traveller && (
+          <button
+            type="button"
+            className="rpg-btn"
+            disabled={!c.downtime_open}
+            onClick={() => setPickDowntime(true)}
+          >
+            {c.downtime_open ? "Downtime" : "No downtime now"}
+          </button>
+        )}
         <button type="button" className="rpg-btn pri" onClick={() => onSetTable(c, chosen)}>
           Set the table
         </button>
@@ -345,13 +354,17 @@ export function CampaignView({
       )}
       {enrolling && (
         <Sheet title="Enrol a character" onClose={() => setEnrolling(false)}>
-          <p className="rpg-f rpg-sheet-note">Characters from {c.setting_name} not on this crew.</p>
+          <p className="rpg-f rpg-sheet-note">
+            {traveller
+              ? "Finished Travellers made with this adventure's rules, not on this crew."
+              : `Characters from ${c.setting_name} not on this crew.`}
+          </p>
           <div className="rpg-picks">
             {canEnrol.map((r) => (
               <PickRow
                 key={r.id}
                 lead={<Face name={r.name} src={r.portrait_url} />}
-                t={`${r.name} · ${r.sheet.playbook}`}
+                t={`${r.name} · ${traveller ? "Traveller" : r.sheet.playbook}`}
                 f={r.story.drive || r.story.look}
                 end={<PlusIcon size={18} />}
                 disabled={busy}
@@ -501,4 +514,15 @@ function ManageSheet({
       </div>
     </Sheet>
   );
+}
+
+/** A Traveller a Traveller campaign can enrol: finished, alive, made on the campaign's pack. */
+export function readyTraveller(r: RpgCharacter, c: RpgCampaign): boolean {
+  if (r.ruleset !== "traveller") return false;
+  const sheet = r.sheet as unknown as {
+    pack?: string;
+    dead?: boolean;
+    lifepath?: { step?: string };
+  };
+  return sheet.pack === c.rules_pack && sheet.lifepath?.step === "done" && !sheet.dead;
 }

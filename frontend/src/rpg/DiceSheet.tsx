@@ -6,7 +6,13 @@
 // outcome coloured above the board, then the sheet closes into the game. Nothing to confirm.
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { RpgPickResult, RpgRollEntry } from "../api/client";
+import type {
+  RpgOutcome,
+  RpgPickResult,
+  RpgRollEntry,
+  TravellerOutcome,
+  TravellerRollEntry,
+} from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { RulesInfo } from "./RulesInfo";
 import {
@@ -24,6 +30,7 @@ import {
   wedge,
 } from "./dice";
 import type { Rule, RuleTopic } from "./rules";
+import { TRAVELLER_OUTCOME_TONE } from "./traveller/TravellerPlay";
 
 interface Picked {
   face: number;
@@ -46,7 +53,7 @@ interface DiceSheetProps {
   picked: number;
   onPick: (section: number) => Promise<RpgPickResult>;
   /** The last reveal has played: the roll is in the game. */
-  onDone: (roll: RpgRollEntry | undefined) => void;
+  onDone: (roll: RpgRollEntry | TravellerRollEntry | undefined) => void;
   onClose: () => void;
 }
 
@@ -69,7 +76,7 @@ export function DiceSheet({
     Array.from({ length: Math.min(picked, picks) }, () => ({ face: 0, faces: null, section: -1 })),
   );
   const [phase, setPhase] = useState<Phase>("pick");
-  const [roll, setRoll] = useState<RpgRollEntry | undefined>(undefined);
+  const [roll, setRoll] = useState<RpgRollEntry | TravellerRollEntry | undefined>(undefined);
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Set before React commits "busy", so a key repeat or a double tap sends one pick, not two
@@ -135,10 +142,9 @@ export function DiceSheet({
 
   let prompt: ReactNode;
   if (phase === "result") {
-    prompt = roll ? (
-      <output className={`rpg-outcome rpg-${OUTCOME_TONE[roll.outcome]}`}>
-        {OUTCOME_WORD[roll.outcome]}
-      </output>
+    const read = roll ? outcomeOf(roll) : null;
+    prompt = read ? (
+      <output className={`rpg-outcome rpg-${read.tone}`}>{read.word}</output>
     ) : (
       <output className="rpg-outcome rpg-steel">
         You rolled {got.map((g) => g.face).join(" + ")}
@@ -292,4 +298,20 @@ function Grid({ board, faces, sel, locked, onTap }: BoardProps) {
       })}
     </div>
   );
+}
+
+/** A roll's outcome as the sheet shows it: the dice-pool word, or a Traveller's Effect. */
+function outcomeOf(roll: RpgRollEntry | TravellerRollEntry): { tone: string; word: string } {
+  if (roll.roll === "damage") return { tone: "steel", word: `${roll.points} damage` };
+  if ("effect" in roll && typeof roll.effect === "number") {
+    const o = roll.outcome as TravellerOutcome;
+    const sign = roll.effect > 0 ? "+" : roll.effect < 0 ? "−" : "+";
+    const word = o.charAt(0).toUpperCase() + o.slice(1);
+    return {
+      tone: TRAVELLER_OUTCOME_TONE[o] ?? "steel",
+      word: `${word} · Effect ${sign}${Math.abs(roll.effect)}`,
+    };
+  }
+  const o = roll.outcome as RpgOutcome;
+  return { tone: OUTCOME_TONE[o], word: OUTCOME_WORD[o] };
 }

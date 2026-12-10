@@ -1006,7 +1006,11 @@ class RpgRunner:
                     return await self._look_up_rules(ctx, info, str(a.get("query", ""))), False
                 case "read_book":
                     return await self._read_book(
-                        ctx, info, str(a.get("section") or ""), str(a.get("query") or "")
+                        ctx,
+                        info,
+                        str(a.get("section") or ""),
+                        str(a.get("query") or ""),
+                        str(a.get("book") or ""),
                     ), False
                 case _:
                     return f"There is no tool {name!r}.", True
@@ -1033,7 +1037,9 @@ class RpgRunner:
             return f"Nothing in the rules matches {q!r}. Use a plainer word, or leave it unnamed."
         return "\n".join(out)
 
-    async def _read_book(self, ctx: SessionContext, info: _Ctx, section: str, query: str) -> str:
+    async def _read_book(
+        self, ctx: SessionContext, info: _Ctx, section: str, query: str, book: str = ""
+    ) -> str:
         """The adventure's GM-only book, scoped to this campaign's books and, where the pack
         names them, to this chapter's sections: an Act One game must not read Act Two."""
         books = self._books()
@@ -1048,11 +1054,24 @@ class RpgRunner:
         if section.strip():
             if allowed and _section_key(section) not in allowed:
                 raise TableError("That section is not this chapter's; read one from your sheet.")
-            for book in info.books:
-                found = await books.section(ctx, book, section, visibility=("gm",))
-                if found is not None:
-                    body = found.text[:BOOK_READ_MAX]
-                    return f"{safe(found.section)} (p{found.pages}):\n{fence(body)}"
+            if book.strip() and book.strip() not in info.books:
+                raise TableError(f"book is one of {', '.join(info.books)}.")
+            # Two books of one setting can share a section's name (each has an "Introduction"):
+            # reading the first would hand over the wrong chapter, so a shared name needs `book`.
+            found = [
+                (b, hit)
+                for b in ([book.strip()] if book.strip() else info.books)
+                if (hit := await books.section(ctx, b, section, visibility=("gm",))) is not None
+            ]
+            if len(found) > 1:
+                raise TableError(
+                    f"{section!r} is in more than one book ({', '.join(b for b, _ in found)});"
+                    " say which with book."
+                )
+            if found:
+                hit = found[0][1]
+                body = hit.text[:BOOK_READ_MAX]
+                return f"{safe(hit.section)} (p{hit.pages}):\n{fence(body)}"
             raise TableError(f"No section {section!r}; use one of the names on your sheet.")
         if query.strip():
             hits = await books.search(

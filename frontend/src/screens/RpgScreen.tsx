@@ -69,7 +69,9 @@ export function RpgScreen() {
         <CampaignView
           key={view.id}
           id={view.id}
-          onOpenCharacter={(id) => push({ at: "character", id })}
+          onOpenCharacter={(id, traveller) =>
+            push(traveller ? { at: "traveller-sheet", id } : { at: "character", id })
+          }
           onSetTable={(campaign, plot) => push({ at: "setup", campaign, plot })}
           onClose={pop}
         />

@@ -529,7 +529,8 @@ function afterRoll(t: Table, entry: RpgRollEntry): void {
 }
 
 function pickRoute(t: Table, p: RpgPending, section: number, json: Json): Response {
-  if (p.type !== "roll" || p.stage !== "pick" || !t.boards) {
+  // The mock table plays the dice-pool rules only.
+  if (p.type !== "roll" || p.roll === "check" || p.stage !== "pick" || !t.boards) {
     return json({ detail: "Nothing to pick." }, 409);
   }
   const board = t.boards[t.picks.length];

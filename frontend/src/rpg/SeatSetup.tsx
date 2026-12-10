@@ -196,7 +196,7 @@ export function SeatSetup({
                       value={c.id}
                       disabled={seats.some((o, j) => j !== i && o.character_id === c.id)}
                     >
-                      {c.name} · {c.playbook}
+                      {c.name} · {c.playbook ?? "Traveller"}
                     </option>
                   ))}
                 </select>
