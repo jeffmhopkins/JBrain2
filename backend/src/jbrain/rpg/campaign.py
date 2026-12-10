@@ -40,6 +40,7 @@ from jbrain.rpg.setting import (
 from jbrain.rpg.sheet import note_text, npc_key
 from jbrain.rpg.store import KINDS_BY_STAGE, STAGES, CampaignBusyError, SqlRpg, StoreError
 from jbrain.rpg.table import had_guest
+from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.play import NotPlayableError, playable
 
 STATE_VERSION: Final = 1
@@ -119,9 +120,10 @@ def slug(name: str) -> str:
 
 
 def new_state(setting: Setting) -> dict[str, Any]:
-    # A Traveller ship's stats come from the rules pack in T5; until then it is only named.
+    # A Traveller ship starts from the setting's own numbers; each game reads its stats afresh
+    # from the setting and the rules pack's spacecraft entry (runner._traveller_ship).
     ship = (
-        {"name": setting.ship_name}
+        traveller_ship.new_ship(setting.ship_spec or {"name": setting.ship_name})
         if setting.ruleset == "traveller"
         else engine.new_ship(setting.ship_name, setting.ship_systems).to_dict()
     )
@@ -400,6 +402,7 @@ class Campaigns:
             "threads": [t.to_dict() for t in await self.threads(ctx, campaign_id, table_only=True)],
             "arc": state["arc"],
             "ship": state.get("ship"),
+            "worlds": state.get("worlds") or [],
             "factions": state["factions"],
             "downtime_open": bool(state["downtime"].get("open")),
             "projects": state["projects"],
@@ -879,8 +882,10 @@ class Campaigns:
             return
         gstate = game.state or {}
         if game.ruleset == "traveller":
-            if isinstance(gstate.get("ship"), dict) and gstate["ship"].get("name"):
-                state["ship"] = {"name": str(gstate["ship"]["name"])}
+            kept = traveller_ship.clean(gstate.get("ship"))
+            if kept is not None:
+                state["ship"] = kept
+            state["worlds"] = traveller_ship.merge_worlds(state.get("worlds"), gstate.get("worlds"))
         elif isinstance(gstate.get("ship"), dict) and gstate["ship"]:
             try:
                 state["ship"] = Ship.from_dict(gstate["ship"]).to_dict()

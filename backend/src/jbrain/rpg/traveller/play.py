@@ -32,6 +32,7 @@ from jbrain.rpg.table import StalePendingError, Table, TableError
 from jbrain.rpg.traveller import checks, healing
 from jbrain.rpg.traveller import combat as fight
 from jbrain.rpg.traveller import dice as d
+from jbrain.rpg.traveller import ship as ship_rules
 from jbrain.rpg.traveller.characteristics import NAMES, PHYSICAL, Characteristics
 from jbrain.rpg.traveller.characteristics import name as char_name
 from jbrain.rpg.traveller.checks import DM, Check, Difficulty
@@ -830,6 +831,47 @@ class TravellerTable(Table):
         )
         return f"{self._name(seat)} has Cr{now:,}."
 
+    def ship_change(
+        self,
+        why: str,
+        *,
+        fuel: int | None = None,
+        hull: int | None = None,
+        account: int | None = None,
+        where: str | None = None,
+    ) -> str:
+        """The crew's ship spends fuel, takes or mends hull damage, pays or earns into its own
+        account, or moves: the numbers on the ship sheet are this, never the model's text."""
+        if not str(why).strip():
+            raise TableError("Say why the ship changes.")
+        found = self.state.get("ship")
+        if not isinstance(found, dict) or not found.get("name"):
+            raise TableError("This game has no ship.")
+        try:
+            said, applied = ship_rules.change(
+                found, fuel=fuel, hull=hull, account=account, where=where
+            )
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        # What happened, not what was asked: a top-up past full logs only what went in. `why`
+        # is the model's and is read back into later prompts, so it is made safe first.
+        self._change("ship", None, {**applied, "why": _one_line(why, 300)})
+        return f"{_one_line(found['name'], 80)}: {', '.join(said)}."
+
+    def see_world(self, name: str, uwp: str, note: str = "") -> str:
+        """The table has seen a world: its UWP goes on the world card from now on."""
+        worlds = self.state.setdefault("worlds", [])
+        try:
+            got = ship_rules.see_world(worlds, name, uwp, note, at=self.now().isoformat())
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        self._change(
+            "world",
+            None,
+            {"name": _one_line(got["name"], 80), "uwp": got["uwp"], "new": bool(got.get("new"))},
+        )
+        return f"{_one_line(got['name'], 80)} ({got['uwp']}) is on the crew's world list."
+
     def pass_time(self, amount: int, unit: str, why: str) -> str:
         if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1:
             raise TableError("amount is a whole number above 0.")
@@ -844,6 +886,12 @@ class TravellerTable(Table):
         clock["seconds"] = int(clock.get("seconds", 0)) + seconds
         self._change("time", None, {"passed": f"{amount} {key}", "why": str(why).strip()[:300]})
         return f"{amount} {key} pass. Time since the game began: {elapsed(clock['seconds'])}."
+
+
+def _one_line(text: Any, limit: int) -> str:
+    """The model's words as one line that can't open or close a tag, as `sheet.safe` makes them
+    (that module imports this one, so the rule is repeated here rather than imported)."""
+    return " ".join(str(text).split())[:limit].replace("<", "‹").replace(">", "›")
 
 
 def elapsed(seconds: int) -> str:

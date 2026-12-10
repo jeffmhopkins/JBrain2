@@ -43,12 +43,14 @@ import {
   title,
 } from "./game";
 import { rollReading, stakesReading } from "./rules";
+import { ShipSheet, WorldsSheet, travellerShip } from "./traveller/ShipWorld";
 import {
   CombatTracker,
   type Terms,
   TravellerMoveCard,
   TravellerPendingCard,
   TravellerRollCard,
+  gamePack,
   isTraveller,
   termsFallback,
   travellerChangeText,
@@ -337,6 +339,10 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
         </div>
       )}
 
+      {isTraveller(game) && (
+        <TravellerShipStrip game={game} personas={personas} terms={terms} pack={gamePack(game)} />
+      )}
+
       <div className="rpg-stream">
         <div className="rpg-lines" role="log">
           {asides
@@ -501,6 +507,52 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
         />
       )}
     </main>
+  );
+}
+
+/** A Traveller game's ship and worlds, a tap from the table: the ship sheet and world cards. */
+function TravellerShipStrip({
+  game,
+  personas,
+  terms,
+  pack,
+}: {
+  game: RpgGame;
+  personas: RpgPersona[];
+  terms: Terms;
+  pack: string | undefined;
+}) {
+  const [open, setOpen] = useState<"ship" | "worlds" | null>(null);
+  const ship = travellerShip(game.state.ship);
+  const worlds = game.state.worlds ?? [];
+  const crew = crewSeats(game).map((s) => ({
+    key: s.seat,
+    name: seatName(s, personas),
+    line:
+      s.kind === "owner"
+        ? "You"
+        : s.kind === "guest"
+          ? "Guest"
+          : personaName(s.persona, personas) || "Persona",
+  }));
+  return (
+    <section className="rpg-clocks tv-ship-strip" aria-label="Ship and worlds">
+      {ship && (
+        <button type="button" className="rpg-chip" onClick={() => setOpen("ship")}>
+          {ship.name}
+          {ship.fuel !== undefined ? ` · fuel ${ship.fuel_now ?? ship.fuel}/${ship.fuel}` : ""}
+        </button>
+      )}
+      <button type="button" className="rpg-chip" onClick={() => setOpen("worlds")}>
+        Worlds{worlds.length ? ` (${worlds.length})` : ""}
+      </button>
+      {open === "ship" && ship && (
+        <ShipSheet ship={ship} crew={crew} terms={terms} onClose={() => setOpen(null)} />
+      )}
+      {open === "worlds" && (
+        <WorldsSheet worlds={worlds} pack={pack} terms={terms} onClose={() => setOpen(null)} />
+      )}
+    </section>
   );
 }
 

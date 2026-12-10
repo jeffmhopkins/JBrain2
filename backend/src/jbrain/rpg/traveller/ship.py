@@ -1,0 +1,231 @@
+"""A Traveller crew's ship and the worlds the table has seen (TRAVELLER_PLAN.md §6, T5's first
+step): what the ship sheet and the world card show.
+
+The ship's numbers come from the setting's `ship:` mapping, or, for any it leaves out, from the
+rules pack's `spacecraft` entry its `class` names; nothing here is invented. In play the referee
+moves its fuel, hull, account and whereabouts with the `ship` tool. A world is recorded only
+once the table has seen it, with its UWP; the card decodes each digit from the pack's `uwp`
+section, which holds the owner's own words for each code.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from typing import Any, Final
+
+from jbrain.rpg.traveller.checks import RuleError
+
+# The sheet's tiles, each a whole number, with the bound a typo can't pass.
+STATS: Final = {
+    "tons": 1_000_000,
+    "jump": 9,
+    "thrust": 9,
+    "hull": 100_000,
+    "fuel": 100_000,
+    "cargo": 1_000_000,
+    "payment": 100_000_000,
+    "maintenance": 100_000_000,
+}
+ACCOUNT_MAX: Final = 10_000_000_000
+NAME_MAX: Final = 80
+WHERE_MAX: Final = 120
+WORLDS_MAX: Final = 200
+NOTE_MAX: Final = 300
+# Starport, size, atmosphere, hydrographics, population, government, law level, then tech level.
+UWP_FIELDS: Final = (
+    "starport",
+    "size",
+    "atmosphere",
+    "hydrographics",
+    "population",
+    "government",
+    "law",
+    "tech",
+)
+_UWP: Final = re.compile(r"^[A-HX][0-9A-Z]{6}-[0-9A-Z]{1,2}$")
+
+
+def _whole(value: Any, label: str, top: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= top:
+        raise RuleError(f"The ship's {label} is a whole number 0 to {top:,}.")
+    return value
+
+
+def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """The ship as a setting gives it: its name, class and each stat the setting or the pack's
+    spacecraft entry names. A stat neither names is left out, and the sheet leaves its tile out."""
+    name = " ".join(str(raw.get("name") or "").split())[:NAME_MAX]
+    if not name:
+        raise RuleError("The ship needs a name.")
+    out: dict[str, Any] = {"name": name}
+    if raw.get("class"):
+        out["class"] = " ".join(str(raw["class"]).split())[:NAME_MAX]
+    if craft and craft.get("name"):
+        out["class_name"] = " ".join(str(craft["name"]).split())[:NAME_MAX]
+    for key, top in STATS.items():
+        value = raw.get(key, (craft or {}).get(key))
+        if value is not None:
+            out[key] = _whole(value, key, top)
+    if raw.get("account") is not None:
+        out["account"] = _whole(raw["account"], "account", ACCOUNT_MAX)
+    return out
+
+
+def new_ship(base: Mapping[str, Any]) -> dict[str, Any]:
+    """The ship as a campaign starts it: tanks full, hull whole, the account as the setting
+    opens it, docked nowhere yet."""
+    ship = dict(base)
+    if "fuel" in ship:
+        ship["fuel_now"] = ship["fuel"]
+    if "hull" in ship:
+        ship["hull_now"] = ship["hull"]
+    ship.setdefault("account", 0)
+    ship.setdefault("where", "")
+    return ship
+
+
+def clean(raw: Any) -> dict[str, Any] | None:
+    """A ship as a game hands it back, kept to the keys this module writes and their bounds,
+    so a bad state never reaches the campaign. None for one with no name."""
+    if not isinstance(raw, Mapping) or not str(raw.get("name") or "").strip():
+        return None
+    out: dict[str, Any] = {"name": str(raw["name"])[:NAME_MAX]}
+    for key in ("class", "class_name"):
+        if raw.get(key):
+            out[key] = str(raw[key])[:NAME_MAX]
+    for key, top in STATS.items():
+        if isinstance(raw.get(key), int) and not isinstance(raw.get(key), bool):
+            out[key] = max(0, min(top, raw[key]))
+    for key, of in (("fuel_now", "fuel"), ("hull_now", "hull")):
+        if of in out and isinstance(raw.get(key), int) and not isinstance(raw.get(key), bool):
+            out[key] = max(0, min(out[of], raw[key]))
+    account = raw.get("account")
+    out["account"] = (
+        max(-ACCOUNT_MAX, min(ACCOUNT_MAX, account))
+        if isinstance(account, int) and not isinstance(account, bool)
+        else 0
+    )
+    out["where"] = str(raw.get("where") or "")[:WHERE_MAX]
+    return out
+
+
+def change(
+    ship: dict[str, Any],
+    *,
+    fuel: int | None = None,
+    hull: int | None = None,
+    account: int | None = None,
+    where: str | None = None,
+) -> tuple[list[str], dict[str, Any]]:
+    """Move the ship's fuel and hull by a signed amount (within 0 and its full measure), its
+    account by a signed amount of credits, or set where it is. Every argument is checked before
+    any is applied, so a refusal changes nothing and a retry can't spend twice. Returns what
+    changed in words, and the amounts actually applied (a top-up past full adds only the room
+    left), for the log."""
+    for by, of in ((fuel, "fuel"), (hull, "hull")):
+        if by is None:
+            continue
+        if isinstance(by, bool) or not isinstance(by, int) or by == 0:
+            raise RuleError(f"{of} is a whole number to add or take away, not 0.")
+        if of not in ship:
+            raise RuleError(f"This ship's sheet has no {of}; the setting doesn't give one.")
+    have = int(ship.get("account") or 0)
+    if account is not None:
+        if isinstance(account, bool) or not isinstance(account, int) or account == 0:
+            raise RuleError("account is a whole number of credits to add or take away, not 0.")
+        if not -ACCOUNT_MAX <= have + account <= ACCOUNT_MAX:
+            raise RuleError("That is more than the ship's account can hold.")
+    if fuel is None and hull is None and account is None and where is None:
+        raise RuleError("Say what changes: fuel, hull, account or where.")
+    said: list[str] = []
+    applied: dict[str, Any] = {}
+    for key, by, of in (("fuel_now", fuel, "fuel"), ("hull_now", hull, "hull")):
+        if by is None:
+            continue
+        now = int(ship.get(key, ship[of]))
+        new = max(0, min(int(ship[of]), now + by))
+        ship[key] = new
+        applied[of] = new - now
+        said.append(f"{of} {new}/{ship[of]}")
+    if account is not None:
+        ship["account"] = have + account
+        applied["account"] = account
+        said.append(f"account Cr{ship['account']:,}")
+    if where is not None:
+        # The model's words, read back into later prompts from the ship sheet and the change
+        # log, so they are kept to one line that can't open or close a tag.
+        text = " ".join(str(where).split())[:WHERE_MAX].replace("<", "‹").replace(">", "›")
+        ship["where"] = text
+        applied["where"] = text
+        said.append(f"now {text or 'between places'}")
+    return said, applied
+
+
+def uwp(code: Any) -> str:
+    """A world's UWP as the books write it ("B564745-8"), or a refusal."""
+    text = str(code or "").strip().upper()
+    if not _UWP.match(text):
+        raise RuleError(
+            "uwp is a world's code: a starport letter, six digits, a dash and its tech level"
+            " (B564745-8)."
+        )
+    return text
+
+
+def digits(code: str) -> dict[str, str]:
+    """Each UWP field's code, by field name."""
+    head, tech = code.split("-", 1)
+    return {**dict(zip(UWP_FIELDS[:7], head, strict=True)), "tech": tech}
+
+
+def see_world(
+    worlds: list[dict[str, Any]], name: str, code: Any, note: str, *, at: str
+) -> dict[str, Any]:
+    """Record (or update) a world the table has seen."""
+    clean_name = " ".join(str(name or "").split())[:NAME_MAX]
+    if not clean_name:
+        raise RuleError("A world needs a name.")
+    read = uwp(code)
+    key = clean_name.casefold()
+    for w in worlds:
+        if str(w.get("name", "")).casefold() == key:
+            w.update(uwp=read, note=str(note or w.get("note") or "")[:NOTE_MAX], at=at)
+            return w
+    if len(worlds) >= WORLDS_MAX:
+        raise RuleError(f"The table already knows {WORLDS_MAX} worlds.")
+    made = {"name": clean_name, "uwp": read, "note": str(note or "")[:NOTE_MAX], "at": at}
+    worlds.append(made)
+    # Only for the caller's log line ("a new world" or an update); not stored.
+    return {**made, "new": True}
+
+
+def clean_worlds(raw: Any) -> list[dict[str, Any]]:
+    """A game's worlds as they go back to the campaign: each well formed, at most the cap."""
+    out: list[dict[str, Any]] = []
+    for w in raw if isinstance(raw, list) else []:
+        if not isinstance(w, Mapping):
+            continue
+        try:
+            see_world(
+                out,
+                str(w.get("name") or ""),
+                w.get("uwp"),
+                str(w.get("note") or ""),
+                at=str(w.get("at") or ""),
+            )
+        except RuleError:
+            continue
+    return out
+
+
+def merge_worlds(have: Any, new: Any) -> list[dict[str, Any]]:
+    """The campaign's worlds with a game's added or updated by name."""
+    out = clean_worlds(have)
+    for w in clean_worlds(new):
+        try:
+            see_world(out, w["name"], w["uwp"], w["note"], at=w["at"])
+        except RuleError:
+            # Full: a new world can't join, but later updates to known ones still land.
+            continue
+    return out

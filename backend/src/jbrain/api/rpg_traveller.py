@@ -224,6 +224,14 @@ async def skills(request: Request, owner: OwnerDep, pack_id: PackId) -> list[dic
     return await _skills(request, _owner(owner), pack_id)
 
 
+@router.get("/rules/{pack_id}/uwp")
+async def uwp_codes(
+    request: Request, owner: OwnerDep, pack_id: PackId
+) -> dict[str, dict[str, str]]:
+    """What each UWP digit means, per field, for the world card."""
+    return (await _pack(request, _owner(owner), pack_id)).uwp_codes()
+
+
 @router.get("/books")
 async def list_books(request: Request, owner: OwnerDep) -> list[dict[str, Any]]:
     return await _list_books(request, _owner(owner))

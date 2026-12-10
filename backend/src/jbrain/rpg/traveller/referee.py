@@ -29,6 +29,8 @@ REFEREE_TOOLS: Final = (
     "heal",
     "credits",
     "pass_time",
+    "ship",
+    "world",
     "look_up_rules",
     "read_book",
     "npc_add",
@@ -122,7 +124,8 @@ def referee_sheet(
         f"Time since the game began: {elapsed((state.get('time') or {}).get('seconds', 0))}.\n"
         "The Travellers (UPP is STR DEX END INT EDU SOC):\n"
         + "\n".join(_crew(state, private=True))
-        + (f"\nTheir ship: {safe(ship.get('name'))}" if ship.get("name") else "")
+        + (f"\nTheir ship: {ship_line(ship)}" if ship.get("name") else "")
+        + (f"\nWorlds the crew has seen: {worlds_line(state)}" if state.get("worlds") else "")
         + f"\nFight: {combat_text(state, gm=True)}\n"
         f"NPCs:\n{npc_roster(notes, gm=True)}\n"
         "Your hidden notes:\n"
@@ -225,4 +228,29 @@ def opening(state: dict[str, Any], transcript: Sequence[dict[str, Any]], pitch: 
         " does, in a few sentences: read_book its opening section first if you have not."
         " Then frame the first scene (frame_scene) and put the spotlight on one of the"
         " Travellers." + job
+    )
+
+
+def ship_line(ship: dict[str, Any]) -> str:
+    """The ship as the referee's sheet reads it: name, class, and the numbers play moves."""
+    parts = [safe(ship.get("name"))]
+    if ship.get("class_name") or ship.get("class"):
+        parts.append(safe(ship.get("class_name") or ship.get("class")))
+    for key, label in (("tons", "dTons"), ("jump", "jump"), ("thrust", "thrust G")):
+        if key in ship:
+            parts.append(f"{label} {ship[key]}")
+    for now, of in (("fuel_now", "fuel"), ("hull_now", "hull")):
+        if of in ship:
+            parts.append(f"{of} {ship.get(now, ship[of])}/{ship[of]}")
+    if "cargo" in ship:
+        parts.append(f"cargo {ship['cargo']} t")
+    parts.append(f"account Cr{int(ship.get('account') or 0):,}")
+    if ship.get("where"):
+        parts.append(f"at {safe(ship['where'])}")
+    return ", ".join(parts)
+
+
+def worlds_line(state: dict[str, Any]) -> str:
+    return "; ".join(
+        f"{safe(w.get('name'))} {safe(w.get('uwp'))}" for w in (state.get("worlds") or [])[-30:]
     )

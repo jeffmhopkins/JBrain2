@@ -1,6 +1,6 @@
 # Traveller rules pack and book corpus: the formats
 
-> **Status:** Living · **Last verified:** 2026-12-10
+> **Status:** Living · **Last verified:** 2026-12-10 — a Traveller setting's `ship` takes its numbers and a spacecraft `class`; a rules pack's `uwp` section decodes the world card
 
 How the owner's private Traveller data is shaped and loaded (`../plans/TRAVELLER_PLAN.md` §2,
 wave T0). The data itself is the owner's own extraction from books he bought, so **none of it
@@ -162,8 +162,22 @@ A re-upload of the same id replaces it.
 ## A Traveller setting pack
 
 A campaign pack is a setting pack (`rpg/setting.py`) with `ruleset: traveller` and
-`rules_pack: <id>`; it has no playbooks and its `ship` only names the ship. Two optional
-fields scope what the referee may read of the GM-only books (T3):
+`rules_pack: <id>`; it has no playbooks. Its `ship` names the ship and may give its numbers,
+each a whole number, and a `class`: a `spacecraft` entry's id in the rules pack, whose own
+`tons`, `jump`, `thrust`, `hull`, `fuel`, `cargo`, `payment` and `maintenance` fill any the
+setting leaves out. A stat neither gives has no tile on the ship sheet. Any other key is refused.
+
+```yaml
+ship:
+  name: The Kettle
+  class: kettle_hauler      # optional; a spacecraft id in the rules pack
+  cargo: 50                 # optional; overrides the spacecraft's
+  account: 2000             # optional; the ship's account when the campaign starts (Cr)
+```
+
+Each game reads the stats afresh (a corrected pack corrects the sheet) and carries what play
+spent (fuel, hull, account, where the ship is) from the campaign. Two optional fields scope
+what the referee may read of the GM-only books (T3):
 
 ```yaml
 books: [starwright_adventure]        # the book ids read_book may read; default: [<setting id>]
@@ -176,6 +190,21 @@ starter_hooks:
 
 A plot takes `sections` the same way. At most 40 of each; a book id is a pack id. A dice-pool
 setting may not name `books`.
+
+### What each UWP code means
+
+The world card decodes a world's UWP digit by digit. The words for each code come from the
+rules pack's optional `uwp` section, an entry per field (`starport`, `size`, `atmosphere`,
+`hydrographics`, `population`, `government`, `law`, `tech`), in the owner's own words:
+
+```yaml
+uwp:
+  - id: starport
+    name: Starport
+    codes: {A: "Excellent: refined fuel, shipyard", X: "None"}
+```
+
+A field with no entry shows its digit and name only. `GET /api/rpg/rules/{id}/uwp` serves them.
 
 ## The book corpus (one JSON per book)
 

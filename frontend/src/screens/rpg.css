@@ -1950,3 +1950,78 @@ blockquote.tv-event {
   margin: 0 -12px;
   padding: 6px 12px;
 }
+
+/* ===== The Traveller ship and world card (docs/mocks/traveller/b-coach.html "Ship",
+   world.html variant B): tiles, the UWP and each digit decoded on its own row. */
+.tv-ship,
+.tv-world {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tv-ship-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-title);
+}
+.tv-stat {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.tv-stat > div {
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tv-stat b,
+.tv-mono,
+.tv-uwp,
+.tv-dec-c {
+  font-family: var(--font-mono);
+}
+.tv-stat b {
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.tv-stat span {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.tv-uwp {
+  font-size: var(--fs-title);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.tv-dec-row {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+}
+.tv-dec-row:first-child {
+  border-top: 0;
+}
+.tv-dec-c {
+  font-weight: 600;
+  text-align: center;
+}
+.tv-dec-row b {
+  font-weight: 500;
+  font-size: var(--fs-secondary);
+}
+.tv-dec-row .rpg-f {
+  display: block;
+}
+.tv-ship-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
