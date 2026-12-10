@@ -135,6 +135,7 @@ def _out(
             **creation.view(sheet, rules, pack),
             "history": story.get("history"),
             "appearance": story.get("look"),
+            "marks": sheet.get("marks"),
         }
     except RuleError as exc:
         raise HTTPException(409, f"This character's lifepath can't be read: {exc}") from None

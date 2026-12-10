@@ -1060,6 +1060,8 @@ class RpgRunner:
                         account=a.get("account"),
                         where=None if a.get("where") is None else str(a.get("where")),
                     ), False
+                case "appearance":
+                    return table.mark_look(str(a.get("seat", "")), str(a.get("text", ""))), False
                 case "world":
                     return table.see_world(
                         str(a.get("name", "")), str(a.get("uwp", "")), str(a.get("note") or "")

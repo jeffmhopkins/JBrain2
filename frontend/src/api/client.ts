@@ -5337,6 +5337,7 @@ export type RpgEntry =
         | "xp"
         | "heal"
         | "combat"
+        | "look"
         | "time"
         | "world";
       seat?: string;
@@ -5633,6 +5634,8 @@ export interface TravellerView {
   history?: string | null;
   /** How the Traveller looks now (the `look` story field), editable mid-game. */
   appearance?: string | null;
+  /** How play changed their look, as the referee marked it (a torn shirt, a bandage). */
+  marks?: string | null;
   check: {
     roll: string;
     target: number;

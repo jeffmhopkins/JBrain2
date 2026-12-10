@@ -293,3 +293,6 @@ def test_a_travellers_appearance_is_kept_and_changes_mid_game(base: str) -> None
     assert cleared.json()["appearance"] is None and "look" not in store.rows[number].story
     assert client.put(f"{base}/{number}/appearance", json={"text": "x" * 401}).status_code == 422
     assert client.put(f"{base}/9/appearance", json={"text": "Hi."}).status_code == 404
+    # What the referee marked in play shows beside it.
+    store.rows[number].sheet["marks"] = "Soot on the collar."
+    assert client.get(f"{base}/{number}").json()["marks"] == "Soot on the collar."

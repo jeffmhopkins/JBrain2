@@ -872,6 +872,19 @@ class TravellerTable(Table):
         )
         return f"{_one_line(got['name'], 80)} ({got['uwp']}) is on the crew's world list."
 
+    def mark_look(self, seat: str, text: str) -> str:
+        """How play has changed a Traveller's look, kept on their sheet so it goes home with
+        them at the game's end and every player sees it (owner, 2026-12-10)."""
+        found = self._crew_seat(seat)
+        marks = _one_line(text, LOOK_MARK_MAX).strip()
+        if marks:
+            found["sheet"]["marks"] = marks
+        else:
+            found["sheet"].pop("marks", None)
+        self._change("look", seat, {"marks": marks})
+        name = _one_line(found["sheet"].get("name", seat), 80)
+        return f"{name} now shows: {marks}." if marks else f"{name}'s marks are cleared."
+
     def pass_time(self, amount: int, unit: str, why: str) -> str:
         if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1:
             raise TableError("amount is a whole number above 0.")
@@ -886,6 +899,9 @@ class TravellerTable(Table):
         clock["seconds"] = int(clock.get("seconds", 0)) + seconds
         self._change("time", None, {"passed": f"{amount} {key}", "why": str(why).strip()[:300]})
         return f"{amount} {key} pass. Time since the game began: {elapsed(clock['seconds'])}."
+
+
+LOOK_MARK_MAX: Final = 300
 
 
 def _one_line(text: Any, limit: int) -> str:

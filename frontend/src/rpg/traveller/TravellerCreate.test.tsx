@@ -897,13 +897,16 @@ describe("TravellerSheet", () => {
   });
 
   it("keeps an editable current appearance", async () => {
-    vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done", appearance: "Tall." }));
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({ step: "done", appearance: "Tall.", marks: "Left sleeve torn off." }),
+    );
     const saved = vi
       .spyOn(api, "travellerSaveAppearance")
       .mockResolvedValue(view({ step: "done", appearance: "Tall, burn scar on the jaw." }));
     render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
     const box = await screen.findByRole("textbox", { name: /Current appearance \(saved\)/ });
     expect(box).toHaveValue("Tall.");
+    expect(screen.getByText(/Left sleeve torn off\./)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save appearance" })).toBeNull();
     fireEvent.change(box, { target: { value: "Tall, burn scar on the jaw." } });
     fireEvent.click(screen.getByRole("button", { name: "Save appearance" }));

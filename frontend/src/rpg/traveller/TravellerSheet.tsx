@@ -276,6 +276,11 @@ function AppearanceCard({
           onChange={(e) => setText(e.target.value)}
         />
       </label>
+      {view.marks && (
+        <p className="tv-log-line tv-note">
+          <em>Marked in play by the referee:</em> {view.marks}
+        </p>
+      )}
       <span className="rpg-f">
         Vesper and the AI crew read this. In a game, it counts from your next move.
       </span>

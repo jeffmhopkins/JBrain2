@@ -249,6 +249,10 @@ adventure. Readings taken:
   Unlike the history it may change mid-game, as a character does; the referee reads it as *How
   they look now* under each crew member, and the Traveller's own seat on its sheet, from the
   game's next run (the owner's next move starts one) (owner, 2026-12-10).
+  Beside it the referee keeps what play changed (`appearance` tool: a torn shirt, a bandage,
+  soot), as `marks` on the seat's sheet: every player sees it, on the crew lists and as a
+  transcript line, and the game's write-back carries it home on the sheet, where the Traveller
+  sheet shows it under the appearance.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 
