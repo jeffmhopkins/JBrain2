@@ -12,7 +12,7 @@ import {
 } from "../../api/client";
 import { useBackLayer } from "../../backLayers";
 import { errorText } from "../bits";
-import { TermInfo, characteristicDm, skillTerm, storyLine } from "./bits";
+import { DraftButton, TermInfo, characteristicDm, skillTerm, storyLine } from "./bits";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
 type Tab = "stats" | "skills" | "career" | "gear";
@@ -237,16 +237,21 @@ function byTerm<T extends { term?: unknown }>(log: readonly T[]): [number, T[]][
 
 /** How the Traveller looks now, in the owner's words. The referee and the Traveller's own AI
  *  seat read it, so it can change in play: a wound, a disguise, a new coat. */
-function AppearanceCard({
+export function AppearanceCard({
   view,
   onSaved,
+  busy = false,
 }: {
   view: TravellerView;
   onSaved: (v: TravellerView) => void;
+  /** A creation step under way: its save would race this one (each checks the sheet is
+   *  unchanged since read), so the card waits. */
+  busy?: boolean;
 }) {
   const saved = view.appearance ?? "";
   const [text, setText] = useState(saved);
   const [saving, setSaving] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const [error, setError] = useState("");
   const save = async () => {
     setSaving(true);
@@ -271,7 +276,7 @@ function AppearanceCard({
           rows={3}
           maxLength={400}
           value={text}
-          disabled={saving}
+          disabled={busy || saving || drafting}
           placeholder="What they look like right now: build, face, clothes, any fresh scars."
           onChange={(e) => setText(e.target.value)}
         />
@@ -285,8 +290,25 @@ function AppearanceCard({
         Vesper and the AI crew read this. In a game, it counts from your next move.
       </span>
       {error && <p className="rpg-msg bad">{error}</p>}
+      <DraftButton
+        draft={() => api.travellerAppearanceDraft(view.id)}
+        text={text}
+        saved={saved}
+        onDraft={setText}
+        onBusy={(on) => {
+          setDrafting(on);
+          if (on) setError("");
+        }}
+        disabled={busy || saving}
+        what="current appearance"
+      />
       {text.trim() !== saved && (
-        <button type="button" className="rpg-btn pri" disabled={saving} onClick={() => void save()}>
+        <button
+          type="button"
+          className="rpg-btn pri"
+          disabled={busy || saving || drafting}
+          onClick={() => void save()}
+        >
           {saving ? "Saving…" : "Save appearance"}
         </button>
       )}

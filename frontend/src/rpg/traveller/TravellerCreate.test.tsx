@@ -697,7 +697,9 @@ describe("TravellerCreate", () => {
       .spyOn(api, "travellerSaveHistory")
       .mockResolvedValue({ ...done, history: "Ash flew couriers. Edited." });
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Write it for me" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Write it for me: character history" }),
+    );
     const box = await screen.findByRole("textbox", { name: /^History/ });
     expect(box).toHaveValue("Ash flew couriers for the Scouts.");
     expect(draft).toHaveBeenCalledWith(7);
@@ -706,7 +708,9 @@ describe("TravellerCreate", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith(7, "Ash flew couriers. Edited."));
     expect(await screen.findByText("History (saved)")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save this history" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Write another for me" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Write another for me: character history" }),
+    ).toBeInTheDocument();
   });
 
   it("lets a finished sheet note any term, even one that skipped stay or leave", async () => {
@@ -795,11 +799,45 @@ describe("TravellerCreate", () => {
     );
   });
 
+  it("drafts the appearance at the end, to edit and save", async () => {
+    const done = view({ step: "done" });
+    vi.spyOn(api, "traveller").mockResolvedValue(done);
+    const draft = vi.spyOn(api, "travellerAppearanceDraft").mockResolvedValue("Lean, scarred.");
+    const save = vi
+      .spyOn(api, "travellerSaveAppearance")
+      .mockResolvedValue({ ...done, appearance: "Lean, scarred, grey coat." });
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Write it for me: current appearance" }),
+    );
+    const card = within(screen.getByRole("region", { name: "Current appearance" }));
+    const box = card.getByRole("textbox");
+    await waitFor(() => expect(box).toHaveValue("Lean, scarred."));
+    expect(draft).toHaveBeenCalledWith(7);
+    fireEvent.change(box, { target: { value: "Lean, scarred, grey coat." } });
+    fireEvent.click(card.getByRole("button", { name: "Save appearance" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(7, "Lean, scarred, grey coat."));
+  });
+
+  it("holds the appearance while a step's dice wait", async () => {
+    const done = view({
+      step: "done",
+      roll: { action: "medical_care", args: { injury: 0 }, dice: 2, sides: 6, picked: [] },
+    });
+    vi.spyOn(api, "traveller").mockResolvedValue(done);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(
+      await screen.findByRole("button", { name: "Write it for me: current appearance" }),
+    ).toBeDisabled();
+  });
+
   it("says why a draft failed", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
     vi.spyOn(api, "travellerHistoryDraft").mockRejectedValue(new Error("The model is down."));
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Write it for me" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Write it for me: character history" }),
+    );
     expect(await screen.findByText(/The model is down/)).toBeInTheDocument();
   });
 

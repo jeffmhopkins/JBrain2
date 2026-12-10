@@ -31,7 +31,7 @@ import { useBackLayer } from "../../backLayers";
 import { DiceSheet } from "../DiceSheet";
 import { errorText } from "../bits";
 import { TermBar } from "./TermBar";
-import { TravellerSummary } from "./TravellerSheet";
+import { AppearanceCard, TravellerSummary } from "./TravellerSheet";
 import {
   DraftButton,
   TermInfo,
@@ -1512,6 +1512,7 @@ function Finished({ ctx }: { ctx: StepContext }) {
       )}
       <TermNotes ctx={ctx} />
       <HistoryCard ctx={ctx} />
+      <AppearanceCard view={ctx.view} onSaved={ctx.show} busy={ctx.busy} />
       <button type="button" className="rpg-btn pri" disabled={ctx.busy} onClick={ctx.close}>
         Done: see {ctx.view.name}
       </button>
@@ -1951,6 +1952,7 @@ function HistoryCard({ ctx }: { ctx: StepContext }) {
         text={text}
         saved={saved}
         onDraft={setText}
+        what="character history"
         onBusy={(on) => {
           setWorking(on ? "draft" : "");
           if (on) setError("");
