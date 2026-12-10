@@ -246,6 +246,41 @@ describe("Managing without a swipe", () => {
     expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/api/rpg/characters/4");
     expect(await screen.findByLabelText("Characters")).toBeTruthy();
   });
+
+  it("exports a character as a backup and as a sheet", async () => {
+    const { characters } = await home();
+    fireEvent.click(await within(characters).findByText("Vex · Pilot"));
+    const box = await screen.findByLabelText("Export Vex");
+    fireEvent.click(within(box).getByRole("button", { name: "Backup (JSON)" }));
+    expect(await within(box).findByText("Saved vex-fitd.json.")).toBeTruthy();
+    fireEvent.click(within(box).getByRole("button", { name: "Sheet (Markdown)" }));
+    expect(await within(box).findByText("Saved vex-fitd.md.")).toBeTruthy();
+    expect(calls.map((c) => c.path)).toContain("/api/rpg/characters/4/export.md");
+  });
+
+  it("imports a backup as a new character and opens it", async () => {
+    const backup = await (await fetch("/api/rpg/characters/4/export")).text();
+    await home();
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Character backup file"), {
+        target: { files: [new File([backup], "vex.json", { type: "application/json" })] },
+      });
+    });
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/api/rpg/characters/import")?.method).toBe("POST"),
+    );
+    expect(await screen.findByText("Vex · Pilot", { selector: ".rpg-hero-name" })).toBeTruthy();
+  });
+
+  it("says why a file isn't a character it can import", async () => {
+    await home();
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Character backup file"), {
+        target: { files: [new File(["{}"], "x.json", { type: "application/json" })] },
+      });
+    });
+    expect(await screen.findByText("That isn't a character exported from JBrain.")).toBeTruthy();
+  });
 });
 
 describe("Picking options", () => {

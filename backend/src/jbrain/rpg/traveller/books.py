@@ -306,3 +306,29 @@ class SqlBooks:
             )
             r = got.mappings().first()
             return None if r is None else Section(r["section"], r["pages"], r["body"])
+
+    async def whole(
+        self,
+        ctx: SessionContext,
+        *,
+        visibility: tuple[str, ...] = PLAYER_VISIBLE,
+        bodies: bool = True,
+    ) -> list[Book]:
+        """Every book of the visibilities given, whole and in book order: what the Traveller
+        rules persona holds in its context when the turn's model has room for it. Without
+        `bodies`, the sections come back empty: the contents, for a window the book overflows."""
+        body = "s.body" if bodies else "'' AS body"
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    f"SELECT b.id, b.title, b.visibility, s.section, s.pages, {body}"
+                    " FROM app.rpg_books b JOIN app.rpg_book_sections s ON s.book = b.id"
+                    " WHERE b.visibility = ANY(:vis) ORDER BY b.id, s.ord"
+                ),
+                {"vis": _visible(visibility)},
+            )
+            books: dict[str, tuple[str, str, list[Section]]] = {}
+            for r in got.mappings():
+                found = books.setdefault(r["id"], (r["title"], r["visibility"], []))
+                found[2].append(Section(r["section"], r["pages"], r["body"]))
+        return [Book(i, t, v, tuple(s)) for i, (t, v, s) in books.items()]

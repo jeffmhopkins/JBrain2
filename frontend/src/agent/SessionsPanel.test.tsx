@@ -345,6 +345,38 @@ describe("SessionsPanel", () => {
     );
   });
 
+  it("offers the Traveller rules companion in Research as a no-data agent", async () => {
+    const created = session({ id: "t", title: "", domain_scopes: [], agent: "traveller_rules" });
+    const onCreate = vi.fn(async (_body: SessionCreate) => created);
+    render(
+      <SessionsPanel
+        sessions={[]}
+        agentOptions={["jerv", "minecraft_dave", "traveller_rules"]}
+        onOpen={vi.fn()}
+        onCreate={onCreate}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText("＋ New chat"));
+    const rules = screen.getByRole("button", { name: /Traveller rules/ });
+    expect(rules).toHaveTextContent(/rulebook/);
+    fireEvent.click(rules);
+    expect(screen.queryByRole("button", { name: "Everything" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Start/ }));
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith({
+        domain_scopes: [],
+        title: "",
+        agent: "traveller_rules",
+      }),
+    );
+  });
+
   it("a single-agent tab (Full Brain → Curator) shows the scope dial and no picker", () => {
     render(
       <SessionsPanel

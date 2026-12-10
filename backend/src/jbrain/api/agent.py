@@ -35,6 +35,7 @@ from jbrain.agent.agents import (
     DEEP_RESEARCH_TOOL,
     MINECRAFT_DAVE_AGENT,
     SPAWN_TOOL,
+    TRAVELLER_RULES_AGENT,
     AgentProfile,
     agent_for_owner_reply,
     narrow_for_third_party_note,
@@ -78,6 +79,7 @@ from jbrain.agent.readtools import (
     canvas_hidden_tools,
     compose_hidden_tools,
 )
+from jbrain.agent.rpgtools import chars_tokens, rules_block, tokens_fit
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, is_unnamed, read_context
@@ -132,6 +134,7 @@ from jbrain.models.agent import TURN_WALL_CLOCK
 from jbrain.models.owner_prefs import OwnerPrefsRepo
 from jbrain.models.plan import PlanRepo
 from jbrain.notes.service import NotesRepo
+from jbrain.rpg.traveller.books import PLAYER_VISIBLE
 from jbrain.storage import BlobStore
 from jbrain.web import FaviconFetcher, FaviconResult
 from jbrain.web.favicon import normalize_host
@@ -323,6 +326,35 @@ async def _minecraft_intro(request: Request, owner_ctx: SessionContext, session_
     except Exception as exc:  # noqa: BLE001 — see above: degrade, don't fail the turn
         log.warning("minecraft_dave.intro_failed", error=repr(exc))
         return MINECRAFT_INTRO_FALLBACK
+
+
+TRAVELLER_RULES_FALLBACK = (
+    "## The rulebook\nThe rules books couldn't be read for this turn. Find what you need with"
+    " traveller_rules_search and traveller_rules_read, and say so if they fail too."
+)
+
+
+async def _traveller_rules_block(
+    request: Request, owner_ctx: SessionContext, context_window: int
+) -> str:
+    """The rules books for the Traveller persona's prompt, or a line pointing at its search
+    tools if they can't be read: never a failed turn, since the tools read the same books."""
+    books = getattr(request.app.state, "rpg_books", None)
+    if books is None:
+        return TRAVELLER_RULES_FALLBACK
+    try:
+        # Sized first from the corpus listing, so a window the book overflows never pulls
+        # its whole text out of Postgres only to drop it.
+        rows = await books.books(owner_ctx)
+        tokens = chars_tokens(sum(r.chars for r in rows if r.visibility in PLAYER_VISIBLE))
+        if tokens_fit(tokens, context_window):
+            return rules_block(await books.whole(owner_ctx), context_window)
+        return rules_block(
+            await books.whole(owner_ctx, bodies=False), context_window, tokens=tokens
+        )
+    except Exception as exc:  # noqa: BLE001 — see above: degrade, don't fail the turn
+        log.warning("traveller_rules.books_failed", error=repr(exc))
+        return TRAVELLER_RULES_FALLBACK
 
 
 def minecraft_prompt(persona: str, intro: str) -> str:
@@ -1340,6 +1372,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     context_window = await router.context_window(
         "agent.turn", spec_override=model_override, slot_role=SlotRole.INTERACTIVE
     )
+    # The Traveller rules persona holds the rules books: whole when this turn's model has room
+    # for them, else their contents with the search and section tools to read on. Sized against
+    # the window just resolved, so a pick of a smaller model gets the contents, not an overflow.
+    if session.agent == TRAVELLER_RULES_AGENT:
+        block = await _traveller_rules_block(request, owner_ctx, context_window)
+        profile = replace(profile, prompt=f"{profile.prompt}\n\n{block}")
     # A /chat turn is SUPERVISED by definition: the owner just sent it from an open PWA that
     # streams it live and can Stop it any moment. So it earns the lifted per-turn budget — the
     # human is the loop's anchor, and a long web thread shouldn't be cut off with "hit the

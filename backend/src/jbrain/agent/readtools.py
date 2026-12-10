@@ -76,6 +76,7 @@ from jbrain.agent.presencetools import build_presence_handlers
 from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.proposaltools import build_intake_link_handlers, build_proposal_handlers
 from jbrain.agent.replytools import build_reply_write_handlers
+from jbrain.agent.rpgtools import build_rpg_handlers
 from jbrain.agent.runlog import AgentRunLog
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.sessiontools import build_session_handlers
@@ -1400,6 +1401,11 @@ def build_registry(
             # the owner-only `archivist_memory` table — always wired (the table always
             # exists); curator never sees it (the opt-in web class).
             **build_archivist_memory_handlers(maker),
+            # The Traveller rules persona's tools (`web`-gated, traveller_rules-only): the
+            # owner's RPG characters, campaigns and game logs as the table knows them, the
+            # rules books, and a character's descriptive text — always wired (the tables
+            # always exist); the owner-only RLS on them is the gate.
+            **build_rpg_handlers(maker),
             # The note persona's standing instructions (D15) over the owner-only
             # `owner_prefs` table — always wired (the table always exists). Neither tool
             # is in any profile's allowlist and both are NEVER_DEFAULT, so curator's

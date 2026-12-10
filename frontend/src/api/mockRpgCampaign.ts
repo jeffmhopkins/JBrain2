@@ -385,6 +385,47 @@ export function rpgCampaignRoute(
     if (refused) return json({ detail: refused }, 422);
     return json(addCharacter(b.setting, { ...b, ...b.story }), 201);
   }
+  if (path === "/api/rpg/characters/import" && method === "POST") {
+    const file = body(init) as { format?: string; character?: RpgCharacter };
+    if (file.format !== "jbrain.rpg.character" || !file.character) {
+      return json({ detail: "That isn't a character exported from JBrain." }, 422);
+    }
+    const made: RpgCharacter = {
+      ...file.character,
+      id: nextChar++,
+      portrait_url: null,
+      updated_at: new Date().toISOString(),
+    };
+    chars.push(made);
+    return json(made, 201);
+  }
+  const out = path.match(/^\/api\/rpg\/characters\/(\d+)\/(export|export\.md)$/);
+  if (out && method === "GET") {
+    const found = chars.find((c) => c.id === Number(out[1]));
+    if (!found) return json({ detail: "no such character" }, 404);
+    const stem = `${found.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${found.ruleset ?? "fitd"}`;
+    if (out[2] === "export") {
+      return new Response(
+        JSON.stringify({
+          format: "jbrain.rpg.character",
+          version: 1,
+          character: { ...found, portrait_webp: null },
+        }),
+        {
+          headers: {
+            "Content-Type": "application/json",
+            "Content-Disposition": `attachment; filename="${stem}.json"`,
+          },
+        },
+      );
+    }
+    return new Response(`# ${found.name}\n`, {
+      headers: {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${stem}.md"`,
+      },
+    });
+  }
   const ch = path.match(/^\/api\/rpg\/characters\/(\d+)(?:\/(portrait|advance))?$/);
   if (ch) {
     const found = chars.find((c) => c.id === Number(ch[1]));

@@ -147,6 +147,9 @@ OWNER_ROUTES = [
     ("put", "/api/rpg/characters/1/portrait"),
     ("get", "/api/rpg/personas/jerv/portrait"),
     ("put", "/api/rpg/personas/jerv/portrait"),
+    ("get", "/api/rpg/characters/1/export"),
+    ("get", "/api/rpg/characters/1/export.md"),
+    ("post", "/api/rpg/characters/import"),
 ]
 
 
@@ -158,11 +161,21 @@ def test_every_roster_route_is_the_owners(tmp_path: Path, method: str, url: str)
     assert rpg.ctxs == []
 
 
-@pytest.mark.parametrize("url", ["/api/debug/rpg/characters", "/api/debug/rpg/characters/1"])
-def test_the_debug_reads_need_a_debug_token(tmp_path: Path, url: str) -> None:
+@pytest.mark.parametrize(
+    ("method", "url"),
+    [
+        ("get", "/api/debug/rpg/characters"),
+        ("get", "/api/debug/rpg/characters/1"),
+        ("get", "/api/debug/rpg/characters/1/export"),
+        ("get", "/api/debug/rpg/characters/1/export.md"),
+        ("post", "/api/debug/rpg/characters/import"),
+    ],
+)
+def test_the_debug_reads_need_a_debug_token(tmp_path: Path, method: str, url: str) -> None:
     client, rpg, _, _ = _app(tmp_path, debug=False)
     rpg.seed()
-    assert client.get(url).status_code == 401
+    assert client.request(method, url).status_code == 401
+    assert rpg.ctxs == []
 
 
 def test_an_unwired_box_says_so(tmp_path: Path) -> None:

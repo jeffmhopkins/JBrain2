@@ -181,6 +181,12 @@ STEP_LABELS: dict[str, str] = {
     "mc_memory_add": "Remembered a fact",
     "mc_memory_replace": "Corrected a memory",
     "mc_memory_remove": "Forgot a memory",
+    "rpg_characters": "Read the characters",
+    "rpg_campaigns": "Read a campaign",
+    "rpg_game_log": "Read a game's log",
+    "traveller_rules_search": "Searched the rulebook",
+    "traveller_rules_read": "Read the rulebook",
+    "rpg_character_describe": "Updated a character's description",
 }
 
 #: Each label's leading verb, in the present.

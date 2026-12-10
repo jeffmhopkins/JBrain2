@@ -881,6 +881,14 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # jmolt's record, always wired (the jmolt tables always exist), never the curator
         # wildcard.
         "jmolt_observe",
+        # The Traveller rules persona's tools, `web`-classed (traveller_rules-only) and always
+        # wired: the RPG tables and the book corpus always exist.
+        "rpg_characters",
+        "rpg_campaigns",
+        "rpg_game_log",
+        "traveller_rules_search",
+        "traveller_rules_read",
+        "rpg_character_describe",
         # The Grokipedia umbrella is `web`-classed (jerv-only): search/traverse xAI's
         # encyclopedia and pull citations via grokipedia(action=…), never the curator wildcard.
         "grokipedia",
@@ -1479,6 +1487,37 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "jmolt_observe",
             4,
             "636b14551df38e562a5ee22659e87674973e93ccdc158f3b673573ff3e3f7e8e",
+        ),
+        # The Traveller rules persona's tools (v1).
+        "rpg_characters.tool": (
+            "rpg_characters",
+            1,
+            "10622cda89108e2437e8cffee747e3282b598a246493bd23c6e5d6adb2864e22",
+        ),
+        "rpg_campaigns.tool": (
+            "rpg_campaigns",
+            1,
+            "7c041cce8698f2c06708779a0868f49caed2607d6ebc09981edbaddb14f658fb",
+        ),
+        "rpg_game_log.tool": (
+            "rpg_game_log",
+            1,
+            "68a4fa7b7a519a5651ae28a97e6ce1d3f2b839806086b590a103d68497f6ada9",
+        ),
+        "traveller_rules_search.tool": (
+            "traveller_rules_search",
+            1,
+            "b7376d550530d0633b1595f28a8e979249ba93879eefc37f6a6d9ef44a51d57a",
+        ),
+        "traveller_rules_read.tool": (
+            "traveller_rules_read",
+            1,
+            "511207e801378c0bdaab62844bbfdecb1cdb5147bfa45f3d93f64e42bbf7d023",
+        ),
+        "rpg_character_describe.tool": (
+            "rpg_character_describe",
+            1,
+            "fc2718e8623cb151ca2d7066be7890ba1584384a04dbfd332b2a46fea63c47e9",
         ),
         # v13: one sentence on reading a public GitHub repo/folder/file from a snapshot
         # (GITHUB_FETCH_PLAN.md) — no new params, the schema is unchanged.

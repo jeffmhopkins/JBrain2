@@ -245,6 +245,12 @@ const STEP_LABELS: Record<string, string> = {
   mc_memory_add: "Remembered a fact",
   mc_memory_replace: "Corrected a memory",
   mc_memory_remove: "Forgot a memory",
+  rpg_characters: "Read the characters",
+  rpg_campaigns: "Read a campaign",
+  rpg_game_log: "Read a game's log",
+  traveller_rules_search: "Searched the rulebook",
+  traveller_rules_read: "Read the rulebook",
+  rpg_character_describe: "Updated a character's description",
 };
 
 export function stepLabel(name: string): string {
@@ -274,6 +280,9 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   aprs_recent: ["source"],
   sdr_aprs_logging: ["frequency_mhz"],
   sdr_read: ["section", "what"],
+  traveller_rules_search: ["query"],
+  traveller_rules_read: ["section", "book"],
+  rpg_character_describe: ["field"],
   sdr_signal: ["frequency_mhz", "section"],
   science_search: ["query"],
   public_records: ["name", "state"],
@@ -469,6 +478,10 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "mc_world_info",
   "mc_log_read",
   "mc_memory_read",
+  // The RPG reads name a character, campaign or game only by its number
+  "rpg_characters",
+  "rpg_campaigns",
+  "rpg_game_log",
 ]);
 
 // A tool not registered above (a future addition that missed the roster gate, or
