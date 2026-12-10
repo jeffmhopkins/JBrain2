@@ -405,7 +405,7 @@ def test_a_prompt_override_round_trips_and_resets() -> None:
     store = Store()
     client = TestClient(app_with(Runner(), store))
     got = client.get("/api/debug/rpg/tuning").json()
-    assert set(got["prompts"]) == {"gm", "player", "ask", "referee", "traveller"}
+    assert set(got["prompts"]) == {"gm", "player", "ask", "referee", "traveller", "table_talk"}
     assert got["prompts"]["gm"]["override"] is None
     assert got["prompts"]["gm"]["default_version"].startswith("rpg-gm-")
     assert got["caps"]["narration_max"]["default"] == NARRATION_MAX
