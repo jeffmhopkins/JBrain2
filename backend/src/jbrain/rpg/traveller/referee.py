@@ -234,7 +234,7 @@ def traveller_seat_sheet(
 ) -> str:
     me = next(s for s in state["seats"] if s["seat"] == seat)
     story_lines = "\n".join(
-        f"  {_LABELS.get(k, k.capitalize())}: {v}"
+        f"  {_LABELS.get(k, k.capitalize())}: {safe(v)}"
         for k, v in story.items()
         if isinstance(v, str) and v.strip()
     )

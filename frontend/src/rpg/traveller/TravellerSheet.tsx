@@ -271,6 +271,7 @@ function AppearanceCard({
           rows={3}
           maxLength={400}
           value={text}
+          disabled={saving}
           placeholder="What they look like right now: build, face, clothes, any fresh scars."
           onChange={(e) => setText(e.target.value)}
         />
@@ -332,7 +333,7 @@ export function TravellerSheet({
       <button type="button" className="rpg-btn pri" onClick={onLifepath}>
         {made ? "Group steps and history" : "Carry on making this Traveller"}
       </button>
-      <AppearanceCard view={view} onSaved={setView} />
+      <AppearanceCard key={view.id} view={view} onSaved={setView} />
       {view.history && (
         <section className="rpg-card rpg-pad tv-log" aria-label="Character history">
           <span className="rpg-t">Who they are</span>
