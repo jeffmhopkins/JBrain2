@@ -2163,3 +2163,11 @@ fieldset.tv-pick {
 .tv-head {
   font-weight: 600;
 }
+.tv-draft-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tv-draft-row > .rpg-btn {
+  flex: 1;
+}

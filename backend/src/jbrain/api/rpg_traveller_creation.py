@@ -239,16 +239,25 @@ def _llm(request: Request) -> backstory.Conversant:
     return cast(backstory.Conversant, found)
 
 
-DraftOf = Callable[[backstory.Conversant, Lifepath, dict[str, Any]], Awaitable[str]]
+DraftOf = Callable[[backstory.Conversant, Lifepath, dict[str, Any], str], Awaitable[str]]
 
 
-async def _draft(request: Request, ctx: SessionContext, number: int, of: DraftOf) -> dict[str, Any]:
+class DraftIn(BaseModel):
+    """What the owner has typed so far, for a draft that rewrites it rather than starting
+    afresh; empty or absent asks for a draft from the life alone."""
+
+    idea: str = Field(default="", max_length=backstory.HISTORY_MAX)
+
+
+async def _draft(
+    request: Request, ctx: SessionContext, number: int, of: DraftOf, body: DraftIn | None
+) -> dict[str, Any]:
     """A draft only: the owner reads it, edits it or asks again, and saves what they keep."""
     found = await _traveller(request, ctx, number)
     pack = await _pack(request, ctx, found.sheet.get("pack"))
     try:
         path = creation.load(found.sheet, _rules(pack))
-        text = await of(_llm(request), path, dict(found.story))
+        text = await of(_llm(request), path, dict(found.story), body.idea if body else "")
     except RuleError as exc:
         raise HTTPException(409, str(exc)) from None
     except LlmError:
@@ -257,18 +266,22 @@ async def _draft(request: Request, ctx: SessionContext, number: int, of: DraftOf
 
 
 def _of_history(
-    llm: backstory.Conversant, path: Lifepath, _story: dict[str, Any]
+    llm: backstory.Conversant, path: Lifepath, _story: dict[str, Any], idea: str
 ) -> Awaitable[str]:
-    return backstory.draft(llm, path)
+    return backstory.draft(llm, path, idea)
 
 
-def _of_look(llm: backstory.Conversant, path: Lifepath, story: dict[str, Any]) -> Awaitable[str]:
-    return backstory.draft_look(llm, path, story.get("history"))
+def _of_look(
+    llm: backstory.Conversant, path: Lifepath, story: dict[str, Any], idea: str
+) -> Awaitable[str]:
+    return backstory.draft_look(llm, path, story.get("history"), idea)
 
 
 def _of_term(term: int) -> DraftOf:
-    def of(llm: backstory.Conversant, path: Lifepath, story: dict[str, Any]) -> Awaitable[str]:
-        return backstory.draft_term(llm, path, term, story.get("history"))
+    def of(
+        llm: backstory.Conversant, path: Lifepath, story: dict[str, Any], idea: str
+    ) -> Awaitable[str]:
+        return backstory.draft_term(llm, path, term, story.get("history"), idea)
 
     return of
 
@@ -352,22 +365,28 @@ async def cancel(request: Request, owner: OwnerDep, number: CharacterId) -> dict
 
 
 @router.post("/{number}/history/draft")
-async def draft_history(request: Request, owner: OwnerDep, number: CharacterId) -> dict[str, Any]:
-    return await _draft(request, _owner(owner), number, _of_history)
+async def draft_history(
+    request: Request, owner: OwnerDep, number: CharacterId, body: DraftIn | None = None
+) -> dict[str, Any]:
+    return await _draft(request, _owner(owner), number, _of_history, body)
 
 
 @router.post("/{number}/notes/{term}/draft")
 async def draft_term_note(
-    request: Request, owner: OwnerDep, number: CharacterId, term: TermNumber
+    request: Request,
+    owner: OwnerDep,
+    number: CharacterId,
+    term: TermNumber,
+    body: DraftIn | None = None,
 ) -> dict[str, Any]:
-    return await _draft(request, _owner(owner), number, _of_term(term))
+    return await _draft(request, _owner(owner), number, _of_term(term), body)
 
 
 @router.post("/{number}/appearance/draft")
 async def draft_appearance(
-    request: Request, owner: OwnerDep, number: CharacterId
+    request: Request, owner: OwnerDep, number: CharacterId, body: DraftIn | None = None
 ) -> dict[str, Any]:
-    return await _draft(request, _owner(owner), number, _of_look)
+    return await _draft(request, _owner(owner), number, _of_look, body)
 
 
 @router.put("/{number}/history")
@@ -423,26 +442,30 @@ async def debug_cancel(request: Request, _p: DebugDep, number: CharacterId) -> d
 
 @debug_router.post("/{number}/history/draft")
 async def debug_draft_history(
-    request: Request, _p: DebugDep, number: CharacterId
+    request: Request, _p: DebugDep, number: CharacterId, body: DraftIn | None = None
 ) -> dict[str, Any]:
     request.state.debug_detail = f"rpg traveller {number} history draft"
-    return await _draft(request, _DEBUG_OWNER, number, _of_history)
+    return await _draft(request, _DEBUG_OWNER, number, _of_history, body)
 
 
 @debug_router.post("/{number}/notes/{term}/draft")
 async def debug_draft_term_note(
-    request: Request, _p: DebugDep, number: CharacterId, term: TermNumber
+    request: Request,
+    _p: DebugDep,
+    number: CharacterId,
+    term: TermNumber,
+    body: DraftIn | None = None,
 ) -> dict[str, Any]:
     request.state.debug_detail = f"rpg traveller {number} term {term} note draft"
-    return await _draft(request, _DEBUG_OWNER, number, _of_term(term))
+    return await _draft(request, _DEBUG_OWNER, number, _of_term(term), body)
 
 
 @debug_router.post("/{number}/appearance/draft")
 async def debug_draft_appearance(
-    request: Request, _p: DebugDep, number: CharacterId
+    request: Request, _p: DebugDep, number: CharacterId, body: DraftIn | None = None
 ) -> dict[str, Any]:
     request.state.debug_detail = f"rpg traveller {number} appearance draft"
-    return await _draft(request, _DEBUG_OWNER, number, _of_look)
+    return await _draft(request, _DEBUG_OWNER, number, _of_look, body)
 
 
 @debug_router.put("/{number}/history")

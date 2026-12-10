@@ -9760,29 +9760,29 @@ export const api = {
 
   /** A model's draft of the finished Traveller's history; nothing is saved until the owner
    *  saves it with `travellerSaveHistory`. */
-  async travellerHistoryDraft(id: number): Promise<string> {
+  async travellerHistoryDraft(id: number, idea = ""): Promise<string> {
     const response = await request(
       `/api/rpg/traveller/characters/${id}/history/draft`,
-      jsonInit("POST", {}),
+      jsonInit("POST", { idea }),
     );
     return ((await response.json()) as { draft: string }).draft;
   },
 
   /** A model's draft of one term's note, from the life so far, every other note and the saved
    *  history; the owner edits it, and it is saved with the `term_note` step. */
-  async travellerTermNoteDraft(id: number, term: number): Promise<string> {
+  async travellerTermNoteDraft(id: number, term: number, idea = ""): Promise<string> {
     const response = await request(
       `/api/rpg/traveller/characters/${id}/notes/${term}/draft`,
-      jsonInit("POST", {}),
+      jsonInit("POST", { idea }),
     );
     return ((await response.json()) as { draft: string }).draft;
   },
 
   /** A model's draft of how the Traveller looks now; saved only by the owner. */
-  async travellerAppearanceDraft(id: number): Promise<string> {
+  async travellerAppearanceDraft(id: number, idea = ""): Promise<string> {
     const response = await request(
       `/api/rpg/traveller/characters/${id}/appearance/draft`,
-      jsonInit("POST", {}),
+      jsonInit("POST", { idea }),
     );
     return ((await response.json()) as { draft: string }).draft;
   },

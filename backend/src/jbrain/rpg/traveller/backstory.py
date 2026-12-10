@@ -158,18 +158,34 @@ async def _ask(llm: Conversant, prompt: PromptFile, system: str, ask: str, cap: 
     raise RuleError("The model wrote nothing; try again.")
 
 
+def _asking(ask: str, idea: str | None) -> str:
+    """The plain ask, or the owner's own words to rewrite: a whole new text built on them,
+    fuller and more vivid, never their words with more appended."""
+    words = (idea or "").strip()
+    if not words:
+        return ask
+    return (
+        f"{ask} Build it on my own idea below. Rewrite it in full as your answer: keep every "
+        "fact, name and idea of mine, give it more description and detail, and make it agree "
+        "with the record. Do not just add to the end of my words.\n\nMy idea:\n" + words
+    )
+
+
 def _written(history: str | None) -> str:
     return (history or "").strip() or "(none yet)"
 
 
-async def draft(llm: Conversant, path: Lifepath) -> str:
+async def draft(llm: Conversant, path: Lifepath, idea: str | None = None) -> str:
     if path.step is not Step.DONE:
         raise RuleError("Finish making the Traveller first.")
     system = _PROMPT.render(name=path.name, facts=facts(path), notes=notes(path), words=_WORDS)
-    return await _ask(llm, _PROMPT, system, "Write the history.", HISTORY_MAX)
+    ask = _asking("Write the history.", idea)
+    return await _ask(llm, _PROMPT, system, ask, HISTORY_MAX)
 
 
-async def draft_term(llm: Conversant, path: Lifepath, term: int, history: str | None) -> str:
+async def draft_term(
+    llm: Conversant, path: Lifepath, term: int, history: str | None, idea: str | None = None
+) -> str:
     """One term's note, told from that term's record and consistent with everything before
     it: the life so far, the other terms' notes and any history already saved."""
     last = path.terms if path.step in (Step.DONE, Step.DEAD) else path.terms + 1
@@ -183,10 +199,13 @@ async def draft_term(llm: Conversant, path: Lifepath, term: int, history: str | 
         history=_written(history),
         cap=NOTE_MAX,
     )
-    return await _ask(llm, _TERM_PROMPT, system, f"Write the note on term {term}.", NOTE_MAX)
+    ask = _asking(f"Write the note on term {term}.", idea)
+    return await _ask(llm, _TERM_PROMPT, system, ask, NOTE_MAX)
 
 
-async def draft_look(llm: Conversant, path: Lifepath, history: str | None) -> str:
+async def draft_look(
+    llm: Conversant, path: Lifepath, history: str | None, idea: str | None = None
+) -> str:
     if path.chars is None:
         raise RuleError("Roll characteristics first: they shape how a Traveller looks.")
     system = _LOOK_PROMPT.render(
@@ -196,4 +215,5 @@ async def draft_look(llm: Conversant, path: Lifepath, history: str | None) -> st
         history=_written(history),
         cap=LOOK_MAX,
     )
-    return await _ask(llm, _LOOK_PROMPT, system, "Describe how they look now.", LOOK_MAX)
+    ask = _asking("Describe how they look now.", idea)
+    return await _ask(llm, _LOOK_PROMPT, system, ask, LOOK_MAX)

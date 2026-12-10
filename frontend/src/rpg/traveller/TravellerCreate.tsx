@@ -1807,9 +1807,8 @@ function TermEnd({ ctx }: { ctx: StepContext }) {
         />
       </label>
       <DraftButton
-        draft={() => api.travellerTermNoteDraft(view.id, term)}
+        draft={(idea) => api.travellerTermNoteDraft(view.id, term, idea)}
         text={note}
-        saved={saved}
         onDraft={setNote}
         onBusy={setDrafting}
         disabled={busy}
@@ -1869,9 +1868,8 @@ function TermNoteField({ ctx, term }: { ctx: StepContext; term: number }) {
         onChange={(e) => setNote(e.target.value)}
       />
       <DraftButton
-        draft={() => api.travellerTermNoteDraft(ctx.view.id, term)}
+        draft={(idea) => api.travellerTermNoteDraft(ctx.view.id, term, idea)}
         text={note}
-        saved={saved}
         onDraft={setNote}
         disabled={ctx.busy}
         onBusy={setDrafting}
@@ -1948,9 +1946,8 @@ function HistoryCard({ ctx }: { ctx: StepContext }) {
       )}
       {error && <p className="rpg-msg bad">{error}</p>}
       <DraftButton
-        draft={() => api.travellerHistoryDraft(ctx.view.id)}
+        draft={(idea) => api.travellerHistoryDraft(ctx.view.id, idea)}
         text={text}
-        saved={saved}
         onDraft={setText}
         what="character history"
         onBusy={(on) => {

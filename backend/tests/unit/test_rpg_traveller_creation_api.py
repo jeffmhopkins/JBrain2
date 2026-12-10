@@ -307,13 +307,17 @@ def test_a_term_note_and_appearance_are_drafted_from_the_saved_history(base: str
 
     class Llm:
         async def converse(self, task: str, **kw: Any) -> Any:
-            seen.append(kw["system"])
+            seen.append(kw["system"] + kw["messages"][0].text)
             return SimpleNamespace(text="Drafted.")
 
     client.app.state.llm_router = Llm()  # type: ignore[attr-defined]
     early = client.post(f"{base}/{number}/appearance/draft")
     assert early.status_code == 409  # no characteristics yet
     assert client.post(f"{base}/{number}/notes/1/draft").json() == {"draft": "Drafted."}
+    idea = client.post(f"{base}/{number}/notes/1/draft", json={"idea": "Ran from home."})
+    assert idea.json() == {"draft": "Drafted."} and "Ran from home." in seen[-1]
+    long = client.post(f"{base}/{number}/notes/1/draft", json={"idea": "x" * 1501})
+    assert long.status_code == 422
     assert client.post(f"{base}/{number}/notes/2/draft").status_code == 409
     assert client.post(f"{base}/{number}/notes/0/draft").status_code == 422
     client.post(f"{base}/{number}/step", json={"action": "roll_characteristics", "dice": "engine"})

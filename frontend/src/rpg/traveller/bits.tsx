@@ -239,20 +239,20 @@ export function storyLine(e: Record<string, unknown>): string {
 }
 
 /** Asks the box's model for a draft of a text box (a term's note, the appearance, the
- *  history) and puts it in the box to edit; nothing is saved until the owner saves. Once the
- *  box holds unsaved words, the label says a new draft replaces them. */
+ *  history) and puts it in the box to edit; nothing is saved until the owner saves. An empty
+ *  box offers one draft from the life alone; words in it offer two: rewrite them in full,
+ *  fuller and richer ("Expand my idea"), or a fresh draft that replaces them. */
 export function DraftButton({
   draft,
   text,
-  saved,
   onDraft,
   disabled,
   what,
   onBusy,
 }: {
-  draft: () => Promise<string>;
+  /** `idea` is the box's words to rewrite, or "" for a draft from the life alone. */
+  draft: (idea: string) => Promise<string>;
   text: string;
-  saved: string;
   onDraft: (text: string) => void;
   disabled?: boolean;
   /** Names the box for a screen reader when a screen has several ("the note on term 2"). */
@@ -261,40 +261,44 @@ export function DraftButton({
    *  draft never lands over text already saved or after the screen has moved past it. */
   onBusy?: (busy: boolean) => void;
 }) {
-  const [working, setWorking] = useState(false);
+  const [working, setWorking] = useState<"" | "fresh" | "expand">("");
   const [error, setError] = useState("");
-  const go = async () => {
-    setWorking(true);
+  const go = async (mode: "fresh" | "expand") => {
+    setWorking(mode);
     onBusy?.(true);
     setError("");
     try {
-      onDraft(await draft());
+      onDraft(await draft(mode === "expand" ? text : ""));
     } catch (e) {
       setError(errorText(e));
     } finally {
-      setWorking(false);
+      setWorking("");
       onBusy?.(false);
     }
   };
-  const label = working
-    ? "Writing…"
-    : !text.trim()
-      ? "Write it for me"
-      : text.trim() === saved
-        ? "Write another for me"
-        : "Drop these edits and write another";
+  const named = (label: string) => (what ? `${label}: ${what}` : undefined);
+  const button = (mode: "fresh" | "expand", label: string) => (
+    <button
+      type="button"
+      className="rpg-btn"
+      aria-label={named(working === mode ? "Writing…" : label)}
+      disabled={disabled || working !== ""}
+      onClick={() => void go(mode)}
+    >
+      {working === mode ? "Writing…" : label}
+    </button>
+  );
   return (
     <>
       {error && <p className="rpg-msg bad">{error}</p>}
-      <button
-        type="button"
-        className="rpg-btn"
-        aria-label={what ? `${label}: ${what}` : undefined}
-        disabled={disabled || working}
-        onClick={() => void go()}
-      >
-        {label}
-      </button>
+      {text.trim() ? (
+        <div className="tv-draft-row">
+          {button("expand", "Expand my idea")}
+          {button("fresh", "Write it all for me")}
+        </div>
+      ) : (
+        button("fresh", "Write it for me")
+      )}
     </>
   );
 }
