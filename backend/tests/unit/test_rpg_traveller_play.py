@@ -592,6 +592,12 @@ def test_the_referee_marks_a_changed_look_everyone_sees() -> None:
 
 def test_a_declared_action_lands_before_anyone_else_acts() -> None:
     t = table()
+    # In session zero one introduction hands straight on to the next.
+    t.spotlight("s2", "Tolle, who are you?")
+    t.move("s2", "A welder, grey at the temples.", t.state["pending"]["id"])
+    t.spotlight("s1", "Ines, and you?")
+    t.move("s1", "A pilot.", t.state["pending"]["id"])
+    t.state["scene"]["number"] = 1
     t.spotlight("s2", "Tolle, the guard turns. What now?")
     t.move("s2", "I pistol-whip the guard.", t.state["pending"]["id"])
     # The referee may not hand the moment to Ines to stop Tolle's swing first.

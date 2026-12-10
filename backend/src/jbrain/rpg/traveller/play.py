@@ -250,6 +250,8 @@ class TravellerTable(Table):
         last = self.transcript[-1] if self.transcript else None
         if (
             not unpaid
+            # Session zero's introductions hand on from one to the next: nothing to resolve.
+            and self.state["scene"].get("number", 0) > 0
             and last is not None
             and last.get("t") == "speech"
             and not last.get("said")
