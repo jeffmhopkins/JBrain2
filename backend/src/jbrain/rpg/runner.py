@@ -62,11 +62,12 @@ from jbrain.rpg.sheet import (
     table_sheet,
     transcript_text,
 )
-from jbrain.rpg.store import MissingCampaignError, SqlRpg, StoreError
+from jbrain.rpg.store import MissingCampaignError, NoteRow, SqlRpg, StoreError
 from jbrain.rpg.table import (
     CREW_SEATS,
     HUMAN_KINDS,
     SPEECH_MAX,
+    TALK_TO,
     TEXT_MAX,
     StalePendingError,
     Table,
@@ -89,6 +90,7 @@ _DIR = Path(__file__).parent
 _GM_PROMPT = load_prompt(_DIR / "gm.prompt")
 _PLAYER_PROMPT = load_prompt(_DIR / "player.prompt")
 _ASK_PROMPT = load_prompt(_DIR / "ask.prompt")
+_TALK_PROMPT = load_prompt(_DIR / "table_talk.prompt")
 _REFEREE_PROMPT = load_prompt(_DIR / "referee.prompt")
 _TRAVELLER_PLAYER_PROMPT = load_prompt(_DIR / "traveller_player.prompt")
 # The shipped prompts a live override (rpg/tuning.py) stands in for, by tuning name.
@@ -140,6 +142,11 @@ GM_MAX_TOKENS: Final = 8000
 SEAT_MAX_TOKENS: Final = 4000
 ASK_MAX_TOKENS: Final = 4000
 SESSION_HOURS: Final = 2
+# A player's private questions the GM sees on its turn, newest last, and how much of each
+# answer is kept.
+ASIDES_SHOWN: Final = 8
+TALK_MAX_TOKENS: Final = 1000
+ASIDE_ANSWER_MAX: Final = 1500
 DEFAULT_GM: Final = GM_PERSONA
 _WAIT_POLL = 5.0
 # How long an owner's move waits for a turn in flight before it is told to try again.
@@ -258,6 +265,8 @@ class RpgRunner:
         # Games with a side question in flight: one at a time each, so a held-down send
         # cannot queue model calls.
         self._asking: set[int] = set()
+        # Table talk being answered, a task per game at a time.
+        self._talks: dict[int, asyncio.Task[None]] = {}
         self._watchers: dict[int, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._stopping = False
         self._holder: int | None = None
@@ -832,6 +841,7 @@ class RpgRunner:
                 brief=info.brief,
             )
         story = transcript_text(table.state, table.transcript, TRANSCRIPT_CHARS, fence=True)
+        sheet += _asides(await self._store.game_notes(ctx, game, "aside", limit=ASIDES_SHOWN))
         ask = self._referee_opening(table, info) if ref else self._opening(table, info)
         messages: list[LlmMessage] = [UserMessage(f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n{ask}")]
         tools = [_TOOLS[n] for n in (REFEREE_TOOLS if ref else GM_TOOLS)]
@@ -1567,6 +1577,18 @@ class RpgRunner:
         answer = (turn.text or "").strip()
         if not answer:
             raise GameError("The GM had no answer; ask again.")
+        try:
+            # Kept for the GM's next turns: a player who asks how a thing would be rolled then
+            # does it, and the GM must run it as it said (owner, 2026-12-10).
+            await self._store.add_note(
+                ctx,
+                info.campaign_id,
+                kind="aside",
+                body={"q": question[:TEXT_MAX], "a": answer[:ASIDE_ANSWER_MAX]},
+                game=game,
+            )
+        except Exception:  # noqa: BLE001 — the answer stands even if it cannot be kept
+            log.warning("rpg.aside_not_kept", game=game, exc_info=True)
         return answer
 
     async def _owner_act(
@@ -1641,6 +1663,71 @@ class RpgRunner:
             table.say(table.pending["seat"], text, pending_id)
 
         await self._owner_act(ctx, game, act)
+
+    async def talk(self, ctx: SessionContext, game: int, text: str, to: str) -> None:
+        """The owner's table talk, out of character, while the game waits on him: it never ends
+        his turn. Whoever `to` names among the GM and the AI seats answers in the background,
+        each reply joining the stream as it comes (owner, 2026-12-10)."""
+        if to not in TALK_TO:
+            raise GameError(f"Talk to one of {', '.join(TALK_TO)}.")
+        if game in self._talks and not self._talks[game].done():
+            raise StalePendingError("The table is still answering; wait a moment.")
+
+        async def act(table: Table) -> None:
+            assert table.pending is not None
+            table.talk(table.pending["seat"], text, to)
+
+        await self._owner_act(ctx, game, act)
+        if not self._stopping and to != "people":
+            self._talks[game] = asyncio.create_task(self._answer_talk(ctx, game, to))
+
+    async def _answer_talk(self, ctx: SessionContext, game: int, to: str) -> None:
+        try:
+            row, table = await self._load(ctx, game)
+            info = await self._read_ctx(ctx, row, table)
+            notes = await self._table_notes(ctx, info)
+            ais = [s["seat"] for s in table.crew() if s["kind"] == "persona"]
+            answer = {"gm": ["gm"], "ai": ais, "everyone": ["gm", *ais]}.get(to, [])
+            setting = setting_block(info.setting, hidden=False) if info.setting else ""
+            if isinstance(table, TravellerTable):
+                public = referee.traveller_table_sheet(table.state, notes=notes, brief=info.brief)
+            else:
+                public = table_sheet(table.state, notes=notes, brief=info.brief)
+            for seat in answer:
+                # Each answer reads the table as it stands, the replies before it included.
+                story = transcript_text(table.state, table.transcript, TRANSCRIPT_CHARS, fence=True)
+                me = table.seat(seat)
+                role = (
+                    "You are the game master."
+                    if seat == "gm"
+                    else f"You play {seat_name(table.state, seat)}."
+                )
+                turn = await self._llm.converse(
+                    _TASK,
+                    system=(await self._tuning(ctx)).system("table_talk", _TALK_PROMPT)
+                    + f"\n\n{setting}"
+                    + _voice(me.get("persona"), guest=table.had_guest),
+                    messages=[
+                        UserMessage(
+                            f"THE GAME SO FAR\n{story}\n\n{public}\n\n{role} Answer the"
+                            " player's last table talk."
+                        )
+                    ],
+                    tools=[],
+                    max_tokens=TALK_MAX_TOKENS,
+                    slot_role=SlotRole.SCHEDULED,
+                )
+                async with self._lock(game):
+                    row, table = await self._load(ctx, game)
+                    sent = len(table.transcript)
+                    table.talk_reply(seat, turn.text or "")
+                    await self._save(
+                        ctx, game, table, row.status, sent=sent, campaign_id=row.campaign_id
+                    )
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 — unanswered table talk must not touch the game
+            log.warning("rpg.table_talk_failed", game=game, exc_info=True)
 
     async def choose(
         self,
@@ -1836,7 +1923,7 @@ class RpgRunner:
 
     async def shutdown(self) -> None:
         self._stopping = True
-        tasks = [t for t in self._tasks.values() if not t.done()]
+        tasks = [t for t in (*self._tasks.values(), *self._talks.values()) if not t.done()]
         for task in tasks:
             task.cancel()
         # Write-backs are not cancelled: they get the same grace to finish.
@@ -1845,3 +1932,22 @@ class RpgRunner:
             with contextlib.suppress(Exception, asyncio.CancelledError):
                 async with asyncio.timeout(_SHUTDOWN_WAIT):
                     await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def _asides(notes: Sequence[NoteRow]) -> str:
+    """The player's private questions this game and the GM's answers, for its own turn: what it
+    told them (a skill, a target, what is allowed) is what it runs when they act on it."""
+    lines = []
+    for n in notes:
+        q = str(n.body.get("q") or "").replace("<", "‹").replace(">", "›")
+        a = safe(n.body.get("a"))
+        if q and a:
+            lines.append(
+                f"- <player>{' '.join(q.split())}</player>\n  You answered: {' '.join(a.split())}"
+            )
+    if not lines:
+        return ""
+    return (
+        "\nThe player's private questions to you this game (no other seat saw them). When they"
+        " act on one, run it as you told them:\n" + "\n".join(lines)
+    )

@@ -71,17 +71,19 @@ describe("RpgScreen", () => {
 
   it("plays a whole roll: move, choose, pick every die, and the roll lands in the game", async () => {
     await openGame("The Lantern job");
-    // Say talks without ending the turn; Do is the move.
-    fireEvent.click(screen.getByRole("tab", { name: "Say" }));
-    fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Hold on" } });
+    // Table talk never ends the turn and names who answers; Turn is the move.
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
+    fireEvent.click(screen.getByRole("button", { name: "AI players" }));
+    fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "Take it?" } });
     await act(async () => {
       fireEvent.click(screen.getByLabelText("Send"));
     });
-    const said = calls.find((c) => c.path.endsWith("/say"));
-    expect(said?.body).toMatchObject({ text: "“Hold on”" });
+    const talked = calls.find((c) => c.path.endsWith("/talk"));
+    expect(talked?.body).toMatchObject({ text: "Take it?", to: "ai" });
     expect(calls.some((c) => c.path.endsWith("/move"))).toBe(false);
-    expect(await screen.findByText("“Hold on”")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Do" }));
+    expect(await screen.findByText("Take it?")).toBeTruthy();
+    expect(screen.getByText(/→ the AI players · table talk/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Turn" }));
     fireEvent.change(screen.getByLabelText("Your move"), { target: { value: "I grab the case" } });
     await act(async () => {
       fireEvent.click(screen.getByLabelText("Send"));
@@ -306,7 +308,7 @@ describe("RpgScreen", () => {
       fireEvent.click(screen.getByLabelText("Send"));
     });
     expect(box.value).toBe("");
-    fireEvent.click(screen.getByRole("tab", { name: "Do" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Turn" }));
     fireEvent.change(box, { target: { value: "I dive for the console" } });
     await act(async () => {
       answer(json({ answer: "Once per roll." }));

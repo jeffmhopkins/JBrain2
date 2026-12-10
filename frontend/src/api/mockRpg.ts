@@ -18,6 +18,7 @@ import type {
   RpgSeat,
   RpgSeatLink,
   RpgSheet,
+  RpgTalkTo,
 } from "./client";
 import {
   resetMockRpgCampaign,
@@ -730,6 +731,24 @@ export function rpgRoute(
       t.lastBeat = Date.now();
     }
     return json({ ok: true });
+  }
+
+  if (rest === "talk") {
+    const p = t.game.state.pending;
+    if (!p) return json({ detail: "The game is not waiting on your seat." }, 409);
+    const sent = body(init);
+    const to = (sent.to as RpgTalkTo | undefined) ?? "everyone";
+    push(t, {
+      t: "talk",
+      seat: p.seat,
+      to,
+      text: String(sent.text ?? "").slice(0, 4000),
+      at: now(),
+    });
+    if (to !== "people") {
+      push(t, { t: "talk", seat: "gm", text: "Fair question. Your call.", reply: true, at: now() });
+    }
+    return json({ status: "accepted" }, 202);
   }
 
   return decide(t, rest, body(init), json);

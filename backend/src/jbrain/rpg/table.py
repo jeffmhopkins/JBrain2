@@ -39,6 +39,9 @@ TEXT_MAX: Final = 4000
 # player's under 20), and the owner would rather a long line run than be cut off (2026-12-08).
 # A line past these is clipped at a sentence end.
 NARRATION_MAX: Final = 800
+# Table talk is to the whole table, the people, the AI seats, or the GM.
+TALK_TO: Final = ("everyone", "people", "ai", "gm")
+TALK_REPLY_MAX: Final = 600
 SPEECH_MAX: Final = 600
 
 _MARKUP: Final = re.compile(r"\*\*|__|`|^#+\s*", re.MULTILINE)
@@ -679,6 +682,22 @@ class Table:
         if not text:
             raise TableError("Say something.")
         self._add({"t": "speech", "seat": seat, "text": text[:TEXT_MAX], "said": True})
+
+    def talk(self, seat: str, text: str, to: str) -> None:
+        """Out-of-character table talk: strategy, a plan, a joke. It never ends a turn and
+        nobody's character hears it; `to` names who at the table should answer."""
+        if to not in TALK_TO:
+            raise TableError(f"Talk to one of {', '.join(TALK_TO)}.")
+        text = " ".join(str(text).split())
+        if not text:
+            raise TableError("Say something to the table.")
+        self._add({"t": "talk", "seat": seat, "to": to, "text": text[:TEXT_MAX]})
+
+    def talk_reply(self, seat: str, text: str) -> None:
+        """An AI seat's or the GM's answer to table talk."""
+        text = tidy(text, TALK_REPLY_MAX)
+        if text:
+            self._add({"t": "talk", "seat": seat, "text": text, "reply": True})
 
     def choose(
         self,

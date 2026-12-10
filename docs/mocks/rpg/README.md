@@ -41,7 +41,7 @@ directions over the same CSS; each page is several phone screens.
 | **`hub-d-campaign.html`** | **The campaign is the hub. Binding.** The RPG home lists what waits on the owner, then games, campaigns and characters; a campaign holds its stage, threads, crew, downtime and the next job, and *Set the table* opens seat setup. A character is a big portrait over the sheet; a new one is a chat with Jerv that ends on a proposal card. |
 | `hub-e-tabs.html` | **Tabs.** Games, Campaigns and Characters as three tabs, each a flat list. |
 | `hub-f-shelf.html` | **A shelf of characters.** Big portrait cards first, campaigns under them. Its big portrait was borrowed for D's character page. |
-| `composer-turn-table-ask.html` | **The play composer, proposed (owner, 2026-12-10), awaiting his pick.** *Turn* (steel) is the character's act and words and ends the turn; *Table* (amber) is out-of-character talk that never ends it, with a *To* row (Everyone, People, AI players, the GM); *Ask* (violet) is a private rules or lore question to the GM. Hand-written, not from `gen.py`. |
+| `composer-turn-table-ask.html` | **The play composer. Binding (owner, 2026-12-10: "looks good").** *Turn* (steel) is the character's act and words and ends the turn; *Table* (amber) is out-of-character talk that never ends it, with a *To* row (Everyone, People, AI players, the GM); *Ask* (violet) is a private rules or lore question to the GM. Hand-written, not from `gen.py`. |
 
 The owner then asked (2026-12-08) for every list (campaigns, games, characters) to take the
 swipe rail with the actions that fit it: edit or rename, archive, delete.
