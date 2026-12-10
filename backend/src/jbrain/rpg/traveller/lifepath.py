@@ -515,6 +515,21 @@ class Lifepath:
         self._note("ship shares", dice=list(faces), count=got)
         return got
 
+    def reopen_item(self, index: int) -> None:
+        """A budget benefit kept by its bare name ("Weapon", on a sheet made before the pack
+        priced it) goes back to the picker, so the player can name the thing."""
+        if not 0 <= whole(index, "An item") < len(self.items):
+            raise RuleError("Name one of this Traveller's items.")
+        name = self.items[index]
+        if fold(name) not in self.rules.item_picks or not self.rules.gear_for(name):
+            raise RuleError(f"{name} is not a benefit to choose within a budget.")
+        if self.pending:
+            raise RuleError("Settle what is open first.")
+        self.items.pop(index)
+        self.pending.insert(
+            0, {"kind": "item", "source": "a benefit kept by name", "benefit": name}
+        )
+
     def repeats(self, benefit: str) -> bool:
         """Whether this budget benefit was already taken: a repeat may be a skill level."""
         key = fold(benefit)

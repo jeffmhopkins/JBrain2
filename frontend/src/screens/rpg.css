@@ -1950,6 +1950,19 @@ blockquote.tv-event {
   margin: 0 -12px;
   padding: 6px 12px;
 }
+.tv-pick-on {
+  color: var(--steel);
+}
+fieldset.tv-pick {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.tv-log-line {
+  margin: 0;
+  line-height: 1.4;
+}
 
 /* ===== The Traveller ship and world card (docs/mocks/traveller/b-coach.html "Ship",
    world.html variant B): tiles, the UWP and each digit decoded on its own row. */

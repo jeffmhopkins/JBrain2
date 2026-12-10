@@ -5437,6 +5437,8 @@ export interface TravellerTerm {
   see?: string[];
   /** A skill's specialities, to pick from instead of typing one. */
   specialities?: string[];
+  /** What each speciality covers, by its name. */
+  speciality_info?: Record<string, string>;
 }
 
 export interface TravellerCareerRecord {
@@ -5623,6 +5625,8 @@ export interface TravellerView {
   /** On the term step: each career and education explained, with this Traveller's odds. */
   guide?: TravellerGuide | null;
   pending: TravellerPending[];
+  /** Items named only by their budget benefit ("Weapon"), by index: each can be chosen. */
+  unchosen_items?: number[];
   check: {
     roll: string;
     target: number;
