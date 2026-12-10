@@ -1143,9 +1143,36 @@ async def test_a_take_back_refused_at_the_table_still_answers() -> None:
     # The last thing said was a new scene, which stands: there are no words to take back.
     store.games_[number]["transcript"].append({"t": "scene", "number": 1, "title": "x"})
     got = await r.ask(CTX, number, "Is that right?")
-    assert got == Answer("Bargain trades a cost for a die.", False)
+    # The answer that promised a redo says the table refused it.
+    assert not got.retracted and got.text.startswith("Bargain trades a cost for a die.")
+    assert "couldn't take it back" in got.text
     assert store.games_[number]["status"] == "waiting"
     assert not any(e["t"] == "retract" for e in store.games_[number]["transcript"])
+    # Words said since the question read the table are never the ones taken back.
+    store.games_[number]["transcript"].append(
+        {"t": "narration", "seat": "gm", "text": "Rook, again?"}
+    )
+    seen = len(store.games_[number]["transcript"]) - 1
+    assert not await r._take_back(CTX, number, seen, "Wrong.")
+    assert await r._take_back(CTX, number, seen + 1, "Wrong.")
+
+
+async def test_a_taken_back_opening_is_said_again_as_the_opening() -> None:
+    store = FakeStore()
+    world(store, s1="owner")
+    llm = FakeLlm(
+        [[call("spotlight", seat="s1", ask="Rook, who are you?")], [call("end_game", summary="x")]],
+        take_back="I skipped the world.",
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats(s1="owner"))
+    await r.start(CTX, number)
+    await settle(r)
+    assert (await r.ask(CTX, number, "You skipped the world?")).retracted
+    await settle(r)
+    redo = next(c for c in llm.calls if "You took back your last words" in c["messages"][0].text)
+    first = llm.calls[0]["messages"][0].text.split("\n\n")[-1]
+    assert redo["messages"][0].text.endswith(first)
 
 
 async def test_the_gm_runs_its_turn_knowing_what_the_player_asked_it() -> None:

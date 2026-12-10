@@ -73,6 +73,7 @@ from jbrain.rpg.table import (
     Table,
     TableError,
     new_state,
+    taken_back,
     tidy,
 )
 from jbrain.rpg.traveller import play as traveller
@@ -786,7 +787,11 @@ class RpgRunner:
         crew = table.in_play()
         spoke = {e.get("seat") for e in table.transcript if e.get("t") == "speech"}
         left = [s for s in crew if s["seat"] not in spoke]
-        opened = any(e.get("t") == "narration" for e in table.transcript)
+        # Struck words never opened the game: a taken-back preamble is said again as one.
+        gone = taken_back(table.transcript)
+        opened = any(
+            e.get("t") == "narration" and i not in gone for i, e in enumerate(table.transcript)
+        )
 
         def named(seat: dict[str, Any]) -> str:
             return f"{seat['sheet']['name']} ({seat['seat']})"
@@ -1621,6 +1626,12 @@ class RpgRunner:
         retracted = why is not None and mine_waiting and await self._take_back(ctx, game, seen, why)
         if retracted and not answer:
             answer = "You're right. I'm taking that back and saying it again."
+        elif why is not None and not retracted:
+            # The GM's answer promised a redo the table refused: say so, never leave it hanging.
+            answer = (
+                f"{answer}\n\n(I couldn't take it back: the table has moved on, or there are no"
+                " words of mine to take back. I'll put it right on my next turn.)"
+            ).strip()
         if not answer:
             raise GameError("The GM had no answer; ask again.")
         try:

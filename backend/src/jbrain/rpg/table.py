@@ -20,7 +20,7 @@ from __future__ import annotations
 import random
 import re
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Final
@@ -69,11 +69,11 @@ class StalePendingError(TableError):
 RETRACT_WHY_MAX: Final = 300
 
 
-def taken_back(transcript: list[dict[str, Any]]) -> set[int]:
+def taken_back(transcript: Sequence[dict[str, Any]]) -> set[int]:
     """The indices of the GM's words withdrawn by a later retract entry: they stay in the record,
     struck through, and no prompt reads them again."""
     return {
-        int(i)
+        i
         for e in transcript
         if e.get("t") == "retract"
         for i in e.get("of") or ()
@@ -753,6 +753,7 @@ class Table:
         if seat not in rnd:
             rnd.insert(0, seat)
         self.state["pending"] = None
+        self.state["spotlight"] = None
         return sorted(taken)
 
     # ---------- a seat's moves ----------

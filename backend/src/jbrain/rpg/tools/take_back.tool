@@ -15,4 +15,4 @@ Take back your last words at the table, because the player has shown you they we
 a rule run wrong, an action skipped or resolved without its roll, a fact that contradicts what
 was already said, or the turn handed to the wrong person. Your words stay in the record struck
 through, and you then say your turn again, put right. Only words come back: a roll, a change
-to a sheet or a new scene stands. Never use it because the player dislikes how things went.
+to a sheet, a new scene, and any note or NPC you recorded stand. Never use it because the player dislikes how things went.

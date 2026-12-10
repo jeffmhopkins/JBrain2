@@ -141,7 +141,7 @@ def entry_line(state: dict[str, Any], e: dict[str, Any], *, fence: bool = False)
 def transcript_text(
     state: dict[str, Any], transcript: Sequence[dict[str, Any]], limit: int, *, fence: bool = False
 ) -> str:
-    gone = taken_back(list(transcript))
+    gone = taken_back(transcript)
     lines = [
         line
         for line in (
