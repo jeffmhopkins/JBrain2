@@ -70,8 +70,51 @@
 .rpg-row.on {
   background: var(--steel-tint);
 }
-.rpg-pitch {
-  margin-top: 2px;
+/* A job on the campaign screen: its row, then its pitch at reading size across the card. The
+   rule between jobs sits on the job, since the row is now its first child. */
+.rpg-job {
+  border-top: 1px solid var(--border);
+}
+.rpg-job:first-child {
+  border-top: 0;
+}
+.rpg-job > .rpg-row {
+  border-top: 0;
+}
+.rpg-job.on {
+  background: var(--steel-tint);
+}
+.rpg-job-pitch {
+  padding: 0 14px 14px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  line-height: 1.55;
+}
+.rpg-job-pitch p {
+  margin: 0 0 8px;
+}
+.rpg-job-pitch p:last-of-type {
+  margin-bottom: 0;
+}
+.rpg-job-pitch.folded p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+.rpg-job-pitch.folded p + p {
+  display: none;
+}
+.rpg-job-more {
+  margin-top: 6px;
+  padding: 6px 0;
+  min-height: 32px;
+  background: none;
+  border: 0;
+  color: var(--steel);
+  font-size: var(--fs-micro);
+  font-weight: 500;
 }
 
 /* A picker's options (bits.tsx PickRow): each a bordered row, steel when picked, so every

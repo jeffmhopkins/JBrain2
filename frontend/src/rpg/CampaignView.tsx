@@ -275,25 +275,26 @@ export function CampaignView({
         {plots.map((p) => {
           const on = chosen?.id === p.id;
           return (
-            <button
-              key={p.id}
-              type="button"
-              className={`rpg-row${on ? " on" : ""}`}
-              aria-pressed={on}
-              onClick={() => setPlot(p.id)}
-            >
-              <span className="rpg-grow">
-                <span className="rpg-t">{p.title}</span>
-                <span className="rpg-f">
-                  {KIND_WORD[p.kind] ?? title(p.kind)} ·{" "}
-                  {p.sessions === 1 ? "1 session" : `${p.sessions} sessions`}
+            <div key={p.id} className={`rpg-job${on ? " on" : ""}`}>
+              <button
+                type="button"
+                className="rpg-row"
+                aria-pressed={on}
+                onClick={() => setPlot(p.id)}
+              >
+                <span className="rpg-grow">
+                  <span className="rpg-t">{p.title}</span>
+                  <span className="rpg-f">
+                    {KIND_WORD[p.kind] ?? title(p.kind)} ·{" "}
+                    {p.sessions === 1 ? "1 session" : `${p.sessions} sessions`}
+                  </span>
                 </span>
-                {p.pitch && <span className="rpg-f rpg-pitch">{p.pitch}</span>}
-              </span>
-              <span className={`rpg-radio${on ? " on" : ""}`} aria-hidden="true">
-                {on && <CheckIcon size={12} />}
-              </span>
-            </button>
+                <span className={`rpg-radio${on ? " on" : ""}`} aria-hidden="true">
+                  {on && <CheckIcon size={12} />}
+                </span>
+              </button>
+              {p.pitch && <JobPitch text={p.pitch} />}
+            </div>
           );
         })}
       </section>
@@ -560,4 +561,39 @@ export function readyTraveller(r: RpgCharacter, c: RpgCampaign): boolean {
     lifepath?: { step?: string };
   };
   return sheet.pack === c.rules_pack && sheet.lifepath?.step === "done" && !sheet.dead;
+}
+
+/** Past this a pitch starts folded to a few lines, so a long adventure blurb doesn't push the
+    crew and the table button off the screen. */
+export const PITCH_FOLD = 260;
+
+/** A job's pitch under its row, at reading size and the full width of the card: the books'
+    blurbs run to a long paragraph, which the old one-line caption beside the radio squeezed
+    into a dim column. Blank lines in the pitch become paragraphs. */
+export function JobPitch({ text }: { text: string }) {
+  const long = text.length > PITCH_FOLD;
+  const [open, setOpen] = useState(!long);
+  const paras = text
+    .split(/\n\s*\n/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  return (
+    <div className={`rpg-job-pitch${open ? "" : " folded"}`}>
+      {paras.map((t, i) => (
+        // A pitch's paragraphs never reorder, so their place is their identity.
+        // biome-ignore lint/suspicious/noArrayIndexKey: see above
+        <p key={i}>{t}</p>
+      ))}
+      {long && (
+        <button
+          type="button"
+          className="rpg-job-more"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {open ? "Show less" : "Read more"}
+        </button>
+      )}
+    </div>
+  );
 }
