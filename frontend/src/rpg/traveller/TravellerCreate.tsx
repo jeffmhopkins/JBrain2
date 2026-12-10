@@ -1770,6 +1770,8 @@ function TermEnd({ ctx }: { ctx: StepContext }) {
   const term = view.lifepath.terms;
   const saved = view.lifepath.notes?.[String(term)] ?? "";
   const [note, setNote] = useState(saved);
+  const [drafting, setDrafting] = useState(false);
+  const held = busy || drafting;
   const t = view.lifepath.term;
   const rec = view.lifepath.current === null ? null : view.lifepath.careers[view.lifepath.current];
   const served = rec?.terms ?? 0;
@@ -1798,6 +1800,7 @@ function TermEnd({ ctx }: { ctx: StepContext }) {
           rows={3}
           maxLength={1000}
           value={note}
+          disabled={drafting}
           placeholder="What happened, who you met, what it meant to them."
           onChange={(e) => setNote(e.target.value)}
         />
@@ -1807,13 +1810,14 @@ function TermEnd({ ctx }: { ctx: StepContext }) {
         text={note}
         saved={saved}
         onDraft={setNote}
+        onBusy={setDrafting}
         disabled={busy}
       />
       {!t.must_leave && (
         <Choice
           title="Stay for another term"
           sub="Four more years: survive, an event, a promotion roll."
-          disabled={busy}
+          disabled={held}
           onClick={() => void go("stay")}
         />
       )}
@@ -1821,7 +1825,7 @@ function TermEnd({ ctx }: { ctx: StepContext }) {
         <Choice
           title="Leave and muster out"
           sub={`Collect your benefits (${served} ${served === 1 ? "term" : "terms"} served). You can start another career or finish after.`}
-          disabled={busy}
+          disabled={held}
           onClick={() => void go("leave")}
         />
       )}
@@ -1851,6 +1855,7 @@ function TermNotes({ ctx }: { ctx: StepContext }) {
 function TermNoteField({ ctx, term }: { ctx: StepContext; term: number }) {
   const saved = ctx.view.lifepath.notes?.[String(term)] ?? "";
   const [note, setNote] = useState(saved);
+  const [drafting, setDrafting] = useState(false);
   return (
     <label className="tv-field">
       <span>Term {term}</span>
@@ -1859,6 +1864,7 @@ function TermNoteField({ ctx, term }: { ctx: StepContext; term: number }) {
         rows={2}
         maxLength={1000}
         value={note}
+        disabled={drafting}
         onChange={(e) => setNote(e.target.value)}
       />
       <DraftButton
@@ -1867,13 +1873,14 @@ function TermNoteField({ ctx, term }: { ctx: StepContext; term: number }) {
         saved={saved}
         onDraft={setNote}
         disabled={ctx.busy}
+        onBusy={setDrafting}
         what={`the note on term ${term}`}
       />
       {note.trim() !== saved && (
         <button
           type="button"
           className="rpg-btn"
-          disabled={ctx.busy}
+          disabled={ctx.busy || drafting}
           onClick={() => ctx.run("term_note", { term, text: note })}
         >
           Save the note on term {term}
@@ -1902,7 +1909,7 @@ const HISTORY_GUIDE: TravellerTerm = {
 function HistoryCard({ ctx }: { ctx: StepContext }) {
   const saved = ctx.view.history ?? "";
   const [text, setText] = useState(saved);
-  const [working, setWorking] = useState<"" | "save">("");
+  const [working, setWorking] = useState<"" | "draft" | "save">("");
   const [error, setError] = useState("");
   const save = async () => {
     setWorking("save");
@@ -1933,6 +1940,7 @@ function HistoryCard({ ctx }: { ctx: StepContext }) {
             rows={8}
             maxLength={1500}
             value={text}
+            disabled={working === "draft"}
             onChange={(e) => setText(e.target.value)}
           />
         </label>
@@ -1943,7 +1951,11 @@ function HistoryCard({ ctx }: { ctx: StepContext }) {
         text={text}
         saved={saved}
         onDraft={setText}
-        disabled={off}
+        onBusy={(on) => {
+          setWorking(on ? "draft" : "");
+          if (on) setError("");
+        }}
+        disabled={ctx.busy || working === "save"}
       />
       {text.trim() !== saved && (
         <button type="button" className="rpg-btn pri" disabled={off} onClick={() => void save()}>

@@ -774,6 +774,27 @@ describe("TravellerCreate", () => {
     expect(screen.getByRole("button", { name: "Save the note on term 2" })).toBeInTheDocument();
   });
 
+  it("holds the box and stay or leave while a note is being written", async () => {
+    const end = view({ step: "term end" });
+    end.lifepath.terms = 1;
+    vi.spyOn(api, "traveller").mockResolvedValue(end);
+    let finish: (text: string) => void = () => {};
+    vi.spyOn(api, "travellerTermNoteDraft").mockReturnValue(
+      new Promise((done) => {
+        finish = done;
+      }),
+    );
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Write it for me" }));
+    expect(await screen.findByRole("button", { name: "Writing…" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Your notes on term 1" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Leave and muster out/ })).toBeDisabled();
+    finish("Done.");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Leave and muster out/ })).toBeEnabled(),
+    );
+  });
+
   it("says why a draft failed", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
     vi.spyOn(api, "travellerHistoryDraft").mockRejectedValue(new Error("The model is down."));

@@ -248,6 +248,7 @@ export function DraftButton({
   onDraft,
   disabled,
   what,
+  onBusy,
 }: {
   draft: () => Promise<string>;
   text: string;
@@ -256,11 +257,15 @@ export function DraftButton({
   disabled?: boolean;
   /** Names the box for a screen reader when a screen has several ("the note on term 2"). */
   what?: string;
+  /** While the model writes, the box and anything that would save or move on are held, so a
+   *  draft never lands over text already saved or after the screen has moved past it. */
+  onBusy?: (busy: boolean) => void;
 }) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const go = async () => {
     setWorking(true);
+    onBusy?.(true);
     setError("");
     try {
       onDraft(await draft());
@@ -268,6 +273,7 @@ export function DraftButton({
       setError(errorText(e));
     } finally {
       setWorking(false);
+      onBusy?.(false);
     }
   };
   const label = working

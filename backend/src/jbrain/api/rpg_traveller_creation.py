@@ -3,8 +3,9 @@ made step by step through the rulebook's lifepath, from a rules pack on the box.
 
 - `router` — the owner (`OwnerDep`), under `/api/rpg/traveller/characters`: start a Traveller,
   read where it stands, take a step, and pick or take back the dice a step was dealt.
-  At the end, draft the Traveller's written history from the lifepath and the owner's notes on
-  each term, and save it (edited or as drafted) as the character's `history` story field.
+  Have the model draft a term's note, the appearance, or at the end the written history, each
+  from the whole life so far; nothing is saved until the owner saves what they keep (the
+  history as the character's `history` story field).
 - `debug_router` — a debug token, the same under `/api/debug/rpg/traveller/characters`, so a
   creation can be driven and checked from a debug session (owner rule 10).
 
