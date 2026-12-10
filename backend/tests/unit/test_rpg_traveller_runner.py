@@ -369,6 +369,35 @@ async def test_a_chapter_never_reads_another_book_s_section_of_the_same_name() -
     assert results[1] == refused and results[2] == refused
 
 
+class TwoBooksFound(TwoBooks):
+    """A search that finds the other book's "Intro, p1" beside this chapter's own section."""
+
+    async def search(self, ctx: Any, query: str, **kw: Any) -> list[Hit]:
+        self.searched.append({"q": query, **kw})
+        return [
+            Hit("far_more", "Intro, p1", "1", "the **other** book's intro", 1.0),
+            Hit("far_book", "Arrival, p4", "4", "the **ship** docks", 0.5),
+        ]
+
+
+async def test_a_chapter_s_search_drops_a_hit_from_a_name_two_books_share() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee([[call("read_book", query="intro")], [call("end_game", summary="x")]])
+    two = {**SETTING, "books": ["far_book", "far_more"]}
+    two["starter_hooks"] = [
+        {**SETTING["starter_hooks"][0], "sections": ["Intro, p1", "Arrival, p4"]}
+    ]
+    r = make(llm, store, TwoBooksFound(), two)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    text, failed = llm.results[0][0]
+    assert not failed and "other" not in text and text.startswith("Arrival, p4 (p4):")
+
+
 async def test_session_zero_opens_with_the_referee_s_own_ask() -> None:
     store = TStore()
     world(store)

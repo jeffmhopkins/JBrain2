@@ -203,7 +203,7 @@ function Dice({ dice, kept }: { dice: number[]; kept: number[] }) {
         const label = at < 0 ? `${d}, dropped` : String(d);
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: dice in the order thrown
-          <span key={i} className={cls} aria-label={label}>
+          <span key={i} className={cls} role="img" aria-label={label}>
             {d}
           </span>
         );
@@ -381,11 +381,15 @@ function DamageCard({
   );
 }
 
-/** The damage dice as thrown, with the expression's own modifier ("3D+2"): not read back from
- *  `raw`, which the engine floors at 0 after a negative DM. */
-export function diceTotal(entry: { dice: number[]; expr: string }): number {
-  const mod = /([+-]\d+)$/.exec(entry.expr.replace(/\s+/g, ""));
-  return entry.dice.reduce((a, b) => a + b, 0) + (mod ? Number(mod[1]) : 0);
+/** The damage before bonuses: the engine's dice total, or, for damage set without dice, the
+ *  points as set. Not `raw` less bonuses, since the engine floors `raw` at 0. */
+export function diceTotal(entry: {
+  dice: number[];
+  raw: number;
+  dice_total?: number | null;
+}): number {
+  if (typeof entry.dice_total === "number") return entry.dice_total;
+  return entry.dice.length ? entry.dice.reduce((a, b) => a + b, 0) : entry.raw;
 }
 
 function damageLead(entry: Extract<TravellerRollEntry, { roll: "damage" }>): string {
@@ -619,8 +623,11 @@ export function travellerChangeText(
       if (d.started) return "The fight begins: round 1";
       if (typeof d.ended === "string") return `The fight is over${d.ended ? `: ${d.ended}` : ""}`;
       return `Round ${String(d.round ?? "?")}`;
-    case "time":
-      return `${String(d.passed ?? "Time")} pass${why}`;
+    case "time": {
+      // The engine always names the unit in the plural: "1 hours" reads "1 hour".
+      const passed = String(d.passed ?? "Time").replace(/^1 (\w+)s$/, "1 $1");
+      return `${passed} pass${passed.startsWith("1 ") ? "es" : ""}${why}`;
+    }
     default:
       return null;
   }

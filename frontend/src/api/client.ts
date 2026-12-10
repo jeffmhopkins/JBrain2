@@ -5202,6 +5202,8 @@ export type TravellerRollEntry =
       target_name: string;
       dice: number[];
       expr: string;
+      /** The dice before bonuses; null for damage set without dice (a fall, fire). */
+      dice_total?: number | null;
       bonuses: TravellerDm[];
       raw: number;
       armour: number;

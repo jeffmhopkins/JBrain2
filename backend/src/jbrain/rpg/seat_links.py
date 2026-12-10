@@ -482,7 +482,8 @@ def guest_view(
 
 def _guest_fight(fight: Any) -> dict[str, Any] | None:
     """The fight as the table sees it: the order, and each NPC's name and how hurt it is. Its
-    armour, attack DM and weapon are the referee's notes and stay home."""
+    weapon and the fight's `why` are the referee's notes and stay home; its armour and attack DM
+    are not secret in play, since each attack and damage roll in the transcript shows them."""
     if not isinstance(fight, dict):
         return None
     return {

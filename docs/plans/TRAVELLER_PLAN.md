@@ -231,8 +231,9 @@ adventure. Readings taken:
   id), and where the hook or plot names `sections`, only those: an Act One game cannot read Act
   Two. Text comes back fenced as `<book>`. A section name two of the setting's
   books share is refused unless the call names its `book`, so a shared "Introduction" never
-  reads the wrong one; a chapter-scoped game may not name a `book` at all, and refuses a shared
-  name outright, so it can never reach another book's section of the same name. `look_up_rules` reads the glossary and `rules`
+  reads the wrong one. A chapter-scoped game may not name a `book`, refuses a shared name
+  outright, drops search hits under a shared name, and rechecks the section the store served,
+  so it never reaches another book's section of the same name. `look_up_rules` reads the glossary and `rules`
   books only.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
@@ -249,8 +250,9 @@ combat tracker. Every ⓘ is read from the pack's glossary (`GET /rules/{pack}/g
 id, term or aka; a term the pack lacks shows no ⓘ. A Traveller campaign enrols finished, living
 Travellers made on its rules pack, opens a Traveller's own sheet, and has no downtime.
 A guest seat at a Traveller game gets the same cards and the fight tracker (its view carries
-`ruleset` and the fight, with each NPC's name, characteristics and state but not its armour,
-attack DM or weapon) and opens its own Traveller sheet.
+`ruleset` and the fight, with each NPC's name, characteristics and state; its weapon and the
+fight's reason stay home, while its armour and attack DM show, as they do to every player, in
+the rolls themselves) and opens its own Traveller sheet.
 
 ## 6. The PWA
 

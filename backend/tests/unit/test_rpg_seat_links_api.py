@@ -987,7 +987,7 @@ async def test_add_move_says_dead_only_when_the_link_is(
         assert not isinstance(got.value, IntegrityError)
 
 
-def test_a_traveller_guest_sees_the_fight_but_not_the_referee_s_npc_notes() -> None:
+def test_a_traveller_guest_sees_the_fight_without_the_referee_s_notes() -> None:
     row = game_row()
     assert "ruleset" not in guest_view(row, link(), portraits={})
     row.state["ruleset"] = "traveller"

@@ -57,7 +57,7 @@ function traveller(name: string, lost: Record<string, number> = {}, dead = false
     dead,
     lifepath: {
       step: "done",
-      chars: { full: { STR: 7, DEX: 9, END: 6, INT: 8, EDU: 7, SOC: 5 }, lost, stunned: false },
+      chars: { full: { STR: 7, DEX: 9, END: 6, INT: 8, EDU: 7, SOC: 5 }, lost, stunned: 0 },
       skills: { base: { "hull welding": 2, "vacc suit": 0 }, specialities: {} },
       credits: 500,
     },
@@ -182,10 +182,11 @@ describe("reading a Traveller's dice", () => {
     expect(bodyState({ full }, true)).toBe("dead");
   });
 
-  it("totals the damage dice with their modifier, not from the floored raw", () => {
-    expect(diceTotal({ dice: [4, 2, 5], expr: "3D" })).toBe(11);
-    expect(diceTotal({ dice: [1, 1], expr: "2D + 2" })).toBe(4);
-    expect(diceTotal({ dice: [1], expr: "1D-3" })).toBe(-2);
+  it("reads the damage dice from the engine, or the points as set without dice", () => {
+    expect(diceTotal({ dice: [4, 2, 5], raw: 13, dice_total: 11 })).toBe(11);
+    // A D3 halves its faces: the engine's total stands, not the faces summed.
+    expect(diceTotal({ dice: [6, 5], raw: 0, dice_total: 6 })).toBe(6);
+    expect(diceTotal({ dice: [], raw: 8, dice_total: null })).toBe(8);
   });
 
   it("shows a Traveller's condition in the seat strip, not stress", () => {
@@ -269,6 +270,7 @@ describe("a Traveller game's transcript", () => {
     expect(g("combat", { round: 3 })).toBe("Round 3");
     expect(g("combat", { ended: "They ran." })).toBe("The fight is over: They ran.");
     expect(g("time", { passed: "4 hours", why: "the climb" })).toBe("4 hours pass (the climb)");
+    expect(g("time", { passed: "1 hours" })).toBe("1 hour passes");
     expect(g("harm", {})).toBeNull();
   });
 });

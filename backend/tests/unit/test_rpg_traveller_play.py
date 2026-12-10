@@ -289,6 +289,7 @@ def test_an_npc_attack_wounds_a_traveller_and_can_knock_them_out() -> None:
     assert "Average 8+" in play.roll_line(t.state, e)
     dmg = last(t, "damage")
     assert dmg["armour"] == 1 and dmg["bonuses"][-1]["source"] == "STR DM (melee)"
+    assert dmg["dice_total"] == sum(dmg["dice"])
     body = t.body("s2")
     assert body.current("END") < 9
     while not t.out("s2"):
@@ -357,6 +358,7 @@ def test_damage_stun_healing_and_rest() -> None:
     t = table()
     t.apply_damage("s1", 5, "A fall down the shaft.")
     assert t.body("s1").current("END") == 3
+    assert last(t, "damage")["dice_total"] is None and last(t, "damage")["raw"] == 5
     with pytest.raises(TableError, match="points"):
         t.apply_damage("s1", 0, "Nothing.")
     with pytest.raises(TableError, match="what caused"):

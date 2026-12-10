@@ -1079,6 +1079,12 @@ class RpgRunner:
                 )
             if found:
                 hit = found[0][1]
+                # The gate checks the name asked for; this checks the section the store served,
+                # whose case folding is the database's, not Python's.
+                if allowed and _section_key(hit.section) not in allowed:
+                    raise TableError(
+                        "That section is not this chapter's; read one from your sheet."
+                    )
                 body = hit.text[:BOOK_READ_MAX]
                 return f"{safe(hit.section)} (p{hit.pages}):\n{fence(body)}"
             raise TableError(f"No section {section!r}; use one of the names on your sheet.")
@@ -1088,6 +1094,18 @@ class RpgRunner:
             )
             if allowed:
                 hits = [h for h in hits if _section_key(h.section) in allowed]
+                # A chapter names sections, not books: a hit from a name two books share may be
+                # the other book's, so it is dropped rather than guessed at.
+                shared: set[str] = set()
+                for name in {_section_key(h.section): h.section for h in hits}.values():
+                    holders = [
+                        b
+                        for b in info.books
+                        if await books.section(ctx, b, name, visibility=("gm",)) is not None
+                    ]
+                    if len(holders) > 1:
+                        shared.add(_section_key(name))
+                hits = [h for h in hits if _section_key(h.section) not in shared]
             hits = hits[:BOOK_HITS]
             if not hits:
                 return "Nothing in this chapter matches."
