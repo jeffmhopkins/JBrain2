@@ -35,8 +35,25 @@ _SKILL_LEVEL = re.compile(r"([A-Z][\w\-]*(?: [A-Za-z][\w\-]*)*(?: \([^)]*\))?) (
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 _BARE_ROLL = re.compile(r"\broll (?:2d|two dice)\b", re.I)
 _IF_ROLL = re.compile(
-    r"^(?:if you roll|if the roll is|on an?)\s+(\d+)(\+| or (?:less|lower))?", re.I
+    r"^(?:if you roll|if the roll is|on an?)\s+(\d+)(?:\s*[-–]\s*(\d+))?"
+    r"(\+| or (?:less|lower)| or (?:more|higher))?",
+    re.I,
 )
+_EITHER_WAY = re.compile(r"^(?:in either case|either way|regardless|in any case|whatever)\b", re.I)
+
+
+def _bare_bound(m: re.Match[str]) -> tuple[int, bool] | None:
+    """'If you roll 2', '2 or less', '8+', '2-6', '10-12': the bound and whether a roll at or
+    above it counts. A bare middle number ('If you roll 7') is no bound and gets no roll."""
+    low, high, tail = int(m.group(1)), m.group(2), (m.group(3) or "").lower()
+    if high is not None:
+        top = int(high)
+        return (top, False) if low <= 2 else (low, True) if top >= 12 else None
+    if tail == "+" or "more" in tail or "higher" in tail:
+        return low, True
+    if "less" in tail or "lower" in tail:
+        return low, False
+    return (2, False) if low == 2 else (12, True) if low == 12 else None
 
 
 def _sentences(text: str) -> list[str]:
@@ -184,7 +201,9 @@ def _associates(sentence: str) -> list[dict[str, Any]]:
     ]
     # "That Contact or Ally becomes a Rival or Enemy" turns one the Traveller has; it adds none.
     turn = re.search(r"\b(becomes?|turns? into)\b", sentence, re.I)
-    if turn:
+    # "Gain a Contact, who becomes an Ally" grants first: that one is read as a grant.
+    granted = re.search(r"\bgains?\b", sentence[: turn.start()], re.I) if turn else None
+    if turn and not granted:
         before = list(dict.fromkeys(k for at, k in kinds if at < turn.start()))
         after = list(dict.fromkeys(k for at, k in kinds if at > turn.start()))
         if before and after:
@@ -337,8 +356,9 @@ def event_hints(
     for i, (sentence, after) in enumerate(zip(sentences, sentences[1:], strict=False)):
         if _BARE_ROLL.search(sentence) and not _TARGET.search(sentence):
             m = _IF_ROLL.match(after)
-            if m:
-                n, more = int(m.group(1)), m.group(2) == "+"
+            bound = _bare_bound(m) if m else None
+            if bound:
+                n, more = bound
                 check = {
                     "label": f"Roll 2D: {n} or {'more' if more else 'less'} counts",
                     "action": "event_check",
@@ -372,7 +392,8 @@ def event_hints(
             # stands alone and governs the sentence that names the reward.
             carry = when
             continue
-        if when is None and not any(a.get("action") == "event_check" for a in actions):
+        checks = any(a.get("action") == "event_check" for a in actions)
+        if when is None and not checks and not _EITHER_WAY.match(sentence):
             when = carry
         carry = None
         out.append({"sentence": sentence, "actions": actions, "when": when})

@@ -3,6 +3,8 @@ changes, so the owner taps instead of typing an effect. Invented event text only
 
 from __future__ import annotations
 
+from typing import Any
+
 from jbrain.rpg.traveller.hints import event_hints, picker
 from jbrain.rpg.traveller.skills import Skills
 from tests.unit.test_traveller_creation import RULES
@@ -259,3 +261,26 @@ def test_a_turning_event_lists_the_travellers_associates() -> None:
     )
     (item,) = _pending(path, RULES, SKILLS)  # pyright: ignore[reportArgumentType]
     assert item["associates"] == [{"index": 0, "kind": "ally", "note": "school"}]
+
+
+def test_a_bare_roll_is_read_only_from_a_bound_it_can_mean() -> None:
+    def first(text: str) -> Any:
+        return event_hints(text, RULES, SKILLS, {})[0]["actions"][0]
+
+    assert first("Roll 2D. If you roll 12, gain an Ally.")["args"] == {"target": 12}
+    assert first("Roll 2D. On a 2-6, gain an Enemy.")["args"] == {"target": 7}
+    assert first("Roll 2D. On a 10-12, gain an Ally.")["args"] == {"target": 10}
+    assert _labels("Roll 2D. If you roll 7, gain an Ally.") == [["Add an Ally"]]
+
+
+def test_either_way_takes_no_condition_and_a_grant_before_becomes_is_a_grant() -> None:
+    hints = event_hints(
+        "Roll Gambler 8+. If you fail, you are caught. Either way, gain an Enemy.",
+        RULES,
+        SKILLS,
+        {},
+    )
+    assert hints[1]["when"] is None
+    assert _labels("Gain a Contact, who becomes an Ally later.") == [
+        ["Add a Contact", "Add an Ally"]
+    ]

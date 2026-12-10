@@ -2097,7 +2097,10 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
       ? `You rolled ${total}.`
       : stepCheck(stepDone(at));
   // "A or B": one answer closes the rest. "Two other ... by 2": that many, then closed.
-  const rewards = h.sentence.slice(h.sentence.lastIndexOf("+") + 1);
+  // The rewards follow the last check target ("8+"), not any "+" (a "DM+2" is a reward).
+  const targets = [...h.sentence.matchAll(/\d+\+/g)];
+  const last = targets[targets.length - 1];
+  const rewards = last ? h.sentence.slice((last.index ?? 0) + last[0].length) : h.sentence;
   const exclusive = /\bor\b|\beither\b/i.test(rewards);
   const key = (a: TravellerHintAction) => {
     const x = a.args as { kind?: string; args?: unknown } | undefined;
@@ -2112,7 +2115,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
     !exclusive &&
     !changes.some((a) => a.count || a.pick) &&
     changes.length > 1 &&
-    (tests.length === 0 || rolled);
+    tests.length === 0;
   const owed = allApply && taken < changes.length;
   return (
     <section className="tv-col tv-ask" aria-label="Event">
@@ -2161,7 +2164,9 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
         />
       )}
       {result && (
-        <span className={`rpg-msg${result.endsWith("success.") ? "" : " bad"}`}>{result}</span>
+        <span className={`rpg-msg${bare || result.endsWith("success.") ? "" : " bad"}`}>
+          {result}
+        </span>
       )}
       {changes.length > 0 && (tests.length === 0 || rolled) && (
         <>
