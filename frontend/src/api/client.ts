@@ -5292,7 +5292,14 @@ export interface TravellerPackageEntry {
 }
 
 export interface TravellerPending {
-  kind: "choice" | "event" | "text" | "shares" | "parole" | "ageing" | "crisis";
+  kind: "choice" | "event" | "text" | "shares" | "parole" | "ageing" | "crisis" | "item";
+  /** A budget benefit ("Weapon"): its limits, the pack's gear within them, and on a repeat
+   *  the skills it may be instead. */
+  benefit?: string;
+  budget?: number | null;
+  tl?: number | null;
+  gear?: TravellerGear[];
+  repeat_skills?: { skill: string; specialities: string[] | null }[];
   source: string;
   text?: string;
   entry?: string;
@@ -5324,6 +5331,17 @@ export interface TravellerEventStep {
   target?: number;
   injury?: { characteristic: string; lost: number };
   applied?: { kind: string; args: Record<string, unknown> }[];
+}
+
+export interface TravellerGear {
+  id: string;
+  name: string;
+  section: string;
+  category: string | null;
+  cost: number;
+  tl: number;
+  summary: string;
+  stats: Record<string, unknown>;
 }
 
 export interface TravellerHintAction {

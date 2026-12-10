@@ -290,6 +290,59 @@ describe("TravellerCreate", () => {
     );
   });
 
+  it("asks what a budget benefit actually is, one question at a time", async () => {
+    const gear = (id: string, name: string, category: string, cost: number) => ({
+      id: `weapons:${id}`,
+      name,
+      section: "weapons",
+      category,
+      cost,
+      tl: 8,
+      summary: `A ${name.toLowerCase()}.`,
+      stats: { damage: "2D" },
+    });
+    const muster = view({
+      step: "muster out",
+      pending: [
+        {
+          kind: "item",
+          source: "navy benefit",
+          benefit: "Weapon",
+          budget: 1000,
+          tl: 12,
+          gear: [gear("club", "Club", "melee", 10), gear("rifle", "Rifle", "slug", 400)],
+          repeat_skills: [{ skill: "Gun Combat", specialities: ["slug", "energy"] }],
+        },
+      ],
+    });
+    vi.spyOn(api, "traveller").mockResolvedValue(muster);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(muster);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText(/anything up to Cr1,000, TL12 or lower/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /A skill level instead/ }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Speciality" }), {
+      target: { value: "slug" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Raise Gun Combat (slug)" }));
+    await waitFor(() =>
+      expect(step).toHaveBeenLastCalledWith(
+        7,
+        "pick_item",
+        { skill: "Gun Combat", speciality: "slug" },
+        "mine",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "← Back" }));
+    fireEvent.click(screen.getByRole("button", { name: /Another Weapon/ }));
+    expect(screen.queryByRole("button", { name: /Rifle/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Slug/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Rifle/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Take the Rifle" }));
+    await waitFor(() =>
+      expect(step).toHaveBeenLastCalledWith(7, "pick_item", { gear: "weapons:rifle" }, "mine"),
+    );
+  });
+
   it("marks done only what this event's own step applied, not an earlier term's", async () => {
     const event = view({
       step: "event",

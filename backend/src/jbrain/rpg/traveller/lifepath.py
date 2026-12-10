@@ -451,7 +451,11 @@ class Lifepath:
             else:
                 self.ship_shares += effect.count
         elif isinstance(effect, Item):
-            self.items.append(effect.name)
+            if fold(effect.name) in self.rules.item_picks:
+                # "Weapon" is a budget: the player names the thing before it goes on the sheet.
+                self.pending.append({"kind": "item", "source": source, "benefit": effect.name})
+            else:
+                self.items.append(effect.name)
         elif isinstance(effect, Associate):
             for _ in range(effect.count):
                 self.associates.append({"kind": effect.kind, "note": source})
@@ -508,6 +512,50 @@ class Lifepath:
         self.ship_shares += got
         self._note("ship shares", dice=list(faces), count=got)
         return got
+
+    def repeats(self, benefit: str) -> bool:
+        """Whether this budget benefit was already taken: a repeat may be a skill level."""
+        key = fold(benefit)
+        return any(
+            e.get("what") == "item chosen" and fold(str(e.get("benefit", ""))) == key
+            for e in self.log
+        )
+
+    def pick_item(
+        self,
+        gear: str | None = None,
+        skill: str | None = None,
+        speciality: str | None = None,
+    ) -> str:
+        """Name the thing a budget benefit buys ("Weapon" becomes an Autopistol), or on a
+        repeat take a level in one of its related skills instead."""
+        if not self.pending or self.pending[0]["kind"] != "item":
+            raise RuleError("There is no benefit item to choose.")
+        benefit = str(self.pending[0]["benefit"])
+        pick = self.rules.item_picks[fold(benefit)]
+        if (gear is None) == (skill is None):
+            raise RuleError("Choose one item, or one skill.")
+        if gear is not None:
+            found = self.rules.catalogue.get(gear)
+            if found is None or not pick.allows(found):
+                raise RuleError(
+                    f"A {benefit} is something costing at most Cr{pick.budget} at TL{pick.tl}."
+                )
+            self.pending.pop(0)
+            self.items.append(found.name)
+            self._note("item chosen", benefit=benefit, item=found.name, cost=found.cost)
+            return found.name
+        assert skill is not None
+        base, spec = _split(skill)
+        if not self.repeats(benefit) or fold(base) not in {fold(x) for x in pick.repeat_skills}:
+            raise RuleError(
+                f"A repeated {benefit} may be a level in "
+                f"{' or '.join(pick.repeat_skills) or 'no skill'}."
+            )
+        self.gain(base, speciality or spec, None)
+        self.pending.pop(0)
+        self._note("item chosen", benefit=benefit, skill=base, speciality=speciality or spec)
+        return base
 
     def acknowledge(self) -> None:
         """Clear a note the engine could not type, once the player has applied it by hand."""

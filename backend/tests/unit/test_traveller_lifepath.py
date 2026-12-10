@@ -1489,3 +1489,65 @@ def test_an_event_held_before_words_were_kept_keeps_its_own_words_after_a_table_
     held["rolls"].append({"table": "mishap"})
     path.event_roll([2])
     assert held["untyped"][0] == {"text": "Roll on the Mishap Table.", "table": None}
+
+
+GEAR_PACK = {
+    **PACK,
+    "benefit_items": [
+        {"id": "weapon", "name": "Weapon", "budget": 500, "tl": 9,
+         "from": ["weapons:melee", "weapons:slug"], "repeat_skills": ["Gun Combat"]},
+        {"id": "trinket", "name": "Trinket"},
+    ],
+    "weapons": [
+        {"id": "club", "name": "Club", "category": "melee", "cost": 10, "tl": 1, "damage": "2D"},
+        {"id": "rifle", "name": "Rifle", "category": "slug", "cost": 400, "tl": 8},
+        {"id": "laser", "name": "Laser", "category": "energy", "cost": 300, "tl": 9},
+        {"id": "railgun", "name": "Railgun", "category": "slug", "cost": 9000, "tl": 9},
+        {"id": "smart", "name": "Smart Gun", "category": "slug", "cost": 100, "tl": 14},
+        {"id": "free", "name": "Unpriced", "category": "slug", "tl": 1},
+    ],
+}  # fmt: skip
+
+
+def test_a_budget_benefit_waits_for_the_thing_it_buys() -> None:
+    from jbrain.rpg.traveller.careers import Item
+
+    rules = rules_from_pack(GEAR_PACK)
+    assert [g.name for g in rules.gear_for("Weapon")] == ["Club", "Rifle"]
+    path = start()
+    path.rules = rules
+    path._apply(Item("Weapon"), source="navy benefit")  # pyright: ignore[reportPrivateUsage]
+    path._apply(Item("Trinket"), source="navy benefit")  # pyright: ignore[reportPrivateUsage]
+    assert path.items == ["Trinket"]
+    assert path.pending[-1] == {"kind": "item", "source": "navy benefit", "benefit": "Weapon"}
+    path.pending[:] = path.pending[-1:]
+    with pytest.raises(RuleError):
+        path.pick_item("weapons:railgun")
+    with pytest.raises(RuleError):
+        path.pick_item("weapons:laser")
+    with pytest.raises(RuleError):
+        path.pick_item(skill="Gun Combat")  # a first Weapon is a weapon
+    assert path.pick_item("weapons:rifle") == "Rifle"
+    assert path.items == ["Trinket", "Rifle"] and not path.pending
+    path._apply(Item("Weapon"), source="navy benefit")  # pyright: ignore[reportPrivateUsage]
+    assert path.repeats("Weapon")
+    with pytest.raises(RuleError):
+        path.pick_item(skill="Pilot")
+    with pytest.raises(RuleError):
+        path.pick_item("weapons:club", skill="Gun Combat")
+    path.pick_item(skill="Gun Combat", speciality="slug")
+    assert path.skills.specialities["gun combat"]["slug"] == 1
+    with pytest.raises(RuleError):
+        path.pick_item("weapons:club")
+
+
+def test_a_benefit_item_needs_a_known_gear_section() -> None:
+    bad = {**GEAR_PACK, "benefit_items": [{"name": "Weapon", "budget": 5, "from": ["ships"]}]}
+    with pytest.raises(RuleError):
+        rules_from_pack(bad)
+    with pytest.raises(RuleError):
+        rules_from_pack({**GEAR_PACK, "benefit_items": [{"name": "Weapon", "budget": 5}]})
+    with pytest.raises(RuleError):
+        rules_from_pack(
+            {**GEAR_PACK, "benefit_items": [{"name": "W", "budget": -1, "from": ["armour"]}]}
+        )

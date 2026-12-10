@@ -8,6 +8,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   type TravellerEventStep,
+  type TravellerGear,
   type TravellerHint,
   type TravellerHintAction,
   type TravellerOdds,
@@ -1636,6 +1637,8 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
       );
     case "event":
       return <EventCard ctx={ctx} item={item} />;
+    case "item":
+      return <ItemCard key={item.source + (item.benefit ?? "")} ctx={ctx} item={item} />;
     case "text":
       return (
         <section className="rpg-card rpg-pad tv-col">
@@ -1694,6 +1697,156 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
     default:
       return null;
   }
+}
+
+const credits = (n: number) => `Cr${n.toLocaleString("en-US")}`;
+
+function gearStats(g: TravellerGear): string {
+  const s = g.stats;
+  const bits = [
+    s.damage != null ? `Damage ${String(s.damage)}` : null,
+    s.protection != null ? `Protection ${String(s.protection)}` : null,
+    s.range != null && s.range !== "melee" ? `Range ${String(s.range)}` : null,
+    Array.isArray(s.traits) && s.traits.length > 0 ? s.traits.join(", ") : null,
+  ].filter(Boolean);
+  return [bits.join(" · "), g.summary].filter(Boolean).join(". ");
+}
+
+/** A benefit the book gives as a budget ("Weapon": up to Cr1000 at TL12): one question at a
+ *  time, first the kind of thing, then the thing itself, then a confirm. A repeat may be a
+ *  level in a related skill instead. */
+function ItemCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
+  const { run, busy } = ctx;
+  const benefit = item.benefit ?? "item";
+  const gear = item.gear ?? [];
+  const skills = item.repeat_skills ?? [];
+  const [mode, setMode] = useState<"item" | "skill" | null>(skills.length ? null : "item");
+  const kinds = [...new Set(gear.map((g) => g.category ?? g.section))];
+  const [kind, setKind] = useState<string | null>(kinds.length === 1 ? (kinds[0] ?? null) : null);
+  const [chosen, setChosen] = useState<TravellerGear | null>(null);
+  const [skill, setSkill] = useState("");
+  const [spec, setSpec] = useState("");
+  const limits =
+    item.budget != null
+      ? `anything up to ${credits(item.budget)}${item.tl != null ? `, TL${item.tl} or lower` : ""}`
+      : "the thing itself";
+  const why = `Your ${benefit} benefit is ${limits}. Choose what it actually is.`;
+  if (mode === null) {
+    return (
+      <Ask title={`Choose your ${benefit}`} info={ctx.terms.other_benefits} why={why}>
+        <span className="rpg-f">
+          You already took a {benefit}, so the rules let you take a skill level instead.
+        </span>
+        <Choice title={`Another ${benefit}`} onClick={() => setMode("item")} />
+        <Choice
+          title="A skill level instead"
+          sub={skills.map((s) => s.skill).join(" or ")}
+          onClick={() => setMode("skill")}
+        />
+      </Ask>
+    );
+  }
+  const back = skills.length ? () => setMode(null) : undefined;
+  if (mode === "skill") {
+    const pickedSkill =
+      skills.find((s) => s.skill === skill) ?? (skills.length === 1 ? skills[0] : undefined);
+    return (
+      <Ask title="Which skill goes up one level?" onBack={back}>
+        {skills.length > 1 && (
+          <Pick
+            label="Skill"
+            value={skill}
+            options={skills.map((s) => s.skill)}
+            onChange={setSkill}
+          />
+        )}
+        {pickedSkill?.specialities && (
+          <Pick
+            label="Speciality"
+            value={spec}
+            options={pickedSkill.specialities}
+            onChange={setSpec}
+          />
+        )}
+        <button
+          type="button"
+          className="rpg-btn pri"
+          disabled={busy || !pickedSkill || (pickedSkill.specialities !== null && !spec)}
+          onClick={() =>
+            run("pick_item", { skill: pickedSkill?.skill, ...(spec ? { speciality: spec } : {}) })
+          }
+        >
+          Raise {pickedSkill?.skill ?? "the skill"}
+          {spec ? ` (${spec})` : ""}
+        </button>
+      </Ask>
+    );
+  }
+  if (gear.length === 0) {
+    return (
+      <Ask title={`Choose your ${benefit}`} why={why} onBack={back}>
+        <span className="rpg-msg bad">
+          The rules pack lists nothing that fits this budget. Ask your referee.
+        </span>
+      </Ask>
+    );
+  }
+  if (chosen) {
+    return (
+      <Ask title={`Take the ${chosen.name}?`} onBack={() => setChosen(null)}>
+        <span className="rpg-f">
+          {credits(chosen.cost)} · TL{chosen.tl}
+        </span>
+        <span>{gearStats(chosen)}</span>
+        <button
+          type="button"
+          className="rpg-btn pri"
+          disabled={busy}
+          onClick={() => run("pick_item", { gear: chosen.id })}
+        >
+          Take the {chosen.name}
+        </button>
+      </Ask>
+    );
+  }
+  if (kind === null) {
+    return (
+      <Ask title={`Choose your ${benefit}`} info={ctx.terms.other_benefits} why={why} onBack={back}>
+        <span className="rpg-f">First, what kind?</span>
+        {kinds.map((k) => (
+          <Choice
+            key={k}
+            title={title(k.replaceAll("_", " "))}
+            sub={`${gear.filter((g) => (g.category ?? g.section) === k).length} to choose from`}
+            onClick={() => setKind(k)}
+          />
+        ))}
+      </Ask>
+    );
+  }
+  return (
+    <Ask
+      title={`Which ${title(kind.replaceAll("_", " ")).toLowerCase()}?`}
+      why={kinds.length === 1 ? why : undefined}
+      onBack={kinds.length > 1 ? () => setKind(null) : back}
+    >
+      {gear
+        .filter((g) => (g.category ?? g.section) === kind)
+        .map((g) => (
+          <Choice
+            key={g.id}
+            title={g.name}
+            badge={
+              <span className="tv-odds">
+                <b>{credits(g.cost)}</b> TL{g.tl}
+              </span>
+            }
+            sub={gearStats(g)}
+            onClick={() => setChosen(g)}
+          />
+        ))}
+    </Ask>
+  );
 }
 
 /** A skill's specialities from the rules pack, to pick from instead of typing. */
