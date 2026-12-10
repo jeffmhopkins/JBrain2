@@ -632,7 +632,7 @@ function StepControls({ ctx }: { ctx: StepContext }) {
     case "background":
       return <Background ctx={ctx} />;
     case "term":
-      return <NewTerm ctx={ctx} />;
+      return <TermStart key={ctx.view.lifepath.terms} ctx={ctx} />;
     case "education skills":
       return <EducationSkills ctx={ctx} />;
     case "education event":
@@ -938,6 +938,67 @@ type TermScreen =
 
 /** A new term, one question at a time: career or study, which career, which assignment, then
  *  the single roll to join. Each screen has only what that question needs. */
+// Terms whose note was already offered at the stay-or-leave step, so the next term's start
+// doesn't ask again. Kept for the tab's life: a reload asks once more, which costs a tap.
+const offeredNotes = new Set<string>();
+const offeredKey = (id: number, term: number) => `${id}:${term}`;
+
+/** A term that ended without the stay-or-leave step (education, a mishap, a forced move, a
+ *  muster) offers its note before the next term begins, so every term gets one. */
+function TermStart({ ctx }: { ctx: StepContext }) {
+  const { view, run, busy } = ctx;
+  const path = view.lifepath;
+  const term = path.terms;
+  const saved = path.notes?.[String(term)] ?? "";
+  const [asked, setAsked] = useState(
+    () => !path.between || term < 1 || saved !== "" || offeredNotes.has(offeredKey(view.id, term)),
+  );
+  const [note, setNote] = useState(saved);
+  const [drafting, setDrafting] = useState(false);
+  if (asked) return <NewTerm ctx={ctx} />;
+  const goOn = async () => {
+    if (note.trim() && !(await run("term_note", { term, text: note }))) return;
+    offeredNotes.add(offeredKey(view.id, term));
+    setAsked(true);
+  };
+  return (
+    <Ask
+      title={`Term ${term} is over`}
+      why="Before the next term: a few words on what happened in this one, if you like."
+    >
+      <label className="tv-field">
+        <span className="tv-with-info">
+          Your notes on term {term} (optional) <TermInfo term={NOTE_GUIDE} />
+        </span>
+        <textarea
+          aria-label={`Your notes on term ${term}`}
+          rows={3}
+          maxLength={1000}
+          value={note}
+          disabled={drafting}
+          placeholder="What happened, who you met, what it meant to them."
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
+      <DraftButton
+        draft={(idea) => api.travellerTermNoteDraft(view.id, term, idea)}
+        text={note}
+        onDraft={setNote}
+        onBusy={setDrafting}
+        disabled={busy}
+      />
+      <button
+        type="button"
+        className="rpg-btn pri"
+        disabled={busy || drafting}
+        onClick={() => void goOn()}
+      >
+        {note.trim() ? "Save and go on" : `Go on to term ${term + 1}`}
+      </button>
+    </Ask>
+  );
+}
+
 function NewTerm({ ctx }: { ctx: StepContext }) {
   const { view, run, busy } = ctx;
   const o = view.options as {
@@ -1874,6 +1935,7 @@ function TermEnd({ ctx }: { ctx: StepContext }) {
   const served = rec?.terms ?? 0;
   const go = async (action: string) => {
     if (note.trim() !== saved && !(await run("term_note", { term, text: note }))) return;
+    offeredNotes.add(offeredKey(view.id, term));
     await run(action);
   };
   return (

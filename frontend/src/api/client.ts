@@ -5561,6 +5561,8 @@ export interface TravellerLifepath {
   skills: { base: Record<string, number>; specialities: Record<string, Record<string, number>> };
   age: number;
   terms: number;
+  /** A term has ended and the next has not begun: the gap where leaving and mustering sit. */
+  between?: boolean;
   careers: TravellerCareerRecord[];
   current: number | null;
   education: Record<string, unknown>;
