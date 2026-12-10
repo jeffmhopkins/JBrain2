@@ -327,6 +327,8 @@ export function App() {
 
   const nav: CardNav<Card> = { card, trail: cardTrail, launcher: launcherOpen };
   function applyNav(next: CardNav<Card>) {
+    // The vitals turn detail belongs to the vitals card; it never outlives it.
+    if (next.card !== "vitals") setVitalsTurn(null);
     setCard(next.card);
     setCardTrail(next.trail);
     setLauncherOpen(next.launcher);
@@ -339,6 +341,12 @@ export function App() {
     // it was picked from (owner, 2026-12-10; this reverses the 2026-11-14 ruling that
     // closed the launcher on a pick).
     applyNav(pickTile(nav, target));
+  }
+
+  /** Drop every card and the launcher to reveal the home chat (a session or compose
+   * handoff). The trail goes too: what returns there is the handoff's own return marker. */
+  function dropToHome() {
+    applyNav({ card: null, trail: [], launcher: false });
   }
 
   /** Open a card from inside another card: back returns to the one it was opened from. */
@@ -356,9 +364,9 @@ export function App() {
     // Back to the card this one was opened from, or out of a self-contained overlay (it
     // brings its own slide): no subscreen exit to play.
     if (next.card !== null || (card !== null && OVERLAY_CARDS.has(card))) {
-      setVitalsTurn(null);
       return applyNav(next);
     }
+    setVitalsTurn(null);
     closeCardToLauncher();
   }
 
@@ -461,8 +469,7 @@ export function App() {
     // that card, instead of ending on home with the list the owner came from gone.
     if (card !== null) setSessionBackTo(card);
     setNoteView(null);
-    setCard(null);
-    setLauncherOpen(false);
+    dropToHome();
     setNoteThread(noteId);
   }
 
@@ -471,8 +478,7 @@ export function App() {
   // agent that produced these artifacts — with a reference to the item.
   function openInJerv(text: string) {
     setResearchDetail(null);
-    setCard(null);
-    setLauncherOpen(false);
+    dropToHome();
     setCompose({ text, mode: "research" });
   }
 
@@ -557,7 +563,9 @@ export function App() {
     const dx = Math.abs(t.clientX - start.x);
     if (dy > 56 && dy > dx * 2) {
       swipeStart.current = null;
-      climbFromCard();
+      // The same one level as the chevron and the back gesture: a card's own inner screen
+      // (a Drills run, a device page) climbs off before the card does.
+      closeTopLayer();
     }
   }
 
@@ -582,6 +590,7 @@ export function App() {
     (listView !== null ? 1 : 0) +
     (researchDetail !== null ? 1 : 0) +
     (runsOpen ? 1 : 0) +
+    (card === "vitals" && vitalsTurn !== null ? 1 : 0) +
     (card !== null ? 1 : 0) +
     (launcherOpen ? 1 : 0) +
     (launcherOpen && launcherEditing ? 1 : 0) +
@@ -610,7 +619,7 @@ export function App() {
     if (runsOpen) return setRunsOpen(false);
     if (card === "automations") return closeAutomations();
     // The vitals turn detail is a layer above its card, so it climbs off first.
-    if (vitalsTurn !== null) return setVitalsTurn(null);
+    if (card === "vitals" && vitalsTurn !== null) return setVitalsTurn(null);
     if (card !== null) return climbFromCard();
     // Back leaves the launcher's arrange mode before it closes the launcher.
     if (launcherOpen && launcherEditing) return setLauncherEditing(false);
@@ -682,10 +691,10 @@ export function App() {
           onOpenNote={openNoteFromStream}
           onOpenNoteById={(noteId) => void openNoteById(noteId)}
           onOpenEntity={setEntityView}
-          onOpenSearch={() => setCard("search")}
+          onOpenSearch={() => openCard("search")}
           onOpenLauncher={() => setLauncherOpen(true)}
-          onOpenRadio={() => setCard("radio")}
-          onOpenVitals={() => setCard("vitals")}
+          onOpenRadio={() => openCard("radio")}
+          onOpenVitals={() => openCard("vitals")}
           compose={compose}
           onComposeConsumed={clearCompose}
           openSession={openSession}
@@ -768,8 +777,7 @@ export function App() {
                 onOpenSession={(sessionId, agent) => {
                   // Reveal the chat (not the launcher) and leave a return marker, so the
                   // back gesture climbs back to Minecraft — the Tasks handoff's shape.
-                  setCard(null);
-                  setLauncherOpen(false);
+                  dropToHome();
                   setSessionBackTo("minecraft");
                   setOpenSession({ id: sessionId, agent });
                 }}
@@ -792,8 +800,7 @@ export function App() {
               <CalendarScreen
                 onOpenNote={(noteId) => void openNoteById(noteId)}
                 onCompose={(text, appt) => {
-                  setCard(null);
-                  setLauncherOpen(false);
+                  dropToHome();
                   setCompose({ text, appt });
                 }}
               />
@@ -807,8 +814,7 @@ export function App() {
               <ReviewScreen
                 onOpenNote={openNoteConversation}
                 onOpenConversation={(sessionId, agent) => {
-                  setCard(null);
-                  setLauncherOpen(false);
+                  dropToHome();
                   setSessionBackTo("review");
                   setOpenSession({ id: sessionId, agent });
                 }}
@@ -852,8 +858,7 @@ export function App() {
             // Drop both the Tasks card AND the launcher beneath it, so home/Full
             // Brain is revealed (not the launcher) to receive the session handoff.
             // Leave a return marker so the back gesture climbs back to Tasks.
-            setCard(null);
-            setLauncherOpen(false);
+            dropToHome();
             setSessionBackTo("tasks");
             setOpenSession({ id: sessionId, agent });
           }}

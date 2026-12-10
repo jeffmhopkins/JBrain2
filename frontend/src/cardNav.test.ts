@@ -27,6 +27,11 @@ describe("cardNav", () => {
     expect(climb(climb(climb(vitals)))).toEqual(launcher);
   });
 
+  it("a card opened from home never inherits a stale trail", () => {
+    const stale: CardNav<string> = { card: null, trail: ["ops"], launcher: false };
+    expect(openFrom(stale, "search")).toEqual({ card: "search", trail: [], launcher: false });
+  });
+
   it("opening the card already on screen adds nothing to the trail", () => {
     const ops = pickTile(launcher, "ops");
     expect(openFrom(ops, "ops")).toEqual(ops);

@@ -19,9 +19,10 @@ export function pickTile<C>(nav: CardNav<C>, target: C): CardNav<C> {
 }
 
 /** A card opened from inside another: back returns to the one it came from. Opening the
- * card already on screen, or opening from home, adds nothing to the trail. */
+ * card already on screen adds nothing to the trail, and opening from home starts it fresh. */
 export function openFrom<C>(nav: CardNav<C>, next: C): CardNav<C> {
-  const trail = nav.card !== null && nav.card !== next ? [...nav.trail, nav.card] : nav.trail;
+  if (nav.card === null) return { card: next, trail: [], launcher: nav.launcher };
+  const trail = nav.card !== next ? [...nav.trail, nav.card] : nav.trail;
   return { card: next, trail, launcher: nav.launcher };
 }
 
