@@ -1,6 +1,6 @@
-// Names for a new Traveller, by the culture they grew up in. Everything here is made up for
-// this screen: syllable sets that sound like each people, not names from any book, so a
-// generated name is the player's own. Each culture carries a short box for its ⓘ.
+// Names for a new Traveller, by the culture they grew up in: everyday Earth and American names,
+// and for the other peoples syllable sets made up for this screen that sound like each, never
+// names from any book, so a generated name is the player's own. Each culture carries a short box for its ⓘ.
 
 import type { TravellerTerm } from "../../api/client";
 
@@ -223,7 +223,6 @@ const AM_FAMILY = [
   "Wilson",
   "Martinez",
   "Anderson",
-  "Taylor",
   "Thomas",
   "Moore",
   "Jackson",
@@ -270,7 +269,6 @@ const AM_FAMILY = [
   "Perry",
   "Powell",
   "Sullivan",
-  "Russell",
   "Ortiz",
   "Nguyen",
   "Kim",
