@@ -9,6 +9,8 @@ from typing import Any
 
 from jbrain.rpg.setting import load_settings
 from jbrain.rpg.sheet import (
+    SEAT_TRANSCRIPT_CHARS,
+    TRANSCRIPT_CHARS,
     entry_line,
     gm_sheet,
     npc_roster,
@@ -19,6 +21,7 @@ from jbrain.rpg.sheet import (
     transcript_text,
 )
 from jbrain.rpg.store import NoteRow
+from jbrain.rpg.table import NARRATION_MAX, TURN_CAP
 from tests.unit.test_rpg_table import table
 
 NOTES = [
@@ -203,3 +206,9 @@ def test_a_private_packs_plot_and_cast_read_fenced_as_its_data() -> None:
             brief={**brief, "private": False},
         ).split("Your hidden notes on this plot")[0]
     )
+
+
+def test_a_whole_session_fits_every_ais_history() -> None:
+    # Each turn's GM speech can run to twice the narration cap once back-to-back lines join;
+    # a session at its turn cap must still fit whole, for the GM and every AI seat.
+    assert min(TRANSCRIPT_CHARS, SEAT_TRANSCRIPT_CHARS) >= TURN_CAP * 2 * NARRATION_MAX * 1.5

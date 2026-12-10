@@ -1,0 +1,95 @@
+<!doctype html><html data-theme="dark"><head><meta charset="utf-8"><title>The play composer: Turn | Table | Ask</title>
+<link rel="stylesheet" href="shared.css"><link rel="stylesheet" href="rpg.css">
+<style>
+.omni { --m: var(--steel); --mt: var(--steel-tint); }
+.omni.table { --m: var(--amber); --mt: var(--amber-tint); }
+.omni.ask { --m: var(--violet); --mt: var(--violet-tint); }
+.omni-seg span { display: flex; align-items: center; justify-content: center; gap: 7px; }
+.omni-seg span + span { border-left: 1px solid var(--border); }
+.omni-seg span.on { background: var(--mt); }
+.omni-seg svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.omni-seg span.on svg { color: var(--m); }
+.omni-foot { color: var(--m); align-items: center; gap: 8px; }
+.omni-foot .hint { flex: 1; font-size: var(--fs-micro); color: var(--text-3); }
+.omni-foot svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.to { display: flex; gap: 6px; padding: 10px 14px 0; flex-wrap: wrap; align-items: center; }
+.to .lab { font-size: var(--fs-micro); color: var(--text-3); margin-right: 2px; }
+.to .chip { min-height: 32px; font-size: var(--fs-micro); }
+.to .chip.on { border-color: var(--amber); background: var(--amber-tint); color: var(--warn-text); }
+.talk { display: flex; flex-direction: column; gap: 4px; border: 1px dashed color-mix(in srgb, var(--amber) 55%, var(--border)); border-radius: var(--r-card); padding: 8px 12px; }
+.talk .who { font-size: var(--fs-micro); color: var(--warn-text); font-weight: 500; }
+.talk .tx { font-size: var(--fs-secondary); line-height: 1.45; }
+.talk.me { align-self: flex-end; max-width: 88%; background: var(--amber-tint); }
+.aside { display: flex; flex-direction: column; gap: 4px; border: 1px dashed color-mix(in srgb, var(--violet) 55%, var(--border)); border-radius: var(--r-card); padding: 8px 12px; }
+.aside .who { font-size: var(--fs-micro); color: var(--violet-text); font-weight: 500; }
+.aside .tx { font-size: var(--fs-secondary); line-height: 1.45; }
+.aside.me { align-self: flex-end; max-width: 88%; background: var(--violet-tint); }
+.yours { border: 1px solid var(--steel); border-radius: var(--r-card); padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 4px; }
+.yours b { color: var(--steel-text); font-weight: 500; font-size: var(--fs-secondary); }
+.spacer { flex: 1; }
+</style></head>
+<body><p class="dir">The play composer: Turn | Table | Ask</p>
+<p class="dirsub">Three tabs with icons, like the chat's omnibox, each in its own colour. <b>Turn</b> (steel) is your character's action and anything they say with it, and it ends your turn. <b>Table</b> (amber) is out-of-character talk with the people at the table. It never ends your turn, and a <b>To</b> row picks who should answer: Everyone, the people, the AI players, or the referee. <b>Ask</b> (violet) is a private question to the referee about rules, what is allowed, or the setting. All names and lines are invented.</p>
+<div class="row4">
+
+<div><p class="cap">1 · Turn: act and speak, then hand it on</p><div class="phone">
+<div class="topbar"><button class="back">‹</button><span class="ttl">Orlan Highport</span></div>
+<div class="strip"><div class="s"><span class="av gm">V</span>Vesper</div><div class="s"><span class="av me on">I</span>Ines</div><div class="s"><span class="av ai">T</span>Tolle</div><div class="s"><span class="av">Q</span>Quorra</div></div>
+<div class="body">
+<div class="gm"><span class="who">Vesper · GM</span><span class="tx">The broker slides the cargo manifest across the table. "Machine parts. Half up front, half when it's on Kessa." The crate behind him hums.</span></div>
+<div class="yours"><b>Your move, Ines</b><span class="micro dim3">Say what Ines does, and what she says while she does it.</span></div>
+<div class="spacer"></div></div>
+<div class="dock"><div class="omni">
+<div class="omni-seg"><span class="on"><svg viewBox="0 0 24 24"><path d="M5 12h12M13 6l6 6-6 6"/></svg>Turn</span><span><svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5M15 15c3 0 6 1.5 6 4"/></svg>Table</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17v.01"/></svg>Ask</span></div>
+<div class="omni-in">I run the hand scanner over the crate. "Machine parts don't hum. What's in it?"</div>
+<div class="omni-foot"><span class="hint">Ends your turn</span><svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-7z"/></svg></div></div></div>
+</div></div>
+
+<div><p class="cap">2 · Table: pick who should answer</p><div class="phone">
+<div class="topbar"><button class="back">‹</button><span class="ttl">Orlan Highport</span></div>
+<div class="strip"><div class="s"><span class="av gm">V</span>Vesper</div><div class="s"><span class="av me on">I</span>Ines</div><div class="s"><span class="av ai">T</span>Tolle</div><div class="s"><span class="av">Q</span>Quorra</div></div>
+<div class="body">
+<div class="gm"><span class="who">Vesper · GM</span><span class="tx">The broker slides the cargo manifest across the table. "Machine parts. Half up front, half when it's on Kessa." The crate behind him hums.</span></div>
+<div class="yours"><b>Your move, Ines</b><span class="micro dim3">Still yours while you talk it over.</span></div>
+<div class="spacer"></div></div>
+<div class="dock"><div class="omni table">
+<div class="omni-seg"><span><svg viewBox="0 0 24 24"><path d="M5 12h12M13 6l6 6-6 6"/></svg>Turn</span><span class="on"><svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5M15 15c3 0 6 1.5 6 4"/></svg>Table</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17v.01"/></svg>Ask</span></div>
+<div class="to"><span class="lab">To</span><span class="chip on">Everyone</span><span class="chip">People</span><span class="chip">AI players</span><span class="chip">Vesper</span></div>
+<div class="omni-in">Do we take this job? Feels like a trap to me.</div>
+<div class="omni-foot"><span class="hint">Out of character · your turn stays open</span><svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-7z"/></svg></div></div></div>
+</div></div>
+
+<div><p class="cap">3 · Table: the answers, then back to your turn</p><div class="phone">
+<div class="topbar"><button class="back">‹</button><span class="ttl">Orlan Highport</span></div>
+<div class="strip"><div class="s"><span class="av gm">V</span>Vesper</div><div class="s"><span class="av me on">I</span>Ines</div><div class="s"><span class="av ai">T</span>Tolle</div><div class="s"><span class="av">Q</span>Quorra</div></div>
+<div class="body">
+<div class="gm"><span class="who">Vesper · GM</span><span class="tx">The broker slides the cargo manifest across the table. "Machine parts. Half up front, half when it's on Kessa."</span></div>
+<div class="talk me"><span class="who">Ines → everyone · table talk</span><span class="tx">Do we take this job? Feels like a trap to me.</span></div>
+<div class="talk"><span class="who">Tolle (AI) · table talk</span><span class="tx">We need the money. I'd take it, but scan the crate first.</span></div>
+<div class="talk"><span class="who">Quorra · table talk</span><span class="tx">Agree. Ask for more up front.</span></div>
+<div class="talk"><span class="who">Vesper · table talk</span><span class="tx">Nothing stops you scanning it here, and haggling is fair game.</span></div>
+<div class="yours"><b>Your move, Ines</b><span class="micro dim3">Table talk never ends a turn. Switch to Turn when you're ready.</span></div>
+<div class="spacer"></div></div>
+<div class="dock"><div class="omni table">
+<div class="omni-seg"><span><svg viewBox="0 0 24 24"><path d="M5 12h12M13 6l6 6-6 6"/></svg>Turn</span><span class="on"><svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5M15 15c3 0 6 1.5 6 4"/></svg>Table</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17v.01"/></svg>Ask</span></div>
+<div class="to"><span class="lab">To</span><span class="chip on">Everyone</span><span class="chip">People</span><span class="chip">AI players</span><span class="chip">Vesper</span></div>
+<div class="omni-in">Talk to the table…</div>
+<div class="omni-foot"><span class="hint">Out of character · your turn stays open</span><svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-7z"/></svg></div></div></div>
+</div></div>
+
+<div><p class="cap">4 · Ask: a private question to the referee</p><div class="phone">
+<div class="topbar"><button class="back">‹</button><span class="ttl">Orlan Highport</span></div>
+<div class="strip"><div class="s"><span class="av gm">V</span>Vesper</div><div class="s"><span class="av me on">I</span>Ines</div><div class="s"><span class="av ai">T</span>Tolle</div><div class="s"><span class="av">Q</span>Quorra</div></div>
+<div class="body">
+<div class="gm"><span class="who">Vesper · GM</span><span class="tx">The broker slides the cargo manifest across the table. "Machine parts. Half up front, half when it's on Kessa."</span></div>
+<div class="aside me"><span class="who">You → Vesper · only you see this</span><span class="tx">Can I scan the crate without the broker noticing? What would I roll?</span></div>
+<div class="aside"><span class="who">Vesper · only you see this</span><span class="tx">Yes. That's an Electronics (sensors) check with INT. Doing it unnoticed makes it Difficult, 10+. Say it on your Turn and I'll call for it.</span></div>
+<div class="yours"><b>Your move, Ines</b><span class="micro dim3">Asking never ends a turn, and nobody else sees it.</span></div>
+<div class="spacer"></div></div>
+<div class="dock"><div class="omni ask">
+<div class="omni-seg"><span><svg viewBox="0 0 24 24"><path d="M5 12h12M13 6l6 6-6 6"/></svg>Turn</span><span><svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5M15 15c3 0 6 1.5 6 4"/></svg>Table</span><span class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17v.01"/></svg>Ask</span></div>
+<div class="omni-in">Ask Vesper about the rules, what's allowed, or the setting…</div>
+<div class="omni-foot"><span class="hint">Only you see this · any time</span><svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-7z"/></svg></div></div></div>
+</div></div>
+
+</div></body></html>
