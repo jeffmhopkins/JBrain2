@@ -55,6 +55,8 @@ from jbrain.rpg.traveller.skills import JOAT, WITH_SPECIALITIES, Skills, fold, l
 
 # A worded event's steps, one per sentence: a bound on what a screen can name.
 STEP_MAX = 64
+# A sentence or two about an Ally, Contact, Rival or Enemy.
+ABOUT_MAX = 400
 
 # p8: the background skills, all at level 0.
 BACKGROUND_SKILLS: Final = (
@@ -532,7 +534,16 @@ class Lifepath:
         if not self.pending or self.pending[0]["kind"] != "item":
             raise RuleError("There is no benefit item to choose.")
         benefit = str(self.pending[0]["benefit"])
-        pick = self.rules.item_picks[fold(benefit)]
+        pick = self.rules.item_picks.get(fold(benefit))
+        if pick is None or not self.rules.gear_for(benefit):
+            # The pack no longer prices this benefit, or lists nothing within it: it is kept
+            # by name for the referee, never left blocking the lifepath.
+            if gear is not None or skill is not None:
+                raise RuleError(f"The rules list nothing to choose for {benefit}.")
+            self.pending.pop(0)
+            self.items.append(benefit)
+            self._note("item chosen", benefit=benefit, item=benefit)
+            return benefit
         if (gear is None) == (skill is None):
             raise RuleError("Choose one item, or one skill.")
         if gear is not None:
@@ -556,6 +567,16 @@ class Lifepath:
         self.pending.pop(0)
         self._note("item chosen", benefit=benefit, skill=base, speciality=speciality or spec)
         return base
+
+    def describe_associate(self, index: int, about: str | None) -> None:
+        """The player's own line or two on who an associate is ("my old CO, who blames me
+        for the accident"). None marks it skipped, so the screen stops asking."""
+        if not 0 <= whole(index, "An associate") < len(self.associates):
+            raise RuleError("Name one of this Traveller's associates.")
+        text = " ".join((about or "").split())
+        if len(text) > ABOUT_MAX:
+            raise RuleError(f"Keep it to {ABOUT_MAX} characters: a sentence or two.")
+        self.associates[index]["about"] = text
 
     def acknowledge(self) -> None:
         """Clear a note the engine could not type, once the player has applied it by hand."""

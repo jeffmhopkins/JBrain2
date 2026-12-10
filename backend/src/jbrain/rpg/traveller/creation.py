@@ -118,6 +118,14 @@ def _maybe_text(args: Args, key: str) -> str | None:
     return None if args.get(key) in (None, "") else _text(args, key)
 
 
+def _about(args: Args) -> str | None:
+    """A sentence or two in the player's words: longer than a name, capped by the lifepath."""
+    value = args.get("about")
+    if value is not None and not isinstance(value, str):
+        raise RuleError("Describe them in words.")
+    return value
+
+
 def _int(args: Args, key: str) -> int:
     if key not in args:
         raise RuleError(f"This step needs {key}.")
@@ -226,6 +234,7 @@ ACTIONS: Final[Mapping[str, Action]] = {
     "choose": Action(lambda p, a, f: p.choose(_int(a, "option"), _maybe_text(a, "speciality"))),
     "roll_shares": Action(lambda p, a, f: p.roll_shares(f), _shares_dice),
     "acknowledge": Action(lambda p, a, f: p.acknowledge()),
+    "describe_associate": Action(lambda p, a, f: p.describe_associate(_int(a, "index"), _about(a))),
     "pick_item": Action(
         lambda p, a, f: p.pick_item(
             _maybe_text(a, "gear"), _maybe_text(a, "skill"), _maybe_text(a, "speciality")

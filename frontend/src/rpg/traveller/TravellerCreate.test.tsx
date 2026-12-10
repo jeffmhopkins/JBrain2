@@ -343,6 +343,33 @@ describe("TravellerCreate", () => {
     );
   });
 
+  it("asks who a new associate is, in a sentence or two, before going on", async () => {
+    const base = view({ step: "term" });
+    const asked = structuredClone(base);
+    asked.lifepath.associates = [{ kind: "ally", note: "navy event 5" }];
+    const told = structuredClone(asked);
+    told.lifepath.associates = [{ kind: "ally", note: "navy event 5", about: "Mara, my CO." }];
+    vi.spyOn(api, "traveller").mockResolvedValue(asked);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(told);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText("Who is your new Ally?")).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox", { name: "About your Ally" }), {
+      target: { value: "Mara, my CO." },
+    });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(step).toHaveBeenCalledWith(
+        7,
+        "describe_associate",
+        { index: 0, about: "Mara, my CO." },
+        "mine",
+      ),
+    );
+    await waitFor(() => expect(screen.queryByText("Who is your new Ally?")).toBeNull());
+  });
+
   it("marks done only what this event's own step applied, not an earlier term's", async () => {
     const event = view({
       step: "event",

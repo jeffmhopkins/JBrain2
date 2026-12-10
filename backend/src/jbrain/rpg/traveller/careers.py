@@ -538,7 +538,10 @@ def parse_item_pick(raw: Mapping[str, Any]) -> ItemPick | None:
         return None
     where = f"benefit item {name!r}"
     sources: list[tuple[str, str | None]] = []
-    for src in raw.get("from") or ():
+    raw_from, raw_skills = raw.get("from") or [], raw.get("repeat_skills") or []
+    if not isinstance(raw_from, list) or not isinstance(raw_skills, list):
+        raise RuleError(f"{where}: `from` and `repeat_skills` are lists.")
+    for src in raw_from:
         sec, _, cat = str(src).partition(":")
         if sec not in _GEAR_SECTIONS:
             raise RuleError(f"{where}: `from` names one of {', '.join(_GEAR_SECTIONS)}.")
@@ -550,15 +553,16 @@ def parse_item_pick(raw: Mapping[str, Any]) -> ItemPick | None:
         budget=_whole(raw["budget"], f"{where} budget"),
         tl=_whole(raw.get("tl", 99), f"{where} tl"),
         sources=tuple(sources),
-        repeat_skills=tuple(str(x) for x in raw.get("repeat_skills") or ()),
+        repeat_skills=tuple(str(x) for x in raw_skills),
     )
 
 
 def parse_gear(section: str, raw: Mapping[str, Any]) -> Gear | None:
     """A priced, TL-rated entry of a gear section; one without a price can't be bought."""
     cost, tl = raw.get("cost"), raw.get("tl")
-    if not isinstance(cost, int) or isinstance(cost, bool) or not isinstance(tl, int):
+    if any(not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in (cost, tl)):
         return None
+    assert isinstance(cost, int) and isinstance(tl, int)
     stats = {k: raw[k] for k in _GEAR_STATS if raw.get(k) not in (None, [], "")}
     return Gear(
         id=f"{section}:{raw['id']}",
@@ -651,7 +655,8 @@ def rules_from_pack(raw: Mapping[str, Any]) -> Rules:
         education,
         tables,
         packages,
-        items or BENEFIT_ITEMS,
+        # A pack's list adds to the book's: one naming only its budgets keeps a Yacht an item.
+        items | BENEFIT_ITEMS,
         specialities,
         picks,
         catalogue,

@@ -1551,3 +1551,34 @@ def test_a_benefit_item_needs_a_known_gear_section() -> None:
         rules_from_pack(
             {**GEAR_PACK, "benefit_items": [{"name": "W", "budget": -1, "from": ["armour"]}]}
         )
+
+
+def test_an_associate_gets_the_players_own_line_about_them() -> None:
+    path = start()
+    path.associates.append({"kind": "ally", "note": "navy event 5"})
+    path.describe_associate(0, "  My old flight instructor,\n who still owes me one. ")
+    assert path.associates[0]["about"] == "My old flight instructor, who still owes me one."
+    path.describe_associate(0, None)
+    assert path.associates[0]["about"] == ""
+    with pytest.raises(RuleError):
+        path.describe_associate(1, "Nobody.")
+    with pytest.raises(RuleError):
+        path.describe_associate(0, "x" * (lp.ABOUT_MAX + 1))
+
+
+def test_a_budget_with_nothing_to_buy_is_kept_by_name_and_the_books_items_stay() -> None:
+    from jbrain.rpg.traveller.careers import Item
+
+    pack = {
+        **GEAR_PACK,
+        "benefit_items": [{"id": "relic", "name": "Relic", "budget": 1, "from": ["armour"]}],
+    }
+    rules = rules_from_pack(pack)
+    assert "yacht" in rules.items and rules.gear_for("Relic") == []
+    path = start()
+    path.rules = rules
+    path._apply(Item("Relic"), source="x")  # pyright: ignore[reportPrivateUsage]
+    path.pending[:] = path.pending[-1:]
+    with pytest.raises(RuleError):
+        path.pick_item("armour:anything")
+    assert path.pick_item() == "Relic" and path.items[-1] == "Relic" and not path.pending

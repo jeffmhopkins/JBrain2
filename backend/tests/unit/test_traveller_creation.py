@@ -676,3 +676,17 @@ def test_a_budget_benefit_lists_its_gear_and_is_chosen_through_the_action() -> N
     assert item["repeat_skills"] == [
         {"skill": "Gun Combat", "specialities": ["archaic", "energy", "slug"]}
     ]
+
+
+def test_an_associate_is_described_through_the_action() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    sheet["lifepath"]["associates"] = [{"kind": "enemy", "note": "x"}]
+    cr.act(
+        sheet, RULES, "describe_associate", {"index": 0, "about": "A rival captain."},
+        own_dice=False, rng=Dice(),
+    )  # fmt: skip
+    assert sheet["lifepath"]["associates"][0]["about"] == "A rival captain."
+    with pytest.raises(RuleError):
+        cr.act(
+            sheet, RULES, "describe_associate", {"index": 0, "about": 5}, own_dice=False, rng=Dice()
+        )

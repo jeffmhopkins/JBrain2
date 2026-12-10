@@ -5382,7 +5382,8 @@ export interface TravellerLifepath {
   careers: TravellerCareerRecord[];
   current: number | null;
   education: Record<string, unknown>;
-  associates: { kind: string; note: string }[];
+  /** `about`: the player's own line on who they are; "" when skipped, absent until asked. */
+  associates: { kind: string; note: string; about?: string }[];
   items: string[];
   credits: number;
   debt: number;

@@ -236,6 +236,9 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
     close: onClose,
   };
 
+  // A new Ally, Contact, Rival or Enemy is asked about once, before anything else goes on.
+  const asking = view.lifepath.associates.findIndex((a) => a.about === undefined);
+
   return (
     <main className="screen-body rpg-screen tv">
       <div className="tv-steps" role="img" aria-label={`Stage ${stage + 1} of ${STAGES.length}`}>
@@ -296,16 +299,20 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
         </p>
       )}
 
-      {view.pending.length > 0 ? (
-        <PendingCard
-          // A new log line resets a choice's picks; an event keeps its place in its own steps.
-          key={`${view.pending[0]?.kind}:${view.pending[0]?.source}:${view.pending[0]?.kind === "event" ? "" : JSON.stringify(view.lifepath.log.at(-1))}`}
-          ctx={ctx}
-          item={view.pending[0] as TravellerPending}
-        />
-      ) : (
-        <StepControls ctx={ctx} />
-      )}
+      {asking >= 0 && <AboutCard key={asking} ctx={ctx} index={asking} />}
+      {/* Kept mounted while asking, so an event keeps its place among its steps. */}
+      <div className="tv-col" style={asking >= 0 ? { display: "none" } : undefined}>
+        {view.pending.length > 0 ? (
+          <PendingCard
+            // A new log line resets a choice's picks; an event keeps its place in its own steps.
+            key={`${view.pending[0]?.kind}:${view.pending[0]?.source}:${view.pending[0]?.kind === "event" ? "" : JSON.stringify(view.lifepath.log.at(-1))}`}
+            ctx={ctx}
+            item={view.pending[0] as TravellerPending}
+          />
+        ) : (
+          <StepControls ctx={ctx} />
+        )}
+      </div>
 
       {view.roll && !rolling && (
         <section className="rpg-card rpg-pad tv-col">
@@ -1699,6 +1706,67 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
   }
 }
 
+const ABOUT: Record<string, string> = {
+  contact: "someone with useful skills or a useful position who has had friendly dealings with you",
+  ally: "a friend who will go out of their way to help you",
+  rival: "someone who opposes you and gets in your way, usually within the law",
+  enemy: "someone who wants you dead, jailed or ruined",
+};
+
+/** A new associate, in the player's own words: who they are and how you know them, in a
+ *  sentence or two. The referee plays them from this line. */
+function AboutCard({ ctx, index }: { ctx: StepContext; index: number }) {
+  const { run, busy, view, terms } = ctx;
+  const who = view.lifepath.associates[index];
+  const [text, setText] = useState("");
+  if (!who) return null;
+  const kind = title(who.kind);
+  const guide: TravellerTerm = {
+    id: `about_${who.kind}`,
+    term: `Describing your ${kind}`,
+    kind: "rule",
+    summary:
+      `Write one or two short sentences: who they are, and how you know them. A ${kind} is ` +
+      `${ABOUT[who.kind] ?? "someone from your past"}. Give them a name and one detail the ` +
+      `referee can use, e.g. "Sela Okafor, the quartermaster I covered for; she still owes me."`,
+    pages: "",
+  };
+  return (
+    <Ask title={`Who is your new ${kind}?`} info={terms[who.kind]}>
+      <span className="rpg-f tv-with-info">
+        From: {sourceTitle(who.note)}. A sentence or two about them.
+        <TermInfo term={guide} />
+      </span>
+      <label className="tv-field">
+        <span>About your {kind}</span>
+        <textarea
+          rows={3}
+          maxLength={400}
+          value={text}
+          placeholder="Name, who they are, how you know them."
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      <button
+        type="button"
+        className="rpg-btn pri"
+        disabled={busy || !text.trim()}
+        onClick={() => run("describe_associate", { index, about: text })}
+      >
+        Save
+      </button>
+      <button
+        type="button"
+        className="rpg-link"
+        disabled={busy}
+        onClick={() => run("describe_associate", { index, about: null })}
+      >
+        Skip: I'll leave it to the referee
+      </button>
+    </Ask>
+  );
+}
+
 const credits = (n: number) => `Cr${n.toLocaleString("en-US")}`;
 
 function gearStats(g: TravellerGear): string {
@@ -1757,7 +1825,10 @@ function ItemCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
             label="Skill"
             value={skill}
             options={skills.map((s) => s.skill)}
-            onChange={setSkill}
+            onChange={(v) => {
+              setSkill(v);
+              setSpec("");
+            }}
           />
         )}
         {pickedSkill?.specialities && (
@@ -1785,9 +1856,17 @@ function ItemCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
   if (gear.length === 0) {
     return (
       <Ask title={`Choose your ${benefit}`} why={why} onBack={back}>
-        <span className="rpg-msg bad">
-          The rules pack lists nothing that fits this budget. Ask your referee.
+        <span className="rpg-f">
+          The rules pack lists nothing that fits this budget, so your referee decides what it is.
         </span>
+        <button
+          type="button"
+          className="rpg-btn pri"
+          disabled={busy}
+          onClick={() => run("pick_item", {})}
+        >
+          Keep it as "{benefit}" for now
+        </button>
       </Ask>
     );
   }
