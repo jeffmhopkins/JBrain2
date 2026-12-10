@@ -272,16 +272,19 @@ describe("TravellerCreate", () => {
       .mockResolvedValueOnce(both)
       .mockResolvedValue(both);
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
-    expect(await screen.findByText("You get all of these: tap each one.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("You get all 2 of these: tap each one. 0 of 2 taken."),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Next step" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add an Ally" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "✓ Add an Ally" })).toBeInTheDocument(),
     );
+    expect(screen.getByText(/1 of 2 taken\./)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Next step" })).toBeNull();
+    // The last claim moves on to the next step by itself.
     fireEvent.click(screen.getByRole("button", { name: "Add an Enemy" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Next step" }));
-    expect(screen.getByText("Your Ally (school) turns on you.")).toBeInTheDocument();
+    expect(await screen.findByText("Your Ally (school) turns on you.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "They become a Rival" }));
     await waitFor(() =>
       expect(step).toHaveBeenLastCalledWith(
