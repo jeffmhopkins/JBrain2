@@ -598,6 +598,13 @@ def test_a_handoff_told_rather_than_asked_is_not_asked_again() -> None:
     t.spotlight("s1", "Rook, introduce yourself.")
     assert "introduce yourself." not in t.transcript[-1]["text"]
     t.move("s1", "I am Rook.", t.state["pending"]["id"])
+    t.narrate(
+        "Rook \u2014 courier runs, vacc suit training.\n\n"
+        "And now, Rook \u2014 same question. Who are you, and why here?"
+    )
+    t.spotlight("s1", "Rook, same question: who are you?")
+    assert "who are you" not in t.transcript[-1]["text"]
+    t.move("s1", "I am Rook.", t.state["pending"]["id"])
     t.narrate("Vex, noted.\nRook, your turn. Ex-navy, two sidearms. Who are you, and why here?")
     t.spotlight("s1", "Rook, introduce yourself.")
     assert "introduce yourself" not in t.transcript[-1]["text"]
@@ -612,6 +619,9 @@ def test_a_handoff_told_rather_than_asked_is_not_asked_again() -> None:
         "Rook cuts the seal. The broker frowns: 'Where is the rest?'",
         "Behind Rook, the hatch seals. The guard waves.",
         "The guard turns to Rook, hand on her pistol.",
+        "Vex fires. And Rook, ducking low, reaches the door. What now?",
+        "The hull groans. Finally Rook, exhausted, slumps. Does the ship hold?",
+        "Then Rook Vance, the pilot, banks hard. The ship shakes.",
     ):
         t.move("s1", "I go on.", t.state["pending"]["id"])
         t.narrate(told)
