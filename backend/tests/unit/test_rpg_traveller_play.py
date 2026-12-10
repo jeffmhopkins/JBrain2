@@ -614,3 +614,11 @@ def test_a_declared_action_lands_before_anyone_else_acts() -> None:
     t.narrate("Ines watches the guard slump.")
     t.spotlight("s2", "Tolle, he's down. Search him?")
     assert t.state["pending"]["seat"] == "s2"
+    # Words the referee took back never count as resolving the action before them.
+    t.move("s2", "I search his pockets.", t.state["pending"]["id"])
+    t.sealed = len(t.transcript)
+    t.narrate("Ines grabs the keycard first.")
+    t.spotlight("s1", "", unpaid=True)
+    t.take_back("s1", "I gave Tolle's search to Ines.")
+    with pytest.raises(TableError, match="Resolve Tolle's action first"):
+        t.spotlight("s1", "Ines, what now?")
