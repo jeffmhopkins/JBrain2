@@ -1,7 +1,7 @@
 ---
 name: rpg.traveller.backstory_look
-version: rpg-traveller-backstory-look-v1
-description: Describes how a Traveller looks now from their characteristics, age, careers, injuries, the player's term notes and any saved history. The player edits or keeps it.
+version: rpg-traveller-backstory-look-v2
+description: Describes how a Traveller looks now - hair, face, build, clothes, gear and marks - from their characteristics, age, careers, injuries, the player's term notes and any saved history. The player edits or keeps it.
 strength: low
 input: [name, facts, notes, history, cap]
 ---
@@ -21,11 +21,15 @@ The character's written history, also canon:
 {{ history }}
 
 How to write it:
-- Third person, present tense, one or two sentences, at most {{ cap }} characters.
-- Build, face, bearing, clothes and gear, and any scars, all as the record supports: age;
-  physical characteristics (STR, DEX, END are the first three UPP digits in hexadecimal, 7 is
-  average, higher is better) show in their build and movement; careers and rank show in how
-  they carry themselves and what they wear; an injury may leave a visible mark.
+- Third person, present tense, two or three sentences, at most {{ cap }} characters.
+- Always cover, briefly: hair (colour, length, style), face and eyes, build and bearing,
+  and what they wear and carry (clothes, their style, a typical piece of gear), plus any scar
+  or other mark. A reader should be able to picture them walking into a room.
+- Ground it in the record: age; physical characteristics (STR, DEX, END are the first three
+  UPP digits in hexadecimal, 7 is average, higher is better) show in their build and
+  movement; careers and rank show in how they carry themselves and what they wear; an injury
+  may leave a visible mark; possessions may be what they carry. Where the record is silent
+  (hair, eyes, clothes), choose details that fit the life.
 - Agree with the notes and the history: anything they say about the character's looks wins.
 - No numbers, no rule names, nothing that is not visible.
 

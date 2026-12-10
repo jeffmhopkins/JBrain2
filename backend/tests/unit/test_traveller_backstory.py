@@ -165,6 +165,8 @@ def test_an_appearance_draft_reads_the_record_notes_and_history() -> None:
     assert asyncio.run(backstory.draft_look(llm, path, None)) == "A lean spacer with an eyepatch."
     system = llm.calls[0]["system"]
     assert "Lost an eye" in system and "(none yet)" in system and "UPP" in system
+    # More than build and scars: a reader can picture them walking in.
+    assert all(w in system for w in ("hair", "face and eyes", "what they wear and carry"))
     long = "A tall spacer. " * 60
     assert len(asyncio.run(backstory.draft_look(Llm(long), path, "Born rich."))) <= (
         backstory.LOOK_MAX
