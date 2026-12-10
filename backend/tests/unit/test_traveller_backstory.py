@@ -130,3 +130,48 @@ def test_a_long_draft_is_cut_at_a_sentence_and_an_empty_one_refused() -> None:
     assert len(asyncio.run(backstory.draft(Llm(unbroken), path))) <= backstory.HISTORY_MAX
     with pytest.raises(RuleError):
         asyncio.run(backstory.draft(Llm("   "), path))
+
+
+def test_a_term_note_draft_reads_the_life_so_far_the_other_notes_and_the_history() -> None:
+    path = _served()
+    path.term_note(1, "Signed on to escape the family farm.")
+    llm = Llm("  The long haul was hard.  ")
+    told = asyncio.run(backstory.draft_term(llm, path, 1, "Ash grew up poor."))
+    assert told == "The long haul was hard."
+    system = llm.calls[0]["system"]
+    assert "Write about term 1." in system and "Signed on to escape" in system
+    assert "Ash grew up poor." in system and "Career: Spacers, " in system
+
+
+@pytest.mark.parametrize("term", [0, 2])
+def test_a_term_note_draft_is_only_for_a_term_lived(term: int) -> None:
+    llm = Llm()
+    with pytest.raises(RuleError):
+        asyncio.run(backstory.draft_term(llm, _served(), term, None))
+    assert llm.calls == []
+
+
+def test_a_term_note_draft_fits_the_note() -> None:
+    long = ("Another hard day on the long haul. " * 60).strip()
+    told = asyncio.run(backstory.draft_term(Llm(long), _served(), 1, None))
+    assert len(told) <= NOTE_MAX and told.endswith(".")
+
+
+def test_an_appearance_draft_reads_the_record_notes_and_history() -> None:
+    path = _served()
+    path.term_note(1, "Lost an eye in the wreck.")
+    llm = Llm("A lean spacer with an eyepatch.")
+    assert asyncio.run(backstory.draft_look(llm, path, None)) == "A lean spacer with an eyepatch."
+    system = llm.calls[0]["system"]
+    assert "Lost an eye" in system and "(none yet)" in system and "UPP" in system
+    long = "A tall spacer. " * 60
+    assert len(asyncio.run(backstory.draft_look(Llm(long), path, "Born rich."))) <= (
+        backstory.LOOK_MAX
+    )
+
+
+def test_an_appearance_draft_waits_for_characteristics() -> None:
+    llm = Llm()
+    with pytest.raises(RuleError):
+        asyncio.run(backstory.draft_look(llm, Lifepath("Ash", RULES), None))
+    assert llm.calls == []

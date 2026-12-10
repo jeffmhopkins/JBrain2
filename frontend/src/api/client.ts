@@ -9753,6 +9753,25 @@ export const api = {
     return ((await response.json()) as { draft: string }).draft;
   },
 
+  /** A model's draft of one term's note, from the life so far, every other note and the saved
+   *  history; the owner edits it, and it is saved with the `term_note` step. */
+  async travellerTermNoteDraft(id: number, term: number): Promise<string> {
+    const response = await request(
+      `/api/rpg/traveller/characters/${id}/notes/${term}/draft`,
+      jsonInit("POST", {}),
+    );
+    return ((await response.json()) as { draft: string }).draft;
+  },
+
+  /** A model's draft of how the Traveller looks now; saved only by the owner. */
+  async travellerAppearanceDraft(id: number): Promise<string> {
+    const response = await request(
+      `/api/rpg/traveller/characters/${id}/appearance/draft`,
+      jsonInit("POST", {}),
+    );
+    return ((await response.json()) as { draft: string }).draft;
+  },
+
   async travellerSaveHistory(id: number, text: string): Promise<TravellerView> {
     const response = await request(
       `/api/rpg/traveller/characters/${id}/history`,

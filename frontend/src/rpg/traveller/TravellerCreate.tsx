@@ -32,7 +32,15 @@ import { DiceSheet } from "../DiceSheet";
 import { errorText } from "../bits";
 import { TermBar } from "./TermBar";
 import { TravellerSummary } from "./TravellerSheet";
-import { TermInfo, characteristicDm, freshEntries, resultLine, skillTerm, storyLine } from "./bits";
+import {
+  DraftButton,
+  TermInfo,
+  characteristicDm,
+  freshEntries,
+  resultLine,
+  skillTerm,
+  storyLine,
+} from "./bits";
 import { CHECK_RULE, COACH, ROLL_NAMES, STAGES, stageOf } from "./coach";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
@@ -1762,6 +1770,8 @@ function TermEnd({ ctx }: { ctx: StepContext }) {
   const term = view.lifepath.terms;
   const saved = view.lifepath.notes?.[String(term)] ?? "";
   const [note, setNote] = useState(saved);
+  const [drafting, setDrafting] = useState(false);
+  const held = busy || drafting;
   const t = view.lifepath.term;
   const rec = view.lifepath.current === null ? null : view.lifepath.careers[view.lifepath.current];
   const served = rec?.terms ?? 0;
@@ -1790,15 +1800,24 @@ function TermEnd({ ctx }: { ctx: StepContext }) {
           rows={3}
           maxLength={1000}
           value={note}
+          disabled={drafting}
           placeholder="What happened, who you met, what it meant to them."
           onChange={(e) => setNote(e.target.value)}
         />
       </label>
+      <DraftButton
+        draft={() => api.travellerTermNoteDraft(view.id, term)}
+        text={note}
+        saved={saved}
+        onDraft={setNote}
+        onBusy={setDrafting}
+        disabled={busy}
+      />
       {!t.must_leave && (
         <Choice
           title="Stay for another term"
           sub="Four more years: survive, an event, a promotion roll."
-          disabled={busy}
+          disabled={held}
           onClick={() => void go("stay")}
         />
       )}
@@ -1806,7 +1825,7 @@ function TermEnd({ ctx }: { ctx: StepContext }) {
         <Choice
           title="Leave and muster out"
           sub={`Collect your benefits (${served} ${served === 1 ? "term" : "terms"} served). You can start another career or finish after.`}
-          disabled={busy}
+          disabled={held}
           onClick={() => void go("leave")}
         />
       )}
@@ -1836,6 +1855,7 @@ function TermNotes({ ctx }: { ctx: StepContext }) {
 function TermNoteField({ ctx, term }: { ctx: StepContext; term: number }) {
   const saved = ctx.view.lifepath.notes?.[String(term)] ?? "";
   const [note, setNote] = useState(saved);
+  const [drafting, setDrafting] = useState(false);
   return (
     <label className="tv-field">
       <span>Term {term}</span>
@@ -1844,13 +1864,23 @@ function TermNoteField({ ctx, term }: { ctx: StepContext; term: number }) {
         rows={2}
         maxLength={1000}
         value={note}
+        disabled={drafting}
         onChange={(e) => setNote(e.target.value)}
+      />
+      <DraftButton
+        draft={() => api.travellerTermNoteDraft(ctx.view.id, term)}
+        text={note}
+        saved={saved}
+        onDraft={setNote}
+        disabled={ctx.busy}
+        onBusy={setDrafting}
+        what={`the note on term ${term}`}
       />
       {note.trim() !== saved && (
         <button
           type="button"
           className="rpg-btn"
-          disabled={ctx.busy}
+          disabled={ctx.busy || drafting}
           onClick={() => ctx.run("term_note", { term, text: note })}
         >
           Save the note on term {term}
@@ -1881,17 +1911,6 @@ function HistoryCard({ ctx }: { ctx: StepContext }) {
   const [text, setText] = useState(saved);
   const [working, setWorking] = useState<"" | "draft" | "save">("");
   const [error, setError] = useState("");
-  const draft = async () => {
-    setWorking("draft");
-    setError("");
-    try {
-      setText(await api.travellerHistoryDraft(ctx.view.id));
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setWorking("");
-    }
-  };
   const save = async () => {
     setWorking("save");
     setError("");
@@ -1921,20 +1940,23 @@ function HistoryCard({ ctx }: { ctx: StepContext }) {
             rows={8}
             maxLength={1500}
             value={text}
+            disabled={working === "draft"}
             onChange={(e) => setText(e.target.value)}
           />
         </label>
       )}
       {error && <p className="rpg-msg bad">{error}</p>}
-      <button type="button" className="rpg-btn" disabled={off} onClick={() => void draft()}>
-        {working === "draft"
-          ? "Writing…"
-          : !text
-            ? "Write it for me"
-            : text.trim() === saved
-              ? "Write another for me"
-              : "Drop these edits and write another"}
-      </button>
+      <DraftButton
+        draft={() => api.travellerHistoryDraft(ctx.view.id)}
+        text={text}
+        saved={saved}
+        onDraft={setText}
+        onBusy={(on) => {
+          setWorking(on ? "draft" : "");
+          if (on) setError("");
+        }}
+        disabled={ctx.busy || working === "save"}
+      />
       {text.trim() !== saved && (
         <button type="button" className="rpg-btn pri" disabled={off} onClick={() => void save()}>
           {working === "save" ? "Saving…" : "Save this history"}
