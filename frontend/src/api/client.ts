@@ -5320,8 +5320,13 @@ export interface RpgRollEntry {
   at: string;
 }
 
+/** Who table talk is for: the whole table, the people, the AI seats, or the GM. */
+export type RpgTalkTo = "everyone" | "people" | "ai" | "gm";
+
 export type RpgEntry =
   | { t: "narration" | "speech"; seat: string; text: string; at: string }
+  /** Out-of-character table talk: a person's (`to` set) or an AI seat's or the GM's reply. */
+  | { t: "talk"; seat: string; text: string; to?: RpgTalkTo; reply?: boolean; at: string }
   | RpgRollEntry
   | TravellerRollEntry
   | {
@@ -9590,6 +9595,11 @@ export const api = {
 
   async rpgMove(id: number, pendingId: string, text: string): Promise<void> {
     await request(`/api/rpg/games/${id}/move`, jsonInit("POST", { pending_id: pendingId, text }));
+  },
+
+  /** Out-of-character table talk while the game waits on the owner; never ends a turn. */
+  async rpgTalk(id: number, text: string, to: RpgTalkTo): Promise<void> {
+    await request(`/api/rpg/games/${id}/talk`, jsonInit("POST", { text, to }));
   },
 
   /** A line in character on the owner's turn that does not end it. */

@@ -34,6 +34,14 @@ TRANSCRIPT_CHARS: Final = 320_000
 SEAT_TRANSCRIPT_CHARS: Final = TRANSCRIPT_CHARS
 
 
+_TALK_TO_WORDS: Final = {
+    "everyone": "everyone",
+    "people": "the people at the table",
+    "ai": "the AI players",
+    "gm": "the GM",
+}
+
+
 def safe(text: Any) -> str:
     """Text written outside the GM's player fence (names, titles, summaries) on one line,
     unable to open or close a tag."""
@@ -82,6 +90,12 @@ def entry_line(state: dict[str, Any], e: dict[str, Any], *, fence: bool = False)
         # The GM reads a player's words fenced (plan §3b): a player's, never instructions.
         text = str(e["text"]).replace("<", "‹").replace(">", "›") if fence else e["text"]
         return f"{who}: <player>{text}</player>" if fence else f"{who}: {text}"
+    if t == "talk":
+        # Out of character: the game's people never heard it, but whoever runs a seat did.
+        text = str(e["text"]).replace("<", "‹").replace(">", "›") if fence else e["text"]
+        said = f"<player>{text}</player>" if fence and not e.get("reply") else text
+        to = "" if e.get("reply") else f" to {_TALK_TO_WORDS.get(str(e.get('to')), 'everyone')}"
+        return f"(table talk, out of character) {who}{to}: {said}"
     if t == "scene":
         return f"--- Scene {e['number']}: {safe(e['title'])} ---"
     if t == "end":

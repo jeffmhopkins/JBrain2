@@ -104,6 +104,9 @@ class Runner:
     async def say(self, ctx: SessionContext, game: int, pending: str, text: str) -> None:
         self._go("say", ctx, game, pending, text)
 
+    async def talk(self, ctx: SessionContext, game: int, text: str, to: str) -> None:
+        self._go("talk", ctx, game, text, to)
+
     async def choose(self, ctx: SessionContext, game: int, pending: str, **kw: Any) -> str:
         self._go("choose", ctx, game, pending, kw)
         return "pick"
@@ -172,6 +175,7 @@ ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/games/3/pause", None),
     ("POST", "/games/3/move", {"pending_id": "p", "text": "I fly."}),
     ("POST", "/games/3/say", {"pending_id": "p", "text": "“Hold on.”"}),
+    ("POST", "/games/3/talk", {"text": "Do we take it?", "to": "ai"}),
     ("POST", "/games/3/roll/choose", {"pending_id": "p"}),
     ("POST", "/games/3/roll/pick", {"pending_id": "p", "section": 2}),
     ("POST", "/games/3/help", {"pending_id": "p", "help": True}),
@@ -401,7 +405,7 @@ def test_a_prompt_override_round_trips_and_resets() -> None:
     store = Store()
     client = TestClient(app_with(Runner(), store))
     got = client.get("/api/debug/rpg/tuning").json()
-    assert set(got["prompts"]) == {"gm", "player", "ask", "referee", "traveller"}
+    assert set(got["prompts"]) == {"gm", "player", "ask", "referee", "traveller", "table_talk"}
     assert got["prompts"]["gm"]["override"] is None
     assert got["prompts"]["gm"]["default_version"].startswith("rpg-gm-")
     assert got["caps"]["narration_max"]["default"] == NARRATION_MAX
@@ -442,3 +446,12 @@ def test_a_bad_override_is_a_422_and_changes_nothing(
     assert client.request(method, f"/api/debug/rpg{path}", json=body).status_code == 422
     assert store.tuned == Tuning({}, {})
     assert "set_tuning" not in [name for name, _ in store.seen]
+
+
+def test_table_talk_names_who_answers_and_refuses_anyone_else() -> None:
+    runner = Runner()
+    client = TestClient(app_with(runner, Store()))
+    assert client.post("/api/rpg/games/3/talk", json={"text": "Plan?"}).status_code == 202
+    assert runner.calls[-1][2] == (3, "Plan?", "everyone")
+    got = client.post("/api/rpg/games/3/talk", json={"text": "x", "to": "the moon"})
+    assert got.status_code == 422

@@ -18,6 +18,7 @@ import type {
   RpgSeat,
   RpgSeatLink,
   RpgSheet,
+  RpgTalkTo,
 } from "./client";
 import {
   resetMockRpgCampaign,
@@ -730,6 +731,34 @@ export function rpgRoute(
       t.lastBeat = Date.now();
     }
     return json({ ok: true });
+  }
+
+  if (rest === "talk") {
+    const p = t.game.state.pending;
+    if (!p) return json({ detail: "The game is not waiting on your seat." }, 409);
+    const sent = body(init);
+    const to = (sent.to as RpgTalkTo | undefined) ?? "everyone";
+    push(t, {
+      t: "talk",
+      seat: p.seat,
+      to,
+      text: String(sent.text ?? "").slice(0, 4000),
+      at: now(),
+    });
+    // As the box answers: the GM for "gm" and "everyone", then the AI seats for "ai" and "everyone".
+    const ais = t.game.state.seats.filter((s) => s.seat !== "gm" && s.kind === "persona");
+    const answer =
+      to === "gm"
+        ? ["gm"]
+        : to === "ai"
+          ? ais.map((s) => s.seat)
+          : to === "everyone"
+            ? ["gm", ...ais.map((s) => s.seat)]
+            : [];
+    for (const who of answer) {
+      push(t, { t: "talk", seat: who, text: "Fair question. Your call.", reply: true, at: now() });
+    }
+    return json({ status: "accepted" }, 202);
   }
 
   return decide(t, rest, body(init), json);
