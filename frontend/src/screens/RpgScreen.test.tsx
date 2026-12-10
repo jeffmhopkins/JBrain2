@@ -239,7 +239,8 @@ describe("RpgScreen", () => {
   it("watches an AI-only table, pauses it and takes a seat", async () => {
     await openGame("Dust and debts");
     expect(screen.getByText("AI only")).toBeTruthy();
-    expect(screen.getByText("Sable · thinking")).toBeTruthy();
+    // Nothing is pending on Sable, so the turn is the GM's.
+    expect(screen.getByText("Vesper · thinking")).toBeTruthy();
     expect(screen.queryByLabelText("Your move")).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Pause" }));
