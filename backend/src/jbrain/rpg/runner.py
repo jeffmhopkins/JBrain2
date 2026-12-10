@@ -896,9 +896,10 @@ class RpgRunner:
         opening = table.state["scene"].get("number", 0) == 0
         table.narration_max = max(tuning.cap("narration_max"), OPENING_MAX if opening else 0)
         retries = 0
+        cut = False
         for _ in range(REFEREE_ROUNDS if ref else GM_ROUNDS):
             # A retry after a turn that ran out of room thinks less and is told why.
-            asked = messages if not retries else _nudged(messages)
+            asked = _nudged(messages) if cut else messages
             try:
                 turn = await self._llm.converse(
                     _TASK,
@@ -908,7 +909,7 @@ class RpgRunner:
                     max_tokens=GM_MAX_TOKENS,
                     slot_role=SlotRole.RESEARCH,
                     chat_key=f"rpg-gm-{game}",
-                    **({"effort_override": RETRY_EFFORT} if retries else {}),
+                    **({"effort_override": RETRY_EFFORT} if cut else {}),
                 )
             except LlmToolArgumentsError as exc:
                 # A turn cut off mid tool call answers with broken arguments; on the box that
@@ -917,7 +918,7 @@ class RpgRunner:
                 # down would recur every turn, so those still pause the game.
                 log.warning("rpg.gm_turn_unreadable", game=game, error=_said(exc))
                 if retries < GM_RETRIES:
-                    retries += 1
+                    retries, cut = retries + 1, True
                     continue
                 break
             if not turn.text and not turn.tool_calls and turn.stop_reason != "end_turn":
@@ -926,8 +927,10 @@ class RpgRunner:
                 # stacked up one after another (2026-12-10).
                 log.warning("rpg.gm_turn_cut", game=game, stop=turn.stop_reason)
                 if retries < GM_RETRIES:
-                    retries += 1
+                    retries, cut = retries + 1, True
                     continue
+            # Back on track: the rounds after it think as usual, untold.
+            cut = False
             table.narrate(turn.text or "")
             calls = list(turn.tool_calls or ())
             if not calls:

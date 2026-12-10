@@ -758,7 +758,7 @@ async def test_a_gm_that_only_narrates_hands_the_spotlight_on_and_bad_calls_are_
 async def test_a_gm_turn_cut_off_before_it_says_anything_is_asked_again() -> None:
     store = FakeStore()
     world(store)
-    llm = FakeLlm(["cut", None, [call("end_game", summary="done")]])
+    llm = FakeLlm(["cut", None, [call("gm_note", text="seen")], [call("end_game", summary="done")]])
     r = make(llm, store)
     number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
     await r.start(CTX, number)
@@ -766,10 +766,12 @@ async def test_a_gm_turn_cut_off_before_it_says_anything_is_asked_again() -> Non
     # Nobody acted on a turn the GM never took: the AI crew's turns stacked up on the box.
     assert not [e for e in store.games_[number]["transcript"] if e["t"] == "speech"]
     assert store.games_[number]["status"] == "done"
-    first, *again = llm.calls
+    first, *again, after = llm.calls
     assert "effort_override" not in first and "ran out of room" not in str(first["messages"])
     assert [c["effort_override"] for c in again] == ["low", "low"]
     assert all("ran out of room" in c["messages"][-1].text for c in again)
+    # Once it acts, the turn's next round thinks as usual and is not told it ran out.
+    assert "effort_override" not in after and "ran out of room" not in str(after["messages"])
 
 
 async def test_an_unreadable_gm_answer_moves_the_spotlight_on_not_a_pause() -> None:
