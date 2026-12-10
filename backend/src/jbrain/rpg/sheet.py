@@ -12,7 +12,9 @@ game goes on, and the model's prompt cache holds everything before it.
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Iterable, Sequence
+from itertools import accumulate
 from typing import Any, Final
 
 from jbrain.rpg.engine import ATTRIBUTES, Character, attribute_rating
@@ -118,16 +120,23 @@ def transcript_text(
     state: dict[str, Any], transcript: Sequence[dict[str, Any]], limit: int, *, fence: bool = False
 ) -> str:
     lines = [line for line in (entry_line(state, e, fence=fence) for e in transcript) if line]
-    kept: list[str] = []
+    start = len(lines)
     size = 0
-    for line in reversed(lines):
-        size += len(line) + 1
-        if size > limit:
-            break
-        kept.append(line)
-    kept.reverse()
+    while start > 0 and size + len(lines[start - 1]) + 1 <= limit:
+        start -= 1
+        size += len(lines[start]) + 1
+    if 0 < start < len(lines):
+        # The cut moves a quarter-window at a time, not one line a turn: the prompt's text up
+        # to the newest lines then stays the same from turn to turn, so the model's slot reuses
+        # its cached prefix instead of reading the whole window again every turn. By size, so
+        # at least three quarters of the window is always kept, however long the lines.
+        offsets = list(accumulate((len(x) + 1 for x in lines), initial=0))
+        step = max(1, limit // 4)
+        paged = bisect_left(offsets, -(-offsets[start] // step) * step)
+        start = paged if paged < len(lines) else start
+    kept = lines[start:]
     head = ""
-    if len(kept) < len(lines):
+    if start > 0:
         so_far = state["scene"].get("summary_so_far") or "(no summary yet)"
         head = f"(The start of the game is cut. What happened before, in short:\n{so_far})\n"
     return head + "\n".join(kept) if kept else head + "(Nothing has happened yet.)"

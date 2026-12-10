@@ -81,13 +81,15 @@ export function ownerPending(game: RpgGame): RpgPending | null {
   return seat?.kind === "owner" ? p : null;
 }
 
-/** A persona seat is mid-turn: the spotlight is on it and nothing waits on the owner. */
+/** Who the table is waiting on while no person is: an AI seat with a decision of its own
+ *  pending, else the GM, whose turn it is whenever nothing is pending. The spotlight stays on a
+ *  seat after it moves, so reading it alone left "Mesa · thinking" up while the GM answered. */
 export function thinkingSeat(game: RpgGame): RpgSeat | null {
   if (game.status !== "playing" || game.state.queued) return null;
-  const on = game.state.spotlight?.seat;
-  const seat = game.state.seats.find((s) => s.seat === on);
-  if (!seat || seat.kind !== "persona") return null;
-  return ownerPending(game) ? null : seat;
+  const pending = game.state.pending;
+  if (!pending) return gmSeat(game) ?? null;
+  const seat = game.state.seats.find((s) => s.seat === pending.seat);
+  return seat?.kind === "persona" ? seat : null;
 }
 
 /** The roll pending is at its pick stage, so the dice sheet should be up. */

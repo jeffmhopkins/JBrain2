@@ -77,8 +77,9 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   // The game's seat links, read while a guest holds a seat, so a seat whose link has run out
   // (expired, or its turns spent) can be taken back from the table itself.
   const [seatLinks, setSeatLinks] = useState<RpgSeatLink[]>([]);
-  // The pick the owner swiped the dice sheet away from; it comes back from its card.
-  const [shelved, setShelved] = useState<string | null>(null);
+  // The roll the player asked to open. The dice never open on their own: they covered the
+  // narration and the check before he had read what he was rolling for (owner, 2026-12-10).
+  const [asked, setAsked] = useState<string | null>(null);
   const foreground = useForeground();
   // The dice sheet, held by its own state rather than by the pending: the last pick clears the
   // pending on the server, and a poll landing in the outcome's hold must not unmount it.
@@ -174,9 +175,9 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
       setRolling(null);
       return;
     }
-    if (shelved === pickNow.id || finished.current.has(pickNow.id)) return;
+    if (asked !== pickNow.id || finished.current.has(pickNow.id)) return;
     setRolling((r) => (r?.id === pickNow.id ? r : pickNow));
-  }, [pickNow?.id, shelved, rolling?.id]);
+  }, [pickNow?.id, asked, rolling?.id]);
 
   const guestKey = (game?.state.seats ?? [])
     .filter((s) => s.kind === "guest")
@@ -272,8 +273,9 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const traveller = isTraveller(game);
   const seats = [gmSeat(game), ...crewSeats(game)].filter((s) => s !== undefined);
   const spot = game.state.spotlight?.seat;
-  const spotSeat = game.state.seats.find((s) => s.seat === spot);
-  const guestTurn = game.status !== "done" && spotSeat?.kind === "guest" ? spotSeat : null;
+  // By what is pending, not the spotlight, which stays on a guest after it has moved.
+  const pendingSeat = game.state.seats.find((s) => s.seat === game.state.pending?.seat);
+  const guestTurn = game.status !== "done" && pendingSeat?.kind === "guest" ? pendingSeat : null;
   const stranded = game.status === "done" ? [] : strandedGuests(game, seatLinks);
   const pick = rolling;
   const pickSeat = pick ? game.state.seats.find((s) => s.seat === pick.seat) : undefined;
@@ -400,10 +402,14 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
             busy={busy}
             personas={personas}
             terms={terms}
-            onChoose={(choice) => act(() => api.rpgRollChoose(game.id, pending.id, choice))}
+            onChoose={(choice) => {
+              // Rolling is asking for the dice: the sheet opens on the pick that follows.
+              setAsked(pending.id);
+              return act(() => api.rpgRollChoose(game.id, pending.id, choice));
+            }}
             onHelp={(help) => act(() => api.rpgHelp(game.id, pending.id, help))}
             // Re-read first: picks made before the swipe move the board on.
-            onReopenDice={() => void load().then(() => setShelved(null))}
+            onReopenDice={() => void load().then(() => setAsked(pending.id))}
           />
         )}
         {askError && <p className="rpg-msg bad">{askError}</p>}
@@ -514,7 +520,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
               holding.current = false;
               finished.current.add(pick.id);
             }
-            setShelved(pick.id);
+            setAsked(null);
             setRolling(null);
           }}
         />

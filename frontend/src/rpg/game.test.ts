@@ -152,15 +152,16 @@ describe("pending", () => {
     expect(pickPending(g)?.id).toBe("p3");
   });
 
-  it("shows a persona thinking only while it holds the spotlight and nothing waits on them", () => {
+  it("shows an AI seat thinking on its own decision, and the GM while nothing is pending", () => {
     const g = game();
+    g.state.pending = { id: "p0", seat: "s2", type: "move" };
     expect(thinkingSeat(g)?.seat).toBe("s2");
-    expect(thinkingSeat(game({ status: "paused" }))).toBeNull();
+    expect(thinkingSeat({ ...g, status: "paused" })).toBeNull();
     g.state.pending = { id: "p1", seat: "s1", type: "move" };
     expect(thinkingSeat(g)).toBeNull();
-    g.state.spotlight = { seat: "s1", since: "" };
+    // s2 has moved and still holds the spotlight: the GM is the one answering.
     g.state.pending = null;
-    expect(thinkingSeat(g)).toBeNull();
+    expect(thinkingSeat(g)?.seat).toBe("gm");
     const q = game();
     q.state.queued = true;
     expect(thinkingSeat(q)).toBeNull();

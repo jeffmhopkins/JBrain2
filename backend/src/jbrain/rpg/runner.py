@@ -699,7 +699,7 @@ class RpgRunner:
                 await self._gm_turn(ctx, game, table, info, sent)
             else:
                 assert seat is not None
-                await self._seat_turn(ctx, table, seat, info)
+                await self._seat_turn(ctx, game, table, seat, info)
             if table.ended is not None:
                 await self._finish(ctx, game, table, info.campaign_id, sent)
                 return
@@ -1264,7 +1264,9 @@ class RpgRunner:
 
     # ---------- a persona seat ----------
 
-    async def _seat_turn(self, ctx: SessionContext, table: Table, seat: str, info: _Ctx) -> None:
+    async def _seat_turn(
+        self, ctx: SessionContext, game: int, table: Table, seat: str, info: _Ctx
+    ) -> None:
         pending = table.pending
         assert pending is not None
         if isinstance(table, TravellerTable) and pending["type"] == "roll":
@@ -1306,7 +1308,12 @@ class RpgRunner:
                 messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{asks[decision]}")],
                 tools=[_TOOLS[tool]],
                 max_tokens=SEAT_MAX_TOKENS,
-                slot_role=SlotRole.SCHEDULED,
+                # Each AI seat keeps its own warm slot, as the GM does: unkeyed, every seat
+                # shared the scheduled role's one slot with the box's scheduled work and read
+                # its whole transcript again each turn. Research, as the GM's, because a keyed
+                # call on the scheduled role would take that role's warm jerv slot.
+                slot_role=SlotRole.RESEARCH,
+                chat_key=f"rpg-seat-{game}-{seat}",
             )
         except Exception as exc:  # noqa: BLE001 — a seat that cannot answer makes the plain choice
             log.warning("rpg.seat_turn_failed", seat=seat, error=_said(exc), exc_info=True)

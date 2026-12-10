@@ -156,7 +156,9 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
   const [actError, setActError] = useState("");
   const [busy, setBusy] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [shelved, setShelved] = useState<string | null>(null);
+  // The roll the player asked to open. The dice never open on their own: they covered the
+  // narration and the check before he had read what he was rolling for (owner, 2026-12-10).
+  const [asked, setAsked] = useState<string | null>(null);
   const [rolling, setRolling] = useState<PickPending | null>(null);
   const holding = useRef(false);
   const finished = useRef(new Set<string>());
@@ -351,9 +353,9 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
       setRolling(null);
       return;
     }
-    if (shelved === pickNow.id || finished.current.has(pickNow.id)) return;
+    if (asked !== pickNow.id || finished.current.has(pickNow.id)) return;
     setRolling((r) => (r?.id === pickNow.id ? r : pickNow));
-  }, [pickNow?.id, shelved, rolling?.id]);
+  }, [pickNow?.id, asked, rolling?.id]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when a line lands
   useEffect(() => {
@@ -458,9 +460,13 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
             pending={pending}
             busy={busy}
             personas={[]}
-            onChoose={(choice) => act(() => client.choose(pending.id, choice))}
+            onChoose={(choice) => {
+              // Rolling is asking for the dice: the sheet opens on the pick that follows.
+              setAsked(pending.id);
+              return act(() => client.choose(pending.id, choice));
+            }}
             onHelp={(help) => act(() => client.help(pending.id, help))}
-            onReopenDice={() => void load().then(() => setShelved(null))}
+            onReopenDice={() => void load().then(() => setAsked(pending.id))}
           />
         )}
         {(actError || error) && (
@@ -523,7 +529,7 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
               holding.current = false;
               finished.current.add(pick.id);
             }
-            setShelved(pick.id);
+            setAsked(null);
             setRolling(null);
           }}
         />

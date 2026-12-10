@@ -238,11 +238,15 @@ describe("a Traveller game", () => {
     };
     render(<SeatApp />);
     await screen.findByText("The Lantern job", { selector: ".rpg-head-t" });
-    expect(await screen.findByText("Roll for Quorra · Hull Welding")).toBeTruthy();
+    // The dice wait for the guest to ask: the check card is read first.
+    const pick = await screen.findByRole("button", { name: "Pick your dice (2)" });
+    expect(screen.queryByText("Roll for Quorra · Hull Welding")).toBeNull();
     expect(screen.getByText("Your roll, before you make it")).toBeTruthy();
     expect(screen.getByText("Dock guard")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Quorra" }));
     expect(await screen.findByText("Quorra · Traveller")).toBeTruthy();
+    fireEvent.click(pick);
+    expect(await screen.findByText("Roll for Quorra · Hull Welding")).toBeTruthy();
   });
 });
 
