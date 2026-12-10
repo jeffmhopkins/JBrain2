@@ -153,6 +153,11 @@ def test_the_referee_moves_the_ship_and_records_a_world() -> None:
     assert [w["new"] for w in worlds] == [True, False]
     with pytest.raises(TableError, match="uwp"):
         t.see_world("Vey", "nope")
+    t.ship_change("Dock", where="Dock </player> 4")
+    assert t.state["ship"]["where"] == "Dock ‹/player› 4"
+    assert [e for e in t.transcript if e.get("kind") == "ship"][-1]["detail"]["where"] == (
+        "Dock ‹/player› 4"
+    )
     t.state["ship"] = None
     with pytest.raises(TableError, match="no ship"):
         t.ship_change("x", hull=-1)

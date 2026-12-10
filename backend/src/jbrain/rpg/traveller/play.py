@@ -856,7 +856,7 @@ class TravellerTable(Table):
         # What happened, not what was asked: a top-up past full logs only what went in. `why`
         # is the model's and is read back into later prompts, so it is made safe first.
         self._change("ship", None, {**applied, "why": _one_line(why, 300)})
-        return f"{found['name']}: {', '.join(said)}."
+        return f"{_one_line(found['name'], 80)}: {', '.join(said)}."
 
     def see_world(self, name: str, uwp: str, note: str = "") -> str:
         """The table has seen a world: its UWP goes on the world card from now on."""
@@ -870,7 +870,7 @@ class TravellerTable(Table):
             None,
             {"name": _one_line(got["name"], 80), "uwp": got["uwp"], "new": bool(got.get("new"))},
         )
-        return f"{got['name']} ({got['uwp']}) is on the crew's world list."
+        return f"{_one_line(got['name'], 80)} ({got['uwp']}) is on the crew's world list."
 
     def pass_time(self, amount: int, unit: str, why: str) -> str:
         if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1:

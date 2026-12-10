@@ -153,7 +153,9 @@ def change(
         applied["account"] = account
         said.append(f"account Cr{ship['account']:,}")
     if where is not None:
-        text = " ".join(str(where).split())[:WHERE_MAX]
+        # The model's words, read back into later prompts from the ship sheet and the change
+        # log, so they are kept to one line that can't open or close a tag.
+        text = " ".join(str(where).split())[:WHERE_MAX].replace("<", "‹").replace(">", "›")
         ship["where"] = text
         applied["where"] = text
         said.append(f"now {text or 'between places'}")
