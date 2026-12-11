@@ -879,6 +879,40 @@ function Choice({
   );
 }
 
+/** A box built from what the guide says of a career, assignment or education, so every
+ *  option on those screens opens its ⓘ like the rest. */
+function guideTerm(
+  id: string,
+  name: string,
+  summary: string | undefined,
+  pages: string,
+  rolls: (string | null | undefined)[],
+): TravellerTerm | undefined {
+  const parts = [summary, ...rolls].filter((x): x is string => !!x);
+  if (parts.length === 0) return undefined;
+  return { id, term: name, kind: "rule", summary: parts.join(" "), pages };
+}
+
+const oddsLine = (what: string, o: TravellerOdds | null | undefined) =>
+  o ? `${what}: ${o.label}${o.chance == null ? "" : ` (${o.chance}% for you)`}.` : null;
+
+/** The box for an option shown by its label ("Gun Combat 1", "+1 DEX", "Ally"): its skill,
+ *  its characteristic, or the pack's glossary entry of that name. */
+function optionTerm(ctx: StepContext, label: string): TravellerTerm | undefined {
+  const bare = label.replace(/^(?:Raise|Gain|Roll|Add an?|Add)\s+/i, "").trim();
+  const skill = skillTerm(ctx.view.skills, bare);
+  if (skill) return skill;
+  const char = bare.match(/\b(STR|DEX|END|INT|EDU|SOC)\b/);
+  if (char?.[1]) return ctx.view.characteristics?.[char[1]];
+  const key = bare.toLowerCase().replace(/\s+\d+$/, "");
+  return (
+    ctx.terms[key.replaceAll(" ", "_")] ??
+    Object.values(ctx.terms).find(
+      (t) => t.term.toLowerCase() === key || t.aka?.some((a) => a.toLowerCase() === key),
+    )
+  );
+}
+
 /** A step's way back to the one before it. The platform back gesture and the RPG's top-bar
  * chevron take it too, so going back a step never drops the whole lifepath. */
 function StepBack({ onBack }: { onBack: () => void }) {
@@ -1039,6 +1073,15 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
                   .find((x) => x.id === forcedCareer.id)
                   ?.assignments.find((x) => x.id === a.id)?.summary
               }
+              info={guideTerm(
+                `assignment_${a.id}`,
+                a.name,
+                guide?.careers
+                  .find((x) => x.id === forcedCareer.id)
+                  ?.assignments.find((x) => x.id === a.id)?.summary,
+                "",
+                [],
+              )}
               onClick={() => setForcedAssignment(a.id)}
             />
           ))}
@@ -1149,6 +1192,10 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
               title={c.name}
               sub={g?.summary}
               badge={<Odds label="" odds={g?.qualify} />}
+              info={guideTerm(`career_${c.id}`, c.name, g?.summary, g?.pages ?? "", [
+                oddsLine("Qualification", g?.qualify),
+                ...(g?.qualify_dms ?? []),
+              ])}
               onClick={() => setScreen({ at: "assignments", career: c.id })}
             />
           );
@@ -1174,6 +1221,10 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
               key={a.id}
               title={a.name}
               sub={ga?.summary}
+              info={guideTerm(`assignment_${a.id}`, a.name, ga?.summary, "", [
+                oddsLine("Survival", ga?.survival),
+                oddsLine("Advancement", ga?.advancement),
+              ])}
               badge={
                 <span className="tv-odds-row">
                   <Odds label="Survive" odds={ga?.survival} />
@@ -1239,6 +1290,10 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
               title={e.name}
               sub={g?.summary}
               badge={<Odds label="" odds={g?.entry} />}
+              info={guideTerm(`education_${e.id}`, e.name, g?.summary, "", [
+                oddsLine("Entry", g?.entry),
+                oddsLine("Graduation", g?.graduation),
+              ])}
               onClick={() => setScreen({ at: "apply", education: e.id })}
             />
           );
@@ -1305,6 +1360,10 @@ function AfterFailing({ ctx, careers }: { ctx: StepContext; careers: CareerOptio
               key={a.id}
               title={a.name}
               sub={ga?.summary}
+              info={guideTerm(`assignment_${a.id}`, a.name, ga?.summary, "", [
+                oddsLine("Survival", ga?.survival),
+                oddsLine("Advancement", ga?.advancement),
+              ])}
               badge={
                 <span className="tv-odds-row">
                   <Odds label="Survive" odds={ga?.survival} />
@@ -1402,7 +1461,11 @@ function Training({ ctx }: { ctx: StepContext }) {
       <section className="rpg-card rpg-pad tv-col">
         <ul className="tv-bullets">
           {(o.table ?? []).map((t) => (
-            <li key={t}>{t}</li>
+            <li key={t}>
+              <span className="tv-with-info">
+                {t} <TermInfo term={optionTerm(ctx, t)} />
+              </span>
+            </li>
           ))}
         </ul>
         <button
@@ -1422,28 +1485,24 @@ function Training({ ctx }: { ctx: StepContext }) {
       {(o.table ?? []).map((t, i) =>
         (o.choices?.[i]?.length ?? 1) > 1 ? (
           (o.choices?.[i] ?? []).map((side, j) => (
-            <button
+            <Choice
               // biome-ignore lint/suspicious/noArrayIndexKey: a fixed table; the engine picks rows by position
               key={`${i}:${j}`}
-              type="button"
-              className="rpg-btn"
+              title={side.label}
+              info={optionTerm(ctx, side.label)}
               disabled={ctx.busy || !side.skill}
               onClick={() => ctx.run("basic_training", { pick: i, option: j })}
-            >
-              {side.label}
-            </button>
+            />
           ))
         ) : (
-          <button
+          <Choice
             // biome-ignore lint/suspicious/noArrayIndexKey: a fixed table; the engine picks rows by position
             key={i}
-            type="button"
-            className="rpg-btn"
+            title={t}
+            info={optionTerm(ctx, t)}
             disabled={ctx.busy || o.choices?.[i]?.[0]?.skill === false}
             onClick={() => ctx.run("basic_training", { pick: i })}
-          >
-            {t}
-          </button>
+          />
         ),
       )}
     </section>
@@ -1477,6 +1536,7 @@ function AcademySkills({ ctx }: { ctx: StepContext }) {
             >
               {t}
             </button>
+            <TermInfo term={optionTerm(ctx, t)} />
             {on && specsOf(ctx, t).length > 0 && !/\((?!any\))[^)]+\)/i.test(t) && (
               <Pick
                 label="Speciality"
@@ -1514,6 +1574,27 @@ function AcademySkills({ ctx }: { ctx: StepContext }) {
   );
 }
 
+// What each kind of skill table is for, in the app's own words; a career's assignment
+// tables are named for the assignment.
+const TABLE_KINDS: Record<string, string> = {
+  personal_development: "Personal growth: mostly raises to your characteristics and broad skills.",
+  service_skills: "The skills everyone in this career learns on the job.",
+  advanced_education: "Specialist and academic skills; open only with enough Education.",
+  officer: "Command skills; open only to a commissioned officer.",
+};
+
+function tableTerm(id: string, name: string, rows: string[]): TravellerTerm {
+  const kind = TABLE_KINDS[id] ?? `The skills of the ${name} assignment.`;
+  const list = rows.map((r, i) => `${i + 1}: ${r}`).join("; ");
+  return {
+    id: `table_${id}`,
+    term: name,
+    kind: "rule",
+    summary: list ? `${kind} Roll 1D: ${list}.` : kind,
+    pages: "",
+  };
+}
+
 function SkillRoll({ ctx, tables }: { ctx: StepContext; tables: string[] }) {
   const rows = (ctx.view.options as { rows?: Record<string, string[]> }).rows ?? {};
   const [table, setTable] = useState("");
@@ -1532,7 +1613,11 @@ function SkillRoll({ ctx, tables }: { ctx: StepContext; tables: string[] }) {
           <ol className="tv-done-list">
             {(rows[table] ?? []).map((r, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: the table's rows by die face
-              <li key={i}>{r}</li>
+              <li key={i}>
+                <span className="tv-with-info">
+                  {r} <TermInfo term={optionTerm(ctx, r)} />
+                </span>
+              </li>
             ))}
           </ol>
         )}
@@ -1550,6 +1635,7 @@ function SkillRoll({ ctx, tables }: { ctx: StepContext; tables: string[] }) {
           key={t}
           title={name(t)}
           sub={(rows[t] ?? []).join(", ")}
+          info={tableTerm(t, name(t), rows[t] ?? [])}
           onClick={() => setTable(t)}
         />
       ))}
@@ -1727,6 +1813,13 @@ function Finished({ ctx }: { ctx: StepContext }) {
                 key={pid}
                 title={pid.replaceAll("_", " ")}
                 sub={(packages[pid] ?? []).map((e) => e.label).join(", ")}
+                info={{
+                  id: `package_${pid}`,
+                  term: pid.replaceAll("_", " "),
+                  kind: "rule",
+                  summary: `A skill package the referee chooses for the group: each Traveller in turn takes one of its skills at level 1 (${(packages[pid] ?? []).map((e) => e.label).join(", ")}), until each has one.`,
+                  pages: "",
+                }}
                 onClick={() => setChosen(pid)}
               />
             ))}
@@ -1824,14 +1917,12 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
                       onChange={setSpec}
                     />
                   ))}
-                <button
-                  type="button"
-                  className="rpg-btn"
+                <Choice
+                  title={opt.label}
+                  info={optionTerm(ctx, opt.label)}
                   disabled={busy || (opt.specialities !== null && !spec)}
                   onClick={() => run("choose", { option: i, speciality: spec || null })}
-                >
-                  {opt.label}
-                </button>
+                />
               </div>
             );
           })}
@@ -2228,10 +2319,15 @@ function ItemCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
         <span className="rpg-f">
           You already took a {benefit}, so the rules let you take a skill level instead.
         </span>
-        <Choice title={`Another ${benefit}`} onClick={() => setMode("item")} />
+        <Choice
+          title={`Another ${benefit}`}
+          info={ctx.terms.other_benefits}
+          onClick={() => setMode("item")}
+        />
         <Choice
           title="A skill level instead"
           sub={skills.map((s) => s.skill).join(" or ")}
+          info={skills[0] ? optionTerm(ctx, skills[0].skill) : undefined}
           onClick={() => setMode("skill")}
         />
       </Ask>
@@ -2345,6 +2441,11 @@ function ItemCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
               </span>
             }
             sub={gearStats(g)}
+            info={
+              g.summary
+                ? { id: `gear_${g.id}`, term: g.name, kind: "item", summary: g.summary, pages: "" }
+                : undefined
+            }
             onClick={() => setChosen(g)}
           />
         ))}
@@ -2687,10 +2788,10 @@ function HintButton({
           </span>
         )}
         {(action.to ?? []).map((to) => (
-          <button
+          <Choice
             key={to}
-            type="button"
-            className="rpg-btn"
+            title={`They become ${article(to)}`}
+            info={ctx.terms[to]}
             disabled={busy || !who}
             onClick={() =>
               void run("adjust", {
@@ -2699,9 +2800,7 @@ function HintButton({
                 args: { index: who?.index ?? -1, to },
               })
             }
-          >
-            They become {article(to)}
-          </button>
+          />
         ))}
       </div>
     );
@@ -2945,6 +3044,7 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
               key={a.label}
               title={a.label.replace(/^Roll /, "")}
               badge={a.chance != null && <Odds label="" odds={{ label: "", chance: a.chance }} />}
+              info={optionTerm(ctx, a.label.replace(/\s+\d+\+.*$/, ""))}
               onClick={() => setUsing(a.label)}
             />
           ))}

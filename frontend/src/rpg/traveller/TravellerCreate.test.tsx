@@ -345,7 +345,8 @@ describe("TravellerCreate", () => {
     fireEvent.click(screen.getByRole("button", { name: /Another Weapon/ }));
     expect(screen.queryByRole("button", { name: /Rifle/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Slug/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Rifle/ }));
+    expect(screen.getByRole("button", { name: "About Rifle" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Rifle/ }));
     fireEvent.click(screen.getByRole("button", { name: "Take the Rifle" }));
     await waitFor(() =>
       expect(step).toHaveBeenLastCalledWith(7, "pick_item", { gear: "weapons:rifle" }, "mine"),
@@ -505,6 +506,38 @@ describe("TravellerCreate", () => {
       await screen.findByRole("button", { name: /Roll on the injury table · pick/ }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Done with this event" })).toBeNull();
+  });
+
+  it("gives each basic-training skill its own box", async () => {
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({
+        step: "basic training",
+        options: {
+          table: ["Pilot", "Vacc Suit", "Mystery Skill"],
+          choices: [[], [], []],
+          every_skill: false,
+        },
+        skills: {
+          pilot: { id: "pilot", term: "Pilot", kind: "skill", summary: "Flying.", pages: "1" },
+          "vacc suit": {
+            id: "vacc_suit",
+            term: "Vacc Suit",
+            kind: "skill",
+            summary: "Space suits.",
+            pages: "1",
+          },
+        },
+      }),
+    );
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByRole("button", { name: "About Pilot" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "About Vacc Suit" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "About Mystery Skill" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Vacc Suit/ }));
+    await waitFor(() =>
+      expect(step).toHaveBeenCalledWith(7, "basic_training", { pick: 1 }, "mine"),
+    );
   });
 
   it("offers both ways a mishap's words allow, and no plain roll", async () => {
@@ -671,14 +704,18 @@ describe("TravellerCreate", () => {
     const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
     expect(await screen.findByText("Which career?")).toBeInTheDocument();
-    const scout = screen.getByRole("button", { name: /Scout/ });
+    const scout = screen.getByRole("button", { name: /^Scout/ });
     expect(scout).toHaveTextContent("92%");
+    // Each career opens its own box, from what the guide says of it.
+    expect(screen.getByRole("button", { name: "About Scout" })).toBeInTheDocument();
     expect(screen.queryByText("Courier")).toBeNull();
     expect(screen.queryByRole("button", { name: /Roll to join/ })).toBeNull();
     fireEvent.click(scout);
     expect(screen.getByText("Which part of Scout?")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Drifter/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Survey/ }));
+    expect(screen.getByRole("button", { name: "About Courier" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "About Survey" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Survey/ }));
     expect(screen.getByText("Apply to Scout")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Roll to join · pick/ }));
     expect(step).toHaveBeenCalledWith(
