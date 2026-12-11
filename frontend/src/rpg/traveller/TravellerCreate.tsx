@@ -235,9 +235,19 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
   const show = useCallback((v: TravellerView) => {
     const before = shown.current?.lifepath.log ?? v.lifepath.log;
     shown.current = v;
-    const lines = freshEntries(before, v.lifepath.log)
-      .map(resultLine)
-      .filter((x): x is string => x !== null);
+    const added = freshEntries(before, v.lifepath.log);
+    // Picking what ageing takes is its own step: say the roll that asked for it alongside.
+    const aged = added.findIndex((e) => e.what === "aged");
+    if (aged >= 0 && !added.some((e) => e.what === "ageing")) {
+      const log = v.lifepath.log;
+      for (let i = log.length - added.length + aged - 1; i >= 0; i--) {
+        if (log[i]?.what === "ageing") {
+          added.unshift(log[i] as (typeof log)[number]);
+          break;
+        }
+      }
+    }
+    const lines = added.map(resultLine).filter((x): x is string => x !== null);
     // A career that ends without the player choosing it needs its reason said.
     if (lines.some((l) => l.endsWith("failed.")) && lines.some((l) => l.startsWith("Your time in")))
       lines.push(

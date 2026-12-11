@@ -792,6 +792,27 @@ describe("TravellerCreate", () => {
     expect(fresh).toHaveTextContent("Gained Vacc Suit 1 (service skills table).");
   });
 
+  it("says the ageing roll and what it took once the losses are picked", async () => {
+    const roll = {
+      term: 4,
+      what: "ageing",
+      total: -1,
+      kept: [2, 1],
+      dms: [{ source: "terms served", value: -4 }],
+    };
+    const before = view({ step: "survival" });
+    before.lifepath.log = [roll];
+    const after = view({ step: "term end" });
+    after.lifepath.log = [roll, { term: 4, what: "aged", by_two: [], by_one: ["STR"], mental: [] }];
+    vi.spyOn(api, "traveller").mockResolvedValue(before);
+    vi.spyOn(api, "travellerStep").mockResolvedValue(after);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Roll for me" }));
+    const fresh = await screen.findByRole("region", { name: "What just happened" });
+    expect(fresh).toHaveTextContent("Ageing roll: -1 (2+1 −4 terms served).");
+    expect(fresh).toHaveTextContent("Ageing took STR −1.");
+  });
+
   it("asks stay or leave once, and staying starts the next term", async () => {
     const end = view({ step: "term end" });
     end.lifepath.terms = 1;

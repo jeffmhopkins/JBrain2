@@ -253,3 +253,45 @@ def test_an_associate_finds_its_own_logged_event_among_same_rolls() -> None:
     asyncio.run(backstory.draft_associate(llm, path, len(path.associates) - 1, None))
     system = llm.calls[0]["system"]
     assert "Rescued a stranded crew." in system and "A dull term." not in system.split("What")[0]
+
+
+def test_a_term_note_drafted_before_stay_or_leave_is_told_the_choice_is_open() -> None:
+    path = _served()
+    llm = Llm()
+    asyncio.run(backstory.draft_term(llm, path, 1, None))
+    assert "still under way" in llm.calls[0]["system"]
+    path.skill_roll("personal_development", 1)
+    assert path.step is Step.TERM_END
+    llm = Llm()
+    asyncio.run(backstory.draft_term(llm, path, 1, None))
+    system = llm.calls[0]["system"]
+    assert "not yet decided" in system and "don't say they left" in system
+    assert "only the entries after it" in system  # an event's branches aren't facts
+    path.term["must_stay"] = True
+    asyncio.run(backstory.draft_term(llm, path, 1, None))
+    assert "keep them in the career" in llm.calls[1]["system"]
+    path.stay()
+    asyncio.run(backstory.draft_term(llm, path, 2, None))
+    assert "hasn't begun" in llm.calls[2]["system"]
+    asyncio.run(backstory.draft_term(llm, path, 1, None))
+    assert "they stayed on in the career" in llm.calls[3]["system"]
+    path.continue_career()
+    asyncio.run(backstory.draft_term(llm, path, 2, None))
+    assert "still under way" in llm.calls[4]["system"]
+
+
+def test_a_term_note_drafted_after_leaving_reads_what_came_after() -> None:
+    path = _served()
+    path.skill_roll("personal_development", 1)
+    path.leave()
+    llm = Llm()
+    asyncio.run(backstory.draft_term(llm, path, 1, None))
+    system = llm.calls[0]["system"]
+    assert "Term 1 is over; the record says" in system and "left Spacers" in system
+
+
+def test_an_adjustment_tells_the_model_what_changed() -> None:
+    line = backstory._entry(
+        {"term": 1, "what": "adjusted", "kind": "lose_benefit", "args": {"count": 1}}
+    )
+    assert line == "adjusted (kind: lose_benefit; args: count=1)"
