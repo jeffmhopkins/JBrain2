@@ -313,7 +313,7 @@ ACTIONS: Final[Mapping[str, Action]] = {
         lambda p, a, f: p.injury_roll(_text(a, "characteristic"), f, _maybe_int(a, "step")),
         _fixed(1),
     ),
-    "commission": Action(lambda p, a, f: p.commission(f), _fixed(2)),
+    "commission": Action(lambda p, a, f: p.commission(f), _fixed(2), optional=True),
     "skip_commission": Action(lambda p, a, f: p.skip_commission()),
     "advancement": Action(
         lambda p, a, f: p.advancement(f, _maybe_text(a, "characteristic")),
@@ -1116,6 +1116,8 @@ def _check(path: Lifepath, rules: Rules) -> dict[str, Any] | None:
                 return None
             target = career.assignment(record.assignment).advancement
         elif step is Step.COMMISSION:
+            if path.term.get("promoted"):
+                return None
             target = career.commission
             if record.terms:
                 dms.append(("terms after the first", -record.terms))

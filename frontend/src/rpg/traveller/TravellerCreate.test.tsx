@@ -750,6 +750,32 @@ describe("TravellerCreate", () => {
     );
   });
 
+  it("offers an event's automatic commission without a roll, and keeps it as a promotion", async () => {
+    const at = view({ step: "commission" });
+    at.lifepath.term = { promoted: true };
+    vi.spyOn(api, "traveller").mockResolvedValue(at);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(at);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Take the commission" }));
+    expect(step).toHaveBeenCalledWith(7, "commission", {}, "mine");
+    expect(screen.queryByRole("button", { name: /· pick/ })).toBeNull();
+    const keep = screen.getByRole("button", { name: "Keep it as the promotion" });
+    await waitFor(() => expect(keep).toBeEnabled());
+    fireEvent.click(keep);
+    expect(step).toHaveBeenCalledWith(7, "skip_commission", {}, "mine");
+  });
+
+  it("takes an event's automatic promotion instead of rolling advancement", async () => {
+    const at = view({ step: "advancement" });
+    at.lifepath.term = { promoted: true };
+    vi.spyOn(api, "traveller").mockResolvedValue(at);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(at);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Take the promotion" }));
+    expect(step).toHaveBeenCalledWith(7, "advancement", {}, "mine");
+    expect(screen.queryByRole("button", { name: /· pick/ })).toBeNull();
+  });
+
   it("says what a step just did, in words", async () => {
     const before = view({ step: "survival" });
     const after = view({ step: "event" });
