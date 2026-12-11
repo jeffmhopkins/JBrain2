@@ -85,9 +85,25 @@ const ROLL_WORDS: Record<string, string> = {
 export function resultLine(e: Record<string, unknown>): string | null {
   const what = String(e.what ?? "");
   if (what === "ageing" && typeof e.total === "number") {
+    // 2D less a DM for each term served: show the sum so a low total isn't a mystery.
+    const kept = Array.isArray(e.kept) ? (e.kept as number[]) : [];
+    const dms = Array.isArray(e.dms) ? (e.dms as { source: string; value: number }[]) : [];
+    const less = dms
+      .filter((d) => d.value !== 0)
+      .map((d) => ` ${d.value > 0 ? "+" : "−"}${Math.abs(d.value)} ${d.source}`)
+      .join("");
+    const sum = kept.length > 0 ? ` (${kept.join("+")}${less})` : "";
     return e.total >= 1
-      ? `Ageing roll: ${e.total}. No effect this time.`
-      : `Ageing roll: ${e.total}. Your body slips: you'll pick what you lose.`;
+      ? `Ageing roll: ${e.total}${sum}. No effect this time.`
+      : `Ageing roll: ${e.total}${sum}. Your body slips: you'll pick what you lose.`;
+  }
+  if (what === "aged") {
+    const lost = [
+      ...((e.by_two as string[] | undefined) ?? []).map((c) => `${c} −2`),
+      ...((e.by_one as string[] | undefined) ?? []).map((c) => `${c} −1`),
+      ...((e.mental as string[] | undefined) ?? []).map((c) => `${c} −1`),
+    ];
+    return lost.length > 0 ? `Ageing took ${lost.join(", ")}.` : "Ageing took nothing.";
   }
   if (typeof e.target === "number" && typeof e.total === "number") {
     const name = ROLL_WORDS[what] ?? (what.startsWith("check for") ? "Check" : words(what));

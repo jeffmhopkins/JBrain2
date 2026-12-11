@@ -71,11 +71,19 @@ class Conversant(Protocol):
     ) -> Any: ...
 
 
+def _value(v: Any) -> str | None:
+    if isinstance(v, str | int | bool) and v not in ("", None):
+        return str(v)
+    # An adjustment's args say what changed ("count=1"): without them the model guesses.
+    if isinstance(v, dict) and v:
+        flat = [f"{k}={x}" for k, x in v.items() if isinstance(x, str | int | bool)]
+        return ", ".join(flat) or None
+    return None
+
+
 def _entry(e: dict[str, Any]) -> str:
     parts = [
-        f"{k}: {v}"
-        for k, v in e.items()
-        if k not in _DROP and isinstance(v, str | int | bool) and v not in ("", None)
+        f"{k}: {shown}" for k, v in e.items() if k not in _DROP and (shown := _value(v)) is not None
     ]
     return f"{e.get('what')}" + (f" ({'; '.join(parts)})" if parts else "")
 
@@ -185,6 +193,24 @@ async def draft(llm: Conversant, path: Lifepath, idea: str | None = None) -> str
     return await _ask(llm, _PROMPT, system, ask, HISTORY_MAX)
 
 
+def _term_status(path: Lifepath, term: int) -> str:
+    """Where the term stands. A note is offered on the stay-or-leave screen, before the choice:
+    unless the model is told it is open, it ends the term by having them leave."""
+    if path.step not in (Step.DONE, Step.DEAD) and term == path.terms + 1:
+        return (
+            f"Term {term} is still under way: the record holds all that has happened in it so "
+            "far. Don't say how it ends."
+        )
+    if path.step is Step.TERM_END and term == path.terms:
+        if path.term.get("must_stay"):
+            return f"Term {term} has just ended; the rules keep them in the career another term."
+        return (
+            f"Term {term} has just ended, and whether they stay in the career or leave it is "
+            "not yet decided: don't say they left, stayed, mustered out or what came next."
+        )
+    return f"Term {term} is over; the record says what came after it."
+
+
 async def draft_term(
     llm: Conversant, path: Lifepath, term: int, history: str | None, idea: str | None = None
 ) -> str:
@@ -196,6 +222,7 @@ async def draft_term(
     system = _TERM_PROMPT.render(
         name=path.name,
         term=term,
+        status=_term_status(path, term),
         facts=facts(path),
         notes=notes(path),
         history=_written(history),

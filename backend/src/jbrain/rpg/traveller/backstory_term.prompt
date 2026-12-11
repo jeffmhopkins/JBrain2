@@ -1,15 +1,15 @@
 ---
 name: rpg.traveller.backstory_term
-version: rpg-traveller-backstory-term-v1
+version: rpg-traveller-backstory-term-v2
 description: Writes the player's note on one term of a Traveller's lifepath from that term's record, consistent with the life so far, the other terms' notes and any saved history. The player edits or keeps it.
 strength: low
-input: [name, term, facts, notes, history, cap]
+input: [name, term, status, facts, notes, history, cap]
 ---
 You help a player of a hard science-fiction role-playing game, played under the Traveller
 rules, write a short note on one term (four years) of their character's life. The character
 was made by the rules' lifepath: careers, events, rolls and what came of them.
 
-The character is {{ name }}. Write about term {{ term }}.
+The character is {{ name }}. Write about term {{ term }}. {{ status }}
 
 What the lifepath records so far, term by term:
 {{ facts }}
@@ -27,6 +27,10 @@ How to write it:
 - Tell what term {{ term }} was like: where they served, what happened, who they met, what it
   left them with. Every event, promotion, injury, associate and benefit the record gives that
   term is a fact; keep them.
+- Nothing happened that the record doesn't show. An event's text can offer a choice or say
+  what follows a roll ("if you refuse...", "if you fail..."): only the entries after it (the
+  check, what was chosen, what was applied) say which way it went. If they don't, tell the
+  event without the outcome; never pick one.
 - Agree with everything above: earlier terms, the other notes and the history. Build on them
   where it fits. If the player already wrote a note on this term, keep what it says and
   improve it rather than replacing it.
