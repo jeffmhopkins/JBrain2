@@ -181,6 +181,11 @@ LLM_LOCAL_ADMISSION_KEY = "llm_local_admission"
 # after a restart (jbrain.llm.engine_switch).
 LLM_LOCAL_ENGINE_SWITCH_KEY = "llm_local_engine_switch"
 
+# The engines whose model is NOT shown its own earlier thinking, as a JSON list of engine ids
+# (jbrain.llm.engine_effort `EngineEfforts.replay_off`). Absent = on for every engine, which is
+# the default and what a box saved before the toggle existed reads as.
+LLM_ENGINE_REPLAY_OFF_KEY = "llm_engine_replay_off"
+
 # The owner's IANA display timezone (e.g. "America/New_York"). Absent = UTC.
 # Server-rendered times — the agent's appointment prose — localize to it so they
 # agree with the cards the client localizes to the browser zone; the frontend
@@ -1925,8 +1930,28 @@ class SqlSettingsStore:
                 (engine, scope, key): effort
                 for engine, scope, key, effort in rows
                 if scope in ENGINE_EFFORT_SCOPES and effort in ENGINE_EFFORT_LEVELS
-            }
+            },
+            replay_off=await self.llm_engine_replay_off(ctx),
         )
+
+    async def llm_engine_replay_off(self, ctx: SessionContext) -> frozenset[str]:
+        """The engines the owner turned the replay of earlier thinking off for. Anything but a
+        list of strings reads as none off, so a bad row falls back to the default (on)."""
+        value = await self.get(ctx, LLM_ENGINE_REPLAY_OFF_KEY, [])
+        if not isinstance(value, list):
+            return frozenset()
+        return frozenset(v for v in cast(list[object], value) if isinstance(v, str))
+
+    async def set_llm_engine_replay(self, ctx: SessionContext, engine: str, on: bool) -> None:
+        """Turn the replay of earlier thinking on or off for `engine`. The caller validates."""
+        off = set(await self.llm_engine_replay_off(ctx))
+        if on:
+            off.discard(engine)
+        else:
+            off.add(engine)
+        await self.upsert(ctx, LLM_ENGINE_REPLAY_OFF_KEY, sorted(off))
+        # This process's router sees the change on its next call; the worker's by TTL.
+        invalidate_engine_effort_cache()
 
     async def set_llm_engine_efforts(
         self, ctx: SessionContext, changes: dict[RowKey, str | None]

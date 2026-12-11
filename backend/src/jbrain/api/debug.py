@@ -4032,6 +4032,23 @@ async def put_llm_engine_efforts(
     )
 
 
+@router.put("/llm/engine-replay/{engine}")
+async def put_llm_engine_replay(
+    engine: str,
+    body: llm_settings.EngineReplayIn,
+    request: Request,
+    settings: SettingsDep,
+    _p: DebugDep,
+) -> LlmSettingsOut:
+    """Turn on or off showing the engine's model its own earlier thinking — the owner's route,
+    same validation and write."""
+    target = llm_settings.validate_engine_replay(engine)
+    request.state.debug_detail = f"{target} replay→{'on' if body.on else 'off'}"
+    return await llm_settings.apply_engine_replay(
+        engine, body, settings, _store(request), _OWNER_CTX, _gateway(request)
+    )
+
+
 @router.post("/llm/local-models/{model_id}/load")
 async def load_model(
     model_id: str, request: Request, settings: SettingsDep, _p: DebugDep

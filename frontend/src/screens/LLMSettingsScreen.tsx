@@ -762,6 +762,10 @@ export function LLMSettingsScreen() {
     );
   }
 
+  function setEngineReplay(engine: string, on: boolean) {
+    writeEngineEffort(fxRowKey(engine, "replay", "on"), () => api.setEngineReplay(engine, on));
+  }
+
   function resetTierTasks(engine: string, tier: string, taskIds: string[]) {
     const tasks = Object.fromEntries(taskIds.map((id) => [id, null]));
     writeEngineEffort(fxRowKey(engine, "reset", tier), () =>
@@ -884,6 +888,7 @@ export function LLMSettingsScreen() {
           errors={rowErrors}
           onSetLevel={(scope, key, level) => setEngineLevel(engine, scope, key, level)}
           onResetTier={(tier, ids) => resetTierTasks(engine, tier, ids)}
+          onSetReplay={(on) => setEngineReplay(engine, on)}
         />
       ))}
 
@@ -1273,6 +1278,7 @@ function EngineEffortCard({
   errors,
   onSetLevel,
   onResetTier,
+  onSetReplay,
 }: {
   engine: string;
   info: EngineEffortInfo;
@@ -1289,6 +1295,7 @@ function EngineEffortCard({
   errors: Map<string, string>;
   onSetLevel: (scope: "task" | "tier", key: string, level: ReasoningEffort | null) => void;
   onResetTier: (tier: string, taskIds: string[]) => void;
+  onSetReplay: (on: boolean) => void;
 }) {
   const picks = new Map(tasks.map((t) => [t.id, t]));
   const own = new Map(info.tasks.map((t) => [t.id, t.label]));
@@ -1305,7 +1312,17 @@ function EngineEffortCard({
     title: `fx-${engine}-title`,
     badge: `fx-${engine}-badge`,
     desc: `fx-${engine}-desc`,
+    replay: `fx-${engine}-replay`,
   };
+  const replayKey = fxRowKey(engine, "replay", "on");
+  const replayOn = info.replay_reasoning ?? true;
+  const replaySupported = info.replay_supported ?? false;
+  const modelName = modelLabel ?? info.label;
+  const replayHint = !replaySupported
+    ? `${modelName}'s template can't be shown its earlier thinking, so this changes nothing.`
+    : replayOn
+      ? `${modelName} sees its own reasoning from earlier steps, as its model card recommends.`
+      : "Off: earlier steps go back to the model without their thinking.";
 
   const cloudLine = (cloud: EngineEffortTask[]) => {
     if (cloud.length === 0) return null;
@@ -1374,6 +1391,31 @@ function EngineEffortCard({
               {info.label} isn't serving. These levels are kept and apply the next time it does —
               your Standard picks below are what runs now.
             </p>
+          )}
+          {/* An older server sends no toggle; it always replayed where the template allowed. */}
+          {info.replay_reasoning !== undefined && (
+            <>
+              <div className="llm-fx-replay">
+                <span className="llm-fx-replay-text">
+                  <span className="llm-member-name" id={ids.replay}>
+                    Keep earlier thinking
+                  </span>
+                  <span className="llm-fx-replay-hint">{replayHint}</span>
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-labelledby={ids.replay}
+                  aria-checked={replayOn}
+                  className={`settings-switch${replayOn ? " on" : ""}`}
+                  disabled={busy.has(replayKey) || !replaySupported}
+                  onClick={() => onSetReplay(!replayOn)}
+                >
+                  <span className="knob" />
+                </button>
+              </div>
+              <FxError text={errors.get(replayKey)} />
+            </>
           )}
           {rows.map((row) => {
             const tierOpen = openTiers.has(`${engine}:${row.id}`);

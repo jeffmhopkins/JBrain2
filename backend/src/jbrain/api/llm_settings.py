@@ -282,6 +282,12 @@ class EngineEffortOut(BaseModel):
     model_default: str | None = None
     tiers: list[EngineEffortTierOut]
     tasks: list[EngineEffortTaskOut]
+    # Whether the engine's model is shown its own earlier thinking on each step: the owner's
+    # toggle, on unless turned off (PUT /settings/llm/engine-replay/{engine}).
+    replay_reasoning: bool = True
+    # Whether the model's chat template can take that replay at all. While false the toggle
+    # changes nothing, and the screen says so.
+    replay_supported: bool = False
 
 
 class KvPoolSlotOut(BaseModel):
@@ -876,6 +882,8 @@ async def _engine_efforts_info(
             model_default=engine_effort.model_default(engine),
             tiers=tiers,
             tasks=tasks,
+            replay_reasoning=stored.replays(engine),
+            replay_supported=engine_effort.replay_supported(engine),
         )
     return out
 
@@ -2283,6 +2291,41 @@ async def apply_engine_efforts(
     return await _snapshot(settings, store, ctx, gateway)
 
 
+class EngineReplayIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    on: bool
+
+
+def validate_engine_replay(engine: str) -> engines.Engine:
+    """`engine`, or a 422 for one the reasoning card does not show (unknown, or no sole model
+    that reasons). Writes nothing."""
+    if engine not in engines.ENGINES:
+        raise HTTPException(status_code=422, detail=f"unknown engine: {engine}")
+    target = cast(engines.Engine, engine)
+    if not engine_effort.levels_for(target):
+        raise HTTPException(
+            status_code=422,
+            detail=f"the {engines.LABEL[target]} engine has no reasoning settings",
+        )
+    return target
+
+
+async def apply_engine_replay(
+    engine: str,
+    body: EngineReplayIn,
+    settings: Settings,
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> LlmSettingsOut:
+    """Turn the replay of earlier thinking on or off for `engine` and return the snapshot.
+    Shared by the owner route and the debug console; a 422 writes nothing."""
+    target = validate_engine_replay(engine)
+    await store.set_llm_engine_replay(ctx, target, body.on)
+    return await _snapshot(settings, store, ctx, gateway)
+
+
 def _one_engine_effort(scope: str, key: str, level: str | None) -> EngineEffortsPut:
     if scope == "tier":
         return EngineEffortsPut(tiers={key: level})
@@ -2905,6 +2948,19 @@ async def put_engine_efforts(
 ) -> LlmSettingsOut:
     """Set and clear several tier/task levels on `engine` at once (null clears)."""
     return await apply_engine_efforts(engine, body, settings, store, ctx_for(principal), gateway)
+
+
+@router.put("/settings/llm/engine-replay/{engine}")
+async def put_engine_replay(
+    engine: str,
+    body: EngineReplayIn,
+    principal: OwnerDep,
+    settings: SettingsDep,
+    store: SettingsStoreDep,
+    gateway: LocalGatewayDep,
+) -> LlmSettingsOut:
+    """Turn on or off showing `engine`'s model its own earlier thinking on each step."""
+    return await apply_engine_replay(engine, body, settings, store, ctx_for(principal), gateway)
 
 
 @router.put("/settings/llm/engine-effort/{engine}/{scope}/{key}")

@@ -31534,6 +31534,23 @@ button.wf-sigpill {
   color: var(--text-2);
   line-height: 1.45;
 }
+/* The engine's "Keep earlier thinking" switch, above the tier rows. */
+.llm-fx-replay {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px 12px;
+}
+.llm-fx-replay-text {
+  flex: 1;
+  min-width: 0;
+}
+.llm-fx-replay-hint {
+  display: block;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  line-height: 1.4;
+}
 .llm-fxt {
   border-top: 1px solid var(--border);
 }

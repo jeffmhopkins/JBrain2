@@ -2094,6 +2094,8 @@ const MOCK_FLASH_ROWS: {
   tiers: {},
   tasks: { "vision.ocr": "none" },
 };
+// The engines whose model is NOT shown its own earlier thinking (PUT …/engine-replay/{engine}).
+const MOCK_REPLAY_OFF = new Set<string>();
 
 function mockEngineEfforts(): Record<string, EngineEffortInfo> {
   const active = ENGINE_STATE.effective === "flash-next";
@@ -2107,6 +2109,8 @@ function mockEngineEfforts(): Record<string, EngineEffortInfo> {
       levels: ["none", "low", "medium", "high"],
       // Qwen3.8's template thinks hard when no level is sent.
       model_default: "high",
+      replay_reasoning: !MOCK_REPLAY_OFF.has("flash-next"),
+      replay_supported: true,
       tiers: MOCK_EFFORT_TIERS.map(([id, label]) => ({
         id,
         label,
@@ -6800,6 +6804,15 @@ export const mockFetch: typeof fetch = async (input, init) => {
     }
     const refused = applyMockEngineEfforts(body);
     return refused ?? json(llmSnapshot());
+  }
+  const replayMatch = path.match(/^\/api\/settings\/llm\/engine-replay\/([^/]+)$/);
+  if (replayMatch && method === "PUT") {
+    const engine = decodeURIComponent(replayMatch[1] ?? "");
+    if (engine !== "flash-next") return json({ detail: `unknown engine: ${engine}` }, 422);
+    const { on } = JSON.parse(String(init?.body)) as { on: boolean };
+    if (on) MOCK_REPLAY_OFF.delete(engine);
+    else MOCK_REPLAY_OFF.add(engine);
+    return json(llmSnapshot());
   }
   if (path === "/api/settings/llm" && method === "PUT") {
     const body = JSON.parse(String(init?.body)) as {

@@ -966,6 +966,22 @@ class LlmRouter:
         level, _scope = efforts.resolve(engine, task, task_tier(task))
         return level if level is not None else effort
 
+    async def _replay_on(self, provider: str, model: str) -> bool:
+        """The owner's toggle for showing `model` its own earlier thinking, on the engine it runs
+        on (`EngineEfforts.replays`). On by default, and on when there is no loader or the read
+        fails, the same as a box that never set it; `_fit_replay` still applies the catalog's
+        template gate, so this alone never puts thinking on a wire that cannot take it."""
+        if provider != local_catalog.LOCAL_PROVIDER or self._engine_efforts_loader is None:
+            return True
+        engine = local_catalog.engine_of(model)
+        if engine == engines.STANDARD:
+            return True
+        try:
+            efforts = await self._engine_efforts_loader()
+        except Exception:  # noqa: BLE001 — EngineEffortCache never raises; a bare loader might
+            return True
+        return efforts.replays(engine)
+
     async def _route(
         self, task: str, strength: str | None, spec_override: str | None
     ) -> tuple[str, str, str | None]:
@@ -1200,18 +1216,20 @@ class LlmRouter:
         n_images: int,
         max_tokens: int,
         video_tokens: int = 0,
+        owner_on: bool = True,
     ) -> tuple[bool, int, int]:
         """(replay?, prompt chars to book, estimated replayed tokens) for one tool-aware turn.
 
-        Replays every step's reasoning to a model that preserves it — unless that is what
-        would push the prompt past its role's slot cap. Then the turn runs WITHOUT the replay
-        rather than failing: the thinking is an aid to consistency, the turn is the thing the
-        owner asked for. That round's prompt then diverges from the last one at its first
-        replayed step and re-reads from there — the price of not overflowing, paid only at the
-        cap. Only the cap is checked here (pure, nothing is reserved); the pin that follows
-        books whichever size was chosen."""
+        Replays every step's reasoning to a model that preserves it, while the owner has the
+        engine's toggle on (`owner_on`, `_replay_on`) — unless that is what would push the
+        prompt past its role's slot cap. Then the turn runs WITHOUT the replay rather than
+        failing: the thinking is an aid to consistency, the turn is the thing the owner asked
+        for. That round's prompt then diverges from the last one at its first replayed step and
+        re-reads from there — the price of not overflowing, paid only at the cap. Only the cap
+        is checked here (pure, nothing is reserved); the pin that follows books whichever size
+        was chosen."""
         bare = slot_roles.prompt_chars(system, messages, tools)
-        if not local_catalog.replays_reasoning(provider, model):
+        if not owner_on or not local_catalog.replays_reasoning(provider, model):
             return False, bare, 0
         chars = slot_roles.prompt_chars(system, messages, tools, replay_model=model)
         if chars == bare:
@@ -1491,6 +1509,7 @@ class LlmRouter:
             n_images=n_images,
             max_tokens=max_tokens,
             video_tokens=video_tokens,
+            owner_on=await self._replay_on(provider, model),
         )
         start = time.perf_counter()
         async with (
@@ -1673,6 +1692,7 @@ class LlmRouter:
             n_images=n_images,
             max_tokens=max_tokens,
             video_tokens=video_tokens,
+            owner_on=await self._replay_on(provider, model),
         )
         # The row is opened by the first fraction that shows a wait, so a turn that answers
         # off a primed prefix — which is most of them — writes nothing at all.

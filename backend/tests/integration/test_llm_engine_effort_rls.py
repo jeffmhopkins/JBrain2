@@ -80,6 +80,17 @@ async def test_the_owner_writes_and_the_routers_system_context_reads(
     assert dict(efforts.rows) == {(FLASH, "tier", "medium"): "none"}
 
 
+async def test_the_replay_toggle_rides_the_same_read(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    store = SqlSettingsStore(maker)
+    # Never set: on, which is what every box read before the toggle existed.
+    assert (await store.llm_engine_efforts(SYSTEM_CTX)).replays(FLASH)
+    await store.set_llm_engine_replay(owner, FLASH, False)
+    assert not (await store.llm_engine_efforts(SYSTEM_CTX)).replays(FLASH)
+    await store.set_llm_engine_replay(owner, FLASH, True)
+    assert (await store.llm_engine_efforts(SYSTEM_CTX)).replays(FLASH)
+
+
 async def test_a_non_owner_sees_nothing_and_cannot_write(maker: async_sessionmaker) -> None:
     owner = await _owner(maker)
     store = SqlSettingsStore(maker)
