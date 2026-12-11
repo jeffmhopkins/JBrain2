@@ -583,6 +583,11 @@ SHEET_TERMS: Final = (
     "medical_care",
     "medical_debt",
     "ship_shares",
+    # Associates turn up on many steps (events, mishaps, benefits): each opens its box.
+    "contact",
+    "ally",
+    "rival",
+    "enemy",
 )
 
 
