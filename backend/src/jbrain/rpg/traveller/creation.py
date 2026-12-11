@@ -47,6 +47,7 @@ from jbrain.rpg.traveller.lifepath import (
     PAROLE_DICE,
     Lifepath,
     Step,
+    roll_ways,
 )
 from jbrain.rpg.traveller.lifepath import from_dict as path_from_dict
 from jbrain.rpg.traveller.lifepath import to_dict as path_to_dict
@@ -220,12 +221,20 @@ def _one(faces: list[int]) -> int:
     return faces[0]
 
 
-def _event_roll_dice(path: Lifepath, _a: Args) -> int:
+def _event_roll_dice(path: Lifepath, a: Args) -> int:
     held = next((p for p in path.pending if p["kind"] == "event"), None)
     if held is None or not held["rolls"]:
         raise RuleError("The event asks for no roll.")
-    table = held["rolls"][0]["table"]
-    return 1 if table == "mishap" else dice.parse(path.rules.table(table).dice).faces_needed
+    roll = held["rolls"][0]
+    table = roll["table"]
+    if table == "mishap":
+        return 1
+    how = _maybe_text(a, "how") or roll_ways(roll)[0]
+    size = dice.parse(path.rules.table(table).dice).faces_needed
+    # A set row needs no dice; "the lowest of two" needs a table's dice twice over.
+    if how == "result":
+        return 0
+    return size * int(roll.get("lowest_of", 1)) if how == "lowest" else size
 
 
 def _shares_dice(path: Lifepath, _a: Args) -> int:
@@ -285,7 +294,7 @@ ACTIONS: Final[Mapping[str, Action]] = {
     "survival": Action(lambda p, a, f: p.survival(f, _maybe_text(a, "characteristic")), _fixed(2)),
     "mishap": Action(lambda p, a, f: p.mishap(_one(f)), _fixed(1)),
     "event": Action(lambda p, a, f: p.event(f), _fixed(2)),
-    "event_roll": Action(lambda p, a, f: p.event_roll(f), _event_roll_dice),
+    "event_roll": Action(lambda p, a, f: p.event_roll(f, _maybe_text(a, "how")), _event_roll_dice),
     "event_check": Action(
         lambda p, a, f: p.event_check(
             f,
@@ -940,6 +949,18 @@ def _speciality_choices(e: Effect, rules: Rules) -> list[str] | None:
     return None
 
 
+def _table_roll_view(roll: Mapping[str, Any], rules: Rules) -> dict[str, Any]:
+    """A held table roll with the ways it may be taken, and the words of a set row, so the
+    screen can offer "take result 2 (Severely injured)" beside "roll twice, keep the lower"."""
+    out = {**roll, "ways": roll_ways(roll)}
+    table = rules.tables.get(str(roll["table"]))
+    # A pack reloaded without that row fails the roll when taken, not the whole view.
+    row = table.row_or_none(int(roll["result"])) if "result" in roll and table else None
+    if row is not None:
+        out["result_text"] = row.text
+    return out
+
+
 def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[dict[str, Any]]:
     """The items holding the lifepath, with what a screen needs to settle each: a choice's
     options as words, and which of them asks for a speciality. An event the pack left in
@@ -948,6 +969,8 @@ def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[di
     have = dict(path.skills.base)
     for p in path.pending:
         item = dict(p)
+        if p["kind"] == "event" and p.get("rolls"):
+            item["rolls"] = [_table_roll_view(r, rules) for r in p["rolls"]]
         if p["kind"] == "event" and p.get("text"):
             # A sheet saved before `untyped` was kept: words count when nothing was typed.
             words = p.get("untyped")

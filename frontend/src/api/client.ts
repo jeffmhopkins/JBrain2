@@ -5487,7 +5487,15 @@ export interface TravellerPending {
   entry?: string;
   options?: { label: string; specialities: string[] | null }[];
   applied?: Record<string, unknown>[];
-  rolls?: { table: string }[];
+  /** Tables the event sends the Traveller to. `ways` is how the next may be taken: a plain
+   *  "roll", a set row ("result", with its `result_text`), or "lowest" of `lowest_of` rolls. */
+  rolls?: {
+    table: string;
+    ways?: ("roll" | "result" | "lowest")[];
+    result?: number;
+    result_text?: string;
+    lowest_of?: number;
+  }[];
   effect?: [number, number, number];
   dice?: string;
   /** An event the pack left in words: each sentence that asks for something, as actions. */

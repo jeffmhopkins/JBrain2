@@ -437,10 +437,13 @@ class RollTable:
     rows: tuple[Row, ...]
 
     def row(self, total: int) -> Row:
-        for r in self.rows:
-            if r.low <= total <= r.high:
-                return r
-        raise RuleError(f"The {self.id} table has no row for {total}.")
+        found = self.row_or_none(total)
+        if found is None:
+            raise RuleError(f"The {self.id} table has no row for {total}.")
+        return found
+
+    def row_or_none(self, total: int) -> Row | None:
+        return next((r for r in self.rows if r.low <= total <= r.high), None)
 
 
 _ROLL = re.compile(r"^\s*(-?\d+)\s*(?:-\s*(-?\d+)|(\+)|(-))?\s*$")
@@ -667,6 +670,29 @@ def rules_from_pack(raw: Mapping[str, Any]) -> Rules:
 
 # Tables an event may send the Traveller to that are not named tables in the pack.
 _BUILT_IN_ROLLS: Final = frozenset({"mishap"})
+# How many times a "roll twice (or more) and take the lower" may roll.
+LOWEST_OF_MAX: Final = 3
+
+
+def roll_options(e: Mapping[str, Any], table: RollTable | None, where: str) -> dict[str, int]:
+    """A table roll's alternatives, as the book words them: `or_result` takes that row
+    without rolling ("the same as a result of 2"), `lowest_of` rolls that many times and
+    keeps the lowest. Checked at load so a bad pack fails there, not mid-lifepath."""
+    out: dict[str, int] = {}
+    if "or_result" in e:
+        result = e["or_result"]
+        if isinstance(result, bool) or not isinstance(result, int) or table is None:
+            raise RuleError(f"{where}: or_result is a row of the table it rolls on.")
+        table.row(result)
+        out["result"] = result
+    if "lowest_of" in e:
+        times = e["lowest_of"]
+        if isinstance(times, bool) or not isinstance(times, int):
+            raise RuleError(f"{where}: lowest_of is a whole number.")
+        if not 2 <= times <= LOWEST_OF_MAX or table is None:
+            raise RuleError(f"{where}: lowest_of rolls a table 2 to {LOWEST_OF_MAX} times.")
+        out["lowest_of"] = times
+    return out
 
 
 def _check_references(rules: Rules) -> None:
@@ -680,6 +706,8 @@ def _check_references(rules: Rules) -> None:
             roll = str(e.get("roll", ""))
             if roll and roll not in rules.tables and roll not in _BUILT_IN_ROLLS:
                 raise RuleError(f"{where} rolls on no table {roll!r}.")
+            if roll:
+                roll_options(e, rules.tables.get(roll), where)
 
     for career in rules.careers.values():
         for i, m in enumerate(career.mishaps, 1):

@@ -507,6 +507,42 @@ describe("TravellerCreate", () => {
     expect(screen.queryByRole("button", { name: "Done with this event" })).toBeNull();
   });
 
+  it("offers both ways a mishap's words allow, and no plain roll", async () => {
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({
+        step: "mishap",
+        pending: [
+          {
+            kind: "event",
+            source: "noble mishap 1",
+            text: "Severely injured. Alternatively, roll twice and take the lower result.",
+            rolls: [
+              {
+                table: "injury",
+                ways: ["result", "lowest"],
+                result: 2,
+                result_text: "Severely injured.",
+                lowest_of: 2,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(view());
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(
+      await screen.findByRole("button", {
+        name: /Roll twice on the injury table, keep the lower · pick/,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Roll on the injury table/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Take result 2 on the injury table/ }));
+    await waitFor(() =>
+      expect(step).toHaveBeenCalledWith(7, "event_roll", { how: "result" }, "mine"),
+    );
+  });
+
   it("shows each option as a card with what the Traveller already has and its ⓘ", async () => {
     const event = view({
       step: "event",
