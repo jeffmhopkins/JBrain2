@@ -1127,6 +1127,42 @@ describe("TravellerCreate", () => {
     expect(screen.getByText("Survival DM from an event").nextSibling).toHaveTextContent("-1");
   });
 
+  it("explains each thing an option names, not just one of them", async () => {
+    const term = (id: string, name: string, summary: string) => ({
+      id,
+      term: name,
+      kind: "skill",
+      summary,
+      pages: "1",
+    });
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({
+        step: "skill roll",
+        skills: { "vacc suit": term("vacc_suit", "Vacc Suit", "Space suits.") },
+        characteristics: { DEX: term("dex", "Dexterity (DEX)", "Nimbleness.") },
+        pending: [
+          {
+            kind: "choice",
+            source: "Spacers personal development 3",
+            entry: "Vacc Suit 1, DEX +1 or DEX +1",
+            options: [
+              { label: "Vacc Suit 1, DEX +1", specialities: null },
+              { label: "DEX +1", specialities: null },
+            ],
+          },
+        ],
+      }),
+    );
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "About Vacc Suit 1, DEX +1" }));
+    expect(
+      await screen.findByText(/Vacc Suit: Space suits\. Dexterity \(DEX\): Nimbleness\./),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "About Dexterity (DEX)" }).length).toBeGreaterThan(
+      0,
+    );
+  });
+
   it("settles a choice with its speciality", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(
       view({
