@@ -1398,8 +1398,15 @@ class Lifepath:
         return record.terms == 0 or self._body().full["SOC"] >= COMMISSION_ANY_TERM_SOC
 
     def commission(self, faces: Sequence[int]) -> bool:
-        """p16: optional, in the first term or with SOC 9+; DM-1 per term after the first."""
+        """p16: optional, in the first term or with SOC 9+; DM-1 per term after the first. An
+        event that grants "a promotion or a commission" may be spent here instead: the commission
+        comes without a roll, and the advancement roll is then made as normal."""
         self._ready(Step.COMMISSION)
+        if self.term.pop("promoted", None):
+            self._note("commissioned by an event")
+            self._commission()
+            self.step = Step.ADVANCEMENT
+            return True
         record, career = self._record(), self._career()
         assert career.commission is not None
         dms = [DM("terms after the first", -record.terms)] if record.terms else []

@@ -618,8 +618,72 @@ function CheckCard({ ctx }: { ctx: StepContext }) {
   );
 }
 
-function StepControls({ ctx }: { ctx: StepContext }) {
+function Commission({ ctx }: { ctx: StepContext }) {
   const { view, run, busy } = ctx;
+  const early = view.step !== "commission";
+  return (
+    <section className="rpg-card rpg-pad tv-col">
+      <CheckCard ctx={ctx} />
+      <RollButtons ctx={ctx} action={early ? "early_commission" : "commission"} />
+      <button
+        type="button"
+        className="rpg-btn"
+        disabled={busy}
+        onClick={() => run(early ? "skip_early_commission" : "skip_commission")}
+      >
+        Skip the commission
+      </button>
+    </section>
+  );
+}
+
+/** An event granted this term's promotion, so nothing is rolled for it. Where a commission is
+ *  open the event lets the player spend it there instead, and advancement is then rolled. */
+function EventPromotion({ ctx, commission }: { ctx: StepContext; commission?: boolean }) {
+  const { run, busy, roll } = ctx;
+  return (
+    <section className="rpg-card rpg-pad tv-col">
+      <p className="rpg-f">
+        {commission
+          ? "An event this term gives an automatic promotion or commission, so neither is rolled. Take the commission now and roll advancement as normal, or keep it as the promotion."
+          : "An event this term gives an automatic promotion, so advancement isn't rolled."}
+        <TermInfo term={ctx.terms[commission ? "commission" : "advancement"]} />
+      </p>
+      {commission ? (
+        <>
+          <button
+            type="button"
+            className="rpg-btn pri"
+            disabled={busy}
+            onClick={() => roll("commission")}
+          >
+            Take the commission
+          </button>
+          <button
+            type="button"
+            className="rpg-btn"
+            disabled={busy}
+            onClick={() => run("skip_commission")}
+          >
+            Keep it as the promotion
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="rpg-btn pri"
+          disabled={busy}
+          onClick={() => roll("advancement")}
+        >
+          Take the promotion
+        </button>
+      )}
+    </section>
+  );
+}
+
+function StepControls({ ctx }: { ctx: StepContext }) {
+  const { view } = ctx;
   const o = view.options as Record<string, unknown>;
   switch (view.step) {
     case "characteristics":
@@ -653,27 +717,11 @@ function StepControls({ ctx }: { ctx: StepContext }) {
       return <Training ctx={ctx} />;
     case "academy skills":
       return <AcademySkills ctx={ctx} />;
-    case "early commission":
     case "commission":
-      return (
-        <section className="rpg-card rpg-pad tv-col">
-          <CheckCard ctx={ctx} />
-          <RollButtons
-            ctx={ctx}
-            action={view.step === "commission" ? "commission" : "early_commission"}
-          />
-          <button
-            type="button"
-            className="rpg-btn"
-            disabled={busy}
-            onClick={() =>
-              run(view.step === "commission" ? "skip_commission" : "skip_early_commission")
-            }
-          >
-            Skip the commission
-          </button>
-        </section>
-      );
+      if (view.lifepath.term?.promoted) return <EventPromotion ctx={ctx} commission />;
+      return <Commission ctx={ctx} />;
+    case "early commission":
+      return <Commission ctx={ctx} />;
     case "skill roll":
       return <SkillRoll ctx={ctx} tables={(o.tables as string[]) ?? []} />;
     case "survival":
@@ -696,6 +744,7 @@ function StepControls({ ctx }: { ctx: StepContext }) {
         </section>
       );
     case "advancement":
+      if (view.lifepath.term?.promoted) return <EventPromotion ctx={ctx} />;
       return (
         <section className="rpg-card rpg-pad tv-col">
           <CheckCard ctx={ctx} />

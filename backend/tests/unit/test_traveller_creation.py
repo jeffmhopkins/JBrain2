@@ -371,6 +371,23 @@ def test_no_check_is_shown_for_a_roll_that_will_not_be_made() -> None:
     assert _shown_check(sheet, promoted) is None
 
 
+def test_an_event_promotion_taken_as_the_commission_needs_no_dice() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+
+    def promoted(p: Any) -> None:
+        p.step = Step.COMMISSION
+        p.careers = [CareerRecord("navy", "dock")]
+        p.current = 0
+        p.term["promoted"] = True
+
+    assert _shown_check(sheet, promoted) is None
+    done = cr.act(sheet, RULES, "commission", {}, own_dice=True, rng=Dice())
+    assert done["result"] is True and "roll" not in done
+    assert sheet["lifepath"]["step"] == "advancement"
+    assert "promoted" not in sheet["lifepath"]["term"]
+
+
 def test_an_academy_graduation_check_shows_its_end_and_soc_dms() -> None:
     sheet = cr.new_sheet("Ash", "invented_rules", RULES)
     _ready(sheet)  # END 8, SOC 7
