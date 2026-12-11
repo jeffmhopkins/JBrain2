@@ -197,6 +197,11 @@ def _term_status(path: Lifepath, term: int) -> str:
     """Where the term stands. A note is offered on the stay-or-leave screen, before the choice:
     unless the model is told it is open, it ends the term by having them leave."""
     if path.step not in (Step.DONE, Step.DEAD) and term == path.terms + 1:
+        if path.between:
+            return (
+                f"Term {term} hasn't begun: nothing in the record belongs to it yet. Don't say "
+                "what happens in it."
+            )
         return (
             f"Term {term} is still under way: the record holds all that has happened in it so "
             "far. Don't say how it ends."
@@ -208,7 +213,15 @@ def _term_status(path: Lifepath, term: int) -> str:
             f"Term {term} has just ended, and whether they stay in the career or leave it is "
             "not yet decided: don't say they left, stayed, mustered out or what came next."
         )
+    # Staying logs nothing, so without this the model reads silence as a departure.
+    if path.step is Step.TERM and term == path.terms and _stayed(path, term):
+        return f"Term {term} is over, and they stayed on in the career for another term."
     return f"Term {term} is over; the record says what came after it."
+
+
+def _stayed(path: Lifepath, term: int) -> bool:
+    mine = [str(e.get("what", "")) for e in path.log if e.get("term") == term]
+    return "survival" in mine and not any(w.startswith("left ") for w in mine)
 
 
 async def draft_term(

@@ -272,9 +272,22 @@ def test_a_term_note_drafted_before_stay_or_leave_is_told_the_choice_is_open() -
     assert "keep them in the career" in llm.calls[1]["system"]
     path.stay()
     asyncio.run(backstory.draft_term(llm, path, 2, None))
-    assert "still under way" in llm.calls[2]["system"]
+    assert "hasn't begun" in llm.calls[2]["system"]
     asyncio.run(backstory.draft_term(llm, path, 1, None))
-    assert "Term 1 is over" in llm.calls[3]["system"]
+    assert "they stayed on in the career" in llm.calls[3]["system"]
+    path.continue_career()
+    asyncio.run(backstory.draft_term(llm, path, 2, None))
+    assert "still under way" in llm.calls[4]["system"]
+
+
+def test_a_term_note_drafted_after_leaving_reads_what_came_after() -> None:
+    path = _served()
+    path.skill_roll("personal_development", 1)
+    path.leave()
+    llm = Llm()
+    asyncio.run(backstory.draft_term(llm, path, 1, None))
+    system = llm.calls[0]["system"]
+    assert "Term 1 is over; the record says" in system and "left Spacers" in system
 
 
 def test_an_adjustment_tells_the_model_what_changed() -> None:
