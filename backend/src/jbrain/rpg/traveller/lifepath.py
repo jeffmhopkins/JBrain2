@@ -39,6 +39,7 @@ from jbrain.rpg.traveller.careers import (
     Target,
     Text,
     parse_entry,
+    roll_options,
 )
 from jbrain.rpg.traveller.characteristics import (
     HUMAN_MAX,
@@ -142,6 +143,13 @@ class Step(StrEnum):
 def rank_bonus_rolls(rank: int) -> int:
     """p17: extra benefit rolls for the highest rank reached."""
     return 0 if rank <= 0 else (rank + 1) // 2 if rank <= 6 else 3
+
+
+def roll_ways(roll: Mapping[str, Any]) -> list[str]:
+    """How a held table roll may be taken: a plain roll, or only the alternatives its words
+    give ("the same as a result of 2; alternatively roll twice and take the lower")."""
+    ways = [w for w, key in (("result", "result"), ("lowest", "lowest_of")) if key in roll]
+    return ways or ["roll"]
 
 
 def medical_cover(career_id: str, total: int) -> int:
@@ -1144,25 +1152,42 @@ class Lifepath:
         elif "gain" in e:
             self._entry(f"{e['gain']} {e.get('level', '')}".strip(), source)
         elif "roll" in e:
-            held["rolls"].append({"table": str(e["roll"])})
+            table = str(e["roll"])
+            options = roll_options(e, self.rules.tables.get(table), source)
+            held["rolls"].append({"table": table, **options})
         elif "next_career" in e:
             self.forced_next = {"career": str(e["next_career"]), "why": source, "term": self.terms}
         else:
             return False
         return True
 
-    def event_roll(self, faces: Sequence[int]) -> str:
-        """Roll the table the open event sends the Traveller to (injury, life events...)."""
+    def event_roll(self, faces: Sequence[int], how: str | None = None) -> str:
+        """Roll the table the open event sends the Traveller to (injury, life events...).
+        Where the words offer it, `how` takes a set row instead ("result": "the same as a
+        result of 2") or rolls several times and keeps the lowest ("lowest")."""
         held = self._held_event()
         if not held["rolls"]:
             raise RuleError("The event asks for no roll.")
-        table_id = held["rolls"][0]["table"]
+        roll = held["rolls"][0]
+        table_id = roll["table"]
+        ways = roll_ways(roll)
+        how = how or ways[0]
+        if how not in ways:
+            raise RuleError(f"This roll is taken as {' or '.join(ways)}.")
         if table_id == "mishap":
             found = self._career().mishaps[dice.read("1D", faces).total - 1]
             row_text, effects = found.text, found.effects
         else:
             table = self.rules.table(table_id)
-            row = table.row(dice.read(table.dice, faces).total)
+            if how == "result":
+                total = int(roll["result"])
+            elif how == "lowest":
+                size = dice.parse(table.dice).faces_needed
+                chunks = [faces[i : i + size] for i in range(0, len(faces), size)]
+                total = min(dice.read(table.dice, c).total for c in chunks)
+            else:
+                total = dice.read(table.dice, faces).total
+            row = table.row(total)
             row_text, effects = row.text, row.effects
             if table_id == "draft":
                 self.term["no_graduation"] = True
@@ -1271,9 +1296,11 @@ class Lifepath:
                 raise RuleError("A table roll belongs to an open event.")
             table = text("table")
             # "mishap" is the career's own mishap list, not a rules table.
-            held["rolls"].append(
-                {"table": "mishap" if table == "mishap" else self.rules.table(table).id}
-            )
+            if table == "mishap":
+                held["rolls"].append({"table": "mishap"})
+            else:
+                found = self.rules.table(table)
+                held["rolls"].append({"table": found.id, **roll_options(args, found, why)})
         else:
             raise RuleError(f"Unknown adjustment {kind!r}.")
         if done is not None:

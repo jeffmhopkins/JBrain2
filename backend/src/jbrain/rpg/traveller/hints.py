@@ -303,6 +303,11 @@ def _numbers(sentence: str, injury: bool = False) -> list[dict[str, Any]]:
     return out
 
 
+# "Roll twice on the Injury Table and take the lower result": one roll that keeps the worse.
+_TWICE_LOWER = re.compile(r"\btwice\b.*\b(?:take|taking|keep|keeping) the lower\b", re.I)
+_FOR_OTHERS = re.compile(r"\s*for (?:them|him|her|that person|each of them)\b")
+
+
 def _tables(sentence: str, rules: Rules) -> list[dict[str, Any]]:
     out = []
     low = sentence.lower()
@@ -314,14 +319,16 @@ def _tables(sentence: str, rules: Rules) -> list[dict[str, Any]]:
         )  # fmt: skip
     for m in re.finditer(r"on the ([a-z][a-z ]+?) table", low):
         table = "_".join(m.group(1).split())
-        if table in rules.tables and table != "draft":
-            out.append(
-                {
-                    "label": f"Roll on the {m.group(1).title()} table",
-                    "action": "adjust",
-                    "args": {"kind": "table", "args": {"table": table}},
-                }
-            )
+        after = low[m.end() :]
+        # "Roll on the Injury Table for them": someone else is hurt, not this Traveller.
+        if table not in rules.tables or table == "draft" or _FOR_OTHERS.match(after):
+            continue
+        args: dict[str, Any] = {"table": table}
+        label = f"Roll on the {m.group(1).title()} table"
+        if _TWICE_LOWER.search(low):
+            args["lowest_of"] = 2
+            label = f"Roll twice on the {m.group(1).title()} table, keep the lower"
+        out.append({"label": label, "action": "adjust", "args": {"kind": "table", "args": args}})
     return out
 
 

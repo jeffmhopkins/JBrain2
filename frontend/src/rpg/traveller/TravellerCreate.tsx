@@ -2791,13 +2791,32 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
   const done = appliedKeys(stepDone(at));
   const title = sourceTitle(item.source);
   if (rolls.length > 0) {
+    const roll = rolls[0];
+    const table = roll?.table.replaceAll("_", " ") ?? "";
+    const ways = roll?.ways ?? ["roll"];
+    const twice = roll?.lowest_of === 3 ? "three times" : "twice";
     return (
       <Ask title={title} why={item.text}>
-        <RollButtons
-          ctx={ctx}
-          action="event_roll"
-          label={`Roll on the ${rolls[0]?.table.replaceAll("_", " ")} table`}
-        />
+        {ways.length > 1 && <span className="rpg-f">The rules give you a choice: take one.</span>}
+        {ways.includes("result") && (
+          <Choice
+            title={`Take result ${roll?.result} on the ${table} table`}
+            sub={roll?.result_text}
+            disabled={busy}
+            onClick={() => void run("event_roll", { how: "result" })}
+          />
+        )}
+        {ways.includes("lowest") && (
+          <RollButtons
+            ctx={ctx}
+            action="event_roll"
+            args={{ how: "lowest" }}
+            label={`Roll ${twice} on the ${table} table, keep the lower`}
+          />
+        )}
+        {ways.includes("roll") && (
+          <RollButtons ctx={ctx} action="event_roll" label={`Roll on the ${table} table`} />
+        )}
       </Ask>
     );
   }
