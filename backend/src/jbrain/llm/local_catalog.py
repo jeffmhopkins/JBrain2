@@ -864,9 +864,12 @@ def _qwen4(
         extra_server_args=_without_flag(flash_next.extra_server_args, "--video-fps"),
         thinking_effort_map=dict(QWEN4_EFFORT_LEVELS),
         template_default_effort=QWEN4_TEMPLATE_DEFAULT_EFFORT,
-        # The official template turns `preserve_thinking` on by default; set once Q3 has read
-        # it off the served template, the Flash-Next entry's rule.
-        preserves_reasoning=False,
+        # The model card turns `preserve_thinking` on by default: the model expects to see its
+        # own earlier thinking on each step. Without it a tool loop shows the model its calls
+        # without the reasoning behind them, which can send it round the same calls again
+        # (owner, 2026-12-11). The owner can still turn the replay off per engine on the LLM
+        # screen's reasoning card (`EngineEfforts.replays`).
+        preserves_reasoning=True,
         context_window=slot_roles.QWEN4_CTX_TRAIN,
         native_context_window=slot_roles.QWEN4_CTX_TRAIN,
         kv_gb_per_128k=_QWEN4_KV_GB_PER_128K,

@@ -209,6 +209,57 @@ async def test_a_failed_read_keeps_the_standard_effort() -> None:
     assert local.calls[-1]["reasoning_effort"] == "high"
 
 
+def _thinking_step() -> list[Any]:
+    """A tool loop in flight whose one step thought: replayable to Flash-Next."""
+    from jbrain.llm.types import AssistantMessage
+
+    step = AssistantMessage(text="", reasoning="thought " * 50, reasoning_model=FN)
+    return [UserMessage(text="q"), step]
+
+
+def test_replay_is_on_unless_the_owner_turned_it_off() -> None:
+    assert EngineEfforts().replays(FLASH)
+    assert not EngineEfforts(replay_off=frozenset({FLASH})).replays(FLASH)
+    # Per engine: another engine's switch leaves this one on.
+    assert EngineEfforts(replay_off=frozenset({engines.STANDARD})).replays(FLASH)
+
+
+def test_replay_is_supported_where_the_sole_model_preserves_reasoning() -> None:
+    assert engine_effort.replay_supported(FLASH)  # Flash-Next's template is shown to take it
+    assert not engine_effort.replay_supported(engines.STANDARD)  # a roster, no sole model
+
+
+@pytest.mark.asyncio
+async def test_a_flash_next_turn_replays_its_thinking_by_default() -> None:
+    router, local, _ = _router({"engine": FLASH}, None, _ALL_LOCAL)
+    await router.converse("agent.turn", system="s", messages=_thinking_step())
+    assert local.converse_calls[-1]["replay_reasoning"] is True
+
+
+@pytest.mark.asyncio
+async def test_the_owners_off_switch_stops_the_replay_on_that_engine() -> None:
+    async def _off() -> EngineEfforts:
+        return EngineEfforts(replay_off=frozenset({FLASH}))
+
+    router, local, _ = _router({"engine": FLASH}, overrides=_ALL_LOCAL, loader=_off)
+    await router.converse("agent.turn", system="s", messages=_thinking_step())
+    assert local.converse_calls[-1]["replay_reasoning"] is False
+    parts = [
+        p async for p in router.converse_stream("agent.turn", system="s", messages=_thinking_step())
+    ]
+    assert parts and local.stream_calls[-1]["replay_reasoning"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_failed_read_keeps_the_replay_on() -> None:
+    async def _broken() -> EngineEfforts:
+        raise RuntimeError("db down")
+
+    router, local, _ = _router({"engine": FLASH}, overrides=_ALL_LOCAL, loader=_broken)
+    await router.converse("agent.turn", system="s", messages=_thinking_step())
+    assert local.converse_calls[-1]["replay_reasoning"] is True
+
+
 def test_the_warm_up_carries_the_engine_level() -> None:
     assert warm_reasoning_effort("agent.turn", FN, "high", "low") == "low"
     assert warm_reasoning_effort("agent.turn", FN, "high", None) == "high"
@@ -419,6 +470,69 @@ def test_set_a_tier_then_a_task_then_clear_them(
     assert client.delete(f"{_BASE}/tier/medium").status_code == 200
     # The Standard picks were never touched.
     assert "llm_task_overrides" not in store.values
+
+
+_REPLAY = "/api/settings/llm/engine-replay/flash-next"
+
+
+def test_the_replay_toggle_reads_on_and_turns_off_and_back_on(
+    box: tuple[TestClient, FakeSettingsStore, str],
+) -> None:
+    client, store, _ = box
+    flash = _flash(client.get("/api/settings/llm").json())
+    # A box that never set it, as every box did before the toggle, reads on.
+    assert flash["replay_reasoning"] is True and flash["replay_supported"] is True
+
+    resp = client.put(_REPLAY, json={"on": False})
+    assert resp.status_code == 200 and _flash(resp.json())["replay_reasoning"] is False
+    assert store.values["llm_engine_replay_off"] == [FLASH]
+
+    resp = client.put(_REPLAY, json={"on": True})
+    assert resp.status_code == 200 and _flash(resp.json())["replay_reasoning"] is True
+    assert store.values["llm_engine_replay_off"] == []
+    # The levels were never touched.
+    assert store.engine_effort_rows == {}
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/settings/llm/engine-replay/standard", {"on": False}),
+        ("/api/settings/llm/engine-replay/nope", {"on": False}),
+        (_REPLAY, {"on": "sometimes"}),
+        (_REPLAY, {"on": False, "extra": 1}),
+    ],
+)
+def test_a_bad_replay_change_is_422_and_writes_nothing(
+    box: tuple[TestClient, FakeSettingsStore, str], path: str, body: Any
+) -> None:
+    client, store, _ = box
+    assert client.put(path, json=body).status_code == 422
+    assert "llm_engine_replay_off" not in store.values
+
+
+def test_the_replay_route_is_the_owners_and_has_a_debug_twin(
+    box: tuple[TestClient, FakeSettingsStore, str],
+) -> None:
+    client, store, key = box
+    app: Any = client.app
+    app.dependency_overrides[current_principal] = lambda: PrincipalInfo(
+        id="other", kind="device_key", label="not the owner", jcode_session_id="s1"
+    )
+    try:
+        assert client.put(_REPLAY, json={"on": False}).status_code == 403
+    finally:
+        app.dependency_overrides.pop(current_principal, None)
+    assert "llm_engine_replay_off" not in store.values
+
+    url = "/api/debug/llm/engine-replay/flash-next"
+    assert client.put(url, json={"on": False}).status_code == 401
+    headers = {"Authorization": f"Bearer {key}"}
+    resp = client.put(url, json={"on": False}, headers=headers)
+    assert resp.status_code == 200 and _flash(resp.json())["replay_reasoning"] is False
+    standard = url.replace("flash-next", "standard")
+    assert client.put(standard, json={"on": True}, headers=headers).status_code == 422
+    assert store.values["llm_engine_replay_off"] == [FLASH]
 
 
 def test_the_batch_sets_and_clears_together(

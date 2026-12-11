@@ -2554,6 +2554,17 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
           if (gate) await gate;
           return ok(now);
         }
+        if (path === "/api/settings/llm/engine-replay/flash-next" && info) {
+          const body = JSON.parse(String(init?.body)) as { on: boolean };
+          writes.push({ method, path, body });
+          if (opts.refuse)
+            return new Response(JSON.stringify({ detail: opts.refuse }), {
+              status: 422,
+              headers: { "Content-Type": "application/json" },
+            });
+          info.replay_reasoning = body.on;
+          return ok(seed);
+        }
         const m = path.match(/^\/api\/settings\/llm\/engine-effort\/flash-next(?:\/(\w+)\/(.+))?$/);
         if (m && info) {
           const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : null;
@@ -2645,6 +2656,59 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
       within(fxRow(fx, "low")).getByLabelText("JPet — reply on Flash-Next"),
     ).toBeInTheDocument();
     expect(fxRow(fx, "other")).toBeNull();
+  });
+
+  it("turns Keep earlier thinking off and back on from the card", async () => {
+    const seed = fxSeed();
+    fxInfo(seed).replay_reasoning = true;
+    fxInfo(seed).replay_supported = true;
+    const writes = stubFx(seed);
+    render(<LLMSettingsScreen />);
+    const fx = await card();
+    const toggle = within(fx).getByRole("switch", { name: "Keep earlier thinking" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(within(fx).getByText(/sees its own reasoning from earlier steps/)).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
+    expect(within(fx).getByText(/without their thinking/)).toBeInTheDocument();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
+    expect(writes).toEqual([
+      { method: "PUT", path: "/api/settings/llm/engine-replay/flash-next", body: { on: false } },
+      { method: "PUT", path: "/api/settings/llm/engine-replay/flash-next", body: { on: true } },
+    ]);
+  });
+
+  it("shows a refused replay write under the toggle and keeps it as it was", async () => {
+    const seed = fxSeed();
+    fxInfo(seed).replay_reasoning = true;
+    fxInfo(seed).replay_supported = true;
+    stubFx(seed, { refuse: "no levels for that engine" });
+    render(<LLMSettingsScreen />);
+    const fx = await card();
+    const toggle = within(fx).getByRole("switch", { name: "Keep earlier thinking" });
+    fireEvent.click(toggle);
+    expect(await within(fx).findByText(/no levels for that engine/)).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("disables the toggle where the template can't take the replay", async () => {
+    const seed = fxSeed();
+    fxInfo(seed).replay_reasoning = true;
+    fxInfo(seed).replay_supported = false;
+    stubFx(seed);
+    render(<LLMSettingsScreen />);
+    const fx = await card();
+    expect(within(fx).getByRole("switch", { name: "Keep earlier thinking" })).toBeDisabled();
+    expect(within(fx).getByText(/so this changes nothing/)).toBeInTheDocument();
+  });
+
+  it("offers no replay toggle to an older server that sends none", async () => {
+    stubFx(fxSeed());
+    render(<LLMSettingsScreen />);
+    const fx = await card();
+    expect(within(fx).queryByRole("switch", { name: "Keep earlier thinking" })).toBeNull();
   });
 
   it("says a cloud-routed task stays on its cloud model and offers it no level", async () => {

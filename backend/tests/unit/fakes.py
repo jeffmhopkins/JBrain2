@@ -6,6 +6,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from jbrain.agent.compact_override import CompactOverride
 from jbrain.auth.service import (
@@ -20,6 +21,7 @@ from jbrain.devices.repo import DeviceInfo, DeviceRole, DeviceScope
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.engine_effort import invalidate_cached as invalidate_engine_effort_cache
 from jbrain.locations.pairing import CODE_TTL, RedeemedDevice
+from jbrain.settings_store import LLM_ENGINE_REPLAY_OFF_KEY
 
 
 @dataclass
@@ -504,7 +506,24 @@ class FakeSettingsStore:
     engine_effort_rows: dict[tuple[str, str, str], str] = field(default_factory=dict)
 
     async def llm_engine_efforts(self, ctx: object) -> EngineEfforts:
-        return EngineEfforts(dict(self.engine_effort_rows))
+        return EngineEfforts(
+            dict(self.engine_effort_rows), replay_off=await self.llm_engine_replay_off(ctx)
+        )
+
+    async def llm_engine_replay_off(self, ctx: object) -> frozenset[str]:
+        value = self.values.get(LLM_ENGINE_REPLAY_OFF_KEY, [])
+        if not isinstance(value, list):
+            return frozenset()
+        return frozenset(v for v in cast(list[object], value) if isinstance(v, str))
+
+    async def set_llm_engine_replay(self, ctx: object, engine: str, on: bool) -> None:
+        off = set(await self.llm_engine_replay_off(ctx))
+        if on:
+            off.discard(engine)
+        else:
+            off.add(engine)
+        self.values[LLM_ENGINE_REPLAY_OFF_KEY] = sorted(off)
+        invalidate_engine_effort_cache()
 
     async def set_llm_engine_efforts(
         self, ctx: object, changes: dict[tuple[str, str, str], str | None]

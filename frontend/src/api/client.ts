@@ -2380,6 +2380,13 @@ export interface EngineEffortInfo {
   model_default?: ReasoningEffort | null | undefined;
   tiers: EngineEffortTier[];
   tasks: EngineEffortTask[];
+  /** Whether the engine's model is shown its own earlier thinking on each step: the owner's
+   * toggle, on unless turned off. Absent from an older server, which always replayed where the
+   * template allowed. */
+  replay_reasoning?: boolean | undefined;
+  /** Whether the model's template can take that replay at all; while false the toggle does
+   * nothing. Absent from an older server. */
+  replay_supported?: boolean | undefined;
 }
 
 export type EngineEffortScope = "task" | "tier";
@@ -6622,6 +6629,16 @@ export const api = {
     const response = await request(
       `/api/settings/llm/engine-effort/${encodeURIComponent(engine)}`,
       jsonInit("PUT", patch),
+    );
+    return (await response.json()) as LlmSettings;
+  },
+
+  /** Turn on or off showing `engine`'s model its own earlier thinking on each step; returns
+   * the snapshot. */
+  async setEngineReplay(engine: string, on: boolean): Promise<LlmSettings> {
+    const response = await request(
+      `/api/settings/llm/engine-replay/${encodeURIComponent(engine)}`,
+      jsonInit("PUT", { on }),
     );
     return (await response.json()) as LlmSettings;
   },

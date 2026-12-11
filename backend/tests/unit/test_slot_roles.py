@@ -257,8 +257,10 @@ def test_prompt_chars_ignores_reasoning_a_model_is_not_sent() -> None:
     assert slot_roles.prompt_chars("s", messages, ()) == slot_roles.prompt_chars("s", bare, ())
 
 
-def test_only_flash_next_replays_reasoning_and_only_locally() -> None:
+def test_only_pooled_models_replay_reasoning_and_only_locally() -> None:
     assert local_catalog.replays_reasoning("local", "qwen3.8-flash-next")
+    assert local_catalog.replays_reasoning("local", "qwen4-35b-a3b")
+    assert local_catalog.replays_reasoning("local", "qwen4-35b-a3b-q8e")
     assert not local_catalog.replays_reasoning("xai", "qwen3.8-flash-next")
     assert not local_catalog.replays_reasoning("local", "qwen3.8-27b-q4")
     assert not local_catalog.replays_reasoning("local", "not-in-the-catalog")

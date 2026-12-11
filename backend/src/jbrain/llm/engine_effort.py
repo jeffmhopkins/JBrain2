@@ -10,6 +10,10 @@ Resolution on an engine: the task's own row, else its tier's row, else None — 
 today's effort. A per-call `effort_override` (an agent turn's picked level) is applied by the
 router AFTER this and still wins.
 
+The same card holds one more per-engine choice: whether the engine's model is shown its own
+earlier thinking on each step (`EngineEfforts.replays`). It rides this cache so the router
+reads both with one load.
+
 Pure data and a cache; the SQL lives in `settings_store` (RLS-scoped, like every other read
 the router makes) and the tier of a task in `router.task_tier`.
 """
@@ -61,14 +65,31 @@ def model_default(engine: engines.Engine) -> str | None:
     return ours[0] if ours else None
 
 
+def replay_supported(engine: engines.Engine) -> bool:
+    """Whether `engine`'s sole model can be shown its own earlier thinking: its chat template
+    renders a replayed trace (`LocalModel.preserves_reasoning`). Whether it IS shown is the
+    owner's toggle on top (`EngineEfforts.replays`)."""
+    model = local_catalog.sole_model(engine)
+    return model is not None and model.preserves_reasoning
+
+
 @dataclass(frozen=True)
 class EngineEfforts:
-    """Every stored level, keyed (engine, scope, key)."""
+    """Every stored level, keyed (engine, scope, key), and the engines whose owner turned the
+    replay of earlier thinking off."""
 
     rows: Mapping[RowKey, str] = field(default_factory=dict)
+    # Stored as the engines turned OFF, so absent means on: the default, and what a box saved
+    # before the toggle existed reads with no migration.
+    replay_off: frozenset[str] = frozenset()
 
     def level(self, engine: str, scope: Scope, key: str) -> str | None:
         return self.rows.get((engine, scope, key))
+
+    def replays(self, engine: str) -> bool:
+        """Whether the owner lets `engine`'s model see its own earlier thinking: on unless
+        turned off. The catalog's template gate still applies on top."""
+        return engine not in self.replay_off
 
     def resolve(self, engine: str, task: str, tier: str | None) -> tuple[str | None, Scope | None]:
         """(level, the scope it came from) for `task` on `engine`; (None, None) when neither the

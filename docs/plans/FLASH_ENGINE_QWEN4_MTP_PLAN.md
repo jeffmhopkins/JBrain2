@@ -1,6 +1,6 @@
 # Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation
 
-> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** Q1🟡 Q2🟡 Q3🟡 Q4🟡
+> **Status:** In progress · **Last verified:** 2026-12-11 · **Waves:** Q1🟡 Q2🟡 Q3🟡 Q4🟡
 
 Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qwen4 model and
 profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4
@@ -135,8 +135,10 @@ are Flash-Next's. The pool size is set per model from the PWA through the existi
 `PUT /api/settings/llm/local-models/{id}/context-window` route.
 
 **Effort map:** `QWEN4_EFFORT_LEVELS = {"low": "low", "medium": "high", "high": "xhigh"}`, "none"
-through the hybrid toggle (`off`), `template_default_effort="high"`. `preserves_reasoning` is set
-only after Q3 verifies `preserve_thinking` on the served template (the Flash-Next entry's rule).
+through the hybrid toggle (`off`), `template_default_effort="high"`. `preserves_reasoning` is on
+(owner, 2026-12-11): the model card turns `preserve_thinking` on by default, and a tool loop that
+hid the model's earlier thinking from it looped until its budget ran out. The owner can turn the
+replay off per engine on the LLM screen's reasoning card.
 
 **HF revision pin:** a `hf_revision` field on `LocalModel` (it reaches the manifest through
 `asdict`), passed as `--revision` in `deploy/download-local-weights.sh`. The sync's fast path is a
