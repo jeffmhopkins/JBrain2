@@ -437,10 +437,13 @@ class RollTable:
     rows: tuple[Row, ...]
 
     def row(self, total: int) -> Row:
-        for r in self.rows:
-            if r.low <= total <= r.high:
-                return r
-        raise RuleError(f"The {self.id} table has no row for {total}.")
+        found = self.row_or_none(total)
+        if found is None:
+            raise RuleError(f"The {self.id} table has no row for {total}.")
+        return found
+
+    def row_or_none(self, total: int) -> Row | None:
+        return next((r for r in self.rows if r.low <= total <= r.high), None)
 
 
 _ROLL = re.compile(r"^\s*(-?\d+)\s*(?:-\s*(-?\d+)|(\+)|(-))?\s*$")

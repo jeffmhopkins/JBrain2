@@ -305,6 +305,7 @@ def _numbers(sentence: str, injury: bool = False) -> list[dict[str, Any]]:
 
 # "Roll twice on the Injury Table and take the lower result": one roll that keeps the worse.
 _TWICE_LOWER = re.compile(r"\btwice\b.*\b(?:take|taking|keep|keeping) the lower\b", re.I)
+_SAME_AS = re.compile(r"same as (?:a )?result of (\d+)\b")
 _FOR_OTHERS = re.compile(r"\s*for (?:them|him|her|that person|each of them)\b")
 
 
@@ -325,7 +326,14 @@ def _tables(sentence: str, rules: Rules) -> list[dict[str, Any]]:
             continue
         args: dict[str, Any] = {"table": table}
         label = f"Roll on the {m.group(1).title()} table"
-        if _TWICE_LOWER.search(low):
+        # The words around this table only: a sentence may name two tables.
+        near = low[max(0, m.start() - 40) : m.end() + 40]
+        same = _SAME_AS.search(low[max(0, m.start() - 40) : m.end()])
+        if same and rules.tables[table].row_or_none(int(same.group(1))) is not None:
+            # "The same as a result of 2 on the Injury Table": that row, not a roll.
+            args["or_result"] = int(same.group(1))
+            label = f"Take result {same.group(1)} on the {m.group(1).title()} table"
+        elif _TWICE_LOWER.search(near):
             args["lowest_of"] = 2
             label = f"Roll twice on the {m.group(1).title()} table, keep the lower"
         out.append({"label": label, "action": "adjust", "args": {"kind": "table", "args": args}})

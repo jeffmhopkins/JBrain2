@@ -94,3 +94,22 @@ def test_an_injury_rolled_for_someone_else_is_not_the_travellers() -> None:
         {},
     )
     assert all(a["args"].get("kind") != "table" for h in hints for a in h["actions"])
+
+
+def test_worded_same_as_a_result_takes_that_row_and_twice_is_near_its_table() -> None:
+    hints = event_hints(
+        "Badly hurt (the same as a result of 2 on the Injury Table).", RULES, {}, {}
+    )
+    action = hints[0]["actions"][0]
+    assert action["args"]["args"] == {"table": "injury", "or_result": 2}
+    assert action["label"] == "Take result 2 on the Injury table"
+    path = _hurt()
+    path.adjust("table", table="injury", or_result=2)
+    assert path.event_roll([], "result") == "Row 2."
+
+
+def test_a_set_row_the_pack_lost_leaves_the_view_whole() -> None:
+    path = _hurt()
+    path.pending[0]["rolls"] = [{"table": "injury", "result": 99}]
+    rolls = cr._pending(path, RULES, {})[0]["rolls"]  # pyright: ignore[reportPrivateUsage]
+    assert rolls[0]["ways"] == ["result"] and "result_text" not in rolls[0]

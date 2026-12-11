@@ -954,8 +954,10 @@ def _table_roll_view(roll: Mapping[str, Any], rules: Rules) -> dict[str, Any]:
     screen can offer "take result 2 (Severely injured)" beside "roll twice, keep the lower"."""
     out = {**roll, "ways": roll_ways(roll)}
     table = rules.tables.get(str(roll["table"]))
-    if "result" in roll and table is not None:
-        out["result_text"] = table.row(int(roll["result"])).text
+    # A pack reloaded without that row fails the roll when taken, not the whole view.
+    row = table.row_or_none(int(roll["result"])) if "result" in roll and table else None
+    if row is not None:
+        out["result_text"] = row.text
     return out
 
 
