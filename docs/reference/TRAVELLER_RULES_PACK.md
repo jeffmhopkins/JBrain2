@@ -1,6 +1,6 @@
 # Traveller rules pack and book corpus: the formats
 
-> **Status:** Living · **Last verified:** 2026-12-11 — a term note's draft knows whether stay-or-leave is still open; a table roll can offer a set row or the lowest of several; every item on a sheet has an ⓘ; a draft can rewrite the owner's own words; a check's result clause is its own step, and failing a check made to avoid injury rolls one
+> **Status:** Living · **Last verified:** 2026-12-11 — a term note's draft knows whether stay-or-leave is still open; an event's automatic promotion can be taken as the commission; a table roll can offer a set row or the lowest of several; every item on a sheet has an ⓘ; a draft can rewrite the owner's own words; a check's result clause is its own step, and failing a check made to avoid injury rolls one
 
 How the owner's private Traveller data is shaped and loaded (`../plans/TRAVELLER_PLAN.md` §2,
 wave T0). The data itself is the owner's own extraction from books he bought, so **none of it
@@ -288,5 +288,6 @@ arguments are allowed only where the ones the dice were dealt for still cannot w
 refusal is never a second roll and a seen face never moves to a better choice. A step refused whatever the dice is refused before any are dealt. Each
 change is saved only if the character is unchanged since it was read (409 otherwise), so two
 taps at once cannot both see the dice. A step whose roll the rules can skip (an automatic qualification,
-an event's promotion) runs with no dice. A seated character is refused (409), and the boards
+an event's promotion, or that promotion taken as the term's commission, after which advancement
+is rolled as normal) runs with no dice. A seated character is refused (409), and the boards
 never leave the box: the roster's own routes show a Traveller's sheet through `creation.public`.

@@ -694,6 +694,24 @@ def test_promotion_event_skips_the_roll_and_a_benefit_dm_lands_on_muster() -> No
     assert path.credits == 700
 
 
+def test_an_event_promotion_can_be_taken_as_the_commission_without_a_roll() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path.event([6, 6])  # 12: promoted
+    path.close_event()
+    assert path.step is Step.COMMISSION
+    assert path.commission([]) is True
+    record = path.careers[0]
+    assert record.officer and record.officer_rank == 1
+    assert "promoted" not in path.term and path.step is Step.ADVANCEMENT
+    with pytest.raises(RuleError):
+        path.advancement([])  # the promotion went on the commission: advancement is rolled
+    path.advancement([6, 6])
+    assert record.officer_rank == 2
+
+
 def test_commission_rules_first_term_or_soc_nine() -> None:
     path = start()
     path.qualify("navy", "long_haul", [4, 4])
