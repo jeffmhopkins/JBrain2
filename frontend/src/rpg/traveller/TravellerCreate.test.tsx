@@ -873,13 +873,13 @@ describe("TravellerCreate", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Write it for me: character history" }),
     );
-    const box = await screen.findByRole("textbox", { name: /^History/ });
+    const box = await screen.findByRole("textbox", { name: "Character history" });
     expect(box).toHaveValue("Ash flew couriers for the Scouts.");
     expect(draft).toHaveBeenCalledWith(7, "");
     fireEvent.change(box, { target: { value: "Ash flew couriers. Edited." } });
     fireEvent.click(screen.getByRole("button", { name: "Save this history" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(7, "Ash flew couriers. Edited."));
-    expect(await screen.findByText("History (saved)")).toBeInTheDocument();
+    expect(await screen.findByText(/Who they are \(saved\)/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save this history" })).toBeNull();
     expect(
       screen.getByRole("button", { name: "Write it all for me: character history" }),
@@ -1304,8 +1304,9 @@ describe("TravellerSheet", () => {
     made.lifepath.log = [{ term: 1, what: "survival", outcome: "success" } as never];
     vi.spyOn(api, "traveller").mockResolvedValue(made);
     render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
-    expect(await screen.findByText("Flew for the Scouts.")).toBeInTheDocument();
-    expect(screen.getByText("Born on a station.")).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "Character history" })).toHaveValue(
+      "Born on a station.\n\nFlew for the Scouts.",
+    );
     expect(screen.getByRole("textbox", { name: "Your notes on term 1" })).toHaveValue(
       "Met Tamsin.",
     );
@@ -1350,5 +1351,24 @@ describe("TravellerSheet", () => {
     expect(
       await screen.findByRole("textbox", { name: /Current appearance \(saved\)/ }),
     ).toHaveValue("Tall, burn scar on the jaw.");
+  });
+  it("lets a finished Traveller's history be rewritten on the sheet", async () => {
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({ step: "done", history: "Grew up on a dusty world." }),
+    );
+    const saved = vi
+      .spyOn(api, "travellerSaveHistory")
+      .mockResolvedValue(view({ step: "done", history: "Grew up on a dusty world. Flew." }));
+    render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
+    const box = await screen.findByRole("textbox", { name: "Character history" });
+    expect(box).toHaveValue("Grew up on a dusty world.");
+    expect(screen.getByText(/Who they are \(saved\)/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Expand my idea/ })).toBeInTheDocument();
+    fireEvent.change(box, { target: { value: "Grew up on a dusty world. Flew." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save this history" }));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith(7, "Grew up on a dusty world. Flew."));
+    expect(await screen.findByRole("textbox", { name: "Character history" })).toHaveValue(
+      "Grew up on a dusty world. Flew.",
+    );
   });
 });
