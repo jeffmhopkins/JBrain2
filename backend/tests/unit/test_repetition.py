@@ -1,3 +1,5 @@
+import random
+
 from jbrain.llm import repetition
 from jbrain.llm.repetition import WINDOW_CHARS, RepetitionWatch
 
@@ -97,3 +99,58 @@ def test_a_refrain_among_new_lines_is_not_a_near_loop() -> None:
     ]
     chorus = "Oh the tide comes in and the tide goes out.\nAnd we sing the same old song tonight.\n"
     assert not _fed("".join(v + chorus for v in verses))
+
+
+def test_a_task_list_whose_items_share_their_lines_is_not_a_near_loop() -> None:
+    items = "".join(
+        f"**{task}**\n- Owner: not assigned yet.\n- Status: not started yet.\n"
+        "- Due: no date set yet.\n\n"
+        for task in (f"Task {i}: tidy the {room}" for i in range(60) for room in ("shed",))
+    )
+    assert not _fed(items)
+
+
+def test_a_plan_whose_days_have_the_same_bullets_is_not_a_near_loop() -> None:
+    days = "".join(
+        f"### Week {w} day {d}\n"
+        "- Warm up for ten minutes at an easy pace.\n"
+        "- Do three sets of squats with a full rest.\n"
+        "- Stretch your legs and back for five minutes.\n"
+        "* Drink water before and after the session.\n\n"
+        for w in range(1, 9)
+        for d in range(1, 8)
+    )
+    assert not _fed(days)
+
+
+def test_numbered_steps_that_read_alike_are_not_a_near_loop() -> None:
+    steps = "".join(f"{i}. Open the settings page and click save.\n" for i in range(1, 400))
+    assert not _fed(steps)
+
+
+def test_an_faq_whose_answers_share_lines_is_not_a_near_loop() -> None:
+    faq = "".join(
+        f"Can I change the {thing} on my account later?\n"
+        "Yes, you can change it from the settings page at any time.\n"
+        "Changes take effect the next time you sign in.\n\n"
+        for thing in (
+            f"{a} {b}"
+            for a in ("billing", "display", "contact", "backup")
+            for b in ("name", "email", "plan", "region", "photo", "language")
+        )
+    )
+    assert not _fed(faq)
+
+
+def test_a_short_answer_is_never_judged_for_near_loops() -> None:
+    text = " ".join(_RECONSIDER) + " "
+    assert len(text * 20) < repetition.NEAR_MIN_CHARS
+    assert not _fed(text * 20)
+
+
+def test_one_long_looping_line_with_no_newlines_is_still_caught() -> None:
+    pick = random.Random(7)
+    text = " ".join(pick.choice(_RECONSIDER) for _ in range(400))
+    assert "\n" not in text
+    assert not repetition._periodic(text[-(WINDOW_CHARS + repetition.MAX_PERIOD) :])
+    assert _fed(text)

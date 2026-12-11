@@ -14,7 +14,10 @@ That is how a thinking trace that keeps reconsidering looks, and it is never per
 for character, so the exact check alone let it run to the end of the slot (2026-12-11). Sentences
 are compared after case, punctuation and spacing are dropped; a sentence must hold a few words
 and read as prose, so markup and data rows never count, and digits are kept, so numbered cases
-whose numbers differ stay distinct.
+whose numbers differ stay distinct. Only prose lines are read: a list item, heading, table row or
+quote is skipped whole, because a templated answer (a plan whose every day has the same bullets,
+a task list whose items share their "Status:" lines) repeats those on purpose. Nothing is judged
+until half the window has streamed, so a short answer is never cut on a few sentences.
 
 Repetitive output whose lines differ (an SVG's shapes at changing coordinates, numbered cases,
 real data) passes both. The trade is accepted; only the owner's chat is watched, and the owner can
@@ -38,8 +41,10 @@ CHECK_EVERY: Final = 1_000
 
 # The near-loop check reads this much of the tail (~3k tokens).
 NEAR_WINDOW_CHARS: Final = 12_000
-# It needs at least this many counted sentences before it judges at all...
-NEAR_MIN_SENTENCES: Final = 12
+# It judges only once the tail holds this much, so a short templated answer is never cut...
+NEAR_MIN_CHARS: Final = NEAR_WINDOW_CHARS // 2
+# ...and needs at least this many counted sentences before it judges at all...
+NEAR_MIN_SENTENCES: Final = 30
 # ...and calls a loop when the distinct ones are at most this share of them: each one said four
 # times over on average. Real prose repeats a sentence now and then, never most of them.
 NEAR_MAX_DISTINCT: Final = 0.25
@@ -52,7 +57,11 @@ NEAR_MIN_LETTERS: Final = 0.6
 _CODE_CHARS: Final = frozenset("=(){}[]<>;|`\\/_$@")
 
 _TAIL_CHARS: Final = max(WINDOW_CHARS + MAX_PERIOD, NEAR_WINDOW_CHARS)
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
+# A sentence ends at . ! or ? and a space, but not after a digit, so "Step 3. Then" stays whole.
+_SENTENCE_END = re.compile(r"(?<![0-9][.!?])(?<=[.!?])\s+")
+# A line that opens as a list item, heading, table row, quote or bold label is structure, not
+# prose: "- Status: not started", "### Day 3", "| a | b |", "> quoted", "**Owner:** none", "2) Go".
+_STRUCTURE_LINE = re.compile(r"\s*(?:[-*+#|>]|[0-9]+[.)]|[a-zA-Z][.)]\s)")
 _NOT_WORD = re.compile(r"[^\w]+")
 
 
@@ -98,9 +107,18 @@ def _sentence_key(sentence: str) -> str | None:
 
 
 def _near_repeat(tail: str) -> bool:
-    # The window's first piece is most likely cut mid-sentence, so it is not counted.
-    pieces = _SENTENCE_END.split(tail[-NEAR_WINDOW_CHARS:])[1:]
-    keys = [key for piece in pieces if (key := _sentence_key(piece)) is not None]
+    if len(tail) < NEAR_MIN_CHARS:
+        return False
+    keys: list[str] = []
+    for i, line in enumerate(tail[-NEAR_WINDOW_CHARS:].split("\n")):
+        pieces = _SENTENCE_END.split(line)
+        if i == 0:
+            # The window opens mid-sentence most likely, so that piece, and a list item or
+            # heading that may be cut, is not counted.
+            pieces = pieces[1:]
+        elif _STRUCTURE_LINE.match(line):
+            continue
+        keys += [key for piece in pieces if (key := _sentence_key(piece)) is not None]
     if len(keys) < NEAR_MIN_SENTENCES:
         return False
     return len(set(keys)) <= NEAR_MAX_DISTINCT * len(keys)
