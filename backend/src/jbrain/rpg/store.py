@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Final
 
 from sqlalchemy import text
@@ -32,6 +32,10 @@ STAGES: Final = ("early", "mid", "end")
 NOTE_KINDS: Final = ("note", "npc", "thread", "roll_log", "aside")
 VISIBILITIES: Final = ("gm", "table")
 LIST_MAX: Final = 200
+# A character's campaign log: each line short, the oldest dropped past the cap, so the log an
+# AI seat reads every turn stays a page, not a novel.
+CHAR_LOG_ENTRY_MAX: Final = 500
+CHAR_LOG_MAX: Final = 200
 # Which kinds of game a campaign may start in each stage (owner, 2026-12-08): one-offs fit
 # anywhere in the mid and end stages, never in the early one.
 KINDS_BY_STAGE: Final[dict[str, tuple[str, ...]]] = {
@@ -70,6 +74,18 @@ def _dump(value: Any) -> str:
     # lone surrogate.
     raw = json.dumps(_clean(value), ensure_ascii=False, default=str, allow_nan=False)
     return raw.encode("utf-8", "replace").decode("utf-8")
+
+
+def log_entry(text_: str, *, by: str, game: int | None = None) -> dict[str, Any]:
+    """One line of a character's campaign log, stamped now; text cut to CHAR_LOG_ENTRY_MAX."""
+    entry: dict[str, Any] = {
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "by": by,
+        "text": text_.strip()[:CHAR_LOG_ENTRY_MAX],
+    }
+    if game is not None:
+        entry["game"] = game
+    return entry
 
 
 @dataclass(frozen=True)
@@ -331,6 +347,60 @@ class SqlRpg:
                 ),
                 {"c": campaign, "ch": character},
             )
+
+    async def campaign_log(
+        self, ctx: SessionContext, campaign: int, character: int
+    ) -> list[dict[str, Any]] | None:
+        """The character's log in this campaign, oldest first; None if not enrolled in it."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT log FROM app.rpg_campaign_characters"
+                    " WHERE campaign_id = :c AND character_id = :ch"
+                ),
+                {"c": campaign, "ch": character},
+            )
+            row = got.first()
+        return None if row is None else list(row[0] or [])
+
+    async def add_log(
+        self, ctx: SessionContext, campaign: int, character: int, entry: dict[str, Any]
+    ) -> bool:
+        """Append in one statement, so a seat's line and the owner's never overwrite each
+        other; past CHAR_LOG_MAX the oldest goes."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_campaign_characters SET log ="
+                    " (CASE WHEN jsonb_array_length(log) >= :cap THEN log - 0 ELSE log END)"
+                    " || jsonb_build_array(CAST(:entry AS jsonb))"
+                    " WHERE campaign_id = :c AND character_id = :ch"
+                ),
+                {"c": campaign, "ch": character, "entry": _dump(entry), "cap": CHAR_LOG_MAX},
+            )
+            return bool(getattr(got, "rowcount", 0))
+
+    async def save_log(
+        self,
+        ctx: SessionContext,
+        campaign: int,
+        character: int,
+        log: list[dict[str, Any]],
+        *,
+        seen: list[dict[str, Any]],
+    ) -> bool:
+        """Replace the log only if it is still the one read (`seen`): an AI seat's line landing
+        meanwhile is never lost to an edit."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_campaign_characters SET log = CAST(:log AS jsonb)"
+                    " WHERE campaign_id = :c AND character_id = :ch"
+                    " AND log = CAST(:seen AS jsonb)"
+                ),
+                {"c": campaign, "ch": character, "log": _dump(log), "seen": _dump(seen)},
+            )
+            return bool(getattr(got, "rowcount", 0))
 
     async def save_campaign(
         self,

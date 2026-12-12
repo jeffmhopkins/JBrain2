@@ -38,7 +38,14 @@ from jbrain.rpg.setting import (
     parse_setting,
 )
 from jbrain.rpg.sheet import note_text, npc_key
-from jbrain.rpg.store import KINDS_BY_STAGE, STAGES, CampaignBusyError, SqlRpg, StoreError
+from jbrain.rpg.store import (
+    KINDS_BY_STAGE,
+    STAGES,
+    CampaignBusyError,
+    SqlRpg,
+    StoreError,
+    log_entry,
+)
 from jbrain.rpg.table import had_guest
 from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.play import NotPlayableError, playable
@@ -1162,6 +1169,52 @@ class Campaigns:
             "ship": state.get("ship"),
             "factions": state["factions"],
         }
+
+    # ---------- a character's campaign log ----------
+
+    async def character_log(
+        self, ctx: SessionContext, campaign_id: int, character_id: int
+    ) -> list[dict[str, Any]]:
+        """What the character has noted in this campaign, oldest first."""
+        log = await self._store.campaign_log(ctx, campaign_id, character_id)
+        if log is None:
+            raise NotFoundError("That character isn't in this campaign.")
+        return log
+
+    async def add_character_log(
+        self, ctx: SessionContext, campaign_id: int, character_id: int, text: str
+    ) -> list[dict[str, Any]]:
+        if not text.strip():
+            raise CampaignError("A log entry needs some words.")
+        entry = log_entry(text, by="owner")
+        if not await self._store.add_log(ctx, campaign_id, character_id, entry):
+            raise NotFoundError("That character isn't in this campaign.")
+        return await self.character_log(ctx, campaign_id, character_id)
+
+    async def edit_character_log(
+        self,
+        ctx: SessionContext,
+        campaign_id: int,
+        character_id: int,
+        index: int,
+        *,
+        was: str,
+        text: str | None,
+    ) -> list[dict[str, Any]]:
+        """Rewrite one entry, or drop it when `text` is None or blank. `was` is the entry's text
+        as the screen showed it: a seat may have added lines (or the cap dropped the oldest)
+        since, so an index alone could land on the wrong entry."""
+        log = await self.character_log(ctx, campaign_id, character_id)
+        if not 0 <= index < len(log) or log[index].get("text") != was:
+            raise ConflictError("The log has changed since you opened it; reload it.")
+        new = list(log)
+        if text is None or not text.strip():
+            del new[index]
+        else:
+            new[index] = {**log[index], "text": log_entry(text, by="owner")["text"]}
+        if not await self._store.save_log(ctx, campaign_id, character_id, new, seen=log):
+            raise ConflictError("The log has changed since you opened it; reload it.")
+        return new
 
 
 def setting_view(setting: Setting) -> dict[str, Any]:

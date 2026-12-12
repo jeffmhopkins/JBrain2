@@ -173,3 +173,51 @@ def test_a_campaign_is_edited_and_deleted(base: str) -> None:
     assert client.delete(f"{base}/campaigns/{camp['id']}").status_code == 204
     assert client.delete(f"{base}/campaigns/{camp['id']}").status_code == 404
     assert client.patch(f"{base}/campaigns/{camp['id']}", json={}).status_code == 404
+
+
+@pytest.mark.parametrize("base", BASES)
+async def test_a_character_s_campaign_log_is_read_added_to_edited_and_trimmed(base: str) -> None:
+    client, rpg = _app()
+    rook = await _seed(rpg)
+    camp = client.post(
+        f"{base}/campaigns", json={"setting": "kestrel_reach", "title": "Debts"}
+    ).json()["id"]
+    url = f"{base}/campaigns/{camp}/characters/{rook}/log"
+    assert client.get(url).status_code == 404  # not enrolled yet
+    client.post(f"{base}/campaigns/{camp}/enrol", json={"character_id": rook})
+    assert client.get(url).json() == []
+    assert client.post(url, json={"text": "   "}).status_code == 422
+    assert client.post(url, json={"text": "x" * 501}).status_code == 422
+    got = client.post(url, json={"text": "  Owes Marr 200 Cr. "}).json()
+    assert [(e["text"], e["by"]) for e in got] == [("Owes Marr 200 Cr.", "owner")]
+    assert got[0]["at"]
+    # A seat's line lands while the owner has the log open.
+    rpg.logs[(camp, rook)].insert(0, {"at": "t", "by": "seat", "text": "Met Ivo."})
+    stale = client.patch(f"{url}/0", json={"was": "Owes Marr 200 Cr.", "text": "Paid Marr."})
+    assert stale.status_code == 409
+    edited = client.patch(f"{url}/1", json={"was": "Owes Marr 200 Cr.", "text": "Paid Marr."})
+    assert [e["text"] for e in edited.json()] == ["Met Ivo.", "Paid Marr."]
+    assert edited.json()[1]["by"] == "owner"
+    gone = client.patch(f"{url}/0", json={"was": "Met Ivo.", "text": None}).json()
+    assert [e["text"] for e in gone] == ["Paid Marr."]
+    assert client.patch(f"{url}/5", json={"was": "x"}).status_code == 409
+    assert client.patch(f"{url}/9999", json={"was": "x"}).status_code == 422
+    assert client.get(f"{base}/campaigns/{camp}/characters/{rook + 99}/log").status_code == 404
+
+
+async def test_an_edit_that_loses_the_race_to_save_is_a_conflict() -> None:
+    rpg = FakeRpg()
+    svc = cm.Campaigns(rpg, cm.SettingLibrary(Blobs(), Kv()), random.Random(3))  # type: ignore[arg-type]
+    rook = await _seed(rpg)
+    camp = await svc.create(CTX, setting_id="kestrel_reach", title="Debts")
+    await svc.enrol(CTX, camp, rook)
+    await svc.add_character_log(CTX, camp, rook, "Owes Marr.")
+
+    async def lost(*_: Any, **__: Any) -> bool:
+        return False
+
+    rpg.save_log = lost  # type: ignore[method-assign]
+    with pytest.raises(cm.ConflictError):
+        await svc.edit_character_log(CTX, camp, rook, 0, was="Owes Marr.", text="Paid.")
+    with pytest.raises(cm.NotFoundError):
+        await svc.add_character_log(CTX, camp + 50, rook, "x")
