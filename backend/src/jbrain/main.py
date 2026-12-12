@@ -191,6 +191,7 @@ from jbrain.api import rpg_campaigns as rpg_campaigns_api
 from jbrain.api import rpg_characters as rpg_characters_api
 from jbrain.api import rpg_games as rpg_games_api
 from jbrain.api import rpg_seat_links as rpg_seat_links_api
+from jbrain.api import rpg_snapshots as rpg_snapshots_api
 from jbrain.api import rpg_traveller as rpg_traveller_api
 from jbrain.api import rpg_traveller_creation as rpg_traveller_creation_api
 from jbrain.api import settings as settings_api
@@ -2304,6 +2305,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(rpg_traveller_api.debug_router, prefix="/api")
         app.include_router(rpg_traveller_creation_api.debug_router, prefix="/api")
         app.include_router(rpg_characters_api.debug_router, prefix="/api")
+        app.include_router(rpg_snapshots_api.debug_router, prefix="/api")
     app.include_router(devices.router, prefix="/api")
     app.include_router(owner_devices.router, prefix="/api")
     app.include_router(endpoint_api.router, prefix="/api")
@@ -2353,6 +2355,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(rpg_traveller_api.router, prefix="/api")
     app.include_router(rpg_traveller_creation_api.router, prefix="/api")
     app.include_router(rpg_characters_api.router, prefix="/api")
+    app.include_router(rpg_snapshots_api.router, prefix="/api")
     app.include_router(rpg_seat_links_api.router, prefix="/api")
     # A seat link's guest: public, no owner dependency; the token is the credential.
     app.include_router(rpg_seat_links_api.public_router, prefix="/api")

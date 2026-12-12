@@ -60,6 +60,24 @@ class FakeStore:
     ids: Any = field(default_factory=lambda: itertools.count(1))
     tuned: Tuning = field(default_factory=lambda: Tuning({}, {}))
     logs_: dict[tuple[int, int], list[dict[str, Any]]] = field(default_factory=dict)
+    snaps_: list[dict[str, Any]] = field(default_factory=list)
+
+    async def add_snapshot(
+        self, ctx: SessionContext, character: int, *, kind: str, label: str, **kw: Any
+    ) -> int | None:
+        row = self.characters_.get(character)
+        sheet = kw.get("sheet")
+        if sheet is None:
+            saved = [sh for n, sh in self.saved_sheets if n == character]
+            sheet = saved[-1] if saved else (row.sheet if row else None)
+        self.snaps_.append(
+            {"character": character, "kind": kind, "label": label, "sheet": copy.deepcopy(sheet)}
+            | {k: v for k, v in kw.items() if k != "sheet"}
+        )
+        return len(self.snaps_)
+
+    async def latest_snapshot(self, ctx: SessionContext, character: int) -> Any:
+        return None
 
     async def tuning(self, ctx: SessionContext) -> Tuning:
         return self.tuned
@@ -493,6 +511,14 @@ async def test_an_all_ai_game_plays_to_its_end_and_writes_back() -> None:
     assert [n.kind for n in store.notes_ if n.kind in ("note", "roll_log")] == ["note", "roll_log"]
     # Write-back: both sheets to the roster, then the campaign hook.
     assert sorted(n for n, _ in store.saved_sheets) == [1, 2]
+    # A save point for each before the game and after it, the after one the sheet written back.
+    assert [(s["character"], s["kind"], s["label"], s["game_id"]) for s in store.snaps_] == [
+        (1, "game_start", "Before The Lantern job", number),
+        (2, "game_start", "Before The Lantern job", number),
+        (1, "game_end", "After The Lantern job", number),
+        (2, "game_end", "After The Lantern job", number),
+    ]
+    assert store.snaps_[2]["sheet"] == dict(store.saved_sheets)[1]
     assert campaigns.after == [number]
     # Each seat saw its own sheet and story, never the GM's hidden notes.
     seat_prompts = [c for c in llm.calls if "game master" not in c["system"]]

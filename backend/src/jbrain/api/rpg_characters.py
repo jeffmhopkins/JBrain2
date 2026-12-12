@@ -181,6 +181,10 @@ def _out(character: CharacterRow) -> CharacterOut:
     )
 
 
+def character_out(character: CharacterRow) -> CharacterOut:
+    return _out(character)
+
+
 async def _found(request: Request, ctx: SessionContext, number: int) -> CharacterRow:
     character = await _rpg(request).character(ctx, number)
     if character is None:
