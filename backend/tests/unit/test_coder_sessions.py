@@ -608,6 +608,24 @@ async def test_a_relay_that_never_starts_gives_up(
     assert out == {"exit_code": None, "error": error} and len(gw.seen) == cs.READY_TRIES
 
 
+async def test_a_call_that_may_have_reached_the_relay_is_not_retried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cs, "READY_POLL_S", 0)
+    gw = Flaky(1, httpx.ReadTimeout("slow"))
+    out = await cs.run_clone(make_deps(gateway=gw), f"http://{GW_IP}:8090", "s" * 43, URL, "main")
+    assert out == {"exit_code": None, "error": "relay unreachable: ReadTimeout"}
+    assert len(gw.seen) == 1
+
+
+async def test_the_wait_for_the_relay_has_a_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cs, "READY_POLL_S", 0)
+    monkeypatch.setattr(cs, "READY_DEADLINE_S", 0.0)
+    gw = Flaky(10_000, UNREACHABLE)
+    out = await cs.run_clone(make_deps(gateway=gw), f"http://{GW_IP}:8090", "s" * 43, URL, "main")
+    assert out["error"] == "relay answered 502: relay unreachable" and len(gw.seen) == 1
+
+
 # --- stop / delete -----------------------------------------------------------------------------
 
 
