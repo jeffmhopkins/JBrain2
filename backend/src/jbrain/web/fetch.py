@@ -172,6 +172,9 @@ BROWSER_HEADERS = {
     ),
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
+    # Pinned to what `_read_capped` decodes: httpx's default would also offer br/zstd when
+    # those packages happen to be installed, and the capped reader refuses them.
+    "Accept-Encoding": "gzip, deflate",
 }
 
 
@@ -1937,8 +1940,35 @@ def _body_decoder(content_encoding: str) -> Any:
     if coding in ("gzip", "x-gzip"):
         return zlib.decompressobj(16 + zlib.MAX_WBITS)
     if coding == "deflate":
-        return zlib.decompressobj()
+        return _Deflate()
     raise WebFetchError(f"the site sent an encoding this fetch does not read ({coding[:40]})")
+
+
+class _Deflate:
+    """`deflate` as servers actually send it: zlib-wrapped per the RFC, or the raw stream
+    some servers send instead (which browsers accept too), told apart on the first chunk."""
+
+    def __init__(self) -> None:
+        self._inner = zlib.decompressobj()
+        self._started = False
+
+    def decompress(self, data: bytes, max_length: int) -> bytes:
+        if self._started:
+            return self._inner.decompress(data, max_length)
+        self._started = True
+        try:
+            return self._inner.decompress(data, max_length)
+        except zlib.error:
+            self._inner = zlib.decompressobj(-zlib.MAX_WBITS)
+            return self._inner.decompress(data, max_length)
+
+    @property
+    def unconsumed_tail(self) -> bytes:
+        return self._inner.unconsumed_tail
+
+    @property
+    def eof(self) -> bool:
+        return self._inner.eof
 
 
 async def _read_capped(resp: httpx.Response, *, max_bytes: int = _MAX_BYTES) -> tuple[bytes, bool]:
@@ -1972,8 +2002,13 @@ async def _read_capped(resp: httpx.Response, *, max_bytes: int = _MAX_BYTES) -> 
                     if decoder.unconsumed_tail:
                         truncated = True
                         break
-                if len(out) > max_bytes or raw_read > max_bytes:
+                if len(out) > max_bytes:
                     truncated = True
+                    break
+                if raw_read > max_bytes:
+                    # A compressed stream past the cap but already ended (trailing junk)
+                    # lost nothing; one still going is cut.
+                    truncated = decoder is None or not decoder.eof
                     break
         except zlib.error:
             raise WebFetchError("the site sent a body that does not decode") from None

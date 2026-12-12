@@ -3,6 +3,7 @@ selection"). HTTP is faked via MockTransport — no live network, like the
 connector and LLM adapters."""
 
 import json
+import zlib
 from collections.abc import AsyncIterator, Mapping
 from email.utils import formatdate
 
@@ -13,7 +14,7 @@ from jbrain.agent.loop import ToolCallBudget, ToolContext, ToolOutput
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.db.session import SessionContext
 from jbrain.web.feeds import FeedClient
-from jbrain.web.fetch import SearchFormError, WebFetcher, WebFetchError
+from jbrain.web.fetch import BROWSER_HEADERS, SearchFormError, WebFetcher, WebFetchError
 from jbrain.web.search import (
     HostedOutcome,
     SearchHit,
@@ -4420,3 +4421,16 @@ async def test_a_body_that_does_not_decode_is_a_fetch_error() -> None:
     fetcher = WebFetcher(transport=_Streamed(b"not gzip at all", "gzip"))
     with pytest.raises(WebFetchError, match="decode"):
         await fetcher.fetch_bytes("https://cdn.example/x")
+
+
+@pytest.mark.parametrize("wbits", [zlib.MAX_WBITS, -zlib.MAX_WBITS])
+async def test_deflate_reads_both_the_zlib_and_the_raw_form(wbits: int) -> None:
+    packer = zlib.compressobj(wbits=wbits)
+    packed = packer.compress(b"<p>hi</p>") + packer.flush()
+    fetcher = WebFetcher(transport=_Streamed(packed, "deflate"))
+    _, body = await fetcher.fetch_bytes("https://cdn.example/x")
+    assert body == b"<p>hi</p>"
+
+
+def test_the_fetch_offers_only_the_encodings_it_reads() -> None:
+    assert BROWSER_HEADERS["Accept-Encoding"] == "gzip, deflate"
