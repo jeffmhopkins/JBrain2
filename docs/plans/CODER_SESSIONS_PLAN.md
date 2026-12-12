@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3◻️ C4◻️ C6◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** C0✅ C1✅ C2◻️ C2b◻️ C3◻️ C4◻️ C6◻️ C5◻️
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
