@@ -228,6 +228,7 @@ def test_a_debug_turn_is_a_job_with_the_translated_events(
     assert result["run_id"] == "run-1" and result["stop_reason"] == "end_turn"
     assert result["events"][0] == {"type": "text_delta", "text": "ok"}
     assert result["events_total"] == 2
+    assert result["reason"] is None
     assert runner.calls == [(OWNER, "11111111-1111-1111-1111-111111111111", "hi")]
 
 

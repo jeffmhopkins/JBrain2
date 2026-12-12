@@ -45,6 +45,8 @@ TEXT_CAP: Final = 4096
 HELLO_TIMEOUT_S: Final = 30.0
 # Past a cap, the longest agent line still parsed: an answer to a request is small.
 ANSWER_CAP: Final = 64 * 1024
+# How much of a dead agent's stderr its turn keeps as the reason.
+EXIT_REASON_CHARS: Final = 600
 KIND_AGENT, KIND_RELAY = 0, 1
 FROM_NOW: Final = -1
 TURN_MAX_FRAMES: Final = 20_000
@@ -123,6 +125,15 @@ def permission_reply(params: object) -> dict[str, Any]:
             ):
                 return {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}
     return {"outcome": {"outcome": "cancelled"}}
+
+
+def exit_reason(event: dict[str, Any]) -> str:
+    """Why the agent died, from the relay's exit event: its code and the end of what it
+    wrote to stderr (the sandbox's own log is on the host, out of the owner's reach)."""
+    code = event.get("code")
+    err = event.get("stderr")
+    tail = err.strip()[-EXIT_REASON_CHARS:] if isinstance(err, str) else ""
+    return f"the agent exited (code {code})" + (f": {tail}" if tail else "")
 
 
 class AcpConnection:
@@ -223,7 +234,7 @@ class AcpConnection:
         if self._on_relay is not None:
             self._on_relay(event)
         if event.get("relay") == "exit":
-            self._fail_pending(AgentGone("the agent exited"))
+            self._fail_pending(AgentGone(exit_reason(event)))
 
     def _fail_pending(self, exc: AcpError) -> None:
         for fut in self._pending.values():

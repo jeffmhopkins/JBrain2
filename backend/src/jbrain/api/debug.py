@@ -1485,6 +1485,9 @@ class CoderTurnOut(BaseModel):
     # `_CODER_TURN_EVENTS` of them; their text is sandbox-written and untrusted.
     events: list[dict[str, Any]]
     events_total: int
+    # Why an interrupted or failed turn ended (a dead agent's stderr tail included);
+    # sandbox-written, so untrusted too.
+    reason: str | None = None
 
 
 class CoderSessionJobOut(BaseModel):
@@ -3756,6 +3759,7 @@ async def coder_session_turn(
             stop_reason=done[-1].get("stop_reason") if done else None,
             events=events[-_CODER_TURN_EVENTS:],
             events_total=len(events),
+            reason=live.reason,
         )
 
     return _submit_job(request, _run)

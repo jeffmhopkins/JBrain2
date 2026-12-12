@@ -48,9 +48,10 @@ relay = _load()
 KEY = "a2tra2tra2tra2tra2traw=="
 
 # The fake agent: echoes each line back as `{"echo": ...}`; `big` writes a line over the
-# limit then a normal one; `quit` exits 7; anything starting `spam` writes 50 lines.
+# limit then a normal one; `quit` writes a long stderr and exits 7; `noisy` floods
+# stderr; `orphan` exits leaving a child on its stderr; `spam` writes 50 lines.
 AGENT = r"""
-import json, sys, time
+import json, subprocess, sys, time
 for line in sys.stdin:
     line = line.strip()
     if line == '"big"':
@@ -62,7 +63,19 @@ for line in sys.stdin:
         sys.stdout.write("y" * 10 + "\n" + json.dumps({"after": "partial"}) + "\n")
     elif line == '"quit"':
         sys.stdout.flush()
+        sys.stderr.write("e" * 5000 + "no provider configured\n")
         sys.exit(7)
+    elif line == '"noisy"':
+        sys.stderr.write("n" * 300_000)
+        sys.stderr.flush()
+        sys.stdout.write(json.dumps({"after": "noisy"}) + "\n")
+    elif line == '"orphan"':
+        subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        )
+        sys.stdout.flush()
+        sys.exit(3)
     elif line == '"spam"':
         for i in range(50):
             sys.stdout.write(json.dumps({"n": i, "pad": "p" * 100}) + "\n")
@@ -312,7 +325,11 @@ async def test_the_agent_exit_is_marked_and_the_next_client_restarts_it(
     client, _ = await connect(server.port)
     client.send(b'"quit"')
     exited = await client.until(lambda o: o.get("relay") == "exit")
-    assert exited[2] == {"relay": "exit", "code": 7}
+    assert exited[2]["code"] == 7
+    # Only the tail of what it said on the way out, ending where it ended.
+    tail = exited[2]["stderr"]
+    assert tail.endswith("no provider configured\n")
+    assert len(tail) == relay.ERR_TAIL_BYTES
     assert not server.agent.running
     client.writer.close()
     again, _ = await connect(server.port, after=exited[0])
@@ -626,3 +643,20 @@ async def test_the_newest_client_wins_in_connect_order(
     second.send(b'"hi"')
     await second.until(lambda o: "echo" in o)
     second.writer.close()
+
+
+async def test_a_flood_on_stderr_never_blocks_the_agent(server: Any) -> None:
+    client, _ = await connect(server.port)
+    client.send(b'"noisy"')
+    await client.until(lambda o: o.get("after") == "noisy")
+    client.writer.close()
+
+
+async def test_a_child_holding_stderr_does_not_hold_up_the_exit(server: Any) -> None:
+    client, _ = await connect(server.port)
+    client.send(b'"orphan"')
+    started = asyncio.get_running_loop().time()
+    exited = await client.until(lambda o: o.get("relay") == "exit")
+    assert exited[2]["code"] == 3
+    assert asyncio.get_running_loop().time() - started < relay.ERR_DRAIN_S + 5
+    client.writer.close()

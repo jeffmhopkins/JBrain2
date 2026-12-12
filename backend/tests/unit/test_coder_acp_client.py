@@ -356,3 +356,11 @@ async def test_a_dense_or_deep_line_is_not_parsed() -> None:
 def test_the_socket_queue_is_small() -> None:
     # At most this many 8 MiB frames wait unread in the WebSocket's buffer.
     assert ac.MAX_QUEUE <= 4
+
+
+def test_an_exit_reason_carries_the_code_and_the_end_of_stderr() -> None:
+    assert ac.exit_reason({"relay": "exit", "code": 1}) == "the agent exited (code 1)"
+    long = "x" * 5000 + "boom\n"
+    reason = ac.exit_reason({"relay": "exit", "code": 2, "stderr": long})
+    assert reason.endswith("boom")
+    assert len(reason) == len("the agent exited (code 2): ") + ac.EXIT_REASON_CHARS
