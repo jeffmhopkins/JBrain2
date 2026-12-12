@@ -117,6 +117,7 @@ const STOP_LABELS: Record<string, string> = {
     "This model ran out of context — raise its window in Settings or start a new chat",
   kv_pool_busy: "The model's memory is busy — try again shortly",
   error: "Something went wrong",
+  refused: "Not sent",
 };
 
 /** The status of the live turn's current phase, without its turn identity. */

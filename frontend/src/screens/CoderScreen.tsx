@@ -27,6 +27,7 @@ import { CoderSessionScreen } from "./CoderSessionScreen";
 
 // How often the list re-reads while a row is still starting or being erased.
 export const LIST_POLL_MS = 2000;
+export const IDLE_POLL_MS = 15000;
 
 type Bucket = "today" | "older";
 
@@ -46,14 +47,20 @@ export function CoderScreen({ onClose }: { onClose: () => void }) {
   const [openSid, setOpenSid] = useState<string | null>(null);
   // A refused row action (Start again), said as the api said it.
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [pollError, setPollError] = useState<string | null>(null);
   const [startingSid, setStartingSid] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       const rows = await api.coderSessions();
       setLoad({ kind: "ready", rows: rows.filter((r) => r.state !== "deleted") });
+      setPollError(null);
     } catch (err) {
-      setLoad({ kind: "error", detail: detailOf(err) });
+      // A failed poll keeps the rows it had (and so keeps polling): a blip while a session
+      // clones must not strand the list on an error until it is reopened.
+      const detail = detailOf(err);
+      setLoad((prev) => (prev.kind === "ready" ? prev : { kind: "error", detail }));
+      setPollError(detail);
     }
   }, []);
 
@@ -63,11 +70,13 @@ export function CoderScreen({ onClose }: { onClose: () => void }) {
 
   const rows = load.kind === "ready" ? load.rows : [];
   const moving = rows.some((r) => MOVING_STATES.has(r.state));
+  // A running row changes too (a live turn, an idle stop, a lost sandbox), only slower.
+  const live = rows.some((r) => r.state === "running");
   useEffect(() => {
-    if (!moving || openSid !== null) return;
-    const timer = setInterval(() => void refresh(), LIST_POLL_MS);
+    if ((!moving && !live) || openSid !== null) return;
+    const timer = setInterval(() => void refresh(), moving ? LIST_POLL_MS : IDLE_POLL_MS);
     return () => clearInterval(timer);
-  }, [moving, openSid, refresh]);
+  }, [moving, live, openSid, refresh]);
 
   async function startAgain(sid: string) {
     setRefusal(null);
@@ -129,9 +138,9 @@ export function CoderScreen({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       <div className="coder-body">
-        {refusal && (
+        {(refusal ?? (load.kind === "ready" ? pollError : null)) && (
           <p className="coder-refusal" role="alert">
-            {refusal}
+            {refusal ?? pollError}
           </p>
         )}
         {load.kind === "loading" && <p className="coder-empty">Loading…</p>}

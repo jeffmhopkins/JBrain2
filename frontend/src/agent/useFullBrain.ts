@@ -4,7 +4,7 @@
 // the composer live apart from the conversation it feeds.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type ReasoningEffort, api } from "../api/client";
+import { ApiError, type ReasoningEffort, api } from "../api/client";
 import { freshCoords } from "../location";
 import { isForeground } from "../visibility";
 import { type AskedQuestion, answerList, openAsk, openQuestions, ownerTurnText } from "./asked";
@@ -435,6 +435,10 @@ export interface FullBrain {
    * to take back (the same seam a calendar handoff uses). "" whenever there is none, or
    * when the chat it belongs to is not the open one. */
   restoredText: string;
+  /** Why the server refused the open chat's last send outright (the POST itself answered
+   * an error, so no turn ever ran): a Coder chat's "the session is not running", "a turn is
+   * already running". Null otherwise; cleared by the next send. */
+  refusal: string | null;
   /** The composer took it. */
   consumeRestoredText: () => void;
   /** The active conversation's per-conversation agent-model pick (the omnibox
@@ -605,6 +609,7 @@ export function useFullBrain(
   // a turn that gave up while the owner was reading another chat cannot seed that chat's
   // box with words meant for this one.
   const [handedBack, setHandedBack] = useState<{ session: string; text: string } | null>(null);
+  const [refused, setRefused] = useState<{ session: string; text: string } | null>(null);
   // Stable: the omnibox's seeding effect keys on this identity (`HomeScreen`).
   const consumeRestoredText = useCallback(() => setHandedBack(null), []);
   // Guards a single auto-create per mode entry against a fast double-fire.
@@ -912,6 +917,7 @@ export function useFullBrain(
       deferredOutcome?: boolean;
     },
   ): Promise<boolean> {
+    setRefused(null);
     const text = textRaw.trim();
     const files = opts?.files ?? [];
     // The question block's answers ride THIS send (§3b I7): one send is one turn carrying
@@ -1297,9 +1303,21 @@ export function useFullBrain(
           ms[ms.length - 1]?.streaming ? endStream(ms, "end_turn") : ms,
         );
       }
-    } catch {
+    } catch (err) {
       if (controller.signal.aborted) {
         setSessionMessages(turnSessionId, (ms) => endStream(ms, "stopped"));
+      } else if (
+        mode === "coder" &&
+        err instanceof ApiError &&
+        !resumeRunId &&
+        runIdRef.current === null
+      ) {
+        // A Coder POST answered with an error started no run (the session is stopped, a
+        // turn is still reattaching), so riding the recovery loop would hold the composer
+        // busy for an hour over nothing. Settle now and say why. jerv keeps its recovery:
+        // its 409 means a live turn the loop reattaches to.
+        setSessionMessages(turnSessionId, (ms) => endStream(ms, "refused"));
+        setRefused({ session: turnSessionId, text: err.message });
       } else {
         // The live stream dropped (the PWA backgrounded, a flaky socket, an idle-proxy cut).
         // The turn runs DETACHED server-side, so reconnect and ride it to settlement.
@@ -1625,6 +1643,7 @@ export function useFullBrain(
     answers,
     setAnswer,
     restoredText: handedBack !== null && handedBack.session === activeId ? handedBack.text : "",
+    refusal: refused !== null && refused.session === activeId ? refused.text : null,
     consumeRestoredText,
     modelOverride,
     setModelOverride,

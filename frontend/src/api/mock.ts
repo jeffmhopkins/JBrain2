@@ -5691,8 +5691,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
   const path = url.pathname;
   const method = (init?.method ?? "GET").toUpperCase();
 
-  const coder = mockCoder(path, method, init?.body ? JSON.parse(String(init.body)) : null);
-  if (coder) return coder;
+  if (path.startsWith("/api/coder/")) {
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null;
+    const coder = mockCoder(path, method, body);
+    if (coder) return coder;
+  }
 
   // --- A shared Minecraft map (/mc/s/{token}): Castle Hill, opened on its first player.
   const shared = path.match(/^\/api\/mc-share\/([^/]+)(\/.*)?$/);

@@ -137,6 +137,11 @@ export function TerminalPane({
       const ws = new WebSocket(url);
       const h = attachTerminal(term, ws, setMod, (size) => encodeRef.current(size));
       handle.current = h;
+      // The fit above ran before the socket opened, and a resize sent then is dropped, so
+      // the shell would keep its default size until the next resize: send it on open.
+      ws.onopen = () => {
+        ws.send(encodeRef.current({ cols: term.cols, rows: term.rows }));
+      };
       ws.onclose = (ev: CloseEvent) => {
         if (!disposed) {
           term.write("\r\n\x1b[2m— session ended —\x1b[0m\r\n");

@@ -385,10 +385,11 @@ function linkHost(href: string): string | null {
   }
 }
 
-/** The host chip after a link, when the surface asks for one and the label is not already
- * the URL itself (a bare URL names its host on its own). */
-function hostChip(ctx: Ctx, href: string, label: string, key: string): ReactNode {
-  if (!ctx.linkHosts || label === href) return null;
+/** The host chip after a link, whenever the surface asks for one: even a bare URL gets it,
+ * because userinfo (`https://my-box@evil.example/`) or a lookalike host reads as a box link
+ * until its real host is spelled out. */
+function hostChip(ctx: Ctx, href: string, _label: string, key: string): ReactNode {
+  if (!ctx.linkHosts) return null;
   const host = linkHost(href);
   return host ? (
     <span key={`${key}h`} className="md-link-host">

@@ -75,6 +75,12 @@ export function CoderSessionScreen({
   const [netOpen, setNetOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // The terminal dials `/pty` (a shell and one of the session's four terminal slots) only
+  // once the owner first opens its tab, then stays mounted so its scrollback survives.
+  const [termOpened, setTermOpened] = useState(false);
+  useEffect(() => {
+    if (tab === "term") setTermOpened(true);
+  }, [tab]);
   const [termNote, setTermNote] = useState<string | null>(null);
   // Bumped to dial a fresh terminal (after a start, or Reconnect).
   const [termNonce, setTermNonce] = useState(0);
@@ -222,9 +228,9 @@ export function CoderSessionScreen({
           <span className="coder-soon">soon</span>
         </button>
       </div>
-      {refusal && (
+      {(refusal ?? fb.refusal) && (
         <p className="coder-refusal coder-refusal-bar" role="alert">
-          {refusal}
+          {refusal ?? fb.refusal}
         </p>
       )}
       <div className="coder-stage">
@@ -264,7 +270,7 @@ export function CoderSessionScreen({
           className="jcode-clipanel coder-pane"
           style={{ display: tab === "term" ? undefined : "none" }}
         >
-          {running && termNote === null ? (
+          {running && termOpened && termNote === null ? (
             <TerminalPane
               key={`${row.sid}:${termNonce}`}
               url={coderPtyUrl(row.sid)}

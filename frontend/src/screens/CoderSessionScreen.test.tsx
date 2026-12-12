@@ -190,6 +190,35 @@ describe("CoderSessionScreen", () => {
     expect(chat.mock.calls[0]?.[0]).toMatchObject({ session_id: "chat-1", message: "add a test" });
   });
 
+  it("settles a refused turn at once and shows the api's reason", async () => {
+    const chat = vi.fn(async function* (_body: ChatRequest): AsyncGenerator<ChatEvent> {
+      yield* [];
+      throw new ApiError(409, "a turn is already running for this session");
+    });
+    const chatResume = vi.fn(async function* (): AsyncGenerator<ChatEvent> {});
+    const d = stubFullBrainDeps({ listSessions: vi.fn(async () => [CHAT]), chat, chatResume });
+    render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} />);
+    await screen.findByText("Tell the coder what to change.");
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
+    fireEvent.click(screen.getByLabelText("Send"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "a turn is already running for this session",
+    );
+    // No recovery loop: the composer is free again, not stuck on Stop.
+    await waitFor(() => expect(screen.getByLabelText("Send")).toBeInTheDocument());
+    expect(chatResume).not.toHaveBeenCalled();
+  });
+
+  it("dials no terminal until its tab is first opened", async () => {
+    render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={deps()} />);
+    await screen.findByText("Add a test");
+    expect(sockets).toHaveLength(0);
+    fireEvent.click(screen.getByRole("tab", { name: "Terminal" }));
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
+    expect(sockets).toHaveLength(1);
+  });
+
   it("shows why a turn is held, with a ticking wait", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const since = new Date(Date.now() - 42_000).toISOString();

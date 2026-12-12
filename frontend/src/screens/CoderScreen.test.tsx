@@ -169,6 +169,28 @@ describe("CoderScreen (list)", () => {
     expect(list.mock.calls.length).toBe(calls);
   });
 
+  it("keeps its rows, and keeps polling, through a failed poll", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const list = vi
+      .spyOn(api, "coderSessions")
+      .mockResolvedValueOnce([row({ state: "creating" })])
+      .mockRejectedValueOnce(new ApiError(502, "the api blinked"))
+      .mockResolvedValue([row()]);
+    render(<CoderScreen onClose={vi.fn()} />);
+    await screen.findByText("starting");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LIST_POLL_MS + 10);
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("the api blinked");
+    expect(screen.getByText("starting")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LIST_POLL_MS + 10);
+    });
+    expect(await screen.findByText("running")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(list.mock.calls.length).toBe(3);
+  });
+
   it("opens a session over the list", async () => {
     vi.spyOn(api, "coderSessions").mockResolvedValue([row()]);
     render(<CoderScreen onClose={vi.fn()} />);
