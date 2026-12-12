@@ -40,6 +40,7 @@ class FakeRpg:
         self.camps: dict[int, CampaignRow] = {}
         self.games_: dict[int, GameRow] = {}
         self.notes_: dict[int, NoteRow] = {}
+        self.logs: dict[tuple[int, int], list[dict[str, Any]]] = {}
         self._n = 0
 
     def _id(self) -> int:
@@ -84,6 +85,26 @@ class FakeRpg:
             self.camps[campaign] = replace(
                 c, character_ids=tuple(sorted((*c.character_ids, character)))
             )
+
+    async def campaign_log(self, ctx: Any, campaign: int, character: int) -> list | None:
+        c = self.camps.get(campaign)
+        if c is None or character not in c.character_ids:
+            return None
+        return copy.deepcopy(self.logs.get((campaign, character), []))
+
+    async def add_log(self, ctx: Any, campaign: int, character: int, entry: dict) -> bool:
+        if await self.campaign_log(ctx, campaign, character) is None:
+            return False
+        self.logs.setdefault((campaign, character), []).append(dict(entry))
+        return True
+
+    async def save_log(
+        self, ctx: Any, campaign: int, character: int, log: list, *, seen: list
+    ) -> bool:
+        if await self.campaign_log(ctx, campaign, character) != seen:
+            return False
+        self.logs[(campaign, character)] = copy.deepcopy(log)
+        return True
 
     async def save_campaign(
         self,

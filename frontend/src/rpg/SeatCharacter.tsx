@@ -1,9 +1,11 @@
 // A seat's character as the table sees it mid-game: opened from the play screen's seat strip
-// (the owner's view of any seat) and from a guest's own page. Read-only: the numbers on it are
-// the engine's, as the game holds them now.
+// (the owner's view of any seat) and from a guest's own page. The numbers on it are the
+// engine's, as the game holds them now; only the owner's view adds the character's campaign
+// log, which they can edit.
 
 import type { RpgSeat, TravellerTerm } from "../api/client";
 import { Sheet } from "../components/Sheet";
+import { CampaignLog } from "./CampaignLog";
 import { ATTRIBUTES, Portrait } from "./CharacterView";
 import { Dots } from "./bits";
 import { STRESS_MAX, title } from "./game";
@@ -14,14 +16,21 @@ export function SeatCharacter({
   seat,
   portraitUrl,
   skills,
+  campaignId,
   onClose,
 }: {
   seat: RpgSeat;
   portraitUrl: string | null;
+  /** The owner's view: the game's campaign, for the character's campaign log. */
+  campaignId?: number | undefined;
   /** The pack's skill glossary, for the ⓘ on each skill; a guest's page has none. */
   skills?: Record<string, TravellerTerm> | undefined;
   onClose: () => void;
 }) {
+  const log = (name: string) =>
+    campaignId !== undefined && seat.character_id !== undefined ? (
+      <CampaignLog campaignId={campaignId} characterId={seat.character_id} name={name} />
+    ) : null;
   const traveller = travellerSheet(seat);
   if (traveller) {
     const name = seat.sheet?.name ?? traveller.lifepath.name ?? seat.seat;
@@ -34,6 +43,7 @@ export function SeatCharacter({
             {now && <span className="rpg-f rpg-center">{title(now)}</span>}
           </section>
           <TravellerSummary path={traveller.lifepath} terms={{}} skills={skills} />
+          {log(name)}
         </div>
       </Sheet>
     );
@@ -90,6 +100,7 @@ export function SeatCharacter({
             </section>
           </>
         )}
+        {log(name)}
       </div>
     </Sheet>
   );
