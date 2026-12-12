@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, book reading built) T4✅ T5◐(ship sheet, world card and space combat built; travel and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, healing, book reading built) T4✅ T5◐(ship sheet, world card and space combat built; travel and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -271,6 +271,21 @@ adventure. Readings taken:
   the engine adds the DM from the Effect of the last check in the scene. A crewmate helping
   rolls first, and then the main check chains from theirs. Until then the engine had the chain
   table and nothing called it.
+- Healing by the book (p78-79, 2026-12-12). `heal` takes a method and never a number of
+  points: `first aid` and `surgery` roll the named medic's Medic (EDU) check, Average, as a
+  roll the owner picks when the medic is his, and its Effect heals (a failed surgery costs
+  the patient 3 plus the size of the failure, a point at a time off the highest of STR, DEX
+  and END, the referee's choice the book leaves open). The patient may name the
+  characteristics first aid restores first; the rest is shared evenly. `medical care`
+  (a crew doctor's Medic, or `doctor_medic` for one outside the crew) and `rest` run day by day
+  on the engine's dice, heal INT and EDU a point a day beside them, stop once nothing is left
+  to heal, and move the clock by the days used; rest leaves a patient who needs surgery worse
+  each day, to death. `stun` is the hour's rest. `wake` rolls an unconscious Traveller's END
+  check once a minute, +1 for each failure, and moves the clock. Readings: a Traveller who
+  comes round is `awake` while STR or DEX is still 0 (acting at DM-3 on it), until healed off
+  0, and goes under again if hurt (the referee's sheet, the seat strip and the export read
+  it); first aid is once per injury, until new damage; care, rest and waking wait for a
+  fight to end, and days of care or rest clear stun too.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 
