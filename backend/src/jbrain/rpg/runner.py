@@ -156,6 +156,8 @@ OPENING_MAX: Final = 2000
 GM_MAX_TOKENS: Final = 28000
 SEAT_MAX_TOKENS: Final = 50000
 ASK_MAX_TOKENS: Final = 50000
+# A crewmate's spoken answer is a line or two, thought through at the seat's low effort.
+REPLY_MAX_TOKENS: Final = 6000
 SESSION_HOURS: Final = 2
 # A player's private questions the GM sees on its turn, newest last, and how much of each
 # answer is kept.
@@ -861,7 +863,12 @@ class RpgRunner:
         # world, then each player describes their own character): the owner's first live game
         # jumped straight to "how do you get past them?" and he never learned who anyone was.
         crew = table.in_play()
-        spoke = {e.get("seat") for e in table.transcript if e.get("t") == "speech"}
+        # A crewmate's answer to a line is not their introduction.
+        spoke = {
+            e.get("seat")
+            for e in table.transcript
+            if e.get("t") == "speech" and not e.get("reply_to")
+        }
         left = [s for s in crew if s["seat"] not in spoke]
         # Struck words never opened the game: a taken-back preamble is said again as one.
         gone = taken_back(table.transcript)
@@ -967,7 +974,7 @@ class RpgRunner:
                     max_tokens=GM_MAX_TOKENS,
                     slot_role=SlotRole.RESEARCH,
                     chat_key=f"rpg-gm-{game}",
-                    **({"effort_override": RETRY_EFFORT} if cut else {}),
+                    effort_override=RETRY_EFFORT if cut else tuning.effort("gm"),
                 )
             except LlmToolArgumentsError as exc:
                 # A turn cut off mid tool call answers with broken arguments; on the box that
@@ -1580,6 +1587,7 @@ class RpgRunner:
                 # call on the scheduled role would take that role's warm jerv slot.
                 slot_role=SlotRole.RESEARCH,
                 chat_key=f"rpg-seat-{game}-{seat}",
+                effort_override=tuning.effort("seat"),
             )
         except Exception as exc:  # noqa: BLE001 — a seat that cannot answer makes the plain choice
             log.warning("rpg.seat_turn_failed", seat=seat, error=_said(exc), exc_info=True)
@@ -1595,6 +1603,83 @@ class RpgRunner:
         line = args.get("log")
         if decision == "move" and isinstance(character_id, int) and isinstance(line, str):
             await self._keep_log(ctx, info.campaign_id, character_id, line, game, table.had_guest)
+        # Only a line actually said, outside session zero's introductions and a fight's
+        # rounds, where each turn is someone's move and an extra call per move adds up.
+        talks = (
+            decision == "move"
+            and isinstance(args.get("to"), str)
+            and str(args.get("text") or "").strip()
+            and table.state["scene"].get("number", 0) > 0
+            and not table.state.get("combat")
+        )
+        other = table.crewmate(seat, str(args["to"])) if talks else None
+        if other is not None and table.seat(other)["kind"] == "persona":
+            await self._crew_reply(ctx, game, table, other, seat, info, tuning)
+
+    async def _crew_reply(
+        self,
+        ctx: SessionContext,
+        game: int,
+        table: Table,
+        seat: str,
+        to: str,
+        info: _Ctx,
+        tuning: Tuning,
+    ) -> None:
+        """An AI crewmate answers a line spoken to them, in character, before the GM goes on:
+        the real tables the owner compared against talk among themselves between the GM's
+        beats, and an AI crew that only ever answered the GM never did (2026-12-12). One line,
+        never a move, so it costs one short call in that seat's own warm slot."""
+        me = table.seat(seat)
+        ref = isinstance(table, TravellerTable)
+        notes = await self._table_notes(ctx, info)
+        story = info.stories.get(seat, {})
+        if ref:
+            sheet = referee.traveller_seat_sheet(table.state, seat, story=story, notes=notes)
+        else:
+            sheet = seat_sheet(table.state, seat, story=story, notes=notes)
+        seen = transcript_text(
+            table.state, table.transcript, SEAT_TRANSCRIPT_CHARS, fence=table.had_guest
+        )
+        ask = (
+            f"{seat_name(table.state, to)} just spoke to you. Answer them out loud, in"
+            " character, with one or two short spoken lines: agree, push back, add an idea or"
+            " a joke. Words only: your character does nothing yet, and you say nothing of what"
+            " is there or how anything turns out. Plain text, no quotation marks, no tool."
+        )
+        try:
+            turn = await self._llm.converse(
+                _TASK,
+                system=(
+                    tuning.system("traveller", _TRAVELLER_PLAYER_PROMPT)
+                    if ref
+                    else tuning.system("player", _PLAYER_PROMPT)
+                )
+                + _voice(me.get("persona"), guest=table.had_guest),
+                messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{ask}")],
+                # The seat turn's own tools, so the prompt matches that turn's up to the ask
+                # and the seat's warm slot reuses it instead of reading the game again.
+                tools=[_TOOLS["declare"]],
+                max_tokens=REPLY_MAX_TOKENS,
+                slot_role=SlotRole.RESEARCH,
+                chat_key=f"rpg-seat-{game}-{seat}",
+                effort_override=tuning.effort("seat"),
+            )
+        except Exception as exc:  # noqa: BLE001 — an unanswered line costs the game nothing
+            log.warning("rpg.crew_reply_failed", seat=seat, error=_said(exc), exc_info=True)
+            return
+        said = (turn.text or "").strip()
+        if not said:
+            # Offered declare, a model may answer through it: its text is the line.
+            said = next(
+                (
+                    str(c.arguments.get("text") or "")
+                    for c in turn.tool_calls or ()
+                    if c.name == "declare" and isinstance(c.arguments, dict)
+                ),
+                "",
+            )
+        table.crew_reply(seat, to, said, tuning.cap("speech_max"))
 
     async def _keep_log(
         self, ctx: SessionContext, campaign: int, character: int, line: str, game: int, guest: bool
@@ -1832,7 +1917,8 @@ class RpgRunner:
                     "\nWho they are:\n" + "\n".join(lines) if lines else ""
                 )
             fenced = question[:TEXT_MAX].replace("<", "‹").replace(">", "›")
-            ask_prompt = (await self._tuning(ctx)).system("ask", _ASK_PROMPT)
+            ask_tuning = await self._tuning(ctx)
+            ask_prompt = ask_tuning.system("ask", _ASK_PROMPT)
             seen = len(table.transcript)
             pending = table.pending
             # Only words already shown and waiting on the owner can be taken back: a turn in
@@ -1855,6 +1941,7 @@ class RpgRunner:
                 tools=[_TOOLS["take_back"]] if mine_waiting else [],
                 max_tokens=ASK_MAX_TOKENS,
                 slot_role=SlotRole.SCHEDULED,
+                effort_override=ask_tuning.effort("ask"),
             )
         finally:
             self._asking.discard(game)
@@ -2048,9 +2135,10 @@ class RpgRunner:
                     if seat == "gm"
                     else f"You play {seat_name(table.state, seat)}."
                 )
+                talk_tuning = await self._tuning(ctx)
                 turn = await self._llm.converse(
                     _TASK,
-                    system=(await self._tuning(ctx)).system("table_talk", _TALK_PROMPT)
+                    system=talk_tuning.system("table_talk", _TALK_PROMPT)
                     + f"\n\n{setting}"
                     + _voice(me.get("persona"), guest=table.had_guest),
                     messages=[
@@ -2062,6 +2150,7 @@ class RpgRunner:
                     tools=[],
                     max_tokens=TALK_MAX_TOKENS,
                     slot_role=SlotRole.SCHEDULED,
+                    effort_override=talk_tuning.effort("talk"),
                 )
                 try:
                     async with self._held(game):

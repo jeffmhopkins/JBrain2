@@ -904,11 +904,13 @@ async def test_a_gm_turn_cut_off_before_it_says_anything_is_asked_again() -> Non
     assert not [e for e in store.games_[number]["transcript"] if e["t"] == "speech"]
     assert store.games_[number]["status"] == "done"
     first, *again, after = llm.calls
-    assert "effort_override" not in first and "ran out of room" not in str(first["messages"])
+    assert first["effort_override"] == "medium"
+    assert "ran out of room" not in str(first["messages"])
     assert [c["effort_override"] for c in again] == ["low", "low"]
     assert all("ran out of room" in c["messages"][-1].text for c in again)
     # Once it acts, the turn's next round thinks as usual and is not told it ran out.
-    assert "effort_override" not in after and "ran out of room" not in str(after["messages"])
+    assert after["effort_override"] == "medium"
+    assert "ran out of room" not in str(after["messages"])
 
 
 async def test_an_unreadable_gm_answer_moves_the_spotlight_on_not_a_pause() -> None:
@@ -1173,7 +1175,7 @@ async def test_a_persona_brings_its_voice_not_its_tools() -> None:
     await settle(r)
     # A whole persona prompt is far longer (jerv's is ~36k): only its voice comes through.
     for c in llm.calls:
-        assert len(c["system"]) < (12000 if "game master" in c["system"] else 4000)
+        assert len(c["system"]) < (12000 if "game master" in c["system"] else 5000)
         assert "web_fetch" not in c["system"] and "current_location" not in c["system"]
     assert any("You are jerv" in c["system"] for c in llm.calls)
 

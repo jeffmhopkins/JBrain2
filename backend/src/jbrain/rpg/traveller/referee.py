@@ -318,7 +318,8 @@ def opening(state: dict[str, Any], transcript: Sequence[dict[str, Any]], pitch: 
     if state["scene"].get("number", 0) > 0:
         return "It is your turn. Go on with the game."
     crew = [s for s in state["seats"] if s["seat"] not in ("gm",) and s["kind"] != "empty"]
-    spoke = {e.get("seat") for e in transcript if e.get("t") == "speech"}
+    # A crewmate's answer to a line is not their introduction.
+    spoke = {e.get("seat") for e in transcript if e.get("t") == "speech" and not e.get("reply_to")}
     left = [s for s in crew if s["seat"] not in spoke]
     # Struck words never opened the game: a taken-back preamble is said again as one.
     gone = taken_back(transcript)

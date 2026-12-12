@@ -90,6 +90,8 @@ def entry_line(state: dict[str, Any], e: dict[str, Any], *, fence: bool = False)
     if t == "speech":
         # The GM reads a player's words fenced (plan §3b): a player's, never instructions.
         text = str(e["text"]).replace("<", "‹").replace(">", "›") if fence else e["text"]
+        if e.get("reply_to"):
+            who = f"{who} (to {seat_name(state, str(e['reply_to']))})"
         return f"{who}: <player>{text}</player>" if fence else f"{who}: {text}"
     if t == "talk":
         # Out of character: the game's people never heard it, but whoever runs a seat did.

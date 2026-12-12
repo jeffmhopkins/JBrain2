@@ -275,6 +275,16 @@ adventure. Readings taken:
   the engine adds the DM from the Effect of the last check in the scene. A crewmate helping
   rolls first, and then the main check chains from theirs. Until then the engine had the chain
   table and nothing called it.
+- Story, the way the reference tables tell it (2026-12-12). The referee prompt (v11) asks for:
+  - NPCs who talk in their own manner and want something now;
+  - knowledge checks that pay out in history and politics;
+  - one-line cuts to crew members who are elsewhere;
+  - a player's small invention about their own Traveller taken as true;
+  - callbacks to earlier scenes.
+
+  The Traveller seat prompt (v5) lets a seat say up to two lines in 40 words, talk to a
+  crewmate by name and invent small things about its own Traveller. A crewmate who is spoken
+  to answers before the referee goes on (see `SCIFI_RPG_PLAN.md` §4).
 - Healing by the book (p78-79, 2026-12-12). `heal` takes a method and never a number of
   points: `first aid` and `surgery` roll the named medic's Medic (EDU) check, Average, as a
   roll the owner picks when the medic is his, and its Effect heals (a failed surgery costs
