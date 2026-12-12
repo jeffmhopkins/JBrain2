@@ -1,7 +1,7 @@
 """A Traveller's words, drafted by a model the owner then edits or keeps (`TRAVELLER_PLAN.md`
-§4): the finished history, one term's note, and the current appearance. Each draft reads the
-whole life so far (the lifepath the rules made, every term note and any saved history), so it
-agrees with what is already written.
+§4): the finished history, one term's note, the current appearance and the personality. Each
+draft reads the whole life so far (the lifepath the rules made, every term note and any saved
+history), so it agrees with what is already written.
 
 A draft is only offered; nothing is saved until the owner saves it: the history and the look
 as the character's story fields, which a referee reads at the table, a note on the lifepath."""
@@ -23,6 +23,7 @@ _PROMPT = load_prompt(Path(__file__).parent / "backstory.prompt")
 _TERM_PROMPT = load_prompt(Path(__file__).parent / "backstory_term.prompt")
 _LOOK_PROMPT = load_prompt(Path(__file__).parent / "backstory_look.prompt")
 _WHO_PROMPT = load_prompt(Path(__file__).parent / "backstory_associate.prompt")
+_MIND_PROMPT = load_prompt(Path(__file__).parent / "backstory_personality.prompt")
 # The owner is waiting on the creation screen: the workshop slot, as the character intake.
 _TASK = "agent.turn"
 _ROLE = SlotRole.WORKSHOP
@@ -37,6 +38,7 @@ _EFFORT = "none"
 # The story field's own cap: the history goes on every turn's sheet.
 HISTORY_MAX: Final = STORY_FIELDS["history"]
 LOOK_MAX: Final = STORY_FIELDS["look"]
+PERSONALITY_MAX: Final = STORY_FIELDS["personality"]
 _WORDS: Final = 220
 # The roll's mechanics, which the history is told without.
 _DROP: Final = frozenset(
@@ -259,6 +261,27 @@ async def draft_look(
     )
     ask = _asking("Describe how they look now.", idea, LOOK_MAX)
     return await _ask(llm, _LOOK_PROMPT, system, ask, LOOK_MAX)
+
+
+async def draft_personality(
+    llm: Conversant,
+    path: Lifepath,
+    history: str | None,
+    look: str | None,
+    idea: str | None = None,
+) -> str:
+    if path.chars is None:
+        raise RuleError("Roll characteristics first: they shape who a Traveller is.")
+    system = _MIND_PROMPT.render(
+        name=path.name,
+        facts=facts(path),
+        notes=notes(path),
+        history=_written(history),
+        look=_written(look),
+        cap=PERSONALITY_MAX,
+    )
+    ask = _asking("Describe their personality.", idea, PERSONALITY_MAX)
+    return await _ask(llm, _MIND_PROMPT, system, ask, PERSONALITY_MAX)
 
 
 # What each kind of associate is to the Traveller, so the person drafted plays that part.
