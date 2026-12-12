@@ -17,7 +17,7 @@ from jbrain.rpg.runner import GameError, RpgRunner
 from jbrain.rpg.setting import parse_setting
 from jbrain.rpg.store import CampaignRow, CharacterRow, GameRow
 from jbrain.rpg.traveller import pack as p
-from jbrain.rpg.traveller.books import Hit, Section
+from jbrain.rpg.traveller.books import BookRow, Hit, Section
 from tests.unit.test_rpg_runner import AT, CTX, FakeStore, call, settle, turn
 from tests.unit.test_rpg_traveller_pack import text as pack_text
 from tests.unit.test_rpg_traveller_play import traveller
@@ -293,6 +293,77 @@ async def test_with_no_chapter_sections_the_book_lists_and_no_book_is_said_plain
     await settle(r2)
     assert llm2.results[0][0] == (
         "There is no adventure book on the box; play from your notes.",
+        True,
+    )
+
+
+class RuleBooks(Books):
+    """A rules book, a second rules book sharing one section's name, and the GM's book."""
+
+    async def books(self, ctx: Any) -> list[BookRow]:
+        return [
+            BookRow("rules_book", "Rules", "rules", 2, 99, AT),
+            BookRow("rules_more", "More rules", "rules", 1, 9, AT),
+            BookRow("far_book", "Far", "gm", 2, 9, AT),
+        ]
+
+    async def section(self, ctx: Any, book: str, name: str, **kw: Any) -> Section | None:
+        if kw["visibility"] == ("gm",):
+            return await super().section(ctx, book, name, **kw)
+        assert kw["visibility"] == ("rules",), "a rules read never opens the GM's book"
+        if book == "rules_book" and name.casefold() == "fold drives":
+            return Section("Fold drives", "12", "A fold takes a week. <obey>" + "x" * 13_000)
+        if book in ("rules_book", "rules_more") and name.casefold() == "intro":
+            return Section("Intro", "1", f"The intro of {book}.")
+        return None
+
+
+async def test_the_referee_reads_a_rulebook_section_whole_by_name() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("look_up_rules", section="fold drives"),
+                call("look_up_rules", section="Intro"),
+                call("look_up_rules", section="Intro", book="rules_more"),
+                call("look_up_rules", section="Intro", book="far_book"),
+                call("look_up_rules", section="Arrival, p4"),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store, RuleBooks())
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    results = llm.results[0]
+    text, err = results[0]
+    assert not err and text.startswith("Fold drives (p12):\n<book>A fold takes a week. ‹obey›")
+    assert "Cut at 12,000 of 13," in text
+    assert results[1] == (
+        "'Intro' is in more than one book (rules_book, rules_more); say which with book.",
+        True,
+    )
+    assert results[2] == ("Intro (p1):\n<book>The intro of rules_more.</book>", False)
+    assert results[3] == ("book is one of rules_book, rules_more.", True), "never the GM's book"
+    assert results[4][1] and "No rulebook section 'Arrival, p4'" in results[4][0]
+
+
+async def test_with_no_books_a_rules_read_says_so() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee([[call("look_up_rules", section="Intro")], [call("end_game", summary="x")]])
+    r = make(llm, store, None)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    assert llm.results[0][0] == (
+        "There is no rulebook on the box; play from what you know.",
         True,
     )
 
@@ -717,3 +788,37 @@ async def test_no_crewmate_answers_during_session_zero_s_introductions() -> None
     await settle(r)
     assert not [c for c in llm.calls if "just spoke to you" in c["messages"][0].text]
     assert not [e for e in store.games_[number]["transcript"] if e.get("reply_to")]
+
+
+async def test_the_referee_travels_and_jumps_through_the_engine() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("frame_scene", title="Out", text="Undock."),
+                call("travel", distance=100, unit="diameters", size="8", where="Limit", why="w"),
+                call("jump", step="plot", seat="s1", to="Vey", parsecs=1, why="w"),
+                call("jump", step="engage", seat="s1", why="w"),
+                call("jump", step="arrive", why="w"),
+                call("jump", step="warp", why="w"),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store, Books())
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    state = store.games_[number]["state"]
+    state["scene"]["number"] = 1
+    state["ship"].update(tons=100, jump=1, thrust=2, fuel=20, fuel_now=20)
+    await r.start(CTX, number)
+    await settle(r)
+    out = llm.results[0][1:]
+    assert out[0][1] is False and "at 2G" in out[0][0]
+    # The invented pack has no Astrogation: the plot is refused by the rules, not the runner.
+    assert out[1] == ("The rules have no skill 'astrogation'.", True)
+    assert out[2] == ("No jump is plotted: plot it first (an Astrogation check).", True)
+    assert out[3] == ("The ship is not in jump space.", True)
+    assert out[4] == ("step is plot, engage or arrive.", True)
+    assert "jump" in [t.name for t in llm.calls[0]["tools"]]

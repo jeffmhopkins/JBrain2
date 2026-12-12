@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-09 — an on-request tool (`jcontrol`, `jstream`) a chat reveals is appended after every other tool, so a chat that names JControl extends the warm prefix instead of re-reading all of it. Prior: the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
+> **Status:** Living · **Last verified:** 2026-12-12 — the Traveller rules persona's prefix, rulebook included, is primed and saved like the archivist's, so a new rules chat restores it instead of re-reading the book. Prior: an on-request tool (`jcontrol`, `jstream`) a chat reveals is appended after every other tool, so a chat that names JControl extends the warm prefix instead of re-reading all of it. Prior: the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
@@ -195,7 +195,22 @@ over every slot.
   new archivist chat placed in jerv's warm slot then restores its own prefix there before its
   request (`restored_on_switch`, ~2 s), and jerv is re-warmed elsewhere. Personas whose system
   prompt carries per-chat text (the note persona, Minecraft_Dave) or whose tools follow the
-  session's scopes (the curator) are not on the list.
+  session's scopes (the curator) are not on the list. A persona is primed with the tools of a
+  turn the owner types (`agent_for_owner_reply`), the turn a new chat opens with.
+- **The Traveller rules persona (2026-12-12).** Its prompt ends with the rulebook, whole when it
+  fits half the window, the same for every chat on one model, so it is on the list too: the
+  keeper builds that prompt through `priming.persona_prompts` (the default agent.turn window, the
+  owner's books, and the same `rpgtools.RulesPrompt` the chat turn reads, cached until the
+  books' listing or the window changes). Before this each new rules chat re-read the whole book
+  from cold, which on a book that fits Qwen4's window is minutes. This file holds the owner's
+  rulebook text, on the box's own disk beside the conversation files. A book that can't be read
+  skips the persona for that tick rather than saving the fallback line; a re-uploaded book or
+  another window is a new identity and is primed again. Known gap: the superseded file stays,
+  and as a role prefix it outlives every conversation file under the store's byte budget, so a
+  few book versions could crowd saved chats out first; rare (a book is uploaded once), and the
+  fix belongs in `_prune_to_budget`'s order. Persona primes that fail are retried up to
+  `PERSONA_PRIME_TRIES` times per identity per api start, since the rulebook's long prefill is
+  the likeliest to hit the call timeout once.
 - **Slot count and saved files.** `-np` is in the fingerprint and the restore gate's key, so
   each change of the slot count (8 → 9 → 11 → 20) orphans every saved prefix and conversation
   file once and puts the gate back to awaiting its probe; prefixes re-save on the next prime,
