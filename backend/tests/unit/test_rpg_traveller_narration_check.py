@@ -280,3 +280,17 @@ async def test_whitespace_alone_is_never_sent_as_the_referee_s_words() -> None:
         for m in _sent(llm)
         if isinstance(m, AssistantMessage) and not m.text.strip() and not m.tool_calls
     ]
+
+
+async def test_a_call_refused_after_the_note_is_logged_as_a_miss() -> None:
+    with capture_logs() as logs:
+        llm, _ = await _play(
+            [
+                ("Ines pays the broker Cr90000.", []),
+                ("", [call("credits", seat="s1", change="spend", amount=90000, why="Pay.")]),
+                ("", []),
+                ("", [call("end_game", summary="Over.")]),
+            ]
+        )
+    assert llm.errors[0] is True
+    assert [e["corrected"] for e in logs if e["event"] == "rpg.narration_unbacked"] == [True]

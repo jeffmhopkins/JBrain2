@@ -217,7 +217,8 @@ digits glued to a name (a seat `s2`) back nothing. The first flag in a turn goes
 referee as one correction message, worded so that "it was only talk, go on" is the default,
 under the round cap and never on its last round; after a round that said nothing, the note
 follows the tool results alone, since providers refuse an empty assistant message. After a note only
-the words said since count, so a flag the referee rightly took as talk is not a miss. Any flag
+the words said since count, so a flag the referee rightly took as talk is not a miss,
+unless a call it then tried was refused. Any flag
 still standing when the turn ends (a second miss, or a turn that handed the spotlight on) is
 logged once as `rpg.narration_unbacked` for the owner's debug log, with a dead NPC never named
 there, and play goes on. Two parts of §6 were left out: the fact contradiction (reading a

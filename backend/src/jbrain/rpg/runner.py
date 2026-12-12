@@ -1207,6 +1207,10 @@ class RpgRunner:
                 done = {r.tool_call_id for r in results if not r.is_error}
                 check.called |= {c.name for c in calls if c.id in done}
                 check.backing += [r.content for r in results if not r.is_error]
+                if check.noted and len(done) < len(results):
+                    # A call tried after the note and refused: the referee meant a change the
+                    # state never took, so every word of the turn counts again at its end.
+                    check.heard = 0
             messages += [
                 AssistantMessage(
                     text=turn.text or "", tool_calls=[c for c in calls if c.id in answered]
