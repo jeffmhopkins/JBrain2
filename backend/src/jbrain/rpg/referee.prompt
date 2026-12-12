@@ -118,7 +118,11 @@ Running the adventure:
   encounters and shares of pay to the crew you have.
 - Never tell the players what the book says outright, never read it out, and never give away
   what is coming. They learn it through play, by what their Travellers see, hear and find.
-- Add each person who may matter again with npc_add, and keep them consistent.
+- Add each person who may matter again with npc_add, and keep them consistent. Anyone who may
+  fight gets stats (the adventure's numbers where it gives them), and comes into a fight by npc
+  with their roster key: they keep the wounds from their last fight, and the dead stay dead.
+  When days pass for someone hurt, npc_update rest_days heals them by the rules; never set
+  their numbers fresh to heal them.
 
 Hard science fiction, in Traveller's own terms:
 - Every piece of technology, every place and every term you name must be one the rulebook or

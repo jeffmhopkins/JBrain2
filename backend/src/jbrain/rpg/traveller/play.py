@@ -575,29 +575,32 @@ class TravellerTable(Table):
         name = " ".join(str(raw.get("name", "")).split())[:80]
         if not name:
             raise TableError("Each NPC needs a name.")
-        values = {}
-        for k in NAMES:
-            v = raw.get(k, raw.get(k.lower(), NPC_DEFAULT))
-            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 15:
-                raise TableError(f"{name}'s {k} is a whole number 0 to 15.")
-            values[k] = v
-        armour = raw.get("armour", 0)
-        attack_dm = raw.get("attack_dm", 0)
-        for label, v, lo, hi in (("armour", armour, 0, 30), ("attack_dm", attack_dm, -6, 10)):
-            if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
-                raise TableError(f"{name}'s {label} is a whole number {lo} to {hi}.")
+        # A roster NPC comes with the stats and wounds the runner read from the roster.
+        made = dict(raw["stats"]) if isinstance(raw.get("stats"), Mapping) else npc_stats(raw, name)
         base = _NPC_ID.sub("-", name.lower()).strip("-")[:30] or "npc"
         npc_id, n = base, 2
         while npc_id in taken or npc_id in {s["seat"] for s in self.state["seats"]}:
             npc_id, n = f"{base}-{n}", n + 1
-        return {
+        out = {
             "id": npc_id,
             "name": name,
-            "chars": Characteristics.of(values).to_dict(),
-            "armour": armour,
-            "attack_dm": attack_dm,
-            "weapon": str(raw.get("weapon") or "")[:80],
+            "chars": made["chars"],
+            "armour": made["armour"],
+            "attack_dm": made["attack_dm"],
+            "weapon": made["weapon"],
         }
+        if raw.get("roster"):
+            out["roster"] = str(raw["roster"])
+        return out
+
+    def roster_outcomes(self) -> list[dict[str, Any]]:
+        """The fight's roster NPCs as they stand, for the runner to write back at its end
+        (`TRAVELLER_TABLE_MEMORY_PLAN.md` §1): a wound outlasts the fight."""
+        return [
+            {"roster": n["roster"], "chars": n["chars"], "dead": bool(n.get("dead"))}
+            for n in (self.state.get("combat") or {}).get("npcs") or []
+            if n.get("roster")
+        ]
 
     def _initiative(
         self, cid: str, name: str, body: Characteristics, side: Sequence[DM]
@@ -1765,6 +1768,60 @@ def _lose(body: Characteristics, points: int) -> dict[str, int]:
         k = max(standing, key=lambda c: (body.current(c), -PHYSICAL.index(c)))
         taken[k] = taken.get(k, 0) + body.lose(k, 1)
     return taken
+
+
+def npc_stats(raw: Mapping[str, Any], name: str) -> dict[str, Any]:
+    """An NPC's fighting numbers from the referee's arguments, checked: the six
+    characteristics (unnamed ones 7), armour, the attack DM (skill and characteristic
+    together) and the weapon. Fresh, unhurt."""
+    values = {}
+    for k in NAMES:
+        v = raw.get(k, raw.get(k.lower(), NPC_DEFAULT))
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 15:
+            raise TableError(f"{name}'s {k} is a whole number 0 to 15.")
+        values[k] = v
+    armour = raw.get("armour", 0)
+    attack_dm = raw.get("attack_dm", 0)
+    for label, v, lo, hi in (("armour", armour, 0, 30), ("attack_dm", attack_dm, -6, 10)):
+        if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+            raise TableError(f"{name}'s {label} is a whole number {lo} to {hi}.")
+    return {
+        "chars": Characteristics.of(values).to_dict(),
+        "armour": armour,
+        "attack_dm": attack_dm,
+        "weapon": str(raw.get("weapon") or "")[:80],
+    }
+
+
+def stats_summary(stats: Mapping[str, Any]) -> dict[str, Any]:
+    """The stored stats with the words the sheet shows (UPP and condition), recomputed on every
+    write so the sheet never reads a stale one."""
+    body = Characteristics.from_dict(stats["chars"])
+    dead = bool(stats.get("dead")) or fight.dead(body)
+    return {**stats, "dead": dead, "upp": body.upp(), "condition": condition(body, dead=dead)}
+
+
+def npc_rest(stats: Mapping[str, Any], days: int, rng: Any) -> tuple[dict[str, Any], str]:
+    """Days of full rest for a roster NPC, by the same rule as a Traveller's (p79): 1D + END DM
+    a day, only the END DM while surgery is needed, INT and EDU a point a day."""
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 90:
+        raise TableError("rest_days is a whole number 1 to 90.")
+    if stats.get("dead"):
+        raise TableError("The dead do not heal.")
+    body = Characteristics.from_dict(stats["chars"])
+    if not body.damaged():
+        raise TableError("They have nothing that heals.")
+    done: dict[str, int] = {}
+    _add_to(done, {"END (stun)": body.recover_stun()})
+    used = 0
+    while used < days and body.damaged() and not fight.dead(body):
+        used += 1
+        if any(body.wounded(k) > 0 for k in PHYSICAL):
+            face = None if healing.needs_surgery(body) else d.throw(1, rng)[0]
+            _add_to(done, healing.natural_healing_day(body, face))
+        _add_to(done, healing.mental_healing_day(body))
+    out = stats_summary({**stats, "chars": body.to_dict()})
+    return out, f"{used} day(s) of rest: {_points(done)}; UPP now {out['upp']}."
 
 
 def _one_line(text: Any, limit: int) -> str:

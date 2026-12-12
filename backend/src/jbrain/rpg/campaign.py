@@ -455,6 +455,7 @@ class Campaigns:
                 "stage": c.stage,
                 "characters": len(c.character_ids),
                 "archived": bool(c.state.get("archived")),
+                "ruleset": c.ruleset,
             }
             for c in await self._store.campaigns(ctx)
         ]
