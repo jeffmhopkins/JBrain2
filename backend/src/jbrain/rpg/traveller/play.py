@@ -63,6 +63,8 @@ DAMAGE_DICE_MAX: Final = 10
 ARMOUR_MAX: Final = 30
 AP_MAX: Final = 50
 DMS_MAX: Final = 4
+# Doing more than this many other things at once already makes any check Impossible.
+ALSO_DOING_MAX: Final = 7
 DM_LIMIT: Final = 8
 NPCS_MAX: Final = 12
 NPC_DEFAULT: Final = 7
@@ -80,6 +82,8 @@ _UNITS: Final = {
 }
 HEAL_METHODS: Final = ("first aid", "surgery", "medical care", "rest", "stun", "wake")
 MEDIC_SKILL: Final = "Medic"
+# Tech Levels run as one ehex digit; the cap only bounds what a tool call may say.
+TL_MAX: Final = 33
 # A stay in a sickbay or a long rest is reported a month at a time.
 CARE_DAYS_MAX: Final = 30
 # p79's +1 a failed try wakes anyone within ten minutes; the cap only bounds the loop.
@@ -181,6 +185,53 @@ def _dms(raw: Any) -> list[DM]:
         if value:
             out.append(DM(source, value))
     return out
+
+
+def _count(value: Any, name: str, top: int) -> int:
+    if value in (None, ""):
+        return 0
+    if isinstance(value, str) and value.strip().isdecimal():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= top:
+        raise TableError(f"{name} is a whole number 0 to {top}.")
+    return value
+
+
+def _timeframe(raw: Any, haste: Any) -> tuple[int | None, DM | None]:
+    """The timeframe step a task is rolled on, and the DM for hurrying or taking care."""
+    if isinstance(haste, str) and re.fullmatch(r"[+-]?\d+", haste.strip()):
+        haste = int(haste)
+    if haste in (None, ""):
+        haste = 0
+    if isinstance(haste, bool) or not isinstance(haste, int):
+        raise TableError("haste is a whole number: levels faster (+) or slower (-).")
+    if raw in (None, ""):
+        if haste:
+            raise TableError("Name the task's timeframe to go faster or slower than it.")
+        return None, None
+    names = ", ".join(t.label for t in checks.TIMEFRAMES)
+    try:
+        base = checks.timeframe(str(raw))
+        _frame, dm = checks.hurry(base, haste)
+    except RuleError as exc:
+        raise TableError(f"{exc} The ladder: {names}.") from None
+    return base - haste, dm
+
+
+def _tl(value: Any, name: str) -> int | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= TL_MAX:
+        raise TableError(f"{name} is a Tech Level, 0 to {TL_MAX}.")
+    return value
+
+
+def _span(seconds: int) -> str:
+    for unit, size in (("day", 86_400), ("hour", 3_600), ("minute", 60)):
+        if seconds >= size and seconds % size == 0:
+            n = seconds // size
+            return f"{n} {unit}{'s' if n != 1 else ''}"
+    return f"{seconds} seconds"
 
 
 def _damage_dice(damage: Any) -> d.DiceExpr:
@@ -371,10 +422,17 @@ class TravellerTable(Table):
         treat: dict[str, Any] | None = None,
         opposed: dict[str, Any] | None = None,
         jump: dict[str, Any] | None = None,
+        also_doing: Any = 0,
+        timeframe: Any = None,
+        haste: Any = 0,
     ) -> str:
         """Ask a Traveller for a check (p57). A persona's is rolled at once; the owner's or a
         guest's waits on their picks. `chain` carries the last check's Effect in as a DM (p60):
-        the second step of a task, or a crewmate's help, which the book runs the same way."""
+        the second step of a task, or a crewmate's help, which the book runs the same way.
+        `also_doing` counts the other tasks done at the same time, each a step harder (p59).
+        `timeframe` is the task's place on the Timeframes Table; `haste` moves it before the
+        roll, each step faster DM-2 and each slower DM+2, and the engine rolls how long it took
+        (p60)."""
         self._crew_seat(seat)
         if self.out(seat):
             raise TableError(f"{self._name(seat)} is out of the action.")
@@ -388,8 +446,12 @@ class TravellerTable(Table):
             target = checks.difficulty(difficulty)
         except RuleError as exc:
             raise TableError(str(exc)) from None
+        target = checks.harder(target, _count(also_doing, "also_doing", ALSO_DOING_MAX))
+        frame, hurried = _timeframe(timeframe, haste)
         key = self._skill(skill)
         extra = _dms(dms)
+        if hurried is not None:
+            extra = [*extra, hurried]
         if _flag(chain):
             extra = [*extra, self._chain_link()]
         extra = [*extra, *self._reaction_cost(seat)]
@@ -429,6 +491,8 @@ class TravellerTable(Table):
             pending["opposed"] = opposed
         if jump is not None:
             pending["jump"] = jump
+        if frame is not None:
+            pending["timeframe"] = frame
         self._wait_on(pending)
         self._pay_reactions(seat)
         if not self.picks_own_dice(seat):
@@ -452,11 +516,17 @@ class TravellerTable(Table):
         opponent_characteristic: str = "",
         opponent_dm: Any = 0,
         dms: Any = None,
+        boon: Any = False,
+        bane: Any = False,
+        opponent_dms: Any = None,
+        opponent_boon: Any = False,
+        opponent_bane: Any = False,
     ) -> str:
         """Two sides against each other (p59): both roll, the higher Effect wins, and a tie is
         the referee's to settle. A crew opponent rolls their own check after the first lands;
         anyone else is the referee's person, rolled on the engine's dice with `opponent_dm`
-        (their skill and characteristic DM together)."""
+        (their skill and characteristic DM together). Each side's check is a normal one, so
+        each takes its own situational DMs and a boon or bane."""
         opp = " ".join(str(opponent).split())[:80]
         if not opp:
             raise TableError("Name the opponent: a crew seat, or the person they face.")
@@ -486,8 +556,19 @@ class TravellerTable(Table):
             ):
                 raise TableError("opponent_dm is the opponent's skill plus DM, -6 to 10.")
             plan = {"name": opp, "dm": opponent_dm}
+        theirs = _dms(opponent_dms)
+        plan["dms"] = [{"source": p.source, "value": p.value} for p in theirs]
+        plan["boon"], plan["bane"] = _flag(opponent_boon), _flag(opponent_bane)
         said = self.call_for_check(
-            seat, skill, characteristic, Difficulty.AVERAGE, why, dms=dms, opposed={"vs": plan}
+            seat,
+            skill,
+            characteristic,
+            Difficulty.AVERAGE,
+            why,
+            dms=dms,
+            boon=boon,
+            bane=bane,
+            opposed={"vs": plan},
         )
         if self.pending is not None:
             if self.pending["seat"] != seat:
@@ -512,6 +593,8 @@ class TravellerTable(Table):
             return
         plan = held["vs"]
         mine = {"name": self._name(seat), "effect": got.effect}
+        extra = [DM(str(p["source"]), int(p["value"])) for p in plan.get("dms") or []]
+        boon, bane = bool(plan.get("boon")), bool(plan.get("bane"))
         if "seat" in plan:
             self.call_for_check(
                 plan["seat"],
@@ -519,11 +602,20 @@ class TravellerTable(Table):
                 plan["characteristic"],
                 Difficulty.AVERAGE,
                 f"Against {mine['name']}: {pending.get('why', '')}"[:1000],
+                dms=extra,
+                boon=boon,
+                bane=bane,
                 opposed={"first": mine},
             )
             return
         parts = [DM(f"{plan['name']}'s skill", int(plan["dm"]))] if plan["dm"] else []
-        theirs = checks.check(d.throw(2, self.rng), parts, int(Difficulty.AVERAGE))
+        theirs = checks.check(
+            d.throw(checks.dice_needed(boon=boon, bane=bane), self.rng),
+            [*parts, *extra],
+            int(Difficulty.AVERAGE),
+            boon=boon,
+            bane=bane,
+        )
         entry = {
             "t": "roll",
             "seat": "gm",
@@ -553,9 +645,10 @@ class TravellerTable(Table):
         )
 
     def _chain_link(self) -> DM:
-        """The DM from the check a chained one follows: the last one rolled in this scene. A
-        roll still waiting on dice blocks the call, so the DM is fixed when the next is called.
-        An attack is not a task step, so a fight in between is passed over."""
+        """The DM from the check a chained one follows: the last one the crew rolled in this
+        scene. A roll still waiting on dice blocks the call, so the DM is fixed when the next is
+        called. An attack is not a task step, so a fight in between is passed over, and so is
+        the other side of an opposed check: a chain carries the Travellers' own work (p60)."""
         if self.state["scene"].get("closed"):
             raise TableError("No check in this scene to chain from; the scene has ended.")
         for e in reversed(self.transcript):
@@ -563,11 +656,21 @@ class TravellerTable(Table):
                 break
             if e.get("t") != "roll" or e.get("roll") != "check" or e.get("study"):
                 continue
+            if e.get("opposing") or not self._is_seat(str(e.get("seat", ""))):
+                continue
             who = self._name(str(e.get("seat", "")))
             what = e.get("skill") or e.get("characteristic") or "check"
             value = checks.task_chain_dm(int(e.get("effect", 0)))
             return DM(f"chain: {who}'s {what}, Effect {int(e.get('effect', 0)):+d}", value)
         raise TableError("No check in this scene to chain from; call the first step on its own.")
+
+    def _time_taken(self, step: int) -> str:
+        """Roll the task's time on its timeframe (p60). A fight keeps its own time in rounds,
+        so the clock moves only outside one."""
+        seconds = checks.duration_seconds(checks.TIMEFRAMES[step], d.throw(1, self.rng)[0])
+        if not self.state.get("combat"):
+            self._advance(seconds)
+        return _span(seconds)
 
     def _last_result(self) -> str:
         lines = []
@@ -600,6 +703,11 @@ class TravellerTable(Table):
         if pending.get("study"):
             # A study period's check is no step of a task: nothing chains from it.
             entry["study"] = True
+        if "first" in (pending.get("opposed") or {}):
+            # The answering side of an opposed check works against the Traveller who called it.
+            entry["opposing"] = True
+        if pending.get("timeframe") is not None:
+            entry["took"] = self._time_taken(int(pending["timeframe"]))
         attack = pending.get("attack") or (pending["space"] if _space_attack(pending) else None)
         if attack:
             entry["target_id"] = attack["target"]
@@ -1213,12 +1321,18 @@ class TravellerTable(Table):
         dms: Any = None,
         boon: Any = False,
         bane: Any = False,
+        medikit_tl: Any = None,
+        facility_tl: Any = None,
+        implant_tl: Any = None,
+        billed: Any = False,
     ) -> str:
         """Heal a Traveller the way the book does (p78-79), never by a number the referee picks.
         First aid and surgery are the medic's Medic check, rolled here (the owner picks his own
         dice), and its Effect is what heals; medical care and rest run day by day on the
         engine's dice and move the clock; an hour's rest clears stun; an unconscious Traveller
-        tries to come round once a minute."""
+        tries to come round once a minute. The engine adds the book's own DMs (a medikit on
+        first aid, p109; an implant ahead of the facility on surgery, p78) and, at a hospital
+        that bills, takes its fee from the patient (p108)."""
         self._crew_seat(seat)
         if self._sheet(seat).get("dead"):
             raise TableError(f"{self._name(seat)} is dead.")
@@ -1227,8 +1341,28 @@ class TravellerTable(Table):
         kind = " ".join(str(method).lower().replace("_", " ").split())
         if kind not in HEAL_METHODS:
             raise TableError(f"method is one of {', '.join(HEAL_METHODS)}.")
+        kit = _tl(medikit_tl, "medikit_tl")
+        facility = _tl(facility_tl, "facility_tl")
+        implant = _tl(implant_tl, "implant_tl")
+        if kit is not None and kind != "first aid":
+            raise TableError("A medikit's DM is for first aid (p109).")
+        if implant is not None and kind != "surgery":
+            raise TableError("An implant's DM is for surgery, which a facility's TL goes with.")
+        if implant is not None and facility is None:
+            raise TableError("Give facility_tl too: the DM is the TLs the implant is ahead.")
+        bill = _flag(billed)
+        if bill and (kind not in ("surgery", "medical care") or facility is None):
+            raise TableError("A hospital bills surgery and medical care, with its facility_tl.")
         if kind in ("first aid", "surgery"):
-            return self._call_medic(seat, kind, why, medic, favour, dms, boon, bane)
+            extra = _dms(dms)
+            if kit is not None and healing.medikit_dm(kit):
+                extra = [*extra, DM(f"TL{kit} medikit", healing.medikit_dm(kit))]
+            if implant is not None and facility is not None:
+                gap = healing.augment_dm(facility, implant)
+                if gap:
+                    extra = [*extra, DM(f"TL{implant} implant, TL{facility} facility", gap)]
+            fee = facility if bill else None
+            return self._call_medic(seat, kind, why, medic, favour, extra, boon, bane, fee)
         if self.pending is not None and self.pending["type"] == "roll":
             raise TableError("A roll is already waiting; let it land first.")
         if self.state.get("combat"):
@@ -1240,7 +1374,8 @@ class TravellerTable(Table):
         if isinstance(days, bool) or not isinstance(days, int) or not 0 < days <= CARE_DAYS_MAX:
             raise TableError(f"days is a whole number 1 to {CARE_DAYS_MAX}.")
         if kind == "medical care":
-            return self._medical_care(seat, why, days, self._doctor_dm(seat, doctor, doctor_medic))
+            doc = self._doctor_dm(seat, doctor, doctor_medic)
+            return self._medical_care(seat, why, days, doc, facility if bill else None)
         return self._natural_rest(seat, why, days)
 
     def _favour(self, raw: Any) -> list[str]:
@@ -1267,6 +1402,7 @@ class TravellerTable(Table):
         dms: Any,
         boon: Any,
         bane: Any,
+        fee_tl: int | None,
     ) -> str:
         body = self.body(patient)
         if not any(body.wounded(k) > 0 for k in PHYSICAL):
@@ -1289,6 +1425,8 @@ class TravellerTable(Table):
             "method": kind,
             "favour": self._favour(favour),
         }
+        if fee_tl is not None:
+            treat["fee_tl"] = fee_tl
         said = self.call_for_check(
             str(medic),
             MEDIC_SKILL,
@@ -1312,7 +1450,23 @@ class TravellerTable(Table):
             if e.get("kind") == "heal" and e.get("seat") == patient
         )
         said = f"{self._name(patient)} {_points(detail['healed'])}; UPP now {detail['upp']}."
+        if detail.get("bill"):
+            said = f"{said} {detail['bill']}"
         return f"{said} {self._name(patient)} has died." if detail.get("dead") else said
+
+    def _bill(self, seat: str, amount: int, what: str) -> str:
+        """Take a medical bill from the patient's own credits (p108). What they cannot pay is
+        left owing, for the referee to settle in the story, rather than refusing the care."""
+        path = self._sheet(seat)["lifepath"]
+        have = int(path.get("credits") or 0)
+        paid = min(have, amount)
+        if paid:
+            self._sheet(seat)["lifepath"] = {**path, "credits": have - paid}
+            self._change("credits", seat, {"credits": have - paid, "by": -paid, "why": what[:300]})
+        said = f"{what}: Cr{amount:,}, paid by {self._name(seat)} (Cr{have - paid:,} left)."
+        if paid < amount:
+            said = f"{said[:-1]}; Cr{amount - paid:,} still owed."
+        return said
 
     def _treated(self, medic: str, treat: Mapping[str, Any], got: Check) -> None:
         """Apply a first aid or surgery check's result to its patient (p78)."""
@@ -1334,18 +1488,19 @@ class TravellerTable(Table):
         if treat["method"] == "first aid":
             sheet["first_aid"] = True
         self._put_body(patient, body)
-        self._change(
-            "heal",
-            patient,
-            {
-                "method": treat["method"],
-                "healed": done,
-                "by": self._name(medic),
-                "effect": got.effect,
-                "upp": body.upp(),
-                "dead": bool(self._sheet(patient).get("dead")),
-            },
-        )
+        detail: dict[str, Any] = {
+            "method": treat["method"],
+            "healed": done,
+            "by": self._name(medic),
+            "effect": got.effect,
+            "upp": body.upp(),
+            "dead": bool(self._sheet(patient).get("dead")),
+        }
+        if treat.get("fee_tl") is not None:
+            tl = int(treat["fee_tl"])
+            cost = healing.surgery_cost(d.throw(1, self.rng)[0], tl)
+            detail["bill"] = self._bill(patient, cost, f"TL{tl} surgery")
+        self._change("heal", patient, detail)
         if self.out(patient):
             self._fell(patient)
 
@@ -1367,7 +1522,9 @@ class TravellerTable(Table):
             raise TableError("doctor_medic is the doctor's Medic level, -3 to 6.")
         return "the doctor", doctor_medic
 
-    def _medical_care(self, seat: str, why: str, days: int, doctor: tuple[str, int]) -> str:
+    def _medical_care(
+        self, seat: str, why: str, days: int, doctor: tuple[str, int], fee_tl: int | None
+    ) -> str:
         body = self.body(seat)
         if healing.needs_surgery(body):
             raise TableError(
@@ -1385,6 +1542,11 @@ class TravellerTable(Table):
             _add_to(done, healing.mental_healing_day(body))
         self._put_body(seat, body)
         self._advance(used * _UNITS["days"])
+        bill = (
+            self._bill(seat, healing.care_cost(used, fee_tl), f"{used} day(s) of TL{fee_tl} care")
+            if fee_tl is not None
+            else ""
+        )
         self._change(
             "heal",
             seat,
@@ -1395,12 +1557,14 @@ class TravellerTable(Table):
                 "by": doctor[0],
                 "upp": body.upp(),
                 "why": _one_line(why, 300),
+                **({"bill": bill} if bill else {}),
             },
         )
-        return (
+        said = (
             f"{used} day(s) of care under {doctor[0]}: {self._name(seat)} recovers"
             f" {_points(done)}; UPP now {body.upp()}."
         )
+        return f"{said} {bill}" if bill else said
 
     def _natural_rest(self, seat: str, why: str, days: int) -> str:
         body = self.body(seat)
@@ -2312,6 +2476,7 @@ def _roll_words(state: Mapping[str, Any], e: Mapping[str, Any]) -> str:
             f"[{kind}] {who}, {task}{against}, {e.get('difficulty')} {e.get('target')}+:"
             f" dice {e.get('dice')} kept {e.get('kept')}, {_dm_text(e.get('dms') or [])},"
             f" total {e.get('total')}, Effect {int(e.get('effect') or 0):+d}: {e.get('outcome')}."
+            + (f" It took {e['took']}." if e.get("took") else "")
         )
     if kind == "damage":
         state_word = "dead" if e.get("dead") else "unconscious" if e.get("unconscious") else ""

@@ -1,6 +1,6 @@
 ---
 name: opposed_check
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -31,7 +31,8 @@ params:
       description: What the contest is, one sentence the players see.
     dms:
       type: array
-      description: 'Optional: up to four DMs on the first check, each {source, value}.'
+      description: 'Optional: up to four DMs the rules list for the first check, each {source,
+        value}, such as optical aids helping a Recon check against Stealth (+1 to +3).'
       items:
         type: object
         properties:
@@ -42,6 +43,35 @@ params:
         required:
         - source
         - value
+    boon:
+      type: boolean
+      description: 'Optional: the first side has help (good tools, an aid, circumstances in
+        their favor).'
+    bane:
+      type: boolean
+      description: 'Optional: the first side is hindered (poor tools, dim light, circumstances
+        against them).'
+    opponent_dms:
+      type: array
+      description: 'Optional: up to four DMs the rules list for the opponent''s check, such as
+        camouflage helping their Stealth (+1 to +3). For a crew opponent these are on top of
+        their own skill and characteristic.'
+      items:
+        type: object
+        properties:
+          source:
+            type: string
+          value:
+            type: integer
+        required:
+        - source
+        - value
+    opponent_boon:
+      type: boolean
+      description: 'Optional: the opponent has help.'
+    opponent_bane:
+      type: boolean
+      description: 'Optional: the opponent is hindered.'
   required:
   - seat
   - skill
@@ -51,4 +81,5 @@ params:
 ---
 Two sides against each other: sneaking past a guard (Stealth against their Recon), a lie
 against a sharp listener, an arm wrestle. Both roll an Average check; the higher Effect wins and
-a tie is yours to settle. A crew opponent rolls their own check after the first.
+a tie is yours to settle. A crew opponent rolls their own check after the first. Each side's
+check is a normal one: give each its own DMs, boon or bane.

@@ -194,7 +194,8 @@ knew nothing of Traveller, driving the real screens):
   technology or term it names must be in the rules glossary or the campaign's own pages. A
   narration naming one that is in neither is flagged in the run log for the owner, and the
   prompt says so.
-- **Referee tools.** `call_for_check` (skill, characteristic, difficulty, DMs, timeframe, why),
+- **Referee tools.** `call_for_check` (skill, characteristic, difficulty, DMs, boon or bane,
+  chain, tasks done at once, timeframe and haste, why),
   `opposed_check`, the combat tools (start, act, attack, apply damage, end), `heal`,
   `pass_time`, `credits`, the NPC roster tools, and two lookups: `look_up_rules` and
   `read_book` (this chapter's sections, by name, under a size cap). Clocks are a Forged in the
@@ -272,9 +273,13 @@ adventure. Readings taken:
   model's planning to the table. Its checks were nearly all Recon and mostly came back
   "nothing".
 - Task chains and help (p60), as that same GM ran them: `call_for_check` takes `chain`, and
-  the engine adds the DM from the Effect of the last check in the scene. A crewmate helping
-  rolls first, and then the main check chains from theirs. Until then the engine had the chain
-  table and nothing called it.
+  the engine adds the DM from the Effect of the last check the crew rolled in the scene (never
+  an opposed check's other side). A crewmate helping rolls first, and then the main check
+  chains from theirs. Until then the engine had the chain table and nothing called it.
+  `also_doing` makes a check a step harder for each other task done at once (p59);
+  `timeframe` with the player's `haste` moves the task up or down the Timeframes Table at
+  DM-2 or DM+2 a step, and the engine rolls the time taken and moves the clock outside a fight
+  (p60).
 - Story, the way the reference tables tell it (2026-12-12). The referee prompt (v11) asks for:
   - NPCs who talk in their own manner and want something now;
   - knowledge checks that pay out in history and politics;
@@ -295,7 +300,11 @@ adventure. Readings taken:
   on the engine's dice, heal INT and EDU a point a day beside them, stop once nothing is left
   to heal, and move the clock by the days used; rest leaves a patient who needs surgery worse
   each day, to death. `stun` is the hour's rest. `wake` rolls an unconscious Traveller's END
-  check once a minute, +1 for each failure, and moves the clock. Readings: a Traveller who
+  check once a minute, +1 for each failure, and moves the clock. The book's own DMs come from
+  fields, not the referee's `dms`: `medikit_tl` on first aid (p109), and on surgery
+  `implant_tl` ahead of `facility_tl` (p78). `billed` (a hospital, with `facility_tl`) takes
+  p108's fee from the patient's credits, for surgery and for the days of care used, and names
+  what is still owed. Readings: a Traveller who
   comes round is `awake` while STR or DEX is still 0 (acting at DM-3 on it), until healed off
   0, and goes under again if hurt (the referee's sheet, the seat strip and the export read
   it); first aid is once per injury, until new damage; care, rest and waking wait for a
@@ -312,8 +321,8 @@ adventure. Readings taken:
   full auto (Auto attacks at the target, one after another, the owner picking each, stopping
   once it is down; a dodging target dodges each and pays for each, p72). Ammunition stays
   with the inventory. `opposed_check` runs p59's contest: the first check, then a crew
-  opponent's own check or a referee's person on the engine's dice with `opponent_dm`; the
-  higher Effect wins, a tie is the referee's. Healing (above) was checked against p78-79 too.
+  opponent's own check or a referee's person on the engine's dice with `opponent_dm`; each
+  side takes its own DMs and boon or bane; the higher Effect wins, a tie is the referee's. Healing (above) was checked against p78-79 too.
 - Training between adventures (`rpg/traveller/training.py`, 2026-12-12). A finished Traveller
   studies one skill at a time in eight-week study periods; each ends with an Average (8+) EDU
   check, a won period counts, and a level takes as many won periods as the level (one for 0).

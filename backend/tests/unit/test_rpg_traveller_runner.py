@@ -646,6 +646,50 @@ async def test_bad_tool_arguments_are_answered_not_a_pause() -> None:
     assert store.games_[number]["status"] == "done"
 
 
+async def test_the_check_heal_and_opposed_extras_reach_the_table() -> None:
+    store = TStore()
+    world(store)
+    check = {"seat": "s1", "skill": "none", "characteristic": "STR", "why": "w"}
+    llm = Referee(
+        [
+            [
+                call("call_for_check", **check, difficulty="Average", haste=1),
+                call("call_for_check", **check, difficulty="Average", also_doing=99),
+                call(
+                    "opposed_check",
+                    **check,
+                    opponent="Guard",
+                    opponent_dms=[{"source": "x", "value": 99}],
+                ),
+                call("heal", seat="s1", method="first aid", why="w", medic="s2", billed=True),
+                call("heal", seat="s1", method="rest", why="w", medikit_tl=12),
+                call(
+                    "call_for_check",
+                    **check,
+                    difficulty="Average",
+                    timeframe="1D hours",
+                    haste=-1,
+                    also_doing=1,
+                ),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store, Books())
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    got = llm.results[0]
+    assert got[0][1] and "timeframe" in got[0][0]
+    assert got[1][1] and "also_doing" in got[1][0]
+    assert got[2][1] and "A DM is between" in got[2][0]
+    assert got[3][1] and "bills" in got[3][0]
+    assert got[4][1] and "first aid" in got[4][0]
+    assert not got[5][1] and "Average" not in got[5][0] and "It took" in got[5][0]
+
+
 async def test_a_crew_knocked_out_waits_on_the_referee_not_the_end() -> None:
     store = TStore()
     world(store)

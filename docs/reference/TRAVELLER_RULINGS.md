@@ -20,7 +20,35 @@ None recorded yet.
 
 <!-- checks: rulings go here -->
 
-None recorded yet.
+- **Vacc Suit and armor skill (p94 over p69).** p94 makes armor that needs a skill DM-1 per
+  missing level; p69's Vacc Suit entry says DM-2. The engine follows p94, the armor rule.
+  With no skill at all p94 gives "the usual" unskilled DM-3, so Jack-of-all-Trades cuts it as
+  it cuts any unskilled penalty (p66).
+- **Medical care has no Medic check (p78 over p67, p99).** p78 gives care as a daily formula
+  (3 + END DM + the doctor's Medic) with no roll, though p67 lists a Long-term Care check and
+  p78-79 and p99 speak of care "checks". The formula is played, so the implant TL DM applies
+  to surgery only.
+- **Failed surgery costs 3 + the size of the failure (p78).** "3+ the Effect" read literally
+  with a negative Effect would make a worse failure cost less.
+- **First aid once per injury (p78).** The book gives no limit; the engine allows one first
+  aid until new damage. Its "within one minute of the injury" is the referee's call in the
+  story; the engine does not time it.
+- **Medical bills (p108).** Care's "about Cr100 per month per TL" is charged by the day
+  (a thirtieth a day). A bill the patient cannot cover takes what they have and is reported as
+  owed, rather than refusing treatment. The crew's own sickbay never bills.
+- **A skill check always has a characteristic (p57).** p57 allows a skill on its own
+  (carousing at a party); the tools always take one, the closest fit.
+- **Ageing in play is not rolled (p47).** The book has a long campaign roll ageing every four
+  years. Nothing at the table rolls it: the clock moves at most about three months a call and
+  there is no hook on a Traveller's age passing a term boundary. Anagathics in play (p109,
+  p223) are deferred with it.
+- **Training drops a course on switching skills (p52).** The book never says progress is lost
+  or that only one skill is studied; the engine keeps one course, and starting another drops
+  its weeks and won periods.
+- **Profession 0 (p68).** A Profession specialty gives no other at level 0; Profession 0
+  itself, held as the general skill, lets any Profession be checked at 0.
+- **Timeframe die is the engine's.** When a hasted or timed check is the owner's, he picks
+  the check's dice; the 1D for the time taken is rolled by the engine.
 
 
 

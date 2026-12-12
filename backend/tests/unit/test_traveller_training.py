@@ -64,6 +64,14 @@ def test_study_aims_one_level_up_and_a_speciality_waits_for_level_0() -> None:
     assert training.next_level(spec, "hull welding", "arc") == 3
 
 
+def test_a_profession_speciality_leaves_profession_0_still_to_learn() -> None:
+    held = Skills(specialities={"profession": {"belter": 1}})
+    assert training.next_level(held, "profession", None) == 0
+    with pytest.raises(RuleError, match="level 0 first"):
+        training.next_level(held, "profession", "hydroponics")
+    assert training.next_level(held, "profession", "belter") == 2
+
+
 def test_a_course_is_refused_past_the_top_the_limits_or_without_its_speciality() -> None:
     with pytest.raises(RuleError, match="Choose a specialty"):
         training.plan(Skills(base={"pilot": 0}), body(), "pilot", None, specialised=True)

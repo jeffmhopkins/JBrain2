@@ -256,3 +256,61 @@ def test_stun_leaves_first_aid_standing() -> None:
     t.apply_damage("s2", 1, "A stunner.", stun=True)
     with pytest.raises(TableError, match="has had first aid"):
         t.heal("s2", "first aid", "Again.", medic="s1")
+
+
+def test_a_medikit_adds_its_tl_dm_to_first_aid() -> None:
+    t = table()
+    hurt(t, "s2", END=4)
+    t.heal("s2", "first aid", "Ines opens her kit.", medic="s1", medikit_tl=12)
+    check = next(e for e in reversed(t.transcript) if e.get("roll") == "check")
+    assert check["dms"][-1] == {"source": "TL12 medikit", "value": 2}
+    t2 = table()
+    hurt(t2, "s2", END=4)
+    t2.heal("s2", "first aid", "An old kit.", medic="s1", medikit_tl=8)
+    check = next(e for e in reversed(t2.transcript) if e.get("roll") == "check")
+    assert [dm["source"] for dm in check["dms"]] == ["EDU 9", "Medic 2"]
+
+
+def test_surgery_on_an_implant_ahead_of_the_facility_takes_the_gap_as_a_dm() -> None:
+    t = table(s1="owner", s2="persona")
+    hurt(t, "s2", END=3, STR=1, DEX=1)
+    t.heal("s2", "surgery", "A TL10 clinic.", medic="s1", facility_tl=10, implant_tl=13)
+    assert t.pending is not None
+    assert t.pending["dms"][-1] == {"source": "TL13 implant, TL10 facility", "value": -3}
+
+
+def test_a_hospital_bills_surgery_and_care_from_the_patients_credits() -> None:
+    t = table(s1="owner", s2="persona")
+    hurt(t, "s2", END=3, STR=1, DEX=1)
+    t.heal("s2", "surgery", "The starport hospital.", medic="s1", facility_tl=10, billed=True)
+    t.finish_pick(picked(t, [5, 5]))
+    done = heals(t)[-1]
+    paid = 1000 - t.seat("s2")["sheet"]["lifepath"]["credits"]
+    # 1D x Cr50 x TL10, as much as the Cr1,000 on hand covers.
+    assert paid in (500, 1000) and done["bill"].startswith("TL10 surgery")
+    t.seat("s2")["sheet"]["lifepath"]["credits"] = 30
+    hurt(t, "s2", END=4)
+    said = t.heal(
+        "s2", "medical care", "A week's stay.", doctor_medic=2, facility_tl=12, billed=True
+    )
+    days = heals(t)[-1]["days"]
+    owed = round(100 * 12 * days / 30) - 30
+    assert t.seat("s2")["sheet"]["lifepath"]["credits"] == 0
+    assert f"Cr{owed:,} still owed" in said
+
+
+def test_medical_extras_are_refused_where_the_book_does_not_put_them() -> None:
+    t = table()
+    hurt(t, "s2", END=4)
+    with pytest.raises(TableError, match="first aid"):
+        t.heal("s2", "medical care", "Why.", doctor="s1", medikit_tl=12)
+    with pytest.raises(TableError, match="facility_tl"):
+        t.heal("s2", "surgery", "Why.", medic="s1", implant_tl=12)
+    with pytest.raises(TableError, match="for surgery"):
+        t.heal("s2", "first aid", "Why.", medic="s1", implant_tl=12, facility_tl=10)
+    with pytest.raises(TableError, match="bills"):
+        t.heal("s2", "first aid", "Why.", medic="s1", billed=True)
+    with pytest.raises(TableError, match="bills"):
+        t.heal("s2", "medical care", "Why.", doctor="s1", billed=True)
+    with pytest.raises(TableError, match="Tech Level"):
+        t.heal("s2", "first aid", "Why.", medic="s1", medikit_tl=40)
