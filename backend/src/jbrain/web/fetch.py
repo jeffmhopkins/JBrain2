@@ -52,9 +52,10 @@ import json
 import re
 import socket
 import time
+import zlib
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import cast
+from typing import Any, cast
 from urllib.parse import urldefrag, urljoin, urlparse
 
 import httpcore
@@ -171,6 +172,9 @@ BROWSER_HEADERS = {
     ),
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
+    # Pinned to what `_read_capped` decodes: httpx's default would also offer br/zstd when
+    # those packages happen to be installed, and the capped reader refuses them.
+    "Accept-Encoding": "gzip, deflate",
 }
 
 
@@ -1925,22 +1929,94 @@ def guard_public_host(url: str, *, skip_dns: bool = False) -> None:
 _is_public = is_public_ip
 
 
+def _body_decoder(content_encoding: str) -> Any:
+    """A decompressor for at most one gzip or deflate layer (what httpx's default
+    `Accept-Encoding` offers); None for an unencoded body. httpx itself would decode any
+    stack a server names (`gzip, gzip, gzip`) whole per chunk, before a cap can apply: a
+    few hundred bytes that inflate to gigabytes in one call."""
+    coding = content_encoding.strip().lower()
+    if coding in ("", "identity"):
+        return None
+    if coding in ("gzip", "x-gzip"):
+        return zlib.decompressobj(16 + zlib.MAX_WBITS)
+    if coding == "deflate":
+        return _Deflate()
+    raise WebFetchError(f"the site sent an encoding this fetch does not read ({coding[:40]})")
+
+
+class _Deflate:
+    """`deflate` as servers actually send it: zlib-wrapped per the RFC, or the raw stream
+    some servers send instead (which browsers accept too), told apart on the first chunk."""
+
+    def __init__(self) -> None:
+        self._inner = zlib.decompressobj()
+        self._started = False
+
+    def decompress(self, data: bytes, max_length: int) -> bytes:
+        if self._started:
+            return self._inner.decompress(data, max_length)
+        self._started = True
+        try:
+            return self._inner.decompress(data, max_length)
+        except zlib.error:
+            self._inner = zlib.decompressobj(-zlib.MAX_WBITS)
+            return self._inner.decompress(data, max_length)
+
+    @property
+    def unconsumed_tail(self) -> bytes:
+        return self._inner.unconsumed_tail
+
+    @property
+    def eof(self) -> bool:
+        return self._inner.eof
+
+
 async def _read_capped(resp: httpx.Response, *, max_bytes: int = _MAX_BYTES) -> tuple[bytes, bool]:
     """Read a streamed response body up to `max_bytes` and stop — so an oversized
     or endless response is truncated, never buffered whole into memory (DoS guard).
-    Returns (body, truncated) where `truncated` is True when the cap was hit and the
-    tail was dropped, so the caller can tell the model it saw only the head."""
-    chunks: list[bytes] = []
-    total = 0
-    truncated = False
-    async for chunk in resp.aiter_bytes():
-        chunks.append(chunk)
-        total += len(chunk)
-        if total >= max_bytes:
-            truncated = True
-            break
-    await resp.aclose()
-    return b"".join(chunks)[:max_bytes], truncated
+    The body is decoded here, not by httpx: raw bytes read are capped too, and the one
+    decompressor allowed never yields more than the room left, so no encoding can
+    inflate past the cap. Returns (body, truncated) where `truncated` is True when the
+    cap was hit and the tail was dropped, so the caller can tell the model it saw only
+    the head."""
+    try:
+        # Already read (only an in-memory test transport does that): nothing left to bound.
+        held = resp.content
+    except httpx.ResponseNotRead:
+        pass
+    else:
+        await resp.aclose()
+        return held[:max_bytes], len(held) > max_bytes
+    try:
+        decoder = _body_decoder(resp.headers.get("content-encoding", ""))
+        out = bytearray()
+        raw_read = 0
+        truncated = False
+        try:
+            async for raw in resp.aiter_raw():
+                raw_read += len(raw)
+                if decoder is None:
+                    out += raw
+                else:
+                    out += decoder.decompress(raw, max_bytes + 1 - len(out))
+                    if decoder.unconsumed_tail:
+                        truncated = True
+                        break
+                if len(out) > max_bytes:
+                    truncated = True
+                    break
+                if raw_read > max_bytes:
+                    # A compressed stream past the cap but already ended (trailing junk)
+                    # lost nothing; one still going is cut.
+                    truncated = decoder is None or not decoder.eof
+                    break
+        except zlib.error:
+            raise WebFetchError("the site sent a body that does not decode") from None
+    finally:
+        await resp.aclose()
+    if len(out) > max_bytes:
+        truncated = True
+    return bytes(out[:max_bytes]), truncated
 
 
 def _is_textual(content_type: str) -> bool:
