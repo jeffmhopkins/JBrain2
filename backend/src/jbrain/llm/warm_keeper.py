@@ -522,7 +522,7 @@ class WarmKeeper:
         the chat personas (`DISK_PRIMED_PERSONAS`), whose new chats would otherwise re-read
         persona and tools (~a minute for the archivist's), then any prefix agent turns keep
         reading from cold (`KvPrefixStore.reused_prefixes`: research sub-agents, the RPG table,
-        note conversations, whatever comes next). Only once jerv is warm, the chat quiet
+        scheduled tasks, whatever comes next). Only once jerv is warm, the chat quiet
         `PERSONA_PRIME_QUIET_S` and no jerv slot busy. At most one per tick, once per identity
         (a failed prime up to `PERSONA_PRIME_TRIES` times)."""
         store = self._kv_prefix
@@ -566,7 +566,8 @@ class WarmKeeper:
                 if self._persona_failures[key] < PERSONA_PRIME_TRIES:
                     return
             self._persona_tried.add(key)
-            store.forget_prefix(served, fingerprint)
+            small = turn is not None and turn.usage.input_tokens < kv_prefix_mod.MIN_PREFIX_TOKENS
+            store.forget_prefix(served, fingerprint, too_small=small)
             if turn is not None and generation == self._generation:
                 try:
                     # Not jerv's warm slot: the slot goes back to free once saved.

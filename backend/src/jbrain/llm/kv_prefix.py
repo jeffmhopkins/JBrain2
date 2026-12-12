@@ -346,9 +346,23 @@ TURN_REUSE_HISTORY = 40
 # every conversation pays before its own file exists. Cold means the engine reused under the
 # store's floor of it: a follow-up that extends its own slot's cache is not counted.
 REUSE_COLD_STARTS = 2
-# Identities remembered at once, newest kept. Each holds its prompt and tool schemas in memory
-# until primed, and a rulebook prompt is large.
+# Identities remembered at once. Each holds its prompt and tool schemas in memory until primed,
+# and a rulebook prompt is large. A full set drops its oldest not-yet-ready one first, so a
+# ready candidate waiting out the keeper's quiet gate is not pushed out by one-off reads.
 REUSE_CANDIDATES_MAX = 16
+# Fingerprints a prime found under the save floor (a short prompt whose turns were long only
+# with history): never learned again this process. Bounded the same way.
+REUSE_TOO_SMALL_MAX = 256
+# The roles whose prefixes are learned. A file holds the system prompt, so only roles whose
+# prompts are persona and tools, never the owner's data: the research fan's sub-agents and the
+# RPG table, scheduled tasks and the briefing, the browse agent. Not the chat role (its
+# personas are `priming.DISK_PRIMED_PERSONAS`, and a per-chat prompt such as Minecraft_Dave's
+# player memory is the conversation layer's, under `kv_conversation.cache_allowed`), and not
+# the workshop (note conversations carry the owner's standing instructions, a KB persona's
+# prompt, which `cache_allowed` keeps off disk too).
+LEARNED_ROLES: frozenset[SlotRole] = frozenset(
+    {SlotRole.RESEARCH, SlotRole.SCHEDULED, SlotRole.BROWSE}
+)
 
 
 @dataclasses.dataclass
@@ -635,6 +649,7 @@ class KvPrefixStore:
         self._turn_reuse: deque[dict[str, object]] = deque(maxlen=TURN_REUSE_HISTORY)
         # Prefixes turns read from cold, per (served model, fingerprint), oldest first.
         self._reuse: dict[tuple[str, str], PrefixCandidate] = {}
+        self._too_small: dict[tuple[str, str], None] = {}
 
     # ---- instrumentation ------------------------------------------------------------
 
@@ -1615,24 +1630,22 @@ class KvPrefixStore:
         """Count an agent turn that read its prefix from cold, so a prefix that keeps coming
         back is saved without anyone naming it (`reused_prefixes`). Not counted: a turn too
         small to save, and one the engine served from cache (its own slot, or a restore)."""
-        if fingerprint is None or input_tokens < MIN_PREFIX_TOKENS:
+        role = role or SlotRole.INTERACTIVE
+        if fingerprint is None or role not in LEARNED_ROLES:
             return
-        if cached_tokens >= MIN_PREFIX_TOKENS:
+        if input_tokens < MIN_PREFIX_TOKENS or cached_tokens >= MIN_PREFIX_TOKENS:
             return
         key = (served_model, fingerprint)
+        if key in self._too_small:
+            return
         found = self._reuse.pop(key, None)
         if found is None:
-            found = PrefixCandidate(
-                fingerprint,
-                system,
-                tuple(tools),
-                reasoning_effort,
-                role or SlotRole.INTERACTIVE,
-            )
+            found = PrefixCandidate(fingerprint, system, tuple(tools), reasoning_effort, role)
         found.cold_starts += 1
         self._reuse[key] = found
         while len(self._reuse) > REUSE_CANDIDATES_MAX:
-            del self._reuse[next(iter(self._reuse))]
+            unready = (k for k, c in self._reuse.items() if c.cold_starts < REUSE_COLD_STARTS)
+            del self._reuse[next(unready, next(iter(self._reuse)))]
 
     def reused_prefixes(self, served_model: str) -> list[PrefixCandidate]:
         """The prefixes turns on `served_model` read from cold `REUSE_COLD_STARTS` times or
@@ -1644,10 +1657,18 @@ class KvPrefixStore:
         ]
         return sorted(found, key=lambda c: -c.cold_starts)
 
-    def forget_prefix(self, served_model: str, fingerprint: str) -> None:
+    def forget_prefix(
+        self, served_model: str, fingerprint: str, *, too_small: bool = False
+    ) -> None:
         """Drop a candidate once it is primed or found saved: its prompt need not stay in
-        memory, and a later cold read of it starts the count again."""
-        self._reuse.pop((served_model, fingerprint), None)
+        memory, and a later cold read of it starts the count again. `too_small`: its prime
+        came in under the save floor, so it is never learned again."""
+        key = (served_model, fingerprint)
+        self._reuse.pop(key, None)
+        if too_small:
+            self._too_small[key] = None
+            while len(self._too_small) > REUSE_TOO_SMALL_MAX:
+                del self._too_small[next(iter(self._too_small))]
 
     def note_prefix_used(
         self,

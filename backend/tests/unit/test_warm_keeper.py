@@ -449,6 +449,7 @@ class _FakeKvStore:
         # Prefixes turns kept reading from cold (`reused_prefixes`), and the ones forgotten.
         self.reused: list[Any] = []
         self.forgotten: list[str] = []
+        self.too_small: list[str] = []
 
     def identity_of(self, served: str, system: str, tools, effort: str | None) -> str | None:
         return f"fp:{system[:24]}" if self.identities else None
@@ -462,8 +463,10 @@ class _FakeKvStore:
     def reused_prefixes(self, served: str) -> list[Any]:
         return [c for c in self.reused if c.fingerprint not in self.forgotten]
 
-    def forget_prefix(self, served: str, fingerprint: str) -> None:
+    def forget_prefix(self, served: str, fingerprint: str, *, too_small: bool = False) -> None:
         self.forgotten.append(fingerprint)
+        if too_small:
+            self.too_small.append(fingerprint)
 
     def slots_of(self, served: str, role: SlotRole) -> list[int]:
         return [] if self.warm is None else [self.warm]
@@ -1078,6 +1081,7 @@ async def test_a_prefix_turns_keep_reading_cold_is_primed_at_their_effort_and_sa
     assert router.efforts == ["high"]
     assert store.save_kwargs == [{"slot": 4, "warm": False}]
     assert store.forgotten[-1] == store.reused[0].fingerprint, "its prompt leaves memory"
+    assert store.too_small == [], "the fake prime's 12345 tokens clear the floor"
     assert await keeper.reconcile_once() is True
     assert len(router.converses) == 1
 
@@ -1152,3 +1156,18 @@ async def test_the_keepers_scheduled_restore_never_replaces_another_task(tmp_pat
     assert await keeper.reconcile_once() is True
     assert await keeper.reconcile_once() is True
     assert all(not kw.get("for_turn") for kw in store.restore_kwargs)
+
+
+async def test_a_prime_under_the_save_floor_is_marked_too_small() -> None:
+    keeper, router, store = await _settled_pool()
+    _all_saved_but(store)
+    store.reused = [_candidate("SHORT PROMPT " * 4)]
+    real = router.converse
+
+    async def short(*a: Any, **kw: Any) -> LlmTurn:
+        await real(*a, **kw)
+        return LlmTurn(text="", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(900, 1))
+
+    router.converse = short  # type: ignore[method-assign]
+    assert await keeper.reconcile_once() is True
+    assert store.too_small == [store.reused[0].fingerprint]

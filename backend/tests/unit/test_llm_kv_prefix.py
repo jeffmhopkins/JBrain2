@@ -1372,23 +1372,55 @@ def test_a_prefix_read_cold_twice_becomes_a_candidate_and_a_warm_read_does_not_c
     assert store.reused_prefixes(SERVED) == []
 
 
-def test_reused_prefixes_keeps_the_newest_few_and_orders_by_cold_reads(tmp_path: Path) -> None:
+def _cold(store: KvPrefixStore, fp: str, role: SlotRole | None = SlotRole.SCHEDULED) -> None:
+    store.note_prefix_seen(
+        SERVED,
+        fp,
+        f"S-{fp}",
+        TOOLS,
+        None,
+        role=role,
+        input_tokens=kv_prefix.MIN_PREFIX_TOKENS,
+        cached_tokens=0,
+    )
+
+
+def test_reused_prefixes_drops_unready_ones_first_and_orders_by_cold_reads(
+    tmp_path: Path,
+) -> None:
     store, _gw = _store(tmp_path)
-    big = kv_prefix.MIN_PREFIX_TOKENS
+    _cold(store, "ready")
+    _cold(store, "ready")
     for i in range(kv_prefix.REUSE_CANDIDATES_MAX + 3):
-        for _ in range(2 + (i == kv_prefix.REUSE_CANDIDATES_MAX)):
-            store.note_prefix_seen(
-                SERVED,
-                f"fp{i}",
-                f"S{i}",
-                TOOLS,
-                None,
-                role=None,
-                input_tokens=big,
-                cached_tokens=0,
-            )
+        _cold(store, f"once{i}")
+    _cold(store, "thrice")
+    _cold(store, "thrice")
+    _cold(store, "thrice")
     found = store.reused_prefixes(SERVED)
-    assert len(found) == kv_prefix.REUSE_CANDIDATES_MAX
-    assert found[0].fingerprint == f"fp{kv_prefix.REUSE_CANDIDATES_MAX}"
-    assert "fp0" not in {c.fingerprint for c in found}, "the oldest went first"
-    assert found[0].role is SlotRole.INTERACTIVE
+    assert [c.fingerprint for c in found] == ["thrice", "ready"], "the oldest ready one stays"
+    assert found[0].role is SlotRole.SCHEDULED
+
+
+def test_chat_and_workshop_prefixes_are_never_learned(tmp_path: Path) -> None:
+    # A chat's personas are the persona list's, a per-chat prompt the conversation layer's;
+    # a note conversation's prompt carries the owner's standing instructions.
+    store, _gw = _store(tmp_path)
+    for role in (None, SlotRole.INTERACTIVE, SlotRole.WORKSHOP, SlotRole.GROWBOT):
+        _cold(store, f"fp-{role}", role)
+        _cold(store, f"fp-{role}", role)
+    assert store.reused_prefixes(SERVED) == []
+    assert {SlotRole.RESEARCH, SlotRole.SCHEDULED, SlotRole.BROWSE} == kv_prefix.LEARNED_ROLES
+
+
+def test_a_prefix_primed_under_the_floor_is_never_learned_again(tmp_path: Path) -> None:
+    store, _gw = _store(tmp_path)
+    _cold(store, "short")
+    _cold(store, "short")
+    store.forget_prefix(SERVED, "short", too_small=True)
+    _cold(store, "short")
+    _cold(store, "short")
+    assert store.reused_prefixes(SERVED) == []
+    store.forget_prefix(SERVED, "fine")
+    _cold(store, "fine")
+    _cold(store, "fine")
+    assert [c.fingerprint for c in store.reused_prefixes(SERVED)] == ["fine"]

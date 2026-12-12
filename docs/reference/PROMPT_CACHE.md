@@ -221,15 +221,22 @@ over every slot.
   down why not. Past the personas the store learns: each local agent turn reports its system,
   tools, effort and how much the engine reused (`note_prefix_seen`), and a prefix of at least
   the store's 4096-token floor read from cold `REUSE_COLD_STARTS` (2) times becomes a candidate
-  (`reused_prefixes`, the newest 16 kept, in memory only). The keeper primes candidates after
+  (`reused_prefixes`, 16 kept in memory, not-yet-ready ones dropped first). Only the roles in
+  `kv_prefix.LEARNED_ROLES` (research, scheduled, browse) are learned, because a file holds the
+  system prompt: the chat role's personas are the list above and a per-chat prompt is the
+  conversation layer's (under `cache_allowed`), and the workshop's note conversations carry the
+  owner's standing instructions, kept off disk like any knowledge-base persona's. The keeper's
+  own primes are never counted, and a prime that comes in under the floor marks its prefix too
+  small for the rest of the process. The keeper primes candidates after
   the personas, the same way (one a quiet tick, a free slot, once per identity), at the effort
   those turns sent, and saves them; any turn of that identity then restores the file into the
   slot it was placed in. That covers the research fan's sub-agents, the RPG table's GM and seat
-  prompts, note conversations and scheduled tasks as agent turns, and whatever comes next. A
+  prompts, scheduled tasks and the browse agent, and whatever comes next in those roles. A
   follow-up off its own slot's cache is not cold and never counts, so one chat's own prompt is
   not saved by being talked to. A prefix sent with no effort is skipped while the agent task
   resolves one, since the prime would render a prompt those turns never sent.
-- **What still is not saved (scrub, 2026-12-12).** Calls outside the agent task: ingest
+- **What still is not saved (scrub, 2026-12-12).** Note conversations (workshop role, by
+  choice: their prompt holds the owner's standing instructions). Calls outside the agent task: ingest
   (~400-500-token prefixes, under the floor), the pet, titles and triage (small), wiki,
   video summaries and guided intake (per-item prompts) and jcode (its own prompts). And
   conversation files only exist for the chat role: the RPG table's per-game GM and seat chats

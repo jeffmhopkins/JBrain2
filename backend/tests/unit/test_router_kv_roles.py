@@ -373,3 +373,17 @@ async def test_every_local_agent_turn_tells_the_store_its_prefix_and_how_much_wa
     [(model, fp, system, sent, _effort, kw)] = store.seen
     assert (model, fp, system, list(sent)) == (FLASH, "fp", "persona", tools)
     assert kw == {"role": SlotRole.RESEARCH, "input_tokens": 500, "cached_tokens": 0}
+
+
+async def test_the_keepers_own_prime_is_not_counted_as_a_turn_that_needed_its_prefix() -> None:
+    store = RecordingStore(slot=4)
+    router, _fake = _router(store)
+    await router.converse(
+        "agent.turn",
+        system="persona",
+        messages=[UserMessage("warmup")],
+        max_tokens=1,
+        slot_role=SlotRole.INTERACTIVE,
+        exact_slot=4,
+    )
+    assert store.seen == []

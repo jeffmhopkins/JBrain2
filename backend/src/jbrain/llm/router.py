@@ -596,6 +596,7 @@ class LlmRouter:
         prepare_seq: int | None = None,
         tool_names: Sequence[str] = (),
         slot: int | None = None,
+        learn: bool = True,
     ) -> None:
         """Tell the store a real turn's prompt size, so the slot that conversation grew keeps
         reading as 'prefix present' (restoring over it would wipe cached history to re-plant a
@@ -615,17 +616,20 @@ class LlmRouter:
         with contextlib.suppress(Exception):  # identity is best-effort; never fail a turn
             fingerprint = self._kv_prefix.identity_of(model, system, tools, reasoning_effort)
         role = slot_roles.role_for(task, slot_role)
+        # Not the keeper's own primes (pinned to the slot it claimed): a prime is not a turn
+        # that needed the prefix, and counting one would queue its prefix for a second prime.
         with contextlib.suppress(Exception):
-            self._kv_prefix.note_prefix_seen(
-                model,
-                fingerprint,
-                system,
-                tools,
-                reasoning_effort,
-                role=role,
-                input_tokens=input_tokens,
-                cached_tokens=cached_tokens,
-            )
+            if learn:
+                self._kv_prefix.note_prefix_seen(
+                    model,
+                    fingerprint,
+                    system,
+                    tools,
+                    reasoning_effort,
+                    role=role,
+                    input_tokens=input_tokens,
+                    cached_tokens=cached_tokens,
+                )
         self._kv_prefix.note_agent_turn(
             model,
             input_tokens,
@@ -1569,6 +1573,7 @@ class LlmRouter:
             prepare_seq=prepare_seq,
             tool_names=[c.name for c in turn.tool_calls],
             slot=slot,
+            learn=exact_slot is None,
         )
         await self._record(task, provider, model, turn.usage)
         log.info(
@@ -1905,6 +1910,7 @@ class LlmRouter:
                 prepare_seq=prepare_seq,
                 tool_names=[c.name for c in final.tool_calls],
                 slot=slot,
+                learn=exact_slot is None,
             )
             await self._record(task, provider, model, final.usage)
             log.info(
