@@ -51,6 +51,15 @@ _TOOL_ECHO: Final = re.compile(
     r"^\s*(?:\*\*(?:declare|spotlight|narration)\*\*|(?:declare|spotlight|narration)\s*:)\s*",
     re.IGNORECASE,
 )
+# A paragraph the model meant for itself: a placeholder, or its plan to read before it speaks
+# ("I'll read the adventure sections covering the top level before I narrate Nova's move.",
+# said to the table twice in one game, 2026-12-11).
+_NOT_FOR_THE_TABLE: Final = re.compile(
+    r"^(?:placeholder|tbd|todo|\.\.\.|\u2026)\W*$"
+    r"|^(?:I'll|I will|Let me|First,? I'll|I need to|I should)\s+(?:read|check|look up|consult"
+    r"|review|pull up)\b.*\b(?:adventure|section|sections|book|rules|notes?|pages?)\b",
+    re.IGNORECASE,
+)
 SIDES: Final = 6
 GOAL_MIN: Final = 6
 _POSITIONS: Final = (Position.CONTROLLED, Position.RISKY, Position.DESPERATE)
@@ -249,8 +258,15 @@ class Table:
     def narrate(self, text: str) -> None:
         """The GM speaks. Back-to-back lines in one unsent stretch are one speech: a scene's
         framing and the turn's own words read as two GM messages in a row otherwise."""
-        text = tidy(text, self.narration_max)
+        kept = [p for p in str(text).split("\n") if not _NOT_FOR_THE_TABLE.match(p.strip())]
+        text = tidy("\n".join(kept), self.narration_max)
         if not text:
+            return
+        # The same words twice: a tool's narration said again as the turn's own text (a power
+        # log read out twice in a row, 2026-12-11).
+        recent = [e for e in self.transcript[-3:] if e.get("t") == "narration"]
+        # A short line (a handoff's "Rook, what now?") may fairly come again.
+        if len(text) >= 80 and any(str(e.get("text", "")).endswith(text) for e in recent):
             return
         last = self.transcript[-1] if len(self.transcript) > self.sealed else None
         # Capped at two lines' worth, so one entry never outgrows a seat's transcript window.
@@ -284,6 +300,13 @@ class Table:
         if not title:
             raise TableError("A scene needs a title.")
         scene = self.state["scene"]
+        if title.casefold() == str(scene.get("title") or "").strip().casefold():
+            # "Bay Two" and "The Main Laboratory" were each framed twice, the room the crew stood
+            # in described again (2026-12-11).
+            raise TableError(
+                f"The crew is already in {title!r}: go on from where they are, and frame a new"
+                " scene only when they go somewhere new or time jumps."
+            )
         scene["number"] = int(scene.get("number", 0)) + 1
         scene["title"] = title
         self._add({"t": "scene", "number": scene["number"], "title": title})
