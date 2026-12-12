@@ -55,6 +55,7 @@ FACTION_MIN: Final = -3
 FACTION_MAX: Final = 3
 LOG_MAX: Final = 50
 STORY_SO_FAR: Final = 6
+FOLD_MAX: Final = 2000
 PRIVATE_KEY: Final = "rpg_private_packs"
 PRIVATE_MAX: Final = 20
 PROJECT_SEGMENTS: Final = 8
@@ -866,11 +867,49 @@ class Campaigns:
             "plot_notes": source.gm_notes if source is not None else "",
             "private": setting.private,
             "clocks": [{"id": f"c{i}", **c} for i, c in enumerate(clocks, start=1)],
-            "story_so_far": [note_text(s, "text") for s in state["summaries"][-STORY_SO_FAR:]],
+            "story_so_far": _earlier(state) + _recent(state),
             "threads": open_threads,
             "factions": state["factions"],
             "ship": state.get("ship"),
         }
+
+    async def story_to_fold(
+        self, ctx: SessionContext, campaign_id: int
+    ) -> tuple[str, list[str], int, bool] | None:
+        """The campaign's oldest summaries past the brief's count, with the earlier layer they
+        fold into (`TRAVELLER_TABLE_MEMORY_PLAN.md` §4): (earlier text, the summaries as they
+        read in a prompt, how many the new layer will cover, whether any came from a guest's
+        table). None when there is nothing to fold."""
+        _, state = await self._campaign(ctx, campaign_id)
+        summaries = state["summaries"]
+        earlier = state.get("story_earlier") or {}
+        done = int(earlier.get("through") or 0)
+        upto = len(summaries) - STORY_SO_FAR
+        if upto <= done:
+            return None
+        pending = summaries[done:upto]
+        guest = bool(earlier.get("from_guest_table")) or any(
+            s.get("from_guest_table") for s in pending
+        )
+        return note_text(earlier, "text"), [note_text(s, "text") for s in pending], upto, guest
+
+    @_serial
+    async def save_fold(
+        self, ctx: SessionContext, campaign_id: int, text: str, through: int, guest: bool
+    ) -> bool:
+        """Keep a fold unless another one already covered as much, since the model call ran
+        outside the lock."""
+        _, state = await self._campaign(ctx, campaign_id)
+        earlier = state.get("story_earlier") or {}
+        if int(earlier.get("through") or 0) >= through or not text.strip():
+            return False
+        layer: dict[str, Any] = {"text": text.strip()[:FOLD_MAX], "through": through}
+        if guest:
+            # Any guest-steered summary in the fold makes the whole fold read fenced.
+            layer["from_guest_table"] = True
+        state["story_earlier"] = layer
+        await self._save(ctx, campaign_id, state)
+        return True
 
     @_serial
     async def after_game(self, ctx: SessionContext, campaign_id: int, game_id: int) -> None:
@@ -1216,6 +1255,24 @@ class Campaigns:
         if not await self._store.save_log(ctx, campaign_id, character_id, new, seen=log):
             raise ConflictError("The log has changed since you opened it; reload it.")
         return new
+
+
+def _earlier(state: dict[str, Any]) -> list[str]:
+    """The folded layer of the oldest games, first in the story so far; nothing before a fold.
+    A fold covers only summaries past the brief's own count, so it never repeats them."""
+    earlier = state.get("story_earlier") or {}
+    if not earlier.get("text"):
+        return []
+    return [f"Earlier, in short: {note_text(earlier, 'text')}"]
+
+
+def _recent(state: dict[str, Any]) -> list[str]:
+    """The games after the fold: the last `STORY_SO_FAR`, or more while a fold lags behind, so
+    no game falls between the layer and the recent ones."""
+    summaries = state["summaries"]
+    done = int((state.get("story_earlier") or {}).get("through") or 0)
+    start = max(0, min(done, len(summaries) - STORY_SO_FAR))
+    return [note_text(s, "text") for s in summaries[start:]]
 
 
 def setting_view(setting: Setting) -> dict[str, Any]:

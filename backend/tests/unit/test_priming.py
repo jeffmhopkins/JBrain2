@@ -206,3 +206,19 @@ async def test_the_rules_persona_primes_with_its_chat_tools_and_rulebook() -> No
     assert await unowned("traveller_rules", "P") is None
     bookless = persona_prompts(router=router, rules=None, owner_id=owner)
     assert await bookless("traveller_rules", "P") is None
+
+
+def test_every_chat_persona_is_saved_or_named_as_not_saved_with_a_reason() -> None:
+    # The named list this replaced missed the rules persona, and every new rules chat re-read
+    # the whole book. Now a persona the owner can pick is saved unless it is named here.
+    from jbrain.agent.agents import OWNER_AGENTS, SUBAGENT_PERSONAS
+    from jbrain.agent.priming import DISK_PRIMED_PERSONAS, NOT_DISK_PRIMED
+
+    assert {"archivist", "traveller_rules", "teacher"} <= set(DISK_PRIMED_PERSONAS)
+    assert all(name in AGENTS for name in NOT_DISK_PRIMED), "a stale exception"
+    assert all(reason.strip() for reason in NOT_DISK_PRIMED.values())
+    assert not set(DISK_PRIMED_PERSONAS) & set(NOT_DISK_PRIMED)
+    for name in OWNER_AGENTS - SUBAGENT_PERSONAS:
+        saved = name in DISK_PRIMED_PERSONAS
+        assert saved or name in NOT_DISK_PRIMED or AGENTS[name].reads_knowledge_base, name
+    assert not set(DISK_PRIMED_PERSONAS) & SUBAGENT_PERSONAS

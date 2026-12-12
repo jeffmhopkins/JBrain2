@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-12 — the Traveller rules persona's prefix, rulebook included, is primed and saved like the archivist's, so a new rules chat restores it instead of re-reading the book. Prior: an on-request tool (`jcontrol`, `jstream`) a chat reveals is appended after every other tool, so a chat that names JControl extends the warm prefix instead of re-reading all of it. Prior: the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
+> **Status:** Living · **Last verified:** 2026-12-12 — every chat persona's prefix is saved unless named as an exception, any prefix agent turns read cold twice is learned, primed and saved, and the disk budget defaults to 100 GiB. Prior: the Traveller rules persona's prefix, rulebook included, is primed and saved like the archivist's, so a new rules chat restores it instead of re-reading the book. Prior: an on-request tool (`jcontrol`, `jstream`) a chat reveals is appended after every other tool, so a chat that names JControl extends the warm prefix instead of re-reading all of it. Prior: the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
@@ -211,6 +211,37 @@ over every slot.
   fix belongs in `_prune_to_budget`'s order. Persona primes that fail are retried up to
   `PERSONA_PRIME_TRIES` times per identity per api start, since the rulebook's long prefill is
   the likeliest to hit the call timeout once.
+- **Every persona, and every prefix that keeps coming back (2026-12-12).** The rules persona was
+  missed because the list was hand-kept. `DISK_PRIMED_PERSONAS` is now derived: every persona
+  the owner can pick that runs in the agent loop and reads no knowledge base (today the
+  archivist, the teacher, jmolt's observer and the rules persona), minus `NOT_DISK_PRIMED`,
+  which names each exception with its reason (jerv: its own warm slot; the curator: tools follow
+  scopes; Minecraft_Dave: per-chat prompt; jmolt: a nightly lane, never a chat). A test holds
+  every owner persona to one side or the other, so a new persona is saved unless someone writes
+  down why not. Past the personas the store learns: each local agent turn reports its system,
+  tools, effort and how much the engine reused (`note_prefix_seen`), and a prefix of at least
+  the store's 4096-token floor read from cold `REUSE_COLD_STARTS` (2) times becomes a candidate
+  (`reused_prefixes`, 16 kept in memory, not-yet-ready ones dropped first). Only the roles in
+  `kv_prefix.LEARNED_ROLES` (research, scheduled, browse) are learned, because a file holds the
+  system prompt: the chat role's personas are the list above and a per-chat prompt is the
+  conversation layer's (under `cache_allowed`), and the workshop's note conversations carry the
+  owner's standing instructions, kept off disk like any knowledge-base persona's. The keeper's
+  own primes are never counted, and a prime that comes in under the floor marks its prefix too
+  small for the rest of the process. The keeper primes candidates after
+  the personas, the same way (one a quiet tick, a free slot, once per identity), at the effort
+  those turns sent, and saves them; any turn of that identity then restores the file into the
+  slot it was placed in. That covers the research fan's sub-agents, the RPG table's GM and seat
+  prompts, scheduled tasks and the browse agent, and whatever comes next in those roles. A
+  follow-up off its own slot's cache is not cold and never counts, so one chat's own prompt is
+  not saved by being talked to. A prefix sent with no effort is skipped while the agent task
+  resolves one, since the prime would render a prompt those turns never sent.
+- **What still is not saved (scrub, 2026-12-12).** Note conversations (workshop role, by
+  choice: their prompt holds the owner's standing instructions). Calls outside the agent task: ingest
+  (~400-500-token prefixes, under the floor), the pet, titles and triage (small), wiki,
+  video summaries and guided intake (per-item prompts) and jcode (its own prompts). And
+  conversation files only exist for the chat role: the RPG table's per-game GM and seat chats
+  and the drill worlds run in the research and scheduled roles, so their saved prefix comes back
+  but their history is re-read when their slot was reclaimed.
 - **Slot count and saved files.** `-np` is in the fingerprint and the restore gate's key, so
   each change of the slot count (8 → 9 → 11 → 20) orphans every saved prefix and conversation
   file once and puts the gate back to awaiting its probe; prefixes re-save on the next prime,
@@ -296,7 +327,7 @@ in a row loses its file and is not saved again until the api restarts. A request
 interactive request superseded never claims the slot. File names are hashes, and the `.meta`
 claim holds only the key's hash, the base identity, counts and the miss streak.
 
-Both kinds share the **disk budget** (default 40 GiB, Ops → *Prompt cache disk*), which is
+Both kinds share the **disk budget** (default 100 GiB since 2026-12-12, was 40; Ops → *Prompt cache disk*), which is
 **per engine**: Flash-Next's files and the standard engine's are each held to it separately,
 so one engine's parked prefixes never evict the other's (owner, 2026-10-05; `store.by_engine`
 in the state read). Within an engine every conversation file is evicted before any role

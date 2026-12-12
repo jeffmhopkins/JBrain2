@@ -1,6 +1,6 @@
 # Traveller: a referee that remembers the table
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** M1✅ M2✅ M3✅ M4◻️ M5◻️ M6◻️
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** M1✅ M2✅ M3✅ M4✅ M5✅ M6◻️
 
 The owner asked for a comparison of Jerv's Traveller game with open-source tabletops, AI game
 masters and rules engines, to find holes and better paradigms, with one rule above all: **the
@@ -143,6 +143,22 @@ hold. In a game, `summary_so_far` past a size cap is folded the same way. The re
 every game's own summary; only the brief reads the layers. The fold runs after a game ends, off
 the turn's critical path, and a failed fold leaves the summaries as they were.
 
+**M4 as built.** After a game's write-back, a background task of its own (one per campaign at a
+time, so the owner's End never waits on it; shutdown cancels it) asks `Campaigns.story_to_fold`
+for the summaries older than the brief's last `STORY_SO_FAR`, not yet folded, with the stored *Earlier*
+layer; one model call (`story_fold.prompt`, the scheduled slot) folds them into at most
+`FOLD_MAX` characters, made tag-safe, and `save_fold` keeps it in the campaign state as
+`story_earlier` (its text and how many summaries it covers). The fold call runs outside the
+campaign lock, so `save_fold` drops a result that covers no more than the stored one. Any
+guest-tagged summary marks the layer `from_guest_table`, sticky from then on, so it reads
+fenced in every later prompt. The brief's `story_so_far` opens with "Earlier, in short: …"
+and then the recent games; the recap still lists every game's own summary. A failed or lagging
+fold is logged and retried after the next game; meanwhile the brief shows every summary after
+the layer's `through`, so no game falls out. In a game, once `summary_so_far` passes 12,000
+characters, the runner folds it, scene by scene, to at most 3,000 after the GM's turn (not the
+turn that ends the game); this one call is on the turn's path but runs about once every eight
+scenes, and a failed try waits for another scene's growth before the next.
+
 ## 5. NPCs remember the crew (M5)
 
 **The hole.** An NPC entry records what the crew knows of them and what they want, and nothing of
@@ -158,6 +174,18 @@ the scene. The referee turns them into the DMs it already sets on Persuade, Dece
 and Streetwise, and on the reaction roll the encounters work adds, each named on the roll as
 every DM is (`"remembers the bribe" +1`). No embeddings: a campaign's cast is small, and the
 lines ride with their NPC.
+
+**M5 as built.** `npc_update` takes `remembers`, one line of at most 200 characters, appended
+to the GM row's `remembers` list as `{text, game, scene}`, the newest 12 kept. A line written
+at a table that had a guest carries its own `from_guest_table`; an update that changes only
+the memory leaves the rest of the entry untagged, while one that changes another field beside
+it tags the entry as before. The GM's roster (both rulesets, since every NPC is listed there
+and there is no per-scene cast to narrow by) shows each NPC's newest three, "Remembers of the
+crew (hidden): … (game G, scene S)", each line fenced by its own tag or the entry's. The
+table's row and the players' roster never carry them. The referee prompt (v14) turns them
+into named DMs (`{source, value}`) on that person's reaction roll and on the crew's Persuade,
+Deception, Carouse and Streetwise checks against them; a memory never moves a number outside
+a roll.
 
 ## 6. Checking narration against the state (M6)
 
@@ -195,8 +223,8 @@ notes, so none is expected.
 | **M1** ✅ | Persistent NPCs (§1): the roster's stat block, `start_combat` by key, `end_combat`'s write-back, NPC healing by the rules. After healing by the book lands, which it builds on. |
 | **M2** ✅ | Standing facts (§2): the `fact` tool, the sheets, `keep` to the campaign. |
 | **M3** ✅ | The adventure record (§3): sections read and done, clues found, *In the book* on the referee sheet, carried by the campaign. |
-| **M4** ◻️ | Story layers (§4): the campaign's folds and the in-game cap. |
-| **M5** ◻️ | NPC memory (§5): `remembers`, on the sheet for NPCs in the scene, feeding named DMs. After the encounters work's reaction roll lands. |
+| **M4** ✅ | Story layers (§4): the campaign's folds and the in-game cap. |
+| **M5** ✅ | NPC memory (§5): `remembers`, the newest three per NPC on the GM roster, feeding named DMs. After the encounters work's reaction roll lands. |
 | **M6** ◻️ | The post-turn check (§6), beside the term bound's flag. Last, since it reads M1's and M2's state. |
 
 The order is by what the owner's next games hit: M1 the next fight, M2 and M3 the drift and

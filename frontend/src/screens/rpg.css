@@ -2179,6 +2179,11 @@ fieldset.tv-pick {
 .tv-dec-row .rpg-f {
   display: block;
 }
+.tv-codes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .tv-ship-strip {
   display: flex;
   flex-wrap: wrap;

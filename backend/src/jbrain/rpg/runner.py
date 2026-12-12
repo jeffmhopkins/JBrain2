@@ -79,7 +79,7 @@ from jbrain.rpg.table import (
     taken_back,
     tidy,
 )
-from jbrain.rpg.traveller import adventure, facts, referee, space_play
+from jbrain.rpg.traveller import adventure, business, facts, referee, space_play
 from jbrain.rpg.traveller import play as traveller
 from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.books import PLAYER_VISIBLE, BookError
@@ -97,6 +97,7 @@ _ASK_PROMPT = load_prompt(_DIR / "ask.prompt")
 _TALK_PROMPT = load_prompt(_DIR / "table_talk.prompt")
 _REFEREE_PROMPT = load_prompt(_DIR / "referee.prompt")
 _TRAVELLER_PLAYER_PROMPT = load_prompt(_DIR / "traveller_player.prompt")
+_FOLD_PROMPT = load_prompt(_DIR / "story_fold.prompt")
 # The shipped prompts a live override (rpg/tuning.py) stands in for, by tuning name.
 DEFAULT_PROMPTS: Final = {
     "gm": _GM_PROMPT,
@@ -133,6 +134,12 @@ _SEAT_TOOL: Final = {"move": "declare", "action": "choose_roll", "resist": "resi
 # A GM turn's tool rounds before the runner hands the spotlight on itself. A referee reads the
 # book and the rules before it acts, so it gets a few more.
 GM_ROUNDS: Final = 8
+# Story layers (TRAVELLER_TABLE_MEMORY_PLAN.md §4): a fold's answer is short; a game's scene
+# recap folds once it passes about eight scenes' worth.
+FOLD_MAX_TOKENS: Final = 8000
+SCENES_FOLD_AT: Final = 12_000
+SCENES_FOLDED_MAX: Final = 3000
+SCENE_GROWTH: Final = 1500
 # A GM turn cut off before it said or did anything is asked again this many times, thinking
 # less, before the spotlight moves on without it.
 GM_RETRIES: Final = 2
@@ -285,9 +292,33 @@ def _guest_tagged(body: dict[str, Any], guest: bool) -> dict[str, Any]:
     return {**body, "from_guest_table": True} if guest else body
 
 
+def _remember(
+    body: dict[str, Any], a: dict[str, Any], guest: bool, game: int, table: Table | None
+) -> bool:
+    """Adds npc_update's `remembers` line to a GM row: what this NPC saw of the crew, stamped
+    with the game and scene (`TRAVELLER_TABLE_MEMORY_PLAN.md` §5), the newest kept."""
+    line = " ".join(str(a.get("remembers") or "").split())[:REMEMBER_CHARS]
+    if not line:
+        return False
+    scene = int(table.state["scene"].get("number") or 0) if table is not None else 0
+    entry: dict[str, Any] = {"text": line, "game": game, "scene": scene}
+    if guest:
+        entry["from_guest_table"] = True
+    held = [m for m in body.get("remembers") or [] if isinstance(m, dict)]
+    body["remembers"] = [*held, entry][-REMEMBERS_MAX:]
+    return True
+
+
+def _without_memories(body: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in body.items() if k != "remembers"}
+
+
 # The newest entries an AI seat reads back each turn: enough to keep a thread going, short
 # enough that the log never crowds out the scene.
 SEAT_LOG_LINES: Final = 20
+# An NPC's memories of the crew (M5): a line each, the newest kept; the sheet shows fewer.
+REMEMBERS_MAX: Final = 12
+REMEMBER_CHARS: Final = 200
 
 
 def _log_block(entries: list[dict[str, Any]]) -> str:
@@ -381,6 +412,9 @@ class RpgRunner:
         # Table talk being answered, a task per game at a time, and the games reserved for one.
         self._talks: dict[int, asyncio.Task[None]] = {}
         self._talking: set[int] = set()
+        # A campaign's story fold in flight (TRAVELLER_TABLE_MEMORY_PLAN.md §4), one at a time
+        # each, off the write-back so the owner's End never waits on a model call.
+        self._folds: dict[int, asyncio.Task[None]] = {}
         self._watchers: dict[int, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._stopping = False
         self._holder: int | None = None
@@ -731,7 +765,7 @@ class RpgRunner:
                 if key in held and key in ship:
                     ship[key] = min(held[key], ship[key.removesuffix("_now")])
             ship["account"], ship["where"] = held["account"], held["where"]
-            for key in ("crits", "damage"):
+            for key in ("crits", "damage", "hold", "passengers", "crew_hired", "last_month"):
                 if held.get(key):
                     ship[key] = held[key]
         return ship
@@ -844,6 +878,7 @@ class RpgRunner:
             budget["turns"] += 1
             if actor == "gm":
                 await self._gm_turn(ctx, game, table, info, sent)
+                await self._fold_scenes(table)
             else:
                 assert seat is not None
                 await self._seat_turn(ctx, game, table, seat, info)
@@ -1331,8 +1366,18 @@ class RpgRunner:
                     return table.mark_look(str(a.get("seat", "")), str(a.get("text", ""))), False
                 case "world":
                     return table.see_world(
-                        str(a.get("name", "")), str(a.get("uwp", "")), str(a.get("note") or "")
+                        str(a.get("name", "")),
+                        str(a.get("uwp", "")),
+                        str(a.get("note") or ""),
+                        codes=a.get("codes"),
+                        zone=a.get("zone"),
                     ), False
+                case "cargo":
+                    return business.cargo(table, a), False
+                case "trade":
+                    return business.speculate(table, a), False
+                case "upkeep":
+                    return business.upkeep(table, a), False
                 case "study":
                     return table.study(
                         str(a.get("seat", "")),
@@ -1735,20 +1780,27 @@ class RpgRunner:
         changed = []
         for n in rows:
             body = dict(n.body)
+            mine: list[str] = []
             if n.visibility == "gm":
                 for field in ("wants", "notes"):
                     if a.get(field):
                         body[field] = str(a[field]).strip()[:1000]
-                        changed.append(field)
+                        mine.append(field)
                 if isinstance(table, TravellerTable):
                     rested = self._npc_numbers(body, a, table)
                     if rested:
-                        changed.append(rested)
+                        mine.append(rested)
+                if _remember(body, a, guest, info.game_id, table):
+                    mine.append("remembers")
             elif a.get("known"):
                 body["known"] = str(a["known"]).strip()[:1000]
-                changed.append("known")
+                mine.append("known")
+            changed += mine
             if body != n.body:
-                body = _guest_tagged(body, guest)
+                # A memory carries its own guest tag (M5), so a guest's line alone leaves the
+                # rest of the entry reading as the GM's own.
+                if _without_memories(body) != _without_memories(n.body):
+                    body = _guest_tagged(body, guest)
                 await self._store.save_note(ctx, n.id, body=body)
         hidden = next((n for n in rows if n.visibility == "gm"), None)
         known = str(a.get("known") or "").strip()[:1000]
@@ -2144,6 +2196,69 @@ class RpgRunner:
         await self._store.save_game(
             ctx, game, state=table.state, transcript=table.transcript, status="done"
         )
+        live = self._folds.get(campaign_id)
+        if not self._stopping and (live is None or live.done()):
+            self._folds[campaign_id] = asyncio.create_task(
+                self._fold_story(ctx, service, campaign_id)
+            )
+
+    async def _fold(self, earlier: str, pending: Sequence[str]) -> str:
+        """One model call that folds `pending` into `earlier` (`TRAVELLER_TABLE_MEMORY_PLAN.md`
+        §4). Its text is the model's and reads into later prompts, so it is made one tag-safe
+        block here; a guest's share stays fenced where the caller stores it."""
+        listed = "\n".join(f"- {x}" for x in pending)
+        turn = await self._llm.converse(
+            _TASK,
+            system=_FOLD_PROMPT.render(),
+            messages=[
+                UserMessage(
+                    f"THE ACCOUNT SO FAR\n{earlier or '(none yet)'}\n\nTHE GAMES AFTER IT\n{listed}"
+                )
+            ],
+            tools=[],
+            max_tokens=FOLD_MAX_TOKENS,
+            slot_role=SlotRole.SCHEDULED,
+        )
+        return " ".join(safe(turn.text or "").split())
+
+    async def _fold_story(self, ctx: SessionContext, service: Any, campaign_id: int) -> None:
+        """A fold that fails or is cut off is retried after the next game; the brief reads the
+        unfolded summaries meanwhile."""
+        try:
+            found = await service.story_to_fold(ctx, campaign_id)
+            if found is None:
+                return
+            earlier, pending, through, guest = found
+            text = await self._fold(earlier, pending)
+            if text:
+                await service.save_fold(ctx, campaign_id, text, through, guest)
+        except Exception:  # noqa: BLE001 — a background task: logged, never raised
+            log.warning("rpg.story_fold_failed", campaign=campaign_id, exc_info=True)
+
+    async def _fold_scenes(self, table: Table) -> None:
+        """A long game's scene summaries folded once they pass their cap, so the referee's
+        recap of earlier scenes never grows without end."""
+        scene = table.state["scene"]
+        so_far = str(scene.get("summary_so_far") or "")
+        # A failed try waits for the recap to grow by about a scene before the next one, so a
+        # model that keeps failing costs one call a scene, not one a turn.
+        retry_at = int(scene.get("fold_retry_at") or 0)
+        if table.ended is not None or len(so_far) <= max(SCENES_FOLD_AT, retry_at):
+            return
+        lines = [x for x in so_far.split("\n") if x.strip()]
+        # After a first fold, its one-line account leads the recap and folds as the earlier text.
+        earlier = lines.pop(0) if scene.get("folded") and lines else ""
+        try:
+            text = await self._fold(earlier, lines)
+        except Exception:  # noqa: BLE001 — the long recap stands until the next try
+            log.warning("rpg.scene_fold_failed", exc_info=True)
+            text = ""
+        if text:
+            scene["summary_so_far"] = text[:SCENES_FOLDED_MAX]
+            scene["folded"] = True
+            scene.pop("fold_retry_at", None)
+        else:
+            scene["fold_retry_at"] = len(so_far) + SCENE_GROWTH
 
     # ---------- the owner's controls ----------
 
@@ -2709,6 +2824,12 @@ class RpgRunner:
             task.cancel()
         # Write-backs are not cancelled: they get the same grace to finish.
         tasks += [t for t in self._writebacks.values() if not t.done()]
+        # A story fold is redone after the next game, so it is not worth the grace; it is
+        # still awaited, so it sees its cancellation before the loop closes.
+        folds = [t for t in self._folds.values() if not t.done()]
+        for task in folds:
+            task.cancel()
+        tasks += folds
         if tasks:
             with contextlib.suppress(Exception, asyncio.CancelledError):
                 async with asyncio.timeout(_SHUTDOWN_WAIT):
