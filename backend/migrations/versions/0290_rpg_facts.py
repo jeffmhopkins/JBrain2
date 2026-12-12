@@ -6,15 +6,15 @@ only in a long transcript, and drifted; a fact is a short key and a one-line val
 
 The table stays owner-only with FORCE row-level security (0281); this changes one CHECK.
 
-Revision ID: 0289
-Revises: 0288
+Revision ID: 0290
+Revises: 0289
 Create Date: 2026-12-12
 """
 
 from alembic import op
 
-revision = "0289"
-down_revision = "0288"
+revision = "0290"
+down_revision = "0289"
 branch_labels = None
 depends_on = None
 

@@ -1454,6 +1454,27 @@
   color: inherit;
   font: inherit;
 }
+/* A character's campaign log: one entry per row, newest first, its own buttons under it. */
+.rpg-log-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rpg-log-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.rpg-log-entry:first-child {
+  border-top: 0;
+}
 .tv-field {
   display: flex;
   flex-direction: column;

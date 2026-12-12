@@ -68,7 +68,7 @@ game's write-back, as the ship and the worlds do. A fact written at a table with
 carries `from_guest_table` and reads fenced wherever it is read back, as roster writes do.
 
 **M2 as built.** The referee's `fact` tool (key, value, `visibility`, `keep`) writes a
-campaign note of kind `fact` (migration 0289) on the game. `traveller/facts.py` decides what
+campaign note of kind `fact` (migration 0290) on the game. `traveller/facts.py` decides what
 stands: the game's own facts and the campaign's kept ones, newest change first, at most 40 at
 once, read through `SqlRpg.facts` so a long campaign's newest facts are never cut by the notes
 list's cap. Keys fold case and spacing. A key set again updates its row; a fact moving between
