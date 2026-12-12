@@ -227,8 +227,9 @@ CHECKPOINT_MIN_STEP = 1024
 # one at a high token ceiling reaches double-digit GB.
 #
 # Two corrections to what this module used to assert, both of which matter:
-#   - It is NOT a load-time cost. Load warms up at a capped 46x46 = 2116 tokens; the large
-#     allocation lands on the first FULL-RESOLUTION image encode, which can be much later.
+#   - On the standard engine it is NOT a load-time cost. Load warms up at a capped 46x46 = 2116
+#     tokens; the large allocation lands on the first FULL-RESOLUTION image encode, which can be
+#     much later. The Flash engine's pin warms at the ceiling, so there it is taken at load.
 #   - It is NOT transient. `ggml_gallocr_reserve_n_impl` only ever grows the buffer — there is
 #     no shrink path — and it is freed at model unload. A smaller subsequent image releases
 #     nothing. So it is a RESIDENT high-water mark, and belongs in footprint_gb too.
@@ -1325,11 +1326,12 @@ def load_footprint_gb(
 
     Weights + KV at the window it will actually be SERVED at + runtime overhead, and for a
     vision model the CLIP attention buffer at its LOAD-TIME warmup size rather than its
-    eventual peak. llama.cpp warms the projector at a capped 46x46 = 2116 image tokens
-    (`set_warmup_n_tokens`), and the full-resolution buffer only materialises on the first real
-    image — which may be much later, or never. Reserving the peak here would refuse loads that
-    are genuinely safe; the peak is the eviction budget's problem (`footprint_gb`), which is
-    where it now lives.
+    eventual peak. The standard engine's llama.cpp warms the projector at a capped 46x46 = 2116
+    image tokens (`set_warmup_n_tokens`), and the full-resolution buffer only materialises on
+    the first real image — which may be much later, or never. Reserving the peak here would
+    refuse loads that are genuinely safe; the peak is the eviction budget's problem
+    (`footprint_gb`), which is where it now lives. The Flash engine's pin (#33377) warms at the
+    ceiling the renderer passes, so its load books the full buffer.
 
     `window` and `slots` are the OPERATOR-RESOLVED values (Settings → LLM per-model overrides),
     the same pair the gateway config generator writes as `-c` / `-np` and the same pair the
@@ -1352,7 +1354,12 @@ def load_footprint_gb(
         + _runtime_overhead_gb(model)
     )
     if model.mmproj_include:
-        total += vision_attn_buffer_gb(_VISION_WARMUP_IMAGE_TOKENS)
+        warmup = (
+            VISION_MAX_IMAGE_TOKENS
+            if model.engine == engines.FLASH_NEXT
+            else _VISION_WARMUP_IMAGE_TOKENS
+        )
+        total += vision_attn_buffer_gb(warmup)
     return round(total, 2)
 
 

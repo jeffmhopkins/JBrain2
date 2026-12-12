@@ -631,10 +631,10 @@ def render(
         # the value came from the catalog or from an operator override.
         if floor is not None:
             cmd += ["--image-min-tokens", str(floor)]
-            # The Flash engine's llama.cpp (from 882b189, #33377) caps a Qwen-VL image at the
-            # 2116-token warmup unless told otherwise, which would also clamp any floor above it.
-            if engine == engines.FLASH_NEXT:
-                cmd += ["--image-max-tokens", str(local_catalog.VISION_MAX_IMAGE_TOKENS)]
+        # The Flash engine's llama.cpp (from 882b189, #33377) caps a Qwen-VL image at the
+        # 2116-token warmup unless told otherwise, which would also clamp any floor above it.
+        if mmproj and engine == engines.FLASH_NEXT:
+            cmd += ["--image-max-tokens", str(local_catalog.VISION_MAX_IMAGE_TOKENS)]
         cmd = _drop_operator_overridden(cmd, catalog_args)
         cmd += catalog_args
         # Operator overrides last, so they append to (never reorder) the catalog's own flags —

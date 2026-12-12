@@ -1254,7 +1254,9 @@ not a check. A unit test (`tests/unit/test_llm_load_guard_chokepoint.py`) walks 
 **What the pre-flight reserves.** `local_catalog.load_footprint_gb` — weights + KV + a runtime
 term (recurrent state, compute/output buffers, and the MTP draft context on a speculative
 entry). For a vision model it adds the CLIP attention buffer at its **load-time warmup size**
-only. It does **not** reserve that buffer's peak, because the peak does not exist at load.
+only. On the standard engine it does **not** reserve that buffer's peak, because the peak does
+not exist at load. The Pooled engine's llama.cpp pin warms at the 4096-token ceiling its config
+passes (#33377), so there the warmup *is* the peak and the pre-flight books it.
 
 **It reserves at the window the box actually serves, not the catalog default.** KV is *linear*
 in `-c`, so a guard that sizes off the catalog's `context_window` while llama-swap serves an
@@ -1275,9 +1277,10 @@ built without the loaders (the tests). Both under-reserve rather than over-reser
 encoder's attention matrix — F32 `[n_patches, n_patches, n_head]`, materialised when flash
 attention is off in the CLIP graph. Two properties decide where it belongs in the budget:
 
-- **It is not a load-time cost.** llama.cpp warms the projector at a capped 46×46 = 2116 image
-  tokens (`set_warmup_n_tokens`); the full-resolution buffer appears on the **first real
-  image**, which may be much later or never.
+- **On the standard engine it is not a load-time cost.** That llama.cpp warms the projector at
+  a capped 46×46 = 2116 image tokens (`set_warmup_n_tokens`); the full-resolution buffer
+  appears on the **first real image**, which may be much later or never. The Pooled engine's
+  pin warms at the ceiling, so there it is taken at load.
 - **It is not transient.** `ggml_gallocr_reserve_n_impl` only ever grows the buffer — there is
   no shrink path — and it is freed at model unload. A smaller later image releases nothing.
 
