@@ -1,0 +1,156 @@
+"""The narration check (TRAVELLER_TABLE_MEMORY_PLAN.md §6): a rule-based pass after a referee
+turn flags figures no tool call or roll backs, and a dead roster NPC who speaks; the referee
+gets one correction a turn, a second miss is only logged. Every name and line is invented."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from structlog.testing import capture_logs
+
+from jbrain.llm.types import LlmTurn, UserMessage
+from jbrain.rpg.traveller.narration_check import flags, note
+from tests.unit.test_rpg_runner import CTX, call, settle, turn
+from tests.unit.test_rpg_traveller_npcs import BOSS, PERSONAS
+from tests.unit.test_rpg_traveller_runner import Books, TStore, make, world
+
+
+def test_unbacked_money_damage_and_time_are_flagged_and_backed_ones_pass() -> None:
+    said = "She hands over Cr500. He takes 6 points of damage. Three days later they land."
+    got = flags(said, called=(), backing="", dead=())
+    assert len(got) == 3 and "Cr500" in got[0] and "6 points" in got[1] and "Three days" in got[2]
+    assert flags(said, called={"credits", "apply_damage", "pass_time"}, backing="", dead=()) == []
+    # The engine's own figures, from a roll just before or this turn's results, are not news.
+    rolled = '{"t": "roll", "damage": 6, "text": "paid 500"}'
+    assert [f for f in flags(said, called=(), backing=rolled, dead=())] == [got[2]]
+    assert (
+        flags("Nothing costs a thing here; 1,200 credits", called=(), backing="1200", dead=()) == []
+    )
+
+
+def test_a_dead_npc_who_speaks_is_flagged_but_one_who_is_spoken_of_is_not() -> None:
+    assert flags('Dock Boss says, "Again?"', called=(), backing="", dead=["Dock Boss"]) == [
+        "Dock Boss speaks, but the roster has them dead"
+    ]
+    assert (
+        flags("Dock Boss lies still. Ines says nothing.", called=(), backing="", dead=["Dock Boss"])
+        == []
+    )
+    assert "Do not repeat your narration." in note(["x"])
+
+
+@dataclass
+class Narrator:
+    """A referee whose turns say given words; seats declare."""
+
+    script: list[tuple[str, list[Any]]]
+    calls: list[dict[str, Any]] = field(default_factory=list)
+    errors: list[bool] = field(default_factory=list)
+
+    async def converse(self, task: str, **kw: Any) -> LlmTurn:
+        self.calls.append(kw)
+        if "referee of a Traveller game" in kw["system"]:
+            last = kw["messages"][-1]
+            if hasattr(last, "results"):
+                self.errors += [r.is_error for r in last.results]
+            text, script = (
+                self.script.pop(0) if self.script else ("", [call("end_game", summary="x")])
+            )
+            return turn(text, *script)
+        return turn("", call("declare", text="I wait."))
+
+    def asked(self) -> list[str]:
+        """Each user message the referee was sent after its opening, once (a turn's later calls
+        send the turn's history again)."""
+        return list(
+            dict.fromkeys(
+                [
+                    m.text
+                    for c in self.calls
+                    if "referee of a Traveller game" in c["system"]
+                    for m in c["messages"][1:]
+                    if isinstance(m, UserMessage)
+                ]
+            )
+        )
+
+
+async def _play(
+    script: list[tuple[str, list[Any]]], store: TStore | None = None
+) -> tuple[Narrator, TStore]:
+    store = store or TStore()
+    if not store.campaigns_:
+        world(store)
+    llm = Narrator(script)
+    r = make(llm, store, Books())  # type: ignore[arg-type]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=PERSONAS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    return llm, store
+
+
+async def test_an_unbacked_sum_gets_one_correction_and_the_call_settles_it() -> None:
+    with capture_logs() as logs:
+        llm, _ = await _play(
+            [
+                ("The broker slides Cr500 across the table.", []),
+                ("", [call("credits", seat="s1", change="gain", amount=500, why="Pay.")]),
+                ("", [call("end_game", summary="Paid.")]),
+            ]
+        )
+    corrections = [a for a in llm.asked() if a.startswith("A check of your last words")]
+    assert len(corrections) == 1 and "Cr500" in corrections[0]
+    assert llm.errors == [False]
+    assert not [e for e in logs if e["event"] == "rpg.narration_unbacked"]
+
+
+async def test_a_second_miss_is_only_logged_and_play_goes_on() -> None:
+    with capture_logs() as logs:
+        llm, _ = await _play(
+            [
+                ("He takes 6 points of damage.", []),
+                ("Yes, 6 points of damage.", []),
+                ("", [call("end_game", summary="Over.")]),
+            ]
+        )
+    assert len([a for a in llm.asked() if a.startswith("A check")]) == 1
+    missed = [e for e in logs if e["event"] == "rpg.narration_unbacked"]
+    assert len(missed) == 1 and missed[0]["corrected"] is True
+
+
+async def test_a_dead_roster_npc_speaking_is_flagged() -> None:
+    store = TStore()
+    world(store)
+    await _play(
+        [
+            (
+                "",
+                [
+                    call("npc_add", name="Dock Boss", wants="w", known="k", stats=BOSS),
+                    call("start_combat", npcs=[{"name": "Dock Boss", "npc": "dock-boss"}], why="w"),
+                    call("apply_damage", target="dock-boss", points=40, why="A fall."),
+                    call("end_combat", summary="Over."),
+                    call("end_game", summary="Over."),
+                ],
+            )
+        ],
+        store,
+    )
+    llm, _ = await _play([('Dock Boss says, "Not again."', [])], store)
+    assert any("Dock Boss speaks" in a for a in llm.asked())
+
+
+async def test_a_refused_call_backs_nothing() -> None:
+    with capture_logs() as logs:
+        llm, _ = await _play(
+            [
+                ("Ines pays the broker Cr90000.", []),
+                ("", [call("credits", seat="s1", change="spend", amount=90000, why="Pay.")]),
+                ("", []),
+                ("", [call("end_game", summary="Over.")]),
+            ]
+        )
+    assert llm.errors[0] is True
+    assert [e["corrected"] for e in logs if e["event"] == "rpg.narration_unbacked"] == [True]

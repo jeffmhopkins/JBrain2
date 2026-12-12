@@ -22,8 +22,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import random
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -79,7 +80,14 @@ from jbrain.rpg.table import (
     taken_back,
     tidy,
 )
-from jbrain.rpg.traveller import adventure, business, facts, referee, space_play
+from jbrain.rpg.traveller import (
+    adventure,
+    business,
+    facts,
+    narration_check,
+    referee,
+    space_play,
+)
 from jbrain.rpg.traveller import play as traveller
 from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.books import PLAYER_VISIBLE, BookError
@@ -311,6 +319,62 @@ def _remember(
 
 def _without_memories(body: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in body.items() if k != "remembers"}
+
+
+@dataclass
+class _NarrationCheck:
+    """One referee turn's narration check (`TRAVELLER_TABLE_MEMORY_PLAN.md` §6)."""
+
+    since: str
+    dead: list[str]
+    said: list[str] = field(default_factory=list)
+    called: set[str] = field(default_factory=set)
+    backing: list[str] = field(default_factory=list)
+    noted: bool = False
+    logged: bool = False
+
+    def run(self, game: int, *, final: bool = False) -> str:
+        """The correction note the first time something is flagged and the turn can still act
+        on it; every flag goes to the log for the owner once."""
+        found = narration_check.flags(
+            "\n".join(self.said),
+            called=self.called,
+            backing="\n".join([self.since, *self.backing]),
+            dead=self.dead,
+        )
+        if not found:
+            return ""
+        if final or self.noted:
+            if not self.logged:
+                self.logged = True
+                log.warning("rpg.narration_unbacked", game=game, flags=found, corrected=self.noted)
+            return ""
+        self.noted = True
+        log.info("rpg.narration_flagged", game=game, flags=found)
+        return narration_check.note(found)
+
+
+def _since_referee(table: Table) -> str:
+    """The transcript since the referee last spoke: the rolls and results its turn narrates."""
+    out: list[str] = []
+    for e in reversed(table.transcript):
+        if e.get("t") == "narration":
+            break
+        if e.get("t") != "thought":
+            out.append(json.dumps(e, default=str))
+    return "\n".join(reversed(out))
+
+
+def _dead_names(notes: Iterable[NoteRow]) -> list[str]:
+    return [
+        str(n.body.get("name"))
+        for n in notes
+        if n.kind == "npc"
+        and n.visibility == "gm"
+        and n.body.get("name")
+        and isinstance(n.body.get("stats"), dict)
+        and n.body["stats"].get("dead")
+    ]
 
 
 # The newest entries an AI seat reads back each turn: enough to keep a thread going, short
@@ -1050,6 +1114,9 @@ class RpgRunner:
         table.narration_max = max(tuning.cap("narration_max"), OPENING_MAX if opening else 0)
         retries = 0
         cut = False
+        # The narration check (M6): what this turn said, the tools it called and the text that
+        # backs a figure, from the rolls since the referee last spoke and this turn's results.
+        check = _NarrationCheck(_since_referee(table), _dead_names(notes)) if ref else None
         for _ in range(REFEREE_ROUNDS if ref else GM_ROUNDS):
             # A retry after a turn that ran out of room thinks less and is told why.
             asked = _nudged(messages) if cut else messages
@@ -1090,7 +1157,15 @@ class RpgRunner:
             cut = False
             table.narrate(turn.text or "")
             calls = list(turn.tool_calls or ())
+            if check is not None:
+                check.said.append(turn.text or "")
             if not calls:
+                note = check.run(game) if check is not None else ""
+                if note:
+                    # One correction a turn, under the round cap: a second miss is only logged,
+                    # so a wrong flag never stalls the table.
+                    messages += [AssistantMessage(text=turn.text or ""), UserMessage(note)]
+                    continue
                 break
             results = []
             for call in calls:
@@ -1101,6 +1176,11 @@ class RpgRunner:
                 if table.pending is not None or table.ended is not None:
                     break
             answered = {r.tool_call_id for r in results}
+            if check is not None:
+                # A refused call moved nothing, so it backs nothing.
+                done = {r.tool_call_id for r in results if not r.is_error}
+                check.called |= {c.name for c in calls if c.id in done}
+                check.backing += [r.content for r in results if not r.is_error]
             messages += [
                 AssistantMessage(
                     text=turn.text or "", tool_calls=[c for c in calls if c.id in answered]
@@ -1108,7 +1188,12 @@ class RpgRunner:
                 ToolResultMessage(results=results),
             ]
             if table.pending is not None or table.ended is not None:
+                if check is not None:
+                    # The spotlight has moved on: too late to correct, so only logged.
+                    check.run(game, final=True)
                 return
+        if check is not None:
+            check.run(game, final=True)
         if table.pending is None and table.ended is None:
             # A GM that only narrated still owes someone the spotlight.
             nxt = table.next_in_round()
