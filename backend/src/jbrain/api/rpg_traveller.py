@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
+from jbrain.rpg.traveller import inventory
 from jbrain.rpg.traveller.books import (
     QUERY_MAX,
     SECTION_NAME_MAX,
@@ -224,6 +225,18 @@ async def skills(request: Request, owner: OwnerDep, pack_id: PackId) -> list[dic
     return await _skills(request, _owner(owner), pack_id)
 
 
+@router.get("/rules/{pack_id}/gear")
+async def gear(
+    request: Request,
+    owner: OwnerDep,
+    pack_id: PackId,
+    tl: Annotated[int | None, Query(ge=0, le=inventory.TL_MAX)] = None,
+) -> list[dict[str, Any]]:
+    """The shop's shelves: every priced piece of the pack's weapons, armour and equipment, up
+    to `tl` when a trip sets one."""
+    return inventory.shelf(await _pack(request, _owner(owner), pack_id), tl)
+
+
 @router.get("/rules/{pack_id}/uwp")
 async def uwp_codes(
     request: Request, owner: OwnerDep, pack_id: PackId
@@ -289,6 +302,17 @@ async def debug_glossary_term(
 async def debug_skills(request: Request, _p: DebugDep, pack_id: PackId) -> list[dict[str, Any]]:
     request.state.debug_detail = f"rpg rules {pack_id} skills"
     return await _skills(request, _DEBUG_OWNER, pack_id)
+
+
+@debug_router.get("/rules/{pack_id}/gear")
+async def debug_gear(
+    request: Request,
+    _p: DebugDep,
+    pack_id: PackId,
+    tl: Annotated[int | None, Query(ge=0, le=inventory.TL_MAX)] = None,
+) -> list[dict[str, Any]]:
+    request.state.debug_detail = f"rpg rules {pack_id} gear"
+    return inventory.shelf(await _pack(request, _DEBUG_OWNER, pack_id), tl)
 
 
 @debug_router.get("/books")

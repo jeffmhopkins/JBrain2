@@ -19,7 +19,7 @@ from __future__ import annotations
 import copy
 import random
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Path, Request
@@ -32,7 +32,7 @@ from jbrain.llm.errors import LlmError
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.intake import STORY_FIELDS
 from jbrain.rpg.store import CharacterRow, SqlRpg, StoreError
-from jbrain.rpg.traveller import backstory, creation
+from jbrain.rpg.traveller import backstory, creation, inventory
 from jbrain.rpg.traveller.careers import Rules, rules_from_rules_pack
 from jbrain.rpg.traveller.lifepath import Lifepath
 from jbrain.rpg.traveller.pack import RulesLibrary, RulesPack
@@ -65,6 +65,20 @@ class StepIn(BaseModel):
 
 class PickIn(BaseModel):
     section: int = Field(ge=0, lt=creation.SIDES)
+
+
+class GearIn(BaseModel):
+    """A change to a Traveller's gear between games. `buy` and `sell` deal at the outfitting
+    shop at the rules' prices (`item` is the gear's id, or for a sale the name they carry);
+    `gain` and `lose` are the owner's own edits, any item by name, with why; `note` sets the
+    comment on something they carry (empty clears it)."""
+
+    change: Literal["gain", "lose", "buy", "sell", "note"]
+    item: str = Field(min_length=1, max_length=inventory.ITEM_MAX)
+    qty: int = Field(default=1, ge=1, le=inventory.QTY_MAX)
+    why: str = Field(default="", max_length=inventory.WHY_MAX)
+    # The shopping trip's tech level: nothing above it may be bought.
+    tl: int | None = Field(default=None, ge=0, le=inventory.TL_MAX)
 
 
 class HistoryIn(BaseModel):
@@ -149,6 +163,7 @@ def _out(
             "appearance": story.get("look"),
             "personality": story.get("personality"),
             "marks": sheet.get("marks"),
+            "inventory": inventory.view(sheet),
         }
     except RuleError as exc:
         raise HTTPException(409, f"This character's lifepath can't be read: {exc}") from None
@@ -231,6 +246,27 @@ async def _pick(request: Request, ctx: SessionContext, number: int, body: PickIn
     return await _change(
         request, ctx, number, lambda sheet, rules: creation.pick(sheet, rules, body.section)
     )
+
+
+async def _gear(request: Request, ctx: SessionContext, number: int, body: GearIn) -> dict[str, Any]:
+    pack = await _pack(request, ctx, (await _traveller(request, ctx, number)).sheet.get("pack"))
+    now = datetime.now(UTC)
+
+    def do(sheet: dict[str, Any], _rules: Rules) -> dict[str, Any]:
+        path = sheet.get("lifepath") or {}
+        if path.get("step") != "done" or sheet.get("dead"):
+            raise RuleError("Only a finished, living Traveller can change their gear.")
+        if body.change in ("buy", "sell"):
+            entry = inventory.trade(
+                sheet, pack, body.change, body.item, body.qty, where="shop", at=now, tl=body.tl
+            )
+        else:
+            entry = inventory.record(
+                sheet, body.change, body.item, why=body.why, where="sheet", at=now, qty=body.qty
+            )
+        return {"entry": entry}
+
+    return await _change(request, ctx, number, do)
 
 
 def _take_back(sheet: dict[str, Any], _rules: Rules) -> dict[str, Any]:
@@ -397,6 +433,13 @@ async def pick(
     return await _pick(request, _owner(owner), number, body)
 
 
+@router.post("/{number}/gear")
+async def gear(
+    request: Request, owner: OwnerDep, number: CharacterId, body: GearIn
+) -> dict[str, Any]:
+    return await _gear(request, _owner(owner), number, body)
+
+
 @router.post("/{number}/cancel")
 async def cancel(request: Request, owner: OwnerDep, number: CharacterId) -> dict[str, Any]:
     return await _cancel(request, _owner(owner), number)
@@ -495,6 +538,14 @@ async def debug_pick(
 ) -> dict[str, Any]:
     request.state.debug_detail = f"rpg traveller {number} pick"
     return await _pick(request, _DEBUG_OWNER, number, body)
+
+
+@debug_router.post("/{number}/gear")
+async def debug_gear(
+    request: Request, _p: DebugDep, number: CharacterId, body: GearIn
+) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number} gear"
+    return await _gear(request, _DEBUG_OWNER, number, body)
 
 
 @debug_router.post("/{number}/cancel")

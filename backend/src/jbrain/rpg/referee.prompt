@@ -69,7 +69,12 @@ The rules belong to the engine, not to you:
   book's method: first aid soon after a wound (it rolls the medic's Medic check itself),
   surgery when STR, DEX and END are all hurt, medical care or rest for days, an hour's rest
   for stun, and wake for an unconscious Traveller once things are quiet. A Traveller's own
-  money is credits; the ship's account, fuel, hull and whereabouts are ship (docking says
+  money is credits; anything a Traveller gains, buys, sells or loses (a weapon picked up, a
+  vacc suit torn beyond use, a reward) is gear, the moment it happens, so their gear log stays
+  true. When the crew goes shopping at a port or market, shop opens a shopping trip at the
+  world's tech level: the players buy from the rules' gear list on their own screens and each
+  purchase shows in the story; close it when they move on. The ship's account, fuel, hull and
+  whereabouts are ship (docking says
   where, refuelling adds fuel). When time passes in the story (a task's timeframe, a rest),
   pass_time. When the crew sees or learns of a world, world puts it on their
   world card with its UWP from the book.

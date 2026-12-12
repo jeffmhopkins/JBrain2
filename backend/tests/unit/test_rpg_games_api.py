@@ -126,6 +126,12 @@ class Runner:
     async def end(self, ctx: SessionContext, game: int, summary: str = "") -> None:
         self._go("end", ctx, game, summary)
 
+    async def shop(
+        self, ctx: SessionContext, game: int, seat: str, change: str, what: str, qty: int
+    ) -> dict[str, Any]:
+        self._go("shop", ctx, game, seat, change, what, qty)
+        return {"change": change, "item": what, "qty": qty}
+
     async def take(self, ctx: SessionContext, game: int, seat: str) -> None:
         self._go("take", ctx, game, seat)
 
@@ -181,6 +187,7 @@ ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/games/3/help", {"pending_id": "p", "help": True}),
     ("POST", "/games/3/ask", {"text": "What does a push cost?"}),
     ("POST", "/games/3/end", {"summary": "done"}),
+    ("POST", "/games/3/shop", {"seat": "s2", "change": "buy", "what": "weapons:dart_pistol"}),
     ("POST", "/games/3/seats/s1/take", None),
     ("POST", "/games/3/seats/s1/hand", {"persona": "jerv"}),
     ("DELETE", "/games/3", None),
@@ -508,3 +515,18 @@ def test_the_owner_shows_thinking_and_sets_each_level_from_the_app(prefix: str) 
 def test_thinking_needs_the_owner_or_a_debug_token() -> None:
     client = TestClient(app_with(Runner(), Store(), debug=False))
     assert client.get("/api/debug/rpg/thinking").status_code == 403
+
+
+def test_a_shop_buy_reaches_the_runner_and_a_bad_one_is_refused() -> None:
+    runner = Runner()
+    client = TestClient(app_with(runner, Store()))
+    body = {"seat": "s2", "change": "buy", "what": "weapons:dart_pistol", "qty": 2}
+    got = client.post("/api/rpg/games/3/shop", json=body)
+    assert got.status_code == 200 and got.json()["qty"] == 2
+    assert runner.calls[-1][0] == "shop" and runner.calls[-1][2] == (
+        3, "s2", "buy", "weapons:dart_pistol", 2,
+    )  # fmt: skip
+    for bad in ({**body, "change": "steal"}, {**body, "seat": "gm"}, {**body, "qty": 0}):
+        assert client.post("/api/rpg/games/3/shop", json=bad).status_code == 422
+    runner.raise_ = TableError("No shop is open in this game.")
+    assert client.post("/api/rpg/games/3/shop", json=body).status_code == 422

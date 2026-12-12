@@ -380,3 +380,69 @@ def test_a_personality_is_drafted_saved_and_kept_for_a_game_under_way(base: str)
     store.seated.add(number)
     seated = client.put(f"{base}/{number}/personality", json={"text": "Changed."})
     assert seated.status_code == 409 and store.rows[number].story["personality"] == "Wry."
+
+
+def _gear_app() -> tuple[TestClient, Rpg]:
+    import yaml
+
+    from tests.unit.test_traveller_inventory import GEAR
+
+    client, store = _app(loaded=False)
+    raw = yaml.safe_load(pack_text())
+    raw.update(GEAR)
+    ctx = SessionContext(principal_id="o1", principal_kind="owner")
+    asyncio.run(client.app.state.rpg_rules.add(ctx, yaml.safe_dump(raw)))  # type: ignore[attr-defined]
+    return client, store
+
+
+@pytest.mark.parametrize("base", BASES)
+def test_gear_is_bought_sold_added_removed_and_noted_between_games(base: str) -> None:
+    client, store = _gear_app()
+    number = client.post(base, json={"name": "Ash", "pack": "invented_rules"}).json()["id"]
+    buy = {"change": "buy", "item": "weapons:dart_pistol"}
+    early = client.post(f"{base}/{number}/gear", json=buy)
+    assert early.status_code == 422 and "finished" in early.json()["detail"]
+    _finished(store, number)
+    row = store.rows[number]
+    row.sheet["lifepath"]["credits"] = 1000
+    poor = client.post(f"{base}/{number}/gear", json={**buy, "qty": 4})
+    assert poor.status_code == 422 and "only Cr1,000" in poor.json()["detail"]
+    got = client.post(f"{base}/{number}/gear", json={**buy, "qty": 2})
+    assert got.status_code == 200, got.text
+    view = got.json()
+    assert view["entry"]["cost"] == 600 and view["entry"]["where"] == "shop"
+    assert view["lifepath"]["credits"] == 400
+    assert view["inventory"]["held"][-1] == {
+        "name": "Dart Pistol", "qty": 2, "gear": "weapons:dart_pistol", "note": "Bought for Cr600"
+    }  # fmt: skip
+    capped = client.post(
+        f"{base}/{number}/gear", json={**buy, "item": "weapons:arc_lance", "tl": 8}
+    )
+    assert capped.status_code == 422 and "up to TL8" in capped.json()["detail"]
+    sold = client.post(f"{base}/{number}/gear", json={"change": "sell", "item": "Dart Pistol"})
+    assert sold.json()["lifepath"]["credits"] == 550
+    added = client.post(
+        f"{base}/{number}/gear",
+        json={"change": "gain", "item": "Gold Ring", "why": "From Jeff, for a job well done"},
+    )
+    assert added.json()["entry"]["where"] == "sheet"
+    assert (
+        client.post(f"{base}/{number}/gear", json={"change": "gain", "item": "x"}).status_code
+        == 422
+    )
+    noted = client.post(
+        f"{base}/{number}/gear", json={"change": "note", "item": "gold ring", "why": "Engraved"}
+    )
+    assert noted.json()["inventory"]["held"][-1]["note"] == "Engraved"
+    gone = client.post(
+        f"{base}/{number}/gear", json={"change": "lose", "item": "Gold Ring", "why": "Pawned"}
+    )
+    assert [h["name"] for h in gone.json()["inventory"]["held"]] == ["Dart Pistol"]
+    log = store.rows[number].sheet["inventory"]
+    assert [e["change"] for e in log] == ["buy", "sell", "gain", "note", "lose"]
+    assert (
+        client.post(f"{base}/{number}/gear", json={"change": "steal", "item": "x"}).status_code
+        == 422
+    )
+    store.seated.add(number)
+    assert client.post(f"{base}/{number}/gear", json=buy).status_code == 409
