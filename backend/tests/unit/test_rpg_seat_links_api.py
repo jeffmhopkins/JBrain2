@@ -36,6 +36,7 @@ from jbrain.rpg.seat_links import (
     SeatLink,
     SeatMove,
     SqlSeatLinks,
+    guest_entry,
     guest_view,
     token_hash,
 )
@@ -527,6 +528,18 @@ def test_the_guest_view_never_carries_gm_notes_or_another_seat_s_sheet() -> None
     assert SECRET_NOTE not in json.dumps(view)
     assert "transcript" in view
     assert "transcript" not in guest_view(row, link(), portraits={}, transcript=False)
+
+
+def test_a_guest_never_reads_a_model_s_thinking() -> None:
+    row = game_row()
+    row.state["context"] = {"gm": {"prompt": 9, "model": "m"}}
+    secret = {"t": "thought", "seat": "gm", "kind": "gm", "text": SECRET_NOTE, "at": "x"}
+    row = replace(row, transcript=[*(row.transcript or []), secret])
+    view = guest_view(row, link(), portraits={})
+    assert SECRET_NOTE not in json.dumps(view)
+    assert view["transcript"][-1] == {"t": "thought", "seat": "gm", "at": "x"}
+    assert "context" not in view
+    assert guest_entry({"t": "speech", "seat": "s1", "text": "hi"})["text"] == "hi"
 
 
 def test_portraits_are_only_of_characters_at_this_table(tmp_path: Path) -> None:

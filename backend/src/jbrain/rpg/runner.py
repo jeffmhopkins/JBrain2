@@ -33,6 +33,7 @@ import structlog
 
 from jbrain.agent.toolfile import load_tool
 from jbrain.db.session import SessionContext
+from jbrain.llm import local_catalog
 from jbrain.llm.errors import LlmToolArgumentsError
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import SlotRole
@@ -70,6 +71,7 @@ from jbrain.rpg.table import (
     SPEECH_MAX,
     TALK_TO,
     TEXT_MAX,
+    THOUGHT_MAX,
     StalePendingError,
     Table,
     TableError,
@@ -187,6 +189,8 @@ class Answer:
 
     text: str
     retracted: bool = False
+    # The GM's thinking behind the answer, when the owner has thinking shown.
+    thinking: str = ""
 
 
 class Conversant(Protocol):
@@ -213,6 +217,33 @@ def _nudged(messages: Sequence[LlmMessage]) -> list[LlmMessage]:
     else:
         out.append(UserMessage(_RETRY_NUDGE))
     return out
+
+
+def _window(model: str, role: SlotRole) -> int:
+    """The context window a call of `role` had on `model`: its slot's cap in the shared pool,
+    0 where there is no pool to read it from (a cloud model, a fake)."""
+    pool = local_catalog.pool_of(model) if model else None
+    if pool is None:
+        return 0
+    return next((r.cap_tokens for r in pool.reservations if r.role is role), pool.n_ctx)
+
+
+def _note_context(table: Table, voice: str, turn: Any, effort: str) -> None:
+    """How full this voice's context was on its last call, for the game screen's meter (owner,
+    2026-12-12: like the agent chat's). Kept in the game's state, whose read is the owner's."""
+    usage = getattr(turn, "usage", None)
+    if usage is None:
+        return
+    model = str(getattr(turn, "model", "") or "")
+    table.state.setdefault("context", {})[voice] = {
+        "prompt": int(usage.input_tokens),
+        "cached": int(getattr(usage, "cached_tokens", 0) or 0),
+        "out": int(usage.output_tokens),
+        "window": _window(model, SlotRole.RESEARCH),
+        "effort": effort,
+        "model": model,
+        "at": table.now().isoformat(),
+    }
 
 
 def _said(exc: BaseException) -> str:
@@ -966,7 +997,7 @@ class RpgRunner:
         story = transcript_text(table.state, table.transcript, TRANSCRIPT_CHARS, fence=True)
         sheet += _asides(await self._store.game_notes(ctx, game, "aside", limit=ASIDES_SHOWN))
         ask = self._referee_opening(table, info) if ref else self._opening(table, info)
-        last = table.transcript[-1] if table.transcript else None
+        last = next((e for e in reversed(table.transcript) if e.get("t") != "thought"), None)
         if last is not None and last.get("t") == "retract":
             ask = (
                 "You took back your last words at the player's word, so they are struck from"
@@ -1013,6 +1044,10 @@ class RpgRunner:
                 if retries < GM_RETRIES:
                     retries, cut = retries + 1, True
                     continue
+            effort = RETRY_EFFORT if cut else tuning.effort("gm")
+            _note_context(table, "gm", turn, effort)
+            if tuning.show_thinking:
+                table.thought("gm", "gm", turn.reasoning, effort)
             # Back on track: the rounds after it think as usual, untold.
             cut = False
             table.narrate(turn.text or "")
@@ -1730,6 +1765,9 @@ class RpgRunner:
         args: dict[str, Any] = {}
         text = ""
         if turn is not None:
+            _note_context(table, seat, turn, tuning.effort("seat"))
+            if tuning.show_thinking:
+                table.thought(seat, "seat", turn.reasoning, tuning.effort("seat"))
             text = (turn.text or "").strip()
             for call in turn.tool_calls or ():
                 if call.name == tool and isinstance(call.arguments, dict):
@@ -1804,6 +1842,9 @@ class RpgRunner:
         except Exception as exc:  # noqa: BLE001 — an unanswered line costs the game nothing
             log.warning("rpg.crew_reply_failed", seat=seat, error=_said(exc), exc_info=True)
             return
+        _note_context(table, seat, turn, tuning.effort("seat"))
+        if tuning.show_thinking:
+            table.thought(seat, "reply", turn.reasoning, tuning.effort("seat"))
         said = (turn.text or "").strip()
         if not said:
             # Offered declare, a model may answer through it: its text is the line.
@@ -2118,7 +2159,8 @@ class RpgRunner:
             )
         except Exception:  # noqa: BLE001 — the answer stands even if it cannot be kept
             log.warning("rpg.aside_not_kept", game=game, exc_info=True)
-        return Answer(answer, retracted)
+        thinking = (turn.reasoning or "").strip() if ask_tuning.show_thinking else ""
+        return Answer(answer, retracted, thinking[-THOUGHT_MAX:])
 
     async def _take_back(self, ctx: SessionContext, game: int, seen: int, why: str) -> bool:
         """The GM's last words struck at its own word from a side question, and its turn run
@@ -2295,6 +2337,8 @@ class RpgRunner:
                         if row.status != "waiting" or not pending or pending["id"] != waiting_on:
                             return
                         sent = len(table.transcript)
+                        if talk_tuning.show_thinking:
+                            table.thought(seat, "talk", turn.reasoning, talk_tuning.effort("talk"))
                         table.talk_reply(seat, turn.text or "")
                         await self._save(
                             ctx, game, table, row.status, sent=sent, campaign_id=row.campaign_id
