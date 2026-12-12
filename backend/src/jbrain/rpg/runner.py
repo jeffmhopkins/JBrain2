@@ -46,7 +46,7 @@ from jbrain.llm.types import (
     ToolResultMessage,
     UserMessage,
 )
-from jbrain.rpg import engine
+from jbrain.rpg import engine, snapshots
 from jbrain.rpg.engine import HiddenRoll, RuleError
 from jbrain.rpg.personas import GM_PERSONA, can_gm, can_play, voice_text
 from jbrain.rpg.seat_links import LinkDeadError
@@ -635,11 +635,25 @@ class RpgRunner:
                 worlds=traveller_ship.clean_worlds(kept.get("worlds")),
             )
         try:
-            return await self._store.add_game(ctx, campaign_id, kind=kind, title=title, state=state)
+            number = await self._store.add_game(
+                ctx, campaign_id, kind=kind, title=title, state=state
+            )
         except MissingCampaignError as exc:
             raise NotFoundError(str(exc)) from None
         except StoreError as exc:
             raise GameError(str(exc)) from None
+        for s in filled:
+            await snapshots.take(
+                self._store,
+                ctx,
+                int(s["character_id"]),
+                kind="game_start",
+                label=f"Before {title}",
+                campaign_id=campaign_id,
+                game_id=number,
+                skip_unchanged=False,
+            )
+        return number
 
     # ---------- running ----------
 
@@ -696,6 +710,19 @@ class RpgRunner:
         ]
         events.append({"state": table.state, "status": status})
         self._publish(game, events)
+        for kind, label, character, sheet in snapshots.moments(
+            [e["entry"] for e in events if "entry" in e], table.state.get("seats") or []
+        ):
+            await snapshots.take(
+                self._store,
+                ctx,
+                character,
+                kind=kind,
+                label=label,
+                sheet=sheet,
+                campaign_id=campaign_id,
+                game_id=game,
+            )
         table.sealed = len(table.transcript)
         logged, table.roll_log = table.roll_log, []
         for body in logged:
@@ -2291,9 +2318,21 @@ class RpgRunner:
         # must not write this game's older sheet over it.
         if not marks.get("sheets_written"):
             await self._store.clear_boards(ctx, game)
+            row = await self._store.game(ctx, game)
+            title = row.title if row is not None else "the game"
             for s in table.crew():
                 if s.get("character_id"):
                     await self._store.save_character(ctx, int(s["character_id"]), sheet=s["sheet"])
+                    await snapshots.take(
+                        self._store,
+                        ctx,
+                        int(s["character_id"]),
+                        kind="game_end",
+                        label=f"After {title}",
+                        campaign_id=campaign_id,
+                        game_id=game,
+                        skip_unchanged=False,
+                    )
             marks["sheets_written"] = True
             await self._store.save_game(
                 ctx, game, state=table.state, transcript=table.transcript, status="done"

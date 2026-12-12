@@ -49,6 +49,10 @@ class StoreError(ValueError):
     """A write the game's rules for campaigns refuse."""
 
 
+class SeatedError(StoreError):
+    """A character a game that is not done still seats: the game holds its sheet."""
+
+
 class CampaignBusyError(StoreError):
     """A campaign with a game still in play."""
 
@@ -97,6 +101,25 @@ class CharacterRow:
     portrait_key: str | None
     updated_at: datetime
     ruleset: str = DEFAULT_RULESET
+
+
+@dataclass(frozen=True)
+class SnapshotRow:
+    """A character's save point: the roster row and its campaign logs at a moment."""
+
+    id: int
+    character_id: int
+    kind: str
+    label: str
+    pinned: bool
+    campaign_id: int | None
+    game_id: int | None
+    name: str
+    sheet: dict[str, Any]
+    story: dict[str, Any]
+    portrait_key: str | None
+    logs: dict[str, list[dict[str, Any]]]
+    created_at: datetime
 
 
 @dataclass(frozen=True)
@@ -162,6 +185,60 @@ def _game(r: Any, *, transcript: bool = False) -> GameRow:
 
 
 _CHAR_COLS = "id, name, sheet, story, portrait_key, updated_at, ruleset"
+_SNAP_COLS = (
+    "id, character_id, kind, label, pinned, campaign_id, game_id, name, sheet, story,"
+    " portrait_key, logs, created_at"
+)
+SNAPSHOT_KINDS: Final = (
+    "manual",
+    "game_start",
+    "game_end",
+    "training",
+    "healing",
+    "shop",
+    "revert",
+)
+SNAPSHOT_LABEL_MAX: Final = 200
+
+
+# A game holds its seats' sheets until its write-back lands, not only until it is `done`: the
+# game is saved done first and the write-back may be redone later, writing its sheets over
+# anything put back meanwhile. A game marked written back by the campaign hook let go before
+# `sheets_written` was kept.
+def _holds(g: str = "") -> str:
+    return (
+        f"({g}status <> 'done' OR NOT (COALESCE({g}state->'table'->>'sheets_written', '') ="
+        f" 'true' OR COALESCE({g}state->'table'->>'written_back', '') = 'true'))"
+    )
+
+
+# A Traveller's pending dice never go into a save point: put back, the same hidden boards
+# would come back to be picked again with the faces already seen (`creation.py`).
+_NO_ROLL = "CASE WHEN {s} ? 'roll' THEN jsonb_set({s}, '{{roll}}', 'null') ELSE {s} END"
+# The game's own save points are many (every game, study period and treatment), so only the
+# newest are kept; the owner's are kept until deleted, up to their own cap.
+SNAPSHOT_AUTO_KEEP: Final = 60
+SNAPSHOT_PINNED_MAX: Final = 100
+
+
+def _snapshot(r: Any) -> SnapshotRow:
+    return SnapshotRow(
+        r["id"],
+        r["character_id"],
+        r["kind"],
+        r["label"],
+        r["pinned"],
+        r["campaign_id"],
+        r["game_id"],
+        r["name"],
+        r["sheet"],
+        r["story"],
+        r["portrait_key"],
+        dict(r["logs"] or {}),
+        r["created_at"],
+    )
+
+
 _GAME_COLS = "id, campaign_id, kind, title, status, sessions, state, updated_at, ruleset"
 
 
@@ -284,12 +361,12 @@ class SqlRpg:
             return [_character(r) for r in got.mappings()]
 
     async def character_seated(self, ctx: SessionContext, number: int) -> bool:
-        """Whether a game that is not done seats this character: its sheet is the game's
-        until the game ends and writes it back, so an edit now would be lost or fight it."""
+        """Whether a game holds this character (`_holds`): its sheet is the game's until the
+        game ends and writes it back, so an edit now would be lost or fight it."""
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
-                    "SELECT EXISTS (SELECT 1 FROM app.rpg_games WHERE status <> 'done'"
+                    f"SELECT EXISTS (SELECT 1 FROM app.rpg_games WHERE {_holds()}"
                     " AND state->'seats' @> jsonb_build_array("
                     "jsonb_build_object('character_id', CAST(:id AS bigint))))"
                 ),
@@ -297,10 +374,36 @@ class SqlRpg:
             )
             return bool(got.scalar_one())
 
+    async def seated_sheet(
+        self, ctx: SessionContext, number: int
+    ) -> tuple[int, dict[str, Any]] | None:
+        """The game that is not done seating this character, and the seat's sheet as last
+        saved: while a game holds them the roster's sheet is the one it took at the start."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT g.id, seat->'sheet' AS sheet FROM app.rpg_games g,"
+                    " jsonb_array_elements(CASE WHEN jsonb_typeof(g.state->'seats') = 'array'"
+                    " THEN g.state->'seats' ELSE '[]'::jsonb END) AS seat"
+                    f" WHERE {_holds('g.')}"
+                    " AND seat->'character_id' = to_jsonb(CAST(:id AS bigint))"
+                    " AND jsonb_typeof(seat->'sheet') = 'object'"
+                    " ORDER BY g.id DESC LIMIT 1"
+                ),
+                {"id": number},
+            )
+            row = got.first()
+        return None if row is None else (int(row[0]), dict(row[1]))
+
     async def portrait_in_use(self, ctx: SessionContext, key: str) -> bool:
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
-                text("SELECT EXISTS (SELECT 1 FROM app.rpg_characters WHERE portrait_key = :k)"),
+                # A save point may bring the picture back, so it holds the file too.
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM app.rpg_characters WHERE portrait_key = :k)"
+                    " OR EXISTS (SELECT 1 FROM app.rpg_character_snapshots"
+                    " WHERE portrait_key = :k)"
+                ),
                 {"k": key},
             )
             return bool(got.scalar_one())
@@ -311,6 +414,224 @@ class SqlRpg:
                 text("DELETE FROM app.rpg_characters WHERE id = :id"), {"id": number}
             )
             return bool(getattr(got, "rowcount", 0))
+
+    # ---------- save points ----------
+
+    async def add_snapshot(
+        self,
+        ctx: SessionContext,
+        character: int,
+        *,
+        kind: str,
+        label: str,
+        sheet: dict[str, Any] | None = None,
+        campaign_id: int | None = None,
+        game_id: int | None = None,
+    ) -> int | None:
+        """Save the character as it stands now, or with `sheet` (a seat's, while a game holds
+        it) in place of the roster's. None if there is no such character. The oldest
+        automatic save points past SNAPSHOT_AUTO_KEEP go in the same transaction."""
+        if kind not in SNAPSHOT_KINDS:
+            raise StoreError(f"A save point is one of {', '.join(SNAPSHOT_KINDS)}.")
+        pinned = kind == "manual"
+        async with scoped_session(self._maker, ctx) as session:
+            if pinned:
+                held = await session.execute(
+                    text(
+                        "SELECT count(*) FROM app.rpg_character_snapshots"
+                        " WHERE character_id = :ch AND pinned"
+                    ),
+                    {"ch": character},
+                )
+                if int(held.scalar_one()) >= SNAPSHOT_PINNED_MAX:
+                    raise StoreError(
+                        f"A character keeps {SNAPSHOT_PINNED_MAX} save points of your own;"
+                        " delete one first."
+                    )
+            number = await self._insert_snapshot(
+                session,
+                character,
+                kind=kind,
+                label=label,
+                pinned=pinned,
+                sheet=sheet,
+                campaign_id=campaign_id,
+                game_id=game_id,
+            )
+            if number is not None:
+                await self._prune_snapshots(session, character)
+            return number
+
+    async def _insert_snapshot(
+        self,
+        session: AsyncSession,
+        character: int,
+        *,
+        kind: str,
+        label: str,
+        pinned: bool,
+        sheet: dict[str, Any] | None,
+        campaign_id: int | None,
+        game_id: int | None,
+    ) -> int | None:
+        got = await session.execute(
+            text(
+                "INSERT INTO app.rpg_character_snapshots (character_id, kind, label, pinned,"
+                " campaign_id, game_id, name, sheet, story, portrait_key, logs)"
+                " SELECT c.id, :kind, :label, :pinned, :camp, :game, c.name,"
+                f" {_NO_ROLL.format(s='COALESCE(CAST(:sheet AS jsonb), c.sheet)')},"
+                " c.story, c.portrait_key,"
+                " COALESCE((SELECT jsonb_object_agg(cc.campaign_id::text, cc.log)"
+                " FROM app.rpg_campaign_characters cc WHERE cc.character_id = c.id),"
+                " '{}'::jsonb)"
+                " FROM app.rpg_characters c WHERE c.id = :ch RETURNING id"
+            ),
+            {
+                "ch": character,
+                "kind": kind,
+                "label": _clean(" ".join(label.split()))[:SNAPSHOT_LABEL_MAX],
+                "pinned": pinned,
+                "camp": campaign_id,
+                "game": game_id,
+                "sheet": None if sheet is None else _dump(sheet),
+            },
+        )
+        found = got.scalar_one_or_none()
+        return None if found is None else int(found)
+
+    async def _prune_snapshots(self, session: AsyncSession, character: int) -> None:
+        await session.execute(
+            text(
+                "DELETE FROM app.rpg_character_snapshots WHERE id IN ("
+                " SELECT id FROM app.rpg_character_snapshots"
+                " WHERE character_id = :ch AND NOT pinned ORDER BY id DESC OFFSET :keep)"
+            ),
+            {"ch": character, "keep": SNAPSHOT_AUTO_KEEP},
+        )
+
+    async def snapshots(self, ctx: SessionContext, character: int) -> list[SnapshotRow]:
+        """Newest first."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    f"SELECT {_SNAP_COLS} FROM app.rpg_character_snapshots"
+                    " WHERE character_id = :ch ORDER BY id DESC LIMIT :limit"
+                ),
+                {"ch": character, "limit": SNAPSHOT_AUTO_KEEP + SNAPSHOT_PINNED_MAX},
+            )
+            return [_snapshot(r) for r in got.mappings()]
+
+    async def snapshot(
+        self, ctx: SessionContext, character: int, number: int
+    ) -> SnapshotRow | None:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    f"SELECT {_SNAP_COLS} FROM app.rpg_character_snapshots"
+                    " WHERE id = :id AND character_id = :ch"
+                ),
+                {"id": number, "ch": character},
+            )
+            row = got.mappings().first()
+            return None if row is None else _snapshot(row)
+
+    async def latest_snapshot(self, ctx: SessionContext, character: int) -> SnapshotRow | None:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    f"SELECT {_SNAP_COLS} FROM app.rpg_character_snapshots"
+                    " WHERE character_id = :ch ORDER BY id DESC LIMIT 1"
+                ),
+                {"ch": character},
+            )
+            row = got.mappings().first()
+            return None if row is None else _snapshot(row)
+
+    async def delete_snapshot(self, ctx: SessionContext, character: int, number: int) -> bool:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "DELETE FROM app.rpg_character_snapshots WHERE id = :id AND character_id = :ch"
+                ),
+                {"id": number, "ch": character},
+            )
+            return bool(getattr(got, "rowcount", 0))
+
+    async def revert_character(
+        self, ctx: SessionContext, character: int, number: int, *, label: str
+    ) -> int | None:
+        """Put the character back as save point `number` left them: sheet, story, portrait
+        and the log of each campaign they are still in. One transaction: the state replaced
+        is saved first (a `revert` save point, whose id is returned) so the revert can itself
+        be undone. None if the character or save point is gone; `SeatedError` while a game
+        holds them (`_holds`). The row lock keeps two reverts or a revert and an edit apart; a
+        game being made at this very moment is not held off by it."""
+        async with scoped_session(self._maker, ctx) as session:
+            locked = await session.execute(
+                text("SELECT 1 FROM app.rpg_characters WHERE id = :ch FOR UPDATE"),
+                {"ch": character},
+            )
+            if locked.first() is None:
+                return None
+            got = await session.execute(
+                text(
+                    f"SELECT {_SNAP_COLS} FROM app.rpg_character_snapshots"
+                    " WHERE id = :id AND character_id = :ch"
+                ),
+                {"id": number, "ch": character},
+            )
+            row = got.mappings().first()
+            if row is None:
+                return None
+            snap = _snapshot(row)
+            seated = await session.execute(
+                text(
+                    f"SELECT EXISTS (SELECT 1 FROM app.rpg_games WHERE {_holds()}"
+                    " AND state->'seats' @> jsonb_build_array("
+                    "jsonb_build_object('character_id', CAST(:id AS bigint))))"
+                ),
+                {"id": character},
+            )
+            if seated.scalar_one():
+                raise SeatedError("That character is in a game that is still going.")
+            saved = await self._insert_snapshot(
+                session,
+                character,
+                kind="revert",
+                label=label,
+                pinned=False,
+                sheet=None,
+                campaign_id=None,
+                game_id=None,
+            )
+            await session.execute(
+                text(
+                    "UPDATE app.rpg_characters SET name = :name, sheet = CAST(:sheet AS jsonb),"
+                    " story = CAST(:story AS jsonb), portrait_key = :portrait,"
+                    " updated_at = now() WHERE id = :ch"
+                ),
+                {
+                    "ch": character,
+                    "name": snap.name,
+                    "sheet": _dump(
+                        {**snap.sheet, "roll": None} if "roll" in snap.sheet else snap.sheet
+                    ),
+                    "story": _dump(snap.story),
+                    "portrait": snap.portrait_key,
+                },
+            )
+            for campaign, log in snap.logs.items():
+                if not campaign.isdigit() or not isinstance(log, list):
+                    continue
+                await session.execute(
+                    text(
+                        "UPDATE app.rpg_campaign_characters SET log = CAST(:log AS jsonb)"
+                        " WHERE campaign_id = :c AND character_id = :ch"
+                    ),
+                    {"c": int(campaign), "ch": character, "log": _dump(log)},
+                )
+            # No prune here: the oldest automatic save point may be the one just put back.
+            return saved
 
     # ---------- campaigns ----------
 

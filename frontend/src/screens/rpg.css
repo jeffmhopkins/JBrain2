@@ -1475,6 +1475,30 @@
 .rpg-log-entry:first-child {
   border-top: 0;
 }
+/* A save point's row: its name over what tells it apart, the whole row the tap target. */
+.rpg-snap-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rpg-snap-changes {
+  margin: 0;
+  padding-left: 18px;
+}
+.rpg-snap-sheet {
+  max-height: 320px;
+  overflow: auto;
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  font-size: var(--fs-secondary);
+}
 .tv-field {
   display: flex;
   flex-direction: column;

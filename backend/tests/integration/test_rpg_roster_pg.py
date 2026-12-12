@@ -25,7 +25,7 @@ def _seats(*ids: int) -> dict:
     }
 
 
-async def test_a_character_is_seated_only_while_its_game_is_not_done(
+async def test_a_character_is_seated_until_its_game_writes_it_back(
     maker: async_sessionmaker,  # noqa: F811
 ) -> None:
     rpg = SqlRpg(maker)
@@ -38,7 +38,11 @@ async def test_a_character_is_seated_only_while_its_game_is_not_done(
     assert not await rpg.character_seated(OWNER, other)
     for ctx in NON_OWNERS:
         assert not await rpg.character_seated(ctx, char), ctx
+    # Done, but held until its write-back has put the sheets home.
     await rpg.save_game(OWNER, game, state=_seats(char), transcript=[], status="done")
+    assert await rpg.character_seated(OWNER, char)
+    written = {**_seats(char), "table": {"sheets_written": True}}
+    await rpg.save_game(OWNER, game, state=written, transcript=[], status="done")
     assert not await rpg.character_seated(OWNER, char)
     # A state whose seats are not a list (a hand-edited row) seats no one rather than failing.
     await rpg.save_game(OWNER, game, state={"seats": "s1"}, transcript=[], status="playing")

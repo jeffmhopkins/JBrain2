@@ -44,6 +44,7 @@ class _Rpg:
     def __init__(self) -> None:
         self.rows: dict[int, CharacterRow] = {}
         self.seated: set[int] = set()
+        self.snapshot_keys: dict[int, list[str]] = {}
         self.ctxs: list[SessionContext] = []
 
     def seed(self, number: int = 1, **over: Any) -> None:
@@ -88,13 +89,19 @@ class _Rpg:
         return True
 
     async def delete_character(self, ctx: SessionContext, number: int) -> bool:
+        self.snapshot_keys.pop(number, None)  # its save points go by cascade
         return self.rows.pop(number, None) is not None
+
+    async def snapshots(self, ctx: SessionContext, character: int) -> list[Any]:
+        return [SimpleNamespace(portrait_key=k) for k in self.snapshot_keys.get(character, [])]
 
     async def character_seated(self, ctx: SessionContext, number: int) -> bool:
         return number in self.seated
 
     async def portrait_in_use(self, ctx: SessionContext, key: str) -> bool:
-        return any(r.portrait_key == key for r in self.rows.values())
+        return any(r.portrait_key == key for r in self.rows.values()) or any(
+            key in keys for keys in self.snapshot_keys.values()
+        )
 
 
 class _Settings:
@@ -282,6 +289,22 @@ def test_a_portrait_is_stored_small_served_and_replaced(tmp_path: Path) -> None:
     assert client.delete("/api/rpg/characters/2").status_code == 204
     assert not blobs.path_for(shared).exists()
     assert client.delete("/api/rpg/characters/2").status_code == 404
+
+
+def test_a_deleted_character_lets_go_of_the_pictures_its_save_points_held(
+    tmp_path: Path,
+) -> None:
+    client, rpg, _, blobs = _app(tmp_path)
+    rpg.seed()
+    _put(client, "/api/rpg/characters/1/portrait", _png())
+    old = rpg.rows[1].portrait_key
+    assert old
+    rpg.snapshot_keys[1] = [old]
+    _put(client, "/api/rpg/characters/1/portrait", _png((1, 2, 3)))
+    new = rpg.rows[1].portrait_key
+    assert new and blobs.path_for(old).exists()  # a save point may bring it back
+    assert client.delete("/api/rpg/characters/1").status_code == 204
+    assert not blobs.path_for(old).exists() and not blobs.path_for(new).exists()
 
 
 def test_a_bad_upload_is_refused_and_stores_nothing(tmp_path: Path) -> None:

@@ -5079,6 +5079,37 @@ export interface RpgSeat {
   sheet?: RpgSheet;
 }
 
+/** A character's save point (`/api/rpg/characters/{id}/snapshots`): their whole state at a
+ *  moment, taken by the game or by the owner. */
+export interface RpgSnapshot {
+  id: number;
+  kind: "manual" | "game_start" | "game_end" | "training" | "healing" | "shop" | "revert";
+  kind_words: string;
+  label: string;
+  /** The owner's own: kept until deleted, never dropped at the cap. */
+  pinned: boolean;
+  campaign_id: number | null;
+  game_id: number | null;
+  created_at: string;
+  summary: {
+    name: string;
+    age?: number;
+    credits?: number;
+    upp?: string;
+    condition?: string;
+    skills?: Record<string, number>;
+    items?: string[];
+    training?: string;
+  };
+}
+
+export interface RpgSnapshotDetail extends RpgSnapshot {
+  /** What reverting would change about the character now, in words. */
+  changes: string[];
+  /** The save point as the readable Markdown sheet. */
+  sheet_md: string;
+}
+
 /** One line of a character's campaign log: the owner's own, or one its AI seat kept in play. */
 export interface RpgLogEntry {
   at: string;
@@ -9968,6 +9999,38 @@ export const api = {
   ): Promise<RpgLogEntry[]> {
     const url = `/api/rpg/campaigns/${campaign}/characters/${character}/log/${index}`;
     return (await (await request(url, jsonInit("PATCH", { was, text }))).json()) as RpgLogEntry[];
+  },
+
+  /** A character's save points, newest first. */
+  async rpgSnapshots(character: number): Promise<RpgSnapshot[]> {
+    const url = `/api/rpg/characters/${character}/snapshots`;
+    return (await (await request(url)).json()) as RpgSnapshot[];
+  },
+
+  async rpgTakeSnapshot(character: number, label: string): Promise<RpgSnapshot> {
+    const url = `/api/rpg/characters/${character}/snapshots`;
+    return (await (await request(url, jsonInit("POST", { label }))).json()) as RpgSnapshot;
+  },
+
+  async rpgSnapshot(character: number, snapshot: number): Promise<RpgSnapshotDetail> {
+    const url = `/api/rpg/characters/${character}/snapshots/${snapshot}`;
+    return (await (await request(url)).json()) as RpgSnapshotDetail;
+  },
+
+  /** Put the character back as the save point left them; 409 while a game holds them. The
+   *  state replaced is saved first, as `saved_as`. */
+  async rpgRevertSnapshot(
+    character: number,
+    snapshot: number,
+  ): Promise<{ character: RpgCharacter; saved_as: number }> {
+    const url = `/api/rpg/characters/${character}/snapshots/${snapshot}/revert`;
+    const response = await request(url, { method: "POST" });
+    return (await response.json()) as { character: RpgCharacter; saved_as: number };
+  },
+
+  async rpgDeleteSnapshot(character: number, snapshot: number): Promise<void> {
+    const url = `/api/rpg/characters/${character}/snapshots/${snapshot}`;
+    await request(url, { method: "DELETE" });
   },
 
   async travellerPacks(): Promise<TravellerPack[]> {
