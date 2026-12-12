@@ -22,6 +22,7 @@ from sqlalchemy.pool import NullPool
 
 from jbrain.agent.runlog import AgentRunLog
 from jbrain.agent.transcript_store import AgentTranscript
+from jbrain.coder.registry import new_sid
 from jbrain.coder.secrets import new_token
 from jbrain.coder.sessions import SandboxRepo, owner_ctx
 from jbrain.db.session import SessionContext, scoped_session
@@ -35,7 +36,6 @@ pytestmark = [
 ]
 
 NON_OWNER = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
-SID = "turnsabcdef"
 
 
 @pytest.fixture
@@ -46,6 +46,7 @@ async def maker(database_url: str) -> AsyncIterator[async_sessionmaker]:  # noqa
 
 
 async def test_a_turn_opens_moves_and_closes_on_a_running_row(maker: async_sessionmaker) -> None:
+    SID = new_sid()  # the tests share one database: each needs its own row
     owner = await _owner_id(maker)
     ctx = owner_ctx(owner)
     repo = SandboxRepo(maker)
@@ -85,6 +86,7 @@ async def test_a_turn_opens_moves_and_closes_on_a_running_row(maker: async_sessi
 
 
 async def test_a_non_owner_cannot_see_or_move_a_turn(maker: async_sessionmaker) -> None:
+    SID = new_sid()  # the tests share one database: each needs its own row
     owner = await _owner_id(maker)
     ctx = owner_ctx(owner)
     repo = SandboxRepo(maker)
@@ -106,6 +108,7 @@ async def test_a_non_owner_cannot_see_or_move_a_turn(maker: async_sessionmaker) 
 
 
 async def test_coder_runs_are_listed_and_never_reaped(maker: async_sessionmaker) -> None:
+    SID = new_sid()  # the tests share one database: each needs its own row
     owner = await _owner_id(maker)
     ctx = owner_ctx(owner)
     repo = SandboxRepo(maker)
@@ -134,6 +137,7 @@ async def test_coder_runs_are_listed_and_never_reaped(maker: async_sessionmaker)
 
 
 async def test_the_question_is_stored_ahead_of_its_answer(maker: async_sessionmaker) -> None:
+    SID = new_sid()  # the tests share one database: each needs its own row
     owner = await _owner_id(maker)
     ctx = owner_ctx(owner)
     repo = SandboxRepo(maker)
