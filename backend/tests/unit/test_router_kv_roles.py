@@ -26,6 +26,7 @@ class RecordingStore:
 
     def __init__(self, *, restores_conversation: bool = False, slot: int | None = 9) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.seen: list[tuple[Any, ...]] = []
         self._restores_conversation = restores_conversation
         # Where `place` puts every call: the slot map's answer.
         self.slot = slot
@@ -69,6 +70,10 @@ class RecordingStore:
 
     def note_agent_turn(self, model: str, input_tokens: int, **kw: Any) -> None:
         self.calls.append(("turn", {"model": model, **kw}))
+
+    def note_prefix_seen(self, model: str, fingerprint: Any, *args: Any, **kw: Any) -> None:
+        # Kept apart from `calls`, whose order the other tests pin.
+        self.seen.append((model, fingerprint, *args, kw))
 
     def note_conversation_turn(self, model: str, key: str | None, **kw: Any) -> None:
         self.calls.append(("conversation_turn", {"model": model, "key": key, **kw}))
@@ -350,3 +355,35 @@ def test_the_servers_cached_prompt_tokens_reach_the_turns_usage() -> None:
     assert _cached_tokens({"prompt_tokens": 9}) == 0
     assert _cached_tokens({"prompt_tokens_details": {"cached_tokens": "x"}}) == 0
     assert LlmUsage(1, 2).cached_tokens == 0
+
+
+async def test_every_local_agent_turn_tells_the_store_its_prefix_and_how_much_was_cached() -> None:
+    # What lets the keeper save a prefix nobody named: each turn's own system, tools, effort
+    # and role, with the engine's reuse, so a cold re-read is counted against its identity.
+    store = RecordingStore(slot=4)
+    router, _fake = _router(store)
+    tools = [LlmTool(name="t", description="d", input_schema={})]
+    await router.converse(
+        "agent.turn",
+        system="persona",
+        messages=[UserMessage("hi")],
+        tools=tools,
+        slot_role=SlotRole.RESEARCH,
+    )
+    [(model, fp, system, sent, _effort, kw)] = store.seen
+    assert (model, fp, system, list(sent)) == (FLASH, "fp", "persona", tools)
+    assert kw == {"role": SlotRole.RESEARCH, "input_tokens": 500, "cached_tokens": 0}
+
+
+async def test_the_keepers_own_prime_is_not_counted_as_a_turn_that_needed_its_prefix() -> None:
+    store = RecordingStore(slot=4)
+    router, _fake = _router(store)
+    await router.converse(
+        "agent.turn",
+        system="persona",
+        messages=[UserMessage("warmup")],
+        max_tokens=1,
+        slot_role=SlotRole.INTERACTIVE,
+        exact_slot=4,
+    )
+    assert store.seen == []

@@ -13,9 +13,10 @@ from typing import Any, cast
 import pytest
 
 from jbrain.agent.agents import AGENTS
+from jbrain.agent.priming import DISK_PRIMED_PERSONAS, RUNTIME_PROMPT_PERSONAS
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.llm import kv_prefix, warm_keeper
-from jbrain.llm.kv_prefix import ChatSlotTakenError
+from jbrain.llm.kv_prefix import ChatSlotTakenError, PrefixCandidate
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.router import LlmRouter
 from jbrain.llm.slot_roles import SlotRole
@@ -79,6 +80,7 @@ class _FakeRouter:
         # Every prime's max_tokens. The store's exact-integer save gate is sound ONLY because
         # the prime generates exactly one token; nothing asserted it.
         self.max_tokens: list[int] = []
+        self.efforts: list[str | None] = []
         # (slot_role, exact_slot) of every prime: on a pool a prime is pinned to the slot the
         # store claimed for it.
         self.pinned: list[tuple[object, int | None]] = []
@@ -112,9 +114,11 @@ class _FakeRouter:
         max_tokens=4096,
         slot_role=None,
         exact_slot=None,
+        effort_override=None,
     ):
         self.max_tokens.append(max_tokens)
         self.pinned.append((slot_role, exact_slot))
+        self.efforts.append(effort_override)
         if self._gateway is not None:
             self._gateway.events.append("prime")
         if self.fail:
@@ -442,6 +446,10 @@ class _FakeKvStore:
         # the jerv-only tests above see the keeper they always did.
         self.identities = False
         self.saved_files: set[str] = set()
+        # Prefixes turns kept reading from cold (`reused_prefixes`), and the ones forgotten.
+        self.reused: list[Any] = []
+        self.forgotten: list[str] = []
+        self.too_small: list[str] = []
 
     def identity_of(self, served: str, system: str, tools, effort: str | None) -> str | None:
         return f"fp:{system[:24]}" if self.identities else None
@@ -451,6 +459,14 @@ class _FakeKvStore:
 
     def warm_slot(self, served: str, role: SlotRole) -> int | None:
         return self.warm
+
+    def reused_prefixes(self, served: str) -> list[Any]:
+        return [c for c in self.reused if c.fingerprint not in self.forgotten]
+
+    def forget_prefix(self, served: str, fingerprint: str, *, too_small: bool = False) -> None:
+        self.forgotten.append(fingerprint)
+        if too_small:
+            self.too_small.append(fingerprint)
 
     def slots_of(self, served: str, role: SlotRole) -> list[int]:
         return [] if self.warm is None else [self.warm]
@@ -912,6 +928,7 @@ async def _settled_pool() -> tuple[WarmKeeper, _FakeRouter, _FakeKvStore]:
     assert await keeper.reconcile_once() is True
     router.converses.clear()
     router.pinned.clear()
+    router.efforts.clear()
     store.roles.clear()
     store.claims.clear()
     store.free_only.clear()
@@ -932,16 +949,19 @@ async def test_a_settled_pool_primes_the_archivists_prefix_once_into_a_free_slot
     assert ("save", SlotRole.INTERACTIVE) in store.roles
     assert store.save_kwargs == [{"slot": 9, "warm": False}], "the slot goes back to free"
     assert store.released == [9]
-    # Once per identity per api life, whatever the save made of it; and the rules persona,
-    # whose prompt needs the rulebook, is never primed bare when no prompt hook is wired.
-    assert await keeper.reconcile_once() is True
-    assert len(router.converses) == 1
+    # One a tick, once per identity per api life, whatever the save made of it; and the rules
+    # persona, whose prompt needs the rulebook, is never primed bare with no prompt hook wired.
+    for _ in range(len(DISK_PRIMED_PERSONAS) + 2):
+        assert await keeper.reconcile_once() is True
+    primed = [c["system"] for c in router.converses]
+    assert primed == [
+        AGENTS[a].prompt for a in DISK_PRIMED_PERSONAS if a not in RUNTIME_PROMPT_PERSONAS
+    ]
 
 
 async def test_a_persona_whose_prefix_is_on_disk_is_not_primed() -> None:
     keeper, router, store = await _settled_pool()
-    store.saved_files.add(f"fp:{AGENTS['archivist'].prompt[:24]}")
-    store.saved_files.add(f"fp:{AGENTS['traveller_rules'].prompt[:24]}")
+    _all_saved_but(store)
     assert await keeper.reconcile_once() is True
     assert router.converses == [] and store.claims == []
 
@@ -951,7 +971,7 @@ async def test_the_rules_persona_is_primed_with_the_prompt_its_chats_send() -> N
     # profile's with the rulebook after it. A persona whose prompt can't be built now is
     # skipped this tick and tried on a later one, never primed with something else.
     keeper, router, store = await _settled_pool()
-    store.saved_files.add(f"fp:{AGENTS['archivist'].prompt[:24]}")
+    _all_saved_but(store, "traveller_rules")
     asked: list[str] = []
     ready = False
 
@@ -974,6 +994,7 @@ async def test_the_rules_persona_is_primed_with_the_prompt_its_chats_send() -> N
 
 async def test_a_failed_persona_prime_is_tried_again_a_few_times() -> None:
     keeper, router, store = await _settled_pool()
+    _all_saved_but(store, "archivist")
     router.fail = True
     for _ in range(warm_keeper.PERSONA_PRIME_TRIES + 2):
         assert await keeper.reconcile_once() is True
@@ -991,7 +1012,7 @@ async def test_a_persona_prompt_that_raises_skips_that_persona_only() -> None:
 
     keeper._persona_prompt = prompt
     assert await keeper.reconcile_once() is True
-    assert [c["system"] for c in router.converses] == [AGENTS["traveller_rules"].prompt]
+    assert [c["system"] for c in router.converses] == [AGENTS[_after("archivist")].prompt]
 
 
 async def test_a_persona_prime_waits_for_a_quiet_chat_and_jervs_warm_slot() -> None:
@@ -1025,6 +1046,70 @@ async def test_a_persona_prime_with_no_free_slot_is_tried_again_later() -> None:
     store.claim_slot = 9
     assert await keeper.reconcile_once() is True
     assert len(router.converses) == 1
+
+
+def _all_saved_but(store: _FakeKvStore, *agents: str) -> None:
+    for a in DISK_PRIMED_PERSONAS:
+        if a not in agents:
+            store.saved_files.add(f"fp:{AGENTS[a].prompt[:24]}")
+
+
+def _after(agent: str) -> str:
+    return DISK_PRIMED_PERSONAS[DISK_PRIMED_PERSONAS.index(agent) + 1]
+
+
+def _candidate(system: str, effort: str | None = "low", cold: int = 2) -> PrefixCandidate:
+    return PrefixCandidate(
+        f"fp:{system[:24]}",
+        system,
+        (LlmTool(name="t", description="d", input_schema={}),),
+        effort,
+        SlotRole.RESEARCH,
+        cold,
+    )
+
+
+async def test_a_prefix_turns_keep_reading_cold_is_primed_at_their_effort_and_saved() -> None:
+    # Any prefix, not only a named persona's: the research persona a fan's children send, the
+    # RPG table, a scheduled task. Primed with exactly what those turns sent, effort too.
+    keeper, router, store = await _settled_pool()
+    _all_saved_but(store)
+    store.reused = [_candidate("RESEARCH CHILD PROMPT " * 4, effort="high")]
+    assert await keeper.reconcile_once() is True
+    assert [c["system"] for c in router.converses] == ["RESEARCH CHILD PROMPT " * 4]
+    assert [t.name for t in cast(list[LlmTool], router.converses[0]["tools"])] == ["t"]
+    assert router.efforts == ["high"]
+    assert store.save_kwargs == [{"slot": 4, "warm": False}]
+    assert store.forgotten[-1] == store.reused[0].fingerprint, "its prompt leaves memory"
+    assert store.too_small == [], "the fake prime's 12345 tokens clear the floor"
+    # Relearned after its one try (a failed save, a pruned file): forgotten, never re-primed.
+    store.forgotten.clear()
+    assert await keeper.reconcile_once() is True
+    assert len(router.converses) == 1
+    assert store.reused[0].fingerprint in store.forgotten
+
+
+async def test_personas_come_before_learned_prefixes_and_a_saved_one_is_forgotten() -> None:
+    keeper, router, store = await _settled_pool()
+    learned = _candidate("SOME TABLE PROMPT " * 4)
+    store.reused = [learned]
+    store.saved_files.add(learned.fingerprint)
+    assert await keeper.reconcile_once() is True
+    assert router.converses[0]["system"] == AGENTS[DISK_PRIMED_PERSONAS[0]].prompt
+    _all_saved_but(store)
+    assert await keeper.reconcile_once() is True
+    assert len(router.converses) == 1, "already on disk: nothing primed"
+    assert learned.fingerprint in store.forgotten
+
+
+async def test_a_learned_prefix_sent_with_no_effort_is_skipped_when_the_task_has_one() -> None:
+    # The prime would render the agent task's effort into a prompt its turns never sent.
+    keeper, router, store = await _settled_pool()
+    _all_saved_but(store)
+    store.reused = [_candidate("NO EFFORT PROMPT " * 4, effort=None)]
+    assert router.effort is not None
+    assert await keeper.reconcile_once() is True
+    assert router.converses == []
 
 
 class _FakeGateProbe:
@@ -1074,3 +1159,18 @@ async def test_the_keepers_scheduled_restore_never_replaces_another_task(tmp_pat
     assert await keeper.reconcile_once() is True
     assert await keeper.reconcile_once() is True
     assert all(not kw.get("for_turn") for kw in store.restore_kwargs)
+
+
+async def test_a_prime_under_the_save_floor_is_marked_too_small() -> None:
+    keeper, router, store = await _settled_pool()
+    _all_saved_but(store)
+    store.reused = [_candidate("SHORT PROMPT " * 4)]
+    real = router.converse
+
+    async def short(*a: Any, **kw: Any) -> LlmTurn:
+        await real(*a, **kw)
+        return LlmTurn(text="", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(900, 1))
+
+    router.converse = short  # type: ignore[method-assign]
+    assert await keeper.reconcile_once() is True
+    assert store.too_small == [store.reused[0].fingerprint]

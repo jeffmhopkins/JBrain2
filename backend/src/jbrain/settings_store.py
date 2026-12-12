@@ -479,9 +479,10 @@ BASE_IMAGE_REFRESH_DEFAULT = True
 # on Flash-Next, conversation files share it. It was a module constant whose own comment
 # conceded the gap — "changing it is a release, there is no knob" — on a box whose owner has no
 # terminal (CLAUDE.md #10). Read at startup and applied live by the settings and debug routes.
-# 40 since 2026-10-04 (owner): room for conversation files beside every engine's prefixes.
+# 40 since 2026-10-04 (owner): room for conversation files beside every engine's prefixes. 100
+# since 2026-12-12 (owner): every chat persona and every prefix turns keep re-reading is saved.
 LLM_KV_PREFIX_BUDGET_GB_KEY = "llm_kv_prefix_budget_gb"
-LLM_KV_PREFIX_BUDGET_GB_DEFAULT = 40
+LLM_KV_PREFIX_BUDGET_GB_DEFAULT = 100
 LLM_KV_PREFIX_BUDGET_GB_MIN = 2
 LLM_KV_PREFIX_BUDGET_GB_MAX = 500
 
@@ -1387,7 +1388,7 @@ class SqlSettingsStore:
         return stored is True
 
     async def llm_kv_prefix_budget_gb(self, ctx: SessionContext) -> int:
-        """The prompt cache's disk allowance in GiB. Defaults to 40; a stored value outside
+        """The prompt cache's disk allowance in GiB. Defaults to 100; a stored value outside
         1..500 is ignored rather than trusted, because this number bounds a delete loop."""
         stored = await self.get(ctx, LLM_KV_PREFIX_BUDGET_GB_KEY, LLM_KV_PREFIX_BUDGET_GB_DEFAULT)
         if isinstance(stored, int) and not isinstance(stored, bool) and 1 <= stored <= 500:
