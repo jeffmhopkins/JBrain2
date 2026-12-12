@@ -1129,9 +1129,16 @@ class RpgRunner:
                 case "heal":
                     return table.heal(
                         str(a.get("seat", "")),
+                        str(a.get("method", "")),
                         str(a.get("why", "")),
-                        points=a.get("points") or 0,
-                        rest=a.get("rest") is True,
+                        medic=str(a["medic"]) if a.get("medic") else None,
+                        days=1 if a.get("days") is None else a.get("days"),
+                        doctor=str(a["doctor"]) if a.get("doctor") else None,
+                        doctor_medic=a.get("doctor_medic"),
+                        favour=a.get("favour"),
+                        dms=a.get("dms"),
+                        boon=a.get("boon"),
+                        bane=a.get("bane"),
                     ), False
                 case "credits":
                     return table.credits(

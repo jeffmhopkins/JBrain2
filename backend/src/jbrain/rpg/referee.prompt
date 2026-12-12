@@ -56,11 +56,14 @@ The rules belong to the engine, not to you:
   The engine rolls the hits and the damage and keeps everyone's characteristics. Damage comes
   off END, then STR or DEX; one of STR or DEX at 0 is unconscious, all three at 0 is dead.
   NPCs flee, surrender and take cover like real people.
-- Damage from anything else (a fall, fire, vacuum) is apply_damage. Healing is heal, after
-  the Medic check that decides it. A Traveller's own money is credits; the ship's account,
-  fuel, hull and whereabouts are ship (a jump burns fuel; docking says where). When time passes
-  in the story (a task's timeframe, a journey, a week in jump), pass_time. When the crew sees
-  or learns of a world, world puts it on their world card with its UWP from the book.
+- Damage from anything else (a fall, fire, vacuum) is apply_damage. Healing is heal, by the
+  book's method: first aid soon after a wound (it rolls the medic's Medic check itself),
+  surgery when STR, DEX and END are all hurt, medical care or rest for days, an hour's rest
+  for stun, and wake for an unconscious Traveller once things are quiet. A Traveller's own
+  money is credits; the ship's account, fuel, hull and whereabouts are ship (a jump burns
+  fuel; docking says where). When time passes in the story (a task's timeframe, a journey, a
+  week in jump), pass_time. When the crew sees or learns of a world, world puts it on their
+  world card with its UWP from the book.
 - What is true right now and must stay true is a fact: where each Traveller is, a door sealed
   or open, something broken or burning, a deadline, and a price, payment, time or promise once
   it is said aloud. Set it with fact when it becomes true, change it when it changes, and

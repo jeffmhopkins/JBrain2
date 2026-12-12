@@ -175,7 +175,9 @@ def _plot(brief: dict[str, Any] | None) -> str:
 def _all_down(state: dict[str, Any]) -> bool:
     crew = [s for s in state["seats"] if s["seat"] != "gm" and s["kind"] != "empty"]
     return bool(crew) and all(
-        s["sheet"].get("dead") or condition(body_of(s["sheet"])) in ("unconscious", "dead")
+        s["sheet"].get("dead")
+        or condition(body_of(s["sheet"]), awake=bool(s["sheet"].get("awake")))
+        in ("unconscious", "dead")
         for s in crew
     )
 
