@@ -718,7 +718,14 @@ async def launch(
             # A stop that landed before this launch took the lock: build nothing (no
             # reservation, so no idle model is evicted for it).
             current = await deps.repo.get(ctx, sid)
-            if current is None or current.state != "creating":
+            # The generation check catches a stop and a second start that both landed while
+            # this launch waited: the row is `creating` again, but for the later start, and
+            # this launch's token and relay secret are already revoked.
+            if (
+                current is None
+                or current.state != "creating"
+                or current.relay_generation != row.relay_generation
+            ):
                 raise CoderRefused(409, f"the session was stopped before the {verb} began")
             try:
                 instance = await deps.residency.admit_reservation(
@@ -922,18 +929,31 @@ async def stop(
         raise CoderRefused(404, "no such Coder session")
     # Revoke at once, before waiting out a create that may take minutes: both secrets die
     # now, and the launch, finding its row no longer `creating`, tears down what it built.
-    await _revoke_live(deps, ctx, sid, reason=reason, state=state)
+    revoked = await _revoke_live(deps, ctx, sid, reason=reason, state=state)
     async with deps.registry.holding(sid):
+        current = await deps.repo.get(ctx, sid)
+        if (
+            revoked is not None
+            and current is not None
+            and current.state in LIVE_STATES
+            and current.started_at != revoked.started_at
+        ):
+            # The owner started it again while this stop waited for the lock (a start
+            # resets `started_at`): the later action wins, and that start owns the row.
+            return current
         return await stop_locked(deps, ctx, sid, reason=reason, state=state)
 
 
 async def _revoke_live(
     deps: CoderDeps, ctx: SessionContext, sid: str, *, reason: str, state: str
-) -> None:
+) -> SandboxRow | None:
+    """The row as this revoke left it, or None when there was no row."""
     row = await deps.repo.get(ctx, sid)
     if row is not None and row.state in LIVE_STATES:
         await deps.repo.revoke(ctx, sid, state=state, reason=reason, only_live=True)
         deps.registry.forget(sid)
+        row = await deps.repo.get(ctx, sid)
+    return row
 
 
 async def stop_locked(

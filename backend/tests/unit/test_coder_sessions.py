@@ -1055,6 +1055,57 @@ async def test_a_stop_during_a_start_tears_it_down() -> None:
     assert deps.registry._sid_locks == {}
 
 
+async def test_a_stop_then_a_second_start_while_the_lock_is_held() -> None:
+    """Start, Stop, Start again, all while something else holds the sid's lock: the first
+    launch builds nothing on its revoked secrets, the stop leaves the later start alone,
+    and the second launch runs."""
+    sid = "abcdefghijk"
+
+    class Clocked(FakeRepo):
+        async def restart(
+            self, ctx: SessionContext, sid: str, model_token_hash: bytes
+        ) -> cs.SandboxRow | None:
+            row = await super().restart(ctx, sid, model_token_hash)
+            if row is None:
+                return None
+            self.rows[sid] = replace(row, started_at=datetime.now(UTC))
+            return self.rows[sid]
+
+    sup, ledger, repo = Sup(), Ledger(), Clocked([_stopped(sid)])
+    deps = make_deps(sup, repo=repo, ledger=ledger)
+    held = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold_lock() -> None:
+        async with deps.registry.holding(sid):
+            held.set()
+            await release.wait()
+
+    holder = asyncio.create_task(hold_lock())
+    await held.wait()
+    first = await cs.prepare_start(deps, CTX, sid)
+    launch_one = asyncio.create_task(cs.launch(deps, CTX, first, clone=False))
+    await asyncio.sleep(0)
+    stopping = asyncio.create_task(cs.stop(deps, CTX, sid, reason="owner"))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert repo.rows[sid].state == "stopped"
+    second = await cs.prepare_start(deps, CTX, sid)
+    assert second.row.relay_generation == first.row.relay_generation + 1
+    launch_two = asyncio.create_task(cs.launch(deps, CTX, second, clone=False))
+    release.set()
+    await holder
+    with pytest.raises(cs.CoderRefused) as info:
+        await launch_one
+    assert info.value.status == 409
+    stopped = await stopping
+    assert stopped.state == "creating"
+    await launch_two
+    assert repo.rows[sid].state == "running"
+    assert len(sup.calls("POST", "/coder/session")) == 1
+    assert not sup.calls("POST", "/stop")
+
+
 # --- secrets wiring ------------------------------------------------------------------------------
 
 

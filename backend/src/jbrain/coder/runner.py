@@ -266,6 +266,8 @@ class CoderRunner:
         `hold_reason` instead: it holds every completion of an open turn, this only one the
         runner is driving or reattaching."""
         if sid not in self.turns and sid not in self.pending:
+            # A busy mark outlives its turn only until the screen next asks.
+            self.busy.pop(sid, None)
             return None
         since: datetime | None
         if self.holds.update:

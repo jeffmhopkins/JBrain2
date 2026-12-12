@@ -1492,7 +1492,7 @@ class CoderTurnOut(BaseModel):
 
 
 class CoderSessionJobOut(BaseModel):
-    action: str  # "create" | "stop" | "delete" | "network"
+    action: str  # "create" | "start" | "stop" | "delete" | "network"
     sid: str
     session_id: str | None = None
     model: str | None = None
