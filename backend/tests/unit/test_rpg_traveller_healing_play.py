@@ -13,6 +13,7 @@ from jbrain.rpg.engine import HiddenRoll
 from jbrain.rpg.table import TableError
 from jbrain.rpg.traveller import pack as p
 from jbrain.rpg.traveller import play
+from jbrain.rpg.traveller import referee as ref
 from jbrain.rpg.traveller.play import TravellerTable
 from tests.unit.test_rpg_traveller_pack import GOOD
 from tests.unit.test_rpg_traveller_pack import text as pack_text
@@ -192,3 +193,43 @@ def test_waking_gets_easier_each_minute() -> None:
 def test_the_helpers_words() -> None:
     assert play._points({"END": 2, "STR": -1}) == "recovers 2 END and loses 1 STR"
     assert play._points({}) == "recovers nothing"
+
+
+def test_a_woken_traveller_reads_awake_everywhere() -> None:
+    t = table()
+    hurt(t, "s1", END=8, STR=7)
+    hurt(t, "s2", END=9, STR=9)
+    assert ref._all_down(t.state)
+    t.heal("s2", "wake", "Tolle stirs.")
+    assert not ref._all_down(t.state)
+    line = play.traveller_line(t.seat("s2")["sheet"], private=False)
+    assert "awake, badly hurt" in line
+
+
+def test_first_aid_once_per_injury() -> None:
+    t = table(s1="owner", s2="persona")
+    hurt(t, "s2", END=6)
+    t.heal("s2", "first aid", "Ines kneels by Tolle.", medic="s1")
+    t.finish_pick(picked(t, [1, 1]))  # a failure still uses the attempt
+    with pytest.raises(TableError, match="has had first aid"):
+        t.heal("s2", "first aid", "Again.", medic="s1")
+    t.apply_damage("s2", 1, "A new cut.")
+    t.heal("s2", "first aid", "The new cut.", medic="s1")
+    assert t.pending is not None
+
+
+def test_treating_the_dead_heals_nothing() -> None:
+    t = table(s1="owner", s2="persona")
+    hurt(t, "s2", END=6)
+    t.heal("s2", "first aid", "Ines kneels by Tolle.", medic="s1")
+    t.seat("s2")["sheet"]["dead"] = True
+    t.finish_pick(picked(t, [6, 6]))
+    assert heals(t)[-1]["healed"] == {}
+
+
+def test_days_of_rest_clear_stun_too() -> None:
+    t = table()
+    hurt(t, "s2", END=2)
+    t.apply_damage("s2", 3, "A stunner.", stun=True)
+    t.heal("s2", "rest", "Two days in a bunk.", days=2)
+    assert heals(t)[-1]["healed"]["END (stun)"] == 3 and t.body("s2").stunned == 0

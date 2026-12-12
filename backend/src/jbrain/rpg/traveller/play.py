@@ -125,11 +125,12 @@ def skill_list(skills: Skills) -> list[tuple[str, int]]:
     return out
 
 
-def condition(body: Characteristics, *, dead: bool = False) -> str:
+def condition(body: Characteristics, *, dead: bool = False, awake: bool = False) -> str:
+    """`awake`: came round (p79) with STR or DEX still at 0, so conscious though badly hurt."""
     if dead or fight.dead(body):
         return "dead"
     if fight.unconscious(body):
-        return "unconscious"
+        return "awake, badly hurt" if awake else "unconscious"
     if body.stunned and body.current("END") == 0:
         return "stunned"
     return "wounded" if body.damaged() or body.stunned else "fit"
@@ -781,6 +782,7 @@ class TravellerTable(Table):
             # still at 0.
             if points:
                 self._sheet(target).pop("awake", None)
+                self._sheet(target).pop("first_aid", None)
             self._put_body(target, body)
         else:
             assert npc is not None
@@ -919,6 +921,11 @@ class TravellerTable(Table):
         body = self.body(patient)
         if not any(body.wounded(k) > 0 for k in PHYSICAL):
             raise TableError(f"{self._name(patient)} has no wounds to treat.")
+        if kind == "first aid" and self._sheet(patient).get("first_aid"):
+            raise TableError(
+                f"{self._name(patient)} has had first aid for these wounds; surgery, medical care"
+                " or rest heals them now."
+            )
         if kind == "surgery" and not healing.needs_surgery(body):
             raise TableError(
                 "Surgery is for a patient with STR, DEX and END all hurt; first aid or medical"
@@ -960,15 +967,22 @@ class TravellerTable(Table):
     def _treated(self, medic: str, treat: Mapping[str, Any], got: Check) -> None:
         """Apply a first aid or surgery check's result to its patient (p78)."""
         patient = str(treat["patient"])
+        sheet = self._sheet(patient)
         body = self.body(patient)
         favour = list(treat.get("favour") or [])
-        if got.succeeded:
+        if sheet.get("dead"):
+            done: dict[str, int] = {}
+        elif got.succeeded:
             done = _restore(body, healing.healable(body, got.effect), favour)
         elif treat["method"] == "surgery":
             lost = _lose(body, healing.SURGERY_FAILURE_BASE - got.effect)
             done = {k: -v for k, v in lost.items()}
+            if lost:
+                sheet.pop("awake", None)
         else:
             done = {}
+        if treat["method"] == "first aid":
+            sheet["first_aid"] = True
         self._put_body(patient, body)
         self._change(
             "heal",
@@ -1013,6 +1027,7 @@ class TravellerTable(Table):
             raise TableError(f"{self._name(seat)} has nothing that heals that way.")
         done: dict[str, int] = {}
         used = 0
+        _add_to(done, {"END (stun)": body.recover_stun()})
         while used < days and body.damaged():
             used += 1
             if healing.can_have_medical_care(body):
@@ -1044,6 +1059,7 @@ class TravellerTable(Table):
         done: dict[str, int] = {}
         faces: list[int] = []
         used = 0
+        _add_to(done, {"END (stun)": body.recover_stun()})
         while used < days and body.damaged() and not fight.dead(body):
             used += 1
             if any(body.wounded(k) > 0 for k in PHYSICAL):
@@ -1349,7 +1365,8 @@ def traveller_line(sheet: Mapping[str, Any], *, private: bool) -> str:
     dms = " ".join(f"{k} {body.current(k)}({body.dm(k):+d})" for k in NAMES)
     line = (
         f"{sheet.get('name')}, age {path.get('age')}: UPP {body.upp()}{hurt}, {dms};"
-        f" {condition(body, dead=bool(sheet.get('dead')))}. Skills: {skills}."
+        f" {condition(body, dead=bool(sheet.get('dead')), awake=bool(sheet.get('awake')))}."
+        f" Skills: {skills}."
     )
     if private:
         items = ", ".join(str(i) for i in path.get("items") or []) or "none listed"

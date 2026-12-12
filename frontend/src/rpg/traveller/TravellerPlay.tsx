@@ -548,7 +548,11 @@ export function CombatTracker({
     const seat = game.state.seats.find((s) => s.seat === c.id);
     const npc = fight.npcs.find((n) => n.id === c.id);
     const body = seat ? bodyOf(seat) : (npc?.chars ?? null);
-    const state = bodyState(body, Boolean(npc?.dead || travellerSheet(seat)?.dead));
+    const state = bodyState(
+      body,
+      Boolean(npc?.dead || travellerSheet(seat)?.dead),
+      Boolean(travellerSheet(seat)?.awake),
+    );
     return {
       id: c.id,
       name: seat ? seatName(seat, personas) : c.name,

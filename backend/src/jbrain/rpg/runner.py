@@ -1116,7 +1116,7 @@ class RpgRunner:
                         str(a.get("method", "")),
                         str(a.get("why", "")),
                         medic=str(a["medic"]) if a.get("medic") else None,
-                        days=a.get("days", 1),
+                        days=a.get("days") or 1,
                         doctor=str(a["doctor"]) if a.get("doctor") else None,
                         doctor_medic=a.get("doctor_medic"),
                         favour=a.get("favour"),

@@ -283,7 +283,9 @@ adventure. Readings taken:
   each day, to death. `stun` is the hour's rest. `wake` rolls an unconscious Traveller's END
   check once a minute, +1 for each failure, and moves the clock. Readings: a Traveller who
   comes round is `awake` while STR or DEX is still 0 (acting at DM-3 on it), until healed off
-  0, and goes under again if hurt; care, rest and waking wait for a fight to end.
+  0, and goes under again if hurt (the referee's sheet, the seat strip and the export read
+  it); first aid is once per injury, until new damage; care, rest and waking wait for a
+  fight to end, and days of care or rest clear stun too.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 
