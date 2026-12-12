@@ -265,6 +265,15 @@ def npc_roster(notes: Iterable[NoteRow], *, gm: bool) -> str:
             line += f" Wants (hidden): {note_text(hidden, 'wants', '?')}."
             if hidden.get("notes"):
                 line += f" Notes (hidden): {note_text(hidden, 'notes')}."
+            stats = hidden.get("stats")
+            if isinstance(stats, dict) and stats.get("upp"):
+                # A Traveller roster NPC's fighting numbers, as the engine last left them.
+                weapon = f", {safe(stats['weapon'])}" if stats.get("weapon") else ""
+                line += (
+                    f" Fights as (hidden): UPP {safe(stats['upp'])},"
+                    f" {safe(stats.get('condition'))}, armour {int(stats.get('armour') or 0)},"
+                    f" attack DM {int(stats.get('attack_dm') or 0):+d}{weapon}."
+                )
         lines.append(line)
     return "\n".join(lines) or "- (nobody yet)"
 

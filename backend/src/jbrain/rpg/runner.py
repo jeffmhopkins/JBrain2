@@ -1111,9 +1111,11 @@ class RpgRunner:
                 case "engagement_roll":
                     return table.engagement(int(a.get("modifier", 0)), str(a.get("why", ""))), False
                 case "npc_add":
-                    return await self._npc_add(ctx, game, info, a, table.had_guest), False
+                    return await self._npc_add(
+                        ctx, game, info, a, table.had_guest, table=table
+                    ), False
                 case "npc_update":
-                    return await self._npc_update(ctx, info, a, table.had_guest), False
+                    return await self._npc_update(ctx, info, a, table.had_guest, table=table), False
                 case "gm_note":
                     text = str(a.get("text", "")).strip()[:2000]
                     if not text:
@@ -1164,7 +1166,7 @@ class RpgRunner:
                     ), False
                 case "start_combat":
                     return table.start_combat(
-                        a.get("npcs"),
+                        await self._roster_fighters(ctx, info, a.get("npcs")),
                         str(a.get("why", "")),
                         ambush=str(a["ambush"]) if a.get("ambush") else None,
                         seats=a.get("seats"),
@@ -1194,7 +1196,9 @@ class RpgRunner:
                 case "next_round":
                     return table.next_round(), False
                 case "end_combat":
-                    return table.end_combat(str(a.get("summary", ""))), False
+                    outcomes = table.roster_outcomes() if table.state.get("combat") else []
+                    said = table.end_combat(str(a.get("summary", "")))
+                    return said + await self._write_back_fighters(ctx, info, outcomes), False
                 case "heal":
                     return table.heal(
                         str(a.get("seat", "")),
@@ -1591,7 +1595,14 @@ class RpgRunner:
         return f"[{key}] stands: {value}.", False
 
     async def _npc_add(
-        self, ctx: SessionContext, game: int, info: _Ctx, a: dict[str, Any], guest: bool
+        self,
+        ctx: SessionContext,
+        game: int,
+        info: _Ctx,
+        a: dict[str, Any],
+        guest: bool,
+        *,
+        table: Table | None = None,
     ) -> str:
         name = str(a.get("name", "")).strip()[:120]
         if not name:
@@ -1603,11 +1614,14 @@ class RpgRunner:
             raise TableError(f"{name} is already on the roster as [{key}]; use npc_update.")
         faction = str(a.get("faction") or "").strip()[:120]
         common = _guest_tagged({"npc": key, "name": name, "faction": faction}, guest)
+        hidden: dict[str, Any] = {**common, "wants": str(a.get("wants", "")).strip()[:1000]}
+        if isinstance(table, TravellerTable) and isinstance(a.get("stats"), dict):
+            hidden["stats"] = traveller.stats_summary(traveller.npc_stats(a["stats"], name))
         await self._store.add_note(
             ctx,
             info.campaign_id,
             kind="npc",
-            body={**common, "wants": str(a.get("wants", "")).strip()[:1000]},
+            body=hidden,
             game=game,
         )
         await self._store.add_note(
@@ -1621,7 +1635,13 @@ class RpgRunner:
         return f"{name} is on the roster as [{key}]."
 
     async def _npc_update(
-        self, ctx: SessionContext, info: _Ctx, a: dict[str, Any], guest: bool
+        self,
+        ctx: SessionContext,
+        info: _Ctx,
+        a: dict[str, Any],
+        guest: bool,
+        *,
+        table: Table | None = None,
     ) -> str:
         key = str(a.get("npc", "")).strip()
         rows = [
@@ -1639,6 +1659,10 @@ class RpgRunner:
                     if a.get(field):
                         body[field] = str(a[field]).strip()[:1000]
                         changed.append(field)
+                if isinstance(table, TravellerTable):
+                    rested = self._npc_numbers(body, a, table)
+                    if rested:
+                        changed.append(rested)
             elif a.get("known"):
                 body["known"] = str(a["known"]).strip()[:1000]
                 changed.append("known")
@@ -1664,6 +1688,79 @@ class RpgRunner:
         return f"Updated [{key}]: {', '.join(changed) or 'nothing'}."
 
     # ---------- a persona seat ----------
+
+    async def _gm_npc_rows(self, ctx: SessionContext, info: _Ctx) -> dict[str, Any]:
+        return {
+            str(n.body.get("npc")): n
+            for n in await self._store.notes(ctx, info.campaign_id, "npc")
+            if n.visibility == "gm"
+        }
+
+    async def _roster_fighters(self, ctx: SessionContext, info: _Ctx, npcs: Any) -> Any:
+        """A fight's entries that name a roster NPC (`npc`) come in with that NPC's stats and
+        wounds as the roster holds them (`TRAVELLER_TABLE_MEMORY_PLAN.md` §1)."""
+        if not isinstance(npcs, list) or not any(
+            isinstance(n, dict) and n.get("npc") for n in npcs
+        ):
+            return npcs
+        rows = await self._gm_npc_rows(ctx, info)
+        out = []
+        keys = [str(n.get("npc")) for n in npcs if isinstance(n, dict) and n.get("npc")]
+        if len(keys) != len(set(keys)):
+            raise TableError("Each roster NPC fights once; name them once.")
+        for raw in npcs:
+            key = str(raw.get("npc") or "") if isinstance(raw, dict) else ""
+            if not key:
+                out.append(raw)
+                continue
+            row = rows.get(key)
+            if row is None:
+                raise TableError(f"There is no NPC [{key}] on the roster.")
+            stats = row.body.get("stats")
+            name = str(row.body.get("name") or key)
+            if not isinstance(stats, dict):
+                raise TableError(
+                    f"{name} [{key}] has no stats yet: npc_update with stats, or give them inline."
+                )
+            if stats.get("dead"):
+                raise TableError(f"{name} [{key}] is dead.")
+            out.append({"name": name, "stats": stats, "roster": key})
+        return out
+
+    async def _write_back_fighters(
+        self, ctx: SessionContext, info: _Ctx, outcomes: list[dict[str, Any]]
+    ) -> str:
+        """A roster NPC's wounds and death go home to the roster when the fight ends."""
+        if not outcomes:
+            return ""
+        rows = await self._gm_npc_rows(ctx, info)
+        said = []
+        for o in outcomes:
+            row = rows.get(o["roster"])
+            if row is None or not isinstance(row.body.get("stats"), dict):
+                continue
+            stats = traveller.stats_summary(
+                {**row.body["stats"], "chars": o["chars"], "dead": o["dead"]}
+            )
+            await self._store.save_note(ctx, row.id, body={**row.body, "stats": stats})
+            said.append(f"{row.body.get('name')} {stats['condition']}")
+        return f" On the roster: {', '.join(said)}." if said else ""
+
+    def _npc_numbers(self, body: dict[str, Any], a: dict[str, Any], table: TravellerTable) -> str:
+        """A roster NPC's fighting numbers (`TRAVELLER_TABLE_MEMORY_PLAN.md` §1): `stats` sets
+        them fresh and unhurt, `rest_days` heals them by the book's natural healing on the
+        engine's dice. Either changes `body` in place; returns what changed, if anything."""
+        said = ""
+        name = str(body.get("name") or body.get("npc") or "")
+        if isinstance(a.get("stats"), dict):
+            body["stats"] = traveller.stats_summary(traveller.npc_stats(a["stats"], name))
+            said = "stats"
+        if a.get("rest_days") is not None:
+            if not isinstance(body.get("stats"), dict):
+                raise TableError(f"{name} has no stats to heal; set stats first.")
+            body["stats"], healed = traveller.npc_rest(body["stats"], a["rest_days"], table.rng)
+            said = f"rest ({healed})"
+        return said
 
     async def _seat_turn(
         self, ctx: SessionContext, game: int, table: Table, seat: str, info: _Ctx
