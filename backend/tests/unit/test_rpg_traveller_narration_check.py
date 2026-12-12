@@ -4,12 +4,15 @@ gets one correction a turn, a second miss is only logged. Every name and line is
 
 from __future__ import annotations
 
+import json
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
 from structlog.testing import capture_logs
 
-from jbrain.llm.types import LlmTurn, UserMessage
+from jbrain.llm.types import AssistantMessage, LlmTurn, UserMessage
+from jbrain.rpg.store import NoteRow
 from jbrain.rpg.traveller.narration_check import flags, note
 from tests.unit.test_rpg_runner import CTX, call, settle, turn
 from tests.unit.test_rpg_traveller_npcs import BOSS, PERSONAS
@@ -23,10 +26,30 @@ def test_unbacked_money_damage_and_time_are_flagged_and_backed_ones_pass() -> No
     assert flags(said, called={"credits", "apply_damage", "pass_time"}, backing="", dead=()) == []
     # The engine's own figures, from a roll just before or this turn's results, are not news.
     rolled = '{"t": "roll", "damage": 6, "text": "paid 500"}'
-    assert [f for f in flags(said, called=(), backing=rolled, dead=())] == [got[2]]
+    assert flags(said, called=(), backing=rolled, dead=()) == [got[2]]
     assert (
         flags("Nothing costs a thing here; 1,200 credits", called=(), backing="1200", dead=()) == []
     )
+
+
+def test_talk_quotes_balances_and_future_plans_are_not_flagged() -> None:
+    said = (
+        'You still have Cr12,000. "I will pay 500 credits," Ines says. In 3 days of travel you'
+        " reach Pell. Ines kneels over Dock Boss and says goodbye. The hull costs MCr2."
+    )
+    assert (
+        flags(said, called=(), backing="Ship account: Cr12,000\nPrice 2000000", dead=["Dock Boss"])
+        == []
+    )
+    # Digits glued to a name back nothing: a seat "s2" is not two credits.
+    assert flags("Cr2 changes hands.", called=(), backing='{"seat": "s2"}', dead=()) != []
+    assert flags("Dr. Vex. asks why.", called=(), backing="", dead=["Dr. Vex."]) != []
+
+
+def test_a_looping_model_costs_the_check_nothing() -> None:
+    started = time.perf_counter()
+    flags("1," * 200_000 + " credits", called=(), backing="1," * 200_000, dead=["Vex"])
+    assert time.perf_counter() - started < 1
 
 
 def test_a_dead_npc_who_speaks_is_flagged_but_one_who_is_spoken_of_is_not() -> None:
@@ -154,3 +177,64 @@ async def test_a_refused_call_backs_nothing() -> None:
         )
     assert llm.errors[0] is True
     assert [e["corrected"] for e in logs if e["event"] == "rpg.narration_unbacked"] == [True]
+
+
+def _sent(llm: Narrator) -> list[Any]:
+    return [m for c in llm.calls if "referee" in c["system"] for m in c["messages"]]
+
+
+async def test_a_flag_after_a_silent_round_never_sends_an_empty_assistant_message() -> None:
+    llm, store = await _play(
+        [
+            ("The broker slides you Cr500.", [call("gm_note", text="The broker is nervous.")]),
+            ("", []),
+            ("", [call("end_game", summary="Over.")]),
+        ]
+    )
+    assert any(a.startswith("A check") for a in llm.asked())
+    assert not [
+        m for m in _sent(llm) if isinstance(m, AssistantMessage) and not m.text and not m.tool_calls
+    ]
+    # The note is the referee's alone: never in the transcript or the state players see.
+    game = next(iter(store.games_.values()))
+    assert "A check of your last words" not in json.dumps(game["transcript"])
+    assert "A check of your last words" not in json.dumps(game["state"])
+
+
+async def test_a_turn_that_hands_the_spotlight_on_is_only_logged() -> None:
+    with capture_logs() as logs:
+        llm, _ = await _play(
+            [
+                ("The broker slides you Cr500.", [call("spotlight", seat="s1")]),
+                ("", [call("end_game", summary="Over.")]),
+            ]
+        )
+    assert not any(a.startswith("A check") for a in llm.asked())
+    missed = [e for e in logs if e["event"] == "rpg.narration_unbacked"]
+    assert len(missed) == 1 and missed[0]["corrected"] is False
+
+
+async def test_the_owner_s_log_never_names_a_dead_npc() -> None:
+    with capture_logs() as logs:
+        await _play(
+            [('Dock Boss says, "Not again." She sees nothing.', [call("spotlight", seat="s1")])],
+            _dead_boss_store(),
+        )
+    missed = [e for e in logs if e["event"] == "rpg.narration_unbacked"]
+    assert missed and missed[0]["flags"] == ["a dead roster NPC speaks"]
+
+
+def _dead_boss_store() -> TStore:
+    store = TStore()
+    world(store)
+    store.notes_.append(
+        NoteRow(
+            99,
+            7,
+            None,
+            "npc",
+            "gm",
+            {"npc": "dock-boss", "name": "Dock Boss", "stats": {"upp": "777777", "dead": True}},
+        )
+    )
+    return store

@@ -202,20 +202,25 @@ speaks). A flag goes to the run log for the owner and back to the referee as one
 note in the same turn, under the existing round cap; the second miss is logged and play goes on,
 so a wrong flag never stalls the table.
 
-**M6 as built.** `traveller/narration_check.py` is the rule-based pass; no model call. After
-each referee round that ends the turn, it reads the turn's narration and flags: a credit sum
-(`Cr500`, `500 credits`, `MCr2`) with no successful `credits`, `ship`, `cargo`, `trade` or `upkeep` call; a damage figure
-(`6 points of damage`, `takes 6 hits`) with no `attack`, `apply_damage`, `ship_attack` or
-`space_round`; a span of time that passes ("three days later") with no `pass_time`, `travel`,
-`jump`, `study`, `heal` or `npc_update`; and a roster NPC recorded dead (M1) named with a
-speech verb. A figure that appears in this turn's tool results or in the transcript since the
-referee last spoke (the rolls its turn narrates) counts as backed. The first flag in a turn
-goes back to the referee as one correction message, under the round cap; any flag still
-standing when the turn ends (a second miss, or a turn that handed the spotlight on) is
-logged once as `rpg.narration_unbacked` for the owner's debug log, and play goes on. Two
-parts of §6 were left out: the fact contradiction (reading a fact's meaning against prose is
-not a rule-based job), and the shared run-log entry with the term bound, which the
-mechanics work has not built yet. Both are carried in `ROADMAP.md`.
+**M6 as built.** `traveller/narration_check.py` is the rule-based pass; no model call. When a
+referee turn ends, it reads what the turn said (each round's words cut at the narration cap,
+the whole check at 6,000 characters, so a looping model costs it nothing), with anything in
+quotation marks left out as someone's words, and flags: a credit sum (`Cr500`, `500 credits`,
+`MCr2`) with no successful `credits`, `ship`, `cargo`, `trade` or `upkeep` call; a damage
+figure (`6 points of damage`, `takes 6 hits`) with no `attack`, `apply_damage`, `ship_attack`
+or `space_round`; a span of time that has passed ("three days later") with no `pass_time`,
+`travel`, `jump`, `study`, `heal` or `npc_update`; and a roster NPC recorded dead (M1) named
+as the speaker. A figure that appears on the referee's sheet, in this turn's tool results or in
+the transcript since the referee last spoke (the rolls its turn narrates) counts as backed;
+digits glued to a name (a seat `s2`) back nothing. The first flag in a turn goes back to the
+referee as one correction message, worded so that "it was only talk, go on" is the default,
+under the round cap and never on its last round; after a round that said nothing, the note
+follows the tool results alone, since providers refuse an empty assistant message. Any flag
+still standing when the turn ends (a second miss, or a turn that handed the spotlight on) is
+logged once as `rpg.narration_unbacked` for the owner's debug log, with a dead NPC never named
+there, and play goes on. Two parts of §6 were left out: the fact contradiction (reading a
+fact's meaning against prose is not a rule-based job), and the shared run-log entry with the
+term bound, which the mechanics work has not built yet. Both are carried in `ROADMAP.md`.
 
 ## 7. Timed effects (later, after the remaining combat mechanics land)
 

@@ -347,11 +347,22 @@ class _NarrationCheck:
         if final or self.noted:
             if not self.logged:
                 self.logged = True
-                log.warning("rpg.narration_unbacked", game=game, flags=found, corrected=self.noted)
+                log.warning(
+                    "rpg.narration_unbacked",
+                    game=game,
+                    flags=_loggable(found),
+                    corrected=self.noted,
+                )
             return ""
         self.noted = True
-        log.info("rpg.narration_flagged", game=game, flags=found)
+        log.info("rpg.narration_flagged", game=game, flags=_loggable(found))
         return narration_check.note(found)
+
+
+def _loggable(found: Sequence[str]) -> list[str]:
+    """Flags for the owner's debug log. The owner is a player, so a death the roster holds
+    GM-only is never named there."""
+    return ["a dead roster NPC speaks" if f.endswith(narration_check.DEAD) else f for f in found]
 
 
 def _since_referee(table: Table) -> str:
@@ -1116,8 +1127,14 @@ class RpgRunner:
         cut = False
         # The narration check (M6): what this turn said, the tools it called and the text that
         # backs a figure, from the rolls since the referee last spoke and this turn's results.
-        check = _NarrationCheck(_since_referee(table), _dead_names(notes)) if ref else None
-        for _ in range(REFEREE_ROUNDS if ref else GM_ROUNDS):
+        # The sheet backs a figure too: a balance or a price it shows is not news.
+        check = (
+            _NarrationCheck(f"{_since_referee(table)}\n{sheet}", _dead_names(notes))
+            if ref
+            else None
+        )
+        rounds = REFEREE_ROUNDS if ref else GM_ROUNDS
+        for round_no in range(rounds):
             # A retry after a turn that ran out of room thinks less and is told why.
             asked = _nudged(messages) if cut else messages
             try:
@@ -1158,13 +1175,20 @@ class RpgRunner:
             table.narrate(turn.text or "")
             calls = list(turn.tool_calls or ())
             if check is not None:
-                check.said.append(turn.text or "")
+                # What could reach the table: a round's words past the narration cap never do.
+                check.said.append((turn.text or "")[: table.narration_max or None])
             if not calls:
-                note = check.run(game) if check is not None else ""
+                # One correction a turn, under the round cap and never on its last round: a
+                # second miss is only logged, so a wrong flag never stalls the table. A round
+                # that said nothing has no assistant words to answer, and an empty assistant
+                # message is refused by the providers, so the note follows the tool results.
+                text = turn.text or ""
+                last = messages[-1] if messages else None
+                can = round_no < rounds - 1 and (text or isinstance(last, ToolResultMessage))
+                note = check.run(game) if check is not None and can else ""
                 if note:
-                    # One correction a turn, under the round cap: a second miss is only logged,
-                    # so a wrong flag never stalls the table.
-                    messages += [AssistantMessage(text=turn.text or ""), UserMessage(note)]
+                    messages += [AssistantMessage(text=text)] if text else []
+                    messages.append(UserMessage(note))
                     continue
                 break
             results = []
