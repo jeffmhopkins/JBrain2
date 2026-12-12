@@ -2181,3 +2181,85 @@ fieldset.tv-pick {
 .tv-draft-row > .rpg-btn {
   flex: 1;
 }
+
+/* A model's thinking, shown while the owner has it on (the context sheet's switch): quiet,
+   folded until tapped, so the table's own words stay what the eye lands on. */
+.rpg-thought {
+  margin: 0;
+  padding: calc(6px * var(--font-scale)) calc(10px * var(--font-scale));
+  border-left: 2px solid var(--border);
+  color: var(--text-3);
+}
+
+.rpg-thought > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.rpg-thought .rpg-tx {
+  display: block;
+  white-space: pre-wrap;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+
+/* The context meter beside the send button, and on the AI-only game's bar. */
+.rpg-ctx-meter {
+  max-width: calc(220px * var(--font-scale));
+}
+
+.rpg-ctx-row,
+.rpg-ctx-effort {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--font-scale));
+}
+
+.rpg-ctx-row .ctx-bar {
+  flex: none;
+  width: 100%;
+}
+
+.rpg-ctx-switch {
+  display: flex;
+  align-items: center;
+  gap: calc(12px * var(--font-scale));
+}
+
+.rpg-switch {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.rpg-switch:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.rpg-knob {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-pill);
+  background: var(--text-3);
+  transition: left 0.15s ease-out, background 0.15s ease-out;
+}
+
+.rpg-switch.on {
+  background: var(--green-tint);
+  border-color: transparent;
+}
+
+.rpg-switch.on .rpg-knob {
+  left: 24px;
+  background: var(--green);
+}
