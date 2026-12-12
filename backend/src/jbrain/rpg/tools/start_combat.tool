@@ -10,9 +10,9 @@ params:
       description: 'Everyone the Travellers fight, each {name, STR, DEX, END, armour,
         attack_dm, weapon}. Characteristics 0 to 15 (unnamed ones count as 7); armour is
         their protection; attack_dm is their weapon skill plus its characteristic DM; weapon
-        is its name and damage, such as "autopistol 3D-3". Use the adventure''s numbers when
-        it gives them. Someone on the roster with stats comes in by npc instead, still hurt from
-        their last fight.'
+        is its name and damage, such as "autopistol 3D-3"; melee is their Melee skill level, for
+        parrying. Use the adventure''s numbers when it gives them. Someone on the roster with
+        stats comes in by npc instead, still hurt from their last fight.'
       items:
         type: object
         properties:
@@ -30,6 +30,8 @@ params:
             type: integer
           weapon:
             type: string
+          melee:
+            type: integer
           npc:
             type: string
             description: 'A roster key, such as "dock-boss": that person fights with the stats

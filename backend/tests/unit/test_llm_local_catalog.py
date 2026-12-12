@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from jbrain.config import Settings
+from jbrain.llm import engine as engines
 from jbrain.llm import gpu_guard, local_catalog
 from jbrain.llm.providers import active_local_override, provider_choices
 from jbrain.llm.router import PROVIDERS, _split_spec
@@ -594,6 +595,7 @@ def test_the_device_column_is_the_host_column_minus_what_never_reaches_the_gpu(
     assert host - device == pytest.approx(host_only, abs=0.011)
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_a_vision_model_declares_the_RESIDENT_buffer_not_the_warmup_one() -> None:
     """A pre-flight and a reservation ask different questions, and here they get different
     answers on purpose. `load_footprint_gb` budgets the projector at llama.cpp's capped 46x46
@@ -601,7 +603,10 @@ def test_a_vision_model_declares_the_RESIDENT_buffer_not_the_warmup_one() -> Non
     covers the instance's whole life, and `ggml_gallocr_reserve_n_impl` only ever GROWS the
     allocation — a smaller later image releases nothing — so declaring the warmup figure would
     under-reserve every vision model from its first real image onward."""
-    vision = next((m for m in local_catalog.CATALOG if m.mmproj_include), None)
+    vision = next(
+        (m for m in local_catalog.CATALOG if m.mmproj_include and m.engine != engines.FLASH_NEXT),
+        None,
+    )
     assert vision is not None, "no vision entry in the catalog to exercise this"
     window = vision.context_window
     _host, device = local_catalog.declared_gb(vision, window)
@@ -609,6 +614,16 @@ def test_a_vision_model_declares_the_RESIDENT_buffer_not_the_warmup_one() -> Non
         "the declaration is no larger than the load pre-flight, so the resident vision buffer "
         "is not being carried"
     )
+
+
+def test_the_flash_engine_books_the_full_vision_buffer_at_load() -> None:
+    """The Flash engine's llama.cpp pin (#33377) warms the projector at the ceiling the renderer
+    passes, so its pre-flight carries the full buffer rather than the 2116-token warmup."""
+    flash = local_catalog.get("qwen3.8-flash-next")
+    assert flash is not None and flash.mmproj_include
+    without = dataclasses.replace(flash, mmproj_include=None)
+    added = local_catalog.load_footprint_gb(flash) - local_catalog.load_footprint_gb(without)
+    assert added == pytest.approx(local_catalog.vision_attn_buffer_gb(), abs=0.02)
 
 
 @pytest.mark.usefixtures("legacy_models")
