@@ -21,6 +21,7 @@ from jbrain.rpg import runner as runner_mod
 from jbrain.rpg.engine import new_character
 from jbrain.rpg.personas import CREW_PERSONA, GM_PERSONA, personas
 from jbrain.rpg.runner import (
+    SCENE_GROWTH,
     SCENES_FOLD_AT,
     Answer,
     GameError,
@@ -1704,6 +1705,7 @@ async def test_a_finished_game_folds_the_oldest_summaries_into_the_earlier_layer
     number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
     await r.start(CTX, number)
     await settle(r)
+    await asyncio.gather(*r._folds.values())
     assert hook.after == [number]
     # The model's text is one tag-safe line; the guest mark rides through to the store.
     assert hook.saved == [("The crew paid ‹b›the debt‹/b›.", 2, True)]
@@ -1725,14 +1727,79 @@ async def test_a_failed_fold_still_finishes_the_write_back() -> None:
     number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
     await r.start(CTX, number)
     await settle(r)
+    await asyncio.gather(*r._folds.values())
     assert hook.after == [number] and store.games_[number]["state"]["table"]["written_back"]
 
 
+async def test_no_fold_runs_before_the_campaign_hook_succeeds() -> None:
+    store = FakeStore()
+    world(store)
+
+    class Down(Campaigns):
+        async def after_game(self, ctx: SessionContext, campaign: int, game: int) -> None:
+            raise RuntimeError("campaign down")
+
+        async def story_to_fold(self, ctx: SessionContext, campaign: int) -> Any:
+            raise AssertionError("folded before the hook")
+
+    r = make(FakeLlm([[call("end_game", summary="done")]]), store, campaigns=Down())
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    assert not r._folds
+
+
+async def test_an_empty_fold_saves_nothing() -> None:
+    saved: list[str] = []
+
+    class Hook:
+        async def story_to_fold(self, ctx: SessionContext, campaign: int) -> Any:
+            return "", ["One."], 1, False
+
+        async def save_fold(self, ctx: SessionContext, *a: Any) -> bool:
+            saved.append(a[1])
+            return True
+
+    class Blank(FakeLlm):
+        async def converse(self, task: str, **kw: Any) -> LlmTurn:
+            return turn("   ")
+
+    r = make(Blank([]), FakeStore())
+    await r._fold_story(CTX, Hook(), 7)
+    assert saved == []
+
+
 async def test_a_long_scene_recap_folds_past_its_cap_and_a_short_one_stays() -> None:
-    r = make(FakeLlm([]), FakeStore())
-    short = SimpleNamespace(state={"scene": {"summary_so_far": "Docked."}})
+    llm = FakeLlm([])
+    r = make(llm, FakeStore())
+    short = SimpleNamespace(state={"scene": {"summary_so_far": "Docked."}}, ended=None)
     await r._fold_scenes(short)  # type: ignore[arg-type]
-    assert short.state["scene"]["summary_so_far"] == "Docked."
-    long = SimpleNamespace(state={"scene": {"summary_so_far": "x" * (SCENES_FOLD_AT + 1)}})
+    assert short.state["scene"]["summary_so_far"] == "Docked." and not llm.calls
+    recap = "\n".join(["y" * 1500] * 9)
+    done = SimpleNamespace(state={"scene": {"summary_so_far": recap}}, ended="x")
+    await r._fold_scenes(done)  # type: ignore[arg-type]
+    assert not llm.calls
+    long = SimpleNamespace(state={"scene": {"summary_so_far": recap}}, ended=None)
     await r._fold_scenes(long)  # type: ignore[arg-type]
     assert long.state["scene"]["summary_so_far"] == "The crew paid ‹b›the debt‹/b›."
+    # Each scene is its own item, as the prompt expects.
+    assert llm.calls[0]["messages"][0].text.count("\n- y") == 9
+
+
+async def test_a_failed_scene_fold_keeps_the_recap_and_waits_a_scene_to_retry() -> None:
+    tries: list[int] = []
+
+    class Broken(FakeLlm):
+        async def converse(self, task: str, **kw: Any) -> LlmTurn:
+            tries.append(1)
+            raise RuntimeError("model down")
+
+    r = make(Broken([]), FakeStore())
+    recap = "z" * (SCENES_FOLD_AT + 1)
+    table = SimpleNamespace(state={"scene": {"summary_so_far": recap}}, ended=None)
+    await r._fold_scenes(table)  # type: ignore[arg-type]
+    await r._fold_scenes(table)  # type: ignore[arg-type]
+    assert table.state["scene"]["summary_so_far"] == recap and len(tries) == 1
+    table.state["scene"]["summary_so_far"] += "\n" + "w" * SCENE_GROWTH
+    await r._fold_scenes(table)  # type: ignore[arg-type]
+    assert len(tries) == 2

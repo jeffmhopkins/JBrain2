@@ -866,8 +866,7 @@ class Campaigns:
             "plot_notes": source.gm_notes if source is not None else "",
             "private": setting.private,
             "clocks": [{"id": f"c{i}", **c} for i, c in enumerate(clocks, start=1)],
-            "story_so_far": _earlier(state)
-            + [note_text(s, "text") for s in state["summaries"][-STORY_SO_FAR:]],
+            "story_so_far": _earlier(state) + _recent(state),
             "threads": open_threads,
             "factions": state["factions"],
             "ship": state.get("ship"),
@@ -1264,6 +1263,15 @@ def _earlier(state: dict[str, Any]) -> list[str]:
     if not earlier.get("text"):
         return []
     return [f"Earlier, in short: {note_text(earlier, 'text')}"]
+
+
+def _recent(state: dict[str, Any]) -> list[str]:
+    """The games after the fold: the last `STORY_SO_FAR`, or more while a fold lags behind, so
+    no game falls between the layer and the recent ones."""
+    summaries = state["summaries"]
+    done = int((state.get("story_earlier") or {}).get("through") or 0)
+    start = max(0, min(done, len(summaries) - STORY_SO_FAR))
+    return [note_text(s, "text") for s in summaries[start:]]
 
 
 def setting_view(setting: Setting) -> dict[str, Any]:

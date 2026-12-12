@@ -139,6 +139,7 @@ GM_ROUNDS: Final = 8
 FOLD_MAX_TOKENS: Final = 8000
 SCENES_FOLD_AT: Final = 12_000
 SCENES_FOLDED_MAX: Final = 3000
+SCENE_GROWTH: Final = 1500
 # A GM turn cut off before it said or did anything is asked again this many times, thinking
 # less, before the spotlight moves on without it.
 GM_RETRIES: Final = 2
@@ -387,6 +388,9 @@ class RpgRunner:
         # Table talk being answered, a task per game at a time, and the games reserved for one.
         self._talks: dict[int, asyncio.Task[None]] = {}
         self._talking: set[int] = set()
+        # A campaign's story fold in flight (TRAVELLER_TABLE_MEMORY_PLAN.md §4), one at a time
+        # each, off the write-back so the owner's End never waits on a model call.
+        self._folds: dict[int, asyncio.Task[None]] = {}
         self._watchers: dict[int, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._stopping = False
         self._holder: int | None = None
@@ -2151,10 +2155,11 @@ class RpgRunner:
         await self._store.save_game(
             ctx, game, state=table.state, transcript=table.transcript, status="done"
         )
-        try:
-            await self._fold_story(ctx, service, campaign_id)
-        except Exception:  # noqa: BLE001 — the brief reads the unfolded summaries meanwhile
-            log.warning("rpg.story_fold_failed", campaign=campaign_id, exc_info=True)
+        live = self._folds.get(campaign_id)
+        if live is None or live.done():
+            self._folds[campaign_id] = asyncio.create_task(
+                self._fold_story(ctx, service, campaign_id)
+            )
 
     async def _fold(self, earlier: str, pending: Sequence[str]) -> str:
         """One model call that folds `pending` into `earlier` (`TRAVELLER_TABLE_MEMORY_PLAN.md`
@@ -2176,28 +2181,39 @@ class RpgRunner:
         return " ".join(safe(turn.text or "").split())
 
     async def _fold_story(self, ctx: SessionContext, service: Any, campaign_id: int) -> None:
-        found = await service.story_to_fold(ctx, campaign_id)
-        if found is None:
-            return
-        earlier, pending, through, guest = found
-        text = await self._fold(earlier, pending)
-        if text:
-            await service.save_fold(ctx, campaign_id, text, through, guest)
+        """A fold that fails or is cut off is retried after the next game; the brief reads the
+        unfolded summaries meanwhile."""
+        try:
+            found = await service.story_to_fold(ctx, campaign_id)
+            if found is None:
+                return
+            earlier, pending, through, guest = found
+            text = await self._fold(earlier, pending)
+            if text:
+                await service.save_fold(ctx, campaign_id, text, through, guest)
+        except Exception:  # noqa: BLE001 — a background task: logged, never raised
+            log.warning("rpg.story_fold_failed", campaign=campaign_id, exc_info=True)
 
     async def _fold_scenes(self, table: Table) -> None:
         """A long game's scene summaries folded once they pass their cap, so the referee's
         recap of earlier scenes never grows without end."""
         scene = table.state["scene"]
         so_far = str(scene.get("summary_so_far") or "")
-        if len(so_far) <= SCENES_FOLD_AT:
+        # A failed try waits for the recap to grow by about a scene before the next one, so a
+        # model that keeps failing costs one call a scene, not one a turn.
+        retry_at = int(scene.get("fold_retry_at") or 0)
+        if table.ended is not None or len(so_far) <= max(SCENES_FOLD_AT, retry_at):
             return
         try:
-            text = await self._fold("", [so_far])
+            text = await self._fold("", [x for x in so_far.split("\n") if x.strip()])
         except Exception:  # noqa: BLE001 — the long recap stands until the next try
             log.warning("rpg.scene_fold_failed", exc_info=True)
-            return
+            text = ""
         if text:
             scene["summary_so_far"] = text[:SCENES_FOLDED_MAX]
+            scene.pop("fold_retry_at", None)
+        else:
+            scene["fold_retry_at"] = len(so_far) + SCENE_GROWTH
 
     # ---------- the owner's controls ----------
 
@@ -2763,6 +2779,9 @@ class RpgRunner:
             task.cancel()
         # Write-backs are not cancelled: they get the same grace to finish.
         tasks += [t for t in self._writebacks.values() if not t.done()]
+        # A story fold is redone after the next game, so it is not worth the grace.
+        for task in self._folds.values():
+            task.cancel()
         if tasks:
             with contextlib.suppress(Exception, asyncio.CancelledError):
                 async with asyncio.timeout(_SHUTDOWN_WAIT):

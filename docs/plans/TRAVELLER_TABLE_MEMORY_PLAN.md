@@ -143,18 +143,21 @@ hold. In a game, `summary_so_far` past a size cap is folded the same way. The re
 every game's own summary; only the brief reads the layers. The fold runs after a game ends, off
 the turn's critical path, and a failed fold leaves the summaries as they were.
 
-**M4 as built.** After a game's write-back, `Campaigns.story_to_fold` hands the runner the
-summaries older than the brief's last `STORY_SO_FAR`, not yet folded, with the stored *Earlier*
+**M4 as built.** After a game's write-back, a background task of its own (one per campaign at a
+time, so the owner's End never waits on it; shutdown cancels it) asks `Campaigns.story_to_fold`
+for the summaries older than the brief's last `STORY_SO_FAR`, not yet folded, with the stored *Earlier*
 layer; one model call (`story_fold.prompt`, the scheduled slot) folds them into at most
 `FOLD_MAX` characters, made tag-safe, and `save_fold` keeps it in the campaign state as
 `story_earlier` (its text and how many summaries it covers). The fold call runs outside the
 campaign lock, so `save_fold` drops a result that covers no more than the stored one. Any
 guest-tagged summary marks the layer `from_guest_table`, sticky from then on, so it reads
 fenced in every later prompt. The brief's `story_so_far` opens with "Earlier, in short: …"
-and then the recent games; the recap still lists every game's own summary. A failed fold is
-logged and the brief reads the unfolded summaries meanwhile. In a game, once
-`summary_so_far` passes 12,000 characters, the runner folds it to at most 3,000 after the
-GM's turn; this one call is on the turn's path but runs about once every eight scenes.
+and then the recent games; the recap still lists every game's own summary. A failed or lagging
+fold is logged and retried after the next game; meanwhile the brief shows every summary after
+the layer's `through`, so no game falls out. In a game, once `summary_so_far` passes 12,000
+characters, the runner folds it, scene by scene, to at most 3,000 after the GM's turn (not the
+turn that ends the game); this one call is on the turn's path but runs about once every eight
+scenes, and a failed try waits for another scene's growth before the next.
 
 ## 5. NPCs remember the crew (M5)
 

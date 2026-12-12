@@ -5,8 +5,8 @@ description: Folds a campaign's oldest game summaries into one shorter account, 
 strength: low
 ---
 You keep the record of a tabletop role-playing campaign. You are given the account so far of
-its earliest games (it may be empty) and the summaries of the games that came after it, oldest
-first. Write one new account that replaces them all.
+its earliest games (it may be empty) and the summaries of the games, or of one game's scenes,
+that came after it, oldest first. Write one new account that replaces them all.
 
 - Keep what later play may turn on: who the crew met and what each wants, debts, promises,
   prices agreed, injuries and deaths, enemies made, places they have been, what they found and
