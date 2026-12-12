@@ -559,8 +559,23 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   );
 }
 
-/** A Traveller game's ship and worlds, a tap from the table: the ship sheet and world cards. */
-function TravellerShipStrip({
+/** Time in play as the referee is told it ("1d 4h 20m"); nothing before any has passed. */
+export function playedTime(seconds: number | undefined): string {
+  const s = Math.max(0, Math.floor(seconds ?? 0));
+  if (s < 60) return "";
+  const days = Math.floor(s / 86_400);
+  const hours = Math.floor((s % 86_400) / 3_600);
+  const minutes = Math.floor((s % 3_600) / 60);
+  return [days ? `${days}d` : "", hours || days ? `${hours}h` : "", `${minutes}m`]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** Where a Traveller game stands, under the seats: the scene and the time played, and the
+ *  ship and the worlds seen, each a tap from its sheet. A lone "Worlds" chip with no worlds
+ *  behind it (a game on one derelict station) took a row and said nothing, so a chip shows
+ *  only with something behind it, and the row only with something to say. */
+export function TravellerShipStrip({
   game,
   personas,
   terms,
@@ -571,7 +586,8 @@ function TravellerShipStrip({
   personas: RpgPersona[];
   terms: Terms;
   pack: string | undefined;
-  onShopped: () => void;
+  /** A buy on the referee's shopping trip landed: read the game again. */
+  onShopped?: () => void;
 }) {
   const [open, setOpen] = useState<"ship" | "worlds" | "shop" | null>(null);
   const trip = game.state.shop;
@@ -587,17 +603,29 @@ function TravellerShipStrip({
           ? "Guest"
           : personaName(s.persona, personas) || "Persona",
   }));
+  const scene = game.state.scene;
+  const played = playedTime(game.state.time?.seconds);
+  // Before the first scene is framed, its title is the game's own, already in the header.
+  const where =
+    scene.number > 0
+      ? [`Scene ${scene.number}`, scene.title?.trim() ?? "", played ? `${played} in play` : ""]
+      : [played ? `${played} in play` : ""];
+  const said = where.filter(Boolean);
+  if (!ship && !trip && worlds.length === 0 && said.length === 0) return null;
   return (
-    <section className="rpg-clocks tv-ship-strip" aria-label="Ship and worlds">
+    <section className="rpg-clocks tv-ship-strip" aria-label="Where things stand">
+      {said.length > 0 && <span className="rpg-f tv-where">{said.join(" · ")}</span>}
       {ship && (
         <button type="button" className="rpg-chip" onClick={() => setOpen("ship")}>
           {ship.name}
           {ship.fuel !== undefined ? ` · fuel ${ship.fuel_now ?? ship.fuel}/${ship.fuel}` : ""}
         </button>
       )}
-      <button type="button" className="rpg-chip" onClick={() => setOpen("worlds")}>
-        Worlds{worlds.length ? ` (${worlds.length})` : ""}
-      </button>
+      {worlds.length > 0 && (
+        <button type="button" className="rpg-chip" onClick={() => setOpen("worlds")}>
+          Worlds ({worlds.length})
+        </button>
+      )}
       {trip && (
         <button type="button" className="rpg-chip on" onClick={() => setOpen("shop")}>
           Shop open · TL{trip.tl}
@@ -608,7 +636,7 @@ function TravellerShipStrip({
           game={game}
           personas={personas}
           onClose={() => setOpen(null)}
-          onBought={onShopped}
+          onBought={() => onShopped?.()}
         />
       )}
       {open === "ship" && ship && (
