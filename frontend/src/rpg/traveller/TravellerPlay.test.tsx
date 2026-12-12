@@ -354,6 +354,12 @@ describe("a Traveller game's transcript", () => {
       "Quorra gains Cr1,000 (salvage); now Cr1,500",
     );
     expect(g("credits", { credits: 0, by: -500 })).toBe("Quorra spends Cr500; now Cr0");
+    expect(g("gear", { change: "wear", item: "Weave", why: "suits up" })).toBe(
+      "Quorra puts on Weave (suits up)",
+    );
+    expect(g("rads", { rads: 60, total: 160, end_lost: 1, why: "a leak" })).toBe(
+      "Quorra takes 60 rads, 160 in all, losing 1 END for good (a leak)",
+    );
     expect(g("heal", { healed: { END: 2 } })).toBe("Quorra recovers 2 END");
     expect(g("heal", { method: "first aid", by: "Tamsin", healed: { STR: 2, END: 1 } })).toBe(
       "First aid by Tamsin: Quorra recovers 2 STR, 1 END",
@@ -620,6 +626,39 @@ describe("the fight", () => {
     expect(rows[0]).toHaveTextContent("Quorra · you");
     expect(rows[1]).toHaveTextContent("Dock guard");
     expect(rows[1]).toHaveTextContent("Unconscious");
+  });
+
+  it("shows an animal's Hits and who is stunned", () => {
+    const g = game({
+      combat: {
+        round: 2,
+        why: "",
+        stunned: { s1: 3 },
+        order: [
+          { id: "s1", name: "Quorra", initiative: 3, dex: 9 },
+          { id: "howler", name: "Howler", initiative: 1, dex: 7 },
+        ],
+        npcs: [
+          {
+            id: "howler",
+            name: "Howler",
+            chars: { full: { STR: 7, DEX: 7, END: 7 } },
+            armour: 1,
+            attack_dm: 0,
+            weapon: "",
+            hits: 20,
+            hits_now: 8,
+            driven_off: true,
+          },
+        ],
+      },
+    });
+    render(<CombatTracker game={g} personas={[]} terms={termsOf(TERMS)} />);
+    const rows = document.querySelectorAll(".tv-fighter");
+    expect(rows[0]).toHaveTextContent("Stunned");
+    expect(rows[1]).toHaveTextContent("Hits8");
+    expect(rows[1]).toHaveTextContent("Driven off?");
+    expect(rows[1]).not.toHaveTextContent("STR");
   });
 
   it("is not there outside a fight", () => {

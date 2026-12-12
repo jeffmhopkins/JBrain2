@@ -1,6 +1,6 @@
 ---
 name: gear
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -10,7 +10,7 @@ params:
       description: The Traveller whose gear changes.
     change:
       type: string
-      description: gain (found, given, issued), buy, sell, lose (spent, broken, taken), or note (a comment on something they carry, in why).
+      description: gain (found, given, issued), buy, sell, lose (spent, broken, taken), note (a comment on something they carry, in why), or wear and take off for armor they carry. The armor worn is what stops a hit in attack, and a suit whose skill they lack costs them its DM on every check (p94).
     item:
       type: string
       description: The thing, named as the rules name it where they do (Autopistol, Vacc Suit).

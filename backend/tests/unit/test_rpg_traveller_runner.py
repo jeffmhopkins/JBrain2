@@ -937,3 +937,34 @@ async def test_the_referee_opens_a_shop_and_the_owner_buys_without_taking_the_tu
         (2, "After shopping at Highport"),
     ]
     assert shop[1]["sheet"]["lifepath"]["items"] == ["Vacc suit", "Dart Pistol"]
+
+
+async def test_the_combat_tools_pass_the_books_options_to_the_engine() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("start_combat", npcs=[{"name": "A", "hits": 30}], why="w", tactics="s1"),
+                call("attack", attacker="s1", target="a", damage="2D", why="w", stun=True,
+                     skill="none"),
+                call("apply_damage", target="s1", dice="1D", why="A fall.", second="DEX"),
+                call("apply_damage", target="s1", rads=20, why="A leak."),
+                call("attack", attacker="s1", target="a", damage="3D", why="w", blast=0,
+                     extra_targets=["s2"]),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )  # fmt: skip
+    r = make(llm, store, Books())
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    got = llm.results[0]
+    assert not got[0][1] and "Initiative" in got[0][0]
+    assert got[1][1] and "no END for stun" in got[1][0]
+    assert not got[2][1] and "[damage]" in got[2][0]
+    assert not got[3][1] and "20 in all" in got[3][0]
+    assert got[4][1] and "extra_targets are for a Blast" in got[4][0]

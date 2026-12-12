@@ -5267,6 +5267,13 @@ export type TravellerRollEntry =
       upp: string;
       unconscious: boolean;
       dead: boolean;
+      /** A Stun hit that took END to 0: the rounds the target can do nothing (p75). */
+      stunned_rounds?: number;
+      /** An animal's Hits at the start and left after the hit (p80). */
+      hits?: number;
+      hits_left?: number;
+      driven_off?: boolean;
+      destroyed?: boolean;
       why?: string;
       picked_by: "owner" | "engine";
       at: string;
@@ -5311,6 +5318,10 @@ export interface TravellerNpc {
   weapon: string;
   out?: boolean;
   dead?: boolean;
+  /** An animal (p80): its starting Hits and what is left; damage comes off these alone. */
+  hits?: number;
+  hits_now?: number;
+  driven_off?: boolean;
 }
 
 /** Characteristics as the engine stores them: each at full, what is lost, and stun. */
@@ -5497,6 +5508,8 @@ export interface TravellerCombat {
   order: TravellerCombatant[];
   npcs: TravellerNpc[];
   why: string;
+  /** Who is stunned past END 0, and the last round they can do nothing (p75). */
+  stunned?: Record<string, number>;
 }
 
 export interface RpgGameState {
@@ -5612,7 +5625,8 @@ export type RpgEntry =
         | "upkeep"
         | "fact"
         | "gear"
-        | "shop";
+        | "shop"
+        | "rads";
       seat?: string;
       detail: Record<string, unknown>;
       at: string;

@@ -314,6 +314,21 @@ adventure. Readings taken:
   with the inventory. `opposed_check` runs p59's contest: the first check, then a crew
   opponent's own check or a referee's person on the engine's dice with `opponent_dm`; the
   higher Effect wins, a tie is the referee's. Healing (above) was checked against p78-79 too.
+- The combat audit (p70-80, p94, 2026-12-12). `attack` also takes destructive dice (up to 3DD,
+  x10 and no Effect), `stun` (END only; a target taken to END 0 is out for the rounds the
+  damage went past it, cleared by `next_round`), the target's `second` (STR or DEX), `laser`,
+  `bulky`, `dual`, `target_moved_m`, `smart_tl`/`target_tl`, `break_away`, `laser_sight`,
+  `distance_m` with `weapon_range_m` and `scope` (the band and the 100 m rule), the `dive`
+  reaction (DM-2 or DM-1 on every shot that round, the cover's armor, and the diver's next
+  actions lost) and `blast` with `extra_targets` (one roll, each behind their own armor, no
+  dodge). A Traveller's armor is what they wear (`gear` wear and take off; Reflec goes over
+  another suit, lasers read the laser value), and a suit whose skill they lack costs DM-1 a
+  missing level, DM-3 without it, on every check. `start_combat` rolls each side's Tactics
+  check (`tactics`, `their_tactics`). An NPC's attack follows the DM of its wounded
+  characteristic. An animal has `hits` (p80). `apply_damage` rolls `dice`, counts no armor
+  unless given, can take one `characteristic` (a neurotoxin's INT), a grapple's
+  `grapple_effect`, or a dose of `rads` (the lifetime total takes END for good). Rulings:
+  `../reference/TRAVELLER_RULINGS.md`.
 - Training between adventures (`rpg/traveller/training.py`, 2026-12-12). A finished Traveller
   studies one skill at a time in eight-week study periods; each ends with an Average (8+) EDU
   check, a won period counts, and a level takes as many won periods as the level (one for 0).

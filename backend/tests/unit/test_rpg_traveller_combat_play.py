@@ -116,7 +116,7 @@ def test_a_traveller_dodges_with_athletics_and_parries_with_melee() -> None:
 def test_reaction_refusals() -> None:
     t = table()
     fight(t)
-    with pytest.raises(TableError, match="dodge or parry"):
+    with pytest.raises(TableError, match="dodge, parry or dive"):
         t.attack("s1", "guard", "3D", "Why.", reaction="duck")
     with pytest.raises(TableError, match="dodge a shot"):
         t.attack("s1", "guard", "3D", "Why.", reaction="parry")

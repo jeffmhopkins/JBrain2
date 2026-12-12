@@ -525,7 +525,18 @@ class ItemPick:
 
 
 _GEAR_SECTIONS: Final = ("weapons", "armour", "equipment")
-_GEAR_STATS: Final = ("damage", "range", "protection", "skill", "traits", "kg")
+_GEAR_STATS: Final = (
+    "damage",
+    "range",
+    "protection",
+    "protection_vs_lasers",
+    "protection_note",
+    "stacks_with_other_armour",
+    "skill_required",
+    "skill",
+    "traits",
+    "kg",
+)
 
 
 def _whole(value: Any, where: str) -> int:

@@ -375,7 +375,15 @@ function DamageCard({
   entry: Extract<TravellerRollEntry, { roll: "damage" }>;
   terms: Terms;
 }) {
-  const fell = entry.dead ? "dead" : entry.unconscious ? "unconscious" : "";
+  const fell = entry.destroyed
+    ? "destroyed"
+    : entry.dead
+      ? "dead"
+      : entry.unconscious
+        ? "unconscious"
+        : entry.stunned_rounds
+          ? "stunned"
+          : "";
   return (
     <div className="rpg-roll tv-play-roll">
       <div className="rpg-roll-hd">
@@ -425,7 +433,8 @@ function DamageCard({
         </div>
       </dl>
       <span className="rpg-f tv-with-info">
-        {takenText(entry.taken)} · UPP {entry.upp}
+        {takenText(entry.taken)} ·{" "}
+        {entry.hits ? `Hits ${entry.hits_left ?? 0} of ${entry.hits}` : `UPP ${entry.upp}`}
         <TermInfo term={terms.find("damage", "wounds")} lead={damageLead(entry)} />
       </span>
     </div>
@@ -449,8 +458,17 @@ export function diceTotal(entry: {
 
 function damageLead(entry: Extract<TravellerRollEntry, { roll: "damage" }>): string {
   const where = takenText(entry.taken);
+  if (entry.hits) {
+    if (entry.destroyed) return `${entry.target_name}: ${where}. Its body is destroyed.`;
+    if (entry.dead) return `${entry.target_name}: ${where}. Its Hits are gone: dead.`;
+    if (entry.unconscious) return `${entry.target_name}: ${where}. A tenth of its Hits: out.`;
+    if (entry.driven_off) return `${entry.target_name}: ${where}. Half its Hits: it may flee.`;
+    return `${entry.target_name}: ${where}.`;
+  }
   if (entry.dead) return `${entry.target_name}: ${where}. Every physical characteristic is at 0.`;
   if (entry.unconscious) return `${entry.target_name}: ${where}. Two characteristics at 0: out.`;
+  if (entry.stunned_rounds)
+    return `${entry.target_name}: ${where}. Stunned: no actions for ${entry.stunned_rounds} round${entry.stunned_rounds === 1 ? "" : "s"}.`;
   return `${entry.target_name}: ${where}.`;
 }
 
@@ -568,6 +586,8 @@ interface Fighter {
   name: string;
   initiative: number;
   body: TravellerBody | null;
+  /** An animal's Hits, [left, start], shown in place of STR, DEX and END. */
+  hits: [number, number] | null;
   mine: boolean;
   out: string;
 }
@@ -587,19 +607,36 @@ export function CombatTracker({
   const rows: Fighter[] = fight.order.map((c) => {
     const seat = game.state.seats.find((s) => s.seat === c.id);
     const npc = fight.npcs.find((n) => n.id === c.id);
-    const body = seat ? bodyOf(seat) : (npc?.chars ?? null);
-    const state = bodyState(
-      body,
-      Boolean(npc?.dead || travellerSheet(seat)?.dead),
-      Boolean(travellerSheet(seat)?.awake),
-    );
+    const hits: [number, number] | null = npc?.hits ? [npc.hits_now ?? npc.hits, npc.hits] : null;
+    const body = hits ? null : seat ? bodyOf(seat) : (npc?.chars ?? null);
+    const state = hits
+      ? ""
+      : bodyState(
+          body,
+          Boolean(npc?.dead || travellerSheet(seat)?.dead),
+          Boolean(travellerSheet(seat)?.awake),
+        );
+    const stunned = (fight.stunned?.[c.id] ?? 0) >= fight.round;
+    const down =
+      npc?.dead || state === "dead"
+        ? "dead"
+        : state === "unconscious"
+          ? state
+          : stunned
+            ? "stunned"
+            : npc?.out
+              ? "out"
+              : npc?.driven_off
+                ? "driven off?"
+                : "";
     return {
       id: c.id,
       name: seat ? seatName(seat, personas) : c.name,
       initiative: c.initiative,
       body,
+      hits,
       mine: seat?.kind === "owner",
-      out: state === "dead" || state === "unconscious" ? state : npc?.out ? "out" : "",
+      out: down,
     };
   });
   const acting = game.state.spotlight?.seat;
@@ -607,7 +644,8 @@ export function CombatTracker({
     <>
       <Coach id="fight" head={`Round ${fight.round}`}>
         Everyone acts in initiative order. On a turn: one significant action (shoot, run, give first
-        aid) and one minor one (move, draw, aim), or three minor ones.
+        aid) and one minor one (move, draw, aim), or three minor ones. Dodging or diving for cover
+        is a reaction, taken when shot at.
       </Coach>
       <section className="rpg-card tv-fight" aria-label="The fight">
         <div className="tv-fight-hd">
@@ -629,6 +667,24 @@ export function CombatTracker({
                 {r.name}
                 {r.mine ? " · you" : ""}
               </span>
+              {r.hits && (
+                <span className="tv-meters">
+                  <span className="tv-meter-k">
+                    Hits
+                    <span className="rpg-meter">
+                      <span
+                        className={
+                          r.hits[0] <= 0 ? "tv-zero" : r.hits[0] < r.hits[1] ? "tv-hurt" : ""
+                        }
+                        style={{
+                          width: `${Math.max(0, Math.round((100 * r.hits[0]) / r.hits[1]))}%`,
+                        }}
+                      />
+                    </span>
+                    {r.hits[0]}
+                  </span>
+                </span>
+              )}
               {r.body && (
                 <span className="tv-meters">
                   {PHYSICAL.map((k) => {
@@ -714,6 +770,8 @@ export function travellerChangeText(
         buy: "buys",
         lose: "loses",
         sell: "sells",
+        wear: "puts on",
+        "take off": "takes off",
       };
       if (d.change === "note") return `${who}'s ${String(d.item ?? "")}: ${String(d.why ?? "")}`;
       const money =
@@ -722,6 +780,10 @@ export function travellerChangeText(
           : why;
       return `${who} ${verb[String(d.change)] ?? "changes"} ${item}${money}`;
     }
+    case "rads":
+      return `${who} takes ${String(d.rads ?? "?")} rads, ${String(d.total ?? "?")} in all${
+        Number(d.end_lost ?? 0) > 0 ? `, losing ${String(d.end_lost)} END for good` : ""
+      }${why}`;
     case "shop":
       return d.open
         ? `A shop opens at ${String(d.place ?? "the port")}, up to TL${String(d.tl ?? "?")}`
