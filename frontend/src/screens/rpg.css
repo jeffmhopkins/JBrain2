@@ -2193,6 +2193,11 @@ fieldset.tv-pick {
 .tv-where {
   flex-basis: 100%;
 }
+.tv-facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
 .tv-note {
   color: var(--text-2);
 }

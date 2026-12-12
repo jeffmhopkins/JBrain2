@@ -725,6 +725,12 @@ export function travellerChangeText(
       return `${d.new === false ? "World card updated" : "New world on the card"}: ${String(
         d.name ?? "?",
       )} ${String(d.uwp ?? "")}`.trim();
+    case "fact": {
+      const value = String(d.value ?? "");
+      return value === "(retired)"
+        ? `No longer stands: ${String(d.key ?? "?")}`
+        : `Now stands: ${String(d.key ?? "?")}, ${value}`;
+    }
     case "time": {
       // The engine always names the unit in the plural: "1 hours" reads "1 hour".
       const passed = String(d.passed ?? "Time").replace(/^1 (\w+)s$/, "1 $1");

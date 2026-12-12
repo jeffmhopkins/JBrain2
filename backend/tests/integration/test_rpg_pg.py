@@ -284,6 +284,21 @@ async def test_an_aside_is_a_kind_of_its_own_on_its_game(maker: async_sessionmak
     assert [n.id for n in await rpg.game_notes(OWNER, game, "aside")] == [kept]
 
 
+async def test_a_game_reads_its_own_facts_and_the_campaign_s_kept_ones(
+    maker: async_sessionmaker,
+) -> None:
+    rpg = SqlRpg(maker)
+    _, camp, game, _ = await seeded(rpg)
+    own = await rpg.add_note(
+        OWNER, camp, kind="fact", body={"key": "door", "value": "shut"}, game=game
+    )
+    kept = await rpg.add_note(
+        OWNER, camp, kind="fact", body={"key": "debt", "value": "Cr500", "keep": True}
+    )
+    await rpg.add_note(OWNER, camp, kind="fact", body={"key": "old", "value": "gone"})
+    assert [n.id for n in await rpg.facts(OWNER, camp, game)] == [own, kept]
+
+
 async def test_a_pending_roll_deals_one_set_of_boards_and_goes_with_its_game(
     maker: async_sessionmaker,
 ) -> None:
