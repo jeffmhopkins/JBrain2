@@ -5,6 +5,7 @@ are invented (`test_traveller_lifepath`)."""
 from __future__ import annotations
 
 import asyncio
+import random
 from types import SimpleNamespace
 from typing import Any
 
@@ -295,3 +296,14 @@ def test_an_adjustment_tells_the_model_what_changed() -> None:
         {"term": 1, "what": "adjusted", "kind": "lose_benefit", "args": {"count": 1}}
     )
     assert line == "adjusted (kind: lose_benefit; args: count=1)"
+
+
+def test_each_appearance_draft_starts_from_a_fresh_random_look() -> None:
+    path = _served()
+    llm = Llm()
+    asyncio.run(backstory.draft_look(llm, path, None, rng=random.Random(1)))
+    asyncio.run(backstory.draft_look(llm, path, None, rng=random.Random(2)))
+    first, second = (c["system"] for c in llm.calls)
+    assert "drawn at random" in first and "- hair colour: " in first and "- clothes: " in first
+    assert first != second  # two Travellers, two looks
+    assert "stock look" in first

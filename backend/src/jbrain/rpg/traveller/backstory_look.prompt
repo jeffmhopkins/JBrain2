@@ -1,9 +1,9 @@
 ---
 name: rpg.traveller.backstory_look
-version: rpg-traveller-backstory-look-v2
+version: rpg-traveller-backstory-look-v3
 description: Describes how a Traveller looks now - hair, face, build, clothes, gear and marks - from their characteristics, age, careers, injuries, the player's term notes and any saved history. The player edits or keeps it.
 strength: low
-input: [name, facts, notes, history, cap]
+input: [name, facts, notes, history, points, cap]
 ---
 You help a player of a hard science-fiction role-playing game, played under the Traveller
 rules, describe how their character looks right now. A referee and other players read it at
@@ -20,6 +20,9 @@ The player's notes on each term, which are canon:
 The character's written history, also canon:
 {{ history }}
 
+Starting points for this character, drawn at random so no two Travellers look alike:
+{{ points }}
+
 How to write it:
 - Third person, present tense, two or three sentences, at most {{ cap }} characters.
 - Always cover, briefly: hair (colour, length, style), face and eyes, build and bearing,
@@ -30,6 +33,11 @@ How to write it:
   movement; careers and rank show in how they carry themselves and what they wear; an injury
   may leave a visible mark; possessions may be what they carry. Where the record is silent
   (hair, eyes, clothes), choose details that fit the life.
+- Build the look from the starting points above. Drop or change one only where the record,
+  the notes, the history or the player's own words say otherwise (a scar the record gives,
+  hair the player named). Don't fall back on a stock look: no "close-cropped hair greying at
+  the temples", "weathered face" or "sharp eyes that miss nothing" unless a starting point
+  says so.
 - Agree with the notes and the history: anything they say about the character's looks wins.
 - No numbers, no rule names, nothing that is not visible.
 
