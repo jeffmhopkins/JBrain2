@@ -1803,11 +1803,10 @@ export const CALLSIGN_TERM: TravellerTerm = {
   pages: "",
 };
 
-/** `count` different names for this culture; `random` is injectable so a test is exact. */
 // Joined syllables can spell a slur or worse ("ni" + "gaa"); such a draw is thrown back.
-const UNSAYABLE =
-  /nig|naz[iy]|shit|satan|kike|fag|fuc?k|cunt|rape|anal|piss|slut|whore|kfarts/i;
+const UNSAYABLE = /nig|naz[iy]|shit|satan|kike|fag|fuc?k|cunt|rape|anal|piss|slut|whore|kfarts/i;
 
+/** `count` different names for this culture; `random` is injectable so a test is exact. */
 export function names(
   cultureId: string,
   gender: Gender,
