@@ -47,6 +47,7 @@ import {
 } from "./game";
 import { rollReading, stakesReading } from "./rules";
 import { ShipSheet, WorldsSheet, travellerShip } from "./traveller/ShipWorld";
+import { SpaceTracker } from "./traveller/SpaceFight";
 import {
   CombatTracker,
   type Terms,
@@ -437,6 +438,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           </div>
         ))}
         {isTraveller(game) && <CombatTracker game={game} personas={personas} terms={terms} />}
+        {isTraveller(game) && <SpaceTracker game={game} personas={personas} terms={terms} />}
         {pending && (
           <PendingCard
             key={pending.id}

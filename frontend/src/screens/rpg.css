@@ -2310,3 +2310,50 @@ fieldset.tv-pick {
   left: 24px;
   background: var(--green);
 }
+
+/* A space fight: a ship's band from the crew's ship, seven steps out, the one it sits at lit. */
+.tv-range {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 2px 0;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.tv-range > span:not(.tv-range-n) {
+  width: 14px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.tv-range > span.past {
+  background: var(--steel-tint);
+}
+.tv-range > span.on {
+  background: var(--steel);
+}
+.tv-range-n {
+  margin-left: 6px;
+}
+.tv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.tv-guns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.tv-stations {
+  padding: 4px 0 2px;
+  border-top: 1px solid var(--border);
+}
+.tv-stations .rpg-kv {
+  padding: 3px 0;
+  font-size: var(--fs-secondary);
+}
