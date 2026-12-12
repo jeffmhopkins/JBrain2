@@ -95,6 +95,30 @@ async def probe_status(client: httpx.AsyncClient, token: str, probe_id: str) -> 
     return _json(resp, 200)
 
 
+async def _poll_until_done(
+    fetch: Callable[[], Awaitable[dict[str, Any]]],
+    what: str,
+    poll_s: float,
+    deadline_s: float,
+    sleep: Callable[[float], Awaitable[None]],
+    clock: Callable[[], float],
+) -> dict[str, Any]:
+    """Poll until the status leaves `running`; that final status. A dropped connection is
+    retried until the deadline, since the supervisor answering slowly is not the probe
+    failing."""
+    end = clock() + deadline_s
+    while True:
+        try:
+            status = await fetch()
+            if status.get("state") != "running":
+                return status
+        except httpx.TransportError:
+            pass
+        if clock() >= end:
+            raise CoderSupervisorError(504, f"{what} still running after {deadline_s / 60:g} min")
+        await sleep(poll_s)
+
+
 async def wait_for_probe(
     client: httpx.AsyncClient,
     token: str,
@@ -105,24 +129,66 @@ async def wait_for_probe(
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
-    """Poll until the probe leaves `running`; its final status. A dropped connection is
-    retried until the deadline, since the supervisor answering slowly is not the probe
-    failing. The defaults are read at call time so a test can shorten them."""
-    poll_s = POLL_INTERVAL_S if poll_s is None else poll_s
-    deadline_s = PROBE_DEADLINE_S if deadline_s is None else deadline_s
-    end = clock() + deadline_s
-    while True:
-        try:
-            status = await probe_status(client, token, probe_id)
-            if status.get("state") != "running":
-                return status
-        except httpx.TransportError:
-            pass
-        if clock() >= end:
-            raise CoderSupervisorError(
-                504, f"probe {probe_id} still running after {deadline_s / 60:g} min"
-            )
-        await sleep(poll_s)
+    """The probe's final status. The defaults are read at call time so a test can
+    shorten them."""
+    return await _poll_until_done(
+        lambda: probe_status(client, token, probe_id),
+        f"probe {probe_id}",
+        POLL_INTERVAL_S if poll_s is None else poll_s,
+        PROBE_DEADLINE_S if deadline_s is None else deadline_s,
+        sleep,
+        clock,
+    )
+
+
+# --- C6a: the desktop probe -------------------------------------------------------------
+
+# The supervisor kills the probe's container at 6 minutes; this only bounds a supervisor
+# that never answers "done".
+DESKTOP_PROBE_DEADLINE_S = 15 * 60
+
+
+async def start_desktop_probe(client: httpx.AsyncClient, token: str) -> str:
+    """Start the desktop probe; its id. 409 while one runs, 503 when gVisor or the
+    desktop image is missing (with the supervisor's reason)."""
+    body = _json(await client.post("/coder/desktop-probe", headers=_headers(token)), 202)
+    probe_id = body.get("probe_id")
+    if not isinstance(probe_id, str) or not _PROBE_ID_RE.fullmatch(probe_id):
+        raise CoderSupervisorError(502, "supervisor: malformed probe id")
+    return probe_id
+
+
+async def desktop_probe_status(
+    client: httpx.AsyncClient, token: str, probe_id: str
+) -> dict[str, Any]:
+    if not _PROBE_ID_RE.fullmatch(probe_id):
+        raise CoderSupervisorError(404, "unknown probe")
+    resp = await client.get(f"/coder/desktop-probe/{probe_id}", headers=_headers(token))
+    if resp.status_code == 404:
+        raise CoderSupervisorError(
+            404, "the supervisor no longer knows this probe (it restarted); start another"
+        )
+    return _json(resp, 200)
+
+
+async def wait_for_desktop_probe(
+    client: httpx.AsyncClient,
+    token: str,
+    probe_id: str,
+    *,
+    poll_s: float | None = None,
+    deadline_s: float | None = None,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> dict[str, Any]:
+    return await _poll_until_done(
+        lambda: desktop_probe_status(client, token, probe_id),
+        f"desktop probe {probe_id}",
+        POLL_INTERVAL_S if poll_s is None else poll_s,
+        DESKTOP_PROBE_DEADLINE_S if deadline_s is None else deadline_s,
+        sleep,
+        clock,
+    )
 
 
 # --- C1: the smoke, the read-only list and the egress ACL --------------------------------

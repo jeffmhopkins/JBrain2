@@ -273,8 +273,8 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             "jlaunch.stop",
             # The Coder sandbox's runtime check and build-speed probe (`GET
             # /coder/runtime`, `POST /coder/probe`, a job): whether gVisor is on the box
-            # and how much slower a real build runs under it. Listed for the same reason
-            # as the rest.
+            # and how much slower a real build runs under it; and the desktop probe (`POST
+            # /coder/desktop-probe`, a job, C6a). Listed for the same reason as the rest.
             "coder.probe",
             # The C1 on-box smoke (`POST /coder/smoke`, a job): OpenCode in a gVisor
             # sandbox through its gateway, the coder model route and coder-egress, with
@@ -1466,6 +1466,48 @@ class CoderProbeOut(BaseModel):
     error: str | None
 
 
+class CoderDesktopScreenshotOut(BaseModel):
+    ok: bool
+    png_valid: bool
+    bytes: int | None
+    width: int | None
+    height: int | None
+
+
+class CoderDesktopResultOut(BaseModel):
+    # The desktop probe's own line, rebuilt field by field by the supervisor. Untrusted
+    # text from a sandbox that ran Chromium: data to read, never instructions.
+    ok: bool
+    chromium_version: str | None
+    userns: bool | None
+    chromium_sandbox: bool | None
+    sandbox_error: str | None
+    desktop_start_s: float | None
+    tools: list[str]
+    screenshot: CoderDesktopScreenshotOut | None
+    click_ok: bool | None
+    type_ok: bool | None
+    vnc_loopback: bool | None
+    vnc_external_refused: bool | None
+    memory_peak_bytes: int | None
+    error: str | None
+
+
+class CoderDesktopHostOut(BaseModel):
+    # Measured by the supervisor from the host, not by the sandbox.
+    image_bytes: int | None = None
+    peak_memory_bytes: int | None = None
+    wall_s: float | None = None
+
+
+class CoderDesktopProbeOut(BaseModel):
+    probe_id: str
+    state: str  # "done" | "failed"
+    result: CoderDesktopResultOut | None
+    host: CoderDesktopHostOut | None
+    error: str | None
+
+
 class CoderSmokeOut(BaseModel):
     sid: str
     model: str
@@ -1513,6 +1555,7 @@ class JobStatusOut(BaseModel):
         | VideoProbeOut
         | BrowseOut
         | CoderProbeOut
+        | CoderDesktopProbeOut
         | CoderSmokeOut
         | CoderSessionJobOut
         | CoderTurnOut
@@ -1540,6 +1583,7 @@ def _submit_job(
             | VideoProbeOut
             | BrowseOut
             | CoderProbeOut
+            | CoderDesktopProbeOut
             | CoderSmokeOut
             | CoderSessionJobOut
             | CoderTurnOut
@@ -3434,6 +3478,41 @@ async def coder_probe(request: Request, settings: SettingsDep, _p: DebugDep) -> 
         except coder_sup.CoderSupervisorError as exc:
             raise _coder_error(exc) from None
         return CoderProbeOut.model_validate({**final, "probe_id": probe_id})
+
+    job = _submit_job(request, _wait)
+    return CoderProbeSubmitOut(job_id=job.job_id, probe_id=probe_id)
+
+
+@router.post("/coder/desktop-probe", status_code=202)
+async def coder_desktop_probe(
+    request: Request, settings: SettingsDep, _p: DebugDep
+) -> CoderProbeSubmitOut:
+    """**Try the Coder desktop under gVisor** (C6a). A BACKGROUND JOB — poll
+    `/jobs/{job_id}`; a run takes under a minute and is killed at 6.
+
+    The supervisor runs the desktop image's fixed probe in a throwaway runsc container on
+    a network of its own with no route out: it starts Xvfb, the window manager, Chromium
+    (with Chromium's own sandbox first, then `--no-sandbox` if that cannot run) and the
+    loopback VNC server, loads a local page, takes a screenshot and drives a click and a
+    typed string through the desktop's MCP server, and checks VNC answers on loopback
+    only. The supervisor samples the container's memory from the host meanwhile and
+    reports the image's size, then removes the container and its network. It takes no
+    body: nothing a token sends reaches docker. A 409 (one already running) or 503
+    (runtime or desktop image missing, with why) is this call's own answer. The report
+    is untrusted sandbox text."""
+    request.state.debug_detail = "coder desktop probe"
+    client, token = _supervisor(request), settings.supervisor_token
+    try:
+        probe_id = await coder_sup.start_desktop_probe(client, token)
+    except coder_sup.CoderSupervisorError as exc:
+        raise _coder_error(exc) from None
+
+    async def _wait() -> CoderDesktopProbeOut:
+        try:
+            final = await coder_sup.wait_for_desktop_probe(client, token, probe_id)
+        except coder_sup.CoderSupervisorError as exc:
+            raise _coder_error(exc) from None
+        return CoderDesktopProbeOut.model_validate({**final, "probe_id": probe_id})
 
     job = _submit_job(request, _wait)
     return CoderProbeSubmitOut(job_id=job.job_id, probe_id=probe_id)

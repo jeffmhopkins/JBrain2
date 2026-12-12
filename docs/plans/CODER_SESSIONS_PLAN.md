@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5◻️
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -1153,6 +1153,15 @@ open, and what it does differently:*
 The owner asked (2026-12-12) for a very light GUI in the sandbox with Chrome that an agent
 can drive, and agreed the agent's own tools are fine in place of JControl.
 
+C6 is built in two waves. **C6a** is everything that needs no owner-visible switch: the
+desktop image, its launcher and MCP server, and an on-box probe, so it can land beside C4
+without touching the PWA, the session routes or the runner. **C6b** is the rest of this
+section: the per-session switch (create, restart onto the same disk, the ledger and CPU
+charge), OpenCode's config entry for the MCP server and the per-session tool allowlist,
+image parts through the coder route with the throwaway re-encode, the relay's `/vnc` and
+the gateway's proxy for it, the viewer's own host, and the PWA control. The bullets below
+are the whole of C6; C6a's own list follows them.
+
 - **Per-session switch** (`desktop`, off by default, chosen at create). When on, the sandbox
   also runs a virtual X display (Xvfb), a minimal window manager and Chromium
   (`--disable-dev-shm-usage`, or a larger `/dev/shm` tmpfs, since the root is read-only), and
@@ -1185,11 +1194,68 @@ can drive, and agreed the agent's own tools are fine in place of JControl.
 - **Browsing is a network question, not a desktop one**: Chromium reaches only what the
   session's network mode allows (local dev servers always). **Web** is the owner's separate
   choice (C2b), because pages are untrusted text the agent reads and may try to steer it.
-- Starts after C4 (it needs the Coder screen); it does not wait for C5's soak.
+- C6a runs beside C4; C6b starts after C4 (it needs the Coder screen). Neither waits
+  for C5's soak.
 - **On-box sign-off**: the desktop starts with the switch; the agent opens a page on a local
   dev server and clicks through it; the owner watches it from the viewer's host; a
   malformed or oversize screenshot is refused before the model; memory stays inside the
   raised limit; the VNC port is unreachable from the gateway's other routes and from the LAN.
+
+#### C6a — the desktop image and its probe
+
+*Built (2026-12-12); its on-box probe run is the sign-off.*
+
+- **A separate image**, `jbrain2-coder-desktop:local` from `deploy/Dockerfile.coder-desktop`,
+  built `FROM jbrain2-coder:local`, so a session without the desktop (the default) loads
+  none of it: Chromium and X add about 1.1 GB unpacked to the session image. It adds Xvfb,
+  `matchbox-window-manager`, Chromium, xdotool, x11vnc, scrot and a font, each apt-pinned
+  like the session image; Chromium's pin is trixie-security's, whose archive keeps only the
+  newest build, so a Debian Chromium update fails the build in CI and on the box until the
+  pin is bumped (the update carries on and keeps the last good image). `chromium-sandbox`
+  (the setuid helper) is not installed: sessions run `no-new-privileges`. The cost of a
+  separate image is a second build on an update that changes the session image (its layers
+  are rebuilt on the new base); `deploy/coder-runtime.sh` builds it third, passing
+  `CODER_BASE`, only when the same run built the session image, with the same build label
+  (the hash's inputs gain the new Dockerfile). The supervisor CI job builds both, tagged
+  the same way, and its path filter gains the Dockerfile.
+- **`deploy/coder/desktop/`**, stdlib Python like the relay:
+  - `coder-desktop` (the launcher) starts Xvfb (`:99`, 1280×800, no TCP listener), the
+    window manager, Chromium (`--disable-dev-shm-usage`, profile under `XDG_STATE_HOME` on
+    the session disk with dead `Singleton*` locks cleared, the URL after `--` so it is never
+    a switch) and x11vnc (`-localhost -listen 127.0.0.1 -noipv6`, no password, clipboard
+    and selection off, `-nocmds`); it restarts a dead child with a backoff up to five times
+    and goes down with Xvfb. `--sandbox auto` (the default) tries Chromium's own sandbox
+    and, on an exit within 10 s, restarts it with `--no-sandbox`; `on` and `off` never
+    switch. Its state, including each child's stderr tail, is in
+    `/tmp/coder-desktop/status.json`.
+  - `coder-desktop-mcp`, a stdio MCP server with `screenshot`, `click`, `drag`, `scroll`,
+    `type` and `key`: coordinates are integers inside the screen, buttons and scroll
+    directions from fixed sets, keys from an allowlist (letters, digits, F1–F12 and named
+    keys, with ctrl, alt, shift and super), text capped at 1,000 characters with no control
+    characters and fed to `xdotool type --file -` on stdin, nothing through a shell; a
+    screenshot is returned only as a well-formed PNG (every chunk's CRC checked) under
+    2 MiB and 1920×1200. A bad call is a tool error the model reads. C6b adds it to
+    OpenCode's config as a local MCP server and records its schemas.
+  - `coder-desktop-probe`, the probe below.
+- **The probe**: `POST /api/debug/coder/desktop-probe` (scope `coder.probe`, a job) and the
+  supervisor's fixed `POST /coder/desktop-probe` / `GET /coder/desktop-probe/{id}`
+  (`supervisor/src/supervisor/coder_desktop.py`, held at 100% coverage). One throwaway
+  runsc container from the desktop image on its own internal network (`jbcdp<8 hex>`, a
+  `jbc` bridge, so the host's INPUT drop covers it), read-only root, tmpfs `/tmp` and home,
+  3 GB with no swap, 512 pids, two CPUs, no capabilities, in `jbrain-coder.slice`; killed at
+  6 minutes; the container and the network removed after, and on supervisor start. Inside,
+  it starts the desktop with Chromium's sandbox on, then off if that cannot run, and
+  records which and why; loads a local page; takes a screenshot through the MCP server and
+  checks it; clicks and types through it and reads the result back from the page's title;
+  checks VNC answers on loopback and not on the container's own address. The supervisor
+  samples the container's memory from the host every second and reports the peak and the
+  image's size. Like C0's, it reserves no ledger memory (its 3 GB sits under the slice cap).
+- **Measured in the build environment, not on the box** (Docker's runsc, default caps
+  dropped): every check passed; Chromium's own sandbox could not run (`No usable sandbox!`:
+  creating a user namespace is refused), so the probe fell back to `--no-sandbox`; the
+  desktop came up in 2–3 s; a screenshot was a valid 1280×800 PNG of 5–22 KB; the host saw
+  a peak of 310–400 MB for the desktop on one local page. The box's own numbers, and
+  whether its gVisor allows the user namespace, are what the probe run records here.
 
 ### C5 — retire jcode
 

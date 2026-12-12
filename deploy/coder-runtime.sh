@@ -29,6 +29,8 @@ RUNSC_ARCHIVE="gvisor-$RUNSC_RELEASE-x86_64.tar.bz2"
 CODER_IMAGE="jbrain2-coder:local"
 # The per-session gateway (C1): trusted code, built beside the sandbox image.
 CODER_GW_IMAGE="jbrain2-coder-gw:local"
+# The sandbox image plus the optional desktop (C6), built FROM the sandbox image.
+CODER_DESKTOP_IMAGE="jbrain2-coder-desktop:local"
 CODER_SLICE="jbrain-coder.slice"
 # systemd nests a dashed slice name under its prefix's slice, so this is where Docker's
 # `--cgroup-parent jbrain-coder.slice` puts a container.
@@ -293,7 +295,8 @@ api_join_coder_core() {
 coder_build_hash() {
   (
     cd "$CODER_SRC" 2>/dev/null || exit 1
-    for _in in deploy/Dockerfile.coder deploy/Dockerfile.coder-gw deploy/coder \
+    for _in in deploy/Dockerfile.coder deploy/Dockerfile.coder-gw \
+        deploy/Dockerfile.coder-desktop deploy/coder \
         backend/src/jbrain/coder/opencode_tools.json; do
       if [ -d "$_in" ]; then
         find "$_in" -type d \( -name __pycache__ -o -name .ruff_cache \
@@ -451,12 +454,26 @@ coder_runtime_main() {
   # The images last: they are only useful on a host that can run them. Bounded, because
   # an update that stalls here stalls with the stack up but the log still open. A missing
   # image makes the supervisor refuse sessions, so a failed build fails closed.
+  # The desktop image is built FROM the sandbox image, so only once this run built that:
+  # never on top of a missing one or one from an older tree.
   _build="$(coder_build_hash)"
-  for _img in "$CODER_IMAGE:Dockerfile.coder" "$CODER_GW_IMAGE:Dockerfile.coder-gw"; do
+  _coder_built=""
+  for _img in "$CODER_IMAGE:Dockerfile.coder" "$CODER_GW_IMAGE:Dockerfile.coder-gw" \
+      "$CODER_DESKTOP_IMAGE:Dockerfile.coder-desktop"; do
     _tag="${_img%:*}"
+    _base=""
+    if [ "$_tag" = "$CODER_DESKTOP_IMAGE" ]; then
+      if [ -z "$_coder_built" ]; then
+        echo "[coder] image $_tag not built (the sandbox image it builds on failed)"
+        continue
+      fi
+      _base="CODER_BASE=$CODER_IMAGE"
+    fi
     if timeout 1800 docker build -q -t "$_tag" -f "$CODER_SRC/deploy/${_img##*:}" \
-        --build-arg "CODER_BUILD=$_build" "$CODER_SRC" >/dev/null; then
+        --build-arg "CODER_BUILD=$_build" ${_base:+--build-arg "$_base"} \
+        "$CODER_SRC" >/dev/null; then
       echo "[coder] image $_tag built (build $_build)"
+      [ "$_tag" = "$CODER_IMAGE" ] && _coder_built=1
     else
       echo "[coder] image $_tag build failed (will retry next update)"
     fi

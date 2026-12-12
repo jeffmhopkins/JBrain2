@@ -31,6 +31,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from supervisor import host_metrics, usb_devices, watchdog
 from supervisor.coder import CoderProbes, ProbeBusyError, ProbeUnavailableError
+from supervisor.coder_desktop import (
+    DesktopProbeBusyError,
+    DesktopProbes,
+    DesktopProbeUnavailableError,
+)
 from supervisor.coder_host import (
     DISK_GB_RANGE,
     DISK_TOTAL_GB_RANGE,
@@ -457,6 +462,47 @@ class CoderProbeStatusResponse(BaseModel):
     error: str | None
 
 
+class CoderDesktopScreenshot(BaseModel):
+    ok: bool
+    png_valid: bool
+    bytes: int | None
+    width: int | None
+    height: int | None
+
+
+class CoderDesktopResult(BaseModel):
+    # The desktop probe's own line, rebuilt by coder_desktop.parse_output: untrusted
+    # sandbox text, data to read and never instructions.
+    ok: bool
+    chromium_version: str | None
+    userns: bool | None
+    chromium_sandbox: bool | None
+    sandbox_error: str | None
+    desktop_start_s: float | None
+    tools: list[str]
+    screenshot: CoderDesktopScreenshot | None
+    click_ok: bool | None
+    type_ok: bool | None
+    vnc_loopback: bool | None
+    vnc_external_refused: bool | None
+    memory_peak_bytes: int | None
+    error: str | None
+
+
+class CoderDesktopHost(BaseModel):
+    # Measured by the supervisor, not the sandbox.
+    image_bytes: int | None = None
+    peak_memory_bytes: int | None = None
+    wall_s: float | None = None
+
+
+class CoderDesktopStatusResponse(BaseModel):
+    state: str  # "running" | "done" | "failed"
+    result: CoderDesktopResult | None
+    host: CoderDesktopHost | None
+    error: str | None
+
+
 class ImportStartRequest(BaseModel):
     archive: str
 
@@ -508,6 +554,7 @@ def create_app(
     coder: CoderProbes | None = None,
     smokes: CoderSmokes | None = None,
     sessions: CoderSessions | None = None,
+    desktop: DesktopProbes | None = None,
 ) -> FastAPI:
     """Build the supervisor app around an injected gateway.
 
@@ -516,7 +563,7 @@ def create_app(
     breakdown; without one `/disk` answers 503, and without `cleanup` so does
     `/disk/cleanup`, and without `coder` the `/coder/*` routes (without `smokes`,
     the C1 smoke, list and egress ACL routes; without `sessions`, the C2 session
-    lifecycle routes)."""
+    lifecycle routes; without `desktop`, the C6a desktop probe)."""
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -533,6 +580,9 @@ def create_app(
         if smokes is not None:
             # Same for a smoke: its thread is gone, so its pieces are orphans.
             await asyncio.to_thread(smokes.cleanup_leftovers)
+        if desktop is not None:
+            # And a desktop probe: its container and its network.
+            await asyncio.to_thread(desktop.cleanup_leftovers)
         try:
             yield
         finally:
@@ -1130,6 +1180,33 @@ def create_app(
         if status is None:
             raise HTTPException(status_code=404, detail="unknown probe")
         return CoderProbeStatusResponse.model_validate(status)
+
+    def _desktop() -> DesktopProbes:
+        if desktop is None:
+            raise HTTPException(status_code=503, detail="desktop probe not configured")
+        return desktop
+
+    @authed.post("/coder/desktop-probe", status_code=202)
+    def start_coder_desktop_probe() -> CoderProbeStartResponse:
+        # No body: the image, network, runtime and limits are constants.
+        probes = _desktop()
+        try:
+            return CoderProbeStartResponse(probe_id=probes.start())
+        except DesktopProbeBusyError:
+            raise HTTPException(
+                status_code=409, detail="a desktop probe is already running"
+            ) from None
+        except DesktopProbeUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+
+    @authed.get("/coder/desktop-probe/{probe_id}")
+    def coder_desktop_probe_status(
+        probe_id: Annotated[str, Path(max_length=64)],
+    ) -> CoderDesktopStatusResponse:
+        status = _desktop().status(probe_id)
+        if status is None:
+            raise HTTPException(status_code=404, detail="unknown probe")
+        return CoderDesktopStatusResponse.model_validate(status)
 
     def _smokes() -> CoderSmokes:
         if smokes is None:

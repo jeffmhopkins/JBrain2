@@ -1,0 +1,60 @@
+# The Coder sandbox image with the optional desktop (docs/plans/CODER_SESSIONS_PLAN.md C6):
+# the session image plus a virtual X display, a minimal window manager, Chromium, xdotool,
+# a loopback-only VNC server and a screenshot tool. Built ON THE BOX by
+# deploy/coder-runtime.sh as `jbrain2-coder-desktop:local`, FROM the session image it has
+# just built, and in CI by the supervisor job the same way. A separate image so a session
+# without the desktop (the default) stays as lean as before: Chromium and X are several
+# hundred MB a plain session never loads.
+#
+# Build context: the repo root (`docker build -f deploy/Dockerfile.coder-desktop .`).
+#
+# Every apt pin is exact, like Dockerfile.coder's, so the box builds what CI built. The
+# versions are trixie's as of the base digest; Chromium's is the trixie-security one,
+# because Chromium here renders pages the session's network mode lets it reach, and the
+# security archive keeps only its newest build: when Debian ships the next Chromium update
+# this build fails in CI and on the box's Update ("image ... build failed", the update
+# itself carries on and the last good desktop image stays), and the fix is to bump the pin.
+# `chromium-sandbox` (the setuid helper) is deliberately not installed: sessions run with
+# no-new-privileges, so a setuid binary could only ever be a liability. Chromium's own
+# sandbox, if it runs at all under gVisor, is its user-namespace one; the C6 probe says.
+
+ARG CODER_BASE=jbrain2-coder:local
+FROM ${CODER_BASE}
+
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      chromium=156.0.8078.149-1~deb13u1 \
+      fonts-dejavu-core=2.37-8 \
+      matchbox-window-manager=1.2.2+git20200512-2 \
+      scrot=1.12.1-1 \
+      x11vnc=0.9.17-1 \
+      xdotool=1:3.20160805.1-5.1 \
+      xvfb=2:21.1.16-1.3+deb13u4 \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY deploy/coder/desktop/coder_desktop.py /usr/local/bin/coder-desktop
+COPY deploy/coder/desktop/desktop_mcp.py /usr/local/bin/coder-desktop-mcp
+COPY deploy/coder/desktop/desktop_probe.py /usr/local/bin/coder-desktop-probe
+# Each entry point loads before the image can be tagged, and the tools it drives are
+# where it expects them, so a broken file or a missing package fails the build, not the
+# first desktop session.
+RUN chmod 0755 /usr/local/bin/coder-desktop /usr/local/bin/coder-desktop-mcp \
+      /usr/local/bin/coder-desktop-probe \
+ && coder-desktop --check >/dev/null \
+ && coder-desktop-mcp --check | grep -q '"screenshot"' \
+ && command -v Xvfb matchbox-window-manager x11vnc xdotool scrot chromium >/dev/null \
+ && chromium --version
+
+USER coder
+
+# The same build label the session image carries (deploy/coder-runtime.sh hashes the
+# desktop's files with the rest), so C6b's sweep can tell a stale desktop sandbox too.
+ARG CODER_BUILD=dev
+LABEL jbrain.coder.build=${CODER_BUILD}
+
+WORKDIR /home/coder
+ENTRYPOINT []
+# The C6 probe is the default; a desktop session's container runs `coder-relay` (C6b),
+# which starts `coder-desktop`.
+CMD ["coder-desktop-probe"]

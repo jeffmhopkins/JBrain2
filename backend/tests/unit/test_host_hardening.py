@@ -249,6 +249,8 @@ case "$1" in
         fi ;;
     esac ;;
   run) echo cid123 ;;
+  build)
+    case "$*" in *"${FAKE_BUILD_FAIL:-no build fails}"*) exit 1 ;; esac ;;
   ps)
     case "$*" in
       *com.docker.compose.service=coder-egress*) echo "${FAKE_EGRESS_CID:-}" ;;
@@ -565,6 +567,28 @@ def test_coder_runtime_builds_the_gateway_image_too(tmp_path: Path) -> None:
     assert "/deploy/Dockerfile.coder-gw " in log
 
 
+def test_the_desktop_image_builds_from_the_sandbox_image_this_run_built(
+    tmp_path: Path,
+) -> None:
+    calls = _Box(tmp_path).run()
+    assert "[coder] image jbrain2-coder-desktop:local built" in calls.stdout
+    builds = [ln for ln in (tmp_path / "calls.log").read_text().splitlines() if "build" in ln]
+    desktop = next(ln for ln in builds if "Dockerfile.coder-desktop" in ln)
+    assert "--build-arg CODER_BASE=jbrain2-coder:local " in desktop
+    assert builds.index(desktop) > next(
+        i for i, ln in enumerate(builds) if "/deploy/Dockerfile.coder " in ln
+    )
+
+
+def test_no_desktop_image_on_top_of_a_failed_sandbox_build(tmp_path: Path) -> None:
+    calls = _Box(tmp_path).run(FAKE_BUILD_FAIL="/deploy/Dockerfile.coder ")
+    assert calls.returncode == 0
+    assert "[coder] image jbrain2-coder:local build failed" in calls.stdout
+    assert "[coder] image jbrain2-coder-gw:local built" in calls.stdout
+    assert "jbrain2-coder-desktop:local not built" in calls.stdout
+    assert "Dockerfile.coder-desktop" not in (tmp_path / "calls.log").read_text()
+
+
 def _build_hash(src: Path) -> str:
     result = subprocess.run(
         ["sh", "-c", f"CODER_RUNTIME_SOURCED=1; . {_CODER_RUNTIME}; coder_build_hash"],
@@ -581,6 +605,7 @@ def _build_tree(root: Path) -> Path:
     for rel, body in (
         ("deploy/Dockerfile.coder", "FROM a\n"),
         ("deploy/Dockerfile.coder-gw", "FROM b\n"),
+        ("deploy/Dockerfile.coder-desktop", "FROM c\n"),
         ("deploy/coder/gateway/gateway.py", "print(1)\n"),
         ("deploy/coder/relay/coder_relay.py", "print(2)\n"),
         ("backend/src/jbrain/coder/opencode_tools.json", "[]\n"),
@@ -597,7 +622,7 @@ def test_both_coder_images_carry_the_same_build_label(tmp_path: Path) -> None:
     box = _Box(tmp_path)
     box.run()
     builds = [ln for ln in box.calls().splitlines() if ln.startswith("docker build")]
-    assert len(builds) == 2
+    assert len(builds) == 3
     want = f"--build-arg CODER_BUILD={_build_hash(_DEPLOY.parent)} "
     assert all(want in ln for ln in builds), builds
     assert re.fullmatch(r"[0-9a-f]{64}", _build_hash(_DEPLOY.parent))
@@ -618,6 +643,7 @@ def test_the_build_label_follows_exactly_the_build_inputs(tmp_path: Path) -> Non
     for rel in (
         "deploy/Dockerfile.coder",
         "deploy/Dockerfile.coder-gw",
+        "deploy/Dockerfile.coder-desktop",
         "deploy/coder/relay/coder_relay.py",
         "backend/src/jbrain/coder/opencode_tools.json",
     ):
