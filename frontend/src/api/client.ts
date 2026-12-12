@@ -5385,6 +5385,7 @@ export type RpgEntry =
         | "heat"
         | "xp"
         | "heal"
+        | "opposed"
         | "combat"
         | "look"
         | "time"

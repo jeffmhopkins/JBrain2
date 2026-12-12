@@ -338,6 +338,15 @@ describe("a Traveller game's transcript", () => {
     expect(g("heal", { method: "wake", woke: true, minutes: 1 })).toBe(
       "Quorra comes round after 1 minute",
     );
+    expect(
+      g("opposed", { a: "Quorra", a_effect: 2, b: "Guard", b_effect: -1, winner: "Quorra" }),
+    ).toBe("Opposed: Quorra (Effect +2) beats Guard (Effect −1)");
+    expect(
+      g("opposed", { a: "Quorra", a_effect: 0, b: "Guard", b_effect: 3, winner: "Guard" }),
+    ).toBe("Opposed: Guard (Effect +3) beats Quorra (Effect +0)");
+    expect(g("opposed", { a: "Quorra", a_effect: 1, b: "Tamsin", b_effect: 1, winner: null })).toBe(
+      "Opposed: Quorra (Effect +1) and Tamsin (Effect +1) tie",
+    );
     expect(g("heal", { method: "wake", woke: false, minutes: 60 })).toBe(
       "Quorra is still out after 60 minutes",
     );

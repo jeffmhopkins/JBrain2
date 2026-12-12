@@ -1162,6 +1162,18 @@ class RpgRunner:
                         bane=a.get("bane"),
                         chain=a.get("chain"),
                     ), False
+                case "opposed_check":
+                    return table.opposed_check(
+                        str(a.get("seat", "")),
+                        str(a.get("skill") or ""),
+                        str(a.get("characteristic", "")),
+                        str(a.get("opponent", "")),
+                        str(a.get("why", "")),
+                        opponent_skill=str(a.get("opponent_skill") or ""),
+                        opponent_characteristic=str(a.get("opponent_characteristic") or ""),
+                        opponent_dm=a.get("opponent_dm") or 0,
+                        dms=a.get("dms"),
+                    ), False
                 case "start_combat":
                     return table.start_combat(
                         a.get("npcs"),
@@ -1182,6 +1194,15 @@ class RpgRunner:
                         armour=a.get("armour"),
                         ap=a.get("ap") or 0,
                         melee=a.get("melee") is True,
+                        boon=a.get("boon"),
+                        bane=a.get("bane"),
+                        reaction=str(a["reaction"]) if a.get("reaction") else None,
+                        aim=a.get("aim") or 0,
+                        cover=a.get("cover"),
+                        prone=a.get("prone"),
+                        fire=str(a["fire"]) if a.get("fire") else None,
+                        auto=a.get("auto") or 0,
+                        hiding=a.get("hiding"),
                     ), False
                 case "apply_damage":
                     return table.apply_damage(
@@ -2381,13 +2402,18 @@ class RpgRunner:
             pending["picked"] = len(hidden.picked)
             out: dict[str, Any] = {"face": face, "faces": list(board), "done": hidden.done}
             if hidden.done:
+                before = len(table.transcript)
                 table.finish_pick(hidden)
                 await self._store.clear_boards(ctx, game)
-                # The roll just made, not the damage a Traveller's hit rolled after it.
+                # The roll just made: the first after the pick, not the damage a hit rolled
+                # after it or an opponent's check an opposed roll made at once.
                 out["roll"] = next(
-                    e
-                    for e in reversed(table.transcript)
-                    if e["t"] == "roll" and e.get("roll") != "damage"
+                    (
+                        e
+                        for e in table.transcript[before:]
+                        if e["t"] == "roll" and e.get("roll") != "damage"
+                    ),
+                    None,
                 )
             return out
 

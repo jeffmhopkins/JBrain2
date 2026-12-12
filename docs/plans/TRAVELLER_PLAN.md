@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, healing, book reading, training, encounters and reactions built) T4✅ T5◐(ship sheet, world card, jump and in-system travel built; space combat and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat with reactions and auto fire, opposed checks, healing, book reading, training, encounters and reactions built) T4✅ T5◐(ship sheet, world card, jump and in-system travel built; space combat and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -300,6 +300,20 @@ adventure. Readings taken:
   0, and goes under again if hurt (the referee's sheet, the seat strip and the export read
   it); first aid is once per injury, until new damage; care, rest and waking wait for a
   fight to end, and days of care or rest clear stun too.
+- The rest of personal combat (p71-75, 2026-12-12, checked against the rulebook). `attack`
+  carries the book's modifiers as its own fields, named on the roll by the engine: `aim` (+1 a
+  Minor Action, to +6, lost on auto fire), `cover` (DM-2 against shots from a target fighting
+  from cover; a target `hiding` wholly behind a named kind, not attacking, also gains its
+  armour, p74), `prone` (DM-1 against shots), and the target's `reaction`: a dodge takes the
+  higher of its DEX DM and Athletics (dexterity), a parry its best Melee level (any attack in
+  close combat, a pistol included, p73). Each reaction costs the defender DM-1 on their next
+  check or attack, read as that one action, and is charged only once its attack is accepted.
+  An NPC may carry `melee` for parrying. `fire` is single, burst (adds Auto to the damage) or
+  full auto (Auto attacks at the target, one after another, the owner picking each, stopping
+  once it is down; a dodging target dodges each and pays for each, p72). Ammunition stays
+  with the inventory. `opposed_check` runs p59's contest: the first check, then a crew
+  opponent's own check or a referee's person on the engine's dice with `opponent_dm`; the
+  higher Effect wins, a tie is the referee's. Healing (above) was checked against p78-79 too.
 - Training between adventures (`rpg/traveller/training.py`, 2026-12-12). A finished Traveller
   studies one skill at a time in eight-week study periods; each ends with an Average (8+) EDU
   check, a won period counts, and a level takes as many won periods as the level (one for 0).
