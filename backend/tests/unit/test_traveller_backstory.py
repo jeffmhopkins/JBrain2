@@ -5,13 +5,14 @@ are invented (`test_traveller_lifepath`)."""
 from __future__ import annotations
 
 import asyncio
+import random
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from jbrain.rpg.engine import RuleError
-from jbrain.rpg.traveller import backstory
+from jbrain.rpg.traveller import backstory, looks
 from jbrain.rpg.traveller import creation as cr
 from jbrain.rpg.traveller.lifepath import NOTE_MAX, Lifepath, Step, from_dict, to_dict
 from tests.unit.test_traveller_creation import RULES as CR_RULES
@@ -295,3 +296,22 @@ def test_an_adjustment_tells_the_model_what_changed() -> None:
         {"term": 1, "what": "adjusted", "kind": "lose_benefit", "args": {"count": 1}}
     )
     assert line == "adjusted (kind: lose_benefit; args: count=1)"
+
+
+def test_each_appearance_draft_starts_from_a_fresh_random_look() -> None:
+    path = _served()
+    llm = Llm()
+    asyncio.run(backstory.draft_look(llm, path, None, rng=random.Random(1)))
+    asyncio.run(backstory.draft_look(llm, path, None, rng=random.Random(2)))
+    first, second = (c["system"] for c in llm.calls)
+    assert "drawn at random" in first and "- hair colour: " in first and "- clothes: " in first
+    assert first != second  # two Travellers, two looks
+    assert "stock look" in first
+
+
+def test_a_look_draws_one_point_from_every_pool_and_repeats_for_a_seed() -> None:
+    drawn = looks.starting_points(random.Random(7))
+    assert drawn == looks.starting_points(random.Random(7))
+    assert [line.split(":")[0] for line in drawn.splitlines()] == [
+        f"- {name}" for name in looks._POOLS
+    ]

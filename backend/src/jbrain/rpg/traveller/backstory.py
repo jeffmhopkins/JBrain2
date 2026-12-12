@@ -9,6 +9,7 @@ AI seat playing them), a note on the lifepath."""
 
 from __future__ import annotations
 
+import random
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Final, Protocol
@@ -18,6 +19,7 @@ from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmMessage, UserMessage
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.intake import STORY_FIELDS
+from jbrain.rpg.traveller import looks
 from jbrain.rpg.traveller.lifepath import ABOUT_MAX, NOTE_MAX, CareerRecord, Lifepath, Step
 
 _PROMPT = load_prompt(Path(__file__).parent / "backstory.prompt")
@@ -249,7 +251,11 @@ async def draft_term(
 
 
 async def draft_look(
-    llm: Conversant, path: Lifepath, history: str | None, idea: str | None = None
+    llm: Conversant,
+    path: Lifepath,
+    history: str | None,
+    idea: str | None = None,
+    rng: random.Random | None = None,
 ) -> str:
     if path.chars is None:
         raise RuleError("Roll characteristics first: they shape how a Traveller looks.")
@@ -258,6 +264,7 @@ async def draft_look(
         facts=facts(path),
         notes=notes(path),
         history=_written(history),
+        points=looks.starting_points(rng),
         cap=LOOK_MAX,
     )
     ask = _asking("Describe how they look now.", idea, LOOK_MAX)
