@@ -42,4 +42,20 @@ describe("names", () => {
   it("falls back to the first culture for an unknown one", () => {
     expect(names("nowhere", "any", false, 2).length).toBe(2);
   });
+
+  it("has a wide pool: many draws rarely repeat, and no vowel runs three deep", () => {
+    for (const c of CULTURES) {
+      const got = names(c.id, "any", false, 60);
+      expect(new Set(got).size).toBe(60);
+      for (const n of got) expect(n).not.toMatch(/([aeiou])\1\1/i);
+    }
+  });
+
+  it("never offers a name that spells a slur", () => {
+    for (const c of CULTURES) {
+      for (const n of names(c.id, "any", true, 2000)) {
+        expect(n.replaceAll(" ", "")).not.toMatch(/nig|nazi|shit|kike|fag|cunt/i);
+      }
+    }
+  });
 });
