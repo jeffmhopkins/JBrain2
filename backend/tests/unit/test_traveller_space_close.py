@@ -217,3 +217,39 @@ def test_leadership_moves_the_next_round_s_initiative() -> None:
     sx.next_round(t)
     assert ship["initiative_dm"] == 0
     assert "initiative" in sx.action(t, "corsair", "improve_initiative", "Its captain shouts.")
+
+
+def test_review_follow_ups(monkeypatch: pytest.MonkeyPatch) -> None:
+    t = armed()
+    start(t, range="close")
+    sx.attack(t, "ship", "pulse laser", "corsair", "x", gunner="s2")
+    with pytest.raises(TableError, match="before either ship fires"):
+        sx.action(t, "ship", "dogfight", "x", target="corsair")
+    t.state["space"]["stations"]["s1"] = {"station": "captain"}
+    sx.action(t, "ship", "leadership", "Rally.")
+    with pytest.raises(TableError, match="already rallied"):
+        sx.action(t, "ship", "leadership", "Again.")
+    ship = ours(t)
+    ship.update(boost=1, powered=True, initiative_dm=2)
+    t.state["space"]["docked"] = ["corsair|ship"]
+    t.state["space"]["dogfights"] = [{"pair": "corsair|ship", "round": 1, "winner": "corsair",
+                                      "margin": 2}]  # fmt: skip
+    seen = sx.space_text(t.state, gm=True)
+    assert "initiative +2 this round" in seen and "Thrust +1 next round" in seen
+    assert "+10% power" in seen and "docked with Corsair" in seen
+    assert "lost its dogfight with Corsair" in seen and "won its dogfight with Kettle" in seen
+    sx._ship(t, "corsair")["out"] = "destroyed"
+    sx.next_round(t)
+    assert t.state["space"]["docked"] == []
+
+
+def test_the_referee_s_dms_go_on_its_own_pilot(monkeypatch: pytest.MonkeyPatch) -> None:
+    t = armed()
+    start(t, range="close")
+    seen: list[Any] = []
+    monkeypatch.setattr(sx, "_npc_pilot", lambda *a, **_k: (seen.append(a[3]), got(0))[1])
+    sx.action(t, "corsair", "dogfight", "It turns.", target="ship",
+              dms=[{"source": "ace", "value": 2}])  # fmt: skip
+    assert ["ace", 2] in seen[-1]
+    roll = next(e for e in reversed(t.transcript) if e.get("why", "").startswith("dogfight"))
+    assert "ace" not in {d["source"] for d in roll["dms"]}

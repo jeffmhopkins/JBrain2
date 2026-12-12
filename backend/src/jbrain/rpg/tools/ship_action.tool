@@ -24,7 +24,8 @@ params:
         the missile rack or sandcaster. Optional when the ship has only one that fits.'
     thrust:
       type: integer
-      description: 'dogfight only: the Thrust the acting ship puts into it (+1 each).'
+      description: 'dogfight only: the Thrust the crew''s ship puts into it (+1 each), whichever
+        ship starts it.'
     willing:
       type: boolean
       description: 'dock only: true when the other ship wants to be docked with.'
@@ -83,8 +84,8 @@ Electronics (sensors) and (comms) against the other ship's operator. reload refi
 rack (12) or sandcaster (20); it makes no attack that round. board sends boarders across at
 Adjacent range; the engine settles it after 2D rounds.
 Close in: dogfight (within Close, at the start of a round before attacks): opposed Pilot
-checks with tonnage DMs and the Thrust put in (the other ship puts in all it has left); the
-winner gets DM+2 on its attacks on the loser this round and the loser DM-2, a ship of 100 tons
+checks with tonnage DMs and the Thrust put in (the crew's from thrust, your ship's all it has
+left); the winner gets DM+2 on all its attacks this round and the loser DM-2, a ship of 100 tons
 or more DM-6 on all its attacks in a dogfight, and a draw keeps fixed mounts off. dock (a point
 of Thrust at Adjacent): a Pilot check, or opposed with a bane on the docker when the other is
 unwilling; docked ships can board. The engineer: overload_drive (Thrust +1 next round) or

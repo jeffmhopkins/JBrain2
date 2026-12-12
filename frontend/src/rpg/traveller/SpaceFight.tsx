@@ -132,8 +132,8 @@ function ShipRow({
             </span>
           )}
           {(ship.boost ?? 0) > 0 && <span className="rpg-badge steel">Drive overloaded</span>}
-          {extra.map((x) => (
-            <span key={x} className="rpg-badge amber">
+          {extra.map((x, i) => (
+            <span key={`${i}-${x}`} className="rpg-badge amber">
               {x}
             </span>
           ))}
