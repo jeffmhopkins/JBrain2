@@ -169,9 +169,9 @@ def test_a_failed_engage_misjumps_and_needs_the_book_for_where() -> None:
     assert t.state["ship"]["fuel_now"] == 21
     with pytest.raises(TableError, match="look_up_rules misjump"):
         t.arrive("Breakout.")
-    with pytest.raises(TableError, match="already in jump"):
+    with pytest.raises(TableError, match="jump arrive first"):
         t.plot_jump("s2", "Home", 1, "Again.")
-    with pytest.raises(TableError, match="jump space"):
+    with pytest.raises(TableError, match="jump arrive first"):
         t.transit(1, "AU", "Anywhere", "Burn.")
     t.arrive("Breakout.", "Two parsecs off course")
     assert t.state["ship"]["where"] == "Two parsecs off course"
@@ -261,8 +261,12 @@ def test_a_failed_replot_drops_the_old_plot() -> None:
 def test_a_ship_left_in_jump_by_the_last_game_comes_out_where_told() -> None:
     t = crew(where="In jump space")
     assert "began this game in jump space" in ref.jump_line(t.state)
-    with pytest.raises(TableError, match="not in jump space"):
+    with pytest.raises(TableError, match="left in the last game"):
         t.arrive("Breakout.")
+    with pytest.raises(TableError, match="jump arrive first"):
+        t.transit(1, "AU", "Out", "Burn.")
+    with pytest.raises(TableError, match="jump arrive first"):
+        t.plot_jump("s1", "Vey", 1, "Again.")
     assert t.arrive("Breakout.", "Vey highport") == "The ship is now: Vey highport."
     assert t.state["time"]["seconds"] == 0
 

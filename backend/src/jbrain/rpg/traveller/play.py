@@ -912,6 +912,17 @@ class TravellerTable(Table):
             raise TableError("This game has no ship.")
         return found
 
+    def _in_space(self) -> dict[str, Any]:
+        """The ship, refused while it is in jump space: on this game's trip, or on one the last
+        game left open, which only `arrive` ends."""
+        ship = self._ship()
+        trip = self.state.get("jump")
+        if ship.get("where") == JUMP_SPACE or (
+            isinstance(trip, dict) and trip.get("stage") == "in_jump"
+        ):
+            raise TableError("The ship is in jump space; jump arrive first.")
+        return ship
+
     def _trip(self, stage: str) -> dict[str, Any]:
         trip = self.state.get("jump")
         if not isinstance(trip, dict) or trip.get("stage") != stage:
@@ -926,10 +937,7 @@ class TravellerTable(Table):
     def plot_jump(self, seat: str, to: str, parsecs: Any, why: str) -> str:
         """The astrogator plots a jump: an Easy Astrogation check, DM-1 per parsec. A success
         holds the plot for the engineer; a failure is plotted again."""
-        ship = self._ship()
-        trip = self.state.get("jump")
-        if isinstance(trip, dict) and trip.get("stage") == "in_jump":
-            raise TableError("The ship is already in jump space; arrive first.")
+        ship = self._in_space()
         if isinstance(parsecs, bool) or not isinstance(parsecs, int) or parsecs < 1:
             raise TableError("parsecs is a whole number, 1 or more.")
         rating = ship.get("jump")
@@ -1047,7 +1055,11 @@ class TravellerTable(Table):
         if not (isinstance(trip, dict) and trip.get("stage") == "in_jump"):
             # A game that ended mid-jump hands the next one a ship in jump space with no trip:
             # the referee brings it out where the story says, with no clock to run on.
-            if self._ship().get("where") == JUMP_SPACE and place:
+            if self._ship().get("where") == JUMP_SPACE:
+                if not place:
+                    raise TableError(
+                        "The ship's trip was left in the last game: say where it comes out."
+                    )
                 self.ship_change(reason, where=place)
                 return f"The ship is now: {place}."
             trip = self._trip("in_jump")
@@ -1085,10 +1097,7 @@ class TravellerTable(Table):
     ) -> str:
         """A burn within a system: accelerate to the midpoint, turn over and brake. The time it
         takes is passed on the clock and the ship is where it was going."""
-        ship = self._ship()
-        trip = self.state.get("jump")
-        if isinstance(trip, dict) and trip.get("stage") == "in_jump":
-            raise TableError("The ship is in jump space; it can't burn anywhere until it arrives.")
+        ship = self._in_space()
         rated = ship.get("thrust")
         if not isinstance(rated, int) or rated < 1:
             raise TableError("This ship's sheet has no thrust; it can't make a transit.")
