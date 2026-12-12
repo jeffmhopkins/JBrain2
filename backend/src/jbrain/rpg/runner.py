@@ -97,6 +97,7 @@ _ASK_PROMPT = load_prompt(_DIR / "ask.prompt")
 _TALK_PROMPT = load_prompt(_DIR / "table_talk.prompt")
 _REFEREE_PROMPT = load_prompt(_DIR / "referee.prompt")
 _TRAVELLER_PLAYER_PROMPT = load_prompt(_DIR / "traveller_player.prompt")
+_FOLD_PROMPT = load_prompt(_DIR / "story_fold.prompt")
 # The shipped prompts a live override (rpg/tuning.py) stands in for, by tuning name.
 DEFAULT_PROMPTS: Final = {
     "gm": _GM_PROMPT,
@@ -133,6 +134,11 @@ _SEAT_TOOL: Final = {"move": "declare", "action": "choose_roll", "resist": "resi
 # A GM turn's tool rounds before the runner hands the spotlight on itself. A referee reads the
 # book and the rules before it acts, so it gets a few more.
 GM_ROUNDS: Final = 8
+# Story layers (TRAVELLER_TABLE_MEMORY_PLAN.md §4): a fold's answer is short; a game's scene
+# recap folds once it passes about eight scenes' worth.
+FOLD_MAX_TOKENS: Final = 8000
+SCENES_FOLD_AT: Final = 12_000
+SCENES_FOLDED_MAX: Final = 3000
 # A GM turn cut off before it said or did anything is asked again this many times, thinking
 # less, before the spotlight moves on without it.
 GM_RETRIES: Final = 2
@@ -844,6 +850,7 @@ class RpgRunner:
             budget["turns"] += 1
             if actor == "gm":
                 await self._gm_turn(ctx, game, table, info, sent)
+                await self._fold_scenes(table)
             else:
                 assert seat is not None
                 await self._seat_turn(ctx, game, table, seat, info)
@@ -2144,6 +2151,53 @@ class RpgRunner:
         await self._store.save_game(
             ctx, game, state=table.state, transcript=table.transcript, status="done"
         )
+        try:
+            await self._fold_story(ctx, service, campaign_id)
+        except Exception:  # noqa: BLE001 — the brief reads the unfolded summaries meanwhile
+            log.warning("rpg.story_fold_failed", campaign=campaign_id, exc_info=True)
+
+    async def _fold(self, earlier: str, pending: Sequence[str]) -> str:
+        """One model call that folds `pending` into `earlier` (`TRAVELLER_TABLE_MEMORY_PLAN.md`
+        §4). Its text is the model's and reads into later prompts, so it is made one tag-safe
+        block here; a guest's share stays fenced where the caller stores it."""
+        listed = "\n".join(f"- {x}" for x in pending)
+        turn = await self._llm.converse(
+            _TASK,
+            system=_FOLD_PROMPT.render(),
+            messages=[
+                UserMessage(
+                    f"THE ACCOUNT SO FAR\n{earlier or '(none yet)'}\n\nTHE GAMES AFTER IT\n{listed}"
+                )
+            ],
+            tools=[],
+            max_tokens=FOLD_MAX_TOKENS,
+            slot_role=SlotRole.SCHEDULED,
+        )
+        return " ".join(safe(turn.text or "").split())
+
+    async def _fold_story(self, ctx: SessionContext, service: Any, campaign_id: int) -> None:
+        found = await service.story_to_fold(ctx, campaign_id)
+        if found is None:
+            return
+        earlier, pending, through, guest = found
+        text = await self._fold(earlier, pending)
+        if text:
+            await service.save_fold(ctx, campaign_id, text, through, guest)
+
+    async def _fold_scenes(self, table: Table) -> None:
+        """A long game's scene summaries folded once they pass their cap, so the referee's
+        recap of earlier scenes never grows without end."""
+        scene = table.state["scene"]
+        so_far = str(scene.get("summary_so_far") or "")
+        if len(so_far) <= SCENES_FOLD_AT:
+            return
+        try:
+            text = await self._fold("", [so_far])
+        except Exception:  # noqa: BLE001 — the long recap stands until the next try
+            log.warning("rpg.scene_fold_failed", exc_info=True)
+            return
+        if text:
+            scene["summary_so_far"] = text[:SCENES_FOLDED_MAX]
 
     # ---------- the owner's controls ----------
 

@@ -1,6 +1,6 @@
 # Traveller: a referee that remembers the table
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** M1✅ M2✅ M3✅ M4◻️ M5◻️ M6◻️
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** M1✅ M2✅ M3✅ M4✅ M5◻️ M6◻️
 
 The owner asked for a comparison of Jerv's Traveller game with open-source tabletops, AI game
 masters and rules engines, to find holes and better paradigms, with one rule above all: **the
@@ -143,6 +143,19 @@ hold. In a game, `summary_so_far` past a size cap is folded the same way. The re
 every game's own summary; only the brief reads the layers. The fold runs after a game ends, off
 the turn's critical path, and a failed fold leaves the summaries as they were.
 
+**M4 as built.** After a game's write-back, `Campaigns.story_to_fold` hands the runner the
+summaries older than the brief's last `STORY_SO_FAR`, not yet folded, with the stored *Earlier*
+layer; one model call (`story_fold.prompt`, the scheduled slot) folds them into at most
+`FOLD_MAX` characters, made tag-safe, and `save_fold` keeps it in the campaign state as
+`story_earlier` (its text and how many summaries it covers). The fold call runs outside the
+campaign lock, so `save_fold` drops a result that covers no more than the stored one. Any
+guest-tagged summary marks the layer `from_guest_table`, sticky from then on, so it reads
+fenced in every later prompt. The brief's `story_so_far` opens with "Earlier, in short: …"
+and then the recent games; the recap still lists every game's own summary. A failed fold is
+logged and the brief reads the unfolded summaries meanwhile. In a game, once
+`summary_so_far` passes 12,000 characters, the runner folds it to at most 3,000 after the
+GM's turn; this one call is on the turn's path but runs about once every eight scenes.
+
 ## 5. NPCs remember the crew (M5)
 
 **The hole.** An NPC entry records what the crew knows of them and what they want, and nothing of
@@ -195,7 +208,7 @@ notes, so none is expected.
 | **M1** ✅ | Persistent NPCs (§1): the roster's stat block, `start_combat` by key, `end_combat`'s write-back, NPC healing by the rules. After healing by the book lands, which it builds on. |
 | **M2** ✅ | Standing facts (§2): the `fact` tool, the sheets, `keep` to the campaign. |
 | **M3** ✅ | The adventure record (§3): sections read and done, clues found, *In the book* on the referee sheet, carried by the campaign. |
-| **M4** ◻️ | Story layers (§4): the campaign's folds and the in-game cap. |
+| **M4** ✅ | Story layers (§4): the campaign's folds and the in-game cap. |
 | **M5** ◻️ | NPC memory (§5): `remembers`, on the sheet for NPCs in the scene, feeding named DMs. After the encounters work's reaction roll lands. |
 | **M6** ◻️ | The post-turn check (§6), beside the term bound's flag. Last, since it reads M1's and M2's state. |
 

@@ -9,6 +9,7 @@ import copy
 import itertools
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,6 +21,7 @@ from jbrain.rpg import runner as runner_mod
 from jbrain.rpg.engine import new_character
 from jbrain.rpg.personas import CREW_PERSONA, GM_PERSONA, personas
 from jbrain.rpg.runner import (
+    SCENES_FOLD_AT,
     Answer,
     GameError,
     NotFoundError,
@@ -264,6 +266,8 @@ class FakeLlm:
             return turn(self.aside)
         if "This is table talk" in kw["system"]:
             return turn(f"Talk back {len(self.calls)}")
+        if "You keep the record" in kw["system"]:
+            return turn("The crew  paid <b>the debt</b>.")
         if "game master" in kw["system"]:
             script = self.gm.pop(0) if self.gm else [call("end_game", summary="It ends.")]
             if script == "cut":
@@ -1675,3 +1679,60 @@ async def test_a_cast_member_the_crew_has_not_met_joins_the_table_when_first_kno
     ]
     hidden = next(n for n in store.notes_ if n.kind == "npc" and n.visibility == "gm")
     assert hidden.body["wants"] == "out"
+
+
+async def test_a_finished_game_folds_the_oldest_summaries_into_the_earlier_layer() -> None:
+    store = FakeStore()
+    world(store)
+
+    @dataclass
+    class Folding(Campaigns):
+        saved: list[tuple[str, int, bool]] = field(default_factory=list)
+
+        async def story_to_fold(self, ctx: SessionContext, campaign: int) -> Any:
+            return "Before.", ["One.", "<player>Two.</player>"], 2, True
+
+        async def save_fold(
+            self, ctx: SessionContext, campaign: int, text: str, through: int, guest: bool
+        ) -> bool:
+            self.saved.append((text, through, guest))
+            return True
+
+    hook = Folding()
+    llm = FakeLlm([[call("end_game", summary="done")]])
+    r = make(llm, store, campaigns=hook)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    assert hook.after == [number]
+    # The model's text is one tag-safe line; the guest mark rides through to the store.
+    assert hook.saved == [("The crew paid ‹b›the debt‹/b›.", 2, True)]
+    fold = next(c for c in llm.calls if "You keep the record" in c["system"])
+    assert "THE ACCOUNT SO FAR\nBefore." in fold["messages"][0].text
+    assert "- <player>Two.</player>" in fold["messages"][0].text
+
+
+async def test_a_failed_fold_still_finishes_the_write_back() -> None:
+    store = FakeStore()
+    world(store)
+
+    class Broken(Campaigns):
+        async def story_to_fold(self, ctx: SessionContext, campaign: int) -> Any:
+            raise RuntimeError("campaign down")
+
+    hook = Broken()
+    r = make(FakeLlm([[call("end_game", summary="done")]]), store, campaigns=hook)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    assert hook.after == [number] and store.games_[number]["state"]["table"]["written_back"]
+
+
+async def test_a_long_scene_recap_folds_past_its_cap_and_a_short_one_stays() -> None:
+    r = make(FakeLlm([]), FakeStore())
+    short = SimpleNamespace(state={"scene": {"summary_so_far": "Docked."}})
+    await r._fold_scenes(short)  # type: ignore[arg-type]
+    assert short.state["scene"]["summary_so_far"] == "Docked."
+    long = SimpleNamespace(state={"scene": {"summary_so_far": "x" * (SCENES_FOLD_AT + 1)}})
+    await r._fold_scenes(long)  # type: ignore[arg-type]
+    assert long.state["scene"]["summary_so_far"] == "The crew paid ‹b›the debt‹/b›."
