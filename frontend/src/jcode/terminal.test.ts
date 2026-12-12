@@ -4,6 +4,8 @@ import {
   type TermLike,
   applyModifier,
   attachTerminal,
+  coderPtyUrl,
+  coderResize,
   guardMobileInput,
   isReplacementInput,
   keySequence,
@@ -67,6 +69,18 @@ describe("attachTerminal", () => {
 
     term.resizeCb?.({ cols: 120, rows: 40 });
     expect(ws.sent[1]).toBe(JSON.stringify({ resize: { rows: 40, cols: 120 } }));
+  });
+
+  it("sends a Coder resize as the relay's top-level cols/rows, not jcode's nested shape", () => {
+    const term = new FakeTerm();
+    const ws = fakeSocket();
+    attachTerminal(term, ws, undefined, coderResize);
+    term.resizeCb?.({ cols: 120, rows: 40 });
+    expect(JSON.parse(ws.sent[0] as string)).toEqual({ cols: 120, rows: 40 });
+  });
+
+  it("dials a Coder session's pty route on the page's own origin", () => {
+    expect(coderPtyUrl("ab/c")).toBe(`ws://${window.location.host}/api/coder/sessions/ab%2Fc/pty`);
   });
 
   it("does not send when the socket is not open", () => {

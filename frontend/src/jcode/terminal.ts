@@ -9,6 +9,20 @@ export function terminalWsUrl(sid: string): string {
   return `${proto}//${window.location.host}/api/jcode/sessions/${encodeURIComponent(sid)}/terminal`;
 }
 
+/** The owner's terminal WebSocket for a Coder session (the relay's PTY, through the api). */
+export function coderPtyUrl(sid: string): string {
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}/api/coder/sessions/${encodeURIComponent(sid)}/pty`;
+}
+
+/** How a terminal's new size goes over the wire. The two shells' servers disagree: jcode's
+ * wants it nested under `resize`, the Coder relay (`coder_relay.set_winsize`) reads top-level
+ * keys, and a frame in the wrong shape is ignored, leaving the PTY at its first size. */
+export type ResizeEncoder = (size: { cols: number; rows: number }) => string;
+export const jcodeResize: ResizeEncoder = ({ cols, rows }) =>
+  JSON.stringify({ resize: { rows, cols } });
+export const coderResize: ResizeEncoder = ({ cols, rows }) => JSON.stringify({ cols, rows });
+
 /** The slice of xterm's Terminal we use — typed structurally so tests pass a fake. */
 export interface TermLike {
   onData(cb: (data: string) => void): { dispose: () => void };
@@ -120,13 +134,15 @@ export interface TerminalHandle {
 }
 
 /** Bridge an xterm terminal to a session's shell socket: keystrokes/paste out as raw
- * bytes, the terminal's size out as a JSON resize control, and shell bytes in. When a
+ * bytes, the terminal's size out as a JSON resize control (in `encodeResize`'s shape), and
+ * shell bytes in. When a
  * modifier is armed (the mobile Ctrl/Alt/Shift keys), the next typed chunk is transformed
  * and the modifier auto-clears. Returns a handle to detach and to drive the mobile key row. */
 export function attachTerminal(
   term: TermLike,
   ws: SocketLike,
   onModifierChange?: (mod: Modifier | null) => void,
+  encodeResize: ResizeEncoder = jcodeResize,
 ): TerminalHandle {
   ws.binaryType = "arraybuffer";
   const encoder = new TextEncoder();
@@ -147,7 +163,7 @@ export function attachTerminal(
     }
   });
   const onResize = term.onResize(({ cols, rows }) => {
-    if (ws.readyState === WS_OPEN) ws.send(JSON.stringify({ resize: { rows, cols } }));
+    if (ws.readyState === WS_OPEN) ws.send(encodeResize({ cols, rows }));
   });
   ws.onmessage = (ev) => {
     const payload = ev.data;
