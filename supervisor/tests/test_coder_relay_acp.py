@@ -48,7 +48,8 @@ relay = _load()
 KEY = "a2tra2tra2tra2tra2traw=="
 
 # The fake agent: echoes each line back as `{"echo": ...}`; `big` writes a line over the
-# limit then a normal one; `quit` exits 7; anything starting `spam` writes 50 lines.
+# limit then a normal one; `quit` writes a long stderr
+# and exits 7; anything starting `spam` writes 50 lines.
 AGENT = r"""
 import json, sys, time
 for line in sys.stdin:
@@ -62,6 +63,7 @@ for line in sys.stdin:
         sys.stdout.write("y" * 10 + "\n" + json.dumps({"after": "partial"}) + "\n")
     elif line == '"quit"':
         sys.stdout.flush()
+        sys.stderr.write("e" * 5000 + "no provider configured\n")
         sys.exit(7)
     elif line == '"spam"':
         for i in range(50):
@@ -312,7 +314,11 @@ async def test_the_agent_exit_is_marked_and_the_next_client_restarts_it(
     client, _ = await connect(server.port)
     client.send(b'"quit"')
     exited = await client.until(lambda o: o.get("relay") == "exit")
-    assert exited[2] == {"relay": "exit", "code": 7}
+    assert exited[2]["code"] == 7
+    # Only the tail of what it said on the way out, ending where it ended.
+    tail = exited[2]["stderr"]
+    assert tail.endswith("no provider configured\n")
+    assert len(tail) == relay.ERR_TAIL_BYTES
     assert not server.agent.running
     client.writer.close()
     again, _ = await connect(server.port, after=exited[0])

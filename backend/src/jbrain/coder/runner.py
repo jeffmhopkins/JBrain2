@@ -125,6 +125,9 @@ class CoderTurn(_LiveTurn):
         self.kind = RUN_KIND
         self.sid = sid
         self.detaching = False
+        # Why an interrupted or failed turn ended, for the debug turn job (the log is
+        # not where an owner without a terminal can read it).
+        self.reason: str | None = None
 
     def detach(self) -> None:
         """Stop the local task only: the turn goes on in the sandbox, and the next api
@@ -448,10 +451,12 @@ class CoderRunner:
             stop_reason = await self._cancel(turn, conn, prompt, "cancelled")
             raise
         except (AcpError, OSError, websockets.WebSocketException) as exc:
-            log.info("coder.turn_interrupted sid=%s reason=%r", turn.sid, exc)
+            log.warning("coder.turn_interrupted sid=%s reason=%r", turn.sid, exc)
+            live.reason = f"{type(exc).__name__}: {exc}"
             stop_reason = "interrupted"
-        except Exception:  # noqa: BLE001 — the turn closes with an error, never hangs
+        except Exception as exc:  # noqa: BLE001 — the turn closes with an error, never hangs
             log.warning("coder.turn_failed sid=%s", turn.sid, exc_info=True)
+            live.reason = f"{type(exc).__name__}: {exc}"
             stop_reason = "error"
         finally:
             if not detached:

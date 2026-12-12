@@ -61,6 +61,10 @@ TAIL_BYTES = 16 * 1024
 MAX_TIMEOUT_S = 900
 FRAME_CAP = 1024 * 1024
 READ_CHUNK = 64 * 1024
+# The last of the agent's stderr carried on its exit event, and how long the exit waits
+# for that stream to close.
+ERR_TAIL_BYTES = 2048
+ERR_DRAIN_S = 1.0
 MAX_WINSIZE = 1000
 HUP_GRACE_S = 2.0
 
@@ -486,6 +490,8 @@ class Agent:
         self.buffer = ReplayBuffer(config.replay_bytes)
         self.proc: asyncio.subprocess.Process | None = None
         self.pump: asyncio.Task[None] | None = None
+        self.err_pump: asyncio.Task[None] | None = None
+        self.err_tail = bytearray()
         self.write_lock = asyncio.Lock()
         # Bumped per start, so a client can tell this agent from one it initialized
         # before (whose ACP state is gone). It restarts at 1 with the relay, so the
@@ -518,8 +524,11 @@ class Agent:
             env=dict(os.environ, HOME=self.config.home),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
         )
+        self.err_tail = bytearray()
+        self.err_pump = asyncio.create_task(self._drain_err(self.proc))
         self.generation += 1
         started = relay_event(event="started", generation=self.generation)
         self.buffer.append(KIND_RELAY, started)
@@ -547,7 +556,23 @@ class Agent:
                 skipping = True
                 pending.clear()
         code = await proc.wait()
-        self.buffer.append(KIND_RELAY, relay_event(event="exit", code=code))
+        if self.err_pump is not None:
+            # A grandchild still holding stderr open must not hold up the exit event.
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(asyncio.shield(self.err_pump), ERR_DRAIN_S)
+        tail = bytes(self.err_tail).decode(errors="replace")
+        self.buffer.append(KIND_RELAY, relay_event(event="exit", code=code, stderr=tail))
+
+    async def _drain_err(self, proc: asyncio.subprocess.Process) -> None:
+        """Keep the agent's stderr flowing to the container log, and its last
+        `ERR_TAIL_BYTES` for the exit event: why an agent died is otherwise readable only
+        on the host."""
+        assert proc.stderr is not None
+        while chunk := await proc.stderr.read(READ_CHUNK):
+            sys.stderr.buffer.write(chunk)
+            sys.stderr.flush()
+            self.err_tail += chunk
+            del self.err_tail[:-ERR_TAIL_BYTES]
 
     async def write(self, line: bytes) -> None:
         proc = self.proc

@@ -583,12 +583,14 @@ async def test_the_translated_cap_truncates_the_turn(monkeypatch: pytest.MonkeyP
 
 async def test_an_agent_that_exits_or_a_relay_that_closes_interrupts() -> None:
     def exits(agent: Agent, _msg: dict[str, Any]) -> None:
-        agent.emit({"relay": "exit", "code": 1}, acp_client.KIND_RELAY)
+        agent.emit({"relay": "exit", "code": 1, "stderr": "no model\n"}, acp_client.KIND_RELAY)
 
     runner = await _booted(_runner(Agent(on_prompt=exits)))
     _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
     await _finish(live)
     assert _events(live)[-1]["stop_reason"] == "interrupted"
+    # Why, for the debug turn job: the agent's last words.
+    assert live.reason == "AgentGone: the agent exited (code 1): no model"
 
     def closes(agent: Agent, _msg: dict[str, Any]) -> None:
         assert agent.socket is not None
