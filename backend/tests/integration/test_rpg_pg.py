@@ -299,6 +299,13 @@ async def test_a_game_reads_its_own_facts_and_the_campaign_s_kept_ones(
     assert [n.id for n in await rpg.facts(OWNER, camp, game)] == [own, kept]
 
 
+async def test_an_adventure_record_is_a_kind_of_its_own(maker: async_sessionmaker) -> None:
+    rpg = SqlRpg(maker)
+    _, camp, _, _ = await seeded(rpg)
+    kept = await rpg.add_note(OWNER, camp, kind="adventure", body={"chapter": "open", "read": []})
+    assert [n.id for n in await rpg.notes(OWNER, camp, "adventure")] == [kept]
+
+
 async def test_a_pending_roll_deals_one_set_of_boards_and_goes_with_its_game(
     maker: async_sessionmaker,
 ) -> None:
