@@ -270,7 +270,9 @@ export function TravellerRollCard({
   const by = entry.who ?? name;
   const what = attack
     ? `${by} attacks ${entry.target_name ?? "a target"}`
-    : `${by} · ${entry.skill ?? entry.characteristic ?? "Check"}`;
+    : entry.treat
+      ? `${by} · ${entry.skill ?? "Medic"}: ${entry.treat} on ${entry.target_name ?? "a patient"}`
+      : `${by} · ${entry.skill ?? entry.characteristic ?? "Check"}`;
   const tone = TRAVELLER_OUTCOME_TONE[entry.outcome] ?? "warn";
   const thrown = entry.kept.reduce((a, b) => a + b, 0);
   return (
@@ -430,7 +432,9 @@ export function TravellerPendingCard({
   const three = pending.boon !== pending.bane;
   const what = pending.attack
     ? `${pending.skill ?? "Attack"} on ${pending.attack.target_name}`
-    : (pending.skill ?? pending.characteristic ?? "A check");
+    : pending.treat
+      ? `${pending.skill ?? "Medic"}: ${pending.treat.method} on ${pending.treat.patient_name ?? "your patient"}`
+      : (pending.skill ?? pending.characteristic ?? "A check");
   return (
     <div className="rpg-yours tv-play-roll">
       <Coach id="your-roll" head="Your roll, before you make it">
@@ -611,6 +615,38 @@ export function CombatTracker({
   );
 }
 
+const HEAL_HOW: Record<string, string> = {
+  "first aid": "First aid",
+  surgery: "Surgery",
+  "medical care": "Medical care",
+  rest: "Rest",
+  stun: "An hour's rest",
+};
+
+/** A heal line: how (first aid, days of care), what came back and, after a failed surgery or
+ * untreated rest, what was lost. */
+function healText(d: Record<string, unknown>, who: string, why: string): string {
+  if (d.method === "wake") {
+    const minutes = Number(d.minutes ?? 0);
+    const span = `${minutes} minute${minutes === 1 ? "" : "s"}`;
+    return d.woke ? `${who} comes round after ${span}${why}` : `${who} is still out after ${span}`;
+  }
+  const points = Object.entries((d.healed as Record<string, number>) ?? {});
+  const got = points.filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k}`);
+  const lost = points.filter(([, v]) => v < 0).map(([k, v]) => `${-v} ${k}`);
+  const said = [
+    got.length ? `recovers ${got.join(", ")}` : "",
+    lost.length ? `loses ${lost.join(", ")}` : "",
+  ].filter(Boolean);
+  const days = Number(d.days ?? 0);
+  const how = typeof d.method === "string" ? HEAL_HOW[d.method] : undefined;
+  const by = typeof d.by === "string" && d.by ? ` by ${d.by}` : "";
+  const span = days ? `, ${days} day${days === 1 ? "" : "s"}` : "";
+  const head = how ? `${how}${by}${span}: ` : "";
+  const end = d.dead ? `. ${who} has died` : "";
+  return `${head}${who} ${said.join(" and ") || (how ? "recovers nothing" : "recovers a little")}${why}${end}`;
+}
+
 /** A Traveller change line ("Ines has Cr1,200 (+200)"), or null for one the dice-pool code reads. */
 export function travellerChangeText(
   e: Extract<RpgEntry, { t: "change" }>,
@@ -626,12 +662,8 @@ export function travellerChangeText(
         by >= 0 ? `gains Cr${by.toLocaleString("en")}` : `spends Cr${(-by).toLocaleString("en")}`;
       return `${who} ${moved}${why}; now Cr${now}`;
     }
-    case "heal": {
-      const healed = Object.entries((d.healed as Record<string, number>) ?? {})
-        .map(([k, v]) => `${v} ${k}`)
-        .join(", ");
-      return `${who} recovers ${healed || "a little"}${why}`;
-    }
+    case "heal":
+      return healText(d, who, why);
     case "combat":
       if (d.started) return "The fight begins: round 1";
       if (typeof d.ended === "string") return `The fight is over${d.ended ? `: ${d.ended}` : ""}`;
