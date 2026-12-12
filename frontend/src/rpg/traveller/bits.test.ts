@@ -35,3 +35,34 @@ describe("storyLine options", () => {
     expect(storyLine({ what: "cash", result: "Cr5000" })).toBe("Mustering-out cash: Cr5000.");
   });
 });
+
+describe("training lines", () => {
+  it("says a course started, weeks studied, a check and a level reached", () => {
+    expect(storyLine({ what: "training", skill: "admin", level: 1, dropped: "pilot" })).toBe(
+      "Began studying admin toward level 1, dropping pilot.",
+    );
+    expect(storyLine({ what: "training", skill: "admin", level: 0 })).toBe(
+      "Began studying admin toward level 0.",
+    );
+    expect(storyLine({ what: "studied", skill: "admin", weeks: 1 })).toBe(
+      "Studied admin for 1 week.",
+    );
+    expect(storyLine({ what: "studied", skill: "admin", weeks: 8 })).toBe(
+      "Studied admin for 8 weeks.",
+    );
+    expect(
+      storyLine({
+        what: "study check",
+        target: 8,
+        total: 9,
+        kept: [4, 5],
+        dms: [],
+        outcome: "success",
+      }),
+    ).toBe("Study check: rolled 9 against 8+, success.");
+    expect(storyLine({ what: "trained", skill: "admin", level: 1 })).toBe(
+      "Training paid off: admin 1.",
+    );
+    expect(storyLine({ what: "training stopped", skill: "admin" })).toBe("Stopped studying admin.");
+  });
+});

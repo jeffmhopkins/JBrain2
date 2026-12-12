@@ -1046,7 +1046,7 @@ class RpgRunner:
             if name == "fact":
                 return await self._fact(ctx, game, table, info, a)
             if name not in GM_TOOLS:
-                return await self._referee_call(ctx, table, info, name, a)
+                return await self._referee_call(ctx, game, table, info, name, a)
         elif name not in GM_TOOLS:
             return f"There is no tool {name!r}.", True
         try:
@@ -1119,6 +1119,7 @@ class RpgRunner:
     async def _referee_call(
         self,
         ctx: SessionContext,
+        game: int,
         table: TravellerTable,
         info: _Ctx,
         name: str,
@@ -1226,6 +1227,22 @@ class RpgRunner:
                     return table.see_world(
                         str(a.get("name", "")), str(a.get("uwp", "")), str(a.get("note") or "")
                     ), False
+                case "study":
+                    return table.study(
+                        str(a.get("seat", "")),
+                        str(a.get("why", "")),
+                        weeks=a.get("weeks") or 0,
+                        skill=a.get("skill") or None,
+                    ), False
+                case "encounter":
+                    return await self._encounter(ctx, game, table, info, a), False
+                case "reaction":
+                    return table.reaction(
+                        str(a.get("npc", "")),
+                        str(a.get("why", "")),
+                        toward=a.get("toward") or None,
+                        dms=a.get("dms"),
+                    ), False
                 case "look_up_rules":
                     if str(a.get("section") or "").strip():
                         return await self._read_rules(
@@ -1246,6 +1263,35 @@ class RpgRunner:
             return str(exc), True
         except (TypeError, ValueError, KeyError, AttributeError):
             return "Those arguments do not fit the tool; check its description.", True
+
+    async def _encounter(
+        self,
+        ctx: SessionContext,
+        game: int,
+        table: TravellerTable,
+        info: _Ctx,
+        a: dict[str, Any],
+    ) -> str:
+        """Roll a random encounter and keep it as the referee's own note, so it is there on the
+        next turn too; the players meet it only through the story."""
+        got = table.encounter(str(a.get("table") or ""), str(a.get("why", "")))
+        line = (
+            f"Random encounter, {got['table_name']} (p{got['pages']}),"
+            f" {got['expr']} {got['dice']} = {got['total']}: {got['result'] or 'no row'}"
+        )
+        await self._store.add_note(
+            ctx,
+            info.campaign_id,
+            kind="note",
+            # The row is the pack's words: read back fenced as data, never as the referee's own.
+            body=_guest_tagged({"text": line[:2000], "from_pack": True}, table.had_guest),
+            game=game,
+        )
+        return (
+            f"{safe(got['table_name'])} (p{got['pages']}), {got['expr']} {got['dice']} ="
+            f" {got['total']}: {_fence_book(got['result'] or 'no row')}. Kept in your notes;"
+            " only you know it. Bring it in through the story, in the book's terms."
+        )
 
     async def _look_up_rules(self, ctx: SessionContext, info: _Ctx, query: str) -> str:
         """The rules pack's glossary and the rulebook's own sections, both `rules` visibility:
