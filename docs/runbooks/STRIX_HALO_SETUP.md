@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-07
+> **Status:** Living · **Last verified:** 2026-12-12
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -825,8 +825,10 @@ turn automatic reloading OFF first, then unload. Otherwise the keeper wins.
 
 The floor is a catalog FIELD (`image_min_tokens`), set per model like `context_window` and
 overridable per model in the PWA. `--image-max-tokens` is the ceiling
-(llama.cpp defaults to 4096 for this projector family; the catalog pins only the floor, at
-2048). Both are on the `extra-args` allowlist, so they tune live:
+(the standard engine's llama.cpp defaults to 4096 for this projector family; the catalog pins
+only the floor, at 2048). The Pooled engine's llama.cpp pin defaults it to 2116 instead (#33377),
+so that engine's config passes `--image-max-tokens 4096` explicitly. Both are on the
+`extra-args` allowlist, so they tune live:
 
 Measured on a bottle label carrying fine print, three reads per floor:
 

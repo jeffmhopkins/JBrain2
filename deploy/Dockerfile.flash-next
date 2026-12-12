@@ -41,8 +41,10 @@ RUN GOBIN=/out go install "github.com/mostlygeek/llama-swap@${LLAMA_SWAP_VERSION
 #   - #33853  qwen4exp fused-QKV fix; #33779 Vulkan scalar FA for narrow KV tiles; #34092
 #   - #34101  the server thins old context checkpoints by min-step, so a long hybrid
 #             conversation holds a few recurrent states instead of twenty
-# Stopped one commit short of #34268 (mtmd image decoding moved from stb to Wuffs), so the
-# vision path the image-floor patch touches changes in its own bump.
+#   - #33377  mtmd's Qwen-VL default image ceiling drops from 4096 tokens to the 2116-token
+#             warmup; the renderer passes `--image-max-tokens 4096` on this engine to keep it
+# Stopped two commits short of #34268 (mtmd image decoding moved from stb to Wuffs), so the
+# image decoder changes in its own bump.
 # Not reaching Vulkan at this pin: #33682 (q8_0 sparse FA decode) is CUDA-only, and #33007's
 # QSA row lists need a `top_k_rows` op Vulkan lacks, so Vulkan keeps the mask path; both are
 # worth another bump once a Vulkan port lands. #33685 (keep control tensors unquantized) is

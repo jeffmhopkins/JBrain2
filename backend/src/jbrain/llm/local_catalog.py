@@ -238,15 +238,17 @@ CHECKPOINT_MIN_STEP = 1024
 # space, with `anon-rss: 4 kB` — not resident memory. It was not a measurement of anything.
 _CLIP_ATTN_HEADS = 16
 _CLIP_MERGE = 2
-# llama.cpp's default ceiling for the Qwen3-VL projector family (`set_limit_image_tokens(8,
-# 4096)`). We pass `--image-min-tokens` (the `image_min_tokens` field, 2048 by default), which
-# is the FLOOR; nothing caps the ceiling, so
-# this is the worst case we are actually exposed to. Pinning `--image-max-tokens` would cut
-# this quadratically (1024 -> ~1 GiB) at some cost to grounding accuracy on small text.
-_VISION_MAX_IMAGE_TOKENS = 4096
-# What llama.cpp actually warms the projector at during LOAD: `set_warmup_n_tokens(46 * 46)`.
-# The gap between this and the ceiling above is the whole reason the balloon shows up long
-# after a load reported success.
+# The image-token ceiling for the Qwen3-VL projector family, which Flash-Next and Qwen4 use.
+# The standard engine's llama.cpp defaults it to 4096 (`set_limit_image_tokens(8, 4096)`).
+# From the Flash engine's 882b189 pin, #33377 drops that default to the 2116-token warmup, so
+# the flash renderer passes `--image-max-tokens` with this value to keep small text legible.
+# Either way this is the worst case we are exposed to. A lower ceiling would cut it (1024 ->
+# ~1 GiB) at some cost to grounding accuracy on small text.
+VISION_MAX_IMAGE_TOKENS = 4096
+# What the standard engine's llama.cpp warms the projector at during LOAD
+# (`set_warmup_n_tokens(46 * 46)`). The gap between this and the ceiling above is why the
+# balloon shows up long after a load reported success. From 882b189 the warmup reserves the
+# ceiling itself, so on the Flash engine the full buffer is taken at load.
 _VISION_WARMUP_IMAGE_TOKENS = 46 * 46
 
 
@@ -258,7 +260,7 @@ _CLIP_FA_BYTES_PER_PATCH = 248.10 * 1024**2 / (2116 * _CLIP_MERGE**2)
 
 
 def vision_attn_buffer_gb(
-    max_image_tokens: int = _VISION_MAX_IMAGE_TOKENS, *, flash_attention: bool = True
+    max_image_tokens: int = VISION_MAX_IMAGE_TOKENS, *, flash_attention: bool = True
 ) -> float:
     """Resident GB the CLIP attention workspace reaches at `max_image_tokens`.
 
