@@ -944,7 +944,7 @@ class RpgRunner:
                     info.sections,
                     _section_key,
                 )
-                if info.books
+                if info.books and info.source
                 else "",
             )
         else:
@@ -1381,9 +1381,13 @@ class RpgRunner:
                         "That section is not this chapter's; read one from your sheet."
                     )
                 body = hit.text[:BOOK_READ_MAX]
-                record = self._record(info)
-                if adventure.mark_read(record, hit.section, _section_key):
-                    await self._save_record(ctx, info, record)
+                if info.source:
+                    record = self._record(info)
+                    try:
+                        if adventure.mark_read(record, hit.section, _section_key):
+                            await self._save_record(ctx, info, record)
+                    except Exception:  # noqa: BLE001 — bookkeeping never costs the read
+                        log.warning("rpg.adventure_record_failed", exc_info=True)
                 return f"{safe(hit.section)} (p{hit.pages}):\n{fence(body)}"
             raise TableError(f"No section {section!r}; use one of the names on your sheet.")
         if query.strip():
@@ -1433,15 +1437,19 @@ class RpgRunner:
         `TRAVELLER_TABLE_MEMORY_PLAN.md`). Nothing here reaches a player."""
         if not info.books:
             return "There is no adventure book on the box; play from your notes.", True
+        if not info.source:
+            # A game pinned to no chapter would share one record with every other such game.
+            return "This game has no chapter to keep a record of; use gm_note.", True
         action = str(a.get("action") or "")
         record = self._record(info)
         if action == "done":
             section = " ".join(str(a.get("section") or "").split())[:200]
             if not section:
                 return "Name the section that is done.", True
-            if info.sections and not any(
-                _section_key(x) == _section_key(section) for x in info.sections
-            ):
+            # Only a name the book itself gave: the chapter's list, or with none, a section
+            # already read, so a model's (or a guest's) words never land on the sheet as one.
+            known = info.sections or tuple(record["read"])
+            if not any(_section_key(x) == _section_key(section) for x in known):
                 return "That section is not this chapter's; name one from your sheet.", True
             if not adventure.mark_done(record, section, _section_key):
                 return f"{safe(section)} is already done.", False
@@ -1463,8 +1471,9 @@ class RpgRunner:
             return "action is 'done' or 'clue'.", True
         try:
             await self._save_record(ctx, info, record)
-        except StoreError as exc:
-            return str(exc), True
+        except Exception:  # noqa: BLE001 — a failed save is answered, never a paused game
+            log.warning("rpg.adventure_record_failed", exc_info=True)
+            return "The record could not be saved just now; go on with the game.", True
         return said, False
 
     async def _fact(

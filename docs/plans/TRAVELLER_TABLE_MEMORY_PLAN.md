@@ -106,7 +106,10 @@ keyed by the hook or plot the game is pinned to (`traveller/adventure.py`). Ever
 chapter-scoped game only names its own sections) or notes a `clue` with who found it, at most 40.
 The referee's sheet gains *In the book* under the book line: what is done, what is read and still
 in play, the next section in the chapter's order (the first not yet read) and the clues held. A
-later game pinned to the same chapter reads the same note. Nothing of it is in the game's state,
+later game pinned to the same chapter reads the same note. A game pinned to no chapter keeps no
+record (it would share one with every other such game), `done` takes only a name the book gave
+(the chapter's list, or with none a section already read), and a record that fails to save is
+logged, never a lost read or a paused game. Nothing of it is in the game's state,
 a seat's sheet or the owner's side questions. A clue noted at a table that ever had a guest
 carries its own `from_guest_table` and reads fenced.
 
