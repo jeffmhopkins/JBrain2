@@ -199,6 +199,18 @@ def _plot(brief: dict[str, Any] | None) -> str:
     return out
 
 
+def _off_book(state: dict[str, Any]) -> str:
+    found = state["table"].get("off_book")
+    if not found:
+        return ""
+    return (
+        "\nTERM BOUND: your last narration named "
+        + ", ".join(safe(str(x)) for x in found)
+        + ", which the rules do not have. Never use it again: name what the rulebook has"
+        " (look_up_rules), or describe the thing plainly."
+    )
+
+
 def _all_down(state: dict[str, Any]) -> bool:
     crew = [s for s in state["seats"] if s["seat"] != "gm" and s["kind"] != "empty"]
     return bool(crew) and all(
@@ -255,6 +267,7 @@ def referee_sheet(
         + (f"\nWorlds the crew has seen: {worlds_line(state)}" if state.get("worlds") else "")
         + _shop_line(state)
         + _facts_block(notes, gm=True)
+        + _off_book(state)
         + f"\nFight: {combat_text(state, gm=True)}\n"
         + (f"Space fight: {space_text(state, gm=True)}\n" if state.get("space") else "")
         + f"NPCs:\n{npc_roster(notes, gm=True)}\n"
