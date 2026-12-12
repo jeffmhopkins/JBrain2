@@ -1293,15 +1293,17 @@ class RpgRunner:
         fact shows in the transcript as it changes; a GM-only one never reaches a player."""
         key = facts.fact_key(a.get("key"))
         value = facts.fact_value(a.get("value"))
-        visibility = str(a.get("visibility") or "table")
         if not key:
             return "A fact needs a key.", True
-        if visibility not in ("table", "gm"):
-            return "visibility is 'table' or 'gm'.", True
         try:
             notes = await self._store.facts(ctx, info.campaign_id, game)
             old = facts.all_rows(notes, game).get(key)
             live = old is not None and bool(str(old.body.get("value") or ""))
+            # An unnamed visibility keeps the fact's own: a GM-only fact changed without
+            # naming it again must never land on the table.
+            visibility = str(a.get("visibility") or (old.visibility if live and old else "table"))
+            if visibility not in ("table", "gm"):
+                return "visibility is 'table' or 'gm'.", True
             # A kept fact from an earlier game is set again on this one's own row, so un-keeping
             # it never drops it from the game it is still true in.
             moved = old is not None and (old.visibility != visibility or old.game_id != game)
@@ -1309,16 +1311,15 @@ class RpgRunner:
             keep = asked if isinstance(asked, bool) else bool(old and old.body.get("keep"))
             if not value and not live:
                 return f"There is no fact [{key}].", True
-            if (
-                value
-                and (old is None or moved)
-                and len(facts.standing(notes, game)) >= (facts.FACTS_MAX)
-            ):
+            # Only a fact not standing yet adds to the count; a move retires one as it adds one.
+            if value and not live and len(facts.standing(notes, game)) >= facts.FACTS_MAX:
                 return f"At most {facts.FACTS_MAX} facts stand at once; retire one first.", True
             seq = facts.next_seq(notes)
             if old is not None and live and (not value or moved):
                 # Retired in place, so a fact moving between table and GM leaves no copy behind.
-                await self._store.save_note(ctx, old.id, body={**old.body, "value": "", "n": seq})
+                await self._store.save_note(
+                    ctx, old.id, body={**old.body, "value": "", "keep": False, "n": seq}
+                )
                 if old.visibility == "table":
                     table.say_fact(old.body.get("key"), "")
             if value:

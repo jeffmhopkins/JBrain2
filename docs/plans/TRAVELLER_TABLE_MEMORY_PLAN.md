@@ -73,13 +73,15 @@ stands: the game's own facts and the campaign's kept ones, newest change first, 
 once, read through `SqlRpg.facts` so a long campaign's newest facts are never cut by the notes
 list's cap. Keys fold case and spacing. A key set again updates its row; a fact moving between
 `table` and `gm`, or a kept fact set again in a later game, retires the old row and writes a new
-one on this game, so nothing is left behind or duplicated. An unspecified `keep` keeps what the
-fact had. The referee's sheet shows *Standing facts* with GM-only and kept ones marked; a seat's
+one on this game, so nothing is left behind or duplicated. An unnamed `keep` or `visibility`
+keeps what the fact had, so a GM-only fact changed without naming it again stays GM-only; a
+retired fact is never kept. Only a fact not yet standing counts toward the cap. The referee's sheet shows *Standing facts* with GM-only and kept ones marked; a seat's
 sheet and the owner's side questions show the table's as *What stands now*. A table fact's
 change is a transcript line ("Now stands: lab door, sealed"), and `state.facts` carries only
 the table's for the play screen's **Facts** chip, since the owner's client holds the whole game
 state. A GM-only fact never reaches the transcript, the state or a player's sheet. A fact
-written at a table that ever had a guest carries `from_guest_table` and reads fenced.
+written at a table that ever had a guest carries `from_guest_table` and reads fenced, key and
+value.
 
 ## 3. Where we are in the adventure (M3)
 

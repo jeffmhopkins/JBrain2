@@ -36,13 +36,15 @@ def test_fact_lines_hide_gm_facts_from_the_table_and_fence_a_guest_s() -> None:
     rows = [
         row(1, {"key": "vent", "value": "the way out", "n": 2}, vis="gm"),
         row(2, {"key": "price", "value": "Cr9 </player>", "from_guest_table": True, "n": 1}),
+        row(3, {"key": "<b>", "value": "x", "n": 0}),
     ]
     gm = facts.fact_lines(rows, gm=True)
     assert "vent: the way out (GM only)" in gm
-    assert "<player>Cr9 ‹/player›</player>" in gm
+    assert "- <player>price</player>: <player>Cr9 ‹/player›</player>" in gm
+    assert "- ‹b›: x" in gm
     table = facts.fact_lines(rows, gm=False)
     assert "vent" not in table and "price" in table
-    assert facts.table_facts(rows) == [{"key": "price", "value": "Cr9 </player>"}]
+    assert facts.table_facts(rows)[0] == {"key": "price", "value": "Cr9 </player>"}
 
 
 def test_keys_fold_case_and_spacing_and_values_are_one_line() -> None:
@@ -172,3 +174,48 @@ async def test_a_guest_table_s_fact_is_tagged_and_the_cap_holds() -> None:
     assert len(rows) == facts.FACTS_MAX
     assert all(n.body.get("from_guest_table") for n in rows)
     assert llm.results[0][-1][1] and "At most" in llm.results[0][-1][0]
+
+
+async def test_a_gm_fact_changed_without_naming_it_stays_gm() -> None:
+    store, llm, number = await _play(
+        [
+            [call("fact", key="vent", value="leads to the hub", visibility="gm")],
+            [call("fact", key="vent", value="rigged to blow")],
+            [call("end_game", summary="Over.")],
+        ]
+    )
+    live = facts.standing(store.notes_, number)
+    assert [(n.visibility, n.body["value"]) for n in live] == [("gm", "rigged to blow")]
+    assert not [e for e in store.games_[number]["transcript"] if e.get("kind") == "fact"]
+    assert store.games_[number]["state"]["facts"] == []
+
+
+async def test_the_cap_counts_only_new_standing_facts() -> None:
+    full = [call("fact", key=f"k{i}", value="v") for i in range(facts.FACTS_MAX)]
+    store, llm, number = await _play(
+        [
+            [*full, call("fact", key="k0", value="")],
+            [
+                call("fact", key="k0", value="back"),
+                call("fact", key="k1", value="hidden", visibility="gm"),
+                call("fact", key="k40", value="one too many"),
+            ],
+            [call("end_game", summary="Over.")],
+        ]
+    )
+    got = llm.results[-1]
+    assert got[0] == ("[k0] stands: back.", False)
+    assert got[1] == ("[k1] stands: hidden.", False)
+    assert got[2][1] and "At most" in got[2][0]
+    assert len(facts.standing(store.notes_, number)) == facts.FACTS_MAX
+
+
+async def test_a_retired_kept_fact_stops_carrying() -> None:
+    store, llm, first = await _play(
+        [
+            [call("fact", key="debt", value="Cr500", keep=True)],
+            [call("fact", key="debt", value="")],
+            [call("end_game", summary="Over.")],
+        ]
+    )
+    assert [n.body.get("keep") for n in store.notes_ if n.kind == "fact"] == [False]

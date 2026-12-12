@@ -15,8 +15,9 @@ params:
         on delivery, agreed aloud". Empty retires the fact once it no longer holds.
     visibility:
       type: string
-      description: '"table" (the default) when every player knows it; "gm" for what only you
-        know, such as a door the crew has not reached.'
+      description: '"table" when every player knows it; "gm" for what only you know, such as
+        a door the crew has not reached. Left out, a fact keeps its own, and a new one is
+        "table".'
     keep:
       type: boolean
       description: True to carry it into the campaign's later games (a debt, a standing

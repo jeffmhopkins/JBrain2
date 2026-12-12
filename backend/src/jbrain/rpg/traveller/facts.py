@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any, Final
 
-from jbrain.rpg.sheet import note_text, safe
+from jbrain.rpg.sheet import fenced, note_text, safe
 from jbrain.rpg.store import NoteRow
 
 FACTS_MAX: Final = 40
@@ -69,8 +69,8 @@ def _seq(n: NoteRow) -> tuple[int, int]:
 
 
 def fact_lines(rows: Sequence[NoteRow], *, gm: bool) -> str:
-    """One line a fact. The table's copy has no GM-only fact; a value written at a guest's
-    table reads fenced, as every note from one does."""
+    """One line a fact. The table's copy has no GM-only fact; a fact written at a guest's
+    table reads fenced, key and value, as every note from one does."""
     lines = []
     for n in rows:
         if n.visibility == "gm" and not gm:
@@ -81,7 +81,10 @@ def fact_lines(rows: Sequence[NoteRow], *, gm: bool) -> str:
         if gm and n.body.get("keep"):
             tags.append("kept")
         tail = f" ({', '.join(tags)})" if tags else ""
-        lines.append(f"- {safe(n.body.get('key'))}: {note_text(n.body, 'value')}{tail}")
+        # The key is as steerable as the value: fenced too when a guest's table wrote it.
+        raw = n.body.get("key")
+        key = fenced(raw, guest=True) if n.body.get("from_guest_table") else safe(raw)
+        lines.append(f"- {key}: {note_text(n.body, 'value')}{tail}")
         if len(lines) >= FACTS_SHOWN:
             break
     return "\n".join(lines)
