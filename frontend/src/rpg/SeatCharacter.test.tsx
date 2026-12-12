@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
 import type { RpgSeat } from "../api/client";
 import { SeatCharacter } from "./SeatCharacter";
 
@@ -37,5 +38,22 @@ describe("SeatCharacter", () => {
     expect(screen.getByText("Toolkit")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0] as HTMLElement);
     expect(close).toHaveBeenCalled();
+  });
+
+  it("adds the campaign log only on the owner's view of an enrolled character", async () => {
+    const read = vi.spyOn(api, "rpgCampaignLog").mockResolvedValue([]);
+    const seat: RpgSeat = {
+      seat: "s1",
+      kind: "owner",
+      character_id: 3,
+      sheet: traveller("Quorra"),
+    };
+    const { unmount } = render(<SeatCharacter seat={seat} portraitUrl={null} onClose={vi.fn()} />);
+    expect(screen.queryByRole("region", { name: "Campaign log" })).not.toBeInTheDocument();
+    unmount();
+    render(<SeatCharacter seat={seat} portraitUrl={null} campaignId={7} onClose={vi.fn()} />);
+    await screen.findByText("Nothing noted yet.");
+    expect(read).toHaveBeenCalledWith(7, 3);
+    read.mockRestore();
   });
 });

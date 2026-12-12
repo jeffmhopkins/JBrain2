@@ -1,6 +1,6 @@
 ---
 name: declare
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -15,6 +15,11 @@ params:
       description: 'Optional: the name of the crewmate your spoken line is for, when you talk
         to one of them (a plan, a question, a doubt, a joke). They may answer before the GM
         goes on.'
+    log:
+      type: string
+      description: 'Optional. One short line for your campaign log, only when something is
+        worth remembering in later games: a name, a debt, a promise, a lead, a grudge. Plain
+        text, under 30 words. Leave it out on most turns.'
   required:
   - text
 ---

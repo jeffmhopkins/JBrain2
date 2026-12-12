@@ -12,7 +12,7 @@ from sqlalchemy.pool import NullPool
 
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.rpg.engine import new_character
-from jbrain.rpg.store import MissingCampaignError, SqlRpg, StoreError
+from jbrain.rpg.store import CHAR_LOG_MAX, MissingCampaignError, SqlRpg, StoreError, log_entry
 from jbrain.rpg.tuning import Tuning
 from tests.conftest import docker_available
 from tests.integration.test_growbot_rls import NON_OWNERS
@@ -199,6 +199,54 @@ async def test_a_non_owner_cannot_write_any_rpg_table(
             )
     with pytest.raises(DBAPIError):
         await rpg.add_note(ctx, camp, kind="note", body={})
+
+
+async def test_a_character_keeps_a_log_per_campaign(maker: async_sessionmaker) -> None:
+    rpg = SqlRpg(maker)
+    char, camp, _, _ = await seeded(rpg)
+    other = await rpg.add_campaign(OWNER, setting="kestrel_reach", title="Other", state={})
+    assert await rpg.campaign_log(OWNER, camp, char) == []
+    assert await rpg.campaign_log(OWNER, other, char) is None  # not enrolled there
+    assert not await rpg.add_log(OWNER, other, char, log_entry("x", by="owner"))
+    first = log_entry("Owes Marr 200 Cr.", by="owner")
+    assert await rpg.add_log(OWNER, camp, char, first)
+    assert await rpg.add_log(OWNER, camp, char, log_entry("Met Ivo.", by="seat", game=3))
+    seen = await rpg.campaign_log(OWNER, camp, char)
+    assert seen is not None and [e["text"] for e in seen] == ["Owes Marr 200 Cr.", "Met Ivo."]
+    assert seen[1]["game"] == 3 and seen[1]["by"] == "seat"
+    # An edit against the log as read lands; one against an older read does not.
+    assert await rpg.save_log(OWNER, camp, char, seen[1:], seen=seen)
+    assert not await rpg.save_log(OWNER, camp, char, [], seen=seen)
+    for ctx in NON_OWNERS:
+        assert await rpg.campaign_log(ctx, camp, char) is None, ctx
+        assert not await rpg.add_log(ctx, camp, char, first), ctx
+        assert not await rpg.save_log(ctx, camp, char, [], seen=seen[1:]), ctx
+    assert [e["text"] for e in await rpg.campaign_log(OWNER, camp, char) or []] == ["Met Ivo."]
+
+
+async def test_a_full_campaign_log_drops_its_oldest_line(maker: async_sessionmaker) -> None:
+    rpg = SqlRpg(maker)
+    char, camp, _, _ = await seeded(rpg)
+    full = [{"at": "t", "by": "seat", "text": f"n{i}"} for i in range(CHAR_LOG_MAX)]
+    assert await rpg.save_log(OWNER, camp, char, full, seen=[])
+    assert await rpg.add_log(OWNER, camp, char, log_entry("newest", by="owner"))
+    got = await rpg.campaign_log(OWNER, camp, char) or []
+    assert len(got) == CHAR_LOG_MAX
+    assert got[0]["text"] == "n1" and got[-1]["text"] == "newest"
+
+
+async def test_a_campaign_log_is_always_an_array(maker: async_sessionmaker) -> None:
+    rpg = SqlRpg(maker)
+    char, camp, _, _ = await seeded(rpg)
+    with pytest.raises(DBAPIError):
+        async with scoped_session(maker, OWNER) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.rpg_campaign_characters SET log = '{}'::jsonb"
+                    " WHERE campaign_id = :c AND character_id = :ch"
+                ),
+                {"c": camp, "ch": char},
+            )
 
 
 # ---------- migration 0282: hidden rolls, intakes and the roll log ----------
