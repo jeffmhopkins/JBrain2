@@ -1386,4 +1386,20 @@ describe("TravellerSheet", () => {
     );
     expect(screen.getByRole("button", { name: "Change portrait" })).toBeInTheDocument();
   });
+  it("drafts and saves a finished Traveller's personality on the sheet", async () => {
+    vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
+    const draft = vi.spyOn(api, "travellerPersonalityDraft").mockResolvedValue("Wry and wary.");
+    const saved = vi
+      .spyOn(api, "travellerSavePersonality")
+      .mockResolvedValue(view({ step: "done", personality: "Wry." }));
+    render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Write it for me: personality" }));
+    const box = await screen.findByRole("textbox", { name: "Personality" });
+    expect(box).toHaveValue("Wry and wary.");
+    expect(draft).toHaveBeenCalledWith(7, "");
+    fireEvent.change(box, { target: { value: "Wry." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save personality" }));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith(7, "Wry."));
+    expect(await screen.findByText(/Personality \(saved\)/)).toBeInTheDocument();
+  });
 });

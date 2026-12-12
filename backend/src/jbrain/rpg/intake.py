@@ -50,6 +50,8 @@ STORY_FIELDS: Final[dict[str, int]] = {
     "flaw": 300,
     "voice": 300,
     "history": 1500,
+    # Who a Traveller is, which the AI seat playing them reads (owner, 2026-12-12).
+    "personality": 600,
 }
 BUILD_KEYS: Final = frozenset({"name", "playbook", "actions", "ability"})
 

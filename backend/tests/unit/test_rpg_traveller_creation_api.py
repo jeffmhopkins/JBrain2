@@ -349,3 +349,34 @@ def test_a_traveller_has_no_portrait_until_one_is_uploaded(base: str) -> None:
     store.rows[number] = dataclasses.replace(store.rows[number], portrait_key=key)
     shown = client.get(f"{base}/{number}").json()["portrait_url"]
     assert shown == f"/api/rpg/characters/{number}/portrait?v={key[:12]}"
+
+
+@pytest.mark.parametrize("base", BASES)
+def test_a_personality_is_drafted_saved_and_kept_for_a_game_under_way(base: str) -> None:
+    client, store = _app()
+    number = client.post(base, json={"name": "Ash", "pack": "invented_rules"}).json()["id"]
+    seen: list[str] = []
+
+    class Llm:
+        async def converse(self, task: str, **kw: Any) -> Any:
+            seen.append(kw["system"] + kw["messages"][0].text)
+            return SimpleNamespace(text="Wry and wary.")
+
+    client.app.state.llm_router = Llm()  # type: ignore[attr-defined]
+    early = client.post(f"{base}/{number}/personality/draft")
+    assert early.status_code == 409 and seen == []  # no characteristics yet
+    client.post(f"{base}/{number}/step", json={"action": "roll_characteristics", "dice": "engine"})
+    client.post(f"{base}/{number}/step", json={"action": "assign", "args": {"order": ORDER}})
+    store.rows[number].story["look"] = "Shaved head."
+    drafted = client.post(f"{base}/{number}/personality/draft", json={"idea": "a gambler"})
+    assert drafted.json() == {"draft": "Wry and wary."}
+    assert "a gambler" in seen[-1] and "Shaved head." in seen[-1]
+    assert "personality" not in store.rows[number].story  # a draft is only offered
+    saved = client.put(f"{base}/{number}/personality", json={"text": " Wry. "})
+    assert saved.status_code == 200 and saved.json()["personality"] == "Wry."
+    assert client.get(f"{base}/{number}").json()["personality"] == "Wry."
+    long = client.put(f"{base}/{number}/personality", json={"text": "x" * 601})
+    assert long.status_code == 422
+    store.seated.add(number)
+    seated = client.put(f"{base}/{number}/personality", json={"text": "Changed."})
+    assert seated.status_code == 409 and store.rows[number].story["personality"] == "Wry."

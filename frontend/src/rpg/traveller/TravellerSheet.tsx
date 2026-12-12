@@ -253,18 +253,83 @@ const HISTORY_GUIDE: TravellerTerm = {
   pages: "",
 };
 
-/** The finished Traveller's written history: drafted by the model on request, then the
- *  owner's to edit or keep. */
-export function HistoryCard({
-  view,
-  onSaved,
-  busy = false,
-}: {
+const PERSONALITY_GUIDE: TravellerTerm = {
+  id: "personality",
+  term: "Personality",
+  kind: "rule",
+  summary: [
+    "How your Traveller acts: temperament, what drives them, how they talk, how they treat",
+    "people, a habit and a flaw. When an AI crew member plays this character, it plays them",
+    "from this. Write it for me drafts one from this life, your notes, the history and how",
+    "they look; Expand my idea rewrites your own words in full. Like the history, it can't",
+    "change while the Traveller is in a game that is still going.",
+  ].join(" "),
+  pages: "",
+};
+
+interface StoryField {
+  title: string;
+  /** The textbox's name, for a screen reader. */
+  label: string;
+  guide: TravellerTerm;
+  cap: number;
+  rows: number;
+  empty: string;
+  /** DraftButton's name for the thing drafted ("character history"). */
+  what: string;
+  saveLabel: string;
+  value: (v: TravellerView) => string | null | undefined;
+  draft: (id: number, idea: string) => Promise<string>;
+  save: (id: number, text: string) => Promise<TravellerView>;
+}
+
+const HISTORY: StoryField = {
+  title: "Who they are",
+  label: "Character history",
+  guide: HISTORY_GUIDE,
+  cap: 1500,
+  rows: 8,
+  empty: "Let the AI write it from this life and your notes, then edit it or keep it.",
+  what: "character history",
+  saveLabel: "Save this history",
+  value: (v) => v.history,
+  draft: (id, idea) => api.travellerHistoryDraft(id, idea),
+  save: (id, text) => api.travellerSaveHistory(id, text),
+};
+
+const PERSONALITY: StoryField = {
+  title: "Personality",
+  label: "Personality",
+  guide: PERSONALITY_GUIDE,
+  cap: 600,
+  rows: 5,
+  empty: "How they act and talk. An AI crew member playing them plays them from this.",
+  what: "personality",
+  saveLabel: "Save personality",
+  value: (v) => v.personality,
+  draft: (id, idea) => api.travellerPersonalityDraft(id, idea),
+  save: (id, text) => api.travellerSavePersonality(id, text),
+};
+
+interface StoryCardProps {
   view: TravellerView;
   onSaved: (v: TravellerView) => void;
   busy?: boolean;
-}) {
-  const saved = view.history ?? "";
+}
+
+/** The finished Traveller's written history: drafted by the model on request, then the
+ *  owner's to edit or keep. */
+export function HistoryCard(props: StoryCardProps) {
+  return <StoryCard field={HISTORY} {...props} />;
+}
+
+export function PersonalityCard(props: StoryCardProps) {
+  return <StoryCard field={PERSONALITY} {...props} />;
+}
+
+/** A story field the owner writes or has drafted, then saves; nothing is kept until Save. */
+function StoryCard({ field, view, onSaved, busy = false }: StoryCardProps & { field: StoryField }) {
+  const saved = field.value(view) ?? "";
   const [text, setText] = useState(saved);
   const [working, setWorking] = useState<"" | "draft" | "save">("");
   const [error, setError] = useState("");
@@ -272,8 +337,8 @@ export function HistoryCard({
     setWorking("save");
     setError("");
     try {
-      const next = await api.travellerSaveHistory(view.id, text);
-      setText(next.history ?? "");
+      const next = await field.save(view.id, text);
+      setText(field.value(next) ?? "");
       onSaved(next);
     } catch (e) {
       setError(errorText(e));
@@ -283,22 +348,18 @@ export function HistoryCard({
   };
   const off = busy || working !== "";
   return (
-    <section className="rpg-card rpg-pad tv-col" aria-label="Who they are">
+    <section className="rpg-card rpg-pad tv-col" aria-label={field.title}>
       <span className="rpg-t tv-with-info">
-        Who they are{text.trim() === saved && saved ? " (saved)" : ""}{" "}
-        <TermInfo term={HISTORY_GUIDE} />
+        {field.title}
+        {text.trim() === saved && saved ? " (saved)" : ""} <TermInfo term={field.guide} />
       </span>
-      {!text && (
-        <span className="rpg-f">
-          Let the AI write it from this life and your notes, then edit it or keep it.
-        </span>
-      )}
+      {!text && <span className="rpg-f">{field.empty}</span>}
       {(text || saved) && (
         <label className="tv-field">
           <textarea
-            aria-label="Character history"
-            rows={8}
-            maxLength={1500}
+            aria-label={field.label}
+            rows={field.rows}
+            maxLength={field.cap}
             value={text}
             disabled={busy || working !== ""}
             onChange={(e) => setText(e.target.value)}
@@ -307,10 +368,10 @@ export function HistoryCard({
       )}
       {error && <p className="rpg-msg bad">{error}</p>}
       <DraftButton
-        draft={(idea) => api.travellerHistoryDraft(view.id, idea)}
+        draft={(idea) => field.draft(view.id, idea)}
         text={text}
         onDraft={setText}
-        what="character history"
+        what={field.what}
         onBusy={(on) => {
           setWorking(on ? "draft" : "");
           if (on) setError("");
@@ -319,7 +380,7 @@ export function HistoryCard({
       />
       {text.trim() !== saved && (
         <button type="button" className="rpg-btn pri" disabled={off} onClick={() => void save()}>
-          {working === "save" ? "Saving…" : "Save this history"}
+          {working === "save" ? "Saving…" : field.saveLabel}
         </button>
       )}
     </section>
@@ -589,7 +650,10 @@ export function TravellerSheet({
       </button>
       <AppearanceCard key={view.id} view={view} onSaved={setView} />
       {made ? (
-        <HistoryCard key={`history-${view.id}`} view={view} onSaved={setView} />
+        <>
+          <PersonalityCard key={`personality-${view.id}`} view={view} onSaved={setView} />
+          <HistoryCard key={`history-${view.id}`} view={view} onSaved={setView} />
+        </>
       ) : (
         view.history && (
           <section className="rpg-card rpg-pad tv-log" aria-label="Character history">

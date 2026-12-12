@@ -75,6 +75,10 @@ class AppearanceIn(BaseModel):
     text: str = Field(max_length=STORY_FIELDS["look"])
 
 
+class PersonalityIn(BaseModel):
+    text: str = Field(max_length=backstory.PERSONALITY_MAX)
+
+
 def _rpg(request: Request) -> SqlRpg:
     found = getattr(request.app.state, "rpg", None)
     if found is None:
@@ -143,6 +147,7 @@ def _out(
             "portrait_url": portrait_url(found) if found else None,
             "history": story.get("history"),
             "appearance": story.get("look"),
+            "personality": story.get("personality"),
             "marks": sheet.get("marks"),
         }
     except RuleError as exc:
@@ -282,6 +287,12 @@ def _of_look(
     return backstory.draft_look(llm, path, story.get("history"), idea)
 
 
+def _of_personality(
+    llm: backstory.Conversant, path: Lifepath, story: dict[str, Any], idea: str
+) -> Awaitable[str]:
+    return backstory.draft_personality(llm, path, story.get("history"), story.get("look"), idea)
+
+
 def _of_term(term: int) -> DraftOf:
     def of(
         llm: backstory.Conversant, path: Lifepath, story: dict[str, Any], idea: str
@@ -303,17 +314,30 @@ def _of_associate(index: int) -> DraftOf:
 async def _history(
     request: Request, ctx: SessionContext, number: int, body: HistoryIn
 ) -> dict[str, Any]:
+    return await _locked_field(request, ctx, number, "history", body.text)
+
+
+async def _personality(
+    request: Request, ctx: SessionContext, number: int, body: PersonalityIn
+) -> dict[str, Any]:
+    return await _locked_field(request, ctx, number, "personality", body.text)
+
+
+async def _locked_field(
+    request: Request, ctx: SessionContext, number: int, field: str, text: str
+) -> dict[str, Any]:
+    """A story field read every turn (the referee's history, the AI seat's personality): a
+    game under way keeps the one it began with."""
     found = await _traveller(request, ctx, number)
-    # The referee reads the history every turn: a game under way keeps the one it began with.
     if await _rpg(request).character_seated(ctx, number):
         raise HTTPException(409, "That character is in a game that is still going.")
     pack = await _pack(request, ctx, found.sheet.get("pack"))
     story = dict(found.story)
-    words = body.text.strip()
+    words = text.strip()
     if words:
-        story["history"] = words
+        story[field] = words
     else:
-        story.pop("history", None)
+        story.pop(field, None)
     try:
         saved = await _rpg(request).save_character(ctx, number, story=story, seen=found.updated_at)
     except StoreError as exc:
@@ -414,6 +438,20 @@ async def draft_associate(
     return await _draft(request, _owner(owner), number, _of_associate(index), body)
 
 
+@router.post("/{number}/personality/draft")
+async def draft_personality(
+    request: Request, owner: OwnerDep, number: CharacterId, body: DraftIn | None = None
+) -> dict[str, Any]:
+    return await _draft(request, _owner(owner), number, _of_personality, body)
+
+
+@router.put("/{number}/personality")
+async def save_personality(
+    request: Request, owner: OwnerDep, number: CharacterId, body: PersonalityIn
+) -> dict[str, Any]:
+    return await _personality(request, _owner(owner), number, body)
+
+
 @router.put("/{number}/history")
 async def save_history(
     request: Request, owner: OwnerDep, number: CharacterId, body: HistoryIn
@@ -503,6 +541,22 @@ async def debug_draft_associate(
 ) -> dict[str, Any]:
     request.state.debug_detail = f"rpg traveller {number} associate {index} draft"
     return await _draft(request, _DEBUG_OWNER, number, _of_associate(index), body)
+
+
+@debug_router.post("/{number}/personality/draft")
+async def debug_draft_personality(
+    request: Request, _p: DebugDep, number: CharacterId, body: DraftIn | None = None
+) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number} personality draft"
+    return await _draft(request, _DEBUG_OWNER, number, _of_personality, body)
+
+
+@debug_router.put("/{number}/personality")
+async def debug_save_personality(
+    request: Request, _p: DebugDep, number: CharacterId, body: PersonalityIn
+) -> dict[str, Any]:
+    request.state.debug_detail = f"rpg traveller {number} personality"
+    return await _personality(request, _DEBUG_OWNER, number, body)
 
 
 @debug_router.put("/{number}/history")
