@@ -301,6 +301,52 @@ describe("a Traveller game's transcript", () => {
     expect(screen.getByText(/7 off END, then 4 off STR/)).toBeInTheDocument();
   });
 
+  it("shows a reaction: who, to whom, the dice, the DMs and the pack's row", () => {
+    const met: TravellerRollEntry = {
+      t: "roll",
+      seat: "s1",
+      roll: "reaction",
+      npc: "Dock boss",
+      table: "reaction",
+      table_name: "Reaction Table",
+      pages: "132",
+      expr: "2D",
+      dice: [3, 4],
+      natural: 7,
+      dms: [{ source: "a friend's word", value: 2 }],
+      total: 9,
+      row: "9-12",
+      result: "Friendly.",
+      why: "The crew walks in unannounced.",
+      picked_by: "engine",
+      at: "",
+    };
+    render(<Line entry={met} game={game()} personas={[]} terms={termsOf(TERMS)} />);
+    expect(screen.getByText("Dock boss reacts to Quorra")).toBeInTheDocument();
+    expect(screen.getByText("2D = 7")).toBeInTheDocument();
+    expect(screen.getByText("Friendly.")).toBeInTheDocument();
+    expect(screen.getByText("The crew walks in unannounced.")).toBeInTheDocument();
+  });
+
+  it("puts study in words: weeks, a period passed or lost, a level reached", () => {
+    const g = (detail: Record<string, unknown>) =>
+      travellerChangeText({ t: "change", kind: "training", detail, at: "" } as never, "Quorra");
+    const course = { skill: "admin", level: 1, weeks: 3, periods: 0, needed: 1 };
+    expect(g({ ...course, why: "a course" })).toBe("Quorra studies admin: 3 of 8 weeks (a course)");
+    expect(g({ ...course, period: "lost" })).toBe(
+      "Quorra learns nothing this study period in admin",
+    );
+    expect(g({ ...course, level: 2, needed: 2, periods: 1, period: "won" })).toBe(
+      "Quorra passes a study period in admin (1 of 2)",
+    );
+    expect(g({ ...course, periods: 1, period: "won", raised: false })).toBe(
+      "Quorra finishes studying admin, but the skill limits leave no room for it",
+    );
+    expect(g({ ...course, periods: 1, period: "won", raised: true })).toBe(
+      "Quorra reaches admin 1 by study",
+    );
+  });
+
   it("puts credits, healing, the fight and time passing in words", () => {
     const g = (kind: string, detail: Record<string, unknown>) =>
       travellerChangeText({ t: "change", kind, detail, at: "" } as never, "Quorra");

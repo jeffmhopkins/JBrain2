@@ -7,9 +7,14 @@ params:
   properties:
     text:
       type: string
-      description: 'One thing your character does, first person, aiming under 20 words, with
-        at most one short spoken line; or a short question to the GM, then what you do. Plain
-        text.'
+      description: 'What your character does and says now, first person, aiming under 40
+        words, with at most two short spoken lines; or a short question to the GM, then what
+        you do. Plain text.'
+    to:
+      type: string
+      description: 'Optional: the name of the crewmate your spoken line is for, when you talk
+        to one of them (a plan, a question, a doubt, a joke). They may answer before the GM
+        goes on.'
     log:
       type: string
       description: 'Optional. One short line for your campaign log, only when something is

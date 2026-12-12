@@ -264,6 +264,37 @@ export function TravellerRollCard({
   const seat = game.state.seats.find((s) => s.seat === entry.seat);
   const name = seatName(seat, personas);
   if (entry.roll === "damage") return <DamageCard entry={entry} terms={terms} />;
+  if (entry.roll === "reaction") {
+    return (
+      <div className="rpg-roll tv-play-roll">
+        <div className="rpg-roll-hd">
+          <b>
+            {entry.npc} reacts{entry.seat ? ` to ${name}` : ""}
+          </b>
+          <span className="rpg-grow" />
+          <span className="rpg-f tv-with-info">
+            {entry.table_name}
+            <TermInfo term={terms.find("reaction", entry.table_name)} />
+          </span>
+        </div>
+        {entry.why && <span className="rpg-f">{entry.why}</span>}
+        <div className="rpg-roll-row">
+          <Dice dice={entry.dice} kept={entry.dice} />
+          <span className="rpg-f">
+            {entry.expr} = {entry.natural}
+          </span>
+        </div>
+        <dl className="tv-parts">
+          <DmRows dms={entry.dms} terms={terms} />
+          <div className="tv-total">
+            <dt>Total</dt>
+            <dd>{entry.total}</dd>
+          </div>
+        </dl>
+        <p className="tv-log-line">{entry.result ?? "The table has no row for that total."}</p>
+      </div>
+    );
+  }
   if (entry.roll === "initiative") {
     return (
       <p className="rpg-change tv-with-info">
@@ -708,6 +739,16 @@ export function travellerChangeText(
       return `${d.new === false ? "World card updated" : "New world on the card"}: ${String(
         d.name ?? "?",
       )} ${String(d.uwp ?? "")}`.trim();
+    case "training": {
+      const skill = String(d.skill ?? "a skill");
+      if (d.raised) return `${who} reaches ${skill} ${String(d.level)} by study`;
+      if (d.period === "lost") return `${who} learns nothing this study period in ${skill}`;
+      if (d.period === "won" && Number(d.periods) >= Number(d.needed))
+        return `${who} finishes studying ${skill}, but the skill limits leave no room for it`;
+      if (d.period === "won")
+        return `${who} passes a study period in ${skill} (${String(d.periods)} of ${String(d.needed)})`;
+      return `${who} studies ${skill}: ${String(d.weeks)} of 8 weeks${why}`;
+    }
     case "fact": {
       const value = String(d.value ?? "");
       return value === "(retired)"

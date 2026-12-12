@@ -303,6 +303,8 @@ function Grid({ board, faces, sel, locked, onTap }: BoardProps) {
 /** A roll's outcome as the sheet shows it: the dice-pool word, or a Traveller's Effect. */
 function outcomeOf(roll: RpgRollEntry | TravellerRollEntry): { tone: string; word: string } {
   if (roll.roll === "damage") return { tone: "steel", word: `${roll.points} damage` };
+  if (roll.roll === "reaction")
+    return { tone: "steel", word: roll.result ?? `Total ${roll.total}` };
   if ("effect" in roll && typeof roll.effect === "number") {
     const o = roll.outcome as TravellerOutcome;
     const sign = roll.effect > 0 ? "+" : roll.effect < 0 ? "−" : "+";

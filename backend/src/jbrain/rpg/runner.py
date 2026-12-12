@@ -24,7 +24,7 @@ import asyncio
 import contextlib
 import random
 from collections.abc import AsyncIterator, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Protocol
@@ -77,7 +77,7 @@ from jbrain.rpg.table import (
     taken_back,
     tidy,
 )
-from jbrain.rpg.traveller import facts, referee, space_play
+from jbrain.rpg.traveller import adventure, facts, referee, space_play
 from jbrain.rpg.traveller import play as traveller
 from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.books import PLAYER_VISIBLE, BookError
@@ -156,6 +156,8 @@ OPENING_MAX: Final = 2000
 GM_MAX_TOKENS: Final = 28000
 SEAT_MAX_TOKENS: Final = 50000
 ASK_MAX_TOKENS: Final = 50000
+# A crewmate's spoken answer is a line or two, thought through at the seat's low effort.
+REPLY_MAX_TOKENS: Final = 6000
 SESSION_HOURS: Final = 2
 # A player's private questions the GM sees on its turn, newest last, and how much of each
 # answer is kept.
@@ -302,6 +304,9 @@ class _Ctx:
     sections: tuple[str, ...] = ()
     closed: bool = False
     game_id: int = 0
+    # The chapter the game is pinned to, and the campaign's record of play in it (M3).
+    source: str = ""
+    adventure: Any = None
     # The facts standing in this game (its own and the campaign's kept ones), newest first.
     facts: list[Any] = field(default_factory=list)
 
@@ -728,6 +733,15 @@ class RpgRunner:
                 table.state["source"] = pinned
         source = setting.source(pinned) if pinned else None
         info.sections = source.sections if source is not None else ()
+        info.source = pinned or ""
+        info.adventure = next(
+            (
+                n
+                for n in await self._store.notes(ctx, info.campaign_id, "adventure")
+                if str(n.body.get("chapter") or "") == info.source
+            ),
+            None,
+        )
         # A pack that scopes its chapters but none fits this game reads nothing whole: a
         # chapter-less game must not open every act of the book.
         info.closed = not info.sections and any(
@@ -864,7 +878,12 @@ class RpgRunner:
         # world, then each player describes their own character): the owner's first live game
         # jumped straight to "how do you get past them?" and he never learned who anyone was.
         crew = table.in_play()
-        spoke = {e.get("seat") for e in table.transcript if e.get("t") == "speech"}
+        # A crewmate's answer to a line is not their introduction.
+        spoke = {
+            e.get("seat")
+            for e in table.transcript
+            if e.get("t") == "speech" and not e.get("reply_to")
+        }
         left = [s for s in crew if s["seat"] not in spoke]
         # Struck words never opened the game: a taken-back preamble is said again as one.
         gone = taken_back(table.transcript)
@@ -930,6 +949,13 @@ class RpgRunner:
                 books=info.books,
                 sections=info.sections,
                 stories=info.stories,
+                adventure=adventure.adventure_text(
+                    info.adventure.body if info.adventure is not None else None,
+                    info.sections,
+                    _section_key,
+                )
+                if info.books and info.source
+                else "",
             )
         else:
             sheet = gm_sheet(
@@ -970,7 +996,7 @@ class RpgRunner:
                     max_tokens=GM_MAX_TOKENS,
                     slot_role=SlotRole.RESEARCH,
                     chat_key=f"rpg-gm-{game}",
-                    **({"effort_override": RETRY_EFFORT} if cut else {}),
+                    effort_override=RETRY_EFFORT if cut else tuning.effort("gm"),
                 )
             except LlmToolArgumentsError as exc:
                 # A turn cut off mid tool call answers with broken arguments; on the box that
@@ -1041,8 +1067,10 @@ class RpgRunner:
                 return f"There is no tool {name!r}.", True
             if name == "fact":
                 return await self._fact(ctx, game, table, info, a)
+            if name == "adventure":
+                return await self._adventure(ctx, table, info, a)
             if name not in GM_TOOLS:
-                return await self._referee_call(ctx, table, info, name, a)
+                return await self._referee_call(ctx, game, table, info, name, a)
         elif name not in GM_TOOLS:
             return f"There is no tool {name!r}.", True
         try:
@@ -1115,6 +1143,7 @@ class RpgRunner:
     async def _referee_call(
         self,
         ctx: SessionContext,
+        game: int,
         table: TravellerTable,
         info: _Ctx,
         name: str,
@@ -1265,6 +1294,22 @@ class RpgRunner:
                     return table.see_world(
                         str(a.get("name", "")), str(a.get("uwp", "")), str(a.get("note") or "")
                     ), False
+                case "study":
+                    return table.study(
+                        str(a.get("seat", "")),
+                        str(a.get("why", "")),
+                        weeks=a.get("weeks") or 0,
+                        skill=a.get("skill") or None,
+                    ), False
+                case "encounter":
+                    return await self._encounter(ctx, game, table, info, a), False
+                case "reaction":
+                    return table.reaction(
+                        str(a.get("npc", "")),
+                        str(a.get("why", "")),
+                        toward=a.get("toward") or None,
+                        dms=a.get("dms"),
+                    ), False
                 case "look_up_rules":
                     if str(a.get("section") or "").strip():
                         return await self._read_rules(
@@ -1285,6 +1330,35 @@ class RpgRunner:
             return str(exc), True
         except (TypeError, ValueError, KeyError, AttributeError):
             return "Those arguments do not fit the tool; check its description.", True
+
+    async def _encounter(
+        self,
+        ctx: SessionContext,
+        game: int,
+        table: TravellerTable,
+        info: _Ctx,
+        a: dict[str, Any],
+    ) -> str:
+        """Roll a random encounter and keep it as the referee's own note, so it is there on the
+        next turn too; the players meet it only through the story."""
+        got = table.encounter(str(a.get("table") or ""), str(a.get("why", "")))
+        line = (
+            f"Random encounter, {got['table_name']} (p{got['pages']}),"
+            f" {got['expr']} {got['dice']} = {got['total']}: {got['result'] or 'no row'}"
+        )
+        await self._store.add_note(
+            ctx,
+            info.campaign_id,
+            kind="note",
+            # The row is the pack's words: read back fenced as data, never as the referee's own.
+            body=_guest_tagged({"text": line[:2000], "from_pack": True}, table.had_guest),
+            game=game,
+        )
+        return (
+            f"{safe(got['table_name'])} (p{got['pages']}), {got['expr']} {got['dice']} ="
+            f" {got['total']}: {_fence_book(got['result'] or 'no row')}. Kept in your notes;"
+            " only you know it. Bring it in through the story, in the book's terms."
+        )
 
     async def _look_up_rules(self, ctx: SessionContext, info: _Ctx, query: str) -> str:
         """The rules pack's glossary and the rulebook's own sections, both `rules` visibility:
@@ -1406,6 +1480,13 @@ class RpgRunner:
                         "That section is not this chapter's; read one from your sheet."
                     )
                 body = hit.text[:BOOK_READ_MAX]
+                if info.source:
+                    record = self._record(info)
+                    try:
+                        if adventure.mark_read(record, hit.section, _section_key):
+                            await self._save_record(ctx, info, record)
+                    except Exception:  # noqa: BLE001 — bookkeeping never costs the read
+                        log.warning("rpg.adventure_record_failed", exc_info=True)
                 return f"{safe(hit.section)} (p{hit.pages}):\n{fence(body)}"
             raise TableError(f"No section {section!r}; use one of the names on your sheet.")
         if query.strip():
@@ -1431,6 +1512,68 @@ class RpgRunner:
         if not names:
             raise TableError("The adventure's book is not on the box; play from your notes.")
         return "The book's sections: " + "; ".join(safe(n) for n in names[:200])
+
+    def _record(self, info: _Ctx) -> dict[str, Any]:
+        body = info.adventure.body if info.adventure is not None else None
+        return adventure.clean(body, info.source)
+
+    async def _save_record(self, ctx: SessionContext, info: _Ctx, record: dict[str, Any]) -> None:
+        """The chapter's record is GM-only and the campaign's, not one game's: a later game in
+        the same chapter reads where this one stopped."""
+        if info.adventure is None:
+            number = await self._store.add_note(
+                ctx, info.campaign_id, kind="adventure", body=record
+            )
+            info.adventure = NoteRow(number, info.campaign_id, None, "adventure", "gm", record)
+        else:
+            await self._store.save_note(ctx, info.adventure.id, body=record)
+            info.adventure = replace(info.adventure, body=record)
+
+    async def _adventure(
+        self, ctx: SessionContext, table: TravellerTable, info: _Ctx, a: dict[str, Any]
+    ) -> tuple[str, bool]:
+        """Mark a section of the book done, or a clue the crew now holds (§3 of
+        `TRAVELLER_TABLE_MEMORY_PLAN.md`). Nothing here reaches a player."""
+        if not info.books:
+            return "There is no adventure book on the box; play from your notes.", True
+        if not info.source:
+            # A game pinned to no chapter would share one record with every other such game.
+            return "This game has no chapter to keep a record of; use gm_note.", True
+        action = str(a.get("action") or "")
+        record = self._record(info)
+        if action == "done":
+            section = " ".join(str(a.get("section") or "").split())[:200]
+            if not section:
+                return "Name the section that is done.", True
+            # Only a name the book itself gave: the chapter's list, or with none, a section
+            # already read, so a model's (or a guest's) words never land on the sheet as one.
+            known = info.sections or tuple(record["read"])
+            if not any(_section_key(x) == _section_key(section) for x in known):
+                return "That section is not this chapter's; name one from your sheet.", True
+            if not adventure.mark_done(record, section, _section_key):
+                return f"{safe(section)} is already done.", False
+            said = f"{safe(section)} is done."
+        elif action == "clue":
+            text = " ".join(str(a.get("text") or "").split())[: adventure.CLUE_MAX]
+            if not text:
+                return "Say what the clue is.", True
+            if len(record["clues"]) >= adventure.CLUES_MAX:
+                return f"At most {adventure.CLUES_MAX} clues; keep the rest in gm_note.", True
+            seat = str(a.get("seat") or "")
+            try:
+                by = (table.seat(seat).get("sheet") or {}).get("name", seat) if seat else ""
+            except TableError as exc:
+                return str(exc), True
+            adventure.add_clue(record, text, " ".join(str(by).split())[:80], guest=table.had_guest)
+            said = "The clue is on your record."
+        else:
+            return "action is 'done' or 'clue'.", True
+        try:
+            await self._save_record(ctx, info, record)
+        except Exception:  # noqa: BLE001 — a failed save is answered, never a paused game
+            log.warning("rpg.adventure_record_failed", exc_info=True)
+            return "The record could not be saved just now; go on with the game.", True
+        return said, False
 
     async def _fact(
         self, ctx: SessionContext, game: int, table: TravellerTable, info: _Ctx, a: dict[str, Any]
@@ -1626,6 +1769,7 @@ class RpgRunner:
                 # call on the scheduled role would take that role's warm jerv slot.
                 slot_role=SlotRole.RESEARCH,
                 chat_key=f"rpg-seat-{game}-{seat}",
+                effort_override=tuning.effort("seat"),
             )
         except Exception as exc:  # noqa: BLE001 — a seat that cannot answer makes the plain choice
             log.warning("rpg.seat_turn_failed", seat=seat, error=_said(exc), exc_info=True)
@@ -1641,6 +1785,83 @@ class RpgRunner:
         line = args.get("log")
         if decision == "move" and isinstance(character_id, int) and isinstance(line, str):
             await self._keep_log(ctx, info.campaign_id, character_id, line, game, table.had_guest)
+        # Only a line actually said, outside session zero's introductions and a fight's
+        # rounds, where each turn is someone's move and an extra call per move adds up.
+        talks = (
+            decision == "move"
+            and isinstance(args.get("to"), str)
+            and str(args.get("text") or "").strip()
+            and table.state["scene"].get("number", 0) > 0
+            and not table.state.get("combat")
+        )
+        other = table.crewmate(seat, str(args["to"])) if talks else None
+        if other is not None and table.seat(other)["kind"] == "persona":
+            await self._crew_reply(ctx, game, table, other, seat, info, tuning)
+
+    async def _crew_reply(
+        self,
+        ctx: SessionContext,
+        game: int,
+        table: Table,
+        seat: str,
+        to: str,
+        info: _Ctx,
+        tuning: Tuning,
+    ) -> None:
+        """An AI crewmate answers a line spoken to them, in character, before the GM goes on:
+        the real tables the owner compared against talk among themselves between the GM's
+        beats, and an AI crew that only ever answered the GM never did (2026-12-12). One line,
+        never a move, so it costs one short call in that seat's own warm slot."""
+        me = table.seat(seat)
+        ref = isinstance(table, TravellerTable)
+        notes = await self._table_notes(ctx, info)
+        story = info.stories.get(seat, {})
+        if ref:
+            sheet = referee.traveller_seat_sheet(table.state, seat, story=story, notes=notes)
+        else:
+            sheet = seat_sheet(table.state, seat, story=story, notes=notes)
+        seen = transcript_text(
+            table.state, table.transcript, SEAT_TRANSCRIPT_CHARS, fence=table.had_guest
+        )
+        ask = (
+            f"{seat_name(table.state, to)} just spoke to you. Answer them out loud, in"
+            " character, with one or two short spoken lines: agree, push back, add an idea or"
+            " a joke. Words only: your character does nothing yet, and you say nothing of what"
+            " is there or how anything turns out. Plain text, no quotation marks, no tool."
+        )
+        try:
+            turn = await self._llm.converse(
+                _TASK,
+                system=(
+                    tuning.system("traveller", _TRAVELLER_PLAYER_PROMPT)
+                    if ref
+                    else tuning.system("player", _PLAYER_PROMPT)
+                )
+                + _voice(me.get("persona"), guest=table.had_guest),
+                messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{ask}")],
+                # The seat turn's own tools, so the prompt matches that turn's up to the ask
+                # and the seat's warm slot reuses it instead of reading the game again.
+                tools=[_TOOLS["declare"]],
+                max_tokens=REPLY_MAX_TOKENS,
+                slot_role=SlotRole.RESEARCH,
+                chat_key=f"rpg-seat-{game}-{seat}",
+                effort_override=tuning.effort("seat"),
+            )
+        except Exception as exc:  # noqa: BLE001 — an unanswered line costs the game nothing
+            log.warning("rpg.crew_reply_failed", seat=seat, error=_said(exc), exc_info=True)
+            return
+        said = (turn.text or "").strip()
+        if not said:
+            # Offered declare, a model may answer through it: its text is the line.
+            said = next(
+                (
+                    str(c.arguments.get("text") or "")
+                    for c in turn.tool_calls or ()
+                    if c.name == "declare" and isinstance(c.arguments, dict)
+                ),
+                "",
+            )
+        table.crew_reply(seat, to, said, tuning.cap("speech_max"))
 
     async def _keep_log(
         self, ctx: SessionContext, campaign: int, character: int, line: str, game: int, guest: bool
@@ -1878,7 +2099,8 @@ class RpgRunner:
                     "\nWho they are:\n" + "\n".join(lines) if lines else ""
                 )
             fenced = question[:TEXT_MAX].replace("<", "‹").replace(">", "›")
-            ask_prompt = (await self._tuning(ctx)).system("ask", _ASK_PROMPT)
+            ask_tuning = await self._tuning(ctx)
+            ask_prompt = ask_tuning.system("ask", _ASK_PROMPT)
             seen = len(table.transcript)
             pending = table.pending
             # Only words already shown and waiting on the owner can be taken back: a turn in
@@ -1901,6 +2123,7 @@ class RpgRunner:
                 tools=[_TOOLS["take_back"]] if mine_waiting else [],
                 max_tokens=ASK_MAX_TOKENS,
                 slot_role=SlotRole.SCHEDULED,
+                effort_override=ask_tuning.effort("ask"),
             )
         finally:
             self._asking.discard(game)
@@ -2094,9 +2317,10 @@ class RpgRunner:
                     if seat == "gm"
                     else f"You play {seat_name(table.state, seat)}."
                 )
+                talk_tuning = await self._tuning(ctx)
                 turn = await self._llm.converse(
                     _TASK,
-                    system=(await self._tuning(ctx)).system("table_talk", _TALK_PROMPT)
+                    system=talk_tuning.system("table_talk", _TALK_PROMPT)
                     + f"\n\n{setting}"
                     + _voice(me.get("persona"), guest=table.had_guest),
                     messages=[
@@ -2108,6 +2332,7 @@ class RpgRunner:
                     tools=[],
                     max_tokens=TALK_MAX_TOKENS,
                     slot_role=SlotRole.SCHEDULED,
+                    effort_override=talk_tuning.effort("talk"),
                 )
                 try:
                     async with self._held(game):

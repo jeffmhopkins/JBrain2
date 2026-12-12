@@ -33,11 +33,14 @@ from jbrain.rpg.store import GameRow, SqlRpg, StoreError
 from jbrain.rpg.table import StalePendingError, TableError
 from jbrain.rpg.tuning import (
     CAPS,
+    EFFORT_LEVELS,
+    EFFORTS,
     PROMPT_MAX,
     PROMPTS,
     Tuning,
     TuningError,
     check_cap,
+    check_effort,
     check_prompt,
 )
 
@@ -520,9 +523,16 @@ class TunedCap(BaseModel):
     override: int | None
 
 
+class TunedEffort(BaseModel):
+    default: str
+    levels: list[str]
+    override: str | None
+
+
 class TuningOut(BaseModel):
     prompts: dict[str, TunedPrompt]
     caps: dict[str, TunedCap]
+    efforts: dict[str, TunedEffort]
 
 
 class PromptIn(BaseModel):
@@ -533,6 +543,15 @@ class CapsIn(BaseModel):
     """Each named cap set; a null clears that one back to its default."""
 
     caps: dict[str, int | None] = Field(max_length=len(CAPS))
+
+
+class EffortsIn(BaseModel):
+    """Each named effort set; a null clears that one back to its default."""
+
+    # Typed to the levels, so a bad value is refused before it can reach the debug log line.
+    efforts: dict[str, Literal["none", "low", "medium", "high"] | None] = Field(
+        max_length=len(EFFORTS)
+    )
 
 
 def _tuning_out(t: Tuning) -> TuningOut:
@@ -548,6 +567,10 @@ def _tuning_out(t: Tuning) -> TuningOut:
         caps={
             n: TunedCap(default=d, low=lo, high=hi, override=t.caps.get(n))
             for n, (d, lo, hi) in CAPS.items()
+        },
+        efforts={
+            n: TunedEffort(default=d, levels=list(EFFORT_LEVELS), override=t.efforts.get(n))
+            for n, d in EFFORTS.items()
         },
     )
 
@@ -577,7 +600,7 @@ async def debug_tune_prompt(
     request.state.debug_detail = f"rpg tuning prompt {name} set ({len(body.text)} chars, {digest})"
     return await _retune(
         request,
-        lambda t: Tuning({**t.prompts, name: check_prompt(name, body.text)}, t.caps),
+        lambda t: Tuning({**t.prompts, name: check_prompt(name, body.text)}, t.caps, t.efforts),
     )
 
 
@@ -587,7 +610,8 @@ async def debug_reset_prompt(request: Request, _p: DebugDep, name: PromptName) -
     if name not in PROMPTS:
         raise HTTPException(422, f"No prompt {name!r}; the prompts are {', '.join(PROMPTS)}.")
     return await _retune(
-        request, lambda t: Tuning({k: v for k, v in t.prompts.items() if k != name}, t.caps)
+        request,
+        lambda t: Tuning({k: v for k, v in t.prompts.items() if k != name}, t.caps, t.efforts),
     )
 
 
@@ -605,13 +629,33 @@ async def debug_tune_caps(request: Request, _p: DebugDep, body: CapsIn) -> Tunin
                 caps.pop(name, None)
             else:
                 caps[name] = check_cap(name, value)
-        return Tuning(t.prompts, caps)
+        return Tuning(t.prompts, caps, t.efforts)
+
+    return await _retune(request, change)
+
+
+@debug_router.put("/tuning/efforts")
+async def debug_tune_efforts(request: Request, _p: DebugDep, body: EffortsIn) -> TuningOut:
+    """How hard the GM, the seats, ask-the-GM and table talk think, each none to high."""
+    known = {k: v for k, v in body.efforts.items() if k in EFFORTS}
+    request.state.debug_detail = (
+        f"rpg tuning efforts {known} ({len(body.efforts) - len(known)} unknown)"
+    )
+
+    def change(t: Tuning) -> Tuning:
+        efforts = dict(t.efforts)
+        for name, value in body.efforts.items():
+            if value is None and name in EFFORTS:
+                efforts.pop(name, None)
+            else:
+                efforts[name] = check_effort(name, value)
+        return Tuning(t.prompts, t.caps, efforts)
 
     return await _retune(request, change)
 
 
 @debug_router.delete("/tuning")
 async def debug_reset_tuning(request: Request, _p: DebugDep) -> TuningOut:
-    """Every prompt and cap back to what shipped."""
+    """Every prompt, cap and effort back to what shipped."""
     request.state.debug_detail = "rpg tuning reset"
     return await _retune(request, lambda _t: Tuning({}, {}))

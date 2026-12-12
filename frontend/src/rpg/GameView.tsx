@@ -806,7 +806,7 @@ export function Line({
 }
 
 function isTravellerRoll(e: RpgEntry & { t: "roll" }): e is TravellerRollEntry {
-  return ["check", "attack", "initiative", "damage"].includes(e.roll);
+  return ["check", "attack", "initiative", "damage", "reaction"].includes(e.roll);
 }
 
 const HARM: Record<number, string> = {

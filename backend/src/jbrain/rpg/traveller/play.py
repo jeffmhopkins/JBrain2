@@ -30,13 +30,17 @@ from typing import Any, Final
 
 from jbrain.rpg.engine import HiddenRoll, RuleError
 from jbrain.rpg.table import StalePendingError, Table, TableError
-from jbrain.rpg.traveller import checks, healing, space_play, travel
+from jbrain.rpg.traveller import checks, encounters, healing, space_play, training, travel
 from jbrain.rpg.traveller import combat as fight
 from jbrain.rpg.traveller import dice as d
 from jbrain.rpg.traveller import ship as ship_rules
+from jbrain.rpg.traveller.careers import rules_from_rules_pack
 from jbrain.rpg.traveller.characteristics import NAMES, PHYSICAL, Characteristics
 from jbrain.rpg.traveller.characteristics import name as char_name
 from jbrain.rpg.traveller.checks import DM, Check, Difficulty
+from jbrain.rpg.traveller.lifepath import Lifepath
+from jbrain.rpg.traveller.lifepath import from_dict as path_from_dict
+from jbrain.rpg.traveller.lifepath import to_dict as path_to_dict
 from jbrain.rpg.traveller.pack import RulesPack
 from jbrain.rpg.traveller.skills import Skills, fold, split
 
@@ -337,6 +341,7 @@ class TravellerTable(Table):
         attack: dict[str, Any] | None = None,
         chain: Any = False,
         space: dict[str, Any] | None = None,
+        study: bool = False,
         treat: dict[str, Any] | None = None,
         jump: dict[str, Any] | None = None,
     ) -> str:
@@ -387,6 +392,9 @@ class TravellerTable(Table):
             pending["attack"] = attack
         if space is not None:
             pending["space"] = space
+        if study:
+            # The end of a study period: its result counts toward the skill being trained.
+            pending["study"] = True
         if treat is not None:
             pending["treat"] = treat
         if jump is not None:
@@ -410,7 +418,7 @@ class TravellerTable(Table):
         for e in reversed(self.transcript):
             if e.get("t") == "scene":
                 break
-            if e.get("t") != "roll" or e.get("roll") != "check":
+            if e.get("t") != "roll" or e.get("roll") != "check" or e.get("study"):
                 continue
             who = self._name(str(e.get("seat", "")))
             what = e.get("skill") or e.get("characteristic") or "check"
@@ -446,6 +454,9 @@ class TravellerTable(Table):
             "why": pending.get("why", ""),
             "picked_by": by,
         }
+        if pending.get("study"):
+            # A study period's check is no step of a task: nothing chains from it.
+            entry["study"] = True
         attack = pending.get("attack") or (pending["space"] if _space_attack(pending) else None)
         if attack:
             entry["target_id"] = attack["target"]
@@ -465,6 +476,8 @@ class TravellerTable(Table):
         if pending.get("space"):
             said = space_play.landed(self, pending, got)
             self.space_said = " ".join(x for x in (_roll_words(self.state, entry), said) if x)
+        if pending.get("study"):
+            self._studied(seat, got)
         if treat:
             self._treated(seat, treat, got)
         if pending.get("jump"):
@@ -1524,6 +1537,188 @@ class TravellerTable(Table):
         self._change("time", None, {"passed": f"{amount} {key}", "why": str(why).strip()[:300]})
         return f"{amount} {key} pass. Time since the game began: {elapsed(clock['seconds'])}."
 
+    # ---------- training, encounters and reactions ----------
+
+    def _path(self, seat: str) -> Lifepath:
+        if self.rules is None:
+            raise TableError("This game's rules pack is not on the box.")
+        try:
+            return path_from_dict(self._sheet(seat)["lifepath"], rules_from_rules_pack(self.rules))
+        except (RuleError, KeyError, TypeError, ValueError):
+            raise TableError(f"{self._name(seat)}'s lifepath can't be read.") from None
+
+    def _put_path(self, seat: str, path: Lifepath) -> None:
+        # Merged, so a key the lifepath doesn't type (one play or a later wave adds) stays.
+        sheet = self._sheet(seat)
+        sheet["lifepath"] = {**sheet["lifepath"], **path_to_dict(path)}
+
+    def study(self, seat: str, why: str, *, weeks: Any = 0, skill: Any = None) -> str:
+        """Weeks a Traveller gives wholly to study (training, `training.py`): start a skill,
+        count weeks toward the study period, and call its EDU check once eight are in."""
+        self._crew_seat(seat)
+        if self._sheet(seat).get("dead"):
+            raise TableError(f"{self._name(seat)} is dead.")
+        said_why = _one_line(why, 300)
+        if not said_why:
+            raise TableError("Say what the study is: where, how, with what.")
+        waiting = self.pending
+        if waiting is not None and waiting.get("study") and waiting.get("seat") == seat:
+            raise TableError("This Traveller's study check is waiting; let it land first.")
+        path = self._path(seat)
+        said: list[str] = []
+        spare = 0
+        try:
+            if skill:
+                was = (path.training or {}).get("skill")
+                planned = path.train(_one_line(skill, SKILL_MAX))
+                verb = "carries on studying" if was == planned["skill"] else "starts studying"
+                said.append(f"{verb} {planned['skill']} toward level {planned['level']}")
+            if weeks:
+                used = path.study(weeks)
+                spare = int(weeks) - used
+                said.append(f"counts {used} week{'' if used == 1 else 's'} of study")
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        course = path.training
+        if not said and not training.due(course):
+            raise TableError("Name the skill to start studying, or the weeks studied.")
+        name = self._name(seat)
+        if course is None:
+            raise TableError(f"{name} is not studying anything.")
+        due = training.due(course)
+        if due and self.out(seat):
+            # Refused before anything is saved, so the same call works once they are up.
+            raise TableError(f"{name} is out of the action; their study check waits.")
+        if spare:
+            said.append(
+                f"leaves {spare} week{'' if spare == 1 else 's'} uncounted until the period's"
+                " check is made"
+            )
+        if said:
+            self._put_path(seat, path)
+            self._change("training", seat, {**_course(course), "why": said_why})
+        head = f"{name} {', '.join(said)}." if said else ""
+        if due and path.limits_block(course):
+            return (
+                f"{head} The study period is complete, but the skill limits leave no room for"
+                f" {course['skill']} {course['level']}: the player may study another skill."
+            ).strip()
+        if due:
+            if self.pending is not None and self.pending["type"] == "roll":
+                return (
+                    f"{head} The study period is complete; once the waiting roll lands, call"
+                    " study again with no weeks for its EDU check."
+                ).strip()
+            asked = self.call_for_check(
+                seat,
+                "",
+                training.characteristic_of(course),
+                training.TARGET,
+                f"End of a study period in {course['skill']}",
+                study=True,
+            )
+            if self.pending is None:
+                # Rolled on the box: say the check and what it did to the course.
+                roll = next(e for e in reversed(self.transcript) if e.get("t") == "roll")
+                landed = self.transcript[-1]
+                asked = f"{_roll_words(self.state, roll)} {_study_words(name, landed)}"
+            return f"{head} {asked}".strip()
+        return (
+            f"{head} {course['weeks']} of {training.PERIOD_WEEKS} weeks into this study"
+            f" period; {course['periods']} of {course['needed']} periods won toward"
+            f" {course['skill']} {course['level']}."
+        )
+
+    def _studied(self, seat: str, got: Check) -> None:
+        """A study period's check has landed: count it toward the skill, raising it if done."""
+        succeeded = got.succeeded
+        try:
+            path = self._path(seat)
+            course = training.current(path.training)
+            raised = path.study_result(succeeded, got.to_dict())
+        except (TableError, RuleError):
+            return
+        self._put_path(seat, path)
+        won = int(course.get("periods") or 0) + (1 if succeeded else 0)
+        detail = {**_course(course), "weeks": 0, "periods": won}
+        self._change(
+            "training", seat, {**detail, "period": "won" if succeeded else "lost", "raised": raised}
+        )
+
+    def encounter(self, table: str, why: str) -> dict[str, Any]:
+        """The referee's roll on one of the pack's random encounter tables. Its result is the
+        referee's to bring in through the story, so it goes to the run log, not the table."""
+        if self.rules is None:
+            raise TableError("This game's rules pack is not on the box.")
+        try:
+            found = encounters.encounter_table(self.rules, str(table or ""))
+            got = encounters.roll_on(found, encounters.throw(found, self.rng))
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        got["why"] = _one_line(why, 300)
+        self.roll_log.append({"roll": "encounter", **got})
+        return got
+
+    def reaction(self, npc: str, why: str, *, toward: Any = None, dms: Any = None) -> str:
+        """How a non-player character reacts, read from the pack's reaction table: the
+        referee's roll, made openly on the engine's dice with the DMs it names."""
+        if self.rules is None:
+            raise TableError("This game's rules pack is not on the box.")
+        who = _one_line(npc, 80)
+        if not who:
+            raise TableError("Name the person whose reaction is rolled.")
+        said_why = _one_line(why, 300)
+        if not said_why:
+            raise TableError("Say what they are reacting to.")
+        if toward:
+            self._crew_seat(str(toward))
+        extra = _dms(dms)
+        try:
+            found = encounters.reaction_table(self.rules)
+            got = encounters.roll_on(found, encounters.throw(found, self.rng), extra)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        # The pack's words go into every later prompt: one line that can't open or close a tag.
+        got["table_name"] = _one_line(got["table_name"], 120)
+        if got["result"] is not None:
+            got["result"] = _one_line(got["result"], 600)
+        entry: dict[str, Any] = {
+            "t": "roll",
+            "roll": "reaction",
+            "seat": str(toward) if toward else None,
+            "npc": who,
+            **got,
+            "why": said_why,
+            "picked_by": "engine",
+        }
+        self._add(entry)
+        self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
+        return _roll_words(self.state, entry)
+
+
+def _study_words(name: str, change: Mapping[str, Any]) -> str:
+    """What a landed study check did to the course, from its transcript line."""
+    d = change.get("detail") or {}
+    if change.get("kind") != "training" or "period" not in d:
+        return ""
+    if d.get("raised"):
+        return f"{name} now has {d['skill']} {d['level']}."
+    if d["period"] == "lost":
+        return f"Nothing learned this period; {d['periods']} of {d['needed']} won."
+    if int(d["periods"]) >= int(d["needed"]):
+        return "The skill limits leave no room for the level; the study is over."
+    return f"Period won: {d['periods']} of {d['needed']} toward {d['skill']} {d['level']}."
+
+
+def _course(course: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "skill": str(course.get("skill", "")),
+        "level": int(course.get("level") or 0),
+        "weeks": int(course.get("weeks") or 0),
+        "periods": int(course.get("periods") or 0),
+        "needed": int(course.get("needed") or 1),
+    }
+
 
 LOOK_MARK_MAX: Final = 300
 
@@ -1618,6 +1813,13 @@ def _roll_words(state: Mapping[str, Any], e: Mapping[str, Any]) -> str:
         )
     if kind == "initiative":
         return f"[initiative] {e.get('who')}: {int(e.get('effect') or 0):+d}."
+    if kind == "reaction":
+        toward = f" toward {who}" if e.get("seat") else ""
+        return (
+            f"[reaction] {e.get('npc')}{toward}, {e.get('table_name')}: {e.get('expr')}"
+            f" dice {e.get('dice')}, {_dm_text(e.get('dms') or [])}, total {e.get('total')}:"
+            f" {str(e.get('result') or 'no row').rstrip('.')}."
+        )
     return ""
 
 

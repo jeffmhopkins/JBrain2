@@ -388,6 +388,7 @@ TUNING_ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("PUT", "/tuning/prompts/gm", {"text": "You are the GM. " * 5}),
     ("DELETE", "/tuning/prompts/gm", None),
     ("PUT", "/tuning/caps", {"caps": {"narration_max": 300}}),
+    ("PUT", "/tuning/efforts", {"efforts": {"gm": "low"}}),
     ("DELETE", "/tuning", None),
 ]
 
@@ -442,6 +443,9 @@ def test_a_prompt_override_round_trips_and_resets() -> None:
         ("PUT", "/tuning/caps", {"caps": {"narration_max": 99999}}),
         ("PUT", "/tuning/caps", {"caps": {"turn_cap": 100}}),
         ("PUT", "/tuning/caps", {"caps": {"turn_cap": None}}),
+        ("PUT", "/tuning/efforts", {"efforts": {"gm": "max"}}),
+        ("PUT", "/tuning/efforts", {"efforts": {"intake": "low"}}),
+        ("PUT", "/tuning/efforts", {"efforts": {"intake": None}}),
     ],
 )
 def test_a_bad_override_is_a_422_and_changes_nothing(
@@ -452,6 +456,28 @@ def test_a_bad_override_is_a_422_and_changes_nothing(
     assert client.request(method, f"/api/debug/rpg{path}", json=body).status_code == 422
     assert store.tuned == Tuning({}, {})
     assert "set_tuning" not in [name for name, _ in store.seen]
+
+
+def test_how_hard_each_call_thinks_is_tuned_and_kept_beside_the_prompts() -> None:
+    store = Store()
+    client = TestClient(app_with(Runner(), store))
+    got = client.get("/api/debug/rpg/tuning").json()["efforts"]
+    assert {n: e["default"] for n, e in got.items()} == {
+        "gm": "medium",
+        "seat": "low",
+        "ask": "low",
+        "talk": "low",
+    }
+    assert got["gm"]["levels"] == ["none", "low", "medium", "high"]
+    put = client.put("/api/debug/rpg/tuning/efforts", json={"efforts": {"gm": "high"}}).json()
+    assert put["efforts"]["gm"]["override"] == "high" and store.tuned.effort("gm") == "high"
+    body = "You run the table in short beats. " * 3
+    client.put("/api/debug/rpg/tuning/prompts/gm", json={"text": body})
+    client.put("/api/debug/rpg/tuning/caps", json={"caps": {"narration_max": 300}})
+    client.delete("/api/debug/rpg/tuning/prompts/gm")
+    assert store.tuned.efforts == {"gm": "high"}
+    client.put("/api/debug/rpg/tuning/efforts", json={"efforts": {"gm": None}})
+    assert store.tuned.effort("gm") == "medium" and store.tuned.effort("seat") == "low"
 
 
 def test_table_talk_names_who_answers_and_refuses_anyone_else() -> None:

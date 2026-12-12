@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, healing, book reading built) T4✅ T5◐(ship sheet, world card, jump, in-system travel and space combat built; trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, healing, book reading, training, encounters and reactions built) T4✅ T5◐(ship sheet, world card, jump, in-system travel and space combat built; trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -275,6 +275,16 @@ adventure. Readings taken:
   the engine adds the DM from the Effect of the last check in the scene. A crewmate helping
   rolls first, and then the main check chains from theirs. Until then the engine had the chain
   table and nothing called it.
+- Story, the way the reference tables tell it (2026-12-12). The referee prompt (v11) asks for:
+  - NPCs who talk in their own manner and want something now;
+  - knowledge checks that pay out in history and politics;
+  - one-line cuts to crew members who are elsewhere;
+  - a player's small invention about their own Traveller taken as true;
+  - callbacks to earlier scenes.
+
+  The Traveller seat prompt (v5) lets a seat say up to two lines in 40 words, talk to a
+  crewmate by name and invent small things about its own Traveller. A crewmate who is spoken
+  to answers before the referee goes on (see `SCIFI_RPG_PLAN.md` §4).
 - Healing by the book (p78-79, 2026-12-12). `heal` takes a method and never a number of
   points: `first aid` and `surgery` roll the named medic's Medic (EDU) check, Average, as a
   roll the owner picks when the medic is his, and its Effect heals (a failed surgery costs
@@ -290,6 +300,30 @@ adventure. Readings taken:
   0, and goes under again if hurt (the referee's sheet, the seat strip and the export read
   it); first aid is once per injury, until new damage; care, rest and waking wait for a
   fight to end, and days of care or rest clear stun too.
+- Training between adventures (`rpg/traveller/training.py`, 2026-12-12). A finished Traveller
+  studies one skill at a time in eight-week study periods; each ends with an Average (8+) EDU
+  check, a won period counts, and a level takes as many won periods as the level (one for 0).
+  The finished Traveller's last creation screen starts a course, counts weeks (tapped, never
+  typed) and rolls the check with the owner's dice; the sheet says what is being studied. At the
+  table the referee's `study` tool names the skill the player chose and the weeks truly spent
+  studying, and the engine calls the period's check through `call_for_check` (the owner's picks
+  or the box's dice), so the course and the new level go home with the Traveller. Naming the skill already under
+  study carries on with it; weeks past a period's end are said to be uncounted; a period the
+  skill limits would leave no room for is not rolled; and a study check is never a step a
+  later check chains from. Readings: the
+  check is the characteristic alone; choosing another skill drops the course under way;
+  training keeps the lifelong 3 x (INT + EDU) limit (past it, new skills reach level 0 only)
+  but not creation's level-4 cap; a speciality is named to train past 0. Checked against the
+  rulebook's p52 in the owner's sources: Athletics is checked with the physical characteristic
+  its speciality names (any for level 0), and Jack-of-all-Trades is never trained.
+- Random encounters and NPC reactions (`rpg/traveller/encounters.py`, 2026-12-12), from the
+  pack's own tables (`../reference/TRAVELLER_RULES_PACK.md` "Encounter and reaction tables").
+  `encounter` rolls one on the engine's dice and keeps the result as the referee's own note,
+  never on the table, so the players meet it only through the story; `reaction` rolls a
+  person's reaction in the open, with the referee's DMs, as a transcript card. The 2022 rulebook
+  has no NPC reaction table (it settles attitude with checks; only animals have a reaction
+  rule, p85), and the owner's pack has none; without one in the pack the tool
+  sends the referee to a social `call_for_check`.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 
