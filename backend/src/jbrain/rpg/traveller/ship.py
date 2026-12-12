@@ -14,7 +14,7 @@ import re
 from collections.abc import Mapping
 from typing import Any, Final
 
-from jbrain.rpg.traveller import space
+from jbrain.rpg.traveller import space, trade
 from jbrain.rpg.traveller.checks import RuleError
 from jbrain.rpg.traveller.skills import fold
 
@@ -28,6 +28,9 @@ STATS: Final = {
     "cargo": 1_000_000,
     "payment": 100_000_000,
     "maintenance": 100_000_000,
+    # What life support is billed on, and how many low passengers fit (`trade.py`).
+    "staterooms": 1_000,
+    "low_berths": 1_000,
     "armour": 100,
 }
 ACCOUNT_MAX: Final = 10_000_000_000
@@ -146,6 +149,7 @@ def clean(raw: Any) -> dict[str, Any] | None:
         else 0
     )
     out["where"] = str(raw.get("where") or "")[:WHERE_MAX]
+    trade.clean_business(raw, out)
     crits = {
         loc: space.held(raw.get("crits") or {}, loc)
         for loc in space.EFFECTS
@@ -296,22 +300,56 @@ def digits(code: str) -> dict[str, str]:
     return {**dict(zip(UWP_FIELDS[:7], head, strict=True)), "tech": tech}
 
 
+def _derived(code: str) -> list[str]:
+    """The codes a UWP earns; none for one the classifications can't read (a tech level such
+    as "1A"), so a world saved before codes existed never stops a campaign."""
+    try:
+        return trade.trade_codes(code)
+    except RuleError:
+        return []
+
+
 def see_world(
-    worlds: list[dict[str, Any]], name: str, code: Any, note: str, *, at: str
+    worlds: list[dict[str, Any]],
+    name: str,
+    code: Any,
+    note: str,
+    *,
+    at: str,
+    codes: Any = None,
+    zone: Any = None,
 ) -> dict[str, Any]:
-    """Record (or update) a world the table has seen."""
-    clean_name = " ".join(str(name or "").split())[:NAME_MAX]
+    """Record (or update) a world the table has seen. Its trade codes are the ones the book
+    prints when given, else what its UWP earns; its travel zone is green unless said."""
+    # Read back into every later prompt, so kept to a line that can't open or close a tag.
+    clean_name = trade.safe_text(name, NAME_MAX)
     if not clean_name:
         raise RuleError("A world needs a name.")
     read = uwp(code)
+    given = trade.clean_codes(codes)
     key = clean_name.casefold()
     for w in worlds:
         if str(w.get("name", "")).casefold() == key:
-            w.update(uwp=read, note=str(note or w.get("note") or "")[:NOTE_MAX], at=at)
+            # Codes the book gave stand until the world's UWP changes; then the new UWP's.
+            kept = trade.clean_codes(w.get("codes")) if w.get("uwp") == read else []
+            w.update(
+                uwp=read,
+                note=str(note or w.get("note") or "")[:NOTE_MAX],
+                at=at,
+                codes=given or kept or _derived(read),
+                zone=trade.zone_of(zone or w.get("zone")),
+            )
             return w
     if len(worlds) >= WORLDS_MAX:
         raise RuleError(f"The table already knows {WORLDS_MAX} worlds.")
-    made = {"name": clean_name, "uwp": read, "note": str(note or "")[:NOTE_MAX], "at": at}
+    made = {
+        "name": clean_name,
+        "uwp": read,
+        "note": str(note or "")[:NOTE_MAX],
+        "at": at,
+        "codes": given or _derived(read),
+        "zone": trade.zone_of(zone),
+    }
     worlds.append(made)
     # Only for the caller's log line ("a new world" or an update); not stored.
     return {**made, "new": True}
@@ -330,6 +368,8 @@ def clean_worlds(raw: Any) -> list[dict[str, Any]]:
                 w.get("uwp"),
                 str(w.get("note") or ""),
                 at=str(w.get("at") or ""),
+                codes=w.get("codes"),
+                zone=w.get("zone") if w.get("zone") in trade.ZONES else None,
             )
         except RuleError:
             continue
@@ -341,7 +381,9 @@ def merge_worlds(have: Any, new: Any) -> list[dict[str, Any]]:
     out = clean_worlds(have)
     for w in clean_worlds(new):
         try:
-            see_world(out, w["name"], w["uwp"], w["note"], at=w["at"])
+            see_world(
+                out, w["name"], w["uwp"], w["note"], at=w["at"], codes=w["codes"], zone=w["zone"]
+            )
         except RuleError:
             # Full: a new world can't join, but later updates to known ones still land.
             continue

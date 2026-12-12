@@ -5315,6 +5315,58 @@ export interface TravellerShip {
   crits?: Record<string, number>;
   /** What fights broke beyond the criticals: Thrust and armour lost, each damaged gun. */
   damage?: { thrust_lost?: number; armour_lost?: number; guns?: Record<string, string> };
+  staterooms?: number;
+  low_berths?: number;
+  /** Freight, mail and speculative goods aboard. */
+  hold?: TravellerLot[];
+  passengers?: TravellerPassengers[];
+  /** Crew hired for pay, beside the Travellers. */
+  crew_hired?: { name: string; role: string; salary: number }[];
+  /** The last month's running costs, by item, with their `total`. */
+  last_month?: Record<string, number>;
+}
+
+/** A lot in the ship's hold: goods bought on speculation, or freight or mail to deliver. */
+export interface TravellerLot {
+  id: string;
+  kind: "goods" | "mail" | "major" | "minor" | "incidental";
+  name: string;
+  tons: number;
+  from?: string;
+  /** Goods: what the crew paid for the lot. */
+  cost?: number;
+  /** Freight and mail: where it goes and what it pays on delivery. */
+  to?: string;
+  pay?: number;
+}
+
+export interface TravellerPassengers {
+  id: string;
+  kind: "high" | "middle" | "basic" | "low";
+  count: number;
+  to: string;
+  fare: number;
+}
+
+/** What is on offer at the world the crew is at: passage, freight, mail and goods. */
+export interface TravellerMarket {
+  world: string;
+  offers: {
+    id: string;
+    kind: string;
+    count?: number;
+    tons?: number;
+    to?: string;
+    fare?: number;
+    pay?: number;
+    name?: string;
+    price?: number;
+    illegal?: boolean;
+    /** The world the offer stands at; each world keeps its own. */
+    at?: string;
+    /** Game seconds when it was found; it stands a week. */
+    found?: number;
+  }[];
 }
 
 /** A ship's weapon: its damage dice, longest range band ("any" for a missile) and mount. */
@@ -5365,6 +5417,9 @@ export interface TravellerWorld {
   uwp: string;
   note: string;
   at: string;
+  /** Its trade codes: the book's, or what its UWP earns. */
+  codes?: string[];
+  zone?: "green" | "amber" | "red";
 }
 
 export interface TravellerCombat {
@@ -5390,6 +5445,7 @@ export interface RpgGameState {
   space?: TravellerSpaceFight | null;
   time?: { seconds: number };
   worlds?: TravellerWorld[];
+  market?: TravellerMarket;
   /** What the referee has recorded as true right now, newest first: the table's facts only. */
   facts?: { key: string; value: string }[];
   /** The runner's own bookkeeping; the PWA does not read it. */
@@ -5478,6 +5534,9 @@ export type RpgEntry =
         | "time"
         | "training"
         | "world"
+        | "cargo"
+        | "trade"
+        | "upkeep"
         | "fact";
       seat?: string;
       detail: Record<string, unknown>;

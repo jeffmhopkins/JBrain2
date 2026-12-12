@@ -17,6 +17,7 @@ from typing import Any, Final
 from jbrain.rpg.sheet import note_text, npc_roster, pack_text, safe, seat_name
 from jbrain.rpg.store import NoteRow
 from jbrain.rpg.table import taken_back
+from jbrain.rpg.traveller.business import business_text, market_text
 from jbrain.rpg.traveller.facts import fact_lines
 from jbrain.rpg.traveller.play import (
     JUMP_SPACE,
@@ -53,6 +54,9 @@ REFEREE_TOOLS: Final = (
     "jump",
     "travel",
     "world",
+    "cargo",
+    "trade",
+    "upkeep",
     "fact",
     "adventure",
     "appearance",
@@ -242,6 +246,8 @@ def referee_sheet(
         " (UPP is STR DEX END INT EDU SOC):\n"
         + "\n".join(crew)
         + (f"\nTheir ship: {ship_line(ship)}" if ship.get("name") else "")
+        + (f"\nAboard: {business_text(ship)}" if business_text(ship) else "")
+        + (f"\n{market_text(state)}" if market_text(state) else "")
         + (f"\nJump: {jump_line(state)}" if state.get("jump") or _adrift(ship) else "")
         + (f"\nWorlds the crew has seen: {worlds_line(state)}" if state.get("worlds") else "")
         + _facts_block(notes, gm=True)
@@ -402,7 +408,10 @@ def ship_line(ship: dict[str, Any]) -> str:
 
 def worlds_line(state: dict[str, Any]) -> str:
     return "; ".join(
-        f"{safe(w.get('name'))} {safe(w.get('uwp'))}" for w in (state.get("worlds") or [])[-30:]
+        f"{safe(w.get('name'))} {safe(w.get('uwp'))}"
+        + (f" {' '.join(safe(c) for c in w['codes'])}" if w.get("codes") else "")
+        + (f" {safe(w['zone'])} zone" if w.get("zone") not in (None, "green") else "")
+        for w in (state.get("worlds") or [])[-30:]
     )
 
 

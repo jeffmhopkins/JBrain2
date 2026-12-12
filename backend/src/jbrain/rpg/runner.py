@@ -79,7 +79,7 @@ from jbrain.rpg.table import (
     taken_back,
     tidy,
 )
-from jbrain.rpg.traveller import adventure, facts, referee, space_play
+from jbrain.rpg.traveller import adventure, business, facts, referee, space_play
 from jbrain.rpg.traveller import play as traveller
 from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.books import PLAYER_VISIBLE, BookError
@@ -741,7 +741,7 @@ class RpgRunner:
                 if key in held and key in ship:
                     ship[key] = min(held[key], ship[key.removesuffix("_now")])
             ship["account"], ship["where"] = held["account"], held["where"]
-            for key in ("crits", "damage"):
+            for key in ("crits", "damage", "hold", "passengers", "crew_hired", "last_month"):
                 if held.get(key):
                     ship[key] = held[key]
         return ship
@@ -1342,8 +1342,18 @@ class RpgRunner:
                     return table.mark_look(str(a.get("seat", "")), str(a.get("text", ""))), False
                 case "world":
                     return table.see_world(
-                        str(a.get("name", "")), str(a.get("uwp", "")), str(a.get("note") or "")
+                        str(a.get("name", "")),
+                        str(a.get("uwp", "")),
+                        str(a.get("note") or ""),
+                        codes=a.get("codes"),
+                        zone=a.get("zone"),
                     ), False
+                case "cargo":
+                    return business.cargo(table, a), False
+                case "trade":
+                    return business.speculate(table, a), False
+                case "upkeep":
+                    return business.upkeep(table, a), False
                 case "study":
                     return table.study(
                         str(a.get("seat", "")),
