@@ -935,9 +935,10 @@ class TravellerTable(Table):
         return got
 
     def _charge_reaction(self, target: str | None) -> None:
-        if target is None:
+        found = self.state.get("combat")
+        if target is None or not found:
             return
-        taken = self._combat().setdefault("reactions", {})
+        taken = found.setdefault("reactions", {})
         taken[target] = int(taken.get(target, 0)) + 1
 
     def _reaction_cost(self, who: str) -> list[DM]:
@@ -962,6 +963,8 @@ class TravellerTable(Table):
         the same target, on the same DMs, until the target is down or the attacks run out. A
         target dodging dodges each one, at the cost of a reaction each (p72); a reaction the
         attacker owes stays on all of them, as the cost of their one action."""
+        if not self.state.get("combat"):
+            return
         target = str(attack["target"])
         down = self.out(target) if self._is_seat(target) else self._npc(target).get("out")
         if down or self.out(seat):

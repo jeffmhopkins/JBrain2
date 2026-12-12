@@ -1989,9 +1989,12 @@ class RpgRunner:
                 # The roll just made: the first after the pick, not the damage a hit rolled
                 # after it or an opponent's check an opposed roll made at once.
                 out["roll"] = next(
-                    e
-                    for e in table.transcript[before:]
-                    if e["t"] == "roll" and e.get("roll") != "damage"
+                    (
+                        e
+                        for e in table.transcript[before:]
+                        if e["t"] == "roll" and e.get("roll") != "damage"
+                    ),
+                    None,
                 )
             return out
 

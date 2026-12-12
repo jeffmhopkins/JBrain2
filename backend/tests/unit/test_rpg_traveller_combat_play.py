@@ -264,3 +264,12 @@ def test_each_full_auto_attack_is_dodged_and_paid_for() -> None:
     shots = rolls(t2, "attack")
     assert len(shots) == 3 and all("target dodging" in sources(x) for x in shots)
     assert t2.state["combat"]["reactions"] == {"s1": 3}
+
+
+def test_full_auto_stops_when_the_fight_has_ended() -> None:
+    t = table()
+    fight(t, END=15, STR=15, DEX=15)
+    t.attack("s2", "guard", "1D", "Tolle fires.", fire="full auto", auto=3)
+    t.end_combat("The guard surrenders.")
+    t.finish_pick(HiddenRoll(t.deal().boards, zero_pool=False, picked=[1, 1]))
+    assert t.pending is None and len(rolls(t, "attack")) == 1
