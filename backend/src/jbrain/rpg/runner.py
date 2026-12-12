@@ -1151,6 +1151,9 @@ class RpgRunner:
                 " before them, put right.\n\n" + ask
             )
         messages: list[LlmMessage] = [UserMessage(f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n{ask}")]
+        if ref:
+            # Shown once on this sheet: this turn's narration is judged afresh.
+            table.state["table"].pop("off_book", None)
         tools = [_TOOLS[n] for n in (REFEREE_TOOLS if ref else GM_TOOLS)]
         tuning = await self._tuning(ctx)
         # Session zero's preamble is the one long speech a GM makes; the cap stays a safety net.

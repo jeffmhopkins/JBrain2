@@ -42,6 +42,7 @@ from jbrain.rpg.traveller import (
 from jbrain.rpg.traveller import combat as fight
 from jbrain.rpg.traveller import dice as d
 from jbrain.rpg.traveller import ship as ship_rules
+from jbrain.rpg.traveller import terms as term_bound
 from jbrain.rpg.traveller.careers import rules_from_rules_pack
 from jbrain.rpg.traveller.characteristics import NAMES, PHYSICAL, Characteristics
 from jbrain.rpg.traveller.characteristics import name as char_name
@@ -230,6 +231,22 @@ class TravellerTable(Table):
         super().__post_init__()
         self.state.setdefault("combat", None)
         self.state.setdefault("time", {"seconds": 0})
+
+    # ---------- narration ----------
+
+    def narrate(self, text: str) -> str | None:
+        """The term bound in code (plan §5): stock science fiction the rules do not have, in
+        words that reached the table, is flagged for the referee's next sheet and the owner's
+        roll log. Flags only gather here; the runner clears them once a sheet has shown them,
+        so a clean spotlight ask later in the same turn does not wipe them."""
+        said = super().narrate(text)
+        if said:
+            found = term_bound.off_book(said, self.rules)
+            if found:
+                have = list(self._t.get("off_book") or [])
+                self._t["off_book"] = have + [x for x in found if x not in have]
+                self.roll_log.append({"flag": "off_book", "terms": found, "text": said[:400]})
+        return said
 
     # ---------- reading ----------
 

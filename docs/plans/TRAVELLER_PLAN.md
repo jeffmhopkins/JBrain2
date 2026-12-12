@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat with reactions and auto fire, opposed checks, healing, book reading, training, encounters and reactions built) T4✅ T5✅ T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3✅ T4✅ T5✅ T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -360,8 +360,19 @@ adventure. Readings taken:
   100 different things and 400 in all, and a log past 200 entries is condensed (the oldest fold
   into what they left behind), so a backup always re-imports. The JSON backup carries the log;
   the Markdown sheet prints it.
-- The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
-  come, as are the ship and world (T5).
+- The term bound in code (`rpg/traveller/terms.py`, 2026-12-12). Each referee narration that
+  reaches the table is checked against a short list of other settings' stock technology that
+  Traveller does not have (warp drives, hyperspace, deflector shields, transporters, cloaking
+  devices, wormholes and gates, faster-than-light radio, cryosleep and the like). Words the
+  line itself uses are left off it: teleportation (a psionic talent), force fields (the black
+  globe), stasis and tractor beams; so is plain English (a cloak, a riot shield, a car
+  transporter). A term the rules pack's glossary names is never flagged, so a campaign may
+  bring its own. Flags gather through the referee's turn into a TERM BOUND line on its next
+  sheet, telling it to use the book's word, and the runner clears them once that sheet has
+  shown them; each flagged narration's terms and text go into the roll log for the owner's
+  audit. Checking every named term against the glossary and the campaign's pages was set
+  aside: most nouns in a narration are plain words, not technology, and a glossary miss would
+  flag them.
 
 **T5 space combat as built** (`rpg/traveller/space.py` for the rules, `space_play.py` for the
 table, the referee's `start_space_combat`, `manoeuvre`, `ship_attack`, `ship_action`,
@@ -475,7 +486,7 @@ campaign corpus.
 | **T0** ✅ | `ruleset` on settings, characters and games; the rules-pack format and loader (private, validated, fenced as data); `app.rpg_book_sections` with its RLS test and search; debug upload routes; the glossary API. Invented fixtures only. Shipped: the formats and routes are `../reference/TRAVELLER_RULES_PACK.md`. A Traveller setting loads, but a campaign in it is refused until T3 brings its play. |
 | **T1** ✅ | The engine of §3, with tests against invented data and against hand-worked examples of each rule. |
 | **T2** ✅ | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
-| **T3** ◐ | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. Built: all but the term bound's run-log flag (see §5 "T3 as built"). |
+| **T3** ✅ | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats (see §5 "T3 as built"). |
 | **T4** ✅ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`), and the play screens (check, attack and damage cards, the owner's roll before he makes it, the combat tracker; see §5 "T4 play screens as built"). The ship sheet and world card shipped with T5's first step. |
 | **T5** ✅ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign), the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit), and travel (the `jump` and `travel` tools: the jump's two checks, its fuel, the 100-diameter limit, the week in jump, misjumps, and in-system transit times; §5 "Travel as built"). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Space combat (§5 "T5 space combat as built") and the ship's armor, sensors and weapons. The ship's business: monthly running costs and hired crew (`upkeep`), passengers, freight and mail (`cargo`) and speculative trade (`trade`), read from the pack's own trade tables (`../reference/TRAVELLER_RULES_PACK.md` "Ship business"). |
 | **T6** ◐ | Off-repo: the rules pack, corpora and campaign packs built from the owner's books and loaded on his box, Death Station first, then Singularity; then play, and fix what play finds. Loaded so far: the rules pack, `death_station` and `singularity` (settings and GM-only corpora; Singularity's later chapters are titled only "Act One, part 3" and so on, since the owner's screens list every plot). |
