@@ -64,6 +64,12 @@ _UNITS: Final = {
     "days": 86_400,
     "weeks": 7 * 86_400,
 }
+HEAL_METHODS: Final = ("first aid", "surgery", "medical care", "rest", "stun", "wake")
+MEDIC_SKILL: Final = "Medic"
+# A stay in a sickbay or a long rest is reported a month at a time.
+CARE_DAYS_MAX: Final = 30
+# p79's +1 a failed try wakes anyone within ten minutes; the cap only bounds the loop.
+WAKE_MINUTES_MAX: Final = 60
 _NPC_ID = re.compile(r"[^a-z0-9]+")
 
 
@@ -119,11 +125,12 @@ def skill_list(skills: Skills) -> list[tuple[str, int]]:
     return out
 
 
-def condition(body: Characteristics, *, dead: bool = False) -> str:
+def condition(body: Characteristics, *, dead: bool = False, awake: bool = False) -> str:
+    """`awake`: came round (p79) with STR or DEX still at 0, so conscious though badly hurt."""
     if dead or fight.dead(body):
         return "dead"
     if fight.unconscious(body):
-        return "unconscious"
+        return "awake, badly hurt" if awake else "unconscious"
     if body.stunned and body.current("END") == 0:
         return "stunned"
     return "wounded" if body.damaged() or body.stunned else "fit"
@@ -219,12 +226,14 @@ class TravellerTable(Table):
         sheet["lifepath"] = {**sheet["lifepath"], "chars": body.to_dict()}
         if fight.dead(body):
             sheet["dead"] = True
+        if not fight.unconscious(body):
+            sheet.pop("awake", None)
 
     def out(self, seat: str) -> bool:
         sheet = self.seat(seat)["sheet"]
         if sheet.get("dead"):
             return True
-        return fight.unconscious(body_of(sheet))
+        return fight.unconscious(body_of(sheet)) and not sheet.get("awake")
 
     def in_play(self) -> list[dict[str, Any]]:
         return [s for s in self.crew() if not self.out(s["seat"])]
@@ -322,6 +331,7 @@ class TravellerTable(Table):
         bane: Any = False,
         attack: dict[str, Any] | None = None,
         chain: Any = False,
+        treat: dict[str, Any] | None = None,
     ) -> str:
         """Ask a Traveller for a check (p57). A persona's is rolled at once; the owner's or a
         guest's waits on their picks. `chain` carries the last check's Effect in as a DM (p60):
@@ -368,6 +378,8 @@ class TravellerTable(Table):
         }
         if attack is not None:
             pending["attack"] = attack
+        if treat is not None:
+            pending["treat"] = treat
         self._wait_on(pending)
         if not self.picks_own_dice(seat):
             self._resolve_check(self.state["pending"], d.throw(pool, self.rng), "engine")
@@ -427,6 +439,11 @@ class TravellerTable(Table):
         if attack:
             entry["target_id"] = attack["target"]
             entry["target_name"] = attack["target_name"]
+        treat = pending.get("treat")
+        if treat:
+            entry["treat"] = treat["method"]
+            entry["target_id"] = treat["patient"]
+            entry["target_name"] = self._name(treat["patient"])
         self._add(entry)
         if by == "engine":
             self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
@@ -434,6 +451,8 @@ class TravellerTable(Table):
         self._t["open_roll"] = {"seat": seat, "effect": got.effect, "outcome": got.outcome.value}
         if attack and got.succeeded:
             self._hit(seat, attack, got)
+        if treat:
+            self._treated(seat, treat, got)
 
     def finish_pick(self, picked: HiddenRoll) -> None:
         pending = self.pending
@@ -759,6 +778,13 @@ class TravellerTable(Table):
         except RuleError as exc:
             raise TableError(str(exc)) from None
         if is_seat:
+            # Hurt again, a Traveller who came round goes back under if a characteristic is
+            # still at 0.
+            # Stun is no wound, so it leaves the first aid already given standing.
+            if points:
+                self._sheet(target).pop("awake", None)
+                if not stun:
+                    self._sheet(target).pop("first_aid", None)
             self._put_body(target, body)
         else:
             assert npc is not None
@@ -825,29 +851,311 @@ class TravellerTable(Table):
 
     # ---------- healing, money, time ----------
 
-    def heal(self, seat: str, why: str, *, points: int = 0, rest: Any = False) -> str:
-        """Restore wound points (spread evenly over the hurt physical characteristics, as the
-        book's medical care), or clear stun with an hour's rest (p75, p78-79). A Medic check
-        that decides the points comes first, through call_for_check."""
+    def heal(
+        self,
+        seat: str,
+        method: str,
+        why: str,
+        *,
+        medic: str | None = None,
+        days: Any = 1,
+        doctor: str | None = None,
+        doctor_medic: Any = None,
+        favour: Any = None,
+        dms: Any = None,
+        boon: Any = False,
+        bane: Any = False,
+    ) -> str:
+        """Heal a Traveller the way the book does (p78-79), never by a number the referee picks.
+        First aid and surgery are the medic's Medic check, rolled here (the owner picks his own
+        dice), and its Effect is what heals; medical care and rest run day by day on the
+        engine's dice and move the clock; an hour's rest clears stun; an unconscious Traveller
+        tries to come round once a minute."""
         self._crew_seat(seat)
-        body = self.body(seat)
         if self._sheet(seat).get("dead"):
             raise TableError(f"{self._name(seat)} is dead.")
-        done: dict[str, int] = {}
-        if _flag(rest):
-            back = body.recover_stun()
-            if back:
-                done["END (stun)"] = back
-        if points:
-            if isinstance(points, bool) or not isinstance(points, int) or not 0 < points <= 60:
-                raise TableError("points is a whole number 1 to 60.")
-            for k, v in healing.even(body, healing.healable(body, points)).items():
-                done[k] = body.restore(k, v)
-        if not done:
+        if not str(why).strip():
+            raise TableError("Say what heals them and where.")
+        kind = " ".join(str(method).lower().replace("_", " ").split())
+        if kind not in HEAL_METHODS:
+            raise TableError(f"method is one of {', '.join(HEAL_METHODS)}.")
+        if kind in ("first aid", "surgery"):
+            return self._call_medic(seat, kind, why, medic, favour, dms, boon, bane)
+        if self.pending is not None and self.pending["type"] == "roll":
+            raise TableError("A roll is already waiting; let it land first.")
+        if self.state.get("combat"):
+            raise TableError(f"{kind.capitalize()} takes time; end the fight first.")
+        if kind == "stun":
+            return self._rest_off_stun(seat, why)
+        if kind == "wake":
+            return self._wake(seat, why)
+        if isinstance(days, bool) or not isinstance(days, int) or not 0 < days <= CARE_DAYS_MAX:
+            raise TableError(f"days is a whole number 1 to {CARE_DAYS_MAX}.")
+        if kind == "medical care":
+            return self._medical_care(seat, why, days, self._doctor_dm(seat, doctor, doctor_medic))
+        return self._natural_rest(seat, why, days)
+
+    def _favour(self, raw: Any) -> list[str]:
+        if raw in (None, "", []):
+            return []
+        items = [raw] if isinstance(raw, str) else raw
+        if not isinstance(items, list) or len(items) > len(PHYSICAL):
+            raise TableError("favour lists STR, DEX or END, in the order the patient wants them.")
+        try:
+            order = [char_name(str(k)) for k in items]
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        if any(k not in PHYSICAL for k in order) or len(set(order)) != len(order):
+            raise TableError("favour lists STR, DEX or END, each once.")
+        return order
+
+    def _call_medic(
+        self,
+        patient: str,
+        kind: str,
+        why: str,
+        medic: str | None,
+        favour: Any,
+        dms: Any,
+        boon: Any,
+        bane: Any,
+    ) -> str:
+        body = self.body(patient)
+        if not any(body.wounded(k) > 0 for k in PHYSICAL):
+            raise TableError(f"{self._name(patient)} has no wounds to treat.")
+        if kind == "first aid" and self._sheet(patient).get("first_aid"):
+            raise TableError(
+                f"{self._name(patient)} has had first aid for these wounds; surgery, medical care"
+                " or rest heals them now."
+            )
+        if kind == "surgery" and not healing.needs_surgery(body):
+            raise TableError(
+                "Surgery is for a patient with STR, DEX and END all hurt; first aid or medical"
+                " care treats the rest."
+            )
+        if not medic:
+            raise TableError("Name the medic: the crew seat that makes the Medic check.")
+        treat = {
+            "patient": patient,
+            "patient_name": self._name(patient),
+            "method": kind,
+            "favour": self._favour(favour),
+        }
+        said = self.call_for_check(
+            str(medic),
+            MEDIC_SKILL,
+            "EDU",
+            Difficulty.AVERAGE,
+            why,
+            dms=dms,
+            boon=boon,
+            bane=bane,
+            treat=treat,
+        )
+        if self.pending is not None:
+            return said
+        rolls = [e for e in self.transcript if e.get("t") == "roll"]
+        return f"{_roll_words(self.state, rolls[-1])} {self._treat_words(patient)}"
+
+    def _treat_words(self, patient: str) -> str:
+        detail = next(
+            e["detail"]
+            for e in reversed(self.transcript)
+            if e.get("kind") == "heal" and e.get("seat") == patient
+        )
+        said = f"{self._name(patient)} {_points(detail['healed'])}; UPP now {detail['upp']}."
+        return f"{said} {self._name(patient)} has died." if detail.get("dead") else said
+
+    def _treated(self, medic: str, treat: Mapping[str, Any], got: Check) -> None:
+        """Apply a first aid or surgery check's result to its patient (p78)."""
+        patient = str(treat["patient"])
+        sheet = self._sheet(patient)
+        body = self.body(patient)
+        favour = list(treat.get("favour") or [])
+        if sheet.get("dead"):
+            done: dict[str, int] = {}
+        elif got.succeeded:
+            done = _restore(body, healing.healable(body, got.effect), favour)
+        elif treat["method"] == "surgery":
+            lost = _lose(body, healing.SURGERY_FAILURE_BASE - got.effect)
+            done = {k: -v for k, v in lost.items()}
+            if lost:
+                sheet.pop("awake", None)
+        else:
+            done = {}
+        if treat["method"] == "first aid":
+            sheet["first_aid"] = True
+        self._put_body(patient, body)
+        self._change(
+            "heal",
+            patient,
+            {
+                "method": treat["method"],
+                "healed": done,
+                "by": self._name(medic),
+                "effect": got.effect,
+                "upp": body.upp(),
+                "dead": bool(self._sheet(patient).get("dead")),
+            },
+        )
+        if self.out(patient):
+            self._fell(patient)
+
+    def _doctor_dm(self, patient: str, doctor: str | None, doctor_medic: Any) -> tuple[str, int]:
+        if doctor:
+            self._crew_seat(str(doctor))
+            if str(doctor) == patient:
+                raise TableError("A patient in care cannot be their own doctor.")
+            if self.out(str(doctor)):
+                raise TableError(f"{self._name(str(doctor))} is out of the action.")
+            held = skills_of(self._sheet(str(doctor))).check_dm(MEDIC_SKILL)
+            return self._name(str(doctor)), held
+        if isinstance(doctor_medic, bool) or not isinstance(doctor_medic, int):
+            raise TableError(
+                "Name the doctor: a crew seat, or doctor_medic for a ship's or hospital's doctor"
+                " (their Medic level, -3 for none)."
+            )
+        if not -3 <= doctor_medic <= 6:
+            raise TableError("doctor_medic is the doctor's Medic level, -3 to 6.")
+        return "the doctor", doctor_medic
+
+    def _medical_care(self, seat: str, why: str, days: int, doctor: tuple[str, int]) -> str:
+        body = self.body(seat)
+        if healing.needs_surgery(body):
+            raise TableError(
+                f"{self._name(seat)} has STR, DEX and END all hurt: surgery comes before care."
+            )
+        if not body.damaged():
             raise TableError(f"{self._name(seat)} has nothing that heals that way.")
+        done: dict[str, int] = {}
+        used = 0
+        _add_to(done, {"END (stun)": body.recover_stun()})
+        while used < days and body.damaged():
+            used += 1
+            if healing.can_have_medical_care(body):
+                _add_to(done, healing.medical_care_day(body, doctor[1]))
+            _add_to(done, healing.mental_healing_day(body))
         self._put_body(seat, body)
-        self._change("heal", seat, {"healed": done, "upp": body.upp(), "why": str(why)[:300]})
-        return f"{self._name(seat)} recovers {done}; UPP now {body.upp()}."
+        self._advance(used * _UNITS["days"])
+        self._change(
+            "heal",
+            seat,
+            {
+                "method": "medical care",
+                "healed": done,
+                "days": used,
+                "by": doctor[0],
+                "upp": body.upp(),
+                "why": _one_line(why, 300),
+            },
+        )
+        return (
+            f"{used} day(s) of care under {doctor[0]}: {self._name(seat)} recovers"
+            f" {_points(done)}; UPP now {body.upp()}."
+        )
+
+    def _natural_rest(self, seat: str, why: str, days: int) -> str:
+        body = self.body(seat)
+        if not body.damaged():
+            raise TableError(f"{self._name(seat)} has nothing that heals that way.")
+        done: dict[str, int] = {}
+        faces: list[int] = []
+        used = 0
+        _add_to(done, {"END (stun)": body.recover_stun()})
+        while used < days and body.damaged() and not fight.dead(body):
+            used += 1
+            if any(body.wounded(k) > 0 for k in PHYSICAL):
+                face = None if healing.needs_surgery(body) else d.throw(1, self.rng)[0]
+                if face is not None:
+                    faces.append(face)
+                _add_to(done, healing.natural_healing_day(body, face))
+            _add_to(done, healing.mental_healing_day(body))
+        if any(v < 0 for v in done.values()):
+            self._sheet(seat).pop("awake", None)
+        self._put_body(seat, body)
+        self._advance(used * _UNITS["days"])
+        dead = bool(self._sheet(seat).get("dead"))
+        self._change(
+            "heal",
+            seat,
+            {
+                "method": "rest",
+                "healed": done,
+                "days": used,
+                "dice": faces,
+                "upp": body.upp(),
+                "dead": dead,
+                "why": _one_line(why, 300),
+            },
+        )
+        said = f"{used} day(s) of rest: {self._name(seat)} {_points(done)}; UPP now {body.upp()}."
+        if dead:
+            said += f" Untreated, {self._name(seat)} has died."
+        elif healing.needs_surgery(body):
+            said += " STR, DEX and END are all still hurt: rest does little until surgery."
+        return said
+
+    def _rest_off_stun(self, seat: str, why: str) -> str:
+        body = self.body(seat)
+        back = body.recover_stun()
+        if not back:
+            raise TableError(f"{self._name(seat)} has no stun to rest off.")
+        self._put_body(seat, body)
+        self._advance(_UNITS["hours"])
+        self._change(
+            "heal",
+            seat,
+            {
+                "method": "stun",
+                "healed": {"END (stun)": back},
+                "upp": body.upp(),
+                "why": _one_line(why, 300),
+            },
+        )
+        return f"An hour's rest: {self._name(seat)} shakes off {back} stun; UPP now {body.upp()}."
+
+    def _wake(self, seat: str, why: str) -> str:
+        """An END check a minute, +1 for each that failed before (p79), on the engine's dice:
+        one call covers the wait, as a referee would sum it up."""
+        sheet = self._sheet(seat)
+        body = self.body(seat)
+        if not self.out(seat):
+            raise TableError(f"{self._name(seat)} is not unconscious.")
+        tries: list[int] = []
+        woke = False
+        while len(tries) < WAKE_MINUTES_MAX and not woke:
+            extra = healing.waking_dm(len(tries))
+            parts = [DM(f"END {body.current('END')}", body.dm("END"))]
+            got = checks.check(
+                d.throw(2, self.rng), parts + ([extra] if extra else []), int(Difficulty.AVERAGE)
+            )
+            tries.append(got.total)
+            woke = got.succeeded
+        if woke:
+            sheet["awake"] = True
+        self._advance(len(tries) * _UNITS["minutes"])
+        self._change(
+            "heal",
+            seat,
+            {
+                "method": "wake",
+                "healed": {},
+                "woke": woke,
+                "minutes": len(tries),
+                "upp": body.upp(),
+                "why": _one_line(why, 300),
+            },
+        )
+        if woke:
+            return (
+                f"{self._name(seat)} comes round after {len(tries)} minute(s), still hurt"
+                f" (UPP {body.upp()}); a characteristic at 0 is DM-3 on its checks."
+            )
+        return f"{self._name(seat)} is still out after {len(tries)} minutes."
+
+    def _advance(self, seconds: int) -> None:
+        clock = self.state["time"]
+        clock["seconds"] = int(clock.get("seconds", 0)) + seconds
 
     def credits(self, seat: str, change: str, amount: int, why: str) -> str:
         """A Traveller's own money, in credits (Cr): earned, paid or spent."""
@@ -934,13 +1242,53 @@ class TravellerTable(Table):
         seconds = amount * _UNITS[key]
         if seconds > TIME_MAX_SECONDS:
             raise TableError("Pass at most about three months at a time.")
+        self._advance(seconds)
         clock = self.state["time"]
-        clock["seconds"] = int(clock.get("seconds", 0)) + seconds
         self._change("time", None, {"passed": f"{amount} {key}", "why": str(why).strip()[:300]})
         return f"{amount} {key} pass. Time since the game began: {elapsed(clock['seconds'])}."
 
 
 LOOK_MARK_MAX: Final = 300
+
+
+def _add_to(total: dict[str, int], more: Mapping[str, int]) -> None:
+    for k, v in more.items():
+        if v:
+            total[k] = total.get(k, 0) + v
+
+
+def _points(done: Mapping[str, int]) -> str:
+    got = ", ".join(f"{v} {k}" for k, v in done.items() if v > 0)
+    lost = ", ".join(f"{-v} {k}" for k, v in done.items() if v < 0)
+    said = [f"recovers {got}" if got else "", f"loses {lost}" if lost else ""]
+    return " and ".join(p for p in said if p) or "recovers nothing"
+
+
+def _restore(body: Characteristics, points: int, favour: Sequence[str]) -> dict[str, int]:
+    """First aid's points go where the patient asks first (the book leaves the split to the
+    player), then evenly over the rest."""
+    done: dict[str, int] = {}
+    left = points
+    for k in favour:
+        got = body.restore(k, left)
+        if got:
+            done[k] = got
+        left -= got
+    _add_to(done, {k: body.restore(k, v) for k, v in healing.even(body, left).items()})
+    return done
+
+
+def _lose(body: Characteristics, points: int) -> dict[str, int]:
+    """A failed surgery's loss, a point at a time across the physical characteristics that
+    still have points, the highest first: the book leaves where it goes to the referee."""
+    taken: dict[str, int] = {}
+    for _ in range(max(0, points)):
+        standing = [k for k in PHYSICAL if body.current(k) > 0]
+        if not standing:
+            break
+        k = max(standing, key=lambda c: (body.current(c), -PHYSICAL.index(c)))
+        taken[k] = taken.get(k, 0) + body.lose(k, 1)
+    return taken
 
 
 def _one_line(text: Any, limit: int) -> str:
@@ -1021,7 +1369,8 @@ def traveller_line(sheet: Mapping[str, Any], *, private: bool) -> str:
     dms = " ".join(f"{k} {body.current(k)}({body.dm(k):+d})" for k in NAMES)
     line = (
         f"{sheet.get('name')}, age {path.get('age')}: UPP {body.upp()}{hurt}, {dms};"
-        f" {condition(body, dead=bool(sheet.get('dead')))}. Skills: {skills}."
+        f" {condition(body, dead=bool(sheet.get('dead')), awake=bool(sheet.get('awake')))}."
+        f" Skills: {skills}."
     )
     if private:
         items = ", ".join(str(i) for i in path.get("items") or []) or "none listed"
