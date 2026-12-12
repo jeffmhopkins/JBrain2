@@ -235,7 +235,11 @@ adventure. Readings taken:
   outright and drops search hits under a shared name, deciding "shared" by the chapter list's
   own case folding rather than the database's, so it never reaches another book's section of
   the same name. `look_up_rules` reads the glossary and `rules`
-  books only.
+  books only; given a `section` (and a `book` when two rules books share the name) it reads that
+  rulebook section whole, to the same 12,000 characters. That is the referee's way to "ask the
+  rulebook": the owner asked whether Vesper should consult the rules persona, and a persona call
+  would be a second model turn inside every GM turn that used it, where a section read is one
+  tool round (2026-12-12).
 - Each Traveller's past reaches both the referee (a *Their past* line under each crew member)
   and the Traveller's own seat: the history the owner saved, or else what the lifepath made of
   them, their careers, how each ended and what happened in them, in the tables' own words without
@@ -320,7 +324,9 @@ campaign corpus.
   as the table knows them, never a GM-only note or a `gm` book, and write one thing, a
   character's `look` or `history` (`agent/rpgtools.py`), and that write only on a turn the
   owner typed (`agent_for_owner_reply`), never a task run. The book is sized from the corpus
-  listing before its text is read. No web and no knowledge base, since a
+  listing before its text is read, and kept until the listing or the window changes; the warm
+  keeper primes and saves the persona's prefix with that same block, so a new rules chat
+  restores it instead of re-reading the book (`PROMPT_CACHE.md`). No web and no knowledge base, since a
   game log carries guests' words and model-written narration.
 
 ## 7. Waves

@@ -932,16 +932,59 @@ async def test_a_settled_pool_primes_the_archivists_prefix_once_into_a_free_slot
     assert ("save", SlotRole.INTERACTIVE) in store.roles
     assert store.save_kwargs == [{"slot": 9, "warm": False}], "the slot goes back to free"
     assert store.released == [9]
-    # Once per identity per api life, whatever the save made of it.
+    # Once per identity per api life, whatever the save made of it: the next tick primes the
+    # next persona, and the one after primes nobody.
     assert await keeper.reconcile_once() is True
-    assert len(router.converses) == 1
+    assert [c["system"] for c in router.converses][1] == AGENTS["traveller_rules"].prompt
+    assert await keeper.reconcile_once() is True
+    assert len(router.converses) == 2
 
 
 async def test_a_persona_whose_prefix_is_on_disk_is_not_primed() -> None:
     keeper, router, store = await _settled_pool()
     store.saved_files.add(f"fp:{AGENTS['archivist'].prompt[:24]}")
+    store.saved_files.add(f"fp:{AGENTS['traveller_rules'].prompt[:24]}")
     assert await keeper.reconcile_once() is True
     assert router.converses == [] and store.claims == []
+
+
+async def test_the_rules_persona_is_primed_with_the_prompt_its_chats_send() -> None:
+    # A new rules chat restores the saved prefix only if the prime sent its very prompt: the
+    # profile's with the rulebook after it. A persona whose prompt can't be built now is
+    # skipped this tick and tried on a later one, never primed with something else.
+    keeper, router, store = await _settled_pool()
+    store.saved_files.add(f"fp:{AGENTS['archivist'].prompt[:24]}")
+    asked: list[str] = []
+    ready = False
+
+    async def prompt(agent: str, persona: str) -> str | None:
+        asked.append(agent)
+        if agent != "traveller_rules":
+            return persona
+        return "RULEBOOK " + persona if ready else None
+
+    keeper._persona_prompt = prompt
+    assert await keeper.reconcile_once() is True
+    assert router.converses == [] and "traveller_rules" in asked
+    ready = True
+    assert await keeper.reconcile_once() is True
+    assert [c["system"] for c in router.converses] == [
+        "RULEBOOK " + AGENTS["traveller_rules"].prompt
+    ]
+    assert store.save_kwargs == [{"slot": 4, "warm": False}]
+
+
+async def test_a_persona_prompt_that_raises_skips_that_persona_only() -> None:
+    keeper, router, store = await _settled_pool()
+
+    async def prompt(agent: str, persona: str) -> str | None:
+        if agent == "archivist":
+            raise RuntimeError("books gone")
+        return persona
+
+    keeper._persona_prompt = prompt
+    assert await keeper.reconcile_once() is True
+    assert [c["system"] for c in router.converses] == [AGENTS["traveller_rules"].prompt]
 
 
 async def test_a_persona_prime_waits_for_a_quiet_chat_and_jervs_warm_slot() -> None:

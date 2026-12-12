@@ -79,7 +79,7 @@ from jbrain.rpg.table import (
 from jbrain.rpg.traveller import play as traveller
 from jbrain.rpg.traveller import referee
 from jbrain.rpg.traveller import ship as traveller_ship
-from jbrain.rpg.traveller.books import BookError
+from jbrain.rpg.traveller.books import PLAYER_VISIBLE, BookError
 from jbrain.rpg.traveller.play import NotPlayableError, TravellerTable
 from jbrain.rpg.traveller.referee import REFEREE_TOOLS
 from jbrain.rpg.tuning import NONE as NO_TUNING
@@ -1145,6 +1145,10 @@ class RpgRunner:
                         str(a.get("name", "")), str(a.get("uwp", "")), str(a.get("note") or "")
                     ), False
                 case "look_up_rules":
+                    if str(a.get("section") or "").strip():
+                        return await self._read_rules(
+                            ctx, str(a.get("section")), str(a.get("book") or "")
+                        ), False
                     return await self._look_up_rules(ctx, info, str(a.get("query", ""))), False
                 case "read_book":
                     return await self._read_book(
@@ -1178,6 +1182,43 @@ class RpgRunner:
         if not out:
             return f"Nothing in the rules matches {q!r}. Use a plainer word, or leave it unnamed."
         return "\n".join(out)
+
+    async def _read_rules(self, ctx: SessionContext, section: str, book: str) -> str:
+        """One rulebook section whole (to `BOOK_READ_MAX`), `rules` visibility only: the exact
+        words a search's snippet only hints at, for one tool round and no second model. Asking
+        the rules persona instead would be a whole extra model turn inside the GM's
+        (owner, 2026-12-12)."""
+        books = self._books()
+        if books is None:
+            raise TableError("There is no rulebook on the box; play from what you know.")
+        shelf = [b.id for b in await books.books(ctx) if b.visibility in PLAYER_VISIBLE]
+        if book.strip():
+            if book.strip() not in shelf:
+                raise TableError(f"book is one of {', '.join(shelf) or 'none'}.")
+            shelf = [book.strip()]
+        found = [
+            (b, hit)
+            for b in shelf
+            if (hit := await books.section(ctx, b, section, visibility=PLAYER_VISIBLE)) is not None
+        ]
+        if not found:
+            raise TableError(
+                f"No rulebook section {section!r}; look_up_rules a term to find its name."
+            )
+        if len(found) > 1:
+            raise TableError(
+                f"{section!r} is in more than one book ({', '.join(b for b, _ in found)});"
+                " say which with book."
+            )
+        hit = found[0][1]
+        body = hit.text[:BOOK_READ_MAX]
+        tail = (
+            f"\n[Cut at {BOOK_READ_MAX:,} of {len(hit.text):,} characters; look_up_rules a"
+            " narrower term for the rest.]"
+            if len(hit.text) > BOOK_READ_MAX
+            else ""
+        )
+        return f"{safe(hit.section)} (p{hit.pages}):\n{_fence_book(body)}{tail}"
 
     async def _read_book(
         self, ctx: SessionContext, info: _Ctx, section: str, query: str, book: str = ""

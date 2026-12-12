@@ -19,12 +19,16 @@ JSON the gateway warm-up path (`local_gateway`) sends.
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Any, Protocol
 
-from jbrain.agent.agents import AGENTS
+from jbrain.agent.agents import TRAVELLER_RULES_AGENT, agent_for_owner_reply
 from jbrain.agent.readtools import canvas_hidden_for_model
+from jbrain.agent.rpgtools import RulesPrompt, traveller_rules_prompt
 from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry
+from jbrain.db.session import SessionContext
 from jbrain.llm.openai_compat import openai_tools
+from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmTool
 
 # The interactive persona whose turn-one latency this prewarm targets (the only agent an
@@ -35,10 +39,21 @@ JERV = "jerv"
 # one restores it into the chat slot (~2 s) instead of re-reading it there: the warm slot holds
 # jerv's prefix, which another persona's prompt leaves at its first token. Each must be sent
 # exactly as `prime_inputs` builds it — a profile prompt and tool set fixed at turn assembly,
-# no read scope — and the files hold only that prompt and those schemas, no owner data. Not
-# the note persona or Minecraft_Dave (their system prompt carries per-chat text), and not the
-# curator (its tools follow the session's scopes).
-DISK_PRIMED_PERSONAS: tuple[str, ...] = ("archivist",)
+# no read scope — and the files hold only that prompt and those schemas. Not the note persona
+# or Minecraft_Dave (their system prompt carries per-chat text), and not the curator (its tools
+# follow the session's scopes). The Traveller rules persona's prompt ends with the rulebook,
+# the same for every chat on one model (`PersonaPrompt` adds it): without a file each new chat
+# re-read the whole book, minutes on a book that fits the window (owner, 2026-12-12). Its file
+# holds the owner's rulebook text, on the box's own disk beside the chats' files.
+DISK_PRIMED_PERSONAS: tuple[str, ...] = ("archivist", TRAVELLER_RULES_AGENT)
+
+PersonaPrompt = Callable[[str, str], Awaitable[str | None]]
+"""(agent, its profile prompt) -> the system prompt a chat turn of it sends, or None when it
+can't be built now (the keeper tries again next tick)."""
+
+
+class _Windows(Protocol):
+    async def context_window(self, task: str, *, slot_role: SlotRole | None = None) -> int: ...
 
 
 async def jerv_prime_inputs(
@@ -57,8 +72,9 @@ async def prime_inputs(
 ) -> tuple[str, list[LlmTool], frozenset[str]]:
     """`agent`'s prime prefix: (system prompt, tool objects, hidden set). Mirrors
     `api.agent`'s turn assembly for a persona that reads no knowledge base: an empty read
-    scope and the persona's tool allowlist + its extra grant."""
-    profile = AGENTS[agent]
+    scope and the tools of a turn the owner typed (`agent_for_owner_reply`), which is the turn
+    a new chat opens with. A prompt that needs runtime text is `PersonaPrompt`'s."""
+    profile = agent_for_owner_reply(agent)
     # The canvas pair is model-gated (readtools.canvas_hidden_for_model), and this prefix
     # must match the turn's tool block exactly or the KV prefix it primed is useless from
     # the tools block onward. The warm path knows WHICH model it is loading, so the gate
@@ -80,3 +96,27 @@ async def jerv_prime_spec(
     uses so the two shapes can't drift."""
     system, tools, _ = await jerv_prime_inputs(registry, served_model)
     return system, openai_tools(tools)
+
+
+def persona_prompts(
+    *,
+    router: _Windows,
+    rules: RulesPrompt | None,
+    owner_id: Callable[[], Awaitable[str | None]],
+) -> PersonaPrompt:
+    """The keeper's `PersonaPrompt`: the Traveller rules persona's prompt with the rulebook
+    block a chat turn on the default route would get (`api.agent`, the same `RulesPrompt`, the
+    same window), every other persona's unchanged. None when the books can't be read, so a
+    fallback line is never saved as the persona's prefix."""
+
+    async def prompt(agent: str, persona: str) -> str | None:
+        if agent != TRAVELLER_RULES_AGENT:
+            return persona
+        owner = await owner_id()
+        if rules is None or owner is None:
+            return None
+        window = await router.context_window("agent.turn", slot_role=SlotRole.INTERACTIVE)
+        ctx = SessionContext(principal_id=owner, principal_kind="owner")
+        return traveller_rules_prompt(persona, await rules.block(ctx, window))
+
+    return prompt

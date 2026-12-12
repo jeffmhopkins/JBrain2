@@ -51,7 +51,12 @@ from collections.abc import Awaitable, Callable, Collection
 
 import structlog
 
-from jbrain.agent.priming import DISK_PRIMED_PERSONAS, jerv_prime_inputs, prime_inputs
+from jbrain.agent.priming import (
+    DISK_PRIMED_PERSONAS,
+    PersonaPrompt,
+    jerv_prime_inputs,
+    prime_inputs,
+)
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix as kv_prefix_mod
@@ -98,6 +103,7 @@ class WarmKeeper:
         auto_restore_loader: Callable[[], Awaitable[bool]] | None = None,
         kv_prefix: KvPrefixStore | None = None,
         gate_probe: AutoGateProbe | None = None,
+        persona_prompt: PersonaPrompt | None = None,
         interval_ready: float = 60.0,
         interval_wait: float = 5.0,
     ):
@@ -123,6 +129,9 @@ class WarmKeeper:
         # Runs the restore-gate probe after an update reset the gate (llm/slot_probe.py), so
         # the disk layer does not stay off until someone opens a console. None = never.
         self._gate_probe = gate_probe
+        # A persona whose chat prompt carries runtime text (the Traveller rulebook) is primed
+        # with that text, or its saved prefix would never match a chat. None = profile prompts.
+        self._persona_prompt = persona_prompt
         # What we last successfully primed: (served_model, hidden-tool-set, reasoning effort).
         # None until primed (or after the model is found evicted). Re-prime when this no longer
         # matches the desired.
@@ -510,6 +519,11 @@ class WarmKeeper:
         for agent in DISK_PRIMED_PERSONAS:
             try:
                 system, tools, _hidden = await prime_inputs(self._registry, served, agent)
+                if self._persona_prompt is not None:
+                    built = await self._persona_prompt(agent, system)
+                    if built is None:
+                        continue
+                    system = built
                 fingerprint = store.identity_of(served, system, tools, effort)
                 if fingerprint is None or (served, fingerprint) in self._persona_tried:
                     continue
