@@ -181,7 +181,7 @@ export function GearEditor({
                   maxLength={300}
                   placeholder={
                     edit.mode === "note"
-                      ? "Obtained from Jeff for a job well done"
+                      ? "A gift from the captain for a job well done"
                       : "Sold, broken, lost…"
                   }
                   onChange={(e) => setText(e.target.value)}
@@ -234,7 +234,7 @@ export function GearEditor({
             <input
               value={text}
               maxLength={300}
-              placeholder="Obtained from Jeff for a job well done"
+              placeholder="A gift from the captain for a job well done"
               onChange={(e) => setText(e.target.value)}
             />
           </label>
@@ -561,26 +561,29 @@ function carried(items: string[]): { name: string; qty: number }[] {
 export function GameShopSheet({
   game,
   personas,
-  pack,
   onClose,
   onBought,
 }: {
   game: RpgGame;
   personas: RpgPersona[];
-  pack: string | undefined;
   onClose: () => void;
   onBought: () => void;
 }) {
   const trip = game.state.shop;
-  const crew = game.state.seats.filter(
-    (s) => s.seat !== "gm" && s.kind !== "empty" && travellerSheet(s),
-  );
+  // The living crew: the dead only lose things, and that is the referee's to say.
+  const crew = game.state.seats.filter((s) => {
+    const sheet = s.seat !== "gm" && s.kind !== "empty" ? travellerSheet(s) : null;
+    return sheet !== null && !sheet.dead;
+  });
   const [seat, setSeat] = useState(crew[0]?.seat ?? "");
   const [shelf, setShelf] = useState<TravellerGear[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const tl = trip?.tl;
+  // Each Traveller buys from the pack they were made on, as the server prices it.
+  const pack = travellerSheet(crew.find((s) => s.seat === seat))?.pack;
   useEffect(() => {
+    setShelf(null);
     if (!pack || tl === undefined) return;
     let live = true;
     api

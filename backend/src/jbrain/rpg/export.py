@@ -313,7 +313,8 @@ def _terms_md(path: Mapping[str, Any]) -> list[str]:
 # ---------- import ----------
 
 # A real sheet is a few tens of KB; a backup's sheet past this was not made on a box.
-SHEET_MAX_CHARS: Final = 200_000
+# The gear log alone may come near 160k (`inventory.LOG_MAX`).
+SHEET_MAX_CHARS: Final = 400_000
 _DEPTH_MAX: Final = 8
 _TEXT_MAX: Final = 2_000
 _ITEM_MAX: Final = 200

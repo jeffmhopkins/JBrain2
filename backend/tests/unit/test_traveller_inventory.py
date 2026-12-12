@@ -122,13 +122,67 @@ def test_buy_and_sell_move_credits() -> None:
         inv.record(s, "buy", "Boat", why="x", where="shop", at=AT, cost=None)
 
 
-def test_the_log_is_capped() -> None:
+def test_a_full_log_is_condensed_not_refused() -> None:
     s = sheet()
     s["inventory"] = [
-        {"change": "gain", "item": f"Pebble {i}", "qty": 1, "why": "x"} for i in range(inv.LOG_MAX)
+        {"change": "gain", "item": f"Pebble {i % 50}", "qty": 1, "why": f"found {i % 50}"}
+        for i in range(inv.LOG_MAX)
     ]
-    s["lifepath"]["items"] = [f"Pebble {i}" for i in range(inv.LOG_MAX)]
-    with pytest.raises(RuleError, match="full"):
+    s["lifepath"]["items"] = [f"Pebble {i % 50}" for i in range(inv.LOG_MAX)] + ["Vacc suit"]
+    inv.record(s, "lose", "Pebble 1", why="x", where="sheet", at=AT)
+    log = s["inventory"]
+    assert len(log) <= inv.LOG_MAX
+    # What the older entries left them with, then the newest as they were.
+    assert log[0]["change"] == "start" and log[0]["why"] == "found 0" and log[0]["at"] is None
+    assert log[-1]["change"] == "lose" and log[-1]["item"] == "Pebble 1"
+    assert len(s["lifepath"]["items"]) == inv.LOG_MAX
+    assert s["lifepath"]["items"].count("Pebble 1") == 3
+
+
+def test_so_many_different_things_and_no_more() -> None:
+    s = sheet()
+    for i in range(inv.KINDS_MAX - 1):
+        inv.record(s, "gain", f"Thing {i}", why="x", where="sheet", at=AT)
+    with pytest.raises(RuleError, match="different things"):
+        inv.record(s, "gain", "One more", why="x", where="sheet", at=AT)
+    inv.record(s, "gain", "Thing 0", why="x", where="sheet", at=AT)
+
+
+def test_a_full_log_and_a_full_pack_fit_an_export() -> None:
+    import json
+
+    from jbrain.rpg.export import SHEET_MAX_CHARS
+
+    s = sheet()
+    long = {"item": "x" * inv.ITEM_MAX, "why": "y" * inv.WHY_MAX, "place": "z" * inv.PLACE_MAX,
+            "gear": "g" * 80, "at": AT.isoformat(), "cost": 999_999_999, "credits": 999_999_999,
+            "qty": 999, "where": "shop", "change": "buy"}  # fmt: skip
+    s["inventory"] = [dict(long) for _ in range(inv.LOG_MAX)]
+    s["lifepath"]["items"] = ["Rope"] * inv.UNITS_MAX
+    assert len(json.dumps(s)) < SHEET_MAX_CHARS * 0.6
+
+
+def test_they_carry_at_most_so_many_things() -> None:
+    s = sheet()
+    inv.record(s, "gain", "Round", why="x", where="sheet", at=AT, qty=inv.UNITS_MAX - 1)
+    with pytest.raises(RuleError, match="at most"):
+        inv.record(s, "gain", "Round", why="x", where="sheet", at=AT, qty=1)
+    inv.record(s, "lose", "Round", why="x", where="sheet", at=AT, qty=1)
+    inv.record(s, "gain", "Knife", why="x", where="sheet", at=AT)
+
+
+def test_a_new_one_has_its_own_comment_and_credits_never_shrink_on_a_sale() -> None:
+    s = sheet()
+    inv.record(s, "gain", "Ring", why="From Quorra", where="sheet", at=AT)
+    inv.record(s, "note", "Ring", why="Engraved", where="sheet", at=AT)
+    inv.record(s, "lose", "Ring", why="Pawned", where="sheet", at=AT)
+    inv.record(s, "gain", "Ring", why="From Tamsin", where="sheet", at=AT)
+    assert inv.view(s)["held"][-1]["note"] == "From Tamsin"
+    s["lifepath"]["credits"] = 5_000_000_000
+    inv.record(s, "sell", "Ring", why="x", where="shop", at=AT, cost=10)
+    assert s["lifepath"]["credits"] == 5_000_000_000
+    s["lifepath"]["credits"] = "lots"
+    with pytest.raises(RuleError, match="credits can't be read"):
         inv.record(s, "gain", "Rope", why="x", where="sheet", at=AT)
 
 
@@ -219,6 +273,11 @@ def test_the_referee_records_gear_as_it_happens() -> None:
     assert "noted: Smells odd" in t.gear("s1", "note", "Rope", "Smells odd")
     with pytest.raises(TableError, match="Give the cost"):
         t.gear("s1", "buy", "Mystery Box", "Curious")
+    # Named by the pack's id: the sheet keeps its name, the log the id.
+    t.gear("s1", "gain", "weapons:dart_pistol", "Issued")
+    got = t.seat("s1")["sheet"]["inventory"][-1]
+    assert got["item"] == "Dart Pistol" and got["gear"] == "weapons:dart_pistol"
+    assert "Dart Pistol" in t.seat("s1")["sheet"]["lifepath"]["items"]
     with pytest.raises(TableError, match="carries 0"):
         t.gear("s1", "lose", "Laser", "Dropped")
     entry = t.seat("s1")["sheet"]["inventory"][-1]
@@ -250,9 +309,15 @@ def test_a_shopping_trip_opens_sells_up_to_its_tl_and_closes() -> None:
     # A gear change while the trip is open says where it happened.
     t.gear("s1", "gain", "Map", "Free at the desk")
     assert t.seat("s1")["sheet"]["inventory"][-1]["place"] == "Highport concourse"
+    t.seat("s2")["sheet"]["dead"] = True
+    with pytest.raises(TableError, match="is dead"):
+        t.shop("s2", "buy", "weapons:dart_pistol", 1)
+    with pytest.raises(TableError, match="is dead"):
+        t.gear("s2", "gain", "Map", "x")
+    assert "loses Dart Pistol" in t.gear("s2", "lose", "Dart Pistol", "Taken by the crew")
     t.rules = None
     with pytest.raises(TableError, match="rules pack"):
-        t.shop("s2", "buy", "weapons:dart_pistol", 1)
+        t.shop("s1", "buy", "weapons:dart_pistol", 1)
     assert t.close_shop() == "The shop is closed." and t.state["shop"] is None
     assert "Shopping" not in ref.referee_sheet(
         t.state, kind="adventure", stage="early", sessions=1, notes=[], brief=None, books=[],

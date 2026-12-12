@@ -1130,7 +1130,7 @@ class RpgRunner:
                         str(a.get("change", "")),
                         str(a.get("item", "")),
                         str(a.get("why", "")),
-                        qty=a.get("qty") or 1,
+                        qty=1 if a.get("qty") is None else a.get("qty"),
                         cost=a.get("cost"),
                     ), False
                 case "shop":

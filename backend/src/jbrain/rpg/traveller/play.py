@@ -884,8 +884,15 @@ class TravellerTable(Table):
         or sale with no cost given is at the pack's list price (half back on a sale)."""
         self._crew_seat(seat)
         sheet = self._sheet(seat)
+        if sheet.get("dead") and change != "lose":
+            # The dead only lose things: what the crew takes from them, what is buried with them.
+            raise TableError(f"{self._name(seat)} is dead.")
+        found = self._priced(item)
+        gear_id = None
+        if found is not None:
+            # Named by the pack's id or its name: the sheet keeps the name, the log the id.
+            item, gear_id = found.name, found.id
         if change in ("buy", "sell") and cost is None:
-            found = self._priced(item)
             if found is None:
                 raise TableError(f"Give the cost: the rules list no price for {item!r}.")
             each = found.cost if change == "buy" else found.cost // inventory.SELL_SHARE
@@ -895,6 +902,7 @@ class TravellerTable(Table):
                 sheet,
                 str(change),
                 str(item),
+                gear=gear_id,
                 why=str(why),
                 where="play",
                 at=self.now(),
@@ -949,6 +957,8 @@ class TravellerTable(Table):
         if self.rules is None:
             raise TableError("The rules pack isn't on the box, so the shop has nothing to sell.")
         self._crew_seat(seat)
+        if self._sheet(seat).get("dead"):
+            raise TableError(f"{self._name(seat)} is dead.")
         try:
             entry = inventory.trade(
                 self._sheet(seat),
@@ -1136,7 +1146,10 @@ def traveller_line(sheet: Mapping[str, Any], *, private: bool) -> str:
         f" {condition(body, dead=bool(sheet.get('dead')))}. Skills: {skills}."
     )
     if private:
-        items = ", ".join(str(i) for i in path.get("items") or []) or "none listed"
+        counts: dict[str, int] = {}
+        for i in path.get("items") or []:
+            counts[str(i)] = counts.get(str(i), 0) + 1
+        items = ", ".join(f"{n} ×{c}" if c > 1 else n for n, c in counts.items()) or "none listed"
         line += f" Credits Cr{int(path.get('credits') or 0):,}. Gear and benefits: {items}."
     return line
 

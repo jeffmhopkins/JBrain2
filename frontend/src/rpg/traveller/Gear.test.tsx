@@ -150,7 +150,7 @@ describe("GearEditor", () => {
     expect(add).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Item"), { target: { value: "Gold Ring" } });
     fireEvent.change(screen.getByLabelText("Where it came from"), {
-      target: { value: "Obtained from Jeff for a job well done" },
+      target: { value: "A gift from the captain" },
     });
     fireEvent.click(add);
     await waitFor(() => expect(saved).toHaveBeenCalled());
@@ -158,7 +158,7 @@ describe("GearEditor", () => {
       change: "gain",
       item: "Gold Ring",
       qty: 1,
-      why: "Obtained from Jeff for a job well done",
+      why: "A gift from the captain",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Comment" }));
@@ -272,7 +272,12 @@ function game(shop: RpgGame["state"]["shop"]): RpgGame {
     ruleset: "traveller",
     transcript: [],
     state: {
-      seats: [{ seat: "gm", kind: "persona" }, seat("s1", "Ines", 500), seat("s2", "Tolle", 50)],
+      seats: [
+        { seat: "gm", kind: "persona" },
+        seat("s1", "Ines", 500),
+        seat("s2", "Tolle", 50),
+        { ...seat("s3", "Gone", 9000), sheet: { ...seat("s3", "Gone", 9000).sheet, dead: true } },
+      ],
       shop,
     },
   } as unknown as RpgGame;
@@ -287,7 +292,6 @@ describe("GameShopSheet", () => {
       <GameShopSheet
         game={game({ tl: 8, place: "Highport", opened: "" })}
         personas={[]}
-        pack="invented_rules"
         onClose={() => {}}
         onBought={bought}
       />,
@@ -298,6 +302,7 @@ describe("GameShopSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Buy Dart Pistol" }));
     await waitFor(() => expect(bought).toHaveBeenCalled());
     expect(buy).toHaveBeenCalledWith(3, "s1", "buy", "weapons:dart_pistol");
+    expect(screen.queryByRole("option", { name: "Gone" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Shopping for"), { target: { value: "s2" } });
     expect(screen.getByText("Cr50 to spend")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Buy Dart Pistol" })).toBeDisabled();
@@ -308,13 +313,7 @@ describe("GameShopSheet", () => {
 
   it("says when the shop has closed and shows a refusal", async () => {
     render(
-      <GameShopSheet
-        game={game(null)}
-        personas={[]}
-        pack="x"
-        onClose={() => {}}
-        onBought={() => {}}
-      />,
+      <GameShopSheet game={game(null)} personas={[]} onClose={() => {}} onBought={() => {}} />,
     );
     expect(screen.getByText("The shop has closed.")).toBeInTheDocument();
   });
@@ -326,7 +325,6 @@ describe("GameShopSheet", () => {
       <GameShopSheet
         game={game({ tl: 8, place: "Highport", opened: "" })}
         personas={[]}
-        pack="invented_rules"
         onClose={() => {}}
         onBought={() => {}}
       />,

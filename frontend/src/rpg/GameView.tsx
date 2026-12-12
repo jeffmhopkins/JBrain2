@@ -607,7 +607,6 @@ function TravellerShipStrip({
         <GameShopSheet
           game={game}
           personas={personas}
-          pack={pack}
           onClose={() => setOpen(null)}
           onBought={onShopped}
         />

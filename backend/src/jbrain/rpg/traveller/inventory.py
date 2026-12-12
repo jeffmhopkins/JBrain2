@@ -34,9 +34,16 @@ ITEM_MAX: Final = 120
 WHY_MAX: Final = 300
 PLACE_MAX: Final = 120
 QTY_MAX: Final = 999
-# A life of shopping trips is a few hundred entries; the cap keeps a sheet well inside the
-# export's size limit (`export.SHEET_MAX_CHARS`).
-LOG_MAX: Final = 500
+# An entry is at most about 800 characters of JSON, so a full log stays near 160k, which the
+# export's size limit (`export.SHEET_MAX_CHARS`) leaves room for beside the rest of the sheet.
+# A full log is condensed, never refused: the oldest entries fold into what they left behind.
+LOG_MAX: Final = 200
+# Different things carried at once: a condensed log is one entry per thing plus the newest
+# entries, so this bound is what keeps a condensed log under LOG_MAX.
+KINDS_MAX: Final = 100
+# `lifepath.items` holds one name per unit and an import takes at most 500 of them
+# (`export._LIST_MAX`), so a Traveller carries at most this many things in all.
+UNITS_MAX: Final = 400
 CREDITS_MAX: Final = 1_000_000_000
 TL_MAX: Final = 33
 SELL_SHARE: Final = 2  # a sale gets 1/SELL_SHARE of the list price
@@ -79,6 +86,9 @@ def held(log: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
             row["gear"] = row["gear"] or e.get("gear")
         elif e.get("change") in TAKES:
             row["qty"] -= qty
+            if row["qty"] <= 0:
+                # All of it gone: a new one later is a new thing, not the old one's comment.
+                row.update(qty=0, note="", noted=False, gear=None)
     return [{k: v for k, v in r.items() if k != "noted"} for r in out.values() if r["qty"] > 0]
 
 
@@ -123,6 +133,33 @@ def _creation(change: str, item: str, qty: int) -> dict[str, Any]:
     }
 
 
+def _condensed(log: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The newest entries, after one entry per thing the older ones left them with: at most
+    KINDS_MAX of those, so at least LOG_MAX - KINDS_MAX - 1 recent entries survive."""
+    keep = LOG_MAX - KINDS_MAX - 1
+    old, kept = log[:-keep], log[-keep:]
+    base = [
+        {
+            "change": "start",
+            "item": r["name"],
+            "qty": r["qty"],
+            "where": "sheet",
+            "why": r["note"] or "Carried before the older log was condensed",
+            "at": None,
+            **({"gear": r["gear"]} if r["gear"] else {}),
+        }
+        for r in held(old)
+    ]
+    return base + kept
+
+
+def _money(path: Mapping[str, Any]) -> int:
+    raw = path.get("credits") or 0
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        raise RuleError("This Traveller's credits can't be read.")
+    return raw
+
+
 def _items(log: Sequence[Mapping[str, Any]]) -> list[str]:
     return [r["name"] for r in held(log) for _ in range(r["qty"])]
 
@@ -163,7 +200,7 @@ def record(
         raise RuleError("This character has no Traveller sheet.")
     log = log_of(sheet)
     if len(log) >= LOG_MAX:
-        raise RuleError("This Traveller's gear log is full.")
+        log = _condensed(log)
     have = next((r for r in held(log) if fold(str(r["name"])) == fold(name)), None)
     if change == NOTE:
         if have is None:
@@ -174,7 +211,11 @@ def record(
             carried = have["qty"] if have else 0
             raise RuleError(f"{sheet.get('name', 'They')} carries {carried} of {name}, not {qty}.")
         name = have["name"]
-    credits = int(path.get("credits") or 0)
+    if change in ADDS and have is None and len(held(log)) >= KINDS_MAX:
+        raise RuleError(f"A Traveller carries at most {KINDS_MAX} different things; drop some.")
+    if change in ADDS and sum(r["qty"] for r in held(log)) + qty > UNITS_MAX:
+        raise RuleError(f"A Traveller carries at most {UNITS_MAX} things in all; drop some first.")
+    credits = _money(path)
     if change in ("buy", "sell"):
         cost = _whole(cost, 0, CREDITS_MAX - 1, "cost")
         if change == "buy":
@@ -182,7 +223,8 @@ def record(
                 raise RuleError(f"{sheet.get('name', 'They')} has only Cr{credits:,}.")
             credits -= cost
         else:
-            credits = min(CREDITS_MAX - 1, credits + cost)
+            # Never below what they had: an imported sheet may hold more than this cap.
+            credits = max(credits, min(CREDITS_MAX - 1, credits + cost))
     else:
         cost = None
     entry: dict[str, Any] = {

@@ -289,8 +289,10 @@ adventure. Readings taken:
   (`GET /rules/{pack}/gear?tl=`), listed by section and category with TL, price, weight and the
   weapon or armour numbers, at a TL the owner picks; the sheet's gear card adds, removes and
   comments on anything by hand (`POST /rpg/traveller/characters/{id}/gear`). A seated Traveller
-  changes gear only through the game. The JSON backup carries the log; the Markdown sheet
-  prints it.
+  changes gear only through the game; the dead only lose things. A Traveller carries at most
+  100 different things and 400 in all, and a log past 200 entries is condensed (the oldest fold
+  into what they left behind), so a backup always re-imports. The JSON backup carries the log;
+  the Markdown sheet prints it.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 

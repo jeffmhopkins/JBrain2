@@ -14,6 +14,9 @@ params:
     place:
       type: string
       description: When opening, where they shop (a starport's concourse, a market).
+    why:
+      type: string
+      description: When opening, what they are shopping for, in a few words.
   required:
   - open
 ---
