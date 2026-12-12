@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, healing, book reading, training, encounters and reactions built) T4✅ T5◐(ship sheet, world card, jump and in-system travel built; space combat and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, healing, book reading, training, encounters and reactions built) T4✅ T5◐(ship sheet, world card, jump, in-system travel and space combat built; trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -327,6 +327,25 @@ adventure. Readings taken:
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 
+**T5 space combat as built** (`rpg/traveller/space.py` for the rules, `space_play.py` for the
+table, the referee's `start_space_combat`, `manoeuvre`, `ship_attack`, `ship_action`,
+`space_round` and `end_space_combat`). The crew's ship (its hull, Thrust, armour, sensors and
+weapons from the ship sheet, or once from the referee's `our_ship` when the sheet lacks them)
+fights the ships the referee brings, each with its own range band from the crew's ship and a few
+crew numbers (pilot's skill, gunner, sensor operator and mechanic DMs). Each Traveller stands at
+a station (captain, pilot, gunner on a weapon, engineer, sensors), given by the referee or taken
+by best skill. Initiative is 2D + the pilot's Pilot (by hull size: small craft, spacecraft or
+capital ships) + Thrust, plus the captain's Tactics (naval) Effect, rolled by the engine. Each
+round the referee applies each pilot's Thrust (close, open, or held to evade), each gunner's
+shot (Gunner, Average, with the range and laser DMs, a sensor lock's boon, evasion and damage DMs; a crew gunner's
+roll is a check the owner picks dice for) and the actions step (a sensor lock, a jury-rig).
+A hit is dice + Effect − armour off the hull; Effect 6+ and every tenth of the hull lost roll a
+critical by location and Severity, whose effects the engine applies (Thrust, armour, a weapon,
+fuel, more hull, injuries to the crew). The crew's ship's hull and criticals mirror to the ship
+sheet and carry with the campaign until the referee's `ship` tool mends them (`repair`). An AI
+seat reads its station on its sheet and acts from it. Left for later: missiles in flight over
+several rounds, point defence and sandcasters, electronic warfare, boarding.
+
 **T4 play screens as built (2026-12-10).** A Traveller game uses the same play screen as the
 dice-pool game, with its own pieces (`frontend/src/rpg/traveller/TravellerPlay.tsx`): the seat
 strip reads each Traveller's condition (fit, wounded, unconscious, dead) in place of stress; a
@@ -417,7 +436,7 @@ campaign corpus.
 | **T2** ✅ | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
 | **T3** ◐ | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. Built: all but the term bound's run-log flag (see §5 "T3 as built"). |
 | **T4** ✅ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`), and the play screens (check, attack and damage cards, the owner's roll before he makes it, the combat tracker; see §5 "T4 play screens as built"). The ship sheet and world card shipped with T5's first step. |
-| **T5** ◐ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign), the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit), and travel (the `jump` and `travel` tools: the jump's two checks, its fuel, the 100-diameter limit, the week in jump, misjumps, and in-system transit times; §5 "Travel as built"). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Space combat's rules (`space.py`: range bands and the Thrust to cross them, initiative, evasion, hull damage, critical hits by location and Severity) and the ship's armour, sensors and weapons. Left: space combat in play, ship upkeep, and trade, passengers and freight. |
+| **T5** ◐ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign), the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit), and travel (the `jump` and `travel` tools: the jump's two checks, its fuel, the 100-diameter limit, the week in jump, misjumps, and in-system transit times; §5 "Travel as built"). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Space combat (§5 "T5 space combat as built") and the ship's armour, sensors and weapons. Left: the space-combat screen, ship upkeep, and trade, passengers and freight. |
 | **T6** ◐ | Off-repo: the rules pack, corpora and campaign packs built from the owner's books and loaded on his box, Death Station first, then Singularity; then play, and fix what play finds. Loaded so far: the rules pack, `death_station` and `singularity` (settings and GM-only corpora; Singularity's later chapters are titled only "Act One, part 3" and so on, since the owner's screens list every plot). |
 
 T0–T2 come first and can be played as character creation alone. Psionics is an optional

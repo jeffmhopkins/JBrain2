@@ -79,7 +79,7 @@ from jbrain.rpg.table import (
     taken_back,
     tidy,
 )
-from jbrain.rpg.traveller import adventure, facts, referee
+from jbrain.rpg.traveller import adventure, facts, referee, space_play
 from jbrain.rpg.traveller import play as traveller
 from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.books import PLAYER_VISIBLE, BookError
@@ -731,6 +731,9 @@ class RpgRunner:
                 if key in held and key in ship:
                     ship[key] = min(held[key], ship[key.removesuffix("_now")])
             ship["account"], ship["where"] = held["account"], held["where"]
+            for key in ("crits", "damage"):
+                if held.get(key):
+                    ship[key] = held[key]
         return ship
 
     async def _traveller_ctx(
@@ -1226,6 +1229,48 @@ class RpgRunner:
                         armour=a.get("armour"),
                         stun=a.get("stun") is True,
                     ), False
+                case "start_space_combat":
+                    return space_play.start(
+                        table,
+                        a.get("ships"),
+                        str(a.get("why", "")),
+                        stations=a.get("stations"),
+                        our_ship=a.get("our_ship"),
+                    ), False
+                case "manoeuvre":
+                    return space_play.manoeuvre(
+                        table,
+                        str(a.get("ship", "")),
+                        a.get("thrust"),
+                        str(a.get("direction", "")),
+                        str(a.get("why", "")),
+                        target=str(a["target"]) if a.get("target") else None,
+                    ), False
+                case "ship_attack":
+                    return space_play.attack(
+                        table,
+                        str(a.get("ship", "")),
+                        a.get("weapon", ""),
+                        str(a.get("target", "")),
+                        str(a.get("why", "")),
+                        gunner=str(a["gunner"]) if a.get("gunner") else None,
+                        dms=a.get("dms"),
+                    ), False
+                case "ship_action":
+                    return space_play.action(
+                        table,
+                        str(a.get("ship", "")),
+                        str(a.get("action", "")),
+                        str(a.get("why", "")),
+                        target=str(a["target"]) if a.get("target") else None,
+                        location=str(a["location"]) if a.get("location") else None,
+                        seat=str(a["seat"]) if a.get("seat") else None,
+                        dms=a.get("dms"),
+                    ), False
+                case "space_round":
+                    return space_play.next_round(table), False
+                case "end_space_combat":
+                    return space_play.end(table, str(a.get("summary", ""))), False
                 case "next_round":
                     return table.next_round(), False
                 case "end_combat":
@@ -1264,6 +1309,7 @@ class RpgRunner:
                         hull=a.get("hull"),
                         account=a.get("account"),
                         where=None if a.get("where") is None else str(a.get("where")),
+                        repair=str(a["repair"]) if a.get("repair") else None,
                     ), False
                 case "jump":
                     return _jump_call(table, a), False

@@ -26,6 +26,7 @@ from jbrain.rpg.traveller.play import (
     elapsed,
     traveller_line,
 )
+from jbrain.rpg.traveller.space_play import space_text, station_of
 
 REFEREE_TOOLS: Final = (
     "frame_scene",
@@ -36,6 +37,12 @@ REFEREE_TOOLS: Final = (
     "apply_damage",
     "next_round",
     "end_combat",
+    "start_space_combat",
+    "manoeuvre",
+    "ship_attack",
+    "ship_action",
+    "space_round",
+    "end_space_combat",
     "heal",
     "credits",
     "pass_time",
@@ -239,7 +246,8 @@ def referee_sheet(
         + (f"\nWorlds the crew has seen: {worlds_line(state)}" if state.get("worlds") else "")
         + _facts_block(notes, gm=True)
         + f"\nFight: {combat_text(state, gm=True)}\n"
-        f"NPCs:\n{npc_roster(notes, gm=True)}\n"
+        + (f"Space fight: {space_text(state, gm=True)}\n" if state.get("space") else "")
+        + f"NPCs:\n{npc_roster(notes, gm=True)}\n"
         "Your hidden notes:\n"
         + ("\n".join(f"- {note_text(n.body, 'text')}" for n in hidden[-20:]) or "- (none)")
         + f"\nStill owed the spotlight this round: {owed}.\n"
@@ -287,7 +295,13 @@ def traveller_seat_sheet(
         + ("\n".join(_crew(state, private=False, skip=seat)) or "- (nobody)")
         + _facts_block(notes, gm=False)
         + f"\nFight: {combat_text(state, gm=False)}\n"
-        f"People you have met:\n{npc_roster(notes, gm=False)}\n"
+        + (
+            f"Space fight: {space_text(state, gm=False)}\n"
+            f"Your station: {station_of(state, seat) or 'none'}.\n"
+            if state.get("space")
+            else ""
+        )
+        + f"People you have met:\n{npc_roster(notes, gm=False)}\n"
         f"Scene {state['scene'].get('number', 0)}: {safe(state['scene'].get('title'))}\n"
         f"Waiting on: {pending_text(state)}"
     )
@@ -307,7 +321,8 @@ def traveller_table_sheet(
         + ("\n".join(_crew(state, private=True)) or "- (nobody)")
         + _facts_block(notes, gm=False)
         + f"\nFight: {combat_text(state, gm=False)}\n"
-        f"People the crew has met:\n{npc_roster(notes, gm=False)}\n"
+        + (f"Space fight: {space_text(state, gm=False)}\n" if state.get("space") else "")
+        + f"People the crew has met:\n{npc_roster(notes, gm=False)}\n"
         f"Scene {scene.get('number', 0)}: {safe(scene.get('title'))}\n"
         + (
             f"Earlier scenes:\n{safe(scene['summary_so_far'])}\n"

@@ -5423,6 +5423,7 @@ export type RpgEntry =
         | "xp"
         | "heal"
         | "combat"
+        | "space"
         | "look"
         | "time"
         | "training"

@@ -161,7 +161,15 @@ function useCoach(id: string): [boolean, () => void] {
 }
 
 /** What is happening now, in a line or two; the owner can fold it away for good. */
-export function Coach({ id, head, children }: { id: string; head: string; children: string }) {
+export function Coach({
+  id,
+  head,
+  children,
+}: {
+  id: string;
+  head: string;
+  children: string;
+}) {
   const [hidden, toggle] = useCoach(id);
   return (
     <section className={`tv-coach${hidden ? " folded" : ""}`} aria-label={head}>
@@ -372,7 +380,8 @@ function DamageCard({
     <div className="rpg-roll tv-play-roll">
       <div className="rpg-roll-hd">
         <b>
-          {entry.target_name} takes {entry.points} {entry.stun ? "stun " : ""}damage
+          {entry.target_name} takes {entry.points} {entry.stun ? "stun " : ""}
+          damage
         </b>
         <span className="rpg-grow" />
         {fell && <span className="rpg-badge amber">{title(fell)}</span>}
@@ -717,8 +726,11 @@ export function travellerChangeText(
             : `banks Cr${account.toLocaleString("en")}`,
         );
       if (typeof d.where === "string") parts.push(d.where ? `now ${d.where}` : "leaves port");
+      if (Array.isArray(d.repaired)) parts.push(`repairs its ${d.repaired.join(", ")}`);
       return `The ship ${parts.join(", ") || "changes"}${why}`;
     }
+    case "space":
+      return spaceChangeText(d);
     case "look": {
       const marks = typeof d.marks === "string" ? d.marks : "";
       return marks ? `${who} now: ${marks}` : `${who} looks themselves again`;
@@ -750,5 +762,38 @@ export function travellerChangeText(
     }
     default:
       return null;
+  }
+}
+
+/** A space-fight line: the ships by name, as the box logged them. */
+export function spaceChangeText(d: Record<string, unknown>): string {
+  const ship = String(d.ship_name ?? d.ship ?? "A ship");
+  const target = String(d.target_name ?? d.target ?? "a ship");
+  const text = typeof d.text === "string" ? d.text : "";
+  switch (d.event) {
+    case "start":
+      return `Space combat begins${text ? `: ${text}` : ""}`;
+    case "round":
+      return `Space combat: round ${String(d.round ?? "?")}`;
+    case "end":
+      return `Space combat is over${text ? `: ${text}` : ""}`;
+    case "evade":
+      return `${ship} holds ${String(d.thrust)} Thrust to evade`;
+    case "move":
+      return `${ship} spends ${String(d.thrust)} Thrust: ${String(
+        d.other_name ?? d.other ?? "the other ship",
+      )} now at ${String(d.band)} range`;
+    case "hit":
+      return `${String(d.weapon ?? "A weapon")} hits ${target}: ${String(d.points)} hull damage`;
+    case "critical":
+      return `Critical hit on ${ship}, ${String(d.location)} (Severity ${String(d.severity)}): ${text}`;
+    case "wrecked":
+      return `${ship} is wrecked`;
+    case "lock":
+      return `${ship} has a sensor lock on ${target}`;
+    case "repair":
+      return `${ship} jury-rigs its ${String(d.location)}`;
+    default:
+      return "Space combat";
   }
 }

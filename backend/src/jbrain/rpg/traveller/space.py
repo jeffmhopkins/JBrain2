@@ -1,32 +1,37 @@
 """Space combat at ship scale: range bands and the Thrust to cross them, initiative, the attack's
-modifiers, damage to the hull, and critical hits by location and severity.
+modifiers, damage to the hull, and critical hits by location and Severity.
 
-Core Rulebook (2022) "Space Combat": a round is six minutes in three steps (manoeuvre, attack,
-actions); initiative is 2D plus the pilot's Pilot skill plus the ship's Thrust, and a captain's
-Tactics (naval) Effect (p165); the Thrust to leave a range band, which may be spent over several
-rounds (p166); weapon ranges (p167); evasive action, one point of Thrust for each attack dodged
-at DM minus the pilot's skill (p171). The model never rolls: callers pass in dice or a check,
-and every function here only reads them.
+Core Rulebook, "Space Combat": a round is six minutes in three steps, manoeuvre, attack and
+actions (p154); initiative is 2D plus the pilot's Pilot skill plus the ship's Thrust, and the
+captain's Tactics (naval) Effect (p155); the Thrust to leave a range band, which may be spent
+over several rounds (p155-156); the attack, 2D + Gunner + DEX DM against 8, with the range and
+laser DMs (p156); damage less armour off the hull, critical hits by location and Severity, and
+sustained damage (p158-159); evasive action, a point of Thrust for each attack dodged at DM
+minus the pilot's skill (p160); a sensor lock's boon (p161). The model never rolls: callers pass
+in dice or a check, and every function here only reads them.
 
 Readings taken where the book leaves room or where this module had to fix a number:
 
 - Range is kept between each other ship and the crew's own: a fight is told from their deck.
-- Damage is the weapon's dice plus the attack's Effect, less armour, as in personal combat.
-- A hit that does damage with Effect 6+ is a critical hit, of Severity the damage over ten
-  rounded up, at least 1. A location hit again at no more than its Severity rises by one, and
-  past 6 it becomes 6D more damage to the hull. Every tenth of the hull lost is a Severity 1
-  critical at a random location, as sustained damage.
-- A critical's one-off effects (Thrust lost, armour lost, a weapon destroyed, damage to the
-  hull or the crew) are those of the row its Severity reaches, landing as it does; its lasting
-  effects (a DM on the
-  pilot's or the sensor operator's checks, how far the sensors still see) read the Severity it
-  stands at now. A jury-rigged location (a Mechanic check at DM minus its Severity) has no
-  lasting effects until the fight ends.
+- A critical's one-off effects (Thrust lost, armour lost, a weapon hit, damage to the hull or
+  the crew, the hull's own Severity rising) are those of the row its Severity reaches, landing
+  as it does; its lasting effects (a DM on the pilot's or the sensor operator's checks, how far
+  the sensors still see) read the Severity it stands at now. A jury-rigged location (a Mechanic
+  check at DM minus its Severity) has no lasting effects until the fight ends.
+- A ship whose sheet names no sensors has basic ones.
+- The hull's Severity rising past 6 from a +1D stops at 6; only a hull already at 6 turns the
+  rise into 6D more damage, as any location past Severity 6 does.
+- A power plant at Severity 4 or more ("no power") is kept as Thrust 0 alone: the referee
+  rules what else the ship can still do on the power it has left.
+- A j-drive critical carries out of the fight on the ship sheet: Severity 1 is DM-2 on the
+  engineer's jump check, 2 and up keeps the ship from jumping until it is repaired. A ship that
+  jumps mid-fight leaves it.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -178,10 +183,15 @@ def sensors_dm(grade: str | None) -> int:
     # Every hull comes with basic sensors; a ship whose sheet names none has those.
     if grade is None:
         return SENSORS["basic"]
-    key = fold(grade).removesuffix(" grade")
+    key = grade_name(grade)
     if key not in SENSORS:
         raise RuleError(f"Sensors are {', '.join(SENSORS)}.")
     return SENSORS[key]
+
+
+def grade_name(grade: str) -> str:
+    """A sensor grade as a spacecraft entry writes it ("Civilian Grade (DM-2)"): "civilian"."""
+    return fold(re.sub(r"\(.*\)", "", str(grade))).removesuffix(" grade").strip()
 
 
 def initiative(
@@ -265,13 +275,19 @@ LOCATIONS: Final = {
 }
 
 
+def location_named(text: str) -> str | None:
+    """A location as a model or a player writes it ("M-Drive", "power_plant"), or None."""
+    key = fold(str(text))
+    return next((loc for loc in LOCATIONS.values() if fold(loc) == key), None)
+
+
 def location(faces: Sequence[int]) -> str:
     if len(faces) != 2:
         raise RuleError("A critical's location is rolled on 2D.")
     return LOCATIONS[sum(d.check_face(f) for f in faces)]
 
 
-# Each location's effect at Severity 1 to 6, in the referee's and the players' words.
+# Each location's effect at Severity 1 to 6 (p159's Critical Hit Effects), in our own words.
 EFFECTS: Final[dict[str, tuple[str, ...]]] = {
     "sensors": (
         "DM-2 on all sensor checks",
@@ -285,33 +301,33 @@ EFFECTS: Final[dict[str, tuple[str, ...]]] = {
         "Thrust -1, power down a tenth",
         "Thrust -1, power down a tenth",
         "Thrust -1, power halved",
-        "Thrust -1, no power",
-        "no power; the hull takes a critical",
-        "no power; the hull takes a critical",
+        "Thrust 0, no power",
+        "Thrust 0, no power, Hull Severity +1",
+        "Thrust 0, no power, Hull Severity +1D",
     ),
     "fuel": (
         "fuel leaking, 1D tons an hour",
         "fuel leaking, 1D tons a round",
         "1D x 10% of the fuel lost",
         "fuel tank destroyed",
-        "fuel tank destroyed; the hull takes a critical",
-        "fuel tank destroyed; the hull takes a critical",
+        "fuel tank destroyed, Hull Severity +1",
+        "fuel tank destroyed, Hull Severity +1D",
     ),
     "weapon": (
         "a weapon fires with a bane",
         "a weapon disabled",
         "a weapon destroyed",
-        "a weapon explodes; the hull takes a critical",
-        "a weapon explodes; the hull takes a critical",
-        "a weapon explodes; the hull takes a critical",
+        "a weapon explodes, Hull Severity +1",
+        "a weapon explodes, Hull Severity +1",
+        "a weapon explodes, Hull Severity +1",
     ),
     "armour": (
         "armour -1",
         "armour -D3",
         "armour -1D",
         "armour -1D",
-        "armour -2D; the hull takes a critical",
-        "armour -2D; the hull takes a critical",
+        "armour -2D, Hull Severity +1",
+        "armour -2D, Hull Severity +1",
     ),
     "hull": tuple(f"{n}D more damage to the hull" for n in range(1, 7)),
     "m-drive": (
@@ -320,23 +336,23 @@ EFFECTS: Final[dict[str, tuple[str, ...]]] = {
         "DM-3 on the pilot's checks, Thrust -1",
         "DM-4 on the pilot's checks, Thrust -1",
         "Thrust 0",
-        "Thrust 0; the hull takes a critical",
+        "Thrust 0, Hull Severity +1",
     ),
     "cargo": (
         "a tenth of the cargo destroyed",
         "1D x 10% of the cargo destroyed",
         "2D x 10% of the cargo destroyed",
         "all the cargo destroyed",
-        "all the cargo destroyed; the hull takes a critical",
-        "all the cargo destroyed; the hull takes a critical",
+        "all the cargo destroyed, Hull Severity +1",
+        "all the cargo destroyed, Hull Severity +1",
     ),
     "j-drive": (
         "DM-2 on jump checks",
         "jump drive disabled",
         "jump drive destroyed",
-        "jump drive destroyed; the hull takes a critical",
-        "jump drive destroyed; the hull takes a critical",
-        "jump drive destroyed; the hull takes a critical",
+        "jump drive destroyed, Hull Severity +1",
+        "jump drive destroyed, Hull Severity +1",
+        "jump drive destroyed, Hull Severity +1",
     ),
     "crew": (
         "a random crew member takes 1D damage",
@@ -372,7 +388,8 @@ class Step:
     crew_hit: str = ""  # "one", "1D" or "all" of the crew
     weapon: str = ""  # "bane", "disabled" or "destroyed"
     fuel: str = ""  # "tenths" (1D x 10% lost) or "all"
-    hull_critical: bool = False
+    # How far the hull's own Severity rises with it: "1", "1D", or "" for not at all.
+    hull_critical: str = ""
 
 
 THRUST_ZERO: Final = -99
@@ -380,9 +397,10 @@ THRUST_ZERO: Final = -99
 
 def _step(loc: str, sev: int) -> Step:
     text = EFFECTS[loc][sev - 1]
-    hull_crit = "the hull takes a critical" in text
+    hull_crit = "1D" if "Hull Severity +1D" in text else "1" if "Hull Severity +1" in text else ""
     if loc == "power plant":
-        return Step(loc, sev, text, thrust=-1 if sev <= 4 else 0, hull_critical=hull_crit)
+        thrust = -1 if sev <= 3 else THRUST_ZERO
+        return Step(loc, sev, text, thrust=thrust, hull_critical=hull_crit)
     if loc == "m-drive":
         thrust = {2: -1, 3: -1, 4: -1, 5: THRUST_ZERO, 6: THRUST_ZERO}.get(sev, 0)
         return Step(loc, sev, text, thrust=thrust, hull_critical=hull_crit)
@@ -466,6 +484,8 @@ def repair_dm(sev: int) -> DM:
 
 WEAPON_NAME_MAX: Final = 60
 WEAPONS_MAX: Final = 12
+DAMAGE_TEXT_MAX: Final = 24
+DAMAGE_MOD_MAX: Final = 20
 MOUNTS: Final = ("turret", "barbette", "bay", "screen", "capital")
 _GUNNER: Final = {"turret": "turret", "barbette": "turret", "screen": "screen"}
 
@@ -479,25 +499,53 @@ def weapon(raw: Any) -> dict[str, Any]:
     its longest band (`any` for a missile), and the mount it sits in (default a turret)."""
     if not isinstance(raw, Mapping):
         raise RuleError("A ship weapon is {name, damage, range, mount}.")
+    # Read back into every later prompt from the ship sheet: one line that can't open a tag.
     name = " ".join(str(raw.get("name") or "").split())[:WEAPON_NAME_MAX]
+    name = name.replace("<", "‹").replace(">", "›")
     if not name:
         raise RuleError("A ship weapon needs a name.")
-    dmg = str(raw.get("damage") or "").strip()
+    dmg = str(raw.get("damage") or "").strip()[:DAMAGE_TEXT_MAX]
     try:
         expr = d.parse(dmg)
     except RuleError:
         raise RuleError(f"{name}'s damage is dice such as 2D or 4D.") from None
-    if expr.multiplier != 1 or expr.d66 or expr.destructive or expr.count > 10:
-        raise RuleError(f"{name}'s damage is up to 10D, with no multiplier.")
+    if (
+        expr.multiplier != 1
+        or expr.d66
+        or expr.destructive
+        or expr.count > 10
+        or abs(expr.modifier) > DAMAGE_MOD_MAX
+    ):
+        raise RuleError(f"{name}'s damage is up to 10D{DAMAGE_MOD_MAX:+d}, with no multiplier.")
     mount = fold(str(raw.get("mount") or "turret"))
     if mount not in MOUNTS:
         raise RuleError(f"A weapon's mount is one of {', '.join(MOUNTS)}.")
-    return {
+    out: dict[str, Any] = {
         "name": name,
         "damage": str(expr),
         "range": weapon_range(str(raw.get("range") or "")),
         "mount": mount,
     }
+    if raw.get("dm") is not None:
+        value = d.whole(raw["dm"], f"{name}'s dm")
+        if not -6 <= value <= 6:
+            raise RuleError(f"{name}'s dm is -6 to +6.")
+        out["dm"] = value
+    return out
+
+
+# The attack DM each kind of laser brings (p156): a beam tracks its target, a pulse less so.
+WEAPON_DM: Final = {"beam laser": 4, "pulse laser": 2}
+
+
+def weapon_dm(gun: Mapping[str, Any]) -> DM | None:
+    """A weapon's own attack DM: the one its entry gives, else the book's for its kind."""
+    if gun.get("dm") is not None:
+        value = int(gun["dm"])
+    else:
+        name = fold(str(gun.get("name") or ""))
+        value = next((v for k, v in WEAPON_DM.items() if k in name), 0)
+    return DM(str(gun.get("name") or "weapon"), value) if value else None
 
 
 def weapons(raw: Any) -> list[dict[str, Any]]:

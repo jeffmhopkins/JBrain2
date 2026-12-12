@@ -69,9 +69,9 @@ def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict
     for key, top in STATS.items():
         if raw.get(key) is not None:
             out[key] = _whole(raw[key], key, top)
-        elif craft and craft.get(key) is not None:
+        elif craft and _craft_value(craft, key) is not None:
             try:
-                out[key] = _whole(craft[key], key, top)
+                out[key] = _whole(_craft_value(craft, key), key, top)
             except RuleError:
                 # Armour is new to the sheet, so a pack written before it may hold it in words
                 # ("4 (crystaliron)"): that tile is left out rather than lose the whole entry.
@@ -81,6 +81,13 @@ def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict
         out["account"] = _whole(raw["account"], "account", ACCOUNT_MAX)
     _combat(out, raw, craft or {})
     return out
+
+
+def _craft_value(craft: Mapping[str, Any], key: str) -> Any:
+    # A spacecraft entry gives its armour in words ("Crystaliron, Armour 2") beside the number.
+    if key == "armour" and not isinstance(craft.get("armour"), int):
+        return craft.get("armour_value")
+    return craft.get(key)
 
 
 def _combat(out: dict[str, Any], raw: Mapping[str, Any], craft: Mapping[str, Any]) -> None:
@@ -101,7 +108,7 @@ def _grade(value: Any) -> str:
     if not str(value).strip():
         raise RuleError("sensors is a grade: basic, civilian, military, improved or advanced.")
     space.sensors_dm(str(value))
-    return fold(str(value)).removesuffix(" grade")
+    return space.grade_name(str(value))
 
 
 def new_ship(base: Mapping[str, Any]) -> dict[str, Any]:
@@ -139,10 +146,20 @@ def clean(raw: Any) -> dict[str, Any] | None:
         else 0
     )
     out["where"] = str(raw.get("where") or "")[:WHERE_MAX]
+    crits = {
+        loc: space.held(raw.get("crits") or {}, loc)
+        for loc in space.EFFECTS
+        if isinstance(raw.get("crits"), Mapping)
+    }
+    if any(crits.values()):
+        out["crits"] = {k: v for k, v in crits.items() if v}
     for key in ("sensors", "weapons"):
         # A bad one is dropped rather than refuse the ship: the next game reads the setting's
         # afresh.
         _combat(out, {}, {key: raw[key]} if key in raw else {})
+    damage = _damage(raw.get("damage"), out)
+    if damage:
+        out["damage"] = damage
     return out
 
 
@@ -153,6 +170,7 @@ def change(
     hull: int | None = None,
     account: int | None = None,
     where: str | None = None,
+    repair: str | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     """Move the ship's fuel and hull by a signed amount (within 0 and its full measure), its
     account by a signed amount of credits, or set where it is. Every argument is checked before
@@ -172,8 +190,9 @@ def change(
             raise RuleError("account is a whole number of credits to add or take away, not 0.")
         if not -ACCOUNT_MAX <= have + account <= ACCOUNT_MAX:
             raise RuleError("That is more than the ship's account can hold.")
-    if fuel is None and hull is None and account is None and where is None:
-        raise RuleError("Say what changes: fuel, hull, account or where.")
+    fixed = _repairs(ship, repair)
+    if fuel is None and hull is None and account is None and where is None and repair is None:
+        raise RuleError("Say what changes: fuel, hull, account, where or repair.")
     said: list[str] = []
     applied: dict[str, Any] = {}
     for key, by, of in (("fuel_now", fuel, "fuel"), ("hull_now", hull, "hull")):
@@ -195,7 +214,69 @@ def change(
         ship["where"] = text
         applied["where"] = text
         said.append(f"now {text or 'between places'}")
+    if fixed:
+        crits = dict(ship.get("crits") or {})
+        damage = dict(ship.get("damage") or {})
+        for loc in fixed:
+            crits.pop(loc, None)
+            # The one-off losses each location caused go with its repair.
+            for key in _MENDS.get(loc, ()):
+                damage.pop(key, None)
+        ship["crits"] = crits
+        if damage:
+            ship["damage"] = damage
+        else:
+            ship.pop("damage", None)
+        applied["repaired"] = fixed
+        said.append(f"{', '.join(fixed)} repaired")
     return said, applied
+
+
+_MENDS: Final = {
+    "m-drive": ("thrust_lost",),
+    "power plant": ("thrust_lost",),
+    "armour": ("armour_lost",),
+    "weapon": ("guns",),
+}
+
+
+def _damage(raw: Any, ship: Mapping[str, Any]) -> dict[str, Any]:
+    """What fights left broken beyond the criticals' Severity: Thrust and armour lost, and
+    each damaged gun's state, bounded by the ship's own numbers."""
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, Any] = {}
+    for key, of in (("thrust_lost", "thrust"), ("armour_lost", "armour")):
+        v = raw.get(key)
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            out[key] = min(v, int(ship.get(of) or STATS[of]))
+    names = {w["name"] for w in ship.get("weapons") or []}
+    guns = raw.get("guns")
+    if isinstance(guns, Mapping):
+        kept = {
+            str(k): str(v)
+            for k, v in guns.items()
+            if str(k) in names and v in ("bane", "disabled", "destroyed")
+        }
+        if kept:
+            out["guns"] = kept
+    return out
+
+
+def _repairs(ship: Mapping[str, Any], repair: str | None) -> list[str]:
+    """The critical hits a repair mends: one location, or "all"."""
+    if repair is None:
+        return []
+    crits = ship.get("crits") or {}
+    key = space.location_named(str(repair)) or fold(str(repair))
+    if key == "all":
+        if not crits:
+            raise RuleError("The ship has no critical hits to repair.")
+        return sorted(crits)
+    if key not in crits:
+        have = ", ".join(crits) or "none"
+        raise RuleError(f"The ship has no critical hit at {repair!r}; it has {have}.")
+    return [key]
 
 
 def uwp(code: Any) -> str:
