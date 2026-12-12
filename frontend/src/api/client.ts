@@ -9763,33 +9763,6 @@ export const api = {
     return (await (await request(url, jsonInit("PATCH", { was, text }))).json()) as RpgLogEntry[];
   },
 
-  async rpgCharacter(id: number): Promise<RpgCharacter> {
-    return (await (await request(`/api/rpg/characters/${id}`)).json()) as RpgCharacter;
-  },
-
-  /** A build typed by hand; 422 with the engine's reason when it breaks the creation rules. */
-  async rpgCreateCharacter(
-    setting: string,
-    build: RpgBuild,
-    story: Record<string, string>,
-  ): Promise<RpgCharacter> {
-    const { name, playbook, actions, ability } = build;
-    const response = await request(
-      "/api/rpg/characters",
-      jsonInit("POST", { setting, name, playbook, actions, ability, story }),
-    );
-    return (await response.json()) as RpgCharacter;
-  },
-
-  /** 409 while the character sits in a game that is not done. */
-  async rpgEditCharacter(
-    id: number,
-    edit: { sheet?: Partial<RpgBuild>; story?: Record<string, string> },
-  ): Promise<RpgCharacter> {
-    const response = await request(`/api/rpg/characters/${id}`, jsonInit("PUT", edit));
-    return (await response.json()) as RpgCharacter;
-  },
-
   async travellerPacks(): Promise<TravellerPack[]> {
     return (await (await request("/api/rpg/rules")).json()) as TravellerPack[];
   },
@@ -9960,25 +9933,6 @@ export const api = {
     return ((await response.json()) as { portrait_url: string }).portrait_url;
   },
 
-  async rpgIntakeStart(setting: string, text: string): Promise<RpgIntakeTurn> {
-    const response = await request("/api/rpg/intake", jsonInit("POST", { setting, text }));
-    return (await response.json()) as RpgIntakeTurn;
-  },
-
-  async rpgIntakeSay(intakeId: number, text: string): Promise<RpgIntakeTurn> {
-    const response = await request(`/api/rpg/intake/${intakeId}`, jsonInit("POST", { text }));
-    return (await response.json()) as RpgIntakeTurn;
-  },
-
-  /** Saves the proposal with `edits` laid over it; 422 when the engine refuses the build. */
-  async rpgIntakeAccept(intakeId: number, edits?: Partial<RpgBuild>): Promise<RpgCharacter> {
-    const response = await request(
-      `/api/rpg/intake/${intakeId}`,
-      jsonInit("POST", { accept: true, ...(edits ? { edits } : {}) }),
-    );
-    return (await response.json()) as RpgCharacter;
-  },
-
   async rpgCampaigns(): Promise<RpgCampaignRow[]> {
     return (await (await request("/api/rpg/campaigns")).json()) as RpgCampaignRow[];
   },
@@ -10046,18 +10000,6 @@ export const api = {
       jsonInit("POST", act),
     );
     return (await response.json()) as RpgDowntimeOut;
-  },
-
-  /** Spends a full xp track; returns the character's new sheet. */
-  async rpgAdvance(
-    characterId: number,
-    pick: { action: string } | { ability: string },
-  ): Promise<RpgCharacter["sheet"]> {
-    const response = await request(
-      `/api/rpg/characters/${characterId}/advance`,
-      jsonInit("POST", pick),
-    );
-    return (await response.json()) as RpgCharacter["sheet"];
   },
 
   // ===== GrowBot =====

@@ -4749,8 +4749,8 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
 ## RPG — the game Jerv runs (owner, 2026-12-08 — binding mocks: `docs/mocks/rpg/c-director.html` with the main chat's composer in place of its own, and `docs/mocks/rpg/dice-picker.html`; plan `docs/plans/SCIFI_RPG_PLAN.md` wave R3)
 
 - **Its own launcher tile**, "RPG" (a die), beside Drills. A swipe down never closes it (the
-  shell's swipe-down dismiss skips it, as it does the maps): the game and the intake scroll
-  inside their own stream, so a scroll up the story read as a dismiss. Back leaves. It opens the games: each row is
+  shell's swipe-down dismiss skips it, as it does the maps): the game scrolls
+  inside its own stream, so a scroll up the story read as a dismiss. Back leaves. It opens the games: each row is
   its title, its scene, and *Your seat*, *AI only* or *Paused*.
 - **A game is the director's view.** Its title and a badge (*You: Rook* steel, *AI only*
   green, *Waiting for the box* amber, *Paused* or *Ended* grey); a strip of every seat, the
