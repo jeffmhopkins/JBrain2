@@ -5,6 +5,7 @@
 import type {
   RpgGame,
   RpgPersona,
+  TravellerShipWeapon,
   TravellerSpaceFight,
   TravellerSpaceShip,
 } from "../../api/client";
@@ -25,6 +26,14 @@ export function shipNow(s: TravellerSpaceShip): { thrust: number; armour: number
     thrust: Math.max(0, s.thrust - (s.thrust_lost ?? 0)),
     armour: Math.max(0, s.armour - (s.armour_lost ?? 0)),
   };
+}
+
+/** A gun as the crew's card shows it: its dice (a sandcaster has none), reach, and what it
+ *  has left in its turret. */
+export function gunText(w: TravellerShipWeapon): string {
+  const left = w.ammo === undefined ? "" : ` · ${w.ammo} ${w.damage ? "missiles" : "sand"} left`;
+  const now = w.state ? ` · ${w.state}` : w.fired ? " · used" : "";
+  return `${w.name} ${w.damage || "sand"} · ${title(w.range)}${left}${now}`;
 }
 
 /** Where another ship sits: seven bands out from the crew's ship, the one it is at lit. */
@@ -92,6 +101,8 @@ function ShipRow({
         </span>
         <span className="tv-chips">
           {ship.evade > 0 && <span className="rpg-badge steel">Evading {ship.evade}</span>}
+          {ship.sand && <span className="rpg-badge steel">Sand +{ship.sand.armour}</span>}
+          {ship.jammed && <span className="rpg-badge amber">Comms jammed</span>}
           {locked.length > 0 && (
             <span className="rpg-badge steel">Locked on {locked.join(", ")}</span>
           )}
@@ -136,8 +147,9 @@ export function SpaceTracker({
     <>
       <Coach id="space-fight" head={`Space combat · round ${fight.round}`}>
         Each six-minute round goes in three steps. Pilots spend Thrust to close, to open the range
-        or to evade. Gunners fire each weapon once. Then the crew acts: a sensor lock, or a jury-rig
-        on whatever was hit.
+        or to evade. Gunners fire each weapon once; missiles take rounds to cross the range, and
+        lasers or jamming can stop them first. Then the crew acts: a sensor lock, jamming, a
+        jury-rig on whatever was hit, reloading, or boarding a ship alongside.
       </Coach>
       <section className="rpg-card tv-fight" aria-label="Space combat">
         <div className="tv-fight-hd">
@@ -163,8 +175,38 @@ export function SpaceTracker({
                 key={`${i}-${w.name}`}
                 className={`rpg-badge ${w.state ? "amber" : w.fired ? "dim" : "steel"}`}
               >
-                {w.name} {w.damage} · {title(w.range)}
-                {w.state ? ` · ${w.state}` : w.fired ? " · fired" : ""}
+                {gunText(w)}
+              </span>
+            ))}
+          </div>
+        )}
+        {(fight.salvos ?? []).length > 0 && (
+          <div className="tv-guns">
+            <span className="rpg-f tv-with-info">
+              Missiles in flight
+              <TermInfo term={terms.find("missile combat", "missile salvo")} />
+            </span>
+            {(fight.salvos ?? []).map((v) => (
+              <span key={v.id} className={`rpg-badge ${v.rounds <= 0 ? "amber" : "steel"}`}>
+                {v.missiles} from {byId.get(v.ship)?.name ?? v.ship} at{" "}
+                {byId.get(v.target)?.name ?? v.target} ·{" "}
+                {v.rounds <= 0 ? "striking now" : `${v.rounds} round${v.rounds === 1 ? "" : "s"}`}
+              </span>
+            ))}
+          </div>
+        )}
+        {(fight.boardings ?? []).length > 0 && (
+          <div className="tv-guns">
+            <span className="rpg-f tv-with-info">
+              Boarding
+              <TermInfo term={terms.find("boarding action")} />
+            </span>
+            {(fight.boardings ?? []).map((b) => (
+              <span key={b.id} className="rpg-badge amber">
+                {byId.get(b.ship)?.name ?? b.ship}
+                {b.stage === "pacify" ? " pacifying " : " boarding "}
+                {byId.get(b.target)?.name ?? b.target} · {b.rounds} round
+                {b.rounds === 1 ? "" : "s"}
               </span>
             ))}
           </div>

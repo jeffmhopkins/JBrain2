@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from jbrain.rpg.engine import RuleError
@@ -162,12 +163,26 @@ def _our_ship(table: TravellerTable, given: Any) -> tuple[dict[str, Any], dict[s
         "armour": int(have.get("armour", 0)),
         "armour_lost": int(damage.get("armour_lost") or 0),
         "sensors": str(have.get("sensors") or "basic"),
-        "weapons": [
-            {**w, "state": str(guns.get(w["name"]) or "")} for w in have.get("weapons") or []
-        ],
+        "weapons": [_armed(w, str(guns.get(w["name"]) or "")) for w in have.get("weapons") or []],
         "crits": dict(have.get("crits") or {}),
     }
+    if extra.get("tl") is not None:
+        ship["tl"] = _rule(sp.tech_level, extra["tl"], "our_ship tl")
     return ship, adds
+
+
+def _ammo(gun: Mapping[str, Any]) -> int:
+    """What a turret has left; a fight saved before magazines were kept reads as full."""
+    return int(gun.get("ammo", sp.MAGAZINE.get(sp.weapon_kind(gun), 0)))
+
+
+def _armed(gun: Mapping[str, Any], state: str = "") -> dict[str, Any]:
+    """A weapon as the fight holds it: its state, and a full magazine where it uses one."""
+    out = {**gun, "state": state}
+    load = sp.MAGAZINE.get(sp.weapon_kind(gun))
+    if load:
+        out["ammo"] = load
+    return out
 
 
 def _their_ship(raw: Any, taken: set[str]) -> dict[str, Any]:
@@ -191,7 +206,7 @@ def _their_ship(raw: Any, taken: set[str]) -> dict[str, Any]:
         "hull_now": hull,
         "armour": _whole(raw.get("armour", 0), f"{name}'s armor", 0, ARMOUR_MAX),
         "sensors": "basic",
-        "weapons": [{**w, "state": ""} for w in _rule(sp.weapons, raw.get("weapons") or [])],
+        "weapons": [_armed(w) for w in _rule(sp.weapons, raw.get("weapons") or [])],
         "crits": {},
         "band": _rule(sp.band, str(raw.get("range") or "")).value,
         "progress": 0,
@@ -200,6 +215,8 @@ def _their_ship(raw: Any, taken: set[str]) -> dict[str, Any]:
     if raw.get("sensors"):
         _rule(sp.sensors_dm, str(raw["sensors"]))
         out["sensors"] = sp.grade_name(str(raw["sensors"]))
+    if raw.get("tl") is not None:
+        out["tl"] = _rule(sp.tech_level, raw["tl"], f"{name}'s tl")
     out["crew"] = {
         "pilot": _whole(raw.get("pilot", 1), f"{name}'s pilot", 0, SKILL_MAX),
         "gunner": _whole(raw.get("gunner", 1), f"{name}'s gunner DM", SKILL_MIN, DM_MAX),
@@ -314,6 +331,9 @@ def start(
         "ships": [ours, *theirs],
         "stations": posts,
         "order": [],
+        "salvos": [],
+        "boardings": [],
+        "seq": 0,
     }
     table.state["space"] = fight
     try:
@@ -339,7 +359,8 @@ def start(
     return (
         f"The space fight is on, round 1. Initiative, first to last: {listed}. Stations: "
         f"{posted or 'nobody'}. Each round: `manoeuvre` (Thrust to close, open or hold for"
-        " evasion), then attacks, then actions (sensor lock, repairs)."
+        " evasion), then attacks (a missile rack launches a salvo), then actions (sensor lock,"
+        " electronic warfare, repairs, reloads, boarding)."
     )
 
 
@@ -474,7 +495,8 @@ def manoeuvre(
     heading = "closer" if closer else "further"
     # Turning back loses the Thrust already spent toward the other way (p166).
     progress = int(other.get("progress", 0)) if other.get("heading") == heading else 0
-    moved = _rule(sp.move, _band(other), progress, spend, closer=closer)
+    was = _band(other)
+    moved = _rule(sp.move, was, progress, spend, closer=closer)
     ship["thrust_left"] -= spend
     other.update(band=moved.band.value, progress=moved.progress, heading=heading)
     text = f"{ship['name']} spends {spend} Thrust to {way} the range"
@@ -498,7 +520,8 @@ def manoeuvre(
             "text": _text(why),
         },
     )
-    return text + "."
+    fled = _flee(table, other, was) if not closer or moved.escaped else []
+    return " ".join([text + ".", *fled])
 
 
 # ---------- the attack step ----------
@@ -537,6 +560,14 @@ def attack(
         raise TableError(f"{ship['name']}'s {gun['name']} is {gun['state']}.")
     if gun.get("fired"):
         raise TableError(f"{ship['name']}'s {gun['name']} has already fired this round.")
+    kind = sp.weapon_kind(gun)
+    if kind == "sand":
+        raise TableError(
+            f"The {gun['name']} only defends: ship_action disperse_sand as a laser fires on"
+            f" {ship['name']}."
+        )
+    if kind == "missile" and _ammo(gun) <= 0:
+        raise TableError(f"The {gun['name']} is empty: ship_action reload first.")
     at = _between(ship, other)
     if not sp.in_reach(gun["range"], at):
         raise TableError(
@@ -545,6 +576,8 @@ def attack(
     reach = sp.sensor_reach(_crits(ship), ship.get("repaired") or [])
     if reach is None or sp.BANDS.index(at) > sp.BANDS.index(reach):
         raise TableError(f"{ship['name']}'s damaged sensors cannot see {other['name']}.")
+    if kind == "missile":
+        return _launch(table, ship, i, other, at, why, gunner)
     extra = list(_dms(dms))
     near = sp.range_dm(at)
     if near is not None:
@@ -578,6 +611,11 @@ def attack(
         if table.out(seat):
             raise TableError(f"{table._name(seat)} is out of the action.")
         _spend(gun, other, evading)
+        # The target's sand is put up as the shot is called, and put back if the call is
+        # refused, so a retry doesn't find it spent.
+        was_up = other.get("sand")
+        guns_were = [(w, w.get("fired"), w.get("ammo")) for w in other["weapons"]]
+        info["sand"] = _sand(table, ship, gun, other)
         try:
             return table.call_for_check(
                 seat,
@@ -594,8 +632,16 @@ def attack(
             gun.pop("fired", None)
             if evading:
                 other["evade"] += 1
+            other["sand"] = was_up
+            for w, fired, ammo in guns_were:
+                for key, value in (("fired", fired), ("ammo", ammo)):
+                    if value is None:
+                        w.pop(key, None)
+                    else:
+                        w[key] = value
             raise
     _spend(gun, other, evading)
+    sand = _sand(table, ship, gun, other)
     parts = [DM(f"{ship['name']}'s gunner", int(ship["crew"]["gunner"])), *extra]
     got = checks.check(
         d.throw(checks.dice_needed(boon=boon, bane=bane), table.rng),
@@ -620,7 +666,7 @@ def attack(
     table.roll_log.append({k: v for k, v in entry.items() if k != "t"})
     said = [f"{label} {'hits' if got.succeeded else 'misses'} (Effect {got.effect:+d})."]
     if got.succeeded:
-        said.append(_hit(table, ship, gun, other, got))
+        said.append(_hit(table, ship, gun, other, got, sand=sand))
     return " ".join(said)
 
 
@@ -637,6 +683,321 @@ def _gunner_for(table: TravellerTable, weapon: int) -> str:
             if p["station"] == "gunner" and want(p) and not table.out(seat):
                 return seat
     raise TableError("Nobody is at that gun: name the crew member firing it in gunner.")
+
+
+# ---------- missiles ----------
+
+
+def _next_id(fight: dict[str, Any], prefix: str) -> str:
+    fight["seq"] = int(fight.get("seq") or 0) + 1
+    return f"{prefix}{fight['seq']}"
+
+
+def _salvos(table: TravellerTable) -> list[dict[str, Any]]:
+    return _fight(table).setdefault("salvos", [])
+
+
+def _salvo(table: TravellerTable, salvo_id: Any) -> dict[str, Any]:
+    key = str(salvo_id or "").strip().lower()
+    for v in _salvos(table):
+        if v["id"] == key:
+            return v
+    listed = ", ".join(_salvo_line(table, v) for v in _salvos(table)) or "none"
+    raise TableError(f"There is no missile salvo {salvo_id!r}. Salvos in flight: {listed}.")
+
+
+def _salvo_line(table: TravellerTable, v: Mapping[str, Any]) -> str:
+    names = {s["id"]: s["name"] for s in _fight(table)["ships"]}
+    when = "striking now" if v["rounds"] <= 0 else f"{v['rounds']} round(s) out"
+    n = int(v["missiles"])
+    return (
+        f"{v['id']} ({n} missile{'s' if n != 1 else ''} from {names.get(v['ship'], v['ship'])}"
+        f" at {names.get(v['target'], v['target'])}, {when})"
+    )
+
+
+def _launch(
+    table: TravellerTable,
+    ship: dict[str, Any],
+    i: int,
+    other: dict[str, Any],
+    at: sp.Band,
+    why: str,
+    gunner: str | None,
+) -> str:
+    """A missile rack launches (p161): no roll now. Every missile one ship launches at one
+    target in a round, of one kind, flies as one salvo, which strikes in this attack step at
+    Medium or nearer and after the Missile Flight table's rounds further out."""
+    gun = ship["weapons"][i]
+    if ship["id"] == OURS:
+        seat = gunner or _gunner_for(table, i)
+        table._crew_seat(seat)
+        if table.out(seat):
+            raise TableError(f"{table._name(seat)} is out of the action.")
+    fight = _fight(table)
+    gun["fired"] = True
+    gun["ammo"] = _ammo(gun) - 1
+    tl = max(int(gun.get("tl") or sp.MISSILE_TL), int(ship.get("tl") or 0))
+    smart = sp.smart_dm(tl, other.get("tl")) if sp.keeps_smart(at) else 0
+    for v in _salvos(table):
+        if (
+            v["ship"] == ship["id"]
+            and v["target"] == other["id"]
+            and v["round"] == fight["round"]
+            and v["damage"] == gun["damage"]
+            and v["smart"] == smart
+        ):
+            v["missiles"] += 1
+            break
+    else:
+        v = {
+            "id": _next_id(fight, "m"),
+            "ship": ship["id"],
+            "target": other["id"],
+            "missiles": 1,
+            "damage": gun["damage"],
+            "launched": at.value,
+            "round": fight["round"],
+            "rounds": sp.flight(at),
+            "flown": 0,
+            "smart": smart,
+            "distant": at is sp.Band.DISTANT,
+        }
+        _salvos(table).append(v)
+    _log(
+        table,
+        {
+            "event": "launch",
+            "ship": ship["id"],
+            "target": other["id"],
+            "weapon": gun["name"],
+            "salvo": v["id"],
+            "missiles": v["missiles"],
+            "rounds": v["rounds"],
+            "text": _text(why),
+        },
+    )
+    left = f"{gun['ammo']} left in the rack"
+    if v["rounds"] <= 0:
+        return (
+            f"{ship['name']}'s {gun['name']} launches ({left}): salvo {_salvo_line(table, v)}."
+            f" Point defense and electronic warfare first, then salvo_impact {v['id']}."
+        )
+    return f"{ship['name']}'s {gun['name']} launches ({left}): salvo {_salvo_line(table, v)}."
+
+
+def impact(table: TravellerTable, salvo_id: Any) -> str:
+    """A salvo strikes (p162): 2D with DM+1 a missile left in it in place of any Gunner skill,
+    its Smart DM, DM-6 if launched at Distant, a boon if the launching ship holds a sensor
+    lock on the target, and the target's evasion. On a hit one missile's damage less armor
+    comes off the hull, multiplied by the Effect."""
+    _no_space_roll(table)
+    v = _salvo(table, salvo_id)
+    if v["rounds"] > 0:
+        raise TableError(f"Salvo {v['id']} is still {v['rounds']} round(s) out.")
+    _salvos(table).remove(v)
+    by_id = {s["id"]: s for s in _fight(table)["ships"]}
+    other = by_id.get(v["target"])
+    launcher = by_id.get(v["ship"])
+    if other is None or other.get("out"):
+        _log(table, {"event": "inert", "salvo": v["id"], "target": v["target"]})
+        return f"Salvo {v['id']} has no target left; its missiles go inert."
+    extra = _rule(sp.salvo_dms, int(v["missiles"]), smart=int(v["smart"]), distant=v["distant"])
+    if int(other.get("evade", 0)) > 0:
+        other["evade"] -= 1
+        dodge = sp.evade_dm(_pilot_level(table, other))
+        if dodge is not None:
+            extra.append(dodge)
+    boon = launcher is not None and other["id"] in (launcher.get("locks") or [])
+    got = checks.check(
+        d.throw(checks.dice_needed(boon=boon, bane=False), table.rng),
+        extra,
+        Difficulty.AVERAGE,
+        boon=boon,
+    )
+    label = f"Salvo {v['id']} from {launcher['name'] if launcher else v['ship']}"
+    entry = {
+        "t": "roll",
+        "seat": "gm",
+        "roll": "attack",
+        "who": label,
+        "difficulty": Difficulty.AVERAGE.label,
+        "target_id": other["id"],
+        "target_name": other["name"],
+        **got.to_dict(),
+        "why": f"{v['missiles']} missile(s) strike",
+        "picked_by": "engine",
+    }
+    table._add(entry)
+    table.roll_log.append({k: v2 for k, v2 in entry.items() if k != "t"})
+    if not got.succeeded:
+        _log(
+            table,
+            {"event": "impact", "salvo": v["id"], "target": other["id"], "points": 0,
+             "hit": False},
+        )  # fmt: skip
+        return f"{label} misses {other['name']} (Effect {got.effect:+d}); the missiles are spent."
+    expr = d.parse(str(v["damage"]))
+    found = _rule(
+        sp.salvo_hit,
+        str(v["damage"]),
+        d.throw(expr.faces_needed, table.rng),
+        got,
+        armour_now(other),
+    )
+    _log(
+        table,
+        {
+            "event": "impact",
+            "salvo": v["id"],
+            "ship": v["ship"],
+            "target": other["id"],
+            "dice": list(found.rolled.dice),
+            "expr": found.rolled.expr,
+            "effect": found.effect,
+            "armour": found.armour,
+            "points": found.points,
+            "hit": True,
+        },
+    )
+    said = [
+        f"{label} hits {other['name']} (Effect {got.effect:+d}): ({found.rolled.total} − armor"
+        f" {found.armour}) × {max(1, found.effect)} = {found.points} hull."
+    ]
+    said += _hull(table, other, found.points)
+    if found.critical and not other.get("out"):
+        said += _critical(table, other, sp.severity(found.points))
+    return " ".join(s for s in said if s)
+
+
+def _missiles_lost(table: TravellerTable, v: dict[str, Any], lost: int, how: str) -> str:
+    v["missiles"] = max(0, int(v["missiles"]) - max(0, lost))
+    _log(
+        table,
+        {"event": how, "salvo": v["id"], "target": v["target"], "lost": lost,
+         "missiles": v["missiles"]},
+    )  # fmt: skip
+    if v["missiles"] <= 0:
+        _salvos(table).remove(v)
+        return f"Salvo {v['id']} is gone."
+    return f"Salvo {v['id']} has {v['missiles']} missile(s) left."
+
+
+def _flee(table: TravellerTable, other: Mapping[str, Any], was: sp.Band) -> list[str]:
+    """Opening the range from a salvo's target buys time (p162): each salvo between the two
+    ships flies the Missile Flight table's extra rounds for the new band, and one that would
+    pass its 10 rounds of fuel goes inert."""
+    now = sp.band(other["band"])
+    said = []
+    for v in list(_salvos(table)):
+        if {v["ship"], v["target"]} != {OURS, other["id"]}:
+            continue
+        if other.get("out"):
+            if v["target"] != other["id"]:
+                continue
+            _salvos(table).remove(v)
+            _log(table, {"event": "inert", "salvo": v["id"], "target": v["target"]})
+            said.append(f"Salvo {v['id']} loses its target.")
+            continue
+        v["rounds"] += max(0, sp.flight(now) - sp.flight(was))
+        if int(v["flown"]) + int(v["rounds"]) > sp.MISSILE_FUEL_ROUNDS:
+            _salvos(table).remove(v)
+            _log(table, {"event": "inert", "salvo": v["id"], "target": v["target"]})
+            said.append(f"Salvo {v['id']} can't reach its target before its fuel runs out.")
+    return said
+
+
+# ---------- reactions: sand ----------
+
+
+def _sand(
+    table: TravellerTable, ship: Mapping[str, Any], gun: Mapping[str, Any], other: dict[str, Any]
+) -> int:
+    """The armor sand adds against this laser shot (p160): what the target's gunner put up
+    against it, or, for a ship the referee runs, a sandcaster it still has this round, its
+    gunner's Gunner (turret) check giving 1D + Effect."""
+    if not sp.is_laser(gun):
+        return 0
+    up = other.get("sand")
+    if up and up.get("against") in ("", ship["id"]):
+        other["sand"] = None
+        return int(up["armour"])
+    if other["id"] == OURS:
+        return 0
+    caster = next(
+        (
+            w
+            for w in other["weapons"]
+            if sp.weapon_kind(w) == "sand"
+            and not w.get("fired")
+            and w.get("state") not in ("disabled", "destroyed")
+            and _ammo(w) > 0
+        ),
+        None,
+    )
+    if caster is None:
+        return 0
+    caster["fired"] = True
+    caster["ammo"] = _ammo(caster) - 1
+    bane = caster.get("state") == "bane"
+    got = _engine_check(
+        table,
+        other,
+        "gunner",
+        f"{other['name']}'s {caster['name']}",
+        "disperse sand",
+        Difficulty.AVERAGE,
+        bane=bane,
+    )
+    return _sand_up(table, other, got, against=ship["id"], keep=False)
+
+
+def _sand_up(
+    table: TravellerTable, ship: dict[str, Any], got: Check, *, against: str, keep: bool
+) -> int:
+    if not got.succeeded:
+        _log(table, {"event": "sand", "ship": ship["id"], "armour": 0})
+        return 0
+    armour = d.roll("1D", table.rng).total + got.effect
+    _log(table, {"event": "sand", "ship": ship["id"], "armour": armour})
+    if keep:
+        ship["sand"] = {"against": against, "armour": armour}
+    return armour
+
+
+def _engine_check(
+    table: TravellerTable,
+    ship: Mapping[str, Any],
+    crew: str,
+    who: str,
+    label: str,
+    target: Difficulty,
+    *,
+    dms: list[DM] | None = None,
+    bane: bool = False,
+) -> Check:
+    """A check by a crew the referee runs, on the engine's dice, logged as any other."""
+    parts = [DM(f"{ship['name']}'s crew", int(ship["crew"][crew])), *(dms or [])]
+    got = checks.check(
+        d.throw(checks.dice_needed(boon=False, bane=bane), table.rng),
+        [p for p in parts if p.value],
+        target,
+        bane=bane,
+    )
+    entry = {
+        "t": "roll",
+        "seat": "gm",
+        "roll": "check",
+        "who": who,
+        "skill": label,
+        "characteristic": None,
+        "difficulty": target.label,
+        **got.to_dict(),
+        "picked_by": "engine",
+    }
+    table._add(entry)
+    table.roll_log.append({k: v for k, v in entry.items() if k != "t"})
+    return got
 
 
 def landed(table: TravellerTable, pending: Mapping[str, Any], got: Check) -> str:
@@ -656,7 +1017,8 @@ def _landed(table: TravellerTable, info: Mapping[str, Any], got: Check) -> str:
         ship = _ship(table, info["ship"])
         other = _ship(table, info["target"])
         if got.succeeded and not other.get("out"):
-            return _hit(table, ship, ship["weapons"][int(info["weapon"])], other, got)
+            gun = ship["weapons"][int(info["weapon"])]
+            return _hit(table, ship, gun, other, got, sand=int(info.get("sand") or 0))
         return ""
     if kind == "lock":
         if got.succeeded:
@@ -665,6 +1027,16 @@ def _landed(table: TravellerTable, info: Mapping[str, Any], got: Check) -> str:
         return ""
     if kind == "repair" and got.succeeded:
         _repaired(table, _ship(table, info["ship"]), str(info["location"]))
+    if kind == "point_defence":
+        return _shot_down(table, _salvo(table, info["salvo"]), got)
+    if kind == "jam_missiles":
+        return _jammed(table, _salvo(table, info["salvo"]), got)
+    if kind == "sand":
+        ship = _ship(table, info["ship"])
+        armour = _sand_up(table, ship, got, against=str(info.get("against") or ""), keep=True)
+        return f"Sand adds {armour} armor against the next laser." if armour else ""
+    if kind in ("break_lock", "jam_comms"):
+        return _contest(table, _ship(table, info["ship"]), _ship(table, info["target"]), kind, got)
     return ""
 
 
@@ -677,13 +1049,16 @@ def _hit(
     gun: Mapping[str, Any],
     other: dict[str, Any],
     got: Check,
+    *,
+    sand: int = 0,
 ) -> str:
     expr = d.parse(str(gun["damage"]))
     faces = d.throw(expr.faces_needed, table.rng)
-    found = _rule(sp.hit, str(gun["damage"]), faces, got, armour_now(other))
+    found = _rule(sp.hit, str(gun["damage"]), faces, got, armour_now(other) + sand)
+    shield = f" (sand {sand})" if sand else ""
     said = [
         f"{gun['name']} hits {other['name']} for {found.rolled.total} + Effect {found.effect}"
-        f" − armor {found.armour} = {found.points} hull."
+        f" − armor {found.armour}{shield} = {found.points} hull."
     ]
     _log(
         table,
@@ -697,6 +1072,7 @@ def _hit(
             "effect": found.effect,
             "armour": found.armour,
             "points": found.points,
+            **({"sand": sand} if sand else {}),
         },
     )
     said += _hull(table, other, found.points)
@@ -908,10 +1284,14 @@ def action(
     location: str | None = None,
     seat: str | None = None,
     dms: Any = None,
+    weapon: Any = None,
+    edges: Any = None,
 ) -> str:
     """A crew action in the actions step: a sensor lock on a ship (Electronics (sensors),
     Average, with the sensors' grade DM) or a jury-rig of a damaged system (Mechanic, Average,
-    at DM minus its Severity), which sets its lasting effects aside until the fight ends."""
+    at DM minus its Severity), which sets its lasting effects aside until the fight ends; or one
+    of the rest `_ACTIONS` names (p160-163): the gunners' reactions, electronic warfare,
+    reloading and boarding."""
     from jbrain.rpg.traveller.play import _dms
 
     ship = _ship(table, ship_id)
@@ -919,8 +1299,15 @@ def action(
         raise TableError(f"{ship['name']} is out of the fight.")
     if table.pending is not None and table.pending["type"] == "roll":
         raise TableError("A roll is already waiting; let it land first.")
-    kind = str(what).strip().lower().replace(" ", "_")
+    kind = str(what).strip().lower().replace(" ", "_").replace("-", "_")
+    kind = _ACTION_ALIASES.get(kind, kind)
     extra = list(_dms(dms))
+    if kind in _ACTIONS:
+        return _ACTIONS[kind](
+            table,
+            ship,
+            _Ask(target=target, seat=seat, weapon=weapon, edges=edges, why=_text(why), dms=extra),
+        )
     if kind == "sensor_lock":
         other = _ship(table, str(target or ""))
         if other["side"] == ship["side"] or other.get("out"):
@@ -943,7 +1330,7 @@ def action(
         label = f"jury-rig the {loc}"
         station, skill, char, base = "engineer", "mechanic", "EDU", "mechanic"
     else:
-        raise TableError("action is sensor_lock or repair.")
+        raise TableError(f"action is one of sensor_lock, repair, {', '.join(_ACTIONS)}.")
     if ship["id"] == OURS:
         who = seat or _post(table, station)
         if not who:
@@ -977,6 +1364,488 @@ def action(
     )
 
 
+@dataclass(frozen=True)
+class _Ask:
+    target: str | None
+    seat: str | None
+    weapon: Any
+    edges: Any
+    why: str
+    dms: list[DM]
+
+
+def _roll(
+    table: TravellerTable,
+    ship: dict[str, Any],
+    ask: _Ask,
+    info: dict[str, Any],
+    *,
+    station: str,
+    skill: str,
+    char: str,
+    label: str,
+    target: Difficulty = Difficulty.AVERAGE,
+    dms: list[DM] | None = None,
+    crew: str,
+    bane: bool = False,
+    seat: str | None = None,
+) -> str | Check:
+    """Who rolls an action's check: a crew member (the owner picks his dice; the result lands
+    through `landed`), or, for a ship the referee runs, the engine, whose Check comes back."""
+    extra = [*(dms or []), *ask.dms]
+    if ship["id"] == OURS:
+        who = seat or ask.seat or _post(table, station)
+        if not who:
+            raise TableError(f"Nobody is at {station}: name the crew member in seat.")
+        return table.call_for_check(
+            who,
+            skill,
+            char,
+            target,
+            f"{label}: {ask.why}",
+            dms=extra,
+            bane=bane,
+            space=info,
+        )
+    return _engine_check(table, ship, crew, ship["name"], label, target, dms=extra, bane=bane)
+
+
+def _sensor_dms(ship: Mapping[str, Any]) -> list[DM]:
+    out = [DM(f"{ship['sensors']} sensors", sp.sensors_dm(ship["sensors"]))]
+    hurt = sp.sensor_dm(_crits(ship), ship.get("repaired") or [])
+    if hurt:
+        out.append(hurt)
+    return [x for x in out if x.value]
+
+
+def _gun_for(ship: Mapping[str, Any], ask: _Ask, kind: str) -> int:
+    if ask.weapon is None or ask.weapon == "":
+        found = [i for i, w in enumerate(ship["weapons"]) if _fits(w, kind)]
+        ready = [i for i in found if not ship["weapons"][i].get("fired")]
+        if not (ready or found):
+            raise TableError(f"{ship['name']} has no weapon for that: name one in weapon.")
+        return (ready or found)[0]
+    return _weapon_index(ship, ask.weapon)
+
+
+def _fits(gun: Mapping[str, Any], kind: str) -> bool:
+    if kind == "point_defence":
+        return sp.is_laser(gun) and gun.get("mount") == "turret"
+    return sp.weapon_kind(gun) == kind
+
+
+def _usable(ship: Mapping[str, Any], gun: Mapping[str, Any]) -> None:
+    if gun.get("state") in ("disabled", "destroyed"):
+        raise TableError(f"{ship['name']}'s {gun['name']} is {gun['state']}.")
+    if gun.get("fired"):
+        raise TableError(f"{ship['name']}'s {gun['name']} has already been used this round.")
+
+
+def _undo_on_refusal(fn: Any, *undo: Any) -> Any:
+    try:
+        return fn()
+    except TableError:
+        for u in undo:
+            u()
+        raise
+
+
+def _point_defence(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """A gunner's reaction (p160): a turret laser against a salvo about to strike this ship,
+    Gunner (turret), Average; its Effect is the missiles destroyed. The laser cannot also fire
+    this round."""
+    v = _salvo(table, ask.target)
+    if v["target"] != ship["id"]:
+        raise TableError("Point defense only meets a salvo aimed at the gunner's own ship.")
+    if v["rounds"] > 0:
+        raise TableError(f"Salvo {v['id']} is still {v['rounds']} round(s) out: too far to hit.")
+    i = _gun_for(ship, ask, "point_defence")
+    gun = ship["weapons"][i]
+    if not _fits(gun, "point_defence"):
+        raise TableError("Point defense takes a turret-mounted laser, beam or pulse.")
+    _usable(ship, gun)
+    seat = None
+    if ship["id"] == OURS:
+        seat = ask.seat or _gunner_for(table, i)
+    gun["fired"] = True
+    got = _undo_on_refusal(
+        lambda: _roll(
+            table,
+            ship,
+            ask,
+            {"kind": "point_defence", "ship": ship["id"], "salvo": v["id"]},
+            station="gunner",
+            skill=sp.gunner_skill(gun["mount"]),
+            char="DEX",
+            label=f"point defense with the {gun['name']} against salvo {v['id']}",
+            crew="gunner",
+            bane=gun.get("state") == "bane",
+            seat=seat,
+        ),
+        lambda: gun.pop("fired", None),
+    )
+    return got if isinstance(got, str) else _shot_down(table, v, got)
+
+
+def _shot_down(table: TravellerTable, v: dict[str, Any], got: Check) -> str:
+    if not got.succeeded:
+        _log(table, {"event": "point_defence", "salvo": v["id"], "target": v["target"], "lost": 0})
+        return "Point defense misses."
+    return f"Point defense downs {got.effect}. " + _missiles_lost(
+        table, v, got.effect, "point_defence"
+    )
+
+
+def _jam_missiles(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """Electronic warfare against a salvo heading for this ship (p161-162): Electronics
+    (sensors), Difficult, its Effect the missiles misdirected; once a round on each salvo."""
+    v = _salvo(table, ask.target)
+    if v["target"] != ship["id"]:
+        raise TableError("Electronic warfare here meets a salvo aimed at the operator's ship.")
+    rnd = _fight(table)["round"]
+    if v.get("jammed") == rnd:
+        raise TableError(f"Salvo {v['id']} has already been jammed this round.")
+    v["jammed"] = rnd
+    got = _undo_on_refusal(
+        lambda: _roll(
+            table,
+            ship,
+            ask,
+            {"kind": "jam_missiles", "ship": ship["id"], "salvo": v["id"]},
+            station="sensors",
+            skill="electronics (sensors)",
+            char="INT",
+            label=f"jam salvo {v['id']}",
+            target=sp.JAM_MISSILES,
+            dms=_sensor_dms(ship),
+            crew="sensors",
+        ),
+        lambda: v.pop("jammed", None),
+    )
+    return got if isinstance(got, str) else _jammed(table, v, got)
+
+
+def _jammed(table: TravellerTable, v: dict[str, Any], got: Check) -> str:
+    if not got.succeeded or got.effect <= 0:
+        _log(table, {"event": "jam", "salvo": v["id"], "target": v["target"], "lost": 0})
+        return "The jamming doesn't take."
+    return f"Jamming sends {got.effect} astray. " + _missiles_lost(table, v, got.effect, "jam")
+
+
+def _disperse_sand(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """A gunner's reaction (p160): a turret sandcaster, Gunner (turret), Average, one canister;
+    success adds 1D + Effect to the ship's armor against the next laser shot at it this round
+    (from `target` only, when named)."""
+    against = ""
+    if ask.target:
+        other = _ship(table, ask.target)
+        if other["side"] == ship["side"]:
+            raise TableError("Sand is put up against a ship of the other side.")
+        against = other["id"]
+    i = _gun_for(ship, ask, "sand")
+    gun = ship["weapons"][i]
+    if sp.weapon_kind(gun) != "sand":
+        raise TableError(f"The {gun['name']} is not a sandcaster.")
+    _usable(ship, gun)
+    if _ammo(gun) <= 0:
+        raise TableError(f"The {gun['name']} is out of sand: ship_action reload first.")
+    seat = None
+    if ship["id"] == OURS:
+        seat = ask.seat or _gunner_for(table, i)
+    gun["fired"] = True
+    gun["ammo"] = _ammo(gun) - 1
+
+    def back() -> None:
+        gun.pop("fired", None)
+        gun["ammo"] = int(gun["ammo"]) + 1
+
+    got = _undo_on_refusal(
+        lambda: _roll(
+            table,
+            ship,
+            ask,
+            {"kind": "sand", "ship": ship["id"], "against": against},
+            station="gunner",
+            skill=sp.gunner_skill(gun["mount"]),
+            char="DEX",
+            label=f"disperse sand from the {gun['name']}",
+            crew="gunner",
+            bane=gun.get("state") == "bane",
+            seat=seat,
+        ),
+        back,
+    )
+    if isinstance(got, str):
+        return got
+    armour = _sand_up(table, ship, got, against=against, keep=True)
+    return f"Sand adds {armour} armor against the next laser." if armour else "The sand misses."
+
+
+def _reload(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """Any Traveller with Gunner reloads a missile rack or sandcaster (p161); it makes no
+    attack this round."""
+    i = _weapon_index(ship, ask.weapon) if ask.weapon not in (None, "") else None
+    if i is None:
+        empty = [
+            k
+            for k, w in enumerate(ship["weapons"])
+            if sp.weapon_kind(w) in sp.MAGAZINE and _ammo(w) < sp.MAGAZINE[
+                sp.weapon_kind(w)]
+        ]  # fmt: skip
+        if not empty:
+            raise TableError(f"{ship['name']} has nothing to reload.")
+        i = empty[0]
+    gun = ship["weapons"][i]
+    load = sp.MAGAZINE.get(sp.weapon_kind(gun))
+    if not load:
+        raise TableError(f"The {gun['name']} takes no reloading.")
+    _usable(ship, gun)
+    if ship["id"] == OURS:
+        who = ask.seat or _gunner_for(table, i)
+        table._crew_seat(who)
+        if table.out(who):
+            raise TableError(f"{table._name(who)} is out of the action.")
+        if _level(table, who, sp.gunner_skill(gun["mount"])) < 0:
+            raise TableError(f"{table._name(who)} has no Gunner skill to reload with.")
+    gun["fired"] = True
+    gun["ammo"] = load
+    _log(table, {"event": "reload", "ship": ship["id"], "weapon": gun["name"]})
+    return f"{ship['name']}'s {gun['name']} is reloaded ({load}); it makes no attack this round."
+
+
+def _break_lock(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """Electronic warfare (p161): opposed Electronics (sensors) against the sensor operator of
+    a ship holding a lock on this one; winning breaks the lock."""
+    other = _ship(table, str(ask.target or ""))
+    if ship["id"] not in (other.get("locks") or []):
+        raise TableError(f"{other['name']} holds no sensor lock on {ship['name']}.")
+    return _contest_start(table, ship, other, ask, "break_lock")
+
+
+def _jam_comms(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """Electronic warfare (p161): opposed Electronics (comms) against the target's operator;
+    winning jams its communications for the rest of the fight."""
+    other = _ship(table, str(ask.target or ""))
+    if other["side"] == ship["side"] or other.get("out"):
+        raise TableError("Jam a ship of the other side still in the fight.")
+    return _contest_start(table, ship, other, ask, "jam_comms")
+
+
+_EW_SKILL: Final = {"break_lock": "electronics (sensors)", "jam_comms": "electronics (comms)"}
+
+
+def _contest_start(
+    table: TravellerTable, ship: dict[str, Any], other: dict[str, Any], ask: _Ask, kind: str
+) -> str:
+    got = _roll(
+        table,
+        ship,
+        ask,
+        {"kind": kind, "ship": ship["id"], "target": other["id"]},
+        station="sensors",
+        skill=_EW_SKILL[kind],
+        char="INT",
+        label=f"{kind.replace('_', ' ')} on {other['name']}",
+        dms=_sensor_dms(ship) if kind == "break_lock" else [],
+        crew="sensors",
+    )
+    return got if isinstance(got, str) else _contest(table, ship, other, kind, got)
+
+
+def _contest(
+    table: TravellerTable, ship: dict[str, Any], other: dict[str, Any], kind: str, got: Check
+) -> str:
+    """The other side's operator answers on the engine's dice: the crew's own, when the
+    referee's ship acts against them, from their skill at that station. The acting side must
+    beat the other's Effect; a tie leaves things as they were."""
+    theirs = _defend(table, other, kind)
+    won = got.effect > theirs.effect
+    if won and kind == "break_lock":
+        other["locks"] = [x for x in other.get("locks") or [] if x != ship["id"]]
+    if won and kind == "jam_comms":
+        other["jammed"] = True
+    _log(
+        table,
+        {"event": kind, "ship": ship["id"], "target": other["id"], "won": won},
+    )
+    what = "breaks the lock" if kind == "break_lock" else "jams its comms"
+    return (
+        f"{ship['name']} (Effect {got.effect:+d}) against {other['name']} (Effect"
+        f" {theirs.effect:+d}): " + (f"it {what}." if won else "it fails.")
+    )
+
+
+def _defend(table: TravellerTable, ship: Mapping[str, Any], kind: str) -> Check:
+    dms = _sensor_dms(ship) if kind == "break_lock" else []
+    if ship["id"] != OURS:
+        return _engine_check(
+            table, ship, "sensors", ship["name"], "resist " + kind.replace("_", " "),
+            Difficulty.AVERAGE, dms=dms,
+        )  # fmt: skip
+    seat = _post(table, "sensors")
+    skill = _EW_SKILL[kind]
+    if seat is None:
+        parts = [DM(f"nobody on {skill}", -3), *dms]
+    else:
+        _, parts = table._check_parts(seat, table._skill(skill), "INT", dms)
+    got = checks.check(d.throw(2, table.rng), [p for p in parts if p.value], Difficulty.AVERAGE)
+    _log_roll(table, seat or "gm", skill, got, why=f"resisting {kind.replace('_', ' ')}")
+    return got
+
+
+# ---------- boarding ----------
+
+
+def _board(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """A boarding action (p163) from a ship at Adjacent range of its target, in the actions
+    step. It is decided after 2D rounds; `edges` gives each side's advantages."""
+    other = _ship(table, str(ask.target or ""))
+    if other["side"] == ship["side"] or other.get("out"):
+        raise TableError("Board a ship of the other side still in the fight.")
+    if _between(ship, other) is not sp.Band.ADJACENT:
+        raise TableError(f"{other['name']} is not at Adjacent range: close to under 1 km first.")
+    fight = _fight(table)
+    boardings = fight.setdefault("boardings", [])
+    if any(b["ship"] == ship["id"] and b["target"] == other["id"] for b in boardings):
+        raise TableError(f"{ship['name']} is already boarding {other['name']}.")
+    raw = ask.edges if isinstance(ask.edges, Mapping) else {}
+    sides = {}
+    for side in ("attacker", "defender"):
+        got = raw.get(side) or []
+        if not isinstance(got, list) or len(got) > len(sp.BOARDING_DMS) + 1:
+            raise TableError(f'edges.{side} is a short list, such as ["armour", "numbers"].')
+        dms = _rule(sp.boarding_dms, [str(x) for x in got])
+        if side == "attacker" and any(x.value < 0 for x in dms):
+            raise TableError("Only the defender can lack marines on duty.")
+        sides[side] = [x.source for x in dms]
+    counters = fight.setdefault("counters", [])
+    counter = f"{ship['id']}>{other['id']}"
+    bonus = {"attacker": 0, "defender": 0}
+    if counter in counters:
+        counters.remove(counter)
+        bonus["attacker"] = sp.COUNTER_BOARDING_DM
+    rounds = d.roll("2D", table.rng).total
+    entry = {
+        "id": _next_id(fight, "b"),
+        "ship": ship["id"],
+        "target": other["id"],
+        "edges": sides,
+        "dm": bonus,
+        "rounds": rounds,
+        "stage": "assault",
+    }
+    boardings.append(entry)
+    _log(
+        table,
+        {"event": "board", "ship": ship["id"], "target": other["id"], "rounds": rounds,
+         "text": ask.why},
+    )  # fmt: skip
+    return (
+        f"{ship['name']}'s boarders go across to {other['name']}: decided in {rounds} rounds"
+        f" (boarding {entry['id']})."
+    )
+
+
+def _edges(entry: Mapping[str, Any], side: str) -> list[DM]:
+    by_label = {label: value for label, value in sp.BOARDING_DMS.values()}
+    by_label["no marines on duty"] = sp.NO_MARINES_DM
+    out = [DM(x, by_label[x]) for x in entry["edges"].get(side) or [] if x in by_label]
+    bonus = int((entry.get("dm") or {}).get(side) or 0)
+    if bonus:
+        out.append(DM("pressing the fight", bonus))
+    return out
+
+
+def _boarding_round(table: TravellerTable, entry: dict[str, Any]) -> list[str]:
+    """A round passes for a boarding: when its rounds run out it is resolved (p163), both sides
+    rolling 2D with their edges, the defender's total taken from the attacker's."""
+    fight = _fight(table)
+    by_id = {s["id"]: s for s in fight["ships"]}
+    attacker, defender = by_id.get(entry["ship"]), by_id.get(entry["target"])
+    if attacker is None or defender is None or attacker.get("out") or defender.get("out"):
+        fight["boardings"].remove(entry)
+        return []
+    entry["rounds"] -= 1
+    if entry["rounds"] > 0:
+        return []
+    if entry["stage"] == "pacify":
+        fight["boardings"].remove(entry)
+        return _captured(table, attacker, defender)
+    a = checks.check(d.throw(2, table.rng), _edges(entry, "attacker"), 0)
+    b = checks.check(d.throw(2, table.rng), _edges(entry, "defender"), 0)
+    for who, got in ((attacker, a), (defender, b)):
+        entry_roll = {
+            "t": "roll",
+            "seat": "gm",
+            "roll": "check",
+            "who": who["name"],
+            "skill": "boarding action",
+            "characteristic": None,
+            "difficulty": "Opposed",
+            **got.to_dict(),
+            "picked_by": "engine",
+        }
+        table._add(entry_roll)
+        table.roll_log.append({k: v for k, v in entry_roll.items() if k != "t"})
+    row = sp.boarding(a.total - b.total)
+    said = [f"Boarding of {defender['name']}: {a.total} against {b.total}. {row.text}"]
+    _log(
+        table,
+        {"event": "boarding", "ship": attacker["id"], "target": defender["id"],
+         "margin": row.margin, "outcome": row.outcome, "text": row.text},
+    )  # fmt: skip
+    if row.hull_dice:
+        rolled = d.roll(row.hull_dice, table.rng)
+        said.append(f"{rolled.total} damage to {defender['name']}'s hull.")
+        said += _hull(table, defender, rolled.total)
+    if row.outcome in ("routed", "repelled", "taken") or defender.get("out"):
+        fight["boardings"].remove(entry)
+    if row.outcome == "routed":
+        fight.setdefault("counters", []).append(f"{defender['id']}>{attacker['id']}")
+    elif row.outcome == "taken" and not defender.get("out"):
+        said += _captured(table, attacker, defender)
+    elif row.again and entry in fight["boardings"]:
+        entry["rounds"] = d.roll(row.again, table.rng).total
+        entry["dm"] = {"attacker": 0, "defender": 0}
+        if row.dm_side:
+            entry["dm"][row.dm_side] = sp.FIGHTING_ON_DM
+        if row.outcome == "taking":
+            entry["stage"] = "pacify"
+            said.append(f"Pacified in {entry['rounds']} rounds.")
+        else:
+            said.append(f"Decided again in {entry['rounds']} rounds.")
+    return said
+
+
+def _captured(
+    table: TravellerTable, attacker: Mapping[str, Any], defender: dict[str, Any]
+) -> list[str]:
+    defender["out"] = "taken" if defender["id"] == OURS else "captured"
+    _log(table, {"event": "captured", "ship": defender["id"], "target": attacker["id"]})
+    if defender["id"] == OURS:
+        return [f"{attacker['name']}'s boarders hold the crew's ship."]
+    return [f"{defender['name']} is in {attacker['name']}'s hands."]
+
+
+_ACTIONS: Final = {
+    "point_defence": _point_defence,
+    "disperse_sand": _disperse_sand,
+    "jam_missiles": _jam_missiles,
+    "break_lock": _break_lock,
+    "jam_comms": _jam_comms,
+    "reload": _reload,
+    "board": _board,
+}
+_ACTION_ALIASES: Final = {
+    "point_defense": "point_defence",
+    "sand": "disperse_sand",
+    "sandcaster": "disperse_sand",
+    "electronic_warfare": "jam_missiles",
+    "boarding": "board",
+    "boarding_action": "board",
+}
+
+
 def _lock(table: TravellerTable, ship: dict[str, Any], other: Mapping[str, Any]) -> None:
     if other["id"] not in ship["locks"]:
         ship["locks"].append(other["id"])
@@ -992,15 +1861,35 @@ def _repaired(table: TravellerTable, ship: dict[str, Any], loc: str) -> None:
 
 
 def next_round(table: TravellerTable) -> str:
-    """A new six-minute round: each ship's Thrust and guns are its own again; held evasion
-    and fuel leaking a round's worth go."""
+    """A new six-minute round: each ship's Thrust and guns are its own again; held evasion,
+    sand still hanging and fuel leaking a round's worth go. Missiles in flight come a round
+    nearer, and a boarding a round nearer its end. A salvo due this round must strike first."""
     fight = _fight(table)
     _no_space_roll(table)
+    gone = {x["id"] for x in fight["ships"] if x.get("out")}
+    for v in [v for v in _salvos(table) if v["target"] in gone]:
+        _salvos(table).remove(v)
+        _log(table, {"event": "inert", "salvo": v["id"], "target": v["target"]})
+    due = [v for v in _salvos(table) if v["rounds"] <= 0]
+    if due:
+        raise TableError(
+            "A salvo is striking this round: "
+            + ", ".join(_salvo_line(table, v) for v in due)
+            + ". Point defense and jamming, then salvo_impact, before the next round."
+        )
     fight["round"] += 1
     said = [f"Round {fight['round']} begins, in the same order."]
+    for v in list(_salvos(table)):
+        v["rounds"] -= 1
+        v["flown"] += 1
+        if v["rounds"] <= 0:
+            said.append(f"Salvo {_salvo_line(table, v)}.")
+    for b in list(fight.get("boardings") or []):
+        said += _boarding_round(table, b)
     for s in fight["ships"]:
         s["thrust_left"] = thrust_now(s)
         s["evade"] = 0
+        s["sand"] = None
         for w in s["weapons"]:
             w.pop("fired", None)
         if (
@@ -1060,10 +1949,17 @@ def space_text(state: Mapping[str, Any], *, gm: bool) -> str:
             )
         if s.get("locks"):
             line += ", locked on " + ", ".join(by_id[x]["name"] for x in s["locks"] if x in by_id)
+        if s.get("jammed"):
+            line += ", comms jammed"
+        if s.get("sand"):
+            line += f", sand up (+{s['sand']['armour']} armor against the next laser)"
+        if s.get("tl"):
+            line += f", TL{s['tl']}"
         guns = [
-            f"{w['name']} {w['damage']} {w['range']}"
+            f"{w['name']} {w['damage'] or 'sand'} {w['range']}"
             + (f" {w['state']}" if w.get("state") else "")
-            + (" fired" if w.get("fired") else "")
+            + (f" ({w['ammo']} left)" if "ammo" in w else "")
+            + (" used" if w.get("fired") else "")
             for w in s["weapons"]
         ]
         if guns and (gm or s["id"] == OURS):
@@ -1082,6 +1978,20 @@ def space_text(state: Mapping[str, Any], *, gm: bool) -> str:
         + (f" ({by_id[OURS]['weapons'][p['weapon']]['name']})" if "weapon" in p else "")
         for seat, p in fight["stations"].items()
     )
+    for v in fight.get("salvos") or []:
+        frm, at = by_id.get(v["ship"]), by_id.get(v["target"])
+        when = "strikes this round" if v["rounds"] <= 0 else f"{v['rounds']} round(s) out"
+        rows.append(
+            f"- Missile salvo [{v['id']}]: {v['missiles']} from {frm['name'] if frm else '?'} at"
+            f" {at['name'] if at else '?'}, {when}"
+        )
+    for b in fight.get("boardings") or []:
+        frm, at = by_id.get(b["ship"]), by_id.get(b["target"])
+        doing = "pacifying" if b["stage"] == "pacify" else "fighting aboard"
+        rows.append(
+            f"- Boarding [{b['id']}]: {frm['name'] if frm else '?'}'s boarders {doing}"
+            f" {at['name'] if at else '?'}, {b['rounds']} round(s) to go"
+        )
     return (
         f"Round {fight['round']}, in initiative order:\n"
         + "\n".join(rows)

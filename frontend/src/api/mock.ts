@@ -6028,7 +6028,9 @@ export const mockFetch: typeof fetch = async (input, init) => {
     mockCapture = null;
     if (!running) return json({ recording: null });
     const secs = Math.max(1, Math.round((Date.now() - running.started_ms) / 1000));
-    const seed = Date.now() % 997;
+    // Past the fixtures' own seeds: `Date.now() % 997` once landed on 1-7 and gave a new
+    // capture a fixture's id, so a by-id lookup found the wrong row.
+    const seed = 1000 + (Date.now() % 997);
     const saved =
       running.kind === "captions"
         ? mockCaptions(seed, 0, 5_000_000, "am", 6000, secs, "Nothing heard on this pass.")

@@ -848,6 +848,35 @@ export function spaceChangeText(d: Record<string, unknown>): string {
       return `${ship} has a sensor lock on ${target}`;
     case "repair":
       return `${ship} jury-rigs its ${String(d.location)}`;
+    case "launch":
+      return `${ship} launches a missile at ${target}${
+        Number(d.rounds) > 0 ? `: ${String(d.rounds)} rounds out` : ""
+      }`;
+    case "impact":
+      if (Number(d.points) > 0) return `Missiles strike ${target}: ${String(d.points)} hull damage`;
+      return d.hit ? `Missiles strike ${target} but don't get through` : `Missiles miss ${target}`;
+    case "point_defence":
+      return `Point defense downs ${String(d.lost ?? 0)} missile${Number(d.lost) === 1 ? "" : "s"}`;
+    case "jam":
+      return `Jamming sends ${String(d.lost ?? 0)} missile${Number(d.lost) === 1 ? "" : "s"} astray`;
+    case "inert":
+      return "A missile salvo goes inert";
+    case "sand":
+      return Number(d.armour) > 0
+        ? `${ship} puts up sand: armor +${String(d.armour)} against a laser`
+        : `${ship}'s sand misses`;
+    case "reload":
+      return `${ship} reloads its ${String(d.weapon ?? "turret")}`;
+    case "break_lock":
+      return d.won ? `${ship} breaks ${target}'s sensor lock` : `${ship} fails to break the lock`;
+    case "jam_comms":
+      return d.won ? `${ship} jams ${target}'s comms` : `${ship} fails to jam ${target}'s comms`;
+    case "board":
+      return `${ship} sends boarders across to ${target}`;
+    case "boarding":
+      return `Boarding of ${target}: ${text}`;
+    case "captured":
+      return `${ship} is taken by boarders`;
     default:
       return "Space combat";
   }

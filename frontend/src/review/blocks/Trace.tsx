@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { edgePath, valueLabel } from "../../analysis/format";
 import { type TraceStage, confidenceBadge, traceLog } from "../payload";
 import type { ReviewBlock } from "./types";
@@ -21,10 +21,17 @@ function ProcessTrace({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [copied, setCopied] = useState(false);
 
+  // The "copied" mark clears itself; the timer goes with the card, or it fires on an
+  // unmounted component (and, in tests, after the DOM is torn down).
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
   function copy() {
     void navigator.clipboard?.writeText(traceLog(stages, factLine, verdictLine));
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
   }
   function toggleStage(key: string) {
     setExpanded((prev) => {

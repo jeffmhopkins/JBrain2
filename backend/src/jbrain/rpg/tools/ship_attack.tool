@@ -1,6 +1,6 @@
 ---
 name: ship_attack
-version: 2
+version: 3
 permission: read
 params:
   type: object
@@ -46,4 +46,7 @@ pulse laser), a boon on a target the ship's sensors hold locked, and minus the t
 skill if it holds Thrust to evade. A hit deals the
 weapon's dice plus the Effect, less armor, to the hull; Effect 6+ is a critical hit, and every
 tenth of the hull lost is another. The engine does all of it; a crew gunner who picks their own
-dice is asked to roll, which ends your turn.
+dice is asked to roll, which ends your turn. A missile rack launches instead, with no roll:
+each missile one ship launches at one target in a round joins one salvo, which strikes in this
+step at Medium or nearer (then salvo_impact), after 1 round at Long, 4 at Very Long, 10 at
+Distant. A sandcaster only defends (ship_action disperse_sand).

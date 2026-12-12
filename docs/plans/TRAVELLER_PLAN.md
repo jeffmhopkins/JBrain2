@@ -395,8 +395,39 @@ seat reads its station on its sheet and acts from it. On the play screen a space
 ship in initiative order with its hull bar, armor, Thrust left, range strip, guns and
 criticals, and who stands at which station; the ship sheet shows armor, sensors, weapons and
 the criticals it carries. A jump out ends the fight, and a j-drive critical slows or stops the
-next jump. Left for later: missiles in flight over
-several rounds, point defense and sandcasters, electronic warfare, boarding.
+next jump.
+
+The rest of the chapter (Core p157-163), built 2026-12-12. **Missiles**: a missile rack fired
+in `ship_attack` launches with no roll; every missile one ship launches at one target in a
+round, of one kind, flies as one salvo, which strikes in the same attack step at Medium or
+nearer and after 1, 4 or 10 rounds at Long, Very Long or Distant. `space_round` counts it down
+and refuses to start a round while a salvo is due; `salvo_impact` resolves it: 2D with +1 a
+missile left (no Gunner), the Smart DM (the missile's TL, 7 for the core rack, or the
+launcher's, less the target's, +1 to +6; lost at Adjacent or Close; +1 when a TL is unknown),
+-6 for a Distant launch, a boon from the launcher's sensor lock and the target's evasion. A
+hit is one missile's damage less armor, times the Effect (a hit at Effect 0 counts once).
+Opening the range from a salvo adds the Missile Flight table's difference in rounds, and a
+salvo past 10 rounds of flight, or whose target is gone, goes inert. A rack holds 12 missiles
+and a sandcaster 20 canisters; `ship_action reload` (anyone with Gunner) refills one, which
+makes no attack that round; reloads are not counted against stores, and each fight starts
+with full magazines. **Countermeasures**
+(`ship_action`): `point_defence` (a turret laser against a salvo about to strike, Gunner
+(turret), its Effect the missiles downed; the laser cannot also fire that round),
+`jam_missiles` (Electronics (sensors), Difficult, with the sensors' DMs; once a round each
+salvo), and `disperse_sand` (a sandcaster before an enemy laser fires on the crew, one
+canister, 1D + Effect armor against the next laser shot that round). A ship the referee runs
+puts up sand by itself against each crew laser shot while it has a sandcaster unused that
+round. **Electronic warfare**: `break_lock` and `jam_comms` are opposed Electronics (sensors)
+and (comms) against the other ship's operator; the crew's side defends on the engine's dice
+from the seat at sensors (unskilled when nobody is), and a tie leaves things as they were. A
+jammed ship stays jammed for the fight. **Boarding**: `ship_action board` at Adjacent range
+sends boarders, the attacker's and defender's edges given from the book's list; the engine
+rolls the 2D rounds and, when they run out, both sides' 2D on the Boarding Actions table:
+retreat, a rout (the defenders may board back at DM+4), fighting on for 1D more rounds with
+2D hull lost and DM+2 to the side gaining ground, success with 1D hull and 2D rounds of
+pacification, or the ship taken at once (*captured*, or *taken* for the crew's own). Still
+left: dogfighting inside Close range, the Docking maneuver, engineers' overloads and offline
+systems, and sand against boarders at personal scale (a boarding is not played man to man).
 
 **T4 play screens as built (2026-12-10).** A Traveller game uses the same play screen as the
 dice-pool game, with its own pieces (`frontend/src/rpg/traveller/TravellerPlay.tsx`): the seat
