@@ -720,6 +720,76 @@ async def test_the_chapter_is_pinned_from_a_plot_title_and_not_before_one_is_fou
     assert "source" not in store.games_[number]["state"]
 
 
+@dataclass
+class Talky(Referee):
+    """Ines talks to Tolle as she acts; Tolle answers in a line of his own."""
+
+    async def converse(self, task: str, **kw: Any) -> LlmTurn:
+        self.calls.append(kw)
+        if "referee of a Traveller game" in kw["system"]:
+            for m in kw["messages"]:
+                if hasattr(m, "results"):
+                    self.results.append([(r.content, r.is_error) for r in m.results])
+            script = self.script.pop(0) if self.script else [call("end_game", summary="Over.")]
+            # Says nothing first, so a handoff has to get past Ines's move unresolved.
+            return turn("", *script)
+        if "just spoke to you" not in kw["messages"][0].text:
+            said = {"text": 'I pry the panel. "Tolle, watch the hatch?"', "to": "tolle"}
+            return turn("", ToolCall("seat", "declare", said))
+        # Answers through the tool it was offered: its text is still the line.
+        return turn("", ToolCall("seat", "declare", {"text": '"Watching. Make it quick."'}))
+
+
+async def test_a_crewmate_spoken_to_answers_and_the_move_still_waits_on_the_referee() -> None:
+    store = TStore()
+    world(store)
+    llm = Talky(
+        [
+            [call("frame_scene", title="Dock", text="Rain."), call("spotlight", seat="s1")],
+            [call("spotlight", seat="s2", ask="Tolle?")],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    transcript = store.games_[number]["transcript"]
+    reply = next(e for e in transcript if e.get("reply_to"))
+    assert reply["seat"] == "s2" and reply["reply_to"] == "s1"
+    assert reply["text"] == "Watching. Make it quick."
+    answered = next(c for c in llm.calls if "just spoke to you" in c["messages"][0].text)
+    asked = next(c for c in llm.calls if c.get("chat_key") == f"rpg-seat-{number}-s1")
+    assert answered["chat_key"] == f"rpg-seat-{number}-s2"
+    # The same system and tools as a seat turn, so the seat's warm slot reuses its prompt.
+    assert [t.name for t in answered["tools"]] == ["declare"]
+    assert answered["system"] == asked["system"]
+    assert answered["effort_override"] == "low" and "Ines (s1) just spoke to you" in str(
+        answered["messages"][0].text
+    )
+    gm = [c for c in llm.calls if "referee of a Traveller game" in c["system"]]
+    assert {c["effort_override"] for c in gm} == {"medium"}
+    results = [x for batch in llm.results for x in batch]
+    assert any(err and "Resolve Ines's action first" in text for text, err in results)
+
+
+async def test_no_crewmate_answers_during_session_zero_s_introductions() -> None:
+    store = TStore()
+    world(store)
+    llm = Talky(
+        [[call("spotlight", seat="s1", ask="Who are you?")], [call("end_game", summary="x")]]
+    )
+    r = make(llm, store)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    await r.start(CTX, number)
+    await settle(r)
+    assert not [c for c in llm.calls if "just spoke to you" in c["messages"][0].text]
+    assert not [e for e in store.games_[number]["transcript"] if e.get("reply_to")]
+
+
 async def test_the_referee_travels_and_jumps_through_the_engine() -> None:
     store = TStore()
     world(store)

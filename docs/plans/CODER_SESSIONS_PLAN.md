@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** C0✅ C1✅ C2◻️ C3◻️ C4◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** C0✅ C1✅ C2◻️ C2b◻️ C3◻️ C4◻️ C6◻️ C5◻️
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -47,6 +47,8 @@ nothing in §1 is re-litigated by a wave.
 | Session type | A new **Coder** session beside jerv chats, stored as a chat transcript, rendered by `FullBrainSurface`. |
 | Model | The box's local models only, through the api's residency-aware code proxy on the **jcode slot role**. All live Coder sessions use one model at a time, on a pooled engine. Coder is **not tied to one model**: it runs whatever the active pooled engine serves (Flash-Next, or Qwen4 such as the 35B-A3B, today), and the model picker lists them. Nothing leaves the box for inference. |
 | Defaults (owner may override) | Chat is the main view and the terminal a tab · runs continue while the PWA is closed · **no GitHub push in v1** · a jerv hand-off tool comes after C5. |
+| Network (owner, 2026-12-12) | **Each session has a network mode the owner toggles**, live: **Off** (the model and the relay only), **Code** (git hosts and package registries, the default) or **Web** (any public site, today's reach). Enforced outside the sandbox, in `coder-egress` by the gateway's address (C2b). |
+| Desktop (owner, 2026-12-12) | An optional, per-session **lightweight desktop** (a virtual X display, a minimal window manager, Chromium) inside the same gVisor sandbox, which the Coder agent drives with **its own** screenshot, mouse and keyboard tools, and the owner watches live in the PWA. **Not JControl**: JControl pairs PCs over the home LAN, and a path from the LAN into a sandbox would undo its isolation (C6). |
 | jcode | Retired in C5, after the Coder path has been signed off on the box. Both run side by side until then. |
 
 ## 2. Today, and what changes
@@ -781,6 +783,57 @@ label).*
   under a new `coder.write` scope, run as jobs (202, then poll), so C2 can be signed off on
   the box before the PWA exists in C4; documented in `DEBUG_ACCESS.md`.
 
+### C2b — per-session network modes
+
+The owner asked (2026-12-12) for network allowances he can toggle per session. Today every
+session reaches any public site on 80/443 through `coder-egress`, minus §3's refusals.
+
+- **Modes**, stored on `app.coder_sandboxes` (`network_mode`, CHECK `off`/`code`/`web`,
+  default `code`, plus `extra_hosts`) and chosen at create, changeable while the session runs:
+  - **Off**: nothing the sandbox asks for leaves the box. The model path and the relay are
+    unaffected (the gateway reaches the api over `coder_core`, never through
+    `coder-egress`). OpenCode npm-installs `@opencode-ai/plugin` on every start (C1), so C2b
+    first moves that into the image (or a cache on the session disk filled at create in a
+    wider mode); a cold start in Off is on the sign-off.
+  - **Code**: a fixed, owner-editable host list (Settings, default: GitHub's git, codeload
+    and object hosts, PyPI, npm, crates.io, the Go proxy), plus per-session `extra_hosts`.
+    No OS mirrors: the sandbox is non-root on a read-only root and cannot `apt install`.
+  - **Web**: any public site, as today. §3's refusals hold in every mode; a mode only ever
+    narrows what `coder-egress` already allows.
+- **Two enforcement points, because two paths leave the box for a session:**
+  - **The sandbox's own traffic**, in `coder-egress`, outside the sandbox: each gateway
+    dials it from a fixed `coder_core` address (`pick_core_ip`, no NAT; the gateway holds no
+    capabilities, so it cannot spoof another), and the ACL file `coder.egress_acl` writes
+    gains one `src` list per mode plus a `dstdomain` and SNI-peek allowlist for **Code**. A
+    gateway in no list is denied, and every list sits **inside** the existing gate (the
+    deny-all while the box's public address is unknown still wins). The C1 smoke gateway is
+    given its own list. **The lists are rebuilt from the rows** (every session not
+    stopped, plus live smokes) and pushed **before** a new gateway starts, since
+    `pick_core_ip` reuses the lowest free address and a stale entry left by a failed stop or
+    a reboot must never hand a new session an old one's reach; the sweep re-pushes them.
+  - **The MCP tools**, in `/api/coder/mcp`: `web_fetch` leaves from the api, so `coder-egress`
+    cannot tell which session asked, and `web_search` leaves through SearXNG. So in **Off**
+    both are refused, and in **Code** `web_fetch` takes only hosts on the session's list and
+    `web_search` is refused (a query is itself data leaving).
+- **A narrowing change cuts open tunnels**: a reconfigure leaves an established `CONNECT`
+  alone, so the gateway drops its open `:3128` connections (a fixed core-side route behind
+  the relay secret). That relies on the gateway, which is our code outside the sandbox; as a
+  backstop that does not, `coder-egress` caps a tunnel's life (`client_lifetime`, an hour by default), so even a gateway that ignored the cut
+  holds a wider reach for at most that long.
+- **What Code mode is not**: a fence against data leaving. GitHub serves arbitrary content,
+  and the registries sit on shared CDNs where an SNI check can be fronted, so Code narrows
+  reach; only **Off** contains data. §6's residuals say so per mode.
+- API: `PATCH /api/coder/sessions/{sid}` `{network_mode, extra_hosts?}`, the debug twin
+  under `coder.write`, and the create field. The PWA control lands with C4.
+- Tests: per-mode ACL rendering, the src lists rebuilt from rows (stale address dropped,
+  smoke listed), the gate still winning, the MCP refusals per mode (100% on the renderer and
+  the MCP route), the narrowing cut, the CHECK and RLS on the new columns.
+- **On-box sign-off**: in **Off** a cold start works, a clone fails, `web_fetch` is refused and
+  the model still answers; in **Code** a clone works and `https://example.com` is refused by
+  both paths; in **Web** both work; a narrowing change ends a download already in progress;
+  two sessions in different modes each get only their own; a new session on a reused gateway
+  address gets only its own mode.
+
 ### C3 — the bridge
 
 - The rest of `coder-relay` (§3 step 6: the ACP bridge, the replay buffer, the preview
@@ -960,6 +1013,49 @@ label).*
   renderer handle the new events. Neither jcode's guest terminal share nor its preview share
   is carried over in v1.
 
+### C6 — an optional desktop
+
+The owner asked (2026-12-12) for a very light GUI in the sandbox with Chrome that an agent
+can drive, and agreed the agent's own tools are fine in place of JControl.
+
+- **Per-session switch** (`desktop`, off by default, chosen at create). When on, the sandbox
+  also runs a virtual X display (Xvfb), a minimal window manager and Chromium
+  (`--disable-dev-shm-usage`, or a larger `/dev/shm` tmpfs, since the root is read-only), and
+  a VNC server bound to the sandbox's loopback only. Its memory limit and ledger charge grow
+  by the measured desktop cost (estimated 1 GB; C6's probe measures it) and its CPU share by
+  one core. Turning it on later re-creates the session's containers on the same disk (fresh
+  secrets), since a running runsc container's limits are not changed live.
+- **The agent's tools**: `screenshot`, `click`, `drag`, `scroll`, `type`, `key`, served to
+  OpenCode by a small MCP server inside the sandbox (`xdotool` and an X screenshot), so no
+  tool call leaves the sandbox. They are added to §3's recorded tool allowlist, which is
+  then per session (with or without the desktop), and C6 records them on the box.
+- **Images reach the model, which §3 and §6 forbid today**, so C6 changes that rule
+  deliberately and only for this: a screenshot is an inline image part, never a URL; the
+  coder route accepts it only from a desktop session, only PNG, under a size and dimension
+  cap, and **re-encodes it in a throwaway, network-less container** before llama-server
+  decodes it (the plan already refuses to parse sandbox images in the api or a shared
+  sidecar). Every other image part stays refused, and OpenCode's `modalities.input` gains
+  `image` only for desktop sessions. §3 step 8 and §6's "Model servers" row are rewritten in
+  the same PR. It needs a vision model: the switch is refused, with the reason, while the
+  active Coder model has none, and the ledger charges the vision projector's memory.
+- **The owner's view**: the relay gains `/vnc` (the loopback VNC port as a WebSocket), and
+  the gateway proxies it behind the relay secret with `/pty`'s byte and frame caps. The
+  viewer is noVNC parsing a stream from a hostile sandbox, so like the preview it is served
+  from its **own unguessable host**, never the PWA's origin, with clipboard from the sandbox
+  (ServerCutText) off; view-only unless the owner takes control. §6's "The owner's PWA" row
+  gains it.
+- **Chromium under gVisor**: C6's probe first tries Chromium's own sandbox inside gVisor.
+  Only if that cannot run does it fall back to `--no-sandbox`, with gVisor as the boundary,
+  and the plan records which.
+- **Browsing is a network question, not a desktop one**: Chromium reaches only what the
+  session's network mode allows (local dev servers always). **Web** is the owner's separate
+  choice (C2b), because pages are untrusted text the agent reads and may try to steer it.
+- Starts after C4 (it needs the Coder screen); it does not wait for C5's soak.
+- **On-box sign-off**: the desktop starts with the switch; the agent opens a page on a local
+  dev server and clicks through it; the owner watches it from the viewer's host; a
+  malformed or oversize screenshot is refused before the model; memory stays inside the
+  raised limit; the VNC port is unreachable from the gateway's other routes and from the LAN.
+
 ### C5 — retire jcode
 
 - Remove the `jcode` service, `jcode/`, `scripts/jcode-setup.sh`, the `jcode_work` volume,
@@ -1014,8 +1110,9 @@ is hostile**, including OpenCode, the relay, a cloned repo's config and anything
 | Model servers | The coder route passes text content only, so llama-server never fetches a URL the sandbox named or decodes an image it wrote; and only the OpenAI chat fields reach it. |
 
 **Residuals, accepted and stated to the owner in the new-session sheet:** gVisor is not a VM,
-so a Sentry escape is a host compromise. The sandbox can reach any public site, so it can
-send out anything it holds: the cloned repo, the owner's prompts in that session, the
+so a Sentry escape is a host compromise. In network mode **Web** the sandbox can reach any
+public site, and in **Code** a narrower set that can still carry data out (C2b); only **Off**
+contains it. Outside Off it can send out anything it holds: the cloned repo, the owner's prompts in that session, the
 summary a resume carries, and the results of its web calls. Its `web_search` queries
 go to the engines SearXNG asks, as jerv's do. With Preview on, sandbox-written JavaScript runs
 in the owner's browser on the home network. The CSP stops its fetches, images and form

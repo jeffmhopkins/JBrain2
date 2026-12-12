@@ -5239,6 +5239,27 @@ export type TravellerRollEntry =
       why?: string;
       picked_by: "owner" | "engine";
       at: string;
+    }
+  | {
+      t: "roll";
+      /** The Traveller reacted to, or null for the crew at large. */
+      seat: string | null;
+      roll: "reaction";
+      npc: string;
+      table: string;
+      table_name: string;
+      pages: string;
+      expr: string;
+      dice: number[];
+      natural: number;
+      dms: TravellerDm[];
+      total: number;
+      /** The pack's row and its words; null where the pack leaves a gap. */
+      row: string | null;
+      result: string | null;
+      why?: string;
+      picked_by: "engine";
+      at: string;
     };
 
 /** One side of a fight, in initiative order. */
@@ -5319,6 +5340,8 @@ export interface RpgGameState {
   combat?: TravellerCombat | null;
   time?: { seconds: number };
   worlds?: TravellerWorld[];
+  /** What the referee has recorded as true right now, newest first: the table's facts only. */
+  facts?: { key: string; value: string }[];
   /** The runner's own bookkeeping; the PWA does not read it. */
   table?: unknown;
 }
@@ -5366,7 +5389,9 @@ export type RpgEntry =
         | "combat"
         | "look"
         | "time"
-        | "world";
+        | "training"
+        | "world"
+        | "fact";
       seat?: string;
       detail: Record<string, unknown>;
       at: string;
@@ -5657,6 +5682,24 @@ export interface TravellerGuide {
   }[];
 }
 
+/** A skill under study between adventures: the study period's weeks, the periods won and
+ *  needed for the next level, and the period's EDU check with this Traveller's DM. */
+export interface TravellerTraining {
+  skill: string;
+  level: number;
+  weeks: number;
+  period_weeks: number;
+  periods: number;
+  needed: number;
+  /** The period's weeks are in: its check is owed before more study counts. */
+  due: boolean;
+  characteristic: string;
+  target: number;
+  dm: number;
+  /** Skill levels still open under the lifelong limit, 3 x (INT + EDU). */
+  room: number | null;
+}
+
 export interface TravellerView {
   id: number;
   name: string;
@@ -5701,6 +5744,8 @@ export interface TravellerView {
   roll: TravellerRoll | null;
   held: { action: string; args?: Record<string, unknown>; faces: number[] } | null;
   rolls: string[];
+  /** A skill under study between adventures, or null. */
+  training?: TravellerTraining | null;
   /** After a step: what it returned, and the faces it read. */
   result?: unknown;
   dice?: number[];
