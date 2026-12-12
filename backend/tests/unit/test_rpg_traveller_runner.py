@@ -647,3 +647,37 @@ async def test_the_chapter_is_pinned_from_a_plot_title_and_not_before_one_is_fou
     await r2.start(CTX, number)
     await settle(r2)
     assert "source" not in store.games_[number]["state"]
+
+
+async def test_the_referee_travels_and_jumps_through_the_engine() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("frame_scene", title="Out", text="Undock."),
+                call("travel", distance=100, unit="diameters", size="8", where="Limit", why="w"),
+                call("jump", step="plot", seat="s1", to="Vey", parsecs=1, why="w"),
+                call("jump", step="engage", seat="s1", why="w"),
+                call("jump", step="arrive", why="w"),
+                call("jump", step="warp", why="w"),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store, Books())
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    state = store.games_[number]["state"]
+    state["scene"]["number"] = 1
+    state["ship"].update(tons=100, jump=1, thrust=2, fuel=20, fuel_now=20)
+    await r.start(CTX, number)
+    await settle(r)
+    out = llm.results[0][1:]
+    assert out[0][1] is False and "at 2G" in out[0][0]
+    # The invented pack has no Astrogation: the plot is refused by the rules, not the runner.
+    assert out[1] == ("The rules have no skill 'astrogation'.", True)
+    assert out[2] == ("No jump is plotted: plot it first (an Astrogation check).", True)
+    assert out[3] == ("The ship is not in jump space.", True)
+    assert out[4] == ("step is plot, engage or arrive.", True)
+    assert "jump" in [t.name for t in llm.calls[0]["tools"]]

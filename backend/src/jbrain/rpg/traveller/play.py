@@ -22,6 +22,7 @@ Readings taken where the book leaves room, beside those of the engine modules:
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -29,7 +30,7 @@ from typing import Any, Final
 
 from jbrain.rpg.engine import HiddenRoll, RuleError
 from jbrain.rpg.table import StalePendingError, Table, TableError
-from jbrain.rpg.traveller import checks, healing
+from jbrain.rpg.traveller import checks, healing, travel
 from jbrain.rpg.traveller import combat as fight
 from jbrain.rpg.traveller import dice as d
 from jbrain.rpg.traveller import ship as ship_rules
@@ -322,6 +323,7 @@ class TravellerTable(Table):
         bane: Any = False,
         attack: dict[str, Any] | None = None,
         chain: Any = False,
+        jump: dict[str, Any] | None = None,
     ) -> str:
         """Ask a Traveller for a check (p57). A persona's is rolled at once; the owner's or a
         guest's waits on their picks. `chain` carries the last check's Effect in as a DM (p60):
@@ -368,6 +370,8 @@ class TravellerTable(Table):
         }
         if attack is not None:
             pending["attack"] = attack
+        if jump is not None:
+            pending["jump"] = jump
         self._wait_on(pending)
         if not self.picks_own_dice(seat):
             self._resolve_check(self.state["pending"], d.throw(pool, self.rng), "engine")
@@ -434,6 +438,8 @@ class TravellerTable(Table):
         self._t["open_roll"] = {"seat": seat, "effect": got.effect, "outcome": got.outcome.value}
         if attack and got.succeeded:
             self._hit(seat, attack, got)
+        if pending.get("jump"):
+            self._jump_rolled(pending["jump"], got)
 
     def finish_pick(self, picked: HiddenRoll) -> None:
         pending = self.pending
@@ -896,6 +902,200 @@ class TravellerTable(Table):
         # is the model's and is read back into later prompts, so it is made safe first.
         self._change("ship", None, {**applied, "why": _one_line(why, 300)})
         return f"{_one_line(found['name'], 80)}: {', '.join(said)}."
+
+    # ---------- travel ----------
+
+    def _ship(self) -> dict[str, Any]:
+        found = self.state.get("ship")
+        if not isinstance(found, dict) or not found.get("name"):
+            raise TableError("This game has no ship.")
+        return found
+
+    def _trip(self, stage: str) -> dict[str, Any]:
+        trip = self.state.get("jump")
+        if not isinstance(trip, dict) or trip.get("stage") != stage:
+            raise TableError(
+                {
+                    "plotted": "No jump is plotted: plot it first (an Astrogation check).",
+                    "in_jump": "The ship is not in jump space.",
+                }[stage]
+            )
+        return trip
+
+    def plot_jump(self, seat: str, to: str, parsecs: Any, why: str) -> str:
+        """The astrogator plots a jump: an Easy Astrogation check, DM-1 per parsec. A success
+        holds the plot for the engineer; a failure is plotted again."""
+        ship = self._ship()
+        trip = self.state.get("jump")
+        if isinstance(trip, dict) and trip.get("stage") == "in_jump":
+            raise TableError("The ship is already in jump space; arrive first.")
+        if isinstance(parsecs, bool) or not isinstance(parsecs, int) or parsecs < 1:
+            raise TableError("parsecs is a whole number, 1 or more.")
+        rating = ship.get("jump")
+        if not isinstance(rating, int) or rating < 1:
+            raise TableError("This ship's sheet has no jump drive.")
+        if parsecs > rating:
+            raise TableError(f"A jump-{rating} drive reaches at most {rating} parsec(s).")
+        self._jump_fuel(ship, parsecs)
+        dest = _one_line(to, ship_rules.NAME_MAX)
+        if not dest:
+            raise TableError("Say where the jump is to.")
+        return self.call_for_check(
+            seat,
+            travel.PLOT_SKILL,
+            travel.CHARACTERISTIC,
+            int(travel.PLOT_DIFFICULTY),
+            why,
+            dms=travel.plot_dms(parsecs),
+            jump={"step": "plot", "to": dest, "parsecs": parsecs},
+        )
+
+    def engage_jump(
+        self,
+        seat: str,
+        why: str,
+        *,
+        inside_limit: Any = False,
+        unrefined: Any = False,
+        overdue_months: Any = 0,
+    ) -> str:
+        """The engineer fires the drive on the plotted course: an Easy Engineer (j-drive)
+        check with the plot's Effect chained in. Pass or fail, the ship jumps; a failure is a
+        misjump."""
+        trip = self._trip("plotted")
+        ship = self._ship()
+        self._jump_fuel(ship, int(trip["parsecs"]))
+        if isinstance(overdue_months, bool) or not isinstance(overdue_months, int):
+            raise TableError("maintenance_overdue is a whole number of months.")
+        try:
+            dms = travel.engage_dms(
+                int(trip["plot_effect"]),
+                inside_limit=_flag(inside_limit),
+                unrefined=_flag(unrefined),
+                overdue_months=overdue_months,
+            )
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        return self.call_for_check(
+            seat,
+            travel.ENGAGE_SKILL,
+            travel.CHARACTERISTIC,
+            int(travel.ENGAGE_DIFFICULTY),
+            why,
+            dms=dms,
+            jump={"step": "engage", "to": trip["to"], "parsecs": trip["parsecs"]},
+        )
+
+    def _jump_fuel(self, ship: dict[str, Any], parsecs: int) -> int:
+        tons = ship.get("tons")
+        if not isinstance(tons, int) or "fuel" not in ship:
+            raise TableError("The ship's sheet needs its tons and fuel to jump.")
+        need = travel.jump_fuel(tons, parsecs)
+        have = int(ship.get("fuel_now", ship["fuel"]))
+        if need > have:
+            raise TableError(
+                f"A {parsecs}-parsec jump burns {need} t of fuel; the tanks hold {have} t."
+            )
+        return need
+
+    def _jump_rolled(self, jump: Mapping[str, Any], got: Check) -> None:
+        """A plot or a firing has landed: hold the plot, or put the ship in jump space with
+        its fuel burned and its week in jump rolled."""
+        if jump.get("step") == "plot":
+            if got.succeeded:
+                self.state["jump"] = {
+                    "stage": "plotted",
+                    "to": jump["to"],
+                    "parsecs": jump["parsecs"],
+                    "plot_effect": got.effect,
+                }
+            return
+        ship = self._ship()
+        need = travel.jump_fuel(int(ship["tons"]), int(jump["parsecs"]))
+        hours = travel.jump_hours(d.throw(travel.JUMP_DICE, self.rng))
+        self.ship_change(f"jump to {jump['to']}", fuel=-need, where="In jump space")
+        self.state["jump"] = {
+            "stage": "in_jump",
+            "to": jump["to"],
+            "parsecs": jump["parsecs"],
+            "hours": hours,
+            "start": int(self.state["time"].get("seconds", 0)),
+            "misjump": not got.succeeded,
+            "effect": got.effect,
+        }
+
+    def arrive(self, why: str, where: str = "") -> str:
+        """The week in jump ends: the clock runs on to the rolled breakout (time already passed
+        in jump counts toward it) and the ship comes out at its destination, or, after a
+        misjump, where the referee says the book's misjump rule puts it."""
+        trip = self._trip("in_jump")
+        place = _one_line(where, ship_rules.WHERE_MAX)
+        if trip.get("misjump") and not place:
+            raise TableError(
+                "The drive misjumped: look_up_rules misjump, then say where the ship comes out."
+            )
+        clock = self.state["time"]
+        due = int(trip["start"]) + int(trip["hours"]) * 3_600
+        left = max(0, due - int(clock.get("seconds", 0)))
+        if left:
+            clock["seconds"] = int(clock.get("seconds", 0)) + left
+            self._change(
+                "time", None, {"passed": f"{math.ceil(left / 3_600)} hours", "why": "in jump"}
+            )
+        self.state["jump"] = None
+        self.ship_change(why or "out of jump", where=place or f"Out of jump at {trip['to']}")
+        return (
+            f"{trip['hours']} hours in jump end. The ship is now: {self._ship()['where']}."
+            f" Time since the game began: {elapsed(clock['seconds'])}."
+        )
+
+    def transit(
+        self,
+        distance: Any,
+        unit: str,
+        where: str,
+        why: str,
+        *,
+        thrust: Any = None,
+        size: Any = None,
+        diameter_km: Any = None,
+    ) -> str:
+        """A burn within a system: accelerate to the midpoint, turn over and brake. The time it
+        takes is passed on the clock and the ship is where it was going."""
+        ship = self._ship()
+        trip = self.state.get("jump")
+        if isinstance(trip, dict) and trip.get("stage") == "in_jump":
+            raise TableError("The ship is in jump space; it can't burn anywhere until it arrives.")
+        rated = ship.get("thrust")
+        if not isinstance(rated, int) or rated < 1:
+            raise TableError("This ship's sheet has no thrust; it can't make a transit.")
+        g = rated if thrust in (None, "") else thrust
+        if isinstance(g, bool) or not isinstance(g, int) or not 1 <= g <= rated:
+            raise TableError(f"thrust is a whole number of G, 1 to the ship's {rated}.")
+        place = _one_line(where, ship_rules.WHERE_MAX)
+        if not place:
+            raise TableError("Say where the ship is going.")
+        try:
+            body = None
+            if diameter_km not in (None, ""):
+                if isinstance(diameter_km, bool) or not isinstance(diameter_km, int):
+                    raise RuleError("diameter_km is a whole number of km.")
+                body = diameter_km
+            elif size not in (None, ""):
+                body = travel.size_diameter_km(str(size))
+            km = travel.to_km(distance, unit, diameter_km=body)
+            seconds = travel.transit_seconds(km, g)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        clock = self.state["time"]
+        clock["seconds"] = int(clock.get("seconds", 0)) + seconds
+        took = elapsed(seconds)
+        self._change("time", None, {"passed": took, "why": _one_line(why or place, 300)})
+        self.ship_change(why or f"{g}G transit", where=place)
+        return (
+            f"{km:,.0f} km at {g}G takes {took}. The ship is now: {place}."
+            f" Time since the game began: {elapsed(clock['seconds'])}."
+        )
 
     def see_world(self, name: str, uwp: str, note: str = "") -> str:
         """The table has seen a world: its UWP goes on the world card from now on."""
