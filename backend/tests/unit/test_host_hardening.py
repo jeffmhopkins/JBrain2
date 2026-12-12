@@ -589,9 +589,9 @@ def test_no_desktop_image_on_top_of_a_failed_sandbox_build(tmp_path: Path) -> No
     assert "Dockerfile.coder-desktop" not in (tmp_path / "calls.log").read_text()
 
 
-def _build_hash(src: Path) -> str:
+def _build_hash(src: Path, fn: str = "coder_build_hash") -> str:
     result = subprocess.run(
-        ["sh", "-c", f"CODER_RUNTIME_SOURCED=1; . {_CODER_RUNTIME}; coder_build_hash"],
+        ["sh", "-c", f"CODER_RUNTIME_SOURCED=1; . {_CODER_RUNTIME}; {fn}"],
         env={**os.environ, "CODER_SRC": str(src)},
         capture_output=True,
         text=True,
@@ -606,6 +606,7 @@ def _build_tree(root: Path) -> Path:
         ("deploy/Dockerfile.coder", "FROM a\n"),
         ("deploy/Dockerfile.coder-gw", "FROM b\n"),
         ("deploy/Dockerfile.coder-desktop", "FROM c\n"),
+        ("deploy/coder/desktop/coder_desktop.py", "print(3)\n"),
         ("deploy/coder/gateway/gateway.py", "print(1)\n"),
         ("deploy/coder/relay/coder_relay.py", "print(2)\n"),
         ("backend/src/jbrain/coder/opencode_tools.json", "[]\n"),
@@ -618,14 +619,19 @@ def _build_tree(root: Path) -> Path:
 
 def test_both_coder_images_carry_the_same_build_label(tmp_path: Path) -> None:
     """The sweep stops a session whose containers' `jbrain.coder.build` differs from the
-    images', so both builds must carry the hash of the tree they were built from."""
+    images', so the sandbox and gateway builds carry the hash of the tree they were built
+    from; the desktop image carries its own, so a Chromium bump leaves plain sessions be."""
     box = _Box(tmp_path)
     box.run()
     builds = [ln for ln in box.calls().splitlines() if ln.startswith("docker build")]
     assert len(builds) == 3
-    want = f"--build-arg CODER_BUILD={_build_hash(_DEPLOY.parent)} "
-    assert all(want in ln for ln in builds), builds
-    assert re.fullmatch(r"[0-9a-f]{64}", _build_hash(_DEPLOY.parent))
+    plain = _build_hash(_DEPLOY.parent)
+    desktop = _build_hash(_DEPLOY.parent, "coder_desktop_build_hash")
+    assert re.fullmatch(r"[0-9a-f]{64}", plain) and re.fullmatch(r"[0-9a-f]{64}", desktop)
+    assert plain != desktop
+    for line in builds:
+        label = desktop if "Dockerfile.coder-desktop" in line else plain
+        assert f"--build-arg CODER_BUILD={label} " in line, line
 
 
 def test_the_build_label_follows_exactly_the_build_inputs(tmp_path: Path) -> None:
@@ -643,13 +649,28 @@ def test_the_build_label_follows_exactly_the_build_inputs(tmp_path: Path) -> Non
     for rel in (
         "deploy/Dockerfile.coder",
         "deploy/Dockerfile.coder-gw",
-        "deploy/Dockerfile.coder-desktop",
         "deploy/coder/relay/coder_relay.py",
         "backend/src/jbrain/coder/opencode_tools.json",
     ):
         changed = _build_tree(tmp_path / rel.replace("/", "_"))
         (changed / rel).write_text("edited\n")
         assert _build_hash(changed) != base, rel
+        # Built FROM the sandbox image: whatever changes that changes the desktop too.
+        assert _build_hash(changed, "coder_desktop_build_hash") != _build_hash(
+            a, "coder_desktop_build_hash"
+        ), rel
+
+    # The desktop's own inputs move only the desktop's label.
+    desktop_base = _build_hash(a, "coder_desktop_build_hash")
+    for rel in ("deploy/Dockerfile.coder-desktop", "deploy/coder/desktop/coder_desktop.py"):
+        changed = _build_tree(tmp_path / rel.replace("/", "_"))
+        (changed / rel).write_text("edited\n")
+        assert _build_hash(changed) == base, rel
+        assert _build_hash(changed, "coder_desktop_build_hash") != desktop_base, rel
+    added_desktop = _build_tree(tmp_path / "added_desktop")
+    (added_desktop / "deploy/coder/desktop/new.py").write_text("")
+    assert _build_hash(added_desktop) == base
+    assert _build_hash(added_desktop, "coder_desktop_build_hash") != desktop_base
 
     added = _build_tree(tmp_path / "added")
     (added / "deploy/coder/new.py").write_text("")

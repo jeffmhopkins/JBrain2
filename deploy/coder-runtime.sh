@@ -284,23 +284,24 @@ api_join_coder_core() {
   fi
 }
 
-# The build label both coder images carry (`jbrain.coder.build`, through the Dockerfiles'
-# CODER_BUILD arg): a sha256 over every input that decides what a sandbox or its gateway
-# runs. The supervisor compares a live session's label with the image's, and the sweep stops
-# a session built from an older tree, so a fix to the gateway or the relay reaches running
-# sessions instead of waiting for them to end. Each file is hashed under its path relative
-# to the tree, so the same commit gives the same label wherever it is checked out; a
-# missing input hashes as missing rather than failing. Caches a run leaves beside the
-# sources are not inputs.
-coder_build_hash() {
+# The build label the sandbox and gateway images carry (`jbrain.coder.build`, through the
+# Dockerfiles' CODER_BUILD arg): a sha256 over every input that decides what a sandbox or
+# its gateway runs. The supervisor compares a live session's label with the image's, and
+# the sweep stops a session built from an older tree, so a fix to the gateway or the relay
+# reaches running sessions instead of waiting for them to end. Each file is hashed under
+# its path relative to the tree, so the same commit gives the same label wherever it is
+# checked out; a missing input hashes as missing rather than failing. Caches a run leaves
+# beside the sources are not inputs. The desktop's own files (C6) are not inputs either:
+# a Chromium bump must not mark every plain session stale; the desktop image carries
+# coder_desktop_build_hash instead.
+_coder_hash_inputs() {
   (
     cd "$CODER_SRC" 2>/dev/null || exit 1
-    for _in in deploy/Dockerfile.coder deploy/Dockerfile.coder-gw \
-        deploy/Dockerfile.coder-desktop deploy/coder \
-        backend/src/jbrain/coder/opencode_tools.json; do
+    for _in in "$@"; do
       if [ -d "$_in" ]; then
         find "$_in" -type d \( -name __pycache__ -o -name .ruff_cache \
-          -o -name .pytest_cache -o -name node_modules \) -prune -o -type f -print
+          -o -name .pytest_cache -o -name node_modules -o -path deploy/coder/desktop \) \
+          -prune -o -type f -print
       elif [ -f "$_in" ]; then
         echo "$_in"
       else
@@ -308,6 +309,20 @@ coder_build_hash() {
       fi
     done | LC_ALL=C sort | while IFS= read -r _f; do sha256sum "$_f"; done
   ) 2>&1 | LC_ALL=C sort | sha256sum | cut -c1-64
+}
+
+coder_build_hash() {
+  _coder_hash_inputs deploy/Dockerfile.coder deploy/Dockerfile.coder-gw deploy/coder \
+    backend/src/jbrain/coder/opencode_tools.json
+}
+
+# The desktop image's label: the sandbox image's (it is built FROM it, so any change there
+# is a change here too) and the desktop's own Dockerfile and scripts. `desktop/.`, so the
+# prune above (which matches the path `deploy/coder/desktop` exactly) does not skip it.
+coder_desktop_build_hash() {
+  { coder_build_hash
+    _coder_hash_inputs deploy/Dockerfile.coder-desktop deploy/coder/desktop/.
+  } | sha256sum | cut -c1-64
 }
 
 coder_runtime_main() {
@@ -457,12 +472,15 @@ coder_runtime_main() {
   # The desktop image is built FROM the sandbox image, so only once this run built that:
   # never on top of a missing one or one from an older tree.
   _build="$(coder_build_hash)"
+  _desktop_build="$(coder_desktop_build_hash)"
   _coder_built=""
   for _img in "$CODER_IMAGE:Dockerfile.coder" "$CODER_GW_IMAGE:Dockerfile.coder-gw" \
       "$CODER_DESKTOP_IMAGE:Dockerfile.coder-desktop"; do
     _tag="${_img%:*}"
     _base=""
+    _label="$_build"
     if [ "$_tag" = "$CODER_DESKTOP_IMAGE" ]; then
+      _label="$_desktop_build"
       if [ -z "$_coder_built" ]; then
         echo "[coder] image $_tag not built (the sandbox image it builds on failed)"
         continue
@@ -470,9 +488,9 @@ coder_runtime_main() {
       _base="CODER_BASE=$CODER_IMAGE"
     fi
     if timeout 1800 docker build -q -t "$_tag" -f "$CODER_SRC/deploy/${_img##*:}" \
-        --build-arg "CODER_BUILD=$_build" ${_base:+--build-arg "$_base"} \
+        --build-arg "CODER_BUILD=$_label" ${_base:+--build-arg "$_base"} \
         "$CODER_SRC" >/dev/null; then
-      echo "[coder] image $_tag built (build $_build)"
+      echo "[coder] image $_tag built (build $_label)"
       [ "$_tag" = "$CODER_IMAGE" ] && _coder_built=1
     else
       echo "[coder] image $_tag build failed (will retry next update)"

@@ -149,8 +149,9 @@ DESKTOP_PROBE_DEADLINE_S = 15 * 60
 
 
 async def start_desktop_probe(client: httpx.AsyncClient, token: str) -> str:
-    """Start the desktop probe; its id. 409 while one runs, 503 when gVisor or the
-    desktop image is missing (with the supervisor's reason)."""
+    """Start the desktop probe; its id. 409 while one runs, another coder create holds
+    the lock or the memory budget has no room; 503 when gVisor, the host rule or slice,
+    or the desktop image is missing (each with the supervisor's reason)."""
     body = _json(await client.post("/coder/desktop-probe", headers=_headers(token)), 202)
     probe_id = body.get("probe_id")
     if not isinstance(probe_id, str) or not _PROBE_ID_RE.fullmatch(probe_id):

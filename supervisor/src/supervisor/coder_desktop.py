@@ -6,6 +6,11 @@ container's memory from the host while it runs, then remove the container and th
 network. Like the C0 probe it runs on a background thread and is polled; nothing from a
 request reaches docker (the probe id is minted here, every other value is a constant).
 
+It is a sandbox like a smoke's or a session's, so it starts only where they may: the
+same host check (gVisor, the `-i jbc+` INPUT drop in both families, the slice active),
+under the smoke's create lock, and only when the coder memory budget has room for it
+beside the live sessions. Its removal takes that lock too, as a smoke's teardown does.
+
 The probe's report is untrusted sandbox output (it ran Chromium): only its last stdout
 line is parsed, against a fixed schema, its strings capped; nothing here acts on it.
 """
@@ -25,6 +30,13 @@ from docker.errors import ImageNotFound
 from docker.types import LogConfig
 
 from supervisor.coder import RuntimeCheck, check_runtime
+from supervisor.coder_host import (
+    CODER_SESSION_KIND,
+    SESSION_MEM_GB,
+    parse_memory_max,
+    parse_preflight,
+)
+from supervisor.coder_smoke import HELPER_TIMEOUT_S
 from supervisor.gateway import (
     CODER_KIND_LABEL,
     CODER_LABEL,
@@ -35,9 +47,13 @@ from supervisor.gateway import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     import docker
+
+    from supervisor.coder_docker import CoderContainer
+    from supervisor.coder_host import HostCheck
+    from supervisor.gateway import HelperRun
 
 # Built by deploy/coder-runtime.sh FROM the session image
 # (deploy/Dockerfile.coder-desktop).
@@ -47,12 +63,14 @@ DESKTOP_PROBE_ENTRYPOINT = "/usr/local/bin/coder-desktop-probe"
 # listing (which skips that kind) already treat it as a probe; this label says which.
 DESKTOP_PROBE_LABEL = "jbrain.coder.probe"
 DESKTOP_PROBE_VALUE = "desktop"
-# `jbcdp<8 hex>`: a `jbc` bridge name, so the host's `-i jbc+` INPUT drop covers it, and
-# never the `jbc<11 chars>` shape the reset and the session sweep read as a session's.
+# `jbcdp<8 hex>`: a `jbc` bridge name, so the host's `-i jbc+` INPUT drop (checked in
+# force before every start) covers it, and never the `jbc<11 chars>` shape the reset and
+# the session sweep read as a session's.
 NET_PREFIX = "jbcdp"
 # A session's ceiling is 6g; the desktop alone is measured well under this, and a probe
 # that needs more is itself the answer.
-DESKTOP_PROBE_MEM = "3g"
+DESKTOP_PROBE_MEM_GB = 3
+DESKTOP_PROBE_MEM = f"{DESKTOP_PROBE_MEM_GB}g"
 DESKTOP_PROBE_PIDS = 512
 DESKTOP_PROBE_NANO_CPUS = 2_000_000_000
 # Read-only root like a session; /tmp and the home directory are tmpfs (a session's
@@ -89,14 +107,37 @@ class DesktopRun:
     wall_s: float
 
 
+@dataclass(frozen=True, slots=True)
+class DesktopHandle:
+    """A started probe: its container and the network it is alone on."""
+
+    container: Any
+    network: Any
+
+
 class DesktopDocker(Protocol):
     def docker_info(self) -> dict[str, Any]: ...
 
     def image_size(self, ref: str) -> int | None: ...
 
-    def run_probe(self, probe_id: str, timeout_s: float) -> DesktopRun: ...
+    def start_probe(self, probe_id: str) -> DesktopHandle: ...
+
+    def watch_probe(self, handle: DesktopHandle, timeout_s: float) -> DesktopRun: ...
+
+    def remove_probe(self, handle: DesktopHandle) -> None: ...
 
     def remove_leftovers(self) -> int: ...
+
+
+class DesktopHost(Protocol):
+    """What the smoke's and the sessions' boundary (CoderDockerOps) answers: the host
+    check and the live coder containers."""
+
+    def host_helper(
+        self, script: str, args: Sequence[str], timeout_s: float
+    ) -> HelperRun: ...
+
+    def list_containers(self) -> list[CoderContainer]: ...
 
 
 def net_name(probe_id: str) -> str:
@@ -139,7 +180,9 @@ class DesktopProbeDocker:
             return None
         return size if type(size) is int else None
 
-    def run_probe(self, probe_id: str, timeout_s: float) -> DesktopRun:
+    def start_probe(self, probe_id: str) -> DesktopHandle:
+        """The network and the container, created and started; whatever was made is
+        removed again when a step fails."""
         name = net_name(probe_id)
         labels = {
             CODER_KIND_LABEL: CODER_PROBE_KIND,
@@ -155,6 +198,7 @@ class DesktopProbeDocker:
             options={"com.docker.network.bridge.name": name},
             labels=labels,
         )
+        container = None
         try:
             container = self._client.containers.create(
                 CODER_DESKTOP_IMAGE,
@@ -178,18 +222,22 @@ class DesktopProbeDocker:
                     type=LogConfig.types.JSON, config={"max-size": "10m"}
                 ),
             )
-            try:
-                return self._run(container, timeout_s)
-            finally:
-                with contextlib.suppress(Exception):
-                    container.remove(force=True)
-        finally:
-            with contextlib.suppress(Exception):
-                network.remove()
+            container.start()
+        except BaseException:
+            self.remove_probe(DesktopHandle(container, network))
+            raise
+        return DesktopHandle(container, network)
 
-    def _run(self, container: Any, timeout_s: float) -> DesktopRun:
+    def remove_probe(self, handle: DesktopHandle) -> None:
+        if handle.container is not None:
+            with contextlib.suppress(Exception):
+                handle.container.remove(force=True)
+        with contextlib.suppress(Exception):
+            handle.network.remove()
+
+    def watch_probe(self, handle: DesktopHandle, timeout_s: float) -> DesktopRun:
+        container = handle.container
         start = self._clock()
-        container.start()
         peak: int | None = None
         exit_code: int | None = None
         while True:
@@ -297,9 +345,10 @@ def _screenshot(raw: Any) -> dict[str, Any] | None:
 
 
 def _tools(raw: Any) -> list[str]:
-    if not isinstance(raw, list) or len(raw) > len(TOOLS):
+    if not isinstance(raw, list):
         raise ValueError
-    # Only names this module knows; anything else from the sandbox is dropped.
+    # Only names this module knows, so the answer is capped at TOOLS by construction; a
+    # server that grows a tool is not a malformed line, its new name is just dropped.
     return sorted({t for t in raw if isinstance(t, str) and t in TOOLS})
 
 
@@ -346,11 +395,13 @@ def parse_output(
 
 
 class DesktopProbeBusyError(RuntimeError):
-    """A desktop probe is already running."""
+    """A desktop probe is already running, another coder create or removal holds the
+    create lock, or the memory budget has no room for it now; the message says which."""
 
 
 class DesktopProbeUnavailableError(RuntimeError):
-    """gVisor or the desktop image is missing, so the probe cannot run."""
+    """gVisor, the host's jbc rule or slice, or the desktop image is missing, so the
+    probe cannot run."""
 
 
 @dataclass(slots=True)
@@ -373,6 +424,10 @@ def _spawn(work: Callable[[], None]) -> None:
     threading.Thread(target=work, name="coder-desktop-probe", daemon=True).start()
 
 
+def _short(exc: BaseException) -> str:
+    return f"{type(exc).__name__}: {str(exc)[:200]}"
+
+
 class DesktopProbes:
     """The one desktop probe that may run at a time, and the last few results."""
 
@@ -380,12 +435,19 @@ class DesktopProbes:
         self,
         docker: DesktopDocker,
         *,
+        host: DesktopHost,
+        create_lock: threading.Lock | None = None,
         timeout_s: float = PROBE_TIMEOUT_S,
         spawn: Callable[[Callable[[], None]], None] = _spawn,
     ) -> None:
         self._docker = docker
+        self._host = host
+        # The smoke's: one creator of coder resources at a time, so the budget is
+        # checked against what docker holds when the container starts.
+        self._create_lock = create_lock or threading.Lock()
         self._timeout_s = timeout_s
         self._spawn = spawn
+        # Guards the records only; never held across a docker call.
         self._lock = threading.Lock()
         self._probes: dict[str, DesktopStatus] = {}
 
@@ -404,30 +466,83 @@ class DesktopProbes:
                 False, False, f"docker info failed ({type(exc).__name__})"
             )
 
+    def _host_check(self) -> HostCheck:
+        """The smoke's host preflight, without the egress parts a probe with no route
+        out never uses. Raises DesktopProbeUnavailableError saying why not."""
+        try:
+            run = self._host.host_helper("preflight", (), HELPER_TIMEOUT_S)
+        except Exception as exc:
+            raise DesktopProbeUnavailableError(
+                f"host check failed ({_short(exc)})"
+            ) from None
+        host = parse_preflight(run.exit_code, run.stdout)
+        if host.reason is not None:
+            raise DesktopProbeUnavailableError(host.reason)
+        return host
+
+    def _admit(self, host: HostCheck) -> None:
+        """Room in the coder memory budget beside the live sessions, counted the way a
+        session create counts them (a session with any container running holds its
+        reservation). An unset budget admits, as it does for a session."""
+        budget = parse_memory_max(host.slice_props)
+        if budget is None:
+            return
+        live = {
+            c.sid
+            for c in self._host.list_containers()
+            if c.kind == CODER_SESSION_KIND and c.state == "running"
+        }
+        if len(live) * SESSION_MEM_GB + DESKTOP_PROBE_MEM_GB > budget:
+            raise DesktopProbeBusyError(
+                f"the coder memory budget ({budget:g} GB) has no room for the "
+                f"desktop probe ({DESKTOP_PROBE_MEM_GB:g} GB) beside {len(live)} live "
+                f"session(s)"
+            )
+
+    def _check(self) -> int:
+        """Every precondition, in the smoke's order; the image's size."""
+        check = self._runtime()
+        if check.reason is not None:
+            raise DesktopProbeUnavailableError(
+                f"sandbox runtime missing: {check.reason}"
+            )
+        try:
+            size = self._docker.image_size(CODER_DESKTOP_IMAGE)
+        except Exception as exc:
+            raise DesktopProbeUnavailableError(
+                f"could not look up {CODER_DESKTOP_IMAGE} ({type(exc).__name__})"
+            ) from None
+        if size is None:
+            raise DesktopProbeUnavailableError(
+                f"{CODER_DESKTOP_IMAGE} is not built; run Ops → Update"
+            )
+        self._admit(self._host_check())
+        return size
+
     def start(self) -> str:
-        with self._lock:
-            if any(p.state == "running" for p in self._probes.values()):
-                raise DesktopProbeBusyError
-            check = self._runtime()
-            if check.reason is not None:
-                raise DesktopProbeUnavailableError(
-                    f"sandbox runtime missing: {check.reason}"
-                )
-            try:
-                size = self._docker.image_size(CODER_DESKTOP_IMAGE)
-            except Exception as exc:
-                raise DesktopProbeUnavailableError(
-                    f"could not look up {CODER_DESKTOP_IMAGE} ({type(exc).__name__})"
-                ) from None
-            if size is None:
-                raise DesktopProbeUnavailableError(
-                    f"{CODER_DESKTOP_IMAGE} is not built; run Ops → Update"
-                )
+        if not self._create_lock.acquire(blocking=False):
+            raise DesktopProbeBusyError("another coder create or removal is running")
+        try:
+            with self._lock:
+                if any(p.state == "running" for p in self._probes.values()):
+                    raise DesktopProbeBusyError("a desktop probe is already running")
+            size = self._check()
             probe_id = uuid.uuid4().hex
-            self._probes[probe_id] = DesktopStatus(host={"image_bytes": size})
-            while len(self._probes) > MAX_KEPT:
-                self._probes.pop(next(iter(self._probes)))
-        self._spawn(lambda: self._run(probe_id))
+            status = DesktopStatus(host={"image_bytes": size})
+            with self._lock:
+                self._probes[probe_id] = status
+                while len(self._probes) > MAX_KEPT:
+                    self._probes.pop(next(iter(self._probes)))
+            try:
+                handle = self._docker.start_probe(probe_id)
+            except Exception as exc:
+                with self._lock:
+                    status.state = "failed"
+                    status.error = f"could not run ({_short(exc)})"
+                return probe_id
+        finally:
+            self._create_lock.release()
+        self._spawn(lambda: self._run(probe_id, handle))
         return probe_id
 
     def status(self, probe_id: str) -> dict[str, Any] | None:
@@ -437,24 +552,34 @@ class DesktopProbes:
             probe = self._probes.get(probe_id)
             return None if probe is None else probe.as_dict()
 
-    def _run(self, probe_id: str) -> None:
-        result, host, error = self._one(probe_id)
-        with self._lock:
-            probe = self._probes.get(probe_id)
-            if probe is None:
-                return
-            probe.result = result
-            probe.host = {**(probe.host or {}), **host}
-            probe.error = error
-            probe.state = "done" if result is not None and error is None else "failed"
+    def _run(self, probe_id: str, handle: DesktopHandle) -> None:
+        result: dict[str, Any] | None = None
+        host: dict[str, Any] = {}
+        error: str | None = "the probe stopped unexpectedly"
+        try:
+            result, host, error = self._one(handle)
+        finally:
+            # Whatever happened above, the container goes and the record leaves
+            # `running`, so a later probe is never refused as busy.
+            with self._create_lock, contextlib.suppress(Exception):
+                self._docker.remove_probe(handle)
+            with self._lock:
+                probe = self._probes.get(probe_id)
+                if probe is not None:
+                    probe.result = result
+                    probe.host = {**(probe.host or {}), **host}
+                    probe.error = error
+                    probe.state = (
+                        "done" if result is not None and error is None else "failed"
+                    )
 
     def _one(
-        self, probe_id: str
+        self, handle: DesktopHandle
     ) -> tuple[dict[str, Any] | None, dict[str, Any], str | None]:
         try:
-            run = self._docker.run_probe(probe_id, self._timeout_s)
+            run = self._docker.watch_probe(handle, self._timeout_s)
         except Exception as exc:
-            return None, {}, f"could not run ({type(exc).__name__}: {str(exc)[:200]})"
+            return None, {}, f"could not run ({_short(exc)})"
         host = {"peak_memory_bytes": run.peak_memory_bytes, "wall_s": run.wall_s}
         if run.exit_code is None:
             result = None

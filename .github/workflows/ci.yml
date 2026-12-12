@@ -473,13 +473,15 @@ jobs:
         run: uv run pyright
       # The Coder runtime and probe handling, the per-session network modes' rendering, and
       # the per-session gateway's request handling (deploy/coder/gateway, loaded by path like
-      # deploy/sdr), are security paths: held at 100% line coverage.
+      # deploy/sdr), are security paths: held at 100% line coverage. So are the desktop's
+      # MCP server and launcher (deploy/coder/desktop; its probe is omitted in
+      # supervisor/pyproject.toml, which says why).
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
         run: >-
           uv run pytest --cov=supervisor.coder --cov=supervisor.coder_smoke
           --cov=supervisor.coder_session --cov=supervisor.coder_netmode
           --cov=supervisor.coder_host --cov=supervisor.coder_docker --cov=../deploy/coder/gateway
-          --cov=supervisor.coder_desktop
+          --cov=supervisor.coder_desktop --cov=../deploy/coder/desktop
           --cov=../deploy/coder/relay
           --cov-report=term-missing --cov-fail-under=100
       # The sdr sidecar's image, built (not pushed) as a PR gate. It belongs here rather

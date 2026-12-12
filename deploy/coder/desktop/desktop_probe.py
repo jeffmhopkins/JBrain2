@@ -23,6 +23,8 @@ import base64
 import contextlib
 import json
 import os
+import re
+import select
 import signal
 import socket
 import struct
@@ -39,12 +41,33 @@ MCP = os.environ.get("CODER_DESKTOP_MCP", "/usr/local/bin/coder-desktop-mcp")
 RUN_DIR = Path(os.environ.get("CODER_DESKTOP_RUN", "/tmp/coder-desktop"))
 STATUS_FILE = RUN_DIR / "status.json"
 DISPLAY = ":99"
-SIZE = (1280, 800)
+# The same parse as coder_desktop.py's and desktop_mcp.py's (a test holds the three to
+# one answer), so the screenshot is checked against the size Xvfb was given.
+SIZE_RE = re.compile(r"([0-9]{3,4})x([0-9]{3,4})")
+DEFAULT_SIZE = (1280, 800)
+MAX_WIDTH = 1920
+MAX_HEIGHT = 1200
+
+
+def screen_size(raw: str | None) -> tuple[int, int]:
+    """CODER_DESKTOP_SIZE (`1280x800`) as (width, height); a malformed or oversized
+    value is the default rather than a wider screen."""
+    match = SIZE_RE.fullmatch(raw or "")
+    if match is not None:
+        width, height = int(match.group(1)), int(match.group(2))
+        if 0 < width <= MAX_WIDTH and 0 < height <= MAX_HEIGHT:
+            return width, height
+    return DEFAULT_SIZE
+
+
+SIZE = screen_size(os.environ.get("CODER_DESKTOP_SIZE"))
 VNC_PORT = 5900
 
 WINDOW_TIMEOUT_S = 60.0
 TITLE_TIMEOUT_S = 10.0
 MCP_TIMEOUT_S = 30.0
+# A screenshot reply is the largest: the MCP server's 2 MiB PNG cap, base64'd, with room.
+MCP_MAX_REPLY = 8 * 1024 * 1024
 TYPED = "hello desktop"
 MARK = "jbrain-probe"
 MAX_ERROR = 600
@@ -164,7 +187,8 @@ class Launcher:
         deadline = time.monotonic() + WINDOW_TIMEOUT_S
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
-                return False, f"the launcher exited {self.proc.returncode}"
+                down = read_status().get("down")
+                return False, f"the launcher exited {self.proc.returncode}" + (f": {down}" if down else "")
             if any(MARK in name for name in window_names()):
                 return True, None
             state = chromium_state()
@@ -210,7 +234,9 @@ def kill_strays() -> None:
 
 
 class Mcp:
-    """A minimal MCP client over the server's stdio, one request at a time."""
+    """A minimal MCP client over the server's stdio, one request at a time. Every reply
+    is waited for at most MCP_TIMEOUT_S: a hung server is an error in the report, never
+    a probe that prints nothing until the supervisor kills it."""
 
     def __init__(self) -> None:
         self.proc = subprocess.Popen(
@@ -221,17 +247,39 @@ class Mcp:
             env={**os.environ, "CODER_DESKTOP_DISPLAY": DISPLAY},
         )
         self._next = 0
+        self._buf = b""
+
+    def _readline(self, method: str) -> bytes:
+        """One line from the server's stdout, read from the descriptor directly so
+        select() sees everything that is buffered."""
+        assert self.proc.stdout is not None
+        fd = self.proc.stdout.fileno()
+        deadline = time.monotonic() + MCP_TIMEOUT_S
+        while b"\n" not in self._buf:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError(f"{method}: no reply from the MCP server within {MCP_TIMEOUT_S:g}s")
+            ready, _, _ = select.select([fd], [], [], left)
+            if not ready:
+                continue
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                raise RuntimeError(f"{method}: the MCP server closed its output")
+            self._buf += chunk
+            if len(self._buf) > MCP_MAX_REPLY:
+                raise RuntimeError(f"{method}: reply over {MCP_MAX_REPLY} bytes")
+        line, _, self._buf = self._buf.partition(b"\n")
+        return line
 
     def request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-        assert self.proc.stdin is not None and self.proc.stdout is not None
+        assert self.proc.stdin is not None
         self._next += 1
         msg: dict[str, Any] = {"jsonrpc": "2.0", "id": self._next, "method": method}
         if params is not None:
             msg["params"] = params
         self.proc.stdin.write(json.dumps(msg).encode() + b"\n")
         self.proc.stdin.flush()
-        line = self.proc.stdout.readline()
-        reply = json.loads(line)
+        reply = json.loads(self._readline(method))
         if "error" in reply:
             raise RuntimeError(f"{method}: {reply['error']}")
         return reply["result"]
@@ -289,12 +337,22 @@ def vnc_banner(host: str) -> bytes | None:
         return None
 
 
-def own_address() -> str | None:
+def external_addresses() -> list[str]:
+    """Every address the container's hostname resolves to that is not loopback (or
+    link-local, which needs a scope to dial): Docker writes the container's address on
+    each network into /etc/hosts under it."""
     try:
-        addr = socket.gethostbyname(socket.gethostname())
+        infos = socket.getaddrinfo(socket.gethostname(), None, proto=socket.IPPROTO_TCP)
     except OSError:
-        return None
-    return None if addr.startswith("127.") else addr
+        return []
+    out: list[str] = []
+    for _family, _type, _proto, _name, sockaddr in infos:
+        addr = str(sockaddr[0])
+        if addr.startswith("127.") or addr == "::1" or addr.lower().startswith("fe80:"):
+            continue
+        if addr not in out:
+            out.append(addr)
+    return out
 
 
 def memory_peak() -> int | None:
@@ -373,16 +431,20 @@ def probe() -> dict[str, Any]:
         result["type_ok"] = not typed.get("isError") and wait_title(f"{MARK}:typed:{TYPED}")
         banner = vnc_banner("127.0.0.1")
         result["vnc_loopback"] = banner is not None and banner.startswith(b"RFB ")
-        addr = own_address()
-        if addr is not None:
-            result["vnc_external_refused"] = vnc_banner(addr) is None
+        # Unproven is not refused: with no address of its own to try, the check stays
+        # None and the probe is not ok.
+        addrs = external_addresses()
+        if addrs:
+            result["vnc_external_refused"] = all(vnc_banner(a) is None for a in addrs)
+        else:
+            result["error"] = "no non-loopback address to try VNC on; its refusal there is unproven"
         result["memory_peak_bytes"] = memory_peak()
         result["ok"] = bool(
             result["screenshot"]["ok"]
             and result["click_ok"]
             and result["type_ok"]
             and result["vnc_loopback"]
-            and result["vnc_external_refused"] is not False
+            and result["vnc_external_refused"] is True
         )
     except Exception as exc:
         result["error"] = f"{type(exc).__name__}: {exc}"[:MAX_ERROR]
@@ -401,5 +463,5 @@ def main() -> int:
     return 0 if result["ok"] else 1
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     sys.exit(main())

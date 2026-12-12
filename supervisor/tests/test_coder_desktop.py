@@ -11,6 +11,7 @@ always removed, the host samples memory while it runs, and the probe's line is h
 from __future__ import annotations
 
 import json
+import threading
 import time
 from typing import TYPE_CHECKING, Any, cast
 
@@ -25,6 +26,7 @@ from supervisor.coder_desktop import (
     LOG_CAP,
     MAX_ERROR,
     MAX_KEPT,
+    DesktopHandle,
     DesktopProbeBusyError,
     DesktopProbeDocker,
     DesktopProbes,
@@ -34,11 +36,13 @@ from supervisor.coder_desktop import (
     net_name,
     parse_output,
 )
+from supervisor.coder_docker import CoderContainer, HelperUnavailableError
 from supervisor.config import Settings
+from supervisor.gateway import HelperRun
 from tests.conftest import AUTH, TOKEN
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
 
     from tests.conftest import FakeGateway
 
@@ -100,6 +104,13 @@ def test_strings_are_capped_and_unknown_tools_dropped() -> None:
     assert "extra" not in parsed
 
 
+def test_a_server_with_more_tools_than_known_is_not_malformed() -> None:
+    tools = [*RESULT["tools"], "zoom", "hover", "screenshot"]
+    parsed, why = parse_output(_line({**RESULT, "tools": tools}), False)
+    assert why is None and parsed is not None
+    assert parsed["tools"] == RESULT["tools"]
+
+
 def test_absent_optional_fields_are_null() -> None:
     parsed, why = parse_output(_line({"ok": False, "error": "x"}), False)
     assert why is None and parsed is not None
@@ -136,7 +147,6 @@ def test_malformed_output_is_a_reason(
         {"memory_peak_bytes": -5},
         {"memory_peak_bytes": 2**60},
         {"tools": "screenshot"},
-        {"tools": ["a"] * 7},
         {"screenshot": "big"},
         {"screenshot": {**RESULT["screenshot"], "ok": 1}},
         {"screenshot": {**RESULT["screenshot"], "width": 10**9}},
@@ -187,16 +197,43 @@ class Deferred:
             self.pending.pop(0)()
 
 
+GIB = 2**30
+PREFLIGHT = f"iptables=1\nip6tables=1\nslice=1\nMemoryMax={12 * GIB}\n"
+
+
+def _session(sid: str, state: str = "running", kind: str = "session") -> CoderContainer:
+    return CoderContainer(
+        name=f"jbrain-coder-{sid}",
+        sid=sid,
+        kind=kind,
+        role="sandbox",
+        state=state,
+        started_at=None,
+        build="",
+        model="",
+        exit_code=None,
+    )
+
+
 class FakeDesktopDocker:
+    """Both boundaries the job uses: the probe's own docker one and the host's."""
+
     def __init__(self) -> None:
         self.info: dict[str, Any] | Exception = dict(GOOD_INFO)
         self.size: int | None | Exception = 1_500_000_000
-        self.run: DesktopRun | Exception = DesktopRun(
+        self.run: DesktopRun | BaseException = DesktopRun(
             0, _line(RESULT), False, "", 3 * 10**8, 8.1
         )
+        self.start_error: Exception | None = None
+        self.started: list[str] = []
         self.runs: list[tuple[str, float]] = []
+        self.removed_probes: list[str] = []
         self.removed = 0
         self.remove_error: Exception | None = None
+        self.preflight: HelperRun | Exception = HelperRun(0, PREFLIGHT, "")
+        self.containers: list[CoderContainer] = []
+        self.lock_held_at_start: bool | None = None
+        self.lock: Any = None
 
     def docker_info(self) -> dict[str, Any]:
         if isinstance(self.info, Exception):
@@ -209,11 +246,24 @@ class FakeDesktopDocker:
             raise self.size
         return self.size
 
-    def run_probe(self, probe_id: str, timeout_s: float) -> DesktopRun:
-        self.runs.append((probe_id, timeout_s))
-        if isinstance(self.run, Exception):
+    def start_probe(self, probe_id: str) -> DesktopHandle:
+        if self.lock is not None:
+            self.lock_held_at_start = self.lock.locked()
+        if self.start_error is not None:
+            raise self.start_error
+        self.started.append(probe_id)
+        return DesktopHandle(probe_id, None)
+
+    def watch_probe(self, handle: DesktopHandle, timeout_s: float) -> DesktopRun:
+        self.runs.append((handle.container, timeout_s))
+        if isinstance(self.run, BaseException):
             raise self.run
         return self.run
+
+    def remove_probe(self, handle: DesktopHandle) -> None:
+        self.removed_probes.append(handle.container)
+        if self.remove_error is not None:
+            raise self.remove_error
 
     def remove_leftovers(self) -> int:
         if self.remove_error is not None:
@@ -221,10 +271,26 @@ class FakeDesktopDocker:
         self.removed += 1
         return 1
 
+    def host_helper(
+        self, script: str, args: Sequence[str], timeout_s: float
+    ) -> HelperRun:
+        assert script == "preflight" and tuple(args) == ()
+        if isinstance(self.preflight, Exception):
+            raise self.preflight
+        return self.preflight
 
-def _probes() -> tuple[DesktopProbes, FakeDesktopDocker, Deferred]:
+    def list_containers(self) -> list[CoderContainer]:
+        return self.containers
+
+
+def _probes(
+    lock: threading.Lock | None = None,
+) -> tuple[DesktopProbes, FakeDesktopDocker, Deferred]:
     fake, spawn = FakeDesktopDocker(), Deferred()
-    return DesktopProbes(fake, timeout_s=360, spawn=spawn), fake, spawn
+    probes = DesktopProbes(
+        fake, host=fake, create_lock=lock, timeout_s=360, spawn=spawn
+    )
+    return probes, fake, spawn
 
 
 def test_a_probe_runs_once_and_reports_both_views() -> None:
@@ -269,6 +335,110 @@ def test_start_refuses_without_runtime_or_image(
     with pytest.raises(DesktopProbeUnavailableError, match=reason):
         probes.start()
     assert spawn.pending == []
+
+
+@pytest.mark.parametrize(
+    ("preflight", "reason"),
+    [
+        (HelperUnavailableError("helper image missing"), "host check failed"),
+        (HelperRun(1, "", "boom"), "did not run"),
+        (HelperRun(0, "iptables=1\nip6tables=0\nslice=1\n", ""), "jbc INPUT rule"),
+        (HelperRun(0, "iptables=1\nip6tables=1\nslice=0\n", ""), "slice"),
+    ],
+)
+def test_start_refuses_without_the_host_check_a_smoke_needs(
+    preflight: HelperRun | Exception, reason: str
+) -> None:
+    lock = threading.Lock()
+    probes, fake, spawn = _probes(lock)
+    fake.preflight = preflight
+    with pytest.raises(DesktopProbeUnavailableError, match=reason):
+        probes.start()
+    assert fake.started == [] and spawn.pending == []
+    assert not lock.locked()
+
+
+@pytest.mark.parametrize(
+    ("containers", "admitted"),
+    [
+        ([], True),
+        # 6.25 GB a session: one beside the 3 GB probe fits 12 GB, two do not.
+        ([_session("a"), _session("a")], True),
+        ([_session("a"), _session("b")], False),
+        # Neither a stopped session nor another kind holds a reservation.
+        ([_session("a"), _session("b", "exited"), _session("c", kind="smoke")], True),
+    ],
+)
+def test_start_refuses_when_the_memory_budget_has_no_room(
+    containers: list[CoderContainer], admitted: bool
+) -> None:
+    probes, fake, spawn = _probes()
+    fake.containers = containers
+    if admitted:
+        probes.start()
+        assert len(spawn.pending) == 1
+    else:
+        with pytest.raises(DesktopProbeBusyError, match="memory budget"):
+            probes.start()
+        assert fake.started == []
+
+
+def test_an_unset_budget_admits_like_a_session() -> None:
+    probes, fake, _ = _probes()
+    fake.preflight = HelperRun(0, "iptables=1\nip6tables=1\nslice=1\n", "")
+    fake.containers = [_session(c) for c in "abcd"]
+    probes.start()
+    assert len(fake.started) == 1
+
+
+def test_the_create_lock_is_shared_held_for_the_start_and_the_removal() -> None:
+    lock = threading.Lock()
+    probes, fake, spawn = _probes(lock)
+    lock.acquire()
+    with pytest.raises(DesktopProbeBusyError, match="another coder create"):
+        probes.start()
+    lock.release()
+    fake.lock = lock
+    probe_id = probes.start()
+    assert fake.lock_held_at_start is True and not lock.locked()
+    seen: list[bool] = []
+    fake.remove_probe = lambda handle: seen.append(lock.locked())  # type: ignore[method-assign]
+    spawn.run_all()
+    assert seen == [True] and not lock.locked()
+    status = probes.status(probe_id)
+    assert status is not None and status["state"] == "done"
+
+
+def test_a_container_that_will_not_start_is_a_failed_probe() -> None:
+    lock = threading.Lock()
+    probes, fake, spawn = _probes(lock)
+    fake.start_error = RuntimeError("runsc missing")
+    probe_id = probes.start()
+    assert spawn.pending == [] and not lock.locked()
+    status = probes.status(probe_id)
+    assert status is not None and status["state"] == "failed"
+    assert status["error"] == "could not run (RuntimeError: runsc missing)"
+    # Not left running, so another may start.
+    fake.start_error = None
+    probes.start()
+
+
+class Interrupted(BaseException):
+    pass
+
+
+def test_a_probe_thread_that_dies_never_sticks_at_running() -> None:
+    probes, fake, spawn = _probes()
+    fake.run = Interrupted()
+    fake.remove_error = RuntimeError("docker down")
+    probe_id = probes.start()
+    with pytest.raises(Interrupted):
+        spawn.run_all()
+    status = probes.status(probe_id)
+    assert status is not None and status["state"] == "failed"
+    assert status["error"] == "the probe stopped unexpectedly"
+    assert fake.removed_probes == [probe_id]
+    probes.start()
 
 
 def _finish(run: DesktopRun | Exception) -> dict[str, Any]:
@@ -338,7 +508,7 @@ def test_cleanup_is_best_effort() -> None:
 
 def test_the_default_spawn_runs_on_a_thread() -> None:
     fake = FakeDesktopDocker()
-    probes = DesktopProbes(fake)
+    probes = DesktopProbes(fake, host=fake)
     probe_id = probes.start()
     status = probes.status(probe_id)
     for _ in range(200):
@@ -486,9 +656,18 @@ def _docker() -> tuple[DesktopProbeDocker, FakeClient, Clock]:
     return ops, client, clock
 
 
+def _run(ops: DesktopProbeDocker, probe_id: str, timeout_s: float) -> DesktopRun:
+    """Start, watch and remove, as the job does."""
+    handle = ops.start_probe(probe_id)
+    try:
+        return ops.watch_probe(handle, timeout_s)
+    finally:
+        ops.remove_probe(handle)
+
+
 def test_the_container_and_network_shape_is_fixed() -> None:
     ops, client, _ = _docker()
-    run = ops.run_probe(PID, 360)
+    run = _run(ops, PID, 360)
     assert run.exit_code == 0 and run.peak_memory_bytes == 500
     assert parse_output(run.stdout, run.stdout_truncated)[0] == RESULT
     assert run.stderr_tail == "chromium chatter\n"
@@ -526,7 +705,7 @@ def test_the_container_and_network_shape_is_fixed() -> None:
 def test_a_run_past_its_timeout_is_killed_and_still_cleaned_up() -> None:
     ops, client, clock = _docker()
     client.exit_after = 10**6
-    run = ops.run_probe(PID, 5)
+    run = _run(ops, PID, 5)
     assert run.exit_code is None and client.containers.container.killed
     assert run.wall_s >= 5 and all(s == 1.0 for s in clock.sleeps)
     assert client.containers.container.removed and client.networks.net.removed
@@ -536,7 +715,7 @@ def test_a_missing_exit_code_is_minus_one_and_stats_failures_are_ignored() -> No
     ops, client, _ = _docker()
     client.samples = []
     client.exit_code = None
-    run = ops.run_probe(PID, 60)
+    run = _run(ops, PID, 60)
     assert run.exit_code == -1 and run.peak_memory_bytes is None
 
 
@@ -544,7 +723,7 @@ def test_a_start_failure_still_removes_both() -> None:
     ops, client, _ = _docker()
     client.start_error = RuntimeError("runsc missing")
     with pytest.raises(RuntimeError):
-        ops.run_probe(PID, 60)
+        ops.start_probe(PID)
     assert client.containers.container.removed and client.networks.net.removed
 
 
@@ -552,27 +731,27 @@ def test_a_create_failure_still_removes_the_network() -> None:
     ops, client, _ = _docker()
     client.containers.create_error = RuntimeError("no image")
     with pytest.raises(RuntimeError, match="no image"):
-        ops.run_probe(PID, 60)
+        ops.start_probe(PID)
     assert client.networks.net.removed
 
 
 def test_a_network_that_will_not_go_does_not_mask_the_result() -> None:
     ops, client, _ = _docker()
     client.networks.net.fails = True
-    assert ops.run_probe(PID, 60).exit_code == 0
+    assert _run(ops, PID, 60).exit_code == 0
 
 
 def test_flooded_output_is_capped() -> None:
     ops, client, _ = _docker()
     client.out = [b"x" * (LOG_CAP + 10)]
-    run = ops.run_probe(PID, 60)
+    run = _run(ops, PID, 60)
     assert run.stdout_truncated and len(run.stdout) == LOG_CAP
 
 
 def test_a_bad_probe_id_never_reaches_docker() -> None:
     ops, client, _ = _docker()
     with pytest.raises(ValueError):
-        ops.run_probe("../../etc", 60)
+        ops.start_probe("../../etc")
     assert client.networks.created == [] and client.containers.created == []
 
 
@@ -638,7 +817,9 @@ def test_route_lifecycle(
     probe_id = resp.json()["probe_id"]
     running = client.get(f"/coder/desktop-probe/{probe_id}", headers=AUTH).json()
     assert running["state"] == "running" and running["result"] is None
-    assert client.post("/coder/desktop-probe", headers=AUTH).status_code == 409
+    busy = client.post("/coder/desktop-probe", headers=AUTH)
+    assert busy.status_code == 409
+    assert busy.json()["detail"] == "a desktop probe is already running"
     spawn.run_all()
     done = client.get(f"/coder/desktop-probe/{probe_id}", headers=AUTH).json()
     assert done["state"] == "done" and done["result"] == RESULT

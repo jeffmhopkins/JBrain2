@@ -34,10 +34,15 @@ from typing import IO, Any
 
 SERVER_NAME = "coder-desktop"
 SERVER_VERSION = "1"
-PROTOCOL_VERSION = "2025-06-18"
+# The newest first: what `initialize` answers when the client asks for one it does not
+# list. The tools capability this server offers is the same in all three.
+PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+PROTOCOL_VERSION = PROTOCOL_VERSIONS[0]
 
-# The launcher (coder_desktop.py) starts Xvfb with this display and size; both modules
-# read the same variables so a C6b change of size reaches the bounds check too.
+# The launcher (coder_desktop.py) starts Xvfb with this display and with the size its own
+# copy of screen_size reads from CODER_DESKTOP_SIZE; the copies are identical (each script
+# is installed on its own, so they cannot share an import) and a test holds them to the
+# same answers, so the bounds here are always the screen Xvfb drew.
 DISPLAY_RE = re.compile(r":[0-9]{1,3}")
 SIZE_RE = re.compile(r"([0-9]{3,4})x([0-9]{3,4})")
 DEFAULT_DISPLAY = ":99"
@@ -129,18 +134,24 @@ class ToolError(RuntimeError):
     screenshot was not an acceptable PNG)."""
 
 
+def screen_size(raw: str | None) -> tuple[int, int]:
+    """CODER_DESKTOP_SIZE (`1280x800`) as (width, height); a malformed or oversized
+    value is the default rather than a wider screen."""
+    match = SIZE_RE.fullmatch(raw or "")
+    if match is not None:
+        width, height = int(match.group(1)), int(match.group(2))
+        if 0 < width <= MAX_WIDTH and 0 < height <= MAX_HEIGHT:
+            return width, height
+    return DEFAULT_SIZE
+
+
 def screen() -> tuple[str, int, int]:
-    """The display and its size, from the launcher's variables; a malformed or
-    oversized value falls back to the defaults rather than widening the bounds."""
+    """The display and its size, from the launcher's variables; a malformed display
+    falls back to the default."""
     display = os.environ.get("CODER_DESKTOP_DISPLAY", DEFAULT_DISPLAY)
     if not DISPLAY_RE.fullmatch(display):
         display = DEFAULT_DISPLAY
-    width, height = DEFAULT_SIZE
-    size = SIZE_RE.fullmatch(os.environ.get("CODER_DESKTOP_SIZE", ""))
-    if size is not None:
-        w, h = int(size.group(1)), int(size.group(2))
-        if 0 < w <= MAX_WIDTH and 0 < h <= MAX_HEIGHT:
-            width, height = w, h
+    width, height = screen_size(os.environ.get("CODER_DESKTOP_SIZE"))
     return display, width, height
 
 
@@ -525,10 +536,13 @@ class Server:
             return _error(None, -32600, "invalid request id")
         params = msg.get("params", {})
         if method == "initialize":
+            asked = params.get("protocolVersion") if isinstance(params, dict) else None
             return _result(
                 msg_id,
                 {
-                    "protocolVersion": PROTOCOL_VERSION,
+                    # The client's own version when this server speaks it, so a client
+                    # that refuses an unknown answer still connects; else the newest.
+                    "protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSION,
                     "capabilities": {"tools": {"listChanged": False}},
                     "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
                 },
@@ -586,5 +600,5 @@ def main(argv: list[str]) -> int:
     return 0
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     sys.exit(main(sys.argv))

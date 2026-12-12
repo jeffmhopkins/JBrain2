@@ -3497,9 +3497,11 @@ async def coder_desktop_probe(
     typed string through the desktop's MCP server, and checks VNC answers on loopback
     only. The supervisor samples the container's memory from the host meanwhile and
     reports the image's size, then removes the container and its network. It takes no
-    body: nothing a token sends reaches docker. A 409 (one already running) or 503
-    (runtime or desktop image missing, with why) is this call's own answer. The report
-    is untrusted sandbox text."""
+    body: nothing a token sends reaches docker. It starts only where a coder smoke may:
+    the same host check, under the same create lock, with room in the coder memory budget.
+    A 409 (one already running, another coder create or removal under way, or no room in
+    the budget, with why) or 503 (runtime, host rule or slice, or desktop image missing,
+    with why) is this call's own answer. The report is untrusted sandbox text."""
     request.state.debug_detail = "coder desktop probe"
     client, token = _supervisor(request), settings.supervisor_token
     try:

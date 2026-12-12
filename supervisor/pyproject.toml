@@ -119,3 +119,11 @@ pythonVersion = "3.12"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+
+[tool.coverage.run]
+# CI's 100% gate measures ../deploy/coder/desktop: the MCP server (model output into
+# xdotool argv) and the launcher (VNC bound to loopback) are security paths. The probe
+# beside them is a one-shot diagnostic driving a real X display and Chromium; its parsing
+# and decision logic is unit-tested, its process plumbing is proved by running it on the
+# box, so it is left out of the gate rather than held at 100% through mocks.
+omit = ["*/deploy/coder/desktop/desktop_probe.py"]

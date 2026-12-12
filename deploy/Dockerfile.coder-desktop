@@ -8,12 +8,18 @@
 #
 # Build context: the repo root (`docker build -f deploy/Dockerfile.coder-desktop .`).
 #
-# Every apt pin is exact, like Dockerfile.coder's, so the box builds what CI built. The
-# versions are trixie's as of the base digest; Chromium's is the trixie-security one,
-# because Chromium here renders pages the session's network mode lets it reach, and the
-# security archive keeps only its newest build: when Debian ships the next Chromium update
-# this build fails in CI and on the box's Update ("image ... build failed", the update
-# itself carries on and the last good desktop image stays), and the fix is to bump the pin.
+# Every apt pin is exact, like Dockerfile.coder's, so the box builds what CI built, and
+# they install from a DATED snapshot.debian.org view of trixie, trixie-updates and
+# trixie-security (DEBIAN_SNAPSHOT), not the live mirror: Chromium's pin is the
+# trixie-security build, because Chromium here renders pages the session's network mode
+# lets it reach, and the live security archive keeps only its newest build, so a live-
+# mirror pin would stop building the day Debian ships the next one. The snapshot never
+# changes, so the pin stays buildable until it is bumped on purpose (it is as reproducible
+# as the base's digest). Staying current is that bump: move DEBIAN_SNAPSHOT to a later
+# timestamp and the versions to what that snapshot lists
+# (https://snapshot.debian.org/mr/package/chromium/). The snapshot sources are given to
+# apt for this one RUN only; the image keeps the base's own. Plain http like those: apt
+# trusts the archive's signature (Signed-By), not the transport.
 # `chromium-sandbox` (the setuid helper) is deliberately not installed: sessions run with
 # no-new-privileges, so a setuid binary could only ever be a liability. Chromium's own
 # sandbox, if it runs at all under gVisor, is its user-namespace one; the C6 probe says.
@@ -22,8 +28,17 @@ ARG CODER_BASE=jbrain2-coder:local
 FROM ${CODER_BASE}
 
 USER root
-RUN apt-get update \
- && apt-get install -y --no-install-recommends \
+# chromium 156.0.8078.149-1~deb13u1 entered trixie-security at 20261211T002819Z.
+ARG DEBIAN_SNAPSHOT=20261211T120000Z
+RUN mkdir /tmp/snapshot.d \
+ && for archive in debian debian-security; do \
+      if [ "$archive" = debian ]; then suites="trixie trixie-updates"; else suites=trixie-security; fi; \
+      printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/%s/%s\nSuites: %s\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n\n' \
+        "$archive" "$DEBIAN_SNAPSHOT" "$suites"; \
+    done > /tmp/snapshot.d/snapshot.sources \
+ && apt_snapshot="-o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=/tmp/snapshot.d -o Acquire::Check-Valid-Until=false" \
+ && apt-get $apt_snapshot update \
+ && apt-get $apt_snapshot install -y --no-install-recommends \
       chromium=156.0.8078.149-1~deb13u1 \
       fonts-dejavu-core=2.37-8 \
       matchbox-window-manager=1.2.2+git20200512-2 \
@@ -31,7 +46,7 @@ RUN apt-get update \
       x11vnc=0.9.17-1 \
       xdotool=1:3.20160805.1-5.1 \
       xvfb=2:21.1.16-1.3+deb13u4 \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* /tmp/snapshot.d
 
 COPY deploy/coder/desktop/coder_desktop.py /usr/local/bin/coder-desktop
 COPY deploy/coder/desktop/desktop_mcp.py /usr/local/bin/coder-desktop-mcp
@@ -48,8 +63,9 @@ RUN chmod 0755 /usr/local/bin/coder-desktop /usr/local/bin/coder-desktop-mcp \
 
 USER coder
 
-# The same build label the session image carries (deploy/coder-runtime.sh hashes the
-# desktop's files with the rest), so C6b's sweep can tell a stale desktop sandbox too.
+# Its own build label (deploy/coder-runtime.sh's coder_desktop_build_hash: the session
+# image's hash plus the desktop's own files), so C6b's sweep can tell a stale desktop
+# sandbox, and a Chromium bump never marks a plain session stale.
 ARG CODER_BUILD=dev
 LABEL jbrain.coder.build=${CODER_BUILD}
 

@@ -36,5 +36,8 @@ app = create_app(
     # One create lock for both: subnet and address picks must never race. One mode
     # table too: every gateway start pushes the lists from what the api last sent.
     sessions=CoderSessions(coder_ops, smokes.create_lock, modes=smokes.modes),
-    desktop=DesktopProbes(DesktopProbeDocker(client)),
+    # The same host check, create lock and session listing as the smoke and sessions.
+    desktop=DesktopProbes(
+        DesktopProbeDocker(client), host=coder_ops, create_lock=smokes.create_lock
+    ),
 )

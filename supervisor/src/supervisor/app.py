@@ -1192,10 +1192,8 @@ def create_app(
         probes = _desktop()
         try:
             return CoderProbeStartResponse(probe_id=probes.start())
-        except DesktopProbeBusyError:
-            raise HTTPException(
-                status_code=409, detail="a desktop probe is already running"
-            ) from None
+        except DesktopProbeBusyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
         except DesktopProbeUnavailableError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from None
 

@@ -4,8 +4,10 @@
 Installed as /usr/local/bin/coder-desktop in the desktop image. Starts a virtual X
 display (Xvfb), a minimal window manager, Chromium and a VNC server bound to the
 sandbox's loopback only, and keeps them running: a child that exits is restarted with a
-backoff, up to a cap; if Xvfb itself dies everything goes with it and the launcher
-exits non-zero. SIGTERM stops all of it. Python's standard library only, like the relay.
+backoff, up to a cap (a child that ran a minute before it died starts the count again);
+if Xvfb itself dies, or Chromium exhausts its restarts, everything goes with it and the
+launcher exits non-zero with `down` in the status file saying why. SIGTERM stops all of
+it. Python's standard library only, like the relay.
 
 The image's root is read-only and HOME is the session disk, so Chromium keeps its
 profile under XDG_STATE_HOME and is told not to use /dev/shm (Docker gives a container a
@@ -17,8 +19,9 @@ sandbox's gVisor container being the boundary then, and the status file says so.
 never falls back and `off` never tries; the C6 probe uses both to record which works.
 
 Its state is written to STATUS_FILE (JSON, replaced atomically) for the probe and, from
-C6b, the relay: each child's pid, restarts, last exit and the tail of its stderr. That
-tail is the sandbox's own text: data to show, never instructions.
+C6b, the relay: each child's pid, restarts, whether it was given up on, last exit and the
+tail of its stderr, and `down` once the desktop is gone. That tail is the sandbox's own
+text: data to show, never instructions.
 """
 
 from __future__ import annotations
@@ -37,19 +40,44 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Any
 
+# CODER_DESKTOP_SIZE, read by screen_size below and by the identical copy in
+# desktop_mcp.py (the MCP server's bounds) and desktop_probe.py (the size it expects):
+# each is installed as its own script, so they cannot share an import, and a test holds
+# the three to the same answers.
+SIZE_RE = re.compile(r"([0-9]{3,4})x([0-9]{3,4})")
+DEFAULT_SIZE = (1280, 800)
+MAX_WIDTH = 1920
+MAX_HEIGHT = 1200
+
+
+def screen_size(raw: str | None) -> tuple[int, int]:
+    """CODER_DESKTOP_SIZE (`1280x800`) as (width, height); a malformed or oversized
+    value is the default rather than a wider screen."""
+    match = SIZE_RE.fullmatch(raw or "")
+    if match is not None:
+        width, height = int(match.group(1)), int(match.group(2))
+        if 0 < width <= MAX_WIDTH and 0 < height <= MAX_HEIGHT:
+            return width, height
+    return DEFAULT_SIZE
+
+
 DISPLAY = os.environ.get("CODER_DESKTOP_DISPLAY", ":99")
 DISPLAY_RE = re.compile(r":([0-9]{1,3})")
-SIZE = (1280, 800)
+SIZE = screen_size(os.environ.get("CODER_DESKTOP_SIZE"))
 VNC_PORT = 5900
 RUN_DIR = Path(os.environ.get("CODER_DESKTOP_RUN", "/tmp/coder-desktop"))
 STATUS_FILE = RUN_DIR / "status.json"
 X_SOCKET_DIR = Path("/tmp/.X11-unix")
+X_LOCK_DIR = Path("/tmp")
 
 X_START_TIMEOUT_S = 20.0
 # A sandboxed Chromium that cannot set its sandbox up exits at once; one that lived this
 # long got past that, so a later exit is a crash to restart, not a reason to fall back.
 EARLY_EXIT_S = 10.0
 MAX_RESTARTS = 5
+# A child that ran this long before it exited was working: its restart count starts over,
+# so a browser that crashes once a day is never given up on in a long session.
+STABLE_S = 60.0
 RESTART_BACKOFF_S = (1.0, 2.0, 5.0, 10.0, 30.0)
 POLL_S = 0.5
 STOP_GRACE_S = 5.0
@@ -139,6 +167,19 @@ def chromium_argv(url: str, sandbox: bool, profile: Path) -> list[str]:
         argv.append("--no-sandbox")
     # `--` ends Chromium's switches, so a URL can never be read as one.
     return [*argv, "--", url]
+
+
+def clear_stale_display(display: str) -> None:
+    """Xvfb refuses a display whose lock file or socket is still there, and a launcher
+    killed outright (the probe's second attempt, a SIGKILLed session) leaves both. Only
+    this launcher runs an X server here, so either found before it starts is dead."""
+    match = DISPLAY_RE.fullmatch(display)
+    if match is None:
+        return
+    number = match.group(1)
+    for path in (X_SOCKET_DIR / f"X{number}", X_LOCK_DIR / f".X{number}-lock"):
+        with contextlib.suppress(OSError):
+            path.unlink()
 
 
 def clear_profile_locks(profile: Path) -> None:
@@ -233,6 +274,7 @@ class Desktop:
         self.sandbox_mode = sandbox_mode
         self.chromium_sandbox = sandbox_mode != "off"
         self.fallback_reason: str | None = None
+        self.down: str | None = None
         self.stopping = False
         self.xvfb = Child("xvfb", lambda: xvfb_argv(DISPLAY))
         self.wm = Child("wm", wm_argv)
@@ -248,6 +290,8 @@ class Desktop:
         return match is not None and (X_SOCKET_DIR / f"X{match.group(1)}").exists()
 
     def _start(self, child: Child) -> None:
+        if child is self.xvfb:
+            clear_stale_display(DISPLAY)
         if child is self.chromium:
             self._profile.mkdir(parents=True, exist_ok=True)
             clear_profile_locks(self._profile)
@@ -271,7 +315,8 @@ class Desktop:
         return True
 
     def tick(self) -> bool:
-        """One supervision pass; False when the desktop is gone (Xvfb died)."""
+        """One supervision pass; False when the desktop is gone (Xvfb died, or Chromium
+        was given up on: a desktop with no browser is no use to the agent)."""
         now = self._clock()
         changed = False
         for child in self.children:
@@ -281,12 +326,22 @@ class Desktop:
                 child.proc = None
                 changed = True
                 if child is self.xvfb:
+                    self.down = f"xvfb exited {proc.returncode}"
                     self.write_status()
                     return False
+                if now - child.started_at >= STABLE_S:
+                    child.restarts = 0
                 if self._fall_back(child, now):
                     child.next_start = now
                 elif child.restarts >= MAX_RESTARTS:
                     child.gave_up = True
+                    if child is self.chromium:
+                        self.down = (
+                            f"chromium gave up after {MAX_RESTARTS} restarts "
+                            f"(last exit {proc.returncode})"
+                        )
+                        self.write_status()
+                        return False
                     continue
                 else:
                     child.next_start = now + RESTART_BACKOFF_S[child.restarts]
@@ -340,6 +395,7 @@ class Desktop:
             "sandbox_mode": self.sandbox_mode,
             "chromium_sandbox": self.chromium_sandbox,
             "fallback_reason": self.fallback_reason,
+            "down": self.down,
             "children": {c.name: c.as_dict() for c in self.children},
         }
 
@@ -392,5 +448,5 @@ def main(argv: list[str]) -> int:
     return 0 if asked else 1
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     sys.exit(main(sys.argv[1:]))

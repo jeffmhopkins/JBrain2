@@ -27,7 +27,7 @@ import sys
 import time
 import zlib
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -115,6 +115,42 @@ def test_a_bad_size_never_widens_the_bounds(
     monkeypatch.setenv("CODER_DESKTOP_SIZE", size)
     monkeypatch.setenv("CODER_DESKTOP_DISPLAY", "localhost:0; rm")
     assert mcp.screen() == (":99", 1280, 800)
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        (None, (1280, 800)),
+        ("1024x768", (1024, 768)),
+        ("1920x1200", (1920, 1200)),
+        ("0640x0480", (640, 480)),
+        ("1921x800", (1280, 800)),
+        ("800x1201", (1280, 800)),
+        ("4000x800", (1280, 800)),
+        ("1280x0800x", (1280, 800)),
+        (" 1024x768", (1280, 800)),
+        ("1024X768", (1280, 800)),
+        ("99x99", (1280, 800)),
+        ("big", (1280, 800)),
+    ],
+)
+def test_the_launcher_server_and_probe_read_one_size(
+    raw: str | None, want: tuple[int, int]
+) -> None:
+    """Three scripts installed apart, so three copies of the parse: the bounds the MCP
+    server checks and the size the probe expects are always the screen Xvfb drew."""
+    for module in (mcp, launcher, probe):
+        assert module.screen_size(raw) == want, module.__name__
+
+
+def test_the_launcher_draws_the_configured_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(launcher, "SIZE", launcher.screen_size("1024x768"))
+    assert "1024x768x24" in launcher.xvfb_argv(":99")
+    assert "--window-size=1024,768" in launcher.chromium_argv(
+        "about:blank", True, Path()
+    )
 
 
 # --- argument validation --------------------------------------------------------------
@@ -472,6 +508,25 @@ def test_a_tool_failure_is_a_tool_error_result(tmp_path: Path) -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("params", "want"),
+    [
+        ({"protocolVersion": "2025-03-26"}, "2025-03-26"),
+        ({"protocolVersion": "2024-11-05"}, "2024-11-05"),
+        ({"protocolVersion": "2099-01-01"}, "2025-06-18"),
+        ({"protocolVersion": ["2025-03-26"]}, "2025-06-18"),
+        ({}, "2025-06-18"),
+        (None, "2025-06-18"),
+        (["x"], "2025-06-18"),
+    ],
+)
+def test_initialize_answers_the_client_s_version_when_it_speaks_it(
+    tmp_path: Path, params: Any, want: str
+) -> None:
+    (reply,) = _serve(tmp_path, _req(1, "initialize", params))
+    assert reply["result"]["protocolVersion"] == want
+
+
 def test_an_oversized_line_is_refused_and_skipped(tmp_path: Path) -> None:
     huge = b'{"jsonrpc":"2.0","id":1,"method":"' + b"a" * (3 * mcp.MAX_LINE) + b'"}\n'
     replies = _serve(tmp_path, huge, _req(2, "ping"))
@@ -776,6 +831,173 @@ def test_stop_kills_a_child_that_ignores_sigterm(
     assert stubborn.returncode == -9 and launcher.signal.SIGKILL in sent
 
 
+def test_a_child_that_ran_a_minute_starts_its_count_again(tmp_path: Path) -> None:
+    box = Box(tmp_path, mode="off")
+    box.desktop.start()
+    for _ in range(3 * launcher.MAX_RESTARTS):
+        box.now += launcher.STABLE_S
+        box.latest("chromium").returncode = 1
+        assert box.desktop.tick()
+        box.now += launcher.RESTART_BACKOFF_S[0]
+        assert box.desktop.tick()
+    chromium = box.status()["children"]["chromium"]
+    assert chromium["restarts"] == 1 and chromium["gave_up"] is False
+
+
+def test_the_desktop_goes_down_when_chromium_is_given_up_on(tmp_path: Path) -> None:
+    box = Box(tmp_path, mode="off")
+    box.desktop.start()
+    alive = True
+    for _ in range(launcher.MAX_RESTARTS + 1):
+        box.latest("chromium").returncode = 7
+        alive = box.desktop.tick()
+        if not alive:
+            break
+        box.now += 30
+        assert box.desktop.tick()
+    assert alive is False
+    status = box.status()
+    assert status["children"]["chromium"]["gave_up"] is True
+    assert status["down"] == (
+        f"chromium gave up after {launcher.MAX_RESTARTS} restarts (last exit 7)"
+    )
+
+
+def test_xvfb_s_exit_is_written_down(tmp_path: Path) -> None:
+    box = Box(tmp_path)
+    box.desktop.start()
+    assert box.status()["down"] is None
+    box.latest("Xvfb").returncode = 3
+    assert box.desktop.tick() is False
+    assert box.status()["down"] == "xvfb exited 3"
+
+
+def test_a_dead_display_s_lock_and_socket_are_cleared_before_xvfb(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sockets = tmp_path / ".X11-unix"
+    sockets.mkdir()
+    (sockets / "X99").write_text("")
+    (sockets / "X98").write_text("")
+    (tmp_path / ".X99-lock").write_text("  1234\n")
+    monkeypatch.setattr(launcher, "X_SOCKET_DIR", sockets)
+    monkeypatch.setattr(launcher, "X_LOCK_DIR", tmp_path)
+    seen: list[bool] = []
+    box = Box(tmp_path)
+    spawn = box.desktop._spawn
+
+    def spawn_checking(argv: list[str]) -> Any:
+        if argv[0] == "Xvfb":
+            seen.append((sockets / "X99").exists() or (tmp_path / ".X99-lock").exists())
+        return spawn(argv)
+
+    box.desktop._spawn = spawn_checking
+    assert box.desktop.start()
+    assert seen == [False]
+    # Another display's are not this launcher's.
+    assert (sockets / "X98").exists()
+    # Nothing there, or a display that does not parse: nothing to do, no error.
+    launcher.clear_stale_display(":99")
+    launcher.clear_stale_display("host:0")
+
+
+def test_the_x_socket_is_what_says_xvfb_is_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(launcher, "X_SOCKET_DIR", tmp_path)
+    assert launcher.Desktop._x_socket_ready() is False
+    (tmp_path / "X99").write_text("")
+    assert launcher.Desktop._x_socket_ready() is True
+    monkeypatch.setattr(launcher, "DISPLAY", "bad")
+    assert launcher.Desktop._x_socket_ready() is False
+
+
+def test_spawn_runs_the_child_with_the_display_and_no_stdin() -> None:
+    proc = launcher.spawn(
+        [sys.executable, "-c", "import os,sys; sys.stderr.write(os.environ['DISPLAY'])"]
+    )
+    _, err = proc.communicate(timeout=30)
+    assert proc.returncode == 0 and err.decode() == launcher.DISPLAY
+
+
+class MainDesktop:
+    """Stands in for Desktop in main(): `ticks` is how many passes stay alive."""
+
+    instances: ClassVar[list[MainDesktop]] = []
+
+    def __init__(self, url: str, mode: str, *, up: bool = True, ticks: int = 2) -> None:
+        self.url, self.mode, self.up, self.ticks = url, mode, up, ticks
+        self.stopping = False
+        self.stopped = self.status_written = 0
+        MainDesktop.instances.append(self)
+
+    def start(self) -> bool:
+        return self.up
+
+    def tick(self) -> bool:
+        self.ticks -= 1
+        return self.ticks > 0
+
+    def stop(self) -> None:
+        self.stopped += 1
+
+    def write_status(self) -> None:
+        self.status_written += 1
+
+
+@pytest.fixture
+def main_env(monkeypatch: pytest.MonkeyPatch) -> dict[int, Any]:
+    handlers: dict[int, Any] = {}
+    MainDesktop.instances = []
+    monkeypatch.setattr(
+        launcher.signal, "signal", lambda sig, h: handlers.__setitem__(sig, h)
+    )
+    monkeypatch.setattr(launcher.time, "sleep", lambda _s: None)
+    return handlers
+
+
+def test_main_exits_non_zero_when_the_desktop_dies(
+    monkeypatch: pytest.MonkeyPatch, main_env: dict[int, Any]
+) -> None:
+    monkeypatch.setattr(launcher, "Desktop", MainDesktop)
+    assert launcher.main(["--sandbox", "off"]) == 1
+    (desk,) = MainDesktop.instances
+    assert desk.mode == "off" and desk.url == "about:blank"
+    assert desk.stopped == 1 and desk.status_written == 1
+
+
+def test_main_exits_cleanly_when_asked_to_stop(
+    monkeypatch: pytest.MonkeyPatch, main_env: dict[int, Any]
+) -> None:
+    def stopping(url: str, mode: str) -> MainDesktop:
+        desk = MainDesktop(url, mode, ticks=10**6)
+        # The first poll delivers SIGTERM.
+        monkeypatch.setattr(
+            launcher.time,
+            "sleep",
+            lambda _s: main_env[launcher.signal.SIGTERM](15, None),
+        )
+        return desk
+
+    monkeypatch.setattr(launcher, "Desktop", stopping)
+    assert launcher.main([]) == 0
+    assert launcher.signal.SIGINT in main_env
+    assert MainDesktop.instances[0].stopping is True
+
+
+def test_main_fails_when_xvfb_does_not_start(
+    monkeypatch: pytest.MonkeyPatch,
+    main_env: dict[int, Any],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(
+        launcher, "Desktop", lambda url, mode: MainDesktop(url, mode, up=False)
+    )
+    assert launcher.main([]) == 1
+    assert MainDesktop.instances[0].stopped == 1
+    assert "Xvfb did not start" in capsys.readouterr().err
+
+
 def test_tail_keeps_only_the_end() -> None:
     tail = launcher.Tail(io.BytesIO(b"x" * 5000 + b"END"))
     for _ in range(100):
@@ -802,3 +1024,169 @@ def test_the_probe_page_writes_what_it_saw_into_its_title() -> None:
     assert (
         f"{probe.MARK}:clicked" in probe.PAGE and f"{probe.MARK}:typed:" in probe.PAGE
     )
+
+
+# --- the probe's MCP client -----------------------------------------------------------
+
+
+def _mcp_script(tmp_path: Path, body: str) -> str:
+    """An executable stand-in for the MCP server, run by the probe's real client."""
+    script = tmp_path / "server.py"
+    script.write_text(body)
+    launcher_sh = tmp_path / "coder-desktop-mcp"
+    launcher_sh.write_text(f"#!/bin/sh\nexec {sys.executable} -I {script}\n")
+    launcher_sh.chmod(0o755)
+    return str(launcher_sh)
+
+
+def test_the_probe_s_client_talks_to_the_real_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        probe,
+        "MCP",
+        _mcp_script(
+            tmp_path,
+            "import runpy, sys\n"
+            "sys.argv = ['coder-desktop-mcp']\n"
+            f"runpy.run_path({str(DESKTOP / 'desktop_mcp.py')!r}, "
+            "run_name='__main__')\n",
+        ),
+    )
+    client = probe.Mcp()
+    try:
+        reply = client.request("initialize", {"protocolVersion": "2025-03-26"})
+        assert reply["protocolVersion"] == "2025-03-26"
+        client.notify("notifications/initialized")
+        names = [t["name"] for t in client.request("tools/list")["tools"]]
+        assert "screenshot" in names
+        with pytest.raises(RuntimeError, match="unknown tool"):
+            client.call("shell", {})
+    finally:
+        client.close()
+
+
+@pytest.mark.parametrize(
+    ("body", "error", "match"),
+    [
+        # Reads its input to the end and never answers; exits when the client closes.
+        ("import sys\nsys.stdin.buffer.read()\n", TimeoutError, "no reply"),
+        ("pass\n", RuntimeError, "closed its output"),
+        (
+            # Under a pipe's buffer, so the server is not left blocked on its write.
+            "import sys\nsys.stdout.write('x' * 4096)\nsys.stdout.flush()\n"
+            "sys.stdin.buffer.read()\n",
+            RuntimeError,
+            "reply over",
+        ),
+    ],
+    ids=["silent", "closed", "flood"],
+)
+def test_a_server_that_hangs_or_floods_is_an_error_not_a_hang(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    body: str,
+    error: type[Exception],
+    match: str,
+) -> None:
+    monkeypatch.setattr(probe, "MCP", _mcp_script(tmp_path, body))
+    monkeypatch.setattr(probe, "MCP_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(probe, "MCP_MAX_REPLY", 1024)
+    client = probe.Mcp()
+    started = time.monotonic()
+    try:
+        with pytest.raises(error, match=match):
+            client.request("ping")
+    finally:
+        client.close()
+    assert time.monotonic() - started < 10
+
+
+def test_external_addresses_skip_loopback_and_link_local(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    infos = [
+        (2, 1, 6, "", ("127.0.1.1", 0)),
+        (2, 1, 6, "", ("10.231.0.2", 0)),
+        (10, 1, 6, "", ("::1", 0, 0, 0)),
+        (10, 1, 6, "", ("fe80::1", 0, 0, 2)),
+        (10, 1, 6, "", ("fd00::2", 0, 0, 0)),
+        (2, 1, 6, "", ("10.231.0.2", 0)),
+    ]
+    monkeypatch.setattr(probe.socket, "getaddrinfo", lambda *a, **k: infos)
+    assert probe.external_addresses() == ["10.231.0.2", "fd00::2"]
+
+    def unresolvable(*_a: Any, **_k: Any) -> Any:
+        raise OSError("no name")
+
+    monkeypatch.setattr(probe.socket, "getaddrinfo", unresolvable)
+    assert probe.external_addresses() == []
+
+
+class ProbeLauncher:
+    def __init__(self, mode: str, url: str) -> None:
+        self.mode = mode
+
+    def wait_for_window(self) -> tuple[bool, str | None]:
+        return True, None
+
+    def stop(self) -> None:
+        pass
+
+
+class ProbeMcp:
+    def request(self, method: str, params: Any = None) -> dict[str, Any]:
+        if method == "tools/list":
+            return {"tools": [{"name": n} for n in ("screenshot", "click", "type")]}
+        return {}
+
+    def notify(self, method: str) -> None:
+        pass
+
+    def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        if name == "screenshot":
+            data = base64.b64encode(png()).decode()
+            return {
+                "content": [{"type": "image", "mimeType": "image/png", "data": data}]
+            }
+        return {"isError": False}
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    ("addrs", "answering", "refused", "ok"),
+    [
+        (["10.231.0.2"], set(), True, True),
+        (["10.231.0.2", "fd00::2"], {"fd00::2"}, False, False),
+        # Nothing to try is unproven, never a pass.
+        ([], set(), None, False),
+    ],
+)
+def test_vnc_must_be_proven_refused_off_loopback(
+    monkeypatch: pytest.MonkeyPatch,
+    addrs: list[str],
+    answering: set[str],
+    refused: bool | None,
+    ok: bool,
+) -> None:
+    monkeypatch.setattr(probe, "Launcher", ProbeLauncher)
+    monkeypatch.setattr(probe, "Mcp", ProbeMcp)
+    monkeypatch.setattr(probe, "chromium_version", lambda: "Chromium 1")
+    monkeypatch.setattr(probe, "userns_allowed", lambda: False)
+    monkeypatch.setattr(probe, "wait_title", lambda _f: True)
+    monkeypatch.setattr(probe, "memory_peak", lambda: None)
+    monkeypatch.setattr(probe, "external_addresses", lambda: addrs)
+    monkeypatch.setattr(
+        probe,
+        "vnc_banner",
+        lambda host: (
+            b"RFB 003.008\n" if host == "127.0.0.1" or host in answering else None
+        ),
+    )
+    result = probe.probe()
+    assert result["vnc_loopback"] is True and result["screenshot"]["ok"] is True
+    assert result["vnc_external_refused"] is refused and result["ok"] is ok
+    if refused is None:
+        assert "unproven" in result["error"]
