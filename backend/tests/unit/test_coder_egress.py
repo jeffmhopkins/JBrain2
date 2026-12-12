@@ -29,6 +29,8 @@ _CORE = ipaddress.ip_network("10.230.0.0/24")
 _GATEWAYS = ipaddress.ip_network("10.230.0.32/27")
 _API = ipaddress.ip_address("10.230.0.3")
 _EGRESS = ipaddress.ip_address("10.230.0.2")
+# The gate while open: the gateways, and the api for Coder's web_fetch (C3).
+_OPEN_GATE = f"{_GATEWAYS}\n{_API}/32\n"
 
 
 def _compose() -> dict[str, Any]:
@@ -194,8 +196,12 @@ def test_the_rule_order_fails_closed() -> None:
     rules = _http_access()
     assert rules[-1] == ("deny", "all")
     allows = [i for i, (verb, _) in enumerate(rules) if verb == "allow"]
-    # The gateways' allows are the per-session mode lists, all in modes.conf (C2b).
-    assert [rules[i] for i in allows] == [("allow", "coder_api CONNECT lookup_host")]
+    # The gateways' allows are the per-session mode lists, all in modes.conf (C2b); the
+    # api's are its address lookup and, through the gate, Coder's web_fetch (C3).
+    assert [rules[i] for i in allows] == [
+        ("allow", "coder_api CONNECT lookup_host"),
+        ("allow", "coder_api"),
+    ]
     first_allow = allows[0]
     denied_before = {target for verb, target in rules[:first_allow] if verb == "deny"}
     assert {
@@ -212,9 +218,10 @@ def test_the_rule_order_fails_closed() -> None:
         "owner_ips",
         "too_many_conns",
     } <= denied_before
-    # The api gets its lookup and nothing else; the gateways only through the gate.
-    assert rules[first_allow + 1] == ("deny", "coder_api")
-    assert rules[first_allow + 2] == ("deny", "!gate_open")
+    # The api's lookup is open whatever the gate; anything else, the api's or a gateway's,
+    # only through the gate, and the api's web_fetch only after every refusal above.
+    assert rules[first_allow + 1] == ("deny", "!gate_open")
+    assert rules[first_allow + 2] == ("allow", "coder_api")
 
 
 def test_the_mode_lists_sit_inside_every_refusal_and_the_gate() -> None:
@@ -227,7 +234,8 @@ def test_the_mode_lists_sit_inside_every_refusal_and_the_gate() -> None:
     # After every http_access refusal and the gate, before only the final deny; after
     # every static SNI refusal, before only the final splice.
     assert [lines[i] for i in http if i > include] == ["http_access deny all"]
-    assert lines[max(i for i in http if i < include)] == "http_access deny !gate_open"
+    before = [lines[i] for i in http if i < include]
+    assert before[-2:] == ["http_access deny !gate_open", "http_access allow coder_api"]
     assert [lines[i] for i in bump if i > include] == ["ssl_bump splice all"]
     assert "ssl_bump terminate owner_sni" in [lines[i] for i in bump if i < include]
 
@@ -242,12 +250,15 @@ def test_the_sources_match_compose() -> None:
     assert 'acl gate_open src "/run/squid/gate_src.txt"' in _SQUID
     acl = _ACL.read_text()
     assert f'OPEN_SRC="{_GATEWAYS}"' in acl
+    assert f'API_SRC="{_API}/32"' in acl
 
 
 def test_the_lookup_is_the_api_s_one_destination() -> None:
     assert "acl lookup_host dstdomain cloudflare.com\n" in _SQUID
     assert "acl lookup_sni ssl::server_name cloudflare.com\n" in _SQUID
-    assert "ssl_bump terminate coder_api !lookup_sni" in _SQUID
+    # While the gate is shut the api's TLS is cut to the lookup's SNI; once open, web_fetch
+    # reaches any public host every refusal lets through (C3).
+    assert "ssl_bump terminate coder_api !lookup_sni !gate_open" in _SQUID
 
 
 def test_owner_lists_come_from_the_acl_volume() -> None:
@@ -437,13 +448,13 @@ def test_a_failed_open_reload_leaves_squid_running(acl: _Acl) -> None:
     assert acl.gate.read_text() == "255.255.255.255/32\n"
     assert acl.run("set", "state", stdin="open\n").returncode == 0
     assert acl.log.read_text().splitlines()[-1] == "-k reconfigure"
-    assert acl.gate.read_text() == f"{_GATEWAYS}\n"
+    assert acl.gate.read_text() == _OPEN_GATE
 
 
 def test_opening_and_denying_moves_the_gate(acl: _Acl) -> None:
     acl.pid.write_text("1\n")
     assert acl.run("set", "state", stdin="open").returncode == 0
-    assert acl.gate.read_text() == f"{_GATEWAYS}\n"
+    assert acl.gate.read_text() == _OPEN_GATE
     assert acl.run("set", "state", stdin="deny\n").returncode == 0
     assert acl.gate.read_text() == "255.255.255.255/32\n"
     assert acl.log.read_text().splitlines() == ["-k parse", "-k reconfigure"] * 2

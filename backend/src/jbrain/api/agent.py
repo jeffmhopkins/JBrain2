@@ -68,7 +68,7 @@ from jbrain.agent.inline_video import (
     InlineVideos,
     clip_note,
 )
-from jbrain.agent.live_turn import _LiveTurn
+from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
 from jbrain.agent.loop import AgentLoop, guardrails_for_effort
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryService
@@ -111,6 +111,7 @@ from jbrain.api.notes import ctx_for
 from jbrain.api.research_service import ResearchLibrary
 from jbrain.api.settings import get_settings_store
 from jbrain.auth.service import PrincipalInfo
+from jbrain.coder.runner import TurnRefused
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.devices.repo import SqlDeviceRepo
 from jbrain.llm import (
@@ -1113,6 +1114,32 @@ async def _replayed_history(
         return None
 
 
+async def _coder_chat(
+    request: Request, principal_id: str, session_id: str, body: ChatRequest
+) -> StreamingResponse:
+    """A Coder chat's turn, handed to the Coder runner: the same run machinery and the
+    same stream, but the turn runs in the session's sandbox, takes none of jerv's turn
+    slots, and never reaches the wall display or the speech sidecar."""
+    runner = getattr(request.app.state, "coder_runner", None)
+    deps = getattr(request.app.state, "coder_deps", None)
+    if runner is None or deps is None:
+        raise HTTPException(status_code=503, detail="Coder sessions are not available here")
+    if body.attachment_ids:
+        raise HTTPException(status_code=400, detail="a Coder chat takes no attachments")
+    limits = await deps.limits()
+    try:
+        run_id, live = await runner.start_turn(
+            principal_id, session_id, body.message, max_live=limits.max_live
+        )
+    except TurnRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+    return StreamingResponse(
+        live.stream(0),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "X-Run-Id": run_id},
+    )
+
+
 @router.post("/chat")
 async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> StreamingResponse:
     owner_ctx = ctx_for(principal)
@@ -1122,7 +1149,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         raise HTTPException(status_code=404, detail="no such session")
     if not runs_in_agent_loop(session.agent):
         # A Coder chat's turns run in its sandbox (the Coder runner, C3), never here.
-        raise HTTPException(status_code=409, detail="this chat's turns run in its Coder session")
+        return await _coder_chat(request, principal.id, str(session.id), body)
 
     # Concurrency guard (checked before the run row is minted, so a rejected turn strands
     # nothing). A live turn detaches from its socket, so without this a full PWA reload could
@@ -1135,7 +1162,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # The client should reattach to the running turn (GET /chat/runs/{id}/stream via the
         # session's live run), not start a second one over the top of it.
         raise HTTPException(status_code=409, detail="a turn is already running for this session")
-    if sum(1 for lt in live_turns.values() if not lt.done) >= _MAX_CONCURRENT_TURNS:
+    if sum(1 for lt in live_turns.values() if counts_toward_agent_cap(lt)) >= _MAX_CONCURRENT_TURNS:
         raise HTTPException(status_code=429, detail="too many turns running; try again shortly")
     # Mark that a turn is STARTING for this session — before the setup below registers it in
     # live_turns (~drive_turn creation, far down). A plan auto-continuation reads this to

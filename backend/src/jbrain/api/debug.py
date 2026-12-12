@@ -14,6 +14,7 @@ it can read anything yet write nothing.
 
 import asyncio
 import base64
+import contextlib
 import datetime as dt
 import decimal
 import json
@@ -56,6 +57,7 @@ from jbrain.api.deps import AuthRepoDep, DebugDep, SettingsDep
 from jbrain.api.llm_settings import LlmSettingsOut, LlmSettingsPut, LoadedModelsOut
 from jbrain.auth.owner import owner_principal_id
 from jbrain.coder import registry as coder_registry
+from jbrain.coder import runner as coder_runner
 from jbrain.coder import sessions as coder_sessions
 from jbrain.coder import smoke as coder_smoke
 from jbrain.coder import supervisor as coder_sup
@@ -1475,6 +1477,16 @@ class CoderSmokeOut(BaseModel):
     api: dict[str, Any]
 
 
+class CoderTurnOut(BaseModel):
+    sid: str
+    run_id: str
+    stop_reason: str | None
+    # The translated chat events the turn emitted (the PWA's stream), the newest
+    # `_CODER_TURN_EVENTS` of them; their text is sandbox-written and untrusted.
+    events: list[dict[str, Any]]
+    events_total: int
+
+
 class CoderSessionJobOut(BaseModel):
     action: str  # "create" | "stop" | "delete" | "network"
     sid: str
@@ -1500,6 +1512,7 @@ class JobStatusOut(BaseModel):
         | CoderProbeOut
         | CoderSmokeOut
         | CoderSessionJobOut
+        | CoderTurnOut
         | None
     ) = None
     error: str | None = None
@@ -1526,6 +1539,7 @@ def _submit_job(
             | CoderProbeOut
             | CoderSmokeOut
             | CoderSessionJobOut
+            | CoderTurnOut
         ],
     ],
 ) -> JobSubmitOut:
@@ -3695,6 +3709,87 @@ async def coder_session_delete(request: Request, sid: str, _p: DebugDep) -> JobS
         return _session_job_out("delete", row)
 
     return _submit_job(request, _run)
+
+
+class CoderTurnIn(BaseModel):
+    message: str = Field(min_length=1, max_length=20_000)
+
+
+_CODER_TURN_EVENTS = 2000
+
+
+@router.post("/coder/sessions/{sid}/turn", status_code=202)
+async def coder_session_turn(
+    body: CoderTurnIn, request: Request, sid: str, _p: DebugDep
+) -> JobSubmitOut:
+    """**Drive one Coder turn** (`coder.write`; C3), a BACKGROUND JOB — poll `/jobs/{job_id}`.
+    The message goes to the session's chat exactly as the PWA's would (the same runner, run
+    log and stream, so the PWA shows it live), and the job's result is the turn's translated
+    events and its stop reason. 404 for no such session; 409 when it is not running or a turn
+    is already running; 429 past the live-turn cap."""
+    request.state.debug_detail = f"coder session turn {sid}"
+    deps = _coder_deps(request)
+    runner = getattr(request.app.state, "coder_runner", None)
+    if runner is None:
+        raise HTTPException(status_code=503, detail="Coder is not available on this box")
+    owner = await _coder_owner(request)
+    row = await deps.repo.get(coder_sessions.owner_ctx(owner), sid)
+    if row is None or row.session_id is None:
+        raise HTTPException(status_code=404, detail="no such Coder session")
+    limits = await deps.limits()
+    try:
+        run_id, live = await runner.start_turn(
+            owner, row.session_id, body.message, max_live=limits.max_live
+        )
+    except coder_runner.TurnRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+
+    async def _run() -> CoderTurnOut:
+        if live.task is not None:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await asyncio.shield(live.task)
+        events = coder_runner.frames_of(live)
+        done = [e for e in events if e.get("type") == "done"]
+        return CoderTurnOut(
+            sid=sid,
+            run_id=run_id,
+            stop_reason=done[-1].get("stop_reason") if done else None,
+            events=events[-_CODER_TURN_EVENTS:],
+            events_total=len(events),
+        )
+
+    return _submit_job(request, _run)
+
+
+class CoderPreviewOut(BaseModel):
+    sid: str
+    port: int
+    status: int
+    content_type: str
+    bytes: int
+    head: str
+
+
+@router.get("/coder/sessions/{sid}/preview/{port}")
+async def coder_session_preview(
+    request: Request, sid: str, port: int, _p: DebugDep
+) -> CoderPreviewOut:
+    """**Probe a Coder session's preview port** (`coder.read`; C3): one GET of `/` on a dev
+    server in the sandbox (5173-5199), through the session's gateway and relay, as the C4
+    preview will. The result's `head` is the first 2 KiB of the body, sandbox-written text.
+    A 502 `status` is the relay finding nothing listening."""
+    request.state.debug_detail = f"coder session preview {sid}:{port}"
+    deps = _coder_deps(request)
+    row = await deps.repo.get(coder_sessions.owner_ctx(await _coder_owner(request)), sid)
+    if row is None:
+        raise HTTPException(status_code=404, detail="no such Coder session")
+    if row.state != "running":
+        raise HTTPException(status_code=409, detail=f"the Coder session is {row.state}")
+    try:
+        out = await coder_sessions.preview_probe(deps, row, port)
+    except coder_sessions.CoderRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+    return CoderPreviewOut(sid=sid, port=port, **out)
 
 
 @router.post("/tasks/{task_id}/stop", status_code=204)

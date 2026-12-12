@@ -1993,7 +1993,7 @@ def _fake_docker(tmp_path: Path) -> Path:
         "#!/bin/sh\n"
         'echo "$*" >> "$DOCKER_LOG"\n'
         'if [ -n "$DOCKER_FAIL" ]; then\n'
-        '  case "$*" in *"$DOCKER_FAIL"*) exit 1 ;; esac\n'
+        '  case "$*" in *"$DOCKER_FAIL"*) exit "${DOCKER_FAIL_CODE:-1}" ;; esac\n'
         "fi\n"
         'case "$*" in *" ps "*)\n'
         "  for s in $DOCKER_RUNNING; do\n"
@@ -2015,6 +2015,7 @@ def _run_engine(
     body: str,
     *,
     fail: str = "",
+    fail_code: str = "1",
     catalog: str = "no",
     engine: str = "standard",
     running: str = "",
@@ -2031,6 +2032,7 @@ def _run_engine(
         "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
         "DOCKER_LOG": str(log),
         "DOCKER_FAIL": fail,
+        "DOCKER_FAIL_CODE": fail_code,
         "DOCKER_CATALOG": catalog,
         "DOCKER_ENGINE": engine,
         "DOCKER_RUNNING": running,
@@ -2170,6 +2172,37 @@ def test_a_running_engine_is_released_and_settled_before_the_other_starts(
     assert polls and max(polls) < start, "poll the stopped engine before starting"
     # The fake keeps reporting it running, so the bounded wait must give up — loudly.
     assert "not settled" in proc.stdout
+
+
+def test_the_update_unload_waits_for_coder_inside_the_running_api(
+    tmp_path: Path,
+) -> None:
+    """The in-flight count answers on loopback only, so the waiting unload runs in the
+    api itself (`exec`), and nothing else runs when it succeeds."""
+    proc, calls = _run_engine(tmp_path, "local_engine_unload_for_update")
+    assert proc.returncode == 0, proc.stderr
+    assert calls == [
+        "compose exec -T api python -m jbrain.cli local-llm-unload --wait-for-coder"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fail", "code"),
+    [("--wait-for-coder", "2"), ("exec -T api", "1")],
+    ids=["old-image-argparse", "api-down"],
+)
+def test_the_update_unload_falls_back_to_the_plain_unload(
+    tmp_path: Path, fail: str, code: str
+) -> None:
+    """Phase 2 runs the OLD api image, whose CLI exits 2 on --wait-for-coder; a down api
+    fails the exec. Either way the models are still released, without the wait."""
+    proc, calls = _run_engine(
+        tmp_path, "local_engine_unload_for_update", fail=fail, fail_code=code
+    )
+    assert proc.returncode == 0, proc.stderr
+    plain = "compose run --rm --no-deps -T api python -m jbrain.cli local-llm-unload"
+    assert calls[-1] == plain
+    assert f"exit {code}" in proc.stdout
 
 
 def test_an_idle_engine_is_stopped_without_an_unload(tmp_path: Path) -> None:

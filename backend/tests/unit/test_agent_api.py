@@ -8,6 +8,7 @@ import json
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -28,6 +29,7 @@ from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
 from jbrain.agent.transcript_store import TurnRecord
 from jbrain.api.agent import _MAX_CONCURRENT_TURNS, SPOKEN_TURN_BLOCK, _LiveTurn
 from jbrain.auth import service
+from jbrain.coder.runner import CoderRunner, TurnRefused
 from jbrain.config import Settings
 from jbrain.llm import (
     FakeLlmClient,
@@ -42,6 +44,7 @@ from jbrain.llm import (
 from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.main import create_app
+from jbrain.settings_store import CoderSettings
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
@@ -346,14 +349,120 @@ def test_chat_unknown_session_is_404(client: TestClient, repo: FakeAuthRepo) -> 
     assert resp.status_code == 404
 
 
-def test_chat_refuses_a_coder_session(
+def test_chat_refuses_a_coder_session_without_a_runner(
     client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
 ) -> None:
-    """A Coder chat's turns run in its sandbox (CODER_SESSIONS_PLAN C2), never in the loop."""
+    """A Coder chat's turns run in its sandbox, never in the loop: with no runner (no
+    supervisor or local models) the turn is refused, not run as jerv's."""
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-c", "", "active", (), (), NOW, NOW, agent="coder"))
     r = client.post("/api/chat", json={"session_id": "sess-c", "message": "hi"})
-    assert r.status_code == 409 and "Coder" in r.json()["detail"]
+    assert r.status_code == 503 and "Coder" in r.json()["detail"]
+
+
+class _FakeCoderRunner:
+    def __init__(self, refuse: TurnRefused | None = None) -> None:
+        self.refuse = refuse
+        self.calls: list[tuple[str, str, str, int]] = []
+
+    async def start_turn(self, principal_id, session_id, message, *, max_live):  # noqa: ANN001
+        self.calls.append((principal_id, session_id, message, max_live))
+        if self.refuse is not None:
+            raise self.refuse
+        live = _LiveTurn(session_id)
+        live.emit(b'data: {"type":"text_delta","text":"ok"}\n\n')
+        live.finish()
+        return "run-c", live
+
+    def detach_all(self) -> list[Any]:
+        return []
+
+
+def _coder_app(client: TestClient, runner: _FakeCoderRunner) -> None:
+    async def limits() -> Any:
+        return CoderSettings(max_live=3)
+
+    client.app.state.coder_runner = runner  # type: ignore[attr-defined]
+    client.app.state.coder_deps = SimpleNamespace(limits=limits)  # type: ignore[attr-defined]
+
+
+def test_chat_hands_a_coder_turn_to_the_runner(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-c", "", "active", (), (), NOW, NOW, agent="coder"))
+    runner = _FakeCoderRunner()
+    _coder_app(client, runner)
+    r = client.post("/api/chat", json={"session_id": "sess-c", "message": "fix the bug"})
+    assert r.status_code == 200 and r.headers["x-run-id"] == "run-c"
+    assert sse_events(r.text) == [{"type": "text_delta", "text": "ok"}]
+    assert [c[1:] for c in runner.calls] == [("sess-c", "fix the bug", 3)]
+
+
+@pytest.mark.parametrize(
+    ("refusal", "status"),
+    [
+        (TurnRefused(409, "the Coder session is stopped; start it again first"), 409),
+        (TurnRefused(429, "too many Coder turns running; try again shortly"), 429),
+    ],
+)
+def test_a_refused_coder_turn_keeps_its_status(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    refusal: TurnRefused,
+    status: int,
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-c", "", "active", (), (), NOW, NOW, agent="coder"))
+    _coder_app(client, _FakeCoderRunner(refusal))
+    r = client.post("/api/chat", json={"session_id": "sess-c", "message": "hi"})
+    assert r.status_code == status and r.json()["detail"] == refusal.detail
+
+
+def test_a_coder_turn_never_reaches_the_wall_display(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    """Sandbox text is data (Invariant 11): with the wall's LLM stream ON, a real Coder turn
+    (the runner against a scripted OpenCode) sends nothing to the display or its speech."""
+    from tests.unit.test_coder_runner import CHAT, Agent, RunLog, Transcript, _running
+    from tests.unit.test_coder_sessions import FakeRepo, make_deps
+
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo(CHAT, "", "active", (), (), NOW, NOW, agent="coder"))
+    client.app.state.settings_store.values["brain_llm_stream"] = True  # type: ignore[attr-defined]
+    calls: list[tuple[str, str | None]] = []
+    client.app.state.brain_emit = lambda kind, text=None: calls.append((kind, text))  # type: ignore[attr-defined]
+    agent = Agent()
+    deps = make_deps(repo=FakeRepo([_running()]))
+    runner = CoderRunner(
+        deps,
+        runlog=RunLog(),
+        transcript=Transcript(),
+        live_turns=client.app.state.live_turns,  # type: ignore[attr-defined]
+        connect=agent.connect,
+    )
+    runner.booted = True
+    client.app.state.coder_runner = runner  # type: ignore[attr-defined]
+    client.app.state.coder_deps = deps  # type: ignore[attr-defined]
+    r = client.post("/api/chat", json={"session_id": CHAT, "message": "fix the bug"})
+    assert r.status_code == 200
+    events = sse_events(r.text)
+    assert events[0] == {"type": "text_delta", "text": "Done."}
+    assert events[-1] == {"type": "done", "stop_reason": "end_turn"}
+    assert calls == []
+
+
+def test_a_coder_turn_takes_no_attachments(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-c", "", "active", (), (), NOW, NOW, agent="coder"))
+    runner = _FakeCoderRunner()
+    _coder_app(client, runner)
+    body = {"session_id": "sess-c", "message": "hi", "attachment_ids": ["a1"]}
+    assert client.post("/api/chat", json=body).status_code == 400
+    assert runner.calls == []
 
 
 def test_chat_streams_text_then_done(
@@ -3935,6 +4044,21 @@ def test_chat_caps_total_concurrent_turns(
         client.app.state.live_turns[f"run-{i}"] = _LiveTurn(f"other-{i}")  # type: ignore[attr-defined]
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
     assert resp.status_code == 429
+
+
+def test_coder_turns_take_none_of_jervs_turn_slots(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    """A Coder turn has its own cap (the owner's live-session limit), so a full set of
+    running Coder turns never 429s a jerv turn."""
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    for i in range(_MAX_CONCURRENT_TURNS):
+        live = _LiveTurn(f"coder-{i}")
+        live.kind = "coder"
+        client.app.state.live_turns[f"run-{i}"] = live  # type: ignore[attr-defined]
+    resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
+    assert resp.status_code == 200
 
 
 # --- cross-turn reference to research reports produced this chat (fix for jerv denying a

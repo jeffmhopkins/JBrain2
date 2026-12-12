@@ -83,6 +83,8 @@ class TranscriptAccumulator:
     _usage: tuple[int, int] | None = None
     _recording: bool = False
     _resulted: set[str] = field(default_factory=set)
+    # A Coder turn's latest plan (§7's `plan` event), replayed with the snapshot.
+    plan: list[dict[str, Any]] | None = None
 
     def feed(self, event: ChatEvent) -> None:
         if event.type == "text_delta":
@@ -168,6 +170,16 @@ class TranscriptAccumulator:
                 # tool that mints something — every other step keeps the model's own args.
                 if event.args:
                     step["args"] = event.args
+        elif event.type == "tool_call_patch":
+            # A Coder tool row relabelled in place (§7): the stored step takes the new label.
+            step = self._steps.get(event.id)
+            if step is not None:
+                if event.name is not None:
+                    step["name"] = event.name
+                if event.arguments:
+                    step["args"] = event.arguments
+        elif event.type == "plan":
+            self.plan = [e.model_dump() for e in event.entries]
         elif event.type == "tool_view":
             # The rich view (e.g. a list_card) rides its tool step so the bubble's
             # tool-result views replay on reopen.
@@ -254,9 +266,12 @@ class TranscriptAccumulator:
         so it replays as a LIVE in-flight step (a running fan, a spinning tool), not a failed
         one — the turn is still going. The step dicts are shallow-copied so serializing the
         snapshot can't disturb the live accumulator the driving task keeps feeding."""
-        return {
+        snapshot: dict[str, Any] = {
             "role": "assistant",
             "content": self.answer_text,
             "tools": [dict(self._steps[i]) for i in self._order],
             "reasoning": self.reasoning_text,
         }
+        if self.plan is not None:
+            snapshot["plan"] = list(self.plan)
+        return snapshot

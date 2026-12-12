@@ -209,7 +209,7 @@ def _plain(url: str) -> bool:
     return not any(c == "\\" or c.isspace() or ord(c) < 0x20 or ord(c) == 0x7F for c in url)
 
 
-def _url_host(url: object) -> str | None:
+def url_host(url: object) -> str | None:
     if not isinstance(url, str) or len(url) > 4096 or not _plain(url):
         return None
     try:
@@ -241,7 +241,7 @@ def mcp_refusal(mode: str, tool: object, arguments: object, hosts: Sequence[str]
     if tool == _SEARCH_TOOL:
         return SEARCH_REFUSAL
     url = arguments.get("url") if isinstance(arguments, Mapping) else None
-    host = _url_host(url)
+    host = url_host(url)
     if host is None:
         return BAD_URL_REFUSAL
     if not host_allowed(host, hosts):

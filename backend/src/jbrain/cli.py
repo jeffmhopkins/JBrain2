@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import sys
 
+import httpx
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from jbrain.auth import service
@@ -43,6 +44,51 @@ async def _rotate() -> None:
         _print_key_block(key)
     finally:
         await engine.dispose()
+
+
+# Loopback: the api answers the count to itself only, and the update runs this CLI inside the
+# api container (`docker compose exec`, deploy/local-engine.sh).
+CODER_INFLIGHT_URL = "http://127.0.0.1:8000/api/coder/llm/inflight"
+CODER_WAIT_S = 300.0
+CODER_POLL_S = 5.0
+
+
+async def wait_for_coder_streams(
+    url: str = CODER_INFLIGHT_URL,
+    *,
+    deadline_s: float = CODER_WAIT_S,
+    poll_s: float = CODER_POLL_S,
+    client: httpx.AsyncClient | None = None,
+) -> int:
+    """Wait, bounded, for the api to report no Coder completion streaming, so the unload
+    that follows does not cut one mid-stream (CODER_SESSIONS_PLAN §3 step 5). The api closed
+    Coder admission when the supervisor reported the update, so the count only falls.
+    Best-effort like the unload: an api that does not answer is not waited on. Returns the
+    streams still running when it stopped waiting."""
+    owned = client is None
+    http = client or httpx.AsyncClient(timeout=5.0, trust_env=False)
+    loop = asyncio.get_running_loop()
+    end = loop.time() + deadline_s
+    left = 0
+    try:
+        while True:
+            try:
+                resp = await http.get(url)
+                resp.raise_for_status()
+                left = int(resp.json().get("streams", 0))
+            except Exception as exc:  # noqa: BLE001 — never a reason to hold an update
+                print(f"[unload] Coder stream count unavailable ({type(exc).__name__})")
+                return 0
+            if left <= 0:
+                return 0
+            if loop.time() >= end:
+                print(f"[unload] {left} Coder completion(s) still streaming; unloading anyway")
+                return left
+            print(f"[unload] waiting for {left} Coder completion(s) to finish")
+            await asyncio.sleep(poll_s)
+    finally:
+        if owned:
+            await http.aclose()
 
 
 async def _local_llm_unload() -> int:
@@ -386,9 +432,14 @@ def main(argv: list[str] | None = None) -> int:
         help="make a just-installed local model the active chat model (agent.turn)",
     )
     p_activate.add_argument("model_id", help="catalog id of the installed model to activate")
-    sub.add_parser(
+    p_unload = sub.add_parser(
         "local-llm-unload",
         help="release every model the on-box gateway holds (run before an update stops it)",
+    )
+    p_unload.add_argument(
+        "--wait-for-coder",
+        action="store_true",
+        help="first wait (at most 5 minutes) for in-flight Coder completions to finish",
     )
     sub.add_parser(
         "local-llm-auto-update",
@@ -449,6 +500,8 @@ def main(argv: list[str] | None = None) -> int:
         asyncio.run(_local_activate(args.model_id))
         return 0
     if args.command == "local-llm-unload":
+        if args.wait_for_coder:
+            asyncio.run(wait_for_coder_streams())
         return asyncio.run(_local_llm_unload())
     if args.command == "local-llm-auto-update":
         return asyncio.run(_print_auto_update())

@@ -33,7 +33,7 @@ import httpx
 from sqlalchemy import CursorResult, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.coder import netmode
+from jbrain.coder import netmode, web_tools
 from jbrain.coder import supervisor as coder_sup
 from jbrain.coder.public_address import PublicAddress
 from jbrain.coder.registry import SID_RE, CoderRegistry, new_sid, new_token
@@ -166,12 +166,17 @@ class SandboxRow:
     stopped_reason: str | None
     network_mode: str = netmode.DEFAULT_MODE
     extra_hosts: tuple[str, ...] = ()
+    # The runner's (C3): the ACP session OpenCode keeps on the disk, and the relay sequence
+    # the live turn started after (None between turns).
+    acp_session_id: str | None = None
+    turn_start_seq: int | None = None
 
     def public(self) -> dict[str, Any]:
-        """What a route returns: everything but the gateway address and generation."""
+        """What a route returns: everything but the gateway address, the generation and the
+        runner's bookkeeping."""
         out = asdict(self)
-        out.pop("gateway_ip")
-        out.pop("relay_generation")
+        for key in ("gateway_ip", "relay_generation", "acp_session_id", "turn_start_seq"):
+            out.pop(key)
         out["extra_hosts"] = list(self.extra_hosts)
         for key in ("turn_open_until", "created_at", "last_owner_activity_at", "started_at"):
             value = out[key]
@@ -208,7 +213,8 @@ class SweepRow:
 _COLUMNS: Final = (
     "sid, owner_id::text AS owner_id, session_id::text AS session_id, state, repo_url, branch,"
     " model, relay_generation, gateway_ip, turn_open_until, created_at,"
-    " last_owner_activity_at, started_at, stopped_reason, network_mode, extra_hosts"
+    " last_owner_activity_at, started_at, stopped_reason, network_mode, extra_hosts,"
+    " acp_session_id, turn_start_seq"
 )
 
 
@@ -300,6 +306,22 @@ class SandboxRepo:
             m = found.one_or_none()
         return None if m is None else _row(m)
 
+    async def by_session(self, ctx: SessionContext, session_id: str) -> SandboxRow | None:
+        """The sandbox row of a Coder chat (its newest, should there ever be two)."""
+        async with scoped_session(self._maker, ctx) as session:
+            found = (
+                await session.execute(
+                    text(
+                        f"SELECT {_COLUMNS} FROM app.coder_sandboxes"
+                        " WHERE session_id = cast(:chat AS uuid) AND state <> 'deleted'"
+                        " ORDER BY created_at DESC LIMIT 1"
+                    ),
+                    {"chat": session_id},
+                )
+            ).mappings()
+            m = found.one_or_none()
+        return None if m is None else _row(m)
+
     async def list(self, ctx: SessionContext) -> list[SandboxRow]:
         async with scoped_session(self._maker, ctx) as session:
             found = (
@@ -336,7 +358,8 @@ class SandboxRepo:
                 text(
                     "UPDATE app.coder_sandboxes SET state = :state, stopped_reason = :reason,"
                     " model_token_hash = NULL, relay_generation = relay_generation + 1,"
-                    " gateway_ip = NULL, turn_open_until = NULL WHERE sid = :sid" + live
+                    " gateway_ip = NULL, turn_open_until = NULL, turn_start_seq = NULL"
+                    " WHERE sid = :sid" + live
                 ),
                 {"sid": sid, "state": state, "reason": reason[:300]},
             )
@@ -357,6 +380,48 @@ class SandboxRepo:
             ).mappings()
             m = found.one_or_none()
         return None if m is None else _row(m)
+
+    async def open_turn(
+        self, ctx: SessionContext, sid: str, *, start_seq: int, until: datetime
+    ) -> int:
+        """Record a live turn (C3); 0 rows when the session is no longer running."""
+        async with scoped_session(self._maker, ctx) as session:
+            result = await session.execute(
+                text(
+                    "UPDATE app.coder_sandboxes SET turn_start_seq = :seq,"
+                    " turn_open_until = :until WHERE sid = :sid AND state = 'running'"
+                ),
+                {"sid": sid, "seq": start_seq, "until": until},
+            )
+        return cast("CursorResult[Any]", result).rowcount or 0
+
+    async def set_turn_open_until(self, ctx: SessionContext, sid: str, until: datetime) -> None:
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.coder_sandboxes SET turn_open_until = :until"
+                    " WHERE sid = :sid AND state = 'running'"
+                ),
+                {"sid": sid, "until": until},
+            )
+
+    async def close_turn(self, ctx: SessionContext, sid: str, grace_until: datetime) -> None:
+        """The turn is over: no live run, completions only until the grace runs out."""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.coder_sandboxes SET turn_start_seq = NULL,"
+                    " turn_open_until = :until WHERE sid = :sid AND state = 'running'"
+                ),
+                {"sid": sid, "until": grace_until},
+            )
+
+    async def set_acp_session(self, ctx: SessionContext, sid: str, acp_id: str | None) -> None:
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text("UPDATE app.coder_sandboxes SET acp_session_id = :acp WHERE sid = :sid"),
+                {"sid": sid, "acp": acp_id},
+            )
 
     async def set_state(self, ctx: SessionContext, sid: str, state: str) -> None:
         async with scoped_session(self._maker, ctx) as session:
@@ -865,6 +930,41 @@ async def cut_tunnels(deps: CoderDeps, row: SandboxRow) -> int | None:
         log.warning("coder: the gateway of %s did not cut its tunnels", row.sid)
         return None
     return cut
+
+
+PREVIEW_HEAD: Final = 2048
+# The relay's own body cap: a probe never holds more of a preview than it would pass.
+PREVIEW_CAP: Final = 1024 * 1024
+
+
+async def preview_probe(deps: CoderDeps, row: SandboxRow, port: int) -> dict[str, Any]:
+    """One GET of the session's preview port through its gateway and relay (C3), for the
+    debug console: the status, type and size, and the head of the body (sandbox-written,
+    untrusted text). CoderRefused when the session has no gateway or the port is outside
+    the preview pool; the gateway's own refusals come back as its status."""
+    if port not in range(5173, 5200):
+        raise CoderRefused(422, "a preview port is 5173-5199")
+    base = gateway_base(row.gateway_ip)
+    secret = deps.relay_key.secret(row.sid, row.relay_generation)
+    headers = {RELAY_HEADER: secret, "Accept-Encoding": "identity"}
+    try:
+        async with (
+            deps.gateway_client(timeout=httpx.Timeout(20.0, connect=5.0)) as client,
+            client.stream("GET", f"{base}/preview/{port}/", headers=headers) as resp,
+        ):
+            # Read raw and capped, at most one layer decoded: a sandbox-written body is
+            # never inflated by httpx (CODER_SESSIONS_PLAN C3 note).
+            body = await web_tools.read_capped(resp, PREVIEW_CAP)
+    except httpx.HTTPError as exc:
+        raise CoderRefused(502, f"the gateway did not answer ({type(exc).__name__})") from None
+    except web_tools.ToolError as exc:
+        raise CoderRefused(502, f"the preview's body was refused: {exc}") from None
+    return {
+        "status": resp.status_code,
+        "content_type": resp.headers.get("content-type", ""),
+        "bytes": len(body),
+        "head": body[:PREVIEW_HEAD].decode("utf-8", errors="replace"),
+    }
 
 
 async def narrow_cut(deps: CoderDeps, row: SandboxRow) -> int | None:

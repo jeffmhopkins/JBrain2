@@ -14,7 +14,7 @@
       "name",
       "parameters"
     ],
-    "mcp_tools_sha256": "1954f018a6089386b6df40e8180860edef560e914e7b192f0da1234d44457eb5",
+    "mcp_tools_sha256": "38bb316b518feb3a69d85e21a174a24cacae49d2b957154cb3b778557e5d661d",
     "model": "qwen3.8-flash-next"
   },
   "tools": {
@@ -111,7 +111,7 @@
       "additionalProperties": false,
       "properties": {
         "find": {
-          "description": "Optional keyword to jump to: the window starts at its first occurrence and the reply lists the offsets of the others. Matched case-insensitively as a literal substring unless `regex` is true.",
+          "description": "Optional keyword to jump to: the window starts at its first occurrence and the reply lists the offsets of the others. Matched case-insensitively as a literal substring.",
           "type": "string"
         },
         "offset": {
@@ -121,10 +121,6 @@
         },
         "outline": {
           "description": "Optional: return only the page's section outline (its headings with the offset of each).",
-          "type": "boolean"
-        },
-        "regex": {
-          "description": "Optional: treat `find` as a case-insensitive regular expression.",
           "type": "boolean"
         },
         "url": {

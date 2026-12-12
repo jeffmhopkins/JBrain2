@@ -7,6 +7,7 @@ engine/sessionmaker/store so the command logic is exercised without a real DB.
 
 from typing import Any, cast
 
+import httpx
 import pytest
 
 from jbrain import cli
@@ -302,3 +303,62 @@ def test_set_local_engine_effective_records_the_fallback_reason(
     assert cli.main(["set-local-engine-effective", "flash-next"]) == 0
     meta = patched_store.values["llm_local_engine_effective_meta"]
     assert isinstance(meta, dict) and meta["reason"] is None
+
+
+# --- Coder: an update's unload waits (bounded) for Coder completions (C3) ---------------
+
+
+def _inflight(counts: list[object]) -> httpx.AsyncClient:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        value = counts.pop(0) if len(counts) > 1 else counts[0]
+        if isinstance(value, int):
+            return httpx.Response(200, json={"streams": value})
+        return httpx.Response(int(str(value)))
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+async def test_the_unload_waits_for_coder_streams_to_finish() -> None:
+    client = _inflight([2, 1, 0])
+    assert await cli.wait_for_coder_streams(client=client, poll_s=0) == 0
+
+
+async def test_the_coder_wait_is_bounded(capsys: pytest.CaptureFixture[str]) -> None:
+    client = _inflight([3])
+    assert await cli.wait_for_coder_streams(client=client, deadline_s=0.05, poll_s=0.01) == 3
+    assert "unloading anyway" in capsys.readouterr().out
+
+
+async def test_an_api_that_does_not_answer_is_not_waited_on() -> None:
+    assert await cli.wait_for_coder_streams(client=_inflight(["503"]), poll_s=0) == 0
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no api", request=request)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(down))
+    assert await cli.wait_for_coder_streams(client=client) == 0
+    # Its own client when none is given, closed after: an unresolvable host answers nothing.
+    assert await cli.wait_for_coder_streams("http://coder-inflight.invalid/x") == 0
+
+
+def test_the_coder_wait_asks_the_api_it_runs_in() -> None:
+    # The count answers loopback only; the update runs this CLI inside the api container.
+    assert httpx.URL(cli.CODER_INFLIGHT_URL).host == "127.0.0.1"
+
+
+def test_unload_with_the_coder_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    waited: list[bool] = []
+
+    async def wait() -> int:
+        waited.append(True)
+        return 0
+
+    class _Settings:
+        local_llm_enabled = False
+
+    monkeypatch.setattr(cli, "wait_for_coder_streams", wait)
+    monkeypatch.setattr(cli, "get_settings", lambda: _Settings())
+    assert cli.main(["local-llm-unload"]) == 0
+    assert waited == []
+    assert cli.main(["local-llm-unload", "--wait-for-coder"]) == 0
+    assert waited == [True]

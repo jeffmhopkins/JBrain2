@@ -652,8 +652,10 @@ if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
   #    Unloading first makes that memory go away in a controlled way, before anything
   #    needs it. Best-effort: a gateway already down or holding nothing is a success.
   echo "[update] releasing loaded models before stopping the gateway"
-  docker compose run --rm --no-deps -T api python -m jbrain.cli local-llm-unload \
-    || echo "[update] unload skipped (gateway unreachable?)"
+  # The api is still up here, with Coder admission already closed for the update: wait
+  # (at most 5 minutes) for any Coder completion in flight to finish before unloading. An old
+  # api without the wait, or no api at all, gets the plain unload (local-engine.sh).
+  local_engine_unload_for_update || echo "[update] unload skipped (gateway unreachable?)"
 
   # 2. Stop AND REMOVE it. `stop` leaves a container that a stray `up -d` — including the
   #    model sync's own, see JBRAIN_SKIP_GATEWAY_START below — can bring straight back

@@ -38,7 +38,7 @@ import structlog
 from jbrain.agent.agents import agent_for
 from jbrain.agent.clock import now_block
 from jbrain.agent.history_replay import transcript_sites
-from jbrain.agent.live_turn import _LiveTurn
+from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
 from jbrain.agent.plantools import format_plan_results
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.session import AgentSessionRepo, read_context
@@ -201,7 +201,8 @@ class PlanContinuationRunner:
         return started is not None and (time.monotonic() - started) < TURN_STARTING_TTL_S
 
     def _at_global_cap(self) -> bool:
-        live = sum(1 for lt in self.live_turns.values() if not getattr(lt, "done", True))
+        # Coder turns run on their own budget and never take one of these slots.
+        live = sum(1 for lt in self.live_turns.values() if counts_toward_agent_cap(lt))
         return live >= self.max_concurrent
 
     def _client_present(self, session_id: str) -> bool:

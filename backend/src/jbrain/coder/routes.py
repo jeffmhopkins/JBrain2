@@ -189,6 +189,8 @@ class SettingsBody(BaseModel):
     disk_total_gb: int | None = _bounded("coder_disk_total_gb")
     idle_stop_h: int | None = _bounded("coder_idle_stop_h")
     max_lifetime_h: int | None = _bounded("coder_max_lifetime_h")
+    turn_max_completions: int | None = _bounded("coder_turn_max_completions")
+    turn_max_minutes: int | None = _bounded("coder_turn_max_minutes")
     # The Code network mode's host list (C2b), whole.
     code_hosts: HostList | None = Field(default=None, max_length=netmode.MAX_CODE_HOSTS)
 

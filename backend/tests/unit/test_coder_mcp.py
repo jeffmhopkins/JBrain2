@@ -1,8 +1,9 @@
-"""The stub `/api/coder/mcp` (CODER_SESSIONS_PLAN C1): behind the same fences as the model
-route, it serves C3's final tool list verbatim from `mcp_tools.json` (the file the recorder
-serves OpenCode) and answers every call "not available yet" — after the session's network
-mode (C2b) has had its say: Off refuses both tools, Code refuses `web_search` and every
-`web_fetch` off the session's host list."""
+"""`/api/coder/mcp` (CODER_SESSIONS_PLAN C1, C3): behind the same fences as the model route,
+it serves the tool list verbatim from `mcp_tools.json` (the file the recorder serves
+OpenCode) and runs a call only after the session's network mode (C2b) has had its say: Off
+refuses both tools, Code refuses `web_search` and every `web_fetch` off the session's host
+list. With no web tools wired (this app), an allowed call answers "not available"; the
+tools themselves are `test_coder_web_tools.py`."""
 
 from __future__ import annotations
 
@@ -67,12 +68,12 @@ def test_tools_list_is_the_shared_file_verbatim() -> None:
     assert [t["name"] for t in tools] == ["web_search", "web_fetch"]
 
 
-def test_every_call_is_not_available_yet() -> None:
+def test_a_call_with_no_tools_wired_is_unavailable() -> None:
     client, session = _client()
     r = client.post(URL, json=_rpc("tools/call", name="web_search", arguments={}), headers=AUTH)
     result = r.json()["result"]
     assert result["isError"] is True
-    assert result["content"][0]["text"] == mcp_route.NOT_YET
+    assert result["content"][0]["text"] == mcp_route.UNAVAILABLE
     assert session.stats.mcp_calls == 1
 
 
@@ -132,8 +133,8 @@ def test_code_refuses_search_and_fetches_only_its_hosts() -> None:
     )
     assert _call(client, "web_fetch", url="https://1.1.1.1/") == netmode.BAD_URL_REFUSAL
     # On the owner's default list, and on the session's own: the stub's answer.
-    assert _call(client, "web_fetch", url="https://pypi.org/simple/x") == mcp_route.NOT_YET
-    assert _call(client, "web_fetch", url="https://docs.example.org/") == mcp_route.NOT_YET
+    assert _call(client, "web_fetch", url="https://pypi.org/simple/x") == mcp_route.UNAVAILABLE
+    assert _call(client, "web_fetch", url="https://docs.example.org/") == mcp_route.UNAVAILABLE
 
 
 def test_code_uses_the_owner_s_list_from_the_coder_wiring() -> None:
@@ -143,7 +144,7 @@ def test_code_uses_the_owner_s_list_from_the_coder_wiring() -> None:
         return ("docs.python.org",)
 
     client.app.state.coder_deps = SimpleNamespace(code_hosts=hosts)  # type: ignore[attr-defined]
-    assert _call(client, "web_fetch", url="https://docs.python.org/3/") == mcp_route.NOT_YET
+    assert _call(client, "web_fetch", url="https://docs.python.org/3/") == mcp_route.UNAVAILABLE
     assert "not on its host list" in _call(client, "web_fetch", url="https://pypi.org/")
 
 
@@ -156,23 +157,23 @@ def test_a_list_too_long_to_hold_falls_back_to_the_repo_s_host() -> None:
 
     client.app.state.coder_deps = SimpleNamespace(code_hosts=hosts)  # type: ignore[attr-defined]
     assert "not on its host list" in _call(client, "web_fetch", url="https://o1.example.com/")
-    assert _call(client, "web_fetch", url="https://gitlab.example.com/a") == mcp_route.NOT_YET
+    assert _call(client, "web_fetch", url="https://gitlab.example.com/a") == mcp_route.UNAVAILABLE
 
 
 def test_code_fetches_from_the_repo_s_host() -> None:
     client, session = _client(mode="code")
     assert "not on its host list" in _call(client, "web_fetch", url="https://git.example.net/")
     session.repo_host = "git.example.net"
-    assert _call(client, "web_fetch", url="https://git.example.net/x") == mcp_route.NOT_YET
+    assert _call(client, "web_fetch", url="https://git.example.net/x") == mcp_route.UNAVAILABLE
 
 
 def test_web_and_other_methods_are_untouched_by_the_mode() -> None:
     client, _ = _client(mode="web")
-    assert _call(client, "web_search", query="x") == mcp_route.NOT_YET
+    assert _call(client, "web_search", query="x") == mcp_route.UNAVAILABLE
     client, _ = _client(mode="off")
-    assert _call(client, "unknown_tool") == mcp_route.NOT_YET
+    unknown = _rpc("tools/call", name="unknown_tool", arguments={})
+    assert client.post(URL, json=unknown, headers=AUTH).json()["error"]["code"] == -32602
     note = {"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "web_fetch"}}
     assert client.post(URL, json=note, headers=AUTH).status_code == 202
     bare = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": "junk"}
-    result = client.post(URL, json=bare, headers=AUTH).json()["result"]
-    assert result["content"][0]["text"] == mcp_route.NOT_YET
+    assert client.post(URL, json=bare, headers=AUTH).json()["error"]["code"] == -32602

@@ -115,6 +115,30 @@ class CoderRegistry:
         self._by_sid: dict[str, CoderSession] = {}
         # Open pty sockets per sid, capped by the bridge.
         self.pty_open: dict[str, int] = {}
+        # In-flight completions' producer tasks per sid (C3): a turn's close or budget
+        # expiry aborts them from the api side, and an update waits for none to be left.
+        self.streams: dict[str, set[asyncio.Task[Any]]] = {}
+
+    def track_stream(self, sid: str, task: asyncio.Task[Any]) -> None:
+        self.streams.setdefault(sid, set()).add(task)
+
+    def untrack_stream(self, sid: str, task: asyncio.Task[Any]) -> None:
+        tasks = self.streams.get(sid)
+        if tasks is not None:
+            tasks.discard(task)
+            if not tasks:
+                del self.streams[sid]
+
+    def abort_streams(self, sid: str) -> int:
+        """Cancel the session's in-flight completions; how many there were."""
+        tasks = list(self.streams.get(sid, ()))
+        for task in tasks:
+            task.cancel()
+        return len(tasks)
+
+    @property
+    def inflight(self) -> int:
+        return sum(len(t) for t in self.streams.values())
 
     def register(self, token: str, session: CoderSession) -> None:
         if not TOKEN_RE.fullmatch(token) or not SID_RE.fullmatch(session.sid):

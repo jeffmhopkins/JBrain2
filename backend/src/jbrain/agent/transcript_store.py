@@ -139,6 +139,25 @@ class AgentTranscript:
             await session.flush()
             return str(user_turn.id)
 
+    async def record_user(
+        self, ctx: SessionContext, *, session_id: str, run_id: str | None, user_text: str
+    ) -> str:
+        """Append ONLY the owner's turn, ahead of its answer: a Coder turn (C3) can outlive
+        the api process that started it, and the process that finishes it never saw the
+        question, so the question is written when the turn starts and the answer when it
+        ends (`record_answer`)."""
+        async with scoped_session(self._maker, ctx) as session:
+            turn = AgentTurn(
+                session_id=uuid.UUID(session_id),
+                run_id=uuid.UUID(run_id) if run_id is not None else None,
+                role="user",
+                content=user_text,
+                tools=[],
+            )
+            session.add(turn)
+            await session.flush()
+            return str(turn.id)
+
     async def record_answer(
         self,
         ctx: SessionContext,

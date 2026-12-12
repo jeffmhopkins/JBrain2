@@ -214,9 +214,11 @@ from jbrain.coder import mcp_route as coder_mcp_route
 from jbrain.coder import pty_bridge as coder_pty
 from jbrain.coder import routes as coder_routes
 from jbrain.coder import supervisor as coder_sup
+from jbrain.coder import web_tools
 from jbrain.coder.bookkeeping import run_sweeps, sweep_sessions
 from jbrain.coder.public_address import PublicAddress
 from jbrain.coder.registry import CoderRegistry
+from jbrain.coder.runner import CoderRunner, CoderTurn
 from jbrain.coder.secrets import RelayKey
 from jbrain.coder.sessions import CoderDeps, SandboxRepo
 from jbrain.config import Settings, get_settings
@@ -481,14 +483,34 @@ def _start_coder_tasks(
         code_hosts=code_hosts,
     )
     app.state.coder_deps = deps
+    runner = CoderRunner(
+        deps,
+        runlog=app.state.agent_runlog,
+        transcript=app.state.agent_transcript,
+        live_turns=app.state.live_turns,
+        run_bus=app.state.run_bus,
+    )
+    app.state.coder_runner = runner
+    # The MCP tools' own SearXNG client (no hosted tier) and fetcher (coder-egress only).
+    app.state.coder_web = coder_mcp_route.CoderWeb(
+        web_tools.search_client(settings.searxng_url), web_tools.CoderFetcher()
+    )
+
+    async def sweep() -> None:
+        await sweep_sessions(deps)
+        await runner.sweep()
+
     return [
+        # Until boot has found the live turns, their completions are held `reattach`.
+        asyncio.create_task(runner.boot()),
+        asyncio.create_task(runner.watch_updates(lambda: coder_sup.update_running(client, token))),
         asyncio.create_task(address.run()),
         asyncio.create_task(
             run_sweeps(
                 ledger,
                 lambda: coder_sup.list_coder(client, token),
                 registry,
-                sessions=lambda: sweep_sessions(deps),
+                sessions=sweep,
             )
         ),
     ]
@@ -2113,6 +2135,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         for coder_task in coder_tasks:
             coder_task.cancel()
+        coder_web = getattr(app.state, "coder_web", None)
+        if coder_web is not None:
+            await coder_web.fetcher.aclose()
         # The settings read stops reading this app's slot map once it is torn down.
         set_process_store(None)
         # Finalize a recording that is still running, before anything else is torn down.
@@ -2164,10 +2189,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # their tasks (bounded) before disposing the engine: their cancel-cleanup runs the
         # run-log close inline, which opens a fresh pooled session — so the pool must
         # outlive it, or the close races a dead engine and strands the run in 'running'.
-        live_turns = list(app.state.live_turns.values())
+        # A Coder turn is DETACHED, never cancelled: it goes on in its sandbox, and the next
+        # api process reattaches to it (CODER_SESSIONS_PLAN §3 step 7).
+        coder_runner = getattr(app.state, "coder_runner", None)
+        tasks = coder_runner.detach_all() if coder_runner is not None else []
+        live_turns = [lt for lt in app.state.live_turns.values() if not isinstance(lt, CoderTurn)]
         for lt in live_turns:
             lt.cancel()
-        tasks = [lt.task for lt in live_turns if getattr(lt, "task", None) is not None]
+        tasks += [lt.task for lt in live_turns if getattr(lt, "task", None) is not None]
         if tasks:
             with suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=10.0)

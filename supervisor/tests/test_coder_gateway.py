@@ -578,13 +578,26 @@ async def test_large_response_is_relayed_byte_for_byte(rig: Rig) -> None:
 async def test_response_over_the_cap_is_cut(rig: Rig) -> None:
     async def huge(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         await read_request(reader)
-        writer.write(b"x" * 100_000)
+        writer.write(b"HTTP/1.1 200 OK\r\n\r\n" + b"x" * 100_000)
         await writer.drain()
 
     rig.api.handler = huge
     await rig.start(response_cap=10_000, chunk=1024)
     response = await send(rig.http_port, b"GET /mcp HTTP/1.1\r\n\r\n")
-    assert len(response) <= 10_000
+    assert response.startswith(b"HTTP/1.1 200 OK") and len(response) <= 10_000
+
+
+async def test_a_response_with_no_head_is_a_502(rig: Rig) -> None:
+    async def headless(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        await read_request(reader)
+        writer.write(b"x" * 100_000)
+        await writer.drain()
+
+    rig.api.handler = headless
+    await rig.start()
+    assert status(await send(rig.http_port, b"GET /mcp HTTP/1.1\r\n\r\n")) == 502
 
 
 async def test_api_reset_mid_response_ends_the_relay(rig: Rig) -> None:

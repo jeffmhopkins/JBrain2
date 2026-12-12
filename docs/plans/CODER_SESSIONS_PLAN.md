@@ -867,6 +867,100 @@ session reaches any public site on 80/443 through `coder-egress`, minus §3's re
 
 ### C3 — the bridge
 
+*In progress (2026-12-12): built as one wave, awaiting the on-box sign-off; the PWA screen is
+C4. Where it lives: the relay's ACP bridge (`/relay`: the client's first message is
+`{"after": N}`, N a relay sequence or -1 for "from now"; the relay answers a `hello` naming
+its first and next sequence and the agent's generation, then binary frames of an 8-byte
+sequence and a 1-byte kind before each line; the newest client wins) and preview proxy
+(`/preview/<port>/…`, GET/HEAD/POST, 1 MiB bodies, no chunked uploads; preview WebSockets
+are C4's) in `deploy/coder/relay`; the gateway's holds, `/relay` caps (two sockets, 8 MiB
+frames, byte and frame rates) and `/preview` in `deploy/coder/gateway`; the ACP client
+(`jbrain.coder.acp_client`), translator (`acp_translate`) and runner (`runner`), the `/chat`
+hand-off, the model route's holds, budget and in-flight count, the MCP tools
+(`web_tools`), and the debug turn and preview probe in the api. The proxy core both code
+routes share is `jbrain/llm/code_proxy.py`. Decisions this wave took where the plan was
+open, and what it does differently:*
+
+- *The turn's budget is two owner settings, `coder_turn_max_completions` (200) and
+  `coder_turn_max_minutes` (60, time held for an update not counted); past either the turn is
+  canceled over ACP and its completions aborted from the api side. A completion is charged
+  when the model starts answering it (a 2xx from the engine), so a `busy` hold the gateway
+  retries costs nothing and one the sandbox abandons mid-stream still counts. After a turn the
+  after-window (OpenCode's title call) admits at most 4 completions for 2 minutes, bounded in
+  the api's memory whether or not the row's close was written (a failed close is logged); a
+  normal end leaves its streams to finish there, and only a Stop, cap, budget or error aborts
+  them. `GET /api/coder/llm/inflight` (the update's wait) is a bare count answered to a
+  loopback peer only (404 to anyone else, Caddy 404s it from outside): the update runs
+  `local-llm-unload --wait-for-coder` inside the api container (`compose exec`), so no other
+  container, a sandbox gateway included, can read it.*
+- *A turn's prompt request id is `prompt-<turn_start_seq>`, so a reattached runner waits for
+  the same answer the first process asked for. The owner's message is stored when the turn
+  starts (the process that ends it may be a later one), the answer when it ends. The turn is
+  opened with the after-window alone (`turn_open_until` = now + 2 min) and granted its minutes
+  only once the prompt is sent, so a reattach reads what is left from the row
+  (`turn_open_until` − 2 min − now): none means the prompt was never sent or the minutes are
+  spent, and the turn is closed (`interrupted`) instead of waited on; otherwise the reattached
+  turn gets only those minutes. Its completion count starts again from zero (not persisted:
+  only an owner's update restarts the api). Two owner messages at once start one turn (the
+  second is refused 409: the session is claimed with no await after the checks), and a
+  session being opened counts toward the live-turn limit. The ACP session this process
+  initialized is keyed by the relay secret's generation, the relay's per-process `boot`
+  nonce (the relay's hello now carries it; the agent generation restarts at 1 with the
+  relay) and the agent generation, and is forgotten when a turn ends interrupted or in
+  error. An unanswered `session/resume` falls back like a refused one (load, else new). The
+  Coder sweep does nothing until `boot` has looked for live turns.*
+- *The update hold is the supervisor's `GET /update/status` polled every 5 s; until `boot`
+  has looked for live turns, every session completion is held `reattach`.*
+- *A turn on a stopped session is refused (409, "start it again first"); starting the
+  sandbox from a turn is C4's.*
+- *"Resumed with a summary" reaches the PWA as a text note at the head of the answer.*
+- *A diff reaches the PWA as a `tool_view` with view `diff` (`path`, unified `diff` text,
+  `added`, `removed`, `truncated`, or `too_large` and a `note`). `difflib` has inputs that run
+  for minutes and a thread cannot be killed, so each diff runs in its own short-lived child
+  process (`jbrain.coder.diff_worker`, run with `-I`), killed at its 2 s budget, at most 4 at
+  once across the api, 8 per update and 200 per turn; any other edit gets the too-large note,
+  whose changed-line count is taken inline only when both sides are under 1 MiB (else just
+  "too large to show"); the plan is a new `plan`
+  event and a relabelled tool call a new `tool_call_patch` event. The frontend's types know
+  them; C4 renders them.*
+- *`web_fetch` is a small fetcher of its own (`web_tools.CoderFetcher`) rather than a flag on
+  jerv's `WebFetcher`, reusing only its pure text helpers: it has no PDF branch to disable
+  and no other tier to forget. Its transport is an `httpx` proxy transport to
+  `coder-egress:3128`, and coder-egress now admits the api through the gate while `open`
+  (`coder-acl` writes the api's address into the gate with the gateways'), after every
+  refusal; while the gate is shut the api still reaches only the lookup, by SNI too.
+  Extraction runs in a worker thread under a 10 s budget, at most two at once: a thread past
+  its budget keeps its slot until it ends, so a third fetch is refused rather than queued.
+  The fetcher asks for `identity`, reads raw bytes and decodes at most one gzip or deflate
+  layer itself under the 1 MiB cap (raw bytes capped too), refusing any other
+  `Content-Encoding` (a stacked `gzip, gzip, gzip` bomb is never inflated); the debug preview
+  probe reads its body the same way. `find` is a literal substring only: Coder's `web_fetch`
+  has no `regex` argument (removed from `mcp_tools.json` and the recorded tool set together),
+  so no pattern can backtrack in an extraction slot.*
+- *`web_search` and `web_fetch` are each capped 100 a day per session and 300 a day across
+  Coder, in memory (an api restart forgets the counts).*
+- *The update's inline unload waits for Coder completions only when asked
+  (`local-llm-unload --wait-for-coder`, used by the update's pooled-engine release while the
+  api is up), so an engine switch's bounded unload is never spent waiting. That release runs
+  in the running api (`local_engine_unload_for_update` in `deploy/local-engine.sh`); an old
+  api image's CLI has no such flag (argparse exits 2) and a down api fails the exec, so on any
+  failure the plain unload runs from a one-off container as before.*
+- *The api's ACP socket holds at most 2 unread 8 MiB frames (`max_queue`); a line with more
+  than 65,536 JSON objects and arrays is dropped unparsed (a dense line of `{}` would become
+  millions of dicts; a diff's text is strings), as is one nested past the parser's depth. The
+  relay's hello must come within 30 s, and text frames after it count toward the turn's caps.
+  Past a cap, answers to requests (lines under 64 KiB) and the relay's exit are still
+  dispatched, so a cancel after a cap is answered rather than waited out. The relay starts its
+  agent once however many clients arrive together (a shared, shielded start), and the newest
+  client wins in the order clients said where to resume.*
+- *Not done as written: the "runner refactor first" did not extract jerv's turn driver from
+  the `/chat` handler. The shared machinery (`_LiveTurn`, the run bus, the run log, the
+  transcript) was already outside it, and the Coder runner is built on that alone, so jerv's
+  handler is untouched and keeps the wall and speech calls; the test that a Coder turn with
+  `brain_llm_stream` on emits no brain events runs a real runner through `/chat`. C1's
+  recorded ACP frames are not in the repository, so the translator's tests use fixtures
+  written from the ACP schema.*
+
 - The rest of `coder-relay` (§3 step 6: the ACP bridge, the replay buffer, the preview
   proxy) and of the gateway (§3 step 5: holds, queues, caps), each tested in CI against a
   fake agent process, the gateway's allowlist, traversal refusals and header scrubbing at

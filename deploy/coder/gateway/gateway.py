@@ -22,7 +22,17 @@ library only, and it trusts nothing the sandbox sends:
   `POST /egress/cut` closes every open `:3128` connection and refuses new ones for
   CUT_HOLD_S: coder-egress takes a narrowed network mode (C2b) only for new connections,
   and only once its reload is live, so the api cuts the tunnels already open (twice).
-  `/relay` and `/preview/<port>` are C3's.
+  `GET /relay` (C3) is the ACP bridge's WebSocket, relayed like `/pty` with its own
+  frame cap (an ACP line can be 8 MiB) and a per-session byte and frame budget, so an
+  agent cannot flood the api whatever the runner does. `/preview/<port>/...` (ports
+  5173-5199, GET/HEAD/POST) reaches the relay's preview proxy with the owner's browser
+  headers stripped.
+
+Holds (C3): a `/llm` request the api answers `503 X-Coder-Hold: update|reattach|busy`,
+or cannot be reached for, is retried every `hold_retry_s` up to a 3-hour backstop; any
+other 503 for 2 minutes at most. Only a request with no response started is held, so
+OpenCode sees a slow completion instead of an error while the box updates or the runner
+returns.
 """
 
 from __future__ import annotations
@@ -58,6 +68,10 @@ RELAY_HEADER = "x-coder-relay"
 # between would pass under the old ones and stay open. The api cuts again once it ends.
 CUT_HOLD_S = 5.0
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+# The reasons the api marks a transient refusal with; the gateway holds the request.
+HOLD_REASONS = frozenset({"update", "reattach", "busy"})
+PREVIEW_PORTS = range(5173, 5200)
+_PREVIEW_TARGET = re.compile(r"/preview/([0-9]{4})(/[^?#]*)?(\?[^#]*)?")
 
 # (method, sandbox path) -> (api path, lane). Exact keys: anything else is refused.
 ROUTES: dict[tuple[str, str], tuple[str, str]] = {
@@ -200,6 +214,20 @@ class Limits:
     pty_frame: int = 1024 * 1024
     pty_rate: int = 1024 * 1024
     pty_burst: int = 256 * 1024
+    # `/relay`: one ACP line can be 8 MiB, so its frame cap is the line limit plus the
+    # relay's 9-byte header; the budget is per session, in each direction.
+    relay_sockets: int = 2
+    relay_frame: int = 8 * 1024 * 1024 + 16
+    relay_rate: int = 8 * 1024 * 1024
+    relay_burst: int = 16 * 1024 * 1024
+    relay_frame_rate: int = 500
+    relay_frame_burst: int = 4000
+    preview_body: int = 1024 * 1024
+    # Holds on `/llm`: the retry period, the backstop for a marked hold or an
+    # unreachable api, and the backstop for an unmarked 503.
+    hold_retry_s: float = 5.0
+    hold_backstop_s: float = 3 * 3600.0
+    plain_hold_s: float = 120.0
 
 
 def _host_port(value: str, what: str) -> tuple[str, int]:
@@ -320,12 +348,35 @@ def route_for(method: str, target: str) -> tuple[str, str]:
 CORE_ROUTES = {
     ("POST", "/relay/cmd"): "cmd",
     ("GET", "/pty"): "pty",
+    ("GET", "/relay"): "relay",
     ("POST", "/egress/cut"): "cut",
 }
 
 
+def preview_route(method: str, target: str) -> str:
+    """A `/preview/<port>/...` target: the port in the pool, the path free of the
+    traversal tricks `_check_target` refuses; a query is allowed (dev servers use
+    one)."""
+    match = _PREVIEW_TARGET.fullmatch(target)
+    if match is None or _BAD_VALUE_CHARS.search(target) or " " in target:
+        raise HttpError(400, "bad preview target")
+    path = match.group(2) or "/"
+    lowered = path.lower()
+    if "\\" in target or any(enc in lowered for enc in ("%2e", "%2f", "%5c")):
+        raise HttpError(400, "encoded path characters refused")
+    if any(seg in (".", "..") for seg in path.split("/")):
+        raise HttpError(400, "dot segments refused")
+    if int(match.group(1)) not in PREVIEW_PORTS:
+        raise HttpError(404, "not found")
+    if method not in ("GET", "HEAD", "POST"):
+        raise HttpError(405, "method not allowed")
+    return "preview"
+
+
 def core_route(method: str, target: str) -> str:
-    """The coder_core allowlist; `/relay` and `/preview/<port>` are not served yet."""
+    """The coder_core allowlist."""
+    if target.startswith("/preview/"):
+        return preview_route(method, target)
     _check_target(target)
     route = CORE_ROUTES.get((method, target))
     if route is None:
@@ -368,6 +419,21 @@ def ws_accept(key: str) -> str:
 
 def _header_values(headers: list[tuple[str, str]], name: str) -> list[str]:
     return [value for key, value in headers if key.lower() == name]
+
+
+def hold_reason(head: bytes) -> str | None:
+    """None unless the api's response head is a 503; then its X-Coder-Hold reason, or ""
+    for an unmarked 503 (held for less long)."""
+    lines = head.decode("latin-1").split("\r\n")
+    parts = lines[0].split(" ")
+    if len(parts) < 2 or parts[1] != "503":
+        return None
+    for line in lines[1:]:
+        name, _, value = line.partition(":")
+        if name.strip().lower() == "x-coder-hold":
+            reason = value.strip().lower()
+            return reason if reason in HOLD_REASONS else ""
+    return ""
 
 
 def error_response(status: int, detail: str) -> bytes:
@@ -458,6 +524,12 @@ class Gateway:
         self.pty_sockets = 0
         self.pty_in = Throttle(lim.pty_rate, lim.pty_burst)
         self.pty_out = Throttle(lim.pty_rate, lim.pty_burst)
+        self.relay_sockets = 0
+        self.relay_in = Throttle(lim.relay_rate, lim.relay_burst)
+        self.relay_out = Throttle(lim.relay_rate, lim.relay_burst)
+        self.relay_frames_in = Throttle(lim.relay_frame_rate, lim.relay_frame_burst)
+        self.relay_frames_out = Throttle(lim.relay_frame_rate, lim.relay_frame_burst)
+        self.holds = 0
         self._servers: list[asyncio.Server] = []
         self._core: asyncio.Server | None = None
 
@@ -578,7 +650,7 @@ class Gateway:
     ) -> bytes:
         lengths = _header_values(request.headers, "content-length")
         encodings = _header_values(request.headers, "transfer-encoding")
-        if request.method == "GET":
+        if request.method in ("GET", "HEAD"):
             if encodings or any(v != "0" for v in lengths):
                 raise HttpError(400, "GET carries no body")
             return b""
@@ -650,7 +722,8 @@ class Gateway:
         writer: asyncio.StreamWriter,
     ) -> None:
         async with lane.sem:
-            await self._forward(request, api_path, body, writer)
+            hold = lane is self.lanes["llm"]
+            await self._forward(request, api_path, body, writer, hold=hold)
 
     def _upstream_head(self, request: Request, api_path: str, body: bytes) -> bytes:
         cfg = self.config
@@ -668,26 +741,59 @@ class Gateway:
         return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
 
     async def _forward(
-        self, request: Request, api_path: str, body: bytes, writer: asyncio.StreamWriter
+        self,
+        request: Request,
+        api_path: str,
+        body: bytes,
+        writer: asyncio.StreamWriter,
+        *,
+        hold: bool = False,
     ) -> None:
+        """Send the request to the api and relay its answer; on the `/llm` lane, a
+        transient refusal (or no api at all) is retried instead, until its backstop."""
         cfg = self.config
-        try:
-            up_reader, up_writer = await asyncio.wait_for(
-                asyncio.open_connection(cfg.api_host, cfg.api_port),
-                self.limits.connect_timeout_s,
-            )
-        except (OSError, TimeoutError) as exc:
-            raise HttpError(502, "api unreachable") from exc
-        try:
-            up_writer.write(self._upstream_head(request, api_path, body))
-            up_writer.write(body)
-            await up_writer.drain()
-            await self._relay(up_reader, writer)
-        finally:
-            await _close(up_writer)
+        lim = self.limits
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        while True:
+            try:
+                up_reader, up_writer = await asyncio.wait_for(
+                    asyncio.open_connection(cfg.api_host, cfg.api_port),
+                    lim.connect_timeout_s,
+                )
+            except (OSError, TimeoutError) as exc:
+                if not hold or loop.time() - started >= lim.hold_backstop_s:
+                    raise HttpError(502, "api unreachable") from exc
+                await self._hold_wait("unreachable")
+                continue
+            try:
+                up_writer.write(self._upstream_head(request, api_path, body))
+                up_writer.write(body)
+                await up_writer.drain()
+                try:
+                    head = await up_reader.readuntil(b"\r\n\r\n")
+                except (asyncio.IncompleteReadError, asyncio.LimitOverrunError) as exc:
+                    raise HttpError(502, "api closed without answering") from exc
+                reason = hold_reason(head) if hold else None
+                backstop = lim.hold_backstop_s if reason else lim.plain_hold_s
+                if reason is None or loop.time() - started >= backstop:
+                    await self._relay(up_reader, writer, prefix=head)
+                    return
+            finally:
+                await _close(up_writer)
+            await self._hold_wait(reason or "503")
+
+    async def _hold_wait(self, reason: str) -> None:
+        self.holds += 1
+        log.info("holding a model call (%s)", reason)
+        await asyncio.sleep(self.limits.hold_retry_s)
 
     async def _relay(
-        self, upstream: asyncio.StreamReader, writer: asyncio.StreamWriter
+        self,
+        upstream: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        *,
+        prefix: bytes = b"",
     ) -> None:
         """Stream the api's raw response bytes to the sandbox, undecoded.
 
@@ -698,9 +804,9 @@ class Gateway:
         """
         lim = self.limits
         loop = asyncio.get_running_loop()
-        pending: deque[bytes] = deque()
+        pending: deque[bytes] = deque([prefix] if prefix else [])
         ready = asyncio.Event()
-        state = {"done_at": -1.0, "total": 0, "overflow": False}
+        state = {"done_at": -1.0, "total": len(prefix), "overflow": False}
 
         async def pump() -> None:
             try:
@@ -785,6 +891,9 @@ class Gateway:
         if route == "cmd":
             body = await self._read_body(reader, request, self.limits.cmd_body)
             await self._relay_cmd(request, body, writer)
+        elif route == "preview":
+            body = await self._read_body(reader, request, self.limits.preview_body)
+            await self._preview(request, body, writer)
         elif route == "cut":
             cut = self.cut_proxy()
             body = f'{{"cut": {cut}}}'.encode()
@@ -795,7 +904,7 @@ class Gateway:
             )
             await writer.drain()
         else:
-            await self._pty(reader, request, writer)
+            await self._websocket(reader, request, writer, route)
 
     def cut_proxy(self) -> int:
         """End every open :3128 connection and hold new ones off for `cut_hold_s`; how
@@ -834,6 +943,21 @@ class Gateway:
         ]
         return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
 
+    async def _preview(
+        self, request: Request, body: bytes, writer: asyncio.StreamWriter
+    ) -> None:
+        up_reader, up_writer = await self._open_relay()
+        try:
+            extra = ["Connection: close"]
+            if request.method == "POST":
+                extra.append(f"Content-Length: {len(body)}")
+            up_writer.write(self._relay_head(request, request.target, extra))
+            up_writer.write(body)
+            await up_writer.drain()
+            await self._relay(up_reader, writer)
+        finally:
+            await _close(up_writer)
+
     async def _relay_cmd(
         self, request: Request, body: bytes, writer: asyncio.StreamWriter
     ) -> None:
@@ -847,11 +971,12 @@ class Gateway:
         finally:
             await _close(up_writer)
 
-    async def _pty(
+    async def _websocket(
         self,
         reader: asyncio.StreamReader,
         request: Request,
         writer: asyncio.StreamWriter,
+        route: str,
     ) -> None:
         upgrade = [v.lower() for v in _header_values(request.headers, "upgrade")]
         keys = _header_values(request.headers, "sec-websocket-key")
@@ -863,20 +988,52 @@ class Gateway:
             or versions != ["13"]
         ):
             raise HttpError(400, "not a websocket upgrade")
-        if self.pty_sockets >= self.limits.pty_sockets:
-            raise HttpError(429, "too many pty sockets")
-        self.pty_sockets += 1
+        lim = self.limits
+        if route == "pty":
+            if self.pty_sockets >= lim.pty_sockets:
+                raise HttpError(429, "too many pty sockets")
+            self.pty_sockets += 1
+            try:
+                await self._ws_session(
+                    reader,
+                    request,
+                    keys[0],
+                    writer,
+                    "/pty",
+                    lim.pty_frame,
+                    (self.pty_in, None),
+                    (self.pty_out, None),
+                )
+            finally:
+                self.pty_sockets -= 1
+            return
+        if self.relay_sockets >= lim.relay_sockets:
+            raise HttpError(429, "too many relay sockets")
+        self.relay_sockets += 1
         try:
-            await self._pty_session(reader, request, keys[0], writer)
+            await self._ws_session(
+                reader,
+                request,
+                keys[0],
+                writer,
+                "/relay",
+                lim.relay_frame,
+                (self.relay_in, self.relay_frames_in),
+                (self.relay_out, self.relay_frames_out),
+            )
         finally:
-            self.pty_sockets -= 1
+            self.relay_sockets -= 1
 
-    async def _pty_session(
+    async def _ws_session(
         self,
         reader: asyncio.StreamReader,
         request: Request,
         key: str,
         writer: asyncio.StreamWriter,
+        path: str,
+        frame_cap: int,
+        inbound: tuple[Throttle, Throttle | None],
+        outbound: tuple[Throttle, Throttle | None],
     ) -> None:
         up_reader, up_writer = await self._open_relay()
         try:
@@ -888,7 +1045,7 @@ class Gateway:
                 f"Sec-WebSocket-Key: {key}",
                 "Sec-WebSocket-Version: 13",
             ]
-            up_writer.write(self._relay_head(request, "/pty", extra))
+            up_writer.write(self._relay_head(request, path, extra))
             await up_writer.drain()
             try:
                 head = await asyncio.wait_for(
@@ -910,8 +1067,14 @@ class Gateway:
             )
             await writer.drain()
             tasks = {
-                asyncio.create_task(self._ws_pipe(reader, up_writer, self.pty_in)),
-                asyncio.create_task(self._ws_pipe(up_reader, writer, self.pty_out)),
+                asyncio.create_task(
+                    self._ws_pipe(reader, up_writer, inbound[0], frame_cap, inbound[1])
+                ),
+                asyncio.create_task(
+                    self._ws_pipe(
+                        up_reader, writer, outbound[0], frame_cap, outbound[1]
+                    )
+                ),
             }
             # Either side ending, cleanly or not, ends the socket.
             done, pending = await asyncio.wait(
@@ -930,10 +1093,12 @@ class Gateway:
         src: asyncio.StreamReader,
         dst: asyncio.StreamWriter,
         throttle: Throttle,
+        frame_cap: int,
+        frames: Throttle | None = None,
     ) -> None:
         """Copy WebSocket frames unchanged, refusing any whose payload passes the
-        frame cap before a byte of it is copied, and charging every byte to the
-        session's rate."""
+        frame cap before a byte of it is copied, and charging every byte (and, where
+        given, every frame) to the session's rate."""
         lim = self.limits
         while True:
             try:
@@ -949,8 +1114,10 @@ class Gateway:
             if ext:
                 size = int.from_bytes(ext, "big")
             mask = await src.readexactly(4) if head[1] & 0x80 else b""
-            if size > lim.pty_frame:
-                raise _Cut("pty frame over the cap")
+            if size > frame_cap:
+                raise _Cut("websocket frame over the cap")
+            if frames is not None:
+                await frames.take(1)
             await throttle.take(len(head) + len(ext) + len(mask) + size)
             dst.write(head + ext + mask)
             left = size
@@ -1032,9 +1199,7 @@ class Gateway:
             # Half-close is passed on, so one direction ending is not the end; an
             # error in either is. A cut (this task canceled) ends both pipes too.
             try:
-                done, _ = await asyncio.wait(
-                    tasks, return_when=asyncio.FIRST_EXCEPTION
-                )
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
             finally:
                 for task in tasks:
                     task.cancel()

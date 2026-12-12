@@ -314,7 +314,9 @@ async def test_run_sweeps_survives_a_failed_sweep(monkeypatch: pytest.MonkeyPatc
 async def test_the_coder_tasks_start_only_where_a_sandbox_can_run() -> None:
     from types import SimpleNamespace
 
+    from jbrain.coder.runner import CoderRunner
     from jbrain.coder.sessions import CoderDeps
+    from jbrain.coder.web_tools import CoderFetcher
     from jbrain.main import _start_coder_tasks
 
     state = SimpleNamespace(
@@ -322,6 +324,10 @@ async def test_the_coder_tasks_start_only_where_a_sandbox_can_run() -> None:
         coder_registry=CoderRegistry(),
         session_maker=object(),
         settings_store=object(),
+        agent_runlog=object(),
+        agent_transcript=object(),
+        live_turns={},
+        run_bus=None,
     )
     app = SimpleNamespace(state=state)
     off = SimpleNamespace(supervisor_token="", local_llm_enabled=True)
@@ -330,11 +336,17 @@ async def test_the_coder_tasks_start_only_where_a_sandbox_can_run() -> None:
     # The session-token fallback is wired whatever the box: it only ever reads the table.
     assert callable(state.coder_token_lookup)
     on = SimpleNamespace(
-        supervisor_token="sek", local_llm_enabled=True, coder_secrets_dir="/nonexistent"
+        supervisor_token="sek",
+        local_llm_enabled=True,
+        coder_secrets_dir="/nonexistent",
+        searxng_url="http://searxng:8080",
     )
     tasks = _start_coder_tasks(app, on, None)  # type: ignore[arg-type]
-    assert len(tasks) == 2 and isinstance(state.coder_public_address, PublicAddress)
+    # The runner's boot and update watch, the address lookup and the sweep.
+    assert len(tasks) == 4 and isinstance(state.coder_public_address, PublicAddress)
     assert isinstance(state.coder_deps, CoderDeps)
+    assert isinstance(state.coder_runner, CoderRunner)
+    assert isinstance(state.coder_web.fetcher, CoderFetcher)
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)

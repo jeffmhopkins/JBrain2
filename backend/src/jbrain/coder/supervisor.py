@@ -220,6 +220,15 @@ async def list_coder(client: httpx.AsyncClient, token: str) -> dict[str, Any]:
     return body
 
 
+async def update_running(client: httpx.AsyncClient, token: str) -> bool:
+    """Whether an Ops -> Update is running now (the runner's `update` hold, C3). Raises on a
+    failed read, so the caller keeps what it knew."""
+    body = _json(
+        await client.get("/update/status", params={"tail": 1}, headers=_headers(token)), 200
+    )
+    return body.get("state") == "running"
+
+
 async def egress_acl(
     client: httpx.AsyncClient, token: str, *, public_ips: list[str], open_: bool
 ) -> None:
