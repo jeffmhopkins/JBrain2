@@ -286,17 +286,20 @@ adventure. Readings taken:
   0, and goes under again if hurt (the referee's sheet, the seat strip and the export read
   it); first aid is once per injury, until new damage; care, rest and waking wait for a
   fight to end, and days of care or rest clear stun too.
-- The rest of personal combat (p71-75, 2026-12-12). `attack` carries the book's modifiers as
-  its own fields, named on the roll by the engine: `aim` (+1 a Minor Action, to +6, lost on
-  auto fire), `cover` (DM-2 against shots, and a named kind adds its armour, p74), `prone`
-  (DM-1 against shots), and the target's `reaction`: a dodge takes the higher of its DEX DM
-  and Athletics (dexterity), a parry (blows only) its best Melee level, and the defender pays
-  DM-1 for each on their own next check or attack, and only that one. An NPC may carry `melee`
-  for parrying. `fire` is single, burst (adds Auto to the damage) or full auto (Auto attacks
-  at the target, one after another, the owner picking each, stopping once it is down).
-  Ammunition stays with the inventory. `opposed_check` runs p59's contest: the first check,
-  then a crew opponent's own check or a referee's person on the engine's dice with
-  `opponent_dm`; the higher Effect wins, a tie is the referee's.
+- The rest of personal combat (p71-75, 2026-12-12, checked against the rulebook). `attack`
+  carries the book's modifiers as its own fields, named on the roll by the engine: `aim` (+1 a
+  Minor Action, to +6, lost on auto fire), `cover` (DM-2 against shots from a target fighting
+  from cover; a target `hiding` wholly behind a named kind, not attacking, also gains its
+  armour, p74), `prone` (DM-1 against shots), and the target's `reaction`: a dodge takes the
+  higher of its DEX DM and Athletics (dexterity), a parry its best Melee level (any attack in
+  close combat, a pistol included, p73). Each reaction costs the defender DM-1 on their next
+  check or attack, read as that one action, and is charged only once its attack is accepted.
+  An NPC may carry `melee` for parrying. `fire` is single, burst (adds Auto to the damage) or
+  full auto (Auto attacks at the target, one after another, the owner picking each, stopping
+  once it is down; a dodging target dodges each and pays for each, p72). Ammunition stays
+  with the inventory. `opposed_check` runs p59's contest: the first check, then a crew
+  opponent's own check or a referee's person on the engine's dice with `opponent_dm`; the
+  higher Effect wins, a tie is the referee's. Healing (above) was checked against p78-79 too.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 

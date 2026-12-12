@@ -53,15 +53,23 @@ def test_aim_cover_and_prone_are_the_engines_dms() -> None:
     t.attack("s1", "guard", "3D", "Ines fires.", aim=3, cover="stone wall", prone=True)
     got = sources(rolls(t, "attack")[-1])
     assert got["aiming"] == 3 and got["target in cover"] == -2 and got["prone target"] == -1
-    for dmg in rolls(t, "damage"):
-        assert dmg["armour"] == 8  # the wall's armour, the guard having none
+    # Fighting from cover is the DM alone; the wall's armour is for a target hiding (p74).
+    assert all(dmg["armour"] == 0 for dmg in rolls(t, "damage"))
+    t2 = table()
+    fight(t2, END=15, STR=15, DEX=15)
+    for _ in range(4):
+        sure = [{"source": "point blank", "value": 8}]
+        t2.attack("s1", "guard", "3D", "At the wall.", cover="stone wall", hiding=True, dms=sure)
+    assert rolls(t2, "damage") and all(dmg["armour"] == 8 for dmg in rolls(t2, "damage"))
 
 
 def test_cover_and_prone_refusals() -> None:
     t = table()
     fight(t)
     with pytest.raises(TableError, match="not a kind of cover"):
-        t.attack("s1", "guard", "3D", "Why.", cover="a cardboard box")
+        t.attack("s1", "guard", "3D", "Why.", cover="a cardboard box", hiding=True)
+    with pytest.raises(TableError, match="names its cover"):
+        t.attack("s1", "guard", "3D", "Why.", cover=True, hiding=True)
     with pytest.raises(TableError, match="not blows"):
         t.attack("s1", "guard", "2D", "Why.", cover=True, melee=True)
     with pytest.raises(TableError, match="aim is"):
@@ -112,6 +120,9 @@ def test_reaction_refusals() -> None:
         t.attack("s1", "guard", "3D", "Why.", reaction="duck")
     with pytest.raises(TableError, match="dodge a shot"):
         t.attack("s1", "guard", "3D", "Why.", reaction="parry")
+    # A pistol in close combat can be knocked aside (p73).
+    t.attack("s1", "guard", "3D-3", "Point blank.", reaction="parry", range_band="close combat")
+    assert "target parrying" in sources(rolls(t, "attack")[-1])
     t.state["combat"]["npcs"][0]["out"] = True
     with pytest.raises(TableError, match="cannot react"):
         t.attack("s1", "guard", "3D", "Why.", reaction="dodge")
@@ -238,18 +249,18 @@ def test_a_refused_call_neither_charges_nor_pays_a_reaction() -> None:
     assert not t.state["combat"]["reactions"]
 
 
-def test_a_dodge_answers_only_the_first_of_full_autos_attacks() -> None:
+def test_each_full_auto_attack_is_dodged_and_paid_for() -> None:
     t = table()
     fight(t, END=15, STR=15, DEX=15)
     t.attack("s1", "guard", "1D", "Ines sprays.", fire="full auto", auto=3, reaction="dodge")
     shots = rolls(t, "attack")
-    assert "target dodging" in sources(shots[0])
-    assert all("target dodging" not in sources(s) for s in shots[1:])
+    assert len(shots) == 3 and all("target dodging" in sources(x) for x in shots)
+    assert t.state["combat"]["reactions"] == {"guard": 3}
     t2 = table()
     t2.start_combat([{"name": "Gunner", "attack_dm": -6}], "Fight.")
     t2.attack(
         "gunner", "s1", "1D", "The gunner sprays.", fire="full auto", auto=3, reaction="dodge"
     )
     shots = rolls(t2, "attack")
-    assert len(shots) == 3 and "target dodging" in sources(shots[0])
-    assert all("target dodging" not in sources(s) for s in shots[1:])
+    assert len(shots) == 3 and all("target dodging" in sources(x) for x in shots)
+    assert t2.state["combat"]["reactions"] == {"s1": 3}

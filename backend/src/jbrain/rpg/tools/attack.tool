@@ -34,17 +34,21 @@ params:
       type: string
       description: 'Optional: dodge or parry, when the target reacts (their player says so,
         or an NPC who would). The engine takes the target''s DEX or skill off the attack, and
-        the target pays DM-1 on their own next action for each reaction. Only a blow can be
-        parried.'
+        the target pays DM-1 on their own next action for each reaction, and dodges each
+        full-auto attack separately. Only an attack in close combat can be parried.'
     aim:
       type: integer
       description: 'Optional: Minor Actions the attacker spent aiming first, 1 to 6, +1 each.
         Lost with burst or full auto.'
     cover:
       type: string
-      description: 'Optional, shots only: the target is in cover (DM-2). Name the cover
-        (vegetation, tree trunk, stone wall, civilian vehicle, armoured vehicle,
-        fortifications) and it adds its armour too.'
+      description: 'Optional, shots only: the target fights from cover (DM-2). For a target
+        hiding wholly behind it, also name the cover (vegetation, tree trunk, stone wall,
+        civilian vehicle, armoured vehicle, fortifications) and set hiding.'
+    hiding:
+      type: boolean
+      description: 'Optional: the target is hiding wholly behind the named cover and not
+        attacking, so the cover adds its armour (p74).'
     prone:
       type: boolean
       description: 'Optional, shots only: the target is lying prone (DM-1).'

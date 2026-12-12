@@ -762,6 +762,7 @@ class TravellerTable(Table):
         prone: Any = False,
         fire: str | None = None,
         auto: Any = 0,
+        hiding: Any = False,
     ) -> str:
         """An attack (p71): a check with the weapon's skill, then on a hit its damage dice plus
         the Effect, less the target's armour, off END first (p74). The book's own modifiers
@@ -776,6 +777,7 @@ class TravellerTable(Table):
         melee = _flag(melee)
         extra = _dms(dms)
         _armour(armour, ap)
+        close = melee
         if range_band:
             try:
                 band = fight.range_dm(range_band)
@@ -783,8 +785,11 @@ class TravellerTable(Table):
                 raise TableError(str(exc)) from None
             if band is not None:
                 extra.insert(0, band)
+            close = close or fold(str(range_band)) == fight.Range.CLOSE_COMBAT.value
         shot = self._fire(fire, auto, aim, melee)
-        book, cover_armour = self._attack_dms(target_id, melee, shot, aim, cover, prone, reaction)
+        book, cover_armour = self._attack_dms(
+            target_id, melee, shot, aim, cover, prone, reaction, close=close, hiding=_flag(hiding)
+        )
         reacted = target_id if reaction else None
         info = {
             "target": target_id,
@@ -796,6 +801,7 @@ class TravellerTable(Table):
             "melee": melee,
             "burst": shot.damage_bonus,
             "left": shot.attacks - 1,
+            "reacted": reacted,
         }
         if shot.rounds_used > 1:
             info["fire"] = "burst" if shot.attacks == 1 else "full auto"
@@ -822,7 +828,6 @@ class TravellerTable(Table):
         parts = [DM(f"{npc['name']}'s attack", int(npc["attack_dm"]))] if npc["attack_dm"] else []
         parts += [*book, *extra, *self._reaction_cost(attacker)]
         self._pay_reactions(attacker)
-        self._charge_reaction(reacted)
         pending = {
             "type": "roll",
             "seat": attacker,
@@ -837,12 +842,12 @@ class TravellerTable(Table):
             "why": str(why).strip()[:1000],
             "attack": info,
         }
-        for n in range(shot.attacks):
+        for _ in range(shot.attacks):
             down = self.out(target_id) if self._is_seat(target_id) else self._npc(target_id)["out"]
             if down:
                 break
-            if n == 1:
-                pending["dms"] = _without_reaction(pending["dms"])
+            # Every attack is dodged on its own, and each dodge costs the defender (p72).
+            self._charge_reaction(reacted)
             self._resolve_npc_attack(pending, npc)
         return self._last_result()
 
@@ -870,8 +875,12 @@ class TravellerTable(Table):
         cover: Any,
         prone: Any,
         reaction: str | None,
+        *,
+        close: bool,
+        hiding: bool,
     ) -> tuple[list[DM], int]:
-        """The book's own DMs on an attack, and the armour a named kind of cover adds (p74)."""
+        """The book's own DMs on an attack, and the armour a named kind of cover adds to a
+        target hiding wholly behind it and not attacking (p74)."""
         dms: list[DM] = []
         aimed = fight.aim_dm(aim, auto_fire=shot.attacks > 1)
         if aimed is not None:
@@ -881,7 +890,10 @@ class TravellerTable(Table):
             if melee:
                 raise TableError("Cover counts against shots, not blows in close combat.")
             dms.append(fight.cover_dm())
-            if isinstance(cover, str) and fold(cover) not in ("yes", "true", "cover"):
+            named = isinstance(cover, str) and fold(cover) not in ("yes", "true", "cover")
+            if hiding and not named:
+                raise TableError("A hiding target names its cover, such as stone wall.")
+            if hiding and named:
                 try:
                     cover_armour = fight.cover_armour([cover])
                 except RuleError as exc:
@@ -889,10 +901,10 @@ class TravellerTable(Table):
         if _flag(prone) and not melee:
             dms.append(fight.prone_dm())
         if reaction:
-            dms.append(self._react(target, fold(str(reaction)), melee))
+            dms.append(self._react(target, fold(str(reaction)), close))
         return dms, cover_armour
 
-    def _react(self, target: str, kind: str, melee: bool) -> DM:
+    def _react(self, target: str, kind: str, close: bool) -> DM:
         """The target dodges or parries (p72): the attacker takes the defender's DM, and the
         defender pays DM-1 on their own next action for each reaction."""
         if self.out(target) if self._is_seat(target) else self._npc(target).get("out"):
@@ -906,8 +918,9 @@ class TravellerTable(Table):
                 athletics = None
             got = fight.dodge_dm(body.current("DEX"), athletics)
         elif kind == "parry":
-            if not melee:
-                raise TableError("Only a blow in close combat can be parried; dodge a shot.")
+            # p73: in close combat a pistol can be knocked aside too.
+            if not close:
+                raise TableError("Only an attack in close combat can be parried; dodge a shot.")
             if self._is_seat(target):
                 held = skills_of(self._sheet(target))
                 levels = [held.base.get("melee")] + list(
@@ -946,17 +959,18 @@ class TravellerTable(Table):
 
     def _next_auto(self, seat: str, pending: Mapping[str, Any], attack: Mapping[str, Any]) -> None:
         """Full auto is the weapon's Auto score in attacks (p75): the next follows at once, at
-        the same target, on the same DMs but the target's reaction (which answers one attack),
-        until the target is down or the attacks run out. A reaction the attacker owes stays on
-        all of them: it is the cost of their one action."""
+        the same target, on the same DMs, until the target is down or the attacks run out. A
+        target dodging dodges each one, at the cost of a reaction each (p72); a reaction the
+        attacker owes stays on all of them, as the cost of their one action."""
         target = str(attack["target"])
         down = self.out(target) if self._is_seat(target) else self._npc(target).get("out")
         if down or self.out(seat):
             return
         nxt = {**attack, "left": int(attack["left"]) - 1}
         again = {k: v for k, v in pending.items() if k not in ("id", "attack", "dms", "picked")}
-        again["dms"] = _without_reaction(pending["dms"])
+        again["dms"] = list(pending["dms"])
         self._wait_on({**again, "attack": nxt, "picked": 0})
+        self._charge_reaction(attack.get("reacted"))
         if not self.picks_own_dice(seat):
             self._resolve_check(
                 self.state["pending"], d.throw(int(again["pool"]), self.rng), "engine"
@@ -1528,13 +1542,6 @@ class TravellerTable(Table):
 
 
 LOOK_MARK_MAX: Final = 300
-
-
-def _without_reaction(dms: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """A dodge or parry answers one attack: full auto's later attacks go in without it."""
-    return [
-        p for p in dms if not str(p["source"]).startswith(("target dodging", "target parrying"))
-    ]
 
 
 def _add_to(total: dict[str, int], more: Mapping[str, int]) -> None:

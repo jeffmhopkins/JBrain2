@@ -1117,6 +1117,7 @@ class RpgRunner:
                         prone=a.get("prone"),
                         fire=str(a["fire"]) if a.get("fire") else None,
                         auto=a.get("auto") or 0,
+                        hiding=a.get("hiding"),
                     ), False
                 case "apply_damage":
                     return table.apply_damage(
