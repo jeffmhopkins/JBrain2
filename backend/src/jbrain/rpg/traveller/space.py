@@ -7,8 +7,9 @@ captain's Tactics (naval) Effect (p155); the Thrust to leave a range band, which
 over several rounds (p155-156); the attack, 2D + Gunner + DEX DM against 8, with the range and
 laser DMs (p156); damage less armor off the hull, critical hits by location and Severity, and
 sustained damage (p158-159); evasive action, a point of Thrust for each attack dodged at DM
-minus the pilot's skill (p160); a sensor lock's boon (p161). The model never rolls: callers pass
-in dice or a check, and every function here only reads them.
+minus the pilot's skill (p160); a sensor lock's boon (p161); missile salvos, their flight and
+impact (p161-162); point defense and sand (p160); boarding actions (p163). The model never
+rolls: callers pass in dice or a check, and every function here only reads them.
 
 Readings taken where the book leaves room or where this module had to fix a number:
 
@@ -23,6 +24,10 @@ Readings taken where the book leaves room or where this module had to fix a numb
   rise into 6D more damage, as any location past Severity 6 does.
 - A power plant at Severity 4 or more ("no power") is kept as Thrust 0 alone: the referee
   rules what else the ship can still do on the power it has left.
+- A missile salvo hit at Effect 0 deals its damage once: "multiplied by the Effect" read
+  literally would make it a hit that does nothing. A Smart missile against a target whose TL
+  nobody gave gets the trait's minimum, DM+1.
+- The Boarding Actions table's "fighting continues" gives its DM+2 to the next roll only.
 - A j-drive critical carries out of the fight on the ship sheet: Severity 1 is DM-2 on the
   engineer's jump check, 2 and up keeps the ship from jumping until it is repaired. A ship that
   jumps mid-fight leaves it.
@@ -156,11 +161,17 @@ class Station(StrEnum):
     GUNNER = "gunner"
     ENGINEER = "engineer"
     SENSORS = "sensors"
+    MARINE = "marine"
 
 
 def station(text: str) -> Station:
     key = fold(str(text))
-    aliases = {"sensor operator": "sensors", "sensor": "sensors", "gunnery": "gunner"}
+    aliases = {
+        "sensor operator": "sensors",
+        "sensor": "sensors",
+        "gunnery": "gunner",
+        "marines": "marine",
+    }
     try:
         return Station(aliases.get(key, key))
     except ValueError:
@@ -504,6 +515,12 @@ def weapon(raw: Any) -> dict[str, Any]:
     name = name.replace("<", "‹").replace(">", "›")
     if not name:
         raise RuleError("A ship weapon needs a name.")
+    kind = _kind(raw.get("kind"), name)
+    out: dict[str, Any] = {"name": name}
+    if kind == "sand":
+        # A sandcaster deals no damage of its own (p158's "Special"): it only adds armor.
+        out.update(damage="", range=ANY_RANGE, mount=_mount(raw), kind=kind)
+        return out
     dmg = str(raw.get("damage") or "").strip()[:DAMAGE_TEXT_MAX]
     try:
         expr = d.parse(dmg)
@@ -517,21 +534,71 @@ def weapon(raw: Any) -> dict[str, Any]:
         or abs(expr.modifier) > DAMAGE_MOD_MAX
     ):
         raise RuleError(f"{name}'s damage is up to 10D{DAMAGE_MOD_MAX:+d}, with no multiplier.")
-    mount = fold(str(raw.get("mount") or "turret"))
-    if mount not in MOUNTS:
-        raise RuleError(f"A weapon's mount is one of {', '.join(MOUNTS)}.")
-    out: dict[str, Any] = {
-        "name": name,
-        "damage": str(expr),
-        "range": weapon_range(str(raw.get("range") or "")),
-        "mount": mount,
-    }
+    out.update(
+        damage=str(expr),
+        range=ANY_RANGE if kind == "missile" else weapon_range(str(raw.get("range") or "")),
+        mount=_mount(raw),
+    )
+    if raw.get("kind"):
+        out["kind"] = kind
+    if raw.get("tl") is not None:
+        out["tl"] = tech_level(raw["tl"], f"{name}'s tl")
     if raw.get("dm") is not None:
         value = d.whole(raw["dm"], f"{name}'s dm")
         if not -6 <= value <= 6:
             raise RuleError(f"{name}'s dm is -6 to +6.")
         out["dm"] = value
     return out
+
+
+def _mount(raw: Mapping[str, Any]) -> str:
+    mount = fold(str(raw.get("mount") or "turret"))
+    if mount not in MOUNTS:
+        raise RuleError(f"A weapon's mount is one of {', '.join(MOUNTS)}.")
+    return mount
+
+
+TL_MAX: Final = 20
+
+
+def tech_level(value: Any, label: str) -> int:
+    level = d.whole(value, label)
+    if not 0 <= level <= TL_MAX:
+        raise RuleError(f"{label} is a tech level 0 to {TL_MAX}.")
+    return level
+
+
+KINDS: Final = ("gun", "missile", "sand")
+
+
+def _kind(given: Any, name: str) -> str:
+    if given:
+        key = fold(str(given))
+        if key not in KINDS:
+            raise RuleError(f"A weapon's kind is one of {', '.join(KINDS)}.")
+        return key
+    return weapon_kind({"name": name})
+
+
+def weapon_kind(gun: Mapping[str, Any]) -> str:
+    """A missile rack launches salvos and a sandcaster only defends (p157); the rest fire.
+    A weapon's entry may say which; otherwise its name does."""
+    if gun.get("kind") in KINDS:
+        return str(gun["kind"])
+    name = fold(str(gun.get("name") or ""))
+    if "missile" in name or "torpedo" in name:
+        return "missile"
+    if "sand" in name:
+        return "sand"
+    return "gun"
+
+
+def is_laser(gun: Mapping[str, Any]) -> bool:
+    return weapon_kind(gun) == "gun" and "laser" in fold(str(gun.get("name") or ""))
+
+
+# What a turret holds before it must be reloaded (p157): 12 missiles, 20 sand canisters.
+MAGAZINE: Final = {"missile": 12, "sand": 20}
 
 
 # The attack DM each kind of laser brings (p156): a beam tracks its target, a pulse less so.
@@ -554,3 +621,149 @@ def weapons(raw: Any) -> list[dict[str, Any]]:
     if len(raw) > WEAPONS_MAX:
         raise RuleError(f"A ship has at most {WEAPONS_MAX} weapons here; group the rest.")
     return [weapon(w) for w in raw]
+
+
+# ---------- missiles (p161-162) ----------
+
+# Rounds from launch to impact by the band the salvo was launched at: Medium or nearer strikes
+# in the same attack step.
+FLIGHT: Final = {Band.LONG: 1, Band.VERY_LONG: 4, Band.DISTANT: 10}
+# A missile that has not reached its target in 10 rounds runs out of fuel and goes inert.
+MISSILE_FUEL_ROUNDS: Final = 10
+MISSILE_TL: Final = 7
+SMART_MIN: Final = 1
+SMART_MAX: Final = 6
+DISTANT_LAUNCH_DM: Final = -6
+# Electronic warfare against a salvo is Difficult (p162); point defense and sand are Average.
+JAM_MISSILES: Final = Difficulty.DIFFICULT
+
+
+def flight(at: Band) -> int:
+    return FLIGHT.get(at, 0)
+
+
+def keeps_smart(at: Band) -> bool:
+    """A missile launched at Adjacent or Close has no time to lock on and loses Smart."""
+    return BANDS.index(at) > BANDS.index(Band.CLOSE)
+
+
+def smart_dm(missile_tl: int | None, target_tl: int | None) -> int:
+    """Smart (p75): the missile's TL less the target's, kept to +1 to +6. A target whose TL
+    nobody gave reads as the minimum."""
+    if missile_tl is None or target_tl is None:
+        return SMART_MIN
+    return max(SMART_MIN, min(SMART_MAX, missile_tl - target_tl))
+
+
+def salvo_dms(missiles: int, *, smart: int, distant: bool) -> list[DM]:
+    """A salvo's attack DMs (p162): +1 a missile left in it instead of any Gunner skill, its
+    Smart DM, and -6 for one launched at Distant."""
+    if missiles < 1:
+        raise RuleError("A salvo with no missiles left makes no attack.")
+    out = [DM(f"{missiles} missile{'s' if missiles != 1 else ''}", missiles)]
+    if smart:
+        out.append(DM("Smart", smart))
+    if distant:
+        out.append(DM("launched at Distant", DISTANT_LAUNCH_DM))
+    return out
+
+
+def salvo_hit(damage: str, faces: Sequence[int], attack: Check, armour: int) -> Hit:
+    """A salvo's impact (p162): one missile's damage less armor, multiplied by the attack's
+    Effect rather than adding it. A hit at Effect 0 counts once, as a hit that did nothing
+    would not be a hit."""
+    if not attack.succeeded:
+        raise RuleError("A missed salvo deals no damage.")
+    if armour < 0:
+        raise RuleError("Armor is never negative.")
+    rolled = d.read(damage, faces)
+    points = max(0, rolled.total - armour) * max(1, attack.effect)
+    return Hit(
+        rolled, attack.effect, armour, points, attack.effect >= CRITICAL_EFFECT and points > 0
+    )
+
+
+# ---------- boarding (p163) ----------
+
+# Each side's 2D gets these for what it has over the other.
+BOARDING_DMS: Final = {
+    "armour": ("superior armor", 1),
+    "weapons": ("superior weaponry", 1),
+    "tactics": ("superior skills and tactics", 2),
+    "numbers": ("superior numbers", 1),
+    "vastly outnumbers": ("vastly superior numbers", 3),
+}
+NO_MARINES_DM: Final = -2
+COUNTER_BOARDING_DM: Final = 4
+FIGHTING_ON_DM: Final = 2
+
+
+def boarding_dms(edges: Sequence[str]) -> list[DM]:
+    out = []
+    for raw in edges:
+        key = fold(str(raw)).replace("armor", "armour").replace("weaponry", "weapons")
+        key = {"skills": "tactics", "vastly superior numbers": "vastly outnumbers"}.get(key, key)
+        if key in ("no marines", "no marines on duty"):
+            label, value = "no marines on duty", NO_MARINES_DM
+        elif key not in BOARDING_DMS:
+            raise RuleError(f"A boarding edge is one of {', '.join(BOARDING_DMS)}, or no marines.")
+        else:
+            label, value = BOARDING_DMS[key]
+        if all(x.source != label for x in out):
+            out.append(DM(label, value))
+    return out
+
+
+@dataclass(frozen=True)
+class Boarded:
+    """A row of the Boarding Actions table, read from the attacker's total less the
+    defender's."""
+
+    margin: int
+    outcome: str  # "routed", "repelled", "fighting", "taking", "taken"
+    text: str
+    hull_dice: str = ""  # damage the boarded ship takes
+    again: str = ""  # dice for the rounds until it is resolved again
+    dm_side: str = ""  # who gains DM+2 on that next roll: "attacker" or "defender"
+
+
+def boarding(margin: int) -> Boarded:
+    if margin <= -7:
+        return Boarded(
+            margin,
+            "routed",
+            "The attackers are defeated; the defenders may board back at DM+4.",
+        )
+    if margin <= -4:
+        return Boarded(
+            margin, "repelled", "The boarding is beaten back; the attackers retreat or are lost."
+        )
+    if margin <= -1:
+        return Boarded(
+            margin,
+            "fighting",
+            "Fighting goes on, the defenders gaining ground.",
+            hull_dice="2D",
+            again="1D",
+            dm_side="defender",
+        )
+    if margin == 0:
+        return Boarded(margin, "fighting", "Fighting goes on.", again="1D")
+    if margin <= 3:
+        return Boarded(
+            margin,
+            "fighting",
+            "Fighting goes on, the attackers gaining ground.",
+            hull_dice="2D",
+            again="1D",
+            dm_side="attacker",
+        )
+    if margin <= 6:
+        return Boarded(
+            margin,
+            "taking",
+            "The boarders win through; the ship is theirs after 2D rounds of pacification.",
+            hull_dice="1D",
+            again="2D",
+        )
+    return Boarded(margin, "taken", "The boarders storm the ship and take it at once.")

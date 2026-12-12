@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { RpgGame, RpgSeat, TravellerSpaceFight, TravellerSpaceShip } from "../../api/client";
 import { ShipCombat, ShipSheet, shipTiles } from "./ShipWorld";
-import { SpaceTracker, shipNow, stationText } from "./SpaceFight";
+import { SpaceTracker, gunText, shipNow, stationText } from "./SpaceFight";
 import { termsOf } from "./TravellerPlay";
 
 // Invented fixtures: no rulebook text, names or numbers from any book.
@@ -95,10 +95,84 @@ describe("the space fight", () => {
     expect(screen.getByText("Locked on Corsair")).toBeInTheDocument();
     expect(screen.getByText("M-drive 2")).toBeInTheDocument();
     expect(screen.getByText("Sensors 1 · jury-rigged")).toHaveClass("dim");
-    expect(screen.getByText("Pulse laser 2D · Short · fired")).toHaveClass("dim");
+    expect(screen.getByText("Pulse laser 2D · Short · used")).toHaveClass("dim");
     expect(screen.getByText("Beam laser 2D · Short · disabled")).toHaveClass("amber");
     expect(screen.getByText("Quorra · you")).toBeInTheDocument();
     expect(screen.getByText("Gunner · Pulse laser")).toBeInTheDocument();
+  });
+
+  it("shows missiles in flight, boarders, sand, jamming and what each turret has left", () => {
+    const fight: TravellerSpaceFight = {
+      ...FIGHT,
+      ships: [
+        ship({
+          weapons: [
+            {
+              name: "Missile rack",
+              damage: "4D",
+              range: "any",
+              mount: "turret",
+              ammo: 11,
+            },
+            {
+              name: "Sandcaster",
+              damage: "",
+              range: "any",
+              mount: "turret",
+              ammo: 20,
+            },
+          ],
+          sand: { against: "", armour: 5 },
+        }),
+        ship({
+          id: "corsair",
+          name: "Corsair",
+          side: "them",
+          band: "long",
+          jammed: true,
+        }),
+      ],
+      salvos: [
+        {
+          id: "m1",
+          ship: "corsair",
+          target: "ship",
+          missiles: 3,
+          rounds: 1,
+          launched: "long",
+        },
+        {
+          id: "m2",
+          ship: "ship",
+          target: "corsair",
+          missiles: 1,
+          rounds: 0,
+          launched: "long",
+        },
+      ],
+      boardings: [
+        {
+          id: "b3",
+          ship: "corsair",
+          target: "ship",
+          rounds: 4,
+          stage: "pacify",
+        },
+      ],
+    };
+    render(<SpaceTracker game={game(fight)} personas={[]} terms={termsOf([])} />);
+    expect(screen.getByText("Missile rack 4D · Any · 11 missiles left")).toBeInTheDocument();
+    expect(screen.getByText("Sandcaster sand · Any · 20 sand left")).toBeInTheDocument();
+    expect(screen.getByText("Sand +5")).toBeInTheDocument();
+    expect(screen.getByText("Comms jammed")).toBeInTheDocument();
+    expect(screen.getByText(/3 from Corsair at Kettle · 1 round$/)).toHaveClass("steel");
+    expect(screen.getByText(/1 from Kettle at Corsair · striking now/)).toHaveClass("amber");
+    expect(screen.getByText(/Corsair pacifying Kettle · 4 rounds/)).toBeInTheDocument();
+  });
+
+  it("reads a gun's line", () => {
+    expect(gunText({ ...LASER, state: "bane", fired: true })).toBe("Pulse laser 2D · Short · bane");
+    expect(gunText({ ...LASER })).toBe("Pulse laser 2D · Short");
   });
 
   it("is not there outside a space fight", () => {

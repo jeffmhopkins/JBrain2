@@ -43,6 +43,7 @@ REFEREE_TOOLS: Final = (
     "manoeuvre",
     "ship_attack",
     "ship_action",
+    "salvo_impact",
     "space_round",
     "end_space_combat",
     "heal",
