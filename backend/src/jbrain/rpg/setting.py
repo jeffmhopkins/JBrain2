@@ -413,7 +413,7 @@ def _traveller_ship(raw: dict[str, Any], where: str) -> dict[str, Any]:
     if "systems" in ship:
         raise SettingError(f"{where}: a Traveller ship has no FitD systems")
     _text(ship, "name", f"{where} ship")
-    unknown = set(ship) - {"name", "class", "account", *traveller_ship.STATS}
+    unknown = set(ship) - {"name", "class", "account", "sensors", "weapons", *traveller_ship.STATS}
     if unknown:
         raise SettingError(f"{where}: a Traveller ship has no {sorted(unknown)[0]!r}")
     if ship.get("class") is not None and not _ENTRY_ID.match(str(ship["class"])):
