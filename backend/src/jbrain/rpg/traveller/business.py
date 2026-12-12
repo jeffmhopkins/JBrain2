@@ -23,6 +23,10 @@ from jbrain.rpg.traveller.skills import Skills, fold, split
 if TYPE_CHECKING:
     from jbrain.rpg.traveller.play import TravellerTable
 
+# The search is an Average check (8+); an easier one would buy a bigger Effect.
+SEARCH_TARGET: Final = 8
+# A month's bill is paid once per four weeks of game time, so a retried call can't pay twice.
+MONTH_SECONDS: Final = 28 * 86_400
 PASSENGER_SKILLS: Final = ("broker", "carouse", "streetwise")
 FREIGHT_SKILLS: Final = ("broker", "streetwise")
 WHY_MAX: Final = 300
@@ -65,7 +69,11 @@ def _market(table: TravellerTable) -> dict[str, Any]:
 
 def _fresh(table: TravellerTable, key: str, what: str) -> None:
     """Refuse a second search of the same kind within the week a market stands."""
-    at = _market(table)["searched"].get(key)
+    m = _market(table)
+    now = _clock(table)
+    # Older searches no longer bar anything, so they go: the record stays the size of a week.
+    m["searched"] = {k: v for k, v in m["searched"].items() if now - int(v) < trade.MARKET_SECONDS}
+    at = m["searched"].get(key)
     if at is not None and _clock(table) - int(at) < trade.MARKET_SECONDS:
         raise TableError(
             f"The crew already {what} here this week; play on with what they found, or let"
@@ -73,23 +81,29 @@ def _fresh(table: TravellerTable, key: str, what: str) -> None:
         )
 
 
-def _at(table: TravellerTable, world: trade.World) -> dict[str, Any]:
-    """The market at this world; arriving somewhere new leaves the last world's offers behind."""
+def _add_offers(
+    table: TravellerTable,
+    world: trade.World,
+    offers: list[dict[str, Any]],
+    replaces: Any,
+) -> list[dict[str, Any]]:
+    """Put a search's offers on the market, each numbered and marked with its world, in place
+    of the earlier ones `replaces` picks. Each world keeps its own offers; the newest stand when
+    the market is full, so every offer a search reports can be taken."""
     m = _market(table)
-    if m["world"].casefold() != world.name.casefold():
-        m.update(world=world.name, offers=[], quotes={})
-    return m
-
-
-def _number(m: dict[str, Any], offers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    m["world"] = world.name
     for o in offers:
         o["id"] = f"o{m['next']}"
+        o["at"] = world.name
         m["next"] = int(m["next"]) + 1
+    kept = [o for o in m["offers"] if not replaces(o)]
+    m["offers"] = (kept + offers)[-trade.OFFERS_MAX :]
     return offers
 
 
-def _search_effect(table: TravellerTable, seat: str, skills: tuple[str, ...]) -> DM:
-    """The Effect of the seat's last check in this scene with one of `skills`, used once."""
+def _search_effect(table: TravellerTable, seat: str, skills: tuple[str, ...]) -> tuple[DM, str]:
+    """The Effect of the seat's last Average check in this scene with one of `skills`, and the
+    mark that spends it once the search has run (a search the pack refuses spends nothing)."""
     m = _market(table)
     scene = table.state["scene"].get("number", 0)
     for i in range(len(table.transcript) - 1, -1, -1):
@@ -99,14 +113,13 @@ def _search_effect(table: TravellerTable, seat: str, skills: tuple[str, ...]) ->
         if e.get("t") != "roll" or e.get("roll") != "check" or e.get("seat") != seat:
             continue
         base, _spec = split(fold(str(e.get("skill") or "")))
-        if base not in skills:
+        if base not in skills or int(e.get("target") or 0) != SEARCH_TARGET:
             continue
         mark = f"{scene}:{i}"
         if mark in m["used"]:
             break
-        m["used"] = [*m["used"][-40:], mark]
         effect = int(e.get("effect") or 0)
-        return DM(f"{e.get('skill')} check Effect", effect)
+        return DM(f"{_line(e.get('skill'))} check Effect", effect), mark
     names = " or ".join(s.title() for s in skills)
     raise TableError(
         f"First call_for_check for {table._name(seat)}'s {names} check (Average, 8+): its Effect"
@@ -157,8 +170,9 @@ def market_text(state: Mapping[str, Any]) -> str:
     m = state.get("market")
     if not isinstance(m, Mapping) or not m.get("offers"):
         return ""
-    return f"Offers at {_line(m.get('world'))}: " + "; ".join(
-        _offer_words(o) for o in m["offers"][:20]
+    return "Offers: " + "; ".join(
+        _line(f"{_offer_words(o)} at {o.get('at') or m.get('world')}", 200)
+        for o in m["offers"][-20:]
     )
 
 
@@ -226,7 +240,7 @@ def _look(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], why
     key = f"traffic:{origin.name.casefold()}>{dest.name.casefold()}"
     _fresh(table, key, f"looked for passengers and freight to {dest.name}")
     trade.fares(table.rules, parsecs)  # type: ignore[arg-type]
-    effect = _search_effect(table, seat, PASSENGER_SKILLS)
+    effect, mark = _search_effect(table, seat, PASSENGER_SKILLS)
     offers, said = trade.find_traffic(
         table.rules,
         origin,
@@ -237,9 +251,14 @@ def _look(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], why
         skill_levels=_crew_skills(table),
         armed=bool(ship.get("weapons")),
     )
-    m = _at(table, origin)
-    m["offers"] = [o for o in m["offers"] if o.get("to") != dest.name or o["kind"] == "goods"]
-    m["offers"] = (m["offers"] + _number(m, offers))[: trade.OFFERS_MAX]
+    m = _market(table)
+    m["used"] = [*m["used"][-40:], mark]
+    _add_offers(
+        table,
+        origin,
+        offers,
+        lambda o: o.get("at") == origin.name and o.get("to") == dest.name and o["kind"] != "goods",
+    )
     m["searched"][key] = _clock(table)
     table._change(
         "cargo", seat, {"found": len(offers), "from": origin.name, "to": dest.name, "why": why}
@@ -265,14 +284,14 @@ def _take(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], why
     ids = raw if isinstance(raw, list) else [raw] if raw else []
     if not ids:
         raise TableError('offers lists the ids of the offers to take, such as ["o1", "o3"].')
-    picked = [_offer(table, i) for i in ids]
+    picked = [_offer(table, i) for i in dict.fromkeys(str(i).strip().lower() for i in ids)]
     if any(o["kind"] == "goods" for o in picked):
         raise TableError("Goods are bought with trade buy.")
     # All or nothing: try them on a copy first, so a lot that won't fit takes none.
     trial = {**ship, "hold": list(ship["hold"]), "passengers": list(ship["passengers"])}
     for o in picked:
-        trade.take(trial, o, origin=_market(table)["world"])
-    made = [trade.take(ship, o, origin=_market(table)["world"]) for o in picked]
+        trade.take(trial, o, origin=str(o.get("at") or ""))
+    made = [trade.take(ship, o, origin=str(o.get("at") or "")) for o in picked]
     m = _market(table)
     m["offers"] = [o for o in m["offers"] if o not in picked]
     table._change("cargo", None, {"took": [_offer_words(o) for o in picked], "why": why})
@@ -303,10 +322,10 @@ def speculate(table: TravellerTable, a: Mapping[str, Any]) -> str:
             key = f"goods:{world.name.casefold()}"
             _fresh(table, key, "found a supplier")
             offers, said = trade.find_goods(table.rules, world, broker, table.rng)
-            m = _at(table, world)
-            m["offers"] = [o for o in m["offers"] if o["kind"] != "goods"]
-            m["offers"] = (m["offers"] + _number(m, offers))[: trade.OFFERS_MAX]
-            m["searched"][key] = _clock(table)
+            _add_offers(
+                table, world, offers, lambda o: o["kind"] == "goods" and o.get("at") == world.name
+            )
+            _market(table)["searched"][key] = _clock(table)
             table._change("trade", seat, {"found": len(offers), "at": world.name, "why": why})
             shown = "; ".join(_offer_words(o) for o in offers)
             return (
@@ -336,7 +355,7 @@ def _buy(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], why:
     have = int(ship.get("account") or 0)
     if cost > have:
         raise TableError(f"That costs Cr{cost:,}; the ship's account holds Cr{have:,}.")
-    made = trade.take(ship, offer, tons=want, origin=_market(table)["world"])
+    made = trade.take(ship, offer, tons=want, origin=str(offer.get("at") or ""))
     ship["account"] = have - cost
     offer["tons"] = int(offer["tons"]) - want
     m = _market(table)
@@ -369,18 +388,22 @@ def _quote(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], wh
     item = trade.good(table.rules, str(lot.get("good")))
     if item is None:
         raise TableError("The rules pack no longer lists that good, so it can't be priced.")
-    m = _at(table, world)
-    held = m["quotes"].get(lot["id"])
+    seat = str(a.get("seat") or "")
+    broker = _broker(table, seat)
+    m = _market(table)
+    now = _clock(table)
+    m["quotes"] = {
+        k: q for k, q in m["quotes"].items() if now - int(q.get("at", 0)) < trade.MARKET_SECONDS
+    }
+    key = f"{world.name.casefold()}|{lot['id']}"
+    held = m["quotes"].get(key)
     if held is not None:
         raise TableError(
-            f"A buyer here already offered Cr{held['price']:,}/t for that lot; sell it or carry"
-            " it on."
+            f"A buyer here already offered Cr{held['price']:,}/t for that lot this week; sell"
+            " it or carry it on."
         )
-    seat = str(a.get("seat") or "")
-    per_ton, words = trade.price(
-        table.rules, item, world, _broker(table, seat), table.rng, selling=True
-    )
-    m["quotes"][lot["id"]] = {"price": per_ton, "world": world.name}
+    per_ton, words = trade.price(table.rules, item, world, broker, table.rng, selling=True)
+    m["quotes"][key] = {"price": per_ton, "world": world.name, "lot": lot["id"], "at": now}
     total = per_ton * int(lot["tons"])
     table._change("trade", seat, {"quoted": lot["name"], "price": per_ton, "why": why})
     return (
@@ -393,7 +416,14 @@ def _quote(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], wh
 def _sell(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], why: str) -> str:
     lot = _lot(ship, a.get("lot"))
     m = _market(table)
-    quote = m["quotes"].get(lot["id"])
+    now = _clock(table)
+    # The latest buyer's price for this lot still standing (a week at most).
+    standing = [
+        q
+        for q in m["quotes"].values()
+        if q.get("lot") == lot["id"] and now - int(q.get("at", 0)) < trade.MARKET_SECONDS
+    ]
+    quote = max(standing, key=lambda q: int(q.get("at", 0))) if standing else None
     if quote is None:
         raise TableError("Get a buyer's price first: trade quote for that lot.")
     tons = a.get("tons")
@@ -405,7 +435,7 @@ def _sell(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], why
     ship["account"] = int(ship.get("account") or 0) + paid
     if sold == int(lot["tons"]):
         ship["hold"] = [x for x in ship["hold"] if x is not lot]
-        m["quotes"].pop(lot["id"], None)
+        m["quotes"] = {k: q for k, q in m["quotes"].items() if q.get("lot") != lot["id"]}
     else:
         lot["cost"] = int(lot.get("cost") or 0) - cost_share
         lot["tons"] = int(lot["tons"]) - sold
@@ -426,12 +456,19 @@ def upkeep(table: TravellerTable, a: Mapping[str, Any]) -> str:
     ship = _ship(table)
     try:
         if action == "month":
+            paid_at = table.state.get("upkeep_at")
+            now = _clock(table)
+            if isinstance(paid_at, int) and now - paid_at < MONTH_SECONDS:
+                raise TableError(
+                    "This month is already paid; pass_time to the next month before paying again."
+                )
             bill = trade.month(table.rules, ship, len(table.alive()))
             if not bill:
                 raise TableError("This ship has nothing to pay: no payment, upkeep or crew.")
             total = sum(bill.values())
             ship["account"] = int(ship.get("account") or 0) - total
             ship["last_month"] = {**bill, "total": total}
+            table.state["upkeep_at"] = now
             table._change("upkeep", None, {"bill": bill, "account": -total, "why": why})
             short = (
                 " The account is overdrawn: the bank and the crew will want their money."

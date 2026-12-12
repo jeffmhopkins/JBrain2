@@ -169,6 +169,8 @@ export function ShipSheet({
     line: `${c.role}, hired at ${money(c.salary)} / mo`,
   }));
   const bill = Object.entries(ship.last_month ?? {}).filter(([k]) => k !== "total");
+  // The offers where the crew last looked; another world's wait until they are back there.
+  const here = (market?.offers ?? []).filter((o) => !o.at || o.at === market?.world);
   return (
     <Sheet title={ship.name} onClose={onClose}>
       <div className="rpg-form">
@@ -210,10 +212,10 @@ export function ShipSheet({
             line: `To ${p.to}, ${money(p.fare)} each on arrival`,
           }))}
         />
-        {market && market.offers.length > 0 && (
+        {market && here.length > 0 && (
           <Rows
             label={`On offer at ${market.world}`}
-            rows={market.offers.map((o) => ({ key: o.id, name: o.id, line: offerLine(o) }))}
+            rows={here.map((o) => ({ key: o.id, name: o.id, line: offerLine(o) }))}
           />
         )}
         <span className="rpg-label">Money</span>

@@ -184,6 +184,15 @@ def digits(code: str) -> dict[str, str]:
     return {**dict(zip(UWP_FIELDS[:7], head, strict=True)), "tech": tech}
 
 
+def _derived(code: str) -> list[str]:
+    """The codes a UWP earns; none for one the classifications can't read (a tech level such
+    as "1A"), so a world saved before codes existed never stops a campaign."""
+    try:
+        return trade.trade_codes(code)
+    except RuleError:
+        return []
+
+
 def see_world(
     worlds: list[dict[str, Any]],
     name: str,
@@ -196,7 +205,8 @@ def see_world(
 ) -> dict[str, Any]:
     """Record (or update) a world the table has seen. Its trade codes are the ones the book
     prints when given, else what its UWP earns; its travel zone is green unless said."""
-    clean_name = " ".join(str(name or "").split())[:NAME_MAX]
+    # Read back into every later prompt, so kept to a line that can't open or close a tag.
+    clean_name = trade.safe_text(name, NAME_MAX)
     if not clean_name:
         raise RuleError("A world needs a name.")
     read = uwp(code)
@@ -210,7 +220,7 @@ def see_world(
                 uwp=read,
                 note=str(note or w.get("note") or "")[:NOTE_MAX],
                 at=at,
-                codes=given or kept or trade.trade_codes(read),
+                codes=given or kept or _derived(read),
                 zone=trade.zone_of(zone or w.get("zone")),
             )
             return w
@@ -221,7 +231,7 @@ def see_world(
         "uwp": read,
         "note": str(note or "")[:NOTE_MAX],
         "at": at,
-        "codes": given or trade.trade_codes(read),
+        "codes": given or _derived(read),
         "zone": trade.zone_of(zone),
     }
     worlds.append(made)

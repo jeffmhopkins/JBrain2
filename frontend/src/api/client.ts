@@ -5320,6 +5320,8 @@ export interface TravellerMarket {
     name?: string;
     price?: number;
     illegal?: boolean;
+    /** The world the offer stands at; each world keeps its own. */
+    at?: string;
   }[];
 }
 

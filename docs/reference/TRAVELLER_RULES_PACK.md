@@ -278,18 +278,21 @@ trade:                                     # the trade goods; an entry with no p
 
 **How play runs it.** The world card's worlds carry `codes` (the book's, given to the `world`
 tool, else derived from the UWP by the core rules' classifications) and `zone`. `cargo look`
-needs the searcher's Broker, Carouse or Streetwise check in the same scene (its Effect is the
-DM; one check serves one search), then rolls each passage class and lot size and, where the
+needs the searcher's Average (8+) Broker, Carouse or Streetwise check in the same scene (its
+Effect is the DM; one check serves one search, and a search the pack refuses spends none), then rolls each passage class and lot size and, where the
 pack has it, mail. `trade goods` lists what a supplier at that world has (the common goods and
 those its codes make), each lot's tonnage and its price per ton rolled on 3D + the dealer's
 Broker DM + the world's best purchase DM - its best sale DM. `trade quote` rolls a buyer's
 price the other way round, at another world than the lot was bought at. A market found at a
-world and a quote stand for a week of game time, so nothing is re-rolled by asking again.
-`cargo take` loads whole lots (all or none, within the hold and the free low berths),
+world and a buyer's quote for a lot there stand for a week of game time, so nothing is
+re-rolled by asking again; each world keeps its own offers.
+`cargo take` loads whole lots (all or none, within the hold and the free low berths; staterooms
+are the referee's to judge),
 `trade buy` pays from the ship's account (never past it), `cargo deliver` pays fares, freight
 and mail on arrival, and `upkeep month` bills the payment, maintenance, life support (every
 Traveller, hired hand and passenger aboard, low passengers at the low rate, plus staterooms)
-and salaries; the account may go negative. A setting or spacecraft entry may give
+and salaries, once per four weeks of game time; the account may go negative. World names, good
+names and DM labels are kept to one line that can't open a prompt tag. A setting or spacecraft entry may give
 `staterooms` and `low_berths` beside the other stats. The ship's `hold`, `passengers`,
 `crew_hired` and `last_month` go back to the campaign with it; the game's `market` does not.
 

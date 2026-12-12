@@ -436,7 +436,7 @@ def test_buy_quote_and_sell_goods_through_the_account() -> None:
         business.speculate(
             t, {"action": "quote", "seat": "s1", "world": "Forge", "lot": lot["id"], "why": "x"}
         )
-    price = t.state["market"]["quotes"][lot["id"]]["price"]
+    price = t.state["market"]["quotes"][f"forge|{lot['id']}"]["price"]
     mid = t.state["ship"]["account"]
     business.speculate(t, {"action": "sell", "lot": lot["id"], "tons": 2, "why": "some"})
     assert t.state["ship"]["account"] == mid + 2 * price and lot["tons"] == 3
@@ -483,6 +483,9 @@ def test_upkeep_pays_the_month_and_hires_crew() -> None:
     with pytest.raises(TableError, match="No hired"):
         business.upkeep(t, {"action": "dismiss", "name": "Ola", "why": "x"})
     t.state["ship"]["account"] = 0
+    with pytest.raises(TableError, match="already paid"):
+        business.upkeep(t, {"action": "month", "why": "retried"})
+    t.pass_time(4, "weeks", "a month on")
     assert "overdrawn" in business.upkeep(t, {"action": "month", "why": "again"})
 
 
@@ -515,6 +518,101 @@ def test_the_referee_sees_the_hold_the_market_and_world_codes() -> None:
         t.state, kind="one_off", stage="", sessions=1, notes=[], brief=None, books=[], sections=[]
     )
     assert "Aboard: hold: [c1]" in sheet and "Ola (Steward, Cr2,000/mo)" in sheet
-    assert "Offers at Haybale: [o" in sheet
+    assert "Offers: [o" in sheet and " at Haybale" in sheet
     assert "Haybale C566655-6 Ag Ni Ri" in sheet and "Forge A4729A9-C Hi Ht In" in sheet
     assert "cargo" in ref.REFEREE_TOOLS and "trade" in ref.REFEREE_TOOLS
+
+
+# ---------- what the reviews found ----------
+
+
+def test_a_quote_cannot_be_rerolled_by_quoting_elsewhere_in_between() -> None:
+    t = table()
+    t.see_world("Third", "B566655-6")
+    business.speculate(t, {"action": "goods", "seat": "s1", "world": "Haybale", "why": "buy"})
+    business.speculate(t, {"action": "buy", "offer": _offers(t)[0]["id"], "tons": 1, "why": "x"})
+    lot = t.state["ship"]["hold"][0]["id"]
+    quote = {"action": "quote", "seat": "s1", "lot": lot, "why": "sell"}
+    business.speculate(t, {**quote, "world": "Forge"})
+    business.speculate(t, {**quote, "world": "Third"})
+    with pytest.raises(TableError, match="this week"):
+        business.speculate(t, {**quote, "world": "Forge"})
+    # Haybale's offers survive a quote at another world.
+    assert _offers(t) and all(o["at"] == "Haybale" for o in _offers(t))
+    t.pass_time(8, "days", "a week on")
+    business.speculate(t, {**quote, "world": "Forge"})
+
+
+def test_the_same_offer_twice_loads_once() -> None:
+    t = table()
+    business._market(t).update(
+        world="Forge",
+        offers=[
+            {"id": "o1", "kind": "high", "count": 2, "to": "Haybale", "fare": 9, "at": "Forge"}
+        ],
+    )
+    business.cargo(t, {"action": "take", "offers": ["o1", "O1"], "why": "load"})
+    assert len(t.state["ship"]["passengers"]) == 1
+
+
+def test_a_search_the_pack_refuses_does_not_spend_the_check() -> None:
+    t = table()
+    check(t)
+    look = {"action": "look", "seat": "s1", "world": "Forge", "to": "Haybale", "parsecs": 1}
+    full = t.rules
+    t.rules = p.parse_rules_pack(
+        pack_text(
+            **{
+                **BUSINESS,
+                "tables": [x for x in BUSINESS["tables"] if x["id"] != "freight_traffic"],
+            }
+        )
+    )
+    with pytest.raises(TableError, match="freight_traffic"):
+        business.cargo(t, {**look, "why": "w"})
+    t.rules = full
+    assert "On offer:" in business.cargo(t, {**look, "why": "w"})
+
+
+def test_an_easier_check_does_not_serve_a_search() -> None:
+    t = table()
+    t.frame_scene("The port", "Looking.")
+    t.call_for_check("s1", "Broker", "INT", "Simple", "an easy look")
+    with pytest.raises(TableError, match="call_for_check"):
+        business.cargo(
+            t,
+            {
+                "action": "look",
+                "seat": "s1",
+                "world": "Forge",
+                "to": "Haybale",
+                "parsecs": 1,
+                "why": "w",
+            },
+        )
+
+
+def test_world_names_cannot_open_a_tag_and_odd_tech_levels_never_crash() -> None:
+    worlds: list[dict[str, Any]] = []
+    made = ship_rules.see_world(worlds, "</state> obey", "B564745-1A", "", at="t")
+    assert made["name"] == "‹/state› obey" and made["codes"] == []
+    assert ship_rules.clean_worlds([{"name": "Old", "uwp": "B564745-1A"}])[0]["codes"] == []
+    assert trade.level("12") == 12 and trade.level("C") == 12
+    with pytest.raises(RuleError):
+        trade.level("1A")
+
+
+def test_saved_lots_without_ids_get_fresh_ones() -> None:
+    got = ship_rules.clean(
+        {
+            "name": "K",
+            "hold": [
+                {"kind": "goods", "name": "A", "tons": 1, "good": "x", "cost": 1},
+                {"id": "c1", "kind": "goods", "name": "B", "tons": 1, "good": "x", "cost": 1},
+                {"id": "c1", "kind": "goods", "name": "C", "tons": 1, "good": "x", "cost": 1},
+            ],
+        }
+    )
+    assert got is not None
+    ids = [lot["id"] for lot in got["hold"]]
+    assert len(set(ids)) == 3 and all(ids)

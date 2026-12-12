@@ -41,6 +41,7 @@ OFFERS_MAX: Final = 40
 NAME_MAX: Final = 80
 CREDITS_MAX: Final = 1_000_000_000
 TONS_MAX: Final = 1_000_000
+COUNT_MAX: Final = 10_000
 # A market found at a world stands for a week of game time: the book's search takes days, so a
 # second search sooner would only be a free re-roll of the same traffic or prices.
 MARKET_SECONDS: Final = 7 * 86_400
@@ -67,6 +68,20 @@ def ehex(code: str) -> int:
     return i
 
 
+def level(code: str) -> int:
+    """A UWP value: one eHex digit, or a two-digit decimal tech level ("12")."""
+    if len(code) == 1:
+        return ehex(code)
+    if code.isdigit():
+        return int(code)
+    raise RuleError(f"{code!r} is not a UWP value.")
+
+
+def safe_text(text: Any, cap: int = 80) -> str:
+    """Words the model or the pack wrote, as one line that can't open or close a prompt tag."""
+    return " ".join(str(text or "").split())[:cap].replace("<", "‹").replace(">", "›")
+
+
 def uwp_values(uwp: str) -> dict[str, str]:
     """Each UWP field's code by name; the starport stays a letter."""
     text = str(uwp or "").strip().upper()
@@ -88,7 +103,7 @@ def trade_codes(uwp: str) -> list[str]:
         ehex(raw[k])
         for k in ("size", "atmosphere", "hydrographics", "population", "government", "law")
     )
-    tl = ehex(raw["tech"][-1]) if len(raw["tech"]) == 1 else int(raw["tech"])
+    tl = level(raw["tech"])
     rules = (
         ("Ag", _in(a, (4, 9)) and _in(h, (4, 8)) and _in(p, (5, 7))),
         ("As", s == 0 and a == 0 and h == 0),
@@ -178,7 +193,7 @@ class World:
 def _row_holds(row: Mapping[str, Any], world: World) -> bool:
     if row.get("zone") is not None and str(row["zone"]).lower() != world.zone:
         return False
-    if row.get("code") is not None and str(row["code"]) not in world.codes:
+    if row.get("code") is not None and str(row["code"])[:2].capitalize() not in world.codes:
         return False
     field = row.get("field")
     if field is None:
@@ -191,7 +206,7 @@ def _row_holds(row: Mapping[str, Any], world: World) -> bool:
         return code.upper() in {str(c).upper() for c in codes}
     if field == "starport":
         return False
-    v = ehex(code[-1]) if len(code) == 1 else int(code)
+    v = level(code)
     low, high = _int(row.get("min")), _int(row.get("max"))
     return (low is None or v >= low) and (high is None or v <= high)
 
@@ -216,7 +231,7 @@ def traffic_dms(
         if not names & {kind, group}:
             continue
         dm = _int(row.get("dm")) or 0
-        label = " ".join(str(row.get("name") or row.get("id") or "traffic").split())[:60]
+        label = safe_text(row.get("name") or row.get("id") or "traffic", 60)
         if row.get("skill"):
             dm = (skill_levels or {}).get(str(row["skill"]).casefold(), 0)
         elif _int(row.get("per_parsec")) is not None:
@@ -325,7 +340,7 @@ def find_traffic(
         expr = _expr(
             _clamped_row(passenger_table, got.total).fields.get("passengers"), "passengers"
         )
-        count = d.roll(expr, rng).total if expr is not None else 0
+        count = min(COUNT_MAX, d.roll(expr, rng).total) if expr is not None else 0
         said.append(f"{kind} passengers: {got.words()}: {count}")
         if count > 0:
             offers.append(
@@ -337,20 +352,21 @@ def find_traffic(
                     "fare": rate[kind],
                 }
             )
-    freight_dms: list[int] = []
+    # Mail reads the freight traffic DM before any lot size's own (a major lot's penalty).
+    general = traffic_dms(pack, "freight", origin, dest, parsecs, skill_levels)
+    freight_dm = sum(p.value for p in [*base, *general])
     if "freight" in rate:
         for kind in FREIGHT:
             size = _expr((lots.get(kind) or {}).get("tons"), f"{kind} lot size")
             if size is None:
                 continue
             dms = [*base, *traffic_dms(pack, kind, origin, dest, parsecs, skill_levels)]
-            freight_dms.append(sum(p.value for p in dms))
             got = _roll(2, dms, rng)
             expr = _expr(_clamped_row(freight_table, got.total).fields.get("lots"), "lots")
             count = d.roll(expr, rng).total if expr is not None else 0
             said.append(f"{kind} freight: {got.words()}: {count} lot(s)")
             for _ in range(min(count, OFFERS_MAX)):
-                tons = max(1, d.roll(size, rng).total)
+                tons = max(1, min(TONS_MAX, d.roll(size, rng).total))
                 offers.append(
                     {
                         "id": _offer_id("f", taken),
@@ -361,7 +377,7 @@ def find_traffic(
                     }
                 )
     mail = _mail(
-        pack, origin, dest, parsecs, freight_dms, rng, armed=armed, skill_levels=skill_levels
+        pack, origin, dest, parsecs, freight_dm, rng, armed=armed, skill_levels=skill_levels
     )
     if mail is not None:
         offer, line = mail
@@ -376,7 +392,7 @@ def _mail(
     origin: World,
     dest: World,
     parsecs: int,
-    freight_dms: Sequence[int],
+    freight_dm: int,
     rng: random.Random,
     *,
     armed: bool,
@@ -393,7 +409,6 @@ def _mail(
     count = _expr(rule.get("containers"), "mail containers")
     if target is None or tons is None or pay is None or count is None:
         raise RuleError("The rules pack's mail_rules row needs target, containers, tons and pay.")
-    freight_dm = min(freight_dms) if freight_dms else 0
     dms = traffic_dms(pack, "mail", origin, dest, parsecs, skill_levels, freight_dm=freight_dm)
     if armed and (armed_dm := _int(rule.get("armed_dm"))):
         dms.append(DM("armed ship", armed_dm))
@@ -456,7 +471,7 @@ def goods(pack: RulesPack | None) -> list[Good]:
         out.append(
             Good(
                 id=gid,
-                name=" ".join(str(e.get("name") or gid).split())[:NAME_MAX],
+                name=safe_text(e.get("name") or gid, NAME_MAX),
                 availability=codes,
                 tons=tons,
                 base_price=price,
@@ -529,7 +544,7 @@ def find_goods(
     said: list[str] = []
     taken: set[str] = set()
     for g in available(pack, world):
-        tons = max(1, d.roll(g.tons, rng).total)
+        tons = max(1, min(TONS_MAX, d.roll(g.tons, rng).total))
         per_ton, words = price(pack, g, world, broker, rng, selling=False, extra=extra)
         said.append(f"{g.name}: {tons} t at Cr{per_ton:,}/t ({words})")
         offers.append(
@@ -721,7 +736,7 @@ def clean_business(raw: Mapping[str, Any], out: dict[str, Any]) -> None:
         if not tons:
             continue
         kept: dict[str, Any] = {
-            "id": _text(lot.get("id"), 8),
+            "id": _text(lot.get("id"), 8).lower(),
             "kind": lot["kind"],
             "name": _text(lot.get("name")) or "Cargo",
             "tons": tons,
@@ -743,7 +758,7 @@ def clean_business(raw: Mapping[str, Any], out: dict[str, Any]) -> None:
             continue
         passengers.append(
             {
-                "id": _text(p.get("id"), 8),
+                "id": _text(p.get("id"), 8).lower(),
                 "kind": p["kind"],
                 "count": count,
                 "to": _text(p.get("to")),
@@ -761,6 +776,15 @@ def clean_business(raw: Mapping[str, Any], out: dict[str, Any]) -> None:
                     "salary": _count(c.get("salary"), CREDITS_MAX) or 0,
                 }
             )
+    # A missing or repeated id gets a fresh one, so a lot is never sold for another.
+    seen: set[str] = set()
+    for item in (*hold, *passengers):
+        if not item["id"] or item["id"] in seen:
+            n = 1
+            while f"c{n}" in seen or any(x["id"] == f"c{n}" for x in (*hold, *passengers)):
+                n += 1
+            item["id"] = f"c{n}"
+        seen.add(item["id"])
     # Kept only when there is something to keep, so a ship that never traded stays as it was.
     for key, items, cap in (
         ("hold", hold, HOLD_MAX),
