@@ -58,6 +58,7 @@ _STORY_LABELS: Final = {
     "drive": "Drive",
     "flaw": "Flaw",
     "voice": "Voice",
+    "personality": "Personality",
     "history": "History",
 }
 

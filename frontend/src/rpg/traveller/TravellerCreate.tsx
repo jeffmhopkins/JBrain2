@@ -33,7 +33,7 @@ import { Sheet } from "../../components/Sheet";
 import { DiceSheet } from "../DiceSheet";
 import { errorText } from "../bits";
 import { TermBar } from "./TermBar";
-import { AppearanceCard, HistoryCard, TravellerSummary } from "./TravellerSheet";
+import { AppearanceCard, HistoryCard, PersonalityCard, TravellerSummary } from "./TravellerSheet";
 import {
   DraftButton,
   TermInfo,
@@ -1838,6 +1838,7 @@ function Finished({ ctx }: { ctx: StepContext }) {
         </button>
       )}
       <TermNotes ctx={ctx} />
+      <PersonalityCard view={ctx.view} onSaved={ctx.show} busy={ctx.busy} />
       <HistoryCard view={ctx.view} onSaved={ctx.show} busy={ctx.busy} />
       <AppearanceCard view={ctx.view} onSaved={ctx.show} busy={ctx.busy} />
       <button type="button" className="rpg-btn pri" disabled={ctx.busy} onClick={ctx.close}>

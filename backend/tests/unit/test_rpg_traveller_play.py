@@ -541,6 +541,9 @@ def test_the_referee_and_the_seat_both_read_each_travellers_past() -> None:
     assert "Your past, from your careers:" in seat
     written = ref.traveller_seat_sheet(t.state, "s1", story={"history": "Gun runner."}, notes=[])
     assert "Your past" not in written and "History: Gun runner." in written
+    # The AI seat plays the character from the personality its owner saved.
+    minded = ref.traveller_seat_sheet(t.state, "s1", story={"personality": "Wry."}, notes=[])
+    assert "Personality: Wry." in minded
 
 
 def test_a_strange_lifepath_never_costs_the_referee_its_turn() -> None:

@@ -86,7 +86,7 @@ def _crew(
 
 
 PAST_MAX: Final = 900
-_LABELS: Final = {"look": "How they look now"}
+_LABELS: Final = {"look": "How they look now", "personality": "Personality"}
 _EVENTS: Final = ("event", "mishap", "event roll")
 
 

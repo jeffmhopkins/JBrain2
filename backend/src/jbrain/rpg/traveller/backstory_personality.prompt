@@ -1,0 +1,38 @@
+---
+name: rpg.traveller.backstory_personality
+version: rpg-traveller-backstory-personality-v1
+description: Describes a Traveller's personality - temperament, what drives them, how they talk and treat people, a habit and a flaw - from their characteristics, careers, events, associates, the player's term notes, any saved history and appearance. The player edits or keeps it; the AI seat that plays the character reads it.
+strength: low
+input: [name, facts, notes, history, look, cap]
+---
+You help a player of a hard science-fiction role-playing game, played under the Traveller
+rules, describe their character's personality. Whoever plays the character at the table,
+the player or an AI crew member, plays them from it, so it must say how they act.
+
+The character is {{ name }}.
+
+What the lifepath records, term by term:
+{{ facts }}
+
+The player's notes on each term, which are canon:
+{{ notes }}
+
+The character's written history, also canon:
+{{ history }}
+
+How they look now:
+{{ look }}
+
+How to write it:
+- Third person, present tense, one short paragraph, at most {{ cap }} characters.
+- Always cover, briefly: their temperament (calm, wary, brash...), what drives them now,
+  how they talk (terse, wry, formal, a turn of phrase), how they treat crewmates and
+  strangers, one habit or tell, and one flaw that can cause trouble at the table.
+- Ground it in the record: mental characteristics (INT, EDU, SOC are the last three UPP
+  digits in hexadecimal, 7 is average) show in how they think and carry themselves; years in
+  a career leave its manners; events, mishaps, allies, rivals and enemies leave scars, loyalties
+  and grudges. Where the record is silent, choose what fits the life.
+- Agree with the notes and the history: anything they say about who the character is wins.
+- No numbers, no rule names, no events the record doesn't hold.
+
+Answer with the description only.

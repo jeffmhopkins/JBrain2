@@ -5662,6 +5662,8 @@ export interface TravellerView {
   history?: string | null;
   /** How the Traveller looks now (the `look` story field), editable mid-game. */
   appearance?: string | null;
+  /** Who they are, which an AI seat playing them reads; locked while a game is under way. */
+  personality?: string | null;
   /** How play changed their look, as the referee marked it (a torn shirt, a bandage). */
   marks?: string | null;
   check: {
@@ -9826,6 +9828,23 @@ export const api = {
       jsonInit("POST", { idea }),
     );
     return ((await response.json()) as { draft: string }).draft;
+  },
+
+  /** A model's draft of the Traveller's personality; saved with `travellerSavePersonality`. */
+  async travellerPersonalityDraft(id: number, idea = ""): Promise<string> {
+    const response = await request(
+      `/api/rpg/traveller/characters/${id}/personality/draft`,
+      jsonInit("POST", { idea }),
+    );
+    return ((await response.json()) as { draft: string }).draft;
+  },
+
+  async travellerSavePersonality(id: number, text: string): Promise<TravellerView> {
+    const response = await request(
+      `/api/rpg/traveller/characters/${id}/personality`,
+      jsonInit("PUT", { text }),
+    );
+    return (await response.json()) as TravellerView;
   },
 
   async travellerSaveHistory(id: number, text: string): Promise<TravellerView> {
