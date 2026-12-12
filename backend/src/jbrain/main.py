@@ -461,6 +461,9 @@ def _start_coder_tasks(
     async def engine() -> engine_mod.Engine:
         return await active.get() if active is not None else engine_mod.STANDARD
 
+    async def code_hosts() -> tuple[str, ...]:
+        return await store.coder_code_hosts(SYSTEM_CTX)
+
     address = PublicAddress(push)
     app.state.coder_public_address = address
     deps = CoderDeps(
@@ -474,6 +477,7 @@ def _start_coder_tasks(
         limits=limits,
         engine=engine,
         public_address=address,
+        code_hosts=code_hosts,
     )
     app.state.coder_deps = deps
     return [

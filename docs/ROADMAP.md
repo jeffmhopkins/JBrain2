@@ -832,6 +832,17 @@ behind**, carried here so they are not lost with the plan:
   properly needs an unmodulated carrier of known frequency, and WWV is below this tuner's
   floor. A second, better-behaved reference (or a GPSDO) is what would close it.
 
+**Shipped 2026-12-12:** Traveller table memory (archived plan:
+`docs/archive/TRAVELLER_TABLE_MEMORY_PLAN.md`) — persistent roster NPCs, standing facts, the
+adventure record, story layers, NPC memories and a rule-based narration check (migrations
+0290–0291). **Left behind**, carried here so they are not lost with the plan:
+- **Timed effects** (its §7): drugs, fatigue and other effects with a duration that the engine
+  ticks, after the remaining combat mechanics land.
+- **A fact the narration contradicts**: M6 checks figures and dead NPCs who speak, not a
+  standing fact's meaning against prose, which needs more than rules.
+- **One run-log entry with the term bound**: M6 logs `rpg.narration_unbacked` on its own; fold
+  it into the term bound's flag once the mechanics work builds that.
+
 **Parked:** jcode session isolation (build plan: `docs/plans/JCODE_SESSION_ISOLATION_PLAN.md`) —
 per-session network namespace; parked after the P1 spike (the P0 substrate reverted), kept for a
 future revisit.

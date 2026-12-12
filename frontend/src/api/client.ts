@@ -5308,6 +5308,107 @@ export interface TravellerShip {
   maintenance?: number;
   account?: number;
   where?: string;
+  armour?: number;
+  sensors?: string;
+  weapons?: TravellerShipWeapon[];
+  /** Critical hits standing on the ship, by location, at their Severity (1 to 6). */
+  crits?: Record<string, number>;
+  /** What fights broke beyond the criticals: Thrust and armour lost, each damaged gun. */
+  damage?: { thrust_lost?: number; armour_lost?: number; guns?: Record<string, string> };
+  staterooms?: number;
+  low_berths?: number;
+  /** Freight, mail and speculative goods aboard. */
+  hold?: TravellerLot[];
+  passengers?: TravellerPassengers[];
+  /** Crew hired for pay, beside the Travellers. */
+  crew_hired?: { name: string; role: string; salary: number }[];
+  /** The last month's running costs, by item, with their `total`. */
+  last_month?: Record<string, number>;
+}
+
+/** A lot in the ship's hold: goods bought on speculation, or freight or mail to deliver. */
+export interface TravellerLot {
+  id: string;
+  kind: "goods" | "mail" | "major" | "minor" | "incidental";
+  name: string;
+  tons: number;
+  from?: string;
+  /** Goods: what the crew paid for the lot. */
+  cost?: number;
+  /** Freight and mail: where it goes and what it pays on delivery. */
+  to?: string;
+  pay?: number;
+}
+
+export interface TravellerPassengers {
+  id: string;
+  kind: "high" | "middle" | "basic" | "low";
+  count: number;
+  to: string;
+  fare: number;
+}
+
+/** What is on offer at the world the crew is at: passage, freight, mail and goods. */
+export interface TravellerMarket {
+  world: string;
+  offers: {
+    id: string;
+    kind: string;
+    count?: number;
+    tons?: number;
+    to?: string;
+    fare?: number;
+    pay?: number;
+    name?: string;
+    price?: number;
+    illegal?: boolean;
+    /** The world the offer stands at; each world keeps its own. */
+    at?: string;
+    /** Game seconds when it was found; it stands a week. */
+    found?: number;
+  }[];
+}
+
+/** A ship's weapon: its damage dice, longest range band ("any" for a missile) and mount. */
+export interface TravellerShipWeapon {
+  name: string;
+  damage: string;
+  range: string;
+  mount: string;
+  /** "", "bane", "disabled" or "destroyed". */
+  state?: string;
+  fired?: boolean;
+}
+
+/** One ship in a space fight; range is kept from the crew's ship ("ship"). */
+export interface TravellerSpaceShip {
+  id: string;
+  name: string;
+  side: "crew" | "them";
+  initiative: number;
+  thrust: number;
+  thrust_lost?: number;
+  thrust_left: number;
+  evade: number;
+  hull: number;
+  hull_now: number;
+  armour: number;
+  armour_lost?: number;
+  sensors: string;
+  weapons: TravellerShipWeapon[];
+  crits: Record<string, number>;
+  repaired?: string[];
+  locks: string[];
+  band?: string;
+  out?: string;
+}
+
+export interface TravellerSpaceFight {
+  round: number;
+  why: string;
+  ships: TravellerSpaceShip[];
+  order: string[];
+  stations: Record<string, { station: string; weapon?: number }>;
 }
 
 /** A world the table has seen, by its UWP ("B564745-8"). */
@@ -5316,6 +5417,9 @@ export interface TravellerWorld {
   uwp: string;
   note: string;
   at: string;
+  /** Its trade codes: the book's, or what its UWP earns. */
+  codes?: string[];
+  zone?: "green" | "amber" | "red";
 }
 
 export interface TravellerCombat {
@@ -5338,8 +5442,10 @@ export interface RpgGameState {
   /** Set on a Traveller game, which also carries its fight and the time played. */
   ruleset?: "traveller";
   combat?: TravellerCombat | null;
+  space?: TravellerSpaceFight | null;
   time?: { seconds: number };
   worlds?: TravellerWorld[];
+  market?: TravellerMarket;
   /** What the referee has recorded as true right now, newest first: the table's facts only. */
   facts?: { key: string; value: string }[];
   /** The runner's own bookkeeping; the PWA does not read it. */
@@ -5429,6 +5535,9 @@ export type RpgEntry =
         | "time"
         | "training"
         | "world"
+        | "cargo"
+        | "trade"
+        | "upkeep"
         | "fact";
       seat?: string;
       detail: Record<string, unknown>;
@@ -5827,6 +5936,8 @@ export interface RpgSetting {
   premise: string;
   private: boolean;
   credit: string;
+  /** "fitd" or "traveller"; a new campaign picks only Traveller's. */
+  ruleset?: string;
   ship: { name: string; systems: Record<string, number> };
   playbooks: { name: string; blurb: string; abilities: string[] }[];
   factions: { name: string; about: string }[];
@@ -5845,6 +5956,8 @@ export interface RpgCampaignRow {
   characters: number;
   /** Kept and readable, but off the RPG home's main list. */
   archived?: boolean;
+  /** "fitd" or "traveller"; the home lists only Traveller's. */
+  ruleset?: string;
 }
 
 export interface RpgThread {
@@ -9858,33 +9971,6 @@ export const api = {
     return (await (await request(url, jsonInit("PATCH", { was, text }))).json()) as RpgLogEntry[];
   },
 
-  async rpgCharacter(id: number): Promise<RpgCharacter> {
-    return (await (await request(`/api/rpg/characters/${id}`)).json()) as RpgCharacter;
-  },
-
-  /** A build typed by hand; 422 with the engine's reason when it breaks the creation rules. */
-  async rpgCreateCharacter(
-    setting: string,
-    build: RpgBuild,
-    story: Record<string, string>,
-  ): Promise<RpgCharacter> {
-    const { name, playbook, actions, ability } = build;
-    const response = await request(
-      "/api/rpg/characters",
-      jsonInit("POST", { setting, name, playbook, actions, ability, story }),
-    );
-    return (await response.json()) as RpgCharacter;
-  },
-
-  /** 409 while the character sits in a game that is not done. */
-  async rpgEditCharacter(
-    id: number,
-    edit: { sheet?: Partial<RpgBuild>; story?: Record<string, string> },
-  ): Promise<RpgCharacter> {
-    const response = await request(`/api/rpg/characters/${id}`, jsonInit("PUT", edit));
-    return (await response.json()) as RpgCharacter;
-  },
-
   async travellerPacks(): Promise<TravellerPack[]> {
     return (await (await request("/api/rpg/rules")).json()) as TravellerPack[];
   },
@@ -10055,25 +10141,6 @@ export const api = {
     return ((await response.json()) as { portrait_url: string }).portrait_url;
   },
 
-  async rpgIntakeStart(setting: string, text: string): Promise<RpgIntakeTurn> {
-    const response = await request("/api/rpg/intake", jsonInit("POST", { setting, text }));
-    return (await response.json()) as RpgIntakeTurn;
-  },
-
-  async rpgIntakeSay(intakeId: number, text: string): Promise<RpgIntakeTurn> {
-    const response = await request(`/api/rpg/intake/${intakeId}`, jsonInit("POST", { text }));
-    return (await response.json()) as RpgIntakeTurn;
-  },
-
-  /** Saves the proposal with `edits` laid over it; 422 when the engine refuses the build. */
-  async rpgIntakeAccept(intakeId: number, edits?: Partial<RpgBuild>): Promise<RpgCharacter> {
-    const response = await request(
-      `/api/rpg/intake/${intakeId}`,
-      jsonInit("POST", { accept: true, ...(edits ? { edits } : {}) }),
-    );
-    return (await response.json()) as RpgCharacter;
-  },
-
   async rpgCampaigns(): Promise<RpgCampaignRow[]> {
     return (await (await request("/api/rpg/campaigns")).json()) as RpgCampaignRow[];
   },
@@ -10141,18 +10208,6 @@ export const api = {
       jsonInit("POST", act),
     );
     return (await response.json()) as RpgDowntimeOut;
-  },
-
-  /** Spends a full xp track; returns the character's new sheet. */
-  async rpgAdvance(
-    characterId: number,
-    pick: { action: string } | { ability: string },
-  ): Promise<RpgCharacter["sheet"]> {
-    const response = await request(
-      `/api/rpg/characters/${characterId}/advance`,
-      jsonInit("POST", pick),
-    );
-    return (await response.json()) as RpgCharacter["sheet"];
   },
 
   // ===== GrowBot =====

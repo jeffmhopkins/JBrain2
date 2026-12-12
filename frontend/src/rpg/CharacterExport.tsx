@@ -86,7 +86,12 @@ export function ImportCharacter({ onImported }: { onImported: (c: RpgCharacter) 
     setBusy(true);
     setError("");
     try {
-      onImported(await api.rpgImportCharacter(await readText(f)));
+      const text = await readText(f);
+      if (!isTravellerBackup(text)) {
+        setError("Only a Traveller's backup imports here.");
+        return;
+      }
+      onImported(await api.rpgImportCharacter(text));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -119,4 +124,16 @@ export function ImportCharacter({ onImported }: { onImported: (c: RpgCharacter) 
       {error && <p className="rpg-msg bad">{error}</p>}
     </>
   );
+}
+
+/** Only Traveller shows in the GUI (owner, 2026-12-12), so a dice-pool backup would import
+ * into a list that hides it. A file that isn't JSON passes, for the box to say what's wrong. */
+function isTravellerBackup(text: string): boolean {
+  try {
+    const raw: unknown = JSON.parse(text);
+    const ch = (raw as { character?: { ruleset?: unknown } } | null)?.character;
+    return ch === undefined || ch === null || ch.ruleset === "traveller";
+  } catch {
+    return true;
+  }
 }

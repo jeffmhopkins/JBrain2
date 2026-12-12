@@ -59,8 +59,6 @@ interface RpgComposerProps<M extends string> {
   modes?: ComposerMode<M>[];
   /** A row between the tabs and the text for the tab in use (Table's *To*). */
   extra?: (mode: M) => ReactNode;
-  /** A tab that switches the surface rather than the text (the intake's Edit by hand). */
-  onModeChange?: (mode: M) => void;
   inputLabel?: string;
   /** Off when it is not the owner's move: the box shows why instead of taking text. Per mode
    *  when a tab takes text at other times (Ask, any time). */
@@ -68,8 +66,6 @@ interface RpgComposerProps<M extends string> {
   /** Why the box is off, as its placeholder. */
   waiting?: string | ((mode: M) => string);
   busy?: boolean | ((mode: M) => boolean);
-  /** Only the header row: the tab in use has a surface of its own above (Edit by hand). */
-  collapsed?: boolean;
   onSend: (mode: M, text: string) => Promise<boolean>;
   /** Left of the send button in the foot: the game's context meter. */
   foot?: ReactNode;
@@ -82,12 +78,10 @@ function toneStyle(tone: ComposerMode<string>["tone"] = "steel"): CSSProperties 
 export function RpgComposer<M extends string = MoveMode>({
   modes,
   extra,
-  onModeChange,
   inputLabel = "Your move",
   enabled: enabledFor,
   waiting: waitingFor,
   busy: busyFor,
-  collapsed,
   onSend,
   foot,
 }: RpgComposerProps<M>) {
@@ -128,17 +122,14 @@ export function RpgComposer<M extends string = MoveMode>({
               aria-selected={m.id === mode}
               className={`seg${m.id === mode ? " seg-on" : ""}`}
               style={m.id === mode ? toneStyle(m.tone) : undefined}
-              onClick={() => {
-                setMode(m.id);
-                onModeChange?.(m.id);
-              }}
+              onClick={() => setMode(m.id)}
             >
               {m.icon && <span className="seg-ic">{m.icon({ size: 18 })}</span>}
               {m.label}
             </button>
           ))}
         </div>
-        <div className="omnibox-body" hidden={collapsed}>
+        <div className="omnibox-body">
           {extra?.(mode)}
           <textarea
             ref={inputRef}

@@ -3,6 +3,8 @@
 // the owner, then the games, the campaigns and the characters. Every list wears the swipe
 // rail (owner, 2026-12-08) with the actions that fit it: a game pauses or goes; a campaign is
 // renamed, archived or deleted; a character is edited or deleted. Deletes arm, then confirm.
+// Only Traveller shows (owner, 2026-12-12): the box still keeps any dice-pool campaign,
+// character or game, but the hub neither lists nor makes them.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -27,13 +29,13 @@ import {
 } from "../components/icons";
 import { CampaignView } from "../rpg/CampaignView";
 import { ImportCharacter } from "../rpg/CharacterExport";
-import { CharacterView, Portrait } from "../rpg/CharacterView";
+import { Portrait } from "../rpg/CharacterView";
 import { GameView } from "../rpg/GameView";
-import { IntakeView } from "../rpg/IntakeView";
 import { SeatSetup } from "../rpg/SeatSetup";
 import { errorText } from "../rpg/bits";
 import { gameBadge, ownerPending, ownerSeat, seatName, title } from "../rpg/game";
 import { TravellerCreate } from "../rpg/traveller/TravellerCreate";
+import { isTraveller } from "../rpg/traveller/TravellerPlay";
 import { TravellerSheet } from "../rpg/traveller/TravellerSheet";
 import "./rpg.css";
 
@@ -41,8 +43,6 @@ type View =
   | { at: "home" }
   | { at: "game"; id: number }
   | { at: "campaign"; id: number }
-  | { at: "character"; id: number }
-  | { at: "intake" }
   | { at: "traveller-new" }
   | { at: "traveller"; id: number }
   | { at: "traveller-sheet"; id: number }
@@ -70,15 +70,11 @@ export function RpgScreen() {
         <CampaignView
           key={view.id}
           id={view.id}
-          onOpenCharacter={(id, traveller) =>
-            push(traveller ? { at: "traveller-sheet", id } : { at: "character", id })
-          }
+          onOpenCharacter={(id) => push({ at: "traveller-sheet", id })}
           onSetTable={(campaign, plot) => push({ at: "setup", campaign, plot })}
           onClose={pop}
         />
       );
-    case "character":
-      return <CharacterView key={view.id} id={view.id} onClose={pop} />;
     case "traveller-new":
       return (
         <TravellerCreate
@@ -97,10 +93,6 @@ export function RpgScreen() {
           onClose={pop}
         />
       );
-    case "intake":
-      return (
-        <IntakeView onSaved={(c) => replace(view, { at: "character", id: c.id })} onClose={pop} />
-      );
     case "setup":
       return (
         <SeatSetup
@@ -115,12 +107,9 @@ export function RpgScreen() {
   }
 }
 
-/** A Traveller opens on its own sheet; a dice-pool character on the roster's. */
-function characterView(ch: RpgCharacter): View {
-  return ch.ruleset === "traveller"
-    ? { at: "traveller-sheet", id: ch.id }
-    : { at: "character", id: ch.id };
-}
+const TRAVELLER = "traveller";
+
+const characterView = (ch: RpgCharacter): View => ({ at: "traveller-sheet", id: ch.id });
 
 function Home({ onOpen }: { onOpen: (v: View) => void }) {
   const [games, setGames] = useState<RpgGame[] | null>(null);
@@ -151,9 +140,9 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
       api.rpgCampaigns(),
       api.rpgCharacters(),
     ]);
-    setGames(g.status === "fulfilled" ? g.value : []);
-    if (c.status === "fulfilled") setCampaigns(c.value);
-    if (ch.status === "fulfilled") setCharacters(ch.value);
+    setGames(g.status === "fulfilled" ? g.value.filter(isTraveller) : []);
+    if (c.status === "fulfilled") setCampaigns(c.value.filter((x) => x.ruleset === TRAVELLER));
+    if (ch.status === "fulfilled") setCharacters(ch.value.filter((x) => x.ruleset === TRAVELLER));
     const failed = [g, c, ch].find((r) => r.status === "rejected");
     setError(failed && failed.status === "rejected" ? errorText(failed.reason) : "");
   }, []);
@@ -162,7 +151,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
     void load();
     api
       .rpgSettings()
-      .then(setSettings)
+      .then((all) => setSettings(all.filter((x) => x.ruleset === TRAVELLER)))
       .catch((e: unknown) => setSettingsError(errorText(e)));
   }, [load]);
 
@@ -372,9 +361,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
           >
             <Portrait c={ch} size="sm" />
             <span className="rpg-grow">
-              <span className="rpg-t">
-                {ch.name} · {ch.ruleset === "traveller" ? "Traveller" : ch.sheet.playbook}
-              </span>
+              <span className="rpg-t">{ch.name}</span>
               <span className="rpg-f">
                 {ch.story.drive || ch.story.look || settingName(ch.setting ?? "")}
               </span>
@@ -382,10 +369,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
           </SwipeRow>
         ))}
       </section>
-      <button type="button" className="rpg-btn pri" onClick={() => onOpen({ at: "intake" })}>
-        New character
-      </button>
-      <button type="button" className="rpg-btn" onClick={() => onOpen({ at: "traveller-new" })}>
+      <button type="button" className="rpg-btn pri" onClick={() => onOpen({ at: "traveller-new" })}>
         New Traveller
       </button>
       <ImportCharacter

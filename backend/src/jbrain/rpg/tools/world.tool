@@ -14,6 +14,12 @@ params:
     note:
       type: string
       description: Optional. What the crew knows of it, in a few words.
+    codes:
+      type: string
+      description: Optional. Its trade codes as the book prints them, such as "Ag Ni"; worked out from the UWP if left out.
+    zone:
+      type: string
+      description: Optional. Its travel zone, green, amber or red; green if left out.
   required:
   - name
   - uwp

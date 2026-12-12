@@ -1,6 +1,6 @@
 # Traveller rules pack and book corpus: the formats
 
-> **Status:** Living · **Last verified:** 2026-12-12 — a finished Traveller trains a skill in study periods, and a table can be marked as an encounter or reaction table; a ship carries its armour, sensors and weapons for a space fight; each appearance draft starts from a random look; a Traveller has a personality an AI seat plays them from; a Traveller shows an uploaded portrait on its sheet and seats; the finished sheet can rewrite the history; a term note's draft knows whether stay-or-leave is still open; an event's automatic promotion can be taken as the commission; a table roll can offer a set row or the lowest of several; every item on a sheet has an ⓘ; a draft can rewrite the owner's own words; a check's result clause is its own step, and failing a check made to avoid injury rolls one
+> **Status:** Living · **Last verified:** 2026-12-12 — a finished Traveller trains a skill in study periods, and a table can be marked as an encounter or reaction table; a ship carries its armour, sensors and weapons for a space fight; the ship runs as a business (running costs, passengers, freight, mail and speculative trade) from the pack's own trade tables; each appearance draft starts from a random look; a Traveller has a personality an AI seat plays them from; a Traveller shows an uploaded portrait on its sheet and seats; the finished sheet can rewrite the history; a term note's draft knows whether stay-or-leave is still open; an event's automatic promotion can be taken as the commission; a table roll can offer a set row or the lowest of several; every item on a sheet has an ⓘ; a draft can rewrite the owner's own words; a check's result clause is its own step, and failing a check made to avoid injury rolls one
 
 How the owner's private Traveller data is shaped and loaded (`../plans/TRAVELLER_PLAN.md` §2,
 wave T0). The data itself is the owner's own extraction from books he bought, so **none of it
@@ -240,6 +240,95 @@ uwp:
 ```
 
 A field with no entry shows its digit and name only. `GET /api/rpg/rules/{id}/uwp` serves them.
+
+## Ship business (running costs, passengers, freight, mail, trade)
+
+`rpg/traveller/trade.py` (the rules) and `rpg/traveller/business.py` (the referee's `cargo`,
+`trade` and `upkeep` tools). Every number comes from the pack's own tables below; code holds
+only the procedure. A table the pack leaves out refuses the step that needs it by name ("The
+rules pack has no passage_and_freight_costs table"), so a partly built pack plays what it can.
+A DM or cost row is read either **as the book words it** (the owner's extraction keeps the
+book's row labels, and the engine reads them: "Starport A", "World Population 2-6", "Tech
+Level 10 or more", "Amber Zone", "Rolling for Major cargo", "Chief Steward", "Freight Traffic DM
+-8 to -4", "ship is armed", "Social Standing", "Salary: Pilot", "Cr500 per stateroom, ...")
+or **typed**, which wins where both are given. A row it can read neither way (a Naval or
+Scout rank) is skipped, and the referee folds it into the search check. All values invented:
+
+```yaml
+tables:                                    # dice tables, read by the total rolled
+  - {id: passenger_traffic, name: Passenger Traffic, pages: "90", dice: 2D,
+     rows: [{roll: "1-", text: "0", passengers: "0"}, {roll: "2-6", text: 1D, passengers: 1D}]}
+  - {id: freight_traffic, ..., rows: [{roll: "4+", text: 1D, lots: 1D}]}
+  - {id: modified_price, ..., dice: 3D,            # `purchase` / `sale` also read
+     rows: [{roll: "6-12", text: Fair, purchase_pct: 100, sale_pct: 100}]}
+
+reference_tables:
+  - id: passage_and_freight_costs          # a row per jump distance, 1 to 6 parsecs
+    rows: [{parsecs: 1, high_cr: 7300, middle_cr: 4100, basic_cr: 1700, low_cr: 450,
+            freight_per_ton_cr: 650}]      # or high, middle, basic, low, freight
+  - id: passenger_traffic_dms              # every passage class's roll
+    rows:
+      - {text: "Rolling for High passengers", dm: -3}      # one class only
+      - {text: "World Population 7 or more", dm: 2}        # the world the ship is at
+      - {text: "Chief Steward", dm: "+highest Steward skill on ship"}
+      - {id: festival, applies: [middle, basic], field: population, min: 6, dm: 1}  # typed
+  - id: freight_traffic_dms                # every lot size's roll; mail reads their sum
+    rows: [{text: "Starport A", dm: 3}, {text: "Rolling for Major cargo", dm: -3}]
+  - id: freight_lot_sizes
+    rows: [{roll: major, tons: 1Dx7}, {roll: minor, tons: 1Dx3}, {roll: incidental, tons: 1D+1}]
+  - id: mail                               # optional: no mail without it
+    target: "9+"
+    containers: 1D
+    tons_per_container: 4
+    pay_per_container_cr: 17000
+    rows: [{text: "Freight Traffic DM +3 or more", dm: 1}, {text: "Travellers' ship is armed", dm: 3}]
+  - id: running_cost_summary
+    rows:
+      - {text: Life Support, monthly_cost: "Cr500 per stateroom, Cr150 per low berth, Cr900 per person"}
+      - {text: "Salary: Pilot", monthly_cost: Cr5300}
+
+trade:                                     # the trade goods; one with no price is skipped
+  - id: grain
+    name: Grain
+    roll: "21"                             # its D66 on the trade goods table
+    availability: [Ag]                     # trade codes, or [All] for a common good
+    tons: 1Dx7                             # what one supplier has
+    base_price_cr: 430                     # Cr per ton (`base_price` also read)
+    purchase_dm: {Ag: 3}
+    sale_dm: {In: 2}
+    illegal: false
+```
+
+Typed DM keys: `applies` (passage classes, lot sizes, `mail`, or the groups `passengers` /
+`freight`), `field` with `codes` or `min`/`max` (eHex UWP values), `zone`, `code` (a trade
+code), `skill` (the crew's best level), `freight_dm_min`/`freight_dm_max` (mail), `armed`,
+`soc`. A setting or spacecraft entry's `staterooms` and `low_berths` fill the ship's.
+
+**How play runs it.** The world card's worlds carry `codes` (the book's, given to the `world`
+tool, else derived from the UWP by the core rules' classifications) and `zone`. Every search
+needs the searcher's Average (8+) check in the same scene, whose Effect is its DM; one check
+serves one search, and a search the pack refuses spends none. `cargo look` takes Broker,
+Carouse or Streetwise (Carouse finds passengers only, not freight) and rolls each passage class
+and lot size and, where the pack has it, mail. `trade goods` needs a successful Broker check to
+find a supplier (Streetwise finds a black market one, the only kind with illegal goods; Admin
+an online one): it has the common goods, those the world's codes make and 1D more rolled on the
+goods' D66, each with tonnage and a price per ton on 3D + the dealer's Broker DM + the world's
+best purchase DM - its best sale DM. `trade quote` finds a buyer the same way at another world
+and rolls the price the other way round, one price per good and world, whichever lot asks.
+Traffic found stands a week of game time; a supplier,
+or a buyer whose price was turned down, won't deal again for a month; nothing is re-rolled by
+asking again. Each world keeps its own offers, taken only there (`cargo take`, `trade buy`,
+whole lots, all or none, within the hold, the free low berths and, where the sheet counts them,
+the staterooms left after hired crew and passengers aboard), and a lot sells only at the price got where it is (`trade sell`). `trade buy` pays
+from the ship's account (never past it), `cargo deliver` pays fares, freight and mail on
+arrival, and `upkeep month` bills the payment, maintenance, life support (every stateroom,
+everyone aboard not in a low berth, each occupied low berth) and salaries, once per four weeks
+of game time; the account may go negative. World names, good names and DM labels are kept to
+one line that can't open a prompt tag. The ship's `hold`, `passengers`, `crew_hired` and
+`last_month` go back to the campaign with it; the game's `market` does not, so
+a new game's clock starts the week and month guards afresh (a known gap: it needs a
+campaign clock). The world the ship is at is the `world` the referee names; nothing yet checks
+it against the ship's whereabouts.
 
 ## The book corpus (one JSON per book)
 

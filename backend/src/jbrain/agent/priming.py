@@ -22,7 +22,15 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
-from jbrain.agent.agents import TRAVELLER_RULES_AGENT, agent_for_owner_reply
+from jbrain.agent.agents import (
+    AGENTS,
+    MINECRAFT_DAVE_AGENT,
+    OWNER_AGENTS,
+    SUBAGENT_PERSONAS,
+    TRAVELLER_RULES_AGENT,
+    agent_for_owner_reply,
+    runs_in_agent_loop,
+)
 from jbrain.agent.readtools import canvas_hidden_for_model
 from jbrain.agent.rpgtools import RulesPrompt, traveller_rules_prompt
 from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry
@@ -35,17 +43,39 @@ from jbrain.llm.types import LlmTool
 # owner sends a cold first message to right after a restart).
 JERV = "jerv"
 
+# Personas a new chat opens with but whose prefix no saved file could match, each with why.
+# Every other persona the owner can pick is primed and saved (`DISK_PRIMED_PERSONAS`), so a
+# persona added later is covered without anyone remembering a list: the rules persona was
+# missed by the named list this replaced, and each of its new chats re-read the whole book
+# (owner, 2026-12-12). `test_priming` holds every owner persona to one side or the other.
+NOT_DISK_PRIMED: dict[str, str] = {
+    JERV: "kept warm in its own slot and saved by the keeper's main path",
+    "curator": "its tools follow the session's domain scopes, so no one prefix fits a chat",
+    MINECRAFT_DAVE_AGENT: "its system prompt carries the chat's player, memory and goals",
+    "jmolt": "runs once a night on its own lane, never opened as a chat",
+}
+
 # Chat personas whose prefix the keeper also primes ONCE and saves to disk, so a new chat with
 # one restores it into the chat slot (~2 s) instead of re-reading it there: the warm slot holds
-# jerv's prefix, which another persona's prompt leaves at its first token. Each must be sent
-# exactly as `prime_inputs` builds it — a profile prompt and tool set fixed at turn assembly,
-# no read scope — and the files hold only that prompt and those schemas. Not the note persona
-# or Minecraft_Dave (their system prompt carries per-chat text), and not the curator (its tools
-# follow the session's scopes). The Traveller rules persona's prompt ends with the rulebook,
-# the same for every chat on one model (`PersonaPrompt` adds it): without a file each new chat
-# re-read the whole book, minutes on a book that fits the window (owner, 2026-12-12). Its file
-# holds the owner's rulebook text, on the box's own disk beside the chats' files.
-DISK_PRIMED_PERSONAS: tuple[str, ...] = ("archivist", TRAVELLER_RULES_AGENT)
+# jerv's prefix, which another persona's prompt leaves at its first token. Each is sent exactly
+# as `prime_inputs` builds it: a profile prompt and tool set fixed at turn assembly, no read
+# scope, so the files hold only that prompt and those schemas. Derived: every persona the owner
+# can pick that runs in the agent loop and reads no knowledge base (a KB persona's tools follow
+# its scopes), minus `NOT_DISK_PRIMED` and the spawnable sub-agents, which run as a research
+# fan's children in the research role, so a chat-slot file would never match. The note persona
+# is engine-opened and carries the owner's standing instructions. The Traveller rules persona's
+# prompt ends with the rulebook, the same for every chat on one model (`PersonaPrompt` adds it);
+# its file holds the owner's rulebook text, on the box's own disk beside the chats' files.
+DISK_PRIMED_PERSONAS: tuple[str, ...] = tuple(
+    sorted(
+        name
+        for name in OWNER_AGENTS
+        if name not in NOT_DISK_PRIMED
+        and name not in SUBAGENT_PERSONAS
+        and runs_in_agent_loop(name)
+        and not AGENTS[name].reads_knowledge_base
+    )
+)
 # Of those, the ones whose prompt only `PersonaPrompt` can build: with no hook wired the keeper
 # skips them, since the bare profile prompt would save a file no chat ever matches.
 RUNTIME_PROMPT_PERSONAS: frozenset[str] = frozenset({TRAVELLER_RULES_AGENT})
