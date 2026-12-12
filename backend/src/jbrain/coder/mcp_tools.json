@@ -63,11 +63,7 @@
           },
           "find": {
             "type": "string",
-            "description": "Optional keyword to jump to: the window starts at its first occurrence and the reply lists the offsets of the others. Matched case-insensitively as a literal substring unless `regex` is true."
-          },
-          "regex": {
-            "type": "boolean",
-            "description": "Optional: treat `find` as a case-insensitive regular expression."
+            "description": "Optional keyword to jump to: the window starts at its first occurrence and the reply lists the offsets of the others. Matched case-insensitively as a literal substring."
           },
           "outline": {
             "type": "boolean",

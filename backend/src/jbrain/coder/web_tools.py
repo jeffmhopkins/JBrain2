@@ -17,10 +17,14 @@ jerv's machinery beyond pure text helpers:
   Code session cannot be bounced off its list. Only `text/html` and `text/plain` are read,
   the media type parsed exactly, and a body that starts `%PDF-` is refused whatever it is
   labelled, so nothing sandbox-chosen reaches a PDF parser in the api. The body is capped at
-  1 MiB, and extraction and windowing (a `find` regex included) run in a worker thread under
-  a wall-time budget, at most `EXTRACT_SLOTS` at a time: a thread past its budget cannot be
-  killed, so it keeps its slot until it ends, and a fetch that finds no slot is refused
-  rather than queued behind it.
+  1 MiB *decoded*: the fetcher asks for `identity`, reads the raw bytes, and decodes at most
+  one gzip or deflate layer itself under that cap, refusing any other `Content-Encoding` (a
+  stacked `gzip, gzip, gzip` bomb would otherwise be inflated whole by httpx, chunk by chunk,
+  before any cap saw it). `find` is a plain substring: Coder's `web_fetch` takes no regex, so
+  a catastrophic pattern cannot pin a worker thread. Extraction and windowing run in a worker
+  thread under a wall-time budget, at most `EXTRACT_SLOTS` at a time: a thread past its
+  budget cannot be killed, so it keeps its slot until it ends, and a fetch that finds no
+  slot is refused rather than queued behind it.
 
 Both are capped per session (100 a day) and across Coder (300 a day), each tool counted on
 its own. The counts are in memory: an api restart forgets them, which is the owner's own
@@ -31,7 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
+import zlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -188,7 +192,7 @@ async def web_search(client: SearxngClient, arguments: object) -> str:
 
 # --- web_fetch -------------------------------------------------------------------------
 
-_FETCH_KEYS: Final = frozenset({"url", "find", "regex", "outline", "offset"})
+_FETCH_KEYS: Final = frozenset({"url", "find", "outline", "offset"})
 
 
 def media_type(content_type: str) -> str:
@@ -214,7 +218,6 @@ class Page:
 class FetchArgs:
     url: str
     find: str
-    regex: bool
     outline: bool
     offset: int
 
@@ -222,17 +225,9 @@ class FetchArgs:
 def fetch_args(arguments: object) -> FetchArgs:
     args = _only(arguments, _FETCH_KEYS)
     url = _text(args, "url", 4096, required=True)
-    find = _text(args, "find", MAX_FIND)
-    regex = _flag(args, "regex")
-    if regex and find:
-        try:
-            re.compile(find)
-        except re.error:
-            raise ToolError("`find` is not a valid regular expression.") from None
     return FetchArgs(
         url=url,
-        find=find,
-        regex=regex,
+        find=_text(args, "find", MAX_FIND),
         outline=_flag(args, "outline"),
         offset=_int(args, "offset", 0, 0, MAX_OFFSET),
     )
@@ -251,7 +246,7 @@ def render(page: Page, args: FetchArgs) -> str:
         title=title,
         offset=args.offset,
         find=args.find,
-        find_regex=args.regex,
+        find_regex=False,
         tier="coder",
         window=WINDOW,
     )
@@ -300,6 +295,7 @@ class CoderFetcher:
             headers={
                 "User-Agent": BROWSER_HEADERS["User-Agent"],
                 "Accept": "text/html, text/plain",
+                "Accept-Encoding": "identity",
             },
         )
         self._budget_s = budget_s
@@ -366,14 +362,37 @@ async def _page(resp: httpx.Response, url: str) -> Page:
     media = media_type(content_type)
     if media not in MEDIA_TYPES:
         raise ToolError("web_fetch reads HTML and plain text only.")
-    chunks: list[bytes] = []
-    size = 0
-    async for chunk in resp.aiter_bytes():
-        chunks.append(chunk)
-        size += len(chunk)
-        if size >= BODY_CAP:
-            break
-    body = b"".join(chunks)[:BODY_CAP]
+    body = await read_capped(resp, BODY_CAP)
     if body.lstrip()[:5] == b"%PDF-":
         raise ToolError("web_fetch reads HTML and plain text only.")
     return Page(url=url, media=media, body=body, content_type=content_type)
+
+
+def _decoder(content_encoding: str) -> Any:
+    """A decompressor for at most one gzip or deflate layer; None for an unencoded body."""
+    coding = content_encoding.strip().lower()
+    if coding in ("", "identity"):
+        return None
+    if coding in ("gzip", "x-gzip"):
+        return zlib.decompressobj(16 + zlib.MAX_WBITS)
+    if coding == "deflate":
+        return zlib.decompressobj()
+    raise ToolError(f"The site sent an encoding web_fetch does not read: {coding[:40]!r}.")
+
+
+async def read_capped(resp: httpx.Response, cap: int) -> bytes:
+    """At most `cap` bytes of a streamed body, decoded here rather than by httpx: the raw
+    bytes read are capped too, and the one decompressor allowed never yields more than the
+    room left, so neither a stacked encoding nor a dense layer can inflate past `cap`."""
+    decoder = _decoder(resp.headers.get("content-encoding", ""))
+    out = bytearray()
+    raw_read = 0
+    try:
+        async for raw in resp.aiter_raw():
+            raw_read += len(raw)
+            out += raw if decoder is None else decoder.decompress(raw, cap - len(out))
+            if len(out) >= cap or raw_read >= cap:
+                break
+    except zlib.error:
+        raise ToolError("The site sent a body that does not decode.") from None
+    return bytes(out[:cap])

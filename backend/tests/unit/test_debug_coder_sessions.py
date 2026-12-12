@@ -5,6 +5,7 @@ in the job; and `coder.read` / `coder.write` advertised in `whoami`."""
 from __future__ import annotations
 
 import asyncio
+import gzip
 from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
@@ -15,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from jbrain.api import debug
 from tests.unit.test_coder_sessions import OWNER, URL, FakeRepo, Gateway, Sup, _row, make_deps
+from tests.unit.test_coder_web_tools import Streamed
 from tests.unit.test_debug_api import _auth, _state, debug_client  # noqa: F401 - fixture
 from tests.unit.test_debug_coder_smoke import _poll
 
@@ -259,7 +261,7 @@ def test_a_preview_probe_goes_through_the_gateway(
     monkeypatch.setattr(
         deps,
         "gateway_client",
-        lambda **kw: httpx.AsyncClient(transport=httpx.MockTransport(handler), **kw),
+        lambda **kw: httpx.AsyncClient(transport=Streamed(handler), **kw),
     )
     r = client.get(f"/api/debug/coder/sessions/{SID}/preview/5173", headers=_auth(key))
     assert r.status_code == 200, r.text
@@ -273,6 +275,32 @@ def test_a_preview_probe_goes_through_the_gateway(
     }
     assert str(seen[0].url) == "http://10.230.0.40:8090/preview/5173/"
     assert seen[0].headers["x-coder-relay"]
+    assert seen[0].headers["accept-encoding"] == "identity"
+
+
+def test_a_preview_probe_never_inflates_a_stacked_encoding(
+    wired: tuple[TestClient, str, Sup, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, key, _, deps = wired
+    bomb = gzip.compress(gzip.compress(gzip.compress(b"\0" * (64 * 1024 * 1024))))
+    dense = gzip.compress(b"a" * (8 * 1024 * 1024))
+    bodies = [(bomb, "gzip, gzip, gzip"), (dense, "gzip")]
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        body, coding = bodies.pop(0)
+        headers = {"content-type": "text/html", "content-encoding": coding}
+        return httpx.Response(200, headers=headers, stream=httpx.ByteStream(body))
+
+    deps.repo.rows[SID] = replace(deps.repo.rows[SID], gateway_ip="10.230.0.40")
+    monkeypatch.setattr(
+        deps,
+        "gateway_client",
+        lambda **kw: httpx.AsyncClient(transport=Streamed(handler), **kw),
+    )
+    r = client.get(f"/api/debug/coder/sessions/{SID}/preview/5173", headers=_auth(key))
+    assert r.status_code == 502 and "encoding" in r.json()["detail"]
+    r = client.get(f"/api/debug/coder/sessions/{SID}/preview/5173", headers=_auth(key))
+    assert r.status_code == 200 and r.json()["bytes"] == 1024 * 1024
 
 
 def test_preview_probe_refusals(

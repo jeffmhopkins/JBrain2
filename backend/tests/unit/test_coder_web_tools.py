@@ -4,14 +4,18 @@
 fetcher, whose only transport is coder-egress, re-checking every redirect hop, reading HTML
 and plain text only (never a PDF, whatever it is labelled), capped at 1 MiB, its extraction
 off the event loop under a budget. Both are capped per day. No network: every request is
-answered by an `httpx.MockTransport`.
+answered by a handler, through a transport that leaves the body unread the way a real one
+does (httpx's `MockTransport` reads it first, decoding it, which would hide what the
+fetcher does with the raw bytes).
 """
 
 from __future__ import annotations
 
 import asyncio
+import gzip
 import threading
 import time
+import zlib
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -44,8 +48,19 @@ def _allow_all(_url: str) -> str | None:
     return None
 
 
+class Streamed(httpx.AsyncBaseTransport):
+    def __init__(self, handler: Callable[[httpx.Request], httpx.Response]) -> None:
+        self.handler = handler
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        resp = self.handler(request)
+        return httpx.Response(
+            resp.status_code, headers=resp.headers, stream=resp.stream, request=request
+        )
+
+
 def _fetcher(handler: Callable[[httpx.Request], httpx.Response], **kwargs: Any) -> CoderFetcher:
-    return CoderFetcher(httpx.MockTransport(handler), **kwargs)
+    return CoderFetcher(Streamed(handler), **kwargs)
 
 
 def _page(body: bytes | str, ctype: str = "text/html; charset=utf-8", status: int = 200):
@@ -218,8 +233,9 @@ async def test_plain_text_find_outline_and_offset() -> None:
     url = "http://docs.example.com/t.txt"
     found = await fetcher.fetch({"url": url, "find": "NEEDLE"}, _allow_all)
     assert "Matches for 'NEEDLE': 2" in found
-    regex = await fetcher.fetch({"url": url, "find": "need+le", "regex": True}, _allow_all)
-    assert "Matches for 'need+le': 2" in regex
+    # `find` is literal: a pattern is searched for as text, never compiled.
+    literal = await fetcher.fetch({"url": url, "find": "need+le"}, _allow_all)
+    assert "Matches for 'need+le': 0" in literal
     none = await fetcher.fetch({"url": url, "find": "absent"}, _allow_all)
     assert "Matches for 'absent': 0 (at none)" in none
     first = await fetcher.fetch({"url": url}, _allow_all)
@@ -363,12 +379,102 @@ async def test_redirect_loops_and_redirects_to_nowhere() -> None:
 )
 async def test_fetch_argument_checks(arguments: dict[str, Any]) -> None:
     fetcher = _fetcher(_page("(" * 10, "text/plain"))
-    if arguments.get("find") == "(" and not arguments.get("regex"):
-        # A literal `(` is a fine search term; only as a regex is it refused.
+    if arguments.get("find") == "(" and "regex" not in arguments:
+        # A literal `(` is a fine search term; `regex` is no argument of Coder's fetch.
         assert "Matches for '('" in await fetcher.fetch(arguments, _allow_all)
         return
     with pytest.raises(ToolError):
         await fetcher.fetch(arguments, _allow_all)
+
+
+async def test_a_catastrophic_find_pattern_is_refused_not_run() -> None:
+    # Over a long run of `a`s, `(a+)+$` backtracks for ever under `re`; Coder never compiles
+    # `find`, and asking for a regex is an unknown argument.
+    fetcher = _fetcher(_page("a" * 50_000 + "!", "text/plain"))
+    url = "https://a.example.com/"
+    with pytest.raises(ToolError, match="Unknown argument: regex"):
+        await fetcher.fetch({"url": url, "find": "(a+)+$", "regex": True}, _allow_all)
+    assert "Matches for '(a+)+$': 0" in await fetcher.fetch(
+        {"url": url, "find": "(a+)+$"}, _allow_all
+    )
+
+
+# --- encodings: a body is decoded here, at most one layer, under the cap ---------------
+
+
+def _encoded(body: bytes, encoding: str, ctype: str = "text/plain"):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["accept-encoding"] == "identity"
+        headers = {"content-type": ctype, "content-encoding": encoding}
+        # A stream, not `content=`: httpx would decode a `content=` body on the spot.
+        return httpx.Response(200, headers=headers, stream=httpx.ByteStream(body))
+
+    return handler
+
+
+async def test_a_stacked_gzip_bomb_is_refused_without_inflating() -> None:
+    # 64 MiB of zeros, gzipped three times, is a few hundred bytes on the wire; httpx would
+    # inflate every layer of each chunk before any cap saw it.
+    bomb = gzip.compress(gzip.compress(gzip.compress(b"\0" * (64 * 1024 * 1024))))
+    assert len(bomb) < 64 * 1024
+    fetcher = _fetcher(_encoded(bomb, "gzip, gzip, gzip"))
+    with pytest.raises(ToolError, match="encoding web_fetch does not read"):
+        await fetcher.fetch({"url": "https://a.example.com/"}, _allow_all)
+    for coding in ("br", "zstd", "gzip,gzip"):
+        with pytest.raises(ToolError, match="encoding"):
+            await _fetcher(_encoded(bomb, coding)).fetch(
+                {"url": "https://a.example.com/"}, _allow_all
+            )
+
+
+async def test_one_gzip_layer_is_decoded_and_cut_at_the_cap() -> None:
+    dense = gzip.compress(b"a" * (16 * BODY_CAP))
+    text = await _fetcher(_encoded(dense, "gzip")).fetch(
+        {"url": "https://a.example.com/"}, _allow_all
+    )
+    assert "cut at 1 MiB" in text
+    small = await _fetcher(_encoded(zlib.compress(b"hello deflate"), "deflate")).fetch(
+        {"url": "https://a.example.com/"}, _allow_all
+    )
+    assert "hello deflate" in small
+    plain = await _fetcher(_encoded(b"hello plain", "Identity")).fetch(
+        {"url": "https://a.example.com/"}, _allow_all
+    )
+    assert "hello plain" in plain
+
+
+async def test_a_gzip_inside_one_layer_reaches_the_cap_not_memory() -> None:
+    # One honest layer whose payload is itself a gzip bomb: the outer layer is decoded, the
+    # inner bytes are just text, and the decoded size never passes the cap.
+    inner = gzip.compress(b"\0" * (64 * 1024 * 1024))
+    stream = httpx.ByteStream(gzip.compress(inner * 64))
+    resp = httpx.Response(200, headers={"content-encoding": "gzip"}, stream=stream)
+    body = await web_tools.read_capped(resp, BODY_CAP)
+    assert len(body) <= BODY_CAP
+
+
+async def test_a_body_that_does_not_decode_is_refused() -> None:
+    with pytest.raises(ToolError, match="does not decode"):
+        await _fetcher(_encoded(b"not gzip at all", "gzip")).fetch(
+            {"url": "https://a.example.com/"}, _allow_all
+        )
+
+
+async def test_the_raw_bytes_read_are_capped_too() -> None:
+    # Empty stored deflate blocks decode to no bytes at all however many are read: the
+    # raw cap ends the read anyway, long before the stream does.
+    pulled: list[int] = []
+
+    class Endless(httpx.AsyncByteStream):
+        async def __aiter__(self):  # noqa: ANN204
+            yield b"\x78\x01"
+            while True:
+                pulled.append(1)
+                yield b"\x00\x00\x00\xff\xff" * 100
+
+    resp = httpx.Response(200, headers={"content-encoding": "deflate"}, stream=Endless())
+    assert await web_tools.read_capped(resp, 4096) == b""
+    assert len(pulled) <= 9
 
 
 # --- extraction off the event loop -----------------------------------------------------

@@ -33,7 +33,7 @@ import httpx
 from sqlalchemy import CursorResult, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.coder import netmode
+from jbrain.coder import netmode, web_tools
 from jbrain.coder import supervisor as coder_sup
 from jbrain.coder.public_address import PublicAddress
 from jbrain.coder.registry import SID_RE, CoderRegistry, new_sid, new_token
@@ -933,6 +933,8 @@ async def cut_tunnels(deps: CoderDeps, row: SandboxRow) -> int | None:
 
 
 PREVIEW_HEAD: Final = 2048
+# The relay's own body cap: a probe never holds more of a preview than it would pass.
+PREVIEW_CAP: Final = 1024 * 1024
 
 
 async def preview_probe(deps: CoderDeps, row: SandboxRow, port: int) -> dict[str, Any]:
@@ -944,16 +946,24 @@ async def preview_probe(deps: CoderDeps, row: SandboxRow, port: int) -> dict[str
         raise CoderRefused(422, "a preview port is 5173-5199")
     base = gateway_base(row.gateway_ip)
     secret = deps.relay_key.secret(row.sid, row.relay_generation)
+    headers = {RELAY_HEADER: secret, "Accept-Encoding": "identity"}
     try:
-        async with deps.gateway_client(timeout=httpx.Timeout(20.0, connect=5.0)) as client:
-            resp = await client.get(f"{base}/preview/{port}/", headers={RELAY_HEADER: secret})
+        async with (
+            deps.gateway_client(timeout=httpx.Timeout(20.0, connect=5.0)) as client,
+            client.stream("GET", f"{base}/preview/{port}/", headers=headers) as resp,
+        ):
+            # Read raw and capped, at most one layer decoded: a sandbox-written body is
+            # never inflated by httpx (CODER_SESSIONS_PLAN C3 note).
+            body = await web_tools.read_capped(resp, PREVIEW_CAP)
     except httpx.HTTPError as exc:
         raise CoderRefused(502, f"the gateway did not answer ({type(exc).__name__})") from None
+    except web_tools.ToolError as exc:
+        raise CoderRefused(502, f"the preview's body was refused: {exc}") from None
     return {
         "status": resp.status_code,
         "content_type": resp.headers.get("content-type", ""),
-        "bytes": len(resp.content),
-        "head": resp.content[:PREVIEW_HEAD].decode("utf-8", errors="replace"),
+        "bytes": len(body),
+        "head": body[:PREVIEW_HEAD].decode("utf-8", errors="replace"),
     }
 
 
