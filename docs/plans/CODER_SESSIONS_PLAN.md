@@ -789,8 +789,10 @@ label).*
 *Shipped (2026-12-12; checked on the box from inside a sandbox: Off refused GitHub, PyPI and
 example.com and its fetch tool failed; Code reached GitHub and PyPI and refused example.com;
 Web reached all three; an Off create cloned and started; widening and narrowing applied at
-once. Not yet run: a narrowing that cuts a download in flight, two live sessions in different
-modes probed side by side, and a reused gateway address). Built as one wave across `coder-egress` (a rendered `modes.conf`
+once; two live sessions, Off and Web, probed side by side each got only their own mode; a
+narrowing from Web to Off cut a download in flight (one tunnel cut, the stream closed at
+once); and an Off session created on the address a Web session had just freed was refused
+everywhere). Built as one wave across `coder-egress` (a rendered `modes.conf`
 included inside the gate, written by `coder.egress_acl`'s `modes` list), the supervisor
 (`coder_netmode`: the table the api pushes, re-rendered from docker's live gateways and
 pushed before each gateway starts), the gateway (`POST /egress/cut`), the image (OpenCode's
