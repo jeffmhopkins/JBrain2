@@ -295,7 +295,7 @@ export function ShipCombat({ ship, terms }: { ship: TravellerShip; terms: Terms 
           <div key={`${i}-${w.name}`} className="rpg-kv">
             <span className="rpg-f">{w.name}</span>
             <b className="tv-mono">
-              {w.damage} · {title(w.range)}
+              {w.damage || "Defensive"} · {title(w.range)}
               {guns[w.name] ? ` · ${guns[w.name]}` : ""}
             </b>
           </div>

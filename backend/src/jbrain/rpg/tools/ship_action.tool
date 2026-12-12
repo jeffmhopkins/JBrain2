@@ -1,6 +1,6 @@
 ---
 name: ship_action
-version: 1
+version: 3
 permission: read
 params:
   type: object
@@ -10,10 +10,39 @@ params:
       description: The ship's id ("ship" is the crew's).
     action:
       type: string
-      description: sensor_lock (on target) or repair (jury-rig the damaged location).
+      description: 'sensor_lock, repair, point_defence, disperse_sand, jam_missiles,
+        break_lock, jam_comms, reload, board, dogfight, dock, overload_drive,
+        overload_plant or leadership.'
     target:
       type: string
-      description: For sensor_lock, the ship to lock on to.
+      description: 'sensor_lock, jam_comms, board, dogfight, dock: the other ship. break_lock: the ship
+        holding the lock. point_defence, jam_missiles: the salvo id. disperse_sand,
+        optional: the ship whose laser it meets.'
+    weapon:
+      type: string
+      description: 'point_defence: the turret laser; disperse_sand: the sandcaster; reload:
+        the missile rack or sandcaster. Optional when the ship has only one that fits.'
+    thrust:
+      type: integer
+      description: 'dogfight only: the Thrust the crew''s ship puts into it (+1 each), whichever
+        ship starts it.'
+    willing:
+      type: boolean
+      description: 'dock only: true when the other ship wants to be docked with.'
+    edges:
+      type: object
+      description: 'board only: what each side has over the other, {attacker: [...],
+        defender: [...]}, from armour, weapons, tactics, numbers, vastly outnumbers; the
+        defender may add "no marines".'
+      properties:
+        attacker:
+          type: array
+          items:
+            type: string
+        defender:
+          type: array
+          items:
+            type: string
     location:
       type: string
       description: For repair, the damaged location, such as m-drive or sensors.
@@ -42,6 +71,24 @@ params:
   - action
   - why
 ---
-The actions step. sensor_lock: Electronics (sensors), Average, with the sensors' grade DM; a
-lock gives every attack on that ship a boon. repair: Mechanic, Average, at DM minus the damage's
-Severity; it sets that critical's lasting effects aside until the fight ends.
+The actions step, and the gunners' and sensor operators' reactions. sensor_lock: Electronics
+(sensors), Average, with the sensors' grade DM; a lock gives every attack on that ship a boon.
+repair: Mechanic, Average, at DM minus the damage's Severity; it sets that critical's lasting
+effects aside until the fight ends. Reactions: point_defence (a turret laser against a salvo
+about to strike this ship, Gunner, Average, Effect = missiles downed; the laser can't fire this
+round); disperse_sand (a sandcaster, before an enemy laser fires on the crew, Gunner, Average,
+one canister: 1D + Effect armor against that shot; the engine puts up sand for your ships by
+itself); jam_missiles (Electronics (sensors), Difficult, Effect = missiles from one salvo aimed
+at this ship sent astray, once a round each salvo). break_lock and jam_comms are opposed
+Electronics (sensors) and (comms) against the other ship's operator. reload refills a missile
+rack (12) or sandcaster (20); it makes no attack that round. board sends boarders across at
+Adjacent range; the engine settles it after 2D rounds.
+Close in: dogfight (within Close, at the start of a round before attacks): opposed Pilot
+checks with tonnage DMs and the Thrust put in (the crew's from thrust, your ship's all it has
+left); the winner gets DM+2 on all its attacks this round and the loser DM-2, a ship of 100 tons
+or more DM-6 on all its attacks in a dogfight, and a draw keeps fixed mounts off. dock (a point
+of Thrust at Adjacent): a Pilot check, or opposed with a bane on the docker when the other is
+unwilling; docked ships can board. The engineer: overload_drive (Thrust +1 next round) or
+overload_plant (+10% power next round, yours to rule on), Engineer, Difficult, DM-2 for each
+time before, a Severity 1 critical on Effect -6 or worse. The captain: leadership, whose
+Effect, even negative, is added to the ship's initiative next round.

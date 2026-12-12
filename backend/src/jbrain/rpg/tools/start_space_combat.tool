@@ -1,6 +1,6 @@
 ---
 name: start_space_combat
-version: 2
+version: 4
 permission: read
 params:
   type: object
@@ -12,10 +12,11 @@ params:
         crew''s ship: adjacent, close, short, medium, long, very long or distant. hull,
         thrust and armour from the rules or the adventure. weapons are each {name, damage,
         range, mount, dm}: damage dice such as "2D", the longest band it reaches ("any" for a
-        missile), mount turret (default), barbette, bay or screen, and dm only for a weapon
+        missile), mount turret (default), barbette, bay, screen or fixed, and dm only for a weapon
         whose own attack DM is not a beam laser''s +4 or a pulse laser''s +2. pilot is its pilot''s Pilot
         skill (0 to 6); gunner, sensor_op and mechanic are those crew''s check DMs (skill plus
-        characteristic DM). sensors is basic, civilian, military, improved or advanced.'
+        characteristic DM). sensors is basic, civilian, military, improved or advanced. tl, when
+        known, is its tech level, which a Smart missile is measured against.'
       items:
         type: object
         properties:
@@ -31,6 +32,8 @@ params:
             type: integer
           sensors:
             type: string
+          tl:
+            type: integer
           weapons:
             type: array
             items:
@@ -75,7 +78,8 @@ params:
     our_ship:
       type: object
       description: 'Only if the crew''s ship sheet lacks them: its {hull, thrust, armour,
-        sensors, weapons} from the rules. Kept for the rest of the game.'
+        sensors, weapons} from the rules. Kept for the rest of the game. tl, its tech level,
+        for this fight only.'
   required:
   - ships
   - why
@@ -84,5 +88,6 @@ Start a space fight between the crew's ship and others. The engine rolls each sh
 initiative (2D plus its pilot's Pilot skill and its Thrust, plus the crew captain's Tactics
 (naval) Effect) and keeps range, hull, armor, Thrust, weapons and critical hits. Each round,
 in initiative order: the maneuver step (`manoeuvre`: Thrust to close, open or hold to evade),
-then the attack step (ship_attack, each weapon once), then the actions step (ship_action:
-sensor lock or jury-rig repairs). space_round starts the next round; end_space_combat ends it.
+then the attack step (ship_attack, each weapon once; missiles fly as salvos, salvo_impact when
+one strikes), then the actions step (ship_action: sensor lock, electronic warfare, jury-rig
+repairs, reloading, boarding at Adjacent range). space_round starts the next round; end_space_combat ends it.

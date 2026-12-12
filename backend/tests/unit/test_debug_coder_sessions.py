@@ -1,5 +1,5 @@
 """Coder sessions on the debug API (CODER_SESSIONS_PLAN §5 C2), scope `coder.write`: create,
-stop and delete as jobs, every fast refusal answered on the POST itself, the clone's result
+start, stop and delete as jobs, every fast refusal answered on the POST itself, the clone's result
 in the job; and `coder.read` / `coder.write` advertised in `whoami`."""
 
 from __future__ import annotations
@@ -63,6 +63,25 @@ def test_create_is_a_job_with_the_clone_result(wired: tuple[TestClient, str, Sup
     assert result["action"] == "create" and result["sid"] == sid and result["state"] == "running"
     assert result["clone"]["exit_code"] == 0
     assert deps.repo.rows[sid].turn_open_until is not None
+
+
+def test_start_is_a_job_on_the_disk_with_no_clone(
+    wired: tuple[TestClient, str, Sup, Any],
+) -> None:
+    client, key, sup, deps = wired
+    deps.repo.rows[SID] = replace(_row("stopped", sid=SID), relay_generation=1)
+    assert client.post(f"/api/debug/coder/sessions/{SID}/start").status_code == 401
+    r = client.post(f"/api/debug/coder/sessions/{SID}/start", headers=_auth(key))
+    assert r.status_code == 202 and r.json()["sid"] == SID
+    status = _poll(client, key, r.json()["job_id"])
+    assert status["status"] == "done", status
+    result = status["result"]
+    assert result["action"] == "start" and result["state"] == "running"
+    assert result.get("clone") is None
+    assert [x.url.path for x in sup.seen][-1] == "/coder/session"
+    # Refused on the POST itself: it is running now.
+    again = client.post(f"/api/debug/coder/sessions/{SID}/start", headers=_auth(key))
+    assert again.status_code == 409 and "running" in again.json()["detail"]
 
 
 def test_create_refusals_answer_on_the_post(wired: tuple[TestClient, str, Sup, Any]) -> None:

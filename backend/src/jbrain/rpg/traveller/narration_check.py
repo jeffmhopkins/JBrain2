@@ -11,7 +11,9 @@ from typing import Final
 
 # The tools whose call stands behind each kind of figure.
 _MONEY_TOOLS: Final = frozenset({"credits", "ship", "cargo", "trade", "upkeep"})
-_DAMAGE_TOOLS: Final = frozenset({"attack", "apply_damage", "ship_attack", "space_round"})
+_DAMAGE_TOOLS: Final = frozenset(
+    {"attack", "apply_damage", "ship_attack", "salvo_impact", "ship_action", "space_round"}
+)
 _TIME_TOOLS: Final = frozenset({"pass_time", "travel", "jump", "study", "heal", "npc_update"})
 
 # A number is digits with single commas between groups, so a run of "1,1,1,..." costs one

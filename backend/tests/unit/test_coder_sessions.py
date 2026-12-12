@@ -192,6 +192,17 @@ class FakeRepo:
         self.events.append(("running", sid))
         return 1
 
+    async def restart(
+        self, ctx: SessionContext, sid: str, model_token_hash: bytes
+    ) -> cs.SandboxRow | None:
+        row = self.rows.get(sid)
+        if row is None or row.state != "stopped":
+            return None
+        self.rows[sid] = replace(row, state="creating", stopped_reason=None, started_at=NOW)
+        self.hashes[sid] = model_token_hash
+        self.events.append(("restart", sid))
+        return self.rows[sid]
+
     async def revoke(
         self, ctx: SessionContext, sid: str, *, state: str, reason: str, only_live: bool = False
     ) -> None:
@@ -891,6 +902,208 @@ async def test_finish_delete_leaves_deleting_when_the_supervisor_fails() -> None
     sup.delete = httpx.Response(409, json={"detail": "busy"})
     assert await cs.finish_delete(make_deps(sup, repo=repo), CTX, sid) is False
     assert repo.rows[sid].state == "deleting"
+
+
+# --- start (a stopped session again) -----------------------------------------------------------
+
+
+def _stopped(sid: str = "abcdefghijk", **kw: Any) -> cs.SandboxRow:
+    """A session a stop left: its generation bumped, its token hash cleared."""
+    return replace(_row("stopped", sid=sid), relay_generation=1, stopped_reason="idle", **kw)
+
+
+async def test_start_launches_a_stopped_session_on_its_disk_with_fresh_secrets() -> None:
+    sid = "abcdefghijk"
+    sup, ledger, res, gw = Sup(), Ledger(), Residency(), Gateway()
+    repo = FakeRepo([_stopped(sid, network_mode="off")])
+    repo.hashes[sid] = None
+    deps = make_deps(sup, ledger=ledger, residency=res, gateway=gw, repo=repo)
+    prepared = await cs.prepare_start(deps, CTX, sid)
+    assert prepared.row.state == "creating" and prepared.row.stopped_reason is None
+    # Only the fresh token's hash is stored.
+    assert repo.hashes[sid] == token_hash(prepared.model_token)
+    out = await cs.launch(deps, CTX, prepared, clone=False)
+    assert out == {"sid": sid, "session_id": prepared.row.session_id, "model": MODEL, "clone": None}
+    assert res.reserved == [(f"coder:{sid}", 6.25)]
+    # Limits and the modes before the gateway starts, then the create; no clone, so no
+    # allowance to take away after it, and nothing sent to the relay.
+    assert [r.url.path for r in sup.seen] == [
+        "/coder/limits",
+        "/coder/egress_modes",
+        "/coder/session",
+    ]
+    assert gw.seen == [] and deps.cloning == set()
+    modes = json.loads(sup.seen[1].read())["sessions"]
+    assert [(e["sid"], e["mode"]) for e in modes] == [(sid, "off")]
+    body = json.loads(sup.seen[2].read())
+    # The relay secret of the generation the stop moved to: the stopped one's is dead.
+    assert body["relay_secret"] == relay_secret(KEY, sid, 1)
+    assert body["relay_secret"] != relay_secret(KEY, sid, 0)
+    assert body["model_token"] == prepared.model_token
+    assert repo.rows[sid].state == "running" and repo.rows[sid].gateway_ip == GW_IP
+    assert ledger.events == [("advance", Phase.RESIDENT)]
+    assert deps.registry._sid_locks == {}
+
+
+async def test_each_start_takes_a_new_token() -> None:
+    sid = "abcdefghijk"
+    repo = FakeRepo([_stopped(sid)])
+    deps = make_deps(repo=repo)
+    first = await cs.prepare_start(deps, CTX, sid)
+    await cs.launch(deps, CTX, first, clone=False)
+    await cs.stop(deps, CTX, sid, reason="owner")
+    second = await cs.prepare_start(deps, CTX, sid)
+    assert second.model_token != first.model_token
+    assert repo.hashes[sid] == token_hash(second.model_token)
+    assert second.row.relay_generation == 2
+
+
+@pytest.mark.parametrize("state", ["creating", "running", "deleting", "deleted", "lost"])
+async def test_start_refuses_a_session_that_is_not_stopped(state: str) -> None:
+    sid = "abcdefghijk"
+    repo = FakeRepo([_row(state, sid=sid)])
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.prepare_start(make_deps(repo=repo), CTX, sid)
+    assert info.value.status == 409 and state in info.value.detail
+    assert repo.events == []
+
+
+async def test_start_refusals() -> None:
+    sid = "abcdefghijk"
+
+    async def refused(deps: cs.CoderDeps, target: str = sid) -> cs.CoderRefused:
+        with pytest.raises(cs.CoderRefused) as info:
+            await cs.prepare_start(deps, CTX, target)
+        return info.value
+
+    class Unknown:
+        known = False
+
+    assert (await refused(make_deps(repo=FakeRepo([_stopped()])), "BAD")).status == 404
+    assert (await refused(make_deps(repo=FakeRepo()))).status == 404
+    assert (await refused(make_deps(repo=FakeRepo([_stopped()]), address=Unknown()))).status == 503
+    assert (await refused(make_deps(repo=FakeRepo([_stopped()]), ledger=None))).status == 503
+    standard = make_deps(repo=FakeRepo([_stopped()]), engine=engines.STANDARD)
+    assert (await refused(standard)).status == 409
+    # The engine now serves another model: refused, never switched behind the owner's back.
+    moved = FakeRepo([_stopped(model="qwen4-35b-a3b")])
+    mismatch = await refused(make_deps(repo=moved))
+    assert mismatch.status == 409 and "qwen4-35b-a3b" in mismatch.detail
+    assert MODEL in mismatch.detail and "new session" in mismatch.detail
+    assert moved.rows[sid].state == "stopped" and moved.events == []
+    # One model at a time: another live session on another model blocks, naming it.
+    other = FakeRepo([_stopped(), _row("running", sid="zzzzzzzzzzz", model="other-model")])
+    one_model = await refused(make_deps(repo=other))
+    assert one_model.status == 409 and "zzzzzzzzzzz" in one_model.detail
+    # The live cap counts creating and running rows.
+    full = FakeRepo(
+        [_stopped(), _row("running", sid="aaaaaaaaaaa"), _row("creating", sid="bbbbbbbbbbb")]
+    )
+    capped = await refused(make_deps(repo=full))
+    assert capped.status == 409 and "cap" in capped.detail
+    assert full.rows[sid].state == "stopped"
+    roomy = make_deps(repo=full, limits=CoderSettings(max_live=3))
+    assert (await cs.prepare_start(roomy, CTX, sid)).row.state == "creating"
+
+    class Raced(FakeRepo):
+        async def restart(
+            self, ctx: SessionContext, sid: str, model_token_hash: bytes
+        ) -> cs.SandboxRow | None:
+            return None
+
+    # The row left `stopped` between the read and the write (the guarded UPDATE says so).
+    raced = await refused(make_deps(repo=Raced([_stopped()])))
+    assert raced.status == 409 and "changed state" in raced.detail
+
+
+async def test_a_failed_start_leaves_the_session_stopped_with_its_reason() -> None:
+    sid = "abcdefghijk"
+    sup, ledger = Sup(), Ledger()
+    sup.create = httpx.Response(503, json={"detail": "images missing", "code": "images"})
+    repo = FakeRepo([_stopped(sid)])
+    deps = make_deps(sup, ledger=ledger, repo=repo)
+    prepared = await cs.prepare_start(deps, CTX, sid)
+    with pytest.raises(cs.CoderRefused):
+        await cs.launch(deps, CTX, prepared, clone=False)
+    row = repo.rows[sid]
+    assert row.state == "stopped" and (row.stopped_reason or "").startswith("start failed")
+    # The token the start issued is dead again.
+    assert repo.hashes[sid] is None and row.relay_generation == 2
+    assert ledger.events == [("discharge", "inst-1")]
+
+
+async def test_a_stop_during_a_start_tears_it_down() -> None:
+    sid = "abcdefghijk"
+    gate = asyncio.Event()
+    sup, ledger, repo = Sup(), Ledger(), FakeRepo([_stopped(sid)])
+    deps = make_deps(sup, repo=repo, ledger=ledger, residency=Residency(gate=gate))
+    prepared = await cs.prepare_start(deps, CTX, sid)
+    launching = asyncio.create_task(cs.launch(deps, CTX, prepared, clone=False))
+    await asyncio.sleep(0)
+    stopping = asyncio.create_task(cs.stop(deps, CTX, sid, reason="owner"))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    # The start holds the sid's lock while it builds, as a create does.
+    assert not stopping.done()
+    gate.set()
+    with pytest.raises(cs.CoderRefused) as info:
+        await launching
+    assert info.value.status == 409 and "start" in info.value.detail
+    row = await stopping
+    assert row.state == "stopped" and row.stopped_reason == "owner"
+    assert sup.calls("POST", "/stop")
+    assert deps.registry._sid_locks == {}
+
+
+async def test_a_stop_then_a_second_start_while_the_lock_is_held() -> None:
+    """Start, Stop, Start again, all while something else holds the sid's lock: the first
+    launch builds nothing on its revoked secrets, the stop leaves the later start alone,
+    and the second launch runs."""
+    sid = "abcdefghijk"
+
+    class Clocked(FakeRepo):
+        async def restart(
+            self, ctx: SessionContext, sid: str, model_token_hash: bytes
+        ) -> cs.SandboxRow | None:
+            row = await super().restart(ctx, sid, model_token_hash)
+            if row is None:
+                return None
+            self.rows[sid] = replace(row, started_at=datetime.now(UTC))
+            return self.rows[sid]
+
+    sup, ledger, repo = Sup(), Ledger(), Clocked([_stopped(sid)])
+    deps = make_deps(sup, repo=repo, ledger=ledger)
+    held = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold_lock() -> None:
+        async with deps.registry.holding(sid):
+            held.set()
+            await release.wait()
+
+    holder = asyncio.create_task(hold_lock())
+    await held.wait()
+    first = await cs.prepare_start(deps, CTX, sid)
+    launch_one = asyncio.create_task(cs.launch(deps, CTX, first, clone=False))
+    await asyncio.sleep(0)
+    stopping = asyncio.create_task(cs.stop(deps, CTX, sid, reason="owner"))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert repo.rows[sid].state == "stopped"
+    second = await cs.prepare_start(deps, CTX, sid)
+    assert second.row.relay_generation == first.row.relay_generation + 1
+    launch_two = asyncio.create_task(cs.launch(deps, CTX, second, clone=False))
+    release.set()
+    await holder
+    with pytest.raises(cs.CoderRefused) as info:
+        await launch_one
+    assert info.value.status == 409
+    stopped = await stopping
+    assert stopped.state == "creating"
+    await launch_two
+    assert repo.rows[sid].state == "running"
+    assert len(sup.calls("POST", "/coder/session")) == 1
+    assert not sup.calls("POST", "/stop")
 
 
 # --- secrets wiring ------------------------------------------------------------------------------

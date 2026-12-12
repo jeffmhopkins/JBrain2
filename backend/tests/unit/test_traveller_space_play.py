@@ -274,7 +274,7 @@ def test_a_hit_takes_hull_and_logs_it() -> None:
     for seed in range(40):
         t = crew_table(seed=seed)
         fight(t)
-        said = sx.attack(t, "corsair", "missile", "ship", "It fires a missile.")
+        said = sx.attack(t, "corsair", "pulse laser", "ship", "It fires.")
         if "hits" in said:
             break
     else:
@@ -335,9 +335,9 @@ def test_a_weapon_with_a_bane_and_a_damaged_computer() -> None:
     t = crew_table()
     fight(t)
     them = sx._ship(t, "corsair")
-    them["weapons"][1]["state"] = "bane"
+    them["weapons"][0]["state"] = "bane"
     them["crits"] = {"computer": 1}
-    sx.attack(t, "corsair", "missile", "ship", "x")
+    sx.attack(t, "corsair", "pulse laser", "ship", "x")
     shot = next(e for e in reversed(t.transcript) if e.get("roll") == "attack")
     assert shot["bane"] and len(shot["dice"]) == 3
     assert {d["source"] for d in shot["dms"]} >= {"damaged computer", "Corsair's gunner"}
@@ -481,7 +481,7 @@ def test_a_jury_rig_sets_a_critical_aside() -> None:
 def test_actions_refuse_nonsense() -> None:
     t = crew_table()
     fight(t, stations={"s1": "pilot"})
-    with pytest.raises(TableError, match="sensor_lock or repair"):
+    with pytest.raises(TableError, match="sensor_lock, repair"):
         sx.action(t, "ship", "dance", "x")
     with pytest.raises(TableError, match="no critical"):
         sx.action(t, "ship", "repair", "x", location="m-drive")

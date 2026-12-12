@@ -170,7 +170,11 @@ async def _sweep_pass(deps: coder_sessions.CoderDeps, now: datetime | None) -> d
                     await coder_sessions.stop_locked(deps, ctx, row.sid, reason=reason)
                     budget -= 1
                     done["stopped"].append(row.sid)
-            elif row.state == "creating" and now - row.created_at > CREATE_TIMEOUT:
+            elif row.state == "creating" and now - (row.started_at or row.created_at) > (
+                CREATE_TIMEOUT
+            ):
+                # A start of a stopped session sets `started_at` as it flips the row, so
+                # its create timeout runs from then, not from the session's first create.
                 # Its lock is free, so no launch is building it: stranded by an api restart.
                 # Revoked, and torn down whether or not its containers are listed; the
                 # ledger orphan rule then frees its charge.

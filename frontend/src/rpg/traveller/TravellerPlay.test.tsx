@@ -435,6 +435,98 @@ describe("a Traveller game's transcript", () => {
     expect(g({ event: "repair", ship_name: "Kettle", location: "sensors" })).toBe(
       "Kettle jury-rigs its sensors",
     );
+    expect(
+      g({
+        event: "launch",
+        ship_name: "Corsair",
+        target_name: "Kettle",
+        rounds: 4,
+      }),
+    ).toBe("Corsair launches a missile at Kettle: 4 rounds out");
+    expect(
+      g({
+        event: "launch",
+        ship_name: "Corsair",
+        target_name: "Kettle",
+        rounds: 0,
+      }),
+    ).toBe("Corsair launches a missile at Kettle");
+    expect(g({ event: "impact", target_name: "Kettle", points: 12 })).toBe(
+      "Missiles strike Kettle: 12 hull damage",
+    );
+    expect(g({ event: "impact", target_name: "Kettle", points: 0 })).toBe("Missiles miss Kettle");
+    expect(g({ event: "impact", target_name: "Kettle", points: 0, hit: true })).toBe(
+      "Missiles strike Kettle but don't get through",
+    );
+    expect(g({ event: "point_defence", lost: 1 })).toBe("Point defense downs 1 missile");
+    expect(g({ event: "jam", lost: 2 })).toBe("Jamming sends 2 missiles astray");
+    expect(g({ event: "inert" })).toBe("A missile salvo goes inert");
+    expect(g({ event: "sand", ship_name: "Kettle", armour: 5 })).toBe(
+      "Kettle puts up sand: armor +5 against a laser",
+    );
+    expect(g({ event: "sand", ship_name: "Kettle", armour: 0 })).toBe("Kettle's sand misses");
+    expect(g({ event: "reload", ship_name: "Kettle", weapon: "Missile rack" })).toBe(
+      "Kettle reloads its Missile rack",
+    );
+    expect(
+      g({
+        event: "break_lock",
+        ship_name: "Kettle",
+        target_name: "Corsair",
+        won: true,
+      }),
+    ).toBe("Kettle breaks Corsair's sensor lock");
+    expect(g({ event: "break_lock", ship_name: "Kettle", won: false })).toBe(
+      "Kettle fails to break the lock",
+    );
+    expect(
+      g({
+        event: "jam_comms",
+        ship_name: "Kettle",
+        target_name: "Corsair",
+        won: true,
+      }),
+    ).toBe("Kettle jams Corsair's comms");
+    expect(
+      g({
+        event: "jam_comms",
+        ship_name: "Kettle",
+        target_name: "Corsair",
+        won: false,
+      }),
+    ).toBe("Kettle fails to jam Corsair's comms");
+    expect(g({ event: "board", ship_name: "Kettle", target_name: "Corsair" })).toBe(
+      "Kettle sends boarders across to Corsair",
+    );
+    expect(
+      g({
+        event: "boarding",
+        target_name: "Corsair",
+        text: "Fighting goes on.",
+      }),
+    ).toBe("Boarding of Corsair: Fighting goes on.");
+    expect(g({ event: "captured", ship_name: "Corsair" })).toBe("Corsair is taken by boarders");
+    const pair = { ship: "ship", ship_name: "Kettle", target: "corsair", target_name: "Corsair" };
+    expect(g({ event: "dogfight", ...pair, winner: "corsair" })).toBe("Corsair wins the dogfight");
+    expect(g({ event: "dogfight", ...pair, winner: "ship" })).toBe("Kettle wins the dogfight");
+    expect(g({ event: "dogfight", ...pair, winner: "" })).toBe(
+      "Kettle and Corsair fight to a draw",
+    );
+    expect(g({ event: "dock", ...pair, done: true })).toBe("Kettle docks with Corsair");
+    expect(g({ event: "dock", ...pair, done: false })).toBe("Kettle fails to dock with Corsair");
+    expect(g({ event: "undock", ...pair })).toBe("Kettle breaks away from Corsair");
+    expect(g({ event: "overload", ...pair, location: "m-drive", done: true })).toBe(
+      "Kettle overloads its m-drive",
+    );
+    expect(g({ event: "overload", ...pair, location: "m-drive", done: false })).toBe(
+      "Kettle's m-drive overload fails",
+    );
+    expect(g({ event: "leadership", ...pair, effect: -1 })).toBe(
+      "Kettle's captain: initiative -1 next round",
+    );
+    expect(g({ event: "leadership", ...pair, effect: 2 })).toBe(
+      "Kettle's captain: initiative +2 next round",
+    );
     expect(g({ event: "odd" })).toBe("Space combat");
     expect(
       travellerChangeText(

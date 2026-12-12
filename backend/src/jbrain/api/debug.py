@@ -280,8 +280,9 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # sandbox through its gateway, the coder model route and coder-egress, with
             # `GET /coder/sandboxes` listing what is running. Listed for the same reason.
             "coder.smoke",
-            # Coder sessions (`POST /coder/sessions`, `POST /coder/sessions/{sid}/stop`,
-            # `DELETE /coder/sessions/{sid}`, each a job, and `PATCH /coder/sessions/{sid}`,
+            # Coder sessions (`POST /coder/sessions`, `POST /coder/sessions/{sid}/start`,
+            # `POST /coder/sessions/{sid}/stop`, `DELETE /coder/sessions/{sid}`, each a
+            # job, and `PATCH /coder/sessions/{sid}`,
             # the network mode): a sandbox's lifecycle, signed off on the box before the PWA
             # has screens for it. `coder.read` is the read-only `GET /coder/sandboxes`.
             # Listed for the same reason as the rest.
@@ -1533,7 +1534,7 @@ class CoderTurnOut(BaseModel):
 
 
 class CoderSessionJobOut(BaseModel):
-    action: str  # "create" | "stop" | "delete" | "network"
+    action: str  # "create" | "start" | "stop" | "delete" | "network"
     sid: str
     session_id: str | None = None
     model: str | None = None
@@ -3753,6 +3754,35 @@ async def coder_session_network(
         raise HTTPException(status_code=exc.status, detail=exc.detail) from None
     out = _session_job_out("network", row)
     return CoderSessionNetworkOut(**out.model_dump(), tunnels_cut=cut)
+
+
+@router.post("/coder/sessions/{sid}/start", status_code=202)
+async def coder_session_start(request: Request, sid: str, _p: DebugDep) -> CoderSessionSubmitOut:
+    """**Start a stopped Coder session again** (`coder.write`), a BACKGROUND JOB — poll
+    `/jobs/{job_id}`. The same session on the disk it kept, with fresh secrets and no clone.
+
+    Refused at once: a session that is not `stopped` (409, whatever its state), a model the
+    pooled engine no longer serves (409: never switched silently), another live session on
+    a different model, the live cap, an unknown public address."""
+    request.state.debug_detail = f"coder session start {sid}"
+    deps = _coder_deps(request)
+    ctx = coder_sessions.owner_ctx(await _coder_owner(request))
+    try:
+        prepared = await coder_sessions.prepare_start(deps, ctx, sid)
+    except coder_sessions.CoderRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+
+    async def _run() -> CoderSessionJobOut:
+        try:
+            await coder_sessions.launch(deps, ctx, prepared, clone=False)
+        except coder_sessions.CoderRefused as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+        row = await deps.repo.get(ctx, sid)
+        assert row is not None
+        return _session_job_out("start", row)
+
+    job = _submit_job(request, _run)
+    return CoderSessionSubmitOut(job_id=job.job_id, sid=sid)
 
 
 @router.post("/coder/sessions/{sid}/stop", status_code=202)

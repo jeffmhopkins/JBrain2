@@ -5409,6 +5409,10 @@ export interface TravellerShipWeapon {
   /** "", "bane", "disabled" or "destroyed". */
   state?: string;
   fired?: boolean;
+  /** "missile" or "sand" where the entry names it; otherwise read from the name. */
+  kind?: string;
+  /** Missiles or sand canisters left in the turret, in a fight. */
+  ammo?: number;
 }
 
 /** One ship in a space fight; range is kept from the crew's ship ("ship"). */
@@ -5432,6 +5436,35 @@ export interface TravellerSpaceShip {
   locks: string[];
   band?: string;
   out?: string;
+  tl?: number;
+  /** Its communications jammed for the rest of the fight. */
+  jammed?: boolean;
+  /** Sand put up this round: armor against the next laser (from `against`, if named). */
+  sand?: { against: string; armour: number } | null;
+  /** The captain's Leadership Effect on this round's initiative. */
+  initiative_dm?: number;
+  /** An overloaded M-drive's extra Thrust waiting for next round. */
+  boost?: number;
+}
+
+/** Missiles one ship launched at one target in one round, flying as one. */
+export interface TravellerSalvo {
+  id: string;
+  ship: string;
+  target: string;
+  missiles: number;
+  /** Rounds until it strikes; 0 strikes this round. */
+  rounds: number;
+  launched: string;
+}
+
+/** Boarders aboard another ship, until the engine decides it. */
+export interface TravellerBoarding {
+  id: string;
+  ship: string;
+  target: string;
+  rounds: number;
+  stage: "assault" | "pacify";
 }
 
 export interface TravellerSpaceFight {
@@ -5440,6 +5473,12 @@ export interface TravellerSpaceFight {
   ships: TravellerSpaceShip[];
   order: string[];
   stations: Record<string, { station: string; weapon?: number }>;
+  salvos?: TravellerSalvo[];
+  boardings?: TravellerBoarding[];
+  /** Ship pairs ("a|b") docked together. */
+  docked?: string[];
+  /** Each dogfight's result, by round; "" for a draw. */
+  dogfights?: { pair: string; round: number; winner: string; margin: number }[];
 }
 
 /** A world the table has seen, by its UWP ("B564745-8"). */
