@@ -17,6 +17,10 @@ params:
     where:
       type: string
       description: Where the ship is now, such as "Docked at the highport" or "In jump".
+    repair:
+      type: string
+      description: 'A critical hit mended in a yard or by the crew''s own long work: its
+        location, such as m-drive, or "all".'
     why:
       type: string
       description: What happened, in a few words.
@@ -24,4 +28,4 @@ params:
   - why
 ---
 Change the crew's ship: its fuel, its hull, its account (the ship's money, not a Traveller's
-own) or where it is. Give only what changes. The ship sheet the players see is these numbers.
+own) or where it is, or mend its critical hits. Give only what changes. The ship sheet the players see is these numbers.

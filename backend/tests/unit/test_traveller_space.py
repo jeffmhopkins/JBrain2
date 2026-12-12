@@ -141,6 +141,12 @@ def test_each_tenth_of_the_hull_lost_counts() -> None:
 # ---------- criticals ----------
 
 
+def test_a_location_is_read_in_any_spelling() -> None:
+    assert sp.location_named("M Drive") == "m-drive"
+    assert sp.location_named("Power_Plant") == "power plant"
+    assert sp.location_named("galley") is None
+
+
 def test_the_location_table() -> None:
     assert sp.location([1, 1]) == "sensors"
     assert sp.location([3, 4]) == "hull"

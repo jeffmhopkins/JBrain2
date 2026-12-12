@@ -1,0 +1,85 @@
+---
+name: start_space_combat
+version: 1
+permission: read
+params:
+  type: object
+  properties:
+    ships:
+      type: array
+      description: 'Every ship the crew faces, each {name, range, hull, thrust, armour,
+        sensors, weapons, pilot, gunner, sensor_op, mechanic}. range is its band from the
+        crew''s ship: adjacent, close, short, medium, long, very long or distant. hull,
+        thrust and armour from the rules or the adventure. weapons are each {name, damage,
+        range, mount}: damage dice such as "2D", the longest band it reaches ("any" for a
+        missile), mount turret (default), barbette, bay or screen. pilot is its pilot''s Pilot
+        skill (0 to 6); gunner, sensor_op and mechanic are those crew''s check DMs (skill plus
+        characteristic DM). sensors is basic, civilian, military, improved or advanced.'
+      items:
+        type: object
+        properties:
+          name:
+            type: string
+          range:
+            type: string
+          hull:
+            type: integer
+          thrust:
+            type: integer
+          armour:
+            type: integer
+          sensors:
+            type: string
+          weapons:
+            type: array
+            items:
+              type: object
+              properties:
+                name:
+                  type: string
+                damage:
+                  type: string
+                range:
+                  type: string
+                mount:
+                  type: string
+              required:
+              - name
+              - damage
+              - range
+          pilot:
+            type: integer
+          gunner:
+            type: integer
+          sensor_op:
+            type: integer
+          mechanic:
+            type: integer
+        required:
+        - name
+        - range
+        - hull
+    why:
+      type: string
+      description: What starts the fight, in one sentence.
+    stations:
+      type: object
+      description: 'Optional: where each Traveller stands, {seat: station}, as the players
+        said: captain, pilot, gunner, engineer or sensors; a gunner may name a weapon,
+        "gunner: pulse laser". Left out, each takes the station their best skill suits.'
+      additionalProperties:
+        type: string
+    our_ship:
+      type: object
+      description: 'Only if the crew''s ship sheet lacks them: its {hull, thrust, armour,
+        sensors, weapons} from the rules. Kept for the rest of the game.'
+  required:
+  - ships
+  - why
+---
+Start a space fight between the crew's ship and others. The engine rolls each ship's
+initiative (2D plus its pilot's Pilot skill and its Thrust, plus the crew captain's Tactics
+(naval) Effect) and keeps range, hull, armour, Thrust, weapons and critical hits. Each round,
+in initiative order: the manoeuvre step (manoeuvre: Thrust to close, open or hold to evade),
+then the attack step (ship_attack, each weapon once), then the actions step (ship_action:
+sensor lock or jury-rig repairs). space_round starts the next round; end_space_combat ends it.

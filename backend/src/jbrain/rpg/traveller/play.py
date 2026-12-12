@@ -24,12 +24,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from jbrain.rpg.engine import HiddenRoll, RuleError
 from jbrain.rpg.table import StalePendingError, Table, TableError
-from jbrain.rpg.traveller import checks, healing
+from jbrain.rpg.traveller import checks, healing, space_play
 from jbrain.rpg.traveller import combat as fight
 from jbrain.rpg.traveller import dice as d
 from jbrain.rpg.traveller import ship as ship_rules
@@ -200,6 +200,9 @@ class TravellerTable(Table):
     when the box has it: a check then names only skills the pack knows."""
 
     rules: RulesPack | None = None
+    # What the last crew check in a space fight did, for the referee's tool result: its hull
+    # damage and criticals are change lines, which `_last_result` does not read.
+    space_said: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -322,6 +325,7 @@ class TravellerTable(Table):
         bane: Any = False,
         attack: dict[str, Any] | None = None,
         chain: Any = False,
+        space: dict[str, Any] | None = None,
     ) -> str:
         """Ask a Traveller for a check (p57). A persona's is rolled at once; the owner's or a
         guest's waits on their picks. `chain` carries the last check's Effect in as a DM (p60):
@@ -368,10 +372,12 @@ class TravellerTable(Table):
         }
         if attack is not None:
             pending["attack"] = attack
+        if space is not None:
+            pending["space"] = space
         self._wait_on(pending)
         if not self.picks_own_dice(seat):
             self._resolve_check(self.state["pending"], d.throw(pool, self.rng), "engine")
-            return self._last_result()
+            return self.space_said if space is not None else self._last_result()
         need = int(target) - sum(p.value for p in parts)
         return (
             f"{self._name(seat)} ({seat}) is asked for a {target.label} ({int(target)}+) check,"
@@ -415,7 +421,7 @@ class TravellerTable(Table):
         entry: dict[str, Any] = {
             "t": "roll",
             "seat": seat,
-            "roll": "attack" if pending.get("attack") else "check",
+            "roll": "attack" if pending.get("attack") or _space_attack(pending) else "check",
             "skill": pending.get("skill"),
             "characteristic": pending.get("characteristic"),
             "difficulty": pending.get("difficulty"),
@@ -423,7 +429,7 @@ class TravellerTable(Table):
             "why": pending.get("why", ""),
             "picked_by": by,
         }
-        attack = pending.get("attack")
+        attack = pending.get("attack") or (pending["space"] if _space_attack(pending) else None)
         if attack:
             entry["target_id"] = attack["target"]
             entry["target_name"] = attack["target_name"]
@@ -432,8 +438,11 @@ class TravellerTable(Table):
             self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
         self.state["pending"] = None
         self._t["open_roll"] = {"seat": seat, "effect": got.effect, "outcome": got.outcome.value}
-        if attack and got.succeeded:
-            self._hit(seat, attack, got)
+        if pending.get("attack") and got.succeeded:
+            self._hit(seat, pending["attack"], got)
+        if pending.get("space"):
+            said = space_play.landed(self, pending, got)
+            self.space_said = " ".join(x for x in (_roll_words(self.state, entry), said) if x)
 
     def finish_pick(self, picked: HiddenRoll) -> None:
         pending = self.pending
@@ -878,6 +887,7 @@ class TravellerTable(Table):
         hull: int | None = None,
         account: int | None = None,
         where: str | None = None,
+        repair: str | None = None,
     ) -> str:
         """The crew's ship spends fuel, takes or mends hull damage, pays or earns into its own
         account, or moves: the numbers on the ship sheet are this, never the model's text."""
@@ -888,7 +898,7 @@ class TravellerTable(Table):
             raise TableError("This game has no ship.")
         try:
             said, applied = ship_rules.change(
-                found, fuel=fuel, hull=hull, account=account, where=where
+                found, fuel=fuel, hull=hull, account=account, where=where, repair=repair
             )
         except RuleError as exc:
             raise TableError(str(exc)) from None
@@ -941,6 +951,10 @@ class TravellerTable(Table):
 
 
 LOOK_MARK_MAX: Final = 300
+
+
+def _space_attack(pending: Mapping[str, Any]) -> bool:
+    return bool(pending.get("space")) and pending["space"].get("kind") == "attack"
 
 
 def _one_line(text: Any, limit: int) -> str:

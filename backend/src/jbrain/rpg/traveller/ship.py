@@ -139,6 +139,13 @@ def clean(raw: Any) -> dict[str, Any] | None:
         else 0
     )
     out["where"] = str(raw.get("where") or "")[:WHERE_MAX]
+    crits = {
+        loc: space.held(raw.get("crits") or {}, loc)
+        for loc in space.EFFECTS
+        if isinstance(raw.get("crits"), Mapping)
+    }
+    if any(crits.values()):
+        out["crits"] = {k: v for k, v in crits.items() if v}
     for key in ("sensors", "weapons"):
         # A bad one is dropped rather than refuse the ship: the next game reads the setting's
         # afresh.
@@ -153,6 +160,7 @@ def change(
     hull: int | None = None,
     account: int | None = None,
     where: str | None = None,
+    repair: str | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     """Move the ship's fuel and hull by a signed amount (within 0 and its full measure), its
     account by a signed amount of credits, or set where it is. Every argument is checked before
@@ -172,8 +180,9 @@ def change(
             raise RuleError("account is a whole number of credits to add or take away, not 0.")
         if not -ACCOUNT_MAX <= have + account <= ACCOUNT_MAX:
             raise RuleError("That is more than the ship's account can hold.")
-    if fuel is None and hull is None and account is None and where is None:
-        raise RuleError("Say what changes: fuel, hull, account or where.")
+    fixed = _repairs(ship, repair)
+    if fuel is None and hull is None and account is None and where is None and repair is None:
+        raise RuleError("Say what changes: fuel, hull, account, where or repair.")
     said: list[str] = []
     applied: dict[str, Any] = {}
     for key, by, of in (("fuel_now", fuel, "fuel"), ("hull_now", hull, "hull")):
@@ -195,7 +204,30 @@ def change(
         ship["where"] = text
         applied["where"] = text
         said.append(f"now {text or 'between places'}")
+    if fixed:
+        crits = dict(ship.get("crits") or {})
+        for loc in fixed:
+            crits.pop(loc, None)
+        ship["crits"] = crits
+        applied["repaired"] = fixed
+        said.append(f"{', '.join(fixed)} repaired")
     return said, applied
+
+
+def _repairs(ship: Mapping[str, Any], repair: str | None) -> list[str]:
+    """The critical hits a repair mends: one location, or "all"."""
+    if repair is None:
+        return []
+    crits = ship.get("crits") or {}
+    key = space.location_named(str(repair)) or fold(str(repair))
+    if key == "all":
+        if not crits:
+            raise RuleError("The ship has no critical hits to repair.")
+        return sorted(crits)
+    if key not in crits:
+        have = ", ".join(crits) or "none"
+        raise RuleError(f"The ship has no critical hit at {repair!r}; it has {have}.")
+    return [key]
 
 
 def uwp(code: Any) -> str:

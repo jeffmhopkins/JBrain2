@@ -265,6 +265,12 @@ LOCATIONS: Final = {
 }
 
 
+def location_named(text: str) -> str | None:
+    """A location as a model or a player writes it ("M-Drive", "power_plant"), or None."""
+    key = fold(str(text))
+    return next((loc for loc in LOCATIONS.values() if fold(loc) == key), None)
+
+
 def location(faces: Sequence[int]) -> str:
     if len(faces) != 2:
         raise RuleError("A critical's location is rolled on 2D.")
