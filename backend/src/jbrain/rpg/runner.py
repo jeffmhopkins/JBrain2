@@ -24,7 +24,7 @@ import asyncio
 import contextlib
 import random
 from collections.abc import AsyncIterator, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Protocol
@@ -77,8 +77,8 @@ from jbrain.rpg.table import (
     taken_back,
     tidy,
 )
+from jbrain.rpg.traveller import facts, referee, space_play
 from jbrain.rpg.traveller import play as traveller
-from jbrain.rpg.traveller import referee, space_play
 from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.books import PLAYER_VISIBLE, BookError
 from jbrain.rpg.traveller.play import NotPlayableError, TravellerTable
@@ -301,6 +301,9 @@ class _Ctx:
     books: tuple[str, ...] = ()
     sections: tuple[str, ...] = ()
     closed: bool = False
+    game_id: int = 0
+    # The facts standing in this game (its own and the campaign's kept ones), newest first.
+    facts: list[Any] = field(default_factory=list)
 
 
 class RpgRunner:
@@ -637,10 +640,19 @@ class RpgRunner:
             sessions=row.sessions,
             stories=stories,
             brief=brief,
+            game_id=row.id,
         )
         if isinstance(table, TravellerTable) and setting is not None:
             await self._traveller_ctx(ctx, info, setting, table, row.title)
+        if isinstance(table, TravellerTable):
+            await self._load_facts(ctx, info, table)
         return info
+
+    async def _load_facts(self, ctx: SessionContext, info: _Ctx, table: TravellerTable) -> None:
+        info.facts = facts.standing(
+            await self._store.facts(ctx, info.campaign_id, info.game_id), info.game_id
+        )
+        table.state["facts"] = facts.table_facts(info.facts)
 
     async def _traveller_ship(
         self, ctx: SessionContext, setting_id: str, kept: Any
@@ -901,9 +913,11 @@ class RpgRunner:
     async def _gm_turn(
         self, ctx: SessionContext, game: int, table: Table, info: _Ctx, sent: int
     ) -> None:
-        notes = await self._store.notes(ctx, info.campaign_id, "npc") + [
-            n for n in await self._store.game_notes(ctx, game, "note")
-        ]
+        notes = (
+            await self._store.notes(ctx, info.campaign_id, "npc")
+            + [n for n in await self._store.game_notes(ctx, game, "note")]
+            + list(info.facts)
+        )
         ref = isinstance(table, TravellerTable)
         if ref:
             sheet = referee.referee_sheet(
@@ -1025,6 +1039,8 @@ class RpgRunner:
         if isinstance(table, TravellerTable):
             if name not in REFEREE_TOOLS:
                 return f"There is no tool {name!r}.", True
+            if name == "fact":
+                return await self._fact(ctx, game, table, info, a)
             if name not in GM_TOOLS:
                 return await self._referee_call(ctx, table, info, name, a)
         elif name not in GM_TOOLS:
@@ -1416,6 +1432,67 @@ class RpgRunner:
             raise TableError("The adventure's book is not on the box; play from your notes.")
         return "The book's sections: " + "; ".join(safe(n) for n in names[:200])
 
+    async def _fact(
+        self, ctx: SessionContext, game: int, table: TravellerTable, info: _Ctx, a: dict[str, Any]
+    ) -> tuple[str, bool]:
+        """Set, change or retire a standing fact (`TRAVELLER_TABLE_MEMORY_PLAN.md` §2). A table
+        fact shows in the transcript as it changes; a GM-only one never reaches a player."""
+        key = facts.fact_key(a.get("key"))
+        value = facts.fact_value(a.get("value"))
+        if not key:
+            return "A fact needs a key.", True
+        try:
+            notes = await self._store.facts(ctx, info.campaign_id, game)
+            old = facts.all_rows(notes, game).get(key)
+            live = old is not None and bool(str(old.body.get("value") or ""))
+            # An unnamed visibility keeps the fact's own: a GM-only fact changed without
+            # naming it again must never land on the table.
+            visibility = str(a.get("visibility") or (old.visibility if live and old else "table"))
+            if visibility not in ("table", "gm"):
+                return "visibility is 'table' or 'gm'.", True
+            # A kept fact from an earlier game is set again on this one's own row, so un-keeping
+            # it never drops it from the game it is still true in.
+            moved = old is not None and (old.visibility != visibility or old.game_id != game)
+            asked = a.get("keep")
+            keep = asked if isinstance(asked, bool) else bool(old and old.body.get("keep"))
+            if not value and not live:
+                return f"There is no fact [{key}].", True
+            # Only a fact not standing yet adds to the count; a move retires one as it adds one.
+            if value and not live and len(facts.standing(notes, game)) >= facts.FACTS_MAX:
+                return f"At most {facts.FACTS_MAX} facts stand at once; retire one first.", True
+            seq = facts.next_seq(notes)
+            if old is not None and live and (not value or moved):
+                # Retired in place, so a fact moving between table and GM leaves no copy behind.
+                await self._store.save_note(
+                    ctx, old.id, body={**old.body, "value": "", "keep": False, "n": seq}
+                )
+                if old.visibility == "table":
+                    table.say_fact(old.body.get("key"), "")
+            if value:
+                body = _guest_tagged(
+                    {"key": key, "value": value, "keep": keep, "n": seq + 1}, table.had_guest
+                )
+                if old is not None and not moved:
+                    await self._store.save_note(ctx, old.id, body=body)
+                else:
+                    await self._store.add_note(
+                        ctx,
+                        info.campaign_id,
+                        kind="fact",
+                        visibility=visibility,
+                        body=body,
+                        game=game,
+                    )
+            info.facts = facts.standing(await self._store.facts(ctx, info.campaign_id, game), game)
+        except StoreError as exc:
+            return str(exc), True
+        table.state["facts"] = facts.table_facts(info.facts)
+        if not value:
+            return f"Retired [{key}].", False
+        if visibility == "table":
+            table.say_fact(key, value)
+        return f"[{key}] stands: {value}.", False
+
     async def _npc_add(
         self, ctx: SessionContext, game: int, info: _Ctx, a: dict[str, Any], guest: bool
     ) -> str:
@@ -1581,7 +1658,7 @@ class RpgRunner:
     async def _table_notes(self, ctx: SessionContext, info: _Ctx) -> list[Any]:
         return [
             n
-            for n in await self._store.notes(ctx, info.campaign_id, "npc")
+            for n in [*await self._store.notes(ctx, info.campaign_id, "npc"), *info.facts]
             if n.visibility == "table"
         ]
 

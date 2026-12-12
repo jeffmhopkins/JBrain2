@@ -1500,6 +1500,15 @@ class TravellerTable(Table):
         name = _one_line(found["sheet"].get("name", seat), 80)
         return f"{name} now shows: {marks}." if marks else f"{name}'s marks are cleared."
 
+    def say_fact(self, key: Any, value: str) -> None:
+        """A table fact set or retired, in the transcript as it changes so every player sees
+        it (`TRAVELLER_TABLE_MEMORY_PLAN.md` §2). A GM-only fact never comes here."""
+        self._change(
+            "fact",
+            None,
+            {"key": _one_line(key, 80), "value": _one_line(value, 200) if value else "(retired)"},
+        )
+
     def pass_time(self, amount: int, unit: str, why: str) -> str:
         if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1:
             raise TableError("amount is a whole number above 0.")

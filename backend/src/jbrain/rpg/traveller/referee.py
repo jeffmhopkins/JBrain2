@@ -17,6 +17,7 @@ from typing import Any, Final
 from jbrain.rpg.sheet import note_text, npc_roster, pack_text, safe, seat_name
 from jbrain.rpg.store import NoteRow
 from jbrain.rpg.table import taken_back
+from jbrain.rpg.traveller.facts import fact_lines
 from jbrain.rpg.traveller.play import (
     JUMP_SPACE,
     body_of,
@@ -49,6 +50,7 @@ REFEREE_TOOLS: Final = (
     "jump",
     "travel",
     "world",
+    "fact",
     "appearance",
     "look_up_rules",
     "read_book",
@@ -236,6 +238,7 @@ def referee_sheet(
         + (f"\nTheir ship: {ship_line(ship)}" if ship.get("name") else "")
         + (f"\nJump: {jump_line(state)}" if state.get("jump") or _adrift(ship) else "")
         + (f"\nWorlds the crew has seen: {worlds_line(state)}" if state.get("worlds") else "")
+        + _facts_block(notes, gm=True)
         + f"\nFight: {combat_text(state, gm=True)}\n"
         + (f"Space fight: {space_text(state, gm=True)}\n" if state.get("space") else "")
         + f"NPCs:\n{npc_roster(notes, gm=True)}\n"
@@ -251,6 +254,16 @@ def referee_sheet(
             else ""
         )
     )
+
+
+def _facts_block(notes: Sequence[NoteRow], *, gm: bool) -> str:
+    """The standing facts (`TRAVELLER_TABLE_MEMORY_PLAN.md` §2), newest first; empty when
+    there are none, so a game that keeps none reads as before."""
+    lines = fact_lines([n for n in notes if n.kind == "fact"], gm=gm)
+    if not lines:
+        return ""
+    head = "Standing facts (true until changed with fact)" if gm else "What stands now"
+    return f"\n{head}:\n{lines}"
 
 
 def traveller_seat_sheet(
@@ -274,6 +287,7 @@ def traveller_seat_sheet(
         )
         + "The rest of the crew:\n"
         + ("\n".join(_crew(state, private=False, skip=seat)) or "- (nobody)")
+        + _facts_block(notes, gm=False)
         + f"\nFight: {combat_text(state, gm=False)}\n"
         + (
             f"Space fight: {space_text(state, gm=False)}\n"
@@ -299,6 +313,7 @@ def traveller_table_sheet(
         + (f"The job: {safe(plot.get('pitch'))}\n" if plot.get("pitch") else "")
         + "The Travellers:\n"
         + ("\n".join(_crew(state, private=True)) or "- (nobody)")
+        + _facts_block(notes, gm=False)
         + f"\nFight: {combat_text(state, gm=False)}\n"
         + (f"Space fight: {space_text(state, gm=False)}\n" if state.get("space") else "")
         + f"People the crew has met:\n{npc_roster(notes, gm=False)}\n"
