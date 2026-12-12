@@ -5319,6 +5319,8 @@ export interface RpgGameState {
   combat?: TravellerCombat | null;
   time?: { seconds: number };
   worlds?: TravellerWorld[];
+  /** What the referee has recorded as true right now, newest first: the table's facts only. */
+  facts?: { key: string; value: string }[];
   /** The runner's own bookkeeping; the PWA does not read it. */
   table?: unknown;
   /** How full each voice's context was on its last call ("gm", or a crew seat). */
@@ -5402,7 +5404,8 @@ export type RpgEntry =
         | "combat"
         | "look"
         | "time"
-        | "world";
+        | "world"
+        | "fact";
       seat?: string;
       detail: Record<string, unknown>;
       at: string;
