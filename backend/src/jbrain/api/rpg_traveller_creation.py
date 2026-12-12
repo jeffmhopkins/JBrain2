@@ -133,7 +133,7 @@ def _out(
     rules: Rules,
     pack: RulesPack,
     story: dict[str, Any],
-    found: CharacterRow | None = None,
+    found: CharacterRow | None,
 ) -> dict[str, Any]:
     try:
         return {
@@ -172,7 +172,7 @@ async def _start(request: Request, ctx: SessionContext, body: StartIn) -> dict[s
         number = await _rpg(request).add_character(ctx, sheet=sheet, story={}, ruleset="traveller")
     except (RuleError, StoreError) as exc:
         raise HTTPException(422, str(exc)) from None
-    return _out(number, sheet, rules, pack, {})
+    return _out(number, sheet, rules, pack, {}, None)
 
 
 async def _read(request: Request, ctx: SessionContext, number: int) -> dict[str, Any]:
