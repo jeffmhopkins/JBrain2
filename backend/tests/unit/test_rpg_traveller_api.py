@@ -130,6 +130,21 @@ def test_the_world_card_reads_each_uwp_code_in_the_pack_s_words() -> None:
     assert client.get("/api/rpg/rules/nope_pack/uwp").status_code == 404
 
 
+@pytest.mark.parametrize("base", BASES)
+def test_the_shop_lists_the_pack_s_priced_gear_up_to_a_tl(base: str) -> None:
+    from tests.unit.test_traveller_inventory import GEAR
+
+    client = _app()
+    assert client.post("/api/debug/rpg/rules", json={"text": text(**GEAR)}).status_code == 201
+    every = client.get(f"{base}/rules/starwright_rules/gear").json()
+    assert [g["name"] for g in every] == ["Vacc Suit", "Arc Lance", "Dart Pistol"]
+    assert every[0]["stats"]["kg"] == 8 and every[0]["pages"] == "50"
+    capped = client.get(f"{base}/rules/starwright_rules/gear", params={"tl": 8}).json()
+    assert [g["name"] for g in capped] == ["Vacc Suit", "Dart Pistol"]
+    assert client.get(f"{base}/rules/starwright_rules/gear", params={"tl": 99}).status_code == 422
+    assert client.get(f"{base}/rules/nope_pack/gear").status_code == 404
+
+
 def test_only_a_debug_token_loads_or_removes_a_pack() -> None:
     client = _app(debug=False)
     assert client.post("/api/debug/rpg/rules", json={"text": text()}).status_code == 401

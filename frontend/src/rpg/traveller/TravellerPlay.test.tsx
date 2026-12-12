@@ -585,4 +585,16 @@ describe("a Traveller campaign's roster", () => {
     expect(playedTime(30)).toBe("");
     expect(playedTime(90_060)).toBe("1d 1h 1m");
   });
+
+  it("shows the referee's open shop, even on a bare strip", () => {
+    const shopping = game({
+      ship: {} as RpgGame["state"]["ship"],
+      scene: { title: "Drift station", number: 0, summary_so_far: "" },
+      shop: { tl: 8, place: "Highport", opened: "" },
+    });
+    render(
+      <TravellerShipStrip game={shopping} personas={[]} terms={termsOf([])} pack={undefined} />,
+    );
+    expect(screen.getByRole("button", { name: "Shop open · TL8" })).toBeInTheDocument();
+  });
 });

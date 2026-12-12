@@ -46,6 +46,8 @@ REFEREE_TOOLS: Final = (
     "end_space_combat",
     "heal",
     "credits",
+    "gear",
+    "shop",
     "pass_time",
     "study",
     "encounter",
@@ -250,6 +252,7 @@ def referee_sheet(
         + (f"\n{market_text(state)}" if market_text(state) else "")
         + (f"\nJump: {jump_line(state)}" if state.get("jump") or _adrift(ship) else "")
         + (f"\nWorlds the crew has seen: {worlds_line(state)}" if state.get("worlds") else "")
+        + _shop_line(state)
         + _facts_block(notes, gm=True)
         + f"\nFight: {combat_text(state, gm=True)}\n"
         + (f"Space fight: {space_text(state, gm=True)}\n" if state.get("space") else "")
@@ -265,6 +268,16 @@ def referee_sheet(
             if _all_down(state)
             else ""
         )
+    )
+
+
+def _shop_line(state: dict[str, Any]) -> str:
+    trip = state.get("shop")
+    if not isinstance(trip, dict):
+        return ""
+    return (
+        f"\nShopping: the shop at {safe(trip.get('place'))} is open, up to TL{trip.get('tl')}."
+        " The players buy on their own screens; close it (shop, open false) when they move on."
     )
 
 
