@@ -14,6 +14,7 @@ the same trust a paper character sheet has, with every change on record.
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -53,6 +54,7 @@ from jbrain.rpg.traveller.characteristics import (
 from jbrain.rpg.traveller.checks import DM, check
 from jbrain.rpg.traveller.dice import whole
 from jbrain.rpg.traveller.headlines import regroup_legacy
+from jbrain.rpg.traveller.hints import WAR_DRAFT, war_draft_careers
 from jbrain.rpg.traveller.skills import JOAT, WITH_SPECIALITIES, Skills, fold, label
 
 # A worded event's steps, one per sentence: a bound on what a screen can name.
@@ -112,6 +114,13 @@ UNIVERSITY_CAREERS: Final = frozenset(
 ASSIGNMENT_WITHIN: Final = frozenset(
     {"army", "marine", "navy", "noble", "rogue", "scholar", "scout"}
 )
+# p45-46: ships whose repeat pays off another quarter of the mortgage.
+REPEAT_MORTGAGE: Final = frozenset({"free trader", "lab ship", "yacht"})
+# The conditions of worded entry DMs the engine reads for itself (p14-15, p22, p30, p34).
+_TERM_NUMBERS: Final = {"one": 1, "two": 2, "three": 3}
+_TERM_WORD: Final = re.compile(r"\bin term (one|two|three)\b")
+_AGED: Final = re.compile(r"\baged (\d+) or (?:more|older)\b")
+_CHAR_AT_LEAST: Final = re.compile(r"\b(STR|DEX|END|INT|EDU|SOC) (\d+)\+")
 DM_KINDS: Final = ("qualification", "advancement", "commission", "benefit", "survival")
 ASSOCIATE_KINDS: Final = ("contact", "ally", "rival", "enemy")
 
@@ -148,7 +157,8 @@ def rank_bonus_rolls(rank: int) -> int:
 def roll_ways(roll: Mapping[str, Any]) -> list[str]:
     """How a held table roll may be taken: a plain roll, or only the alternatives its words
     give ("the same as a result of 2; alternatively roll twice and take the lower")."""
-    ways = [w for w, key in (("result", "result"), ("lowest", "lowest_of")) if key in roll]
+    pairs = (("result", "result"), ("lowest", "lowest_of"), ("highest", "highest_of"))
+    ways = [w for w, key in pairs if key in roll]
     return ways or ["roll"]
 
 
@@ -174,6 +184,10 @@ class CareerRecord:
     lost_benefits: int = 0
     extra_benefits: int = 0
     mustered: bool = False
+    # p55, p53: an event can take every Benefit roll of the career, or give a lasting DM on
+    # its survival rolls.
+    no_benefits: bool = False
+    survival_dm: int = 0
 
     @property
     def officer(self) -> bool:
@@ -481,6 +495,8 @@ class Lifepath:
             if fold(effect.name) in self.rules.item_picks:
                 # "Weapon" is a budget: the player names the thing before it goes on the sheet.
                 self.pending.append({"kind": "item", "source": source, "benefit": effect.name})
+            elif fold(effect.name) in {fold(i) for i in self.items}:
+                self._repeat_item(effect.name, source)
             else:
                 self.items.append(effect.name)
         elif isinstance(effect, Associate):
@@ -488,6 +504,25 @@ class Lifepath:
                 self.associates.append({"kind": effect.kind, "note": source})
         elif isinstance(effect, Text):
             self.pending.append({"kind": "text", "source": source, "text": effect.text})
+
+    def _repeat_item(self, item: str, source: str) -> None:
+        """A benefit item rolled again gives what p45-46 says for a repeat, not a second one."""
+        key = fold(item)
+        if key == "tas membership":
+            self.ship_shares += 2
+        elif key == "ship's boat":
+            self.gain("pilot", "small craft")
+        elif key == "personal vehicle":
+            self._entry("Drive or Flyer", source)
+        elif key == "scout ship" and self.step is Step.MUSTER:
+            # "If you roll this benefit again, roll again": the roll is not spent.
+            self.muster["rolls"] += 1
+        elif key in REPEAT_MORTGAGE:
+            # A further quarter of the mortgage paid off; four rolls pay it off (p45-46).
+            self.items.append(f"{item} (a further 25% of the mortgage paid)")
+        else:
+            self.items.append(item)
+        self._note("benefit rolled again", item=item)
 
     def _entry(self, text: str, source: str, then: Step | None = None) -> None:
         """Apply a table entry now if it needs no choice, or hold it for `choose`."""
@@ -660,19 +695,28 @@ class Lifepath:
             raise RuleError("Leave the current career first.")
         if self.forced_next:
             raise RuleError("This term is already decided.")
+        if self.term.get("failed_qualification"):
+            raise RuleError("After a failed qualification, take the draft or Drifter (p17).")
         if not self._education_open():
             raise RuleError("Education is only open, once, in terms 1 to 3.")
         edu = self.rules.education.get(education_id)
         if edu is None:
             raise RuleError(f"There is no education {education_id!r}.")
         career = self.rules.career(edu.academy_of) if edu.academy_of else None
-        dms = _picked(edu.entry_dms, applies)
+        dms = self.worded_dms(edu.entry_dms, applies)
         ok, _, _ = self._roll(f"{edu.name} entry", faces, edu.entry, dms)
         self.term = {"kind": "education", "tried_education": True}
         if not ok:
             # p13: a failed entry must try a career this term, and then the draft.
             return False
-        self.education = {"id": edu.id, "entered": True, "academy": edu.academy_of}
+        # p14: education may follow a career term or two; what it opens is for the first
+        # career entered after it, so the careers before it are counted.
+        self.education = {
+            "id": edu.id,
+            "entered": True,
+            "academy": edu.academy_of,
+            "careers_before": len(self.careers),
+        }
         if career is not None:
             for text in career.tables["service_skills"]:
                 self._train(text)
@@ -735,8 +779,39 @@ class Lifepath:
             self.change("EDU", 2)
         return self._end_term()
 
+    def worded_dms(self, dms: Sequence[Any], applies: Sequence[int] = ()) -> list[DM]:
+        """The DMs an entry roll's words give. Those that name the term, the age or a
+        characteristic ("DM-2 if in Term Two", "DM-2 if you are aged 30 or more", "DM+1 if
+        SOC 9+", p14-15, p22, p34) the engine decides from the sheet; any other is the
+        player's to name in `applies`."""
+        if any(not 0 <= i < len(dms) for i in applies) or len(set(applies)) != len(applies):
+            raise RuleError("Name each DM that applies once, by its number.")
+        out: list[DM] = []
+        for i, d in enumerate(dms):
+            holds = self._dm_holds(str(d.text))
+            if holds is not None and i in applies:
+                raise RuleError(f"{d.text}: the sheet decides that one.")
+            if holds or (holds is None and i in applies):
+                out.append(DM(d.text, d.value))
+        return out
+
+    def _dm_holds(self, text: str) -> bool | None:
+        """Whether a worded DM's condition holds now, or None for one the engine can't read.
+        It is read at the start of a term, so the term is the one about to be served."""
+        low = text.lower()
+        term = _TERM_WORD.search(low)
+        if term:
+            return self.terms + 1 == _TERM_NUMBERS[term.group(1)]
+        aged = _AGED.search(low)
+        if aged:
+            return self.age >= int(aged.group(1))
+        char = _CHAR_AT_LEAST.search(text)
+        if char and self.chars is not None and name(char.group(1)) in NAMES:
+            return self.chars.full[name(char.group(1))] >= int(char.group(2))
+        return None
+
     def _qualify_dms(self, career: Career, assignment: str, applies: Sequence[int]) -> list[DM]:
-        dms = _picked(career.qualification_dms, applies)
+        dms = self.worded_dms(career.qualification_dms, applies)
         entered = len({c.career for c in self.careers} - {career.id})
         if entered and career.previous_career_dm:
             dms.append(DM("previous careers", career.previous_career_dm * entered))
@@ -824,11 +899,17 @@ class Lifepath:
         self._enter(career, assignment)
         return True
 
+    def _first_after_education(self, entered: int = 0) -> bool:
+        """Whether the careers entered since education (counting `entered` just now) are
+        none yet: "the first career attempted after graduation" (p15). Sheets saved before
+        the count was kept had no career before education."""
+        before = int(self.education.get("careers_before", 0))
+        return bool(self.education.get("entered")) and len(self.careers) - entered == before
+
     def _academy_entry(self, career_id: str) -> bool:
         edu = self.education
-        first = not self.careers
         return bool(
-            first
+            self._first_after_education()
             and edu.get("academy") == career_id
             and (edu.get("graduated") or edu.get("natural", 0) > 2)
         )
@@ -894,7 +975,7 @@ class Lifepath:
         self.term.update(kind="career", first_in_career=True, first_ever=first_ever)
         self._note(f"entered {career.name}", assignment=assignment)
         if (
-            first_ever
+            self._first_after_education(entered=1)
             and self.education.get("graduated")
             and self.education.get("academy") == career.id
         ):
@@ -950,6 +1031,9 @@ class Lifepath:
                 if isinstance(e, SkillGain) and self.skills.level(e.skill) is None:
                     self.skills.set(e.skill, 0)
         self._note("basic training", career=career.id)
+        # p17: a rank's bonus comes on attaining it, and a new career starts at rank 0 (Army
+        # Gun Combat 1, Prisoner Melee (unarmed) 1); after training, so it lands on its 0.
+        self._rank_bonus(0, officer=False)
         self._after_training()
 
     def _after_training(self) -> None:
@@ -965,7 +1049,7 @@ class Lifepath:
         career = self._career()
         return bool(
             career.military
-            and len(self.careers) == 1
+            and self._first_after_education(entered=1)
             and edu.get("graduated")
             and (not edu.get("academy") or edu.get("academy") == career.id)
         )
@@ -1039,9 +1123,10 @@ class Lifepath:
         self._ready(Step.SURVIVAL)
         record, career = self._record(), self._career()
         target = career.assignment(record.assignment).survival
-        ok, _, natural = self._roll(
-            "survival", faces, target, self._take_dm("survival"), characteristic=characteristic
-        )
+        lasting = record.survival_dm
+        dms = [DM("for this career, from an event", lasting)] if lasting else []
+        dms += self._take_dm("survival")
+        ok, _, natural = self._roll("survival", faces, target, dms, characteristic=characteristic)
         ok = ok and natural != 2
         if ok:
             self.step = Step.EVENT
@@ -1057,7 +1142,8 @@ class Lifepath:
         row = career.mishaps[dice.read("1D", [face]).total - 1]
         # A mishap ends the career unless it says otherwise; a prisoner is never ejected.
         self.term["ejected"] = career.id != "prisoner"
-        self._open("mishap", face, row.text, row.effects, then=Step.ADVANCEMENT)
+        # p16: still in the career after the survival roll, the term goes on to its event.
+        self._open("mishap", face, row.text, row.effects, then=Step.EVENT)
 
     def event(self, faces: Sequence[int]) -> None:
         self._ready(Step.EVENT)
@@ -1110,19 +1196,23 @@ class Lifepath:
         text: str = "",
         table: str | None = None,
     ) -> None:
-        """Apply the effects the pack typed; anything else (a rolled count, 'all', an unknown
-        key) is listed on the event for the player to apply with `adjust`. An effect can queue
-        a choice behind the event, so the event is passed in, never found by position. Text
-        with no typed effect, or one left by hand, is kept as words still to apply."""
-        by_hand = False
+        """Apply the effects the pack typed; anything else (a rolled count, an unknown key) is
+        listed on the event for the player to apply with `adjust`. An effect can queue a
+        choice behind the event, so the event is passed in, never found by position. The words
+        are always kept, with what was typed from them: a pack often types only part of a row
+        ("reduce STR, DEX or END by 1" beside a typed "not ejected"), and the rest is still
+        the player's to apply, while what was typed is never offered twice."""
+        covered: list[dict[str, Any]] = []
         for e in effects:
             if not self._effect(e, source, held):
                 held["applied"].append({"by_hand": dict(e)})
-                by_hand = True
             else:
                 held["applied"].append(dict(e))
-        if text and (by_hand or not effects):
-            held.setdefault("untyped", []).append({"text": text, "table": table})
+                covered.append(dict(e))
+        if text:
+            held.setdefault("untyped", []).append(
+                {"text": text, "table": table, "covered": covered}
+            )
 
     def _effect(self, e: Mapping[str, Any], source: str, held: dict[str, Any]) -> bool:
         kind = next((k for k in ASSOCIATE_KINDS if k in e), None)
@@ -1142,10 +1232,22 @@ class Lifepath:
         elif e.get("promotion") or e.get("promoted"):
             self.term["promoted"] = True
         elif "lose_benefit" in e:
+            if self.current is None:
+                return False
+            if e["lose_benefit"] == "all":
+                self._record().no_benefits = True
+                return True
             count = _count(e["lose_benefit"])
-            if count is None or self.current is None:
+            if count is None:
                 return False
             self._record().lost_benefits += count
+        elif "parole_threshold" in e:
+            change = _count(e["parole_threshold"], signed=True)
+            if change is None:
+                return False
+            self._parole_change(change)
+        elif e.get("fail_graduation"):
+            self.term["no_graduation"] = True
         elif "characteristic" in e and "change" in e:
             change = _count(e["change"], signed=True)
             if change is None:
@@ -1158,10 +1260,42 @@ class Lifepath:
             options = roll_options(e, self.rules.tables.get(table), source)
             held["rolls"].append({"table": table, **options})
         elif "next_career" in e:
-            self.forced_next = {"career": str(e["next_career"]), "why": source, "term": self.terms}
+            self._force_next(str(e["next_career"]), source)
         else:
             return False
         return True
+
+    def _force_next(self, career_id: str, why: str) -> None:
+        """An event names the next term's career. In education that also ends the course
+        unfinished (p15 errata: "if drafted, enter the new career next term, but do not
+        graduate"), which this reads for any career an education event sends you to."""
+        self.forced_next = {"career": career_id, "why": why, "term": self.terms}
+        if self.term.get("kind") == "education":
+            self.term["no_graduation"] = True
+
+    def _parole_change(self, change: int) -> None:
+        # p53: the threshold never goes above 12; at 0 any advancement total beats it.
+        self.parole = min(PAROLE_MAX, max(0, (self.parole or 0) + change))
+
+    def parole_roll(self, faces: Sequence[int], how: str, step: int | None = None) -> int:
+        """p55: a prison event's die on the Parole Threshold: "reduce" takes 1D off it (the
+        lawyer), "reroll" rolls it afresh at 1D+4 (a transfer). Made once per event step."""
+        held = self._held_event()
+        if how not in ("reduce", "reroll"):
+            raise RuleError("A parole roll reduces the threshold by 1D or re-rolls it.")
+        if self.parole is None:
+            raise RuleError("Only a prisoner has a parole threshold.")
+        record = self._step_record(held, step)
+        if record is not None and "parole" in record:
+            raise RuleError("That parole roll is already made.")
+        if how == "reroll":
+            self.parole = min(PAROLE_MAX, dice.read(PAROLE_DICE, faces).total)
+        else:
+            self._parole_change(-dice.read("1D", faces).total)
+        if record is not None:
+            record["parole"] = {"how": how, "value": self.parole}
+        self._note("parole threshold", how=how, dice=list(faces), value=self.parole)
+        return self.parole
 
     def event_roll(self, faces: Sequence[int], how: str | None = None) -> str:
         """Roll the table the open event sends the Traveller to (injury, life events...).
@@ -1179,14 +1313,17 @@ class Lifepath:
         if table_id == "mishap":
             found = self._career().mishaps[dice.read("1D", faces).total - 1]
             row_text, effects = found.text, found.effects
+        elif table_id == WAR_DRAFT:
+            row_text, effects = self._war_draft(held, faces), ()
         else:
             table = self.rules.table(table_id)
             if how == "result":
                 total = int(roll["result"])
-            elif how == "lowest":
+            elif how in ("lowest", "highest"):
                 size = dice.parse(table.dice).faces_needed
                 chunks = [faces[i : i + size] for i in range(0, len(faces), size)]
-                total = min(dice.read(table.dice, c).total for c in chunks)
+                keep = min if how == "lowest" else max
+                total = keep(dice.read(table.dice, c).total for c in chunks)
             else:
                 total = dice.read(table.dice, faces).total
             row = table.row(total)
@@ -1206,6 +1343,18 @@ class Lifepath:
         self._note("event roll", table=table_id, dice=list(faces), text=row_text)
         self._effects(effects, held["source"], held, row_text, table=table_id)
         return row_text
+
+    def _war_draft(self, held: Mapping[str, Any], faces: Sequence[int]) -> str:
+        """p15 education event 11: drafted on the event's own 1D list (Army, Marine, Navy),
+        not the Draft table. It is no use of the once-a-life Draft (p18), and the errata lets
+        it draft a Traveller more than once."""
+        careers = war_draft_careers(str(held.get("text", "")))
+        if careers is None:
+            raise RuleError("This event drafts no one.")
+        face = dice.read("1D", faces).total
+        career = self.rules.career(careers[face])
+        self._force_next(career.id, "draft")
+        return f"Drafted into the {career.name}."
 
     def _held_event(self) -> dict[str, Any]:
         for p in self.pending:
@@ -1252,7 +1401,20 @@ class Lifepath:
             which = text("which")
             if which not in DM_KINDS:
                 raise RuleError(f"A DM is for one of {', '.join(DM_KINDS)}.")
-            self.dms[which] = self.dms.get(which, 0) + number("value")
+            if args.get("lasting"):
+                # p55 "DM+1 to all Survival rolls in this career": kept on the career, never
+                # spent. Survival is the only roll the book gives such a DM.
+                if which != "survival":
+                    raise RuleError("Only a survival DM lasts the whole career.")
+                self._record().survival_dm += number("value")
+            else:
+                self.dms[which] = self.dms.get(which, 0) + number("value")
+        elif kind == "benefit_rolls" and args.get("all"):
+            # "Lose all Benefit rolls from this career": rank's extra rolls go with them.
+            self._record().no_benefits = True
+            if self.step is Step.MUSTER:
+                self.muster["rolls"] = 0
+                self._mustered()
         elif kind == "benefit_rolls":
             delta = number("change")
             record = self._record()
@@ -1272,11 +1434,7 @@ class Lifepath:
         elif kind == "must_continue":
             self.term["must_stay"] = True
         elif kind == "next_career":
-            self.forced_next = {
-                "career": self.rules.career(text("career")).id,
-                "why": why,
-                "term": self.terms,
-            }
+            self._force_next(self.rules.career(text("career")).id, why)
         elif kind == "no_graduation":
             self.term["no_graduation"] = True
         elif kind == "promotion":
@@ -1290,7 +1448,9 @@ class Lifepath:
         elif kind == "item":
             self.items.append(text("name")[:120])
         elif kind == "parole":
-            self.parole = min(PAROLE_MAX, max(0, (self.parole or 0) + number("change")))
+            if self.parole is None:
+                raise RuleError("Only a prisoner has a parole threshold.")
+            self._parole_change(number("change"))
         elif kind == "psi":
             self.psi = number("value")
         elif kind == "table":
@@ -1300,6 +1460,10 @@ class Lifepath:
             # "mishap" is the career's own mishap list, not a rules table.
             if table == "mishap":
                 held["rolls"].append({"table": "mishap"})
+            elif table == WAR_DRAFT:
+                if war_draft_careers(str(held.get("text", ""))) is None:
+                    raise RuleError("This event drafts no one.")
+                held["rolls"].append({"table": WAR_DRAFT})
             else:
                 found = self.rules.table(table)
                 held["rolls"].append({"table": found.id, **roll_options(args, found, why)})
@@ -1380,7 +1544,8 @@ class Lifepath:
             raise RuleError("The event still has a roll to make.")
         self.pending.pop(0)
         then = Step(held["then"])
-        if then is Step.ADVANCEMENT and self.term.get("ejected"):
+        # A mishap's close (EVENT; ADVANCEMENT on sheets saved before) ends a term it ejects.
+        if then in (Step.EVENT, Step.ADVANCEMENT) and self.term.get("ejected"):
             self.step = Step.AGEING
             self._ageing_or_end()
             return
@@ -1395,19 +1560,20 @@ class Lifepath:
         edu = self.education
         failed_academy = edu.get("academy") == career.id and not edu.get("graduated")
         # p14: entering by academy without graduating bars the first term's commission.
-        if failed_academy and len(self.careers) == 1 and record.terms == 0:
+        if failed_academy and self._first_after_education(entered=1) and record.terms == 0:
             return False
         return record.terms == 0 or self._body().full["SOC"] >= COMMISSION_ANY_TERM_SOC
 
     def commission(self, faces: Sequence[int]) -> bool:
         """p16: optional, in the first term or with SOC 9+; DM-1 per term after the first. An
         event that grants "a promotion or a commission" may be spent here instead: the commission
-        comes without a roll, and the advancement roll is then made as normal."""
+        comes without a roll. p16: "If you gain a commission, you may not roll for advancement
+        in the same term", so a commission gained here ends the term's rolls."""
         self._ready(Step.COMMISSION)
         if self.term.pop("promoted", None):
             self._note("commissioned by an event")
             self._commission()
-            self.step = Step.ADVANCEMENT
+            self._commissioned()
             return True
         record, career = self._record(), self._career()
         assert career.commission is not None
@@ -1419,8 +1585,15 @@ class Lifepath:
         ok, _, _ = self._roll("commission", faces, career.commission, dms)
         if ok:
             self._commission()
-        self.step = Step.ADVANCEMENT
+            self._commissioned()
+        else:
+            self.step = Step.ADVANCEMENT
         return ok
+
+    def _commissioned(self) -> None:
+        # No advancement roll, so neither its must-leave on a low total nor its skill roll.
+        self.step = Step.AGEING
+        self._ageing_or_end()
 
     def skip_commission(self) -> None:
         self._ready(Step.COMMISSION)
@@ -1453,7 +1626,7 @@ class Lifepath:
             )
         served = record.terms + 1
         if career.id == "prisoner":
-            if total > (self.parole or PAROLE_MAX):
+            if total > (self.parole if self.parole is not None else PAROLE_MAX):
                 self.term["must_leave"] = True
             else:
                 self.term["must_stay"] = True
@@ -1592,6 +1765,8 @@ class Lifepath:
         record, career = self._record(), self._career()
         rolls = record.terms - record.lost_benefits + record.extra_benefits
         rolls += rank_bonus_rolls(record.benefit_rank)
+        if record.no_benefits:
+            rolls = 0
         self.muster = {"rolls": max(0, rolls), "dm": 1 if record.benefit_rank >= 5 else 0}
         if record.terms >= aging.PENSION_MIN_TERMS:
             self.pension += aging.pension(record.terms, eligible=career.id not in NO_PENSION)
@@ -1902,12 +2077,6 @@ def _count(value: Any, *, signed: bool = False) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value if signed or value >= 0 else None
-
-
-def _picked(dms: Sequence[Any], applies: Sequence[int]) -> list[DM]:
-    if any(not 0 <= i < len(dms) for i in applies) or len(set(applies)) != len(applies):
-        raise RuleError("Name each DM that applies once, by its number.")
-    return [DM(dms[i].text, dms[i].value) for i in applies]
 
 
 def _split(text: str) -> tuple[str, str | None]:

@@ -40,7 +40,7 @@ from jbrain.rpg.traveller.characteristics import NAMES
 from jbrain.rpg.traveller.characteristics import dm as char_dm
 from jbrain.rpg.traveller.dice import whole
 from jbrain.rpg.traveller.headlines import headlines
-from jbrain.rpg.traveller.hints import event_hints, picker
+from jbrain.rpg.traveller.hints import WAR_DRAFT, event_hints, picker
 from jbrain.rpg.traveller.lifepath import (
     BACKGROUND_SKILLS,
     CASH_ROLLS_MAX,
@@ -227,14 +227,16 @@ def _event_roll_dice(path: Lifepath, a: Args) -> int:
         raise RuleError("The event asks for no roll.")
     roll = held["rolls"][0]
     table = roll["table"]
-    if table == "mishap":
+    if table in ("mishap", WAR_DRAFT):
         return 1
     how = _maybe_text(a, "how") or roll_ways(roll)[0]
     size = dice.parse(path.rules.table(table).dice).faces_needed
     # A set row needs no dice; "the lowest of two" needs a table's dice twice over.
     if how == "result":
         return 0
-    return size * int(roll.get("lowest_of", 1)) if how == "lowest" else size
+    if how in ("lowest", "highest"):
+        return size * int(roll.get(f"{how}_of", 1))
+    return size
 
 
 def _shares_dice(path: Lifepath, _a: Args) -> int:
@@ -309,6 +311,9 @@ ACTIONS: Final[Mapping[str, Action]] = {
         lambda p, a, f: p.adjust(_text(a, "kind"), _maybe_int(a, "step"), **_adjust_args(a))
     ),
     "close_event": Action(lambda p, a, f: p.close_event()),
+    "parole_roll": Action(
+        lambda p, a, f: p.parole_roll(f, _text(a, "how"), _maybe_int(a, "step")), _fixed(1)
+    ),
     "injury_roll": Action(
         lambda p, a, f: p.injury_roll(_text(a, "characteristic"), f, _maybe_int(a, "step")),
         _fixed(1),
@@ -596,13 +601,21 @@ SHEET_TERMS: Final = (
 )
 
 
-def _chance(need: int) -> int:
-    """The percent chance 2D meets `need`: what a newcomer can weigh a choice by."""
-    ways = sum(1 for a in range(1, 7) for b in range(1, 7) if a + b >= need)
+def _chance(need: int, *, natural_two_fails: bool = False) -> int:
+    """The percent chance 2D meets `need`: what a newcomer can weigh a choice by. Where a
+    natural 2 always fails (survival, p16), at best 35 in 36 succeed."""
+    floor = 3 if natural_two_fails else 2
+    ways = sum(1 for a in range(1, 7) for b in range(1, 7) if a + b >= max(need, floor))
     return round(100 * ways / 36)
 
 
-def _odds(path: Lifepath, target: Target | None, extra: int = 0) -> dict[str, Any] | None:
+def _odds(
+    path: Lifepath,
+    target: Target | None,
+    extra: int = 0,
+    *,
+    natural_two_fails: bool = False,
+) -> dict[str, Any] | None:
     """A roll as the screen states it: its characteristic (the better, for "X or Y"), the
     target, the DM this Traveller brings, and the chance before any event's DM."""
     if target is None or path.chars is None:
@@ -617,13 +630,16 @@ def _odds(path: Lifepath, target: Target | None, extra: int = 0) -> dict[str, An
         "label": f"{' or '.join(target.characteristics)} {target.target}+",
         "characteristic": best,
         "dm": dm,
-        "chance": _chance(target.target - dm),
+        "chance": _chance(target.target - dm, natural_two_fails=natural_two_fails),
     }
 
 
-def _qualify_odds(path: Lifepath, career: Career) -> dict[str, Any] | None:
+def _qualify_odds(
+    path: Lifepath, career: Career, assignment: str | None = None
+) -> dict[str, Any] | None:
     """Qualification as `Lifepath.qualify` reads it: barred in an aging crisis, automatic by
-    a characteristic or an academy, otherwise the roll with every DM already known."""
+    a characteristic or an academy, otherwise the roll with every DM already known. The
+    assignment matters where a university DM names one (p14: Citizen corporate)."""
     target = career.qualification
     if target is None or path.chars is None:
         return None
@@ -633,7 +649,10 @@ def _qualify_odds(path: Lifepath, career: Career) -> dict[str, Any] | None:
     auto = career.automatic_at
     if (auto and path.chars.full[auto[0]] >= auto[1]) or path._academy_entry(career.id):
         return {"label": "automatic", "chance": 100}
-    dms = path._qualify_dms(career, career.assignments[0].id, ())
+    # A look at the odds must not mark an event's qualification DM as spent.
+    spend = list(path._spend)
+    dms = path._qualify_dms(career, assignment or career.assignments[0].id, ())
+    path._spend = spend
     return _odds(path, target, sum(d.value for d in dms))
 
 
@@ -665,7 +684,8 @@ def _guide(path: Lifepath, rules: Rules, pack: RulesPack) -> dict[str, Any]:
                     {
                         "id": a.id,
                         "summary": str(raw_assign.get(a.id, {}).get("summary", "")),
-                        "survival": _odds(path, a.survival),
+                        "qualify": _qualify_odds(path, c, a.id),
+                        "survival": _odds(path, a.survival, natural_two_fails=True),
                         "advancement": _odds(path, a.advancement),
                     }
                     for a in c.assignments
@@ -676,7 +696,7 @@ def _guide(path: Lifepath, rules: Rules, pack: RulesPack) -> dict[str, Any]:
         {
             "id": e.id,
             "summary": str(raw_edu.get(e.id, {}).get("summary", "")),
-            "entry": _odds(path, e.entry),
+            "entry": _odds(path, e.entry, sum(d.value for d in path.worded_dms(e.entry_dms))),
             "graduation": _odds(path, e.graduation),
         }
         for e in rules.education.values()
@@ -990,15 +1010,18 @@ def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[di
             item["hints"] = [
                 h
                 for w in words
-                for h in event_hints(
-                    str(w["text"]),
-                    rules,
-                    skills,
-                    have,
-                    injury=w.get("table") == "injury",
-                    # A mishap an event sends you to never ends the career by itself: the
-                    # event says whether you stay.
-                    career_moves=w.get("table") != "mishap",
+                for h in _uncovered(
+                    event_hints(
+                        str(w["text"]),
+                        rules,
+                        skills,
+                        have,
+                        injury=w.get("table") == "injury",
+                        # A mishap an event sends you to never ends the career by itself: the
+                        # event says whether you stay.
+                        career_moves=w.get("table") != "mishap",
+                    ),
+                    w.get("covered") or (),
                 )
             ]
             item["done"] = [
@@ -1077,7 +1100,14 @@ def _typed_label(e: Mapping[str, Any]) -> str | None:
     if e.get("promotion") or e.get("promoted"):
         return "Promoted"
     if "lose_benefit" in e:
-        return f"Lost {e['lose_benefit']} Benefit roll"
+        n = e["lose_benefit"]
+        if n == "all":
+            return "Lost every Benefit roll from this career"
+        return f"Lost {n} Benefit roll"
+    if "parole_threshold" in e:
+        return f"Parole threshold {int(e['parole_threshold']):+d}"
+    if e.get("fail_graduation"):
+        return "You will not graduate this term"
     if "characteristic" in e and "change" in e:
         return f"{e['characteristic']} {e['change']}"
     if "gain" in e:
@@ -1085,6 +1115,52 @@ def _typed_label(e: Mapping[str, Any]) -> str | None:
     if "next_career" in e:
         return f"Next term: {str(e['next_career']).title()}"
     return None
+
+
+def _covers(e: Mapping[str, Any], action: Mapping[str, Any]) -> bool:
+    """Whether a typed effect the engine applied is what this hint action would apply."""
+    if action.get("action") != "adjust":
+        return False
+    raw = action.get("args") or {}
+    kind, args = str(raw.get("kind", "")), raw.get("args") or {}
+    if kind in ("contact", "ally", "rival", "enemy"):
+        return kind in e
+    if kind == "dm":
+        return e.get("dm_next") == args.get("which")
+    if kind in ("eject", "stay"):
+        return "ejected" in e
+    if kind == "promotion":
+        return bool(e.get("promotion") or e.get("promoted"))
+    if kind == "benefit_rolls":
+        return "lose_benefit" in e and (args.get("all") or int(args.get("change", 0)) < 0)
+    if kind == "characteristic":
+        return "change" in e and str(e.get("characteristic", "")).upper() == str(
+            args.get("characteristic", "")
+        )
+    if kind == "skill":
+        return "gain" in e and fold(str(e["gain"])) == fold(str(args.get("skill", "")))
+    if kind == "table":
+        return e.get("roll") == args.get("table")
+    if kind == "next_career":
+        return e.get("next_career") == args.get("career")
+    if kind == "parole":
+        return "parole_threshold" in e
+    return False
+
+
+def _uncovered(
+    hints: Sequence[Mapping[str, Any]], covered: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """An event's steps less what the pack typed and the engine already applied: a step left
+    with nothing to do is dropped, so the typed part is never offered a second time."""
+    if not covered:
+        return [dict(h) for h in hints]
+    out = []
+    for h in hints:
+        actions = [a for a in h["actions"] if not any(_covers(e, a) for e in covered)]
+        if actions:
+            out.append({**h, "actions": actions})
+    return out
 
 
 def _check_chance(path: Lifepath, args: Mapping[str, Any]) -> int | None:
@@ -1116,6 +1192,8 @@ def _check(path: Lifepath, rules: Rules) -> dict[str, Any] | None:
         career = rules.career(record.career)
         if step is Step.SURVIVAL:
             target = career.assignment(record.assignment).survival
+            if record.survival_dm:
+                dms.append(("for this career, from an event", record.survival_dm))
         elif step is Step.ADVANCEMENT:
             if path.term.get("promoted"):
                 return None

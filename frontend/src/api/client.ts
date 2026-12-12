@@ -5756,13 +5756,15 @@ export interface TravellerPending {
   options?: { label: string; specialities: string[] | null }[];
   applied?: Record<string, unknown>[];
   /** Tables the event sends the Traveller to. `ways` is how the next may be taken: a plain
-   *  "roll", a set row ("result", with its `result_text`), or "lowest" of `lowest_of` rolls. */
+   *  "roll", a set row ("result", with its `result_text`), or "lowest" of `lowest_of` rolls
+   *  ("highest" of `highest_of`). */
   rolls?: {
     table: string;
-    ways?: ("roll" | "result" | "lowest")[];
+    ways?: ("roll" | "result" | "lowest" | "highest")[];
     result?: number;
     result_text?: string;
     lowest_of?: number;
+    highest_of?: number;
   }[];
   effect?: [number, number, number];
   dice?: string;
@@ -5788,6 +5790,8 @@ export interface TravellerEventStep {
   total?: number;
   target?: number;
   injury?: { characteristic: string; lost: number };
+  /** A parole roll the step made, and the threshold it left. */
+  parole?: { how: string; value: number };
   applied?: { kind: string; args: Record<string, unknown> }[];
 }
 
@@ -5804,7 +5808,8 @@ export interface TravellerGear {
 
 export interface TravellerHintAction {
   label: string;
-  action?: "adjust" | "event_check";
+  /** `parole_roll` rolls a die on a prisoner's Parole Threshold (`args.how`: reduce or reroll). */
+  action?: "adjust" | "event_check" | "parole_roll";
   args?: Record<string, unknown>;
   /** A skill whose specialty the words leave open: pick one of these. */
   specialities?: string[] | null;
@@ -5833,7 +5838,7 @@ export interface TravellerLifepath {
   step: string;
   upp: string | null;
   rolled: number[] | null;
-  chars: { full: Record<string, number> } | null;
+  chars: { full: Record<string, number>; lost?: Record<string, number> } | null;
   skills: { base: Record<string, number>; specialities: Record<string, Record<string, number>> };
   age: number;
   terms: number;
@@ -5932,6 +5937,8 @@ export interface TravellerGuide {
     assignments: {
       id: string;
       summary: string;
+      /** Qualification as this assignment reads it (a university DM can name one). */
+      qualify?: TravellerOdds | null;
       survival: TravellerOdds | null;
       advancement: TravellerOdds | null;
     }[];
