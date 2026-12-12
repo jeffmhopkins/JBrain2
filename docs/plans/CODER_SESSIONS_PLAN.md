@@ -788,7 +788,9 @@ label).*
 
 *Shipped (2026-12-12; checked on the box from inside a sandbox: Off refused GitHub, PyPI and
 example.com and its fetch tool failed; Code reached GitHub and PyPI and refused example.com;
-Web reached all three). Built as one wave across `coder-egress` (a rendered `modes.conf`
+Web reached all three; an Off create cloned and started; widening and narrowing applied at
+once. Not yet run: a narrowing that cuts a download in flight, two live sessions in different
+modes probed side by side, and a reused gateway address). Built as one wave across `coder-egress` (a rendered `modes.conf`
 included inside the gate, written by `coder.egress_acl`'s `modes` list), the supervisor
 (`coder_netmode`: the table the api pushes, re-rendered from docker's live gateways and
 pushed before each gateway starts), the gateway (`POST /egress/cut`), the image (OpenCode's
@@ -873,7 +875,8 @@ session reaches any public site on 80/443 through `coder-egress`, minus §3's re
 *Shipped (2026-12-12; checked on the box: a debug turn read the cloned repo and answered,
 with its tool calls translated. The first try failed in `session/new` because the sandbox
 sent OpenCode's own loopback calls to the proxy; `NO_PROXY` now covers loopback, and an
-interrupted turn's result names its reason). The PWA screen is C4. Where it lives: the relay's ACP bridge (`/relay`: the client's first message is
+interrupted turn's result names its reason). The PWA screen is C4. Where it lives: the
+relay's ACP bridge (`/relay`: the client's first message is
 `{"after": N}`, N a relay sequence or -1 for "from now"; the relay answers a `hello` naming
 its first and next sequence and the agent's generation, then binary frames of an 8-byte
 sequence and a 1-byte kind before each line; the newest client wins) and preview proxy
