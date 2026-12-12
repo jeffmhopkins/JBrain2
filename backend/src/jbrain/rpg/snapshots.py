@@ -202,7 +202,11 @@ async def before_outfitting(
         and now - latest.created_at < OUTFIT_VISIT
     ):
         return None
-    return await take(store, ctx, character, kind="shop", label="Before outfitting")
+    # Taken even when the sheet matches the last save point (a game's "After"): skipped, the
+    # visit would open on the next change, after this one had already landed.
+    return await take(
+        store, ctx, character, kind="shop", label="Before outfitting", skip_unchanged=False
+    )
 
 
 def moments(
