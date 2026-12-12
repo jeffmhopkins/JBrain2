@@ -60,7 +60,7 @@ Open each `.html` in a browser:
 - It is phone-framed and follows the system theme.
 - **Mock controls** (dashed) are reviewer chrome. States open by hash: `view=list | detail |
   finished | offline | empty` (B also has `sheet`), and `theme=dark|light`.
-- C's map picture is drawn procedurally, like the map mocks. Its terrain colours are raw RGB
+- C's map picture is drawn procedurally, like the map mocks. Its terrain colors are raw RGB
   inside the picture.
 
 ## What every variant shows (the same fixture)
@@ -89,7 +89,7 @@ ago* is one unit).
 
 - the headline, *14 of 23 iron blocks — 9 to go*, over the big bar and its key;
 - **where the count comes from**, one row per source:
-  - *On BlockyFox* (inventory, armour and off-hand), 9. It adds *1 shulker box not opened*,
+  - *On BlockyFox* (inventory, armor and off-hand), 9. It adds *1 shulker box not opened*,
     because stable `@minecraft/server` can't see inside one (§M24);
   - *Near Home* (*chests within 48 blocks · 14 blocks from BlockyFox*), 5;
   - *Near Mine outpost* with a **far** chip. Its line reads *620 blocks from BlockyFox. In
@@ -132,7 +132,7 @@ What the app *can't* count, it says so and shows no number for:
 |---|---|---|
 | **A** | `a-screen-section.html` | *A Goals section on the Minecraft screen.* One card under Players, grouped by player (avatar, name, *on now* or *last on yesterday*). Each open goal is a 56 px row with its bar and its *where from · as of* line. Each player's finished goals fold under *1 done · 1 abandoned*. A row opens the goal's Sheet. |
 | **B** | `b-player-sheet.html` | *Goals live in the player's Sheet.* The Players table gains one **glance line** under each player with goals: a 44 px mini bar and *14/23 iron blocks · 1 more*, or *Get 16 torches · reached*. The row opens the existing player Sheet. Under the shipped totals it gets a **Goals** section and the player's latest **Journal**. A goal opens **in place** (an accordion), not in a second Sheet. |
-| **C** | `c-map-tab.html` | *A Goals tab on the map.* The map panel's tabs become **Layers · Timeline · Goals**. Goals has a radio chip per player, then that player's goal cards. The chosen counted goal draws on the map: a dotted 48-block **reach circle** in the player's colour round each saved place whose chests count, with *Home · 5 in chests*, the player's *BlockyFox · 9 carried* (or *offline, carried not counted*), and an edge plate for a far place (*Mine outpost · 0 · 620 blocks NE*). A card opens the same Sheet as A. |
+| **C** | `c-map-tab.html` | *A Goals tab on the map.* The map panel's tabs become **Layers · Timeline · Goals**. Goals has a radio chip per player, then that player's goal cards. The chosen counted goal draws on the map: a dotted 48-block **reach circle** in the player's color round each saved place whose chests count, with *Home · 5 in chests*, the player's *BlockyFox · 9 carried* (or *offline, carried not counted*), and an edge plate for a far place (*Mine outpost · 0 · 620 blocks NE*). A card opens the same Sheet as A. |
 
 - **A — for:** everyone's goals at a glance, where the owner already looks after people. It
   keeps the shipped screen's section and card grammar, the Sheet is the shared shell, and it
@@ -151,7 +151,7 @@ What the app *can't* count, it says so and shows no number for:
   tabs don't fit beside the world picker below 400 px, so the tabs go to their glyphs,
   named for screen readers, at every phone width; that is a change to a shipped surface.
   A plain goal or a goal in another world draws nothing. The reach circle is a new map
-  mark, dotted in the player's colour so it never reads as a beacon's dashed square.
+  mark, dotted in the player's color so it never reads as a beacon's dashed square.
 
 ## Recommendation
 

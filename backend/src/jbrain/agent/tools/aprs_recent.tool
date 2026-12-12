@@ -1,6 +1,6 @@
 ---
 name: aprs_recent
-version: 3
+version: 4
 permission: read
 params:
   type: object
@@ -68,7 +68,7 @@ measured — that means unknown, not weak. Do not describe a station's signal un
 line carries one.
 
 A weather report carries every reading the station sent — temperature, wind, gust,
-humidity, pressure, rain. Other kinds show the first few labelled fields and then
+humidity, pressure, rain. Other kinds show the first few labeled fields and then
 "+N more", because one telemetry station with thirteen channels would otherwise fill
 the answer. So a weather line is complete; a telemetry line may not be.
 

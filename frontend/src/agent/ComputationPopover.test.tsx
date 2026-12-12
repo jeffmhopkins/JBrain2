@@ -21,7 +21,7 @@ describe("ComputationPopover", () => {
         onClose={vi.fn()}
       />,
     );
-    // The body is there from the first render: the labelled rungs, not a summary of them.
+    // The body is there from the first render: the labeled rungs, not a summary of them.
     expect(screen.getByText("expression")).toBeTruthy();
     expect(screen.getByText("3/10")).toBeTruthy();
     // ...and the tap that used to be required is gone.

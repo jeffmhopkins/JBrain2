@@ -30,7 +30,7 @@ What this module owns is the mechanics, and there are exactly three:
    that stopped halfway to ask something.
 
 3. **The turn ends.** Not by asking the model to stop — TOOL_SURFACE.md is explicit that
-   gpt-oss does not honour protocol obligations stated in prose — but by the loop: the
+   gpt-oss does not honor protocol obligations stated in prose — but by the loop: the
    handler returns `ToolOutput(halt=...)` and `AgentLoop` finishes the turn on it without
    another model call, the same mechanism a deferred tool already uses. See `ask_owner.tool`
    for why that ordering is also stated to the model (write first, ask last): the halt
@@ -44,7 +44,7 @@ a second set opened behind the first would be answered by nothing and would leav
 turn; everything the pass is stuck on belongs in it.
 
 Refused, and the refusal REPORTS the set that is actually open — `AgentLoop` finishes the
-round it is in before it honours a halt, so a model that emits two `ask_owner` calls in one
+round it is in before it honors a halt, so a model that emits two `ask_owner` calls in one
 message runs the second one after the first has already ended the turn, and the owner's
 question block is built from an `ask_owner` step. See `_already_waiting`.
 """

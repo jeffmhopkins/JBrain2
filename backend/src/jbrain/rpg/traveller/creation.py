@@ -176,7 +176,7 @@ def _academy(args: Args) -> list[tuple[int, str | None]]:
     picks = []
     for p in _list(args, "picks"):
         if not isinstance(p, Mapping):
-            raise RuleError("Each academy pick is a skill and, if it needs one, a speciality.")
+            raise RuleError("Each academy pick is a skill and, if it needs one, a specialty.")
         picks.append((_int(p, "index"), _maybe_text(p, "speciality")))
     return picks
 
@@ -622,7 +622,7 @@ def _odds(path: Lifepath, target: Target | None, extra: int = 0) -> dict[str, An
 
 
 def _qualify_odds(path: Lifepath, career: Career) -> dict[str, Any] | None:
-    """Qualification as `Lifepath.qualify` reads it: barred in an ageing crisis, automatic by
+    """Qualification as `Lifepath.qualify` reads it: barred in an aging crisis, automatic by
     a characteristic or an academy, otherwise the roll with every DM already known."""
     target = career.qualification
     if target is None or path.chars is None:
@@ -686,16 +686,16 @@ def _guide(path: Lifepath, rules: Rules, pack: RulesPack) -> dict[str, Any]:
 
 def _skill_term(skill: Skill) -> dict[str, Any]:
     specs = ", ".join(x.name for x in skill.specialities)
-    summary = f"{skill.summary} Specialities: {specs}." if specs else skill.summary
+    summary = f"{skill.summary} Specialties: {specs}." if specs else skill.summary
     return {
         "id": skill.id,
         "term": skill.name,
         "kind": "skill",
         "summary": summary,
         "pages": skill.pages,
-        # A screen picks a speciality from these instead of asking for one typed.
+        # A screen picks a specialty from these instead of asking for one typed.
         "specialities": [x.name for x in skill.specialities],
-        # What each speciality covers, for the ⓘ on its card.
+        # What each specialty covers, for the ⓘ on its card.
         "speciality_info": {x.name: x.summary for x in skill.specialities if x.summary},
     }
 
@@ -852,8 +852,8 @@ def _options(path: Lifepath, rules: Rules) -> dict[str, Any]:
         listed = rules.education[path.education["id"]].skills
         return {
             "skills": list(listed),
-            # Each listed skill as it can be taken: one with specialities is offered once per
-            # speciality, since the level-0 skill also rises to 1 on graduation.
+            # Each listed skill as it can be taken: one with specialties is offered once per
+            # specialty, since the level-0 skill also rises to 1 on graduation.
             "choices": [
                 f"{base} ({spec})" if spec else base
                 for text in listed
@@ -908,7 +908,7 @@ def _options(path: Lifepath, rules: Rules) -> dict[str, Any]:
 
 
 def _package_specialities(text: str, rules: Rules) -> list[str] | None:
-    """A package entry with no named speciality ("Pilot 1", "Pilot (any) 1") asks for one,
+    """A package entry with no named specialty ("Pilot 1", "Pilot (any) 1") asks for one,
     as `Lifepath.package_skill` does; None when it needs none."""
     raw = text.strip()
     base = raw[:-1].strip() if raw[-1:].isdigit() else raw
@@ -948,8 +948,8 @@ def _effect_label(e: Effect) -> str:
 
 
 def _speciality_choices(e: Effect, rules: Rules) -> list[str] | None:
-    """What a skill in an option asks to be specialised in: its listed choices, the pack's
-    specialities, or [] for any name; None when it needs no speciality."""
+    """What a skill in an option asks to be specialized in: its listed choices, the pack's
+    specialties, or [] for any name; None when it needs no specialty."""
     if not isinstance(e, SkillGain) or e.level == 0:
         return None
     if e.choices:
@@ -973,7 +973,7 @@ def _table_roll_view(roll: Mapping[str, Any], rules: Rules) -> dict[str, Any]:
 
 def _pending(path: Lifepath, rules: Rules, skills: Mapping[str, str]) -> list[dict[str, Any]]:
     """The items holding the lifepath, with what a screen needs to settle each: a choice's
-    options as words, and which of them asks for a speciality. An event the pack left in
+    options as words, and which of them asks for a specialty. An event the pack left in
     words carries what its sentences ask for as ready actions, so no one types an effect."""
     out = []
     have = dict(path.skills.base)

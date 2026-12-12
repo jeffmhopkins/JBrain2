@@ -392,12 +392,12 @@ class Settings(BaseSettings):
     # DESIGN.md "weather_card tool-view"). Free, no API key, so these default to the
     # public endpoints; empty disables the tool (it reports "not configured") while the
     # sidecar still loads. Like SearXNG, the base URLs are pinned here and never
-    # model-supplied; only a public place name + a city-centre coordinate go out.
+    # model-supplied; only a public place name + a city-center coordinate go out.
     open_meteo_forecast_url: str = "https://api.open-meteo.com"
     open_meteo_geocode_url: str = "https://geocoding-api.open-meteo.com"
     # The Open-Meteo Archive upstream backing jerv's `weather_history` tool (past
     # temperature/humidity → computed heat index). Same family, key, and egress profile
-    # as the forecast URLs (public place name + city-centre coordinate only); empty
+    # as the forecast URLs (public place name + city-center coordinate only); empty
     # disables the tool (it reports "not configured") while the sidecar still loads.
     open_meteo_archive_url: str = "https://archive-api.open-meteo.com"
     # The NHC feed backing jerv's `hurricane` tool (DESIGN.md "hurricane_card
@@ -411,7 +411,7 @@ class Settings(BaseSettings):
     # (docs/archive/HURRICANE_TABS_PLAN.md). All free, no API key, pinned with public defaults;
     # empty disables that source (the card degrades gracefully). The NHC ArcGIS
     # MapServers are queried by storm identity (no location); the NWS API is queried by
-    # the geocoded city centre (the same coarseness as the weather tool's Open-Meteo
+    # the geocoded city center (the same coarseness as the weather tool's Open-Meteo
     # call — never the owner's precise fix). The track/cone and surge MapServers share
     # one base host today (both live under `.../tropical`) but stay independently
     # env-overridable so either can be repointed without the other.

@@ -359,7 +359,7 @@ async def test_full_us_assembly_builds_every_tab() -> None:
     assert data["alert"]["level"] == "warning" and data["alert"]["kind"] == "hurricane"
     assert data["alert"]["event"] == "Hurricane Warning"
     # The Track tab draws on real tiles, so it carries real lat/lon: the public track
-    # (the GIS point at 25.5, -85.0) + cone, and the city-centre `you` pin.
+    # (the GIS point at 25.5, -85.0) + cone, and the city-center `you` pin.
     assert data["track"][0]["lat"] == 25.5 and data["track"][0]["lon"] == -85.0
     assert data["track"][0]["label"] == "Now" and data["track"][0]["cat"] == "3"
     assert data["cone"] and "lat" in data["cone"][0] and "lon" in data["cone"][0]
@@ -450,7 +450,7 @@ async def test_storm_feed_error_surfaces_through_tool() -> None:
 
 async def test_here_resolves_to_nearest_city_then_measures() -> None:
     # The owner's fix resolves to a city NAME on-box; only that public name is geocoded,
-    # and every off-box detail call uses the geocoded centre — never the precise fix.
+    # and every off-box detail call uses the geocoded center — never the precise fix.
     requested: list[str] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -470,7 +470,7 @@ async def test_here_resolves_to_nearest_city_then_measures() -> None:
 
 async def test_here_precise_fix_never_egresses_to_detail_feeds() -> None:
     # The precise fix (27.9999, -82.4999) must never appear in any NWS/surge request;
-    # only the geocoded city centre (27.9475, -82.4584) is sent off-box.
+    # only the geocoded city center (27.9475, -82.4584) is sent off-box.
     urls: list[str] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -487,9 +487,9 @@ async def test_here_precise_fix_never_egresses_to_detail_feeds() -> None:
     out = await _tool(handle, geocoder)({}, ctx)
     blob = " ".join(urls)
     assert "27.9999" not in blob and "82.4999" not in blob  # precise fix never leaves
-    assert urls and "27.9475" in blob  # the city centre is what's sent
-    # The `you` pin carries the CITY CENTRE, never the precise fix: the payload holds the
-    # geocoded centre (27.9475), and the precise fix (27.9999) never reaches it (the fix
+    assert urls and "27.9475" in blob  # the city center is what's sent
+    # The `you` pin carries the CITY CENTER, never the precise fix: the payload holds the
+    # geocoded center (27.9475), and the precise fix (27.9999) never reaches it (the fix
     # is consumed only by city_geocoder.nearest, on-box).
     data = out.view.data  # type: ignore[union-attr]
     assert data["you"] == {"lat": 27.9475, "lon": -82.4584}
@@ -505,7 +505,7 @@ def _tp(lat: float, lon: float, label: str = "Now", cat: str = "3") -> TrackPoin
 
 def test_geo_emits_real_lat_lon_with_vitals() -> None:
     # The track carries absolute lat/lon (rounded) plus the vitals the map tones by; the
-    # cone's (lon, lat) GeoJSON pairs become {lat, lon}; `you` is the city centre.
+    # cone's (lon, lat) GeoJSON pairs become {lat, lon}; `you` is the city center.
     track = (_tp(25.0, -86.0, "Now"), _tp(28.0, -83.0, "+24h", cat="2"))
     cone = ((-86.0, 25.0), (-83.0, 28.0), (-86.0, 28.0))
     you = GeoHit("X", 26.5, -84.5)

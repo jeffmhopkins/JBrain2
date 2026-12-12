@@ -166,7 +166,7 @@ each capability fully documented in one guide:
 
   **Measured 2026-08-17 — mode (b) with tuned summaries beats full descriptions at half the
   prefill.** Final: `today` 22,694 tokens and **5/7** on the fixture; mode (b) with authored
-  summaries **11,660 tokens (51%) and 7/7**. `today` fails the FL-licence case 5/5 and gets the
+  summaries **11,660 tokens (51%) and 7/7**. `today` fails the FL-license case 5/5 and gets the
   categorical-chart case right only 3/5, so the full descriptions are not a ceiling to protect —
   they are the thing being beaten. Two caveats that bind W0a/W0b both: **n=1 is noise** (the
   baseline itself is 3/5 on one case, and an earlier 3-sample "regression" did not replicate), so
@@ -180,7 +180,7 @@ each capability fully documented in one guide:
   `scripts/prefill-experiment.py` probed the live box in three builds: full descriptions,
   mechanically-derived summaries (what a MISSING `summary` looks like), and authored
   when-to-use summaries. The FL-license case picks `public_records` — the wrong source, which
-  covers medical NPI licences, not insurance — **5/5 with the full 2.5k-char description** and
+  covers medical NPI licenses, not insurance — **5/5 with the full 2.5k-char description** and
   5/5 with a derived summary, but picks `portal_search` correctly under the authored one. So a
   short, aimed summary routed BETTER than the full description: most of a long description is
   not doing routing work, which is the premise this whole plan rests on.

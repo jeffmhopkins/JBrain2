@@ -57,7 +57,7 @@ const fox: MinecraftMapPlayer = {
 const NB = " ";
 
 describe("saved places (places A)", () => {
-  it("each pin takes its player's colour; someone never seen takes the neutral ring", () => {
+  it("each pin takes its player's color; someone never seen takes the neutral ring", () => {
     expect(tokenFor(roster, "2535411", "BlockyFox")).toBe("--steel");
     // A renamed or name-keyed player is found by gamertag.
     expect(tokenFor(roster, "name:Mira_P", "mira_p")).toBe("--green");
@@ -66,7 +66,7 @@ describe("saved places (places A)", () => {
 
   it("the row says how many, whose, and that each is named", () => {
     expect(placesLine(places)).toBe(
-      `7 in this world · BlockyFox${NB}3 · Mira_P${NB}2 · Steve42${NB}2 · each labelled`,
+      `7 in this world · BlockyFox${NB}3 · Mira_P${NB}2 · Steve42${NB}2 · each labeled`,
     );
     expect(placesLine(null)).toMatch(/^none saved in this world yet/);
   });

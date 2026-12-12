@@ -1,7 +1,7 @@
 """The desk panel's settings between the PWA and the glass, with no I/O (firmware-c6 0.0.21).
 
 The owner approved a "Panel settings" section on the display panel's card on 2026-10-13
-(docs/mocks/jpanel-c6/PwaPanelSettings.dc.html): the night clock, its hours and colour, the day
+(docs/mocks/jpanel-c6/PwaPanelSettings.dc.html): the night clock, its hours and color, the day
 and date under the time, the time zone, the three notice switches, brightness, volume, read-aloud
 and auto-rotate. Microphone gain and the tilt sensor's axes stay in the debug console.
 
@@ -65,7 +65,7 @@ NOTICE_WIRES = frozenset({"na", "nq", "nc", "nf", "nt", "tz"})
 #: cannot take a request: the PWA says so rather than queue one nothing will ever apply.
 CORE_WIRES = frozenset(s.wire for s in SETTINGS) - NOTICE_WIRES
 
-#: The night clock's colours, by `night_color` (firmware `clock_model.h`).
+#: The night clock's colors, by `night_color` (firmware `clock_model.h`).
 NIGHT_COLORS = ("Red", "Amber", "Grey")
 
 #: The pickup's answer header while a request waits: the queue's version.

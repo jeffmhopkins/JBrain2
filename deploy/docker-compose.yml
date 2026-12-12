@@ -45,7 +45,7 @@ services:
     environment:
       # Direct mode: the bare domain (Caddy fetches Let's Encrypt). Tunnel mode:
       # http://<domain> (plain HTTP behind Cloudflare). Defaults to JBRAIN_DOMAIN
-      # so installs that predate tunnel support keep their auto-TLS behaviour.
+      # so installs that predate tunnel support keep their auto-TLS behavior.
       JBRAIN_SITE_ADDR: ${JBRAIN_SITE_ADDR:-${JBRAIN_DOMAIN}}
       # Local-network access, ON by default: serves the app over HTTPS for
       # jbrain.local (Caddy's internal CA) so owner login works on the LAN even
@@ -808,7 +808,7 @@ services:
       # Mark the container as a genuine sandbox — fenced `jcode_fenced` network (no host,
       # db, or notes) + a throwaway per-session checkout — for CLIs that check it. Sessions
       # no longer run as root (each has its own uid, security plan S2.1); kept so a CLI
-      # that keys other sandbox behaviour off it is unchanged.
+      # that keys other sandbox behavior off it is unchanged.
       IS_SANDBOX: "1"
       # Per-session web preview: the capability flag for the host-served preview
       # (JCODE_PREVIEW_BASE_HOST below) — a session's dev server is reachable at
@@ -981,7 +981,7 @@ services:
   # was checked, so it sits ONLY on `fetchers` (`internal: true`), whose one way out is the
   # squid `egress` proxy — it cannot reach comfyui, the model servers, the wall, the api's
   # `/internal` routes or metadata. The proxy env and the api's per-request `X-Proxy-Url`
-  # point it at squid; whether this image's Chromium honours them is verified on the box
+  # point it at squid; whether this image's Chromium honors them is verified on the box
   # (the plan's on-box gate). The network is the guarantee either way.
   # Upstream pinned by digest (the repo publishes only `latest`, and the update never re-pulls
   # a floating tag — the SearXNG lesson). Resolved 2026-10-04; re-resolve to upgrade. BUILT on
@@ -1074,7 +1074,7 @@ services:
   #
   # PINNED by tag AND digest (v0.0.82, resolved 2026-10-05 from mcr.microsoft.com): the update
   # never re-pulls a floating tag, and playwright-mcp has removed and restored flags between
-  # releases, so a moved tag is a behaviour change. Re-resolve to upgrade. BUILT on top of it
+  # releases, so a moved tag is a behavior change. Re-resolve to upgrade. BUILT on top of it
   # (deploy/Dockerfile.browser) to swap the bundled dev-build Chromium for the pinned stable
   # Chrome (deploy/chrome/). Stock stack (no profile): a plain `up -d` — what a PWA update
   # runs — builds and brings it up with no CLI step.

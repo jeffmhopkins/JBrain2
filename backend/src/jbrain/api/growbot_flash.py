@@ -147,7 +147,7 @@ class Job:
     fail: dict[str, str] | None = None
     finished_at: datetime | None = None
     # Strings that must never reach the log (the minted key, the Wi-Fi passwords). Kept on
-    # the job only while it runs; never serialised.
+    # the job only while it runs; never serialized.
     secrets: list[str] = field(default_factory=list, repr=False)
 
     def say(self, line: str) -> None:

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EMOTIONS, type FaceKey, approach, isFaceKey, resolveFace } from "./face";
 
 /** The whole reason this module exists: on the wall, `curious` and `sleepy` are pixel-identical
- *  apart from a chest colour, and `happy` and `excited` differ by 0.06 of a mouth bar. A face
+ *  apart from a chest color, and `happy` and `excited` differ by 0.06 of a mouth bar. A face
  *  that repeats itself is the defect being fixed, so it is the first thing asserted. */
 describe("emotions are distinguishable", () => {
   it("gives every emotion a distinct parameter set", () => {

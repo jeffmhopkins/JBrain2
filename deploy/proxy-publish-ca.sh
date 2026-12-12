@@ -8,7 +8,7 @@
 #
 # The api needs that root to hand a room-endpoint panel something it can validate
 # `https://jbrain.local` against. Without it `_panel_base` falls back to the public
-# hostname and a panel three metres from the box routes its traffic out through Cloudflare
+# hostname and a panel three meters from the box routes its traffic out through Cloudflare
 # and back — which is what was happening (ROOM_ENDPOINT_PLAN.md §10.4j).
 #
 # Copying the ROOT is the safe half of the pair: it is a public certificate, published to

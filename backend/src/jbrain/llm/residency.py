@@ -38,7 +38,7 @@ steady-state change, not a displacement) — and the biggest-first ranking chose
 because nothing was supposed to. The owner: *"I would rather keep OSS 120 loaded all the time
 and then the Qwen models be able to hotswap first."*
 
-Which model that is cannot be read off a size. Biggest-first was minimising the number of
+Which model that is cannot be read off a size. Biggest-first was minimizing the number of
 unloads, and the number of unloads is not the cost — the reload is, and it scales with exactly
 the thing that ranking evicted first. But even ranking smallest-first would be a guess at
 intent: shedding two small models to keep one big one is right here and wrong on a box whose
@@ -240,7 +240,7 @@ class ResidencyWiring:
 
     Closing those two instances (c76288f) did not close the class: an omitted switch still
     compiled. Here it does not. Production must name EVERY field, so the next half-wired gate
-    is a pyright error rather than a behaviour difference nobody sees. Tests and cloud-only
+    is a pyright error rather than a behavior difference nobody sees. Tests and cloud-only
     builds say `inert()` and mean it out loud."""
 
     # Per-model context windows and llama-server slot counts (catalog id -> -c / -np), read
@@ -260,22 +260,22 @@ class ResidencyWiring:
     free_ram_fraction: float
     fraction_loader: FractionLoader | None
     # The operator's keep-resident pins, read live. Absent -> nothing pinned, which ranks
-    # victims purely by footprint, the behaviour before pins existed.
+    # victims purely by footprint, the behavior before pins existed.
     keep_loaded_loader: KeepLoadedLoader | None
     # Code mode's box reservation: while held, ensure_room refuses to load any other
     # non-resident model. Absent loader -> nothing held -> admit everything.
     hold_loader: HoldLoader | None
-    # The operator's end-of-turn RESTORE switch. Absent -> on, the long-standing behaviour.
+    # The operator's end-of-turn RESTORE switch. Absent -> on, the long-standing behavior.
     auto_restore_loader: Callable[[], Awaitable[bool]] | None
     # Cross-process serialization of the eviction decision (never the load — see pg_box_lock).
     # None -> evict only, client triggers the load.
     box_lock: BoxLock | None
     # The non-blocking form, used ONLY by `_restore`. None → restore runs unserialized, which
-    # is today's behaviour and is what a DB-less build gets.
+    # is today's behavior and is what a DB-less build gets.
     box_try_lock: BoxTryLock | None
     # Fired when this coordinator drops a model's primed KV prefix (WarmKeeper's memo).
     on_prefix_lost: PrefixLostHook | None
-    # Reads the iGPU's DEVICE memory (GTT). None -> the prior unguarded behaviour.
+    # Reads the iGPU's DEVICE memory (GTT). None -> the prior unguarded behavior.
     gpu_probe: gpu_guard.GpuMemProbe | None
     # THIS process's reservation ledger — the same instance the gateway charges through.
     # Wired, `_plan` decides evictions with the ledger's own arithmetic (declared rows,
@@ -287,7 +287,7 @@ class ResidencyWiring:
     # Only that engine's models are loaded or restored: the other engine's gateway is down, so a
     # load of its model can only fail after this coordinator has already evicted something
     # for it (FLASH_NEXT_ENGINE_PLAN §4d). None -> every catalog model is admissible, the
-    # behaviour before a second engine existed.
+    # behavior before a second engine existed.
     engine_loader: Callable[[], Awaitable[engines.Engine]] | None
     # The cross-process local-admission gate (`jbrain.llm.drain.AdmissionGate.wait_open`),
     # closed while an engine switch drains: every admission waits for it, then refuses with a
@@ -349,7 +349,7 @@ class ResidencyCoordinator:
         self._gateway = gateway
         # Reads the iGPU's DEVICE memory (GTT) so a load is budgeted and watched against the
         # pool it actually allocates from, not just system RAM. None (tests, cloud-only, a box
-        # with no amdgpu) keeps the prior unguarded behaviour — see `_guarded_load`.
+        # with no amdgpu) keeps the prior unguarded behavior — see `_guarded_load`.
         self._gpu_probe = wiring.gpu_probe
         # Inert on a cloud-only box (no local hosting): ensure_room/restore no-op and nothing
         # is ever recorded. Mirrors settings.local_llm_enabled.
@@ -374,7 +374,7 @@ class ResidencyCoordinator:
         # took — models come back only when a turn actually needs them. It exists because a
         # restore is a model load the owner did not ask for at that moment, and while
         # diagnosing the box "nothing loads unless I say so" has to be reachable from the
-        # PWA. Absent loader → on, the long-standing behaviour.
+        # PWA. Absent loader → on, the long-standing behavior.
         self._auto_restore_loader = wiring.auto_restore_loader
         # Cross-process serialization of the eviction decision (pg_box_lock in production).
         # None → single-process behavior: evict only, and let the client trigger the load.
@@ -473,7 +473,7 @@ class ResidencyCoordinator:
     def note_evicted(self, served_names: Iterable[str]) -> None:
         """Record models an external displacement (a code session, an image render) unloaded,
         so the next restore puts them back. Only known catalog models are tracked — an
-        unrecognised served name can't be sized or reloaded, so it's ignored. Cheap and
+        unrecognized served name can't be sized or reloaded, so it's ignored. Cheap and
         synchronous; a no-op on a disabled box."""
         if not self._enabled:
             return
@@ -582,7 +582,7 @@ class ResidencyCoordinator:
     def _note_if_not_ready(self, served_model: str, at: str) -> None:
         """Narrate an admission skipped for a model that is NOT ready.
 
-        MEASUREMENT, not a behaviour change. Both places this coordinator concludes "already
+        MEASUREMENT, not a behavior change. Both places this coordinator concludes "already
         resident" read that from `/running`, and llama-swap lists a model it is STOPPING there
         (`local_gateway._parse_running_states`). So either skip can fire for a model on its way
         out — after which the completion reaches llama-swap, which relaunches it with no
@@ -986,7 +986,7 @@ class ResidencyCoordinator:
         # reads, a possible config regen, a stop-settle wait) — two processes planning in it
         # can both evict, but the atomic charge then refuses one with a transient "retry
         # shortly" rather than co-loading. A refused turn after an eviction is the accepted
-        # cost; the pre-change behaviour on this path refused BOTH loads every time.
+        # cost; the pre-change behavior on this path refused BOTH loads every time.
         async with self._box_locked():
             plan = await self._ensure_room_core(served_model)
         if plan is not None and not plan.already_resident:

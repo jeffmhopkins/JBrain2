@@ -8,7 +8,7 @@
 //
 // Sync survives the deleted 8px dot as the chart's own BASELINE RULE — but only
 // when there is something to say. A healthy connection is silent: neutral rail, no
-// word. Degraded states colour the rule AND show the word beneath it, so colour is
+// word. Degraded states color the rule AND show the word beneath it, so color is
 // never the only encoding (DESIGN.md), and the loud case still raises the status
 // banner. The full state is always in the aria-label, healthy included.
 

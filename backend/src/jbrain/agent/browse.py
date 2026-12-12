@@ -264,7 +264,7 @@ class BrowseStep:
     cached_tokens: int = 0
     output_tokens: int = 0
     # For the owner's trace view (`browse_trace`), never jerv's text. Raw page-derived
-    # strings: the view sanitises them. `element` is the target as role + name; `refound`
+    # strings: the view sanitizes them. `element` is the target as role + name; `refound`
     # says a batch re-found it by role + name after its ref went stale.
     title: str = ""
     element: str = ""

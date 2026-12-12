@@ -2,7 +2,7 @@
 
 The SQL repo's expiry/revocation filtering is exercised against real Postgres in
 test_capability_pg; here we pin the service-level contract: mint returns the secret
-once, authenticate is kind-filtered and honours expiry + revocation, and the
+once, authenticate is kind-filtered and honors expiry + revocation, and the
 management list/revoke behave."""
 
 import pytest

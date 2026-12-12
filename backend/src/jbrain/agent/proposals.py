@@ -6,7 +6,7 @@ the whole tree, a subtree, or a single leaf, and the executor enacts a leaf **on
 when every prerequisite it depends on is also approved**. An approved leaf whose
 prerequisite was rejected is **held, never enacted** — so no partial selection can
 leave the knowledge base inconsistent (fail-closed). The agent's authority never
-changes: each enacted leaf is one bounded, owner-authorised operation run by the
+changes: each enacted leaf is one bounded, owner-authorized operation run by the
 trusted executor; rationale text in a node is data, never instruction (#1).
 """
 
@@ -252,7 +252,7 @@ def enact_outcome_summary(
 ) -> str:
     """A server-authored, human+agent-readable summary of what an enact did —
     built from DB truth (which leaves actually ran, which were owner-corrected,
-    which were declined and why), never model text. It is the artefact the
+    which were declined and why), never model text. It is the artifact the
     assistant receives after an inline enact, so it is honest by construction."""
     leaves = [n for n in nodes if n.type == "leaf"]
     enactable, held = set(plan.enactable), set(plan.held)

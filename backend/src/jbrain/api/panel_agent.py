@@ -58,7 +58,7 @@ THREAD_TITLE = PANEL_PLACEHOLDER_TITLE
 
 #: How long the panel's request waits for the turn. The firmware waits 130 s for the box's
 #: answer (`ANSWER_LIMIT_MS`, 0.0.11); transcription and speech come out of the rest. A turn
-#: still running at this point is NOT cancelled: it finishes and lands in the thread, and the
+#: still running at this point is NOT canceled: it finishes and lands in the thread, and the
 #: panel is told where to read it.
 AGENT_WAIT_S = 100.0
 

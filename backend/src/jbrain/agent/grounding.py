@@ -12,7 +12,7 @@ describes a 0–1 range — and the `Qwen/Qwen3.8-27B` model card documents no g
 format at all. Scattering `/1000 * width` at three call sites is how those
 conventions get silently mixed, and the failure is not loud: a wrong base produces a
 confident box around the wrong thing. So every conversion goes through here, keyed on
-the SERVED model, and an unrecognised model raises rather than guessing.
+the SERVED model, and an unrecognized model raises rather than guessing.
 
 Normalization is per-axis and independent. Scaling both axes by the long side looks
 nearly right on a square-ish image and drifts badly on a portrait phone photo, which
@@ -49,7 +49,7 @@ _CONVENTIONS: dict[str, Convention] = {
     # a large one, a small one, and a mid-sized one — all came back in the 0-1000 base,
     # e.g. the dog's nose as [189, 642, 378, 862]. Read as 0-1 the same reply collapses
     # to a zero-width box clamped at the frame edge, so the two bases are not close: the
-    # measurement is unambiguous rather than a judgement call.
+    # measurement is unambiguous rather than a judgment call.
     #
     # The Q8 twin is pinned on the SAME evidence — identical weights, repo and projector
     # (local_catalog), differing only in quantization, which does not change the output

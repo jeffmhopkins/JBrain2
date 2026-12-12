@@ -167,7 +167,7 @@ def build_timeline(frames: list[dict[str, Any]], words: list[dict[str, Any]]) ->
 
 class VideoSampler(Protocol):
     """The frame sampler, an async coroutine so its ffmpeg legs are cancel-safe
-    subprocesses on the event loop (faked in tests). A cancelled turn/job kills
+    subprocesses on the event loop (faked in tests). A canceled turn/job kills
     ffmpeg promptly (DEFERRED_TOOL_CALLS_PLAN.md P1)."""
 
     def __call__(self, video: bytes) -> Awaitable[list[SampledFrame]]: ...

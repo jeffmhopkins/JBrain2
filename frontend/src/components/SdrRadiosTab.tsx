@@ -12,7 +12,7 @@
 // tasks, and the two must remain **one state, never two switches**
 // (docs/plans/APRS_CONTROL_PLAN.md).
 //
-// A tap on a radio is honoured or refused BY NAME — `roles.named` server-side, and the
+// A tap on a radio is honored or refused BY NAME — `roles.named` server-side, and the
 // disabled reasons here are a reading of the same rule so a button says why before it
 // is pressed rather than after a 409.
 
@@ -307,8 +307,8 @@ export function RadioJob({
       }, "Couldn't start the spectrum.");
       return;
     }
-    // A channelised band opens ON a channel, not at the arithmetic centre of its edges:
-    // the FM dial's centre is 98.000, which no station may legally occupy.
+    // A channelized band opens ON a channel, not at the arithmetic center of its edges:
+    // the FM dial's center is 98.000, which no station may legally occupy.
     const on = section?.channel_plan ? nearestChannel(section, section.centre_hz) : null;
     const hz =
       range.section && section ? (on?.hz ?? section.centre_hz) : (range.startMhz ?? 0) * 1_000_000;
@@ -452,7 +452,7 @@ function ResetRadio({
 /** Every job this radio cannot take, and why — under the control, not only in a tooltip.
  *
  *  A disabled button on a phone has no hover, so the `title` is unreachable; without
- *  this the owner sees three greyed-out words and no reason for any of them. */
+ *  this the owner sees three grayed-out words and no reason for any of them. */
 function BlockedJobs({
   radios,
   radio,
@@ -508,7 +508,7 @@ function AprsJob({ log, onOpenAprs }: { log: AprsLogState | null; onOpenAprs: ()
         </div>
       )}
       {newest && (
-        // The LAST PACKET, which is the proof the health line can only summarise: a
+        // The LAST PACKET, which is the proof the health line can only summarize: a
         // callsign that arrived out of the air a minute ago is what "it is working"
         // looks like. Rendered as TEXT and never as anything else — every field here
         // is a transmission from a stranger (`aprsLog.ts`).

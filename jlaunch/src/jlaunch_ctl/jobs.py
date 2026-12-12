@@ -1,6 +1,6 @@
 """Job lifecycle: start a spec in a persistent PTY, track it, stop/kill it, finalize.
 
-The analogue of jcode's ``SessionManager``, but for one-shot computations rather than
+The analog of jcode's ``SessionManager``, but for one-shot computations rather than
 interactive sessions. The crucial differences:
 
 * The PTY is created at **job start** and immediately fed the assembled script, so the
@@ -656,7 +656,7 @@ def _read_record(path: Path) -> dict[str, object] | None:
 
 
 # What the job's own files may put on its record: flat rows of plain values, a bounded
-# number of short lines. Nested values could be deep enough to fail serialising the run
+# number of short lines. Nested values could be deep enough to fail serializing the run
 # list (every run then vanishes from the app), and a record past _RECORD_MAX_BYTES
 # would be skipped on reload.
 _MAX_ROWS = 256

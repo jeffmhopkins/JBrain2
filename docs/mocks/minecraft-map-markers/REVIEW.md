@@ -23,7 +23,7 @@
   `--violet-text` *open* and `--ok-text` *protecting*. All are between **5.2:1 and 6.5:1**.
   Label plates are `--text` on `--map-plate` in both themes, and pass by eye. The canvas glyphs
   are `--map-ink` on `--map-halo`, high contrast at every zoom shown.
-- **A PNG artefact, not a design fault.** In the light PNGs, the violet and green tints don't
+- **A PNG artifact, not a design fault.** In the light PNGs, the violet and green tints don't
   paint:
   - the gate and beacon icon tiles in the panel;
   - the *open* / *protecting* pills;
@@ -91,7 +91,7 @@
   - The coordinates use a hyphen where the README writes a minus sign (−160).
   - **Fix:** use non-breaking spaces in the value runs.
 - **X6. The legend's *Where it leads* swatch** is a violet dotted line on a **green** square
-  (`a-5`, `b-5`). It borrows the protected-area colour. Use the neutral legend swatch.
+  (`a-5`, `b-5`). It borrows the protected-area color. Use the neutral legend swatch.
 - **X7. A new accent text token.** The mocks use `--violet-text` (*open*, the tile glyph), which
   DESIGN's accent-text list (`--ok-text`, `--warn-text`, `--danger-text`, `--steel-text`) doesn't
   have. It measures 6.5:1 in light, so it's sound. Add it to `tokens.css` and DESIGN with the
@@ -118,7 +118,7 @@ Does it answer the two questions at a glance? **Yes, both.**
     moves to its next slot or drops. Never draw a plate over another gate's line.
 
 **Non-blocking**
-- **A2. The tapped beacon's square looks the same as its neighbour's** (`a-4-beacon-*`). The
+- **A2. The tapped beacon's square looks the same as its neighbor's** (`a-4-beacon-*`). The
   panel says *overlaps 1 other beacon*, but the two dashed squares are identical. Borrow C's
   rule: fill the tapped one at 16 %.
 - **A3. The squares are weakest over plains and sand.** The green dash on its halo is clear over
@@ -152,7 +152,7 @@ questions reads at a glance.
     Nether, so the owner can't even tell which gate crosses dimensions.
 
 **Non-blocking**
-- **B3. The tapped beacon's square is drawn alone** (`b-4`). The overlapping neighbour the panel
+- **B3. The tapped beacon's square is drawn alone** (`b-4`). The overlapping neighbor the panel
   mentions isn't drawn, so the covered union can't be seen.
 - **Strength:** it scales to many gates, and it keeps trails and the Tricorder bearing legible.
   The Layers copy is good: *tap one for where it leads*.
@@ -200,7 +200,7 @@ destination: partly.** The label names the place, but nothing shows where it is.
 | Cross-dimension gate distinguished | Yes (plate) | No (same badge) | Yes (plate) |
 | Clutter on the overview | Highest. Lines cross labels (A1) | Lowest | Medium. Labels crowd players (C1) |
 | Players visible over gates | No (X1) | No (X1) | No (X1, worse with C1) |
-| Dormant gate recognisable | No (X2) | No (X2) | No (X2) |
+| Dormant gate recognizable | No (X2) | No (X2) | No (X2) |
 | Find an off-screen or sky marker | Pan | Pan | **List** |
 | Separate toggles | Yes | Yes, plus the areas setting | No (C3) |
 | 320 × 568 | Busy but usable | Clean | Usable |

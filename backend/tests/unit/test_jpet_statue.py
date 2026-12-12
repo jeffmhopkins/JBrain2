@@ -1,8 +1,8 @@
 """The JPet field "build a statue of X" generator (jbrain.jpet.brain).
 
-The LLM designs the subject as coloured PRIMITIVES; the host voxelizes them into a hollow-shell
+The LLM designs the subject as colored PRIMITIVES; the host voxelizes them into a hollow-shell
 cube model. This proves the host-side pieces: primitive validation (drop malformed / off-type
-shapes, normalise colour), the voxelizer (fills a shape, keeps only the surface shell), and the
+shapes, normalize color), the voxelizer (fills a shape, keeps only the surface shell), and the
 end-to-end call raising on an empty model. The LLM is faked via a stub router.
 """
 
@@ -53,7 +53,7 @@ async def test_statue_voxels_runs_the_high_reasoning_task_and_voxelizes_primitiv
     assert router.calls and router.calls[0][0] == "pet.statue"  # the reasoning-bound route
     assert router.calls[0][1] == "a cat"
     assert vox and all(isinstance(v, Voxel) for v in vox)
-    assert all(v.c == "#33aa55" for v in vox)  # the box's colour carried through
+    assert all(v.c == "#33aa55" for v in vox)  # the box's color carried through
     assert all(0 <= v.x < STATUE_GRID and 0 <= v.y < STATUE_GRID for v in vox)
 
 
@@ -69,7 +69,7 @@ def test_voxelize_keeps_only_the_surface_shell() -> None:
     vox = voxelize([_box(12, 12, 12, 6)])
     cells = {(v.x, v.y, v.z) for v in vox}
     assert (9, 12, 12) in cells  # a face cell is on the shell
-    assert (12, 12, 12) not in cells  # the centre is buried → removed
+    assert (12, 12, 12) not in cells  # the center is buried → removed
     assert vox  # non-empty
 
 
@@ -107,7 +107,7 @@ def test_clean_primitives_drops_bad_shapes_and_normalises() -> None:
     out = _clean_primitives(raw)
     assert len(out) == 2  # only the box + cylinder survive
     assert out[0]["c"] == "#ff8800"  # expanded shorthand
-    assert out[1]["c"] == "#9aa0b0"  # unusable colour → grey
+    assert out[1]["c"] == "#9aa0b0"  # unusable color → gray
     assert out[1]["axis"] == "y"  # missing axis defaults to y
 
 
@@ -130,5 +130,5 @@ def test_statue_system_prompt_examples_are_valid_and_fit_the_grid() -> None:
         cleaned = _clean_primitives(parsed)
         assert len(cleaned) == len(parsed["primitives"])  # every example primitive is well-formed
         for p in parsed["primitives"]:
-            assert all(0 <= p[k] < STATUE_GRID for k in ("cx", "cy", "cz"))  # centres in bounds
+            assert all(0 <= p[k] < STATUE_GRID for k in ("cx", "cy", "cz"))  # centers in bounds
             assert all(p[k] >= 1 for k in ("sx", "sy", "sz"))  # non-degenerate sizes

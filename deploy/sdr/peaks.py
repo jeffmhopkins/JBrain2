@@ -4,7 +4,7 @@ The live twin of `sweep.py`'s `steady` — and a SIBLING rather than an import, 
 the two run in different containers and this one is apt-only (no pip, `Dockerfile.sdr`).
 The rules it mirrors are named where they are used, so the two can be compared by eye:
 
-  a bin is judged against its NEIGHBOURS, never against the whole span  (`_local_floors`)
+  a bin is judged against its NEIGHBORS, never against the whole span  (`_local_floors`)
   adjacent bins are one signal, grouped by adjacency and not snapped    (`_group`)
 
 What it deliberately does NOT mirror is `occupancy`, which is the fraction of a sweep's
@@ -24,8 +24,8 @@ from typing import Any
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-#: How far above its neighbourhood a bin must stand to be a signal. `sweep.py` reaches
-#: the same judgement with `STEADY_DB = 6.0` against a floor taken over time; a single
+#: How far above its neighborhood a bin must stand to be a signal. `sweep.py` reaches
+#: the same judgment with `STEADY_DB = 6.0` against a floor taken over time; a single
 #: row has only itself, so this is deliberately a little stricter — a row's own noise
 #: wanders more than a quarter-percentile floor does.
 SNR_DB = 8.0
@@ -37,7 +37,7 @@ BASELINE_CHANNELS = 21
 #: Fewest bins a baseline may be built from, so a coarse row cannot let a signal three
 #: bins wide become most of its own baseline and hide itself.
 BASELINE_MIN_BINS = 11
-#: Where in the sorted neighbourhood the floor is read. NOT the median: a median assumes
+#: Where in the sorted neighborhood the floor is read. NOT the median: a median assumes
 #: the window is mostly noise, and `baseline_width`'s ceiling allows a signal to be up to
 #: a third of its own reference. The 35th percentile still reads noise there, and costs a
 #: fraction of a decibel where the window really is empty.
@@ -104,11 +104,11 @@ def baseline_width(bins: int, bin_hz: float, channel_hz: int) -> int:
 def _local_floors(
     db: "Sequence[float] | np.ndarray", bin_hz: float, channel_hz: int
 ) -> "np.ndarray":
-    """Each bin's neighbourhood level: a LOW PERCENTILE of the levels around it.
+    """Each bin's neighborhood level: a LOW PERCENTILE of the levels around it.
 
     Two changes from the rolling median this was, and both are load-bearing.
 
-    **It is vectorised, because the median was costing more than the radio.** A
+    **It is vectorized, because the median was costing more than the radio.** A
     `sorted()` per bin is O(N*W) in Python and ran on the CAPTURE THREAD, between
     `read()` calls: measured 238 ms for a 4000-bin stare, 321 ms with a 25 kHz raster
     and 1910 ms on the FM dial, against a 100 ms frame budget. That is what throttled
@@ -133,7 +133,7 @@ def _local_floors(
     width = min(baseline_width(n, bin_hz, channel_hz), n if n % 2 else n - 1) or 1
     half = width // 2
     # NaN is a bin that measured nothing (a hop that lost a block), and it must not
-    # drag a neighbourhood down. Filled with the row's own median, which is neutral.
+    # drag a neighborhood down. Filled with the row's own median, which is neutral.
     clean = np.where(np.isfinite(values), values, np.nan)
     if np.isnan(clean).any():
         fill = np.nanmedian(clean) if not np.isnan(clean).all() else 0.0
@@ -155,8 +155,8 @@ MIN_RASTER_PEAKS = 4
 #: How tightly they must agree, as the resultant length of the phases taken as unit
 #: vectors — 1.0 is every signal on the same grid, 0.0 is scattered.
 #:
-#: **Flat, and there is a regime where flat is wrong.** A peak sits on a bin centre, so
-#: signals exactly on grid still arrive quantised, and how much that scatters their phase
+#: **Flat, and there is a regime where flat is wrong.** A peak sits on a bin center, so
+#: signals exactly on grid still arrive quantized, and how much that scatters their phase
 #: depends on how coarse a bin is against the channel. MEASURED, for stations perfectly
 #: on grid:
 #:
@@ -165,7 +165,7 @@ MIN_RASTER_PEAKS = 4
 #:
 #: Past about 0.44 a perfect grid cannot clear 0.7, and this would abstain on it. Every
 #: pairing this box actually uses is 0.05-0.38 — 9.4 kHz bins against rasters of 200,
-#: 50 and 25 kHz — so the case is unreachable, and a normalisation for it was built,
+#: 50 and 25 kHz — so the case is unreachable, and a normalization for it was built,
 #: measured, and taken out again rather than shipped untested. The number is here so the
 #: next coarse sweep of a narrow raster is a known limit rather than a surprise.
 MIN_RASTER_AGREEMENT = 0.7
@@ -186,7 +186,7 @@ def raster_origin(freqs: list[float], channel_hz: int) -> float | None:
     """Where the channel grid actually sits, measured from the signals themselves.
 
     **The spacing is in the band plan; the ORIGIN is not, and assuming one is how a
-    whole dial ends up labelled 100 kHz wrong.** US FM is 200 kHz spaced and sits on
+    whole dial ends up labeled 100 kHz wrong.** US FM is 200 kHz spaced and sits on
     88.1, 88.3, ... — half a channel off the 88.0 the band starts at — while airband is
     25 kHz spaced and sits ON 118.000. Neither offset is recorded anywhere, and there is
     no rule that derives both.
@@ -237,7 +237,7 @@ def _snapped(hz: float, origin: float | None, channel_hz: int) -> float | None:
 
 #: How far a carrier must stand above the dips on BOTH sides of it to be its own signal.
 #:
-#: Topographic prominence, which is what a spectrum analyser calls "peak excursion" —
+#: Topographic prominence, which is what a spectrum analyzer calls "peak excursion" —
 #: Keysight's SA mode ships 6 dB by default. It is the one mainstream instrument test
 #: this file did not have, and it is the test that separates a station from the SKIRT of
 #: the station next door: a skirt is monotonic, so it has no dip on its inboard side and
@@ -267,7 +267,7 @@ MIN_WIDTH_BINS = 3
 #: How far out the flanking dips are looked for. Bounded, exactly as `scipy`'s
 #: `peak_prominences` bounds it with `wlen`: prominence measured to the horizon is a
 #: statement about the whole band, and what is wanted here is whether this signal is
-#: separate from ITS NEIGHBOURS.
+#: separate from ITS NEIGHBORS.
 #:
 #: The bin floor has to clear the WIDEST signal the row can hold, because the search
 #: walks across a flat top before it can reach the ground either side. At 12 it did not:
@@ -286,7 +286,7 @@ def shape_of(
 
     Returns `(prominence_db, width_hz)`. Prominence is the peak less the HIGHER of the
     two flanking minima — the standard topographic definition, and the higher one is
-    what matters: a signal is only separate from its neighbours if it is separate from
+    what matters: a signal is only separate from its neighbors if it is separate from
     both. Width is measured at half prominence, which is where the shoulders of a
     carrier are rather than where the noise happens to cross a threshold.
 
@@ -312,7 +312,7 @@ def shape_of(
             if not math.isfinite(value):
                 break
             if value > peak:
-                break  # a higher neighbour bounds the search, as `wlen` does
+                break  # a higher neighbor bounds the search, as `wlen` does
             low = min(low, value)
             at += step
         return low
@@ -339,9 +339,9 @@ def min_width_hz(bin_hz: float, channel_hz: int) -> float:
 #:
 #: **It needs a LONG decision window, and only works because there is one.** On a 45 s
 #: integration it separates perfectly, but the worst real station clears by 1.06 dB
-#: against a best artefact of 0.33 — 0.73 dB of daylight — so a noisy row closes the gap.
+#: against a best artifact of 0.33 — 0.73 dB of daylight — so a noisy row closes the gap.
 #: Measured across sliced windows of the real dial, worst window: at ~1.7 s it kept only
-#: 16 of 21 real stations, at ~3.4 s and beyond 18 of 21 with ZERO artefacts. It rode
+#: 16 of 21 real stations, at ~3.4 s and beyond 18 of 21 with ZERO artifacts. It rode
 #: unused for exactly one release for that reason. `listen.DECIDE_SWEEPS` is what made it
 #: safe to call, and shortening that window silently un-makes it.
 #:
@@ -354,13 +354,13 @@ def min_width_hz(bin_hz: float, channel_hz: int) -> float:
 #: first-adjacent stations essentially cannot exist, so a run of consecutive occupied
 #: channels is one station and its skirts.
 #:
-#: **Measured against the troughs, not against the neighbouring CHANNEL.** The obvious
-#: rule — reject a channel weaker than its neighbour — cannot work, and not for want of
+#: **Measured against the troughs, not against the neighboring CHANNEL.** The obvious
+#: rule — reject a channel weaker than its neighbor — cannot work, and not for want of
 #: tuning: for any adjacent pair the two margins sum to exactly zero, so it can never
 #: report BOTH members of a pair. Proved over all 99 pairs on the owner's dial, where it
 #: would have deleted 101.3, which is real (a 3.17 dB notch separates it from 101.1,
 #: against 0.09-0.50 dB for the splatter pairs). The trough reference does not have that
-#: antisymmetry: two real neighbours both rise above the dip between them.
+#: antisymmetry: two real neighbors both rise above the dip between them.
 #:
 #: MEASURED on the 45 s integration: the worst of the 21 real stations clears by 1.29 dB
 #: and the best of the 16 surplus reaches 0.60 dB. Anywhere in 0.7-1.2 gives the same
@@ -369,7 +369,7 @@ MIN_GUARD_MARGIN_DB = 0.9
 
 #: The channel's own half-width, and where the troughs either side are looked for, as
 #: shares of the raster. Chosen by grid search over the real data: 0.25/0.5/0.25 —
-#: a +-50 kHz channel and +-50 kHz guards centred 100 kHz out on a 200 kHz plan.
+#: a +-50 kHz channel and +-50 kHz guards centered 100 kHz out on a 200 kHz plan.
 GUARD_CHANNEL_SHARE = 0.25
 GUARD_OFFSET_SHARE = 0.5
 
@@ -377,10 +377,10 @@ GUARD_OFFSET_SHARE = 0.5
 #:
 #: The guard bands sit half a channel out and are half a channel wide, so a plan whose
 #: channels are only a few bins across has guards barely one bin wide, landing inside
-#: the neighbouring carriers' skirts — the margin then measures nothing. On the FM dial
+#: the neighboring carriers' skirts — the margin then measures nothing. On the FM dial
 #: a channel is 21 bins; on a 25 kHz plan at the same resolution it is under three, and
 #: this test must stay out of the way there. It is also why adjacent-occupancy bands —
-#: 2 m repeater pairs, 25 kHz airband, where two neighbours at once is the DESIGN — are
+#: 2 m repeater pairs, 25 kHz airband, where two neighbors at once is the DESIGN — are
 #: never judged by it.
 MIN_GUARD_BINS_PER_CHANNEL = 8
 
@@ -425,19 +425,19 @@ def guard_margin_db(
 def _channel_bin(
     index: int, start_hz: float, bin_hz: float, grid: float | None, channel_hz: int
 ) -> int | None:
-    """The bin at the CENTRE of the channel this signal would be labelled with.
+    """The bin at the CENTER of the channel this signal would be labeled with.
 
     **The guard margin has to be anchored here, not on the argmax.** A carrier's loudest
     bin wanders — that is the whole reason snapping exists — and a carrier with a notch
     in it can put its argmax right out at a shoulder. Measured from there, the other half
     of the SAME station sits in one guard band and the station rejects itself. Anchored
-    on the channel, `here` is the channel's own power and the guards are its neighbours,
+    on the channel, `here` is the channel's own power and the guards are its neighbors,
     which is the question actually being asked.
 
     None when this signal has no channel — no grid was established, or it sits too far
     from any channel to be claimed by one. The guard margin is then not asked at all,
     which is the honest answer: "is this channel occupied by its own emission, or by its
-    neighbour's skirt" is not a question that survives having no channels."""
+    neighbor's skirt" is not a question that survives having no channels."""
     if grid is None or channel_hz <= 0 or bin_hz <= 0:
         return None
     channel = _snapped(start_hz + index * bin_hz, grid, channel_hz)
@@ -566,7 +566,7 @@ def find(
             if all(abs(entry[0] - other[0]) >= apart_bins for other in kept):
                 kept.append(entry)
         signals = kept
-    # **SHAPE, last, and it is what makes a station different from its neighbour's
+    # **SHAPE, last, and it is what makes a station different from its neighbor's
     # skirt.** Everything above asks how far a bin stands above the noise; nothing above
     # asks whether it is a bump at all. A skirt clears any threshold — it is the side of
     # a loud carrier — and has no dip on its inboard side, so it has no prominence. A
@@ -604,13 +604,13 @@ def find(
         ]
     shown = signals[:limit]
     # NO HALF-BIN HERE, and it is worth saying why, because it was added once and had to
-    # come back out. `iq.Spectrometer.start_hz` is bin 0's CENTRE — `fftshift` puts DC in
+    # come back out. `iq.Spectrometer.start_hz` is bin 0's CENTER — `fftshift` puts DC in
     # bin `n // 2` — so `start_hz + index * bin_hz` already addresses bin `index` exactly,
     # which is what `Spectrum.stop_hz` says and what `server._channel_centre` assumes
     # (C20 exists because those two once sat half a bin apart).
     #
     # An analysis of an `rtl_power` CSV found its grid 5.14 kHz off the channels under
-    # the edge convention and 0.45 kHz under the centre one — but that is a fact about
+    # the edge convention and 0.45 kHz under the center one — but that is a fact about
     # rtl_power's `hz_low`, which IS a band edge, and not about this path.
     measured = [start_hz + index * bin_hz for index, _v, _e in shown]
     # SNAPPED TO THE CHANNEL, when the row's own signals agree there is one.

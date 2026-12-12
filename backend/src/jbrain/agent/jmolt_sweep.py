@@ -98,7 +98,7 @@ class JmoltSweep:
         self._ledger = ActionLedgerRepo()
         self._sleep = sleep or asyncio.sleep
         self._clock = clock or time.monotonic
-        # When the platform hands back a Retry-After, honour it: ticks before this monotonic
+        # When the platform hands back a Retry-After, honor it: ticks before this monotonic
         # instant publish nothing. Without it a 429 saying "wait 300 s" was retried at the
         # next 60 s tick — five more knocks on a door that had just told us to stop. The
         # header was already parsed onto the exception and then read by nobody.

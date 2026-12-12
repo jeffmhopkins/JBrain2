@@ -235,7 +235,7 @@ describe("EndpointsScreen", () => {
     expect(await screen.findByText(/install failed/)).toBeTruthy();
   });
 
-  it("offers erase as the recovery path, relabelling the action", async () => {
+  it("offers erase as the recovery path, relabeling the action", async () => {
     fetchMock.mockImplementation(mock([PANEL]));
     render(<EndpointsScreen onClose={vi.fn()} />);
     await screen.findByText(/ESP32-S3/);

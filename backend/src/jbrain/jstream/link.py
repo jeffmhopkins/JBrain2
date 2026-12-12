@@ -400,6 +400,6 @@ def lan_address(host: str) -> bool:
 
 
 _THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
-# Docker's default bridge pools on the box (172.17-31.x.x): the api's own neighbours (db,
+# Docker's default bridge pools on the box (172.17-31.x.x): the api's own neighbors (db,
 # the model servers) live there, and a house network almost never does.
 _DOCKER_POOLS = tuple(ipaddress.ip_network(f"172.{second}.0.0/16") for second in range(17, 32))

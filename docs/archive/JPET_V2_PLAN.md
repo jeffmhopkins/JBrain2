@@ -43,7 +43,7 @@ summarized here (the full cited reports are the design record):
   parameterized steps drawn only from that fixed set**. Bound it at decode time
   with an enum-restricted, `strict` JSON schema (and belt-and-braces: a host-side
   allow-list), so it can *only* pick known-good primitives and known objects —
-  **never arbitrary code**. A tiny toy needs no behaviour tree / PDDL / GOAP: a
+  **never arbitrary code**. A tiny toy needs no behavior tree / PDDL / GOAP: a
   **flat list with a hard length cap and a required terminating idle/sit/sleep
   step** is always-terminating and sufficient. "Grounding" reduces to a cheap
   affordance check ("is the ball actually in the room?") that drops or repairs
@@ -66,9 +66,9 @@ The four drive numbers (`food/energy/fun/love`) **stay in the DB** — but their
   *raises* them; they **do not decay toward sad/hungry/neglected**. The wall/phone
   never says the pet is starving or unloved.
 - The HUD reframes them as happy meters ("full of beans", "so much fun") or drops
-  the bars entirely in favour of a single bright mood. (Decision deferred to W1
+  the bars entirely in favor of a single bright mood. (Decision deferred to W1
   design; leaning: keep the bars but recolour/relabel as always-positive fill.)
-- The pet is **always willing to play**. Idle behaviour is Neko/Sims-capped
+- The pet is **always willing to play**. Idle behavior is Neko/Sims-capped
   ambient life (wander to the ball, curl up in bed, look at the child) that never
   competes with a command — a kid command always wins and interrupts idle.
 
@@ -168,7 +168,7 @@ ranked by delight-per-effort:
 |---|---|---|
 | **W1 — Positive framing + action scripts (objectless) + kid buttons + sounds** | Persona pivot (no decay/neglect); `script` array with the objectless primitives (dance/spin/jump/wave/wiggle/nod/hide/come_here/sit/sleep/wake/beep); script runner in the tick; extended `_clean()`; big kid play-buttons + touch-down feedback on Control; per-action WebAudio cues on the wall; HUD reframed positive. | migration for `script`/cursor columns; backend brain+runner+tests; frontend Control; `pet.html` primitives+cues |
 | **W2 — Room objects + object-targeted actions + carry** | Props (ball/bed/toy_box/food_bowl) with positions + state; `go_to/chase/pick_up/carry_to/put_down/look_at` targeting; pathfind-to-object; affordance grounding; `pet.html` renders + animates props and the carried ball. | migration for room-object state; backend targeting+pathfind+tests; wall prop rendering |
-| **W3 — Freeform polish + autonomy + latency** | ProgPrompt-style prompt with in-scene listing + examples; optimistic first-step playback; Neko/Sims-capped ambient idle that uses the room; startle-safe volume tuning; residual props (drum/bubbles/ball pit). | brain prompt; runner streaming; idle behaviour; extra props |
+| **W3 — Freeform polish + autonomy + latency** | ProgPrompt-style prompt with in-scene listing + examples; optimistic first-step playback; Neko/Sims-capped ambient idle that uses the room; startle-safe volume tuning; residual props (drum/bubbles/ball pit). | brain prompt; runner streaming; idle behavior; extra props |
 
 W1 is independently shippable and delivers the user's headline asks ("dance",
 "run in circles then jump", working sounds, fun buttons). Object carry ("pick up

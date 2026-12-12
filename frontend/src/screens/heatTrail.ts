@@ -27,7 +27,7 @@ function metersBetween(a: LatLon, b: LatLon): number {
 }
 
 /** The heat layer's `[lat, lon, weight]` points: every fix, plus points interpolated along
- * each travelled segment so the path reads as a continuous ribbon. `spacingM` is how far
+ * each traveled segment so the path reads as a continuous ribbon. `spacingM` is how far
  * apart to drop the in-between points (≈ a fraction of the spot radius at the current zoom)
  * so the ribbon stays smooth without exploding the point count. */
 export function heatTrailPoints(

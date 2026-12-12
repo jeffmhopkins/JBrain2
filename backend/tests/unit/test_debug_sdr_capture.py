@@ -32,7 +32,7 @@ class _Settings:
 def _request(app_state: dict[str, object] | None = None) -> Request:
     """A request whose USB scan is unreachable unless a test supplies one.
 
-    Unreachable means "name no radio", which is the one-dongle behaviour these tests
+    Unreachable means "name no radio", which is the one-dongle behavior these tests
     were written against — so a capture keeps being about level and transcript rather
     than about which dongle it opened."""
 
@@ -130,7 +130,7 @@ async def test_a_silent_capture_is_reported_as_such(monkeypatch: pytest.MonkeyPa
     )
 
     async def fake_transcribe(*_a, **_k):
-        return {"text": "thank you for watching"}  # a classic whisper-on-noise artefact
+        return {"text": "thank you for watching"}  # a classic whisper-on-noise artifact
 
     monkeypatch.setattr(debug, "transcribe_audio_chunked", fake_transcribe)
 

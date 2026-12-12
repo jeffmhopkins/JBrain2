@@ -139,7 +139,7 @@ satisfied without a draft PR.
 - **A0.5 — accuracy, cost, contention (§16 ground 3).** Recall/precision against the
   graded corpora versus today's two-call pipeline **on the same model** (holding the
   model constant is the lesson of `ENTITY_GRAPH_INGEST_V2_PLAN.md:279-287`). Plus
-  tokens and wall-clock per note, and behaviour under the GPU admission ledger
+  tokens and wall-clock per note, and behavior under the GPU admission ledger
   (`llm/admission.py:1-18`) when an ingest agent and the interactive agent contend.
   A 2-call pipeline becoming a 10-turn loop is a 5× local-inference bill on a box that
   admits against declarations, not free memory.
@@ -210,8 +210,8 @@ one wave early.
 - **A3a** — corpus and harness re-tier: the 75 scenarios and the graded corpora encode
   the old pipeline's card kinds and disposition semantics. Watch the **80% coverage
   gate** (`DEVELOPMENT.md:185-191`) — the last cutover's explicit warning was that a test
-  migration silently drops coverage of extraction/temporal/naming/dedup behaviour
-  (`CUTOVER_V1_REMOVAL.md:128-131`), and that behaviour must be re-asserted *through* the
+  migration silently drops coverage of extraction/temporal/naming/dedup behavior
+  (`CUTOVER_V1_REMOVAL.md:128-131`), and that behavior must be re-asserted *through* the
   new path.
 - **A3b** — build the chosen mock; edit the review-block registry for the card kinds that
   appear or disappear.
@@ -437,7 +437,7 @@ unavoidable, flagged in the wave status rather than treated as a stop.
 | Doc | Action |
 |---|---|
 | `docs/plans/ENTITY_GRAPH_INGEST_V2_PLAN.md` | **`Superseded`** by the new plan. V1 merged, so **first** carry V1's shipped surface and the unbuilt V2–V5 residual into `ROADMAP.md`, **then** `git mv` to `archive/` (`DOC_LIFECYCLE.md:132-138`). Its §14–§16 evidence must be **quoted forward** into the new plan — the new plan reverses §16 and owes the reader that. |
-| `docs/reference/PREDICATE_CANONICALIZATION.md` | Already `Superseded`-but-cited, kept in place by the `README`-citation rule (`DOC_LIFECYCLE.md:61`). If the redesign removes its last live behaviour, it can finally `git mv` to `archive/` — **but only after** the citations in `docs/README`/`CLAUDE.md:10` are removed in the same PR. |
+| `docs/reference/PREDICATE_CANONICALIZATION.md` | Already `Superseded`-but-cited, kept in place by the `README`-citation rule (`DOC_LIFECYCLE.md:61`). If the redesign removes its last live behavior, it can finally `git mv` to `archive/` — **but only after** the citations in `docs/README`/`CLAUDE.md:10` are removed in the same PR. |
 | `docs/plans/PHASE6_WIKI_PLAN.md` | Not obsoleted. Wave D stays open; add a correction where it assumes arbiter-produced facts (§8.1). |
 | `docs/plans/EMR_IMPORT_PLAN.md` | Not obsoleted, but §8.3's decision must be recorded in it before A6. |
 

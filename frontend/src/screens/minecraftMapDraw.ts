@@ -51,8 +51,8 @@ import {
 /** A point marker that clusters: a structure, an event (a death; on the replay also a log-in,
  *  log-off or portal trip), the world spawn, a beacon or gate, and — from the layers round
  *  (GUI gate minecraft-map-layers) — a saved place, a village, a villager, a pet or a named
- *  mob, or a player's bed. `tok` is a player's colour token; null takes the neutral ring;
- *  a bed's `col` is its player's colour, resolved. */
+ *  mob, or a player's bed. `tok` is a player's color token; null takes the neutral ring;
+ *  a bed's `col` is its player's color, resolved. */
 export type Marker = Placed &
   (
     | { type: "struct"; s: MinecraftStructure }
@@ -122,7 +122,7 @@ export interface Tokens {
   violet: string;
   border: string;
   s2: string;
-  /** The page's computed style, to read a player's colour token by name. */
+  /** The page's computed style, to read a player's color token by name. */
   cs: CSSStyleDeclaration;
 }
 
@@ -208,7 +208,7 @@ export function stars(ctx: CanvasRenderingContext2D, f: Frame, t: Tokens) {
 }
 
 /** Draws the base layer's tiles and returns how many are still on their way. A Surface tile
- *  the box hasn't drawn yet (a true-colour tile costs it up to a second once the world moves)
+ *  the box hasn't drawn yet (a true-color tile costs it up to a second once the world moves)
  *  shows the Biomes tile in its place, asked for first because the box draws it in
  *  milliseconds, so the map is never a field of holes while Surface catches up. `peek` reads
  *  the cache without asking the box; `want` asks if the tile isn't there. */
@@ -374,7 +374,7 @@ function tileGlyph(
   ctx.restore();
 }
 
-/** A ring in a player's colour, or nobody's: `--map-ink` at 55 % (a villager, a named
+/** A ring in a player's color, or nobody's: `--map-ink` at 55 % (a villager, a named
  *  mob, a village with no located structure, a pet whose owner isn't known). */
 function neutralOr(ctx: CanvasRenderingContext2D, col: string | null, t: Tokens) {
   if (col) {
@@ -385,7 +385,7 @@ function neutralOr(ctx: CanvasRenderingContext2D, col: string | null, t: Tokens)
   }
 }
 
-/** A Lucide glyph in `--map-ink`, `size` px square, centred on (x, y). */
+/** A Lucide glyph in `--map-ink`, `size` px square, centered on (x, y). */
 function inkGlyph(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -429,7 +429,7 @@ function haloDisc(
   ctx.restore();
 }
 
-/** A saved place: the pin on a halo disc ringed in its player's colour. Round, because a
+/** A saved place: the pin on a halo disc ringed in its player's color. Round, because a
  *  place is somewhere someone named, not a thing built in the world (those are tiles). */
 export function savedPin(
   ctx: CanvasRenderingContext2D,
@@ -504,7 +504,7 @@ export function villageTile(
   return r;
 }
 
-/** A pet: the paw on a tile ringed in its owner's colour; a named mob: the tag on a
+/** A pet: the paw on a tile ringed in its owner's color; a named mob: the tag on a
  *  neutral one. Square, as things in the world are. */
 export function mobTile(
   ctx: CanvasRenderingContext2D,
@@ -520,7 +520,7 @@ export function mobTile(
 }
 
 /** The 48-block reach round a tapped place, where goals count its chests (§M24): a
- *  hairline in its player's colour over a halo, with a 10 % wash. Round, because the reach
+ *  hairline in its player's color over a halo, with a 10 % wash. Round, because the reach
  *  is measured across — never a beacon's dashed square or the scan's corners. */
 export function reachCircle(
   ctx: CanvasRenderingContext2D,
@@ -577,7 +577,7 @@ export function gateGlyph(
   if (on) ring(ctx, x, y, 18, t);
 }
 
-/** A player's respawn point: Lucide `bed` (or `anchor`) on a tile ringed in their colour;
+/** A player's respawn point: Lucide `bed` (or `anchor`) on a tile ringed in their color;
  *  dashed when no bed or anchor was seen at the point (review X4: the game keeps a point
  *  after its bed is broken), M26's language for "not active". */
 export function bedGlyph(
@@ -595,7 +595,7 @@ export function bedGlyph(
   if (on) ring(ctx, x, y, 18, t);
 }
 
-/** "Respawned here": a curve from a death to where its player woke, 2 px in their colour
+/** "Respawned here": a curve from a death to where its player woke, 2 px in their color
  *  over a halo, with an arrowhead at the waking. Curved because it is a jump, not a path:
  *  never a trail (solid, straight), the bearing (dashed) or a gate line (dotted). Returns
  *  the curve as short segments, for labels to keep off; none when the ends touch. */
@@ -663,7 +663,7 @@ export function respawnCurve(
 }
 
 /** A beacon's protected square, drawn to the block: a green dash over a halo, filled when
- *  it's the tapped one so it reads apart from an overlapping neighbour. */
+ *  it's the tapped one so it reads apart from an overlapping neighbor. */
 export function protectedArea(
   ctx: CanvasRenderingContext2D,
   v: MapView,
@@ -809,7 +809,7 @@ export function drawWorldMarkers(
   };
   if (w.showBeacons) {
     const here = w.beacons.filter((b) => b.dim === w.dim);
-    // The tapped square last, so its fill sits over a neighbour's dash.
+    // The tapped square last, so its fill sits over a neighbor's dash.
     for (const b of here) if (beaconKey(b) !== w.selBeacon) protectedArea(ctx, v, f, b, false, t);
     for (const b of here) if (beaconKey(b) === w.selBeacon) protectedArea(ctx, v, f, b, true, t);
     for (const b of here) {
@@ -976,7 +976,7 @@ export function markerOwn(m: Marker): string | undefined {
   return undefined;
 }
 
-/** The colour a marker's ring takes, from its player's token; null is nobody's. */
+/** The color a marker's ring takes, from its player's token; null is nobody's. */
 const ringOf = (t: Tokens, tok: string | null) => (tok ? colorOf(t, tok) : null);
 
 export function markerGlyph(ctx: CanvasRenderingContext2D, m: Marker, t: Tokens, on: boolean) {
@@ -1051,7 +1051,7 @@ export function markerGlyph(ctx: CanvasRenderingContext2D, m: Marker, t: Tokens,
   if (on) ring(ctx, x, y, 17, t);
 }
 
-/** A trail: a halo under the player's colour; faint behind the moment, bold for the tail. */
+/** A trail: a halo under the player's color; faint behind the moment, bold for the tail. */
 export function line(
   ctx: CanvasRenderingContext2D,
   v: MapView,
@@ -1090,7 +1090,7 @@ export function line(
 }
 
 /** A player's bearing to their Tricorder target: a dashed line from where they stand to
- *  it, in their colour over a halo, so it reads apart from the solid trails. */
+ *  it, in their color over a halo, so it reads apart from the solid trails. */
 export function bearingLine(
   ctx: CanvasRenderingContext2D,
   v: MapView,
@@ -1118,7 +1118,7 @@ export function bearingLine(
 }
 
 /** A live scan's field: the 33 × 33 blocks the pack searches round the player, drawn to the
- *  block. Viewfinder corners in the player's colour over a halo, joined by a hairline at
+ *  block. Viewfinder corners in the player's color over a halo, joined by a hairline at
  *  70 %, so it reads as a sensor's field and never as a beacon's dashed square or the chunk
  *  grid; a 10 % wash while it has found something. Returns the square on screen. */
 export function scanSquare(
@@ -1177,7 +1177,7 @@ export function scanSquare(
   return { x: x0, y: y0, w, h };
 }
 
-/** The Tricorder's target: two rings and a centre dot in the player's colour. */
+/** The Tricorder's target: two rings and a center dot in the player's color. */
 export function targetMark(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -1397,7 +1397,7 @@ export function placeLabels(
   ctx.restore();
 }
 
-/** The renderer's biome colours, for the legend: data from inside the picture. */
+/** The renderer's biome colors, for the legend: data from inside the picture. */
 export const LEGEND: Record<MinecraftDim, [string, [number, number, number]][]> = {
   overworld: [
     ["Plains", [141, 179, 96]],

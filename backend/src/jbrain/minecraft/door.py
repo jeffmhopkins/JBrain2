@@ -151,7 +151,7 @@ def in_game_message(q: Question) -> str:
 
 
 def _clean(reply: str) -> str:
-    # Section signs are Bedrock's colour codes; markdown is noise in game chat.
+    # Section signs are Bedrock's color codes; markdown is noise in game chat.
     lines = (" ".join(_MARKDOWN.sub("", ln).split()) for ln in reply.replace("§", "").splitlines())
     return " ".join(ln for ln in lines if ln)
 

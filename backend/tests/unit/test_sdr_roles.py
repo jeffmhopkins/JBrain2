@@ -212,7 +212,7 @@ class TestARadioTheOwnerPointedAt:
     """`choose` answers "which radio should do this"; `named` answers "may that one".
 
     Both are needed and neither is the other. The launcher's chosen shape makes the
-    RADIO the object, so a tap on a radio card is a decision the api honours or refuses
+    RADIO the object, so a tap on a radio card is a decision the api honors or refuses
     BY NAME — running the job on a different radio would be the same silent substitution
     this module exists to prevent, reached from the opposite direction.
     """

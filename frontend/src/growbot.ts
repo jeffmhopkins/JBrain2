@@ -36,7 +36,7 @@ export function day(iso: string): string {
   });
 }
 
-/** A robot's state in words beside its dot; colour is never the only signal. */
+/** A robot's state in words beside its dot; color is never the only signal. */
 export function robotState(
   r: GrowbotRobot,
   serviceUp: boolean,
@@ -234,7 +234,7 @@ export function riderOfPersonas(personas: GrowbotPersona[], code: string): Growb
 
 export type WhereLevel = "violet" | "steel" | "ok" | "";
 
-/** Where a persona is, in words beside its dot; colour is never the only signal. */
+/** Where a persona is, in words beside its dot; color is never the only signal. */
 export function where(
   p: GrowbotPersona,
   pl: Places,

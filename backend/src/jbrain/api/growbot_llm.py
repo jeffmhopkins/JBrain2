@@ -8,7 +8,7 @@ to llama-swap itself), the request is held to the GrowBot slot's cap on a pooled
 pinned there.
 
 The box, not the page, picks the model. Upstream's app names a different model per lane (fast,
-active, dream) and runs on a LAN phone, so honouring its names would let vendored page code
+active, dream) and runs on a LAN phone, so honoring its names would let vendored page code
 cold-swap the box many times a minute. Every turn runs on one creature model (the first
 installed vision model of the serving engine, else its first model), and `/models` lists only
 that one, so the sidecar's lanes all agree. Where a turn could swap (an engine with no slot
@@ -78,7 +78,7 @@ _TIMEOUT = httpx.Timeout(600.0)
 # nothing else would bound what the page asks for.
 DEFAULT_MAX_TOKENS: Final = 1024
 _BUDGET_KEYS: Final = ("max_tokens", "max_completion_tokens")
-# The fields an OpenAI chat turn needs. Everything else llama-server would honour (grammars,
+# The fields an OpenAI chat turn needs. Everything else llama-server would honor (grammars,
 # `n_probs`, `logit_bias`, `cache_prompt`, sampler chains, tools) costs the box work the
 # creature never asks for, or defeats the pinned prefix, so it is dropped.
 _FIELDS: Final = frozenset(
@@ -459,7 +459,7 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
 
     async def relay() -> AsyncIterator[bytes]:
         nonlocal prompt_tokens
-        # Made here, not before the response: a turn cancelled before its body starts never
+        # Made here, not before the response: a turn canceled before its body starts never
         # runs this generator, and a client made outside it would never be closed.
         client = factory(base_url=gateway_url.rstrip("/"), timeout=_TIMEOUT)
         guard = lock if lock is not None else contextlib.nullcontext()
@@ -579,7 +579,7 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
             failed(f"proxy error: {type(exc).__name__}")
             raise
         finally:
-            # The row first, all synchronous: inside a cancelled scope every await below
+            # The row first, all synchronous: inside a canceled scope every await below
             # raises again, so logging after `aclose` would lose exactly the hung-up turns.
             _quietly(collector.finish)
             _quietly(collector.fill, rec)

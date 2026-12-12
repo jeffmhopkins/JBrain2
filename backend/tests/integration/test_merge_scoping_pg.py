@@ -7,7 +7,7 @@ entity and move only some of its facts — and `RETURNING` cannot detect the lef
 because it too returns only visible rows. So the fold and the un-fold refuse a
 narrowed session outright, before writing anything.
 
-The trigger (migration 0187) is defence in depth, NOT the guarantee, and this module
+The trigger (migration 0187) is defense in depth, NOT the guarantee, and this module
 pins both halves of that: it refuses a raw-SQL tombstone on a row the session can
 see, and it is provably BLIND when the loser row is itself out of scope — the
 statement matches nothing, so no row trigger fires. Only the Python guard covers

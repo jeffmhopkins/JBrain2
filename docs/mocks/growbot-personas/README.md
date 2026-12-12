@@ -96,7 +96,7 @@ These land whichever direction is picked.
   from 29 Oct. Memories start fresh.*). Persona, expression and dream are copied, and memories
   start fresh. *Duplicate* copies the whole persona, memories and visual memories included, but
   not its checkpoints.
-- **Every destructive act has its recovery.** Restore uses the centre confirm dialog, which
+- **Every destructive act has its recovery.** Restore uses the center confirm dialog, which
   names the date and says the current state is saved first. Reset is armed and saves *Before
   reset* first. Its toast has *Undo*. Delete is armed, and its second tap says what goes:
   *erases its memories and 3 checkpoints*. Deleting a visual memory is armed, and says a
@@ -134,7 +134,7 @@ These land whichever direction is picked.
 
 A is the only direction where both everyday paths, *open my persona here* and *put it in the
 body*, are one tap from arriving. The owner does those daily and edits a soul rarely. A also
-keeps G2's B screen recognisable: the body card is today's robot card, and the persona cards
+keeps G2's B screen recognizable: the body card is today's robot card, and the persona cards
 take the place of *Open GrowBot*. C's read-back sentence is worth taking whichever wins: under
 the two buttons on a persona card, one line such as *Sprout lets go and carries on alone on
 Pixel 6a* would make *Connect to body* say what it costs before the tap. B is the better pick

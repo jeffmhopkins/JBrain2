@@ -503,7 +503,7 @@ _SLICE_KEYS = ("CPUWeight", "IOWeight", "MemoryMax")
 
 
 def _ip_str(value: Any) -> str | None:
-    """A str that parses as an IP, normalised; anything else (an int would parse as
+    """A str that parses as an IP, normalized; anything else (an int would parse as
     an address too) None."""
     if not isinstance(value, str):
         return None

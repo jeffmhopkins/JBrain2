@@ -17,7 +17,7 @@
 import { APRS_GLYPHS, APRS_OVERLAY_SLOT, type GlyphNode } from "./aprsGlyphs";
 
 // The badge slot scales the base down and puts the character in the freed corner. A
-// monochrome outline cannot knock a letter out of a filled shape the way the colour sets
+// monochrome outline cannot knock a letter out of a filled shape the way the color sets
 // do, so this is the systematic alternative — and the stroke is pre-divided so it renders
 // back to exactly 1.5 after the scale.
 const BADGE_SCALE = 0.78;
@@ -25,7 +25,7 @@ const BADGE_STROKE = 1.5 / BADGE_SCALE;
 
 /** The spec's own answer for a code with no assigned meaning: the international
  *  circle-and-slash, "meaning NOT". Better than a blank, and honest in a way that
- *  borrowing a neighbouring glyph would not be. */
+ *  borrowing a neighboring glyph would not be. */
 const UNKNOWN: GlyphNode[] = APRS_GLYPHS["??"] ?? [
   { t: "circle", a: { cx: "12", cy: "12", r: "9" } },
   { t: "path", a: { d: "M5.6 5.6l12.8 12.8" } },

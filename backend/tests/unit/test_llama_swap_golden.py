@@ -1,7 +1,7 @@
 """The standard gateway's config must not move when Flash-Next lands beside it.
 
 FLASH_NEXT_ENGINE_PLAN §7: "a box that never provisions Flash-Next [stays] byte-identical in
-behaviour". The golden file was rendered by the code BEFORE the engine split (catalog-flag
+behavior". The golden file was rendered by the code BEFORE the engine split (catalog-flag
 superseding, per-engine filtering, default slots) over every standard catalog entry, with a
 spread of operator overrides; any later change to a standard line has to be deliberate and
 re-recorded, never a side effect of the second engine.

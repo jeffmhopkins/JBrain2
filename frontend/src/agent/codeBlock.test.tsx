@@ -1,6 +1,6 @@
 // Fenced code in a chat answer, end to end through the markdown renderer. The highlighter is
-// lazy, so the shape of every test is: render, then wait for colour (or wait for a block that
-// IS coloured and check that this one is not).
+// lazy, so the shape of every test is: render, then wait for color (or wait for a block that
+// IS colored and check that this one is not).
 
 import { render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -13,7 +13,7 @@ function pres(container: HTMLElement): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>("pre.md-pre")];
 }
 
-/** Wait until the FIRST block is coloured — proof the highlighter has loaded and run — then
+/** Wait until the FIRST block is colored — proof the highlighter has loaded and run — then
  * hand back every block, so a test can assert that another one stayed plain. */
 async function settled(container: HTMLElement): Promise<HTMLElement[]> {
   await waitFor(() => expect(pres(container)[0]?.querySelector("span.hl-k")).toBeTruthy());
@@ -23,7 +23,7 @@ async function settled(container: HTMLElement): Promise<HTMLElement[]> {
 describe("code blocks", () => {
   beforeEach(() => resetHighlighterForTest());
 
-  it("renders plain first, then coloured once the highlighter loads", async () => {
+  it("renders plain first, then colored once the highlighter loads", async () => {
     const { container } = render(<Markdown text={PY} />);
     const pre = pres(container)[0];
     expect(pre?.querySelector("span")).toBeNull();
@@ -31,7 +31,7 @@ describe("code blocks", () => {
     await settled(container);
     const classes = [...(pre?.querySelectorAll("span") ?? [])].map((s) => s.className);
     expect(classes).toEqual(expect.arrayContaining(["hl-k", "hl-f", "hl-n", "hl-c"]));
-    // Colour adds spans, never text: the code reads exactly as written.
+    // Color adds spans, never text: the code reads exactly as written.
     expect(pre?.textContent).toBe("def advance_floor(x):\n    return x + 1  # one up");
   });
 
@@ -87,7 +87,7 @@ describe("code blocks", () => {
     await waitFor(() => expect(pres(container)[1]?.querySelector("span.hl-k")).toBeTruthy());
   });
 
-  it("colours an unclosed fence once the answer has finished", async () => {
+  it("colors an unclosed fence once the answer has finished", async () => {
     const { container } = render(<Markdown text={"```python\ndef f():\n    return 1"} />);
     await settled(container);
   });

@@ -110,7 +110,7 @@ async def _bridge(browser: WebSocket, upstream: Any) -> None:
     try:
         done, _ = await asyncio.wait(pumps, return_when=asyncio.FIRST_COMPLETED)
     finally:
-        # Also when the bridge itself is cancelled (a revoked session): no pump may
+        # Also when the bridge itself is canceled (a revoked session): no pump may
         # outlive it, still reading the browser or writing to a closed upstream.
         for task in pumps:
             task.cancel()

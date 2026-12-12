@@ -629,7 +629,7 @@ async def test_stale_claim_card_filed(maker: async_sessionmaker) -> None:
     for i in range(3):
         await _fact(maker, e, "general", f"claim {i}")
     await _build(maker)  # article cites the three facts
-    # Supersede one CITED fact, then re-mark the entity built (modelling the drift where the
+    # Supersede one CITED fact, then re-mark the entity built (modeling the drift where the
     # self-heal didn't run: a superseded fact is still cited while wiki_built stays true).
     async with scoped_session(maker, SYSTEM_CTX) as s:
         fid = (

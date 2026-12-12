@@ -84,7 +84,7 @@ guarantees the child is reaped. Host RAM needs no settle barrier — the kernel 
 **Only device memory needs one**, because GPU counters lag: snapshot free VRAM before the kill,
 poll ~250 ms, release when `free_now − free_before > 0.75 × that instance's declared device
 bytes`, hard timeout, and on timeout proceed on the ledger and log it. The barrier is an
-optimisation over a ledger that is already correct without it — never a correctness dependency.
+optimization over a ledger that is already correct without it — never a correctness dependency.
 
 **Refuse loudly and retryably.** `Deferred` (fits this box, not right now — here is the
 arithmetic, retry) versus `Infeasible` (exceeds total capacity, never retry). Conservative
@@ -312,7 +312,7 @@ with a TTL as backstop — and **do not expire a reservation whose transition is
 **Landed so far — the ledger exists and is proven against real Postgres; nothing consults it
 yet.** Split at the one seam that is safe to split at: the ledger is additive until an admission
 path reads it, so the arithmetic, the storage and the schema can each be verified on their own
-before any behaviour changes.
+before any behavior changes.
 
 - `llm/admission.py` — the arithmetic, with no I/O in it. `min(measured − reserve, capacity −
   reserve − Σledger) ≥ declared`, per layer, both must pass; `INFEASIBLE` vs `DEFERRED` split
@@ -497,7 +497,7 @@ for. And the long hold it used to time out against is gone: `ensure_room` no lon
 evict-and-load — the advisory key covers the decision and the evictions only, the load runs
 outside it under the charge row's protection (L1 item 5, resolved in the opposite direction).
 
-*Risk:* high — this is the part that changes behaviour, and it cannot be split further: the
+*Risk:* high — this is the part that changes behavior, and it cannot be split further: the
 moment admission stops reading memory, every layer that still does is inconsistent with it.
 
 ### L3 — Retire the duplicate budgets ◻️ (eviction planning done 2026-08-23)

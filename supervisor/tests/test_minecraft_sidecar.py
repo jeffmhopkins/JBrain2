@@ -717,7 +717,7 @@ def test_an_action_during_first_boot_install_is_deferred_to_it(
     rig._busy = "installing"
     out = rig.server_action("stop")
     assert out == {"action": "stop", "deferred": True}
-    assert rig.settings()["run"] is False  # first boot will honour it
+    assert rig.settings()["run"] is False  # first boot will honor it
 
 
 def test_the_watchdog_only_exits_on_a_real_crash(
@@ -1826,11 +1826,11 @@ def test_map_routes_check_their_input_and_serve_a_png(tmp_path: Path) -> None:
     )  # cached until files change
     # Each layer is its own tile: switching layers never serves the other's picture.
     assert rig.map_tile("slot1", "overworld", 0, 0, 0, layer="biomes") is not png
-    # A true-colour draw in progress never holds up the Biomes tile shown under it.
+    # A true-color draw in progress never holds up the Biomes tile shown under it.
     with rig._surface_lock:
         under = rig.map_tile("slot1", "overworld", 0, 1, 0, layer="biomes")
     assert under[:8] == png[:8]
-    # A true-colour tile drawn from a world re-read meanwhile is served, not kept.
+    # A true-color tile drawn from a world re-read meanwhile is served, not kept.
     index = rig._map_index["world"]
     # The module the sidecar loaded, whichever test file ran first.
     real_tile = server.mapping.tile

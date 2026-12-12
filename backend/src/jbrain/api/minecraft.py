@@ -538,7 +538,7 @@ async def set_power_pack_transport(
 
 # --- the map (MINECRAFT_BEDROCK_PLAN.md §M8) ----------------------------------------
 _DIM = r"^(overworld|nether|the_end)$"
-# The map's base layers: explored ground in its real block colours, or the biome atlas.
+# The map's base layers: explored ground in its real block colors, or the biome atlas.
 _LAYER = r"^(surface|biomes)$"
 # A block coordinate inside the world border.
 _COORD = 30_000_000

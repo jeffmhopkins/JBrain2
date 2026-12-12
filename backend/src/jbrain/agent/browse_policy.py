@@ -542,7 +542,7 @@ def check_type(page: PageView, ref: object, text: object) -> tuple[Element | Non
     if element.role not in _TYPE_ROLES:
         return None, f"Element {element.ref} is a {element.role}, not a text field."
     if not _field_allowed(element):
-        label = f'"{element.name}"' if element.name else "an unlabelled field"
+        label = f'"{element.name}"' if element.name else "an unlabeled field"
         return None, (
             f"Typing into {label} is refused: only search, filter, location and date fields"
             " may be typed into. Click a link or choose from a list instead."
@@ -567,7 +567,7 @@ def check_select(page: PageView, ref: object, values: object) -> tuple[Element |
     ):
         return None, f"select_option needs 1 to {MAX_SELECT_VALUES} option labels."
     if not _field_allowed(element):
-        label = f'"{element.name}"' if element.name else "an unlabelled dropdown"
+        label = f'"{element.name}"' if element.name else "an unlabeled dropdown"
         return None, (
             f"Choosing in {label} is refused: only location, store, date, sort and filter"
             " dropdowns may be changed."
@@ -611,7 +611,7 @@ _NUMBER = re.compile(r"(?<!\w)[$€£]?\d+(?:[.,/:-]\d+)*(?!\w)")
 _SMALL_INT = re.compile(r"\d{1,2}")
 _CURRENCY = "$€£"
 _WORD = re.compile(r"[^\W\d_][\w'’-]*")
-# Capitalised function words are on every page, so they prove nothing.
+# Capitalized function words are on every page, so they prove nothing.
 _COMMON_WORDS = frozenset({"the", "and", "for", "with", "from", "not", "but", "you", "your"})
 _MIN_NAME_CHARS = 3
 
@@ -650,7 +650,7 @@ def _line_tokens(line: str) -> tuple[list[str], list[str]]:
 
 def salient_tokens(line: str) -> list[str]:
     """What in one answer line can be checked against the page: its times, its prices and
-    other numbers (not a bare one- or two-digit one) and its capitalised words (a film, a
+    other numbers (not a bare one- or two-digit one) and its capitalized words (a film, a
     place, a month) — the parts a model gets wrong when it invents or misreads an answer.
     Folded like the page text."""
     return _line_tokens(line)[0]
@@ -726,7 +726,7 @@ def facts_on_page(answer: str, page: PageView) -> FactCheck:
     )
 
 
-# Capitalised words that start a goal's sentences or name the task, not a place or item.
+# Capitalized words that start a goal's sentences or name the task, not a place or item.
 _GOAL_STOPWORDS = frozenset(
     {
         "on", "in", "at", "the", "from", "find", "list", "report", "what", "when", "where",
@@ -739,7 +739,7 @@ _GOAL_STOPWORDS = frozenset(
 
 
 def goal_names(goal: str) -> list[str]:
-    """The places and items a goal names: its capitalised words, less the words that only
+    """The places and items a goal names: its capitalized words, less the words that only
     start a sentence or name the task. Folded like the page text."""
     out: list[str] = []
     for word in _WORD.findall(unicodedata.normalize("NFKC", goal)):

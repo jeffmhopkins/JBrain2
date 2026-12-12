@@ -5,7 +5,7 @@
 Public, revocable, no-login share links for the owner's research reports. The owner mints a
 link that targets **one report** or **one folder** (`report_groups`); anyone with the link
 reads it at `/share/<token>`; the owner revokes it to kill it. No expiry — revoke is the only
-control. Built as a single vertical slice (one branch), GUI gate honoured (variant B chosen).
+control. Built as a single vertical slice (one branch), GUI gate honored (variant B chosen).
 
 ## Owner decisions (GUI gate + clarifications)
 
@@ -41,7 +41,7 @@ responses set `Referrer-Policy: no-referrer` + `X-Robots-Tag: noindex` and are r
   CASCADE`, exactly-one-target CHECK) + owner/public-read policies + the `research_reports_share`
   row-scoped policy.
 - **Backend** — `db/session.py: research_share_context`; `external/research_shares.py`
-  (mint/list/revoke/resolve/read + source sanitisation); scoped corpus readers
+  (mint/list/revoke/resolve/read + source sanitization); scoped corpus readers
   (`research_corpus.fetch_report_scoped` / `list_reports_scoped`); owner routes on the
   research-library router; the public, rate-limited `api/research_share.py`.
 - **Frontend** — `research/share.ts` (parse + URL); shell-less `ResearchShareApp` mounted in
@@ -50,7 +50,7 @@ responses set `Referrer-Policy: no-referrer` + `X-Robots-Tag: noindex` and are r
 - **Tests** — `test_research_share_rls.py` (RLS isolation: pinned reads only its target;
   external corpus / owner tables / other links invisible; dynamic membership; revoke; write- and
   no-pin denial) and `test_research_share_api.py` (public read, folder index, revoke → 404,
-  headers, sanitisation, owner-gating); `research/share.test.ts`.
+  headers, sanitization, owner-gating); `research/share.test.ts`.
 
 ## Follow-ups carried forward
 

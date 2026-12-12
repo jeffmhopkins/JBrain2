@@ -46,7 +46,7 @@ THIRD_PARTY_PROVENANCE: frozenset[str] = frozenset({"untrusted_origin"})
 def is_third_party(provenance: str | None) -> bool:
     """Whether a note's body is somebody else's words.
 
-    `None` and an unrecognised value both read as third-party. A provenance this code
+    `None` and an unrecognized value both read as third-party. A provenance this code
     does not know is a provenance added after it, and the safe reading of an unknown
     origin is that it is not the owner's."""
     return provenance not in {"human", "agent", "owner_correction"}

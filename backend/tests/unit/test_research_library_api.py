@@ -1,5 +1,5 @@
 """The Research Library API with a fake reader on app.state — owner-only browse of the
-deep-research report + analysed-video corpora (list / search / view / delete)."""
+deep-research report + analyzed-video corpora (list / search / view / delete)."""
 
 import asyncio
 from collections.abc import Iterator

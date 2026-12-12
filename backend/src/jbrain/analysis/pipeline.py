@@ -181,7 +181,7 @@ _MentionKey = tuple[uuid.UUID, int, int, uuid.UUID]
 # report back to the model (docs/research/agent-ingest/TOOL_SURFACE.md, "Result shapes
 # are the ACI"). `decide()` is deterministic and NOT model-facing (constraint 5), so
 # this is the model's only window into it: a write it did not ask for — a value
-# replaced and kept as history, a duplicate recognised, a clash parked — is reported
+# replaced and kept as history, a duplicate recognized, a clash parked — is reported
 # rather than silently done.
 WRITTEN = "written"
 ALREADY = "already"  # same identity key, same value: refreshed in place
@@ -233,7 +233,7 @@ class InverseWrite:
 
     `fact_id` is the reciprocal row, or None when none was written (unknown predicate,
     or the cross-subject firewall proposed instead). `held_against` is the PRIMARY head
-    on the object's stream that a derived reciprocal was refused in favour of — the one
+    on the object's stream that a derived reciprocal was refused in favor of — the one
     `decide()` outcome on this path the source fact's own result has to carry, because
     the reciprocal has no result line of its own."""
 
@@ -948,7 +948,7 @@ class AnalysisPipeline:
         retract every fact — and delete every mention — the earlier passes committed.
 
         Two halves stay HERE rather than moving into `sweep_note`, and that is the one
-        judgement call in the split. `_sweep_stale_ambiguous` and `_sync_truncation_review`
+        judgment call in the split. `_sweep_stale_ambiguous` and `_sync_truncation_review`
         are the settle's REVIEW-CARD halves, and they want the `extraction` the
         conversation does not have — the same reason `_register_declared_aliases` is
         here. They are producer-scoped too now (migration 0197): each takes
@@ -1225,7 +1225,7 @@ class AnalysisPipeline:
         What it costs, stated because it is a real change of meaning: a re-extraction that
         genuinely drops every tag no longer clears them. That is the direction the plan
         chose — a stale tag is visible and correctable, a blanked heading reads as a note
-        nothing has analysed.
+        nothing has analyzed.
 
         `analyzed_at` is NOT coalesced and must never be: it is the watermark the PWA's
         re-run button polls, and a stamp that left it standing is a re-run that spins
@@ -1843,7 +1843,7 @@ class AnalysisPipeline:
         """File a merge proposal when a freshly declared full name strongly
         embeds to a DIFFERENT same-kind entity. Embedder-gated (skipped without
         it, so the harness is unaffected) and proposal-only — `near_duplicate_entity`
-        drops cross-subject candidates, and `_propose_merge` honours the
+        drops cross-subject candidates, and `_propose_merge` honors the
         distinct_from edge and dedupes across re-analysis."""
         if self._embedder is None:
             return
@@ -1874,7 +1874,7 @@ class AnalysisPipeline:
         chunks: list[_ChunkRef],
     ) -> None:
         """File a merge_proposal for two entities a self-naming fact tied to the
-        same name. Honours the permanent distinct_from edge (a rejected merge is
+        same name. Honors the permanent distinct_from edge (a rejected merge is
         never re-proposed) and dedupes open cards across re-analysis. Direction
         comes from plan_merge so the owner / confirmed side always survives."""
         if await are_distinct(session, a, b):
@@ -2981,7 +2981,7 @@ class AnalysisPipeline:
         stream, marked derived (docs/archive/research/fix-options/2). Returns the new
         inverse fact id, or None when nothing was written (unknown predicate or
         the cross-subject gate fired), beside the primary head a derived-defers-to-
-        primary hold was refused in favour of."""
+        primary hold was refused in favor of."""
         inverse_pred = inverse_predicate(fact.predicate)
         if inverse_pred is None:
             return InverseWrite()  # not a relation we know how to reciprocate

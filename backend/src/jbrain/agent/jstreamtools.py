@@ -23,7 +23,7 @@ What JStream returns is data from a studio that also carries outside text (a str
 refusal reason), so results are framed as data. JStream marks steps that can't be undone
 with MCP's `destructiveHint` and classes each operation edit/action/query in its tool
 description. An action on such a tool runs only as the SECOND half of a pair: the first
-call is refused and remembered, and `confirm=true` is honoured only in a LATER turn of the
+call is refused and remembered, and `confirm=true` is honored only in a LATER turn of the
 same chat (so an owner message came in between), for the identical call, once. A model
 told by injected text to pass `confirm` on its first try gets a refusal, not a broadcast.
 `forget`, which reopens first-use trust, takes the same two steps. The stream-key and
@@ -303,7 +303,7 @@ class _Catalog:
 class _Confirmations:
     """Steps that can't be undone, refused once and waiting for the owner's yes.
 
-    Keyed by chat and the exact call; honoured only from a different run (a later turn) of
+    Keyed by chat and the exact call; honored only from a different run (a later turn) of
     the same chat, once. The yes the model reports is then at least one owner message
     after the refusal that told it to ask."""
 

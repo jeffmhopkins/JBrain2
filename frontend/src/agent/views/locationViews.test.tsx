@@ -244,7 +244,7 @@ describe("place_card (owner-gated stats)", () => {
     expect(screen.getByText("visits 90d")).toBeTruthy();
     expect(screen.getByText("owner-only stats")).toBeTruthy();
     expect(screen.getByText("Celine")).toBeTruthy();
-    // The mini-map got the centre; no coordinate is in the rendered text.
+    // The mini-map got the center; no coordinate is in the rendered text.
     expect(placeSpy).toHaveBeenCalledWith(expect.anything(), [40.019, -105.27], 110);
   });
 

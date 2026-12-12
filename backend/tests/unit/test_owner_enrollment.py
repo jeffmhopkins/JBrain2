@@ -1,5 +1,5 @@
 """Enrolling a phone by QR on the box's own screen (docs/plans/OWNER_TUNNEL_PLAN.md §3.5,
-wave A4): the window and its single-use code, the labelled MACs, device CSR signing, the
+wave A4): the window and its single-use code, the labeled MACs, device CSR signing, the
 enroll route's home-network rule, and the wall's view of it all."""
 
 import asyncio

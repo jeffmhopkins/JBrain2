@@ -52,7 +52,7 @@ _DetailValue = Annotated[str, Field(max_length=500)] | int | float | bool | None
 
 def _finite(value: object) -> bool:
     """json.dumps writes NaN as `NaN`, which jsonb refuses, so one would lose the whole row.
-    (Refusing it in the model instead makes FastAPI's 422 fail to serialise the input.)"""
+    (Refusing it in the model instead makes FastAPI's 422 fail to serialize the input.)"""
     return not isinstance(value, float) or math.isfinite(value)
 
 

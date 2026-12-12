@@ -82,7 +82,7 @@ def reset(writer: asyncio.StreamWriter) -> None:
 
 
 class Fake:
-    """A loopback server whose per-connection behaviour each test sets."""
+    """A loopback server whose per-connection behavior each test sets."""
 
     def __init__(self) -> None:
         self.seen: list[tuple[bytes, bytes]] = []

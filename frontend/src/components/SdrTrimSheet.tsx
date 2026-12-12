@@ -137,7 +137,7 @@ export function SdrTrimSheet({ recording, onClose, onTrimmed }: TrimSheetProps) 
   }, []);
 
   // A sheet closed mid-preview must not leave a loop running against a torn-down
-  // element. Only the frame is cancelled here: pausing an element React is about to
+  // element. Only the frame is canceled here: pausing an element React is about to
   // remove is pointless, and setting state on the way out is not.
   useEffect(
     () => () => {
@@ -204,7 +204,7 @@ export function SdrTrimSheet({ recording, onClose, onTrimmed }: TrimSheetProps) 
    *  to ~250 ms — a quarter-second of precisely the audio the confirm is about to
    *  destroy, played back as "what will remain". A frame loop checks the element's own
    *  clock every time the browser paints, so the stop lands within a frame or two of the
-   *  handle, well inside the 72 ms frame the cut itself is quantised to. (A single
+   *  handle, well inside the 72 ms frame the cut itself is quantized to. (A single
    *  timer scheduled from the remaining duration would be blind to a stall while the
    *  clip buffers: only the element knows where it really is.) */
   const preview = () => {

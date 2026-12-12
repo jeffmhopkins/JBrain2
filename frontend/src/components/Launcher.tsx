@@ -398,7 +398,7 @@ export function Launcher({
   );
 
   // React's touch listeners are passive, so only a native one can stop the page
-  // scrolling (and the browser cancelling our pointer stream) under a dragged tile.
+  // scrolling (and the browser canceling our pointer stream) under a dragged tile.
   useEffect(() => {
     const nav = panelRef.current;
     if (!nav) return;
@@ -529,7 +529,7 @@ export function Launcher({
   useEffect(() => {
     const justClosed = wasOpen.current && !open;
     wasOpen.current = open;
-    // Reopened inside the exit window (a quick back out of Jobs): the cleanup cancelled the
+    // Reopened inside the exit window (a quick back out of Jobs): the cleanup canceled the
     // timer that would have cleared `closing`, so clear it here or the panel stays off-screen.
     if (open) setClosing(false);
     if (!justClosed) return;

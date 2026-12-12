@@ -14,7 +14,7 @@ built component at a 1M Qwen4 chat slot.
   that the next message waits for one re-read, with **Compact now** and **Later**. Later hides
   it until the chat grows another 64k (per chat, in local storage).
 - **Asked, or past the force level:** *Compacts with your next message*. A requested compact
-  can be cancelled; a forced one has nothing to press.
+  can be canceled; a forced one has nothing to press.
 
 - **The owner's own levels** (2026-12-09, owner's ask): under the sentence, *Suggest compacting
   at* and *Compact by itself at* pickers move the two ticks (`built-levels.png`). Picking the

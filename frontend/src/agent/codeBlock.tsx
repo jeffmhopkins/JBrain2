@@ -1,9 +1,9 @@
-// A fenced code block in a chat answer, coloured (docs/reference/DESIGN.md "Code blocks").
+// A fenced code block in a chat answer, colored (docs/reference/DESIGN.md "Code blocks").
 //
 // The grammars are code-split (`highlighter.ts`): a block renders plain at once, fetches the
-// highlighter the first time any block needs it, and re-renders coloured when it lands. A
+// highlighter the first time any block needs it, and re-renders colored when it lands. A
 // block still streaming (its closing fence not yet arrived) stays plain, so an answer being
-// typed out is not re-tokenized on every token — it colours once, when it is whole.
+// typed out is not re-tokenized on every token — it colors once, when it is whole.
 //
 // SAFETY: the highlighter returns a hast TREE and this file walks it into React elements —
 // text nodes and <span>s with a class from a closed set. There is no innerHTML anywhere on
@@ -56,7 +56,7 @@ function classList(node: Extract<HNode, { type: "element" }>): string[] {
 }
 
 /** The hast tree as React nodes: text stays text, every element becomes a <span> whose
- * class is mapped from the closed token set (or none, inheriting its parent's colour). */
+ * class is mapped from the closed token set (or none, inheriting its parent's color). */
 export function renderTree(nodes: readonly HNode[], key = "h"): ReactNode[] {
   return nodes.map((node, i) => {
     if (node.type === "text") return node.value;
@@ -70,9 +70,9 @@ export function renderTree(nodes: readonly HNode[], key = "h"): ReactNode[] {
   });
 }
 
-/** The coloured nodes for `code`, or the plain string until the highlighter is loaded,
+/** The colored nodes for `code`, or the plain string until the highlighter is loaded,
  * while `ready` is false (still streaming), over the size caps, or when there is nothing
- * confident to colour it with. `lang` "text" is an explicit plain request. */
+ * confident to color it with. `lang` "text" is an explicit plain request. */
 export function useHighlighted(code: string, lang: FenceLang, ready: boolean): ReactNode {
   const wanted = ready && lang !== "text" && code.trim() !== "" && withinHighlightCaps(code);
   const [mod, setMod] = useState<Highlighter | null>(loaded);

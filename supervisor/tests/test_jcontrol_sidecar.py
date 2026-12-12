@@ -679,7 +679,7 @@ def test_only_docker_bridge_peers_are_served(tmp_path: Path) -> None:
 
 def test_the_box_itself_is_served_even_with_no_bridge_route() -> None:
     # The healthcheck shares the host's network and arrives from the address it
-    # dialled; a docker0 with nothing attached must not leave it refused (and the
+    # dialed; a docker0 with nothing attached must not leave it refused (and the
     # container unhealthy).
     assert server.peer_allowed("172.17.0.1", lambda: [], own="172.17.0.1")
     assert not server.peer_allowed("172.17.0.2", lambda: [], own="172.17.0.1")

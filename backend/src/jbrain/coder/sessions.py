@@ -132,7 +132,7 @@ def validate_branch(branch: str) -> str:
 
 def gateway_base(ip: object) -> str:
     """The gateway's `coder_core` listener, from the address the supervisor returned. Only a
-    gateway address on `coder_core` is ever dialled, so a confused supervisor reply cannot
+    gateway address on `coder_core` is ever dialed, so a confused supervisor reply cannot
     point the api's relay secret anywhere else."""
     if not isinstance(ip, str):
         raise CoderRefused(502, "the supervisor returned no gateway address")

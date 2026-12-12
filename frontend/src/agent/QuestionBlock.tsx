@@ -118,7 +118,7 @@ function QuestionRow({
   // — a draft restored after a failed send has to come back visible, not stranded.
   const typing = q.candidates.length > 0 && (escaped || (answer !== "" && !picked));
   // The question and what it blocks, and nothing to answer WITH. Not disabled controls:
-  // a greyed candidate invites a tap that cannot work, and the whole point of the state
+  // a grayed candidate invites a tap that cannot work, and the whole point of the state
   // is that this row has no id worth posting. The block's foot says where to answer.
   if (readOnly) {
     return (

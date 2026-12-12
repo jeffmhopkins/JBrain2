@@ -3,7 +3,7 @@
 // What is pinned here is the OVERLAY rule and the fallback, because those are the two
 // places a symbol renderer quietly does the wrong thing: an overlay treated as a table
 // draws the wrong icon, and an unassigned code either goes blank or borrows a
-// neighbouring glyph and asserts something the station never said.
+// neighboring glyph and asserts something the station never said.
 
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -69,8 +69,8 @@ describe("rendering", () => {
     expect(container.querySelector("text")).toBeNull();
   });
 
-  it("inherits colour and stroke so it themes itself", () => {
-    // Single-colour outline at 1.5 is what lets one set work on any ground, and is why
+  it("inherits color and stroke so it themes itself", () => {
+    // Single-color outline at 1.5 is what lets one set work on any ground, and is why
     // the third-party raster sets were unusable here.
     const svg = render(
       <AprsSymbol table="/" code="_" label="Weather station" />,

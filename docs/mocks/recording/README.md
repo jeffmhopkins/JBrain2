@@ -113,7 +113,7 @@ visible on that row rather than hidden.
 
 All are single-file and fully offline, dark-first with a working light/dark toggle,
 phone-framed, tokens-only (no raw hex outside the token sheet), ≥44px targets,
-`prefers-reduced-motion` honoured, keyboard-operable (handles are `role="slider"` with
+`prefers-reduced-motion` honored, keyboard-operable (handles are `role="slider"` with
 arrow keys and Shift for a coarse step; words in F are focusable buttons), and Lucide-style
 inline icons rather than glyphs. Each was driven end to end in Chromium — drag, apply, and
 the disk meter moving — with no console errors in either theme.
@@ -140,6 +140,6 @@ answers it. So the library's resting line reads *"kept until you delete them"*, 
 per-clip delete plus trim are the only things that ever remove audio.
 
 Still open, and inherited rather than decided here: **is Record really arm-then-confirm?**
-`../sdr-tuner/a-tuner-sheet.html` is a binding spec and says yes, so the mocks honour it —
+`../sdr-tuner/a-tuner-sheet.html` is a binding spec and says yes, so the mocks honor it —
 but starting a recording destroys nothing. Trim genuinely is destructive and has earned
 the ceremony; Record may not have.

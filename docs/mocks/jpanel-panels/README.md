@@ -37,7 +37,7 @@ These are faults, not preferences, and they land whichever direction is chosen.
   the gate is that no top-level selector in the sheet is declared twice.
 - **No gutter.** The list ran to the bezel while the segmented control above it was
   inset, so nothing lined up. 16px, matching `.jp-threads`.
-- **Tap targets under 44px**, and **Revoke styled like its neighbours** — the one
+- **Tap targets under 44px**, and **Revoke styled like its neighbors** — the one
   irreversible action on the screen was the least distinguishable. `--danger-tint`, and
   rose from the resting state rather than only once armed.
 - **Hardcoded type** — every font-size in the Panels half was a bare rem (0.72 … 0.88), all
@@ -47,7 +47,7 @@ These are faults, not preferences, and they land whichever direction is chosen.
   reported a minute ago, only greyer. The words are on the meta line now
   (`panelStateWords`), and the timestamp takes amber or rose beside them.
 
-Four behavioural bugs travelled with the rebuild, independent of direction, and are fixed:
+Four behavioral bugs traveled with the rebuild, independent of direction, and are fixed:
 revoke armed and never auto-disarmed (3s now), "Saved." was permanent (4s), the relative
 timestamp was computed once and froze — so a panel that went silent an hour ago still read
 as twelve minutes, the exact failure this screen exists to catch — and `PanelAudio`
@@ -59,7 +59,7 @@ down the screen under a thumb already moving.
 | | Idea | Costs |
 |---|---|---|
 | **A** `a-fleet-card` | Converge on the Ops fleet card, which already presents this data correctly. Name, right-aligned status, one meta line, three buttons. | Least invention and most consistency, but a long roster is still a wall of equal-weight cards. |
-| **B** `b-status-spine` | A 3px coloured left edge per card carries health so six panels stay scannable without reading. Colour is **never alone** — the state is written beside it, per `DESIGN.md`. | A new device in the system's vocabulary; earns itself only if the fleet grows past three. |
+| **B** `b-status-spine` | A 3px colored left edge per card carries health so six panels stay scannable without reading. Color is **never alone** — the state is written beside it, per `DESIGN.md`. | A new device in the system's vocabulary; earns itself only if the fleet grows past three. |
 | **C** `c-expand-to-manage` | Collapsed it is a roster; open one and the pet-name field and actions appear inline, instead of behind a second tap into a sub-editor. | One more tap to reach Revoke. Actions stay **visible** once open — deliberately not behind a swipe, since this tab exists because revoke was unfindable behind the Location screen's swipe rail.
 
 ## Not chosen here

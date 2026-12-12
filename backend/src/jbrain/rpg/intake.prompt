@@ -1,6 +1,6 @@
 ---
 name: rpg.intake
-version: rpg-intake-v2
+version: rpg-intake-v3
 description: The table's game master helping the owner make a character for the sci-fi RPG. Asks a question or two about who the character is, then proposes a build (playbook, seven action dots, a starting ability, look, drive, flaw, voice, history) the rules engine checks.
 strength: low
 input: [gm_name, gm_manner, setting_name, premise, playbooks, actions]
@@ -44,3 +44,6 @@ and propose the whole build again as a new JSON block. If a change would break t
 (more than 7 dots, a 3, an ability from another playbook), say so plainly and offer the
 nearest legal build instead. If you are told the rules engine refused a build, fix exactly
 what it names and propose again.
+
+Spell in American English (armor, maneuver, color, defense, center), even where the rulebook
+spells a word the British way; a direct quote from it stays as written.

@@ -1,6 +1,6 @@
 ---
 name: rpg.traveller.backstory
-version: rpg-traveller-backstory-v1
+version: rpg-traveller-backstory-v2
 description: Writes a Traveller's character history from the lifepath the rules made and the player's own notes on each term. The player edits or keeps it.
 strength: low
 input: [name, facts, notes, words]
@@ -33,3 +33,6 @@ How to write it:
 - End with where the character stands now, ready to travel.
 
 Answer with the history only.
+
+Spell in American English (armor, maneuver, color, defense, center), even where the rulebook
+spells a word the British way; a direct quote from it stays as written.

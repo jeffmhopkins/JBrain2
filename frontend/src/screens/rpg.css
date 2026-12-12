@@ -1,6 +1,6 @@
 /* The RPG (RpgScreen.tsx; binding mocks docs/mocks/rpg/c-director.html and dice-picker.html).
    Violet is the GM's voice, steel the owner's, amber the spotlight and risk. An outcome is
-   always its word as well as its colour: green success, amber a cost, rose a bad outcome. */
+   always its word as well as its color: green success, amber a cost, rose a bad outcome. */
 
 .rpg-screen {
   display: flex;
@@ -1347,7 +1347,7 @@
   display: inline;
   margin: 0;
 }
-/* The ⓘ at the end of the seat strip and the clocks row, centred on the row. */
+/* The ⓘ at the end of the seat strip and the clocks row, centered on the row. */
 .rpg-strip-info {
   display: inline-flex;
   align-items: center;

@@ -14,7 +14,7 @@ const SCENARIOS: DrillScenario[] = [
   {
     id: "zombies",
     title: "Zombie outbreak",
-    blurb: "A scratched neighbour at the door, a fake “Jeff” text, and the grid failing.",
+    blurb: "A scratched neighbor at the door, a fake “Jeff” text, and the grid failing.",
     beats: 11,
     turns: 23,
   },

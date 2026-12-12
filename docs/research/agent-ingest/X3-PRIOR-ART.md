@@ -668,7 +668,7 @@ published mitigation was **crowd-powered periodic human correction** — i.e. th
 answer to autonomous graph maintenance was *never* "trust the loop"; it was
 "schedule the human" [verified,
 [Conversing Learning](https://www.researchgate.net/publication/294282523_Conversing_Learning_Active_Learning_and_Active_Social_Interaction_for_Human_Supervision_in_Never-Ending_Learning_Systems)].
-This is a 15-year-old result and it is the closest historical analogue to the
+This is a 15-year-old result and it is the closest historical analog to the
 proposed system.
 
 **A5 — Extraction as replacement for text.** [verified,

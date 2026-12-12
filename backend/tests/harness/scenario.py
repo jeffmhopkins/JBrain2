@@ -57,7 +57,7 @@ class Scenario:
     steps: list[Step]
     expect: dict[str, Any]
     description: str = ""
-    # Set to a reason string when the scenario encodes behaviour a known-open
+    # Set to a reason string when the scenario encodes behavior a known-open
     # bug doesn't satisfy yet; the pytest run marks it xfail(strict) so it
     # flips to a hard failure — a passing reminder — the moment the fix lands.
     xfail: str | None = None

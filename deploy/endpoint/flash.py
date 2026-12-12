@@ -56,7 +56,7 @@ class FlashError(RuntimeError):
 def nvs_csv(keys: list[str]) -> str:
     """The generator's input, with EVERY value passed as a file reference.
 
-    `file` encoding rather than inline values is not an optimisation — it is what makes
+    `file` encoding rather than inline values is not an optimization — it is what makes
     the CA certificate possible at all. A PEM is multi-line and contains commas, and this
     is a real CSV, so inlining it would mean escaping a certificate correctly on every
     path through. A file reference has no such surface, and it costs one write per key.

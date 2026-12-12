@@ -7,7 +7,7 @@ Proposal — the bounded jerv-sandbox exception to invariant #9. One pinned,
 config-supplied upstream (the public NWS API, free, no key, no account); the base URL
 defaults to `https://api.weather.gov`, empty disables the source (graceful degrade).
 
-The location firewall holds: callers pass the geocoded city centre (the same coarseness
+The location firewall holds: callers pass the geocoded city center (the same coarseness
 as naming the city, never the owner's precise fix). This module is deliberately
 coordinate-blind in its OBSERVABILITY — it never logs the coordinate or the full request
 URL, and the typed errors it surfaces to the model carry only a status code, never a
@@ -91,7 +91,7 @@ class WeatherAlert:
     `Alert`, for the plain weather card rather than the hurricane card. Where `Alert`
     keeps only tropical events, this keeps every active alert (heat, cold, wind, flood,
     winter, fire) so a Heat Advisory surfaces on the ordinary forecast. `tone` is the
-    urgency the banner colours by; `severity` is NWS's own tier, used to break ties."""
+    urgency the banner colors by; `severity` is NWS's own tier, used to break ties."""
 
     event: str  # the raw NWS event string, e.g. "Heat Advisory"
     tone: str  # "warning" | "watch" | "advisory"

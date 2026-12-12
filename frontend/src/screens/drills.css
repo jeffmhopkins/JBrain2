@@ -1,6 +1,6 @@
 /* Drills — jerv on decoy tools (DrillsScreen.tsx; mock docs/mocks/drills/d2-engine-fit.html).
-   Amber marks a decoy action and anything live; the judge's words carry their own colour:
-   green good, amber mixed, rose poor. A rating is always its word, never colour alone. */
+   Amber marks a decoy action and anything live; the judge's words carry their own color:
+   green good, amber mixed, rose poor. A rating is always its word, never color alone. */
 
 .dr-screen {
   display: flex;

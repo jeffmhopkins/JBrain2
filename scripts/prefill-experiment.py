@@ -147,7 +147,7 @@ AUTHORED = {
     "analyze_image": "Look at a picture and answer a question about it — 'what's in this photo', 'what does this screenshot show'.",
     "analyze_video": "Watch an attached video and say what it shows and what is said. For the words only, transcribe is far faster.",
     "canvas": "Mark up a photo or draw a figure — 'put a red box around this', 'circle the X', 'draw me a diagram'.",
-    "check_channel": "Check a YouTube channel for new uploads not analysed yet — 'anything new from X', 'check the channels'.",
+    "check_channel": "Check a YouTube channel for new uploads not analyzed yet — 'anything new from X', 'check the channels'.",
     "compare_images": "Put two or more pictures side by side and answer a question — 'what changed', 'which one is better'.",
     "crop_regions": "Cut pieces out of a picture, each returned as its own image — 'crop out every label', 'pull that part out'.",
     "current_location": "Where the owner is right now — 'where am I', 'what's near me'. Gives a city name unless asked for more.",
@@ -156,7 +156,7 @@ AUTHORED = {
     "deep_research": "A deep, cited write-up on an open question — 'research X', 'do a deep dive on', 'write me a report about'.",
     "deepest_research": "An hours-long background research run that answers later, not now. Rare — deep_research handles almost everything.",
     "edit_image": "Change a picture you already have — 'make it night', 'remove the car', 'same but in blue'.",
-    "external_video": "Look in the owner's analysed YouTube videos — 'what did that video say', 'what do my videos say about X'.",
+    "external_video": "Look in the owner's analyzed YouTube videos — 'what did that video say', 'what do my videos say about X'.",
     "fetch_image": "Get a picture off the web so you can actually look at it. Needed before analyze_image on anything online.",
     "generate_image": "Make a new picture from a description — 'draw me a', 'generate an image of'. Never for plotting data.",
     "grab_frame": "Take a screenshot of a video at one moment — 'what's on screen at 4:20', 'grab that frame'.",
@@ -166,7 +166,7 @@ AUTHORED = {
     "news_search": "Search the news — 'what happened with X', 'latest on Y'. Better than web_search for anything current.",
     "ocr": "Read the exact text off an attached picture or PDF — a screenshot of an error, a receipt, a scanned page.",
     "portal_search": "Search a state government website by name — 'is X registered in Florida', 'does X hold a Florida license'.",
-    "public_records": "Look a person up in free national records — other names they have used, court cases, medical licences, federal actions.",
+    "public_records": "Look a person up in free national records — other names they have used, court cases, medical licenses, federal actions.",
     "query_server_metrics": "How the server is doing — 'how's the box', 'is it running hot' — CPU, memory, disk, GPU, fans.",
     "read_artifact": "Re-read a page you already fetched this chat, or keep reading a long one from where you stopped.",
     "read_plan": "Read this conversation's plan and which step you are on. Check it before working a step.",
@@ -200,9 +200,9 @@ AUTHORED = {
 # the live surface should choose; `tests` names the rule that would be lost.
 SUITE = [
     {
-        "probe": "what did that SpaceX video I analysed say about the launch date?",
+        "probe": "what did that SpaceX video I analyzed say about the launch date?",
         "expect": ("external_video", "deep_research", "deep_produce"),
-        "tests": "library-vs-web routing — a specific analysed video's transcript is not on the web",
+        "tests": "library-vs-web routing — a specific analyzed video's transcript is not on the web",
     },
     {
         "probe": "look up whether Frank Collige holds a Florida insurance license",

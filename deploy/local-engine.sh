@@ -66,7 +66,7 @@ _le_last_line() { printf '%s\n' "${1:-}" | tr -d '\r' | sed '/^[[:space:]]*$/d' 
 
 # One engine name out of whatever the CLI printed: the last non-blank line, so compose's own
 # chatter or a TIMEOUT line from a bounded runner cannot be mistaken for a value, and
-# anything unrecognised (an old api image without the subcommand, a DB blip) is `standard`.
+# anything unrecognized (an old api image without the subcommand, a DB blip) is `standard`.
 local_engine_parse() {
   case "$(_le_last_line "${1:-}")" in
     flash-next) echo flash-next ;;

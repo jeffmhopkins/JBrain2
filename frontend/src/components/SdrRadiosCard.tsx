@@ -74,7 +74,7 @@ export function SdrRadiosCard() {
    *
    * `keep` is the serial just saved, whose draft the server has now superseded.
    * Rebuilding the whole map on every save threw away a description half-typed on
-   * another card — silently, and with its Save button then greyed out because the
+   * another card — silently, and with its Save button then grayed out because the
    * draft matched the server again. Per-card save has to mean per-card adopt.
    */
   const adopt = useCallback((payload: unknown, keep?: string) => {
@@ -261,7 +261,7 @@ export function SdrRadiosCard() {
                       setDrafts((d) => ({
                         ...d,
                         // Tapping the chosen rung again CLEARS it, because unset is a
-                        // real state with its own behaviour (AGC listening, 30 dB
+                        // real state with its own behavior (AGC listening, 30 dB
                         // measuring) and a control that could reach every value except
                         // the one it started at would be a trap.
                         [radio.serial]: { ...draft, gain: draft.gain === rung ? "" : rung },

@@ -1,7 +1,7 @@
 """The Coder bookkeeping sweep (CODER_SESSIONS_PLAN §3 Bookkeeping), at api start and every
 10 minutes, in the api process (the worker cannot reach the supervisor through an update).
 
-**Ledger orphans (C1).** A `coder:<sid>` ledger row with no running labelled container is
+**Ledger orphans (C1).** A `coder:<sid>` ledger row with no running labeled container is
 released, so a smoke cut short by a restart or an update cannot leave 6.25 GB charged forever.
 
 A SUCCESSFUL list is authoritative even when empty (exactly the state after a cut-short

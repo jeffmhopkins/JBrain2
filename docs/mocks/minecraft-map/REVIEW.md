@@ -45,7 +45,7 @@
 - one-finger drag pans the full map and never scrolls the page (`touch-action: none` holds);
 - in the chat, a one-finger drag on the card scrolls the chat, and neither a vertical nor a
   horizontal drag opens the full map (`pan-y` holds);
-- reduced motion is honoured.
+- reduced motion is honored.
 
 The README's own audit claims hold *at 320×844*. The failures below are mostly what the audit
 could not see: canvas text, real phone heights, and whether the words are true.
@@ -58,9 +58,9 @@ states the product cannot produce.
 
 | # | The mocks / README say | What is true | Where it shows | Fix |
 |---|---|---|---|---|
-| F1 | Default base layer is **Surface** (true-colour top block: roofs, farms, paths, a village), with Biomes, Height, Explored as siblings. | The only base layer the server renders is a **hillshaded biome atlas** (`mapping.py` `render_biome`). Surface and Height are not built. | Every map view, every variant; the chat card header reads *Nether · Surface*; C's title reads *Overworld · Surface*. | Draw the fixture as the biome atlas (flat `BIOME_COLORS`, hillshaded NW, water darkened by depth) and make **Biomes the default and only live layer**. List Surface and Height with the *later* tag that Structures already uses. The legend becomes biome names. In the Nether the atlas shows biomes, not lava lakes or a fortress, so drop those from the picture. |
+| F1 | Default base layer is **Surface** (true-color top block: roofs, farms, paths, a village), with Biomes, Height, Explored as siblings. | The only base layer the server renders is a **hillshaded biome atlas** (`mapping.py` `render_biome`). Surface and Height are not built. | Every map view, every variant; the chat card header reads *Nether · Surface*; C's title reads *Overworld · Surface*. | Draw the fixture as the biome atlas (flat `BIOME_COLORS`, hillshaded NW, water darkened by depth) and make **Biomes the default and only live layer**. List Surface and Height with the *later* tag that Structures already uses. The legend becomes biome names. In the Nether the atlas shows biomes, not lava lakes or a fortress, so drop those from the picture. |
 | F2 | *Map from the 2:30 pm snapshot*: tiles are rebuilt from a snapshot taken every 30 min. A **Rendering** state hatches *new since 2:30 pm* chunks (*Rendering 23 new chunks…*). | The renderer reads the live LevelDB while BDS runs and re-reads it at most every 60 s (`REREAD_S`), and the tile route caches 60 s. **The map trails the running world by up to a minute.** There are no snapshots and no rendering backlog. | The status copy in every state of every variant; the whole **Rendering** state. | Replace the snapshot wording with the map's real age: *Map updated 2:39 pm · positions live*, or *Map can be a minute behind*. Delete the Rendering state. In its place, show a live dot drawn over not-yet-drawn ground, which is the honest version of that minute. A stopped server reads *Map as of 1:12 pm, when the server stopped*. |
-| F3 | Zoom runs **8 px/block → 1 px per 8 blocks** (`clamp(s, .125, 8)` in all three). The pyramid is z−1…z−3, built by averaging. | Zoom 0 = 1 px/block, up to **zoom 4 = 1 px per chunk** (4096 blocks a tile). **The owner explicitly asked for that furthest zoom.** Zoomed-out pixels are point samples, not averages. Zoom-in past 1 px/block is client-side nearest-neighbour (the mocks do that correctly). | The zoom-out limit in every variant; the README's "Assumptions → Tiles". | Set the floor to 1/16 px/block and show it in the mock: the whole fixture becomes a 64×64 px patch, so the empty world around it is part of the picture. The scale bar must read *1 chunk/px* or *2048 blocks* there. |
+| F3 | Zoom runs **8 px/block → 1 px per 8 blocks** (`clamp(s, .125, 8)` in all three). The pyramid is z−1…z−3, built by averaging. | Zoom 0 = 1 px/block, up to **zoom 4 = 1 px per chunk** (4096 blocks a tile). **The owner explicitly asked for that furthest zoom.** Zoomed-out pixels are point samples, not averages. Zoom-in past 1 px/block is client-side nearest-neighbor (the mocks do that correctly). | The zoom-out limit in every variant; the README's "Assumptions → Tiles". | Set the floor to 1/16 px/block and show it in the mock: the whole fixture becomes a 64×64 px patch, so the empty world around it is part of the picture. The scale bar must read *1 chunk/px* or *2048 blocks* there. |
 | F4 | Tile URL `/{slot}/{dim}/{z}/{tx}/{tz}.png`; dimensions `o/n/e`. | `GET /api/minecraft/map/tile/{dim}/{zoom}/{tx}/{tz}.png?slot=slotN` with `overworld \| nether \| the_end`, plus `GET /map/info` for the extent. Tile (0, 0) starts at block (0, 0) at every zoom. | README "Assumptions". | Correct the README. Note that `map/info`'s `extent` is what *fit*, *show everyone* and the empty-world state should use. |
 | F5 | *Unexplored chunks are dark on every layer*, and *dark means nobody has been there*. | Transparent tile pixels mean **not generated**. The server generates everything within view distance (5–32 chunks) of a player, which is far more than the 4-chunk *explored* rule in `mc_player_explored`. So the base layer shows land nobody has "explored"; only the **Explored** overlay is fog of war. **An unplayed world is nearly empty:** just the spawn area. | Copy in the Unexplored state (all three) and the Layers note; the fog lifting during a replay is drawn on the base layer too. | Treat three regions as distinct: *not generated* (the void), *generated, not explored* (the base map) and *explored by X* (the overlay). Say *dark means the world hasn't been generated there yet*. Keep the timeline's fog-lift on the Explored overlay only, because the base tiles show today's terrain at every scrubbed time. Then say so while scrubbing: *terrain as of now*. |
 | F6 | README: *the world picker lists all five slots*. | Its fixture lists four (no empty slot 5). The A and B picker also reads *loaded · last played playing now*. | A and B's world sheet, C's drawer. | Add the empty slot as disabled (*empty*), and fix the copy. |
@@ -126,7 +126,7 @@ states the product cannot produce.
     near 8 px. `--fs-chat` is copied as 15 px; the token is 20 px.
   - **Fix:** use `--fs-micro`/`--fs-head`/`--fs-secondary`. Add the map class prefix to the
     absolute-size exemption (`.loc-map*`, `.tv-wx*`…) for canvas-adjacent chrome only.
-- **Raw colour.** `.det-ic.pl{color:#0E0F11}` (all three); C has `#fff` and `rgba(8,9,11,.85)` in
+- **Raw color.** `.det-ic.pl{color:#0E0F11}` (all three); C has `#fff` and `rgba(8,9,11,.85)` in
   CSS; B has `rgba(0,0,0,.25)`. Use tokens. The proposed `--map-*` tokens are reasonable.
 - **Stepper meta wraps mid-unit.** *Sat Oct 10 · 42 / min · 0.8 km* (B and C at 320). Use
   non-breaking spaces inside each value.
@@ -154,7 +154,7 @@ states the product cannot produce.
     - put the stepper in the *mid* content above the scrubber;
     - render the tapped item as a one-line row (cause · coords · Copy) in time mode instead of
       the full detail card;
-    - and recentre the map on the selection within the area left above the sheet.
+    - and recenter the map on the selection within the area left above the sheet.
 
 **Non-blocking**
 - **Switching to Layers silently ends the replay.**
@@ -221,9 +221,9 @@ states the product cannot produce.
 - **C3.** **In time mode the readout drops what you tapped.**
   - A death tapped while scrubbing reads *Forest · X 150 Z −200*: no cause, no *Replay the
     minutes before*.
-  - The crosshair is not on the skull either. The tray resizes the map after centring, so the
+  - The crosshair is not on the skull either. The tray resizes the map after centering, so the
     centre moves (`c-320-dark-tl-tap-death`).
-  - **Fix:** re-centre after any change to the map's height, and let the mini readout show the
+  - **Fix:** re-center after any change to the map's height, and let the mini readout show the
     snapped marker's title.
 
 **Non-blocking**
@@ -240,7 +240,7 @@ states the product cannot produce.
 - **The card pushes Update down.** The Minecraft-screen card puts **Update** (where the binding
   screen shows the *you're behind* banner's action) below the fold at 390. Put the Map card after
   Players, or keep A/B's one-line row and save the card for chat.
-- Centring on a player at the world's edge leaves half the map as void (`c-390-light-tap-player`).
+- Centering on a player at the world's edge leaves half the map as void (`c-390-light-tap-player`).
   That is inherent to the fixed crosshair.
 
 ## The README's recommendation
@@ -288,7 +288,7 @@ C1–C3 become blocking for that variant.
 
 - **F1 — fixed.** Biomes, the hillshaded atlas, is the only live layer and the default everywhere:
   the full map, the Minecraft-screen card and the chat card (*Castle Hill · Nether · Biomes*).
-  - The colours are `mapping.py`'s `BIOME_COLORS`, NW hillshade, with water darkened by depth.
+  - The colors are `mapping.py`'s `BIOME_COLORS`, NW hillshade, with water darkened by depth.
   - Surface and Height are listed, disabled, *later*.
   - The Nether picture shows biomes only; lava lakes and the fortress are gone from it, and the
     fortress is now a structure marker.
@@ -308,7 +308,7 @@ C1–C3 become blocking for that variant.
     `extent` still bounds *explored*.
 - **F5 — superseded, then fixed.** The owner chose the satellite survey, so the three regions are
   now different:
-  - **explored** (generated chunks): full colour;
+  - **explored** (generated chunks): full color;
   - **survey** (the seed's prediction): half-desaturated at 65 %, in all three dimensions;
   - **void** (the End's emptiness only): transparent.
 
@@ -369,7 +369,7 @@ C1–C3 become blocking for that variant.
 - **A2 — fixed.**
   - The stepper is the first thing in *mid*.
   - In time mode the tapped item is a single row: icon, title, X · Z, an icon-only Copy, and close.
-  - The map re-centres in the area the panel leaves. The centre accounts for the panel's height
+  - The map re-centers in the area the panel leaves. The center accounts for the panel's height
     and the floating controls, so a tapped scrubber death lands mid-map above the panel
     (`a-320x568-*-tl-death`).
 - The non-blocking notes are done:
@@ -383,7 +383,7 @@ C1–C3 become blocking for that variant.
 - **B1 — fixed** (cross-variant 2). Key and zoom can no longer land on the transport, because they
   hide below 220 px of map and the dock never takes more than half the phone.
 - **B2 — fixed.** The callout docks as a row along the bottom of the map when the timeline is open,
-  or when it would cover more than half the map. The map's centre then accounts for it.
+  or when it would cover more than half the map. The map's center then accounts for it.
 - **B3 — fixed** (cross-variant 1). With the dock open, the strip is hidden and the line lives in
   the dock's head, so nothing above it says *positions live*.
 - **B4 — fixed.** Pressed FABs paint `color-mix(--steel 13%, --surface)`: an opaque surface, so

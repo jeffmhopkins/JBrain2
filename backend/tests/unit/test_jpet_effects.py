@@ -1,4 +1,4 @@
-"""JPet ephemeral wall effects — the "turn X <colour>" / "make X bigger" overrides.
+"""JPet ephemeral wall effects — the "turn X <color>" / "make X bigger" overrides.
 
 Proves the in-memory store folds recolor/resize intents correctly (step + clamp, reset drops
 the override) and that `PetOut.of` overlays the store onto the wire shape the wall polls. Pure —

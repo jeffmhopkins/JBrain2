@@ -119,7 +119,7 @@ Per phase on a 3-step task: navigation ~15–23 s, `finish` decision ~9–20 s, 
   answer is kept. Common case: one call instead of two; worst case: B1's two.
 - **Extraction first:** a run with a start page that is not a location picker
   (`web.fetch.looks_like_location_gate`) and names every place or item the goal names
-  (`browse_policy.goal_names_on_page`: the goal's capitalised words less sentence/task words)
+  (`browse_policy.goal_names_on_page`: the goal's capitalized words less sentence/task words)
   tries the no-thinking extraction on it before any step, and ends there when verified — so a
   chain's home page showing another location's times is not read as the answer.
 - **`web_fetch` embedded data:** `web/structured.py` (JSON-LD, microdata, `__NEXT_DATA__` page

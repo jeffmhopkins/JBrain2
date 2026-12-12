@@ -1,6 +1,6 @@
 ---
 name: video.native
-version: video-native-v2
+version: video-native-v3
 description: Read a short video clip natively (frames + transcript) and summarize it or answer a question about it.
 strength: low
 config:
@@ -15,3 +15,6 @@ Read the video closely: the people and what they do, the objects, any text, numb
 To summarize: write what the clip is about and what happens in it, in order — its subject, the key moments or steps, the named people, places and things, and any result — in plain prose, from a few sentences to a short paragraph. To answer a question: answer it directly first, citing the [mm:ss] moments that show it, then add only the detail that supports the answer.
 
 State only what the clip shows or says. When something is unclear, blurred or out of frame, say so rather than guess. Output plain text only — no preamble, no markdown.
+
+Spell in American English (color, behavior, center, defense, organize), whatever spelling a
+source uses; a direct quote stays as written.

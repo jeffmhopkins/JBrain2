@@ -128,7 +128,7 @@ async def test_an_unload_releases_the_charge_only_on_the_confirmed_200(
 async def test_the_ledger_in_shadow_never_refuses_a_load(maker: async_sessionmaker) -> None:
     """The wave's safety property, asserted through the real load path.
 
-    A box already charged past its capacity must still load — the ledger is being characterised,
+    A box already charged past its capacity must still load — the ledger is being characterized,
     not obeyed. If this fails, the ledger has started governing a box nobody has checked its
     arithmetic against."""
     full = ReservationLedger(maker, source="worker")

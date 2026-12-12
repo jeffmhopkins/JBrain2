@@ -53,8 +53,8 @@ Mostly. These are the places where it isn't:
   - today `mc_goal_progress` counts any goal against the **loaded** world's places, whatever world
     the player meant.
 - **"Mine" has a third source.** Plan §M24 decision 2, and `mc_goal_progress`, count the chests
-  within 48 blocks of the player's saved places **and of where they stand** (the `"you"` centre,
-  added when their position is known). `/map/stock` gives each container to its nearest centre.
+  within 48 blocks of the player's saved places **and of where they stand** (the `"you"` center,
+  added when their position is known). `/map/stock` gives each container to its nearest center.
   So with BlockyFox 14 blocks from Home, a chest between them can land in the *you* bucket, not
   *Near Home*. The mock's *where the count comes from* has no *Near BlockyFox* row, and the README's
   data path (`chest_counts` over their saved places) leaves it out. The app's sum will differ
@@ -89,7 +89,7 @@ Mostly. These are the places where it isn't:
 
 - **The bar is honest and legible.** Solid steel for carried and steel at 45 % for chests, over
   the track, reads in both themes, and the words beside it (*9 carried · 5 in chests near
-  Home*) say the same thing, so colour never carries it alone. *Reached* turning the bar green
+  Home*) say the same thing, so color never carries it alone. *Reached* turning the bar green
   with a pill is clear. The hatched *— / 200* is a good "no number" picture.
 - **The Sheet is the best thing in the round.** *14 of 23 iron blocks — 9 to go*, one row per
   source, the file age, **Count again**, the shulker caveat and *Counting here is free and never
@@ -124,8 +124,8 @@ Mostly. These are the places where it isn't:
   text after it drops a few pixels (`a-1`, `a-3`, `c` at Tink42). Align it to the first line's
   baseline.
 - **X7. The goal glyph is the Tricorder target's.** The item-goal tile, C's Goals tab and the
-  empty state use concentric rings with a centre dot. That is exactly the map's Tricorder
-  target mark (DESIGN, "The Tricorder target on the Minecraft map": *two rings and a centre
+  empty state use concentric rings with a center dot. That is exactly the map's Tricorder
+  target mark (DESIGN, "The Tricorder target on the Minecraft map": *two rings and a center
   dot*). On C's map, where both can be drawn, that is a real clash. Elsewhere it's a
   near-miss. A flag (already used for plain goals) or a checklist glyph would avoid it.
 - **X8. Cost of counting on open.** *One request per counted open goal* means one `jb:carry`
@@ -248,5 +248,5 @@ them behind the map and costs the map its tab labels. B's glance line is the rig
 - **Q7 (count on open?)** With X8's batching, counting on open costs one carry call per online
   player, and no forced save. Without it, the cost grows with the number of goals.
 - **Q3 (reached):** Dave doesn't currently bring it up on his own (X4). If the owner wants a
-  nudge, that's a new behaviour, such as Dave mentioning it the next time the player talks to
+  nudge, that's a new behavior, such as Dave mentioning it the next time the player talks to
   him, and it isn't free.

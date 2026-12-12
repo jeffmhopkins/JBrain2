@@ -420,7 +420,7 @@ class TestWhatTheConverterItselfPasses:
 
     def test_a_span_only_partly_inside_it_is_refused_whole_and_says_so(self) -> None:
         """REFUSED, NOT TRIMMED, and the message has to say which: a trimmed 60-65 would
-        come back labelled 60-70, and a quiet stripe where the converter stops is
+        come back labeled 60-70, and a quiet stripe where the converter stops is
         indistinguishable from a quiet band once it is drawn."""
         said = viewable(60.0, 70.0, self.UP)
 

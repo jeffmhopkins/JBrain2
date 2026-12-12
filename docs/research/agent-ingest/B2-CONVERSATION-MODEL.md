@@ -403,7 +403,7 @@ CREATE POLICY agent_turns_scopes ON app.agent_turns
 ```
 
 The `NOT EXISTS` is written so an *ordinary chat* turn (no `note_conversations` row) is
-unaffected and keeps today's behaviour — the only change for legacy chats is the
+unaffected and keeps today's behavior — the only change for legacy chats is the
 `domain_scopes '{}'` stamp, which is a subset of everything.
 
 `turn_tool_calls` and `graph_write_provenance` carry `domain_code` and take the standard
@@ -441,7 +441,7 @@ Turn 5 touches `health` in a conversation whose session scope is `[general]`:
 
 ## 5. Lifecycle
 
-| Event | Today's mechanism | Proposed conversation behaviour |
+| Event | Today's mechanism | Proposed conversation behavior |
 |---|---|---|
 | **Note edited** | `notes/repo.py:136-169` sets `ingest_state='pending'`; re-ingest flips `integrated → stale` (`ingest/pipeline.py:118-131`) | `note_body_sha` mismatch → `state='stale'`. On resume, turn 0 **re-renders from the live note** (it is a reference, §3.2) and a `kind='notice'` turn states that the body changed. Committed facts are not torn down — the existing incremental re-run semantics apply (ANALYSIS.md "Reprocessing": full unwind-on-re-run was **rejected**). Open questions whose premise the edit removed are `withdrawn`. |
 | **Note deleted** | **Soft delete** — `notes/repo.py:174-194` sets `deleted_at` and calls `purge_note_artifacts` (`analysis/purge.py:65`) explicitly, then hard-deletes chunks | ⚠️ **The FK cascades in §3 will never fire**, because the note row survives. Every conversation artifact must be purged **explicitly** inside `purge_note_artifacts`, in the same transaction: `graph_write_provenance` → `conversation_questions` → `turn_tool_calls` → `agent_turns` (where `session_id` ∈ the note's conversations, plus any turn with `source_note_id = note`) → `note_conversations` → the `agent_sessions` row itself. `purge.py` already imports `AgentEpisode`/`AgentEpisodeRef` for exactly this reason (`purge.py:32`). ASSISTANT.md #11 ("purge is total") makes this non-negotiable, with the test it names. |

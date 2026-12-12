@@ -272,7 +272,7 @@ describe("a Traveller game's transcript", () => {
     expect(screen.getByText("Dock guard attacks Quorra")).toBeInTheDocument();
   });
 
-  it("shows damage: the dice, the Effect, armour, and where the points went", () => {
+  it("shows damage: the dice, the Effect, armor, and where the points went", () => {
     const hit: TravellerRollEntry = {
       t: "roll",
       seat: "s1",
@@ -541,7 +541,7 @@ describe("a Traveller campaign's roster", () => {
   const ch = (sheet: unknown, ruleset = "traveller") =>
     ({ id: 1, name: "Q", ruleset, sheet }) as unknown as RpgCharacter;
 
-  it("enrols only finished, living Travellers made on the campaign's pack", () => {
+  it("enrolls only finished, living Travellers made on the campaign's pack", () => {
     const done = { pack: "starwright_rules", lifepath: { step: "done" } };
     expect(readyTraveller(ch(done), camp)).toBe(true);
     expect(readyTraveller(ch({ ...done, dead: true }), camp)).toBe(false);

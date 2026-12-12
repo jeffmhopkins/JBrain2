@@ -185,14 +185,14 @@ async def test_cancel_running_is_terminal_and_cannot_be_requeued(
     job = await queue.claim(maker, OWNER)
     assert job is not None and job.id == job_id and job.attempts == 0
 
-    cancelled = await queue.cancel_running(maker, OWNER, reason="cancelled: code mode activated")
+    cancelled = await queue.cancel_running(maker, OWNER, reason="canceled: code mode activated")
     assert cancelled == ["deep_research"]
     row = await job_row(maker, job_id)
     assert row["status"] == "failed"
     assert row["attempts"] == 5  # forced to max_attempts
     assert row["finished_at"] is not None
-    assert row["last_error"] == "cancelled: code mode activated"
-    # A cancelled job does not resurrect.
+    assert row["last_error"] == "canceled: code mode activated"
+    # A canceled job does not resurrect.
     assert await queue.claim(maker, OWNER) is None
 
     # The worker's own late failure handling (its model was yanked mid-call) must NOT requeue
@@ -206,7 +206,7 @@ async def test_cancel_running_is_a_noop_when_nothing_runs(
     maker: async_sessionmaker[AsyncSession],
 ) -> None:
     await quiesce_jobs(maker)
-    # A queued-but-unclaimed job is untouched (only 'running' jobs are cancelled).
+    # A queued-but-unclaimed job is untouched (only 'running' jobs are canceled).
     job_id = await queue.enqueue(maker, OWNER, "ingest_note", {"note_id": "safe"})
     assert await queue.cancel_running(maker, OWNER, reason="nothing here") == []
     assert (await job_row(maker, job_id))["status"] == "queued"

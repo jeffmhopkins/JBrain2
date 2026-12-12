@@ -10,7 +10,7 @@ kind of representation of those bands".
 **Why now.** It arrived as the *other route* around peak detection. The held-peak list
 is genuinely bad — on 31 m the whole band spans 10 dB with 0.2 dB of headroom, on CB it
 spans 5 dB and finds nothing while carriers are plainly visible — and the peaks that do
-survive never expire. But on a channelised band the question "where is the signal?" has
+survive never expire. But on a channelized band the question "where is the signal?" has
 already been answered by the FCC: CB has forty channels at known frequencies, FM has a
 raster of odd tenths, FRS/GMRS has twenty-two. **On those bands a channel plan beats any
 detector**, because it is a list of the only places a signal is allowed to be. The
@@ -24,7 +24,7 @@ channels cannot show what a shape does with the awkward parts:
 
 - **CB (47 CFR 95.567)** — forty channels, and the raster is *not* uniform. There are
   five gaps where the R/C radio-control channels sit (26.995, 27.045, 27.095, 27.145,
-  27.195), and **channel 23 sits at 27.255, above 24 and 25**, an artefact of the 1977
+  27.195), and **channel 23 sits at 27.255, above 24 and 25**, an artifact of the 1977
   expansion. Arithmetic on a step size gets this wrong; a table does not. Channels 36–40
   are the SSB segment by convention, so **the mode is part of the channel's identity** —
   27.385 demodulated as AM is unintelligible.
@@ -115,8 +115,8 @@ explicit step pick still wins (`kHz step` inside the grid, `Channels` to go back
 with no plan behaves exactly as before, and a band table that fails to load leaves the
 dial counting kilohertz rather than a ± that does nothing.
 
-**Frontend — `SdrRadiosTab.tsx`.** Picking a channelised band to listen now lands on the
-channel nearest its centre rather than on `centre_hz` itself, which is arithmetic on the
+**Frontend — `SdrRadiosTab.tsx`.** Picking a channelized band to listen now lands on the
+channel nearest its center rather than on `centre_hz` itself, which is arithmetic on the
 section's edges and legal only by luck: on the FM dial it is 98.000, which 47 CFR 73.201
 does not allow a station on, so opening the dial would have said `Off channel` on a band
 that is nothing but channels.
@@ -136,7 +136,7 @@ plan. Both want the regulatory table read rather than recalled.
 ## Not built, deliberately
 
 - **Automatic scanning** (stop-on-busy, resume after N seconds). Every shape implies it,
-  and it is a *behaviour* question — dwell, hang time, priority — not a layout one. It
+  and it is a *behavior* question — dwell, hang time, priority — not a layout one. It
   should be decided after the layout is, against a shape that exists.
 - **A channel editor.** The plans are law, not preference. The skip list in C is the one
   piece of per-owner state, and it is a strike-through, not an edit.

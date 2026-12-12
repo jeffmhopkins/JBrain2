@@ -38,7 +38,7 @@ def _render(data: bytes) -> bytes:
     with Image.open(io.BytesIO(data)) as img:
         # An animated GIF or WebP keeps its first frame: a portrait is a still.
         img.seek(0)
-        # A phone photo is stored sideways with an EXIF turn; the browser honours it, so the
+        # A phone photo is stored sideways with an EXIF turn; the browser honors it, so the
         # portrait must too or it shows on its side.
         still = ImageOps.exif_transpose(img)
         still = still.convert("RGBA" if still.mode in ("RGBA", "LA", "P") else "RGB")

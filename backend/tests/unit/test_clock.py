@@ -19,7 +19,7 @@ def _ctx(tz: str | None) -> ToolContext:
 def test_now_block_is_data_framed_and_names_the_day() -> None:
     block = now_block(None, now=FIXED)
     assert block.startswith(_CLOCK_FRAME)
-    # Friday in UTC, with the zone labelled.
+    # Friday in UTC, with the zone labeled.
     assert "Friday, June 19, 2026, 18:30 (UTC)" in block
 
 

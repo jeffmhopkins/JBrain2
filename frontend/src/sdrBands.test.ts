@@ -3,7 +3,7 @@
 // None of these is arithmetic the PWA is allowed to invent: `sdrBands.ts` says at the
 // top that every field arrives from the server, because a screen that worked the
 // physics out itself is free to disagree with the radio that runs. What this file
-// pins is the READING — which row the picker greys out, and what it says about a row
+// pins is the READING — which row the picker grays out, and what it says about a row
 // it cannot make honest.
 //
 // It exists because the two most consequential of those readings had no test at all,
@@ -70,7 +70,7 @@ function shortwave(over: Partial<BandSection> = {}): BandSection {
 describe("which rows the picker offers", () => {
   it("offers shortwave now that one engine draws every band", () => {
     // This test was the record of a TRANSITIONAL refusal: F8 opened the HF rows one
-    // wave before the engine behind them changed, so the picker greyed them out rather
+    // wave before the engine behind them changed, so the picker grayed them out rather
     // than promising a tap the box answered with a 400. B1 deleted `rtl_power`, and the
     // I/Q engine sets the ADC branch at runtime — so the row is offered, which is what
     // the marker in `whyNotLive` said should happen "in the same wave".

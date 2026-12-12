@@ -255,7 +255,7 @@ Conventions, grounded in Anthropic's tool-writing guidance `[web]`:
   scoped session cannot reach other domains (non-negotiable #3, security paths
   at 100%).
 - **Sidecar validity is a unit test:** every `*.tool` compiles to a valid
-  provider schema and its `version`/`name` are unique — the analogue of the
+  provider schema and its `version`/`name` are unique — the analog of the
   prompt-version CI guard.
 - **Loop logic is pure-ish:** guardrail accounting (steps, cost, consecutive
   errors) is unit-tested with the fake adapter, no I/O.

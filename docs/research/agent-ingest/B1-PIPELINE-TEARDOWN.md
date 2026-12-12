@@ -331,7 +331,7 @@ once-only semantics than a one-shot job (see open questions).
 | Symbol | `file:line` | Fate |
 |---|---|---|
 | `queue.has_active_analysis` | `queue.py:308-330` (literal `kind = 'integrate_note'`) | KEEP-BUT-DECOUPLE |
-| `queue.backfill_pending_integration` | `queue.py:583-645` (INSERT…SELECT of `integrate_note` jobs, excludes active jobs/outstanding OCR, honours the settle window) | KEEP-BUT-DECOUPLE |
+| `queue.backfill_pending_integration` | `queue.py:583-645` (INSERT…SELECT of `integrate_note` jobs, excludes active jobs/outstanding OCR, honors the settle window) | KEEP-BUT-DECOUPLE |
 | `queue.has_active_ocr_for_note` / `_transcribe` | `queue.py:331-367` | KEEP-AS-IS |
 | `RECONCILE_PENDING_INTEGRATION_ACTION` | `workflow/scheduler.py:100-110` | KEEP-BUT-DECOUPLE |
 | `ingest.enqueue_analysis_fallback` | `ingest/ocr.py:101-131` | KEEP-BUT-DECOUPLE |
@@ -466,8 +466,8 @@ the system reaches the graph through the same job:
   a note (verified via `tests/integration/test_save_place_pg.py:267`, which
   drives `AnalysisPipeline.integrate_note` end to end).
 
-So "connectors/intake keep today's behaviour" is not achievable by leaving those
-paths alone — **they have no behaviour of their own; they borrow this one.**
+So "connectors/intake keep today's behavior" is not achievable by leaving those
+paths alone — **they have no behavior of their own; they borrow this one.**
 Either the new agent handles them too (and then intake's untrusted-content rule
 must be re-established inside the agent loop), or `integrate_note` must survive
 in parallel for non-owner notes.
@@ -596,7 +596,7 @@ which do not change because the tables do not change),
 
 ## 9. What the new design must re-own (the load-bearing list)
 
-Every item here is behaviour that exists *only* in the deleted code and has no
+Every item here is behavior that exists *only* in the deleted code and has no
 other home. This is the checklist a conversational-ingest design has to answer.
 
 1. **Determinism across re-runs.** `pins.py` exists because a stochastic
@@ -649,7 +649,7 @@ other home. This is the checklist a conversational-ingest design has to answer.
    domain promotions and the wiki-lint kinds.
 4. **Keep the pins mechanism, re-key it.** Rename `decision_kind` values and key
    on the agent's committed decisions rather than the intent's. It is 151 L and
-   it is the only defence against the silent flip.
+   it is the only defense against the silent flip.
 5. **Port the tier-1 vocabulary digest test** to whatever system prompt the
    ingest agent gets. It is the only mechanical registry↔prompt link in the repo.
 6. **Do the destructive reset (decision 4) as one forward migration**, not a
@@ -666,7 +666,7 @@ other home. This is the checklist a conversational-ingest design has to answer.
    `commit_facts` primitive both EMR and the agent's tools call, or (c) put EMR
    parsing behind the agent (an LLM in the health-records path)?
 2. **Intake, agent-authored, correction and `save_place` notes (§7.3) have no
-   ingestion behaviour of their own** — they all borrow `integrate_note`. Does
+   ingestion behavior of their own** — they all borrow `integrate_note`. Does
    the ingest agent handle them too (and if so, how does intake's
    untrusted-stranger-content rule survive a tool-using agent?), or does the old
    pipeline stay alive in parallel for non-owner-authored notes?
@@ -683,7 +683,7 @@ other home. This is the checklist a conversational-ingest design has to answer.
 5. **Where do agent questions live?** Decision 7 says a silent queue. Is that a
    new table (needs an RLS isolation test, CLAUDE.md #3) or a new `review_items`
    kind (reuses the inbox plumbing but inherits its badge/notification
-   behaviour)? This determines whether the GUI gate trips for one surface or two.
+   behavior)? This determines whether the GUI gate trips for one surface or two.
 6. **Does the graph keep span-anchored mentions?** `entity_mentions` is what makes
    merges reversible and citations clickable, and its `link_method` CHECK
    (`0006:100`) has no value for "an agent decided in conversation". Do we add a
@@ -693,7 +693,7 @@ other home. This is the checklist a conversational-ingest design has to answer.
    They encode arbiter semantics against a scripted perfect model. Do we port
    their *intent* into conversation-level evals (expensive, ~8k L of new
    fixtures), or accept a period with no regression net over supersession,
-   temporal, and firewall behaviour?
+   temporal, and firewall behavior?
 8. **`note_analysis.prompt_version` / `facts.prompt_version` / `facts.extractor`.**
    With no single versioned prompt, what identifies "which brain wrote this fact"
    for a future re-run migration — agent version, system-prompt digest, model id,

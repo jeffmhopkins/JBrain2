@@ -150,7 +150,7 @@ class TileService:
     async def _cache_put(self, z: int, x: int, y: int, data: bytes) -> None:
         """A cache write that degrades to a no-op. If the cache dir is read-only
         or unwritable (e.g. a root-owned volume), the freshly fetched tile is
-        still served — caching is an optimisation, not a request precondition."""
+        still served — caching is an optimization, not a request precondition."""
         try:
             await self._cache.put(z, x, y, data)
         except Exception as exc:  # noqa: BLE001 - failing to cache still serves the tile

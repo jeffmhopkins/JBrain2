@@ -178,7 +178,7 @@
 }
 
 /* A recording indicator that only moves is no indicator at all for anyone who has reduced
-   motion on; the colour still carries it. */
+   motion on; the color still carries it. */
 @media (prefers-reduced-motion: reduce) {
   .jp-mic-live {
     animation: none;
@@ -250,7 +250,7 @@
   color: var(--text-2);
 }
 
-/* A delivery the box stopped retrying. Warning-coloured, unlike "not heard yet", because this
+/* A delivery the box stopped retrying. Warning-colored, unlike "not heard yet", because this
    one is a fault rather than a child who has not walked past their panel. */
 .jp-status-stuck {
   color: var(--danger);
@@ -319,10 +319,10 @@
   white-space: nowrap;
 }
 
-/* COLOUR IS NEVER THE ONLY CARRIER (docs/reference/DESIGN.md). These two tint the timestamp,
+/* COLOR IS NEVER THE ONLY CARRIER (docs/reference/DESIGN.md). These two tint the timestamp,
    and `.jp-unit-state` below says the same thing in words on the meta line — the card used to
    fade to 75% opacity instead, which is indistinguishable from a panel that reported a minute
-   ago, only greyer, and unreadable to anyone who cannot separate the two greys. */
+   ago, only greyer, and unreadable to anyone who cannot separate the two grays. */
 .jp-unit-seen.late {
   color: var(--warn);
 }
@@ -393,7 +393,7 @@
 }
 
 /* Armed. Already rose from `.danger`, so what changes is the WEIGHT and the label — "tap again
-   to revoke" is the part that carries it, and a second colour change would say less. */
+   to revoke" is the part that carries it, and a second color change would say less. */
 .jp-unit-actions button.armed {
   font-weight: 600;
 }
@@ -587,14 +587,14 @@
   margin-left: 0;
   margin-right: 0;
 }
-/* The seg buttons centre their label as plain button text; this one has a count beside the name,
+/* The seg buttons center their label as plain button text; this one has a count beside the name,
    so the box has to lay two things out. */
 .jp-who button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-width: 0; /* a long name truncates rather than pushing its neighbour off the row */
+  min-width: 0; /* a long name truncates rather than pushing its neighbor off the row */
 }
 .jp-who button > span:first-of-type {
   overflow: hidden;
@@ -1175,7 +1175,7 @@
   gap: 6px;
 }
 
-/* Each colour is drawn in itself, on black, as the panel shows it. */
+/* Each color is drawn in itself, on black, as the panel shows it. */
 .jp-set-seg button {
   min-height: 44px;
   border: 2px solid var(--border);

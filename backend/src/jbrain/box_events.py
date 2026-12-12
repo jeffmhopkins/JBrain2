@@ -253,7 +253,7 @@ async def span(kind: str, subject: str, *, detail: str | None = None) -> AsyncIt
 
     CancelledError is deliberately not settled — a load killed by a shutdown leaves its row
     open, and the reader ages it out as `stale` (STALE_AFTER). Awaiting a database write
-    while the task is being cancelled would be the wrong thing to try, and "we stopped
+    while the task is being canceled would be the wrong thing to try, and "we stopped
     watching" is the honest reading anyway."""
     row = uuid.uuid4()
     reason = detail if detail is not None else _reason.get()

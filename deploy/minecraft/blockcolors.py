@@ -1,14 +1,14 @@
-"""What colour a block reads as from above, for the map's explored ground (plan §M8,
-owner request 2026-10-11: "the colours of the real blocks, instead of just biome").
+"""What color a block reads as from above, for the map's explored ground (plan §M8,
+owner request 2026-10-11: "the colors of the real blocks, instead of just biome").
 
-Colours are each block's top texture averaged by eye, the way a player pictures it, not
+Colors are each block's top texture averaged by eye, the way a player pictures it, not
 the 62-entry palette of an in-game map item: a concrete hull, a wheat field and a cherry
 grove should each read as themselves. Families that differ only by dye or wood type are
-rules rather than rows, so a new block in a known family still colours correctly.
+rules rather than rows, so a new block in a known family still colors correctly.
 
 `color` answers one of three ways: an RGB, `CLEAR` for a block the eye looks straight
 through from above (air, glass, a torch), or None for a block this table doesn't know,
-which the map draws in the column's biome colour rather than guessing.
+which the map draws in the column's biome color rather than guessing.
 """
 
 from __future__ import annotations
@@ -260,7 +260,7 @@ def _wooden(name: str) -> RGB | None:
 
 
 def color(name: str) -> RGB | None:
-    """The block's colour from above, `CLEAR` to look through it, None if unknown."""
+    """The block's color from above, `CLEAR` to look through it, None if unknown."""
     short = name.removeprefix("minecraft:")
     if short in _CLEAR or short.startswith("light_block"):
         return CLEAR

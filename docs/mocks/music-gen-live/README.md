@@ -5,11 +5,11 @@ how a `generate_music` call reads **in the chat turn**, from render to a playabl
 result.
 
 - `live-music-tool-card.html` — the tool-activity card (mirrors the shipped
-  `generate_image` live card: a building waveform + a labelled step track, a Stop),
+  `generate_image` live card: a building waveform + a labeled step track, a Stop),
   morphing on completion into the inline **`generated_audio`** player.
 
 The prompt shown is *"generate me a 4m ambient pad soundscape"*. **The pad is
-synthesised live in the browser via Web Audio** (a detuned drone chord through a
+synthesized live in the browser via Web Audio** (a detuned drone chord through a
 slowly-breathing low-pass filter + reverb) so the player actually plays — there is
 no audio file. It's a design stand-in for the real model output, not the model.
 

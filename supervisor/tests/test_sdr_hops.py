@@ -183,7 +183,7 @@ def test_the_MEAN_row_keeps_a_shape_the_max_row_flattens(listen, peaks) -> None:
     sweeps = []
     for which in range(4):
         row = np.full(400, -70.0)
-        # Two loud neighbours, which is what bounds the search for a dip — a channel's
+        # Two loud neighbors, which is what bounds the search for a dip — a channel's
         # guard band is the trough BETWEEN carriers, not the far-off noise floor.
         row[70:91] = -20.0
         row[110:131] = -20.0

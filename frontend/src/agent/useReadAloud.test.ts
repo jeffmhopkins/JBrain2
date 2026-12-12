@@ -101,7 +101,7 @@ describe("useReadAloud", () => {
     await waitFor(() => expect(result.current.available).toBe(false));
   });
 
-  it("plays a turn's stripped text and marks it playing, cancelling any prior utterance", () => {
+  it("plays a turn's stripped text and marks it playing, canceling any prior utterance", () => {
     const { result } = renderHook(() => useReadAloud());
     act(() => result.current.toggle("a", "**Hello** `world` [link](http://x)"));
     expect(synth.cancel).toHaveBeenCalled();
@@ -460,13 +460,13 @@ describe("useReadAloud story-by-story (report player)", () => {
     expect(synth.speak.mock.calls.map((c) => c[0].text)).toEqual(["Two.", "Three."]);
   });
 
-  it("ignores a cancelled utterance's late end once the run has resumed", () => {
+  it("ignores a canceled utterance's late end once the run has resumed", () => {
     const { result } = renderHook(() => useReadAloud());
     act(() => result.current.playSections("r", ["One. Two. Three."], 0));
     const stale = synth.speak.mock.calls.map((c) => c[0]);
     act(() => result.current.toggle("r", ""));
     act(() => result.current.playSections("r", ["One. Two. Three."], 0, true));
-    // Chrome delivers the cancelled utterances' errors after cancel() returns.
+    // Chrome delivers the canceled utterances' errors after cancel() returns.
     act(() => {
       for (const u of stale) u.onerror?.();
     });

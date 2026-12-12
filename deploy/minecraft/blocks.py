@@ -215,7 +215,7 @@ class BlockIndex:
         batch = 16  # read sections a few chunks at a time, nearest first
         for start in range(0, len(holding), batch):
             group = holding[start : start + batch]
-            # A chunk's centre can sit up to ~12 blocks further than its nearest block, so
+            # A chunk's center can sit up to ~12 blocks further than its nearest block, so
             # stop only once no chunk left can beat the hits already in hand.
             if len(hits) >= limit and centre(group[0]) - 12 > hits[limit - 1]["distance"]:
                 break

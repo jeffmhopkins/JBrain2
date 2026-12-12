@@ -57,7 +57,7 @@ def test_an_undocumented_overlay_names_its_base_rather_than_guessing() -> None:
     label, overlay = symbols.resolve("Q", "a")
 
     assert label is not None
-    assert label.startswith("Organisation")
+    assert label.startswith("Organization")
     assert "Q overlay" in label
     assert overlay == "Q"
 

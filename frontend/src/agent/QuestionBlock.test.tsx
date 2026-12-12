@@ -121,7 +121,7 @@ describe("the question block", () => {
   // every repair invents candidates the model never wrote.
   describe("the typed escape", () => {
     // SHOW_THE_WORKING_PLAN.md D6. The two tests below pin the escape as a RULE rather
-    // than as behaviour that happens to be there. The owner's condition at the ask_user
+    // than as behavior that happens to be there. The owner's condition at the ask_user
     // gate was that a multiple-choice question must always allow a written answer, and the
     // argument for it is not aesthetic: a closed set of choices is a new way to get a wrong
     // answer, because if none of the options is right the owner picks one anyway, and a
@@ -154,7 +154,7 @@ describe("the question block", () => {
 
     it("is the component's, not the model's — no supplied option can be it", () => {
       // The model cannot suppress the escape, and it cannot impersonate it either: the row
-      // is appended after the candidates it sent, so a candidate LABELLED "Something else"
+      // is appended after the candidates it sent, so a candidate LABELED "Something else"
       // does not stand in for the real one.
       block({
         questions: [
@@ -228,7 +228,7 @@ describe("the question block", () => {
     it("says a question the send left open is still open, not answered elsewhere", () => {
       block({
         questions: THREE,
-        reply: ownerTurnText("also the dinner is cancelled", THREE, { q38035b59: "Dr. Ray Chen" }),
+        reply: ownerTurnText("also the dinner is canceled", THREE, { q38035b59: "Dr. Ray Chen" }),
       });
       expect(screen.getByText("3 questions · 1 answered, 2 still open")).toBeInTheDocument();
       expect(screen.getAllByText(STILL_OPEN)).toHaveLength(2);

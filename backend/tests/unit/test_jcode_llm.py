@@ -164,7 +164,7 @@ def test_completions_make_room_for_the_chosen_model_then_forward(
     assert r.content == b'{"choices":[],"usage":{}}'
     # Room was made for the CALLER's model (a switch cold-swaps), not pinned to the coder.
     assert res.calls == ["gpt-oss-120b"]
-    # Forwarded verbatim to the gateway's OpenAI endpoint; the model choice is honoured.
+    # Forwarded verbatim to the gateway's OpenAI endpoint; the model choice is honored.
     assert sent["base_url"] == "http://gw:8080/v1"
     assert sent["path"] == "/chat/completions"
     assert sent["payload"]["model"] == "gpt-oss-120b"  # type: ignore[index]

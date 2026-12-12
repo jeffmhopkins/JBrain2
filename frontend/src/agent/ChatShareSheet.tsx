@@ -134,7 +134,7 @@ export function ChatShareSheet({
         await navigator.share({ title: session.title, url });
         return;
       } catch {
-        // A cancelled share sheet is not an error; fall back to the clipboard.
+        // A canceled share sheet is not an error; fall back to the clipboard.
       }
     }
     setStatus((await copyText(url)) ? "Link copied" : "Couldn’t copy. Select the link instead.");

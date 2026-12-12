@@ -3,7 +3,7 @@
 // module (jsdom has no layout engine), exactly like screens/LocationScreen.test
 // mocks screens/leafletMap. Tiles come only from the on-box /api/tiles proxy, so
 // the phone never talks to a tile host. Each leg is its OWN polyline — a GPS gap
-// is never bridged into one line. Marker colours live in CSS (the teal loc-tv-*
+// is never bridged into one line. Marker colors live in CSS (the teal loc-tv-*
 // classes), keeping tokens-only styling.
 
 import L from "leaflet";
@@ -80,8 +80,8 @@ export function renderTrail(
   return { invalidate: () => map.invalidateSize(), destroy: () => map.remove() };
 }
 
-/** A single-place mini-map: a teal fence circle + a green centre dot, for
- * place_card. The centre is render-only. */
+/** A single-place mini-map: a teal fence circle + a green center dot, for
+ * place_card. The center is render-only. */
 export function renderPlace(
   container: HTMLElement,
   center: [number, number],

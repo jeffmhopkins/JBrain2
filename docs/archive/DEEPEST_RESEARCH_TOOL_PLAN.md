@@ -78,7 +78,7 @@ time); the lane runs a run as a **detached, genuinely concurrent** `asyncio.Task
 proceed in parallel up to a pool size (default 1, open decision §9.4 — a second launch is
 refused, not queued or blocked), a **watchdog** cancels a run past its wall-clock ceiling
 (the backstop for work that runs outside the `/chat` and worker timeouts), and `cancel` /
-`drain` settle in-flight runs cleanly (with a defensive deregister for a task cancelled
+`drain` settle in-flight runs cleanly (with a defensive deregister for a task canceled
 before it starts, whose `finally` never fires). Deliberately generic — it supervises an
 opaque `run()` coroutine and knows nothing about the tree, the DB, or the LLM, so it is
 proven with plain coroutines (7 tests, no DB). What the coroutine *does* — build the
@@ -147,7 +147,7 @@ complete end to end:
 - **The kickoff tool** — `deepest_research` (`.tool` + `deepest_tool.py`
   `DeepestKickoffService`/`DeepestResearchRef`): jerv-only, owner-turn-only, depth-0-only,
   **enqueue-and-return** — mints a run id, `DeepestRunLane.launch`, hands the turn back with
-  a "run started" acknowledgement (carrying the `running` `deepest_run` card + an explicit
+  a "run started" acknowledgment (carrying the `running` `deepest_run` card + an explicit
   end-your-turn / do-not-poll directive, so the model stops instead of waiting on a report
   that never lands in-turn); a run already in flight is reported, not queued. `jerv.prompt`
   carries the matching steer (fire-and-forget, end the turn — the R7 prompt line).

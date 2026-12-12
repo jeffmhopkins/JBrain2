@@ -529,7 +529,7 @@ class SqlAuthRepo:
 
     async def revoke_jcode_share(self, share_id: str, session_id: str) -> bool:
         """Revoke a share link — scoped to its session, so the owner can't revoke a
-        share of a session they didn't name (defence in depth). No-op (False) on an
+        share of a session they didn't name (defense in depth). No-op (False) on an
         unknown / already-revoked / wrong-session id."""
         try:
             pid = uuid.UUID(share_id)

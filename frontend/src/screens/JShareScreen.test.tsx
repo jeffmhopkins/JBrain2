@@ -149,7 +149,7 @@ describe("JShareScreen", () => {
       (_f: File, _t: string, _p: unknown, signal?: AbortSignal) =>
         new Promise<ShareItem>((_resolve, reject) => {
           signal?.addEventListener("abort", () =>
-            reject(new DOMException("The upload was cancelled.", "AbortError")),
+            reject(new DOMException("The upload was canceled.", "AbortError")),
           );
         }),
     );

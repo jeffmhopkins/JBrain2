@@ -100,7 +100,7 @@ class _Stream(httpcore.AsyncNetworkStream):
 
 
 class _Net(httpcore.AsyncNetworkBackend):
-    """Answers each dialled ADDRESS with a canned HTTP response; records every dial."""
+    """Answers each dialed ADDRESS with a canned HTTP response; records every dial."""
 
     def __init__(self, responses: dict[str, bytes]) -> None:
         self.responses = responses

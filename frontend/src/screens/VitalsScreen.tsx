@@ -629,7 +629,7 @@ function Roster({
   const gpu = roster.gpu_busy_percent;
   // Two lists, because "running" and "ran" are different claims. Merging them behind one
   // "turns" heading would put a turn that finished eleven minutes ago next to one still
-  // streaming, with only a dot colour between them.
+  // streaming, with only a dot color between them.
   // Loose null, deliberately: a payload that omits the field entirely must read as
   // "still running", not as a finished turn with no end time. Strict `=== null` let an
   // absent field fall through to the settled group and badged every live turn as done.

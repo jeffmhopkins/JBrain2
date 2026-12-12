@@ -125,7 +125,7 @@ async function loadPhoto(file: Blob): Promise<Photo> {
 }
 
 /** The picture the panel will show, drawn at its own size, as base64; null for a question
- *  alone. A photo goes as JPEG (a tenth of the PNG), words on black as PNG, whose flat colour
+ *  alone. A photo goes as JPEG (a tenth of the PNG), words on black as PNG, whose flat color
  *  the box's run-length stripes like. */
 function exportPicture(d: Draft): string | null {
   const layout = noticeLayout(d);
@@ -884,7 +884,7 @@ function Review({
       {!refused && (
         <span className="pn-note">
           {draft.ask
-            ? "A tap off the answers hides it unanswered. On the clock face it waits as a corner badge; at night it shows in the night colour."
+            ? "A tap off the answers hides it unanswered. On the clock face it waits as a corner badge; at night it shows in the night color."
             : "On the clock face it waits as a corner badge; at night the picture waits behind Show picture."}
         </span>
       )}

@@ -1,11 +1,11 @@
 """Space combat at ship scale: range bands and the Thrust to cross them, initiative, the attack's
 modifiers, damage to the hull, and critical hits by location and Severity.
 
-Core Rulebook, "Space Combat": a round is six minutes in three steps, manoeuvre, attack and
+Core Rulebook, "Space Combat": a round is six minutes in three steps, maneuver, attack and
 actions (p154); initiative is 2D plus the pilot's Pilot skill plus the ship's Thrust, and the
 captain's Tactics (naval) Effect (p155); the Thrust to leave a range band, which may be spent
 over several rounds (p155-156); the attack, 2D + Gunner + DEX DM against 8, with the range and
-laser DMs (p156); damage less armour off the hull, critical hits by location and Severity, and
+laser DMs (p156); damage less armor off the hull, critical hits by location and Severity, and
 sustained damage (p158-159); evasive action, a point of Thrust for each attack dodged at DM
 minus the pilot's skill (p160); a sensor lock's boon (p161). The model never rolls: callers pass
 in dice or a check, and every function here only reads them.
@@ -13,7 +13,7 @@ in dice or a check, and every function here only reads them.
 Readings taken where the book leaves room or where this module had to fix a number:
 
 - Range is kept between each other ship and the crew's own: a fight is told from their deck.
-- A critical's one-off effects (Thrust lost, armour lost, a weapon hit, damage to the hull or
+- A critical's one-off effects (Thrust lost, armor lost, a weapon hit, damage to the hull or
   the crew, the hull's own Severity rising) are those of the row its Severity reaches, landing
   as it does; its lasting effects (a DM on the pilot's or the sensor operator's checks, how far
   the sensors still see) read the Severity it stands at now. A jury-rigged location (a Mechanic
@@ -47,7 +47,7 @@ ROUND_MINUTES: Final = 6
 CRITICAL_EFFECT: Final = 6
 SEVERITY_MAX: Final = 6
 # A starship of under 100 tons is a small craft; 5,000 tons or more is a capital ship (p142's
-# hull sizes), which decides the Pilot speciality its pilot rolls.
+# hull sizes), which decides the Pilot specialty its pilot rolls.
 SMALL_CRAFT_TONS: Final = 100
 CAPITAL_TONS: Final = 5000
 
@@ -229,11 +229,11 @@ class Hit:
 
 
 def hit(weapon_damage: str, faces: Sequence[int], attack: Check, armour: int) -> Hit:
-    """The hull points a hit takes: the weapon's dice plus the Effect, less armour."""
+    """The hull points a hit takes: the weapon's dice plus the Effect, less armor."""
     if not attack.succeeded:
         raise RuleError("A missed attack deals no damage.")
     if armour < 0:
-        raise RuleError("Armour is never negative.")
+        raise RuleError("Armor is never negative.")
     rolled = d.read(weapon_damage, faces)
     points = max(0, rolled.total + attack.effect - armour)
     return Hit(
@@ -322,12 +322,12 @@ EFFECTS: Final[dict[str, tuple[str, ...]]] = {
         "a weapon explodes, Hull Severity +1",
     ),
     "armour": (
-        "armour -1",
-        "armour -D3",
-        "armour -1D",
-        "armour -1D",
-        "armour -2D, Hull Severity +1",
-        "armour -2D, Hull Severity +1",
+        "armor -1",
+        "armor -D3",
+        "armor -1D",
+        "armor -1D",
+        "armor -2D, Hull Severity +1",
+        "armor -2D, Hull Severity +1",
     ),
     "hull": tuple(f"{n}D more damage to the hull" for n in range(1, 7)),
     "m-drive": (

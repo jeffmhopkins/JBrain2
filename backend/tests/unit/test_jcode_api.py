@@ -448,7 +448,7 @@ def test_power_on_cancels_the_disruptive_active_turn(monkeypatch: pytest.MonkeyP
     )
     body = TestClient(app).post("/api/jcode/power", json={"on": True}).json()
     assert body["on"] is True
-    assert cancels == ["cancelled: code mode activated"]  # the running turn was ended
+    assert cancels == ["canceled: code mode activated"]  # the running turn was ended
 
 
 def test_power_on_does_not_cancel_a_non_disruptive_turn(monkeypatch: pytest.MonkeyPatch) -> None:

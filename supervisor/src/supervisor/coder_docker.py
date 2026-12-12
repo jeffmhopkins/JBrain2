@@ -277,7 +277,7 @@ class CoderDockerOps:
         return out
 
     def used_subnets(self) -> list[str]:
-        """Every subnet any docker network holds, labelled or not."""
+        """Every subnet any docker network holds, labeled or not."""
         subnets: list[str] = []
         for net in self._client.networks.list():
             for config in ((net.attrs or {}).get("IPAM") or {}).get("Config") or []:
@@ -309,7 +309,7 @@ class CoderDockerOps:
         ]
 
     def core_gateways(self) -> list[CoreGateway]:
-        """Every labelled gateway with an address on coder_core now, by sid and kind:
+        """Every labeled gateway with an address on coder_core now, by sid and kind:
         what the egress mode lines are rebuilt from (an exited one holds no address)."""
         out: list[CoreGateway] = []
         for c in self._client.containers.list(all=True, filters={"label": CODER_LABEL}):

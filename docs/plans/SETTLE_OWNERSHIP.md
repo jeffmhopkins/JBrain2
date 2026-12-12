@@ -296,7 +296,7 @@ One correction to how the harm has been described: **it is not the notes list.**
 `EXISTS` on the row (`models/notes.py:97`) and survives a blanking. What actually loses the
 title is `GET /notes/{id}/analysis` (`analysis/repo.py:226`, `:270`), which the note's
 Analysis tab renders as its `<h2>` (`frontend/src/components/AnalysisTab.tsx:548`), plus
-`agent/externaltools.py:411-414`'s "already saved … *<title>* — analysed 3d ago" dedup
+`agent/externaltools.py:411-414`'s "already saved … *<title>* — analyzed 3d ago" dedup
 line. `tags` is the input `analysis/tagconsolidate.py:46-57` rewrites, so blanking them
 also empties what that sweep normalizes. Real loss, different surface.
 
@@ -476,7 +476,7 @@ an unclaimed one both survive an analyzer re-run), the RLS pin in
 ### S2 — Split `settle_note`, give the conversation the tail ✅ SHIPPED
 
 `sweep_note` / `settle_tail` / `stamp_analysis`. `integrate_note` and `emr_parse` keep
-calling all three, through a `settle_note` that is now their composition — no behaviour
+calling all three, through a `settle_note` that is now their composition — no behavior
 change for either. The conversation calls `settle_tail` once per pass end (clean end, not
 truncated, not `awaiting_owner`), so its facts finally project and reproject.
 
@@ -531,7 +531,7 @@ when the fact budget makes it *less* than exhaustive.
 
 #### Why the conversation cannot satisfy it
 
-Four steps, each checkable against the code rather than against judgement:
+Four steps, each checkable against the code rather than against judgment:
 
 1. **A session's own ledger never SHRINKS.** The conversation asserts once and revises by
    supersession; `correct_fact` — its only "I was wrong" verb — supersedes and PINS

@@ -1,7 +1,7 @@
 """The deferred analyze_stream worker job (StreamAnalysisPipeline) against real Postgres
 (DEFERRED_TOOL_CALLS_PLAN.md P2): the happy path writes progress + the finished card data
 onto the result row, and a Stop mid-flight is honored promptly by the internal cancel
-watcher — the analysis is cancelled and the row stays 'canceled'. yt-dlp, ffmpeg, whisper,
+watcher — the analysis is canceled and the row stays 'canceled'. yt-dlp, ffmpeg, whisper,
 and the LLM are all faked; only the result-row storage + the cancel race are real."""
 
 import asyncio

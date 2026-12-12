@@ -1,11 +1,11 @@
 """The JPet ensure loop (docs/archive/JPET_V3_PLAN.md W1).
 
 v3 moved the pet's continuous life onto the wall (a 60fps client sim). The server no
-longer drives behaviour — this loop only makes sure the durable pet row EXISTS (so a
+longer drives behavior — this loop only makes sure the durable pet row EXISTS (so a
 fresh box's wall has something to read) and keeps a liveness heartbeat. It runs in the
 web process as a lightweight asyncio loop, deliberately NOT on the single-threaded job
 queue, so the pet always takes second seat to real processing: it resolves the single
-owner principal, ensures the pet, and touches `last_tick_at`. No LLM, no behaviour, no
+owner principal, ensures the pet, and touches `last_tick_at`. No LLM, no behavior, no
 decay — the wall owns all of that; the `pet.turn` talk brain runs on `/pet/command`.
 """
 

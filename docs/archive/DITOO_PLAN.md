@@ -92,7 +92,7 @@ and capture, because `bluez-alsa` needs no host sound server. So the §4 plumbin
 
 **What the box already has.** The voice loop is largely built, and today its endpoint is a
 **browser**: `deploy/wall/pet.html` opens the room mic with `getUserMedia`, runs continuous
-wake-word listening, and does echo-cancelled **barge-in** (it subtracts the pet's own TTS and
+wake-word listening, and does echo-canceled **barge-in** (it subtracts the pet's own TTS and
 cuts it off when a child talks over it); read-aloud is served by `tts-stt` (Kokoro) and
 fetched same-origin by the kiosk; whisper.cpp for STT sits in that same container. One honest
 gap regardless of hardware: the wake word and recognition run on the **browser's** Web Speech
@@ -113,7 +113,7 @@ four *and* integrates cleanly — at the cost of building it.
 
 - 15 W Bluetooth speaker, **256-pixel (16×16) RGB front panel**, mechanical keyboard with
   RGB backlight, alarm clock / white noise / Pomodoro, FM radio, TF-card playback, a mic
-  for the music visualiser, USB-C **for power**.
+  for the music visualizer, USB-C **for power**.
 - **No Wi-Fi, no Ethernet, no network stack.** This is the single most consequential fact
   and the thing most "Divoom API" material on the web gets wrong for this device: Divoom's
   own documented local HTTP API, and the mature libraries built on it, target the
@@ -156,7 +156,7 @@ sink, with control of the display.
 **What USB *can* usefully do here** is supply the box's end of the link: a ~$10 USB
 Bluetooth Classic dongle closes the §4.1 presence gate if the box's combo card turns out to
 have no usable BT side, and a USB extension cable is the cheapest way to move the radio a
-few metres closer to the speaker. Neither changes the netns constraint in §4.2 — the
+few meters closer to the speaker. Neither changes the netns constraint in §4.2 — the
 dongle still speaks Bluetooth — but both are real answers to *"no radio"* and *"out of
 range"*.
 
@@ -209,10 +209,10 @@ Machines in that class ship a Wi-Fi 6E combo card whose **Bluetooth side enumera
 USB device** on an internal bus — MediaTek (`0e8d:…`) or Intel (`8087:…`) typically. That
 means the existing probe answers it with **no new hardware access at all**: the supervisor
 already reads the host's `/sys/bus/usb/devices/` (`supervisor/src/supervisor/usb_devices.py`,
-`GET /usb`), and the debug console already renders an SDR-flavoured verdict over that list
+`GET /usb`), and the debug console already renders an SDR-flavored verdict over that list
 (`backend/src/jbrain/api/debug.py`).
 
-This is the exact analogue of the SDR plan's **S0a** wave — the probe that shipped first
+This is the exact analog of the SDR plan's **S0a** wave — the probe that shipped first
 and told us the dongle was present but held by the DVB driver. Do the same thing here
 before anything else: teach the same inventory a `KNOWN_BT_IDS` table and report
 *found / found-but-no-driver-bound / absent*, then ask the owner to hit it from the PWA.
@@ -368,7 +368,7 @@ a display:
 - **`bluealsad` (bluez-alsa) needs no sound server.** It talks to BlueZ directly and handles
   A2DP, HFP and HSP itself, exposing them as ALSA PCMs. It exists precisely so a system can
   do Bluetooth audio without PulseAudio or PipeWire, which is why it is the standard answer
-  on headless and containerised boxes.
+  on headless and containerized boxes.
 - **No physical sound card is involved**, so no `/dev/snd` and no host audio at all. Audio to
   a Bluetooth sink is encoded in userspace and written to the BT link; the box's own (absent)
   speakers never enter the path.

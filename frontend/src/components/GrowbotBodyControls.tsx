@@ -186,7 +186,7 @@ function Legs({ robot }: { robot: GrowbotRobot }) {
     });
   }
 
-  // Takes over a slider's unsaved keys, so cancelling its timer never loses them.
+  // Takes over a slider's unsaved keys, so canceling its timer never loses them.
   function takePending(): (keyof GrowbotCal)[] {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;

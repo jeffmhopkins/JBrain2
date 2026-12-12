@@ -345,7 +345,7 @@ async def decision_retracted_fact_ids(session: AsyncSession, fact_ids: list[str]
     `low_confidence_inference` reject that pins nothing and so has no pinned head at
     all), and `_reverse_effects` reads those same effects to undo it. Reading the
     recorded effect is therefore reading the decision itself, not inferring it from a
-    neighbouring row.
+    neighboring row.
 
     Settled, not merely present: reopening a card leaves its effects on the row and
     flips the status back to `open` (repo.py), and the same

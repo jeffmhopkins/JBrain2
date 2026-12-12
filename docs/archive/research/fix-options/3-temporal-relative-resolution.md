@@ -53,7 +53,7 @@ the **deterministic pipeline given good model output**. It does *not* test the
 prompt — only a live model exercises that." The hist_* scenarios
 (`hist_dst_boundary_local_day`, `hist_midnight_straddle_reported_at_tiebreak`,
 `hist_out_of_order_outbox`, etc.) all use hand-authored resolutions and pin
-*pipeline* behaviour. A temporal-resolution error is a model/prompt accuracy
+*pipeline* behavior. A temporal-resolution error is a model/prompt accuracy
 problem that these scenarios cannot catch, no matter how many are added.
 
 ---

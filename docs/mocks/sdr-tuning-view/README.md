@@ -5,7 +5,7 @@
 Live canvas: <https://claude.ai/code/artifact/b71379db-f9ee-41f8-bc26-f8e2ac14e70e>
 
 Four static artboards for a **tuning aid on the Listen surface**: a short spectrum
-strip, centred on the tuned frequency, spanning twice what the demodulator hears.
+strip, centered on the tuned frequency, spanning twice what the demodulator hears.
 Owner's ask, 2026-09-05: *"can listen have a narrow spectrum view that's signal bw\*2
 but centered? would help with tuning"*.
 
@@ -15,7 +15,7 @@ canvas above for all four side by side with the design notes.
 ## The span rule
 
 **Span = 2 × the demodulator passband**, which makes the shaded band *always* the
-middle half of the strip. That fixed reference is the whole point: "am I centred?"
+middle half of the strip. That fixed reference is the whole point: "am I centered?"
 becomes a shape question rather than a number one, and the answer looks the same on
 every band.
 
@@ -35,9 +35,9 @@ fraction then varies by band and the fixed middle-half reference is gone.
 
 | File | Shows |
 | --- | --- |
-| `Main.dc.html` | 146.940 NFM, signal centred — the resting state. |
-| `Offtune.dc.html` | The same signal 6.2 kHz high, a third of it outside the passband, with the amber caret and a **Centre it** action. |
-| `Wide.dc.html` | 96.5 MHz WBFM: the 200 kHz neighbours reach both frame edges, so tuning between two stations is visible. |
+| `Main.dc.html` | 146.940 NFM, signal centered — the resting state. |
+| `Offtune.dc.html` | The same signal 6.2 kHz high, a third of it outside the passband, with the amber caret and a **Center it** action. |
+| `Wide.dc.html` | 96.5 MHz WBFM: the 200 kHz neighbors reach both frame edges, so tuning between two stations is visible. |
 | `Unavailable.dc.html` | What the box can do **today** — see below. |
 
 `Offtune` is the artboard that argues for the feature: 6.2 kHz off a 25 kHz channel is
@@ -78,7 +78,7 @@ should be.
 
 ## Regenerating
 
-The traces are synthesised, not drawn — `generate.mjs` builds all four artboards from
+The traces are synthesized, not drawn — `generate.mjs` builds all four artboards from
 signal shapes, a dB window and a seeded PRNG, so a diff of the `.dc.html` files is a
 design change and never noise.
 

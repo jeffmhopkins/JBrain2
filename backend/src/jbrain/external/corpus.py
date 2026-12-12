@@ -76,7 +76,7 @@ async def persist_analysis(
     transcript_source: str,
     origin: str = "adhoc",
 ) -> str | None:
-    """Upsert the corpus row + passages for one analysed video and enqueue embedding.
+    """Upsert the corpus row + passages for one analyzed video and enqueue embedding.
 
     Returns the source id, or None when the stream has no provider video id (skipped). The
     upsert refreshes an existing row (a re-analysis) and NULLs its embeddings so the enqueued
@@ -177,7 +177,7 @@ async def filter_new_video_ids(
     principal_id: str = "",
 ) -> set[str]:
     """Of `video_ids`, the ones NOT already in the corpus (any status) — so `check_channel`
-    only surfaces videos worth analysing, and an already-ingested video is never re-analysed.
+    only surfaces videos worth analyzing, and an already-ingested video is never re-analyzed.
     Reads under the purpose-built external scope."""
     if not video_ids:
         return set()
@@ -205,7 +205,7 @@ async def latest_channel_analysis(
     *,
     principal_id: str = "",
 ) -> tuple[str, datetime] | None:
-    """The most-recently-analysed `done` video from the SAME channel as any of `video_ids`, as
+    """The most-recently-analyzed `done` video from the SAME channel as any of `video_ids`, as
     (title, analyzed_at), or None when none of those videos are in the library. `check_channel`
     uses it to tell the owner what it last ingested from a channel when it surfaces nothing new.
     The channel is keyed by the stored channel_id of a listed upload, so a bare `@handle` input
@@ -278,7 +278,7 @@ class ExternalTranscript:
     duration_ms: int | None = None
     frames: list[dict] = field(default_factory=list)  # stored {t_ms, caption, thumb_id}
     # The word/cue-level transcript {text, words:[{text, start_ms, end_ms}]} for the card's
-    # synced tab, or None when the source was analysed before it was stored (0135).
+    # synced tab, or None when the source was analyzed before it was stored (0135).
     cued_transcript: dict | None = None
 
 
@@ -288,7 +288,7 @@ async def fetch_transcript(
     *,
     principal_id: str = "",
 ) -> ExternalTranscript | None:
-    """The full stored transcript of one analysed video (its ordered passage windows) + metadata,
+    """The full stored transcript of one analyzed video (its ordered passage windows) + metadata,
     or None when no library source has that `video_id`. Reads under the purpose-built external
     scope, the same firewall the search tool uses."""
     if not video_id:
@@ -383,7 +383,7 @@ async def list_corpus(
     offset: int = 0,
     principal_id: str = "",
 ) -> tuple[list[LibraryVideo], int]:
-    """A page of the analysed-video library (newest analysis first) plus the library's TOTAL
+    """A page of the analyzed-video library (newest analysis first) plus the library's TOTAL
     size — the engine behind list_external_video, so the owner can enumerate or count what's
     ingested without a fuzzy search. Only `done` sources count as "in the library" (an
     in-flight or unavailable analysis isn't yet a readable video). Reads under the same

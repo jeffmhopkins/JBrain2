@@ -89,7 +89,7 @@ failed together — the toggle (does not gate admission), the codebase's only re
 A stale residency read explains all three, and it is what W0 fixes — but it is a **hypothesis**,
 not a finding. The reproduction is cheap and named in §E. **W0 must not ship on the hypothesis
 alone**: its step 1 (log the short-circuit with the state llama-swap reported) is what turns this
-into evidence, which is why that log line ships before the behaviour change.
+into evidence, which is why that log line ships before the behavior change.
 
 This also means W2 alone would not have prevented what happened. A gate that asks the right
 question still fails on a wrong answer.
@@ -126,7 +126,7 @@ question still fails on a wrong answer.
 **Make the switches required, not optional.** Replace the optional-kwarg constructor with one that
 takes a single explicit settings-source object, so a coordinator either has every loader or does
 not compile. The two half-wired instances (`router._default_residency`, `worker.py:539`) are then
-compile errors rather than silent behaviour differences.
+compile errors rather than silent behavior differences.
 
 **Collapse the access points, per service.** §A lists 7 loads, 14 unloads (3 of them on the
 whisper gateway, not the pool), 17 admission gates and 28 `running()` reads. After W0 there is
@@ -263,7 +263,7 @@ llama-swap at the pinned commit `60226b6`:
   means the child is reaped and its memory released. The window comes from config reloads,
   concurrent stops, and OUR OWN client timing out early — not from the call returning.
 - llama-swap already serializes correctly. `EnsureReady` **waits out a stop and then starts**,
-  with the synchronisation inside the process's run loop. Upstream added it deliberately
+  with the synchronization inside the process's run loop. Upstream added it deliberately
   (issue #946) with the comment "Callers must not inspect State() first — that read races the
   run loop", which is the exact class of bug the attempt kept writing.
 
@@ -282,7 +282,7 @@ itself: `_load_and_warm` now waits out a mid-stop model via `_settle_a_stopping_
 **Two steps, in this order, and the first is one line:**
 
 1. **Log the short-circuit with the state llama-swap actually reported.** This is the measurement
-   that turns §E's hypothesis into evidence, and it must land before the behaviour change — a
+   that turns §E's hypothesis into evidence, and it must land before the behavior change — a
    predecessor plan made this the trigger for a wave that was itself scheduled last, so the
    evidence could never be gathered.
 2. **Split `running()` from `ready()`** and make both the fast path and the precondition require
@@ -297,7 +297,7 @@ unguarded branch is `local_gateway.py:757`, the pre-flight `:800-801`.
 `workflow/preconditions.py`, `api/llm_settings.py`, plus the AST test.
 *Risk:* medium — wide but mechanical, and a missed caller is a build failure rather than a silent
 hole; the residency-read change touches the load indicator. *Test:* the AST guard; a constructor
-test proving a half-wired coordinator cannot be built; one behavioural test per collapsed access
+test proving a half-wired coordinator cannot be built; one behavioral test per collapsed access
 point; a model reported `stopping` does not satisfy the fast path or the precondition, and
 `_loaded_ids` still shows a loading model.
 
@@ -383,7 +383,7 @@ predecessor plan assumed the opposite and its test would have passed while the b
 
 *Files:* `residency.py`, `worker.py`, `api/llm_settings.py`, `LLMSettingsScreen.tsx` (copy only).
 *Risk:* low-medium — one existing control, wider authority. *Test:* with the toggle on, each of
-the four intents gets its stated outcome; the worker honours it; a restart preserves it.
+the four intents gets its stated outcome; the worker honors it; a restart preserves it.
 
 ### W3 — Account for the other four consumers ◻️
 
@@ -402,7 +402,7 @@ the four intents gets its stated outcome; the worker honours it; a restart prese
 
 **Also fix the config comment that says the opposite of the deployment.** `config.py:392-393`
 describes whisper as *"served by the same llama-swap gateway the local-llm profile runs"*. It is
-not. That comment is the kind of artefact that has already caused a withdrawn plan, and it sits in
+not. That comment is the kind of artifact that has already caused a withdrawn plan, and it sits in
 the file a refactor reads first.
 
 **And expose the GTT counters to the debug console.** `gpu_guard.SupervisorGpuMemProbe` already

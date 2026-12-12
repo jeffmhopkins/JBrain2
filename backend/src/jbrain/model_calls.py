@@ -204,7 +204,7 @@ async def track(
     pays for creating a task and nothing else. A call the caller abandons (an owner's Stop,
     a phone hanging up, a caller's timeout) settles as `stopped` rather than being left open
     to age out, because setting the event below is synchronous and still works inside a
-    cancelled scope."""
+    canceled scope."""
     outcome: dict[str, Any] = {"status": "ok", "error": "", "ended_at": None}
     if _maker is None:
         yield Call(outcome)

@@ -243,7 +243,7 @@ def test_footprint_gb_is_weights_plus_kv_scaled_by_window() -> None:
 
 @pytest.mark.usefixtures("legacy_models")
 def test_footprint_budgets_the_checkpoints_a_hybrid_actually_pins() -> None:
-    """On a hybrid a checkpoint is a full copy of the recurrent state. `footprint_gb` modelled
+    """On a hybrid a checkpoint is a full copy of the recurrent state. `footprint_gb` modeled
     none of them, so the residency evictor would co-load a second model against RAM already
     spoken for — which matters now that `--ctx-checkpoints` is an operator-settable flag.
 
@@ -414,7 +414,7 @@ def test_an_explicit_slot_request_wins_and_costs_speculation() -> None:
     plain = local_catalog.get("gpt-oss-120b")  # a genuinely non-speculative contrast
     assert spec is not None and plain is not None
     assert spec.is_speculative and not plain.is_speculative
-    # The request is honoured...
+    # The request is honored...
     assert spec.effective_slots(4) == 4
     # ...and speculation is what gives way, at exactly the point a second slot appears.
     assert spec.serves_speculative(1) is True

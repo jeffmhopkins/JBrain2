@@ -119,7 +119,7 @@ async def test_list_window_status_and_delete(maker: async_sessionmaker) -> None:
     window = [a.id for a in await repo.list_appointments(ctx, until=_WHEN + timedelta(days=7))]
     assert soon.id in window and far.id not in window
 
-    # A cancelled appointment drops from the default list but survives the flag.
+    # A canceled appointment drops from the default list but survives the flag.
     cancelled = await repo.set_status(ctx, far.id, "cancelled")
     assert cancelled is not None and cancelled.cancelled
     assert far.id not in [a.id for a in await repo.list_appointments(ctx)]

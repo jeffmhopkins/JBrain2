@@ -217,7 +217,7 @@ async def test_the_handler_returns_a_tool_output() -> None:
 
 
 def test_the_answer_is_the_trailing_expression_when_there_is_one() -> None:
-    """The notebook convention the sandbox already honours: a bare final expression IS the
+    """The notebook convention the sandbox already honors: a bare final expression IS the
     result, whatever the snippet printed on the way there."""
     assert run_brief(Ran(ok=True, stdout="working\n", result="Decimal('2917.80')")) == (
         "Decimal('2917.80')"
@@ -245,7 +245,7 @@ def test_the_answer_is_capped_and_flattened_to_one_row() -> None:
 
 
 def test_the_run_emits_a_data_only_code_run_view() -> None:
-    """Slots, not markup. The model fills them and authors no span, colour or URL — the
+    """Slots, not markup. The model fills them and authors no span, color or URL — the
     component owns the highlighting, applied from `language`."""
     view = run_view(Ran(ok=True, stdout="214\n", result="214", duration_ms=44), "1+1", 10.0)
     assert view.view == "code_run"

@@ -252,7 +252,7 @@ describe("browse_trace helpers", () => {
     expect(seconds(26_400)).toBe("26.4 s");
   });
 
-  it("colours a call from a closed token set and keeps every character", () => {
+  it("colors a call from a closed token set and keeps every character", () => {
     const call = 'click({"ref": "e27", "n": -2})';
     const { container } = render(<pre>{highlightCall(call)}</pre>);
     expect(container.textContent).toBe(call);

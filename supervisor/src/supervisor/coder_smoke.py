@@ -314,7 +314,7 @@ class CoderSmokes:
         self._timeout_s = timeout_s
         self._spawn = spawn
         self._sleep = sleep
-        # Serialises everything that creates or removes coder resources.
+        # Serializes everything that creates or removes coder resources.
         self._create_lock = threading.Lock()
         # Guards the records only; never held across a docker call.
         self._lock = threading.Lock()

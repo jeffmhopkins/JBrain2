@@ -368,7 +368,7 @@ class TestReadingTheBoxsOwnRoot:
     key, so that directory is not world-traversable. This api runs as uid 1000 and cannot
     get to it — measured on the live box as `[Errno 13] Permission denied`. The failure was
     silent because "" is also what a box with no LAN site returns, so every panel was quietly
-    handed the public hostname and routed through Cloudflare from three metres away.
+    handed the public hostname and routed through Cloudflare from three meters away.
     """
 
     def test_the_published_root_is_preferred(
@@ -455,7 +455,7 @@ class TestTheSchemeHandedToAPanel:
     ) -> None:
         """The SECOND version of this bug, which survived a deploy.
 
-        The first fix honoured `X-Forwarded-Proto`, reasoning that a proxy saying so is
+        The first fix honored `X-Forwarded-Proto`, reasoning that a proxy saying so is
         telling the truth about itself. It is — about its own hop. In tunnel mode Caddy
         takes the request from `cloudflared` over plain HTTP and accurately declares
         `http`, while the panel's connection to the edge was TLS the whole time.
@@ -1687,7 +1687,7 @@ class TestJervOnTheDeskPanel:
 
         def no_tts(**kw: Any) -> Any:
             spoke.append("called")
-            raise AssertionError("text-only must not synthesise")
+            raise AssertionError("text-only must not synthesize")
 
         monkeypatch.setattr(endpoint_api.httpx, "AsyncClient", no_tts)
         r = self._post(c, key, self.URL + "&voice=false")
@@ -1774,7 +1774,7 @@ class TestJervOnTheDeskPanel:
         assert got == "é" * 1000
 
     def test_a_cancelled_upload_is_quietly_nothing(self) -> None:
-        """The desk panel cuts its streamed upload off when the hold is cancelled; that is not
+        """The desk panel cuts its streamed upload off when the hold is canceled; that is not
         a server error."""
         import asyncio
 
@@ -1841,7 +1841,7 @@ class TestTrimToSpeech:
         assert kept < 1000 + 200 + 400 + 60, kept
 
     def test_a_clip_with_no_speech_in_it_is_handed_over_whole(self) -> None:
-        """Silence is `204` downstream — a judgement whisper makes, not this. Returning an
+        """Silence is `204` downstream — a judgment whisper makes, not this. Returning an
         empty clip here would turn a quiet room into a 400 from the WAV writer instead."""
         clip = self._clip(lead_ms=2000, speech_ms=0, tail_ms=2000)
         assert endpoint_api._trim_to_speech(clip) == clip
@@ -1932,8 +1932,8 @@ class TestPanelMemory:
     def test_a_babble_is_not_remembered(
         self, client: tuple[TestClient, Path, list[Any]], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A dead model makes the toy apologise for itself. Feeding that back as something it
-        said teaches the next turn to apologise too."""
+        """A dead model makes the toy apologize for itself. Feeding that back as something it
+        said teaches the next turn to apologize too."""
         c, _fw, _sent = client
         key = _provision_panel(c)
         model = TestConverse()._wire(c, monkeypatch, llm=_FakeLlm(boom=True), heard="hello")
@@ -2159,7 +2159,7 @@ class TestWakePrefix:
     def test_the_name_comes_off_the_front_of_a_question(self) -> None:
         # The owner: "if I say hey fish and then proceed with asking it something, it
         # shouldn't be transcribed hey fish at the beginning." Whisper punctuates and
-        # capitalises as it likes, so the shapes matter more than the exact string.
+        # capitalizes as it likes, so the shapes matter more than the exact string.
         # Exact expectations per input: an `or` across two acceptable answers would pass on a
         # stripper that mangled the case or ate a word, which is the failure worth catching.
         cases = {

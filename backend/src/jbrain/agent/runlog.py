@@ -43,7 +43,7 @@ log = structlog.get_logger()
 # a running `agent_runs` row" while this number sits under the cap, because the row goes
 # 'error' under a live reply turn (`models/note_conversation.STALE_CONVERSATION`, in full).
 #
-# Left at 3900 deliberately — raising it is a behaviour change to the reaper and belongs
+# Left at 3900 deliberately — raising it is a behavior change to the reaper and belongs
 # with the derivation that fixes it properly (task #24: derive this from `TURN_WALL_CLOCK`
 # the way `STALE_CONVERSATION` already does, so the two cannot drift again), not with a
 # comment correction.
@@ -164,7 +164,7 @@ class AgentRunLog:
         """Close agent/subagent run rows stuck at 'running' whose `finish()` never landed.
 
         A turn whose process died (crash/OOM/SIGKILL, or a graceful drain that overran its
-        bound) or a child cancelled in a gap before it could settle leaves its row 'running'
+        bound) or a child canceled in a gap before it could settle leaves its row 'running'
         forever — inflating the Runs 'active now' tile and leaving the sub-agent rail unable
         to tell a live turn from a dead one. This marks such rows `status='error'`,
         `stop_reason='stranded'`, `ended_at=now()` (the constraint-valid terminal the runs

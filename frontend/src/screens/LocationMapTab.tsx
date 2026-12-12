@@ -97,7 +97,7 @@ export function LocationMapTab({ deps }: { deps: LocationDeps | undefined }) {
   const [selected, setSelected] = useState<string>("");
   const [mode, setMode] = useState<Mode>("trail");
   // The Heat view's per-point radius in px (the "spot size" slider). 25 reads as
-  // dwell clusters at neighbourhood zoom without smearing the whole track.
+  // dwell clusters at neighborhood zoom without smearing the whole track.
   const [heatRadius, setHeatRadius] = useState(25);
   // The basemap style — a tiles-only toggle (it never restyles the app chrome),
   // persisted so the choice sticks across reloads.

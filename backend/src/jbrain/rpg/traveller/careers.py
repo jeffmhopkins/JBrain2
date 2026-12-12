@@ -476,7 +476,7 @@ def parse_table(raw: Mapping[str, Any]) -> RollTable:
 
 @dataclass(frozen=True)
 class Gear:
-    """One thing a budget benefit can buy, from the pack's weapons, armour or equipment."""
+    """One thing a budget benefit can buy, from the pack's weapons, armor or equipment."""
 
     id: str
     name: str
@@ -485,7 +485,7 @@ class Gear:
     cost: int
     tl: int
     summary: str = ""
-    # What a picker shows beside the name: a weapon's damage, armour's protection.
+    # What a picker shows beside the name: a weapon's damage, armor's protection.
     stats: Mapping[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -608,7 +608,7 @@ class Rules:
         )
 
     def speciality(self, skill: str, speciality: str) -> str:
-        """The pack's own spelling of a speciality, or a refusal naming the real ones. The
+        """The pack's own spelling of a specialty, or a refusal naming the real ones. The
         book's lists of languages and professions are examples, so any is allowed."""
         spec = fold(speciality)
         known = self.specialities.get(skill)
@@ -617,7 +617,7 @@ class Rules:
         for candidate in (spec, spec.removesuffix("s"), spec + "s"):
             if candidate in known:
                 return candidate
-        raise RuleError(f"{skill} specialities are {', '.join(sorted(known))}.")
+        raise RuleError(f"{skill} specialties are {', '.join(sorted(known))}.")
 
     def career(self, career_id: str) -> Career:
         if career_id not in self.careers:

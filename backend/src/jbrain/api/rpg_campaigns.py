@@ -374,7 +374,7 @@ async def debug_delete_campaign(request: Request, _p: DebugDep, number: Id) -> N
 
 @debug_router.post("/campaigns/{number}/enrol", status_code=204)
 async def debug_enrol(request: Request, _p: DebugDep, number: Id, body: EnrolIn) -> None:
-    request.state.debug_detail = f"rpg campaign {number} enrol"
+    request.state.debug_detail = f"rpg campaign {number} enroll"
     await _call(_campaigns(request).enrol(_DEBUG_OWNER, number, body.character_id))
 
 

@@ -2,7 +2,7 @@
 "Research" tile (build plan: docs/archive/RESEARCH_LIBRARY_PLAN.md).
 
 The human's door to the two `external`-corpus artifacts jerv produces on its own turns:
-deep-research reports (`app.research_reports`) and analysed videos (`app.external_sources`).
+deep-research reports (`app.research_reports`) and analyzed videos (`app.external_sources`).
 Both already persist server-side and are reachable to *jerv* via corpus tools; this router
 lets the OWNER list, search, view, and delete them without a jerv turn.
 
@@ -472,7 +472,7 @@ async def get_video(request: Request, principal: OwnerDep, video_id: str) -> Vid
     lib = get_library(request)
     record = await lib.fetch_video(principal.id, video_id)
     if record is None:
-        raise HTTPException(status_code=404, detail="no analysed video with that id in scope")
+        raise HTTPException(status_code=404, detail="no analyzed video with that id in scope")
     return VideoDetailOut(
         source_id=record.source_id,
         video_id=record.video_id,

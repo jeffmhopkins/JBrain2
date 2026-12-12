@@ -214,7 +214,7 @@ class RulesPack:
         return (starts + holds)[:limit]
 
     def skill(self, name: str) -> Skill | None:
-        """A skill by id or name in any case, ignoring a speciality: "gun combat (slug)" and
+        """A skill by id or name in any case, ignoring a specialty: "gun combat (slug)" and
         "Gun Combat" are both Gun Combat."""
         key = _fold(_SPECIALITY.sub("", name))
         return next((s for s in self.skills if key in (s.id, s.name.casefold())), None)
@@ -391,13 +391,13 @@ def _skills(raw: Mapping[str, Any]) -> tuple[Skill, ...]:
         where = f"skill {skill_id}"
         specialities = tuple(
             Speciality(
-                _id(s, f"{where} speciality"),
-                _text(s, "name", f"{where} speciality"),
-                _optional(s, "summary", f"{where} speciality", SUMMARY_MAX),
+                _id(s, f"{where} specialty"),
+                _text(s, "name", f"{where} specialty"),
+                _optional(s, "summary", f"{where} specialty", SUMMARY_MAX),
             )
             for s in _mappings(item, "specialities", where)
         )
-        _unique([s.id for s in specialities], f"{where} specialities")
+        _unique([s.id for s in specialities], f"{where} specialties")
         skills.append(
             Skill(
                 id=skill_id,

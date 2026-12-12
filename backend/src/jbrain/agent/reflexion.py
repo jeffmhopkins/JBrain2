@@ -235,7 +235,7 @@ def claims_from(answer: str) -> list[str]:
     return claims
 
 
-# Pure social/filler tokens — a greeting or acknowledgement carries no checkable
+# Pure social/filler tokens — a greeting or acknowledgment carries no checkable
 # claim, so an answer made of only these is *not* substantive (the general-knowledge
 # label must never fire on "hi" → "hello!" or a bare "ok, sure"). These are dropped
 # only for the substantive-claim gate, never from grounding (where overlap on a

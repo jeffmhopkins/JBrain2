@@ -64,7 +64,7 @@ describe("the wheel", () => {
 });
 
 describe("outcomes", () => {
-  it("names and colours every outcome as the contract does", () => {
+  it("names and colors every outcome as the contract does", () => {
     expect(OUTCOME_WORD.partial).toBe("Success, with a cost");
     expect(OUTCOME_TONE).toEqual({ critical: "ok", success: "ok", partial: "warn", bad: "bad" });
   });

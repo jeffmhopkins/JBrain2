@@ -74,7 +74,7 @@ describe("Markdown", () => {
     expect((out.match(/<li>/g) ?? []).length).toBe(3);
   });
 
-  it("honours an ordered list that starts at a non-1 number", () => {
+  it("honors an ordered list that starts at a non-1 number", () => {
     const out = html("3. third\n4. fourth");
     expect(out).toContain('<ol class="md-ol" start="3">');
     expect((out.match(/<li>/g) ?? []).length).toBe(2);
@@ -149,7 +149,7 @@ describe("Markdown", () => {
     expect(out).not.toContain("&lt;br&gt;");
   });
 
-  it("honours <br/> and <br /> variants, any case", () => {
+  it("honors <br/> and <br /> variants, any case", () => {
     expect(html("a<br/>b")).toContain("a<br>b");
     expect(html("a<br />b")).toContain("a<br>b");
     expect(html("a<BR>b")).toContain("a<br>b");

@@ -62,9 +62,9 @@ Three consequences drive the whole design:
 | D1 | **Launcher owns real-time; tools own asking.** | The precedent is Images: generation/editing lives in the launcher, `analyze_image` (the read) is a tool. A model has no ears and a tool call is request/response, so "listen live" is incoherent as a tool. |
 | D2 | **v1 = launcher + tools + manual recordings. No auto-record.** | Get hands-on with real local traffic before committing to a daemon that owns the only dongle full-time. Transcription quality on narrowband voice is the open risk; find out cheaply. |
 | D3 | **Transcripts are external-corpus sources, searchable.** | Reuses the `persist_analysis` pattern so "what did they say about Oak Street" works through normal hybrid search. Explicitly **never notes** — notes are the sole sources of truth, and noisy machine transcription must not reach the wiki. |
-| D4 | **Phase 2 auto-record = squelch watch on a channel list.** | The classic scanner behaviour and the one that feeds the library steadily. Deferred out of v1 (D2); its lease implications are designed for now (§4.2) so Phase 2 is additive. |
+| D4 | **Phase 2 auto-record = squelch watch on a channel list.** | The classic scanner behavior and the one that feeds the library steadily. Deferred out of v1 (D2); its lease implications are designed for now (§4.2) so Phase 2 is additive. |
 | D5 | **Waterfall = quantized power bins over binary WebSocket, rendered to canvas.** | ~1024 bins × 10 fps × 1 byte ≈ 10 KB/s — trivial on LAN, phone-friendly, and zoom/palette stay client-side. Server-rendered PNG strips would be a video stream for no benefit. |
-| D6 | **Audio = MP3 over HTTP chunked, played by a plain `<audio>` element.** | ~2–3 s latency is irrelevant for scanner listening, and it is a fraction of the code of WebSocket-into-MediaSource. Reversible: the transport is behind one endpoint, so a low-latency path can replace it without touching the UI's model. **Amended 2026-09-01 after the first on-box listen:** this shipped as Opus-in-WebM and did not work, because a container with an initialisation header only decodes for a listener who received that header. Listeners here join late and repeatedly — one lease outlives many openings of the sheet — so late joiners got a headerless stream, and a retune spliced a second header into connections already in flight. MP3 is self-framing: any byte offset is a valid place to start. **Amended again after the second listen:** the `<audio>` element is parked hidden in `<body>` for the life of the lease and never moved, because the HTML spec pauses a media element the moment it is removed from a document — lending it to the sheet and taking it back silenced the radio on every close, and jsdom does not implement that step, so the unit test agreed with the bug. The transport is play/pause only; a live stream has no timeline for the native controls to scrub. Both verified against real Chromium, which is now the only thing trusted about media behaviour here. |
+| D6 | **Audio = MP3 over HTTP chunked, played by a plain `<audio>` element.** | ~2–3 s latency is irrelevant for scanner listening, and it is a fraction of the code of WebSocket-into-MediaSource. Reversible: the transport is behind one endpoint, so a low-latency path can replace it without touching the UI's model. **Amended 2026-09-01 after the first on-box listen:** this shipped as Opus-in-WebM and did not work, because a container with an initialization header only decodes for a listener who received that header. Listeners here join late and repeatedly — one lease outlives many openings of the sheet — so late joiners got a headerless stream, and a retune spliced a second header into connections already in flight. MP3 is self-framing: any byte offset is a valid place to start. **Amended again after the second listen:** the `<audio>` element is parked hidden in `<body>` for the life of the lease and never moved, because the HTML spec pauses a media element the moment it is removed from a document — lending it to the sheet and taking it back silenced the radio on every close, and jsdom does not implement that step, so the unit test agreed with the bug. The transport is play/pause only; a live stream has no timeline for the native controls to scrub. Both verified against real Chromium, which is now the only thing trusted about media behavior here. |
 | D7 | **A lease-gated tuner control on the omnibox, in addition to the launcher.** | The composer grows a radio icon left of the attach clip, shown *only* while a tool holds the lease; tapping it opens the tuned-station controls. **The icon is the lease** — present means this session holds the radio, absent means idle or held elsewhere — so the arbitration in §4.2 stops being invisible plumbing. Follows the shipped plan-pill precedent (a live-state-gated composer affordance that opens a `<Sheet>`). **Chosen 2026-09-01: the bottom-sheet variant** — `../mocks/sdr-tuner/a-tuner-sheet.html`, now the binding spec; the icon stays a pure opener. |
 
 ## 4. Architecture — where it slots
@@ -351,7 +351,7 @@ the dedicated one. What the measurement settled, in order of how much it was a g
   carrying one timestamp, constant width for 60 intervals — which is exactly the shape
   `Stitch` assumes, including that the learned width lets every frame after the first
   land on its last block rather than on the next interval.
-- **The colour scale lands where it has to.** Calibrating over the first 8 frames of the
+- **The color scale lands where it has to.** Calibrating over the first 8 frames of the
   real numbers gives low −7.2 dB / high +14.9 dB; the noise floor (p50 −4.7) sits at
   t=0.11 — dark blue — and the four strongest stations at t=0.69-0.87 — steel through
   amber, with headroom above. No adjustment was needed, which is the outcome the
@@ -372,12 +372,12 @@ half over the newest rows.
 
 Three decisions worth keeping:
 
-- **The colour scale is calibrated once, then held.** Re-taking it per row renormalises
+- **The color scale is calibrated once, then held.** Re-taking it per row renormalizes
   the picture around whatever is on the air, so a carrier appearing darkens the noise
   floor and a band going quiet blooms — exactly the two changes the owner is watching
   for, erased by the act of watching. The percentiles and the ramp are `waterfall_png`'s,
   so a still image of a sweep and the live picture of the same band are the same picture.
-  (This is why no new DESIGN.md colour token was needed, which the mock round had left
+  (This is why no new DESIGN.md color token was needed, which the mock round had left
   open.)
 - **A row is drawn when its audio is heard, whenever there is audio to match it.** This
   read the other way round until the day it named arrived: a spectrum session is its own
@@ -490,12 +490,12 @@ roster of what each radio is doing, and tapping one opens a control layer where 
 tab are both gone: each was a place where a job lived apart from the radio running it,
 which is exactly the split shape A was chosen to remove.
 
-**A tap on a radio is honoured or refused BY NAME.** `roles.named` is the new half of
+**A tap on a radio is honored or refused BY NAME.** `roles.named` is the new half of
 `roles.py`: `choose` answers "which radio should do this", `named` answers "may that
 one". Both are needed and neither is the other — quietly serving the job from a
 different dongle is the same silent substitution the module already existed to prevent,
 reached from the opposite direction. `/sdr/listen`, `/sdr/spectrum` and `/sdr/aprs` all
-take an optional `serial`; omitting it keeps the old behaviour exactly.
+take an optional `serial`; omitting it keeps the old behavior exactly.
 
 Three rules fall out of it, each one a sentence the owner reads rather than a 409:
 
@@ -588,7 +588,7 @@ means nothing in dB. Measured on the numbers: **the two blocks of one 144-148 sw
 Two things follow. **Fixed gain does not open the dynamic range** — it shifts the floor
 down ~22 dB and leaves the spread within 0.5 dB of AGC, so "AGC is compressing the band"
 is not the explanation for a flat sweep; the band is flat. And **146.6616 is the one
-candidate**, a repeater output at +3.5 to +4.8 dB over its neighbours in both sweeps of
+candidate**, a repeater output at +3.5 to +4.8 dB over its neighbors in both sweeps of
 that span — which the FM calibration below reveals is almost certainly NOT a carrier: a
 real transmitter clears its local floor by 11 dB or more, and +4.8 is noise-tail.
 
@@ -617,8 +617,8 @@ sharpening the distinction.
 
 **The tuner's own DC spike does not flood the results**, which the per-bin floor was
 built to ensure and nothing had checked. On the 22-hop 60 MHz sweep, 0 of 22 block
-centres are reported steady; on the 8-hop FM sweep, 7 of 84 steady bins (8%) sit within
-two bins of any block edge or centre.
+centers are reported steady; on the 8-hop FM sweep, 7 of 84 steady bins (8%) sit within
+two bins of any block edge or center.
 
 None of this was readable from the response as first built, which returned `csv_chars`
 and no CSV — which is exactly how the 1.76x claim survived. `include_csv=true` now
@@ -654,13 +654,13 @@ hardware and this cap, not about the arithmetic.
 asking 5 kHz got 2.7 kHz over 1.4 MHz and 3.9 kHz over 4 MHz; asking 100 kHz over 60 MHz
 got 85.2 kHz. A caller cannot pick resolution independently of width.
 
-**The 400 kHz neighbourhood is a narrowband figure and it shows on FM broadcast.** A
+**The 400 kHz neighborhood is a narrowband figure and it shows on FM broadcast.** A
 station is ~200 kHz, so it occupies HALF its own default window whatever the bin size
 (the window is fixed in Hz, and so is the station) — right at a median's breaking point.
 Measured on the 88-108 sweep: the default found 44 steady bins in 11 channels; told
 `channel_hz=200_000` (a 4.2 MHz window, where a station is under 5%) the same CSV gives 84
 bins in **13** channels. The two it had been hiding, 97.71 and 105.91 MHz, are the weak
-ones — exactly the failure mode. So `channel_khz` now sizes the detector's neighbourhood
+ones — exactly the failure mode. So `channel_khz` now sizes the detector's neighborhood
 as well as the folding, and off the narrowband bands it is not optional.
 
 A cellular carrier is the same failure an order of magnitude worse — 5-20 MHz of signal
@@ -713,7 +713,7 @@ did nothing at all for the picture. Measured on the box with `spectrum-probe
 - **The published row overshot the band by 1.86 MHz.** Whole hops cannot tile an
   arbitrary span, so the planner rounds up: 88–108 MHz is eleven hops of 1.9875 MHz,
   reaching 109.8625. Right for the CAPTURE — the alternative is a gap at the top of the
-  band — and wrong for the row. `peaks.find` judges each bin against its neighbours and
+  band — and wrong for the row. `peaks.find` judges each bin against its neighbors and
   cannot know the band ended, so it reported stations at 108.3, 108.7, 109.1, 109.4 and
   109.7, where by law there are none. The row is now trimmed to the span that was asked
   for; the capture still covers whole hops.
@@ -744,7 +744,7 @@ exist.
 
 Three researchers were run against a 45 s integration of the real dial. **21 stations
 are real and all 21 were already being reported — recall was never the problem.** The
-16 surplus entries are two families of eight: SKIRTS of a loud neighbour (monotonic, no
+16 surplus entries are two families of eight: SKIRTS of a loud neighbor (monotonic, no
 inboard dip) and BIRDIES (18-28 kHz spikes with row-to-row variation of 0.25 dB against
 a band median of 0.29 — no modulation, so not an emission).
 
@@ -755,7 +755,7 @@ What was measured, and what it rules out:
   entry is a noise false alarm, and raising `SNR_DB` only deletes real stations (18 of
   21 survive at 10 dB, 11 at 12 dB).
 - **A cap cannot separate them.** The weakest real stations sit 2-3 dB BELOW several
-  artefacts in the ranking; top-N keeps 19 of 21 while removing only 14 of 16.
+  artifacts in the ranking; top-N keeps 19 of 21 while removing only 14 of 16.
 - **Intermodulation is ruled out**, though it looked plausible: a 3rd-order product of
   wideband-FM carriers is 450-540 kHz wide and the surplus features measure 18.8-93.8
   kHz. Correlation between predicted IMD weight and measured excess is -0.18 — the
@@ -767,7 +767,7 @@ What was measured, and what it rules out:
   pairs in the band.
 
 **What shipped instead: topographic prominence and width** (`MIN_PROMINENCE_DB`,
-`MIN_WIDTH_SHARE`). Prominence is the "peak excursion" every spectrum analyser has and
+`MIN_WIDTH_SHARE`). Prominence is the "peak excursion" every spectrum analyzer has and
 this file did not — Keysight ships 6 dB by default — and it is what a skirt cannot have,
 being monotonic. Width is what a birdie cannot have. **Verified against the real dial
 with the shipped code: 21 of 21 real stations kept, 15 of 16 surplus rejected**, the
@@ -792,7 +792,7 @@ channel, confidently and stably.
 **A second "bug" was reported and was not one.** The analysis found `measured_hz` half a
 bin low, and the half-bin was added — then C20's own test
 (`test_the_probe_and_the_PEAK_FINDER_are_on_one_frequency_grid`) failed, correctly:
-`iq.Spectrometer.start_hz` is bin 0's CENTRE, because `fftshift` puts DC in bin `n // 2`,
+`iq.Spectrometer.start_hz` is bin 0's CENTER, because `fftshift` puts DC in bin `n // 2`,
 so `start_hz + index * bin_hz` already addresses bin `index` exactly. The 5.14 kHz offset
 that was measured is a fact about `rtl_power`'s `hz_low`, which IS a band edge, and not
 about this path. Reverted, and the reason is now recorded in `peaks.find` so it is not
@@ -809,7 +809,7 @@ signals on a grid: a station's all-time maximum is usually EARLY, often before t
 session had enough signals to establish the grid, so the loudest stations were exactly
 the ones frozen with a pre-grid label. A snapped `hz` is a channel and cannot wander —
 `measuredHz` carries the wander now — so the newest label is adopted whenever the box
-labelled it, and the strongest sighting still supplies the LEVEL and still supplies the
+labeled it, and the strongest sighting still supplies the LEVEL and still supplies the
 frequency where no grid exists.
 
 **The guard margin IS wired in now, and what made it safe was a longer decision window
@@ -829,7 +829,7 @@ Two things fall out. **Shape alone never clears the skirts** — three survive a
 window length including 14 s — so a longer window is not on its own the fix. And the
 guard margin needs about two seconds before it works at all, which is why it shipped
 written-but-not-called: at the 1.8 s the picture's window would have given it, it cost
-five real stations to remove fifteen artefacts.
+five real stations to remove fifteen artifacts.
 
 `DECIDE_SWEEPS` (16, ~7 s) is therefore separate from `HOLD_SWEEPS` (4): one ring, two
 windows — the picture is the max of the newest four and the decision is the mean of all
@@ -847,16 +847,16 @@ Run end to end through `find` over 7 s windows of the real dial, the gate remove
 real stations and all of the surplus. One consequence recorded rather than hidden: the
 collision `_one_per_channel` handles — two runs 130 kHz apart snapping to the channel
 between them — is now unreachable on a band with a grid, because a channel whose energy
-is entirely in its neighbours is exactly what the guard rejects. It is kept and unit
+is entirely in its neighbors is exactly what the guard rejects. It is kept and unit
 tested for bands with no grid.
 
 **Superseded — the guard margin was measured and deliberately NOT wired in.** On the 45 s integration
 it is the better rule — 21 of 21 real kept, 16 of 16 surplus rejected, where
 prominence+width leaves one — but the worst real station clears by 1.06 dB against a
-best artefact of 0.33, and on a short window that gap closes and inverts (measured on
+best artifact of 0.33, and on a short window that gap closes and inverts (measured on
 single max-of-4 rows: worst real -0.14 dB, best surplus +1.50). The decision row is a
 mean of `HOLD_SWEEPS` sweeps, about 1.8 s, which is nearer the short case. Wiring it in
-at this window would delete real stations to remove two artefacts. `guard_margin_db`
+at this window would delete real stations to remove two artifacts. `guard_margin_db`
 exists, is tested, and `_has_shape` does not call it; what it needs is a ~7 s decision
 window separate from the picture's, which costs a scanner band that long to report a
 burst and is a decision to take deliberately.
@@ -887,7 +887,7 @@ in one bin (free and rock solid, but one bin per channel). The max-hold is the r
 the PWA already makes when it stacks rows (`holdInto`), so it is the house idiom.
 
 **The striping outlived the renderer fix, and was MEASURED rather than guessed
-(2026-09-07).** `backingRatio` was aimed at a compositor artefact and the owner still
+(2026-09-07).** `backingRatio` was aimed at a compositor artifact and the owner still
 reports "blank sections". Two mechanisms produce the same picture and have opposite
 fixes — rows that lost bins (a hop that drops a USB block leaves NaN, which `peaks.find`
 skips and the PWA paints transparent, both deliberately) versus a carrier measured in
@@ -936,7 +936,7 @@ wait before someone pressed play. Three changes, all shipped together:
   against the stream's OWN floor rather than a fixed ceiling: a browser that always
   buffers three seconds is not late, and a ceiling under whatever it chose would put a
   gap in the audio every few seconds chasing a delay that was never going away. It runs
-  ahead of the analyser in the sampler, not behind it — hanging it off the Web Audio tap
+  ahead of the analyzer in the sampler, not behind it — hanging it off the Web Audio tap
   would have meant a device that refuses an AudioContext silently loses the correction
   too, on the very device most likely to need it.
 
@@ -1019,7 +1019,7 @@ is flat because whisper.cpp pads every clip to a 30 s window. Residency is still
   direct sampling mode 2 at runtime. So `tuner.sweepable` (the survey) and
   `tuner.viewable` (the picture) are two predicates with two answers, and shortwave is
   drawable and still not surveyable.
-  The range is modelled as **two paths, not one lower floor** (`jbrain/sdr/tuner.py`):
+  The range is modeled as **two paths, not one lower floor** (`jbrain/sdr/tuner.py`):
   below the tuner it is powered down entirely, so there is **no gain control** at all.
   ⟲ The third fact this used to state — a `mirrored` flag above 14.4 MHz — was both
   dead and mis-stated, and F4 replaced it: every section stops at or below 14.35 MHz so

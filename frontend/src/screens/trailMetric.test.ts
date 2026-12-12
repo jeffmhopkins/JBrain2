@@ -66,10 +66,10 @@ describe("time-at-place banding", () => {
     expect(band(90)).toBe(3); // 1h+
   });
 
-  it("colours the bands distinctly (not one blended ramp)", () => {
+  it("colors the bands distinctly (not one blended ramp)", () => {
     const colors = [0, 1, 2, 3].map((b) => bucketColor("timeplace", b, 12));
     for (const c of colors) expect(c).toMatch(/^rgb\(/);
-    expect(new Set(colors).size).toBe(4); // four distinct band colours
+    expect(new Set(colors).size).toBe(4); // four distinct band colors
   });
 });
 

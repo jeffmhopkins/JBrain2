@@ -44,7 +44,7 @@ upscales each pair to it. The request carries the transcoded clip plus the whisp
 which line up with the engine's own 5 s timestamps.
 
 **Adapter (non-negotiable 1).** A new `LlmVideo(media_type, data)` beside `LlmImage` in
-`llm/types.py`, a `videos` field on the request, and `input_video` serialisation in
+`llm/types.py`, a `videos` field on the request, and `input_video` serialization in
 `llm/openai_compat.py`. Every other provider rejects a video part with a typed error; the
 gate below means none should ever receive one.
 
@@ -76,7 +76,7 @@ path the thumbnails are sampled for display only, not captioned. Callers do not 
   `mjpeg` is always in it. The cost is a larger body (a few MB a minute at 1 fps), which is
   what V0 measures as `payload_bytes`.
 - Catalog: `--video-fps 1` in Flash-Next's `extra_server_args` (V0 confirms or moves it).
-- `LlmVideo`, the `videos` request field and `input_video` serialisation, with a
+- `LlmVideo`, the `videos` request field and `input_video` serialization, with a
   provisional pool charge (one image charge per two frames at `slot_roles.VIDEO_FPS`, plus
   the extra frame ffmpeg's fps filter can emit, and a full minute when the length is
   unknown) so the probe cannot overrun its slot; V1 sets it from the measurement.
@@ -97,7 +97,7 @@ path the thumbnails are sampled for display only, not captioned. Callers do not 
 - The native branch in `run_video_analysis` with the fallback and the run-step note;
   `analyze_video` and video-attachment ingest inherit it.
 - Tests: the split at 60 s, unknown duration, gate off on the Standard engine and cloud
-  routes, every fallback trigger, the serialised part, the charge.
+  routes, every fallback trigger, the serialized part, the charge.
 
 ### V2 — Chat and links, through a separate call ✅
 - **The clip never enters jerv's own context** (owner decision 2026-10-04 — narrowed by V3 on
@@ -194,7 +194,7 @@ conversation**, the way an attached image does; anything longer keeps the V2 too
   length), gives the whispered transcript as `[mm:ss]` lines (the model cannot hear), and says
   not to call `analyze_video` for it. A video not inlined gets a note pointing at
   `analyze_video` with the owner's question.
-- **Adapter.** `UserMessage.videos` serialises as `input_video` parts on the local engine;
+- **Adapter.** `UserMessage.videos` serializes as `input_video` parts on the local engine;
   the xAI and Anthropic adapters refuse a clip. The router books each clip's charge against
   the chat slot and skips prefill calibration for a turn carrying one.
 

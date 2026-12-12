@@ -86,7 +86,7 @@ def tone(
 def dominant_hz(pcm: np.ndarray, rate_hz: int) -> float:
     """The loudest frequency in a block of audio, ignoring DC.
 
-    Windowed, because a rectangular window on a tone that is not bin-centred leaks
+    Windowed, because a rectangular window on a tone that is not bin-centered leaks
     across the whole spectrum and the argmax lands wherever the leakage is worst."""
     audio = pcm.astype(np.float64)
     audio = audio - audio.mean()
@@ -309,7 +309,7 @@ def test_the_receivers_own_dc_spike_is_suppressed_in_every_mode():
     only does that if the DECIMATION does not fold it back.
 
     240 kHz — the value shipped until 2026-09-06 — is exactly 5x the 48 kHz IF and 1x
-    the 240 kHz one, so the spike aliased to 0 Hz: the tuned frequency, dead centre.
+    the 240 kHz one, so the spike aliased to 0 Hz: the tuned frequency, dead center.
 
     **Asserted as a LEVEL, and that is the whole point of this test's second draft.**
     The first asserted POSITION — that the fold lands outside `channel_half_hz` — and
@@ -368,7 +368,7 @@ def test_wide_fm_has_a_channel_filter_and_needs_it():
     The front end's stages are placed by the MIDPOINT rule, which puts their 6 dB points
     at 240 and 120 kHz — and 120 kHz is not 90. Without this filter the demodulator
     hears 30 kHz beyond its channel on each side, which is the guard band where the
-    neighbouring station's skirts live.
+    neighboring station's skirts live.
 
     Asserted as SELECTIVITY, measured on the filter, because that is the filter's job.
     (A first draft of this test tried to prove it through the LO spike and found the
@@ -537,7 +537,7 @@ def test_the_mixer_phase_survives_a_long_run():
 
 def test_the_baseband_is_the_if_the_picture_is_drawn_from():
     """`Audio.baseband` is what makes the narrow tuning view free: it is the decimated
-    complex stream, so an FFT of it is the tuned neighbourhood's spectrum. 512 bins over
+    complex stream, so an FFT of it is the tuned neighborhood's spectrum. 512 bins over
     48 kHz is 94 Hz — six times finer than a 4000-bin transform of the whole 2.4 MHz
     capture, and it costs a 512-point FFT instead of a 4000-point one."""
     built = demod.Demodulator("fm", CAPTURE_HZ)
@@ -564,9 +564,9 @@ def test_the_picture_is_flat_across_the_view():
     strip draws, so every listening session drew that sag.
 
     On air (2026-09-06) that meant an EMPTY channel — no station, receiver noise only —
-    arrived as a smooth hump centred exactly on the tuned frequency, reading 13.7 dB
+    arrived as a smooth hump centered exactly on the tuned frequency, reading 13.7 dB
     over its own outer bins. The strip drew a strong station, the readout said "On
-    centre", `listen-probe` returned `ok: True`, and the owner heard the static that
+    center", `listen-probe` returned `ok: True`, and the owner heard the static that
     noise through a discriminator actually is. Every instrument agreed, and all of them
     were reporting the shape of our own filter.
 
@@ -590,7 +590,7 @@ def test_the_picture_is_flat_across_the_view():
     away = np.abs((np.arange(bins) - bins / 2) * (built.if_rate_hz / bins))
     centre = db[away <= 2_000.0].mean()
     # The ring the probe and the strip both take their noise floor from: outside the
-    # passband, inside the crop. On the old chain this sat 11 dB below the centre and
+    # passband, inside the crop. On the old chain this sat 11 dB below the center and
     # every reading of "signal over floor" was really a reading of that.
     half = built.channel_half_hz
     ring = db[(away > half) & (away <= 2.0 * half)].mean()
@@ -634,8 +634,8 @@ def test_nothing_outside_the_picture_folds_into_it(mode):
     landed back inside the row — and a carrier 200 kHz out, which on the FM broadcast
     raster is EXACTLY where the next station sits, arrived at -40 kHz at full
     strength. Measured on air 2026-09-06: 104.1 reported its strongest bin 100 kHz off
-    centre, and 96.5 — a station `rtl_power` sees 13 dB up — read 2.8 dB over a floor
-    its own neighbours were holding up.
+    center, and 96.5 — a station `rtl_power` sees 13 dB up — read 2.8 dB over a floor
+    its own neighbors were holding up.
 
     The fix is that the picture is taken at `view_rate_hz`, above the decimation that
     was folding. What is asserted is the property, not the mechanism: nothing from
@@ -698,7 +698,7 @@ def _response(taps: np.ndarray, hz: np.ndarray, rate_hz: float) -> np.ndarray:
 def test_lowpass_delivers_the_stopband_it_was_ASKED_for():
     """C12's whole point. Under Hamming the stopband was a property of the WINDOW —
     ~-53 dB whatever anyone wanted — so a chain could not promise a number. Kaiser takes
-    it as an input, and these three prove it is honoured rather than approached."""
+    it as an input, and these three prove it is honored rather than approached."""
     rate = 48_000.0
     for atten_db in (40.0, 60.0, 90.0):
         h = demod.lowpass(4_000.0, 6_000.0, atten_db, rate)
@@ -750,7 +750,7 @@ def test_a_stopband_above_nyquist_is_refused_rather_than_clamped():
 
 def _folds_into_the_channel(mode: str) -> float:
     """The worst thing anywhere in the capture band that reaches the CHANNEL, in dB
-    relative to a signal dead centre. This is the number C12 is about: everything above
+    relative to a signal dead center. This is the number C12 is about: everything above
     the anti-alias stopband lands inside the channel on the way down, and a
     discriminator is blind to amplitude, so it becomes full-scale hiss."""
     built = demod.Demodulator(mode, CAPTURE_HZ)
@@ -952,10 +952,10 @@ def _fed(built, samples: np.ndarray) -> np.ndarray:
 @pytest.mark.parametrize(
     "bandwidth_hz,floor_db",
     # MEASURED 2026-09-08, then floored well under the measurement so the test pins the
-    # behaviour rather than the noise: 8 kHz measured 14.8 dB, 6 kHz 85.2, 4 kHz 110.0,
+    # behavior rather than the noise: 8 kHz measured 14.8 dB, 6 kHz 85.2, 4 kHz 110.0,
     # 3 kHz 103.1. The gap between the first two rungs is the whole feature — 8 kHz is
     # the widest filter that costs no audio, and 6 kHz is the first that actually
-    # rejects a shortwave neighbour 5 kHz away.
+    # rejects a shortwave neighbor 5 kHz away.
     [(8_000, 10.0), (6_000, 60.0), (4_000, 80.0), (3_000, 80.0)],
 )
 def test_am_bandwidth_rejects_the_neighbour(bandwidth_hz, floor_db):
@@ -976,7 +976,7 @@ def test_am_bandwidth_rejects_the_neighbour(bandwidth_hz, floor_db):
     wanted = _tone_level(built, pcm, 1_000.0)
     neighbour = _tone_level(built, pcm, 1_700.0)
     assert wanted - neighbour >= floor_db, (
-        f"{bandwidth_hz} Hz left the neighbour only {wanted - neighbour:.1f} dB down"
+        f"{bandwidth_hz} Hz left the neighbor only {wanted - neighbour:.1f} dB down"
     )
 
 
@@ -1014,7 +1014,7 @@ def test_ssb_bandwidth_moves_the_outer_edge_only():
 
 
 def test_a_narrow_ssb_filter_rejects_a_tone_past_its_edge():
-    """The generalised bandpass must actually be the width it claims.
+    """The generalized bandpass must actually be the width it claims.
 
     A tone 2.6 kHz off the carrier is inside 3.1 kHz USB and outside 1.8 kHz, so the two
     filters must disagree about it — which is what proves the width reached the taps and

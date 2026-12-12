@@ -59,7 +59,7 @@ const STEP_LABELS: Record<string, string> = {
   add_source_exclusion: "Excluded a source",
   file_correction: "Filed a correction note",
   // The note conversation's write surface (AGENT_INGEST_CONVERSATION_PLAN D3/D16).
-  // Labelled in the owner's terms, never the verb's: the step says what the agent did
+  // Labeled in the owner's terms, never the verb's: the step says what the agent did
   // to the owner's graph, and the expanded rung says what landed and in which domain.
   resolve_entity: "Resolved who the note means",
   assert_fact: "Recorded what the note says",
@@ -152,7 +152,7 @@ const STEP_LABELS: Record<string, string> = {
   current_time: "Checked the clock",
   // The arithmetic backstop (docs/archive/EXACT_MATH_TOOLS_PLAN.md). "Worked out" rather
   // than "Calculated" so the row reads as the model showing its working, which is the
-  // behaviour the tool exists to encourage.
+  // behavior the tool exists to encourage.
   calculate: "Worked out a number",
   run_python: "Ran a computation",
   location_history: "Read location history",
@@ -312,7 +312,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   // their one legible target is an ARRAY — `inlinePiece` renders those elementwise.
   resolve_entity: ["entities"],
   assert_fact: ["facts"],
-  // The reading's legible target is its TITLE — the one line the owner would recognise
+  // The reading's legible target is its TITLE — the one line the owner would recognize
   // the note by. ⟲ `facts` used to follow it, elementwise, and what that actually put on
   // the row was the batch's SUBJECT HANDLES: "e1, e1, e2 +3". A handle is the model's
   // private name for an entity for the length of one pass; on screen it is noise sitting
@@ -322,7 +322,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   // element renders as its own question text through BATCH_ELEMENT_KEYS below.
   ask_owner: ["questions"],
   // The on-reply writes are NOT batched — one disputed value, one pair of entities — so
-  // their inline piece is the thing the owner would recognise in the strip: what the
+  // their inline piece is the thing the owner would recognize in the strip: what the
   // fact was corrected TO, and which two records are being folded.
   correct_fact: ["statement"],
   merge_entities: ["entity_a", "entity_b"],

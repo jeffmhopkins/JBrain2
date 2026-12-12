@@ -63,7 +63,7 @@ RadioPicker = Callable[[SessionContext, str], Awaitable[Choice]]
 MAX_SIGNAL_SECONDS = 10.0
 DEFAULT_SIGNAL_SECONDS = 3.0
 #: A measurement is about one frequency, so the span is one capture wide rather than a
-#: band: wide enough to show a carrier and its neighbours, narrow enough that the peak
+#: band: wide enough to show a carrier and its neighbors, narrow enough that the peak
 #: means something about the frequency that was asked for.
 SIGNAL_SPAN_HZ = 200_000
 #: What a measurement asks for when no curated capture covers the span. Fine enough to

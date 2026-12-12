@@ -276,7 +276,7 @@ class Candidate:
     # (the only path by which a human assertion forcibly overrides — Phase 6 §4).
     correction: bool = False
     # The incoming FHIR report status for an EMR lab reading (registered|preliminary|
-    # final|amended|corrected|cancelled|entered-in-error). Set ONLY by the EMR importer
+    # final|amended|corrected|canceled|entered-in-error). Set ONLY by the EMR importer
     # (docs/plans/EMR_IMPORT_PLAN.md §3.5); None for every other caller, whose
     # measurement path is then byte-for-byte unchanged. Drives `_lab_status_transition`,
     # which runs BEFORE the idempotency short-circuit so a same-value correction still
@@ -448,7 +448,7 @@ def _lab_status_transition(candidate: Candidate, existing: list[FactView]) -> De
 
     Idempotency on re-analysis (§6.6): every transition that changes a value leaves a
     durable marker at the draw — a `superseded` predecessor (corrected/final-promotion)
-    or a `retracted` row (cancelled) — so a re-run detects the applied transition and
+    or a `retracted` row (canceled) — so a re-run detects the applied transition and
     refreshes in place instead of re-transitioning. A "correction" or "preliminary" with
     no reading to act on is deliberately NOT minted as a bare active value (which would be
     indistinguishable from a first correction on re-run, growing the chain): it is held in

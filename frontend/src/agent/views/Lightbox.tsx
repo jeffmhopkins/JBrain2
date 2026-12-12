@@ -53,7 +53,7 @@ export function Lightbox({
 
   // Zoom so the point under the cursor/fingers stays put. The image is flex-centered
   // in the full-viewport overlay with a center transform-origin, so at any transform
-  // its on-screen centre is the viewport centre plus the current translate. Anchoring
+  // its on-screen center is the viewport center plus the current translate. Anchoring
   // off that — not the viewport origin — is what keeps the zoom focus under the touch.
   function zoomAround(cx: number, cy: number, nextScale: number): void {
     setT((cur) => {

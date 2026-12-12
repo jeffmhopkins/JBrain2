@@ -121,7 +121,7 @@ restart.
   with no second step; flip it OFF to disable the tier instantly while keeping the key.
 - **Effective firing condition:** `tavily_enabled AND key present (stored-or-env)`. So
   a fresh box has the tier present and enabled but **inert until a key is entered** —
-  the three-tier behaviour is byte-unchanged until then.
+  the three-tier behavior is byte-unchanged until then.
 
 **Live read into the singleton fetcher.** `WebFetcher` is an app-lifetime singleton
 built from static config (`main.py`), but `tavily_enabled`/`tavily_api_key` are

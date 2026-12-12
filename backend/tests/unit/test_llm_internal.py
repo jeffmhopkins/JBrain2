@@ -1,5 +1,5 @@
 """The worker's pre-load config re-stamp, delegated to the api (jbrain.llm.gateway_regen,
-jbrain.api.llm_internal): the bearer, the no-body rule, the process-level serialisation, and the
+jbrain.api.llm_internal): the bearer, the no-body rule, the process-level serialization, and the
 worker-side client."""
 
 import asyncio

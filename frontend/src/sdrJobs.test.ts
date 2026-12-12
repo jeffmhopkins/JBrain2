@@ -134,7 +134,7 @@ describe("which jobs a radio may take", () => {
   });
 
   it("disables nothing when the scan could not see", () => {
-    // Every radio arrives `attached: false` then, and refusing on it would grey out the
+    // Every radio arrives `attached: false` then, and refusing on it would gray out the
     // whole screen on a box with two dongles plugged in. The api does not refuse here
     // either — it passes the named radio through and lets the sidecar answer.
     const box = radios([radio(WHIP, { attached: false })], false);

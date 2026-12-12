@@ -1,5 +1,5 @@
 // Folding a run of calls to one tool into one Worked row. A JStream job is a describe and a
-// call per operation, all labelled "Worked in JStream", and the owner read twenty identical
+// call per operation, all labeled "Worked in JStream", and the owner read twenty identical
 // rows as spam (2026-12-06). Pure so it's unit-testable; FullBrainSurface renders the items.
 // Binding mock: docs/mocks/tool-groups/a-grouped-run.html.
 

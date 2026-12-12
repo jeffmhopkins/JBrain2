@@ -17,7 +17,7 @@ deletes them, shifting every byte after. See `classify.Heard.payload`.
 **Nothing here is authentication and nothing here is a fact.** Every byte came off the air
 from anyone with a transmitter: a callsign forges trivially, a telemetry definition is an
 ordinary message anyone can send, and a station's own timestamp is whatever its clock
-says. The output is labelled *claims*, and the caller renders them as such.
+says. The output is labeled *claims*, and the caller renders them as such.
 
 **Total by construction.** Slices rather than indices, bounded loops, anchored patterns,
 and a decoder that cannot read something returns what it has plus a note — never an
@@ -99,14 +99,14 @@ _TIMESTAMP_LEN = {"!": 0, "=": 0, "/": 7, "@": 7}
 _UNCOMPRESSED_CODE_AT = 18
 _COMPRESSED_CODE_AT = 9
 
-# An analogue telemetry value is 000-255 by the spec. DireWolf emits `53.2` and `-0.8`, so
+# An analog telemetry value is 000-255 by the spec. DireWolf emits `53.2` and `-0.8`, so
 # the parser accepts a bounded signed decimal and keeps the raw string when it cannot.
 _TELEMETRY_VALUE = re.compile(r"^-?\d{1,3}(\.\d{1,2})?$")
 
 
 @dataclass(frozen=True, slots=True)
 class Field:
-    """One labelled reading, and the bytes it came from.
+    """One labeled reading, and the bytes it came from.
 
     `raw` travels with every field so a reader can always check the sentence against what
     was actually sent — the whole design leans on the evidence being one tap away."""
@@ -417,7 +417,7 @@ def _mic_e(payload: bytes, dest: str) -> tuple[list[Field], str, str, list[str]]
 
 
 def _telemetry(text: str, definitions: dict[str, list[str]]) -> tuple[list[Field], list[str]]:
-    """Five analogue channels and eight bits — which mean NOTHING without the station's
+    """Five analog channels and eight bits — which mean NOTHING without the station's
     own PARM/UNIT/EQNS messages. With them, `A3 = 11` becomes "110 packets digipeated in
     the last hour"; without them the honest card shows the raw numbers and says so."""
     m = re.match(r"^T#(\w{1,5}),(.*)$", text)
@@ -473,8 +473,8 @@ def collect_definitions(frames: list[Heard]) -> dict[str, dict[str, list[str]]]:
         addressee = m.group(1).strip().upper().split("-")[0]
         if addressee != (heard.origin or "").upper().split("-")[0]:
             continue
-        # PARM/UNIT/BITS describe 5 analogue + 8 digital channels; EQNS carries THREE
-        # coefficients for each of the 5 analogue ones. One cap for both drops the last
+        # PARM/UNIT/BITS describe 5 analog + 8 digital channels; EQNS carries THREE
+        # coefficients for each of the 5 analog ones. One cap for both drops the last
         # channel's equation and shows a raw count for a station that did publish one.
         cap = 15 if m.group(2) == "EQNS" else 13
         out.setdefault(heard.origin, {})[m.group(2)] = m.group(3).split(",")[:cap]

@@ -33,7 +33,7 @@ The two observed failures confirm these gaps:
   mention; no `object_entity_ref`.
 
 The tag-smoking-gun case is particularly important for option 3: the model
-tokenised and classified Celine correctly (hence the tag) but silently
+tokenized and classified Celine correctly (hence the tag) but silently
 suppressed the mention, confirming the failure is at the mention-emission
 decision, not at entity recognition.
 
@@ -102,7 +102,7 @@ migration for existing notes.
 ### Pros
 
 - Addresses the root model-reasoning failure directly; few-shot examples are
-  the strongest signal available for guiding LLM extraction behaviour.
+  the strongest signal available for guiding LLM extraction behavior.
 - A3 directly addresses the tag smoking gun (Celine in tags, not mentions).
 - No schema changes; no pipeline changes; no DB migrations beyond re-extraction.
 - Cheap to verify: a single "be the model" pass with `scripts/llm-harness.sh
@@ -249,7 +249,7 @@ if kind == "relationship" and object_ref and object_ref not in mention_names:
 `extraction.py` line 369 already stores `object_entity_ref` as a plain string
 with no validation. The existing hallucination red-team paths test what happens
 when a ref names a non-existent entity downstream. Auto-minting (B2a) would
-change that behaviour: previously a dangling ref went to the entity-resolution
+change that behavior: previously a dangling ref went to the entity-resolution
 layer which handles it; auto-minting intercepts it earlier, potentially masking
 the existing resolver's detection. This interaction must be carefully tested.
 
@@ -322,8 +322,8 @@ if kind == "relationship" and object_ref and object_ref not in mention_names:
   work with. This is the irreducible failure case.
 - **Distinguishing a legitimate null `object_entity_ref` from a dropped one.**
   A `state` or `attribute` fact properly has `object_entity_ref=null`; a
-  `relationship` fact that the model mislabelled as `state` cannot be detected
-  as mislabelled without semantic understanding.
+  `relationship` fact that the model mislabeled as `state` cannot be detected
+  as mislabeled without semantic understanding.
 - **Correcting kind confusion.** The model emitting `kind:"state"` with the
   object person in `value_json` is semantically wrong but structurally valid;
   no code can reliably correct it without re-invoking the model.
@@ -365,7 +365,7 @@ no-op. C1 is therefore a partial, opportunistic safety net, not a full fix.
 ### Cost / Risk
 
 Effort: **S** (C1+C2 together < 1 day). Risk: very low. Neither path changes
-existing behaviour for correctly-extracted notes.
+existing behavior for correctly-extracted notes.
 
 ### Non-negotiable interaction
 
@@ -405,7 +405,7 @@ Each scenario has the `extraction` field hand-authored to the CORRECT shape
 ]
 ```
 
-These scenarios pin the PIPELINE'S behaviour given good model output. They
+These scenarios pin the PIPELINE'S behavior given good model output. They
 do NOT prove the prompt produces good output, but they do:
 
 1. Document the expected extraction shape precisely, for whoever tunes the

@@ -8,7 +8,7 @@ else sees an empty table and cannot write. The session lookup is pinned here too
 session authenticates only with its own phone's key, stops when the phone is revoked or
 the session sits idle past `BOUND_SESSION_IDLE`, and an unbound one never rides the tunnel.
 
-The database is shared by the whole module (`test_rls.database_url`), so every test enrols
+The database is shared by the whole module (`test_rls.database_url`), so every test enrolls
 phones under keys of its own and asserts about those rows only.
 """
 

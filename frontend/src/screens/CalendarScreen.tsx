@@ -207,7 +207,7 @@ const Repeat = () => (
 );
 function flag(e: Ev): ReactNode {
   if (e.status === "tentative") return <span className="cal-flag">tentative</span>;
-  if (e.status === "cancelled") return <span className="cal-flag cancel">cancelled</span>;
+  if (e.status === "cancelled") return <span className="cal-flag cancel">canceled</span>;
   return null;
 }
 

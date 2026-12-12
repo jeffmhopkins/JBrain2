@@ -11,7 +11,7 @@ autonomy settings jmolt itself can never touch, per the M7 split):
   OFF (M7), record the `tamper` state, and notify the owner that the key must be rotated.
 
 - **Account-state surfacing (M22)** — read the account's own view (`/agents/me`) and
-  normalise it to a state. A platform SUSPENSION/ban auto-pauses the lane + drip (kill +
+  normalize it to a state. A platform SUSPENSION/ban auto-pauses the lane + drip (kill +
   switch OFF) and notifies; a softer moderation label or hard rate-limit is surfaced to
   the owner but not auto-paused. jmolt holds no tool that could answer a moderation
   event, so this is the only channel that ever does — and it never auto-answers.
@@ -65,7 +65,7 @@ async def _owner_principal_id(maker: async_sessionmaker[AsyncSession]) -> str | 
 
 
 # Status strings that mean the account is out of action → auto-pause. A wide net on
-# purpose (L6, fail-safe): the platform's exact vocabulary is not contractual, so recognise
+# purpose (L6, fail-safe): the platform's exact vocabulary is not contractual, so recognize
 # the common synonyms for "suspended/disabled" rather than defaulting an unknown bad state
 # to healthy.
 _SUSPENDED_WORDS = frozenset(
@@ -75,8 +75,8 @@ _MODERATED_WORDS = frozenset({"moderated", "limited", "restricted", "flagged", "
 
 
 def classify_account(me: dict) -> str:
-    """Normalise the platform's `/agents/me` view to one of our states. Defensive about the
-    exact schema and biased fail-safe: any recognised suspension/disable shape pauses, a
+    """Normalize the platform's `/agents/me` view to one of our states. Defensive about the
+    exact schema and biased fail-safe: any recognized suspension/disable shape pauses, a
     softer moderation/limit shape surfaces, and only a view with no bad signal is `ok`.
     Pure — unit-tested against each shape."""
     status = str(me.get("status") or me.get("account_status") or "").strip().lower()

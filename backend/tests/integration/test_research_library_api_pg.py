@@ -2,7 +2,7 @@
 docs/archive/RESEARCH_LIBRARY_PLAN.md, Wave R1).
 
 Drives the actual FastAPI app: owner login, then list / view / delete for BOTH corpora
-(deep-research reports + analysed videos) seeded directly into their `external`-domain
+(deep-research reports + analyzed videos) seeded directly into their `external`-domain
 tables. Proves the owner-gated wrapper reaches real RLS-scoped rows and that a full-owner
 delete actually removes them (the security path — an unauthenticated caller is refused).
 Keyword search runs with the embed container down (the deterministic degraded path).
@@ -44,7 +44,7 @@ async def maker(database_url: str) -> AsyncIterator[async_sessionmaker[AsyncSess
 
 
 async def _seed(maker: async_sessionmaker[AsyncSession], video_id: str) -> None:
-    """One report + one analysed video, both in the default `external` domain (0136/0140),
+    """One report + one analyzed video, both in the default `external` domain (0136/0140),
     seeded under the owner context — the shape the corpus readers browse."""
     async with scoped_session(maker, OWNER) as s:
         await s.execute(text("DELETE FROM app.research_reports"))

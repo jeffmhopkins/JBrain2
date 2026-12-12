@@ -3,7 +3,7 @@ faked turn executor: no LLM, no database.
 
 What's pinned: a `dave` event becomes one turn for that player, at player tier, with
 their words fenced and their position stated; the reply is a private `tellraw` that no
-reply text can break out of; questions queue per player; a failed turn apologises; and a
+reply text can break out of; questions queue per player; a failed turn apologizes; and a
 question from before an api restart is not answered late.
 """
 

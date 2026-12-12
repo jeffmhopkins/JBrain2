@@ -91,7 +91,7 @@ def _skill_action(
     name: str, level: int | None, rules: Rules, skills: Mapping[str, str], have: int | None
 ) -> dict[str, Any] | None:
     """A skill the words name, as an `adjust`. No level raises it by one (or to 1), as the
-    engine's `gain` reads it; a speciality left open comes back as the list to pick from."""
+    engine's `gain` reads it; a specialty left open comes back as the list to pick from."""
     base, spec = _base(name)
     key = fold(base)
     if key not in skills:
@@ -101,8 +101,8 @@ def _skill_action(
         sorted(rules.specialities.get(key, ())) if key in WITH_SPECIALITIES and not spec else None
     )
     if level is None and needs:
-        # A speciality rises, not the skill: which one, and to what, is picked next.
-        label = f"Raise a {shown} speciality by one level"
+        # A specialty rises, not the skill: which one, and to what, is picked next.
+        label = f"Raise a {shown} specialty by one level"
     elif level is None:
         label = f"Raise {shown} to {1 if have is None else have + 1}"
     else:
@@ -152,7 +152,7 @@ def _checks(sentence: str, skills: Mapping[str, str]) -> list[dict[str, Any]]:
                     {
                         "label": f"Roll {shown} {target}+",
                         "action": "event_check",
-                        # The speciality stays: a check reads its own level, not the base.
+                        # The specialty stays: a check reads its own level, not the base.
                         "args": {"target": target, "skill": shown},
                         "dice": True,
                     }
@@ -211,7 +211,7 @@ def _gains(
 
 
 def _associates(sentence: str) -> list[dict[str, Any]]:
-    """The book capitalises an associate it means as one ("gain an Enemy"); only those named
+    """The book capitalizes an associate it means as one ("gain an Enemy"); only those named
     after what grants them count, so "one of your Contacts betrays you" adds no Contact."""
     out = []
     kinds = [
@@ -505,7 +505,7 @@ def picker(
     hints: Sequence[Mapping[str, Any]], rules: Rules, skills: Mapping[str, str], held: Skills
 ) -> dict[str, Any]:
     """What an 'any skill you already have' or 'any skill of your choice' hint picks from:
-    the Traveller's own skills with what each becomes, and every skill with its specialities."""
+    the Traveller's own skills with what each becomes, and every skill with its specialties."""
     picks = {a.get("pick") for h in hints for a in h["actions"]}
     out: dict[str, Any] = {}
     if "own_skill" in picks:
@@ -514,14 +514,14 @@ def picker(
             name = skills.get(key, key.title())
             specs = held.specialities.get(key, {})
             if key in WITH_SPECIALITIES:
-                # A speciality is what rises; one not yet held starts at 1.
+                # A specialty is what rises; one not yet held starts at 1.
                 for spec, lvl in sorted(specs.items()):
                     shown = f"{name} ({spec.title()})"
                     own.append({"label": f"{shown} {lvl} → {lvl + 1}", "skill": shown,
                                 "specialities": None})  # fmt: skip
                 others = sorted(rules.specialities.get(key, frozenset()) - set(specs))
                 if others:
-                    own.append({"label": f"{name}: a new speciality at 1", "skill": name,
+                    own.append({"label": f"{name}: a new specialty at 1", "skill": name,
                                 "specialities": others})  # fmt: skip
             else:
                 lvl = held.base[key]

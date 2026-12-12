@@ -1,5 +1,5 @@
 // A reusable, presentational time-series chart with X-axis zoom + pan — the
-// numeric analogue of the Leaflet location views (DESIGN.md "chart & lab_chart
+// numeric analog of the Leaflet location views (DESIGN.md "chart & lab_chart
 // tool-views"). Callers pass parsed points + a fixed Y scale + token classes; the
 // component never reads model data directly, so it is safe to drive from an agent
 // tool view. Interaction: pinch/wheel zoom anchored at the pointer, one-finger

@@ -294,7 +294,7 @@ async def draft_personality(
 
 # What each kind of associate is to the Traveller, so the person drafted plays that part.
 _MEANING: Final = {
-    "contact": "someone the Traveller can call on for information or a small favour",
+    "contact": "someone the Traveller can call on for information or a small favor",
     "ally": "a friend who will help the Traveller at real cost to themselves",
     "rival": "someone who competes with the Traveller and wants to beat them, not ruin them",
     "enemy": "someone who wants to harm the Traveller",

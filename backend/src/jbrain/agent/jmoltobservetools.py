@@ -54,7 +54,7 @@ _FENCE = (
 # reads: jmolt's diary is one hop from attacker-authorable Moltbook text, so a poisoned
 # note must never meet a live egress call (web/email/connector/spawn/Moltbook write) in
 # the same turn. The tool lives only on the sandboxed `jmolt_observer` persona (tools =
-# {jmolt_observe, current_time}); this runtime guard is defence-in-depth — if the tool is
+# {jmolt_observe, current_time}); this runtime guard is defense-in-depth — if the tool is
 # ever wired into a session that ALSO holds an egress tool (a jerv turn), every action
 # refuses rather than reading a poisoned diary into an egress-capable context.
 _OBSERVE_SAFE_TOOLS = frozenset({"jmolt_observe", "current_time"})
@@ -344,7 +344,7 @@ def build_jmolt_observe_handlers(
                         text(
                             "SELECT se.id, se.title, se.created_at,"
                             " count(r.id) AS sittings,"
-                            # sum() over bigint returns numeric, which serialises as a
+                            # sum() over bigint returns numeric, which serializes as a
                             # JSON *string*; cast so a count reads as a number.
                             " coalesce(sum(r.step_count), 0)::bigint AS steps,"
                             " coalesce(sum(r.cost_tokens), 0)::bigint AS cost_tokens,"

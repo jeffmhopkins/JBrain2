@@ -154,8 +154,8 @@ def test_system_prompt_pinned_to_its_version() -> None:
     editing it must be a deliberate version bump, like every .prompt file."""
     digest = hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest()
     assert (SYSTEM_VERSION, digest) == (
-        "agent-system-v15",
-        "d146a32d7cc4f88a47501c9691adfc2e4fb4cefcb639b617d014115730ba8605",
+        "agent-system-v16",
+        "9e66accd3e4819fe8a87b0547a8c774bf9c96cdad24a9f777240af987bb853a2",
     )
 
 
@@ -822,7 +822,7 @@ async def test_a_halting_tool_ends_the_non_streaming_turn_too() -> None:
 
 async def test_run_stream_cancels_an_in_flight_tool_when_the_turn_is_cancelled() -> None:
     # The tool dispatch runs as its own task while the loop drains its live events. A
-    # turn cancelled mid-tool (an explicit Stop) must propagate INTO that task — else a
+    # turn canceled mid-tool (an explicit Stop) must propagate INTO that task — else a
     # spawn_subagent fan's children keep grinding the GPU long after the parent ended.
     started = asyncio.Event()
     cancelled = asyncio.Event()
@@ -851,7 +851,7 @@ async def test_run_stream_cancels_an_in_flight_tool_when_the_turn_is_cancelled()
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await task
-    # The in-flight tool saw the cancellation (its own task was cancelled, not just the
+    # The in-flight tool saw the cancellation (its own task was canceled, not just the
     # loop's await) — so a sub-agent fan dispatched here would tear down its children.
     await asyncio.wait_for(cancelled.wait(), timeout=1)
     assert cancelled.is_set()
@@ -2274,7 +2274,7 @@ async def test_a_refused_tool_is_logged_too() -> None:
 
 async def calc_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
     """A stand-in for `calculate`: what matters to the loop is the `code_run` view,
-    which is how a computing tool is recognised without a name list to drift."""
+    which is how a computing tool is recognized without a name list to drift."""
     return ToolOutput(
         "2*pi*33*122 + 2*pi*33**2\nexact:   10230*pi\ndecimal: 32138.49285",
         view=ViewPayload(

@@ -953,7 +953,7 @@ export function useFullBrain(
     // keeps the optimistic bubble identical to the one a reload replays.
     //
     // Also over a send with NO structured answers, whenever a block is open above it: the
-    // server sanitises that turn's typed half too (a quoted `Q:`/`A:` cannot be allowed to
+    // server sanitizes that turn's typed half too (a quoted `Q:`/`A:` cannot be allowed to
     // forge a pair — R3f's second review, finding 3b), so a bubble rendered from the raw
     // text would differ from the one a reload replays. The condition is the client's
     // mirror of the server's `reply is not None`: a thread with an open ask above the
@@ -962,7 +962,7 @@ export function useFullBrain(
     // ⟲ **Mirrored off `ask.questions`, NOT off the answerable set** (R3f's fifth review,
     // finding 2). It read `asked.length`, and `asked` is empty on a READ-ONLY thread —
     // which the plan says every live waiting thread is in on day one. So on exactly the
-    // path read-only was built for, the server sanitised (`record_owner_reply` claims a
+    // path read-only was built for, the server sanitized (`record_owner_reply` claims a
     // `waiting_on_owner` thread whatever the PWA could name) and the client did not: the
     // owner quoted a question back in words, the bubble showed his `Q:`/`A:` standing and
     // the reload showed it cut, with the note holding a third thing. Whether the PWA can

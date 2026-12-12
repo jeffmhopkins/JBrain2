@@ -1,6 +1,6 @@
 // Generates the four artboards of docs/mocks/sdr-tuning-view.
 //
-// The traces are synthesised rather than drawn by hand so the picture obeys the same
+// The traces are synthesized rather than drawn by hand so the picture obeys the same
 // arithmetic the real strip will: a span of twice the demodulator passband, a dB
 // window, and signal shapes with the right widths for their mode.
 
@@ -70,7 +70,7 @@ function paths(db) {
 
 /** The strip itself. `passHz` is what the demodulator hears; the span is twice it, so
  *  the shaded passband is ALWAYS the middle half — the invariant that makes "am I
- *  centred?" answerable without reading a number. */
+ *  centered?" answerable without reading a number. */
 function strip({ passHz, spanHz, db, peakHz, level, status, ok, unit, ticks }) {
   const { line, area } = paths(db);
   const passX = (W * (1 - passHz / spanHz)) / 2;
@@ -273,13 +273,13 @@ ${inner}
 `;
 }
 
-// --- 1. narrowband FM, on centre ---------------------------------------------------
+// --- 1. narrowband FM, on center ---------------------------------------------------
 const NFM_PASS = 16_000;
 const NFM_SPAN = NFM_PASS * 2;
 writeFileSync(
   `${OUT}/Main.dc.html`,
   shell({
-    title: "Listen — the tuning view, signal centred",
+    title: "Listen — the tuning view, signal centered",
     freq: "146.940",
     mode: "fm",
     modes: { step: "25 kHz" },
@@ -291,7 +291,7 @@ writeFileSync(
       db: trace(NFM_SPAN, -78, [signal(0, -34, 14_000)], 11),
       peakHz: 0,
       level: "−34.1 dBFS",
-      status: "On centre",
+      status: "On center",
       ok: true,
       unit: "kHz",
       ticks: ["−16", "−8", "0", "+8", "+16"],
@@ -303,7 +303,7 @@ writeFileSync(
 writeFileSync(
   `${OUT}/Offtune.dc.html`,
   shell({
-    title: "Listen — the tuning view, signal off centre",
+    title: "Listen — the tuning view, signal off center",
     freq: "146.940",
     mode: "fm",
     modes: { step: "25 kHz" },
@@ -315,7 +315,7 @@ writeFileSync(
       db: trace(NFM_SPAN, -78, [signal(6_200, -37, 14_000)], 23),
       peakHz: 6_200,
       level: "−37.4 dBFS",
-      status: '6.2 kHz high — a third of it is outside the passband<button class="tv-nudge">Centre it</button>',
+      status: '6.2 kHz high — a third of it is outside the passband<button class="tv-nudge">Center it</button>',
       ok: false,
       unit: "kHz",
       ticks: ["−16", "−8", "0", "+8", "+16"],
@@ -346,7 +346,7 @@ writeFileSync(
       ),
       peakHz: 0,
       level: "−19.2 dBFS",
-      status: "On centre · the neighbours 200 kHz out reach the edges",
+      status: "On center · the neighbors 200 kHz out reach the edges",
       ok: true,
       unit: "kHz",
       ticks: ["−192", "−96", "0", "+96", "+192"],

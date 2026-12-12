@@ -124,7 +124,7 @@ def test_a_ship_carries_its_armour_sensors_and_weapons_for_a_fight() -> None:
     assert kept is not None and "sensors" not in kept and kept["weapons"]
     with pytest.raises(RuleError):
         sh.spec({"name": "K", "sensors": " "})
-    # Armour in words in a pack written before the sheet had it leaves only that tile out.
+    # Armor in words in a pack written before the sheet had it leaves only that tile out.
     worded = sh.spec({"name": "K"}, {**CRAFT, "armour": "4 (crystaliron)"})
     assert "armour" not in worded and worded["hull"] == 80
 
@@ -357,6 +357,6 @@ def test_a_setting_s_ship_is_checked_when_it_loads() -> None:
 
 
 def test_a_pack_s_stat_block_armour_and_sensor_grade_are_read() -> None:
-    craft = {**CRAFT, "armour": "Crystaliron, Armour 2", "armour_value": 2}
+    craft = {**CRAFT, "armour": "Crystaliron, Armor 2", "armour_value": 2}
     got = sh.spec({"name": "K"}, {**craft, "sensors": "Civilian Grade (DM-2)"})
     assert got["armour"] == 2 and got["sensors"] == "civilian"

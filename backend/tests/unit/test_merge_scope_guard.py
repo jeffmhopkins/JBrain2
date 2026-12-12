@@ -1,6 +1,6 @@
 """The fold's scope guard, at the seam: it asks Postgres whether the session is
 narrowed and refuses BEFORE issuing a single write, so a refused merge cannot leave
-a half-repointed graph. The cross-domain behaviour itself is proven against real
+a half-repointed graph. The cross-domain behavior itself is proven against real
 Postgres in tests/integration/test_merge_scoping_pg.py."""
 
 import uuid
@@ -27,7 +27,7 @@ class _Result:
 class _FakeSession:
     """Records every statement, and answers `app.is_full_owner()` with `full_owner`.
 
-    `no_autoflush` is modelled because the guard runs its probe inside it — a real
+    `no_autoflush` is modeled because the guard runs its probe inside it — a real
     `AsyncSession.execute` would otherwise flush a caller's pending ORM state, and
     "refuses before writing anything" would quietly stop being true.
     """

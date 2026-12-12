@@ -344,7 +344,7 @@ MOLTBOOK_LAST_DIGEST_KEY = "moltbook_last_digest"
 # Owner control over the nightly hour (docs/plans/JMOLT_PLAN.md, W1 §8 was 03:00 fixed).
 # `enabled` toggles the nightly run independently of the global kill — OFF keeps the account
 # and daytime drip alive but stops jmolt from waking; `hour` is the owner-local hour (0–23)
-# the run fires. Defaults preserve the shipped behaviour (on, 03:00).
+# the run fires. Defaults preserve the shipped behavior (on, 03:00).
 MOLTBOOK_NIGHT_ENABLED_KEY = "moltbook_night_enabled"
 MOLTBOOK_NIGHT_ENABLED_DEFAULT = True
 MOLTBOOK_NIGHT_HOUR_KEY = "moltbook_night_hour"
@@ -364,7 +364,7 @@ MOLTBOOK_NIGHT_HOUR_DEFAULT = 3
 # While a creature has talked in the last GROWBOT_AWAKE_S, the worker pauses its background
 # model work, as it does for the code-mode hold, so the creature's prefill has the GPU to
 # itself. The api's model lane stamps GROWBOT_AWAKE_UNTIL_KEY (epoch seconds) on each turn;
-# the owner turns the behaviour off with GROWBOT_PRIORITY_KEY (Settings).
+# the owner turns the behavior off with GROWBOT_PRIORITY_KEY (Settings).
 GROWBOT_PRIORITY_KEY = "growbot_priority"
 GROWBOT_PRIORITY_DEFAULT = True
 GROWBOT_AWAKE_UNTIL_KEY = "growbot_awake_until"
@@ -732,7 +732,7 @@ def _sdr_gain(raw: object) -> str:
     """One radio's stored tuner gain, or "" for unset. Never raises.
 
     Only the MEASURED rungs and `auto` survive, so a stored value this build does not
-    recognise reads as no choice at all rather than reaching `rtl_fm -g` or
+    recognize reads as no choice at all rather than reaching `rtl_fm -g` or
     `setGain` as a number nobody measured."""
     return raw if isinstance(raw, str) and raw in GAIN_CHOICES else ""
 
@@ -1173,7 +1173,7 @@ class SqlSettingsStore:
 
         Defensive on read, like `llm_task_overrides`: this decides which antenna a
         service listens through, and a malformed stored value must degrade to "general
-        use" — the behaviour of a box that has never opened this screen — rather than
+        use" — the behavior of a box that has never opened this screen — rather than
         crash a tuner. An entry that is not a dict, or whose serial is not a string, is
         dropped entirely; individual bad FIELDS fall back one at a time."""
         raw = await self.get(ctx, SDR_RADIOS_KEY, {})
@@ -1200,7 +1200,7 @@ class SqlSettingsStore:
                 # newer build understands, so keeping it costs a radio nobody needed; an
                 # unreadable gain or offset is a claim about the SIGNAL PATH, and a
                 # half-read one would have the radio tune somewhere nobody asked for or
-                # pin a gain nobody chose. Unset is the behaviour of a box that never
+                # pin a gain nobody chose. Unset is the behavior of a box that never
                 # opened this screen, which is the safe place to fail to.
                 gain=_sdr_gain(entry.get("gain")),
                 upconverter_hz=_sdr_upconverter_hz(entry.get("upconverter_hz")),
@@ -1601,7 +1601,7 @@ class SqlSettingsStore:
         """The served-model names jmolt's nightly hour has reserved the box for while a night is
         in flight (docs/plans/JMOLT_SITTINGS_PLAN.md — the box-reservation wave), or an empty set
         otherwise. Same shape and defensive parsing as `code_mode_hold_names`; the two are unioned
-        by `box_hold_names` so every place that honours the code-mode hold honours this one too."""
+        by `box_hold_names` so every place that honors the code-mode hold honors this one too."""
         raw = await self.get(ctx, NIGHT_HOLD_KEY, [])
         if not isinstance(raw, list):
             return frozenset()
@@ -1615,7 +1615,7 @@ class SqlSettingsStore:
     async def box_hold_names(self, ctx: SessionContext) -> frozenset[str]:
         """The union of every box reservation — code mode OR a jmolt night. A background local
         load / the worker's job loop defers while this is non-empty. One accessor so the worker
-        pause and the WarmKeeper honour both holds through a single read."""
+        pause and the WarmKeeper honor both holds through a single read."""
         return await self.code_mode_hold_names(ctx) | await self.night_hold_names(ctx)
 
     async def jcode_planner_model(self, ctx: SessionContext) -> str:
@@ -1818,7 +1818,7 @@ class SqlSettingsStore:
 
     async def llm_local_auto_restore(self, ctx: SessionContext) -> bool:
         """Whether the evictor may restore displaced models at end of turn. Defaults to True
-        (the long-standing behaviour) — only an explicit stored `False` turns it off, so a
+        (the long-standing behavior) — only an explicit stored `False` turns it off, so a
         garbled value can never silently leave the box refusing to restore."""
         return await self.get(ctx, LLM_LOCAL_AUTO_RESTORE_KEY, True) is not False
 

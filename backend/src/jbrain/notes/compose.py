@@ -64,7 +64,7 @@ def clarification_block(c: NoteClarification) -> str:
     if c.kind == CLARIFICATION_ADDITION or c.question is None:
         # No `A:` label on an addition, because there is no `Q:` for it to be the other
         # half of — and a lone label would read to the next pass as the channel's own
-        # labelling of somebody's words. The whole of an addition is the owner's text.
+        # labeling of somebody's words. The whole of an addition is the owner's text.
         return f"{_ADDED_MARK}{_stamp(c.created_at)}]\n{c.answer}"
     return f"{_MARK}{_stamp(c.created_at)}]\nQ: {c.question}\nA: {c.answer}"
 

@@ -3038,7 +3038,7 @@ class RpgRunner:
         tasks = [t for t in (*self._tasks.values(), *self._talks.values()) if not t.done()]
         for task in tasks:
             task.cancel()
-        # Write-backs are not cancelled: they get the same grace to finish.
+        # Write-backs are not canceled: they get the same grace to finish.
         tasks += [t for t in self._writebacks.values() if not t.done()]
         # A story fold is redone after the next game, so it is not worth the grace; it is
         # still awaited, so it sees its cancellation before the loop closes.

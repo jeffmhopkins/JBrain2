@@ -17,7 +17,7 @@ export const chunkOf = (v) => Math.floor(v / CHUNK);
 export const chunkKey = (cx, cz) => `${cx},${cz}`;
 
 // The 9 chunk keys a beacon at (x, z) covers. Math.floor, not truncation, so -1 is chunk
-// -1 and the area is still centred on the beacon's own chunk at negative coordinates.
+// -1 and the area is still centered on the beacon's own chunk at negative coordinates.
 export const coveredChunks = ({ x, z }) => {
   const cx = chunkOf(x);
   const cz = chunkOf(z);

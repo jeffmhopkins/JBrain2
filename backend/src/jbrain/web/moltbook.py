@@ -610,7 +610,7 @@ def _retry_after(resp: httpx.Response) -> float | None:
     The date form is not exotic — plenty of servers send it — and parsing only the numeric
     one meant a perfectly good back-off instruction silently became "no instruction", which
     reads downstream as "retry whenever you like". Negative/absurd values clamp to 0 rather
-    than travelling as nonsense; the caller caps the upper end."""
+    than traveling as nonsense; the caller caps the upper end."""
     raw = resp.headers.get("Retry-After")
     if raw is None:
         return None

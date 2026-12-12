@@ -217,7 +217,7 @@ async def test_published_comment_is_accounted_for(maker: async_sessionmaker) -> 
 
 @pytest.mark.parametrize("status", ["disabled", "deactivated", "locked", "terminated"])
 async def test_suspension_synonyms_auto_pause(maker: async_sessionmaker, status: str) -> None:
-    # L6: recognise the common disable synonyms, not just the literal "suspended".
+    # L6: recognize the common disable synonyms, not just the literal "suspended".
     await _owner_pid(maker)
     store = FakeSettingsStore()
 

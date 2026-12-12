@@ -187,7 +187,7 @@ export function App() {
   // A chat's map card asked for the full map: Minecraft opens and pushes it on that spot.
   const [minecraftMap, setMinecraftMap] = useState<MapIntent | null>(null);
   const clearMinecraftMap = useCallback(() => setMinecraftMap(null), []);
-  // jpanel's Flash tab recognised a Pico and handed it over: GrowBot opens on Add a robot.
+  // jpanel's Flash tab recognized a Pico and handed it over: GrowBot opens on Add a robot.
   const [growbotAdd, setGrowbotAdd] = useState(false);
   const clearGrowbotAdd = useCallback(() => setGrowbotAdd(false), []);
   const [cardClosing, setCardClosing] = useState(false);

@@ -2,7 +2,7 @@ import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Lightbox } from "./Lightbox";
 
-// jsdom's default viewport is 1024×768, so the flex-centred image's centre sits at
+// jsdom's default viewport is 1024×768, so the flex-centered image's center sits at
 // (512, 384) — the anchor the zoom math is measured against.
 function transform(): { x: number; y: number; scale: number } {
   const img = document.querySelector(".fb-lightbox-img") as HTMLElement;
@@ -12,7 +12,7 @@ function transform(): { x: number; y: number; scale: number } {
 }
 
 describe("Lightbox", () => {
-  it("zooms in place when the cursor is at the image centre", () => {
+  it("zooms in place when the cursor is at the image center", () => {
     render(<Lightbox src="/img.png" alt="x" onClose={() => {}} />);
     const overlay = document.querySelector(".fb-lightbox") as HTMLElement;
     fireEvent.wheel(overlay, { deltaY: -100, clientX: 512, clientY: 384 });
@@ -22,10 +22,10 @@ describe("Lightbox", () => {
     expect(t.y).toBeCloseTo(0, 5);
   });
 
-  it("anchors an off-centre wheel zoom so that point stays put", () => {
+  it("anchors an off-center wheel zoom so that point stays put", () => {
     render(<Lightbox src="/img.png" alt="x" onClose={() => {}} />);
     const overlay = document.querySelector(".fb-lightbox") as HTMLElement;
-    // 200px right + 100px below centre → the translate shifts by delta*(1 - k),
+    // 200px right + 100px below center → the translate shifts by delta*(1 - k),
     // k = 1.15: x = 200·(1−1.15) = −30, y = 100·(1−1.15) = −15. The point under the
     // cursor stays fixed (the bug was anchoring off the viewport origin instead).
     fireEvent.wheel(overlay, { deltaY: -100, clientX: 712, clientY: 484 });

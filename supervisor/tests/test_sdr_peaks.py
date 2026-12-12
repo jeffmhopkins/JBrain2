@@ -66,7 +66,7 @@ def _carrier(row: list[float], at: int, db: float) -> None:
 def test_a_carrier_and_its_skirt_are_one_signal() -> None:
     """A 200 kHz FM transmission in a 9375 Hz row lights twenty adjacent bins. Reported
     as bins it reads as twenty stations a few kHz apart, which is not a thing that
-    happens on a channelised band."""
+    happens on a channelized band."""
     row = _flat(400)
     for index in range(100, 112):
         row[index] = -50.0 - abs(index - 105)
@@ -79,7 +79,7 @@ def test_a_carrier_and_its_skirt_are_one_signal() -> None:
 
 
 def test_a_tilted_floor_is_not_a_band_full_of_signals() -> None:
-    """The whole argument for judging a bin against its NEIGHBOURS. Band-edge rolloff
+    """The whole argument for judging a bin against its NEIGHBORS. Band-edge rolloff
     and per-hop noise mean the floor is not one number across a row — measured on the
     box, two hops of one 144-148 sweep sat 0.68 dB apart. Against a span-wide median the
     high end of a tilt reads as 'above the floor' and the list is the whole band."""
@@ -204,7 +204,7 @@ def test_a_dip_inside_a_carrier_does_not_split_it_into_two_stations() -> None:
 
 def test_the_band_plan_widens_the_fold_and_cannot_narrow_it() -> None:
     """`channel_hz` zero means the caller did not say — which is what a RETUNE used to
-    leave the sidecar with, and it is not a licence to split every carrier."""
+    leave the sidecar with, and it is not a license to split every carrier."""
     assert peaks.MIN_FOLD_BINS >= 3
     row = _flat(400)
     for index in range(100, 110):
@@ -345,7 +345,7 @@ def _dial_at(
         for i in range(bins):
             away = abs(i - centre) / half
             if away <= 1.0:
-                # Loudest at the CENTRE, falling 8 dB to the skirt. Louder wins
+                # Loudest at the CENTER, falling 8 dB to the skirt. Louder wins
                 # where two overlap, which is what a receiver sees.
                 level = -42.0 - 8.0 * away * away + ((i * 7) % 11) * 0.05
                 db[i] = max(db[i], level)
@@ -377,7 +377,7 @@ def test_a_station_is_reported_as_its_CHANNEL_not_as_where_the_snapshot_peaked()
     assert len(found) == len(truth)
     for entry, want in zip(sorted(found, key=lambda e: e["hz"]), truth, strict=True):
         # Within a bin of the real channel. The grid ORIGIN is estimated from peaks that
-        # sit on bin centres, so it cannot be located finer than about one bin —
+        # sit on bin centers, so it cannot be located finer than about one bin —
         # 9.4 kHz here, against the ±60 kHz scatter it replaces.
         assert abs(entry["hz"] - want) <= bin_hz, (entry, want)
         # The measurement is still there to check the claim against.
@@ -466,7 +466,7 @@ def test_the_grid_ORIGIN_is_measured_and_not_assumed() -> None:
     # every one of them 25 kHz out. The measured phase is what tells them apart.
     assert sorted(e["hz"] for e in found) == truth
     # ...and the peaks really were off-channel, so this is not passing by them landing
-    # on the right answer unaided. `any`, not `all`: a peak whose bin happens to centre
+    # on the right answer unaided. `any`, not `all`: a peak whose bin happens to center
     # on its own channel is a legitimate outcome, not a failure to snap.
     assert any(e["measured_hz"] != e["hz"] for e in found)
 
@@ -567,7 +567,7 @@ def test_a_channel_whose_energy_is_all_in_its_NEIGHBOURS_is_not_reported() -> No
     within `MAX_RASTER_PULL` of one channel. `_one_per_channel` was the answer:
     collapse them, keep the strongest. But look at the shape: two humps with a hole
     between them, on a channel with nothing in it. That is not one station reported
-    twice; it is a channel whose energy is entirely in its neighbours, which is exactly
+    twice; it is a channel whose energy is entirely in its neighbors, which is exactly
     what `guard_margin_db` exists to reject.
 
     So the collision `_one_per_channel` handles is now unreachable through `find` on any
@@ -722,7 +722,7 @@ def test_the_guard_margin_separates_the_real_dial_but_is_not_wired_in() -> None:
 
     On a 45 s integration of the owner's dial it is perfect — 21 of 21 real stations
     kept and 16 of 16 surplus rejected, beating prominence+width, which leaves one. But
-    the worst real station clears by 1.06 dB against a best artefact of 0.33, and on a
+    the worst real station clears by 1.06 dB against a best artifact of 0.33, and on a
     short window that 0.73 dB of daylight closes and inverts. The decision row is a mean
     of `HOLD_SWEEPS` sweeps, about 1.8 s. So the function exists, is correct, and
     `_has_shape` does not call it.
@@ -741,7 +741,7 @@ def test_the_guard_margin_separates_the_real_dial_but_is_not_wired_in() -> None:
 
 def test_the_guard_margin_is_not_ASKED_where_a_channel_is_a_few_bins_wide() -> None:
     """Its guards sit half a channel out and are half a channel wide, so on a plan whose
-    channels are three bins across they land inside the neighbours' skirts and measure
+    channels are three bins across they land inside the neighbors' skirts and measure
     nothing. NaN says "not asked", which a caller must not read as "failed" — and it is
     what keeps this away from 2 m repeater pairs and 25 kHz airband, where two adjacent
     occupied channels is the design rather than a defect."""

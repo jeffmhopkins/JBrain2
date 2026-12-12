@@ -161,7 +161,7 @@ def test_frame_thumbnail_served_only_for_a_member_id(
     client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
 ) -> None:
     """A frame thumbnail is served only when the requested blob sha is one of the
-    attachment's analysed frames; a foreign sha is never served by the endpoint."""
+    attachment's analyzed frames; a foreign sha is never served by the endpoint."""
     c, sessions, repo, _ = client
     blobs = c.app.state.blob_store  # type: ignore[attr-defined]
     sid = sessions.add(("general",))

@@ -170,10 +170,10 @@ something about a slot that the thing it describes no longer justifies.
   debug console, and each attempt runs an admission that can EVICT to fit, so the keeper and
   the worker could trade the same 68 GB model back and forth. Now doubling per consecutive
   failure, capped at the steady poll.
-- **Shutdown cancelled without draining**, alone among its siblings. The keeper can be inside
+- **Shutdown canceled without draining**, alone among its siblings. The keeper can be inside
   a `save_slot` POST — a multi-GB write with a ≥180 s timeout, written at its final trusted
   name with no tmp+rename — so a cancel there left a truncated file the store would later
-  trust into a failed restore. Now cancelled and gathered with a bound, like every sibling.
+  trust into a failed restore. Now canceled and gathered with a bound, like every sibling.
 
 ## P4 notes — what the review found
 

@@ -40,7 +40,7 @@ actor with a sheet; ChatRPG v2's users reported combat that "drifted" until an a
 wrote changes back to stored characters.
 
 **The change.** A roster entry gains an optional GM-only stat block: the six characteristics
-(unnamed ones 7, as today), skills, armour, weapon and attack DM, and the adventure's numbers when
+(unnamed ones 7, as today), skills, armor, weapon and attack DM, and the adventure's numbers when
 the book gives them. `npc_add` and `npc_update` take it; `start_combat` accepts `npc` keys beside
 inline NPCs and reads their current characteristics, damage included; `end_combat` writes each
 named NPC's damage and condition (unconscious, dead, fled) back to the roster. An NPC heals by the
@@ -49,7 +49,7 @@ wounded a day later and mended a fortnight on. An inline NPC with no key stays t
 The table never sees the stat block; it sees what it sees today, in the rolls.
 
 **M1 as built.** `npc_add` and `npc_update` take a `stats` object in a Traveller game (the six
-characteristics, unnamed ones 7, armour, attack DM and weapon, checked as `start_combat`'s
+characteristics, unnamed ones 7, armor, attack DM and weapon, checked as `start_combat`'s
 inline NPCs are), kept on the NPC's GM-only roster row with the UPP and condition the engine
 last worked out. A `start_combat` entry with `npc` brings that roster NPC in with the stats and
 wounds the roster holds; one without stats, a dead one, or one named twice is refused.

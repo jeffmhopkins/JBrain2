@@ -276,7 +276,7 @@ async def test_manage_appointment_cancel_needs_no_when() -> None:
         {"action": "cancel", "title": "gym session"}, OWNER_CTX
     )
     assert isinstance(out, ToolOutput) and out.proposal is not None
-    assert props.staged[0][1].nodes[0].preview["body"] == "The gym session has been cancelled."
+    assert props.staged[0][1].nodes[0].preview["body"] == "The gym session has been canceled."
 
 
 async def test_manage_appointment_guards() -> None:

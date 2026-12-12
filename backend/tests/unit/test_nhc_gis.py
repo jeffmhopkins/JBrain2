@@ -150,7 +150,7 @@ def test_not_configured() -> None:
 async def test_forecast_track_picks_correct_layer_by_storm_match() -> None:
     routes = {10: _POINTS_OTHER, 12: _POINTS, 13: _CONE}
     track = await _client(routes).forecast_track(ELENA)
-    # Two points parsed, sorted by tau (0 then 24), earliest labelled "Now".
+    # Two points parsed, sorted by tau (0 then 24), earliest labeled "Now".
     assert [p.tau for p in track] == [0, 24]
     assert track[0].label == "Now"
     assert track[1].label == "+24h"

@@ -1,8 +1,8 @@
 // The grammar half of code-block highlighting, code-split: `codeBlock.tsx` imports this
-// dynamically the first time a block needs colour, so a chat with no code never fetches it.
+// dynamically the first time a block needs color, so a chat with no code never fetches it.
 //
 // Only the curated grammars are registered — highlight.js's full set is ~190 languages and a
-// near-miss grammar (auto-detect choosing Lisp for a log file) colours worse than plain text.
+// near-miss grammar (auto-detect choosing Lisp for a log file) colors worse than plain text.
 // The output is a hast tree, NOT HTML: `codeBlock.tsx` turns it into React elements, so the
 // text inside a block reaches the DOM only ever as text.
 

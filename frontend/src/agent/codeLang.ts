@@ -1,10 +1,10 @@
 // The cheap, always-loaded half of code-block highlighting: which language a fence names,
-// whether a block is small enough to colour at all, and whether its lines carry a
+// whether a block is small enough to color at all, and whether its lines carry a
 // line-number gutter. The grammars themselves live in `highlighter.ts`, which is
-// code-split and only fetched the first time a block actually needs colour.
+// code-split and only fetched the first time a block actually needs color.
 
 /** The curated grammar set, by the name `highlighter.ts` registers each under. A fence
- * naming anything else renders plain: a near-miss grammar colours worse than none. */
+ * naming anything else renders plain: a near-miss grammar colors worse than none. */
 export const CURATED = [
   "python",
   "typescript",
@@ -29,7 +29,7 @@ export const CURATED = [
 export type CuratedLang = (typeof CURATED)[number];
 
 /** What a fence's info string resolves to: a curated grammar, `"text"` for a tag that
- * names something we do not colour (explicitly plain — never auto-detected over the
+ * names something we do not color (explicitly plain — never auto-detected over the
  * author's word), or null for an untagged fence (auto-detect may try). */
 export type FenceLang = CuratedLang | "text" | null;
 
@@ -57,7 +57,7 @@ const ALIASES: Record<string, CuratedLang> = {
   ksh: "bash",
   shell: "bash",
   shellscript: "bash",
-  // A prompt-and-output transcript: hljs's `shell` grammar colours the `$ cmd` lines only.
+  // A prompt-and-output transcript: hljs's `shell` grammar colors the `$ cmd` lines only.
   console: "shell",
   "shell-session": "shell",
   shellsession: "shell",
@@ -127,7 +127,7 @@ export function fenceLang(fenceLine: string): FenceLang {
   return ALIASES[word] ?? "text";
 }
 
-/** Past these, colour is not worth the work: a block this size is a dump, and tokenizing
+/** Past these, color is not worth the work: a block this size is a dump, and tokenizing
  * it on the main thread would stall the chat for no reader's benefit. */
 export const MAX_HIGHLIGHT_CHARS = 60_000;
 export const MAX_HIGHLIGHT_LINES = 2_000;
@@ -193,7 +193,7 @@ export function splitGutter(code: string): Gutter | null {
 
 // --- hljs scopes → the closed token set ---------------------------------------------------
 //
-// The stylesheet owns the colours; a class here is a NAME. These are the same five tokens the
+// The stylesheet owns the colors; a class here is a NAME. These are the same five tokens the
 // `code_run` view always used (keyword / string / number / function / comment) plus two:
 // a type and a meta token, so a class name and a decorator read as something other than prose.
 
@@ -240,7 +240,7 @@ const SCOPE_TOKEN: Record<string, Tok> = {
 };
 
 /** The token for one hljs span's class list (`["hljs-title", "function_"]` → `title.function`
- * → "f"). The most specific known scope wins; an unknown one inherits its parent's colour. */
+ * → "f"). The most specific known scope wins; an unknown one inherits its parent's color. */
 export function tokenFor(classNames: readonly string[]): Tok | null {
   const head = classNames.find((c) => c.startsWith("hljs-"));
   if (!head) return null;

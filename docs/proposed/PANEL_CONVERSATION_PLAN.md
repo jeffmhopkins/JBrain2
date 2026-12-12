@@ -107,7 +107,7 @@ most of the time.
 The fix is not a faster 120B. It is to stop `pet.turn` sharing a slot with the assistant:
 give it its own resident model. `qwen3.5-4b` (Q8, 4.3 GB, `enabled`, on disk) co-resides —
 the residency coordinator evicts only to hold the free-RAM floor (5% of 121 GB ≈ 6 GB) and
-the box has ~32 GB available. Its catalogue default of a 131,072-token window costs 10.7 GB
+the box has ~32 GB available. Its catalog default of a 131,072-token window costs 10.7 GB
 of KV for a prompt that is 190 tokens, so the served `-c` wants trimming to a few thousand
 first; footprint then lands near 5 GB. Effort is already `none` on this task, so no thinking
 tokens. Routing is live-settable (`llm-set pet.turn qwen3.5-4b none`) and revertible in one
@@ -136,7 +136,7 @@ loaded all the time and then the Qwen models be able to hotswap first. The goal 
 27b as my multi-mode model but it's not loaded all the time. But if it is loaded, I should
 swap it out for the smaller 4b, not the OSS 120."*
 
-No ranking by size gets that right. Biggest-first minimises the NUMBER of unloads, which is
+No ranking by size gets that right. Biggest-first minimizes the NUMBER of unloads, which is
 not the cost — the reload is, and it scales with exactly what that ranking evicts first. But
 smallest-first would be just as much of a guess: shedding two small models to keep one big one
 is correct on this box and wrong on one whose big model is the disposable one. The preference
@@ -237,9 +237,9 @@ action now has a multi-word way in, none of which may start with the single word
 test holds it, and it asserts the right thing: not that single words work, but that nothing
 breaks when they do not.
 
-And the noise itself. `audio_rude()` synthesises it rather than shipping a sample — a falling sawtooth with a fast amplitude flutter and a decay that never
+And the noise itself. `audio_rude()` synthesizes it rather than shipping a sample — a falling sawtooth with a fast amplitude flutter and a decay that never
 quite reaches zero, plus filtered noise for the wet one — which is twenty lines against a
-licence question and 100 KB of flash. It writes into the reply buffer and plays down the same
+license question and 100 KB of flash. It writes into the reply buffer and plays down the same
 chunked, interruptible path a reply takes, so it deafens the microphone while it sounds and
 cannot interrupt the pet mid-sentence.
 
@@ -273,13 +273,13 @@ for as long as it is still going on, and nothing reaches the database.
 The owner: *"replace the beep where applicable with a more appropriate fun sound — playful
 old arcade bleeps and bloops for all the things."*
 
-Every acknowledgement was the same 880 Hz tone: the label toggling, a tap on the pet, a voice
+Every acknowledgment was the same 880 Hz tone: the label toggling, a tap on the pet, a voice
 command landing, a calibration sample, the microphone opening. Five events, one sound — so it
 told a four-year-old that *something* had registered and nothing about what. And a turn that
 FAILED had no sound at all, which is the worst of it: to a child who has just spoken to a toy,
 silence is not neutral, it is what a broken one does.
 
-**Synthesised, not sampled**, for the same reason the burp is: a WAV of a coin is a licence
+**Synthesized, not sampled**, for the same reason the burp is: a WAV of a coin is a license
 question, a download and 100 KB of flash to answer what an oscillator answers in a table.
 
 **Additive, and that decision is forced by the sample rate.** Output is 16 kHz, so Nyquist is
@@ -296,7 +296,7 @@ fart is meant to sound wrong.)
 which is why `audio_rude()` shipped with no test at all. The host suite now asserts the things
 that actually go wrong with generated audio — that no cue starts or ends on a step (a cosine
 pulse begins at its peak, and a plain exponential decay never reaches zero, which are the two
-clicks), that none clips or sits off centre, that each is audible, and that the pitch contour
+clicks), that none clips or sits off center, that each is audible, and that the pitch contour
 matches the meaning.
 
 | cue | shape | why |
@@ -370,7 +370,7 @@ loop's clock** (`audio.c:254-257`). A 90 ms beep already stalls capture for 90 m
 multi-second reply would starve the microphone and the ESP-SR feed outright.
 
 This is survivable *because* the interaction is press-to-talk. The panel listens or it speaks,
-never both, so the audio task can legitimately stop feeding the recogniser while a reply
+never both, so the audio task can legitimately stop feeding the recognizer while a reply
 plays. It is a restructure of `audio_task`, not a new subsystem.
 
 **And it must stay one task.** `audio.h:16-29` is emphatic: `esp_codec_dev` has no lock of any
@@ -414,7 +414,7 @@ privacy question by construction, which is the better reason.
 
 **No barge-in.** There is one microphone and no ES7210 reference channel, so there is no AEC
 input; `ROOM_ENDPOINT_PLAN.md:58-62` already doubts barge-in on this board. Half-duplex is not
-a limitation to apologise for here — it is what makes the audio task tractable.
+a limitation to apologize for here — it is what makes the audio task tractable.
 
 ### The state machine
 
@@ -528,7 +528,7 @@ and "played" are different states for Dad and effectively the same for a panel.
   panel is still provisioned as `''`. A name that does not match is a message that silently
   goes nowhere, which is the worst possible failure for a four-year-old who thinks they just
   spoke to their sister.
-- **A recogniser question.** MultiNet resolves a fixed phrase list and cannot hear a name it
+- **A recognizer question.** MultiNet resolves a fixed phrase list and cannot hear a name it
   was not given; whisper can. So *"tell Dad"* is a transcript-side match on the box, not a
   command on the panel — which is already how this design works, but it means the panel cannot
   confirm the recipient before the audio leaves. The bubble that says "sent to Dad" has to come
@@ -559,7 +559,7 @@ proposed, for three reasons.
 **One reserved word, not a vocabulary.** Everything hinges on whether the transcript begins
 with `send`. There is no list of names to keep in step with the panels that exist, no
 disambiguation between "Quorra" and "a Laura", and nothing to relearn when a third panel
-arrives. The recogniser question shrinks to: did the first word come back as `send`?
+arrives. The recognizer question shrinks to: did the first word come back as `send`?
 
 **The default is the useful one.** A panel in Quorra's room has exactly one obvious other
 robot, and it is Tamsin's. Making that the no-argument case means the common message — one

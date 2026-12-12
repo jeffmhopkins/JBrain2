@@ -125,7 +125,7 @@
 }
 
 /* Ports: the whole row is the target, and the radio sits WITH its label rather than
-   floating — the first version inherited a list bullet and centred the input. */
+   floating — the first version inherited a list bullet and centered the input. */
 .ep-ports {
   list-style: none;
   margin: 12px 0 0;

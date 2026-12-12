@@ -13,7 +13,7 @@ What each test defends:
   cannot read.
 - **"and stop" is enforced by the loop, not asked for in prose.** The scripted model gets
   exactly one turn; a second model call would exhaust the fake and raise. TOOL_SURFACE.md
-  is explicit that gpt-oss does not honour protocol obligations stated in prose.
+  is explicit that gpt-oss does not honor protocol obligations stated in prose.
 - **a waiting thread never settles** (constraint 6). The settle sweep retracts every
   non-pinned fact a `settled` pass did not vouch for, and a pass that stopped to ask has
   read only half the note.
@@ -1118,7 +1118,7 @@ async def test_the_composite_send_end_to_end(
         owner,
         session_id=session_id,
         agent=NOTE_CONVERSE_AGENT,
-        message="also the dinner is cancelled",
+        message="also the dinner is canceled",
         answers=answers,
     )
     assert reply is not None
@@ -1128,10 +1128,10 @@ async def test_the_composite_send_end_to_end(
     #    one re-ingest.
     assert reply.answered == [(QUESTION, "My sister."), (COACH, "Her own.")]
     assert await _blocks(maker, owner, note_id) == reply.answered
-    assert await _additions(maker, owner, note_id) == ["also the dinner is cancelled"]
+    assert await _additions(maker, owner, note_id) == ["also the dinner is canceled"]
     assert await _queued(maker, owner, note_id) == 1
     note = await SqlNotesRepo(maker).get_note(owner, note_id)
-    assert note is not None and "dinner is cancelled" in note.body
+    assert note is not None and "dinner is canceled" in note.body
     assert f"Q: {DOSE}" not in note.body
 
     # 2. THE THIRD QUESTION is still open — not silently spent on a sentence that does
@@ -1141,17 +1141,17 @@ async def test_the_composite_send_end_to_end(
     # 3. THE TURN says both halves, pairs first, in the order the owner did them. This
     #    is the string the transcript persists and the frozen block reads back, and it is
     #    byte-identical to `asked.ownerTurnText`'s optimistic bubble.
-    assert owner_turn_text("also the dinner is cancelled", reply, answers) == (
-        f"Q: {QUESTION}\nA: My sister.\n\nQ: {COACH}\nA: Her own.\n\nalso the dinner is cancelled"
+    assert owner_turn_text("also the dinner is canceled", reply, answers) == (
+        f"Q: {QUESTION}\nA: My sister.\n\nQ: {COACH}\nA: Her own.\n\nalso the dinner is canceled"
     )
 
     # 4. THE AGENT is told the sentence is on the note, and that DOSE is still open — and
     #    the turn keeps its write verbs, because every word he said landed.
     assert reply.dropped == []
-    assert reply.additions == ["also the dinner is cancelled"]
+    assert reply.additions == ["also the dinner is canceled"]
     assert owner_words_reached_note(reply) is True
     notice = owner_reply_notice(reply)
-    assert "dinner is cancelled" in notice and "added this to the note himself" in notice
+    assert "dinner is canceled" in notice and "added this to the note himself" in notice
     assert DOSE in notice and "still open" in notice
 
 
@@ -1185,13 +1185,13 @@ async def test_free_prose_alone_answers_the_oldest_open_question(
 async def test_the_note_and_the_turn_carry_the_same_sanitised_words(
     maker: async_sessionmaker[AsyncSession], owner: SessionContext
 ) -> None:
-    """R3f's third review, finding 3a. The sanitiser reached the TURN and not the NOTE.
+    """R3f's third review, finding 3a. The sanitizer reached the TURN and not the NOTE.
 
     `record_owner_reply` took the message raw, `_pair` filed it under the oldest open
     question, and `compose.clarification_block` renders `A: {answer}` verbatim — so the
     durable note kept a quoted `Q:`/`A:` pair the transcript had already broken, on every
     prose-only reply. The note is the sole source of truth (D6): the next reading takes
-    that text as the channel's own labelling of words that are the owner's.
+    that text as the channel's own labeling of words that are the owner's.
 
     The second half is finding 3b, which is why the fix is not a blunt strip: an enumerated
     reply is not a pair, so it reaches the note exactly as he typed it. Deleting his `A:`
@@ -1230,9 +1230,9 @@ async def test_the_note_and_the_turn_carry_the_same_sanitised_words(
 async def test_an_enumerated_reply_reaches_the_note_with_every_word_he_typed(
     maker: async_sessionmaker[AsyncSession], owner: SessionContext
 ) -> None:
-    """The other side of the sanitiser, and the reason it is not a blunt per-line strip
+    """The other side of the sanitizer, and the reason it is not a blunt per-line strip
     (R3f's third review, finding 3b). `Two options:` / `A: …` / `B: …` is not a shape
-    anything reads back as a pair, so nothing is neutralised and the block on the note says
+    anything reads back as a pair, so nothing is neutralized and the block on the note says
     what he said."""
     note_id = await _note(maker, owner)
     session_id, _ = await _open_set(
@@ -1626,7 +1626,7 @@ async def test_two_asks_in_one_message_leave_the_pwa_the_set_the_ledger_holds(
 ) -> None:
     """R3f's fourth review, finding 1, driven rather than described.
 
-    `AgentLoop` finishes the round it is in before it honours a halt (it iterates
+    `AgentLoop` finishes the round it is in before it honors a halt (it iterates
     `turn.tool_calls` and stops after), so a model that emits TWO `ask_owner` calls in one
     message runs the second one after the first has already ended the turn. The second hits
     the already-waiting latch — a refusal, and `_dispatch` marks every returned string

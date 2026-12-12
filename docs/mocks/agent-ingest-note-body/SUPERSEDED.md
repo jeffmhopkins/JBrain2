@@ -39,7 +39,7 @@ reason these files are kept rather than deleted:
   **written · replaced · held · from a photo · failed · truncated · writing…**, with the
   staged in-flight rendering (appended → re-chunked/re-embedded → re-reading the note → N
   articles to rebuild) that shows the real serial-GPU wait, and **per-row domain provenance
-  in words**, never colour alone. See frame 2 of any of the three files.
+  in words**, never color alone. See frame 2 of any of the three files.
 - **An answered question is an ordinary assertion**, sourced to its clarification block —
   **never a `correction`**. `correction` is force-supersede **and pin**, reserved for
   `correct_fact` when the owner disagrees; pinning every answered clarification would put

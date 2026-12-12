@@ -18,7 +18,7 @@ once, the exact thrash we're avoiding.
 Internal-only: reachable from the jcode sandbox over the `jcode` docker network, Bearer-
 authed with the shared jcode gateway token (the sandbox already holds it — compose passes
 it as GROK_API_KEY). Contrast `external_llm`, a metered proxy for a REMOTE coder that PINS
-the model and refuses an unloaded one; here we honour the caller's choice and trigger the
+the model and refuses an unloaded one; here we honor the caller's choice and trigger the
 load — that is the whole point.
 
 While a non-Standard engine (Flash-Next) serves, both of code mode's roles run on its one model

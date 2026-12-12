@@ -3,7 +3,7 @@
 // owner taps one. The faces come from the server only once tapped, so every face is equally
 // likely whichever he picks. After each tap the die shows all its faces with his highlighted
 // for half a second; the last tap is the roll, and its reveal holds a moment longer with the
-// outcome coloured above the board, then the sheet closes into the game. Nothing to confirm.
+// outcome colored above the board, then the sheet closes into the game. Nothing to confirm.
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {

@@ -10,7 +10,7 @@ but at a 30-second cadence sized for a 30-day graph: a 1-minute window read from
 two points. Writing a row a second to serve a fifteen-minute view would multiply that
 table thirty-fold to answer a question that stops mattering a quarter of an hour later.
 A restart loses the ring, and the screen simply starts filling again — the same
-behaviour it already had, minus the reload.
+behavior it already had, minus the reload.
 
 Only GPU is sampled here. Tokens/sec is measured in the browser off the chat stream
 (agent/tokenMeter.ts), so it stays session-local and its trace still starts empty after

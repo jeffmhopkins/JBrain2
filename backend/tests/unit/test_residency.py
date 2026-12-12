@@ -352,7 +352,7 @@ async def test_plan_load_reports_the_eviction_without_touching_the_box(
     # It also stops a coincidence from hiding an error, which is what happened here: the
     # literals were 68.0 and 59.6 when the real figures were 68.55 and 60.15. BOTH were 0.55
     # light — each had dropped the runtime-overhead term — and since one is subtracted and the
-    # other added, the two mistakes cancelled exactly. The assertion passed for years while
+    # other added, the two mistakes canceled exactly. The assertion passed for years while
     # neither of its numbers was right, and it only surfaced when a measurement moved one of
     # them and broke the symmetry.
     evicted = local_catalog.footprint_gb(_model("gpt-oss-120b"), 131072)
@@ -777,7 +777,7 @@ async def test_note_evicted_reports_the_dropped_prefix(monkeypatch: pytest.Monke
 
 
 async def test_unknown_served_name_reports_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An unrecognised name is not tracked for restore, so it has no prime to invalidate."""
+    """An unrecognized name is not tracked for restore, so it has no prime to invalidate."""
     lost: list[str] = []
     coord = _coord(FakeLocalGateway(), monkeypatch, total=128, used=10, on_prefix_lost=lost.append)
     coord.note_evicted(["not-a-catalog-model"])
@@ -977,7 +977,7 @@ async def test_short_circuit_narrates_a_not_ready_model(
     coord = _coord(gw, monkeypatch, total=121.0, used=10.0)
     await coord.ensure_room("gpt-oss-120b")
     assert "residency.short_circuit_not_ready" in seen
-    # Still a no-op on the box: the behaviour change is the NEXT wave.
+    # Still a no-op on the box: the behavior change is the NEXT wave.
     assert gw.unloaded == []
     assert gw.loaded == []
 
@@ -1572,7 +1572,7 @@ async def test_a_pin_saves_the_big_model_and_spends_the_small_ones(
 
     The operator loaded a 4.3 GB pet model from the settings screen and the coordinator threw
     gpt-oss-120b — 59 GB of weights, a minute to reload — out of the box to seat it, because
-    victims were ranked biggest-footprint first. That ranking minimises the NUMBER of unloads,
+    victims were ranked biggest-footprint first. That ranking minimizes the NUMBER of unloads,
     which is not the cost; the reload is, and it scales with exactly what got evicted first.
     The owner: *"I would rather keep OSS 120 loaded all the time and then the Qwen models be
     able to hotswap first."*

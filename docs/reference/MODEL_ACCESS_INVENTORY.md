@@ -65,7 +65,7 @@ wiring, which is the argument for enumerating rather than estimating.
 
 ## Contradictions between comment and code, found while building this
 
-Recorded here rather than buried, because these are the exact artefacts that sank the previous
+Recorded here rather than buried, because these are the exact artifacts that sank the previous
 plans. Each is a place where a reader who trusts the prose reaches the wrong conclusion.
 
 | where | the comment says | the code says |
@@ -146,7 +146,7 @@ Three mechanisms that should each have prevented this did not:
    guarded it — consistent with the llama-swap load-on-request path (§A.5, I1).
 
 **Cause not established.** A stale residency read is consistent with all three — `running()`
-includes `stopping` models. **CORRECTED 2026-08-22:** the state is NOT discarded — `running()` parses it via `_parse_running_states`, caches it, and exposes it as `state_of`, a REQUIRED member of the `LocalGateway` Protocol. `_parse_running` still exists but is dead in `backend/src`. What remains true is that every BEHAVIOURAL consumer branches on the bare name set, so a model on its way
+includes `stopping` models. **CORRECTED 2026-08-22:** the state is NOT discarded — `running()` parses it via `_parse_running_states`, caches it, and exposes it as `state_of`, a REQUIRED member of the `LocalGateway` Protocol. `_parse_running` still exists but is dead in `backend/src`. What remains true is that every BEHAVIORAL consumer branches on the bare name set, so a model on its way
 out satisfies the precondition. That is a hypothesis. The reproduction is cheap: unload
 `gpt-oss-120b`, wait for the top of an hour with mail in the inbox, observe whether triage defers.
 
@@ -936,7 +936,7 @@ Each kwarg resolves to:
 561	        ),
 562	    )
 ```
-**No `auto_restore_loader`, no `on_prefix_lost`.** `residency.py:267-275` shows the absent-loader behaviour: `        if self._auto_restore_loader is None:` / `            return True`.
+**No `auto_restore_loader`, no `on_prefix_lost`.** `residency.py:267-275` shows the absent-loader behavior: `        if self._auto_restore_loader is None:` / `            return True`.
 
 ### 3.7 `worker.py` — router
 
@@ -1002,7 +1002,7 @@ Not gateway locks but present nearby, for completeness: `api/ops.py:538` `      
 
 ---
 
-## 5. llama-swap behaviour confirmed at the pinned commit
+## 5. llama-swap behavior confirmed at the pinned commit
 
 Pin: `deploy/Dockerfile.local-llm:58` `ARG LLAMA_SWAP_VERSION=60226b63776efac11e15828abe0bb302ec259699`
 Clone verified: `git log -1 --format="%H %d"` → `60226b63776efac11e15828abe0bb302ec259699  (HEAD, tag: v250)`.
@@ -1206,7 +1206,7 @@ unannounced-load page-cache sweep):
             )
 ```
 `backend/src/jbrain/transcribe.py:1` (module docstring first line — quoted as a label, not
-as evidence of behaviour):
+as evidence of behavior):
 ```
 """Audio transcription client (whisper.cpp via the on-box llama-swap gateway).
 ```
@@ -1833,7 +1833,7 @@ listed above with their `file:line`; reconciling them is out of scope for this i
 | `deploy/update-inner.sh:265` | `QUIESCE_KEEP="db api supervisor proxy cloudflared"` | `update-inner.sh:259-264` |
 | `backend/src/jbrain/ops_metrics.py:52` | `_SAMPLE_INTERVAL_SECONDS = 30` | (host-metrics sampling cadence) |
 | `backend/src/jbrain/image_gen/liveness.py:52` | `        ttl_s: float = 30.0,` | `liveness.py:10-13`: `One cached bool with a short TTL keeps the per-turn cost at zero on the hot path` … |
-| `llm/kv_prefix.py` → `MAX_STORE_BYTES` | `MAX_STORE_BYTES = 25 * 1024**3` (the DEFAULT; the live value is the owner's `llm_kv_prefix_budget_gb` setting) | its own comment, abbrev.: `# The whole \`.kvslots\` tree's disk allowance — the trade the owner chose on 2026-08-23` / `# (25 GiB of hard drive for prompt caches; changing it is a release, there is no knob).` — no longer true: `PUT /api/debug/llm/kv-prefix/budget` sets it, and `DELETE /api/debug/llm/kv-prefix` clears the store. — a DISK budget, not memory: LRU by mtime, least-recently-USED slot file evicted first (`KvPrefixStore._prune_to_budget`); files are ~1.1 GiB each, MEASURED on the box 2026-09-18 (the ~2.2 GiB this row used to claim was an estimate). See §A.1d W11–W13 for the save/restore behaviour |
+| `llm/kv_prefix.py` → `MAX_STORE_BYTES` | `MAX_STORE_BYTES = 25 * 1024**3` (the DEFAULT; the live value is the owner's `llm_kv_prefix_budget_gb` setting) | its own comment, abbrev.: `# The whole \`.kvslots\` tree's disk allowance — the trade the owner chose on 2026-08-23` / `# (25 GiB of hard drive for prompt caches; changing it is a release, there is no knob).` — no longer true: `PUT /api/debug/llm/kv-prefix/budget` sets it, and `DELETE /api/debug/llm/kv-prefix` clears the store. — a DISK budget, not memory: LRU by mtime, least-recently-USED slot file evicted first (`KvPrefixStore._prune_to_budget`); files are ~1.1 GiB each, MEASURED on the box 2026-09-18 (the ~2.2 GiB this row used to claim was an estimate). See §A.1d W11–W13 for the save/restore behavior |
 | `deploy/docker-compose.yml:418` | `      - ./local-models/.kvslots:/models/.kvslots` | `docker-compose.yml:411-417` (abbrev.): `      # The ONE writable carve-out in the otherwise read-only weights mount: llama-server` / `      # saves/restores KV-slot files here (jbrain.llm.kv_prefix, --slot-save-path).` … `      # The api holds the tree to its 25 GiB budget through its own rw mount` |
 
 ---
@@ -2655,7 +2655,7 @@ Its docstring, `jbrain/llm/residency.py:110-115`:
     box into an out-of-memory hard-freeze, so the load is refused rather than attempted. The
     caller surfaces it (a 409 on the manual load, a failed completion on the router path)."""
 ```
-`jbrain/llm/gpu_guard.py:227`: `class GpuBudgetError(Exception):` — subclasses `Exception`, and carries a keyword-only `permanent: bool = False`. It is the ONE refusal type callers branch on rather than merely surface. Exactly two sites set it, and both derive it from a total capacity they actually READ rather than from the size of the shortfall: the ledger, on an `admission.Outcome.INFEASIBLE`; and `refuse_if_no_device_room`, which runs BEFORE the charge and is therefore what decides this on a probe-wired box. Being out of room right now is transient however far out of room it is. Known gap, recorded in the class docstring: the runaway-watchdog abort reports transient and, for a mis-catalogued model, is not.
+`jbrain/llm/gpu_guard.py:227`: `class GpuBudgetError(Exception):` — subclasses `Exception`, and carries a keyword-only `permanent: bool = False`. It is the ONE refusal type callers branch on rather than merely surface. Exactly two sites set it, and both derive it from a total capacity they actually READ rather than from the size of the shortfall: the ledger, on an `admission.Outcome.INFEASIBLE`; and `refuse_if_no_device_room`, which runs BEFORE the charge and is therefore what decides this on a probe-wired box. Being out of room right now is transient however far out of room it is. Known gap, recorded in the class docstring: the runaway-watchdog abort reports transient and, for a mis-cataloged model, is not.
 `jbrain/llm/local_gateway.py:87`: `class LocalGatewayError(Exception):` — subclasses `Exception`.
 `jbrain/jcode/client.py:19`: `class JcodeError(RuntimeError):`
 
@@ -2812,7 +2812,7 @@ Because `ResidencyError` is not an `LlmError`, every `except LlmError` site belo
 4. **Whether `pet.thought`, `fact.adjudicate`, `correction_note.extract` are reachable at
    runtime.** No `router.*` call site exists in `backend/src` for any of the three; I did
    not search the frontend, `jcode/`, `jlaunch/`, `spikes/`, or `research/` trees.
-5. **`emr.pathology_diagnosis` behaviour on a live box.** `jbrain/ingest/emr/pathology.py:72`
+5. **`emr.pathology_diagnosis` behavior on a live box.** `jbrain/ingest/emr/pathology.py:72`
    probes with `router.spec(PATHOLOGY_TASK)`; that task is absent from `TASK_DEFAULTS`, so
    `_resolve` would take `jbrain/llm/router.py:388-389` (`        except KeyError:` /
    `            raise LlmError(f"unknown LLM task: {task!r}") from None`). I did not execute it.
@@ -3731,7 +3731,7 @@ Archive/mocks (17 further files) are listed by C5 and not re-quoted here.
 | **Terminal `claude` inside a jcode session** | `frontend/src/screens/JcodeSessionScreen.tsx:703` `                    The terminal's <code>claude</code> runs the coder on-box (~`; `backend/src/jbrain/llm/local_catalog.py:880` `        "native 256k window: jcode's terminal `claude` wants the whole context, and the "` |
 | **`OpenAiCompatClient` — shared by `xai` AND `local`** | `backend/src/jbrain/llm/openai_compat.py:3`–`:4` `Serves two providers: xAI (https://api.x.ai/v1) and the local escape hatch` / `(Ollama-style server at JBRAIN_LOCAL_LLM_URL). Keeping them on one client is`. Both constructions sit side by side: `router.py:840` (`provider="xai"`) and `router.py:841`–`:847` (`provider="local"`). Provider-specific branches inside the class: `openai_compat.py:209` `        if reasoning_effort is None or self.provider not in ("xai", "local"):` and `:237` `        if self.provider != "local":`. |
 | **`.claude/` directory + `CLAUDE.md`** | Claude Code harness config: `.claude/hooks/session-start.sh:4` `# Only bootstrap automatically in Claude Code on the web; local checkouts`; `.claude/settings.json:8` `            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.sh"` |
-| **Debug-access UI labelled "Claude"** | `frontend/src/screens/SettingsScreen.tsx:1292` `        <h2 className="settings-label">Debug access (Claude)</h2>`; `:376` `      .mintDebugToken(debugLabel.trim() || "Claude debug", debugTtl)` — mints a capability token for this box's own debug API. |
+| **Debug-access UI labeled "Claude"** | `frontend/src/screens/SettingsScreen.tsx:1292` `        <h2 className="settings-label">Debug access (Claude)</h2>`; `:376` `      .mintDebugToken(debugLabel.trim() || "Claude debug", debugTtl)` — mints a capability token for this box's own debug API. |
 | **`tests/conftest.py`** | `:75` `    """Integration tests need a daemon; Claude Code web sessions lack one."""` |
 | **`.github/workflows/ci.yml`** | `:76` `  # It is where the RLS firewall is proven (CLAUDE.md #3), and a path heuristic that` — a doc reference, no key or provider. |
 | **`scripts/prefill-experiment.py:163`** | `    "grokipedia": "Look a topic up in Grokipedia, xAI's encyclopedia — background on a subject, not current news.",` — a tool-description string for the prefill benchmark. |

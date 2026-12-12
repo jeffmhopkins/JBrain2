@@ -79,7 +79,7 @@ const MESSAGES: TranscriptMessage[] = [
     elapsedMs: 18_000,
     reasoning:
       "The allocation price lives in the owner's notes, not on the web. Find the confirmation note and read the figure from it.",
-    text: "Your **March 4** pretrade confirmation records the allocation price[^1]. Against the marketplace band from the last turn, the position is up on paper.\n\nThere is no liquid exit until the next tender window, so the gain is unrealised and the spread above is the honest range for it.",
+    text: "Your **March 4** pretrade confirmation records the allocation price[^1]. Against the marketplace band from the last turn, the position is up on paper.\n\nThere is no liquid exit until the next tender window, so the gain is unrealized and the spread above is the honest range for it.",
     tools: [
       {
         id: "t4",

@@ -113,7 +113,7 @@ def size_diameter_km(size: str) -> int:
 
 
 def limit_km(diameter_km: int) -> int:
-    """How far out the 100-diameter limit lies, from the body's centre outwards."""
+    """How far out the 100-diameter limit lies, from the body's center outwards."""
     if not 1 <= diameter_km <= DIAMETER_KM_MAX:
         raise RuleError(f"diameter_km is 1 to {DIAMETER_KM_MAX:,}.")
     return diameter_km * LIMIT_DIAMETERS

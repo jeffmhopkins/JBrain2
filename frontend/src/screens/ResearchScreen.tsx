@@ -1,6 +1,6 @@
 // The Research Library (docs/reference/DESIGN.md "Research Library"; binding mock
 // docs/mocks/research-library/b-segmented-tabs.html). The owner's browse door to the two
-// external-corpus artifacts jerv produces — deep-research reports + analysed videos. A
+// external-corpus artifacts jerv produces — deep-research reports + analyzed videos. A
 // Reports/Videos segmented control switches purpose-built per-type lists; an as-you-type
 // filter narrows the active tab. Reports show their short LLM title (falling back to the
 // question); videos are grouped into collapsible per-channel sections with a thumbnail.
@@ -165,7 +165,7 @@ function jervSeed(item: Item): string {
   if (item.kind === "report") {
     return `Let's continue from my research report: "${item.row.title || item.row.question}".`;
   }
-  return `Let's discuss the analysed video "${item.row.title}" (${item.row.url}).`;
+  return `Let's discuss the analyzed video "${item.row.title}" (${item.row.url}).`;
 }
 
 interface ResearchScreenProps {
@@ -699,7 +699,7 @@ export function ResearchScreen({ onOpen, onOpenInJerv, undoMs = UNDO_MS }: Resea
             ? `Nothing matches “${query.trim()}” — try another term.`
             : tab === "report"
               ? "No reports yet — deep-research reports jerv saves show up here."
-              : "No video analyses yet — analysed videos show up here."}
+              : "No video analyses yet — analyzed videos show up here."}
         </p>
       ) : tab === "report" ? (
         showReportFolders && reportFolders ? (
@@ -844,7 +844,7 @@ function clip(s: string): string {
 
 /** Group videos into per-channel sections sorted by channel name (case-insensitive); within
  * a section rows are ordered newest-published first (reverse chronological), so a channel's
- * videos read as a timeline rather than in the order they happened to be analysed. A row with
+ * videos read as a timeline rather than in the order they happened to be analyzed. A row with
  * no publish date sorts to the bottom of its section. */
 function groupByChannel(videos: VideoListItem[]): { channel: string; videos: VideoListItem[] }[] {
   const map = new Map<string, VideoListItem[]>();
@@ -882,7 +882,7 @@ function ReportRow({
         <span className="rl-main">
           {/* The short LLM title, falling back to the raw question until it lands. */}
           <span className="rl-title rl-title-report">{row.title || row.question}</span>
-          {/* One muted meta line: complexity (coloured word) · agents · rounds · date. */}
+          {/* One muted meta line: complexity (colored word) · agents · rounds · date. */}
           <span className="rl-subline">
             <span className={`rl-cxword rl-cxword-${row.complexity}`}>{row.complexity}</span>
             {" · "}

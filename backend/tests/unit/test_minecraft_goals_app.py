@@ -146,7 +146,7 @@ async def test_a_goal_counts_pockets_places_and_where_they_stand(rows) -> None:
         None,
         None,
     )
-    # Places first, where they stand last, as Dave names the centres.
+    # Places first, where they stand last, as Dave names the centers.
     [stock] = side.of("stock")
     assert stock["centres"] == "40,-30;470,-460;30,-40"
     assert stock["slot"] == "slot1" and stock["radius"] == 48 and stock["flush"] == 0

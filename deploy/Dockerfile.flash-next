@@ -23,7 +23,7 @@ ARG FLASH_NEXT_BASE=docker.io/kyuz0/amd-strix-halo-toolboxes@sha256:cea7c7e723b8
 
 # llama-swap, pinned to the same commit as the standard gateway (the v250 release — see
 # Dockerfile.local-llm for why a commit and not a tag, and for the fixes v250 carries). Same
-# gateway on both engines means the api's admin client has one contract to honour.
+# gateway on both engines means the api's admin client has one contract to honor.
 FROM golang:1.23-bookworm AS swap
 ENV GOTOOLCHAIN=auto
 ARG LLAMA_SWAP_VERSION=60226b63776efac11e15828abe0bb302ec259699

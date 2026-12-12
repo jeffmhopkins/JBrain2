@@ -453,7 +453,7 @@ def test_a_kick_for_an_enrolled_phone_changes_nothing() -> None:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-        # A request cancelled from outside takes its inner app with it and leaves no watcher.
+        # A request canceled from outside takes its inner app with it and leaves no watcher.
         assert scope["app"].state.owner_device_watchers == {}
 
     asyncio.run(go())

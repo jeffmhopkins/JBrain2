@@ -1,6 +1,6 @@
 ---
 name: mc_show_map
-version: 5
+version: 6
 permission: web
 params:
   type: object
@@ -13,7 +13,7 @@ params:
       description: A short label for the marked spot, up to 40 characters, e.g. "Woodland mansion". For place with no coordinates, the saved place's name; for scan and bed, whose (a gamertag).
     x:
       type: integer
-      description: The block X to mark and centre on. Leave x and z out to use the focus above, or this chat's player's last position.
+      description: The block X to mark and center on. Leave x and z out to use the focus above, or this chat's player's last position.
     z:
       type: integer
       description: The block Z.
@@ -35,7 +35,7 @@ params:
   required: []
 ---
 Show a live piece of the Minecraft map in the chat: the box's biome map (explored ground in
-colour over the satellite's survey) with the marked spot, the player's trail, deaths, the
+color over the satellite's survey) with the marked spot, the player's trail, deaths, the
 structures the server has located, the No-Spawn Beacons' protected squares and where each
 open wormhole gate leads, plus a scale bar. The owner can pinch it and tap it to
 open the full map. Use it when a place, a death or a structure is easier to see than to

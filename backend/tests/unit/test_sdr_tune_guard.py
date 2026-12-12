@@ -2,7 +2,7 @@
 
 14.4-24 MHz passes every bound the api declares — it is above `TUNABLE_MIN_MHZ` and
 below `MAX_MHZ` — and the radio cannot receive it. Below 24 MHz the sidecar tunes with
-`-E direct2`, and direct sampling digitises a real signal at 28.8 MS/s, so the second
+`-E direct2`, and direct sampling digitizes a real signal at 28.8 MS/s, so the second
 Nyquist zone folds onto the first: ask for 18.1 MHz and 10.7 MHz arrives instead. There
 is no error anywhere in that chain. The audio plays, the level meter reads, whisper
 transcribes, and the 31 m broadcast band gives the listener every reason to believe
@@ -238,7 +238,7 @@ async def test_a_converter_admits_the_frequency_the_bare_radio_folds(
 
     # THE REGRESSION THIS FEATURE IS MOST LIKELY TO CAUSE: the frequency on the wire is
     # the owner's, and the shift happens at the hardware. A `frequency_hz` of
-    # 143_100_000 here would be a session labelled 125 MHz wrong end to end.
+    # 143_100_000 here would be a session labeled 125 MHz wrong end to end.
     assert posted[0]["frequency_hz"] == int(ASKED_MHZ * 1_000_000)
     assert posted[0]["upconverter_hz"] == 125_000_000
 

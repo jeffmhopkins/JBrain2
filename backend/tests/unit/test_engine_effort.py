@@ -140,7 +140,7 @@ async def test_on_flash_next_a_task_row_then_its_tier_then_the_standard_effort()
     assert efforts == [
         (FN, "low"),  # the medium tier's level, over the stored Standard "high"
         (FN, "none"),  # its own row, over the tier
-        (FN, "high"),  # no rows: today's behaviour, the bucket default
+        (FN, "high"),  # no rows: today's behavior, the bucket default
     ]
 
 

@@ -28,7 +28,7 @@ wiki engine). Synthesized against the shipped graph (`app.entities`/`app.facts`,
 migration `0006`), the projection pattern (`analysis/appointment_projection.py`), the attachment
 dispatcher and analysis pipeline (`docs/reference/ANALYSIS.md`), the predicate registry
 (`docs/reference/PREDICATE_CANONICALIZATION.md` + `schema/defs/**`, including the
-already-catalogued but deferred `lab_result.yaml`), and the firewall/RLS precedent (migration
+already-cataloged but deferred `lab_result.yaml`), and the firewall/RLS precedent (migration
 `0006`; `docs/archive/PHASE7_LOCATION_PLAN.md`). The migration numbers below are a snapshot as
 of the `Last verified` date; the source of truth is `backend/migrations/versions/` — re-derive
 the head before building. All examples are synthetic — no real patient name, MRN, or lab value
@@ -346,7 +346,7 @@ scheduled as its own wave (§10).
 
 **The in-flight signal — a NEW per-fact field, `fhir_status` (not a mirror of `correction`).** The
 parser tags each measurement candidate with the incoming **FHIR report status** (`registered|
-preliminary|final|amended|corrected|cancelled|entered-in-error`). This is a **genuinely new field**;
+preliminary|final|amended|corrected|canceled|entered-in-error`). This is a **genuinely new field**;
 it is **not** copied from a `correction` field on `IntentFact`, because — verified — `IntentFact`
 (`intent.py`) has no `correction` field. `correction` originates *later*, as a per-fact flag that
 `plan_intent()` computes (gated on `surface_attested`) into `PlannedFact` (`arbiter.py:70`), then
@@ -425,7 +425,7 @@ the durable, shape-enforced, arbiter-owned record of status**, and §4.1 derives
 - `pending_review` → `preliminary`, `is_current=false` (a same-instant `fact_conflict` reading is
   likewise not-current and fires the currency flag; the review inbox distinguishes the two — the
   projection label is secondary to `is_current`)
-- `retracted` (cancelled / entered-in-error) → the row is **dropped**
+- `retracted` (canceled / entered-in-error) → the row is **dropped**
 
 The in-flight `fhir_status` field is used **only** at decision time to select the branch; it is never
 persisted, because the **result** of the decision (the value fact's lifecycle `status` + the
@@ -924,7 +924,7 @@ carries a `source_system`, a `fidelity` rank (text-layer > OCR), the FHIR `statu
 |---|---|---|---|
 | **Epic** | `\d{2}/\d{2}/\d{4} - .+ in .+` headers | encounter header + **mode of `Adm/DC` banners** | banner-bleed; `inpatient = Σ(adm_dc) > Σ(visit)`; component value/flag columns; transfusion orders → `transfusion` events keyed by order id; the pathology narrative kept as prose (§6.5) |
 | **OneContent** | `KEY FOR ABNORMAL COLUMN`, `Account:` | **ACCOUNT number** (`C…`) | **x-geometry column slicing** (§6.2, not char-offset); each row's `collected_at` sets `valid_from`; abnormal-flag legend → `interpretation` |
-| **athena** | `Specimen/Accession ID` blocks | per-analyte block | label→value pairs; `Ordering Provider` → ambulatory Encounter's `attender[ordering]`; a cancelled `RESULT NOTE` sets `status=cancelled` and suppresses the value |
+| **athena** | `Specimen/Accession ID` blocks | per-analyte block | label→value pairs; `Ordering Provider` → ambulatory Encounter's `attender[ordering]`; a canceled `RESULT NOTE` sets `status=cancelled` and suppresses the value |
 | **ARIA** | (post-OCR) portal-print header | OCR'd result blocks | line-oriented; every fact `confidence=0.7`; expected to dedup against 2021 OneContent (§6.4) |
 
 Providers/diagnoses/facilities are minted under the **health-scoped resolution session** (§3.6) and
@@ -1170,7 +1170,7 @@ security paths (RLS + decryption + address/geo-stripping + supersession + PHI-eg
   from the prior encounter; inpatient-vs-outpatient decision; the MICU→A3 **transfer** links two
   encounters `partOfEncounter`; OneContent account grouping + **x-geometry column slicing** (with a
   fixture whose `text`-mode offsets are deliberately reflowed to prove char-offset slicing would fail
-  and geometry slicing succeeds) + abnormal-flag legend; athena suppresses a **cancelled** value and
+  and geometry slicing succeeds) + abnormal-flag legend; athena suppresses a **canceled** value and
   emits `attender[ordering]`; ARIA line-parse stamps `confidence=0.7`; **address AND geo stripping
   (Layer 1)**; each emitted `value_json` validates against its `value_shape`; the per-draw fan carries
   the timestamped qualifier while `identifier`/`observationCategory` carry the constant qualifier;
@@ -1579,7 +1579,7 @@ against **real** pages during W3 on the owner's machine (a sampled fidelity chec
 
 `backend/tests/fixtures/emr/` (see its `README.md`) — Epic (banner bleed, MICU→A3 transfer, transfusion
 orders, pathology narrative), OneContent (account grouping, abnormal legend, the fixed-width hazard +
-its word-geometry pair), athena (accession blocks, ordering provider, a cancelled result), and ARIA
+its word-geometry pair), athena (accession blocks, ordering provider, a canceled result), and ARIA
 (canned line-oriented OCR duplicating the 2021 OneContent labs, plus one readable-but-wrong timestamp
 that must park in review). **All synthetic — no real PHI.**
 
@@ -1722,7 +1722,7 @@ import:
   column-aligned constructed geometry.
 - **`athena.py`** — the outpatient-panel parser: text-layer `label: value` blocks into one ambulatory
   `Encounter` carrying the explicit **Ordering Provider** via `attender[ordering]` (the path
-  `lab_results.orderer` projects from), the accession as the §3.3 specimen. A **cancelled** result
+  `lab_results.orderer` projects from), the accession as the §3.3 specimen. A **canceled** result
   (`Status: cancelled` + RESULT NOTE) carries `fhir_status="cancelled"` with its value **suppressed**.
 - **`aria.py`** — the post-OCR portal-reprint parser: line-oriented (no geometry), **date-only**
   draws (`precision="day"`, no fabricated time), **orphan** reads (encounter-less — ARIA prints no
@@ -1810,7 +1810,7 @@ import:
 
 **Wave 3 is complete:** all four sources — including scanned ARIA exports — import, with OCR text
 first-class (chunked, searchable, per-page-cited). The only remaining EMR polish is the athena
-cancelled-`RESULT NOTE` / micro-titer review-routing nuance (a small W3/W4 refinement, not a blocker).
+canceled-`RESULT NOTE` / micro-titer review-routing nuance (a small W3/W4 refinement, not a blocker).
 
 ### 12.9 Wave 4 — broadened currency ⚠ flag on search hits (landed)
 

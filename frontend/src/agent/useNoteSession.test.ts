@@ -3,7 +3,7 @@
 // `GET /notes/{id}/thread` has always returned the thread's state; the hook returned only
 // the session id, so Entry showed "No conversation yet — the box reads a note once it has
 // indexed it" for the whole of the first pass, while the pass was running. The owner
-// reported it as "when first analysing the note, I can't see the thinking trace". These
+// reported it as "when first analyzing the note, I can't see the thinking trace". These
 // cases pin the two states that are not "settled", because they are the ones the surface
 // was blind to.
 
@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe("which conversation a note has", () => {
-  it("reports a running pass as analysing, not as 'no conversation'", async () => {
+  it("reports a running pass as analyzing, not as 'no conversation'", async () => {
     const lookup = vi.fn(async () => thread("running"));
     const { result } = renderHook(() => useNoteSession("n1", lookup));
     await waitFor(() => expect(result.current.looked).toBe(true));

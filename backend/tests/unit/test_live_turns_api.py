@@ -36,7 +36,7 @@ def row(**over: object) -> LiveTurnRow:
         "elapsed_ms": 252_000,
         "step_count": 9,
         "cost_tokens": 38_200,
-        "progress_note": "synthesising 6 sources",
+        "progress_note": "synthesizing 6 sources",
         "parent_run_id": None,
         "session_id": "sess_4b1e",
         "domain_code": None,
@@ -172,7 +172,7 @@ def test_lists_a_turn_with_its_call(
     assert len(body["turns"]) == 1
     turn = body["turns"][0]
     assert turn["kind"] == "agent"
-    assert turn["progress_note"] == "synthesising 6 sources"
+    assert turn["progress_note"] == "synthesizing 6 sources"
     assert turn["call"]["model"] == "claude-opus-4-6"
     assert turn["call"]["persona"] == "jerv"
     # The verbatim prompt is stored nowhere, so the payload must not imply otherwise.

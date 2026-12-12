@@ -1,7 +1,7 @@
 """`fetch_image` tool wiring (no DB): a jerv-only `web`-class read-shaped tool the
 curator is never offered, dropped from the registry without a handler.
 
-The handler behaviour (fetch → validate → persist with provenance, the non-image
+The handler behavior (fetch → validate → persist with provenance, the non-image
 rejection, the show flag) is covered against real Postgres in
 tests/integration/test_fetch_image_pg.py; the redirect-safe byte path in test_web.py."""
 

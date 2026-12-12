@@ -193,7 +193,7 @@ function checkDrift(): void {
 }
 
 function sample(): void {
-  // FIRST, and before the analyser is looked at. Keeping playback near the air has
+  // FIRST, and before the analyzer is looked at. Keeping playback near the air has
   // nothing to do with drawing the tape, and hanging it off the tap would have meant a
   // browser that refuses an AudioContext — or one that suspended it — silently loses
   // the drift correction too, on the very device most likely to need it.
@@ -210,7 +210,7 @@ function sample(): void {
   // again — it returns the cached node on every later call. iOS suspends an AudioContext
   // on any interruption (screen lock, app switch, a call, another app taking audio), and
   // on the way back the ELEMENT resumes on its own because it reaches the speakers
-  // without the graph. The analyser does not. `getByteTimeDomainData` then returns a
+  // without the graph. The analyzer does not. `getByteTimeDomainData` then returns a
   // buffer of 128s for ever, which is silence — so the tape drew a flat line through
   // audio the owner could hear perfectly. REPORTED as "the live waveform is intermittent,
   // but the spectrum is good", which is exactly the shape of it: the spectrum comes down
@@ -233,7 +233,7 @@ function sample(): void {
           resumeStartedAt = 0;
         });
     }
-    // NOTHING IS WRITTEN. A suspended analyser reports silence, and recording that would
+    // NOTHING IS WRITTEN. A suspended analyzer reports silence, and recording that would
     // put a measurement in the tape that was never taken — the tape's whole claim is
     // "this is what came through", and a flat line means nothing came through.
     return;
@@ -257,7 +257,7 @@ function resumeIsFree(): boolean {
   return resumeStartedAt === 0 || Date.now() - resumeStartedAt > RESUME_STUCK_MS;
 }
 
-/** Let go of the analyser graph, because the ELEMENT it taps is being destroyed.
+/** Let go of the analyzer graph, because the ELEMENT it taps is being destroyed.
  *
  *  This is the bug the tape display kept dying of, and it survived a page rather than a
  *  moment. `createMediaElementSource` may be called only once per element, so `tapped`
@@ -288,7 +288,7 @@ function releaseTap(): void {
 /**
  * Put the tape's supply back, whatever went wrong with it. Safe to call at any time and
  * as often as you like — this is the resume-side counterpart the SDR modules did not
- * have, and it is modelled on `hostVitals.ensureLive()`.
+ * have, and it is modeled on `hostVitals.ensureLive()`.
  *
  * A backgrounded app's timers are throttled to a crawl and frozen outright on iOS, so
  * the 20 Hz sampler — the one mechanism that would notice a suspended context and
@@ -444,7 +444,7 @@ export function playSdrAudio(serverNow?: number): void {
   if (el.paused) attempt(el);
   armAnalyser();
   // Unconditionally: the sampler carries the drift watchdog as well as the tape, and
-  // only the tape needs an analyser.
+  // only the tape needs an analyzer.
   startSampling();
 }
 
@@ -462,7 +462,7 @@ export function stopSdrAudio(): void {
   element = null;
   boxClock = null;
   // WITH the element, never separately: the graph taps this element and nothing else,
-  // so an analyser that outlives it reads silence for ever (see `releaseTap`).
+  // so an analyzer that outlives it reads silence for ever (see `releaseTap`).
   releaseTap();
   stopSampling();
   announce();
@@ -498,7 +498,7 @@ export function subscribeSdrAudio(listener: Listener): () => void {
 }
 
 /**
- * The analyser tapping the live stream, or null if one cannot safely be made.
+ * The analyzer tapping the live stream, or null if one cannot safely be made.
  *
  * Routing the element through an AudioContext is a ONE-WAY door: once
  * `createMediaElementSource` has taken it, its output only reaches the speakers
@@ -514,7 +514,7 @@ export function subscribeSdrAudio(listener: Listener): () => void {
  *
  * This also depends on the stream being SAME-ORIGIN, which `/api/sdr/audio` is
  * because it proxies rather than redirects. Cross-origin media taints the graph and
- * the analyser reads pure silence while the audio plays on perfectly — measured, and
+ * the analyzer reads pure silence while the audio plays on perfectly — measured, and
  * a very quiet way to lose the display. If that proxy is ever replaced by a redirect
  * to the sidecar, this stops returning data and nothing else breaks to say so.
  */
@@ -545,14 +545,14 @@ export function sdrAnalyser(): AnalyserNode | null {
     startSampling();
     return node;
   } catch {
-    return null; // no visualiser; the radio is unaffected
+    return null; // no visualizer; the radio is unaffected
   }
 }
 
 /**
  * Try to take the tap at the next touch anywhere in the app.
  *
- * Without this the analyser is only built when the tuner sheet opens, so the FIRST
+ * Without this the analyzer is only built when the tuner sheet opens, so the FIRST
  * open after a session starts always shows an empty tape — the one time the owner is
  * most likely to be looking for what they just missed. Any tap will do, and the
  * listener removes itself once the tap lands.

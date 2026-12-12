@@ -25,7 +25,7 @@ export const JOBS: ReadonlyArray<{ id: string; label: string }> = [
 ];
 
 /** What to call a job in a sentence. Falls back to the id, because a role this build
- *  does not recognise still reserves the radio — the same reason `roles.job_label`
+ *  does not recognize still reserves the radio — the same reason `roles.job_label`
  *  does it server-side. */
 export function jobLabel(id: string): string {
   return JOBS.find((j) => j.id === id)?.label ?? id;

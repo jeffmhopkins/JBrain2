@@ -20,8 +20,8 @@ three mocks of how both arrive. They cover the full map, as a pushed page, and D
 Open each `.html` in a browser:
 
 - Each one is self-contained and works offline.
-- The terrain is drawn procedurally on a canvas. Explored ground is in full colour and the
-  satellite survey is dimmed. The terrain colours are raw RGB inside the picture, as the
+- The terrain is drawn procedurally on a canvas. Explored ground is in full color and the
+  satellite survey is dimmed. The terrain colors are raw RGB inside the picture, as the
   renderer's biome table is.
 - It is phone-framed and follows the system theme. The map picture's halo, ink and fog stay
   dark in both themes, and only the label plates follow the theme (DESIGN "Map-only
@@ -33,15 +33,15 @@ Open each `.html` in a browser:
 
 Both kinds follow the structures' grammar: a dark `--map-halo` tile, a 1.5 px accent ring
 and a `--map-ink` Lucide glyph. Each has a 46 px hit circle and clusters with the other
-point markers under 40 px. Each kind's colour carries a meaning the map already uses:
+point markers under 40 px. Each kind's color carries a meaning the map already uses:
 
-| Marker | Colour | Glyph | Why that colour |
+| Marker | Color | Glyph | Why that color |
 |---|---|---|---|
 | **No-Spawn Beacon** | `--green` ring | shield | *safe*: green is ok/healthy. Its area is green too. |
 | **Protected area** (the 3 × 3 chunks, 48 × 48 blocks) | `--green` 2 px dashed outline over a halo, optional 16 % green fill | — | the chunk-aligned square, drawn to the block. Two overlapping beacons show both squares. |
 | **Gate · open** | `--violet` solid ring, the portal filled violet with its swirl | portal (the app's `PortalIcon`) | violet is the scrubber's portal glyph, so travel reads the same |
 | **Gate · dormant** | `--violet` **dashed** ring, the same portal and swirl, unfilled | portal + swirl | the same glyph, so it still reads as a gate; the dashed ring and the empty frame carry *not open* |
-| **Where an open gate leads** | a dotted `--violet` line (1 on, 6 off, 3 px over a 6 px halo) with an arrowhead, ending at a violet-ringed pin labelled with the place | pin | dotted, so it never reads as a solid trail or as the Tricorder's dashed bearing (8/6) |
+| **Where an open gate leads** | a dotted `--violet` line (1 on, 6 off, 3 px over a 6 px halo) with an arrowhead, ending at a violet-ringed pin labeled with the place | pin | dotted, so it never reads as a solid trail or as the Tricorder's dashed bearing (8/6) |
 | **A gate into another dimension** | no line; a label plate *to Nether base · in the Nether* by the gate | — | the line would end in another dimension's coordinates; no arrow, which would read as a bearing |
 
 **Draw order:** areas, gate lines, place pins, beacons, gates, the selection ring, then
@@ -147,8 +147,8 @@ For each variant `v` in `a`, `b`, `c`:
 - **A2 / A3 / A5 / A4:** A outlines its squares and fills the tapped one, keeps no arrow
   badge, and gains the list and the hub state.
 - **C5:** C's chat card uses its labels.
-- **Light PNGs:** re-taken. The first set lost the 13 % tints when reduced to 256 colours;
-  they are now palette PNGs that keep every frequent exact colour.
+- **Light PNGs:** re-taken. The first set lost the 13 % tints when reduced to 256 colors;
+  they are now palette PNGs that keep every frequent exact color.
 
 The render script audited every shot: no horizontal overflow, every DOM control's hit area at
 least 44 px, and no console errors. All passed. The canvas labels were checked by eye against

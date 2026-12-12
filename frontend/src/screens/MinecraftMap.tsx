@@ -300,7 +300,7 @@ type Hit =
   | { kind: "marker"; sx: number; sy: number; m: Marker }
   | { kind: "cluster"; sx: number; sy: number; members: Marker[] };
 
-/** This round's markers (minecraft-map-layers): labelled by the side rule, always. */
+/** This round's markers (minecraft-map-layers): labeled by the side rule, always. */
 const LAYER_TYPES = new Set<Marker["type"]>(["place", "village", "villager", "pet", "named"]);
 
 const TL_OFF: TimelineState = {
@@ -359,9 +359,9 @@ const OVERLAYS: Overlays = {
 };
 
 // The base layers the box renders, each with its swatch: a built-on plank floor for
-// true colour, a forest for the biome atlas. Height is listed, not built yet.
+// true color, a forest for the biome atlas. Height is listed, not built yet.
 const BASE_LAYERS: [BaseLayer, string, string, [number, number, number]][] = [
-  ["surface", "Surface", "true colour where explored", [162, 130, 78]],
+  ["surface", "Surface", "true color where explored", [162, 130, 78]],
   ["biomes", "Biomes", "explored + satellite survey", [5, 102, 33]],
 ];
 const LAYER_KEY = "jbrain.minecraftMap.layer";
@@ -1184,7 +1184,7 @@ export function MapPage({ host, at }: { host: MapHost; at?: MapIntent | undefine
     [followAt, redraw],
   );
 
-  /** Centre on a world point in its dimension, switching to it if need be. */
+  /** Center on a world point in its dimension, switching to it if need be. */
   function showPlace(d: MinecraftDim, x: number, z: number, minS = 0.9) {
     if (d !== state.current.dim) jumpDim(d);
     glide({ x: x + 0.5, z: z + 0.5, s: Math.max(view.current.s, minS) });
@@ -3883,7 +3883,7 @@ function Layers({
           </span>
         </div>
         <p className="mc-note">
-          Explored ground is drawn in full colour. Everything else is the satellite&apos;s survey —
+          Explored ground is drawn in full color. Everything else is the satellite&apos;s survey —
           predicted from the seed, half-desaturated and dimmed.{" "}
           {dim === "the_end"
             ? "Black is the void."
@@ -3899,8 +3899,8 @@ function Layers({
         </div>
         <p className="mc-note">
           {layer === "surface" && dim !== "nether"
-            ? "Explored ground in the colour of its top block, seen from above, hillshaded from the north-west. Water darkens with depth; the survey is biome colours."
-            : "Biome colours, hillshaded from the north-west. Water darkens with depth."}
+            ? "Explored ground in the color of its top block, seen from above, hillshaded from the north-west. Water darkens with depth; the survey is biome colors."
+            : "Biome colors, hillshaded from the north-west. Water darkens with depth."}
           {layer === "surface" && dim === "nether"
             ? " The Nether is shown by biome: from above, its top block is the bedrock roof."
             : ""}

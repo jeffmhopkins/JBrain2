@@ -80,7 +80,7 @@ shipped precedent. Nothing here may read as an unread-mail counter demanding zer
 ## A — the binding mock (`a-inbox-holds.html`)
 
 The Review tile survives on the launcher, unchanged, and keeps the badge it already renders.
-The shipped `.review-segs` track is relabelled from `pending · decided` to **`notes · wiki`** —
+The shipped `.review-segs` track is relabeled from `pending · decided` to **`notes · wiki`** —
 same markup, same count pills.
 
 - **Notes tab — a redirect.** Rows are ordered **oldest question first**, so the list drains
@@ -125,7 +125,7 @@ the plan must own; none of it is designed around in the HTML.
    only, so the next nightly run re-files the identical pair. The mocks say exactly that. The
    shipped pattern that *does* suppress is `_file_confirm_entity_card`
    (`analysis/pipeline.py:1354-1368`), deduped on entity id **across all statuses** "so a
-   dismissed proposal never nags again". Bringing the linter to that behaviour is a change the
+   dismissed proposal never nags again". Bringing the linter to that behavior is a change the
    plan must schedule — without it, "dismiss" on a recurring finding is a treadmill.
 3. **The three EMR cards advertise no proposals at all.** They file no `choices`, no `accept`
    and no `reject`, so `proposalsFor` returns `[]` and the detail renders a "choose among
@@ -170,13 +170,13 @@ the plan must own; none of it is designed around in the HTML.
 
 *(Superseded-only: B's Waiting bucket carved out `SessionsPanel`'s `tab ?? first non-empty`
 default at `SessionsPanel.tsx:273-281` so Chats kept landing on Today. Moot now that A is
-chosen, recorded because it was a real behaviour change to a settled default.)*
+chosen, recorded because it was a real behavior change to a settled default.)*
 
 ## How they were built
 
 Standalone, no build step, phone-viewport first, correct in both themes, on the
 `docs/reference/DESIGN.md` token sheet with **no raw hex outside the token block**,
-`prefers-reduced-motion` honoured.
+`prefers-reduced-motion` honored.
 
 - **Text size is the app's real default.** Each phone frame sets `--font-scale: 0.75`
   (DESIGN.md "Theming"), so every string inside a device is at the size the owner actually
@@ -185,7 +185,7 @@ Standalone, no build step, phone-viewport first, correct in both themes, on the
 - **Tap targets are ≥44px including padding** (DESIGN.md:127-128) — segments, rows, detail
   prev/next, back and close.
 - **No accent-on-tint text.** Proposal buttons are the shipped `.rprop`: plain `--surface`,
-  hairline border, label in `--text`. Where a control is emphasised it uses the
+  hairline border, label in `--text`. Where a control is emphasized it uses the
   `.review-seg.seg-active` recipe (`styles.css:6278-6282`) — tinted ground, `--text` label.
 - **Everything advertised as interactive works.** In each mock both tabs switch, every wiki row
   opens a detail, and prev/next walks all five items with the ends disabled. In A, every notes
@@ -211,7 +211,7 @@ Standalone, no build step, phone-viewport first, correct in both themes, on the
 
 ## Found wrong in this mock while building it
 
-**A drops the `decided` lane and does not say what becomes of `reopen`.** Relabelling the
+**A drops the `decided` lane and does not say what becomes of `reopen`.** Relabeling the
 `.review-segs` track from `pending · decided` to `notes · wiki` leaves the decision log with
 no host — and with it the amber **reopen**, which `DESIGN.md` specifies as a *full unwind* of
 a decision's recorded graph effects and which the shipped detail renders. The Fidelity list
@@ -229,7 +229,7 @@ Two things were tried and dropped during this gate. Recorded so they are not re-
 
 - **A "Waiting on you" sheet raised from a steel dot in the top bar's status cluster** (the
   first variant C). Withdrawn: the owner had already ruled that cluster non-tappable and its
-  8px dot deleted (`DESIGN.md:221-223`, `TopBarVitals.tsx:9-13`); the dot was bare colour with
+  8px dot deleted (`DESIGN.md:221-223`, `TopBarVitals.tsx:9-13`); the dot was bare color with
   no paired text; and a five-finding sheet breaks the Sheet contract's single-primary-action
   rule (`DESIGN.md:1371-1382`).
 - **Answer chips on the inbox row.** They survived one review and were briefly A's headline

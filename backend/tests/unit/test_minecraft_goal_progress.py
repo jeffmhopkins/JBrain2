@@ -351,7 +351,7 @@ async def test_a_down_server_counts_nothing_and_refunds_the_scan(world, book, si
 
 
 async def test_a_count_cut_short_still_refunds_the_scan(world, book, sidecar) -> None:
-    """A cancelled turn, or any failure mid-count, gives the scan back (review of #1701):
+    """A canceled turn, or any failure mid-count, gives the scan back (review of #1701):
     the player never loses one of their two for a count that didn't finish."""
     world["places"].append(_place("mine", 500, 0))
     sidecar["raise"]["/map/stock"] = asyncio.CancelledError()

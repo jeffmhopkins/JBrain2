@@ -7,7 +7,7 @@ their journal (`app.mc_goal_log`). `count_progress` is §M24's **app path** of
 (per eight items) for all of a player's counted open goals in a world. It counts exactly
 what Dave counts in game — what the player carries, plus the containers within
 NEAR_BLOCKS of each of their saved places **and of where they stand**, each container
-once toward its nearest centre — but never charges a deep scan: `scans.charge` is the
+once toward its nearest center — but never charges a deep scan: `scans.charge` is the
 in-game asker's, and the app has none. A place more than NEAR_BLOCKS from where the
 player stands (or in another dimension) is counted here like any other and only marked
 `far`, because in game that check costs one deep scan for all far places together.

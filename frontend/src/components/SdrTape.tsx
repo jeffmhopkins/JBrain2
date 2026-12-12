@@ -44,7 +44,7 @@ export function SdrTape() {
     window.addEventListener("resize", resize);
 
     // Read the theme's own tokens rather than hardcoding: the sheet is themed, and a
-    // literal here would be one more colour to forget when the palette moves.
+    // literal here would be one more color to forget when the palette moves.
     const styles = getComputedStyle(canvas);
     const ink = styles.getPropertyValue("--accent").trim() || "#7FA7C9";
     const rule = styles.getPropertyValue("--border").trim() || "#26282C";

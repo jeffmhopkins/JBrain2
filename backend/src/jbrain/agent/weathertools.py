@@ -52,7 +52,7 @@ def build_weather_handlers(
             if name:
                 return f'I couldn\'t find a place called "{name}".'
             return _NO_LOCATION
-        # The forecast (required) and the official NWS alerts for the city centre
+        # The forecast (required) and the official NWS alerts for the city center
         # (best-effort, US-only) fetch concurrently — a heat/cold advisory is exactly the
         # thing the raw high/low hides, but a missing or out-of-coverage alert feed must
         # never fail the forecast. `_active_alerts` swallows its own errors → always a tuple.
@@ -79,7 +79,7 @@ def build_weather_handlers(
 
 
 async def _active_alerts(nws: NwsClient, hit: GeoHit) -> tuple[WeatherAlert, ...]:
-    """Official NWS alerts for the city centre, best-effort: an unconfigured source, a
+    """Official NWS alerts for the city center, best-effort: an unconfigured source, a
     point outside NWS coverage (non-US), or a transient failure all yield no banner — the
     forecast still renders. Never raises, so it composes cleanly under `asyncio.gather`."""
     if not nws.configured:

@@ -114,7 +114,7 @@ def test_entity_disambiguate_file_round_trips_to_the_imported_constants() -> Non
     assert pf.render() == DISAMBIGUATE_SYSTEM
     assert pf.output_schema == DISAMBIGUATE_SCHEMA
     assert pf.config["max_tokens"] == DISAMBIGUATE_MAX_TOKENS
-    # The cheap batched resolver runs on the low tier (behaviour-preserving today).
+    # The cheap batched resolver runs on the low tier (behavior-preserving today).
     assert pf.strength == "low" and DISAMBIGUATE_STRENGTH == "low"
 
 

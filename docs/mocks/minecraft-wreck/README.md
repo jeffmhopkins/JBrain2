@@ -31,7 +31,7 @@ Open each `.html` in a browser. Each file:
   segments are the shipped `Seg`;
 - uses Lucide-style outline icons;
 - keeps a 44 px tap floor on every control;
-- honours `prefers-reduced-motion`.
+- honors `prefers-reduced-motion`.
 
 Everything else in the Worlds mock (load, import, reset, restore, backups, rules, server
 settings, allowlist) works as it does there, so each variant is judged in place.
@@ -63,7 +63,7 @@ It is the Worlds mock's fixture, plus each slot's `wreck` state.
 
 Loading Skyblock run from its page runs the same build after the load's own phases.
 
-## Behaviour common to all three
+## Behavior common to all three
 
 - **Only a world the box makes is armed.** That means a new world, or a reset with a seed (*same
   seed* or *new seed*). **Empty** clears the slot. Import and restore are never armed, and the
@@ -175,7 +175,7 @@ If the owner wants the first-time experience to explain itself, choose **B**, an
 switch to Server settings to close the gap. Choose **C** only if one-off plain worlds won't
 happen.
 
-## Verified facts (sidecar behaviour these mocks are built to)
+## Verified facts (sidecar behavior these mocks are built to)
 
 1. **`spawn_wreck`** is a server setting, on by default. It decides whether a world the box
    creates or regenerates is armed.

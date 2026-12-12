@@ -117,7 +117,7 @@ def test_an_unmeasured_model_still_infers_per_response() -> None:
 
 def test_inverted_corners_are_ordered_not_rejected() -> None:
     # Models do emit x2 < x1. A negative-width box would crash the renderer far from
-    # here, so it is normalised at the boundary instead.
+    # here, so it is normalized at the boundary instead.
     (box,) = to_fractions([RawBox(440, 620, 310, 500)], served_model=QWEN)
     assert (box.x1, box.y1, box.x2, box.y2) == (0.31, 0.5, 0.44, 0.62)
 

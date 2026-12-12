@@ -37,7 +37,7 @@ Contact sheet (20 px on `--bg #0E0F11`, every glyph, rendered in headless Chromi
 | Module source | ~30 KB, **6.4 KB gzipped** — under the "all 188 ≈ 12 KB gzipped" estimate in the prior dossier |
 
 Every glyph is `viewBox="0 0 24 24"`, `fill="none"`, `stroke="currentColor"`, `stroke-width="1.5"`,
-`stroke-linecap="round"`, `stroke-linejoin="round"`, single colour, no fills except deliberate
+`stroke-linecap="round"`, `stroke-linejoin="round"`, single color, no fills except deliberate
 dots (`fill="currentColor" stroke="none"`), no gradients, no shadows, no text except the overlay
 character and the digits of `/0`–`/9`, which *are* the symbol.
 
@@ -58,7 +58,7 @@ family once and then only has to read the difference. The shared constants are t
 | Radiating arcs | `M8.6 3.6a5 5 0 0 0 0 6.8` mirrored | "this thing transmits" |
 | Roofline | 45° gable over a body, apex ≈ y 4–5, eaves ≈ y 9–11 | every building |
 | Waterline | a shallow arc at y ≈ 15–17 with the hull sitting on it | every vessel |
-| Chrome shapes | diamond `M12 2.5 21.5 12 12 21.5 2.5 12Z`, 8-point star, circle r=9, box 17×17 r2, triangle | everything that takes a centred overlay |
+| Chrome shapes | diamond `M12 2.5 21.5 12 12 21.5 2.5 12Z`, 8-point star, circle r=9, box 17×17 r2, triangle | everything that takes a centered overlay |
 
 | # | Family | n | What every member shares | What varies |
 |---|---|---|---|---|
@@ -68,7 +68,7 @@ family once and then only has to read the difference. The shared constants are t
 | 4 | **RF infrastructure & networks** | 25 | a mast with radiating arcs, **or** an enclosing chrome shape | mast-family: `/r` dot, `/m` mic capsule, `/y` yagi elements, `` /` `` dish. chrome-family: star = digipeater, diamond = gateway/affiliation, circle = VoIP node, box = DTMF |
 | 5 | **Buildings, sites & services** | 21 | the 45° roofline over a body | what is inside or on top: cross (`/h`), steeple (`\+`), flag (`/K`), flame (`/d`), mast (`/o`), open sides (`/z`,`\z`), platform (`\D`), awning (`\h`) |
 | 6 | **Emergency & public safety** | 10 | a cross, a shield, a flame, or a warning triangle | shield+star = police, plain cross = Red Cross, cross in a rounded square = aid station, triangle+bang = emergency, burst = incident |
-| 7 | **People, animals & organisations** | 8 | head circle over a shoulder arc | the animals swap the head for a profile (knight `/e`, floppy-eared head `/p`); the scouting marks are botanical (fleur-de-lis, trefoil) |
+| 7 | **People, animals & organizations** | 8 | head circle over a shoulder arc | the animals swap the head for a profile (knight `/e`, floppy-eared head `/p`); the scouting marks are botanical (fleur-de-lis, trefoil) |
 | 8 | **Computers & devices** | 8 | a screen or a body rectangle with exactly one identifying mark | bare screen (`/M`), screen + window (`/Z`), screen + prompt (`/x`), screen + person (`/L`), screen + picture (`/T`), hinge (`/l`) |
 | 9 | **Weather** | 28 | the one cloud, bottom edge y=14, precipitation hung below it | drop = rain, slanted drop = shower, asterisk = snow, circle = hail, bolt = thunder, open V = funnel; sky-state symbols (sun, fog, haze, wind) drop the cloud |
 | 10 | **Markers, geometry & grid** | 24 | the bare chrome shapes at full 24×24 | the position markers (`X`, dot, crosshair, dashed circle, pin) and the grids |
@@ -88,8 +88,8 @@ and the base glyph declares which one it uses.
 
 **`centre` (13 bases)** — enclosing shapes with interior room: `\!` `\#` `\$` `\&` `\-` `\0` `\A`
 `\D` `\M` `\a` `\m` `\n` `\z`. The character sits inside, which is what APRS itself does. Each base
-carries its own baseline and font size because the interiors differ (a diamond's centre is not a
-house's centre) — see the slot map in §6.
+carries its own baseline and font size because the interiors differ (a diamond's center is not a
+house's center) — see the slot map in §6.
 
 **`badge` (24 bases)** — everything else: `\'` `\(` `\)` `\%` `\8` `\<` `\>` `\E` `\H` `\O` `\R`
 `\W` `\Y` `\[` `\\` `\^` `\_` `\c` `\h` `\i` `\k` `\s` `\u` `\w` `\;`. A monochrome outline cannot
@@ -109,7 +109,7 @@ Three details that matter:
 3. **Two bases take an overlay that `APRS_OVERLAYABLE` omits.** The set in
    `APRS_SYMBOLS.md` §1 is `set("!#%&'()-0<=>8;ADHMORWY[\\^_ackhinsuwz")`, which does not contain
    `$` or `m` — yet `APRS_OVERLAY` documents `U$`/`L$`/`Y$` (currency) and `\m` is *defined* as
-   "value signpost (3-digit)", i.e. the value is the payload. **Both were given centre slots here,
+   "value signpost (3-digit)", i.e. the value is the payload. **Both were given center slots here,
    and the `APRS_OVERLAYABLE` set should gain `$` and `m`.** `\=` is the reverse case: it is in the
    overlayable set and has 15 documented rail overlays, but `APRS_ALTERNATE["="]` is `None`, so
    there is no base to draw. That row deserves a label ("Rail vehicle") before it deserves art.
@@ -138,8 +138,8 @@ same exposure, so:
 
 | Codes | Shared drawing | Why it is right |
 |---|---|---|
-| `/#` `\#` | 8-point star | Same object. The alternate one is "green" and overlayable; colour is the disc tint, not the outline. |
-| `\&` `\a` | diamond | **They are the same diamond in every deployed set**, separated only by colour. Prior dossier §4 already ruled this: `--steel` disc for `\&`, `--violet` for `\a`, plus the label. |
+| `/#` `\#` | 8-point star | Same object. The alternate one is "green" and overlayable; color is the disc tint, not the outline. |
+| `\&` `\a` | diamond | **They are the same diamond in every deployed set**, separated only by color. Prior dossier §4 already ruled this: `--steel` disc for `\&`, `--violet` for `\a`, plus the label. |
 | `/[` `\[` | person | Same object; `\[` adds an overlay slot for Baby/Skier/Runner/Hiker. |
 | `/^` `\^` | airliner | Side vs top view is a distinction without a difference in a plan-view outline set. |
 | `/W` `\W` | radome on a tower | Both are literally "NWS site". |
@@ -159,11 +159,11 @@ These are the pairs I could not separate at 20 px without making one of them *wr
   20 px `/'` and `/g` are close.
 - **`` \` `` rain vs `\I` rain shower.** Vertical drops vs slanted drops. This is the same
   distinction the real symbol set makes, and it is the same size of distinction.
-- **`\.` ambiguous position vs `\o` small circle.** Dashed ring + centre dot vs plain small circle.
+- **`\.` ambiguous position vs `\o` small circle.** Dashed ring + center dot vs plain small circle.
 - **`\c` CD triangle vs `\n` triangle.** `\c` is the triangle inscribed in a circle (the civil
-  defence emblem); `\n` is the bare triangle.
+  defense emblem); `\n` is the bare triangle.
 - **`/n` node vs `\C` Coast Guard vs `\0` circle.** Three concentric-circle glyphs. `/n` has a
-  filled centre, `\C` has four spokes (a life ring), `\0` is a bare ring that always carries an
+  filled center, `\C` has four spokes (a life ring), `\0` is a bare ring that always carries an
   overlay character.
 
 In every one of those the pairing is **glyph + label**, never glyph alone, which
@@ -195,7 +195,7 @@ repo — `SigmaIcon` in `frontend/src/components/icons.tsx` draws a Σ as a path
 
 Four independent passes; a blank icon is worse than a wrong one, so none of this is asserted.
 
-1. **Strict path parser (Python).** Every `d` attribute is tokenised command-by-command:
+1. **Strict path parser (Python).** Every `d` attribute is tokenized command-by-command:
    unknown commands, wrong argument counts, arc **flags** that are not `0`/`1` (the classic
    `a3 3 0 0 1 .3-6.98` trap where the flags run into the next number without a separator),
    negative arc radii, data before any command, arguments after `Z`, implicit-lineto-after-moveto,
@@ -213,7 +213,7 @@ Four independent passes; a blank icon is worse than a wrong one, so none of this
    extracted **from this markdown file as written**, `require`d into Node, and compared
    key-by-key and byte-for-byte against the validated source. **166/166 glyphs and 37/37 slots
    identical.** This caught a real bug: the key `"/'"` contains a single quote, which broke the
-   single-quoted emission. Validating the *artefact*, not just the *source*, is why it was found.
+   single-quoted emission. Validating the *artifact*, not just the *source*, is why it was found.
 
 **Visual review, twice.** The contact sheet was rendered at 20 px on `#0E0F11` and inspected at
 20 px and at 44 px, and two revision passes followed:
@@ -708,7 +708,7 @@ code because it is what makes adding a symbol later cost one line in a label dic
 ### 6d. Disc tints
 
 Per `DESIGN.md` §Entity-type accents and `APRS_SYMBOLS.md` §3, the glyph goes in a round disc
-tinted by family — this is the second channel that recovers the colour the original set used:
+tinted by family — this is the second channel that recovers the color the original set used:
 
 | Tint | Families |
 |---|---|
@@ -716,10 +716,10 @@ tinted by family — this is the second channel that recovers the colour the ori
 | `--green` | road vehicles, aircraft, watercraft, people |
 | `--amber` | weather |
 | `--red` (or the emergency accent) | emergency & public safety |
-| `--violet` | organisations / affiliation (`\a` and its overlays) |
+| `--violet` | organizations / affiliation (`\a` and its overlays) |
 | `--slate` | markers, geometry, grid, and the fallback |
 
-Always paired with text, never colour alone.
+Always paired with text, never color alone.
 
 ---
 

@@ -33,7 +33,7 @@ plan-like scratchpad (as the jerv Planning Tool has) would help. Four independen
 `deep_research` v9–v16 hallucination history. The findings, condensed:
 
 - **The framing was half-inverted.** `compose_feed_block` (`agent/briefs.py`) already hands
-  every downstream stage a *structured, per-researcher, labelled* block (`## {angle} ({persona})`
+  every downstream stage a *structured, per-researcher, labeled* block (`## {angle} ({persona})`
   per child) — not a formless blob. A jerv-style prose scratchpad would largely re-implement
   what exists.
 - **jerv's durability does NOT transfer.** jerv's step-results scratchpad is a `results jsonb`
@@ -45,7 +45,7 @@ plan-like scratchpad (as the jerv Planning Tool has) would help. Four independen
   reserves durable checkpointing for the *background deepest lane* (`on_round`, explicitly
   `None` on the in-request path) — the deliberate signal.
 - **A scratchpad will not fix number-invention.** The documented v12/v14 failures (invented
-  sample sizes, a fabricated "doubling", a mislabelled year) are the local `gpt-oss-120b`
+  sample sizes, a fabricated "doubling", a mislabeled year) are the local `gpt-oss-120b`
   fabricating precision — a *generation-discipline* problem addressed by prompt rules +
   mechanical backstops, a separate track from this one.
 
@@ -53,7 +53,7 @@ What *is* worth doing, and what P1 ships: make the intermediate findings a **fir
 run-scoped ledger with an explicit visibility model**, so the owner's actual ask — "scoped so
 researchers don't all cross-talk, but the whole set is fed to the critique/revise" — is an
 inspectable, testable rule rather than an implicit property of which list each call happened to
-be handed. For today's default flat fan this is ~80% a behaviour-preserving refactor; its
+be handed. For today's default flat fan this is ~80% a behavior-preserving refactor; its
 payoff is the explicit scope model, a single source collection, per-entry source identity as
 the substrate for a comparison mode, and the removal of a class of "which list do I pass here"
 footguns.
@@ -121,7 +121,7 @@ ad-hoc concatenations at three points.
   `_gather_staged` keeps its child-based helper (`_stage_feed`) because staging feeds *within*
   the gather round, before entries carry a scope. `_analyze`/`_reflect`/`_synthesize` take
   ledger entries.
-- **No behaviour change on the default path.** The composed feed a stage reads is byte-identical
+- **No behavior change on the default path.** The composed feed a stage reads is byte-identical
   to feeding the raw children (guarded by a unit test); the citation registry, roster, and
   report view are unchanged (the shipped `test_deep_research.py` suite passes untouched).
 
@@ -159,11 +159,11 @@ whole-pipeline no-regression proof.
 P1 made each ledger entry carry its own reached pages; P1.5 uses them. The synthesizer's feed
 now **prefixes each finding with the exact `SOURCES` numbers that finding's own research pages
 map to** — a line like `Sources this finding drew on: [^3], [^7]` heading the finding
-(`_cited_findings_block`). This is the anti-mislabelling fix the four-researcher review
+(`_cited_findings_block`). This is the anti-mislabeling fix the four-researcher review
 identified: the writer was told the children's own `[^n]` are private numbering and to renumber
 "by choosing the source whose title best backs that claim" (the synth prompt) — i.e. it
 re-derived every citation by title-matching against the whole registry, the documented root of
-the v12/v14 mislabelled-citation failures. With the binding, a claim from a finding is cited
+the v12/v14 mislabeled-citation failures. With the binding, a claim from a finding is cited
 against the source THAT finding actually reached.
 
 - **A binding, not a renumber.** It does NOT rewrite the children's inline `[^n]` (whose order
@@ -184,7 +184,7 @@ against the source THAT finding actually reached.
   `gpt-oss-120b` before relying on it, via the debug console's `/complete-async` (task
   `agent.turn` → gpt-oss-120b @ medium). An A/B fed the SAME synthesize inputs two ways — the
   pre-P1.5 prompt + `_findings_block` (OLD) vs. the shipped prompt + `_cited_findings_block`
-  (NEW) — over a controlled scenario built to reproduce the v12/v14 mislabelling: each claim's
+  (NEW) — over a controlled scenario built to reproduce the v12/v14 mislabeling: each claim's
   finding drew on a generically-titled source while the registry also held a distractor whose
   TITLE was the perfect lexical match, so title-matching is lured to the wrong page and the
   binding points home. Result over 3 trials/arm (9 claim-citations each): **NEW cited the

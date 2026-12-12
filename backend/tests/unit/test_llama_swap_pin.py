@@ -43,7 +43,7 @@ def test_the_pin_is_explained_in_the_file_that_carries_it() -> None:
 
 def test_both_engines_run_the_same_gateway() -> None:
     """Flash-Next keeps llama-swap so the api's admin client (`/running`, unload, upstream
-    health) has ONE contract to honour (FLASH_NEXT_ENGINE_PLAN §4). Two pins would let the
+    health) has ONE contract to honor (FLASH_NEXT_ENGINE_PLAN §4). Two pins would let the
     engines' gateways drift apart one bump at a time."""
     assert _pin(_FLASH_NEXT) == _pin()
 

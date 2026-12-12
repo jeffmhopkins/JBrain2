@@ -45,7 +45,7 @@ describe("Sheet swipe-to-dismiss", () => {
   });
 });
 
-// Focusing the panel is an ON-OPEN behaviour. It used to sit in an effect keyed on
+// Focusing the panel is an ON-OPEN behavior. It used to sit in an effect keyed on
 // `onClose`, and every caller passes an inline arrow — a new identity on each render —
 // so it re-ran on every repaint and pulled focus back out of whatever the owner was
 // typing into. On a screen that repaints on a timer (the tuner repaints every second

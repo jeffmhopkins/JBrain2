@@ -47,7 +47,7 @@ const effects = (dim, loc) => {
     dim.playSound(SOUND, loc);
     for (let i = 0; i < 3; i++) dim.spawnParticle(PARTICLE, { x: loc.x, y: loc.y + i * 0.6, z: loc.z });
   } catch {
-    // Sound and sparkle are flavour; a trip never fails over them.
+    // Sound and sparkle are flavor; a trip never fails over them.
   }
 };
 

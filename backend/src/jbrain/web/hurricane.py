@@ -6,11 +6,11 @@ the bounded jerv-sandbox exception to invariant #9. One pinned, config-supplied
 upstream (the National Hurricane Center's public `CurrentStorms.json`), never
 model-supplied; it is the GLOBAL active-storm list and takes no query, so the
 request carries no location at all — the only egress that ever names a place is the
-shared weather geocoder, which sends a public place name / city centre, the same
+shared weather geocoder, which sends a public place name / city center, the same
 coarseness as naming the city (the location firewall).
 
 The feed gives each active storm's vitals and position; the distance and bearing
-from the owner's place to a storm are computed ON-BOX from the geocoded city centre,
+from the owner's place to a storm are computed ON-BOX from the geocoded city center,
 so the owner's precise fix never leaves the box. The base URL defaults to the public
 NHC endpoint (free, no API key); empty disables the tool (the sidecar still loads and
 the handler reports "not configured").

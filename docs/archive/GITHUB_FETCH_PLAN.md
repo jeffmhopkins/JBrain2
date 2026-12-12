@@ -63,7 +63,7 @@ repo, and any execution of repo content.
 ### G1 — the GitHub snapshot reader ✅
 
 `jbrain/web/github.py` (URL parsing, safe tar indexing, the snapshot cache + single-flight,
-the overview/tree/blob/search renderers); `webtools.web_fetch` routes a recognised URL
+the overview/tree/blob/search renderers); `webtools.web_fetch` routes a recognized URL
 through it ahead of the plain fetch (and past the skip-list short-circuit); `main.py`
 wires it; `web_fetch.tool` gains one sentence; `ASSISTANT.md` describes it.
 

@@ -42,10 +42,10 @@ async def provision_or_reflash(
     repo: DeviceRepo, ctx: SessionContext, label: str, *, device_role: DeviceRole
 ) -> ProvisionedDevice:
     """The flash's identity step: re-credential this panel if the box already knows it, else
-    enrol it as a new one. Either way the caller gets one plaintext key, exactly once.
+    enroll it as a new one. Either way the caller gets one plaintext key, exactly once.
 
     A PANEL IS A THING, NOT A KEY. Re-flashing used to mint a whole new identity every time,
-    because the box had no way to recognise the board in front of it — so one panel became
+    because the box had no way to recognize the board in front of it — so one panel became
     thirteen subjects with thirteen live keys, the owner's device list became thirteen identical
     rows, and there was nowhere durable to record what that panel was called or what body it
     wore. Matching on name and role is that recognition, and `reflash` says why it is narrow.

@@ -21,7 +21,7 @@ The design converged through three rejected alternatives, and the reasons are wo
 keeping because each one is a trap that looks reasonable from the outside.
 
 **Rejected: whisper listening for a spoken code.** Digits are whisper's worst case —
-it normalises unpredictably ("four one two" → `412`, `4 12`, `for one to`), and
+it normalizes unpredictably ("four one two" → `412`, `4 12`, `for one to`), and
 narrowband voice with fading is where it degrades hardest. Measured on this box,
 transcription also costs ~9.8 s per call (`SDR_RADIO_PLAN.md`, caption timing), so a
 spoken trigger would fire ten to twenty seconds after the words. A closed-set match
@@ -33,7 +33,7 @@ tuning error shifts audio frequencies 1:1, so a 100 Hz mistune moves every tone
 outside DTMF's ±1.5–3.5 % tolerance. It also carries no identity and no integrity.
 
 **Chosen: APRS.** AX.25 frames are CRC-checked — a packet decodes or it does not, so
-there is no false-accept rate to characterise, no confidence floor, no margin
+there is no false-accept rate to characterize, no confidence floor, no margin
 threshold. Latency drops to sub-second, nothing touches the GPU, and the whole path is
 **testable from a WAV file in CI**, which the voice designs never could be.
 
@@ -86,7 +86,7 @@ The single most important boundary in this plan. It is not a guideline.
 
 A received packet becoming an LLM prompt is prompt injection with an antenna. Heard
 text is stored as untrusted content and is never concatenated into an agent prompt,
-including anywhere it is later summarised. The callsign filter is a *filter* — it
+including anywhere it is later summarized. The callsign filter is a *filter* — it
 narrows noise, it does not authenticate.
 
 ## Waves
@@ -318,7 +318,7 @@ and rate, so a toggle that silently did not happen is visible rather than assume
 tuner; it does not narrow *which* commands are live. While logging runs, every armed
 task is armed. Per-task arming windows (P4) remain the thing that says "this command
 exists only on weekday mornings", and one does not replace the other — dropping arming
-in favour of a logging schedule would widen the command surface, not narrow it.
+in favor of a logging schedule would widen the command surface, not narrow it.
 
 **Sequencing:** this lands *with* P1, never before it. A toggle for a capability that
 does not yet exist toggles nothing.
@@ -465,14 +465,14 @@ answering a different question: not *when does it run* but **when is it listenin
 
 | Kind | Meaning here |
 |---|---|
-| `on_demand` | armed whenever enabled — today's behaviour |
+| `on_demand` | armed whenever enabled — today's behavior |
 | `once` | **disarms itself after firing** — the one-time-command semantic, for free |
 | `repeat` | armed only inside a window, e.g. weekdays 06:00–09:00 |
 
 `repeat` is a **security control, not a convenience**: outside its window the gate
 command does not exist, which shrinks the attack surface to the hours the owner would
 actually use it. `once` means an armed command cannot be re-fired even if the counter
-logic were ever wrong — defence in depth against P4's own credential.
+logic were ever wrong — defense in depth against P4's own credential.
 
 #### Scope cut 2026-09-02: the gate, and one action type
 
@@ -575,7 +575,7 @@ Three decisions worth keeping, because each replaced something that looked right
   the alarm; the table is the evidence, and the radio tab reads it back. Pushes stop
   once a command is locked out — otherwise an attacker turns the owner's phone into the
   denial of service the lockout exists to prevent — and the rows keep accumulating.
-- **Firewalled scopes are warned, not blocked.** Blocking read like defence in depth and
+- **Firewalled scopes are warned, not blocked.** Blocking read like defense in depth and
   is not: location is exactly what a command from the truck wants, and the box never
   transmits, so a fired task cannot answer over the air. Only a verified command fires
   anything, and that is the cap that holds.
@@ -616,7 +616,7 @@ looked like it did is worth keeping:
   window in which a duplicate finds the command still armed.
 - **Heard text reached a model unframed.** `aprs_recent` now wraps the log in the same
   `untrusted_external_data` boundary the research feed uses, with the sentinel
-  neutralised so a transmission cannot close the envelope it sits in, and jerv's prompt
+  neutralized so a transmission cannot close the envelope it sits in, and jerv's prompt
   carries the pinned clause naming that tag inert. The COMMAND path was already clean —
   nothing from a packet reaches the executor — but the read-back path was not.
 

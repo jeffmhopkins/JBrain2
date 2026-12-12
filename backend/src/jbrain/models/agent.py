@@ -250,7 +250,7 @@ class TurnToolArtifact(Base):
     """An expensive/large tool result jerv can reference across turns (a fetched web
     page, a YouTube caption transcript) — docs/plans/CROSS_TURN_TOOL_RESULTS_PLAN.md.
 
-    The agent analogue of a cache: a NEW table (not `turn_attachments`, whose payload
+    The agent analog of a cache: a NEW table (not `turn_attachments`, whose payload
     is an uploaded file) modeled on the same by-reference shape. The heavy text lives
     content-addressed in the blob store (`sha256`); the row holds only metadata + the
     paging cursor (`last_offset`) so a `read_artifact` continues where it stopped.

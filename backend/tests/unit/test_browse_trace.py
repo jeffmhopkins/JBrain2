@@ -1,6 +1,6 @@
 """The `browse_trace` step view: what the owner sees of a browse run (binding mock
 docs/mocks/browse-trace/a-timeline.html). Driven through the real loops against the fake
-playwright-mcp server, plus hand-built runs for the caps and the sanitising — everything a
+playwright-mcp server, plus hand-built runs for the caps and the sanitizing — everything a
 page shaped is untrusted, and the stored view must stay bounded however busy the page."""
 
 from __future__ import annotations

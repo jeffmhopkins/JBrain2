@@ -275,7 +275,7 @@ def npc_roster(notes: Iterable[NoteRow], *, gm: bool) -> str:
                 weapon = f", {said}" if raw else ""
                 line += (
                     f" Fights as (hidden): UPP {safe(stats['upp'])},"
-                    f" {safe(stats.get('condition'))}, armour {int(stats.get('armour') or 0)},"
+                    f" {safe(stats.get('condition'))}, armor {int(stats.get('armour') or 0)},"
                     f" attack DM {int(stats.get('attack_dm') or 0):+d}{weapon}."
                 )
             line += _memories(hidden, guest=guest)

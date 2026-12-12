@@ -150,7 +150,7 @@ class Waiting(BaseModel):
     sibling: str = ""
     # WHOSE FACE THE BADGE DRAWS, as a kind rather than a name. The waiting badge shows the
     # sender's PICTURE now, because its readers are four and pre-literate and a name is a shape
-    # they have memorised at best — and the picture is the same one they press to answer.
+    # they have memorized at best — and the picture is the same one they press to answer.
     #
     # `from_name` cannot answer this. It is a name the owner chooses and can change, and
     # matching it against "Dad" in the firmware is the coupling migration 0211 exists to undo.
@@ -606,7 +606,7 @@ async def events(principal: PanelDep, request: Request) -> StreamingResponse:
     WHAT IT CARRIES IS STILL NOT DATA. Every event is the single word "come and ask", exactly
     as the datagram is, and the panel answers by making its ordinary authenticated poll. That
     is deliberate: the stream can then never become a second, weaker path by which state
-    reaches a panel, and nothing here has to be re-authorised because nothing here is trusted.
+    reaches a panel, and nothing here has to be re-authorized because nothing here is trusted.
 
     HEARTBEATS ARE NOT OPTIONAL ON A CHANNEL WHOSE WHOLE JOB IS TO BE IDLE. A TCP connection
     that nobody writes to is indistinguishable from one that died, to both ends, for as long as
@@ -756,7 +756,7 @@ async def next_message(principal: PanelDep, request: Request, at: int = 0) -> Re
     already heard — which is `GET /message/{id}/pcm`, and exists. The cost is that the index is
     only as fresh as the last poll: a message played on the other twin's behalf, or acknowledged
     between the poll and the press, shifts the queue under the finger. That is bounded and benign
-    — the child gets a neighbouring message rather than an error — where an id the panel guessed
+    — the child gets a neighboring message rather than an error — where an id the panel guessed
     would be a 404 at the exact moment it is trying to play something.
 
     OUT OF RANGE IS THE END OF THE QUEUE, NOT A 4xX. `at` beyond what is left means the queue
@@ -1251,7 +1251,7 @@ MAX_PANEL_NAME = 14
 
 
 def _panel_name(raw: str) -> str:
-    """The typed name, normalised, or a 422 that says what is wrong with it.
+    """The typed name, normalized, or a 422 that says what is wrong with it.
 
     Pure and separate from the route because it is the half that can be tested without a
     database — and because it is the half coupled to something two packages away: the panel's
@@ -1376,7 +1376,7 @@ async def rename_panel(
             ).all()
         )
         # The subject's name moves with the key's. It used not to matter — nothing read
-        # `display_name` for a panel — but `retire_replaced` recognises a re-flashed unit by
+        # `display_name` for a panel — but `retire_replaced` recognizes a re-flashed unit by
         # name, so a subject left behind at the old one would make the next flash mint a
         # fourteenth live key instead of retiring the thirteen it replaced.
         await session.execute(
@@ -1704,7 +1704,7 @@ async def send_audio(
     of two ways rather than the only one, and `JPANEL_PLAN.md` §3b's asymmetry is amended to
     match — the PWA still never has to LISTEN, but it may speak.
 
-    **THE REASON THIS IS WORTH THE ROUTE**: a synthesised voice reading a father's words is not
+    **THE REASON THIS IS WORTH THE ROUTE**: a synthesized voice reading a father's words is not
     the same object as his voice. The whole design already turns on that — `DAD_VOICE` exists
     because a message from Dad arriving in the pet's own voice would teach a four-year-old that
     the robot and their father are the same thing. A real recording settles the question
@@ -1769,7 +1769,7 @@ def _level_voice(pcm: bytes) -> bytes:
     # Voiced: within 20 dB of the 95th-percentile frame, so the pauses between words do not
     # drag the measure down. The reference is a percentile and the voiced frames are capped at
     # it, because one bump, cough or click at the microphone must not stand in for the voice
-    # and switch the levelling off for the whole message (review of #1735).
+    # and switch the leveling off for the whole message (review of #1735).
     # Over the frames with any sound at all: a long hold that is mostly digital silence between
     # two sentences would otherwise put the percentile on a zero.
     heard = sorted(e for e in energies if e > 0)

@@ -57,7 +57,7 @@ async def test_tick_claims_when_no_night_hold(monkeypatch: pytest.MonkeyPatch) -
 
 
 async def test_tick_without_a_settings_store_still_claims(monkeypatch: pytest.MonkeyPatch) -> None:
-    # settings_store is optional; None keeps the old always-claim behaviour.
+    # settings_store is optional; None keeps the old always-claim behavior.
     monkeypatch.setattr(scheduler, "_owner_principal_id", _fake_owner_pid)
     repo = _RecordingRepo()
     await scheduler.tasks_tick(

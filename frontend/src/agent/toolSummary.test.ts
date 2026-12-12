@@ -184,7 +184,7 @@ describe("the note-conversation write tools", () => {
 
   it("names the on-reply writes by what they are about, not by their arguments", () => {
     // Neither batches — one disputed value, one pair of records — so the inline piece is
-    // the thing Jeff would recognise in the strip.
+    // the thing Jeff would recognize in the strip.
     expect(
       toolStep(
         tool({

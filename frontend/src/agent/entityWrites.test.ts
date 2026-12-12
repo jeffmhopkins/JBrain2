@@ -74,7 +74,7 @@ describe("the seven D3 states", () => {
     // The verb that actually writes a note's graph. It was missing from `WRITE_TOOLS`,
     // so this step reported `none` — "not a write tool" — and the owner, looking at the
     // one call responsible for his entities, was shown no write rung at all and a step
-    // labelled "Read the whole note". He reported it as "I don't see how it actually
+    // labeled "Read the whole note". He reported it as "I don't see how it actually
     // added the entity to the database".
     const s = step({ name: "close_reading", facts: [] });
     expect(stepWriteState(s)).toBe("nothing");
@@ -136,7 +136,7 @@ describe("the seven D3 states", () => {
   });
 });
 
-describe("the domain is named, never colour alone", () => {
+describe("the domain is named, never color alone", () => {
   it("every knowledge domain has a word", () => {
     expect(domainWord("health")).toBe("health");
     expect(domainWord("finance")).toBe("finance");
@@ -144,7 +144,7 @@ describe("the domain is named, never colour alone", () => {
     expect(domainWord("general")).toBe("general");
   });
 
-  it("an unrecognised code says so rather than degrading to a bare dot", () => {
+  it("an unrecognized code says so rather than degrading to a bare dot", () => {
     expect(domainWord("jmolt")).toBe("unknown domain");
   });
 
@@ -160,7 +160,7 @@ describe("the domain is named, never colour alone", () => {
 });
 
 describe("what a whole turn did to the graph", () => {
-  it("names what landed, so a turn that wrote is never summarised as a step count", () => {
+  it("names what landed, so a turn that wrote is never summarized as a step count", () => {
     const steps = [
       step({ name: "resolve_entity", entities: [] }),
       step({
@@ -203,7 +203,7 @@ describe("what a whole turn did to the graph", () => {
 
   it("still says nothing for a turn that wrote no facts at all", () => {
     // The undefined case that remains, and the one the step count IS honest for: a read
-    // turn. Nothing about the graph happened, so there is nothing to summarise.
+    // turn. Nothing about the graph happened, so there is nothing to summarize.
     const steps = [step({ name: "search", facts: [] })];
     expect(turnWriteSummary(steps)).toBeUndefined();
   });
@@ -213,7 +213,7 @@ describe("what a whole turn did to the graph", () => {
     expect(turnWriteSummary(steps)).toBe("not recorded 1 fact");
   });
 
-  it("counts across every write step of the turn, and pluralises", () => {
+  it("counts across every write step of the turn, and pluralizes", () => {
     const steps = [
       step({ name: "close_reading", facts: [fact(), fact()] }),
       step({ name: "assert_fact", facts: [fact({ status: "held" })] }),

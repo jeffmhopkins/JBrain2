@@ -267,7 +267,7 @@ async def test_the_size_trigger_measures_growth_since_the_last_DROP_not_the_last
 ) -> None:
     """The regression that matters most in this function, and the one a single big jump misses.
 
-    Real growth arrives in instalments — ~1.5 GiB/s spread over polls a quarter-second apart is
+    Real growth arrives in installments — ~1.5 GiB/s spread over polls a quarter-second apart is
     under 0.4 GiB each — so the threshold is only ever reached by ACCUMULATING. Compare against
     the previous POLL instead of the previous DROP and no single step ever reaches a GiB: the
     size trigger silently stops firing, the sweep quietly demotes to its 2 s interval, and the
@@ -847,7 +847,7 @@ async def test_unload_waits_longer_than_the_default_client_timeout() -> None:
 # --- /running carries a STATE, and a non-ready model is not serving -----------------
 # llama-swap lists a model it is STOPPING (only `stopped`/`shutdown` are filtered), so
 # every caller reading this as "resident" treats a model on its way out as one that is
-# up. These cover the measurement that lands before that behaviour changes.
+# up. These cover the measurement that lands before that behavior changes.
 
 
 def test_parse_running_states_keeps_the_state() -> None:
@@ -869,7 +869,7 @@ def test_parse_running_still_returns_names_only() -> None:
 
 
 async def test_running_still_lists_a_stopping_model() -> None:
-    """The behaviour this wave MEASURES but does not yet change."""
+    """The behavior this wave MEASURES but does not yet change."""
     client = _client(
         lambda r: httpx.Response(
             200, json={"running": [{"model": "gpt-oss-120b", "state": "stopping"}]}
@@ -965,7 +965,7 @@ async def test_an_idle_box_does_not_disguise_a_bypass_as_a_first_poll(
     gw._drop_cache_for_unannounced({"gpt-oss-120b"})  # now something loads behind our back
     hits = [e for e in seen if e["event"] == "local_gateway.unannounced_load"]
     assert len(hits) == 1 and hits[0]["model"] == "gpt-oss-120b"
-    assert hits[0]["first_poll"] is False, "a real bypass was labelled a first-poll artifact"
+    assert hits[0]["first_poll"] is False, "a real bypass was labeled a first-poll artifact"
 
 
 async def test_a_short_load_does_not_report_itself_after_the_claim_is_pruned(

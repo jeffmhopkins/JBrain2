@@ -4,7 +4,7 @@
 >
 > **The asymmetry that made it unrecoverable is worth fixing on its own.** `sdkconfig` sets `CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT` with a zero delay, so a CRASH self-heals in seconds; `CONFIG_ESP_TASK_WDT_PANIC` is NOT set, so a task merely BLOCKED prints a warning every 30 s and sits there until a human pulls the cable — and ESP-IDF's `tx_param` waits `portMAX_DELAY` twice. A hung task is the one fault this firmware cannot recover from, on a box whose owner has no terminal. Re-landing brightness needs that watchdog on AND the writes ordered against the blit, on a bench panel with a cable; see `QSPI_CMD` in `firmware/main/display.c`. Two conclusions drawn through that same broken path are now VOID — the `REASSERT_MS` display-on experiment, and "this panel does not answer reads over QSPI". Prior: `tell sister` measured on 0.3.14 with hand-checked phonemes registered and **never fired once** across an afternoon, while `tell dad` fired 9/9. The recipient moves to a 2×2 icon grid in 0.3.15; both phrases stay in the vocabulary. **The grid is opened by a long press on the pet, not by the button** — the button opened it until 0.3.26 and is the power control now: a short press is standby (screen off, microphone off, still reachable, wakes on a message or a finger), and a five-second hold is deep sleep with the button as the only way back. Also measured: the microphone is **clipping** (`mic_peak` 32767 with the codec AGC off), and `raw_string` — the phoneme-decode diagnostic — comes back **empty** on this model, so it cannot answer what was heard.
 
-Every phrase the room-endpoint pet recognises, and — the part that is not in the source —
+Every phrase the room-endpoint pet recognizes, and — the part that is not in the source —
 **which ones have actually been confirmed working by a child saying them out loud.**
 
 The table lives in `firmware/main/vocab.c`; this file is the field record beside it. It exists
@@ -62,7 +62,7 @@ measurement, and `tell dad` still fires 9/9.
   question this table has asked since 2026-09-23 — heard-and-rejected, or never heard — is still
   unanswered, and the instrument built for it does not work.**
 
-Both are in the table and both are accepted by the recogniser: the panel's own telemetry
+Both are in the table and both are accepted by the recognizer: the panel's own telemetry
 reports `vocab_ok: 46, vocab_bad: 0`, so this is not a registration failure. They are heard and
 not resolved.
 
@@ -88,7 +88,7 @@ everything that explained it. The repetition is itself the signature of a false 
 is kept rather than spent.
 
 So the next play session after 0.2.91 should answer this. What to look for in the telemetry:
-a `burp` entry with `fired: 0` says the recogniser heard it and the command graph rejected the
+a `burp` entry with `fired: 0` says the recognizer heard it and the command graph rejected the
 decode; a raw decode of something else entirely says the pronunciation guess is wrong and
 `esp_mn_commands_phoneme_add()` is the lever; nothing at all says the microphone never resolved
 it as speech.
@@ -115,7 +115,7 @@ every one of them:
 for the short natural word every time; six animations have no short form at all, and two of the
 short forms that do exist are the two that fail. The obvious answer — add six more bare words —
 is the wrong one on the evidence above: the one-word form is the unreliable one, and every
-always-on single word widens the false-trigger surface on a recogniser already firing at
+always-on single word widens the false-trigger surface on a recognizer already firing at
 p≈0.15 (§10.4, the confidence floor). Fix the diagnosis first.
 
 ---
@@ -142,7 +142,7 @@ longer: `do a dance` `come and boogie` `wiggle your body` `say hello` `bounce ar
 · **tickle** (0.4.11): `im going to tickle you` `gonna tickle you` — a warning, not a tickle: he
   braces with a nervous titter, and for 10 s after (renewed by each one) a poke is a tickle. He
   waits hunched and shivering; each of four tickles is a squirm with tickle marks and a held-in
-  "hehehe", harder each time, with none of a poke's flinch or colour change (0.4.12); the fifth
+  "hehehe", harder each time, with none of a poke's flinch or color change (0.4.12); the fifth
   sets off the laughing fit (squirming, laughing three times over), and he laughs so hard he
   farts and then sits there dazed, stars going round (0.4.13).
   0.4.10's `tickle tickle` / `tickle me` are gone
@@ -151,7 +151,7 @@ longer: `do a dance` `come and boogie` `wiggle your body` `say hello` `bounce ar
   a crunch on each bite, chewing between. **Three meals inside a minute** and, once he is
   free, he squats, strains and a poop plops out behind him (0.4.11): it stays on the floor for
   20 s and slides downhill as the panel is tilted. It is one of eight (0.4.12), never the same
-  twice running: each its own shape, colour and face, some stinkier than others, some with flies
+  twice running: each its own shape, color and face, some stinkier than others, some with flies
 · **happy birthday** (0.4.14): `happy birthday` — he beeps the first line of the song, "happy
   birthday to you" (three phrases, all three every time since 0.4.15, one key per birthday), a striped party hat drops onto his head, he bobs on every note
   and throws his arms up on "you", and confetti falls over the whole screen for 7 s
@@ -183,11 +183,11 @@ longer: `do a dance` `come and boogie` `wiggle your body` `say hello` `bounce ar
 (`screen_shaken`) and he sits down hard, dazed, shaking his head with stars going round, and
 makes a woozy falling sound. He stays dizzy for 6.4 s (0.4.10; 3.2 s before). A knock, a pick-up or a turn is too few jerks, or too slow, to count.
 
-**Colour** — `change your color` · `pick a new color` · `turn` + red/blue/green/yellow/orange/
+**Color** — `change your color` · `pick a new color` · `turn` + red/blue/green/yellow/orange/
 pink/purple/white. *"color", not "colour": the phrase is fed to an American pronunciation
 lexicon, not to a reader.*
 
-**Not voice** — poke the pet (reaction by zone, cycles colour) · press and hold 0.7 s on the pet
+**Not voice** — poke the pet (reaction by zone, cycles color) · press and hold 0.7 s on the pet
 (same as `hey fish`) · touch while listening (cancels and discards) · tap the name label (flips
 name/version) · **5 taps then a 5 s hold (restart) · 6 taps then hold (touch
 calibration) · 7 taps then hold (swap body)** — moved up from 3/5/4 in 0.3.19 so that a hold

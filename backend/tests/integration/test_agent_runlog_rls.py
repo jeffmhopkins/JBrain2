@@ -183,7 +183,7 @@ async def test_reap_stranded_closes_running_agent_and_subagent_runs(
     maker: async_sessionmaker,
 ) -> None:
     """The boot reaper closes every agent/subagent run left `running` (a crash/OOM/kill, or a
-    child cancelled in a gap before its finish landed) — the rows that would otherwise read
+    child canceled in a gap before its finish landed) — the rows that would otherwise read
     'active' forever on the Runs surface and let a rejoining PWA mistake a dead run for live.
     A cleanly-finished run and a running PIPELINE run (engine kind, closed by its own
     reconciler) are left untouched — the sweep is scoped to kind in (agent, subagent)."""

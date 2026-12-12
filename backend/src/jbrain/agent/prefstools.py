@@ -76,7 +76,7 @@ log = structlog.get_logger()
 
 PREFS_OP = "edit_owner_prefs"
 """The Proposal leaf op. `connectortools.build_leaf_executor` dispatches on it — and
-must, since its `else` arm turns an unrecognised leaf into an agent-authored NOTE."""
+must, since its `else` arm turns an unrecognized leaf into an agent-authored NOTE."""
 
 PREFS_KIND = "owner-prefs"
 """The Proposal kind (admitted by 0195's widened `proposals_kind_check`)."""

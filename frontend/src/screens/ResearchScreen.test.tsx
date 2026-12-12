@@ -294,7 +294,7 @@ describe("ResearchScreen", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(screen.getByText("How was the 1918 flu toll estimated?")).toBeInTheDocument();
-    expect(del).not.toHaveBeenCalled(); // undo cancelled the deferred commit
+    expect(del).not.toHaveBeenCalled(); // undo canceled the deferred commit
   });
 
   it("commits the delete once the undo window closes, then retires the snackbar", async () => {

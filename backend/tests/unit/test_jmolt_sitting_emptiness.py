@@ -28,7 +28,7 @@ def test_a_real_turn_of_the_same_shape_is_not_empty() -> None:
 
 
 def test_unknown_cost_falls_back_to_the_text_and_step_reading() -> None:
-    # The default keeps any caller that cannot supply a cost on the original behaviour.
+    # The default keeps any caller that cannot supply a cost on the original behavior.
     assert _is_empty_sitting("", 1, "end_turn")
     assert not _is_empty_sitting("", 4, "end_turn")
     assert not _is_empty_sitting("I sat with a thread.", 1, "end_turn")

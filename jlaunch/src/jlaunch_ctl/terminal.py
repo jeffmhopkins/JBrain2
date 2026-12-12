@@ -209,7 +209,7 @@ def kill_processes_in_dir(path: str) -> list[int]:
     checkout is removed (delete) so nothing keeps executing in (or writing to) a deleted
     sandbox, and on stop so a paused session leaves nothing running.
 
-    Linux-only (reads ``/proc/<pid>/cwd``); returns the pids signalled. Each match is
+    Linux-only (reads ``/proc/<pid>/cwd``); returns the pids signaled. Each match is
     SIGKILLed INDIVIDUALLY (not via killpg) — a matched process may share this server's
     process group, and killing the group would take the server (or the test runner) down
     with it. Tool children that stayed in the checkout are matched on their own cwd; one
@@ -343,7 +343,7 @@ class PtyTerminal:
 
     async def stream_to(self, websocket: Any) -> bool:
         """Replay the retained scrollback, then forward live output to ``websocket``
-        until the shell exits or this coroutine is cancelled (the client detached).
+        until the shell exits or this coroutine is canceled (the client detached).
         Returns True if it stopped because the shell exited, so the caller closes it."""
         sent = self._origin  # start by replaying everything we still retain
         while True:

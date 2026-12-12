@@ -117,8 +117,8 @@ EXTRA_ARG_FLAGS: frozenset[str] = frozenset(
         "--reasoning-format",
         "-lv",
         "--checkpoint-min-step",
-        # KV cache quantisation. `-fa` is already served unconditionally (the gfx1151
-        # stability/perf flag), which is llama.cpp's prerequisite for a quantised cache, so
+        # KV cache quantization. `-fa` is already served unconditionally (the gfx1151
+        # stability/perf flag), which is llama.cpp's prerequisite for a quantized cache, so
         # this is reachable on this box today.
         #
         # It is the largest lever on demand that exists here: MEASURED 2026-08-21, the served
@@ -136,7 +136,7 @@ EXTRA_ARG_FLAGS: frozenset[str] = frozenset(
         "--cache-type-v",
         # llama.cpp's replacement for the deprecated `--mmap`/`--no-mmap`/`--mlock` family:
         # auto | none | mmap | mlock | mmap+mlock | dio. Allowlisted so the ONE unexamined
-        # decision behind this box's memory behaviour can be measured instead of asserted.
+        # decision behind this box's memory behavior can be measured instead of asserted.
         #
         # We hardcode `--no-mmap`, justified in the code and the runbook by the phrase "a
         # gfx1151 stability flag" and nothing else — no measurement, no issue, no date, and it
@@ -240,7 +240,7 @@ _EXTRA_ARG_VALUE: dict[str, re.Pattern[str]] = {
 
 # Values of `-fa` that turn flash attention OFF. Not a style question: with `-fa` on, the CLIP
 # attention workspace is LINEAR in patches (~0.47 GiB at the 4096-token ceiling, measured); with
-# it off llama.cpp materialises the full [n_patches, n_patches] matrix and the same encode
+# it off llama.cpp materializes the full [n_patches, n_patches] matrix and the same encode
 # reaches ~16 GiB. `_vision_resident_gb` hardcodes the flash-attention branch, so the residency
 # budget would under-reserve by ~15.5 GiB — and the allocation lands on the first
 # full-resolution image, LONG after the load guard passed and after the watchdog stopped

@@ -2,7 +2,7 @@
 //
 // jmolt's staged writes are its own words and the third-party Moltbook content it reacted
 // to — one hop from attacker-authorable text. Rendered as a React text child they are
-// already HTML-escaped (no injection), so this adds the other two M15 defences: it strips
+// already HTML-escaped (no injection), so this adds the other two M15 defenses: it strips
 // invisible / bidi / zero-width / steganographic characters, and defangs URL schemes so a
 // pasted link is not clickable or copy-pasteable-into-a-browser as-is. Mirrors the
 // server-side `sanitize_for_owner` (jbrain.agent.jmolt_digest).

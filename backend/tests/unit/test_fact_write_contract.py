@@ -1,6 +1,6 @@
 """The D3 write contract, pinned on the BACKEND side of `testdata/fact_write_contract.json`.
 
-That fixture is the one artefact the frontend's `factWriteContract.test.ts` reads, and its
+That fixture is the one artifact the frontend's `factWriteContract.test.ts` reads, and its
 `event` blobs are real `ToolResultEvent.model_dump(mode="json")` output — not hand-built
 objects shaped the way somebody assumed the wire looked. That distinction is the whole
 point of the file. The rung shipped reading six field names (`status`, `predicate`,

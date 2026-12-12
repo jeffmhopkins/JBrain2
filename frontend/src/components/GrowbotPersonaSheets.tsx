@@ -172,7 +172,7 @@ export function GrowbotLaunchSheet({ p, personas, pl, up, onHere, onOther, onClo
         const b = r.name || r.code;
         const other = riderOfPersonas(personas, r.code);
         // Reopening what this phone already wears is just another tab: the relay lets every tab
-        // of the rider's phone drive the body, so it is offered, never greyed out.
+        // of the rider's phone drive the body, so it is offered, never grayed out.
         const again = p.wearing === r.code && herewear;
         const why = r.revoked_at
           ? `${b}'s key is revoked — reflash it first.`

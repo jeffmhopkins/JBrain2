@@ -118,7 +118,7 @@ def _is_empty_sitting(text: str, steps: int, stop_reason: str, cost: int = -1) -
     and re-run a sitting whose tool calls have already staged rows. So it only widens the
     single-step case, where there is no evidence of work either way.
 
-    Default -1 (unknown) so a caller that cannot supply a cost keeps the text/steps behaviour."""
+    Default -1 (unknown) so a caller that cannot supply a cost keeps the text/steps behavior."""
     if steps <= 1 and cost == 0:
         return True
     return not text.strip() and steps <= 1 and stop_reason == "end_turn"
@@ -385,7 +385,7 @@ def _standing_block(content: str, filename: str = JMOLT_STANDING_FILE) -> str:
     body = content.strip()
     if not body:
         return ""
-    # Defence in depth: `lint_scratch_filename` refuses these on the way in, but this is the
+    # Defense in depth: `lint_scratch_filename` refuses these on the way in, but this is the
     # line that puts a jmolt-chosen string into the TRUSTED channel, above the provenance
     # sentence. A name that predates the lint must not be able to forge an owner note here.
     filename = " ".join(filename.split())[:80] or JMOLT_STANDING_FILE
@@ -478,7 +478,7 @@ class SingleFlightLane:
             self._task = None
 
     async def join(self) -> None:
-        """Await the in-flight run to completion WITHOUT cancelling it (the watchdog
+        """Await the in-flight run to completion WITHOUT canceling it (the watchdog
         still bounds it). Used by tests and any graceful wait; failures are swallowed
         by `_supervise`, so this never raises."""
         task = self._task

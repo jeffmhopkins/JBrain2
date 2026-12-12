@@ -76,7 +76,7 @@ const graphNode = (name: string) =>
 const panel = () => screen.getByRole("region", { name: "Entity detail" });
 
 describe("GraphScreen", () => {
-  it("opens on the whole-graph root (loadFull) and shows its 2-hop neighbourhood", async () => {
+  it("opens on the whole-graph root (loadFull) and shows its 2-hop neighborhood", async () => {
     const { loadFull, load } = setup();
     await loaded();
     expect(loadFull).toHaveBeenCalled();
@@ -90,7 +90,7 @@ describe("GraphScreen", () => {
     expect(within(panel()).getByText("3 relationships")).toBeInTheDocument();
   });
 
-  it("centres on an explicit root via load(rootId, 2)", async () => {
+  it("centers on an explicit root via load(rootId, 2)", async () => {
     const load = vi.fn(async () => GRAPH);
     render(<GraphScreen onOpenEntity={vi.fn()} rootId="me" load={load} />);
     await loaded();
@@ -98,7 +98,7 @@ describe("GraphScreen", () => {
   });
 
   it("draws every direct connection of the focal — no cap, even for a hub", async () => {
-    // 12 direct neighbours, well past the old cap of 8.
+    // 12 direct neighbors, well past the old cap of 8.
     const hub: EgoGraph = {
       root: "me",
       depth: 0,
@@ -151,12 +151,12 @@ describe("GraphScreen", () => {
         .queryAllByRole("button", { name: "Headquarters" })
         .find((b) => b.classList.contains("graph-node")),
     ).toBeUndefined();
-    // non-Place neighbours stay, and the panel still lists every relationship.
+    // non-Place neighbors stay, and the panel still lists every relationship.
     expect(graphNode("Wife")).toBeTruthy();
     expect(within(panel()).getByText("3 relationships")).toBeInTheDocument();
   });
 
-  it("tapping a neighbour node re-centres and pushes a breadcrumb", async () => {
+  it("tapping a neighbor node re-centers and pushes a breadcrumb", async () => {
     setup();
     await loaded();
     fireEvent.click(graphNode("Acme"));
@@ -174,7 +174,7 @@ describe("GraphScreen", () => {
     );
   });
 
-  it("a relationship row in the panel re-centres on that entity", async () => {
+  it("a relationship row in the panel re-centers on that entity", async () => {
     setup();
     await loaded();
     fireEvent.click(within(panel()).getByRole("button", { name: /Portland/ }));
@@ -274,7 +274,7 @@ describe("settleLocal", () => {
     }
   });
 
-  it("separates neighbours so discs don't overlap", () => {
+  it("separates neighbors so discs don't overlap", () => {
     const pos = settleLocal(["me", "a", "b", "c"], links, hop, "me");
     const pa = pos.get("a");
     const pb = pos.get("b");

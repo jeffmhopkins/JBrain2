@@ -29,7 +29,7 @@ const AUTOPLAY_KEY = "readAloudAutoPlay";
 
 // Automatic audiobook pacing (no user mode): a prose/story turn reads a touch slower with a beat
 // between sentences; a markup answer sends no override, so the box's env default (snappy) applies.
-// Classified per turn from the Markdown. Values tunable by feel. Kokoro honours both; piper honours
+// Classified per turn from the Markdown. Values tunable by feel. Kokoro honors both; piper honors
 // only the trail (it ignores speed) — the box gates the rest.
 const PROSE_SPEED = 0.9;
 const PROSE_TRAIL_MS = 220;
@@ -297,7 +297,7 @@ export function useReadAloud(): ReadAloud {
   );
 
   // A native utterance's end, counted only for the gen that queued it: Chrome fires the
-  // end/error of cancelled utterances after cancel() returns, by which time a restart of the
+  // end/error of canceled utterances after cancel() returns, by which time a restart of the
   // same key may own a fresh queue that those stale events would otherwise advance.
   const settleGen = useCallback(
     (gen: number, key: string) => {
@@ -449,7 +449,7 @@ export function useReadAloud(): ReadAloud {
   }, [playAudio, piperFallback, settle, fetchClip]);
 
   // Enqueue one chunk for `key` on the active engine: a piper clip (fetched + played in
-  // order) or a native utterance (the browser serialises these). Either way its end
+  // order) or a native utterance (the browser serializes these). Either way its end
   // settles the queue.
   const speakChunk = useCallback(
     (key: string, text: string) => {
@@ -501,7 +501,7 @@ export function useReadAloud(): ReadAloud {
 
   const stop = useCallback(() => {
     // Detach the queue first: an engine that fires end/error synchronously inside cancel()
-    // mustn't count the cancelled units as spoken (a resume skips by that count).
+    // mustn't count the canceled units as spoken (a resume skips by that count).
     queueRef.current = { key: "", pending: 0, finalized: false };
     teardown();
     feedKeyRef.current = null;

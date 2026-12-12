@@ -33,7 +33,7 @@ class GeneratedImage(Base):
     kind: Mapped[str] = mapped_column(Text)  # 'generate' | 'edit'
     # Where the pixels came from: NULL = a real generation/edit; 'ffmpeg' = a video frame
     # grabbed at a timestamp; 'web_fetch' = an image fetched from a URL (migration 0139).
-    # Descriptive, not behaviour-bearing (that is `kind`) — the gallery hides non-NULL rows,
+    # Descriptive, not behavior-bearing (that is `kind`) — the gallery hides non-NULL rows,
     # while resolution by id ignores it so the in-chat tools reach any chat image.
     provenance: Mapped[str | None] = mapped_column(Text, nullable=True)
     model: Mapped[str] = mapped_column(Text)

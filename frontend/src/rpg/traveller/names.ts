@@ -819,7 +819,7 @@ const AM_FAMILY = [
   "Walsh",
 ];
 
-// The near-future hard-SF crew: names from everywhere at once, a double-barrelled family name
+// The near-future hard-SF crew: names from everywhere at once, a double-barreled family name
 // where two lines married, or a family that took its habitat's name as its own.
 const SP_F = [
   "Ilya",
@@ -1776,7 +1776,7 @@ export const CULTURES: readonly Culture[] = [
     gendered: false,
     name: "Aslan",
     summary:
-      "A proud, clan-bound people descended from great cats, for whom honour and land mean everything. Their names are long breaths of vowels with h, kh and apostrophes. Fits an Aslan Traveller far from their clan, or a human raised among them.",
+      "A proud, clan-bound people descended from great cats, for whom honor and land mean everything. Their names are long breaths of vowels with h, kh and apostrophes. Fits an Aslan Traveller far from their clan, or a human raised among them.",
     make: (pick) =>
       `${word(pick, ASL_START, ASL_MID, ASL_END, 3)}'${word(pick, ASL_START, ASL_MID, ASL_END, 1).toLowerCase()}`,
   },

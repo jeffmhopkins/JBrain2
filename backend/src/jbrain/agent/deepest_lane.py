@@ -77,7 +77,7 @@ class DeepestRunLane:
         """Own one run's lifetime: enforce the wall-clock watchdog, swallow its failure
         (a background run must never crash the lane), and always deregister so a slot frees
         and a later run can start. Cancellation (lane shutdown / explicit cancel) propagates
-        so the task settles as cancelled, not swallowed."""
+        so the task settles as canceled, not swallowed."""
         try:
             await asyncio.wait_for(run(), timeout=wall_clock_s)
         except TimeoutError:
@@ -98,7 +98,7 @@ class DeepestRunLane:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
-        # Deregister defensively: a task cancelled BEFORE it ever ran never enters
+        # Deregister defensively: a task canceled BEFORE it ever ran never enters
         # `_supervise`'s try, so its `finally` never fires — free the slot here so cancel
         # (and drain) always leave the lane consistent, not just the run-to-completion path.
         self._runs.pop(run_id, None)

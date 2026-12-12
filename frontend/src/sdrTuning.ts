@@ -6,7 +6,7 @@
 // its baseline is a rolling median over 400 kHz — on a 32 kHz row that is the whole
 // picture, and a signal filling 40% of it drags the median onto itself and vanishes.
 // A tuning view asks something narrower and easier: there is one channel here, is
-// anything in it, and is it centred.
+// anything in it, and is it centered.
 //
 // The answer is the MIDPOINT OF THE SHOULDERS, not the argmax. An FM carrier's top is
 // flat and noisy, so the loudest bin hops around inside it several times a second and
@@ -26,7 +26,7 @@ export const SIGNAL_OVER_DB = 6;
  *  noise moves the edge by a fraction of a bin. */
 export const EDGE_DOWN_DB = 6;
 
-/** Inside this, the readout says "on centre" rather than a number.
+/** Inside this, the readout says "on center" rather than a number.
  *
  *  Not zero, and not a fixed frequency: the finest thing the row can resolve is one
  *  bin, so a claim of "+40 Hz" from a row with 94 Hz bins is precision the measurement
@@ -40,7 +40,7 @@ export const CENTRED_BINS = 1;
  *  — the carrier is swinging, which is what modulation is — so on a station 180 kHz
  *  wide the loudest part of any one 100 ms frame wanders tens of kHz either way.
  *  104.1, tuned exactly, read 39 kHz "high"; 96.5 read 2.3 kHz "low" on the same pass.
- *  Against one bin of tolerance both would have put a caret and a "Centre it" prompt
+ *  Against one bin of tolerance both would have put a caret and a "Center it" prompt
  *  on a station that is precisely where it should be.
  *
  *  5% of the passband is 800 Hz on a narrowband channel — still a real tuning error
@@ -99,22 +99,22 @@ function median(values: number[]): number {
  *  on a station reading 40 dB over the noise.
  *
  *  This mirrors `_channel_floor` in the sidecar's `server.py` deliberately: the probe
- *  and the picture answer "is it centred?" for the same rows, and a floor measured
+ *  and the picture answer "is it centered?" for the same rows, and a floor measured
  *  differently in the two places is a disagreement waiting for the marginal case. */
 function floorOf(row: SpectrumRow): number {
   const { lowHz, highHz } = passbandEdges(row);
   const outside: number[] = [];
   for (let i = 0; i < row.db.length; i += 1) {
-    // The bin's own centre frequency, as an offset from the row's middle — which is the
-    // dial, and which the passband is NOT centred on for SSB. Taking a symmetric slice
+    // The bin's own center frequency, as an offset from the row's middle — which is the
+    // dial, and which the passband is NOT centered on for SSB. Taking a symmetric slice
     // off each end, as this did, put the top of a `usb` passband in the "noise".
     const hz = (i + 0.5 - row.db.length / 2) * row.binHz;
     if (hz < lowHz || hz > highHz) outside.push(row.db[i] as number);
   }
   if (outside.length === 0) return median(row.db);
   // A LOW QUARTILE, not the median (C21). The row reaches four times the passband, so on
-  // the FM dial its outer thirds are where the raster puts the neighbour, and a
-  // neighbour's skirt can fill a third of this ring — enough to drag a median off the
+  // the FM dial its outer thirds are where the raster puts the neighbor, and a
+  // neighbor's skirt can fill a third of this ring — enough to drag a median off the
   // noise and onto the edge of another station. MEASURED ON AIR: beside a carrier at
   // 96.494 MHz, 96.3 read a ring floor of -46.9 dB where an empty 107.9 read -49.1.
   // The quartile sits in clean noise either way, and on an empty ring it is within a
@@ -137,16 +137,16 @@ export function passbandEdges(row: SpectrumRow): { lowHz: number; highHz: number
  *
  *  `tunedHz` is passed rather than derived from the row's midpoint because they are
  *  not always the same thing: the row is cropped to a whole number of bins, so its
- *  centre can sit half a bin off the frequency it was measured around. */
+ *  center can sit half a bin off the frequency it was measured around. */
 export function tuningOf(row: SpectrumRow, tunedHz: number): Tuning | null {
   if (row.passbandHz <= 0 || row.db.length === 0 || row.binHz <= 0) return null;
   // The peak is looked for INSIDE THE PASSBAND, not across the row (C21). The row
   // reaches four times the passband, so on the FM dial its outer thirds are exactly
-  // where the 200 kHz raster puts the NEIGHBOUR — and a global argmax there answers
+  // where the 200 kHz raster puts the NEIGHBOR — and a global argmax there answers
   // "where is the signal in this channel?" with a different station.
   //
   // MEASURED ON AIR beside a carrier at 96.494 MHz: at 96.3 the strongest bin in the row
-  // sat at +157,969 Hz and at 96.7 at -161,250 Hz — both the same neighbour, 158 kHz
+  // sat at +157,969 Hz and at 96.7 at -161,250 Hz — both the same neighbor, 158 kHz
   // outside a 90 kHz passband. The readout would have called it 1.6 kHz off and the
   // "tune to it" button would have moved the dial onto it.
   const band = passbandEdges(row);
@@ -175,7 +175,7 @@ export function tuningOf(row: SpectrumRow, tunedHz: number): Tuning | null {
   let high = peakAt;
   while (high < row.db.length - 1 && (row.db[high + 1] as number) >= edge) high += 1;
 
-  // NO half bin (C20). `startHz` is bin 0's CENTRE — the sidecar's `iq.Spectrometer`
+  // NO half bin (C20). `startHz` is bin 0's CENTER — the sidecar's `iq.Spectrometer`
   // puts DC in bin `n / 2`, so `startHz + i * binHz` addresses bin `i` exactly. Adding
   // half a bin put this readout half a bin off the box's own peak frequencies: 46.9 Hz
   // on a 93.75 Hz channel row. Small, and exactly the kind of thing that is never
@@ -203,7 +203,7 @@ export function tuningOf(row: SpectrumRow, tunedHz: number): Tuning | null {
 
 /** The offset as the readout says it. Never more precision than a row can carry. */
 export function offsetLabel(tuning: Tuning): string {
-  if (tuning.centred) return "On centre";
+  if (tuning.centred) return "On center";
   const khz = Math.abs(tuning.errorHz) / 1000;
   const shown = khz >= 10 ? khz.toFixed(0) : khz.toFixed(1);
   return `${shown} kHz ${tuning.errorHz > 0 ? "high" : "low"}`;

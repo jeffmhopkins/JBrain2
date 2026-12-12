@@ -44,11 +44,11 @@ function whenLabel(row: NotesInboxRow): string {
 
 /** The row's source, with its DOMAIN in words.
  *
- * `DomainDot` alone is a coloured span with a `title` tooltip — invisible on touch — so
+ * `DomainDot` alone is a colored span with a `title` tooltip — invisible on touch — so
  * this list distinguished a HEALTH note from a finance one by hue and nothing else. D3
- * calls "never colour alone" a rule for the write rung, and it is the same rule here for
+ * calls "never color alone" a rule for the write rung, and it is the same rule here for
  * the same reason: a firewall boundary the owner cannot read is not a boundary they can
- * check. `EntityWrites` already honours it through `domainWord`, one import away. The
+ * check. `EntityWrites` already honors it through `domainWord`, one import away. The
  * dot stays — it is a fast scan cue — it is just no longer the only carrier of the fact. */
 function sourceLabel(row: NotesInboxRow): string {
   const domain = domainWord(row.domain);
@@ -110,7 +110,7 @@ export function NotesTab({
   if (loadError) return <p className="analysis-quiet">couldn't load — reopen to retry.</p>;
   if (rows === null) return <p className="analysis-quiet">loading…</p>;
   if (rows.length === 0) {
-    // The honest calm state: no zero to clear, no dot, no colour — the absence is
+    // The honest calm state: no zero to clear, no dot, no color — the absence is
     // the state (the mock's frame 3).
     return (
       <p className="analysis-quiet rlane-empty">

@@ -800,7 +800,7 @@ class TravellerTable(Table):
         hiding: Any = False,
     ) -> str:
         """An attack (p71): a check with the weapon's skill, then on a hit its damage dice plus
-        the Effect, less the target's armour, off END first (p74). The book's own modifiers
+        the Effect, less the target's armor, off END first (p74). The book's own modifiers
         (aiming, cover, a prone target, the target's dodge or parry, burst and full-auto fire)
         are the engine's, named on the roll; `dms` is only for what the book leaves to the
         referee."""
@@ -1231,13 +1231,13 @@ class TravellerTable(Table):
             return []
         items = [raw] if isinstance(raw, str) else raw
         if not isinstance(items, list) or len(items) > len(PHYSICAL):
-            raise TableError("favour lists STR, DEX or END, in the order the patient wants them.")
+            raise TableError("`favour` lists STR, DEX or END, in the order the patient wants them.")
         try:
             order = [char_name(str(k)) for k in items]
         except RuleError as exc:
             raise TableError(str(exc)) from None
         if any(k not in PHYSICAL for k in order) or len(set(order)) != len(order):
-            raise TableError("favour lists STR, DEX or END, each once.")
+            raise TableError("`favour` lists STR, DEX or END, each once.")
         return order
 
     def _call_medic(
@@ -2202,7 +2202,7 @@ def _lose(body: Characteristics, points: int) -> dict[str, int]:
 
 def npc_stats(raw: Mapping[str, Any], name: str) -> dict[str, Any]:
     """An NPC's fighting numbers from the referee's arguments, checked: the six
-    characteristics (unnamed ones 7), armour, the attack DM (skill and characteristic
+    characteristics (unnamed ones 7), armor, the attack DM (skill and characteristic
     together) and the weapon. Fresh, unhurt."""
     values = {}
     for k in NAMES:
@@ -2210,7 +2210,8 @@ def npc_stats(raw: Mapping[str, Any], name: str) -> dict[str, Any]:
         if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 15:
             raise TableError(f"{name}'s {k} is a whole number 0 to 15.")
         values[k] = v
-    armour = raw.get("armour", 0)
+    # The key is `armour`; a model writing American English may send `armor`.
+    armour = raw.get("armour", raw.get("armor", 0))
     attack_dm = raw.get("attack_dm", 0)
     melee = raw.get("melee", 0)
     for label, v, lo, hi in (
@@ -2300,7 +2301,7 @@ def _roll_words(state: Mapping[str, Any], e: Mapping[str, Any]) -> str:
         return (
             f"[damage] {e.get('target_name')} takes {e.get('points')}"
             f"{' stun' if e.get('stun') else ''} ({e.get('expr') or 'set'}"
-            f" {e.get('dice') or ''} = {e.get('raw')}, armour {e.get('armour')}), lost"
+            f" {e.get('dice') or ''} = {e.get('raw')}, armor {e.get('armour')}), lost"
             f" {e.get('taken')}, UPP now {e.get('upp')}"
             + (f", {state_word}." if state_word else ".")
         )
@@ -2371,7 +2372,7 @@ def combat_text(state: Mapping[str, Any], *, gm: bool) -> str:
             phys = " ".join(f"{k} {body.current(k)}" for k in PHYSICAL)
             line += f": {phys}" + (", out" if n.get("out") else "")
             if gm:
-                line += f", armour {n.get('armour', 0)}, attack DM {n.get('attack_dm', 0):+d}"
+                line += f", armor {n.get('armour', 0)}, attack DM {n.get('attack_dm', 0):+d}"
                 if n.get("weapon"):
                     line += f", {n['weapon']}"
         rows.append(line)

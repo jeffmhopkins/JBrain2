@@ -122,7 +122,7 @@ def peer_allowed(
     except ValueError:
         return False
     # The box itself (the container's healthcheck shares the host's network) arrives from
-    # the address it dialled; Linux drops a LAN packet claiming a local source as martian.
+    # the address it dialed; Linux drops a LAN packet claiming a local source as martian.
     if addr.is_loopback or (own is not None and host == own):
         return True
     return isinstance(addr, ipaddress.IPv4Address) and any(addr in n for n in networks())

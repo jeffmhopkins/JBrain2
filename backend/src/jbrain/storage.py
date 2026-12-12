@@ -269,7 +269,7 @@ class FsInternalSecrets:
         self._root = Path(root)
         # A token changes only through this process's own rotate(), which refreshes the
         # cache, so the first successful read is cached. A miss is NOT cached: the file may
-        # appear after start-up and must then be honoured. Only a token the api never reads
+        # appear after start-up and must then be honored. Only a token the api never reads
         # back across workers is rotated (`growbot-session`, the sidecar's sign-out epoch),
         # so another worker's stale cache cannot matter.
         self._cache: dict[str, bytes] = {}

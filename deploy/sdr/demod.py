@@ -35,7 +35,7 @@ taps — and it runs at a tenth of the output count. The arithmetic is the same 
 ear and about thirty times cheaper.
 
 **The IF is exposed, and that is a feature.** `Audio.baseband` is the decimated
-complex stream, centred on the tuned frequency. An FFT of it is a spectrum of the
+complex stream, centered on the tuned frequency. An FFT of it is a spectrum of the
 channel at the IF's resolution — 512 bins over 48 kHz is 94 Hz, against the 600 Hz a
 4000-bin transform of the full 2.4 MHz capture gives. So the narrow tuning view is
 not merely possible alongside the audio, it is *better resolved* than a zoom into the
@@ -98,7 +98,7 @@ SSB_LOW_HZ = 300.0
 #: WHY THESE NUMBERS, and it is one measurement.
 #:
 #: **AM's widest preset is 8 kHz, and its ceiling used to be 16.** MEASURED 2026-09-08 on the real
-#: chain: two equal AM carriers 5 kHz apart, and at 16 kHz the neighbour arrives in the
+#: chain: two equal AM carriers 5 kHz apart, and at 16 kHz the neighbor arrives in the
 #: audio at 0.0 dB — exactly as loud as the station that was tuned. At 8 kHz it is
 #: 14.8 dB down, at 6 kHz 85.2, at 4 kHz 110.0. The 16 kHz filter was not a wider,
 #: better-sounding option that the owner might want on a quiet band: AM's audio is
@@ -154,7 +154,7 @@ BANDWIDTH_HZ: dict[str, tuple[int, ...]] = {
     "fm": (16_000, 12_500, 8_000),
     "nfm": (16_000, 12_500, 8_000),
     # 8 kHz is everything the audio path can use; 6 kHz is the shortwave broadcast
-    # raster (5 kHz spacing); 4 and 3 are for a channel with a neighbour on top of it.
+    # raster (5 kHz spacing); 4 and 3 are for a channel with a neighbor on top of it.
     "am": (8_000, 6_000, 4_000, 3_000),
     # 3.1 kHz is the telephony band SSB was built around, 2.4 kHz is what most modern
     # radios call "voice", 1.8 kHz is for digging one signal out of a pile-up.
@@ -224,9 +224,9 @@ def channel_half_for(mode: str, bandwidth_hz: float) -> float:
 #:
 #: MEASURED ON AIR 2026-09-06, and it cost the owner an evening. An EMPTY channel of
 #: pure receiver noise, shaped by that slope, arrives at the tuning view as a smooth
-#: hump centred on the tuned frequency reading 13.7 dB over its own outer bins — which
-#: the strip draws as a strong, perfectly centred station and the probe passes as
-#: `ok: True`. 162.550 read "on centre, -47.4 dBFS" with nothing on the air at all,
+#: hump centered on the tuned frequency reading 13.7 dB over its own outer bins — which
+#: the strip draws as a strong, perfectly centered station and the probe passes as
+#: `ok: True`. 162.550 read "on center, -47.4 dBFS" with nothing on the air at all,
 #: while the audio was the static that noise through a discriminator actually is.
 #:
 #: So the front end is now anti-alias ONLY, flat across this width, and a separate
@@ -285,7 +285,7 @@ VIEW_SAMPLES = 4096
 #: The overshoot is the boxcar's own sidelobe showing through the subtraction, and it
 #: is inherent to this shape rather than a tuning mistake. Kept anyway: it is 2 dB at
 #: 20 Hz, below anything an AM voice channel carries, and the alternative — a one-pole
-#: — cannot be vectorised (see `_DcBlock`). What is not kept is the wrong number.
+#: — cannot be vectorized (see `_DcBlock`). What is not kept is the wrong number.
 DC_BLOCK_TAPS = 512
 
 #: The AGC, for the modes whose audio level is the SIGNAL's rather than the
@@ -419,7 +419,7 @@ def lowpass(pass_hz: float, stop_hz: float, atten_db: float, rate_hz: float) -> 
     integer — an even-length linear-phase filter delays by half a sample, which is
     harmless alone and becomes a half-sample of skew when two chains are compared.
 
-    Normalised by its own sum rather than analytically: the truncation and the window
+    Normalized by its own sum rather than analytically: the truncation and the window
     both cost a little DC gain, and a filter that quietly attenuates by 0.4 dB per
     stage is a level error that compounds across the chain and shows up as a level
     meter that disagrees with the spectrum."""
@@ -435,7 +435,7 @@ def lowpass(pass_hz: float, stop_hz: float, atten_db: float, rate_hz: float) -> 
     n, beta = _kaiser(atten_db, stop_hz - pass_hz, rate_hz)
     cutoff_hz = (pass_hz + stop_hz) / 2.0
     k = np.arange(n, dtype=np.float64) - (n - 1) / 2.0
-    # np.sinc is the NORMALISED sinc — sin(pi x)/(pi x) — so the argument is in
+    # np.sinc is the NORMALIZED sinc — sin(pi x)/(pi x) — so the argument is in
     # cycles, not radians. Passing 2*pi*fc/fs here is a classic and silent error: the
     # filter comes out with a cutoff 2*pi times too high, which at these ratios is
     # simply no filter at all.
@@ -447,7 +447,7 @@ def lowpass(pass_hz: float, stop_hz: float, atten_db: float, rate_hz: float) -> 
 def deemphasis(rate_hz: float, tau_s: float = DEEMPHASIS_S) -> np.ndarray:
     """The de-emphasis one-pole, as an FIR of its own impulse response.
 
-    A one-pole IIR is three lines and cannot be vectorised — each output needs the
+    A one-pole IIR is three lines and cannot be vectorized — each output needs the
     one before it, so it is a Python loop over every sample at the IF rate. Its
     impulse response is `(1-a) * a**n`, which at 48 kHz and 75 µs decays below
     float32's resolution inside fifty taps, so the FIR is not an approximation in any
@@ -461,7 +461,7 @@ def deemphasis(rate_hz: float, tau_s: float = DEEMPHASIS_S) -> np.ndarray:
     with it because broadcast FM there lands at a 48 kHz audio rate. The saving was
     4.6 Mmac/s out of 225, against a curve W1 spent a wave getting right."""
     a = float(np.exp(-1.0 / (tau_s * rate_hz)))
-    # Long enough that the tail is below the quantisation of the int16 it becomes.
+    # Long enough that the tail is below the quantization of the int16 it becomes.
     length = max(8, int(np.ceil(np.log(1e-7) / np.log(a))))
     h = (1.0 - a) * a ** np.arange(length, dtype=np.float64)
     return h / h.sum()
@@ -515,7 +515,7 @@ class _DcBlock:
     number this used to claim.
 
     This is the AM carrier remover, and it is a boxcar rather than the obvious one-pole
-    for two reasons. A one-pole cannot be vectorised — every output needs the one
+    for two reasons. A one-pole cannot be vectorized — every output needs the one
     before it — so it is a Python loop over every audio sample. And the per-buffer
     smoothed mean that stood here first was WRONG rather than merely slow: its state
     advanced once per BUFFER, so the same samples handed over in forty pieces
@@ -645,14 +645,14 @@ class Audio:
     #: Mono int16 at `audio_rate_hz`. `.tobytes()` is what ffmpeg and direwolf read,
     #: and is byte-identical in format to what `rtl_fm` wrote on its stdout.
     pcm: np.ndarray
-    #: The decimated complex IF, centred on the tuned frequency, at `if_rate_hz`, as
+    #: The decimated complex IF, centered on the tuned frequency, at `if_rate_hz`, as
     #: it is BEFORE the channel filter — `view_half_hz` wide, not `channel_half_hz`.
     #:
     #: The width is the point. An FFT of this is what the tuning strip draws, and a
     #: picture no wider than the filter cannot show a noise floor to judge a signal
     #: against, an adjacent station to be confused by, or the part of a signal that
     #: falls outside the passband it shades. Worse, it makes the FILTER'S OWN SHAPE
-    #: the picture: an empty channel came out as a centred hump 13.7 dB over its own
+    #: the picture: an empty channel came out as a centered hump 13.7 dB over its own
     #: edges, which is a station drawn out of nothing (see `VIEW_SHARE`).
     baseband: np.ndarray
     #: Loudest sample as a 0..1 fraction of full scale, the same quantity
@@ -762,7 +762,7 @@ class Demodulator:
         #: shrink inside it, which is the whole visual argument.
         self.crop_reach_hz = channel_half_for(key, high)
         #: The same thing as the two numbers a viewer needs: how wide to shade, and how
-        #: far off the tuned frequency to centre the shading. Zero centre on every
+        #: far off the tuned frequency to center the shading. Zero center on every
         #: symmetric mode, which is why a client that ignores it draws what it always
         #: drew.
         self.passband_width_hz = self.passband_hz[1] - self.passband_hz[0]
@@ -805,7 +805,7 @@ class Demodulator:
         #: **The radio is tuned `offset_hz` BELOW the station**, so a caller SUBTRACTS
         #: this from the frequency it wants to hear. The mixer shifts the spectrum DOWN
         #: by `offset_hz` (`_Mixer` multiplies by `exp(-j...)`), so what lands at DC is
-        #: whatever sat `offset_hz` ABOVE the tuned centre.
+        #: whatever sat `offset_hz` ABOVE the tuned center.
         #:
         #: The sign is spelled out because getting it backwards is silent and total.
         #: This said "above" and `listen.py` implemented it, which put the station at
@@ -835,7 +835,7 @@ class Demodulator:
         # buffer it is given. One complex number, and without it there is a click per
         # buffer — the same defect as a missing filter tail, one stage further down.
         self._last = np.complex64(0)
-        # AM only: an FM discriminator's output is already centred, so there is no
+        # AM only: an FM discriminator's output is already centered, so there is no
         # pedestal to remove and a high-pass would only cost a filter.
         self._dc = _DcBlock(DC_BLOCK_TAPS) if key == "am" else None
         # AM and SSB only, and see `AGC_WINDOW_S` for why not FM: their audio level IS
@@ -953,7 +953,7 @@ class Demodulator:
             # SSB does its filtering on the COMPLEX baseband, before the sideband is
             # folded down: a real filter after the fold cannot tell the two sidebands
             # apart, which is the whole point of single sideband. A low-pass of half
-            # the passband's width, shifted to its centre, is a complex bandpass that
+            # the passband's width, shifted to its center, is a complex bandpass that
             # keeps one side and rejects the other.
             # Derived from the chosen width, not from a fixed pair of edges: narrowing
             # SSB moves the OUTER edge in and leaves the inner one at `SSB_LOW_HZ`,

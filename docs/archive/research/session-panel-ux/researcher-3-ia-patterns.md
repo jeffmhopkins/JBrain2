@@ -22,7 +22,7 @@ helps and fights it.
 - The **two-panel symmetry is conceptually right**. Sessions (left) = the
   *capability* you're operating under; Proposals (right) = the *consequences*
   staged for approval. Inputs-vs-outputs / power-vs-accountability is a sound
-  spine, and the lateral-swipe mock makes the chat the centre of gravity.
+  spine, and the lateral-swipe mock makes the chat the center of gravity.
 - "Reads only… any change is **staged as a Proposal**" (sheet footer + `writes-note`)
   is the single clearest sentence in the whole flow. It teaches the writes half
   of the capability honestly.
@@ -79,10 +79,10 @@ Six patterns, each with a one-line "how it'd apply to JBrain2."
    domain checkboxes the owner must reason about à la carte.*
 
 3. **Firefox Multi-Account Containers — colour/icon as the *ambient* identity.**
-   You don't read a config panel to know which container you're in; a **colour
+   You don't read a config panel to know which container you're in; a **color
    cue on the chrome** tells you at a glance, and isolation is invisible until it
    matters. ([Mozilla MAC](https://github.com/mozilla/multi-account-containers/))
-   → *JBrain2 already has domain colours (DESIGN.md: rose/violet/steel). Make
+   → *JBrain2 already has domain colors (DESIGN.md: rose/violet/steel). Make
    scope an **ambient chip in the top bar** (the lateral-swipe mock already shows
    "Full Brain · all domains"), not a wall of pills on every row. You should
    *see* your firewall, not *read* it.*
@@ -125,7 +125,7 @@ This is the direct answer to "domains up front is too much."
   or `general`). Replace the mandatory picker with a quiet **"Sources: Everyday
   ▸"** affordance under the composer/top bar that opens the picker *on demand*.
 - Surface the live scope as a **single ambient chip in the top bar** (the
-  lateral-swipe mock's `scopechip` already does this), coloured by domain per
+  lateral-swipe mock's `scopechip` already does this), colored by domain per
   DESIGN.md §"Mode/domain coding rule." One chip, not a pill row per session.
 - When the agent needs a domain outside current scope, **ask in-line, in
   context** (pattern #1) instead of relying on the owner to have pre-granted it.
@@ -172,7 +172,7 @@ Perplexity, and progressive-disclosure research.
 ## 4. What good looks like
 
 The owner starts a chat the way they'd start any chat — one tap, no setup — and
-just *sees*, in a quiet coloured chip, what this chat can touch ("Everyday").
+just *sees*, in a quiet colored chip, what this chat can touch ("Everyday").
 When the conversation reaches for something locked (Dad's meds, finances), the
 agent asks once, in context, and the chip updates — scope is a rail you feel, not
 a form you fill. The left panel is "what this chat can see," the right is "what it

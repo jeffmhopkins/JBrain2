@@ -74,8 +74,8 @@ def test_empty_feed_composes_to_nothing() -> None:
 
 def test_prepend_feed_places_block_above_brief() -> None:
     block = compose_feed_block([("p", "research", "data")])
-    out = prepend_feed(block, "TASK: analyse it")
-    assert out.index(block) < out.index("TASK: analyse it")
+    out = prepend_feed(block, "TASK: analyze it")
+    assert out.index(block) < out.index("TASK: analyze it")
 
 
 def test_break_out_is_neutralized() -> None:

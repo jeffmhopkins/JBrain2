@@ -101,9 +101,9 @@ describe("reading a row", () => {
     expect(viewOf(frame({ view: "band", passband_hz: 16_000 }))).toBe("band");
   });
 
-  it("keeps the SIGN of the passband centre, because the sign is the sideband", () => {
+  it("keeps the SIGN of the passband center, because the sign is the sideband", () => {
     // C14. SSB is one-sided — `usb` hears +300..+3400 Hz, `lsb` hears -3400..-300 — so
-    // a strip shading `passbandHz` centred on the dial covers half the sideband the
+    // a strip shading `passbandHz` centered on the dial covers half the sideband the
     // demodulator REJECTS. Every other number here is clamped at zero; clamping this one
     // would erase `lsb` entirely.
     expect(parseRow(frame({ passband_centre_hz: 1_850 }))).toMatchObject({
@@ -114,7 +114,7 @@ describe("reading a row", () => {
     });
   });
 
-  it("centres the passband on the dial when the box does not say otherwise", () => {
+  it("centers the passband on the dial when the box does not say otherwise", () => {
     // Zero is what every symmetric mode sends and what a box older than the field sends,
     // so a strip that reads it draws exactly what it drew before C14.
     expect(parseRow(frame())).toMatchObject({ passbandCentreHz: 0 });
@@ -128,7 +128,7 @@ describe("reading a row", () => {
 
   it("treats a missing or nonsense passband as a band row", () => {
     // A box older than the demodulator sends none, and a row that has been mangled must
-    // not become a channel view centred on nothing.
+    // not become a channel view centered on nothing.
     expect(parseRow(frame())).toMatchObject({ passbandHz: 0 });
     expect(parseRow(frame({ passband_hz: "wide" }))).toMatchObject({ passbandHz: 0 });
     expect(parseRow(frame({ passband_hz: -5 }))).toMatchObject({ passbandHz: 0 });
@@ -189,7 +189,7 @@ describe("noticing that the picture moved", () => {
     // column that did arrive is the frequency it was — which is why `paint` already
     // draws a short row and leaves the rest transparent. Calling it a retune was the
     // expensive half: on an eight-hop band one lost block blanked the history and threw
-    // away a colour scale that had taken eighty rows to earn, several times a minute.
+    // away a color scale that had taken eighty rows to earn, several times a minute.
     expect(sameBand(here, rowOf(frame({ db: [-1] })))).toBe(true);
   });
 
@@ -202,7 +202,7 @@ describe("noticing that the picture moved", () => {
     // The I/Q engine reads the ACHIEVED sample rate back off the hardware rather than
     // assuming the requested one, so a derived start_hz can flap by a hertz between
     // frames. Under exact equality that is a retune ten times a second: history blanked
-    // and colour scale thrown away every frame, so the picture never draws anything.
+    // and color scale thrown away every frame, so the picture never draws anything.
     expect(sameBand(here, rowOf(frame({ start_hz: 144_000_001 })))).toBe(true);
     expect(sameBand(here, rowOf(frame({ start_hz: 143_999_999 })))).toBe(true);
   });

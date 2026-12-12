@@ -1,5 +1,5 @@
 // A space fight on the play screen: each ship in initiative order with its range band from the
-// crew's ship, hull, armour, Thrust and what has been hit; the crew's guns; and who stands at
+// crew's ship, hull, armor, Thrust and what has been hit; the crew's guns; and who stands at
 // which station. Every number is the engine's (backend traveller/space_play.py).
 
 import type {
@@ -19,7 +19,7 @@ function share(now: number, full: number): number {
   return full > 0 ? Math.round((100 * Math.max(0, now)) / full) : 0;
 }
 
-/** The ship's Thrust and armour as they stand, after what criticals took. */
+/** The ship's Thrust and armor as they stand, after what criticals took. */
 export function shipNow(s: TravellerSpaceShip): { thrust: number; armour: number } {
   return {
     thrust: Math.max(0, s.thrust - (s.thrust_lost ?? 0)),
@@ -82,7 +82,7 @@ function ShipRow({
             {ship.hull_now}/{ship.hull}
           </span>
           <span className="tv-with-info">
-            Armour {now.armour}
+            Armor {now.armour}
             <TermInfo term={terms.find("armour", "ship armour")} />
           </span>
           <span className="tv-with-info">

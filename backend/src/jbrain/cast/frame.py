@@ -165,7 +165,7 @@ def _text(
     colour: tuple[float, ...],
     bold: bool = False,
 ) -> None:
-    # Faux bold: the bundled face has one weight, and a stroke in the fill colour thickens it.
+    # Faux bold: the bundled face has one weight, and a stroke in the fill color thickens it.
     page.insert_text(
         pymupdf.Point(x, y),
         text,
@@ -194,7 +194,7 @@ def _words(
     titles = wrap(font, title, TITLE_PX, width, TITLE_LINES)
     bodies = wrap(font, body, BODY_PX, width, BODY_LINES) if body.strip() else []
     height = len(titles) * TITLE_PX * 1.12 + (40 + len(bodies) * BODY_PX * 1.35 if bodies else 0)
-    # Centred on the screen, but never up into the meta line.
+    # Centered on the screen, but never up into the meta line.
     y = max(190.0, (H - height) / 2) + TITLE_PX * 0.9
     for line in titles:
         _text(page, left, y, line, TITLE_PX, _INK, bold=True)

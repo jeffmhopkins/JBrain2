@@ -30,7 +30,7 @@ the agent already read under RLS; they never let model output author markup, URL
 
 **In scope**
 - A reusable **interactive chart engine** (SVG, X-axis zoom/pan, tap-scrub, reset), theme-tokened,
-  reduced-motion aware, keyboard-operable — the numeric analogue of `renderTrail`/`renderPlace`.
+  reduced-motion aware, keyboard-operable — the numeric analog of `renderTrail`/`renderPlace`.
 - A generic **`chart` view** (`{view:"chart", kind, unit, series:[{label,points:[{x,y,flag?}]}],
   y:{min,max,ticks}, x_kind}`) for arbitrary owner numeric data (weight, spend-by-month, …).
 - A **`lab_chart` view** (the long-promised `lab_plot`) specializing `chart` with a reference

@@ -4,7 +4,7 @@
 // The panel is 368x448 over 29.02 x 35.33 mm — 322 ppi, a smartwatch face. Showing it at a
 // believable size is the whole point of the preview: the binding interaction decision (one
 // whole-screen touch target, because a 20 mm child target is 69% x 57% of this panel) is only
-// checkable against the real millimetres.
+// checkable against the real millimeters.
 //
 // CSS cannot deliver them. `1in` is anchored to exactly 96px whatever the display is, so
 // `width: 29.02mm` is a physical measurement only on a ~96 CSS-ppi screen — a desktop monitor.
@@ -15,7 +15,7 @@
 //
 // So the viewer measures it, once, against an object whose size is fixed by standard.
 
-/** Panel dimensions in millimetres (Waveshare ESP32-S3-Touch-AMOLED-1.8, 1.8" at 368x448). */
+/** Panel dimensions in millimeters (Waveshare ESP32-S3-Touch-AMOLED-1.8, 1.8" at 368x448). */
 export const PANEL_MM_W = 29.02;
 export const PANEL_MM_H = 35.33;
 
@@ -38,7 +38,7 @@ export function cornerRadius(panelW: number): number {
   return Math.round(panelW * CASE_CORNER_FRACTION);
 }
 
-/** ISO/IEC 7810 ID-1 width: every credit, debit, and driving-licence card on earth, to 0.1 mm. */
+/** ISO/IEC 7810 ID-1 width: every credit, debit, and driving-license card on earth, to 0.1 mm. */
 export const CARD_MM_W = 85.6;
 
 /** CSS's own answer (1in === 96px), which is right on a ~96 ppi monitor and the honest place
@@ -54,7 +54,7 @@ const STORE_KEY = "jbrain.petface.cardPx";
 /** How the stage is sized. Three different questions, and no one size answers more than one:
  *  - `fit`    — big enough to see what you are drawing. The working view.
  *  - `pixels` — 368x448 DEVICE pixels, so the render is as crisp as the panel is, no finer.
- *  - `actual` — the real millimetres, from the viewer's calibration. Needs one. */
+ *  - `actual` — the real millimeters, from the viewer's calibration. Needs one. */
 export type StageMode = "fit" | "pixels" | "actual";
 
 export const STAGE_MODES: readonly StageMode[] = ["fit", "pixels", "actual"];
@@ -65,7 +65,7 @@ export interface StageSize {
   h: number;
 }
 
-/** CSS pixels per millimetre implied by a calibration. */
+/** CSS pixels per millimeter implied by a calibration. */
 export function pxPerMm(cardPx: number): number {
   return cardPx / CARD_MM_W;
 }

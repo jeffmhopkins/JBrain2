@@ -34,17 +34,17 @@ PRONE_DM: Final = -1
 DIVE_DM: Final = -2
 BREAK_AWAY_DM: Final = 2
 REACTION_DM: Final = -1
-# Beyond this many metres, under the stress of a fight, every shot is at extreme range unless
+# Beyond this many meters, under the stress of a fight, every shot is at extreme range unless
 # the weapon has a scope and the shooter aimed; out of a fight the referee may allow 300 (p73).
 NO_SCOPE_LIMIT_M: Final = 100
 NO_STRESS_LIMIT_M: Final = 300
-# p74: armour each kind of cover adds, the referee judging others by these.
+# p74: armor each kind of cover adds, the referee judging others by these.
 COVER_ARMOUR: Final = {
     "vegetation": 2,
     "tree trunk": 6,
     "stone wall": 8,
     "civilian vehicle": 10,
-    "armoured vehicle": 15,
+    "armored vehicle": 15,
     "fortifications": 20,
 }
 
@@ -124,7 +124,7 @@ def weapon_range(
     if weapon_m is None:
         return Range.CLOSE_COMBAT if distance_m <= CLOSE_COMBAT_M else Range.OUT_OF_RANGE
     if weapon_m <= 0:
-        raise RuleError("A ranged weapon's range is above 0 metres.")
+        raise RuleError("A ranged weapon's range is above 0 meters.")
     if distance_m > 4 * weapon_m:
         return Range.OUT_OF_RANGE
     limit = NO_SCOPE_LIMIT_M if under_stress else NO_STRESS_LIMIT_M
@@ -173,7 +173,7 @@ def aim_dm(minor_actions: int, *, laser_sight: bool = False, auto_fire: bool = F
 
 
 def fast_target_dm(metres_moved: float) -> DM | None:
-    """-1 for every full 10 metres the target moved relative to the attacker this round."""
+    """-1 for every full 10 meters the target moved relative to the attacker this round."""
     steps = int(max(0.0, metres_moved) // 10)
     return DM("fast-moving target", -steps) if steps else None
 
@@ -250,7 +250,7 @@ class Fire:
 
 def fire(mode: FireMode | str, auto: int = 0) -> Fire:
     """p75's Auto X: a burst adds X damage for X rounds; full auto is X attacks (targets within
-    six metres of each other) for 3X rounds."""
+    six meters of each other) for 3X rounds."""
     try:
         mode = FireMode(fold(str(mode)))
     except ValueError:
@@ -283,7 +283,7 @@ def damage(
     melee_str: int | None = None,
     burst: int = 0,
 ) -> Damage:
-    """A hit's damage before armour: the weapon's dice plus the attack's Effect, plus the
+    """A hit's damage before armor: the weapon's dice plus the attack's Effect, plus the
     attacker's STR DM in melee, plus any burst. A destructive (DD) weapon is ten times its dice
     and never adds the Effect (p74)."""
     if not attack.succeeded:
@@ -304,7 +304,9 @@ def cover_armour(covers: Iterable[str]) -> int:
     """Only the best cover counts (p74)."""
     best = 0
     for c in covers:
-        key = c.strip().lower()
+        # The British spelling is what the table read before it went American, and a model
+        # may still write it.
+        key = c.strip().lower().replace("armoured", "armored")
         if key not in COVER_ARMOUR:
             raise RuleError(f"{c!r} is not a kind of cover; use {', '.join(COVER_ARMOUR)}.")
         best = max(best, COVER_ARMOUR[key])
@@ -312,7 +314,7 @@ def cover_armour(covers: Iterable[str]) -> int:
 
 
 def after_armour(raw: int, armour: int, *, ap: int = 0, effect: int = 0) -> int:
-    """Armour, less the weapon's AP, comes off the damage; an attack with Effect 6+ always does
+    """Armor, less the weapon's AP, comes off the damage; an attack with Effect 6+ always does
     at least 1 (p74)."""
     left = max(0, raw - max(0, armour - max(0, ap)))
     return max(1, left) if effect >= 6 else left
@@ -344,7 +346,7 @@ def wound(body: Characteristics, points: int, *, second: str = "STR") -> Wound:
 
 
 def stun(body: Characteristics, points: int) -> Wound:
-    """Stun damage, already past armour, only comes off END. Taken to 0, the target can do
+    """Stun damage, already past armor, only comes off END. Taken to 0, the target can do
     nothing for as many rounds as the damage went past END; an hour's rest heals all of it
     (p75), through `Characteristics.recover_stun`."""
     end = body.current("END")
@@ -364,5 +366,5 @@ def dead(body: Characteristics) -> bool:
 
 
 def grapple_damage(effect: int) -> int:
-    """A grapple's winner may deal 2 plus the Effect, ignoring armour (p75)."""
+    """A grapple's winner may deal 2 plus the Effect, ignoring armor (p75)."""
     return max(0, 2 + effect)

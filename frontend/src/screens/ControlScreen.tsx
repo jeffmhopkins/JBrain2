@@ -40,7 +40,7 @@ const PLAY: { action: PetCommand["action"]; ico: string; label: string }[] = [
   { action: "burp", ico: "🫧", label: "Burp!" },
 ];
 
-// The colour swatches — each recolours the robot on both surfaces. Names mirror the
+// The color swatches — each recolours the robot on both surfaces. Names mirror the
 // backend `PET_COLORS`; the hex here is the swatch face only (not the neon wall palette).
 const COLORS: { name: string; label: string; hex: string }[] = [
   // "default" restores the pet's original synthwave look (magenta + cyan).
@@ -222,7 +222,7 @@ export function ControlScreen({ onClose, deps = defaultDeps }: ControlScreenProp
       </div>
 
       <div className="pctl-card">
-        <h3>Change colour</h3>
+        <h3>Change color</h3>
         <div className="pctl-colors">
           {COLORS.map(({ name: cname, label, hex }) => (
             <button
@@ -234,7 +234,7 @@ export function ControlScreen({ onClose, deps = defaultDeps }: ControlScreenProp
                 e.preventDefault();
                 void send({ action: "color", text: cname });
               }}
-              aria-label={cname === "default" ? "Original robot colours" : `Turn ${label}`}
+              aria-label={cname === "default" ? "Original robot colors" : `Turn ${label}`}
             />
           ))}
         </div>

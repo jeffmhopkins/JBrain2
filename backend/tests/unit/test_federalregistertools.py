@@ -149,4 +149,4 @@ async def test_tool_emits_a_tendril_event() -> None:
 
 # federal_register is no longer a top-level tool — it is a `source` of the public_records
 # umbrella (docs/plans/TOOL_CATALOG_PLAN.md); its sidecar + jerv-only/web-class registration are
-# covered by test_public_records.py. This file keeps the Federal Register source's own behaviour.
+# covered by test_public_records.py. This file keeps the Federal Register source's own behavior.

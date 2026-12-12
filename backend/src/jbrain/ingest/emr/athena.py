@@ -7,9 +7,9 @@ ambulatory `Encounter` (§3.4 note) carrying that provider via `attender[orderin
 — the path `lab_results.orderer` projects from. Each block's `Collected` sets the
 draw's `valid_from` (§3.3) and its accession is the §3.3 specimen id.
 
-A **cancelled** result (`Status: cancelled`, e.g. a hemolyzed specimen with a
+A **canceled** result (`Status: cancelled`, e.g. a hemolyzed specimen with a
 `RESULT NOTE`) carries `fhir_status="cancelled"` with its value **suppressed** —
-the reading is recorded as cancelled, never as a spurious numeric measurement.
+the reading is recorded as canceled, never as a spurious numeric measurement.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ _SPECIMEN = re.compile(r"^Specimen/Accession ID:\s*(\S+)", re.I)
 _FIELD = re.compile(r"^\s*([A-Za-z ]+?):\s*(.*)$")
 _COLLECTED = re.compile(r"(\d{2}/\d{2}/\d{4})\s+(\d{2}:\d{2})")
 _REF_RANGE = re.compile(r"(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)")
-# Values a cancelled reading may print; its numeric result is suppressed regardless.
+# Values a canceled reading may print; its numeric result is suppressed regardless.
 _SUPPRESSED_STATUSES = frozenset({"cancelled", "entered-in-error"})
 
 
@@ -68,7 +68,7 @@ def _observation(block: dict[str, str], anchor: str) -> CandidateObservation | N
         return None
     status = block.get("status", "final").strip().lower() or "final"
     result = block.get("result", "").strip()
-    # A cancelled/withdrawn reading suppresses its value (§6.3): recorded as cancelled,
+    # A cancelled/withdrawn reading suppresses its value (§6.3): recorded as canceled,
     # never a numeric measurement even if a stale digit was printed.
     value_num: float | None = None
     if status not in _SUPPRESSED_STATUSES and result:

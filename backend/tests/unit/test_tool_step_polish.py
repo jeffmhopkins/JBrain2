@@ -83,7 +83,7 @@ def _roster() -> dict[str, dict[str, object]]:
 
 def test_every_tool_has_a_friendly_step_label() -> None:
     labels = _step_labels(_summary_src())
-    # `lookup_*` tools are labelled by the stepLabel prefix rule, not the map.
+    # `lookup_*` tools are labeled by the stepLabel prefix rule, not the map.
     missing = [n for n in _roster() if n not in labels and not n.startswith("lookup_")]
     assert not missing, (
         "these tools would render as raw snake_case rows in the Worked strip — add a "

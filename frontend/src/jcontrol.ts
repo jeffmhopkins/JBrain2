@@ -63,7 +63,7 @@ export function binaryNote(state: JControlState): string {
   return error ? `JControl isn't installed on the box: ${error}` : "JControl isn't installed yet.";
 }
 
-/** JControl names its squares as colour words; only a bare word may become a CSS colour. */
+/** JControl names its squares as color words; only a bare word may become a CSS color. */
 export function swatch(name: string): string | undefined {
   return /^[a-z]+$/i.test(name) ? name.toLowerCase() : undefined;
 }

@@ -4,7 +4,7 @@ The box stores the document whole and the creature's own loader (`normalizeSoul`
 part it lacks, so a fresh creature is a near-empty soul and the engine's defaults speak for it.
 What the box writes itself (an owner's edit, an import, a seed) is cleaned here the way the
 creature cleans an import (`sanitizeSoulCfg`), because the phone loads a pulled soul as its own
-and never re-sanitises it. The child-safety floor is not in the soul at all: `prompts.js`
+and never re-sanitizes it. The child-safety floor is not in the soul at all: `prompts.js`
 appends it after any persona, so nothing here can remove it.
 """
 

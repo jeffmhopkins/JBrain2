@@ -24,7 +24,7 @@ noise). Fixed across three seams, each keeping the existing machinery:
 
 - **Synthesize prompt** (`dr-synth-v6 → v9`) — a non-empty `SOURCES` list now makes inline
   `[^n]` citation MANDATORY: cite every claim a listed source backs and mark the rest
-  unconfirmed; judging the list weak/noisy is explicitly not licence to drop all citations, and
+  unconfirmed; judging the list weak/noisy is explicitly not license to drop all citations, and
   the Scope note may no longer excuse an uncited report. The escape valve guards the all-noise
   case: when NOT ONE listed source is actually on-topic, cite nothing and mark claims unconfirmed
   rather than fabricate a marker — so the must-cite mandate can never pressure a mis-citation.
@@ -48,12 +48,12 @@ noise). Fixed across three seams, each keeping the existing machinery:
   anchored with full name + role + jurisdiction + year, and namesake results (a dictionary word,
   a film, an unrelated company) are discarded rather than cited — cutting the noise at its source.
 
-**v14 revision (stop invented precision and mislabelled citations — a frontier-model
+**v14 revision (stop invented precision and mislabeled citations — a frontier-model
 critique of the TTP-transfusion `deep` report).** An owner-supplied review of the platelet/
 red-cell transfusion report converged with the v12 finding: the writer hedges verbally yet
 still manufactures precision next to the hedge. The shipped report invented sample sizes
 ("≈2,000 admissions", "≈100 episodes"), an effect size ("a *doubling* of AKI") one line above
-"precise odds ratios are not published", and mislabelled a cited source — attributing a claim
+"precise odds ratios are not published", and mislabeled a cited source — attributing a claim
 to "ASH … (Blood 2024)" when the cited page is a 2017 *Blood* review, not a 2024 ASH guideline.
 Reproduced on-box against `gpt-oss-120b` (the model `agent.turn` routes to): fed a finding that
 carried only a *direction*, the v5 prompt still wrote "mortality rates roughly double" and "RR
@@ -76,7 +76,7 @@ rule already forbade. Fixed in the prompts, kept domain-agnostic; each change re
   1A/1B, strong/conditional), report it as given; don't invent one.
 - **Critique brief** (`_critique`, the v10 citation-faithfulness reviewer) — its faithfulness
   pass now also checks every SPECIFIC QUANTITY against the cited source (flag any the source
-  does not state) and ATTRIBUTION (flag a mislabelled year/society or a review passed off as
+  does not state) and ATTRIBUTION (flag a mislabeled year/society or a review passed off as
   the primary guideline), catching what a plain "does the source support the claim" check let
   through.
 
@@ -305,7 +305,7 @@ idle, untouchable by a child. Root cause: the analyst and gather are separate fl
 one pool with **no reserve between them**, and `children_exhausted` only enforced
 `stage_reserve` at admission, never while a child spent. Three fixes, all shipped here:
 - **A real spend-time reserve.** `children_exhausted` is now exactly
-  `children_remaining() == 0`, so it honours `stage_reserve` at spend time (not just at
+  `children_remaining() == 0`, so it honors `stage_reserve` at spend time (not just at
   admission) — a greedy producer fan is halted **at** the reserve. `deep_research` carves
   `DR_REVIEW_RESERVE` (analyst + critique slices) off the pool before gather and steps it
   down (analyst's slice released once gather is done, critique's once the draft is

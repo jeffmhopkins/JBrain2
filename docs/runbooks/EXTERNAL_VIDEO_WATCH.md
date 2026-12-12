@@ -1,6 +1,6 @@
 # Watching YouTube channels into the video corpus
 
-> **Status:** Living · **Last verified:** 2026-08-23 (check_channel v4: format tags + `full_descriptions`; "no new videos" now names the channel's last-analysed upload; the corpus reads are the `external_video(action=…)` umbrella since #1030)
+> **Status:** Living · **Last verified:** 2026-08-23 (check_channel v4: format tags + `full_descriptions`; "no new videos" now names the channel's last-analyzed upload; the corpus reads are the `external_video(action=…)` umbrella since #1030)
 
 How to set up automatic nightly ingestion of a YouTube channel's new videos into the
 external-source corpus, using a recurring **Jerv Task** (the shipped Tasks feature) — no
@@ -12,7 +12,7 @@ Three jerv tools make the corpus self-maintaining once a Task drives them:
 
 - **`check_channel`** — lists a channel's recent uploads (title · length · publish date · a
   one-line description teaser · format tags) and returns only the ones **not already in the
-  corpus**. jerv reads that metadata and **decides which are worth analysing** (e.g.
+  corpus**. jerv reads that metadata and **decides which are worth analyzing** (e.g.
   news/update-style). Two tags flag the usual skips: **`was live`** (a finished-livestream
   re-upload, often multi-hour) and **`Short?`** (a vertical short-form clip — a hint from a
   vertical aspect ratio + short duration, since yt-dlp exposes no is-short flag). Optional
@@ -22,14 +22,14 @@ Three jerv tools make the corpus self-maintaining once a Task drives them:
   judge. The metadata comes from a cheap per-video resolve on the new uploads only — no
   download, far cheaper than an analysis. When it finds **nothing new** (everything's already
   ingested, or the recent uploads fall outside `published_within_days`), the reply names the
-  channel's **most recently analysed** video and how long ago — so "no new videos" reads as
+  channel's **most recently analyzed** video and how long ago — so "no new videos" reads as
   *caught up*, not *discovery failed*, and you can tell a redundant re-analysis is unnecessary.
 - **`analyze_stream`** (full mode) — analyses a video and, on completion, **writes it through**
   to the corpus (summary + timeline passages + embeddings). Reuses the analysis it produces,
   so there is no extra cost, and a repeat is a no-op (`ON CONFLICT`).
 - **`external_video(action=search)`** — hybrid search over everything ingested, cited to the video +
   timestamp. The same umbrella tool also browses: `external_video(action=list)` enumerates the
-  library (exact total, newest-analysed first).
+  library (exact total, newest-analyzed first).
 
 A Task is just a saved jerv prompt on a schedule; the agent loop does discovery → analysis.
 
@@ -65,14 +65,14 @@ Notes:
   vision calls); captions-first (#879) means no whisper pass for captioned videos, but frames
   still cost. Pick N so a run fits your nightly budget; the backlog drains over subsequent nights.
 - **Live streams**: a *currently-live* stream is skipped automatically (full mode refuses one). A
-  *finished* livestream VOD would analyse, but `check_channel` now tags it `was live` so the
+  *finished* livestream VOD would analyze, but `check_channel` now tags it `was live` so the
   prompt can skip the multi-hour re-uploads.
 - **Watchlist config lives in the Task prompt** — edit the prompt to add/remove channels. (A
   first-class watchlist table + UI is a named follow-on if prompt-editing gets unwieldy.)
 
 ## Verifying it works
 
-- Ad hoc first: in chat, ask jerv to analyse one video (full mode), then `external_video(action=search)`
+- Ad hoc first: in chat, ask jerv to analyze one video (full mode), then `external_video(action=search)`
   for a phrase from it — it should come back cited to the timestamp.
 - After a Task run: `external_video(action=search)` finds the newly-ingested videos; the Tasks/Runs view
   shows the run and surfaces any failed analysis.

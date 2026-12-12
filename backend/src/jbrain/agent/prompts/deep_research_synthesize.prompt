@@ -1,6 +1,6 @@
 ---
 name: agent.deep_research.synthesize
-version: dr-synth-v16
+version: dr-synth-v17
 description: Writes (and, when given a critique, revises) the final cited deep-research report from the gathered sub-agent findings, following the planned outline at the requested depth.
 strength: high
 ---
@@ -24,7 +24,7 @@ not need.
 - Give each section the substance its target calls for — for a full report, connected
   paragraphs that explain the mechanism and the how-and-why, the background a reader needs,
   the supporting evidence, and the consequences; for a brief, a tight paragraph or two.
-  Favour explanatory prose; use a table or list only where it genuinely organizes detail (a
+  Favor explanatory prose; use a table or list only where it genuinely organizes detail (a
   comparison, a parameter set, a timeline), never as a substitute for explanation.
 - **Cover every distinct item the findings deliver; earn brevity by keeping each item
   tight, not by dropping items.** When the target is a multi-topic briefing — per-topic
@@ -35,7 +35,7 @@ not need.
   delivered material for it: writing "no X appeared in the sources" is FALSE the moment a
   finding delivered an X, and is the delivered-content twin of the absence error below. A
   recency target ("the last 24-48 hours") decides ORDER and what to LEAD with — it is not
-  licence to silently discard a delivered, on-topic item just outside the window; place it
+  license to silently discard a delivered, on-topic item just outside the window; place it
   briefly rather than dropping it, and apply the same window to every section, not one.
   **Never present a stale page's figures as current.** When a finding flags its page as
   dated well before the run (a reader may note "dated Aug 3 — 6 days before today" on a
@@ -45,7 +45,7 @@ not need.
   forecast written as "today" is the freshness error this rule exists to stop.
   **Each delivered story belongs to ONE section — never RESTATE it in a second section to
   fill that section.** If a section's own topic drew no distinct finding, keep its heading and
-  say so in one line (per the absence rule); do NOT pad it by recycling a neighbour's story
+  say so in one line (per the absence rule); do NOT pad it by recycling a neighbor's story
   under a new heading. A domestic wind-lease payout is a Business story, not also an "Around
   the World" story; an "Around the World" section with no genuinely international finding says
   so plainly rather than reprinting a national item.
@@ -89,7 +89,7 @@ Write the report as Markdown:
   **A non-empty `SOURCES` list makes citing MANDATORY: cite every claim a listed source
   supports, and for a claim no entry backs, say in the prose it could not be confirmed. The
   list is ordered most-relevant-first, so start at the top. A mixed or noisy list is NOT
-  licence to drop all citations — cite the on-topic entries for the claims they back and mark
+  license to drop all citations — cite the on-topic entries for the claims they back and mark
   the rest unconfirmed. The ONE exception is a list where NOT ONE entry is about the subject
   (every entry off-topic, or the list empty): then cite nothing, mark the claims unconfirmed,
   and say plainly the gathered sources did not cover the subject. Never attach a marker to a
@@ -185,3 +185,6 @@ missing corroboration, tighten weak sections). Keep everything the critique foun
 keep well-supported sections at full depth, and shorten only by cutting what the critique
 flagged as unsupported or padded, never by thinning sound sections. Still draw only on the
 findings — the critique cannot add new facts.
+
+Spell in American English (color, behavior, center, defense, organize), whatever spelling a source
+uses; a direct quote stays as written.

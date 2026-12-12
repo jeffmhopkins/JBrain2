@@ -1719,7 +1719,7 @@ def test_replay_runs_past_the_first_move_and_feeds_recorded_results(
     """The reason this endpoint exists.
 
     `tool-probe` returns ONE call, and jmolt's opening move is pinned by the prologue —
-    measured at 100% scratchpad across 160 probes whatever else changed. Every behaviour
+    measured at 100% scratchpad across 160 probes whatever else changed. Every behavior
     worth studying happens on later turns, so two pre-registered studies (460 probes) could
     not reach any of it. A replay has to get to step 2 and beyond."""
     client, key = debug_client
@@ -2086,7 +2086,7 @@ def test_a_backup_while_another_oneshot_runs_is_refused(
     debug_client: tuple[TestClient, str],
 ) -> None:
     """The supervisor's own mutual exclusion, surfaced as a sentence. A backup racing an
-    update would snapshot a half-migrated database — the one artefact that must be
+    update would snapshot a half-migrated database — the one artifact that must be
     trustworthy is the one taken before a destructive deploy."""
     client, key = debug_client
     assert client.post("/api/debug/backup", headers=_auth(key)).status_code == 202
@@ -2374,7 +2374,7 @@ class TestPanelConsole:
 class TestPanelAddressDecision:
     """Why a panel is, or is not, on the LAN — and which half is missing.
 
-    A panel three metres from the box routing through Cloudflare is latency bought for
+    A panel three meters from the box routing through Cloudflare is latency bought for
     nothing, and it makes a local device depend on the internet. `_panel_base` takes the
     LAN branch only when BOTH an address is configured AND Caddy's internal root is
     readable; when it falls back, the manifest log records the address given but not which

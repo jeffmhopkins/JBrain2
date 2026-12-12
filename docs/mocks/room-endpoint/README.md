@@ -52,7 +52,7 @@ Three of the four shapes are eliminated by measurement rather than taste:
 ## Round 2 — three findings rebuilt the thing
 
 **1. Emotion does not currently exist.** The shipped pet has all six emotions, but the Wall
-renders each as a chest-badge colour plus the width of one horizontal mouth bar — `curious` and
+renders each as a chest-badge color plus the width of one horizontal mouth bar — `curious` and
 `sleepy` are pixel-identical apart from hue, `happy` and `excited` differ by 0.06 of a bar, and
 in **any animal form emotion is invisible entirely** (the creature renderer draws no badge and
 no mouth). `PetOut.emotion` is never read at all. So "clear emotions" is not a simplification of
@@ -96,8 +96,8 @@ is what drives perceived aliveness (η² = .407).
 - **Gags hold the bewildered face.** 4-5 year olds read a pratfall as funny when the character
   looks *bewildered*, and as not-funny when it looks pained or smug. The long hold after the
   fart **is** the joke; the fart is the setup. Tick "Slow motion" to see the structure.
-- **Colour is not an emotion channel.** Vector deliberately made eye colour a user preference;
-  Nabaztag carried state in LED *pattern*, not hue. Here colour is identity and play — which is
+- **Color is not an emotion channel.** Vector deliberately made eye color a user preference;
+  Nabaztag carried state in LED *pattern*, not hue. Here color is identity and play — which is
   exactly what the child uses it for.
 
 ## Anti-boredom is an engine, not a content pile

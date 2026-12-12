@@ -63,7 +63,7 @@ _HOST_N = 0
 _EXTRACTS = frozenset({"extract", "extract_first"})
 
 
-# Sanitising reads every character, so a field is cut to a few times its cap FIRST: a busy
+# Sanitizing reads every character, so a field is cut to a few times its cap FIRST: a busy
 # 30-step run otherwise spends seconds cleaning text it then throws away. The slack leaves
 # room for what the cleaning removes.
 _PRECUT = 4

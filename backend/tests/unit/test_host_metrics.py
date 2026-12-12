@@ -118,7 +118,7 @@ def test_all_cards_malformed_returns_none(tmp_path: Path) -> None:
 def test_page_cache_is_reported_separately_from_used(tmp_path: Path) -> None:
     """`read_memory_gb` counts page cache as used and must keep doing so — that conservatism is
     what the 2026-08-19 livelock bought. But the settings meter drew `used` minus each resident
-    model's catalog estimate and labelled the whole remainder "System + other containers (OS,
+    model's catalog estimate and labeled the whole remainder "System + other containers (OS,
     database, on-box services)", so with `--no-mmap` leaving a second copy of every model's
     weights in page cache, the segment naming the OS was mostly model weights. Reporting the
     figure separately is what lets the meter name it."""

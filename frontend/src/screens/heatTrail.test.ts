@@ -15,7 +15,7 @@ describe("heatTrailPoints", () => {
     ]);
   });
 
-  it("fills a travelled segment with interpolated points (a ribbon)", () => {
+  it("fills a traveled segment with interpolated points (a ribbon)", () => {
     // 100 m leg, fill every 10 m → 9 interior points between the two fixes.
     const a = at(40, -74);
     const b = at(40 + deg(100), -74);

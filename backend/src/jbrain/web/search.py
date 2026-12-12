@@ -77,7 +77,7 @@ _MAX_SITES = 10  # domains per include/exclude list — a filter, not a crawl li
 @dataclass(frozen=True)
 class SearchOptions:
     """The agent's search controls beyond the query (docs.tavily.com best practices). Tavily
-    honours all of them; SearXNG and Brave honour the site filters as `site:` operators (the
+    honors all of them; SearXNG and Brave honor the site filters as `site:` operators (the
     same spelling serves both) and ignore the rest.
 
     `depth` is Tavily's `search_depth`: `basic` (1 credit) or `advanced` (2 credits — higher
@@ -132,7 +132,7 @@ def domain_list(raw: object) -> tuple[str, ...]:
 class Infobox:
     """A knowledge panel SearXNG blends from Wikidata/Wikipedia — a direct, zero-click answer
     to an entity query (who/what/when: a birth date, a population, a founder) that needs no
-    web_fetch. `attributes` are the panel's labelled facts, capped; `url` is its canonical page."""
+    web_fetch. `attributes` are the panel's labeled facts, capped; `url` is its canonical page."""
 
     title: str
     content: str
@@ -220,14 +220,14 @@ _WINDOW_SPAN = {
 # Back-compat alias (news was the first taker); prefer TIME_RANGES for new call sites.
 NEWS_TIME_RANGES = TIME_RANGES
 
-_MAX_INFOBOX_ATTRS = 6  # a knowledge panel's labelled facts, capped so one panel stays compact
+_MAX_INFOBOX_ATTRS = 6  # a knowledge panel's labeled facts, capped so one panel stays compact
 _MAX_ANSWERS = 3  # instant answers surfaced; more than a few is noise, not a direct answer
 
 
 def _parse_infobox(body: dict[str, object]) -> Infobox | None:
     """The first knowledge panel from SearXNG's `infoboxes`, or None. Each panel is
     `{infobox: title, content, urls: [{url}], attributes: [{label, value}]}`; we keep the
-    title, the summary, a few labelled facts, and the canonical URL."""
+    title, the summary, a few labeled facts, and the canonical URL."""
     boxes = body.get("infoboxes")
     if not isinstance(boxes, list) or not boxes or not isinstance(boxes[0], dict):
         return None
@@ -629,7 +629,7 @@ class BraveSearch:
             log.warning("web.brave_search_settings_unreadable", exc_info=True)
             return HostedOutcome([])
         # Before the cache: switching Brave off (or clearing its key) must take effect at once,
-        # not after an hour of cached answers still labelled "brave".
+        # not after an hour of cached answers still labeled "brave".
         if not cfg.enabled or not cfg.api_key:
             return HostedOutcome([])
         key = (query.strip(), tr, limit, opts)

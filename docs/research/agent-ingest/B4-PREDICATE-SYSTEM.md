@@ -96,7 +96,7 @@ unchanged: stored raw, searchable, traversable, never rejected.
 
 **Already dead, verified.** `analysis/predicates.py:6-12` records the retirement: the Phase-4
 calibration (`PREDICATE_CANONICALIZATION.md` §5a — true drift at 0.57–0.72 cosine, overlapping
-genuine novels, nearest neighbours sometimes plain wrong) showed no threshold separates drift from
+genuine novels, nearest neighbors sometimes plain wrong) showed no threshold separates drift from
 novelty. `_PRED_STRONG` was left at 0.90 so auto-merge effectively never fires, `_PRED_WEAK` at
 0.55 so everything files a card — and then the card path itself was deleted, with a one-shot boot
 sweep retiring the open backlog (`predicates.py:208-272`).
@@ -480,12 +480,12 @@ reads, and "canonical" is enforced by showing, not by validating.
 
 **Verified by reading code/docs in this repo** (every `path:line` above): the two-tier flag and its
 two live seams; the retirement of the embed bands and the card path; the surviving picker, tables
-and legacy verbs; `_shape_check`'s three behaviours; the identity key's hidden object component;
+and legacy verbs; `_shape_check`'s three behaviors; the identity key's hidden object component;
 the per-kind supersession policy and its hardcoded allowlists; the resolution layers and their
 bands; that `entities.summary` is never written; that `display_name` is `[name]` in 20 of 24 types;
 that the firewall floor, reciprocity map and projection spellings are hardcoded outside the
 registry; that the tier-1 prompt digest is hand-authored; that the nightly sweeps are scheduler-run,
-not arbiter-run; the `gpt-oss-120b` behaviours cited from `MODEL_PROMPTING.md`.
+not arbiter-run; the `gpt-oss-120b` behaviors cited from `MODEL_PROMPTING.md`.
 
 **Assumed / not verified.** (a) Real drift rates and predicate cardinality in the owner's live
 graph — no DB access from here; the §6 reconciler thresholds (≤2 uses vs ≥5) are placeholders to be

@@ -317,7 +317,7 @@ class ReasoningReclassify(BaseModel):
 
     The local gpt-oss harmony route sometimes emits a tool-call round's ANALYSIS on the
     `content` channel instead of `reasoning_content` (docs/reference/ASSISTANT.md — the
-    `_hide_tool_round_text` case). A tool call is signalled only at the round's END, so the
+    `_hide_tool_round_text` case). A tool call is signaled only at the round's END, so the
     loop can't classify that content until then. Rather than withhold the WHOLE round (which
     stalled the final answer into a single lump — the answer never streamed on the local
     route), the loop now streams every content chunk live as a `TextDelta` and, once a round
@@ -605,7 +605,7 @@ class GeneralKnowledgeEvent(BaseModel):
     exclusive with the amber verdict (a turn that retrieved nothing can't be
     grounding-flagged; a turn that retrieved evidence is judged by the verifiers
     instead). The PWA renders a calm "from general knowledge — not your notes" chip.
-    A greeting / acknowledgement (no substantive claim) emits nothing. Ephemeral —
+    A greeting / acknowledgment (no substantive claim) emits nothing. Ephemeral —
     never persisted (Loop 1 writes nothing)."""
 
     type: Literal["general_knowledge"] = "general_knowledge"

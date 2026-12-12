@@ -17,7 +17,7 @@ moved and the tracked residual below.
 
 ## Residual (tracked follow-ups)
 
-Migrating the suite surfaced behaviour that is genuinely different under
+Migrating the suite surfaced behavior that is genuinely different under
 integrate (resolution + per-fact domain are the agent's job, not the
 deterministic resolver / per-fact tag). These tests are **skipped** with a
 `CUTOVER` reason rather than deleted, so a focused session can rework them:
@@ -26,7 +26,7 @@ deterministic resolver / per-fact tag). These tests are **skipped** with a
   cross-subject lifecycle tests (`test_cross_subject_inverse_*`,
   `test_*_shadow*`, `test_conflict_resolution_cascades*`,
   `test_entity_view_set_valued*`, `test_ambiguous_mention_*`). They assert v1
-  resolver + `_apply` behaviour and need an explicit integrate intent
+  resolver + `_apply` behavior and need an explicit integrate intent
   (`cross_subject`/`ambiguous` flags) + assertion revision. The core
   cross-subject firewall is still covered by `test_apply_intent_pg`.
 - `tests/integration/test_entity_resolution_pg.py` — 7 `run_note` tests driving

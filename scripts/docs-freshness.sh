@@ -2,7 +2,7 @@
 # docs-freshness.sh — advisory freshness check for docs/, per docs/DOC_LIFECYCLE.md.
 #
 # Flags the rot patterns this repo actually accumulated: volatile counters
-# hardcoded in prose (R1), shipped plans still labelled active (R4), docs
+# hardcoded in prose (R1), shipped plans still labeled active (R4), docs
 # missing a freshness header (R2/R3), and directory indexes that mis-list their
 # folder (homes). Checks patterns, never a specific migration number — the check
 # must not itself rot. Examples inside ``` fences and `inline code` are ignored,

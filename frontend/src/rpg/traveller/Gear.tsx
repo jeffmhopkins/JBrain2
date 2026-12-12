@@ -300,7 +300,7 @@ export function GearEditor({
 const SECTIONS = [
   ["all", "All"],
   ["weapons", "Weapons"],
-  ["armour", "Armour"],
+  ["armour", "Armor"],
   ["equipment", "Equipment"],
 ] as const;
 type Section = (typeof SECTIONS)[number][0];

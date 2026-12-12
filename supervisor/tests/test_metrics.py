@@ -257,7 +257,7 @@ def test_read_fan_rpm_prefers_label_and_keeps_zero(tmp_path: Path) -> None:
             "hwmon1": {"name": "amdgpu\n", "fan1_input": "1850\n"},
         },
     )
-    # A labelled fan uses its label; an unlabelled one falls back to chip + index.
+    # A labeled fan uses its label; an unlabeled one falls back to chip + index.
     # A 0 reading is a stopped fan, not absent telemetry, so it is kept.
     assert host_metrics.read_fan_rpm(hwmon) == {"CPU Fan": 0, "amdgpu fan1": 1850}
 

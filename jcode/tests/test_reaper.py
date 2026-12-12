@@ -149,4 +149,4 @@ async def test_lifespan_runs_reaper_and_shuts_down_cleanly() -> None:
                 break
             await asyncio.sleep(0)
         assert mgr.get_or_none(s.id) is None
-    # Context exit cancelled the reaper; reaching here means a clean shutdown.
+    # Context exit canceled the reaper; reaching here means a clean shutdown.

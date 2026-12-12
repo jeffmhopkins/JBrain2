@@ -196,7 +196,7 @@ def test_auto_restore_defaults_on_and_round_trips(
     client: tuple[TestClient, FakeSettingsStore],
 ) -> None:
     """The owner has no terminal, so the end-of-turn restore has to be switchable over the
-    API the PWA calls. On by default (the long-standing behaviour); only an explicit off
+    API the PWA calls. On by default (the long-standing behavior); only an explicit off
     stops the box putting displaced models back."""
     c, _ = client
     assert c.get("/api/settings/llm").json()["auto_restore"] is True
@@ -1083,7 +1083,7 @@ def test_cancel_install_removes_from_the_queue_and_tolerates_absence() -> None:
     by_id = {m["id"]: m for m in resp.json()["local_models"]}
     assert by_id["nemotron-3.5-lightning-30b"]["queued"] is False
     assert store.values["llm_local_provision_requested"] == []
-    # Cancelling something not queued reconciles rather than 404 (a concurrent
+    # Canceling something not queued reconciles rather than 404 (a concurrent
     # update may have just provisioned and cleared it).
     assert c.delete("/api/settings/llm/local-models/glm-4.5-air/install").status_code == 200
 
@@ -1199,7 +1199,7 @@ def test_cancel_uninstall_removes_from_the_queue_and_tolerates_absence() -> None
     by_id = {m["id"]: m for m in resp.json()["local_models"]}
     assert by_id["gpt-oss-120b"]["remove_queued"] is False
     assert store.values["llm_local_remove_requested"] == []
-    # Cancelling something not queued reconciles rather than 404 (a concurrent
+    # Canceling something not queued reconciles rather than 404 (a concurrent
     # update may have just removed and cleared it).
     assert c.delete("/api/settings/llm/local-models/qwen3-vl-30b/uninstall").status_code == 200
 
@@ -1331,7 +1331,7 @@ def test_extra_arg_allowlist_covers_the_image_token_flags() -> None:
 
 
 def test_the_cache_flags_are_settable_for_a_hybrids_slow_prefill() -> None:
-    """`--ctx-checkpoints` and `--cache-reuse` are the two knobs a hybrid's prefill behaviour
+    """`--ctx-checkpoints` and `--cache-reuse` are the two knobs a hybrid's prefill behavior
     actually turns on, and both ship as hardcoded defaults tuned for memory rather than latency.
 
     Qwen3.8 runs 48 of its 65 layers as Gated DeltaNet, whose recurrent state cannot be
@@ -1419,7 +1419,7 @@ def test_flash_attention_cannot_be_disabled_on_a_vision_model() -> None:
     """The guard on the one allowlist entry that could hang the box.
 
     `-fa` is here for the "is it the GPU?" bisect, and on a TEXT-ONLY model turning it off is
-    the cheap experiment it looks like. On a vision model it is not: llama.cpp then materialises
+    the cheap experiment it looks like. On a vision model it is not: llama.cpp then materializes
     the full [n_patches, n_patches] CLIP attention matrix instead of tiling it, so the workspace
     goes from the ~0.47 GB linear branch `_vision_resident_gb` assumes to ~16 GB — unbudgeted,
     and landing on the first full-resolution image, long after the load guard passed and the

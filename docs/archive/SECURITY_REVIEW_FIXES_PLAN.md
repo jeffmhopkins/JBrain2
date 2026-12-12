@@ -89,7 +89,7 @@ first, then the fix, then the package's full gate set (`CLAUDE.md` #11).
 - `api/jcode_preview.py` (HTTP and WS) refuses a path any of whose `/`-segments, after
   percent-decoding, is *equal to* `.` or `..` or contains `\`, `%2f`/`%5c` survivors or a NUL;
   checked on the path only, never the query (*rev:* `main.js`, `node_modules/.vite/deps/…`
-  must keep working). It then asserts the normalised httpx URL path still starts with
+  must keep working). It then asserts the normalized httpx URL path still starts with
   `/preview/{slug}/` (or equals `/preview/{slug}`) — the real guard; 404 otherwise.
 - Cap the bytes actually read, not just `Content-Length` (*rev:* chunked bodies).
 - jcode ctl: preview routes (HTTP *and* the hand-checked preview WS) move to their own
@@ -137,7 +137,7 @@ first, then the fix, then the package's full gate set (`CLAUDE.md` #11).
   serves no HTML, so external links into the PWA hit Caddy's static shell, not `/api`). If
   `Sec-Fetch-Site` is absent and `Origin` is present: Origin host[:port] must equal the
   request `Host` (scheme ignored — behind the tunnel the api sees http; default ports
-  normalised); `Origin: null` with a cookie is rejected. No cookie, or neither header
+  normalized); `Origin: null` with a cookie is rejected. No cookie, or neither header
   (OkHttp, curl, TestClient), passes. WS rejection closes before accept.
 - (b) `origin_allowed` fails closed (Origin host == Host when no allow-list; absent Origin
   still passes; a configured allow-list still wins; missing Host tolerated).
@@ -201,7 +201,7 @@ decision D1: **per-session unprivileged uids**.
   `/work/.home/<sid>` are pre-created owned by it, mode 0700; `/work` and `/work/.home` are
   root 0711. The forked child does `setgroups([])`, `setgid`, `setuid` before exec; the pty
   slave is `fchown`ed to it. Sessions are in-memory and do not survive a ctl restart (today's
-  behaviour, unchanged), so *(rev 2)* on ctl start, before any uid is handed out, every
+  behavior, unchanged), so *(rev 2)* on ctl start, before any uid is handed out, every
   `/work/*` and `/work/.home/*` tree that is not a live session is removed — an orphan owned by
   a recycled uid must never become readable by a new session.
 - **All git operations run as the session uid** (clone, checkout, reset, clean) — never as
@@ -435,7 +435,7 @@ S4's PR.
 ### S5 — latent RLS hardening ✅
 
 Not reachable by a third party today (each needs arbitrary SQL, and the only arbitrary-SQL
-surface runs as owner). Each lands only with an integration test proving no behaviour change;
+surface runs as owner). Each lands only with an integration test proving no behavior change;
 otherwise recorded as a residual in `ROADMAP.md`. Dropped after review: tightening
 `place_geofence_read` (*rev:* ingest-time geofence detection relies on it for owner "all
 devices" fences).
@@ -588,7 +588,7 @@ A cold reviewer read the shipped fixes again (2026-10-13). Fixed:
   on the browser context now, and any second page is closed.
 - **jcode preview errors.** The preview status/open routes, open to share recipients, echoed
   the control server's error text and so its internal URL. Fixed detail; cause logged.
-- **`mc_log` source.** An entry written in an in-game turn was labelled `owner`; it is
+- **`mc_log` source.** An entry written in an in-game turn was labeled `owner`; it is
   `player` (or `dave`) now.
 - **Unauthenticated POST bodies.** Login, session mint and the intake, jcode-share and
   pairing redeems had no body bound. Caddy caps exactly those paths at 64 KB, and their

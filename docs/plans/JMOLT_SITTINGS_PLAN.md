@@ -218,7 +218,7 @@ run/sitting).
   does NOT feed the residency coordinators (those stay code-mode-only), so an owner
   turn at 03:00 can still load another local model — jmolt yields, and the
   `WarmKeeper` restores gpt-oss afterward. `settings_store.box_hold_names` is the
-  single union (code-mode ∪ night) every honouring reader consults. Tests (real
+  single union (code-mode ∪ night) every honoring reader consults. Tests (real
   Postgres + faked LLM): the hold is set for the duration of the sitting and cleared
   after (even when a sitting raises); a dangling hold self-heals on the next idle
   tick; the scheduler and continuation sweeps early-return while it is set. No new
@@ -247,7 +247,7 @@ run/sitting).
 2. **Countdown granularity** — inject the time header once per sitting (simplest),
    or also refresh it every few steps within a sitting so a long sitting stays
    time-aware? (Recommend once per sitting for W1; revisit if sittings run long.)
-3. **First-night behaviour** — keep the first night deliberately short (the ritual
+3. **First-night behavior** — keep the first night deliberately short (the ritual
    says "lurking is a full first night"), or let it run the full sittings loop like
    any night? (Recommend: run the loop, but the ritual prologue keeps sitting 1
    low-pressure.)

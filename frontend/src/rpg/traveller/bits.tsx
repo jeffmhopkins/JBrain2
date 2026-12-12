@@ -94,8 +94,8 @@ export function resultLine(e: Record<string, unknown>): string | null {
       .join("");
     const sum = kept.length > 0 ? ` (${kept.join("+")}${less})` : "";
     return e.total >= 1
-      ? `Ageing roll: ${e.total}${sum}. No effect this time.`
-      : `Ageing roll: ${e.total}${sum}. Your body slips: you'll pick what you lose.`;
+      ? `Aging roll: ${e.total}${sum}. No effect this time.`
+      : `Aging roll: ${e.total}${sum}. Your body slips: you'll pick what you lose.`;
   }
   if (what === "aged") {
     const lost = [
@@ -103,7 +103,7 @@ export function resultLine(e: Record<string, unknown>): string | null {
       ...((e.by_one as string[] | undefined) ?? []).map((c) => `${c} −1`),
       ...((e.mental as string[] | undefined) ?? []).map((c) => `${c} −1`),
     ];
-    return lost.length > 0 ? `Ageing took ${lost.join(", ")}.` : "Ageing took nothing.";
+    return lost.length > 0 ? `Aging took ${lost.join(", ")}.` : "Aging took nothing.";
   }
   if (typeof e.target === "number" && typeof e.total === "number") {
     const name = ROLL_WORDS[what] ?? (what.startsWith("check for") ? "Check" : words(what));

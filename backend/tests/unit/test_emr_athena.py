@@ -1,6 +1,6 @@
 """The athena outpatient-panel parser (docs/plans/EMR_IMPORT_PLAN.md §6.3):
 label→value blocks into one ambulatory encounter with an ordering provider; a
-cancelled result suppresses its value.
+canceled result suppresses its value.
 """
 
 from __future__ import annotations
@@ -69,5 +69,5 @@ def test_cancelled_result_suppresses_value() -> None:
     assert creat.fhir_status == "cancelled"
     assert creat.value_num is None  # the hemolyzed specimen's value is suppressed
     assert creat.specimen_id == "A2024-88121"  # a different draw than the CBC accession
-    # It is still a dated, cited record of a cancelled test, not silently dropped.
+    # It is still a dated, cited record of a canceled test, not silently dropped.
     assert creat.collected_at == datetime(2024, 8, 12, 11, 20, tzinfo=UTC)

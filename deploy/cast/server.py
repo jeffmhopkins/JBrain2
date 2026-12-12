@@ -213,7 +213,7 @@ def body_cap(
     path: str, auth_header: str, token: Callable[[], bytes | None] = read_token
 ) -> int:
     """How much body a request may send, decided before any of it is read: only an
-    authorised notice may send a frame, so nobody on the LAN can make the sidecar
+    authorized notice may send a frame, so nobody on the LAN can make the sidecar
     buffer megabytes without the token."""
     if path.endswith("/cast") and authorised(auth_header, token()):
         return CAST_MAX_BODY

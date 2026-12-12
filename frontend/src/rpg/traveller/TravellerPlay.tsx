@@ -406,7 +406,7 @@ function DamageCard({
         {entry.armour > 0 && (
           <div>
             <dt className="tv-with-info">
-              − Armour
+              − Armor
               {entry.ap > 0 ? ` (AP ${entry.ap})` : ""}
               <TermInfo term={terms.find("armour", "armor")} />
             </dt>

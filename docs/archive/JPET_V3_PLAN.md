@@ -3,13 +3,13 @@
 > **Status:** Shipped · **Last verified:** 2026-07-05 · **Waves:** W1✅ W2✅ W3✅
 
 **W1 shipped** (migration 0126): the engine reboot — the wall runs the pet's continuous
-autonomous life (constrained-randomness behaviour selection, damped-spring fluid motion,
+autonomous life (constrained-randomness behavior selection, damped-spring fluid motion,
 always-on idle micro-motion), the drive meters are ripped out, the robot + props render in
 solid wireframe, and the room is 2× with a reframed camera.
 
 **W2 shipped** (wall-only): the living, interactive world — **ball physics** (rolls/bounces/
 settles; the pet kicks + chases; **mouse click** flicks it or sends the pet); the
-**block-builder** (the pet gathers small coloured solid bricks and stacks them into big
+**block-builder** (the pet gathers small colored solid bricks and stacks them into big
 varied **statues** — pyramid/castle/tower/arch/staircase/rocket — a new shape each rebuild;
 a rolling ball knocks the statue down and it rebuilds); **detailed furniture** (bed/toy box/
 food bowl) + a **TV** (flickering screen the pet watches) + a **window** (a day/night sky it
@@ -20,12 +20,12 @@ night); and a **vacuum** tool the pet uses to tidy loose blocks.
 (a fast keyword/rule classifier in `jpet/intents.py` runs first — "dance!", "chase the
 ball", "turn red" act with no LLM; only open-ended input reaches the LLM, wrapped so a
 slow/failed model degrades to a friendly wiggle instead of a 500 — this is the fix for
-"talk does nothing"); **colour change** on command (a `color` column, a palette action,
-and colour words recognised inside `say`; the wall recolours the robot, rainbow cycling);
+"talk does nothing"); **color change** on command (a `color` column, a palette action,
+and color words recognized inside `say`; the wall recolours the robot, rainbow cycling);
 and two **activities** — a **jump rope** (a real rope arc swings around the pet as it hops)
 and a **playable synth** (a keyboard fixture with mouse-clickable pentatonic keys, WebAudio
 tones, and the pet playing it — on command and on its own). The phone Control screen gains
-the colour palette + activity buttons.
+the color palette + activity buttons.
 
 The v3 leap: JPet stops being a server-driven puppet and becomes a **living little
 creature** that potters around its room *all the time*, on its own, fluidly — and does
@@ -55,17 +55,17 @@ LAN-only, `/internal` never routes off-box, all LLM via the adapter, DB on RLS s
 
 ## Research-backed pillars
 
-1. **No meters — read mood from behaviour** *(validated: PF.Magic Petz exposed NO bar
-   graphs, forcing mood to be read from behaviour, which "preserves the illusion of a
+1. **No meters — read mood from behavior** *(validated: PF.Magic Petz exposed NO bar
+   graphs, forcing mood to be read from behavior, which "preserves the illusion of a
    relationship with something alive").* Rip out food/energy/fun/love entirely. The pet has
    an internal **mood** that drifts (curious/playful/sleepy/excited), shown only through what
    it does and how it looks — never a number.
 
-2. **Constant, non-repetitive autonomy via a continuously re-evaluated behaviour model.**
-   The cure for "steppy" is to **re-score all possible behaviours every frame** and let the
+2. **Constant, non-repetitive autonomy via a continuously re-evaluated behavior model.**
+   The cure for "steppy" is to **re-score all possible behaviors every frame** and let the
    pet abandon/chain actions without committing to a fixed sequence (utility AI: normalize
    state to 0–1, pick the top-scoring action; Creatures' winner-takes-all is the same idea).
-   Variety comes from **"constrained randomness"** — per-pet biases (favourite toys, quirks)
+   Variety comes from **"constrained randomness"** — per-pet biases (favorite toys, quirks)
    plus a randomness factor — and many small mechanisms running in **parallel** (a current
    goal, a wander drift, an attention target, plus always-on blink/breathe). Recency
    weighting stops repeats. Net effect: the pet is *always doing something*, and the next
@@ -80,7 +80,7 @@ LAN-only, `/internal` never routes off-box, all LLM via the adapter, DB on RLS s
    crossfade, never a hard cut.
 
 4. **A living, interactive room from "smart objects".** Each object **embeds its own
-   interaction** (a "behaviour object"): the ball knows how to be chased/kicked, the blocks
+   interaction** (a "behavior object"): the ball knows how to be chased/kicked, the blocks
    know how to be stacked, the synth knows how to be played. Objects also **live on their
    own** (the ball rolls and settles, the TV flickers, the window sky drifts). **Mouse
    interaction** follows the Neko lineage: click a point/object → the pet *notices* (a cheap
@@ -133,16 +133,16 @@ antenna), a real food bowl, distinct blocks, a framed window, the synth.
 **Sense of time (circadian).** The wall reads the **real local clock**: lively by day, gets
 sleepy at dusk (yawns, slows, heads to the nook, gazes out the window, naps more), mostly
 sleeps overnight with the room auto-dimmed to a soft night glow, stretches awake at morning.
-Biases behaviour selection by time of day. The manual light switch overrides. (Delivers the
+Biases behavior selection by time of day. The manual light switch overrides. (Delivers the
 day/night lighting deferred from v1.)
 
-**Change colour on command.** "Turn red" / "go blue" / "rainbow!" by voice, a phone palette,
+**Change color on command.** "Turn red" / "go blue" / "rainbow!" by voice, a phone palette,
 or a wall click → the wireframe + glow recolours instantly; sticks until changed (a `color`
 on durable state). Prime cause-and-effect delight.
 
 ## Borrowed patterns (prior-art hybrid, keeping our robot)
 
-- **VPet-Simulator** (Apache-2.0) → the animation / state / behaviour separation and the
+- **VPet-Simulator** (Apache-2.0) → the animation / state / behavior separation and the
   "always animated, mouse-pettable" liveliness.
 - **AI-Tamago** (MIT) → an autonomous LLM inner-state loop that periodically nudges mood/
   intent (self-directed, not just reactive); memory continuity (we have `pet_memory`).
@@ -152,9 +152,9 @@ on durable state). Prime cause-and-effect delight.
 
 | Wave | Scope | Delivers |
 |---|---|---|
-| **W1 — Engine reboot** | Move the sim to the wall: continuous utility-AI autonomy (constrained randomness, continuous re-eval, parallel micro-behaviours); damped-spring fluid motion + always-on idle layer; **rip out meters** (migration drops the drive columns; server → durable state + command inbox; delete the autonomous tick); **solid-wireframe** rendering; **2× zoned room**. | Fixes infrequent/steppy, meters-gone, see-through, bigger room — the core "alive" feel. |
+| **W1 — Engine reboot** | Move the sim to the wall: continuous utility-AI autonomy (constrained randomness, continuous re-eval, parallel micro-behaviors); damped-spring fluid motion + always-on idle layer; **rip out meters** (migration drops the drive columns; server → durable state + command inbox; delete the autonomous tick); **solid-wireframe** rendering; **2× zoned room**. | Fixes infrequent/steppy, meters-gone, see-through, bigger room — the core "alive" feel. |
 | **W2 — Living world** | Smart/behaviour objects; **mouse click-to-play** + attention/surprise; self-moving items; **ball physics** (kick/roll/bounce); **blocks + build loop + statue collapse** physics; **detailed furniture**; **vacuum**; **TV**; **window**; **circadian** day/night. | The physics playground + the room that lives on its own. |
-| **W3 — Play & expression** ✅ | **Hybrid talk→action router** + keyword fallback (fixes the talk bug); activities (**jump rope**, **synth** with playable keys, watch TV); **colour change**; phone Control rebuild (no meters, activity buttons, colour palette, push-to-talk). | Reliable talk + the expressive/creative layer. |
+| **W3 — Play & expression** ✅ | **Hybrid talk→action router** + keyword fallback (fixes the talk bug); activities (**jump rope**, **synth** with playable keys, watch TV); **color change**; phone Control rebuild (no meters, activity buttons, color palette, push-to-talk). | Reliable talk + the expressive/creative layer. |
 
 ## Non-negotiables (unchanged from `CLAUDE.md`)
 

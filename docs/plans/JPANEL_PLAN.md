@@ -136,14 +136,14 @@ should not be reached for until the black screen has a confirmed root cause.
   the smoothed vector beyond a threshold, with hysteresis, because the part is noisy at rest
   (§10.4af spent three releases on exactly that noise). Picking the threshold off a bedside
   table rather than a desk is a bring-up task, not a constant to guess here.
-- **Voice** — the microphone and the recogniser stay live while dark. A panel that cannot hear
+- **Voice** — the microphone and the recognizer stay live while dark. A panel that cannot hear
   "hey fish" in the dark is a panel that is off, and the owner asked for a screen timer, not a
   power switch.
 - **An arriving message** (Part B) wakes it, because a pop-up nobody can see is not a pop-up.
 
 ### What sleep must not break
 
-The render loop is the panel's clock — the level meter, the recogniser feed and the capture all
+The render loop is the panel's clock — the level meter, the recognizer feed and the capture all
 hang off it (§10.4). Sleep stops *blitting*, not the loop. The task keeps turning at a slower
 cadence; it simply stops sending pixels.
 
@@ -194,7 +194,7 @@ chooses to play it. Nothing rings, nothing interrupts, nothing is missed by not 
 four-year-old cannot be expected to be present at the moment their sister speaks, so an
 intercom that only works when both ends are listening would be a toy that mostly fails.
 
-It also decides the failure behaviour, which is the part that matters in a bedroom: **a message
+It also decides the failure behavior, which is the part that matters in a bedroom: **a message
 that cannot be delivered is still a message.** The box holds it; the panel raises the pop-up
 whenever it next asks.
 
@@ -389,7 +389,7 @@ plausible-looking lie.
 **Left is the panel, right is the owner**, and the pet's replies are on the left as well: the pet
 is not him, it is the other voice in her room, and a machine's answer sitting where his own words
 go would read as something he said. Her words to the pet carry a `to the pet` label for the same
-reason — unlabelled, they are her words arriving in his conversation and a parent scrolling
+reason — unlabeled, they are her words arriving in his conversation and a parent scrolling
 quickly would read them as addressed to him.
 
 **Two clears, not one**, although they now clear two halves of one visible thread: the messages
@@ -425,7 +425,7 @@ telemetry at all: a four-year-old jabs. The face is the one thing on this screen
 answers "which message is this?", so pressing it to change the answer explains itself, and a press
 is the only gesture on this panel that has never needed teaching. Same effect as the swipe and
 through the same code (`select_step`): stop what is sounding, drop a deferred play aimed at the
-message she left, sound the acknowledgement.
+message she left, sound the acknowledgment.
 
 **ONE PRESS PER MENU, AND THE REST IS AN OPEN QUESTION.** Stopping takes the playback menu down,
 and the face is only offered while that menu is up — so cycling twice needs the face live in the
@@ -547,7 +547,7 @@ not about her. The line reads `2/4` now, the numeral between the two playback di
 and the pop-up's action line says `- SWIPE -`. One press still plays the chosen message and walks on
 through the rest; the swipe is the addition, not a replacement.
 
-Deliberately NOT announcing each sender between messages — the voices are recognisable, and a
+Deliberately NOT announcing each sender between messages — the voices are recognizable, and a
 child sitting through four messages wants them, not an index. The FACE answers that instead, which
 is the half a swipe needs: it is the one thing on the glass that changes as the finger moves.
 
@@ -719,7 +719,7 @@ list that is too tall.
 
 So each thread caps its own height and scrolls inside — which keeps every panel's compose row
 on screen at once, the layout a parent with two children actually needs, rather than one column
-metres long with the box you came to use below the fold. Each row still carries its status
+meters long with the box you came to use below the fold. Each row still carries its status
 (`Heard 4m ago` / `Not heard yet`) on what the owner sent, because that is the only live
 question about something he already knows he said.
 

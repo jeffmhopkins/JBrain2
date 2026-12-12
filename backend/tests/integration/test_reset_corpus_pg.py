@@ -131,7 +131,7 @@ async def test_the_wipe_spares_a_list_item_and_blanks_its_note(
 
     A list item carrying `source_note_id` is the shape the plan promises to keep and
     TRUNCATE would have taken. It must survive the wipe with the column NULLed — which is
-    what its own ON DELETE SET NULL says should happen, and what DELETE honours."""
+    what its own ON DELETE SET NULL says should happen, and what DELETE honors."""
     principal = await _principal(maker)
     repo = SqlNotesRepo(maker)
     note, _ = await repo.create_note(

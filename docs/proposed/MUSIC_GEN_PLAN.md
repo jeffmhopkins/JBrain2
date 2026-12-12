@@ -196,7 +196,7 @@ I cannot run gfx1151/ROCm here; this is the gating risk, exactly like the image 
   - the **inline `generated_audio` chat card** (the in-turn `generate_music` result) — and
   - the **MusicScreen** launcher (the direct, non-agent composer + gallery).
   `docs/mocks/music-gen-live/live-music-tool-card.html` is **variant A of the chat-card gate** (the
-  tool card morphing into a playable player; the ambient pad is synthesised live in-browser via Web
+  tool card morphing into a playable player; the ambient pad is synthesized live in-browser via Web
   Audio as a design stand-in); two more variants are owed before the owner picks. The MusicScreen
   gate's three variants are not yet authored. Open questions live in that folder's `README.md`.
 - **MusicScreen** (`screens/MusicScreen.tsx`, sibling of `ImageScreen.tsx`): a composer form — **tags/
@@ -231,7 +231,7 @@ I cannot run gfx1151/ROCm here; this is the gating risk, exactly like the image 
 ## Wave M5 — optional follow-ons (deferred)
 - **Stable Audio Open** as a lightweight **SFX / short-loop** catalog entry (native ComfyUI audio
   support, ~5 GB, no vocals) — the "DreamShaper of audio," a second `(JSON + binding)` pair.
-- **Audio-to-audio** (continue / remix / style-transfer from an uploaded clip) — the music analogue
+- **Audio-to-audio** (continue / remix / style-transfer from an uploaded clip) — the music analog
   of `edit_image`, reusing the upload + reference plumbing.
 - **Co-residency optimization** (see Open Items): skip `_free_local_llms` for music when the resident
   LLM set + ~22 GB music model fits the pool, so a track doesn't pay a cold LLM reload.

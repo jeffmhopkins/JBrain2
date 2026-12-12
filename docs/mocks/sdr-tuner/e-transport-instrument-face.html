@@ -13,10 +13,10 @@
   · Elapsed time is INSET on the tape, top right, in the quiet band the waveform
     rarely reaches. It costs no row of its own.
   · The transport sits BELOW the tape: play/pause, a live dot, then LIVE / PAUSED.
-  · Play/pause is an ICON in a flex-centred button, never a text glyph. This mock and
+  · Play/pause is an ICON in a flex-centered button, never a text glyph. This mock and
     the build both drew "▶"/"❚❚" as characters first, and on iOS - which
     substitutes a font whose side-bearings are not symmetric - the triangle sat visibly
-    left of its circle. Text centring cannot correct that: the glyph is centred inside
+    left of its circle. Text centering cannot correct that: the glyph is centered inside
     its own advance width, and the padding belongs to the font. DESIGN.md
     "Iconography" bars emoji in chrome for this reason. Corrected 2026-09-02.
   · The SIGNAL meter is GONE - header, bars and percentage. See below.
@@ -24,7 +24,7 @@
     plays, NOT by the sheet. Opening the tuner shows what already happened; it does
     not start a recording by being looked at.
 
-  Why the signal meter was deleted rather than moved or relabelled. It displayed
+  Why the signal meter was deleted rather than moved or relabeled. It displayed
   `peak`, which listen.py measures on rtl_fm's DEMODULATED AUDIO output - the loudest
   sample of the sound, not the strength of the reception. Two problems follow. It is
   the same quantity the tape already shows, with less detail and no history. And it
@@ -39,7 +39,7 @@
   throttled in a background tab and stops entirely when nothing is painted, which is
   exactly the case this buffer exists to cover. 20 Hz over 12 s.
 
-  One honest limit: the analyser can only attach once a user gesture has let an
+  One honest limit: the analyzer can only attach once a user gesture has let an
   AudioContext run, so the module arms a one-shot listener and takes the tap at the
   first touch anywhere in the app. Before that first touch there is no history.
 -->
@@ -288,7 +288,7 @@
     <b>What changes underneath, for all three.</b> Sampling moves out of the sheet and into the audio module, so
     the tape records whenever the radio is playing rather than only while you are looking at it. That costs a
     small timer instead of an animation frame — drawing still happens only while the sheet is open. One honest
-    limit: the analyser can only be attached after a tap somewhere in the app, so the very first open after a
+    limit: the analyzer can only be attached after a tap somewhere in the app, so the very first open after a
     session starts may still come up empty. Every open after that has history.
   </p>
 </div>

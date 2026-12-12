@@ -2,7 +2,7 @@
 
 Each file under tests/harness/scenarios/ scripts the note.extract output a
 perfect model would return and asserts the resulting graph. A scenario with an
-`xfail` reason encodes behaviour a known-open bug doesn't satisfy yet; it's
+`xfail` reason encodes behavior a known-open bug doesn't satisfy yet; it's
 marked xfail(strict) so the fix flips it green and fails loudly if it lingers.
 """
 

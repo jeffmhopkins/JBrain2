@@ -1,7 +1,7 @@
 """D6/D7 clarification blocks against real Postgres.
 
 The guarantee under test is not "the owner may never edit their note" — owner editing
-is shipped behaviour. It is the pair: a clarification never rewrites the body, and an
+is shipped behavior. It is the pair: a clarification never rewrites the body, and an
 owner body edit never destroys clarifications. Then D7: the composed text is what the
 chunker sees, so a block is a chunk of the same note and a fact drawn from it has a
 real chunk to cite.
