@@ -38,6 +38,7 @@ DM_MAX: Final = 10
 HULL_MAX: Final = 100_000
 THRUST_MAX: Final = 9
 ARMOUR_MAX: Final = 100
+POWER_MAX: Final = 1_000_000
 # Rows past which an entry would be a wall of text on a phone.
 TEXT_MAX: Final = 300
 _ID = re.compile(r"[^a-z0-9]+")
@@ -132,9 +133,15 @@ def _our_ship(table: TravellerTable, given: Any) -> tuple[dict[str, Any], dict[s
     # The key is `armour`; a model writing American English may send `armor`.
     extra.setdefault("armour", extra.get("armor"))
     adds: dict[str, Any] = {}
-    for key, top in (("hull", HULL_MAX), ("thrust", THRUST_MAX), ("armour", ARMOUR_MAX)):
+    for key, top in (
+        ("hull", HULL_MAX),
+        ("thrust", THRUST_MAX),
+        ("armour", ARMOUR_MAX),
+        ("power", POWER_MAX),
+    ):
         if key not in sheet and extra.get(key) is not None:
-            adds[key] = _whole(extra[key], f"our_ship {key}", 1 if key == "hull" else 0, top)
+            low = 1 if key in ("hull", "power") else 0
+            adds[key] = _whole(extra[key], f"our_ship {key}", low, top)
     if "hull" in adds:
         adds["hull_now"] = adds["hull"]
     if "weapons" not in sheet and extra.get("weapons") is not None:
@@ -166,6 +173,8 @@ def _our_ship(table: TravellerTable, given: Any) -> tuple[dict[str, Any], dict[s
         "weapons": [_armed(w, str(guns.get(w["name"]) or "")) for w in have.get("weapons") or []],
         "crits": dict(have.get("crits") or {}),
     }
+    if isinstance(have.get("power"), int):
+        ship["power"] = int(have["power"])
     if extra.get("tl") is not None:
         ship["tl"] = _rule(sp.tech_level, extra["tl"], "our_ship tl")
     return ship, adds
@@ -217,6 +226,8 @@ def _their_ship(raw: Any, taken: set[str]) -> dict[str, Any]:
         out["sensors"] = sp.grade_name(str(raw["sensors"]))
     if raw.get("tl") is not None:
         out["tl"] = _rule(sp.tech_level, raw["tl"], f"{name}'s tl")
+    if raw.get("power") is not None:
+        out["power"] = _whole(raw["power"], f"{name}'s power", 1, POWER_MAX)
     out["crew"] = {
         "pilot": _whole(raw.get("pilot", 1), f"{name}'s pilot", 0, SKILL_MAX),
         "gunner": _whole(raw.get("gunner", 1), f"{name}'s gunner DM", SKILL_MIN, DM_MAX),
@@ -338,7 +349,7 @@ def start(
     table.state["space"] = fight
     try:
         for s in fight["ships"]:
-            s["thrust_left"] = thrust_now(s)
+            s["thrust_left"] = _thrust_for(s, thrust_now(s))
             s["evade"] = 0
             s["locks"] = []
             s["initiative"] = _initiative(table, s)
@@ -579,6 +590,8 @@ def attack(
     if reach is None or sp.BANDS.index(at) > sp.BANDS.index(reach):
         raise TableError(f"{ship['name']}'s damaged sensors cannot see {other['name']}.")
     fought = _dogfight_dms(table, ship, other, gun)
+    if kind != "missile":
+        _powered(ship, gun)
     if kind == "missile":
         return _launch(table, ship, i, other, at, why, gunner)
     extra = list(_dms(dms))
@@ -591,6 +604,9 @@ def attack(
     if gun_dm is not None:
         extra.append(gun_dm)
     extra += fought
+    aided = _aid_dm(table, ship)
+    if aided is not None:
+        extra.append(aided)
     if _crits(ship).get("computer") and "computer" not in (ship.get("repaired") or []):
         extra.append(DM("damaged computer", -2))
     evading = int(other.get("evade", 0)) > 0
@@ -1036,6 +1052,9 @@ def _landed(table: TravellerTable, info: Mapping[str, Any], got: Check) -> str:
         return _shot_down(table, _salvo(table, info["salvo"]), got)
     if kind == "jam_missiles":
         return _jammed(table, _salvo(table, info["salvo"]), got)
+    if kind == "sand" and info.get("boarding"):
+        found = _boarding(table, info["boarding"])
+        return _sand_boarders(table, found, got) if found else ""
     if kind == "sand":
         ship = _ship(table, info["ship"])
         armour = _sand_up(table, ship, got, against=str(info.get("against") or ""), keep=True)
@@ -1050,6 +1069,10 @@ def _landed(table: TravellerTable, info: Mapping[str, Any], got: Check) -> str:
         return _overloaded(table, _ship(table, info["ship"]), str(info["system"]), got)
     if kind == "leadership":
         return _led(table, _ship(table, info["ship"]), got)
+    if kind == "aid":
+        return _aided(table, _ship(table, info["ship"]), got)
+    if kind == "offline":
+        return _offlined(table, _ship(table, info["ship"]), list(info["systems"]), got)
     return ""
 
 
@@ -1301,6 +1324,8 @@ def action(
     edges: Any = None,
     thrust: Any = None,
     willing: Any = False,
+    party: Any = None,
+    systems: Any = None,
 ) -> str:
     """A crew action in the actions step: a sensor lock on a ship (Electronics (sensors),
     Average, with the sensors' grade DM) or a jury-rig of a damaged system (Mechanic, Average,
@@ -1330,6 +1355,8 @@ def action(
                 dms=extra,
                 thrust=thrust,
                 willing=willing is True,
+                party=party,
+                systems=systems,
             ),
         )
     if kind == "sensor_lock":
@@ -1398,6 +1425,8 @@ class _Ask:
     dms: list[DM]
     thrust: Any = None
     willing: bool = False
+    party: Any = None
+    systems: Any = None
 
 
 def _roll(
@@ -1490,6 +1519,7 @@ def _point_defence(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> st
     if not _fits(gun, "point_defence"):
         raise TableError("Point defense takes a turret-mounted laser, beam or pulse.")
     _usable(ship, gun)
+    _powered(ship, gun)
     seat = None
     if ship["id"] == OURS:
         seat = ask.seat or _gunner_for(table, i)
@@ -1563,7 +1593,13 @@ def _disperse_sand(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> st
     success adds 1D + Effect to the ship's armor against the next laser shot at it this round
     (from `target` only, when named)."""
     against = ""
-    if ask.target:
+    boarding = _boarding(table, ask.target)
+    if boarding is not None:
+        if boarding["target"] != ship["id"]:
+            raise TableError("Sand meets boarders coming across to the gunner's own ship.")
+        if boarding.get("round") != _fight(table)["round"] or boarding["stage"] != "assault":
+            raise TableError("Sand meets boarders as they come across, the round they launch.")
+    elif ask.target:
         other = _ship(table, ask.target)
         if other["side"] == ship["side"]:
             raise TableError("Sand is put up against a ship of the other side.")
@@ -1590,7 +1626,12 @@ def _disperse_sand(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> st
             table,
             ship,
             ask,
-            {"kind": "sand", "ship": ship["id"], "against": against},
+            {
+                "kind": "sand",
+                "ship": ship["id"],
+                "against": against,
+                **({"boarding": boarding["id"]} if boarding else {}),
+            },
             station="gunner",
             skill=sp.gunner_skill(gun["mount"]),
             char="DEX",
@@ -1603,8 +1644,46 @@ def _disperse_sand(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> st
     )
     if isinstance(got, str):
         return got
+    if boarding is not None:
+        return _sand_boarders(table, boarding, got)
     armour = _sand_up(table, ship, got, against=against, keep=True)
     return f"Sand adds {armour} armor against the next laser." if armour else "The sand misses."
+
+
+def _boarding(table: TravellerTable, key: Any) -> dict[str, Any] | None:
+    wanted = str(key or "").strip().lower()
+    return next((b for b in _fight(table).get("boardings") or [] if b["id"] == wanted), None)
+
+
+def _sand_boarders(table: TravellerTable, boarding: Mapping[str, Any], got: Check) -> str:
+    """Sand directed at boarders as they cross (p160): on a success each of them takes 8D at
+    personal scale. The crew's own boarders take it on their sheets; the referee's are a party
+    the engine keeps no sheets for, so the referee applies the roll to them."""
+    _log(table, {"event": "sand_boarders", "ship": boarding["target"],
+                 "target": boarding["ship"], "hit": got.succeeded})  # fmt: skip
+    if not got.succeeded:
+        return "The sand misses the boarders."
+    party = [x for x in boarding.get("party") or [] if not table.out(x)]
+    if boarding["ship"] == OURS and party:
+        said = []
+        for seat in party:
+            rolled = d.roll(sp.SAND_BOARDERS, table.rng)
+            table._take(
+                seat,
+                rolled.total,
+                armour=None,
+                dice=list(rolled.dice),
+                dice_total=rolled.total,
+                expr=rolled.expr,
+                why="sand thrown at the boarders",
+            )
+            said.append(f"{table._name(seat)} {rolled.total}")
+        return "Sand tears into the boarders: " + ", ".join(said) + " damage."
+    rolled = d.roll(sp.SAND_BOARDERS, table.rng)
+    return (
+        f"Sand tears into the boarders: each takes 8D at personal scale (this cast {rolled.total})."
+        " Apply it to them, and weigh what is left of the party in the boarding's edges."
+    )
 
 
 def _reload(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
@@ -1759,6 +1838,8 @@ def _board(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
         "dm": bonus,
         "rounds": rounds,
         "stage": "assault",
+        "round": fight["round"],
+        "party": _party(table, ship, ask),
     }
     boardings.append(entry)
     _log(
@@ -1770,6 +1851,19 @@ def _board(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
         f"{ship['name']}'s boarders go across to {other['name']}: decided in {rounds} rounds"
         f" (boarding {entry['id']})."
     )
+
+
+def _party(table: TravellerTable, ship: Mapping[str, Any], ask: _Ask) -> list[str]:
+    """The crew who go across: those named, else everyone at the marine station."""
+    if ship["id"] != OURS:
+        return []
+    named = ask.party if isinstance(ask.party, list) else []
+    for seat in named:
+        table._crew_seat(str(seat))
+    if named:
+        return [str(x) for x in named]
+    posts = _fight(table)["stations"]
+    return [seat for seat, p in posts.items() if p["station"] == "marine"]
 
 
 def _edges(entry: Mapping[str, Any], side: str) -> list[DM]:
@@ -1866,6 +1960,9 @@ _ACTIONS: Final = {
     "overload_drive": lambda t, s, a: _overload(t, s, a, "m-drive"),
     "overload_plant": lambda t, s, a: _overload(t, s, a, "power plant"),
     "leadership": lambda t, s, a: _leadership(t, s, a),
+    "aid_gunners": lambda t, s, a: _aid_gunners(t, s, a),
+    "offline_system": lambda t, s, a: _offline(t, s, a),
+    "online_system": lambda t, s, a: _online(t, s, a),
 }
 _ACTION_ALIASES: Final = {
     "point_defense": "point_defence",
@@ -1878,6 +1975,9 @@ _ACTION_ALIASES: Final = {
     "improve_initiative": "leadership",
     "overload_m_drive": "overload_drive",
     "overload_power": "overload_plant",
+    "offline": "offline_system",
+    "online": "online_system",
+    "aid": "aid_gunners",
 }
 
 
@@ -2226,6 +2326,208 @@ def _led(table: TravellerTable, ship: dict[str, Any], got: Check) -> str:
     return f"{ship['name']}'s initiative {got.effect:+d} next round."
 
 
+# ---------- the pilot's aid (p156) ----------
+
+
+def _aid_gunners(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """Aid Gunners, a combat maneuver for a point of Thrust, once a round: the pilot's Pilot
+    check starts a task chain with the gunners, its Effect's chain DM going on each of the
+    ship's gunner attacks this round."""
+    rnd = _fight(table)["round"]
+    if (ship.get("aid") or {}).get("round") == rnd:
+        raise TableError(f"{ship['name']}'s pilot is already aiding the gunners this round.")
+    if int(ship["thrust_left"]) < 1:
+        raise TableError(f"{ship['name']} has no Thrust left to aid its gunners with.")
+    ship["thrust_left"] -= 1
+    was = ship.get("aid")
+    ship["aid"] = {"round": rnd, "dm": 0}
+
+    def back() -> None:
+        ship["thrust_left"] += 1
+        ship["aid"] = was
+
+    got = _undo_on_refusal(
+        lambda: _roll(
+            table,
+            ship,
+            ask,
+            {"kind": "aid", "ship": ship["id"]},
+            station="pilot",
+            skill=sp.pilot_skill(ship.get("tons")),
+            char="DEX",
+            label="aid the gunners",
+            dms=_helm_dms(ship),
+            crew="pilot",
+        ),
+        back,
+    )
+    return got if isinstance(got, str) else _aided(table, ship, got)
+
+
+def _aided(table: TravellerTable, ship: dict[str, Any], got: Check) -> str:
+    dm = checks.task_chain_dm(got.effect)
+    ship["aid"] = {"round": _fight(table)["round"], "dm": dm}
+    _log(table, {"event": "aid", "ship": ship["id"], "dm": dm})
+    return f"The pilot's line gives {ship['name']}'s gunners DM{dm:+d} this round."
+
+
+def _aid_dm(table: TravellerTable, ship: Mapping[str, Any]) -> DM | None:
+    aid = ship.get("aid") or {}
+    if aid.get("round") != _fight(table)["round"] or not aid.get("dm"):
+        return None
+    return DM("pilot aiding", int(aid["dm"]))
+
+
+# ---------- power (p143-144, p160) ----------
+
+
+NON_ESSENTIALS: Final = "non-essentials"
+
+
+def power_of(ship: Mapping[str, Any]) -> dict[str, int] | None:
+    """The ship's Power this round and where it goes, or None when nobody gave its plant's
+    Power (the fight then keeps no account of it). Basic systems are fed first (half of
+    them with the non-essentials off), then each weapon still online, then the M-drive with
+    what is left, a point of Thrust per tenth of the hull's tonnage."""
+    power, tons = ship.get("power"), ship.get("tons")
+    if not isinstance(power, int) or not isinstance(tons, int) or power <= 0:
+        return None
+    sev = (
+        0 if "power plant" in (ship.get("repaired") or []) else sp.held(_crits(ship), "power plant")
+    )
+    have = sp.power_now(power, sev, overloaded=bool(ship.get("powered")))
+    off = set(ship.get("offline") or [])
+    basic = sp.basic_power(tons) // (2 if NON_ESSENTIALS in off else 1)
+    guns = sum(
+        sp.weapon_power(w)
+        for w in ship["weapons"]
+        if w["name"] not in off and w.get("state") != "destroyed"
+    )
+    spare = have - basic - guns
+    return {
+        "have": have,
+        "basic": basic,
+        "weapons": guns,
+        "thrust": max(0, spare // sp.thrust_power(tons)),
+        "short": max(0, -spare),
+    }
+
+
+def _powered(ship: Mapping[str, Any], gun: Mapping[str, Any]) -> None:
+    """A weapon taken offline can't fire, and when the plant can't feed basic systems and
+    every weapon still online, the ones that draw Power can't either until some go offline."""
+    if gun["name"] in (ship.get("offline") or []):
+        raise TableError(f"{ship['name']}'s {gun['name']} is offline.")
+    budget = power_of(ship)
+    if budget and budget["short"] and sp.weapon_power(gun):
+        raise TableError(
+            f"{ship['name']} has {budget['have']} Power: basic systems take {budget['basic']}"
+            f" and its weapons {budget['weapons']}, {budget['short']} short. Take weapons or"
+            " non-essentials offline (ship_action offline_system) before firing."
+        )
+
+
+def _thrust_for(ship: Mapping[str, Any], thrust: int) -> int:
+    budget = power_of(ship)
+    return thrust if budget is None else min(thrust, budget["thrust"])
+
+
+def _systems(ship: Mapping[str, Any], raw: Any) -> list[str]:
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list) or not raw or len(raw) > WEAPONS_LISTED:
+        raise TableError("systems is a list: weapon names, or non-essentials.")
+    out: list[str] = []
+    for x in raw:
+        key = fold(str(x))
+        if key in ("non essentials", "nonessentials", "basic"):
+            name = NON_ESSENTIALS
+        else:
+            name = ship["weapons"][_weapon_index(ship, x)]["name"]
+        if name not in out:
+            out.append(name)
+    return out
+
+
+WEAPONS_LISTED: Final = 13
+
+
+def _offline(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """Offline System (p160): an Engineer (power) check shuts down any number of systems,
+    their Power free from the next round on."""
+    systems = _systems(ship, ask.systems)
+    got = _roll(
+        table,
+        ship,
+        ask,
+        {"kind": "offline", "ship": ship["id"], "systems": systems},
+        station="engineer",
+        skill="engineer (power)",
+        char="EDU",
+        label=f"take {', '.join(systems)} offline",
+        crew="mechanic",
+    )
+    return got if isinstance(got, str) else _offlined(table, ship, systems, got)
+
+
+def _offlined(table: TravellerTable, ship: dict[str, Any], systems: list[str], got: Check) -> str:
+    _log(table, {"event": "offline", "ship": ship["id"], "systems": systems,
+                 "done": got.succeeded})  # fmt: skip
+    if not got.succeeded:
+        return "The systems stay on."
+    ship["going_offline"] = sorted({*(ship.get("going_offline") or []), *systems})
+    return f"{', '.join(systems)} go offline from next round."
+
+
+def _online(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """Bringing offline systems back takes a round (p160): they are back from the next."""
+    systems = _systems(ship, ask.systems)
+    off = ship.get("offline") or []
+    missing = [x for x in systems if x not in off]
+    if missing:
+        raise TableError(f"{', '.join(missing)} is not offline.")
+    ship["coming_online"] = sorted({*(ship.get("coming_online") or []), *systems})
+    _log(table, {"event": "online", "ship": ship["id"], "systems": systems})
+    return f"{', '.join(systems)} come back online next round."
+
+
+def _power_round(ship: dict[str, Any]) -> list[str]:
+    """What the engineer set in motion last round takes hold."""
+    off = set(ship.get("offline") or [])
+    off |= set(ship.pop("going_offline", None) or [])
+    off -= set(ship.pop("coming_online", None) or [])
+    ship["offline"] = sorted(off)
+    budget = power_of(ship)
+    if budget is None:
+        return []
+    said = []
+    if budget["thrust"] < thrust_now(ship):
+        said.append(f"{ship['name']} has Power for only Thrust {budget['thrust']}.")
+    if budget["short"]:
+        said.append(f"{ship['name']} is {budget['short']} Power short for its weapons.")
+    return said
+
+
+def jump_power(table: TravellerTable) -> str | None:
+    """Why the crew's ship can't jump out of a fight for want of Power, or None. A jump takes
+    the drive's draw on top of basic systems; the rest is dimmed for it (p144)."""
+    fight = table.state.get("space")
+    sheet = table.state.get("ship") or {}
+    if not fight or not isinstance(sheet.get("jump"), int):
+        return None
+    ours = next(s for s in fight["ships"] if s["id"] == OURS)
+    budget = power_of(ours)
+    if budget is None:
+        return None
+    need = budget["basic"] + sp.drive_power(int(ours["tons"]), int(sheet["jump"]))
+    if need <= budget["have"]:
+        return None
+    return (
+        f"The jump needs {need} Power (basic systems and the jump drive) and the plant gives"
+        f" {budget['have']}: take non-essentials offline or mend the plant."
+    )
+
+
 def _lock(table: TravellerTable, ship: dict[str, Any], other: Mapping[str, Any]) -> None:
     if other["id"] not in ship["locks"]:
         ship["locks"].append(other["id"])
@@ -2269,10 +2571,11 @@ def next_round(table: TravellerTable) -> str:
     for b in list(fight.get("boardings") or []):
         said += _boarding_round(table, b)
     for s in fight["ships"]:
-        s["thrust_left"] = thrust_now(s) + int(s.pop("boost", 0) or 0)
         s["evade"] = 0
         s["sand"] = None
         s["powered"] = bool(s.pop("power_boost", False))
+        said += _power_round(s)
+        s["thrust_left"] = _thrust_for(s, thrust_now(s)) + int(s.pop("boost", 0) or 0)
         s["initiative_dm"] = int(s.pop("lead_next", 0) or 0)
         for w in s["weapons"]:
             w.pop("fired", None)
@@ -2357,6 +2660,19 @@ def space_text(state: Mapping[str, Any], *, gm: bool) -> str:
             line += ", M-drive overloaded (Thrust +1 next round)"
         if s.get("powered"):
             line += ", power plant overloaded (+10% power this round)"
+        budget = power_of(s)
+        if budget:
+            line += f", Power {budget['have']}"
+            if budget["short"]:
+                line += f" ({budget['short']} short for its weapons)"
+        if s.get("offline"):
+            line += f", offline: {', '.join(s['offline'])}"
+        if s.get("going_offline"):
+            line += f", going offline next round: {', '.join(s['going_offline'])}"
+        if s.get("coming_online"):
+            line += f", back online next round: {', '.join(s['coming_online'])}"
+        if (s.get("aid") or {}).get("round") == fight["round"]:
+            line += f", pilot aiding gunners DM{s['aid']['dm']:+d}"
         for pair in fight.get("docked") or []:
             if s["id"] in pair.split("|"):
                 mate = by_id.get(pair.replace(s["id"], "").strip("|"))

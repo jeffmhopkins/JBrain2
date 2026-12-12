@@ -1,6 +1,6 @@
 ---
 name: start_space_combat
-version: 4
+version: 5
 permission: read
 params:
   type: object
@@ -16,7 +16,8 @@ params:
         whose own attack DM is not a beam laser''s +4 or a pulse laser''s +2. pilot is its pilot''s Pilot
         skill (0 to 6); gunner, sensor_op and mechanic are those crew''s check DMs (skill plus
         characteristic DM). sensors is basic, civilian, military, improved or advanced. tl, when
-        known, is its tech level, which a Smart missile is measured against.'
+        known, is its tech level, which a Smart missile is measured against. power, when known, is
+        its power plant''s output, which then must feed its systems, weapons and Thrust.'
       items:
         type: object
         properties:
@@ -33,6 +34,8 @@ params:
           sensors:
             type: string
           tl:
+            type: integer
+          power:
             type: integer
           weapons:
             type: array
@@ -78,7 +81,7 @@ params:
     our_ship:
       type: object
       description: 'Only if the crew''s ship sheet lacks them: its {hull, thrust, armour,
-        sensors, weapons} from the rules. Kept for the rest of the game. tl, its tech level,
+        sensors, weapons, power} from the rules. Kept for the rest of the game. tl, its tech level,
         for this fight only.'
   required:
   - ships

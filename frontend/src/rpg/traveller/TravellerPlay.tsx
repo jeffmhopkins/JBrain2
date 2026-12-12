@@ -821,6 +821,11 @@ export function travellerChangeText(
 }
 
 /** A space-fight line: the ships by name, as the box logged them. */
+/** Systems as the engineer named them, read aloud. */
+function systemsText(v: unknown): string {
+  return Array.isArray(v) && v.length ? v.map(String).join(", ") : "systems";
+}
+
 export function spaceChangeText(d: Record<string, unknown>): string {
   const ship = String(d.ship_name ?? d.ship ?? "A ship");
   const target = String(d.target_name ?? d.target ?? "a ship");
@@ -889,6 +894,18 @@ export function spaceChangeText(d: Record<string, unknown>): string {
       return d.done
         ? `${ship} overloads its ${String(d.location)}`
         : `${ship}'s ${String(d.location)} overload fails`;
+    case "offline":
+      return d.done
+        ? `${ship} takes ${systemsText(d.systems)} offline`
+        : `${ship} fails to take ${systemsText(d.systems)} offline`;
+    case "online":
+      return `${ship} brings ${systemsText(d.systems)} back online`;
+    case "aid":
+      return `${ship}'s pilot aids the gunners: DM${Number(d.dm) >= 0 ? "+" : ""}${String(d.dm)}`;
+    case "sand_boarders":
+      return d.hit
+        ? `${ship}'s sand tears into the boarders`
+        : `${ship}'s sand misses the boarders`;
     case "leadership":
       return `${ship}'s captain: initiative ${Number(d.effect) >= 0 ? "+" : ""}${String(d.effect)} next round`;
     default:

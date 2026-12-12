@@ -1,6 +1,6 @@
 # Traveller rules pack and book corpus: the formats
 
-> **Status:** Living · **Last verified:** 2026-12-12 — a ship weapon can name its kind (missile or sand) and a missile's TL; priced gear stocks the outfitting shop; a finished Traveller trains a skill in study periods, and a table can be marked as an encounter or reaction table; a ship carries its armor, sensors and weapons for a space fight; the ship runs as a business (running costs, passengers, freight, mail and speculative trade) from the pack's own trade tables; each appearance draft starts from a random look; a Traveller has a personality an AI seat plays them from; a Traveller shows an uploaded portrait on its sheet and seats; the finished sheet can rewrite the history; a term note's draft knows whether stay-or-leave is still open; an event's automatic promotion can be taken as the commission; a table roll can offer a set row or the lowest of several; every item on a sheet has an ⓘ; a draft can rewrite the owner's own words; a check's result clause is its own step, and failing a check made to avoid injury rolls one
+> **Status:** Living · **Last verified:** 2026-12-12 — a ship can carry its plant's Power; a ship weapon can name its kind (missile or sand) and a missile's TL; priced gear stocks the outfitting shop; a finished Traveller trains a skill in study periods, and a table can be marked as an encounter or reaction table; a ship carries its armor, sensors and weapons for a space fight; the ship runs as a business (running costs, passengers, freight, mail and speculative trade) from the pack's own trade tables; each appearance draft starts from a random look; a Traveller has a personality an AI seat plays them from; a Traveller shows an uploaded portrait on its sheet and seats; the finished sheet can rewrite the history; a term note's draft knows whether stay-or-leave is still open; an event's automatic promotion can be taken as the commission; a table roll can offer a set row or the lowest of several; every item on a sheet has an ⓘ; a draft can rewrite the owner's own words; a check's result clause is its own step, and failing a check made to avoid injury rolls one
 
 How the owner's private Traveller data is shaped and loaded (`../plans/TRAVELLER_PLAN.md` §2,
 wave T0). The data itself is the owner's own extraction from books he bought, so **none of it
@@ -195,7 +195,8 @@ A campaign pack is a setting pack (`rpg/setting.py`) with `ruleset: traveller` a
 `rules_pack: <id>`; it has no playbooks. Its `ship` names the ship and may give its numbers,
 each a whole number, and a `class`: a `spacecraft` entry's id in the rules pack, whose own
 `tons`, `jump`, `thrust`, `hull`, `fuel`, `cargo`, `payment`, `maintenance` and `armour` fill
-any the setting leaves out. A stat neither gives has no tile on the ship sheet. A space fight
+any the setting leaves out. A setting's `power` (its plant's output) makes a space fight keep
+the ship's power budget. A stat neither gives has no tile on the ship sheet. A space fight
 (`traveller/space.py`) also reads the ship's `sensors` (its suite's grade: basic, civilian,
 military, improved or advanced, also read as a stat block writes it, "Civilian Grade (DM-2)")
 and its `weapons`, each `{name, damage, range, mount, dm}`: damage dice, the longest range band

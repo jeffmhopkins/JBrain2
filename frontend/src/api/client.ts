@@ -5445,6 +5445,12 @@ export interface TravellerSpaceShip {
   initiative_dm?: number;
   /** An overloaded M-drive's extra Thrust waiting for next round. */
   boost?: number;
+  /** Its power plant's output, when the referee gave one. */
+  power?: number;
+  /** Systems the engineer took offline: weapon names or "non-essentials". */
+  offline?: string[];
+  /** The pilot's Aid Gunners task chain DM, for the round it was rolled. */
+  aid?: { round: number; dm: number } | null;
 }
 
 /** Missiles one ship launched at one target in one round, flying as one. */

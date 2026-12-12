@@ -32,6 +32,8 @@ STATS: Final = {
     "staterooms": 1_000,
     "low_berths": 1_000,
     "armour": 100,
+    # The power plant's Power points (p143), which a space fight spends.
+    "power": 1_000_000,
 }
 ACCOUNT_MAX: Final = 10_000_000_000
 NAME_MAX: Final = 80

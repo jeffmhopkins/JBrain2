@@ -1473,6 +1473,8 @@ class RpgRunner:
                         edges=a.get("edges"),
                         thrust=a.get("thrust"),
                         willing=a.get("willing") is True,
+                        party=a.get("party"),
+                        systems=a.get("systems"),
                     ), False
                 case "salvo_impact":
                     return space_play.impact(table, a.get("salvo")), False

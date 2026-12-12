@@ -210,7 +210,19 @@ describe("the space fight", () => {
         kettle,
       ),
     ).toEqual([]);
-    render(<SpaceTracker game={game(fight)} personas={[]} terms={termsOf([])} />);
+    const aided = { ...kettle, aid: { round: 2, dm: 1 }, offline: ["Beam laser"] };
+    expect(closeIn({ ...fight, docked: [], dogfights: [] }, aided)).toEqual([
+      "Pilot aiding gunners +1",
+    ]);
+    expect(closeIn({ ...fight, docked: [], dogfights: [], round: 3 }, aided)).toEqual([]);
+    render(
+      <SpaceTracker
+        game={game({ ...fight, ships: [aided, corsair] })}
+        personas={[]}
+        terms={termsOf([])}
+      />,
+    );
+    expect(screen.getByText("Offline: Beam laser")).toBeInTheDocument();
     expect(screen.getByText("Initiative -1")).toBeInTheDocument();
     expect(screen.getByText("Initiative +2")).toBeInTheDocument();
     expect(screen.getByText("Drive overloaded")).toBeInTheDocument();
