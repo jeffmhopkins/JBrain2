@@ -593,6 +593,7 @@ def test_a_rout_lets_the_defenders_board_back(monkeypatch: pytest.MonkeyPatch) -
     t = armed()
     start(t, range="adjacent")
     sx.action(t, "corsair", "board", "They come.", target="ship")
+    t.state["space"]["docked"] = ["corsair|ship"]
     boarding_at(t, sp.boarding(-8), monkeypatch)
     assert t.state["space"]["boardings"] == []
     assert t.state["space"]["counters"] == ["ship>corsair"]

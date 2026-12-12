@@ -1,6 +1,6 @@
 ---
 name: ship_action
-version: 2
+version: 3
 permission: read
 params:
   type: object
@@ -11,16 +11,23 @@ params:
     action:
       type: string
       description: 'sensor_lock, repair, point_defence, disperse_sand, jam_missiles,
-        break_lock, jam_comms, reload or board.'
+        break_lock, jam_comms, reload, board, dogfight, dock, overload_drive,
+        overload_plant or leadership.'
     target:
       type: string
-      description: 'sensor_lock, jam_comms, board: the other ship. break_lock: the ship
+      description: 'sensor_lock, jam_comms, board, dogfight, dock: the other ship. break_lock: the ship
         holding the lock. point_defence, jam_missiles: the salvo id. disperse_sand,
         optional: the ship whose laser it meets.'
     weapon:
       type: string
       description: 'point_defence: the turret laser; disperse_sand: the sandcaster; reload:
         the missile rack or sandcaster. Optional when the ship has only one that fits.'
+    thrust:
+      type: integer
+      description: 'dogfight only: the Thrust the acting ship puts into it (+1 each).'
+    willing:
+      type: boolean
+      description: 'dock only: true when the other ship wants to be docked with.'
     edges:
       type: object
       description: 'board only: what each side has over the other, {attacker: [...],
@@ -75,3 +82,12 @@ at this ship sent astray, once a round each salvo). break_lock and jam_comms are
 Electronics (sensors) and (comms) against the other ship's operator. reload refills a missile
 rack (12) or sandcaster (20); it makes no attack that round. board sends boarders across at
 Adjacent range; the engine settles it after 2D rounds.
+Close in: dogfight (within Close, at the start of a round before attacks): opposed Pilot
+checks with tonnage DMs and the Thrust put in (the other ship puts in all it has left); the
+winner gets DM+2 on its attacks on the loser this round and the loser DM-2, a ship of 100 tons
+or more DM-6 on all its attacks in a dogfight, and a draw keeps fixed mounts off. dock (a point
+of Thrust at Adjacent): a Pilot check, or opposed with a bane on the docker when the other is
+unwilling; docked ships can board. The engineer: overload_drive (Thrust +1 next round) or
+overload_plant (+10% power next round, yours to rule on), Engineer, Difficult, DM-2 for each
+time before, a Severity 1 critical on Effect -6 or worse. The captain: leadership, whose
+Effect, even negative, is added to the ship's initiative next round.

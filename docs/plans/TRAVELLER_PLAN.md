@@ -425,9 +425,26 @@ sends boarders, the attacker's and defender's edges given from the book's list; 
 rolls the 2D rounds and, when they run out, both sides' 2D on the Boarding Actions table:
 retreat, a rout (the defenders may board back at DM+4), fighting on for 1D more rounds with
 2D hull lost and DM+2 to the side gaining ground, success with 1D hull and 2D rounds of
-pacification, or the ship taken at once (*captured*, or *taken* for the crew's own). Still
-left: dogfighting inside Close range, the Docking maneuver, engineers' overloads and offline
-systems, and sand against boarders at personal scale (a boarding is not played man to man).
+pacification, or the ship taken at once (*captured*, or *taken* for the crew's own). A rout
+lets the defenders board back at DM+4 only when the ships are docked.
+
+**Close in** (p156, p160-163). `ship_action dogfight` between the crew's ship and one within
+Close range, at the start of a round: opposed Pilot checks (the crew's pilot rolls their own;
+the other pilot answers on the engine's dice), each with its tonnage DM (-1 at 50 tons, -2 at
+100 and -1 a 100 tons past it), -1 to the crew for each enemy within Close past the first, +1
+for each point of Thrust put in (the acting ship's `thrust`, the other ship all it has left),
+and last round's winner's margin. This round the winner's attacks on the loser get DM+2 and
+the loser's DM-2, a ship of 100 tons or more DM-6 on its attacks in the dogfight, and a draw
+keeps both ships' `fixed` mounts off each other. The dogfight's six-second rounds are kept as
+the fight's own rounds: the engine runs one round clock. `dock` (a point of Thrust, Adjacent
+range) is a Pilot check, opposed with a bane on the docker when the other ship is unwilling;
+opening the range undocks. The engineer's `overload_drive` (Thrust +1 next round) and
+`overload_plant` (+10% power next round; power is not kept, so the referee rules what it buys)
+are Engineer checks, Difficult, DM-2 for each try before in the fight, and a Severity 1
+critical to that system on Effect -6 or worse. The captain's `leadership` adds its Effect,
+even a negative one, to the ship's initiative next round, and the order is read again. Still
+left: offline systems (power is not kept), the pilot's Aid Gunners task chain, and sand
+against boarders at personal scale (a boarding is not played man to man).
 
 **T4 play screens as built (2026-12-10).** A Traveller game uses the same play screen as the
 dice-pool game, with its own pieces (`frontend/src/rpg/traveller/TravellerPlay.tsx`): the seat

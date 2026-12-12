@@ -520,6 +520,8 @@ def manoeuvre(
             "text": _text(why),
         },
     )
+    if not closer:
+        _undock(table, other)
     fled = _flee(table, other, was) if not closer or moved.escaped else []
     return " ".join([text + ".", *fled])
 
@@ -587,6 +589,7 @@ def attack(
     gun_dm = sp.weapon_dm(gun)
     if gun_dm is not None:
         extra.append(gun_dm)
+    extra += _dogfight_dms(table, ship, other, gun)
     if _crits(ship).get("computer") and "computer" not in (ship.get("repaired") or []):
         extra.append(DM("damaged computer", -2))
     evading = int(other.get("evade", 0)) > 0
@@ -977,7 +980,8 @@ def _engine_check(
     bane: bool = False,
 ) -> Check:
     """A check by a crew the referee runs, on the engine's dice, logged as any other."""
-    parts = [DM(f"{ship['name']}'s crew", int(ship["crew"][crew])), *(dms or [])]
+    own = int(ship["crew"].get(crew, 0)) if crew else 0
+    parts = [DM(f"{ship['name']}'s crew", own), *(dms or [])]
     got = checks.check(
         d.throw(checks.dice_needed(boon=False, bane=bane), table.rng),
         [p for p in parts if p.value],
@@ -1037,6 +1041,14 @@ def _landed(table: TravellerTable, info: Mapping[str, Any], got: Check) -> str:
         return f"Sand adds {armour} armor against the next laser." if armour else ""
     if kind in ("break_lock", "jam_comms"):
         return _contest(table, _ship(table, info["ship"]), _ship(table, info["target"]), kind, got)
+    if kind == "dogfight":
+        return _dogfought(table, info, got)
+    if kind == "dock":
+        return _docking(table, info, got)
+    if kind == "overload":
+        return _overloaded(table, _ship(table, info["ship"]), str(info["system"]), got)
+    if kind == "leadership":
+        return _led(table, _ship(table, info["ship"]), got)
     return ""
 
 
@@ -1286,6 +1298,8 @@ def action(
     dms: Any = None,
     weapon: Any = None,
     edges: Any = None,
+    thrust: Any = None,
+    willing: Any = False,
 ) -> str:
     """A crew action in the actions step: a sensor lock on a ship (Electronics (sensors),
     Average, with the sensors' grade DM) or a jury-rig of a damaged system (Mechanic, Average,
@@ -1306,7 +1320,16 @@ def action(
         return _ACTIONS[kind](
             table,
             ship,
-            _Ask(target=target, seat=seat, weapon=weapon, edges=edges, why=_text(why), dms=extra),
+            _Ask(
+                target=target,
+                seat=seat,
+                weapon=weapon,
+                edges=edges,
+                why=_text(why),
+                dms=extra,
+                thrust=thrust,
+                willing=willing is True,
+            ),
         )
     if kind == "sensor_lock":
         other = _ship(table, str(target or ""))
@@ -1372,6 +1395,8 @@ class _Ask:
     edges: Any
     why: str
     dms: list[DM]
+    thrust: Any = None
+    willing: bool = False
 
 
 def _roll(
@@ -1800,7 +1825,7 @@ def _boarding_round(table: TravellerTable, entry: dict[str, Any]) -> list[str]:
         said += _hull(table, defender, rolled.total)
     if row.outcome in ("routed", "repelled", "taken") or defender.get("out"):
         fight["boardings"].remove(entry)
-    if row.outcome == "routed":
+    if row.outcome == "routed" and _docked(table, attacker, defender):
         fight.setdefault("counters", []).append(f"{defender['id']}>{attacker['id']}")
     elif row.outcome == "taken" and not defender.get("out"):
         said += _captured(table, attacker, defender)
@@ -1835,6 +1860,11 @@ _ACTIONS: Final = {
     "jam_comms": _jam_comms,
     "reload": _reload,
     "board": _board,
+    "dogfight": lambda t, s, a: _dogfight(t, s, a),
+    "dock": lambda t, s, a: _dock(t, s, a),
+    "overload_drive": lambda t, s, a: _overload(t, s, a, "m-drive"),
+    "overload_plant": lambda t, s, a: _overload(t, s, a, "power plant"),
+    "leadership": lambda t, s, a: _leadership(t, s, a),
 }
 _ACTION_ALIASES: Final = {
     "point_defense": "point_defence",
@@ -1843,7 +1873,317 @@ _ACTION_ALIASES: Final = {
     "electronic_warfare": "jam_missiles",
     "boarding": "board",
     "boarding_action": "board",
+    "docking": "dock",
+    "improve_initiative": "leadership",
+    "overload_m_drive": "overload_drive",
+    "overload_power": "overload_plant",
 }
+
+
+# ---------- dogfights and docking (p156, p162-163) ----------
+
+
+def _pair(a: Mapping[str, Any], b: Mapping[str, Any]) -> str:
+    return "|".join(sorted((a["id"], b["id"])))
+
+
+def _sides(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> dict[str, Any]:
+    """The crew's ship and the referee's in a two-ship contest, whichever of them acts."""
+    other = _ship(table, str(ask.target or ""))
+    if other["side"] == ship["side"] or other.get("out"):
+        raise TableError("Name a ship of the other side still in the fight.")
+    ours, theirs = (ship, other) if ship["id"] == OURS else (other, ship)
+    return {"ours": ours, "theirs": theirs, "actor": ship, "other": other}
+
+
+def _dogfight_now(
+    table: TravellerTable, a: Mapping[str, Any], b: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    fight = _fight(table)
+    key = _pair(a, b)
+    return next(
+        (
+            r
+            for r in fight.get("dogfights") or []
+            if r["pair"] == key and r["round"] == fight["round"]
+        ),
+        None,
+    )
+
+
+def _dogfight(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """A dogfight round (p162-163), for ships within Close range: opposed Pilot checks, each
+    with its tonnage DMs and the Thrust put into it, the acting ship's from `thrust` and the
+    other's whatever it has left. The winner gains DM+2 on its attacks on the loser this round
+    and the loser DM-2; a draw keeps both ships' fixed mounts off each other."""
+    side = _sides(table, ship, ask)
+    ours, theirs = side["ours"], side["theirs"]
+    if sp.BANDS.index(_band(theirs)) > sp.BANDS.index(sp.Band.CLOSE):
+        raise TableError(f"{theirs['name']} is at {theirs['band']} range: dogfights are in Close.")
+    if _dogfight_now(table, ours, theirs):
+        raise TableError("These two have already dogfought this round.")
+    put = 0 if ask.thrust in (None, "") else _whole(ask.thrust, "thrust", 0, THRUST_MAX)
+    if put > int(ship["thrust_left"]):
+        raise TableError(f"{ship['name']} has only {ship['thrust_left']} Thrust left this round.")
+    fight = _fight(table)
+    last = next(
+        (
+            r
+            for r in fight.get("dogfights") or []
+            if r["pair"] == _pair(ours, theirs) and r["round"] == fight["round"] - 1
+        ),
+        None,
+    )
+    thrusts = {ship["id"]: put, side["other"]["id"]: int(side["other"]["thrust_left"])}
+    crowd = sum(
+        1
+        for s in _ready(table)
+        if s["side"] == "them" and sp.BANDS.index(_band(s)) <= sp.BANDS.index(sp.Band.CLOSE)
+    )
+
+    def dms(who: Mapping[str, Any]) -> list[DM]:
+        lead = int(last["margin"]) if last and last["winner"] == who["id"] else 0
+        out = sp.dogfight_dms(
+            _tons(who.get("tons")),
+            others=max(0, crowd - 1) if who["id"] == OURS else 0,
+            thrust=thrusts[who["id"]],
+            lead=lead,
+        )
+        hurt = sp.pilot_dm(_crits(who), who.get("repaired") or [])
+        return [*out, *([hurt] if hurt else [])]
+
+    spent = dict(thrusts)
+    for s_ in (ours, theirs):
+        s_["thrust_left"] = int(s_["thrust_left"]) - spent[s_["id"]]
+
+    def back() -> None:
+        for s_ in (ours, theirs):
+            s_["thrust_left"] = int(s_["thrust_left"]) + spent[s_["id"]]
+
+    info = {
+        "kind": "dogfight",
+        "npc": theirs["id"],
+        "npc_dms": [[x.source, x.value] for x in dms(theirs)],
+    }
+    got = _undo_on_refusal(
+        lambda: table.call_for_check(
+            _pilot_seat(table, ask),
+            sp.pilot_skill(ours.get("tons")),
+            "DEX",
+            Difficulty.AVERAGE,
+            f"dogfight with {theirs['name']}: {ask.why}",
+            dms=[*dms(ours), *ask.dms],
+            space=info,
+        ),
+        back,
+    )
+    return str(got)
+
+
+def _pilot_seat(table: TravellerTable, ask: _Ask) -> str:
+    seat = ask.seat or _post(table, "pilot")
+    if not seat:
+        raise TableError("Nobody is at the helm: name the crew member flying in seat.")
+    return seat
+
+
+def _npc_pilot(
+    table: TravellerTable, theirs: Mapping[str, Any], label: str, raw: Any, *, bane: bool = False
+) -> Check:
+    dms = [DM(str(x[0]), int(x[1])) for x in raw or []]
+    return _engine_check(table, theirs, "pilot", theirs["name"], label, Difficulty.AVERAGE,
+                         dms=dms, bane=bane)  # fmt: skip
+
+
+def _dogfought(table: TravellerTable, info: Mapping[str, Any], got: Check) -> str:
+    """The crew's pilot has rolled; the other pilot answers on the engine's dice."""
+    fight = _fight(table)
+    ours, theirs = _ship(table, OURS), _ship(table, str(info["npc"]))
+    them = _npc_pilot(table, theirs, "dogfight", info.get("npc_dms"))
+    margin = got.effect - them.effect
+    winner = OURS if margin > 0 else theirs["id"] if margin < 0 else ""
+    key = _pair(ours, theirs)
+    fight["dogfights"] = [
+        r
+        for r in fight.get("dogfights") or []
+        if r["round"] >= fight["round"] - 1
+        and not (r["pair"] == key and r["round"] == fight["round"])
+    ]
+    fight["dogfights"].append(
+        {"pair": key, "round": fight["round"], "winner": winner, "margin": abs(margin)}
+    )
+    _log(table, {"event": "dogfight", "ship": OURS, "target": theirs["id"], "winner": winner})
+    if not winner:
+        return "The dogfight is a draw: neither ship's fixed mounts bear on the other."
+    who = ours if winner == OURS else theirs
+    return (
+        f"{who['name']} wins the dogfight by {abs(margin)}: DM+2 on its attacks, DM-2 on"
+        " the other's."
+    )
+
+
+def _dogfight_dms(
+    table: TravellerTable, ship: Mapping[str, Any], other: Mapping[str, Any], gun: Mapping[str, Any]
+) -> list[DM]:
+    record = _dogfight_now(table, ship, other)
+    if record is None:
+        return []
+    if not record["winner"] and gun.get("mount") == "fixed":
+        raise TableError(f"The dogfight was a draw: the {gun['name']}'s fixed mount can't bear.")
+    out = []
+    if record["winner"] == ship["id"]:
+        out.append(DM("won the dogfight", sp.DOGFIGHT_WIN_DM))
+    elif record["winner"] == other["id"]:
+        out.append(DM("lost the dogfight", -sp.DOGFIGHT_WIN_DM))
+    if sp.big_ship(_tons(ship.get("tons"))):
+        out.append(DM("too big to dogfight", sp.DOGFIGHT_BIG_DM))
+    return out
+
+
+def _docked(table: TravellerTable, a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    return _pair(a, b) in (_fight(table).get("docked") or [])
+
+
+def _dock(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """Docking (p156), a combat maneuver for a point of Thrust at Adjacent range: a Pilot
+    check, or, when the other ship doesn't want it, opposed Pilot checks with a bane on the
+    docking ship. Docked ships can board each other."""
+    side = _sides(table, ship, ask)
+    ours, theirs = side["ours"], side["theirs"]
+    if _band(theirs) is not sp.Band.ADJACENT:
+        raise TableError(f"{theirs['name']} is not at Adjacent range: close to under 1 km first.")
+    if _docked(table, ours, theirs):
+        raise TableError("The two ships are already docked.")
+    if int(ship["thrust_left"]) < 1:
+        raise TableError(f"{ship['name']} has no Thrust left to dock with.")
+    ship["thrust_left"] -= 1
+
+    def back() -> None:
+        ship["thrust_left"] += 1
+
+    acting = ship["id"] == OURS
+    info = {"kind": "dock", "npc": theirs["id"], "actor": ship["id"], "willing": ask.willing}
+    if not acting and ask.willing:
+        got = _npc_pilot(table, theirs, "dock", [])
+        return _docking(table, info, got, ours_rolled=False)
+    got = _undo_on_refusal(
+        lambda: table.call_for_check(
+            _pilot_seat(table, ask),
+            sp.pilot_skill(ours.get("tons")),
+            "DEX",
+            Difficulty.AVERAGE,
+            f"{'dock with' if acting else 'keep clear of'} {theirs['name']}: {ask.why}",
+            dms=[*([sp.pilot_dm(_crits(ours))] if sp.pilot_dm(_crits(ours)) else []), *ask.dms],
+            bane=acting and not ask.willing,
+            space=info,
+        ),
+        back,
+    )
+    return str(got)
+
+
+def _docking(
+    table: TravellerTable, info: Mapping[str, Any], got: Check, *, ours_rolled: bool = True
+) -> str:
+    fight = _fight(table)
+    ours, theirs = _ship(table, OURS), _ship(table, str(info["npc"]))
+    acting_ours = info["actor"] == OURS
+    if info.get("willing") or not ours_rolled:
+        done = got.succeeded
+    else:
+        # The referee's pilot answers; the crew's roll is the docker's when they act, the
+        # one keeping clear when the other ship acts (which docks with a bane).
+        them = _npc_pilot(table, theirs, "dock", [], bane=not acting_ours)
+        docker, clear = (got, them) if acting_ours else (them, got)
+        done = docker.succeeded and docker.effect > clear.effect
+    _log(table, {"event": "dock", "ship": info["actor"], "target": theirs["id"] if acting_ours
+                 else OURS, "done": done})  # fmt: skip
+    if not done:
+        return "The ships don't dock."
+    fight.setdefault("docked", []).append(_pair(ours, theirs))
+    return f"{ours['name']} and {theirs['name']} are docked: boarders can cross."
+
+
+def _undock(table: TravellerTable, other: Mapping[str, Any]) -> None:
+    fight = _fight(table)
+    key = _pair({"id": OURS}, other)
+    if key in (fight.get("docked") or []):
+        fight["docked"].remove(key)
+        _log(table, {"event": "undock", "ship": OURS, "target": other["id"]})
+
+
+# ---------- the engineer and the captain (p160) ----------
+
+
+def _overload(table: TravellerTable, ship: dict[str, Any], ask: _Ask, system: str) -> str:
+    """Overloading the M-drive (Thrust +1 next round) or the power plant (+10% power next
+    round): Engineer, Difficult, a cumulative DM-2 for each time before; failing at Effect -6
+    or worse is a Severity 1 critical to it."""
+    tries = dict(ship.get("overloads") or {})
+    before = int(tries.get(system, 0))
+    spec = "m-drive" if system == "m-drive" else "power"
+    dm = sp.overload_dm(before)
+    tries[system] = before + 1
+    was = ship.get("overloads")
+    ship["overloads"] = tries
+
+    def back() -> None:
+        ship["overloads"] = was
+
+    got = _undo_on_refusal(
+        lambda: _roll(
+            table,
+            ship,
+            ask,
+            {"kind": "overload", "ship": ship["id"], "system": system},
+            station="engineer",
+            skill=f"engineer ({spec})",
+            char="INT",
+            label=f"overload the {system}",
+            target=sp.OVERLOAD,
+            dms=[dm] if dm else [],
+            crew="mechanic",
+        ),
+        back,
+    )
+    return got if isinstance(got, str) else _overloaded(table, ship, system, got)
+
+
+def _overloaded(table: TravellerTable, ship: dict[str, Any], system: str, got: Check) -> str:
+    _log(table, {"event": "overload", "ship": ship["id"], "location": system,
+                 "done": got.succeeded})  # fmt: skip
+    if got.succeeded:
+        if system == "m-drive":
+            ship["boost"] = 1
+            return f"{ship['name']}'s M-drive will give Thrust +1 next round."
+        ship["power_boost"] = True
+        return f"{ship['name']}'s power plant will give 10% more power next round."
+    if got.effect <= sp.OVERLOAD_BREAKS:
+        return " ".join(["The overload fails badly."] + _critical_at(table, ship, system, 1))
+    return "The overload doesn't take."
+
+
+def _leadership(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
+    """Improve initiative (p160): the captain's Leadership check, whose Effect, even a
+    negative one, is added to the ship's initiative for the next round only."""
+    got = _roll(
+        table,
+        ship,
+        ask,
+        {"kind": "leadership", "ship": ship["id"]},
+        station="captain",
+        skill="leadership",
+        char="SOC",
+        label="rally the crew",
+        crew="",
+    )
+    return got if isinstance(got, str) else _led(table, ship, got)
+
+
+def _led(table: TravellerTable, ship: dict[str, Any], got: Check) -> str:
+    ship["lead_next"] = got.effect
+    _log(table, {"event": "leadership", "ship": ship["id"], "effect": got.effect})
+    return f"{ship['name']}'s initiative {got.effect:+d} next round."
 
 
 def _lock(table: TravellerTable, ship: dict[str, Any], other: Mapping[str, Any]) -> None:
@@ -1878,7 +2218,7 @@ def next_round(table: TravellerTable) -> str:
             + ". Point defense and jamming, then salvo_impact, before the next round."
         )
     fight["round"] += 1
-    said = [f"Round {fight['round']} begins, in the same order."]
+    said = [f"Round {fight['round']} begins."]
     for v in list(_salvos(table)):
         v["rounds"] -= 1
         v["flown"] += 1
@@ -1887,9 +2227,11 @@ def next_round(table: TravellerTable) -> str:
     for b in list(fight.get("boardings") or []):
         said += _boarding_round(table, b)
     for s in fight["ships"]:
-        s["thrust_left"] = thrust_now(s)
+        s["thrust_left"] = thrust_now(s) + int(s.pop("boost", 0) or 0)
         s["evade"] = 0
         s["sand"] = None
+        s["powered"] = bool(s.pop("power_boost", False))
+        s["initiative_dm"] = int(s.pop("lead_next", 0) or 0)
         for w in s["weapons"]:
             w.pop("fired", None)
         if (
@@ -1898,6 +2240,18 @@ def next_round(table: TravellerTable) -> str:
             and "fuel" not in (s.get("repaired") or [])
         ):
             said += _fuel(table, "leak")
+    was = list(fight["order"])
+    fight["order"] = [
+        s["id"]
+        for s in sorted(
+            fight["ships"],
+            key=lambda s: int(s["initiative"]) + int(s.get("initiative_dm") or 0),
+            reverse=True,
+        )
+    ]
+    if fight["order"] != was:
+        names = {s["id"]: s["name"] for s in fight["ships"]}
+        said.append("New order: " + ", ".join(names[i] for i in fight["order"]) + ".")
     _log(table, {"event": "round", "round": fight["round"]})
     return " ".join(said)
 

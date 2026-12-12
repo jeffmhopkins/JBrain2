@@ -1471,6 +1471,8 @@ class RpgRunner:
                         dms=a.get("dms"),
                         weapon=a.get("weapon"),
                         edges=a.get("edges"),
+                        thrust=a.get("thrust"),
+                        willing=a.get("willing") is True,
                     ), False
                 case "salvo_impact":
                     return space_play.impact(table, a.get("salvo")), False

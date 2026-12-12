@@ -497,8 +497,9 @@ WEAPON_NAME_MAX: Final = 60
 WEAPONS_MAX: Final = 12
 DAMAGE_TEXT_MAX: Final = 24
 DAMAGE_MOD_MAX: Final = 20
-MOUNTS: Final = ("turret", "barbette", "bay", "screen", "capital")
-_GUNNER: Final = {"turret": "turret", "barbette": "turret", "screen": "screen"}
+MOUNTS: Final = ("turret", "barbette", "bay", "screen", "capital", "fixed")
+# A fixed mount fires forward on small craft, by the pilot or a gunner alike (p157).
+_GUNNER: Final = {"turret": "turret", "barbette": "turret", "screen": "screen", "fixed": "turret"}
 
 
 def gunner_skill(mount: str) -> str:
@@ -767,3 +768,46 @@ def boarding(margin: int) -> Boarded:
             again="2D",
         )
     return Boarded(margin, "taken", "The boarders storm the ship and take it at once.")
+
+
+# ---------- dogfights (p162-163) ----------
+
+DOGFIGHT_WIN_DM: Final = 2
+# A ship of 100 tons or more is no knife-fighter: DM-6 on every attack it makes in a dogfight.
+DOGFIGHT_BIG_DM: Final = -6
+
+
+def dogfight_dms(tons: int | None, *, others: int = 0, thrust: int = 0, lead: int = 0) -> list[DM]:
+    """A pilot's DMs on the opposed Pilot check that opens each dogfight round: -1 at 50 tons,
+    -2 at 100 and -1 more each 100 past it; -1 for each enemy past the first in the dogfight;
+    +1 for each point of Thrust put into it; and the last round's winner's margin."""
+    out: list[DM] = []
+    if tons is not None and tons >= SMALL_CRAFT_TONS:
+        out.append(DM(f"{tons} tons", -2 - (tons - SMALL_CRAFT_TONS) // 100))
+    elif tons is not None and tons >= 50:
+        out.append(DM(f"{tons} tons", -1))
+    if others > 0:
+        out.append(DM("more enemies in the dogfight", -others))
+    if thrust > 0:
+        out.append(DM("Thrust into the dogfight", thrust))
+    if lead > 0:
+        out.append(DM("won the last round", lead))
+    return out
+
+
+def big_ship(tons: int | None) -> bool:
+    return tons is not None and tons >= SMALL_CRAFT_TONS
+
+
+# ---------- the engineer and the captain (p160-161) ----------
+
+OVERLOAD: Final = Difficulty.DIFFICULT
+OVERLOAD_REPEAT_DM: Final = -2
+# A failed overload at Effect -6 or worse is a Severity 1 critical to what was overloaded.
+OVERLOAD_BREAKS: Final = -6
+OVERLOADS: Final = {"overload_drive": "m-drive", "overload_plant": "power plant"}
+
+
+def overload_dm(tries: int) -> DM | None:
+    """Each overload after the first takes a cumulative DM-2 until the system is maintained."""
+    return DM("overloaded before", OVERLOAD_REPEAT_DM * tries) if tries > 0 else None
