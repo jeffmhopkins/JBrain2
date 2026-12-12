@@ -188,6 +188,8 @@ describe("reading a Traveller's dice", () => {
     expect(bodyState({ full, lost: { END: 6, STR: 7, DEX: 9 }, stunned: 2 })).toBe("unconscious");
     expect(bodyState({ full, lost: { END: 6 }, stunned: 6 })).toBe("stunned");
     expect(bodyState({ full }, true)).toBe("dead");
+    // Came round (p79): conscious though STR is still 0.
+    expect(bodyState({ full, lost: { STR: 7 } }, false, true)).toBe("awake, badly hurt");
   });
 
   it("reads the damage dice from the engine, or the points as set without dice", () => {
@@ -321,6 +323,24 @@ describe("a Traveller game's transcript", () => {
     );
     expect(g("credits", { credits: 0, by: -500 })).toBe("Quorra spends Cr500; now Cr0");
     expect(g("heal", { healed: { END: 2 } })).toBe("Quorra recovers 2 END");
+    expect(g("heal", { method: "first aid", by: "Tamsin", healed: { STR: 2, END: 1 } })).toBe(
+      "First aid by Tamsin: Quorra recovers 2 STR, 1 END",
+    );
+    expect(g("heal", { method: "surgery", by: "Tamsin", healed: { END: -6 }, dead: true })).toBe(
+      "Surgery by Tamsin: Quorra loses 6 END. Quorra has died",
+    );
+    expect(g("heal", { method: "medical care", by: "the doctor", days: 1, healed: {} })).toBe(
+      "Medical care by the doctor, 1 day: Quorra recovers nothing",
+    );
+    expect(g("heal", { method: "rest", days: 3, healed: { END: 4, STR: -1 } })).toBe(
+      "Rest, 3 days: Quorra recovers 4 END and loses 1 STR",
+    );
+    expect(g("heal", { method: "wake", woke: true, minutes: 1 })).toBe(
+      "Quorra comes round after 1 minute",
+    );
+    expect(g("heal", { method: "wake", woke: false, minutes: 60 })).toBe(
+      "Quorra is still out after 60 minutes",
+    );
     expect(g("combat", { started: true, round: 1 })).toBe("The fight begins: round 1");
     expect(g("combat", { round: 3 })).toBe("Round 3");
     expect(g("combat", { ended: "They ran." })).toBe("The fight is over: They ran.");
