@@ -215,7 +215,7 @@ def test_every_route_runs_as_the_owner_and_as_the_debug_console(
 def test_a_side_question_answers_and_says_whether_the_gm_took_back_its_words() -> None:
     client = TestClient(app_with(Runner(), Store()))
     got = client.post("/api/rpg/games/3/ask", json={"text": "Did I swing first?"})
-    assert got.json() == {"answer": "It costs 2 stress.", "retracted": True}
+    assert got.json() == {"answer": "It costs 2 stress.", "retracted": True, "thinking": ""}
 
 
 def test_the_routes_carry_the_owner_s_choices_through() -> None:
@@ -487,3 +487,24 @@ def test_table_talk_names_who_answers_and_refuses_anyone_else() -> None:
     assert runner.calls[-1][2] == (3, "Plan?", "everyone")
     got = client.post("/api/rpg/games/3/talk", json={"text": "x", "to": "the moon"})
     assert got.status_code == 422
+
+
+@pytest.mark.parametrize("prefix", ["/api/rpg", "/api/debug/rpg"])
+def test_the_owner_shows_thinking_and_sets_each_level_from_the_app(prefix: str) -> None:
+    store = Store()
+    client = TestClient(app_with(Runner(), store))
+    got = client.get(f"{prefix}/thinking").json()
+    assert got["show"] is False and got["efforts"]["gm"]["default"] == "medium"
+    put = client.put(f"{prefix}/thinking", json={"show": True, "efforts": {"seat": "none"}})
+    assert put.json()["show"] is True and put.json()["efforts"]["seat"]["override"] == "none"
+    assert store.tuned.show_thinking and store.tuned.effort("seat") == "none"
+    client.put(f"{prefix}/thinking", json={"efforts": {"seat": None}})
+    assert store.tuned.show_thinking and store.tuned.efforts == {}
+    for bad in ({"efforts": {"seat": "max"}}, {"efforts": {"intake": "low"}}, {"show": "yes"}):
+        assert client.put(f"{prefix}/thinking", json=bad).status_code == 422
+    assert store.tuned.show_thinking and store.tuned.efforts == {}
+
+
+def test_thinking_needs_the_owner_or_a_debug_token() -> None:
+    client = TestClient(app_with(Runner(), Store(), debug=False))
+    assert client.get("/api/debug/rpg/thinking").status_code == 403

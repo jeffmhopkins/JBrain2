@@ -47,7 +47,13 @@ const TERMS: TravellerTerm[] = [
     summary: "How hard a task is.",
     pages: "1",
   },
-  { id: "dm", term: "DM", kind: "rule", summary: "A dice modifier.", pages: "2" },
+  {
+    id: "dm",
+    term: "DM",
+    kind: "rule",
+    summary: "A dice modifier.",
+    pages: "2",
+  },
   {
     id: "bane",
     term: "Bane",
@@ -55,7 +61,13 @@ const TERMS: TravellerTerm[] = [
     summary: "Three dice, keep the worst two.",
     pages: "3",
   },
-  { id: "hull_welding", term: "Hull Welding", kind: "skill", summary: "Patching.", pages: "4" },
+  {
+    id: "hull_welding",
+    term: "Hull Welding",
+    kind: "skill",
+    summary: "Patching.",
+    pages: "4",
+  },
 ];
 
 function traveller(name: string, lost: Record<string, number> = {}, dead = false) {
@@ -65,7 +77,11 @@ function traveller(name: string, lost: Record<string, number> = {}, dead = false
     dead,
     lifepath: {
       step: "done",
-      chars: { full: { STR: 7, DEX: 9, END: 6, INT: 8, EDU: 7, SOC: 5 }, lost, stunned: 0 },
+      chars: {
+        full: { STR: 7, DEX: 9, END: 6, INT: 8, EDU: 7, SOC: 5 },
+        lost,
+        stunned: 0,
+      },
       skills: { base: { "hull welding": 2, "vacc suit": 0 }, specialities: {} },
       credits: 500,
     },
@@ -88,7 +104,12 @@ function game(over: Partial<RpgGame["state"]> = {}, seats?: RpgSeat[]): RpgGame 
       seats: seats ?? [
         { seat: "gm", kind: "persona", persona: "vesper" },
         { seat: "s1", kind: "owner", sheet: traveller("Quorra") },
-        { seat: "s2", kind: "persona", persona: "crew", sheet: traveller("Tamsin", { END: 6 }) },
+        {
+          seat: "s2",
+          kind: "persona",
+          persona: "crew",
+          sheet: traveller("Tamsin", { END: 6 }),
+        },
       ],
       clocks: [],
       ship: { name: "Kettle" } as RpgGame["state"]["ship"],
@@ -222,7 +243,12 @@ describe("a Traveller game's transcript", () => {
   });
 
   it("reads an attack as a hit or a miss on its target", () => {
-    const miss = { ...CHECK, roll: "attack", target_name: "Dock guard", effect: -1 };
+    const miss = {
+      ...CHECK,
+      roll: "attack",
+      target_name: "Dock guard",
+      effect: -1,
+    };
     render(
       <Line
         entry={{ ...miss, outcome: "marginal failure" } as RpgEntry}
@@ -235,7 +261,13 @@ describe("a Traveller game's transcript", () => {
   });
 
   it("names an NPC as the attacker, not the referee whose seat it sits on", () => {
-    const npc = { ...CHECK, seat: "gm", roll: "attack", who: "Dock guard", target_name: "Quorra" };
+    const npc = {
+      ...CHECK,
+      seat: "gm",
+      roll: "attack",
+      who: "Dock guard",
+      target_name: "Quorra",
+    };
     render(<Line entry={npc as RpgEntry} game={game()} personas={[]} />);
     expect(screen.getByText("Dock guard attacks Quorra")).toBeInTheDocument();
   });
@@ -359,6 +391,63 @@ describe("a Traveller game's transcript", () => {
     expect(g("fact", { key: "lab door", value: "(retired)" })).toBe("No longer stands: lab door");
     expect(g("harm", {})).toBeNull();
   });
+
+  it("puts a space fight in words", () => {
+    const g = (detail: Record<string, unknown>) =>
+      travellerChangeText({ t: "change", kind: "space", detail, at: "" } as never, "");
+    expect(g({ event: "start", text: "A corsair." })).toBe("Space combat begins: A corsair.");
+    expect(g({ event: "start" })).toBe("Space combat begins");
+    expect(g({ event: "round", round: 2 })).toBe("Space combat: round 2");
+    expect(g({ event: "end", text: "" })).toBe("Space combat is over");
+    expect(g({ event: "evade", ship_name: "Kettle", thrust: 1 })).toBe(
+      "Kettle holds 1 Thrust to evade",
+    );
+    expect(
+      g({
+        event: "move",
+        ship_name: "Kettle",
+        other_name: "Corsair",
+        thrust: 2,
+        band: "short",
+      }),
+    ).toBe("Kettle spends 2 Thrust: Corsair now at short range");
+    expect(
+      g({
+        event: "hit",
+        weapon: "Pulse laser",
+        target_name: "Corsair",
+        points: 5,
+      }),
+    ).toBe("Pulse laser hits Corsair: 5 hull damage");
+    expect(
+      g({
+        event: "critical",
+        ship_name: "Kettle",
+        location: "m-drive",
+        severity: 2,
+        text: "x",
+      }),
+    ).toBe("Critical hit on Kettle, m-drive (Severity 2): x");
+    expect(g({ event: "wrecked", ship: "corsair" })).toBe("corsair is wrecked");
+    expect(g({ event: "lock", ship_name: "Kettle", target_name: "Corsair" })).toBe(
+      "Kettle has a sensor lock on Corsair",
+    );
+    expect(g({ event: "repair", ship_name: "Kettle", location: "sensors" })).toBe(
+      "Kettle jury-rigs its sensors",
+    );
+    expect(g({ event: "odd" })).toBe("Space combat");
+    expect(
+      travellerChangeText(
+        {
+          t: "change",
+          kind: "ship",
+          detail: { repaired: ["cargo"] },
+          at: "",
+        } as never,
+        "",
+      ),
+    ).toBe("The ship repairs its cargo");
+  });
 });
 
 describe("the owner's Traveller roll", () => {
@@ -419,7 +508,10 @@ describe("the fight", () => {
           {
             id: "guard",
             name: "Dock guard",
-            chars: { full: { STR: 8, DEX: 7, END: 7 }, lost: { END: 7, STR: 8 } },
+            chars: {
+              full: { STR: 8, DEX: 7, END: 7 },
+              lost: { END: 7, STR: 8 },
+            },
             armour: 2,
             attack_dm: 0,
             weapon: "",

@@ -790,6 +790,50 @@ async def test_no_crewmate_answers_during_session_zero_s_introductions() -> None
     assert not [e for e in store.games_[number]["transcript"] if e.get("reply_to")]
 
 
+@dataclass
+class Thinker(Talky):
+    """Talky, with every call's thinking named after who thought it."""
+
+    async def converse(self, task: str, **kw: Any) -> LlmTurn:
+        got = await super().converse(task, **kw)
+        who = "referee" if "referee of a Traveller game" in kw["system"] else "seat"
+        usage = replace(got.usage, input_tokens=1200, cached_tokens=1000)
+        return replace(got, reasoning=f"{who} weighs it", usage=usage, model="qwen4-35b-a3b")
+
+
+@pytest.mark.parametrize("show", [True, False])
+async def test_thinking_is_kept_only_when_the_owner_shows_it(show: bool) -> None:
+    store = TStore()
+    world(store)
+    store.tuned = replace(store.tuned, show_thinking=show)
+    llm = Thinker(
+        [
+            [call("frame_scene", title="Dock", text="Rain."), call("spotlight", seat="s1")],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    game = store.games_[number]
+    thoughts = [e for e in game["transcript"] if e["t"] == "thought"]
+    if not show:
+        assert thoughts == []
+    else:
+        kinds = {(e["seat"], e["kind"], e["effort"]) for e in thoughts}
+        assert {("gm", "gm", "medium"), ("s1", "seat", "low"), ("s2", "reply", "low")} <= kinds
+        assert all(e["text"] in ("referee weighs it", "seat weighs it") for e in thoughts)
+        # Never read back into a prompt.
+        assert not any("weighs it" in str(c["messages"]) for c in llm.calls)
+    context = game["state"]["context"]
+    assert set(context) == {"gm", "s1", "s2"}
+    assert context["gm"]["prompt"] == 1200 and context["gm"]["cached"] == 1000
+    assert context["gm"]["window"] == 524_288 and context["s1"]["effort"] == "low"
+
+
 async def test_the_referee_travels_and_jumps_through_the_engine() -> None:
     store = TStore()
     world(store)

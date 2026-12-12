@@ -250,7 +250,7 @@ async def test_a_game_reads_its_ship_from_the_pack_and_carries_what_play_spent()
     results = llm.results[0]
     assert results[0] == ("The Kettle: fuel 5/41, account Cr1,000.", False)
     assert results[1][0].startswith("Vey (X000000-0)")
-    assert results[2] == ("Say what changes: fuel, hull, account or where.", True)
+    assert results[2] == ("Say what changes: fuel, hull, account, where or repair.", True)
     sheet = llm.calls[1]["system"] + str(llm.calls[1]["messages"])
     assert "Kettle-class hauler" in sheet and "Orlan B564745-8" in sheet
 
@@ -322,3 +322,9 @@ def test_a_setting_s_ship_is_checked_when_it_loads() -> None:
     ):
         with pytest.raises(SettingError, match=match):
             parse_setting(yaml.safe_dump({**base, "ship": ship}))
+
+
+def test_a_pack_s_stat_block_armour_and_sensor_grade_are_read() -> None:
+    craft = {**CRAFT, "armour": "Crystaliron, Armour 2", "armour_value": 2}
+    got = sh.spec({"name": "K"}, {**craft, "sensors": "Civilian Grade (DM-2)"})
+    assert got["armour"] == 2 and got["sensors"] == "civilian"
