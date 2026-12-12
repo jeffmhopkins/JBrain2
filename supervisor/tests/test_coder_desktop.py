@@ -23,6 +23,7 @@ from supervisor.app import create_app
 from supervisor.coder_desktop import (
     CODER_DESKTOP_IMAGE,
     DESKTOP_PROBE_ENTRYPOINT,
+    DESKTOP_PROBE_MEM_GB,
     LOG_CAP,
     MAX_ERROR,
     MAX_KEPT,
@@ -851,3 +852,12 @@ def test_status_404s_unknown_and_malformed(
 def test_routes_503_when_not_configured(client: TestClient) -> None:
     assert client.post("/coder/desktop-probe", headers=AUTH).status_code == 503
     assert client.get(f"/coder/desktop-probe/{PID}", headers=AUTH).status_code == 503
+
+
+def test_a_running_probe_reserves_its_memory_for_session_creates() -> None:
+    probes, _, spawn = _probes()
+    assert probes.reserved_gb() == 0.0
+    probes.start()
+    assert probes.reserved_gb() == float(DESKTOP_PROBE_MEM_GB)
+    spawn.run_all()
+    assert probes.reserved_gb() == 0.0

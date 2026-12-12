@@ -117,8 +117,11 @@ class CoderSessions:
         lock_timeout_s: float = LOCK_TIMEOUT_S,
         clock: Callable[[], float] = time.monotonic,
         modes: EgressModes | None = None,
+        reserved_gb: Callable[[], float] = lambda: 0.0,
     ) -> None:
         self._docker = docker
+        # Memory held in the slice by something that is not a session (a desktop probe).
+        self._reserved_gb = reserved_gb
         self._modes = modes or EgressModes(docker)
         self._lock = lock or threading.Lock()
         self._lock_timeout_s = lock_timeout_s
@@ -236,7 +239,10 @@ class CoderSessions:
             raise SessionError(
                 409, "live_cap", f"{len(live)} coder sessions are live already"
             )
-        if mem is not None and (len(live) + 1) * SESSION_MEM_GB > mem:
+        if (
+            mem is not None
+            and (len(live) + 1) * SESSION_MEM_GB + self._reserved_gb() > mem
+        ):
             raise SessionError(
                 409,
                 "live_cap",

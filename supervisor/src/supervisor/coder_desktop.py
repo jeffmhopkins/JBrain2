@@ -451,6 +451,13 @@ class DesktopProbes:
         self._lock = threading.Lock()
         self._probes: dict[str, DesktopStatus] = {}
 
+    def reserved_gb(self) -> float:
+        """What a running probe holds in the coder slice, for a session create's budget
+        (the create lock covers only the probe's start, not its whole run)."""
+        with self._lock:
+            running = any(p.state == "running" for p in self._probes.values())
+        return float(DESKTOP_PROBE_MEM_GB) if running else 0.0
+
     def cleanup_leftovers(self) -> int:
         """Best-effort: a failed sweep must never stop the supervisor starting."""
         try:
