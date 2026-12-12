@@ -237,16 +237,19 @@ jobs:
         run: uv run ruff format --check .
       - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
         run: uv run pyright
-      # The Coder model route, its request checks and the stub MCP face a hostile sandbox:
-      # security paths, held at 100% line coverage by their own unit tests.
+      # The Coder model route, its request checks, the stub MCP and the network modes' checks
+      # face a hostile sandbox: security paths, held at 100% line coverage by their own unit
+      # tests.
       - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
         run: >-
           uv run pytest -q -m "not integration" tests/unit/test_coder_request_check.py
           tests/unit/test_coder_llm_route.py tests/unit/test_coder_mcp.py
           tests/unit/test_coder_secrets.py tests/unit/test_coder_pty.py
+          tests/unit/test_coder_netmode.py
           --cov=jbrain.coder.request_check --cov=jbrain.coder.llm_route
           --cov=jbrain.coder.mcp_route --cov=jbrain.coder.secrets
-          --cov=jbrain.coder.pty_bridge --cov-report=term-missing --cov-fail-under=100
+          --cov=jbrain.coder.pty_bridge --cov=jbrain.coder.netmode
+          --cov-report=term-missing --cov-fail-under=100
       # The pysandbox sidecar's image, built (not pushed) as a PR gate — the same reasoning
       # the supervisor job records for Dockerfile.sdr. It belongs here rather than in
       # `images`, which is push-only and so post-merge, and post-merge is too late for an

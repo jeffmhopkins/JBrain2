@@ -19,6 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.compact_override import CompactOverride
+from jbrain.coder import netmode
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import local_catalog
 from jbrain.llm.engine import Engine
@@ -536,6 +537,12 @@ class CoderSettings:
 
     def as_keys(self) -> dict[str, int]:
         return {f"coder_{name}": value for name, value in vars(self).items()}
+
+
+# The owner's Code host list (CODER_SESSIONS_PLAN C2b): what a session in network mode Code
+# may reach besides its own hosts. Unset is the default list (jbrain.coder.netmode). A stored
+# value that no longer validates reads as the default too: it reaches coder-egress's config.
+CODER_CODE_HOSTS_KEY = "coder_code_hosts"
 
 
 def coder_value_ok(key: str, value: object) -> bool:
@@ -1501,6 +1508,19 @@ class SqlSettingsStore:
             for key, (default, _, _) in CODER_LIMITS.items()
         }
         return CoderSettings(**values)
+
+    async def coder_code_hosts(self, ctx: SessionContext) -> tuple[str, ...]:
+        raw = await self.get(ctx, CODER_CODE_HOSTS_KEY, None)
+        if not isinstance(raw, list):
+            return netmode.DEFAULT_CODE_HOSTS
+        try:
+            return netmode.canonical_hosts(raw, limit=netmode.MAX_CODE_HOSTS)
+        except netmode.HostsError:
+            return netmode.DEFAULT_CODE_HOSTS
+
+    async def set_coder_code_hosts(self, ctx: SessionContext, hosts: tuple[str, ...]) -> None:
+        """Validated by the caller (jbrain.coder.netmode.canonical_hosts)."""
+        await self.upsert(ctx, CODER_CODE_HOSTS_KEY, list(hosts))
 
     async def set_coder_settings(self, ctx: SessionContext, values: CoderSettings) -> None:
         """Store all six at once. Bounds are the API's job; the supervisor has applied the

@@ -115,7 +115,11 @@ async def gate(request: Request, *, turn: bool = False) -> CoderSession:
         raise HTTPException(status_code=401, detail="unauthorized")
     if turn and (row.turn_open_until is None or row.turn_open_until <= datetime.now(UTC)):
         raise HTTPException(status_code=403, detail="this Coder session has no open turn")
-    return reg.session_for(row.sid, row.model)
+    session = reg.session_for(row.sid, row.model)
+    # Read off the row on every call, so a mode change reaches the next tool call.
+    session.network_mode = row.network_mode
+    session.extra_hosts = tuple(row.extra_hosts)
+    return session
 
 
 def _count_refusal(session: CoderSession, exc: Refused) -> None:

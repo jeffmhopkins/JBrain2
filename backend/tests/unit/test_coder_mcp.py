@@ -1,6 +1,8 @@
 """The stub `/api/coder/mcp` (CODER_SESSIONS_PLAN C1): behind the same fences as the model
 route, it serves C3's final tool list verbatim from `mcp_tools.json` (the file the recorder
-serves OpenCode) and answers every call "not available yet"."""
+serves OpenCode) and answers every call "not available yet" — after the session's network
+mode (C2b) has had its say: Off refuses both tools, Code refuses `web_search` and every
+`web_fetch` off the session's host list."""
 
 from __future__ import annotations
 
@@ -11,7 +13,7 @@ from types import SimpleNamespace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from jbrain.coder import mcp_route
+from jbrain.coder import mcp_route, netmode
 from jbrain.coder.registry import CoderRegistry, CoderSession
 
 TOKEN = "A" * 43
@@ -19,12 +21,14 @@ AUTH = {"Authorization": f"Bearer {TOKEN}"}
 URL = "/api/coder/mcp"
 
 
-def _client(host: str = "10.230.0.40") -> tuple[TestClient, CoderSession]:
+def _client(
+    host: str = "10.230.0.40", mode: str = "web", extra: tuple[str, ...] = ()
+) -> tuple[TestClient, CoderSession]:
     app = FastAPI()
     app.include_router(mcp_route.router, prefix="/api")
     app.state.settings = SimpleNamespace()
     reg = CoderRegistry()
-    session = CoderSession(sid="abcdefghijk", model="m")
+    session = CoderSession(sid="abcdefghijk", model="m", network_mode=mode, extra_hosts=extra)
     reg.register(TOKEN, session)
     app.state.coder_registry = reg
     return TestClient(app, client=(host, 1)), session
@@ -97,3 +101,70 @@ def test_a_malformed_tools_file_lists_nothing(tmp_path: Path) -> None:
     path = tmp_path / "t.json"
     path.write_text("[]")
     assert mcp_route.mcp_tools(path) == []
+
+
+# --- network modes (C2b) ----------------------------------------------------------------------
+
+
+def _call(client: TestClient, tool: str, **arguments: object) -> str:
+    body = _rpc("tools/call", name=tool, arguments=arguments)
+    result = client.post(URL, json=body, headers=AUTH).json()["result"]
+    assert result["isError"] is True
+    return str(result["content"][0]["text"])
+
+
+def test_off_refuses_both_tools() -> None:
+    client, session = _client(mode="off")
+    assert "network is Off" in _call(client, "web_search", query="x")
+    assert "network is Off" in _call(client, "web_fetch", url="https://github.com/")
+    assert session.stats.mcp_calls == 2
+
+
+def test_a_session_whose_mode_was_never_read_is_off() -> None:
+    assert CoderSession(sid="abcdefghijk", model="m").network_mode == "off"
+
+
+def test_code_refuses_search_and_fetches_only_its_hosts() -> None:
+    client, _ = _client(mode="code", extra=(".example.org",))
+    assert "search query is data leaving" in _call(client, "web_search", query="x")
+    assert _call(client, "web_fetch", url="https://example.com/") == (
+        netmode.FETCH_REFUSAL.format(host="example.com")
+    )
+    assert _call(client, "web_fetch", url="https://1.1.1.1/") == netmode.BAD_URL_REFUSAL
+    # On the owner's default list, and on the session's own: the stub's answer.
+    assert _call(client, "web_fetch", url="https://pypi.org/simple/x") == mcp_route.NOT_YET
+    assert _call(client, "web_fetch", url="https://docs.example.org/") == mcp_route.NOT_YET
+
+
+def test_code_uses_the_owner_s_list_from_the_coder_wiring() -> None:
+    client, _ = _client(mode="code")
+
+    async def hosts() -> tuple[str, ...]:
+        return ("docs.python.org",)
+
+    client.app.state.coder_deps = SimpleNamespace(code_hosts=hosts)  # type: ignore[attr-defined]
+    assert _call(client, "web_fetch", url="https://docs.python.org/3/") == mcp_route.NOT_YET
+    assert "not on its host list" in _call(client, "web_fetch", url="https://pypi.org/")
+
+
+def test_a_list_too_long_to_hold_refuses_every_fetch() -> None:
+    extra = tuple(f"h{i}.example.org" for i in range(16))
+    client, _ = _client(mode="code", extra=extra)
+
+    async def hosts() -> tuple[str, ...]:
+        return tuple(f"o{i}.example.com" for i in range(70))
+
+    client.app.state.coder_deps = SimpleNamespace(code_hosts=hosts)  # type: ignore[attr-defined]
+    assert "not on its host list" in _call(client, "web_fetch", url="https://o1.example.com/")
+
+
+def test_web_and_other_methods_are_untouched_by_the_mode() -> None:
+    client, _ = _client(mode="web")
+    assert _call(client, "web_search", query="x") == mcp_route.NOT_YET
+    client, _ = _client(mode="off")
+    assert _call(client, "unknown_tool") == mcp_route.NOT_YET
+    note = {"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "web_fetch"}}
+    assert client.post(URL, json=note, headers=AUTH).status_code == 202
+    bare = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": "junk"}
+    result = client.post(URL, json=bare, headers=AUTH).json()["result"]
+    assert result["content"][0]["text"] == mcp_route.NOT_YET

@@ -83,7 +83,9 @@ async def run_smoke(
 ) -> dict[str, Any]:
     assert deps.residency is not None and deps.ledger is not None
     token = new_token()
-    session = CoderSession(sid=sid, model=model, hooks=hooks)
+    # The smoke checks the sandbox's public reach, so its tools are Web's, as its
+    # gateway's coder-egress list is the smoke's own (C2b).
+    session = CoderSession(sid=sid, model=model, hooks=hooks, network_mode="web")
     deps.registry.live_smokes.add(sid)
     instance: str | None = None
     started = False

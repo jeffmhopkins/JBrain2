@@ -88,6 +88,10 @@ class CoderSession:
     stats: CoderStats = field(default_factory=CoderStats)
     # Completions are queued one at a time per session (plan §3 step 8).
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # The network mode (C2b) the MCP tools are held to, refreshed from the row on every
+    # call. Off unless set, so a session whose mode was never read reaches nothing.
+    network_mode: str = "off"
+    extra_hosts: tuple[str, ...] = ()
 
 
 # The usage list is for a report, not an audit: a runaway session must not grow it forever.

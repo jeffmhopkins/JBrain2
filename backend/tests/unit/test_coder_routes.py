@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from jbrain.api.deps import owner_only
 from jbrain.auth.service import PrincipalInfo
-from jbrain.coder import routes
+from jbrain.coder import netmode, routes
 from jbrain.settings_store import CoderSettings
 from tests.unit.test_coder_sessions import OWNER, URL, FakeRepo, Sup, _row, make_deps
 
@@ -22,9 +22,13 @@ from tests.unit.test_coder_sessions import OWNER, URL, FakeRepo, Sup, _row, make
 class Store:
     def __init__(self) -> None:
         self.saved: list[CoderSettings] = []
+        self.code_hosts: list[tuple[str, ...]] = []
 
     async def set_coder_settings(self, ctx: Any, values: CoderSettings) -> None:
         self.saved.append(values)
+
+    async def set_coder_code_hosts(self, ctx: Any, hosts: tuple[str, ...]) -> None:
+        self.code_hosts.append(hosts)
 
 
 def _app(
@@ -40,6 +44,11 @@ def _app(
         return store.saved[-1] if store.saved else current
 
     deps.limits = limits
+
+    async def code_hosts() -> tuple[str, ...]:
+        return store.code_hosts[-1] if store.code_hosts else netmode.DEFAULT_CODE_HOSTS
+
+    deps.code_hosts = code_hosts
     if wired:
         app.state.coder_deps = deps
     app.state.settings_store = store
@@ -166,3 +175,75 @@ def test_a_supervisor_422_on_limits_is_a_422_and_nothing_is_applied() -> None:
     r = client.put("/api/coder/settings", json={"memory_gb": 24})
     assert r.status_code == 422 and "disk_gb" in r.json()["detail"]
     assert [x.url.path for x in sup.seen] == ["/coder/limits"] and store.saved == []
+
+
+# --- network modes (C2b) -------------------------------------------------------------------
+
+
+def test_create_takes_the_network_mode_and_the_session_s_hosts() -> None:
+    client, deps, _ = _app()
+    with client:
+        body = {"repo_url": URL, "network_mode": "off", "extra_hosts": ["Docs.Example.org"]}
+        r = client.post("/api/coder/sessions", json=body)
+        assert r.status_code == 202
+        assert r.json()["network_mode"] == "off"
+        assert r.json()["extra_hosts"] == ["docs.example.org"]
+    for bad in (
+        {"repo_url": URL, "network_mode": "open"},
+        {"repo_url": URL, "extra_hosts": ["1.2.3.4"]},
+        {"repo_url": URL, "extra_hosts": [f"h{i}.io" for i in range(17)]},
+        {"repo_url": URL, "extra_hosts": ["x" * 254]},
+    ):
+        assert client.post("/api/coder/sessions", json=bad).status_code == 422
+
+
+def test_patch_changes_a_session_s_network_mode() -> None:
+    sid = "abcdefghijk"
+    sup = Sup()
+    client, deps, _ = _app(sup, FakeRepo([_row("stopped", sid=sid)]))
+    r = client.patch(f"/api/coder/sessions/{sid}", json={"network_mode": "web"})
+    assert r.status_code == 200
+    assert (r.json()["network_mode"], r.json()["tunnels_cut"]) == ("web", None)
+    r = client.patch(
+        f"/api/coder/sessions/{sid}", json={"network_mode": "code", "extra_hosts": [".x.io"]}
+    )
+    assert r.json()["extra_hosts"] == [".x.io"]
+    assert deps.repo.rows[sid].extra_hosts == (".x.io",)
+    for bad in (
+        {"network_mode": "open"},
+        {"network_mode": "code", "extra_hosts": ["*.x.io"]},
+        {"network_mode": "code", "extra": 1},
+        {},
+    ):
+        assert client.patch(f"/api/coder/sessions/{sid}", json=bad).status_code == 422
+    assert client.patch("/api/coder/sessions/BAD", json={"network_mode": "off"}).status_code == 404
+    missing = client.patch("/api/coder/sessions/zzzzzzzzzzz", json={"network_mode": "off"})
+    assert missing.status_code == 404
+
+
+def test_settings_carry_the_code_host_list() -> None:
+    sup = Sup()
+    client, _, store = _app(sup)
+    got = client.get("/api/coder/settings").json()
+    assert got["coder_code_hosts"] == list(netmode.DEFAULT_CODE_HOSTS)
+    assert got["code_hosts_default"] == list(netmode.DEFAULT_CODE_HOSTS)
+    r = client.put("/api/coder/settings", json={"code_hosts": ["GitHub.com", ".pypi.org"]})
+    assert r.status_code == 200 and r.json()["coder_code_hosts"] == [".pypi.org", "github.com"]
+    assert store.code_hosts == [(".pypi.org", "github.com")]
+    assert sup.calls("POST", "/coder/egress_modes")
+    # The same list again: nothing to push.
+    sup.seen.clear()
+    client.put("/api/coder/settings", json={"code_hosts": ["github.com", ".pypi.org"]})
+    assert not sup.calls("POST", "/coder/egress_modes")
+    assert client.put("/api/coder/settings", json={"code_hosts": ["1.1.1.1"]}).status_code == 422
+    too_many = {"code_hosts": [f"h{i}.io" for i in range(65)]}
+    assert client.put("/api/coder/settings", json=too_many).status_code == 422
+
+
+def test_a_code_list_the_supervisor_refuses_is_put_back() -> None:
+    sup = Sup()
+    sup.modes = httpx.Response(503, json={"detail": "coder-egress refused the modes"})
+    client, _, store = _app(sup)
+    r = client.put("/api/coder/settings", json={"code_hosts": ["github.com"]})
+    assert r.status_code == 503 and "not applied" in r.json()["detail"]
+    assert store.code_hosts[-1] == netmode.DEFAULT_CODE_HOSTS

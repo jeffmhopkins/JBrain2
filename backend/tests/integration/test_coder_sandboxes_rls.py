@@ -7,11 +7,17 @@ non-owner principal sees zero rows and cannot write. The model-token lookup reso
 running session's hash from a context with no principal at all, and nothing once the session
 is revoked; the sweep's function sees every row. The owner's Coder settings round-trip, and a
 stored value out of bounds reads as the default.
+
+Migration 0292 (C2b): `network_mode` defaults to `code` and admits only off/code/web;
+`extra_hosts` admits only lowercase host names or leading-dot suffixes, at most 16, no NULLs,
+since it reaches coder-egress's Squid config; both lookups return them; a non-owner cannot
+change them; the owner's Code host list round-trips and reads as the default when malformed.
 """
 
 from __future__ import annotations
 
 import hashlib
+import itertools
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
@@ -23,6 +29,7 @@ from sqlalchemy.pool import NullPool
 
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
+from jbrain.coder import netmode
 from jbrain.coder.secrets import new_token, token_hash
 from jbrain.coder.sessions import SandboxRepo, owner_ctx
 from jbrain.db.session import SessionContext, scoped_session
@@ -183,3 +190,106 @@ async def test_coder_settings_roundtrip_and_bounds(maker: async_sessionmaker) ->
     await store.upsert(ctx, "coder_disk_gb", True)
     got = await store.coder_settings(ctx)
     assert got.max_live == 2 and got.disk_gb == 20 and got.memory_gb == 24
+
+
+# --- network modes (0292, C2b) ---------------------------------------------------------------
+
+
+async def test_network_mode_and_hosts_roundtrip_and_reach_both_lookups(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner_id(maker)
+    ctx = owner_ctx(owner)
+    repo = SandboxRepo(maker)
+    token = new_token()
+    await _create(repo, owner, "netmode0001", token)
+    row = await repo.get(ctx, "netmode0001")
+    assert row is not None and (row.network_mode, row.extra_hosts) == ("code", ())
+
+    changed = await repo.set_network(ctx, "netmode0001", "off", (".example.org", "x.io"))
+    assert changed is not None
+    assert (changed.network_mode, changed.extra_hosts) == ("off", (".example.org", "x.io"))
+    assert await repo.set_network(ctx, "missing0000", "off", ()) is None
+
+    await repo.mark_running(ctx, "netmode0001", "10.230.0.40")
+    found = await repo.by_token(token)
+    assert found is not None
+    assert (found.network_mode, found.extra_hosts) == ("off", (".example.org", "x.io"))
+    (swept,) = [r for r in await repo.sweep_rows() if r.sid == "netmode0001"]
+    assert (swept.network_mode, swept.extra_hosts) == ("off", (".example.org", "x.io"))
+
+    await repo.insert(
+        ctx,
+        sid="netmode0002",
+        owner_id=owner,
+        repo_url=URL,
+        branch="main",
+        model="m",
+        model_token_hash=token_hash(new_token()),
+        turn_open_until=None,
+        network_mode="web",
+        extra_hosts=("github.com",),
+    )
+    made = await repo.get(ctx, "netmode0002")
+    assert made is not None and (made.network_mode, made.extra_hosts) == ("web", ("github.com",))
+
+
+_CHECK_SIDS = itertools.count(1)
+
+
+@pytest.mark.parametrize(
+    ("mode", "hosts"),
+    [
+        ("open", []),
+        ("", []),
+        ("code", ["1.2.3.4"]),
+        ("code", ["*.github.com"]),
+        ("code", ["GitHub.com"]),
+        ("code", [".com"]),
+        ("code", ["github.com,evil.com"]),
+        ("code", ["github.com\nhttp_access allow all"]),
+        ("code", ["github.com", None]),
+        ("code", [f"h{i}.example.org" for i in range(17)]),
+    ],
+)
+async def test_the_network_columns_check_their_shapes(
+    maker: async_sessionmaker, mode: str, hosts: list[str | None]
+) -> None:
+    owner = await _owner_id(maker)
+    repo = SandboxRepo(maker)
+    sid = f"netcheck{next(_CHECK_SIDS):03d}"
+    await _create(repo, owner, sid, new_token())
+    with pytest.raises(DBAPIError):
+        async with scoped_session(maker, owner_ctx(owner)) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.coder_sandboxes SET network_mode = :m, extra_hosts = :h"
+                    " WHERE sid = :sid"
+                ),
+                {"m": mode, "h": hosts, "sid": sid},
+            )
+
+
+async def test_a_non_owner_cannot_change_a_session_s_network(maker: async_sessionmaker) -> None:
+    owner = await _owner_id(maker)
+    repo = SandboxRepo(maker)
+    await _create(repo, owner, "netrls00001", new_token())
+    assert await repo.set_network(NON_OWNER, "netrls00001", "web", ()) is None
+    async with scoped_session(maker, NON_OWNER) as session:
+        await session.execute(
+            text("UPDATE app.coder_sandboxes SET network_mode = 'web' WHERE sid = 'netrls00001'")
+        )
+    row = await repo.get(owner_ctx(owner), "netrls00001")
+    assert row is not None and row.network_mode == "code"
+
+
+async def test_the_owner_s_code_host_list_roundtrips(maker: async_sessionmaker) -> None:
+    owner = await _owner_id(maker)
+    ctx = owner_ctx(owner)
+    store = SqlSettingsStore(maker)
+    assert await store.coder_code_hosts(ctx) == netmode.DEFAULT_CODE_HOSTS
+    await store.set_coder_code_hosts(ctx, (".pypi.org", "github.com"))
+    assert await store.coder_code_hosts(ctx) == (".pypi.org", "github.com")
+    for junk in (["*.evil.com"], "github.com", 5):
+        await store.upsert(ctx, "coder_code_hosts", junk)
+        assert await store.coder_code_hosts(ctx) == netmode.DEFAULT_CODE_HOSTS

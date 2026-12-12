@@ -1,5 +1,5 @@
 """`/api/coder/sessions` and `/api/coder/settings`: the owner's Coder surface
-(CODER_SESSIONS_PLAN §5 C2; the PWA screens over it are C4).
+(CODER_SESSIONS_PLAN §5 C2 and C2b's network modes; the PWA screens over it are C4).
 
 Create answers once every fast refusal has passed and the rows exist (202, state
 `creating`); the reservation, the sandbox and the clone run in a background task the owner
@@ -13,12 +13,13 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import replace
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from jbrain.api.deps import OwnerDep
+from jbrain.coder import netmode
 from jbrain.coder import sessions as coder_sessions
 from jbrain.coder import supervisor as coder_sup
 from jbrain.coder.registry import SID_RE
@@ -41,12 +42,28 @@ def refused(exc: CoderRefused | coder_sup.CoderSupervisorError) -> HTTPException
     return HTTPException(status_code=exc.status, detail=exc.detail)
 
 
+NetworkMode = Literal["off", "code", "web"]
+# Each checked whole by jbrain.coder.netmode; these only bound the body.
+HostList = list[Annotated[str, Field(max_length=netmode.MAX_HOST_CHARS)]]
+
+
 class CreateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     repo_url: str = Field(max_length=2000)
     branch: str = Field(default="main", max_length=200)
     model: str | None = Field(default=None, max_length=200)
+    network_mode: NetworkMode = netmode.DEFAULT_MODE
+    extra_hosts: HostList = Field(default_factory=list, max_length=netmode.MAX_EXTRA_HOSTS)
+
+
+class NetworkBody(BaseModel):
+    """A session's network mode, and its own Code hosts when given (else they stay)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    network_mode: NetworkMode
+    extra_hosts: HostList | None = Field(default=None, max_length=netmode.MAX_EXTRA_HOSTS)
 
 
 def spawn_launch(request: Request, deps: CoderDeps, prepared: coder_sessions.Prepared) -> None:
@@ -75,6 +92,8 @@ async def create_session(request: Request, owner: OwnerDep, body: CreateBody) ->
             repo_url=body.repo_url,
             branch=body.branch,
             model=body.model,
+            network_mode=body.network_mode,
+            extra_hosts=body.extra_hosts,
         )
     except CoderRefused as exc:
         raise refused(exc) from None
@@ -109,6 +128,27 @@ async def get_session(request: Request, owner: OwnerDep, sid: str) -> dict[str, 
         except coder_sup.CoderSupervisorError:
             live = None
     return {**row.public(), "live": live}
+
+
+@router.patch("/coder/sessions/{sid}")
+async def set_network(
+    request: Request, owner: OwnerDep, sid: str, body: NetworkBody
+) -> dict[str, Any]:
+    """The session's network mode (C2b). A live session's coder-egress lists change at once
+    and a narrowing ends its open tunnels (`tunnels_cut`); a stopped one keeps the mode for
+    its next start."""
+    deps = deps_of(request)
+    try:
+        row, cut = await coder_sessions.set_network(
+            deps,
+            owner_ctx(owner.id),
+            _sid(sid),
+            network_mode=body.network_mode,
+            extra_hosts=body.extra_hosts,
+        )
+    except CoderRefused as exc:
+        raise refused(exc) from None
+    return {**row.public(), "tunnels_cut": cut}
 
 
 @router.post("/coder/sessions/{sid}/stop")
@@ -149,6 +189,8 @@ class SettingsBody(BaseModel):
     disk_total_gb: int | None = _bounded("coder_disk_total_gb")
     idle_stop_h: int | None = _bounded("coder_idle_stop_h")
     max_lifetime_h: int | None = _bounded("coder_max_lifetime_h")
+    # The Code network mode's host list (C2b), whole.
+    code_hosts: HostList | None = Field(default=None, max_length=netmode.MAX_CODE_HOSTS)
 
     @model_validator(mode="after")
     def _disk_fits_total(self) -> SettingsBody:
@@ -161,17 +203,23 @@ class SettingsBody(BaseModel):
         return self
 
 
-def _settings_out(values: CoderSettings) -> dict[str, Any]:
+def _settings_out(values: CoderSettings, code_hosts: tuple[str, ...]) -> dict[str, Any]:
     bounds = {
         key.removeprefix("coder_"): {"default": d, "min": lo, "max": hi}
         for key, (d, lo, hi) in CODER_LIMITS.items()
     }
-    return {**values.as_keys(), "bounds": bounds}
+    return {
+        **values.as_keys(),
+        "coder_code_hosts": list(code_hosts),
+        "code_hosts_default": list(netmode.DEFAULT_CODE_HOSTS),
+        "bounds": bounds,
+    }
 
 
 @router.get("/coder/settings")
 async def get_settings(request: Request, owner: OwnerDep) -> dict[str, Any]:
-    return _settings_out(await deps_of(request).limits())
+    deps = deps_of(request)
+    return _settings_out(await deps.limits(), await deps.code_hosts())
 
 
 @router.put("/coder/settings")
@@ -179,7 +227,14 @@ async def put_settings(request: Request, owner: OwnerDep, body: SettingsBody) ->
     deps = deps_of(request)
     store = request.app.state.settings_store
     before = await deps.limits()
-    after = replace(before, **body.model_dump(exclude_none=True))
+    old_hosts = await deps.code_hosts()
+    new_hosts = old_hosts
+    if body.code_hosts is not None:
+        try:
+            new_hosts = netmode.canonical_hosts(body.code_hosts, limit=netmode.MAX_CODE_HOSTS)
+        except netmode.HostsError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+    after = replace(before, **body.model_dump(exclude_none=True, exclude={"code_hosts"}))
     if after.disk_gb > after.disk_total_gb:
         # One side sent alone, against the stored other side.
         raise HTTPException(status_code=422, detail="disk_gb must not exceed disk_total_gb")
@@ -198,5 +253,17 @@ async def put_settings(request: Request, owner: OwnerDep, body: SettingsBody) ->
             await coder_sup.set_budget(deps.supervisor, deps.token, after.memory_gb)
     except coder_sup.CoderSupervisorError as exc:
         raise refused(exc) from None
-    await store.set_coder_settings(owner_ctx(owner.id), after)
-    return _settings_out(after)
+    ctx = owner_ctx(owner.id)
+    await store.set_coder_settings(ctx, after)
+    if new_hosts != old_hosts:
+        # Saved first: the push reads the list from the store, as every later one does. A
+        # push the supervisor refuses puts the old list back.
+        await store.set_coder_code_hosts(ctx, new_hosts)
+        try:
+            await coder_sessions.apply_code_hosts(deps, ctx, old_hosts)
+        except coder_sup.CoderSupervisorError as exc:
+            await store.set_coder_code_hosts(ctx, old_hosts)
+            raise HTTPException(
+                status_code=503, detail=f"the Code host list was not applied ({exc.detail})"
+            ) from None
+    return _settings_out(after, new_hosts)
