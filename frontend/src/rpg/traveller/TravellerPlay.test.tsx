@@ -394,7 +394,7 @@ describe("a Traveller campaign's roster", () => {
   it("shows where the game stands, and no empty Worlds chip", () => {
     const bare = game({
       ship: {} as RpgGame["state"]["ship"],
-      scene: { title: "", number: 0, summary_so_far: "" },
+      scene: { title: "Drift station", number: 0, summary_so_far: "" },
     });
     const { container, rerender } = render(
       <TravellerShipStrip game={bare} personas={[]} terms={termsOf([])} pack={undefined} />,

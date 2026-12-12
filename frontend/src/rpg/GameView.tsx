@@ -593,15 +593,17 @@ export function TravellerShipStrip({
           : personaName(s.persona, personas) || "Persona",
   }));
   const scene = game.state.scene;
-  const where = [
-    scene.number > 0 ? `Scene ${scene.number}` : "",
-    scene.title?.trim() ?? "",
-    playedTime(game.state.time?.seconds) ? `${playedTime(game.state.time?.seconds)} in play` : "",
-  ].filter(Boolean);
-  if (!ship && worlds.length === 0 && where.length === 0) return null;
+  const played = playedTime(game.state.time?.seconds);
+  // Before the first scene is framed, its title is the game's own, already in the header.
+  const where =
+    scene.number > 0
+      ? [`Scene ${scene.number}`, scene.title?.trim() ?? "", played ? `${played} in play` : ""]
+      : [played ? `${played} in play` : ""];
+  const said = where.filter(Boolean);
+  if (!ship && worlds.length === 0 && said.length === 0) return null;
   return (
     <section className="rpg-clocks tv-ship-strip" aria-label="Where things stand">
-      {where.length > 0 && <span className="rpg-f tv-where">{where.join(" · ")}</span>}
+      {said.length > 0 && <span className="rpg-f tv-where">{said.join(" · ")}</span>}
       {ship && (
         <button type="button" className="rpg-chip" onClick={() => setOpen("ship")}>
           {ship.name}
