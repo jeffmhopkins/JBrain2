@@ -43,6 +43,9 @@ NARRATION_MAX: Final = 800
 TALK_TO: Final = ("everyone", "people", "ai", "gm")
 TALK_REPLY_MAX: Final = 600
 SPEECH_MAX: Final = 600
+# One call's thinking as kept for the owner to read: a GM round can think for many thousand
+# tokens, and this bounds one entry, not how much of it is worth reading.
+THOUGHT_MAX: Final = 40_000
 
 _MARKUP: Final = re.compile(r"\*\*|__|`|^#+\s*", re.MULTILINE)
 # Only a tool name the model set off as a label ("**declare** I run", "declare: I run"), so
@@ -236,11 +239,12 @@ class Table:
 
     def last_live(self) -> dict[str, Any] | None:
         """The newest entry that still stands: past a retract and the words it took back, and
-        past a crewmate's spoken answer, which never stands in for the move it answers."""
+        past a crewmate's spoken answer, which never stands in for the move it answers, and past
+        a model's thinking, which the table never hears."""
         gone = taken_back(self.transcript)
         for i in range(len(self.transcript) - 1, -1, -1):
             e = self.transcript[i]
-            if i not in gone and e.get("t") != "retract" and not e.get("reply_to"):
+            if i not in gone and e.get("t") not in ("retract", "thought") and not e.get("reply_to"):
                 return e
         return None
 
@@ -786,7 +790,7 @@ class Table:
         taken: list[int] = []
         for i in range(len(self.transcript) - 1, -1, -1):
             e = self.transcript[i]
-            if e.get("t") == "talk" or i in gone:
+            if e.get("t") in ("talk", "thought") or i in gone:
                 continue
             if e.get("t") != "narration" or e.get("seat") != "gm":
                 break
@@ -819,6 +823,21 @@ class Table:
         if not text:
             raise TableError("Say something.")
         self._add({"t": "speech", "seat": seat, "text": text[:TEXT_MAX], "said": True})
+
+    def thought(self, seat: str, kind: str, text: str, effort: str) -> None:
+        """A model's thinking for the owner to read along: never said at the table, never read
+        back into a prompt (`entry_line` has no line for it), and kept from a guest."""
+        text = str(text or "").strip()
+        if text:
+            self._add(
+                {
+                    "t": "thought",
+                    "seat": seat,
+                    "kind": kind,
+                    "effort": effort,
+                    "text": text[:THOUGHT_MAX],
+                }
+            )
 
     def crewmate(self, seat: str, name: str) -> str | None:
         """The crewmate in play a spoken line is for: by full name, else by any one word of it
