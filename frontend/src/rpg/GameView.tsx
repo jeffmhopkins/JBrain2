@@ -523,6 +523,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
               seat={seat}
               portraitUrl={face(seat)}
               skills={terms.skills}
+              campaignId={game.campaign_id}
               onClose={() => setPeek(null)}
             />
           ) : null;

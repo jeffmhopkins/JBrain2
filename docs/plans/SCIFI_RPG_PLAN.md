@@ -120,6 +120,16 @@ rules it is checked against land with the engine (R1).
 Portraits go through the storage abstraction, as an owner upload, resized on the box and
 served only to the owner and, for a seat link, to that game's guest.
 
+**Each character keeps a campaign log** (owner, 2026-12-12: "each AI character (and I guess
+human character) should probably have a campaign log that they keep too"): short notes, one
+list per character per campaign, on the enrolment row (`rpg_campaign_characters.log`, migration
+0289; each entry `{at, by: owner|seat, game?, text}`, at most 500 characters, the oldest dropped
+past 200). An AI seat reads its newest 20 lines on each move and may add one with `declare`'s
+optional `log`; a line kept at a table with a guest reads back fenced, as a guest table's note
+does, and at a guest's table the seat reads only its own lines, never the owner's. The owner reads and edits any character's log from the game screen's character peek. A
+seat's line is appended in one statement and an owner's edit only replaces the list it read, so
+neither loses the other's.
+
 ## 3b. Seat share links
 
 A seat link starts from the chat-share pattern (`agent/chat_shares.py`, `api/chat_share.py`),
@@ -657,6 +667,10 @@ The routes:
   the list and the campaign carry `archived`); `DELETE /{id}` deletes it with its games and
   notes, 409 while a game in it is not `done`, and leaves its characters on the roster
 - `POST /{id}/threads/{note}/choose`: the crew picks a proposed thread, which the table then sees
+- `GET/POST /{id}/characters/{character}/log` reads a character's campaign log or adds `{text}`
+  to it (404 when the character isn't enrolled); `PATCH /{id}/characters/{character}/log/{n}`
+  `{was, text}` rewrites entry `n`, or deletes it when `text` is null or blank, and answers 409
+  when entry `n` no longer reads `was` (§3a)
 - `GET /api/rpg/settings` (never a pack's GM notes), `POST /api/rpg/settings` `{text}` loads a
   private pack into the box's storage, and `DELETE /api/rpg/settings/{id}` removes one no
   campaign plays in
