@@ -34,6 +34,17 @@ describe("Launcher tile navigation", () => {
     expect(onNavigate).toHaveBeenCalledWith("ops");
   });
 
+  // Coder sessions sit beside jcode's Code tile until C5 retires jcode.
+  it("routes the Coder tile to the Coder screen and keeps jcode's Code tile", () => {
+    const onNavigate = vi.fn();
+    render(<Launcher open onClose={() => {}} onNavigate={onNavigate} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Coder" }));
+    expect(onNavigate).toHaveBeenCalledWith("coder");
+    fireEvent.click(screen.getByRole("button", { name: "Code" }));
+    expect(onNavigate).toHaveBeenCalledWith("jcode");
+  });
+
   // jpanel took the pet-face preview's slot: what the owner reaches for from work is a
   // message from a four-year-old, not a hardware validation surface.
   it("routes the jpanel card to the panels surface", () => {

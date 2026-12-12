@@ -23,6 +23,7 @@ import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/clien
 import { FileIcon, ImageIcon } from "../components/icons";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
+import { CoderPlanCard } from "./CoderPlanCard";
 import { ComputationPopover } from "./ComputationPopover";
 import { DeepResearchProgress, DeepestRunCard } from "./DeepResearchProgress";
 import { EntityWrites } from "./EntityWrites";
@@ -1191,6 +1192,7 @@ function Bubble({
   // The answer side: the prose, any tool-result views, and the proposal affordance.
   const answer = (
     <>
+      {message.plan && message.plan.length > 0 && <CoderPlanCard entries={message.plan} />}
       {calc && (
         <ComputationPopover
           target={calc.target}
@@ -1815,6 +1817,8 @@ function ActivityLine({
                         key={item.id}
                         name={item.name}
                         label={item.label}
+                        arg={item.arg}
+                        result={item.result}
                         steps={item.steps}
                         live={streaming}
                         onOpenNote={onOpenNote}
@@ -2364,6 +2368,8 @@ function EntityChips({
 function StepGroup({
   name,
   label,
+  arg,
+  result,
   steps,
   live,
   onOpenNote,
@@ -2372,6 +2378,10 @@ function StepGroup({
 }: {
   name: string;
   label: string;
+  /** Replaces "N calls" in the argument column (a Coder run names its files). */
+  arg?: string | undefined;
+  /** Replaces "ok" on the right of a clean run (a Coder edit run's line totals). */
+  result?: string | undefined;
   steps: ToolStep[];
   /** The turn is still streaming: a call failing now opens the group to show it. */
   live: boolean;
@@ -2404,14 +2414,14 @@ function StepGroup({
       >
         <StepGlyph name={name} />
         <span className="fb-step-lab">{label}</span>
-        <span className="fb-step-arg">{calls} calls</span>
+        <span className="fb-step-arg">{arg || `${calls} calls`}</span>
         <span className={`fb-step-mark ${mark}`} aria-hidden="true" />
         {errors > 0 ? (
           <span className="fb-step-cnt fbl-bad">
             {errors} error{errors === 1 ? "" : "s"}
           </span>
         ) : (
-          !running && <span className="fb-step-cnt fbl-res">ok</span>
+          !running && <span className="fb-step-cnt fbl-res">{result ?? "ok"}</span>
         )}
         <ChevronGlyph className="fb-step-caret" />
       </button>
@@ -2575,6 +2585,10 @@ function StepRow({
               (SHOW_THE_WORKING_PLAN.md D2); `ToolView` renders nothing for a name the
               registry does not hold, so an unknown view is silently no rung at all. */}
           {step.view && <ToolView payload={step.view} />}
+          {step.diffs?.map((d, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: one diff per file, in arrival order
+            <ToolView key={i} payload={d} />
+          ))}
           {hasWrites && <EntityWrites facts={step.facts} truncated={step.truncated} />}
           {isErr ? (
             <>
@@ -2610,7 +2624,7 @@ function StepRow({
               </div>
               <SentBlock args={stepArgs} text={rawText} />
             </>
-          ) : step.view ? (
+          ) : step.view || step.diffs?.length ? (
             // A step that rendered its OWN view has already shown its result, structurally.
             // The generic rung below would print the model-facing text again — for a
             // `run_python` step that is the same stdout and the same result a second time,
@@ -2882,7 +2896,29 @@ function MarkGlyph({ name }: { name: string | undefined }): ReactNode {
 }
 
 function StepGlyph({ name }: { name: string }): ReactNode {
-  if (name === "search") {
+  if (name === "coder.read") {
+    return (
+      <svg className="tw-ic" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+        <path d="M14 3v5h5" />
+      </svg>
+    );
+  }
+  if (name === "coder.execute") {
+    return (
+      <svg className="tw-ic" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 17l6-6-6-6M12 19h8" />
+      </svg>
+    );
+  }
+  if (name === "coder.edit" || name === "coder.move" || name === "coder.delete") {
+    return (
+      <svg className="tw-ic" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 20h4L19 9l-4-4L4 16z" />
+      </svg>
+    );
+  }
+  if (name === "search" || name === "coder.search") {
     return (
       <svg className="tw-ic" viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="11" cy="11" r="7" />

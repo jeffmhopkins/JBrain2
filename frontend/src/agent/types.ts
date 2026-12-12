@@ -425,6 +425,9 @@ export interface TranscriptTurn {
    * bubble's "Thought for …" label on reopen. Null/absent for user turns, turns with no run,
    * and a live snapshot. */
   elapsed_ms?: number | null;
+  /** A Coder turn's latest plan. The live-run snapshot carries it
+   * (`TranscriptAccumulator.render_snapshot`); a stored turn does not yet. */
+  plan?: PlanEntry[];
 }
 
 /** A session's still-running detached turn, looked up after a full PWA reload

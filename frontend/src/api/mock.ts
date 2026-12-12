@@ -82,6 +82,7 @@ import type {
   WikiTalkOut,
   WikiTalkTopic,
 } from "./client";
+import { coderAgentSessions, coderTranscript, mockCoder } from "./mockCoder";
 
 const PRINCIPAL: Principal = {
   principal_id: "mock-owner",
@@ -5690,6 +5691,9 @@ export const mockFetch: typeof fetch = async (input, init) => {
   const path = url.pathname;
   const method = (init?.method ?? "GET").toUpperCase();
 
+  const coder = mockCoder(path, method, init?.body ? JSON.parse(String(init.body)) : null);
+  if (coder) return coder;
+
   // --- A shared Minecraft map (/mc/s/{token}): Castle Hill, opened on its first player.
   const shared = path.match(/^\/api\/mc-share\/([^/]+)(\/.*)?$/);
   if (shared) {
@@ -6406,9 +6410,12 @@ export const mockFetch: typeof fetch = async (input, init) => {
   // a note the box has not read yet.
   if (path === "/api/sessions" && method === "GET") {
     const scanning = new URLSearchParams(globalThis.location?.search ?? "").has("mcscan");
-    return json(
-      scanning ? [DAVE_SCAN_SESSION, DAVE_SESSION, NOTE_SESSION] : [DAVE_SESSION, NOTE_SESSION],
-    );
+    return json([
+      ...(scanning
+        ? [DAVE_SCAN_SESSION, DAVE_SESSION, NOTE_SESSION]
+        : [DAVE_SESSION, NOTE_SESSION]),
+      ...coderAgentSessions(),
+    ]);
   }
   if (/^\/api\/sessions\/[^/]+\/context$/.test(path) && method === "GET") {
     return json(sessionContextView());
@@ -6425,6 +6432,8 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
   const transcriptPath = path.match(/^\/api\/sessions\/([^/]+)\/transcript$/);
   if (transcriptPath && method === "GET") {
+    const coderTurns = coderTranscript(decodeURIComponent(transcriptPath[1] ?? ""));
+    if (coderTurns) return json(coderTurns);
     if (decodeURIComponent(transcriptPath[1] ?? "") === DAVE_SESSION.id) {
       return json(await daveTranscript());
     }

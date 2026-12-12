@@ -87,6 +87,7 @@ export type LauncherTarget =
   | "rpg"
   | "endpoints"
   | "jcode"
+  | "coder"
   | "jlaunch"
   | "jmolt"
   | "minecraft"
@@ -117,6 +118,8 @@ const TILES: Tile[] = [
   // Files sent out as public links: a picture, a video, a zipped site for someone else to open.
   { title: "JShare", icon: <LinkIcon size={24} />, target: "jshare" },
   { title: "Code", icon: <CodeIcon size={24} />, target: "jcode" },
+  // Coder sessions (CODER_SESSIONS_PLAN C4), beside jcode until C5 retires it.
+  { title: "Coder", icon: <CodeIcon size={24} />, target: "coder" },
   // Long one-shot jobs on the box: math computations and robot training runs alike, so the
   // tile has a generic name (owner, 2026-11-14: it began as "Math").
   { title: "Jobs", icon: <SigmaIcon size={24} />, target: "jlaunch" },

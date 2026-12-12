@@ -10834,6 +10834,187 @@ button.small {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* The host a link really goes to, beside its label, on a surface whose text the owner does
+   not trust (a Coder session: `LinkHostContext`). */
+.fb-shell .md-link-host {
+  margin-left: calc(4px * var(--font-scale));
+  padding: 0 calc(5px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+}
+
+/* A Coder turn's plan: a read-only checklist at the head of the turn (CoderPlanCard.tsx;
+   binding mock docs/mocks/coder-session/a-own-screen.html). */
+.fb-shell .coder-plan {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--font-scale));
+  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
+  margin-bottom: calc(8px * var(--font-scale));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+.fb-shell .coder-plan-head {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.fb-shell .coder-plan-head b {
+  flex: 1;
+  color: var(--text);
+  font-weight: 500;
+  font-size: var(--fs-secondary);
+}
+.fb-shell .coder-plan ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--font-scale));
+}
+.fb-shell .coder-plan-item {
+  display: flex;
+  align-items: center;
+  gap: calc(9px * var(--font-scale));
+  font-size: var(--fs-secondary);
+}
+.fb-shell .coder-plan-box {
+  width: calc(14px * var(--font-scale));
+  height: calc(14px * var(--font-scale));
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  border: 1.5px solid var(--text-3);
+  font-size: calc(9px * var(--font-scale));
+  color: var(--bg);
+}
+.fb-shell .coder-plan-text {
+  flex: 1;
+  min-width: 0;
+}
+.fb-shell .coder-plan-st {
+  flex: none;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.fb-shell .coder-plan-item.completed {
+  color: var(--text-3);
+}
+.fb-shell .coder-plan-item.completed .coder-plan-text {
+  text-decoration: line-through;
+}
+.fb-shell .coder-plan-item.completed .coder-plan-box {
+  background: var(--green);
+  border-color: var(--green);
+}
+.fb-shell .coder-plan-item.in_progress .coder-plan-box {
+  border: 1.5px dashed var(--steel);
+}
+.fb-shell .coder-plan-item.in_progress .coder-plan-st {
+  color: var(--steel-text);
+}
+
+/* A Coder edit's diff, inside its step (views/diffView.tsx): the code-block frame with red
+   and green line marks. */
+.fb-shell .cdiff {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--font-scale));
+  margin: calc(2px * var(--font-scale)) 0 calc(6px * var(--font-scale));
+}
+.fb-shell .cdiff-head {
+  display: flex;
+  gap: calc(8px * var(--font-scale));
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.fb-shell .cdiff-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fb-shell .cdiff-add {
+  color: var(--ok-text);
+}
+.fb-shell .cdiff-del {
+  color: var(--danger-text);
+}
+.fb-shell .cdiff-body {
+  padding: calc(4px * var(--font-scale)) 0;
+}
+/* As wide as the longest line, so a line's mark runs under all of it when it scrolls. */
+.fb-shell .cdiff-body code {
+  width: max-content;
+  min-width: 100%;
+}
+.fb-shell .cdiff-ln {
+  display: flex;
+}
+.fb-shell .cdiff-ln.add {
+  background: var(--green-tint);
+}
+.fb-shell .cdiff-ln.del {
+  background: var(--rose-tint);
+}
+.fb-shell .cdiff-ln.hunk {
+  color: var(--steel-text);
+  background: color-mix(in srgb, var(--steel) 7%, transparent);
+  padding-left: calc(8px * var(--font-scale));
+}
+.fb-shell .cdiff-ln.meta {
+  color: var(--text-3);
+  padding-left: calc(8px * var(--font-scale));
+}
+.fb-shell .cdiff-no {
+  width: calc(32px * var(--font-scale));
+  flex: none;
+  padding-right: calc(6px * var(--font-scale));
+  text-align: right;
+  color: var(--text-3);
+  user-select: none;
+}
+.fb-shell .cdiff-sign {
+  width: calc(12px * var(--font-scale));
+  flex: none;
+  text-align: center;
+  user-select: none;
+}
+.fb-shell .cdiff-ln.add .cdiff-sign {
+  color: var(--green);
+}
+.fb-shell .cdiff-ln.del .cdiff-sign {
+  color: var(--rose);
+}
+.fb-shell .cdiff-tx {
+  padding-right: calc(10px * var(--font-scale));
+}
+.fb-shell .cdiff-note {
+  margin: 0;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.fb-shell .cdiff-more {
+  align-self: flex-start;
+  min-height: calc(32px * var(--font-scale));
+  padding: 0 calc(10px * var(--font-scale));
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
 /* a quiet temporal chip — styled, not yet tappable (calendar is unbuilt) */
 :is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-temporal {
   border-bottom: 1px dotted var(--text-3);

@@ -1,0 +1,515 @@
+// One Coder session (CODER_SESSIONS_PLAN C4; binding mock
+// docs/mocks/coder-session/a-own-screen.html): a slim header (back, state dot, repo · branch,
+// the network chip, ⋯), then compact tabs Chat | Terminal | Preview.
+//
+// The chat is jerv's transcript (`AgentTranscript`, in its `.fb-shell`) on the session's own
+// chat, driven by `useFullBrain` in its targeted-only `coder` mode, with THE omnibox below it,
+// minus the home mode row. A held turn says why and for how long, from the api's `hold`. A
+// stopped session keeps its chat readable and trades the composer for Start again. The
+// terminal is the shared xterm pane, dialed at the relay's `/pty` and only while running.
+
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { AgentTranscript } from "../agent/FullBrainSurface";
+import { LinkHostContext } from "../agent/markdown";
+import { type FullBrainDeps, useFullBrain } from "../agent/useFullBrain";
+import { ApiError, api } from "../api/client";
+import { useBackLayer } from "../backLayers";
+import {
+  MOVING_STATES,
+  NETWORK_MODES,
+  elapsed,
+  holdText,
+  networkLabel,
+  repoLabel,
+  stateDot,
+  stateLabel,
+} from "../coder/format";
+import type { CoderHold, CoderSession, NetworkMode } from "../coder/types";
+import { Omnibox } from "../components/Omnibox";
+import { Sheet } from "../components/Sheet";
+import {
+  ChatIcon,
+  ChevronLeftIcon,
+  CodeIcon,
+  EyeIcon,
+  MoreIcon,
+  TerminalIcon,
+} from "../components/icons";
+import { TerminalPane } from "../jcode/TerminalPane";
+import { coderPtyUrl, coderResize } from "../jcode/terminal";
+import type { SegState } from "../notes/modes";
+
+// How often the session is re-read while it is starting or being erased, or while a turn
+// is live (so a hold shows within a beat of the runner knowing it).
+export const SESSION_POLL_MS = 2000;
+
+// The relay's refusal close codes (`/pty`): the session is not running, or it already has
+// as many terminals as it allows.
+const CLOSE_NOT_RUNNING = 4404;
+const CLOSE_TOO_MANY = 4429;
+
+// The omnibox needs a mode state; the Coder box has no mode row, so this only picks the
+// conversation styling (Research's has no capture destination row).
+const SEG: SegState = { row: "main", mode: "research" };
+
+type Tab = "chat" | "term";
+
+function detailOf(err: unknown): string {
+  return err instanceof ApiError || err instanceof Error ? err.message : "Something went wrong";
+}
+
+export function CoderSessionScreen({
+  initial,
+  onClose,
+  fbDeps,
+}: {
+  initial: CoderSession;
+  onClose: () => void;
+  /** Injected in tests; the live api otherwise. */
+  fbDeps?: FullBrainDeps;
+}) {
+  const [row, setRow] = useState<CoderSession>(initial);
+  const [hold, setHold] = useState<CoderHold | null>(initial.hold ?? null);
+  const [tab, setTab] = useState<Tab>("chat");
+  const [menu, setMenu] = useState(false);
+  const [netOpen, setNetOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [termNote, setTermNote] = useState<string | null>(null);
+  // Bumped to dial a fresh terminal (after a start, or Reconnect).
+  const [termNonce, setTermNonce] = useState(0);
+  const [acting, setActing] = useState(false);
+
+  useBackLayer(onClose);
+
+  const fb = useFullBrain("coder", fbDeps);
+  const { requestOpen } = fb;
+  const sessionId = row.session_id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: open once per chat id; requestOpen is a fresh closure each render
+  useEffect(() => {
+    if (sessionId) requestOpen(sessionId);
+  }, [sessionId]);
+
+  const reread = useCallback(async () => {
+    try {
+      const detail = await api.coderSession(row.sid);
+      setRow(detail);
+      setHold(detail.hold);
+    } catch {
+      // A missed read leaves the last known state; the next poll tries again.
+    }
+  }, [row.sid]);
+
+  // Poll while the row is moving, while a turn streams here, and while the api says a turn
+  // is held: a turn started elsewhere (or still running after a reload) holds too, and the
+  // read that finds the hold gone is the one that ends the polling.
+  const moving = MOVING_STATES.has(row.state);
+  const held = hold !== null;
+  useEffect(() => {
+    if (!moving && !fb.busy && !held) return;
+    const timer = setInterval(() => void reread(), SESSION_POLL_MS);
+    return () => clearInterval(timer);
+  }, [moving, fb.busy, held, reread]);
+
+  async function act(run: () => Promise<CoderSession>) {
+    setRefusal(null);
+    setActing(true);
+    try {
+      setRow(await run());
+    } catch (err) {
+      setRefusal(detailOf(err));
+    } finally {
+      setActing(false);
+    }
+  }
+
+  const startAgain = () => {
+    setTermNote(null);
+    setTermNonce((n) => n + 1);
+    void act(() => api.coderStart(row.sid));
+  };
+  const stop = () => {
+    setMenu(false);
+    void act(() => api.coderStop(row.sid));
+  };
+  const remove = async () => {
+    setRefusal(null);
+    setActing(true);
+    try {
+      await api.coderDelete(row.sid);
+      onClose();
+    } catch (err) {
+      setConfirmDelete(false);
+      setRefusal(detailOf(err));
+      setActing(false);
+    }
+  };
+
+  const running = row.state === "running";
+  const dot = stateDot(row.state);
+  const title = repoLabel(row.repo_url);
+
+  return (
+    <section className="coder-screen" aria-label={`Coder session ${title}`}>
+      <header className="coder-hdr">
+        <button type="button" className="coder-ib" onClick={onClose} aria-label="Back">
+          <ChevronLeftIcon size={20} />
+        </button>
+        <span className="coder-ttl">
+          <span
+            className={`coder-dot ${dot}`}
+            role="img"
+            aria-label={`State: ${stateLabel(row.state)}`}
+          />
+          <span className="coder-ttl-repo">{title}</span>
+          <span className="coder-br">· {row.branch}</span>
+        </span>
+        <button
+          type="button"
+          className={`coder-mchip m-${row.network_mode}`}
+          onClick={() => setNetOpen(true)}
+          aria-label={`Network: ${networkLabel(row.network_mode)}`}
+        >
+          <CodeIcon size={12} />
+          <b>{networkLabel(row.network_mode)}</b> ▾
+        </button>
+        <button
+          type="button"
+          className="coder-ib"
+          aria-label="More"
+          aria-expanded={menu}
+          onClick={() => setMenu((m) => !m)}
+        >
+          <MoreIcon size={20} />
+        </button>
+        {menu && (
+          <SessionMenu
+            canStop={row.state === "running" || row.state === "creating"}
+            onStop={stop}
+            onDelete={() => {
+              setMenu(false);
+              setConfirmDelete(true);
+            }}
+            onDismiss={() => setMenu(false)}
+          />
+        )}
+      </header>
+      <div className="coder-tabs" role="tablist" aria-label="Session views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "chat"}
+          className={tab === "chat" ? "on" : ""}
+          onClick={() => setTab("chat")}
+        >
+          <ChatIcon size={16} />
+          Chat
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "term"}
+          className={tab === "term" ? "on" : ""}
+          onClick={() => setTab("term")}
+        >
+          <TerminalIcon size={16} />
+          Terminal
+        </button>
+        {/* Preview lands with its hardening in a later C4 wave (CODER_SESSIONS_PLAN C4). */}
+        <button type="button" role="tab" aria-selected={false} className="ghost" disabled>
+          <EyeIcon size={16} />
+          Preview
+          <span className="coder-soon">soon</span>
+        </button>
+      </div>
+      {refusal && (
+        <p className="coder-refusal coder-refusal-bar" role="alert">
+          {refusal}
+        </p>
+      )}
+      <div className="coder-stage">
+        <div className="coder-pane" style={{ display: tab === "chat" ? undefined : "none" }}>
+          <div className="fb-shell">
+            <LinkHostContext.Provider value={true}>
+              <AgentTranscript
+                fb={fb}
+                noSessionText={
+                  sessionId ? "Opening the chat…" : "This session has no chat to show."
+                }
+                emptyText="Tell the coder what to change."
+              />
+            </LinkHostContext.Provider>
+          </div>
+          {hold && running && <HoldLine hold={hold} />}
+          {running ? (
+            <Omnibox
+              seg={SEG}
+              onSegChange={() => {}}
+              onSend={() => {}}
+              modeRow={false}
+              conversation
+              placeholder="Tell the coder…"
+              attachEnabled={false}
+              onConversation={(body) => (fb.active ? fb.send(body) : Promise.resolve(false))}
+              busy={fb.busy}
+              onStop={fb.stop}
+              contextUsage={fb.active ? fb.usage : null}
+              onOpenLauncher={() => {}}
+            />
+          ) : (
+            <NotRunning row={row} acting={acting} onStart={startAgain} />
+          )}
+        </div>
+        <div
+          className="jcode-clipanel coder-pane"
+          style={{ display: tab === "term" ? undefined : "none" }}
+        >
+          {running && termNote === null ? (
+            <TerminalPane
+              key={`${row.sid}:${termNonce}`}
+              url={coderPtyUrl(row.sid)}
+              encodeResize={coderResize}
+              visible={tab === "term"}
+              onClosed={(code) => {
+                if (code === CLOSE_TOO_MANY) {
+                  setTermNote("Too many terminals are open on this session. Close one first.");
+                } else if (code === CLOSE_NOT_RUNNING) {
+                  setTermNote("The sandbox is not running.");
+                  void reread();
+                } else {
+                  setTermNote("The terminal closed.");
+                }
+              }}
+            />
+          ) : running ? (
+            <div className="coder-term-note">
+              <p>{termNote}</p>
+              <button
+                type="button"
+                className="coder-btn"
+                onClick={() => {
+                  setTermNote(null);
+                  setTermNonce((n) => n + 1);
+                }}
+              >
+                Reconnect
+              </button>
+            </div>
+          ) : (
+            <NotRunning row={row} acting={acting} onStart={startAgain} />
+          )}
+        </div>
+      </div>
+      {netOpen && (
+        <NetworkSheet
+          row={row}
+          onClose={() => setNetOpen(false)}
+          onChanged={(next) => setRow((cur) => ({ ...cur, ...next }))}
+        />
+      )}
+      {confirmDelete && (
+        <Sheet title={`Delete ${title} · ${row.branch}?`} onClose={() => setConfirmDelete(false)}>
+          <div className="coder-confirm">
+            <p>
+              This erases the session's disk: the clone and every change you haven't downloaded. It
+              can't be undone.
+            </p>
+            <div className="coder-row2">
+              <button type="button" className="coder-btn" onClick={() => setConfirmDelete(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="coder-btn danger"
+                disabled={acting}
+                onClick={() => void remove()}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </Sheet>
+      )}
+    </section>
+  );
+}
+
+// Why the live turn is waiting, with a ticking count, so a held turn never reads as hung.
+function HoldLine({ hold }: { hold: CoderHold }): ReactNode {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <output className="coder-held" aria-live="polite">
+      <span className="coder-held-spin" aria-hidden="true" />
+      <span className="coder-held-why">
+        <b>{holdText(hold.reason)}</b> · {elapsed(hold.since, now)}
+      </span>
+      <span className="coder-held-sub">turn held, not hung</span>
+    </output>
+  );
+}
+
+// What stands in for the composer (and the terminal) while the sandbox is not running.
+function NotRunning({
+  row,
+  acting,
+  onStart,
+}: {
+  row: CoderSession;
+  acting: boolean;
+  onStart: () => void;
+}): ReactNode {
+  if (row.state === "creating") {
+    return (
+      <div className="coder-stopped">
+        <span className="coder-stopped-h">
+          <span className="coder-dot start" aria-hidden="true" /> Starting the sandbox…
+        </span>
+      </div>
+    );
+  }
+  if (row.state === "deleting" || row.state === "deleted") {
+    return (
+      <div className="coder-stopped">
+        <span className="coder-stopped-h">Erasing this session's disk…</span>
+      </div>
+    );
+  }
+  if (row.state === "lost") {
+    return (
+      <div className="coder-stopped">
+        <span className="coder-stopped-h">
+          <span className="coder-dot lost" aria-hidden="true" /> Lost
+          {row.stopped_reason ? ` · ${row.stopped_reason}` : ""}
+        </span>
+        <p>The sandbox went away. Its chat stays here; Delete… in the ⋯ menu clears it.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="coder-stopped">
+      <span className="coder-stopped-h">
+        <span className="coder-dot stop" aria-hidden="true" /> Stopped · the disk is kept
+      </span>
+      <p>
+        The clone and its changes are still here. Starting again boots a fresh sandbox on the same
+        disk.
+      </p>
+      <button type="button" className="coder-btn pri" disabled={acting} onClick={onStart}>
+        {acting ? "Starting…" : "Start again"}
+      </button>
+    </div>
+  );
+}
+
+function SessionMenu({
+  canStop,
+  onStop,
+  onDelete,
+  onDismiss,
+}: {
+  canStop: boolean;
+  onStop: () => void;
+  onDelete: () => void;
+  onDismiss: () => void;
+}): ReactNode {
+  useBackLayer(onDismiss);
+  return (
+    <>
+      <button
+        type="button"
+        className="coder-menu-scrim"
+        aria-label="Close menu"
+        onClick={onDismiss}
+      />
+      <div className="coder-menu" role="menu">
+        {/* Built with the relay's bundle route in a later C4 wave. */}
+        <button type="button" role="menuitem" disabled>
+          <span>Download changes</span>
+          <small>Coming soon</small>
+        </button>
+        {canStop && (
+          <button type="button" role="menuitem" onClick={onStop}>
+            <span>Stop</span>
+            <small>Ends the sandbox; the disk is kept</small>
+          </button>
+        )}
+        <hr />
+        <button type="button" role="menuitem" className="danger" onClick={onDelete}>
+          <span>Delete…</span>
+          <small>Erases the session's disk</small>
+        </button>
+      </div>
+    </>
+  );
+}
+
+function NetworkSheet({
+  row,
+  onClose,
+  onChanged,
+}: {
+  row: CoderSession;
+  onClose: () => void;
+  onChanged: (row: CoderSession) => void;
+}): ReactNode {
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function pick(mode: NetworkMode) {
+    if (mode === row.network_mode || busy) return;
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const { tunnels_cut, ...next } = await api.coderSetNetwork(row.sid, mode);
+      onChanged(next);
+      if (tunnels_cut) {
+        setNote(`Cut ${tunnels_cut} open download${tunnels_cut === 1 ? "" : "s"}.`);
+      }
+    } catch (err) {
+      setError(detailOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title="Network for this session" onClose={onClose}>
+      <div className="coder-form">
+        <div className="coder-opts" aria-label="Network">
+          {NETWORK_MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={row.network_mode === m.id}
+              className={`coder-opt${row.network_mode === m.id ? " on" : ""}`}
+              disabled={busy}
+              onClick={() => void pick(m.id)}
+            >
+              <span className="coder-rd" aria-hidden="true" />
+              <span className="coder-opt-tx">
+                <b>{m.label}</b>
+                <span>{m.line}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+        <p className="coder-hint">Narrowing cuts open downloads at once. Only Off keeps data in.</p>
+        {note && <p className="coder-hint">{note}</p>}
+        {error && (
+          <p className="coder-refusal" role="alert">
+            {error}
+          </p>
+        )}
+        <button type="button" className="coder-btn block" onClick={onClose}>
+          Done
+        </button>
+      </div>
+    </Sheet>
+  );
+}

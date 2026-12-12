@@ -44,6 +44,26 @@ function jsonInit(method: string, body: unknown): RequestInit {
 }
 
 describe("mock API", () => {
+  it("serves the Coder screens: sessions in each state and a chat with a plan and a diff", async () => {
+    const rows = (await (await call("/api/coder/sessions")).json()) as {
+      state: string;
+      session_id: string;
+    }[];
+    expect(new Set(rows.map((r) => r.state))).toEqual(
+      new Set(["running", "creating", "stopped", "lost"]),
+    );
+    const chats = (await (await call("/api/sessions")).json()) as { agent: string }[];
+    expect(chats.filter((c) => c.agent === "coder")).toHaveLength(rows.length);
+    const turns = (await (await call("/api/sessions/coder-chat-widgets/transcript")).json()) as {
+      plan?: unknown[];
+      tools: { view?: { view: string } }[];
+    }[];
+    expect(turns[1]?.plan?.length).toBeGreaterThan(0);
+    expect(turns[1]?.tools.some((t) => t.view?.view === "diff")).toBe(true);
+    const refused = await call("/api/coder/sessions/cs-static/start", { method: "POST" });
+    expect(refused.status).toBe(409);
+  });
+
   it("searches fixtures with literal <mark> snippets and match badges", async () => {
     const res = await call("/api/search?q=vitamin&limit=20");
     const out = (await res.json()) as SearchOut;
