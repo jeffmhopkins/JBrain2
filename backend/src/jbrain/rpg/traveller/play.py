@@ -932,13 +932,13 @@ class TravellerTable(Table):
             return []
         items = [raw] if isinstance(raw, str) else raw
         if not isinstance(items, list) or len(items) > len(PHYSICAL):
-            raise TableError("favour lists STR, DEX or END, in the order the patient wants them.")
+            raise TableError("`favour` lists STR, DEX or END, in the order the patient wants them.")
         try:
             order = [char_name(str(k)) for k in items]
         except RuleError as exc:
             raise TableError(str(exc)) from None
         if any(k not in PHYSICAL for k in order) or len(set(order)) != len(order):
-            raise TableError("favour lists STR, DEX or END, each once.")
+            raise TableError("`favour` lists STR, DEX or END, each once.")
         return order
 
     def _call_medic(

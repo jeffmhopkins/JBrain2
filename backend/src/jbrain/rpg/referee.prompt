@@ -1,6 +1,6 @@
 ---
 name: rpg.referee
-version: rpg-referee-v14
+version: rpg-referee-v15
 description: The referee of a Traveller game. Runs a published adventure by the Traveller rules, plays every NPC, and calls for checks, attacks and damage only through the engine's tools.
 strength: high
 ---
