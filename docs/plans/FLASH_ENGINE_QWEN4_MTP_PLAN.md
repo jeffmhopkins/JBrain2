@@ -241,18 +241,19 @@ regression; else revert to 4066b9d.
 
 **Measured on the box 2026-12-12**, before and after the Update, on `qwen4-35b-a3b-q8e` at its 2M x 14
 pool. Same harness both times: the debug console's streaming `complete` on `agent.turn`, temperature
-0, 800 output tokens, decode = output tokens / (wall - first token). Medians in tok/s:
+0, 800 output tokens, decode = (output tokens - 1) / (client wall - server first token), so every row
+carries the same tunnel round trip. Medians of the warm runs in tok/s:
 
 | | code, short | prose, short | code after 8k | code after 32k | prefill 8k / 32k |
 |---|---|---|---|---|---|
 | 4066b9d, MTP off | 63 | 54 | 62 | 62 | 819 / 925 |
-| 882b189, MTP off | 62 | 53 | 63 | 59 | 841 / 970 |
-| 882b189, MTP n-max 3 | 60 | 46 | 48 | (tunnel errors) | |
+| 882b189, MTP off | 59 | 53 | 63 | 59 | 841 / 970 |
+| 882b189, MTP n-max 3 | 60 | 46 | 48 | (errors) | |
 | 882b189, MTP n-max 2 | 58 | 45 | 57 | | |
 
-Decode did not move with the bump; prefill gained ~3-5%. On this build MTP is a loss at both
-depths, 48% acceptance at n-max 3 and 52% at n-max 2, even with the 2026-12-07 head and greedy
-sampling. The slot probe passed (`restore_gate: passed`, sidecar written) and a JSON-schema call
+Decode shows no clear change with the bump (the post-bump runs were noisier, 55-62 on short code);
+prefill gained ~3-5%. MTP is level on short code and a loss on prose and after an 8k prompt, at 48%
+acceptance (n-max 3) and 52% (n-max 2), even with the 2026-12-07 head and greedy sampling. The slot probe passed (`restore_gate: passed`, sidecar written) and a JSON-schema call
 parses. Q1b's exit is met (no regression), and MTP was switched back off (`extra-args` cleared).
 
 ### Q2 — The engine serves a selected model; Qwen4 in the catalog 🟡
@@ -327,8 +328,8 @@ call; a refusal leaves the head on disk serving and is logged as `MTP GRAFT REFU
 costs acceptance only until the slot is re-primed (the main model verifies every draft).
 
 **Re-measured 2026-12-12** at the 882b189 pin with the new head (Q1b's table): n-max 3 and n-max 2 both
-decode slower than MTP off on Qwen4 Q8-engram (60 vs 62 on short code, 46 vs 53 on prose, 48 vs 63
-after an 8k prompt at n-max 3), at 48-52% acceptance. The gate stays not met and the override is
+fail to beat MTP off on Qwen4 Q8-engram: level on short code (60 and 58 vs 59), slower on prose (46 vs
+53) and after an 8k prompt (48 and 57 vs 63), at 48-52% acceptance. The gate stays not met and the override is
 cleared on the box. A community Strix Halo report gets 84% acceptance and 1.7x with `--parallel 1`,
 f16 KV and Q8_0 weights; our pool, q8_0 KV and Q4 weights are the differences to test before
 trying again.
