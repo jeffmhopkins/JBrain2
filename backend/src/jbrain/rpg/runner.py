@@ -309,6 +309,10 @@ def _remember(
     return True
 
 
+def _without_memories(body: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in body.items() if k != "remembers"}
+
+
 # The newest entries an AI seat reads back each turn: enough to keep a thread going, short
 # enough that the log never crowds out the scene.
 SEAT_LOG_LINES: Final = 20
@@ -1785,7 +1789,7 @@ class RpgRunner:
             if body != n.body:
                 # A memory carries its own guest tag (M5), so a guest's line alone leaves the
                 # rest of the entry reading as the GM's own.
-                if any(c != "remembers" for c in mine):
+                if _without_memories(body) != _without_memories(n.body):
                     body = _guest_tagged(body, guest)
                 await self._store.save_note(ctx, n.id, body=body)
         hidden = next((n for n in rows if n.visibility == "gm"), None)

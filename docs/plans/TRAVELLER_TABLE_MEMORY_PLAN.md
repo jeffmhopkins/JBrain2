@@ -224,7 +224,7 @@ notes, so none is expected.
 | **M2** ✅ | Standing facts (§2): the `fact` tool, the sheets, `keep` to the campaign. |
 | **M3** ✅ | The adventure record (§3): sections read and done, clues found, *In the book* on the referee sheet, carried by the campaign. |
 | **M4** ✅ | Story layers (§4): the campaign's folds and the in-game cap. |
-| **M5** ✅ | NPC memory (§5): `remembers`, on the sheet for NPCs in the scene, feeding named DMs. After the encounters work's reaction roll lands. |
+| **M5** ✅ | NPC memory (§5): `remembers`, the newest three per NPC on the GM roster, feeding named DMs. After the encounters work's reaction roll lands. |
 | **M6** ◻️ | The post-turn check (§6), beside the term bound's flag. Last, since it reads M1's and M2's state. |
 
 The order is by what the owner's next games hit: M1 the next fight, M2 and M3 the drift and
