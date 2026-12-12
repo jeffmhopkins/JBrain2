@@ -16,7 +16,7 @@ _TIME_TOOLS: Final = frozenset({"pass_time", "travel", "jump", "study", "heal", 
 
 # A number is digits with single commas between groups, so a run of "1,1,1,..." costs one
 # linear pass, never a backtrack per boundary.
-_NUM: Final = r"\d{1,3}(?:,\d{3})+|\d+"
+_NUM: Final = r"\d{1,3}(?:,\d{3}){1,4}|\d{1,15}"
 _MONEY: Final = re.compile(
     rf"\b(MCr|KCr|Cr)\s?({_NUM})(?:\.(\d{{1,3}}))?|(?<![\w.,])({_NUM})\s?(credits|MCr|KCr)\b", re.I
 )
@@ -44,12 +44,22 @@ _SPEECH: Final = (
 )
 
 
-def flags(narration: str, *, called: Iterable[str], backing: str, dead: Sequence[str]) -> list[str]:
+def flags(
+    narration: str,
+    *,
+    called: Iterable[str],
+    backing: str,
+    dead: Sequence[str],
+    sums: str = "",
+) -> list[str]:
     """What in `narration` the state does not stand behind, one line each for the referee.
     `backing` is the text of this turn's tool results and the rolls since the referee last
-    spoke: a figure that appears there was the engine's, not the narration's."""
+    spoke: a figure that appears there was the engine's, not the narration's. `sums` (the
+    referee's sheet) backs a credit figure only, by the sums it writes as money: its other
+    numbers (characteristics, skill levels, turn counts) would back almost any damage."""
     tools = set(called)
     held = _numbers(backing)
+    money = held | {a for m in _MONEY.finditer(sums[:200_000]) for a in _amounts(m)}
     prose = _QUOTED.sub(" ", narration[:CHECK_CHARS])
     out: list[str] = []
     if not tools & _MONEY_TOOLS:
@@ -57,7 +67,7 @@ def flags(narration: str, *, called: Iterable[str], backing: str, dead: Sequence
             f"the narration names {m.group(0).strip()} but no credits, ship, cargo, trade or"
             " upkeep call moved it"
             for m in _MONEY.finditer(prose)
-            if not _amounts(m) & held
+            if not _amounts(m) & money
         ]
     if not tools & _DAMAGE_TOOLS:
         out += [
@@ -71,9 +81,11 @@ def flags(narration: str, *, called: Iterable[str], backing: str, dead: Sequence
             for m in _TIME.finditer(prose)
         ]
     for name in dead:
-        # The name as the speaker: "Vex says", "Vex, quietly, asks" or "Vex: ...".
+        # The name as the speaker: "Vex says" or "Vex, quietly, asks".
         who = rf"(?<!\w){re.escape(name)}(?!\w)"
-        if re.search(rf"{who}\s*(?:,[^,.!?\n]{{0,30}},)?\s*(?:{_SPEECH}\b|:)", prose, re.I):
+        # Whitespace sits inside the optional aside, so a name and a run of blanks never
+        # backtrack against each other.
+        if re.search(rf"{who}(?:\s*,[^,.!?\n]{{0,30}},)?\s*{_SPEECH}\b", prose, re.I):
             out.append(f"{name} {DEAD}")
     # One line per figure, in order: the same phrase twice is one miss.
     return list(dict.fromkeys(out))

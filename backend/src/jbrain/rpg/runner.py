@@ -327,7 +327,11 @@ class _NarrationCheck:
 
     since: str
     dead: list[str]
+    sheet: str = ""
     said: list[str] = field(default_factory=list)
+    # Where the words after a note begin: once the referee has been told, only what it says
+    # next can still be a miss, so a flag it rightly took as talk is not logged as one.
+    heard: int = 0
     called: set[str] = field(default_factory=set)
     backing: list[str] = field(default_factory=list)
     noted: bool = False
@@ -337,10 +341,11 @@ class _NarrationCheck:
         """The correction note the first time something is flagged and the turn can still act
         on it; every flag goes to the log for the owner once."""
         found = narration_check.flags(
-            "\n".join(self.said),
+            "\n".join(self.said[self.heard :]),
             called=self.called,
             backing="\n".join([self.since, *self.backing]),
             dead=self.dead,
+            sums=self.sheet,
         )
         if not found:
             return ""
@@ -355,6 +360,7 @@ class _NarrationCheck:
                 )
             return ""
         self.noted = True
+        self.heard = len(self.said)
         log.info("rpg.narration_flagged", game=game, flags=_loggable(found))
         return narration_check.note(found)
 
@@ -1127,12 +1133,8 @@ class RpgRunner:
         cut = False
         # The narration check (M6): what this turn said, the tools it called and the text that
         # backs a figure, from the rolls since the referee last spoke and this turn's results.
-        # The sheet backs a figure too: a balance or a price it shows is not news.
-        check = (
-            _NarrationCheck(f"{_since_referee(table)}\n{sheet}", _dead_names(notes))
-            if ref
-            else None
-        )
+        # The sheet backs a credit figure too: a balance or a price it shows is not news.
+        check = _NarrationCheck(_since_referee(table), _dead_names(notes), sheet) if ref else None
         rounds = REFEREE_ROUNDS if ref else GM_ROUNDS
         for round_no in range(rounds):
             # A retry after a turn that ran out of room thinks less and is told why.
@@ -1175,14 +1177,14 @@ class RpgRunner:
             table.narrate(turn.text or "")
             calls = list(turn.tool_calls or ())
             if check is not None:
-                # What could reach the table: a round's words past the narration cap never do.
-                check.said.append((turn.text or "")[: table.narration_max or None])
+                # What reached the table, tidied and capped as the table keeps it.
+                check.said.append(tidy(turn.text or "", table.narration_max))
             if not calls:
                 # One correction a turn, under the round cap and never on its last round: a
                 # second miss is only logged, so a wrong flag never stalls the table. A round
                 # that said nothing has no assistant words to answer, and an empty assistant
                 # message is refused by the providers, so the note follows the tool results.
-                text = turn.text or ""
+                text = (turn.text or "").strip()
                 last = messages[-1] if messages else None
                 can = round_no < rounds - 1 and (text or isinstance(last, ToolResultMessage))
                 note = check.run(game) if check is not None and can else ""

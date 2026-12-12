@@ -49,7 +49,19 @@ def test_talk_quotes_balances_and_future_plans_are_not_flagged() -> None:
 def test_a_looping_model_costs_the_check_nothing() -> None:
     started = time.perf_counter()
     flags("1," * 200_000 + " credits", called=(), backing="1," * 200_000, dead=["Vex"])
+    dead = [f"Vex{i}" for i in range(10)]
+    flags("Vex3" + " " * 6000 + "x", called=(), backing="", dead=dead)
+    flags("Vex3" + "\n" * 6000, called=(), backing="", dead=dead)
+    flags("Cr" + "1" * 5000, called=(), backing="", dead=())
     assert time.perf_counter() - started < 1
+
+
+def test_the_sheet_backs_a_sum_it_shows_but_never_a_damage_figure() -> None:
+    sheet = "Ines STR 7(+0) DEX 9(+1) END 6. Gun Combat 1. Turns 6 of 40. Credits: Cr2,500."
+    said = "Ines takes 6 points of damage. She has Cr2,500 left."
+    assert flags(said, called=(), backing="", dead=(), sums=sheet) == [
+        '"takes 6 points" but no attack or apply_damage call dealt it'
+    ]
 
 
 def test_a_dead_npc_who_speaks_is_flagged_but_one_who_is_spoken_of_is_not() -> None:
@@ -166,17 +178,18 @@ async def test_a_dead_roster_npc_speaking_is_flagged() -> None:
 
 
 async def test_a_refused_call_backs_nothing() -> None:
-    with capture_logs() as logs:
-        llm, _ = await _play(
-            [
-                ("Ines pays the broker Cr90000.", []),
-                ("", [call("credits", seat="s1", change="spend", amount=90000, why="Pay.")]),
-                ("", []),
-                ("", [call("end_game", summary="Over.")]),
-            ]
-        )
+    llm, _ = await _play(
+        [
+            (
+                "Ines pays the broker Cr90000.",
+                [call("credits", seat="s1", change="spend", amount=90000, why="Pay.")],
+            ),
+            ("", []),
+            ("", [call("end_game", summary="Over.")]),
+        ]
+    )
     assert llm.errors[0] is True
-    assert [e["corrected"] for e in logs if e["event"] == "rpg.narration_unbacked"] == [True]
+    assert any(a.startswith("A check") and "Cr90000" in a for a in llm.asked())
 
 
 def _sent(llm: Narrator) -> list[Any]:
@@ -238,3 +251,32 @@ def _dead_boss_store() -> TStore:
         )
     )
     return store
+
+
+async def test_a_flag_the_referee_rightly_took_as_talk_is_not_logged_as_a_miss() -> None:
+    with capture_logs() as logs:
+        llm, _ = await _play(
+            [
+                ("The broker asks Cr500 for the berth.", []),
+                ("Go on, then.", []),
+                ("", [call("end_game", summary="Over.")]),
+            ]
+        )
+    assert len([a for a in llm.asked() if a.startswith("A check")]) == 1
+    assert not [e for e in logs if e["event"] == "rpg.narration_unbacked"]
+
+
+async def test_whitespace_alone_is_never_sent_as_the_referee_s_words() -> None:
+    llm, _ = await _play(
+        [
+            ("The broker slides you Cr500.", [call("gm_note", text="The broker is nervous.")]),
+            ("\n\n", []),
+            ("", [call("end_game", summary="Over.")]),
+        ]
+    )
+    assert any(a.startswith("A check") for a in llm.asked())
+    assert not [
+        m
+        for m in _sent(llm)
+        if isinstance(m, AssistantMessage) and not m.text.strip() and not m.tool_calls
+    ]
