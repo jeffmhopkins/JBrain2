@@ -33,7 +33,7 @@ import { Sheet } from "../../components/Sheet";
 import { DiceSheet } from "../DiceSheet";
 import { errorText } from "../bits";
 import { TermBar } from "./TermBar";
-import { AppearanceCard, TravellerSummary } from "./TravellerSheet";
+import { AppearanceCard, HistoryCard, TravellerSummary } from "./TravellerSheet";
 import {
   DraftButton,
   TermInfo,
@@ -1838,7 +1838,7 @@ function Finished({ ctx }: { ctx: StepContext }) {
         </button>
       )}
       <TermNotes ctx={ctx} />
-      <HistoryCard ctx={ctx} />
+      <HistoryCard view={ctx.view} onSaved={ctx.show} busy={ctx.busy} />
       <AppearanceCard view={ctx.view} onSaved={ctx.show} busy={ctx.busy} />
       <button type="button" className="rpg-btn pri" disabled={ctx.busy} onClick={ctx.close}>
         Done: see {ctx.view.name}
@@ -2220,82 +2220,6 @@ function TermNoteField({ ctx, term }: { ctx: StepContext; term: number }) {
         </button>
       )}
     </label>
-  );
-}
-
-const HISTORY_GUIDE: TravellerTerm = {
-  id: "written_history",
-  term: "Your character's history",
-  kind: "rule",
-  summary: [
-    "A few paragraphs on who your Traveller is and how they got here, for you and the",
-    "referee, who reads it at the table. Tap Write it for me and the AI drafts one from",
-    "everything this life recorded (careers, ranks, events, allies and enemies, benefits)",
-    "and your notes on each term, which it treats as true. Edit it as you like, ask for",
-    "another, or keep it as is, then save. Nothing is saved until you tap Save.",
-  ].join(" "),
-  pages: "",
-};
-
-/** The finished Traveller's written history: drafted by the model on request, then the
- *  owner's to edit or keep. */
-function HistoryCard({ ctx }: { ctx: StepContext }) {
-  const saved = ctx.view.history ?? "";
-  const [text, setText] = useState(saved);
-  const [working, setWorking] = useState<"" | "draft" | "save">("");
-  const [error, setError] = useState("");
-  const save = async () => {
-    setWorking("save");
-    setError("");
-    try {
-      ctx.show(await api.travellerSaveHistory(ctx.view.id, text));
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setWorking("");
-    }
-  };
-  const off = ctx.busy || working !== "";
-  return (
-    <div className="tv-col">
-      <span className="rpg-label tv-with-info">
-        Character history <TermInfo term={HISTORY_GUIDE} />
-      </span>
-      {!text && (
-        <span className="rpg-f">
-          Let the AI write it from this life and your notes, then edit it or keep it.
-        </span>
-      )}
-      {(text || saved) && (
-        <label className="tv-field">
-          <span>History{text.trim() === saved && saved ? " (saved)" : ""}</span>
-          <textarea
-            rows={8}
-            maxLength={1500}
-            value={text}
-            disabled={working === "draft"}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </label>
-      )}
-      {error && <p className="rpg-msg bad">{error}</p>}
-      <DraftButton
-        draft={(idea) => api.travellerHistoryDraft(ctx.view.id, idea)}
-        text={text}
-        onDraft={setText}
-        what="character history"
-        onBusy={(on) => {
-          setWorking(on ? "draft" : "");
-          if (on) setError("");
-        }}
-        disabled={ctx.busy || working === "save"}
-      />
-      {text.trim() !== saved && (
-        <button type="button" className="rpg-btn pri" disabled={off} onClick={() => void save()}>
-          {working === "save" ? "Saving…" : "Save this history"}
-        </button>
-      )}
-    </div>
   );
 }
 

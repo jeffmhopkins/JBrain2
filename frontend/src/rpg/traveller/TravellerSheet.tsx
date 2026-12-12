@@ -238,6 +238,93 @@ function Gear({
   );
 }
 
+const HISTORY_GUIDE: TravellerTerm = {
+  id: "written_history",
+  term: "Your character's history",
+  kind: "rule",
+  summary: [
+    "A few paragraphs on who your Traveller is and how they got here, for you and the",
+    "referee, who reads it at the table. Tap Write it for me and the AI drafts one from",
+    "everything this life recorded (careers, ranks, events, allies and enemies, benefits)",
+    "and your notes on each term, which it treats as true. Edit it as you like, ask for",
+    "another, or keep it as is, then save. Nothing is saved until you tap Save.",
+  ].join(" "),
+  pages: "",
+};
+
+/** The finished Traveller's written history: drafted by the model on request, then the
+ *  owner's to edit or keep. */
+export function HistoryCard({
+  view,
+  onSaved,
+  busy = false,
+}: {
+  view: TravellerView;
+  onSaved: (v: TravellerView) => void;
+  busy?: boolean;
+}) {
+  const saved = view.history ?? "";
+  const [text, setText] = useState(saved);
+  const [working, setWorking] = useState<"" | "draft" | "save">("");
+  const [error, setError] = useState("");
+  const save = async () => {
+    setWorking("save");
+    setError("");
+    try {
+      const next = await api.travellerSaveHistory(view.id, text);
+      setText(next.history ?? "");
+      onSaved(next);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setWorking("");
+    }
+  };
+  const off = busy || working !== "";
+  return (
+    <section className="rpg-card rpg-pad tv-col" aria-label="Who they are">
+      <span className="rpg-t tv-with-info">
+        Who they are{text.trim() === saved && saved ? " (saved)" : ""}{" "}
+        <TermInfo term={HISTORY_GUIDE} />
+      </span>
+      {!text && (
+        <span className="rpg-f">
+          Let the AI write it from this life and your notes, then edit it or keep it.
+        </span>
+      )}
+      {(text || saved) && (
+        <label className="tv-field">
+          <textarea
+            aria-label="Character history"
+            rows={8}
+            maxLength={1500}
+            value={text}
+            disabled={busy || working !== ""}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>
+      )}
+      {error && <p className="rpg-msg bad">{error}</p>}
+      <DraftButton
+        draft={(idea) => api.travellerHistoryDraft(view.id, idea)}
+        text={text}
+        onDraft={setText}
+        what="character history"
+        onBusy={(on) => {
+          setWorking(on ? "draft" : "");
+          if (on) setError("");
+        }}
+        disabled={busy || working === "save"}
+      />
+      {text.trim() !== saved && (
+        <button type="button" className="rpg-btn pri" disabled={off} onClick={() => void save()}>
+          {working === "save" ? "Saving…" : "Save this history"}
+        </button>
+      )}
+    </section>
+  );
+}
+
 /** A Traveller opened from the roster: the sheet, the history, and the lifepath again. */
 /** The log, a term at a time, in the order it happened. */
 function byTerm<T extends { term?: unknown }>(log: readonly T[]): [number, T[]][] {
@@ -446,16 +533,20 @@ export function TravellerSheet({
         {made ? "Group steps and history" : "Carry on making this Traveller"}
       </button>
       <AppearanceCard key={view.id} view={view} onSaved={setView} />
-      {view.history && (
-        <section className="rpg-card rpg-pad tv-log" aria-label="Character history">
-          <span className="rpg-t">Who they are</span>
-          {view.history.split(/\n\s*\n/).map((para, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs of one saved text
-            <p key={i} className="tv-log-line">
-              {para}
-            </p>
-          ))}
-        </section>
+      {made ? (
+        <HistoryCard key={`history-${view.id}`} view={view} onSaved={setView} />
+      ) : (
+        view.history && (
+          <section className="rpg-card rpg-pad tv-log" aria-label="Character history">
+            <span className="rpg-t">Who they are</span>
+            {view.history.split(/\n\s*\n/).map((para, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs of one saved text
+              <p key={i} className="tv-log-line">
+                {para}
+              </p>
+            ))}
+          </section>
+        )
       )}
       <span className="rpg-label">History</span>
       {byTerm(view.lifepath.log).map(([term, entries]) => (
