@@ -50,4 +50,12 @@ describe("names", () => {
       for (const n of got) expect(n).not.toMatch(/([aeiou])\1\1/i);
     }
   });
+
+  it("never offers a name that spells a slur", () => {
+    for (const c of CULTURES) {
+      for (const n of names(c.id, "any", true, 2000)) {
+        expect(n.replaceAll(" ", "")).not.toMatch(/nig|nazi|shit|kike|fag|cunt/i);
+      }
+    }
+  });
 });

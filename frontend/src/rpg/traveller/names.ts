@@ -230,7 +230,6 @@ const SOL_M = [
   "Ahmed",
   "Aleksander",
   "Alvaro",
-  "Amadou",
   "Andrei",
   "Anton",
   "Aurelio",
@@ -1805,6 +1804,10 @@ export const CALLSIGN_TERM: TravellerTerm = {
 };
 
 /** `count` different names for this culture; `random` is injectable so a test is exact. */
+// Joined syllables can spell a slur or worse ("ni" + "gaa"); such a draw is thrown back.
+const UNSAYABLE =
+  /nig|naz[iy]|shit|satan|kike|fag|fuc?k|cunt|rape|anal|piss|slut|whore|kfarts/i;
+
 export function names(
   cultureId: string,
   gender: Gender,
@@ -1824,7 +1827,7 @@ export function names(
       const nick = `"${pick(CALLSIGNS)}"`;
       made = at > 0 ? `${made.slice(0, at)} ${nick}${made.slice(at)}` : `${made} ${nick}`;
     }
-    out.add(made);
+    if (!UNSAYABLE.test(made.replaceAll(" ", ""))) out.add(made);
   }
   return [...out];
 }
