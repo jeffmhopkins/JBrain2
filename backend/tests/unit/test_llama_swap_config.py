@@ -1106,6 +1106,7 @@ def test_flash_next_serves_its_plan_command_line(tmp_path: Path) -> None:
     assert "--jinja" in tokens
     assert _value(tokens, "--mmproj") == "/models/qwen3.8-flash-next/mmproj-F16.gguf"
     assert _value(tokens, "--image-min-tokens") == "2048"
+    assert _value(tokens, "--image-max-tokens") == str(local_catalog.VISION_MAX_IMAGE_TOKENS)
     # NATIVE_VIDEO_PLAN: rendered from the constant the slot charge uses.
     assert _value(tokens, "--video-fps") == "1"
     assert _value(tokens, "-m").endswith("-00001-of-00002.gguf")
@@ -1269,3 +1270,26 @@ def test_cli_engine_flag_leaves_an_existing_file_when_overrides_fail(
     # No standard file yet: catalog defaults are written so that gateway can start.
     assert llama_swap_config._main([str(tmp_path)]) == 0
     assert "gpt-oss-120b" in (tmp_path / "llama-swap.yaml").read_text()
+
+
+def test_only_the_flash_engine_pins_the_image_ceiling(tmp_path: Path) -> None:
+    """The flash pin's llama.cpp (#33377) caps a Qwen-VL image at 2116 tokens unless
+    `--image-max-tokens` is passed; the standard engine's build still defaults to 4096, and
+    other projectors there have their own defaults, so it is left alone."""
+    _lay_down(tmp_path)
+    standard = llama_swap_config.render(
+        _manifest(), str(tmp_path), image_min_tokens={"qwen3-vl-30b": 2048}
+    )
+    assert "--image-min-tokens 2048" in standard
+    assert "--image-max-tokens" not in standard
+
+
+def test_an_operator_image_ceiling_replaces_the_flash_default(tmp_path: Path) -> None:
+    entry = _flash_next_on_disk(tmp_path)
+    text = llama_swap_config.render(
+        [entry],
+        str(tmp_path),
+        engine=engine.FLASH_NEXT,
+        extra_args={"qwen3.8-flash-next": ["--image-max-tokens", "3000"]},
+    )
+    assert _value(_cmd(text, "qwen3.8-flash-next"), "--image-max-tokens") == "3000"

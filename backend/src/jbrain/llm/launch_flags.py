@@ -28,8 +28,9 @@ from collections.abc import Sequence
 # a catalog flag does. A bad VALUE here can stop a model loading, same as a bad `-ub`; clearing
 # is the same call with no args and does not require the model to be loadable.
 #   --image-min-tokens     FLOOR on how many tokens an image is encoded to
-#   --image-max-tokens     CEILING on the same (llama.cpp defaults to 4096 for this projector
-#                          family and the catalog pins only the floor, at 2048)
+#   --image-max-tokens     CEILING on the same (the catalog pins the floor at 2048; the
+#                          standard engine's llama.cpp defaults the ceiling to 4096, and the
+#                          Flash engine renders 4096 explicitly, since its pin defaults to 2116)
 # The image pair is here for the same reason as the speculative four: the right value is
 # empirical and only observable against real images. The floor is what decides whether small
 # text in a photo survives to the model — raise it and OCR on a curved bottle label or a

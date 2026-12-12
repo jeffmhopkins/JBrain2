@@ -1,6 +1,6 @@
 # Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation
 
-> **Status:** In progress · **Last verified:** 2026-12-11 · **Waves:** Q1🟡 Q2🟡 Q3🟡 Q4🟡
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** Q1🟡 Q1b🟡 Q2🟡 Q3🟡 Q4🟡
 
 Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qwen4 model and
 profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4
@@ -216,6 +216,28 @@ reuse, perplexity (vs 3.42 ± 0.05), tool call, JSON, vision through the PWA —
 save/restore with the sidecar patch and the 60-minute soak. **Exit:** no regression beyond noise
 against the Flash-Next plan's §3a; F2's soak closed. Fail → revert the pin; the plan parks with
 the numbers.
+
+### Q1b — second pin bump, for Qwen4 decode on Vulkan 🟡
+**Built 2026-12-12** (owner, after a community Strix Halo report of Qwen4 at ~100 tok/s on a
+custom Vulkan branch): pin `882b189482d5af48c62cda25280992001f4b3720`, master of 2026-12-11,
+two commits short of #34268's image-decoder swap. What it brings to this box is Vulkan-side:
+#33710 re-fuses qwen4exp's sigmoid/scale/hc_post chain (three dispatches per layer since
+#31028), #33170 (topk_moe in registers), #33704, plus #33853 (qwen4exp fused QKV), #33779 and
+#34092, and #34101 (old context checkpoints thinned by min-step). The two upstream depth fixes
+do **not** reach Vulkan: #33682 is CUDA-only and #33007's QSA row lists fall back to the mask
+path without a Vulkan `top_k_rows` (a load logs that K/V-rows attention is disabled; expected).
+#33377 drops mtmd's Qwen-VL image ceiling from 4096 tokens to the 2116-token warmup, so the
+flash renderer now passes `--image-max-tokens 4096` and images encode as before; the warmup
+then reserves the full vision buffer at load rather than on the first large image. Both patch scripts apply once and re-run as no-ops, the
+server's flag surface is unchanged against 4066b9d, and `llama-server` builds with the patches
+applied (CPU build; the Vulkan build is the image's).
+
+**On the box** (debug token, after Ops → Update), for both models, since Flash-Next runs the
+same engine and qwen4exp code: decode at short / 8k / 32k (Qwen4 against Q3's 47 / 43 / 39,
+Flash-Next against Q1's 25 / 26 / 25), tool call, JSON, photo caption, screenshot OCR, and the
+slot probe (`POST /llm/slot-probe`), since #34101 changes which checkpoints a slot keeps; then
+Q4's MTP re-measure on Qwen4 at `--spec-draft-n-max 3` with the 2026-12-07 head. **Exit:** no
+regression; else revert to 4066b9d.
 
 ### Q2 — The engine serves a selected model; Qwen4 in the catalog 🟡
 **Built 2026-12-05**, backend and PWA: the Ops → Engine *Model* row and sheet (owner picked
