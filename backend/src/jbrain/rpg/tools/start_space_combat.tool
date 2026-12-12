@@ -1,6 +1,6 @@
 ---
 name: start_space_combat
-version: 3
+version: 4
 permission: read
 params:
   type: object
@@ -12,7 +12,7 @@ params:
         crew''s ship: adjacent, close, short, medium, long, very long or distant. hull,
         thrust and armour from the rules or the adventure. weapons are each {name, damage,
         range, mount, dm}: damage dice such as "2D", the longest band it reaches ("any" for a
-        missile), mount turret (default), barbette, bay or screen, and dm only for a weapon
+        missile), mount turret (default), barbette, bay, screen or fixed, and dm only for a weapon
         whose own attack DM is not a beam laser''s +4 or a pulse laser''s +2. pilot is its pilot''s Pilot
         skill (0 to 6); gunner, sensor_op and mechanic are those crew''s check DMs (skill plus
         characteristic DM). sensors is basic, civilian, military, improved or advanced. tl, when

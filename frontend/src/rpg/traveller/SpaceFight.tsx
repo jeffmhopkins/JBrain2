@@ -36,6 +36,25 @@ export function gunText(w: TravellerShipWeapon): string {
   return `${w.name} ${w.damage || "sand"} · ${title(w.range)}${left}${now}`;
 }
 
+/** A ship's ties to another this round: docked with it, or how a dogfight went. */
+export function closeIn(fight: TravellerSpaceFight, s: TravellerSpaceShip): string[] {
+  const name = (id: string) => fight.ships.find((x) => x.id === id)?.name ?? id;
+  const out: string[] = [];
+  for (const pair of fight.docked ?? []) {
+    const [a = "", b = ""] = pair.split("|");
+    if (a === s.id || b === s.id) out.push(`Docked with ${name(a === s.id ? b : a)}`);
+  }
+  for (const d of fight.dogfights ?? []) {
+    if (d.round !== fight.round) continue;
+    const [a = "", b = ""] = d.pair.split("|");
+    if (a !== s.id && b !== s.id) continue;
+    const other = name(a === s.id ? b : a);
+    if (!d.winner) out.push(`Dogfight drawn with ${other}`);
+    else out.push(d.winner === s.id ? `Won dogfight vs ${other}` : `Lost dogfight vs ${other}`);
+  }
+  return out;
+}
+
 /** Where another ship sits: seven bands out from the crew's ship, the one it is at lit. */
 function RangeStrip({ band }: { band: string }) {
   const at = BANDS.indexOf(band);
@@ -62,10 +81,13 @@ function ShipRow({
   ship,
   terms,
   locked,
+  extra = [],
 }: {
   ship: TravellerSpaceShip;
   terms: Terms;
   locked: string[];
+  /** What it is doing with another ship this round: docked, a dogfight's result. */
+  extra?: string[];
 }) {
   const now = shipNow(ship);
   const hull = share(ship.hull_now, ship.hull);
@@ -103,6 +125,18 @@ function ShipRow({
           {ship.evade > 0 && <span className="rpg-badge steel">Evading {ship.evade}</span>}
           {ship.sand && <span className="rpg-badge steel">Sand +{ship.sand.armour}</span>}
           {ship.jammed && <span className="rpg-badge amber">Comms jammed</span>}
+          {(ship.initiative_dm ?? 0) !== 0 && (
+            <span className="rpg-badge steel">
+              Initiative {(ship.initiative_dm ?? 0) > 0 ? "+" : ""}
+              {ship.initiative_dm}
+            </span>
+          )}
+          {(ship.boost ?? 0) > 0 && <span className="rpg-badge steel">Drive overloaded</span>}
+          {extra.map((x, i) => (
+            <span key={`${i}-${x}`} className="rpg-badge amber">
+              {x}
+            </span>
+          ))}
           {locked.length > 0 && (
             <span className="rpg-badge steel">Locked on {locked.join(", ")}</span>
           )}
@@ -165,6 +199,7 @@ export function SpaceTracker({
             ship={s}
             terms={terms}
             locked={s.locks.map((id) => byId.get(id)?.name ?? id)}
+            extra={closeIn(fight, s)}
           />
         ))}
         {ours && ours.weapons.length > 0 && (

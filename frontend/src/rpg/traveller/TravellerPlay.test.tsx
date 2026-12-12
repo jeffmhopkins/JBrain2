@@ -506,6 +506,27 @@ describe("a Traveller game's transcript", () => {
       }),
     ).toBe("Boarding of Corsair: Fighting goes on.");
     expect(g({ event: "captured", ship_name: "Corsair" })).toBe("Corsair is taken by boarders");
+    const pair = { ship: "ship", ship_name: "Kettle", target: "corsair", target_name: "Corsair" };
+    expect(g({ event: "dogfight", ...pair, winner: "corsair" })).toBe("Corsair wins the dogfight");
+    expect(g({ event: "dogfight", ...pair, winner: "ship" })).toBe("Kettle wins the dogfight");
+    expect(g({ event: "dogfight", ...pair, winner: "" })).toBe(
+      "Kettle and Corsair fight to a draw",
+    );
+    expect(g({ event: "dock", ...pair, done: true })).toBe("Kettle docks with Corsair");
+    expect(g({ event: "dock", ...pair, done: false })).toBe("Kettle fails to dock with Corsair");
+    expect(g({ event: "undock", ...pair })).toBe("Kettle breaks away from Corsair");
+    expect(g({ event: "overload", ...pair, location: "m-drive", done: true })).toBe(
+      "Kettle overloads its m-drive",
+    );
+    expect(g({ event: "overload", ...pair, location: "m-drive", done: false })).toBe(
+      "Kettle's m-drive overload fails",
+    );
+    expect(g({ event: "leadership", ...pair, effect: -1 })).toBe(
+      "Kettle's captain: initiative -1 next round",
+    );
+    expect(g({ event: "leadership", ...pair, effect: 2 })).toBe(
+      "Kettle's captain: initiative +2 next round",
+    );
     expect(g({ event: "odd" })).toBe("Space combat");
     expect(
       travellerChangeText(

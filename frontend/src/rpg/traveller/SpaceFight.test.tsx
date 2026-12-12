@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { RpgGame, RpgSeat, TravellerSpaceFight, TravellerSpaceShip } from "../../api/client";
 import { ShipCombat, ShipSheet, shipTiles } from "./ShipWorld";
-import { SpaceTracker, gunText, shipNow, stationText } from "./SpaceFight";
+import { SpaceTracker, closeIn, gunText, shipNow, stationText } from "./SpaceFight";
 import { termsOf } from "./TravellerPlay";
 
 // Invented fixtures: no rulebook text, names or numbers from any book.
@@ -168,6 +168,53 @@ describe("the space fight", () => {
     expect(screen.getByText(/3 from Corsair at Kettle · 1 round$/)).toHaveClass("steel");
     expect(screen.getByText(/1 from Kettle at Corsair · striking now/)).toHaveClass("amber");
     expect(screen.getByText(/Corsair pacifying Kettle · 4 rounds/)).toBeInTheDocument();
+  });
+
+  it("shows docking, dogfights, a rallied initiative and an overloaded drive", () => {
+    const kettle = ship({ initiative_dm: -1, boost: 1 });
+    const corsair = ship({
+      id: "corsair",
+      name: "Corsair",
+      side: "them",
+      band: "adjacent",
+      initiative_dm: 2,
+    });
+    const fight: TravellerSpaceFight = {
+      ...FIGHT,
+      ships: [kettle, corsair],
+      docked: ["corsair|ship"],
+      dogfights: [
+        { pair: "corsair|ship", round: 2, winner: "ship", margin: 3 },
+        { pair: "corsair|ship", round: 1, winner: "corsair", margin: 1 },
+      ],
+    };
+    expect(closeIn(fight, kettle)).toEqual(["Docked with Corsair", "Won dogfight vs Corsair"]);
+    expect(closeIn(fight, corsair)).toEqual(["Docked with Kettle", "Lost dogfight vs Kettle"]);
+    expect(
+      closeIn(
+        {
+          ...fight,
+          docked: [],
+          dogfights: [{ pair: "corsair|ship", round: 2, winner: "", margin: 0 }],
+        },
+        kettle,
+      ),
+    ).toEqual(["Dogfight drawn with Corsair"]);
+    expect(
+      closeIn(
+        {
+          ...fight,
+          docked: ["a|b"],
+          dogfights: [{ pair: "a|b", round: 2, winner: "", margin: 0 }],
+        },
+        kettle,
+      ),
+    ).toEqual([]);
+    render(<SpaceTracker game={game(fight)} personas={[]} terms={termsOf([])} />);
+    expect(screen.getByText("Initiative -1")).toBeInTheDocument();
+    expect(screen.getByText("Initiative +2")).toBeInTheDocument();
+    expect(screen.getByText("Drive overloaded")).toBeInTheDocument();
+    expect(screen.getByText("Lost dogfight vs Kettle")).toHaveClass("amber");
   });
 
   it("reads a gun's line", () => {

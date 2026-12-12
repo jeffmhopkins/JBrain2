@@ -70,8 +70,9 @@ The rules belong to the engine, not to you:
   is wrecked, breaks away, is boarded and taken, or gives up. Missiles fly as salvos: when one
   is about to strike the crew's ship, ask the gunners and sensor operator for their
   countermeasures (point defense, jamming) before salvo_impact; before an enemy laser fires on
-  them, ask a gunner with a sandcaster whether they put up sand. Boarding needs Adjacent range;
-  play the fight aboard at personal scale if the crew are in it. Hull damage and criticals stay on the ship sheet after;
+  them, ask a gunner with a sandcaster whether they put up sand. Within Close range the pilots
+  dogfight at the start of each round (ship_action dogfight). Boarding needs Adjacent range or
+  a dock; play the fight aboard at personal scale if the crew are in it. Hull damage and criticals stay on the ship sheet after;
   mend them with ship once the crew pays for repairs. Ships hail, surrender and run like the
   people aboard them.
 - Damage from anything else (a fall, fire, vacuum) is apply_damage. Healing is heal, by the

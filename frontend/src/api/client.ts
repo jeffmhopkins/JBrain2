@@ -5441,6 +5441,10 @@ export interface TravellerSpaceShip {
   jammed?: boolean;
   /** Sand put up this round: armor against the next laser (from `against`, if named). */
   sand?: { against: string; armour: number } | null;
+  /** The captain's Leadership Effect on this round's initiative. */
+  initiative_dm?: number;
+  /** An overloaded M-drive's extra Thrust waiting for next round. */
+  boost?: number;
 }
 
 /** Missiles one ship launched at one target in one round, flying as one. */
@@ -5471,6 +5475,10 @@ export interface TravellerSpaceFight {
   stations: Record<string, { station: string; weapon?: number }>;
   salvos?: TravellerSalvo[];
   boardings?: TravellerBoarding[];
+  /** Ship pairs ("a|b") docked together. */
+  docked?: string[];
+  /** Each dogfight's result, by round; "" for a draw. */
+  dogfights?: { pair: string; round: number; winner: string; margin: number }[];
 }
 
 /** A world the table has seen, by its UWP ("B564745-8"). */

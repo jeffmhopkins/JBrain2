@@ -877,6 +877,20 @@ export function spaceChangeText(d: Record<string, unknown>): string {
       return `Boarding of ${target}: ${text}`;
     case "captured":
       return `${ship} is taken by boarders`;
+    case "dogfight":
+      return d.winner
+        ? `${String(d.winner) === String(d.target) ? target : ship} wins the dogfight`
+        : `${ship} and ${target} fight to a draw`;
+    case "dock":
+      return d.done ? `${ship} docks with ${target}` : `${ship} fails to dock with ${target}`;
+    case "undock":
+      return `${ship} breaks away from ${target}`;
+    case "overload":
+      return d.done
+        ? `${ship} overloads its ${String(d.location)}`
+        : `${ship}'s ${String(d.location)} overload fails`;
+    case "leadership":
+      return `${ship}'s captain: initiative ${Number(d.effect) >= 0 ? "+" : ""}${String(d.effect)} next round`;
     default:
       return "Space combat";
   }
