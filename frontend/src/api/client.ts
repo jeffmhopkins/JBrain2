@@ -5645,6 +5645,8 @@ export interface TravellerGuide {
 export interface TravellerView {
   id: number;
   name: string;
+  /** Set only by an upload: a Traveller has no portrait until the owner gives it one. */
+  portrait_url?: string | null;
   pack: string;
   step: string;
   lifepath: TravellerLifepath;

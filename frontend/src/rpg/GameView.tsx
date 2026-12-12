@@ -73,6 +73,16 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   const [seatsOpen, setSeatsOpen] = useState(false);
   // A seat whose character the owner tapped in the strip, its sheet open over the game.
   const [peek, setPeek] = useState<string | null>(null);
+  // Each character's uploaded portrait, by id: the seats show it in place of the initial.
+  const [faces, setFaces] = useState<Map<number, string | null>>(new Map());
+  useEffect(() => {
+    api
+      .rpgCharacters()
+      .then((all) => setFaces(new Map(all.map((c) => [c.id, c.portrait_url]))))
+      .catch(() => {});
+  }, []);
+  const face = (s: RpgSeat | undefined) =>
+    s?.character_id === undefined ? null : (faces.get(s.character_id) ?? null);
   // Who the owner's table talk is for; it stays as he left it between lines.
   const [talkTo, setTalkTo] = useState<RpgTalkTo>("everyone");
   const [sharing, setSharing] = useState<string | null>(null);
@@ -325,6 +335,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
             key={s.seat}
             seat={s}
             name={seatName(s, personas)}
+            src={face(s)}
             spot={s.seat === spot}
             onOpen={s.sheet ? () => setPeek(s.seat) : undefined}
           />
@@ -467,7 +478,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           return seat ? (
             <SeatCharacter
               seat={seat}
-              portraitUrl={null}
+              portraitUrl={face(seat)}
               skills={terms.skills}
               onClose={() => setPeek(null)}
             />
@@ -477,6 +488,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
         <SeatSheet
           game={game}
           personas={personas}
+          faces={face}
           busy={busy}
           onTake={(seat) =>
             act(() => api.rpgTakeSeat(game.id, seat)).then(() => setSeatsOpen(false))
@@ -1179,6 +1191,7 @@ function ActionChoice({
 function SeatSheet({
   game,
   personas,
+  faces,
   busy,
   onTake,
   onHand,
@@ -1187,6 +1200,7 @@ function SeatSheet({
 }: {
   game: RpgGame;
   personas: RpgPersona[];
+  faces: (s: RpgSeat) => string | null;
   busy: boolean;
   onTake: (seat: string) => void;
   onHand: (seat: string, persona: string) => void;
@@ -1202,7 +1216,7 @@ function SeatSheet({
       <div className="rpg-seat-rows">
         {crewSeats(game).map((s) => (
           <div key={s.seat} className="rpg-seat-row">
-            <Face name={seatName(s, personas)} />
+            <Face name={seatName(s, personas)} src={faces(s)} />
             <span className="rpg-grow">
               <span className="rpg-t">
                 {seatName(s, personas)}
@@ -1256,22 +1270,22 @@ function SeatSheet({
 
 /** One seat in the play screen's strip. A crew seat with a character is a button onto its
     sheet; the GM's seat has none to show, so it stays a plain block that reads the same. */
-function SeatChip({
+export function SeatChip({
   seat,
   name,
+  src,
   spot,
   onOpen,
 }: {
   seat: RpgSeat;
   name: string;
+  src: string | null;
   spot: boolean;
   onOpen?: (() => void) | undefined;
 }) {
   const inner = (
     <>
-      <span className={`rpg-av${seat.seat === "gm" ? " gm" : ""}`} aria-hidden="true">
-        {name.charAt(0).toUpperCase()}
-      </span>
+      <Face name={name} src={src} gm={seat.seat === "gm"} />
       <span className="rpg-seat-n">{name}</span>
       {seat.kind === "guest" ? (
         <span className="rpg-badge steel">Guest</span>

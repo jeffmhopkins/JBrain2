@@ -11,7 +11,7 @@ import type {
   TravellerTerm,
 } from "../../api/client";
 import { readyTraveller } from "../CampaignView";
-import { Line, PendingCard, rollNote, rollTitle } from "../GameView";
+import { Line, PendingCard, SeatChip, rollNote, rollTitle } from "../GameView";
 import { seatLine } from "../game";
 import {
   CombatTracker,
@@ -371,5 +371,15 @@ describe("a Traveller campaign's roster", () => {
     expect(readyTraveller(ch({ ...done, lifepath: { step: "term" } }), camp)).toBe(false);
     expect(readyTraveller(ch({ ...done, pack: "other" }), camp)).toBe(false);
     expect(readyTraveller(ch(done, "fitd"), camp)).toBe(false);
+  });
+  it("shows a seat's uploaded portrait, and the initial without one", () => {
+    const seat = { seat: "crew1", kind: "persona", character_id: 3 } as RpgSeat;
+    const { container, rerender } = render(
+      <SeatChip seat={seat} name="Ash" src="/p/3.webp" spot={false} />,
+    );
+    expect(container.querySelector("img")).toHaveAttribute("src", "/p/3.webp");
+    rerender(<SeatChip seat={seat} name="Ash" src={null} spot={false} />);
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("A")).toBeInTheDocument();
   });
 });

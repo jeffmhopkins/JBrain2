@@ -26,6 +26,7 @@ from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, OwnerDep
+from jbrain.api.rpg_characters import portrait_url
 from jbrain.db.session import SessionContext
 from jbrain.llm.errors import LlmError
 from jbrain.rpg.engine import RuleError
@@ -132,11 +133,14 @@ def _out(
     rules: Rules,
     pack: RulesPack,
     story: dict[str, Any],
+    found: CharacterRow | None,
 ) -> dict[str, Any]:
     try:
         return {
             "id": number,
             **creation.view(sheet, rules, pack),
+            # Only an upload sets one (the owner's call): nothing is drawn for a Traveller.
+            "portrait_url": portrait_url(found) if found else None,
             "history": story.get("history"),
             "appearance": story.get("look"),
             "marks": sheet.get("marks"),
@@ -168,13 +172,13 @@ async def _start(request: Request, ctx: SessionContext, body: StartIn) -> dict[s
         number = await _rpg(request).add_character(ctx, sheet=sheet, story={}, ruleset="traveller")
     except (RuleError, StoreError) as exc:
         raise HTTPException(422, str(exc)) from None
-    return _out(number, sheet, rules, pack, {})
+    return _out(number, sheet, rules, pack, {}, None)
 
 
 async def _read(request: Request, ctx: SessionContext, number: int) -> dict[str, Any]:
     found = await _traveller(request, ctx, number)
     pack = await _pack(request, ctx, found.sheet.get("pack"))
-    return _out(number, dict(found.sheet), _rules(pack), pack, found.story)
+    return _out(number, dict(found.sheet), _rules(pack), pack, found.story, found)
 
 
 async def _change(
@@ -203,7 +207,7 @@ async def _change(
             await _save(request, ctx, number, sheet, found.updated_at)
         raise
     await _save(request, ctx, number, sheet, found.updated_at)
-    return {**_out(number, sheet, rules, pack, found.story), **done}
+    return {**_out(number, sheet, rules, pack, found.story, found), **done}
 
 
 async def _step(request: Request, ctx: SessionContext, number: int, body: StepIn) -> dict[str, Any]:
@@ -316,7 +320,7 @@ async def _history(
         raise HTTPException(422, str(exc)) from None
     if not saved:
         raise HTTPException(409, "The character changed meanwhile; read it again.")
-    return _out(number, dict(found.sheet), _rules(pack), pack, story)
+    return _out(number, dict(found.sheet), _rules(pack), pack, story, found)
 
 
 async def _appearance(
@@ -339,7 +343,7 @@ async def _appearance(
         raise HTTPException(422, str(exc)) from None
     if not saved:
         raise HTTPException(409, "The character changed meanwhile; read it again.")
-    return _out(number, dict(found.sheet), _rules(pack), pack, story)
+    return _out(number, dict(found.sheet), _rules(pack), pack, story, found)
 
 
 # ---------- the owner ----------
