@@ -321,9 +321,11 @@ class TravellerTable(Table):
         boon: Any = False,
         bane: Any = False,
         attack: dict[str, Any] | None = None,
+        chain: Any = False,
     ) -> str:
         """Ask a Traveller for a check (p57). A persona's is rolled at once; the owner's or a
-        guest's waits on their picks."""
+        guest's waits on their picks. `chain` carries the last check's Effect in as a DM (p60):
+        the second step of a task, or a crewmate's help, which the book runs the same way."""
         self._crew_seat(seat)
         if self.out(seat):
             raise TableError(f"{self._name(seat)} is out of the action.")
@@ -338,7 +340,10 @@ class TravellerTable(Table):
         except RuleError as exc:
             raise TableError(str(exc)) from None
         key = self._skill(skill)
-        char, parts = self._check_parts(seat, key, characteristic, _dms(dms))
+        extra = _dms(dms)
+        if _flag(chain):
+            extra = [*extra, self._chain_link()]
+        char, parts = self._check_parts(seat, key, characteristic, extra)
         boon, bane = _flag(boon), _flag(bane)
         pool = checks.dice_needed(boon=boon, bane=bane)
         self._close_roll()
@@ -372,6 +377,23 @@ class TravellerTable(Table):
             f"{self._name(seat)} ({seat}) is asked for a {target.label} ({int(target)}+) check,"
             f" needing {need}+ on the dice. Wait for the roll."
         )
+
+    def _chain_link(self) -> DM:
+        """The DM from the check a chained one follows: the last one rolled in this scene. A
+        roll still waiting on dice blocks the call, so the DM is fixed when the next is called.
+        An attack is not a task step, so a fight in between is passed over."""
+        if self.state["scene"].get("closed"):
+            raise TableError("No check in this scene to chain from; the scene has ended.")
+        for e in reversed(self.transcript):
+            if e.get("t") == "scene":
+                break
+            if e.get("t") != "roll" or e.get("roll") != "check":
+                continue
+            who = self._name(str(e.get("seat", "")))
+            what = e.get("skill") or e.get("characteristic") or "check"
+            value = checks.task_chain_dm(int(e.get("effect", 0)))
+            return DM(f"chain: {who}'s {what}, Effect {int(e.get('effect', 0)):+d}", value)
+        raise TableError("No check in this scene to chain from; call the first step on its own.")
 
     def _last_result(self) -> str:
         lines = []

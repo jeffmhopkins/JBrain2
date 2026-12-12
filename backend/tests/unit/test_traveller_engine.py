@@ -253,7 +253,8 @@ def test_opposed_checks_compare_effect() -> None:
 
 
 @pytest.mark.parametrize(
-    ("effect", "mod"), [(-9, -3), (-6, -3), (-5, -2), (-2, -2), (-1, -1), (0, 0), (3, 1), (6, 2)]
+    ("effect", "mod"),
+    [(-9, -3), (-6, -3), (-5, -2), (-2, -2), (-1, -1), (0, 0), (1, 1), (5, 1), (6, 2)],
 )
 def test_task_chain(effect, mod) -> None:
     assert task_chain_dm(effect) == mod

@@ -267,6 +267,10 @@ adventure. Readings taken:
   in a row. Before this, the Death Station game framed the same room twice and leaked the
   model's planning to the table. Its checks were nearly all Recon and mostly came back
   "nothing".
+- Task chains and help (p60), as that same GM ran them: `call_for_check` takes `chain`, and
+  the engine adds the DM from the Effect of the last check in the scene. A crewmate helping
+  rolls first, and then the main check chains from theirs. Until then the engine had the chain
+  table and nothing called it.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 

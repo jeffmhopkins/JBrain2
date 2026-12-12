@@ -48,6 +48,12 @@ params:
       type: boolean
       description: 'Optional: the situation strongly works against them (roll three, keep the
         worst two).'
+    chain:
+      type: boolean
+      description: 'Optional: this check is the next step after the last one rolled in this
+        scene, so that one''s Effect carries in as a DM (Effect -6 or worse -3, -5 to -2 -2,
+        -1 -1, 0 none, 1 to 5 +1, 6 or more +2). Use it for a task of several steps, and for a
+        crewmate helping: roll the helper''s check first, then the main one with chain.'
   required:
   - seat
   - skill

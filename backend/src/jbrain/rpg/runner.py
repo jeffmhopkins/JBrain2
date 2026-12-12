@@ -1075,6 +1075,7 @@ class RpgRunner:
                         dms=a.get("dms"),
                         boon=a.get("boon"),
                         bane=a.get("bane"),
+                        chain=a.get("chain"),
                     ), False
                 case "start_combat":
                     return table.start_combat(

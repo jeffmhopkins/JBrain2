@@ -548,6 +548,15 @@ async def test_bad_tool_arguments_are_answered_not_a_pause() -> None:
                 call("start_combat", npcs=[{"name": "A"}], why="w"),
                 call("attack", attacker="s1", target="a", damage="1D x 1000000", why="w"),
                 call("apply_damage", target="s1", points=3, why="w", armour=99),
+                call(
+                    "call_for_check",
+                    seat="s1",
+                    skill="none",
+                    characteristic="STR",
+                    difficulty="Average",
+                    why="w",
+                    chain=True,
+                ),
             ],
             [call("end_game", summary="x")],
         ]
@@ -562,6 +571,7 @@ async def test_bad_tool_arguments_are_answered_not_a_pause() -> None:
     assert got[0][1] and "difficulty is a name" in got[0][0]
     assert got[1][1] and got[3][1] and "no multiplier" in got[3][0]
     assert got[4][1] and "armour is a whole number 0 to 30" in got[4][0]
+    assert got[5][1] and "No check in this scene to chain from" in got[5][0]
     assert store.games_[number]["status"] == "done"
 
 
