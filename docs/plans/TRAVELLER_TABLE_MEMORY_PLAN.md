@@ -1,6 +1,6 @@
 # Traveller: a referee that remembers the table
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** M1◻️ M2✅ M3◻️ M4◻️ M5◻️ M6◻️
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** M1◻️ M2✅ M3✅ M4◻️ M5◻️ M6◻️
 
 The owner asked for a comparison of Jerv's Traveller game with open-source tabletops, AI game
 masters and rules engines, to find holes and better paradigms, with one rule above all: **the
@@ -100,6 +100,19 @@ sheet, never the table, a seat, a guest or *Ask*, as `TRAVELLER_PLAN.md` §1 req
 reaches the table only as play reveals it, through narration or a `table` fact. A clue
 recorded at a table with a guest carries `from_guest_table` into the campaign and reads fenced.
 
+**M3 as built.** One GM-only campaign note of kind `adventure` (migration 0291) per chapter,
+keyed by the hook or plot the game is pinned to (`traveller/adventure.py`). Every section
+`read_book` serves is noted as read; the referee's `adventure` tool marks a section `done` (a
+chapter-scoped game only names its own sections) or notes a `clue` with who found it, at most 40.
+The referee's sheet gains *In the book* under the book line: what is done, what is read and still
+in play, the next section in the chapter's order (the first not yet read) and the clues held. A
+later game pinned to the same chapter reads the same note. A game pinned to no chapter keeps no
+record (it would share one with every other such game), `done` takes only a name the book gave
+(the chapter's list, or with none a section already read), and a record that fails to save is
+logged, never a lost read or a paused game. Nothing of it is in the game's state,
+a seat's sheet or the owner's side questions. A clue noted at a table that ever had a guest
+carries its own `from_guest_table` and reads fenced.
+
 ## 4. The whole story, at falling detail (M4)
 
 **The hole.** In a game, `summary_so_far` grows by up to 1,500 characters a scene with no limit.
@@ -168,7 +181,7 @@ notes, so none is expected.
 |---|---|
 | **M1** ◻️ | Persistent NPCs (§1): the roster's stat block, `start_combat` by key, `end_combat`'s write-back, NPC healing by the rules. After healing by the book lands, which it builds on. |
 | **M2** ✅ | Standing facts (§2): the `fact` tool, the sheets, `keep` to the campaign. |
-| **M3** ◻️ | The adventure record (§3): sections read and done, clues found, *In the book* on the referee sheet, carried by the campaign. |
+| **M3** ✅ | The adventure record (§3): sections read and done, clues found, *In the book* on the referee sheet, carried by the campaign. |
 | **M4** ◻️ | Story layers (§4): the campaign's folds and the in-game cap. |
 | **M5** ◻️ | NPC memory (§5): `remembers`, on the sheet for NPCs in the scene, feeding named DMs. After the encounters work's reaction roll lands. |
 | **M6** ◻️ | The post-turn check (§6), beside the term bound's flag. Last, since it reads M1's and M2's state. |
