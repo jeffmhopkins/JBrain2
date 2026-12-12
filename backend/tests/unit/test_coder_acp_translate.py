@@ -309,7 +309,7 @@ async def test_a_crafted_diff_is_killed_and_never_uses_a_thread(
     started = time.monotonic()
     out = await tr.diff_payload("p", old, new, budget_s=0.5)
     assert time.monotonic() - started < 3
-    assert out["too_large"] is True and out["note"] == "0 lines changed, too large to show"
+    assert out["too_large"] is True and out["note"] == "too large to show"
     assert tr._Procs.running == 0
 
 
@@ -357,6 +357,12 @@ async def test_the_turn_s_translated_size_is_capped() -> None:
     await t.feed(_text("agent_message_chunk", "x" * 10))
     with pytest.raises(TurnCapExceeded):
         await t.feed(_text("agent_message_chunk", "x" * 200))
+
+
+def test_a_large_undiffed_edit_is_not_counted_inline() -> None:
+    old = "".join(f"{i}\n" for i in range(20_000))
+    out = tr.too_large("p", old, old + "x\n")
+    assert out == {"path": "p", "too_large": True, "note": "too large to show"}
 
 
 def test_changed_lines_counts_a_multiset() -> None:

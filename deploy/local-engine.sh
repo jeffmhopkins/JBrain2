@@ -46,6 +46,8 @@ local_engine_say() { printf '[local-engine] %s\n' "$*"; }
 _le_timeout() { if command -v timeout >/dev/null 2>&1; then echo "timeout $1"; fi; }
 LOCAL_ENGINE_RUNNER="${LOCAL_ENGINE_RUNNER:-$(_le_timeout 120)}"
 LOCAL_ENGINE_UNLOAD_RUNNER="${LOCAL_ENGINE_UNLOAD_RUNNER:-$(_le_timeout 300)}"
+# The Coder-aware unload waits up to 300 s for in-flight Coder completions, then unloads.
+LOCAL_ENGINE_CODER_UNLOAD_RUNNER="${LOCAL_ENGINE_CODER_UNLOAD_RUNNER:-$(_le_timeout 420)}"
 LOCAL_ENGINE_BUILD_RUNNER="${LOCAL_ENGINE_BUILD_RUNNER:-$(_le_timeout 1800)}"
 # How long to wait for a stopped engine's memory to come back, and how often to look.
 LOCAL_ENGINE_SETTLE_S="${LOCAL_ENGINE_SETTLE_S:-90}"
@@ -183,11 +185,14 @@ local_engine_release() {
 # failure the plain unload runs from a one-off container, as it did before the wait existed.
 local_engine_unload_for_update() {
   _le_rc=0
-  docker compose exec -T api python -m jbrain.cli local-llm-unload --wait-for-coder \
-    || _le_rc=$?
+  # shellcheck disable=SC2086  # the runner is a deliberately word-split command prefix.
+  $LOCAL_ENGINE_CODER_UNLOAD_RUNNER docker compose exec -T api \
+    python -m jbrain.cli local-llm-unload --wait-for-coder || _le_rc=$?
   [ "$_le_rc" -eq 0 ] && return 0
   local_engine_say "Coder-aware unload unavailable (exit $_le_rc); unloading without the wait"
-  docker compose run --rm --no-deps -T api python -m jbrain.cli local-llm-unload
+  # shellcheck disable=SC2086  # the runner is a deliberately word-split command prefix.
+  $LOCAL_ENGINE_UNLOAD_RUNNER docker compose run --rm --no-deps -T api \
+    python -m jbrain.cli local-llm-unload
 }
 
 # Record the engine that is actually up as the EFFECTIVE engine, for the api, with $2 (when

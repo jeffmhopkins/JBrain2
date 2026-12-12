@@ -10,6 +10,7 @@ import contextlib
 import functools
 import json
 import struct
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -945,6 +946,18 @@ async def test_an_unanswered_resume_falls_back_to_a_fresh_session(
     assert _events(live)[-1]["stop_reason"] == "end_turn"
 
 
+async def test_an_unanswered_resume_falls_back_to_load_when_advertised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rn, "RPC_TIMEOUT_S", 0.05)
+    agent = Agent(resume=True, load=True)
+    agent.resume_hangs = True
+    runner = await _booted(_runner(agent, FakeRepo([_running(acp_session_id="ses_old")])))
+    _, live = await runner.start_turn(OWNER, CHAT, "go on", max_live=2)
+    await _finish(live)
+    assert agent.methods() == ["initialize", "session/resume", "session/load", "session/prompt"]
+
+
 async def test_the_sweep_waits_for_boot() -> None:
     runlog = RunLog()
     runner = _runner(Agent(), runlog=runlog)
@@ -1005,13 +1018,17 @@ async def test_the_after_window_is_bounded_in_count_and_time(
 
 async def test_an_after_window_from_before_a_restart_gets_the_same_few() -> None:
     runner = await _booted(_runner(Agent()))
-    runner.grace["stalesid123"] = rn._Grace(deadline=0.0, left=0)
+    long_ago = time.monotonic() - rn.GRACE_TOMBSTONE_S - 1
+    runner.grace["stalesid123"] = rn._Grace(deadline=long_ago, left=0)
+    # A window that only just ran out stays, so its session gets no fresh allowance.
+    runner.grace["recentsid12"] = rn._Grace(deadline=time.monotonic() - 1, left=0)
     for _ in range(rn.GRACE_COMPLETIONS):
         assert runner.admit_completion(SID) is None
         runner.count_completion(SID)
     assert runner.admit_completion(SID) == "this turn is over"
     # Expired windows are dropped as new ones open; a session with none is not charged.
     assert "stalesid123" not in runner.grace
+    assert runner.admit_completion("recentsid12") == "this turn is over"
     runner.count_completion("zzzzzzzzzzz")
     assert "zzzzzzzzzzz" not in runner.grace
 

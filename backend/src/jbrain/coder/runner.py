@@ -74,6 +74,7 @@ WORKDIR: Final = "/home/coder/work"
 # the window is bounded in memory whether or not the row's close was written.
 GRACE: Final = timedelta(minutes=2)
 GRACE_COMPLETIONS: Final = 4
+GRACE_TOMBSTONE_S: Final = 24 * 3600.0
 LOAD_TIMEOUT_S: Final = 60.0
 RPC_TIMEOUT_S: Final = 60.0
 CANCEL_WAIT_S: Final = 30.0
@@ -238,7 +239,9 @@ class CoderRunner:
         return None
 
     def _open_grace(self, sid: str, now: float) -> _Grace:
-        for old in [k for k, g in self.grace.items() if g.deadline <= now]:
+        # An expired window stays as a tombstone, well past any window the row could still
+        # hold after a failed close, so pruning it never grants that session a fresh one.
+        for old in [k for k, g in self.grace.items() if g.deadline + GRACE_TOMBSTONE_S <= now]:
             del self.grace[old]
         grace = self.grace[sid] = _Grace(now + GRACE.total_seconds(), GRACE_COMPLETIONS)
         return grace
@@ -589,15 +592,18 @@ class CoderRunner:
         restored = False
         if acp_id:
             params = {"sessionId": acp_id, "cwd": WORKDIR, "mcpServers": []}
-            try:
-                if "resume" in session_caps:
+            if "resume" in session_caps:
+                try:
                     await conn.request("session/resume", params, wait_s=RPC_TIMEOUT_S)
                     restored = True
-                elif caps.get("loadSession") is True:
+                except (AcpError, TimeoutError) as exc:
+                    # An unanswered resume falls back like a refused one: load, else new.
+                    log.info("coder.acp_resume_failed sid=%s reason=%r", row.sid, exc)
+            if not restored and caps.get("loadSession") is True:
+                try:
                     restored = await self._load(conn, params)
-            except (AcpError, TimeoutError) as exc:
-                # An unanswered resume falls back like a refused one: load, else new.
-                log.info("coder.acp_restore_failed sid=%s reason=%r", row.sid, exc)
+                except (AcpError, TimeoutError) as exc:
+                    log.info("coder.acp_load_failed sid=%s reason=%r", row.sid, exc)
         note = None
         if not restored:
             result = await conn.request(

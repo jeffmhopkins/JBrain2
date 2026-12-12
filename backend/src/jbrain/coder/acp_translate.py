@@ -9,8 +9,8 @@ computed only when each side is under 1 MiB, in a child process (`diff_worker`) 
 killed at its budget (a thread could not be: `difflib` has crafted inputs that run for
 minutes), at most `DIFF_PROCS` at once across the api, `DIFFS_PER_UPDATE` per update and
 `DIFFS_PER_TURN` per turn. Any other edit, and one whose diff is refused or runs out of
-time, says how many lines changed (counted inline, and only when both sides are under the
-same 1 MiB) and that it is too large to show; terminal and text output to its last 64 KiB.
+time, says how many lines changed (counted inline, and only when both sides together are under
+32 KiB) and that it is too large to show; terminal and text output to its last 64 KiB.
 The translated size of a turn is counted here, and past its cap (8 MiB) the turn is cut
 (`TurnCapExceeded`).
 """
@@ -137,10 +137,15 @@ class _Procs:
     running = 0
 
 
+# Counted on the event loop, so only for small edits: a frame full of blocks under this
+# costs well under a second in all, where 1 MB sides took ~0.6 s each (review, C3).
+COUNT_INLINE_CAP: Final = 32 * 1024
+
+
 def too_large(path: str, old: str, new: str) -> dict[str, Any]:
-    """The note for an edit not diffed: its changed-line count when both sides are small
-    enough to count inline, else only that it is too large."""
-    if len(old) < DIFF_SIDE_CAP and len(new) < DIFF_SIDE_CAP:
+    """The note for an edit not diffed: its changed-line count when both sides together are
+    small enough to count inline, else only that it is too large."""
+    if len(old) + len(new) <= COUNT_INLINE_CAP:
         note = f"{changed_lines(old, new)} lines changed, too large to show"
     else:
         note = "too large to show"
