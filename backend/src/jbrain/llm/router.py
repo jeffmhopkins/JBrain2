@@ -615,6 +615,17 @@ class LlmRouter:
         with contextlib.suppress(Exception):  # identity is best-effort; never fail a turn
             fingerprint = self._kv_prefix.identity_of(model, system, tools, reasoning_effort)
         role = slot_roles.role_for(task, slot_role)
+        with contextlib.suppress(Exception):
+            self._kv_prefix.note_prefix_seen(
+                model,
+                fingerprint,
+                system,
+                tools,
+                reasoning_effort,
+                role=role,
+                input_tokens=input_tokens,
+                cached_tokens=cached_tokens,
+            )
         self._kv_prefix.note_agent_turn(
             model,
             input_tokens,

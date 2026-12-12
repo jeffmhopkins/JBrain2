@@ -1333,3 +1333,62 @@ async def test_an_already_saved_prefix_does_not_wait_behind_a_save(root: Path) -
     assert await store.save_after_prime(SERVED, "persona", TOOLS, PRIME) is True
     async with store._save_lock:
         assert await store.save_after_prime(SERVED, "persona", TOOLS, PRIME) is True
+
+
+# ---- prefixes turns keep reading from cold ---------------------------------------------------
+
+
+def test_a_prefix_read_cold_twice_becomes_a_candidate_and_a_warm_read_does_not_count(
+    tmp_path: Path,
+) -> None:
+    store, _gw = _store(tmp_path)
+    big = kv_prefix.MIN_PREFIX_TOKENS + 10
+
+    def seen(fp: str | None, system: str, *, tokens: int = big, cached: int = 0) -> None:
+        store.note_prefix_seen(
+            SERVED,
+            fp,
+            system,
+            TOOLS,
+            "high",
+            role=SlotRole.RESEARCH,
+            input_tokens=tokens,
+            cached_tokens=cached,
+        )
+
+    seen("fp-a", "A")
+    seen("fp-a", "A", cached=big)  # a follow-up off its own slot's cache
+    seen("fp-small", "S", tokens=100)  # too small for any file
+    seen("fp-small", "S", tokens=100)
+    seen(None, "N")  # no disk layer for this model
+    seen(None, "N")
+    assert store.reused_prefixes(SERVED) == []
+    seen("fp-a", "A")
+    [found] = store.reused_prefixes(SERVED)
+    assert (found.system, found.tools, found.reasoning_effort) == ("A", tuple(TOOLS), "high")
+    assert found.role is SlotRole.RESEARCH and found.cold_starts == 2
+    assert store.reused_prefixes("another-model") == []
+    store.forget_prefix(SERVED, "fp-a")
+    assert store.reused_prefixes(SERVED) == []
+
+
+def test_reused_prefixes_keeps_the_newest_few_and_orders_by_cold_reads(tmp_path: Path) -> None:
+    store, _gw = _store(tmp_path)
+    big = kv_prefix.MIN_PREFIX_TOKENS
+    for i in range(kv_prefix.REUSE_CANDIDATES_MAX + 3):
+        for _ in range(2 + (i == kv_prefix.REUSE_CANDIDATES_MAX)):
+            store.note_prefix_seen(
+                SERVED,
+                f"fp{i}",
+                f"S{i}",
+                TOOLS,
+                None,
+                role=None,
+                input_tokens=big,
+                cached_tokens=0,
+            )
+    found = store.reused_prefixes(SERVED)
+    assert len(found) == kv_prefix.REUSE_CANDIDATES_MAX
+    assert found[0].fingerprint == f"fp{kv_prefix.REUSE_CANDIDATES_MAX}"
+    assert "fp0" not in {c.fingerprint for c in found}, "the oldest went first"
+    assert found[0].role is SlotRole.INTERACTIVE
