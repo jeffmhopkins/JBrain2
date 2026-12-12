@@ -42,6 +42,7 @@ LOCK_DM: Final = 2
 TEXT_MAX: Final = 300
 _ID = re.compile(r"[^a-z0-9]+")
 DIRECTIONS: Final = ("close", "open", "evade")
+GUN_STATES: Final = ("", "bane", "disabled", "destroyed")
 
 
 def _fight(table: TravellerTable) -> dict[str, Any]:
@@ -120,41 +121,52 @@ def _crits(ship: Mapping[str, Any]) -> dict[str, int]:
 # ---------- starting ----------
 
 
-def _our_ship(table: TravellerTable, given: Any) -> dict[str, Any]:
+def _our_ship(table: TravellerTable, given: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The crew's ship as it enters the fight, and what the sheet takes from `our_ship`: a
+    sheet with no combat numbers yet takes them from the referee, once, kept for the rest of
+    the game, but only once the whole fight has been accepted."""
     sheet = table.state.get("ship")
     if not isinstance(sheet, dict) or not sheet.get("name"):
         raise TableError("The crew has no ship in this game, so there is no space fight.")
     extra = given if isinstance(given, Mapping) else {}
-    # A ship sheet with no combat numbers yet takes them from the referee, once, and keeps
-    # them for the rest of the game.
+    adds: dict[str, Any] = {}
     for key, top in (("hull", HULL_MAX), ("thrust", THRUST_MAX), ("armour", ARMOUR_MAX)):
         if key not in sheet and extra.get(key) is not None:
-            sheet[key] = _whole(extra[key], f"our_ship {key}", 0, top)
-            if key == "hull":
-                sheet["hull_now"] = sheet["hull"]
+            adds[key] = _whole(extra[key], f"our_ship {key}", 1 if key == "hull" else 0, top)
+    if "hull" in adds:
+        adds["hull_now"] = adds["hull"]
     if "weapons" not in sheet and extra.get("weapons") is not None:
-        sheet["weapons"] = _rule(sp.weapons, extra["weapons"])
+        adds["weapons"] = _rule(sp.weapons, extra["weapons"])
     if "sensors" not in sheet and extra.get("sensors"):
         _rule(sp.sensors_dm, str(extra["sensors"]))
-        sheet["sensors"] = fold(str(extra["sensors"])).removesuffix(" grade")
+        adds["sensors"] = fold(str(extra["sensors"])).removesuffix(" grade")
+    have = {**sheet, **adds}
     for key in ("hull", "thrust"):
-        if key not in sheet:
+        if key not in have:
             raise TableError(
                 f"The crew's ship sheet has no {key}: give it in our_ship from the rules."
             )
-    return {
+    # What earlier fights left broken, carried on the sheet until the ship tool mends it.
+    damage = have.get("damage") or {}
+    guns = damage.get("guns") or {}
+    ship = {
         "id": OURS,
-        "name": str(sheet["name"]),
+        "name": _text(have["name"], 80),
         "side": "crew",
-        "tons": sheet.get("tons"),
-        "thrust": int(sheet["thrust"]),
-        "hull": int(sheet["hull"]),
-        "hull_now": int(sheet.get("hull_now", sheet["hull"])),
-        "armour": int(sheet.get("armour", 0)),
-        "sensors": str(sheet.get("sensors") or "basic"),
-        "weapons": [{**w, "state": ""} for w in sheet.get("weapons") or []],
-        "crits": dict(sheet.get("crits") or {}),
+        "tons": have.get("tons"),
+        "thrust": int(have["thrust"]),
+        "thrust_lost": min(int(have["thrust"]), int(damage.get("thrust_lost") or 0)),
+        "hull": int(have["hull"]),
+        "hull_now": int(have.get("hull_now", have["hull"])),
+        "armour": int(have.get("armour", 0)),
+        "armour_lost": int(damage.get("armour_lost") or 0),
+        "sensors": str(have.get("sensors") or "basic"),
+        "weapons": [
+            {**w, "state": str(guns.get(w["name"]) or "")} for w in have.get("weapons") or []
+        ],
+        "crits": dict(have.get("crits") or {}),
     }
+    return ship, adds
 
 
 def _their_ship(raw: Any, taken: set[str]) -> dict[str, Any]:
@@ -172,7 +184,7 @@ def _their_ship(raw: Any, taken: set[str]) -> dict[str, Any]:
         "id": ship_id,
         "name": name,
         "side": "them",
-        "tons": raw.get("tons") if isinstance(raw.get("tons"), int) else None,
+        "tons": _tons(raw.get("tons")),
         "thrust": _whole(raw.get("thrust", 0), f"{name}'s thrust", 0, THRUST_MAX),
         "hull": hull,
         "hull_now": hull,
@@ -194,6 +206,12 @@ def _their_ship(raw: Any, taken: set[str]) -> dict[str, Any]:
         "mechanic": _whole(raw.get("mechanic", 0), f"{name}'s mechanic DM", SKILL_MIN, DM_MAX),
     }
     return out
+
+
+def _tons(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return max(1, min(1_000_000, value))
 
 
 def _stations(table: TravellerTable, raw: Any, ours: Mapping[str, Any]) -> dict[str, Any]:
@@ -281,7 +299,8 @@ def start(
         raise TableError(f"At most {SHIPS_MAX} other ships in one fight; group the rest.")
     if not str(why).strip():
         raise TableError("Say what starts the fight.")
-    ours = _our_ship(table, our_ship)
+    _no_space_roll(table)
+    ours, adds = _our_ship(table, our_ship)
     theirs: list[dict[str, Any]] = []
     for raw in ships:
         theirs.append(_their_ship(raw, {s["id"] for s in theirs}))
@@ -294,11 +313,16 @@ def start(
         "order": [],
     }
     table.state["space"] = fight
-    for s in fight["ships"]:
-        s["thrust_left"] = thrust_now(s)
-        s["evade"] = 0
-        s["locks"] = []
-        s["initiative"] = _initiative(table, s)
+    try:
+        for s in fight["ships"]:
+            s["thrust_left"] = thrust_now(s)
+            s["evade"] = 0
+            s["locks"] = []
+            s["initiative"] = _initiative(table, s)
+    except (TableError, RuleError):
+        table.state["space"] = None
+        raise
+    table.state["ship"].update(adds)
     fight["order"] = [
         s["id"] for s in sorted(fight["ships"], key=lambda s: s["initiative"], reverse=True)
     ]
@@ -316,6 +340,13 @@ def start(
     )
 
 
+def _no_space_roll(table: TravellerTable) -> None:
+    """A crew member's space roll still waiting would land in the wrong fight."""
+    pending = table.pending
+    if pending is not None and pending.get("type") == "roll" and pending.get("space"):
+        raise TableError("A space-fight roll is still waiting; let it land first.")
+
+
 def _in_order(table: TravellerTable) -> list[dict[str, Any]]:
     fight = _fight(table)
     by_id = {s["id"]: s for s in fight["ships"]}
@@ -330,10 +361,14 @@ def _post(table: TravellerTable, station: str) -> str | None:
 
 
 def _pilot_level(table: TravellerTable, ship: Mapping[str, Any]) -> int:
+    """The pilot's skill, less a damaged M-drive's DM on the pilot's checks."""
     if ship["id"] != OURS:
-        return int(ship["crew"]["pilot"])
-    seat = _post(table, "pilot")
-    return _level(table, seat, sp.pilot_skill(ship.get("tons"))) if seat else SKILL_MIN
+        level = int(ship["crew"]["pilot"])
+    else:
+        seat = _post(table, "pilot")
+        level = _level(table, seat, sp.pilot_skill(ship.get("tons"))) if seat else SKILL_MIN
+    hurt = sp.pilot_dm(_crits(ship), ship.get("repaired") or [])
+    return level + (hurt.value if hurt else 0)
 
 
 def _initiative(table: TravellerTable, ship: dict[str, Any]) -> int:
@@ -430,6 +465,8 @@ def manoeuvre(
         other = ship
     if other["id"] == OURS:
         raise TableError("Range is from the crew's ship: name another ship.")
+    if other.get("out"):
+        raise TableError(f"{other['name']} is out of the fight.")
     closer = way == "close"
     heading = "closer" if closer else "further"
     # Turning back loses the Thrust already spent toward the other way (p166).
@@ -440,7 +477,10 @@ def manoeuvre(
     text = f"{ship['name']} spends {spend} Thrust to {way} the range"
     if moved.escaped:
         other["out"] = "escaped"
-        text += f": {other['name']} breaks away and is out of the fight"
+        if ship["id"] == OURS:
+            text += f": it breaks away from {other['name']}, out of the fight"
+        else:
+            text += f": {other['name']} breaks away and is out of the fight"
     else:
         need = sp.THRUST_TO_MOVE[moved.band] - moved.progress
         text += f": {other['name']} at {moved.band.value} range ({need} more Thrust to move a band)"
@@ -510,13 +550,12 @@ def attack(
         extra.append(DM("sensor lock", LOCK_DM))
     if _crits(ship).get("computer") and "computer" not in (ship.get("repaired") or []):
         extra.append(DM("damaged computer", -2))
-    if int(other.get("evade", 0)) > 0:
+    evading = int(other.get("evade", 0)) > 0
+    if evading:
         dodge = sp.evade_dm(_pilot_level(table, other))
-        other["evade"] -= 1
         if dodge is not None:
             extra.append(dodge)
     bane = gun.get("state") == "bane"
-    gun["fired"] = True
     info = {
         "ship": ship["id"],
         "weapon": i,
@@ -527,16 +566,29 @@ def attack(
     label = f"{ship['name']}'s {gun['name']}"
     if ship["id"] == OURS:
         seat = gunner or _gunner_for(table, i)
-        return table.call_for_check(
-            seat,
-            sp.gunner_skill(gun["mount"]),
-            "DEX",
-            Difficulty.AVERAGE,
-            f"{label} at {other['name']}: {_text(why)}",
-            dms=extra,
-            bane=bane,
-            space=info,
-        )
+        # Checked before the gun is spent: a refused call changes nothing. The evasion point
+        # and the shot are spent before the roll lands, as the hit reads them.
+        table._crew_seat(seat)
+        if table.out(seat):
+            raise TableError(f"{table._name(seat)} is out of the action.")
+        _spend(gun, other, evading)
+        try:
+            return table.call_for_check(
+                seat,
+                sp.gunner_skill(gun["mount"]),
+                "DEX",
+                Difficulty.AVERAGE,
+                f"{label} at {other['name']}: {_text(why)}",
+                dms=extra,
+                bane=bane,
+                space=info,
+            )
+        except TableError:
+            gun.pop("fired", None)
+            if evading:
+                other["evade"] += 1
+            raise
+    _spend(gun, other, evading)
     parts = [DM(f"{ship['name']}'s gunner", int(ship["crew"]["gunner"])), *extra]
     got = checks.check(
         d.throw(checks.dice_needed(bane=bane), table.rng),
@@ -564,6 +616,12 @@ def attack(
     return " ".join(said)
 
 
+def _spend(gun: dict[str, Any], other: dict[str, Any], evading: bool) -> None:
+    gun["fired"] = True
+    if evading:
+        other["evade"] -= 1
+
+
 def _gunner_for(table: TravellerTable, weapon: int) -> str:
     posts = _fight(table)["stations"]
     for want in (lambda p: p.get("weapon") == weapon, lambda p: "weapon" not in p):
@@ -575,9 +633,15 @@ def _gunner_for(table: TravellerTable, weapon: int) -> str:
 
 def landed(table: TravellerTable, pending: Mapping[str, Any], got: Check) -> str:
     """A crew member's space check has been rolled: apply what it does."""
-    info = pending["space"]
-    fight = table.state.get("space")
-    if not fight:
+    try:
+        return _landed(table, pending["space"], got)
+    except (TableError, IndexError, KeyError):
+        # The fight it was rolled in has ended: the roll stands in the log and does nothing.
+        return ""
+
+
+def _landed(table: TravellerTable, info: Mapping[str, Any], got: Check) -> str:
+    if not table.state.get("space"):
         return ""
     kind = info["kind"]
     if kind == "attack":
@@ -710,7 +774,9 @@ def _apply(table: TravellerTable, ship: dict[str, Any], step: sp.Step) -> list[s
         ship["armour_lost"] = int(ship.get("armour_lost", 0)) + lost
         said.append(f"Armour now {armour_now(ship)}.")
     if step.weapon:
-        guns = [w for w in ship["weapons"] if w.get("state") != "destroyed"]
+        rank = GUN_STATES.index(step.weapon)
+        # A critical only ever makes a gun worse.
+        guns = [w for w in ship["weapons"] if GUN_STATES.index(w.get("state") or "") < rank]
         if guns:
             gun = table.rng.choice(guns)
             gun["state"] = step.weapon
@@ -778,6 +844,40 @@ def _mirror(table: TravellerTable, ship: Mapping[str, Any]) -> None:
     if isinstance(sheet, dict):
         sheet["hull_now"] = int(ship["hull_now"])
         sheet["crits"] = dict(ship.get("crits") or {})
+        guns = {w["name"]: w["state"] for w in ship["weapons"] if w.get("state")}
+        damage = {
+            k: v
+            for k, v in (
+                ("thrust_lost", int(ship.get("thrust_lost") or 0)),
+                ("armour_lost", int(ship.get("armour_lost") or 0)),
+                ("guns", guns),
+            )
+            if v
+        }
+        if damage:
+            sheet["damage"] = damage
+        else:
+            sheet.pop("damage", None)
+
+
+def from_sheet(table: TravellerTable) -> None:
+    """The ship tool changed the sheet mid-fight (hull mended, a critical repaired): the fight's
+    copy of the crew's ship follows, so its next hit doesn't put the old numbers back."""
+    fight = table.state.get("space")
+    sheet = table.state.get("ship")
+    if not fight or not isinstance(sheet, dict):
+        return
+    ours = next(s for s in fight["ships"] if s["id"] == OURS)
+    ours["hull_now"] = int(sheet.get("hull_now", ours["hull_now"]))
+    ours["crits"] = dict(sheet.get("crits") or {})
+    ours["repaired"] = [x for x in ours.get("repaired") or [] if x in ours["crits"]]
+    damage = sheet.get("damage") or {}
+    ours["thrust_lost"] = min(int(ours["thrust"]), int(damage.get("thrust_lost") or 0))
+    ours["armour_lost"] = int(damage.get("armour_lost") or 0)
+    guns = damage.get("guns") or {}
+    for w in ours["weapons"]:
+        w["state"] = str(guns.get(w["name"]) or "")
+    ours["thrust_left"] = min(int(ours["thrust_left"]), thrust_now(ours))
 
 
 # ---------- the actions step ----------
@@ -880,6 +980,7 @@ def next_round(table: TravellerTable) -> str:
     """A new six-minute round: each ship's Thrust and guns are its own again; held evasion
     and fuel leaking a round's worth go."""
     fight = _fight(table)
+    _no_space_roll(table)
     fight["round"] += 1
     said = [f"Round {fight['round']} begins, in the same order."]
     for s in fight["ships"]:
@@ -899,6 +1000,7 @@ def next_round(table: TravellerTable) -> str:
 
 def end(table: TravellerTable, summary: str) -> str:
     fight = _fight(table)
+    _no_space_roll(table)
     ours = next(s for s in fight["ships"] if s["id"] == OURS)
     _mirror(table, ours)
     table.state["space"] = None

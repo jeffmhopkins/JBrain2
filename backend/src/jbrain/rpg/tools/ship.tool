@@ -28,4 +28,5 @@ params:
   - why
 ---
 Change the crew's ship: its fuel, its hull, its account (the ship's money, not a Traveller's
-own) or where it is, or mend its critical hits. Give only what changes. The ship sheet the players see is these numbers.
+own) or where it is, or mend its critical hits. Give only what changes. The ship sheet the
+players see is these numbers.

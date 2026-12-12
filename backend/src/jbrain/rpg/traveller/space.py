@@ -472,6 +472,8 @@ def repair_dm(sev: int) -> DM:
 
 WEAPON_NAME_MAX: Final = 60
 WEAPONS_MAX: Final = 12
+DAMAGE_TEXT_MAX: Final = 24
+DAMAGE_MOD_MAX: Final = 20
 MOUNTS: Final = ("turret", "barbette", "bay", "screen", "capital")
 _GUNNER: Final = {"turret": "turret", "barbette": "turret", "screen": "screen"}
 
@@ -485,16 +487,24 @@ def weapon(raw: Any) -> dict[str, Any]:
     its longest band (`any` for a missile), and the mount it sits in (default a turret)."""
     if not isinstance(raw, Mapping):
         raise RuleError("A ship weapon is {name, damage, range, mount}.")
+    # Read back into every later prompt from the ship sheet: one line that can't open a tag.
     name = " ".join(str(raw.get("name") or "").split())[:WEAPON_NAME_MAX]
+    name = name.replace("<", "‹").replace(">", "›")
     if not name:
         raise RuleError("A ship weapon needs a name.")
-    dmg = str(raw.get("damage") or "").strip()
+    dmg = str(raw.get("damage") or "").strip()[:DAMAGE_TEXT_MAX]
     try:
         expr = d.parse(dmg)
     except RuleError:
         raise RuleError(f"{name}'s damage is dice such as 2D or 4D.") from None
-    if expr.multiplier != 1 or expr.d66 or expr.destructive or expr.count > 10:
-        raise RuleError(f"{name}'s damage is up to 10D, with no multiplier.")
+    if (
+        expr.multiplier != 1
+        or expr.d66
+        or expr.destructive
+        or expr.count > 10
+        or abs(expr.modifier) > DAMAGE_MOD_MAX
+    ):
+        raise RuleError(f"{name}'s damage is up to 10D{DAMAGE_MOD_MAX:+d}, with no multiplier.")
     mount = fold(str(raw.get("mount") or "turret"))
     if mount not in MOUNTS:
         raise RuleError(f"A weapon's mount is one of {', '.join(MOUNTS)}.")

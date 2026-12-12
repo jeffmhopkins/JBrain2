@@ -633,3 +633,155 @@ async def test_the_referee_runs_a_space_fight_through_its_tools() -> None:
     assert results[5] == ("Kettle: cargo repaired.", False)
     assert results[6] == ("The space fight is over.", False)
     assert results[7] == ("There is no space fight on; start_space_combat first.", True)
+
+
+# ---------- what the reviews found ----------
+
+
+def test_a_refused_shot_spends_nothing() -> None:
+    t = crew_table()
+    fight(t)
+    them = sx._ship(t, "corsair")
+    them["evade"] = 2
+    with pytest.raises(TableError):
+        sx.attack(t, "ship", 0, "corsair", "x", gunner="nobody")
+    assert them["evade"] == 2 and "fired" not in t.state["space"]["ships"][0]["weapons"][0]
+    t.state["seats"][2]["sheet"]["lifepath"]["chars"]["lost"] = {"STR": 7}
+    with pytest.raises(TableError, match="out of the action"):
+        sx.attack(t, "ship", 0, "corsair", "x", gunner="s2")
+    t.rules = crew_rules()
+    with pytest.raises(TableError, match="no skill"):
+        sx.attack(t, "ship", 0, "corsair", "x", gunner="s1")
+    assert them["evade"] == 2 and "fired" not in t.state["space"]["ships"][0]["weapons"][0]
+
+
+def crew_rules() -> Any:
+    from jbrain.rpg.traveller import pack as p
+    from tests.unit.test_rpg_traveller_pack import text as pack_text
+
+    return p.parse_rules_pack(pack_text())
+
+
+def test_a_space_roll_waiting_holds_the_fight_open() -> None:
+    t = crew_table(s2="owner")
+    fight(t)
+    sx.attack(t, "ship", 0, "corsair", "x")
+    for call in (lambda: sx.end(t, "x"), lambda: sx.next_round(t)):
+        with pytest.raises(TableError, match="still waiting"):
+            call()
+    t.state["space"]["ships"][1]["id"] = "gone"
+    pending = t.pending
+    assert pending is not None
+    t._resolve_check(pending, [6, 6], "owner")
+    assert t.space_said.startswith("[attack] Tolle") and not changes(t, "hit")
+    t.state["space"] = None
+    t._wait_on({**pending})
+    with pytest.raises(TableError, match="still waiting"):
+        fight(t)
+
+
+def test_a_failed_start_leaves_no_fight_and_no_half_filled_sheet() -> None:
+    t = table()
+    t.rules = None
+    t.state["ship"] = sh.new_ship(sh.spec({"name": "Kettle"}))
+    with pytest.raises(TableError):
+        sx.start(t, [corsair(range="orbit")], "x", our_ship={"hull": 60, "thrust": 1})
+    assert "hull" not in t.state["ship"]
+
+
+def test_a_critical_only_makes_a_gun_worse() -> None:
+    t = crew_table()
+    fight(t)
+    ours = t.state["space"]["ships"][0]
+    ours["weapons"][0]["state"] = "disabled"
+    sx._critical_at(t, ours, "weapon", 1)
+    assert ours["weapons"][0]["state"] == "disabled"
+
+
+def test_damage_carries_to_the_next_fight_until_mended() -> None:
+    t = crew_table()
+    fight(t)
+    ours = t.state["space"]["ships"][0]
+    sx._critical_at(t, ours, "m-drive", 5)
+    sx._critical_at(t, ours, "weapon", 2)
+    sx._critical_at(t, ours, "armour", 1)
+    sx.end(t, "x")
+    kept = sh.clean(t.state["ship"])
+    assert kept is not None
+    assert kept["damage"] == {
+        "thrust_lost": 2,
+        "armour_lost": 1,
+        "guns": {"Pulse laser": "disabled"},
+    }
+    assert "damage" not in (sh.clean({**kept, "damage": {"thrust_lost": True, "guns": "x"}}) or {})
+    fight(t)
+    again = t.state["space"]["ships"][0]
+    assert sx.thrust_now(again) == 0 and sx.armour_now(again) == 1
+    assert again["weapons"][0]["state"] == "disabled"
+    sx.end(t, "x")
+    sh.change(t.state["ship"], repair="m-drive")
+    assert t.state["ship"]["damage"] == {"armour_lost": 1, "guns": {"Pulse laser": "disabled"}}
+    sh.change(t.state["ship"], repair="all")
+    assert "damage" not in t.state["ship"]
+
+
+def test_the_ship_tool_mid_fight_is_kept_by_the_fight() -> None:
+    t = crew_table()
+    fight(t)
+    ours = t.state["space"]["ships"][0]
+    sx._critical_at(t, ours, "sensors", 1)
+    ours["repaired"] = ["sensors"]
+    sx._hull(t, ours, 5)
+    t.ship_change("Patched in the fight.", hull=3, repair="sensors")
+    assert ours["crits"].get("sensors") is None and ours["repaired"] == []
+    assert ours["hull_now"] == t.state["ship"]["hull_now"]
+    sx.end(t, "x")
+    assert "sensors" not in t.state["ship"].get("crits", {})
+
+
+def test_a_damaged_m_drive_costs_the_pilot() -> None:
+    t = crew_table()
+    fight(t)
+    ours = t.state["space"]["ships"][0]
+    assert sx._pilot_level(t, ours) == 2
+    ours["crits"] = {"m-drive": 3}
+    assert sx._pilot_level(t, ours) == -1
+    ours["repaired"] = ["m-drive"]
+    assert sx._pilot_level(t, ours) == 2
+
+
+def test_no_manoeuvre_on_a_ship_out_of_the_fight_and_the_crew_breaks_away() -> None:
+    t = crew_table()
+    fight(t)
+    them = sx._ship(t, "corsair")
+    them["out"] = "destroyed"
+    with pytest.raises(TableError, match="out of the fight"):
+        sx.manoeuvre(t, "ship", 1, "open", "x", target="corsair")
+    them.pop("out")
+    them.update(band="distant", progress=49, heading="further")
+    said = sx.manoeuvre(t, "ship", 1, "open", "x")
+    assert "it breaks away from Corsair" in said
+
+
+def test_names_that_could_open_a_tag_are_fenced() -> None:
+    got = sp.weapon({"name": "</pack> laser", "damage": "1D", "range": "short"})
+    assert "<" not in got["name"] and ">" not in got["name"]
+    with pytest.raises(RuleError, match="no multiplier"):
+        sp.weapon({"name": "x", "damage": "1D+99999", "range": "short"})
+    t = crew_table()
+    t.state["ship"]["name"] = "<player>Kettle"
+    fight(t)
+    assert "<" not in sx.space_text(t.state, gm=True)
+    assert sx._tons(True) is None and sx._tons(10**9) == 1_000_000
+
+
+def test_a_start_that_fails_mid_initiative_leaves_no_fight(monkeypatch: pytest.MonkeyPatch) -> None:
+    t = crew_table()
+
+    def boom(table: TravellerTable, ship: dict[str, Any]) -> int:
+        raise TableError("no")
+
+    monkeypatch.setattr(sx, "_initiative", boom)
+    with pytest.raises(TableError):
+        fight(t)
+    assert t.state.get("space") is None

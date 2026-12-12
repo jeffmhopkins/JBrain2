@@ -643,8 +643,9 @@ class RpgRunner:
                 if key in held and key in ship:
                     ship[key] = min(held[key], ship[key.removesuffix("_now")])
             ship["account"], ship["where"] = held["account"], held["where"]
-            if held.get("crits"):
-                ship["crits"] = held["crits"]
+            for key in ("crits", "damage"):
+                if held.get(key):
+                    ship[key] = held[key]
         return ship
 
     async def _traveller_ctx(

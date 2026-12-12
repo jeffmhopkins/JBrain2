@@ -150,6 +150,9 @@ def clean(raw: Any) -> dict[str, Any] | None:
         # A bad one is dropped rather than refuse the ship: the next game reads the setting's
         # afresh.
         _combat(out, {}, {key: raw[key]} if key in raw else {})
+    damage = _damage(raw.get("damage"), out)
+    if damage:
+        out["damage"] = damage
     return out
 
 
@@ -206,12 +209,51 @@ def change(
         said.append(f"now {text or 'between places'}")
     if fixed:
         crits = dict(ship.get("crits") or {})
+        damage = dict(ship.get("damage") or {})
         for loc in fixed:
             crits.pop(loc, None)
+            # The one-off losses each location caused go with its repair.
+            for key in _MENDS.get(loc, ()):
+                damage.pop(key, None)
         ship["crits"] = crits
+        if damage:
+            ship["damage"] = damage
+        else:
+            ship.pop("damage", None)
         applied["repaired"] = fixed
         said.append(f"{', '.join(fixed)} repaired")
     return said, applied
+
+
+_MENDS: Final = {
+    "m-drive": ("thrust_lost",),
+    "power plant": ("thrust_lost",),
+    "armour": ("armour_lost",),
+    "weapon": ("guns",),
+}
+
+
+def _damage(raw: Any, ship: Mapping[str, Any]) -> dict[str, Any]:
+    """What fights left broken beyond the criticals' Severity: Thrust and armour lost, and
+    each damaged gun's state, bounded by the ship's own numbers."""
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, Any] = {}
+    for key, of in (("thrust_lost", "thrust"), ("armour_lost", "armour")):
+        v = raw.get(key)
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            out[key] = min(v, int(ship.get(of) or STATS[of]))
+    names = {w["name"] for w in ship.get("weapons") or []}
+    guns = raw.get("guns")
+    if isinstance(guns, Mapping):
+        kept = {
+            str(k): str(v)
+            for k, v in guns.items()
+            if str(k) in names and v in ("bane", "disabled", "destroyed")
+        }
+        if kept:
+            out["guns"] = kept
+    return out
 
 
 def _repairs(ship: Mapping[str, Any], repair: str | None) -> list[str]:

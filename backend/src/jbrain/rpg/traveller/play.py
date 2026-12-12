@@ -902,6 +902,7 @@ class TravellerTable(Table):
             )
         except RuleError as exc:
             raise TableError(str(exc)) from None
+        space_play.from_sheet(self)
         # What happened, not what was asked: a top-up past full logs only what went in. `why`
         # is the model's and is read back into later prompts, so it is made safe first.
         self._change("ship", None, {**applied, "why": _one_line(why, 300)})
