@@ -314,8 +314,9 @@ container.
    cannot start (the PWA says which session holds which model), so two sessions never force
    alternating cold swaps that would also stall jerv.
 10. Stop removes the sandbox, its gateway and its network, revokes both secrets and keeps
-    the disk. The next turn re-creates all three with **fresh secrets** (there is no
-    `coder.start`). Delete marks the row `deleting` and the sweep removes the disk.
+    the disk. Starting it again re-creates all three with **fresh secrets** (there is no
+    `coder.start`: the supervisor's `coder.create` re-mounts the disk it finds). Delete marks
+    the row `deleting` and the sweep removes the disk.
 
 ### Isolation, memory and disk (fixed in supervisor code)
 
@@ -911,8 +912,8 @@ open, and what it does differently:*
   Coder sweep does nothing until `boot` has looked for live turns.*
 - *The update hold is the supervisor's `GET /update/status` polled every 5 s; until `boot`
   has looked for live turns, every session completion is held `reattach`.*
-- *A turn on a stopped session is refused (409, "start it again first"); starting the
-  sandbox from a turn is C4's.*
+- *A turn on a stopped session is refused (409, "start it again first", naming the start
+  route); starting the sandbox from a turn is C4's.*
 - *"Resumed with a summary" reaches the PWA as a text note at the head of the answer.*
 - *A diff reaches the PWA as a `tool_view` with view `diff` (`path`, unified `diff` text,
   `added`, `removed`, `truncated`, or `too_large` and a `note`). `difflib` has inputs that run
@@ -1040,6 +1041,18 @@ open, and what it does differently:*
 - Permission requests are answered `allow`; any that arrive are logged so a config gap shows.
 
 ### C4 — the PWA
+
+*Landed ahead of the screens (2026-12-12): `POST /api/coder/sessions/{sid}/start` (owner,
+202, and its debug twin under `coder.write`) starts a `stopped` session again on its disk:
+create's fast refusals, plus 409 for any other state and for a model the pooled engine no
+longer serves (never switched silently); a fresh model token, the relay secret of the
+generation its stop bumped, the sid's lock and the mode push before the gateway, and no
+clone. The start resets `started_at` and the owner's activity, so the sweep's create
+timeout and idle clock run from it. `GET /api/coder/sessions/{sid}` and the list rows carry
+`hold`: `{reason: update|busy|reattach, since}` or null, from the runner's memory, for a
+session with a live turn. `busy` is known because the model route tells the runner each time
+it answers `503 X-Coder-Hold: busy`; it ends when a completion starts, or 15 s after the
+last one (the gateway retries every 5 s).*
 
 - Mocks first, under `../mocks/coder-session/`, per `../reference/DESIGN.md`.
 - A **Coder** entry in the new-chat flow: repo URL, branch, model (from the proxy's list;

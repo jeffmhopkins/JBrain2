@@ -14,6 +14,11 @@ bumped (so both secrets die even if the supervisor is unreachable), then the sup
 removes the sandbox, gateway and network and the charge is released. The disk stays. Delete
 marks the row `deleting`; the bookkeeping sweep removes the disk.
 
+Start takes a stopped session back to `creating` with a fresh model token (the stop's
+generation bump already made the relay secret fresh) and launches it as create does, minus
+the clone: the supervisor re-mounts the disk it kept. Its model must be the one the pooled
+engine serves now; a session is never switched to another model behind the owner's back.
+
 The clone's output is untrusted sandbox text (Invariant 11): returned as data, never acted on.
 """
 
@@ -346,6 +351,30 @@ class SandboxRepo:
             )
         return cast("CursorResult[Any]", result).rowcount or 0
 
+    async def restart(
+        self, ctx: SessionContext, sid: str, model_token_hash: bytes
+    ) -> SandboxRow | None:
+        """A stopped row back to `creating` with a fresh token hash; None when it was not
+        `stopped`. The relay generation is the one the stop bumped, so the relay secret is
+        fresh too. `started_at` restarts the sweep's create timeout and the owner's
+        activity the idle clock, so a session stopped for being idle is not stopped again
+        on the next sweep."""
+        async with scoped_session(self._maker, ctx) as session:
+            found = (
+                await session.execute(
+                    text(
+                        "UPDATE app.coder_sandboxes SET state = 'creating',"
+                        " model_token_hash = :hash, stopped_reason = NULL, started_at = now(),"
+                        " last_owner_activity_at = now()"
+                        " WHERE sid = :sid AND state = 'stopped'"
+                        f" RETURNING {_COLUMNS}"
+                    ),
+                    {"sid": sid, "hash": model_token_hash},
+                )
+            ).mappings()
+            m = found.one_or_none()
+        return None if m is None else _row(m)
+
     async def revoke(
         self, ctx: SessionContext, sid: str, *, state: str, reason: str, only_live: bool = False
     ) -> None:
@@ -625,25 +654,72 @@ async def prepare(
     return Prepared(row=row, model_token=model_token)
 
 
-async def launch(deps: CoderDeps, ctx: SessionContext, prepared: Prepared) -> dict[str, Any]:
-    """Reserve, create, clone. Any failure leaves the row `stopped` with its reason and the
-    charge released once nothing can be running; the disk is kept for the owner to delete."""
+async def prepare_start(deps: CoderDeps, ctx: SessionContext, sid: str) -> Prepared:
+    """Start a stopped session again on its disk (§3 step 10): create's fast refusals, then
+    the row back to `creating` with a fresh model token. The long part is `launch` with no
+    clone: the disk keeps the checkout."""
+    if not SID_RE.fullmatch(sid):
+        raise CoderRefused(404, "no such Coder session")
+    if deps.public_address is None or not deps.public_address.known:
+        raise CoderRefused(503, "the box's public address is not known yet; egress stays shut")
+    if deps.residency is None or deps.ledger is None:
+        raise CoderRefused(503, "Coder needs the on-box model ledger")
+    served = await resolve_model(deps, None)
+    limits = await deps.limits()
+    async with deps.create_lock:
+        row = await deps.repo.get(ctx, sid)
+        if row is None:
+            raise CoderRefused(404, "no such Coder session")
+        if row.state != "stopped":
+            raise CoderRefused(
+                409, f"the Coder session is {row.state}; only a stopped session starts"
+            )
+        if row.model != served:
+            # Never switched silently: OpenCode's session on the disk was made for its model.
+            raise CoderRefused(
+                409,
+                f"this session runs {row.model} but the pooled engine serves {served} now;"
+                " switch the engine back, or start a new session",
+            )
+        live = [r for r in await deps.repo.list(ctx) if r.state in LIVE_STATES]
+        other = next((r for r in live if r.model != served), None)
+        if other is not None:
+            raise CoderRefused(409, f"session {other.sid} holds {other.model}; one model at a time")
+        if len(live) >= limits.max_live:
+            raise CoderRefused(
+                409, f"{len(live)} Coder sessions are live (the cap is {limits.max_live})"
+            )
+        model_token = new_token()
+        started = await deps.repo.restart(ctx, sid, token_hash(model_token))
+        if started is None:
+            raise CoderRefused(409, "the Coder session changed state; read it again")
+    return Prepared(row=started, model_token=model_token)
+
+
+async def launch(
+    deps: CoderDeps, ctx: SessionContext, prepared: Prepared, *, clone: bool = True
+) -> dict[str, Any]:
+    """Reserve, create and, for a new session, clone (`clone=False` starts a stopped one on
+    the disk it kept). Any failure leaves the row `stopped` with its reason and the charge
+    released once nothing can be running; the disk is kept for the owner to delete."""
     assert deps.residency is not None and deps.ledger is not None
     row = prepared.row
     sid = row.sid
+    verb = "create" if clone else "start"
     instance: str | None = None
     built = False
-    # The repo's host is reachable from the first push on, whatever the mode, until the
-    # clone has returned (`_end_clone`).
-    async with deps.egress_lock:
-        deps.cloning.add(sid)
+    if clone:
+        # The repo's host is reachable from the first push on, whatever the mode, until the
+        # clone has returned (`_end_clone`).
+        async with deps.egress_lock:
+            deps.cloning.add(sid)
     try:
         async with deps.registry.holding(sid):
             # A stop that landed before this launch took the lock: build nothing (no
             # reservation, so no idle model is evicted for it).
             current = await deps.repo.get(ctx, sid)
             if current is None or current.state != "creating":
-                raise CoderRefused(409, "the session was stopped before it was created")
+                raise CoderRefused(409, f"the session was stopped before the {verb} began")
             try:
                 instance = await deps.residency.admit_reservation(
                     f"coder:{sid}", host_gb=RESERVE_GB, device_gb=RESERVE_GB
@@ -671,29 +747,32 @@ async def launch(deps: CoderDeps, ctx: SessionContext, prepared: Prepared) -> di
                 # A 409/503 is the supervisor's refusal before it built anything; anything
                 # else may have left pieces, which the teardown removes.
                 refused = exc.status in (409, 503) or not built
-                await _fail(deps, ctx, sid, instance, f"create failed: {exc.detail}", refused)
+                await _fail(deps, ctx, sid, instance, f"{verb} failed: {exc.detail}", refused)
                 raise CoderRefused(exc.status, exc.detail) from None
             except Exception as exc:
-                await _fail(deps, ctx, sid, instance, f"create failed: {exc}", not built)
+                await _fail(deps, ctx, sid, instance, f"{verb} failed: {exc}", not built)
                 raise
             if stopped_first:
                 # Stopped (or swept) before this launch took the lock: its secrets are
                 # already revoked, so take down what was built and clone nothing.
                 await _teardown(deps, sid, instance)
-                raise CoderRefused(409, "the session was stopped while it was being created")
+                raise CoderRefused(409, f"the session was stopped during its {verb}")
     except BaseException:
-        async with deps.egress_lock:
-            deps.cloning.discard(sid)
+        if clone:
+            async with deps.egress_lock:
+                deps.cloning.discard(sid)
         raise
     finally:
         deps.registry.drop_sid_lock(sid)
+    if not clone:
+        return {"sid": sid, "session_id": row.session_id, "model": row.model, "clone": None}
     try:
-        clone = await run_clone(deps, base, secret, row.repo_url, row.branch)
+        cloned = await run_clone(deps, base, secret, row.repo_url, row.branch)
     finally:
         await _end_clone(deps, ctx, sid)
-    if clone.get("exit_code") != 0:
+    if cloned.get("exit_code") != 0:
         await stop(deps, ctx, sid, reason="clone failed")
-    return {"sid": sid, "session_id": row.session_id, "model": row.model, "clone": clone}
+    return {"sid": sid, "session_id": row.session_id, "model": row.model, "clone": cloned}
 
 
 async def _end_clone(deps: CoderDeps, ctx: SessionContext, sid: str) -> None:

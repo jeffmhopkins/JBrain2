@@ -2,11 +2,12 @@
 and its two pre-owner lookups go through SECURITY DEFINER functions.
 
 The owner round-trips create (the chat row with `agent='coder'` and the sandbox row in one
-transaction), get, list, running, touch, revoke and state changes through `SandboxRepo`; a
-non-owner principal sees zero rows and cannot write. The model-token lookup resolves a
-running session's hash from a context with no principal at all, and nothing once the session
-is revoked; the sweep's function sees every row. The owner's Coder settings round-trip, and a
-stored value out of bounds reads as the default.
+transaction), get, list, running, touch, revoke, restart and state changes through
+`SandboxRepo`; a non-owner principal sees zero rows and cannot write. The model-token lookup
+resolves a running session's hash from a context with no principal at all, and nothing once
+the session is revoked; the sweep's function sees every row. A stopped session restarts with a
+fresh token hash. The owner's Coder settings round-trip, and a stored value out of bounds
+reads as the default.
 
 Migration 0292 (C2b): `network_mode` defaults to `code` and admits only off/code/web;
 `extra_hosts` admits only lowercase host names or leading-dot suffixes, at most 16, no NULLs,
@@ -129,6 +130,39 @@ async def test_owner_lifecycle_roundtrips(maker: async_sessionmaker) -> None:
 
     await repo.set_state(ctx, "abcdefghijk", "deleted")
     assert await repo.list(ctx) == [] and await repo.sweep_rows() == []
+
+
+async def test_a_stopped_session_restarts_with_a_fresh_token(maker: async_sessionmaker) -> None:
+    owner = await _owner_id(maker)
+    ctx = owner_ctx(owner)
+    repo = SandboxRepo(maker)
+    old = new_token()
+    await _create(repo, owner, "restart0000", old)
+    # Only a stopped row restarts.
+    assert await repo.restart(ctx, "restart0000", token_hash(new_token())) is None
+    await repo.mark_running(ctx, "restart0000", "10.230.0.40")
+    first = await repo.get(ctx, "restart0000")
+    assert first is not None and first.started_at is not None
+    await repo.revoke(ctx, "restart0000", state="stopped", reason="idle")
+
+    fresh = new_token()
+    row = await repo.restart(ctx, "restart0000", token_hash(fresh))
+    assert row is not None and row.state == "creating" and row.stopped_reason is None
+    # The stop's generation stays (its relay secret is already a new one); the sweep's
+    # create timeout and the idle clock run from now.
+    assert row.relay_generation == 1 and row.started_at is not None
+    assert row.started_at >= first.started_at
+    assert row.last_owner_activity_at >= first.last_owner_activity_at
+    await repo.mark_running(ctx, "restart0000", "10.230.0.41")
+    assert await repo.by_token(old) is None
+    found = await repo.by_token(fresh)
+    assert found is not None and found.sid == "restart0000"
+
+    # A non-owner cannot restart anything.
+    await repo.revoke(ctx, "restart0000", state="stopped", reason="owner")
+    assert await repo.restart(NON_OWNER, "restart0000", token_hash(new_token())) is None
+    still = await repo.get(ctx, "restart0000")
+    assert still is not None and still.state == "stopped"
 
 
 async def test_non_owner_sees_nothing_and_cannot_write(maker: async_sessionmaker) -> None:

@@ -320,6 +320,11 @@ class CoderCompletion(Response):
                     headers = [(b"content-type", item.media_type.encode())]
                     if item.hold:
                         headers.append((HOLD_HEADER.lower().encode(), b"busy"))
+                        # The runner never sees the gateway's retries: told here, so the
+                        # owner's screen can say the turn waits for the model.
+                        runner = getattr(self._state, "coder_runner", None)
+                        if runner is not None:
+                            runner.note_busy(self._session.sid)
                     await send(
                         {"type": "http.response.start", "status": item.status, "headers": headers}
                     )

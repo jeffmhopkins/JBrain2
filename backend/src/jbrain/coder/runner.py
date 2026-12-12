@@ -85,6 +85,9 @@ SUMMARY_TURNS: Final = 6
 SUMMARY_CHARS: Final = 2000
 MAX_ACP_ID: Final = 200
 UPDATE_POLL_S: Final = 5.0
+# The gateway retries a held completion every 5 s: a `busy` not seen again for three of
+# those is over (the sandbox gave up, or the turn moved on without a completion).
+BUSY_FRESH_S: Final = 15.0
 RESUMED_NOTE: Final = "_(Resumed with a summary of the earlier conversation.)_\n\n"
 
 Connect = Callable[[str, str], Awaitable[Socket]]
@@ -140,11 +143,31 @@ class CoderTurn(_LiveTurn):
         self.cancel()
 
 
-@dataclass
 class Holds:
-    """Why a session's completions are held right now, besides `busy`."""
+    """Why a session's completions are held right now, besides `busy`, and since when."""
 
-    update: bool = False
+    def __init__(self) -> None:
+        self.update_since: datetime | None = None
+
+    @property
+    def update(self) -> bool:
+        return self.update_since is not None
+
+    @update.setter
+    def update(self, on: bool) -> None:
+        # Kept from the poll that first saw the update, so the owner sees how long it held.
+        if not on:
+            self.update_since = None
+        elif self.update_since is None:
+            self.update_since = datetime.now(UTC)
+
+
+@dataclass
+class _Busy:
+    """A session's run of `busy` answers: since when (shown), and the last (monotonic)."""
+
+    since: datetime
+    last: float
 
 
 @dataclass
@@ -213,6 +236,9 @@ class CoderRunner:
         # Until `boot` has found the live turns, every completion is held as `reattach`
         # (one only reaches here inside an open turn, so nothing else is held).
         self.booted = False
+        self.booted_at: datetime | None = None
+        # The model route's `busy` answers, per session, until a completion is admitted.
+        self.busy: dict[str, _Busy] = {}
 
     # --- what the model route asks ------------------------------------------------------
 
@@ -223,6 +249,35 @@ class CoderRunner:
         if not self.booted or sid in self.pending:
             return "reattach"
         return None
+
+    def note_busy(self, sid: str) -> None:
+        """The model route answered one of the session's completions `busy`: the gateway
+        holds it and retries, which the owner's screen shows as a hold."""
+        now = time.monotonic()
+        held = self.busy.get(sid)
+        if held is None or now - held.last > BUSY_FRESH_S:
+            self.busy[sid] = _Busy(datetime.now(UTC), now)
+        else:
+            held.last = now
+
+    def hold(self, sid: str) -> dict[str, str] | None:
+        """Why the session's live turn is held right now and since when, for the owner's
+        screen; None when it has no live turn or nothing holds it. The model route asks
+        `hold_reason` instead: it holds every completion of an open turn, this only one the
+        runner is driving or reattaching."""
+        if sid not in self.turns and sid not in self.pending:
+            return None
+        since: datetime | None
+        if self.holds.update:
+            reason, since = "update", self.holds.update_since
+        elif sid in self.pending:
+            reason, since = "reattach", self.booted_at
+        else:
+            held = self.busy.get(sid)
+            if held is None or time.monotonic() - held.last > BUSY_FRESH_S:
+                return None
+            reason, since = "busy", held.since
+        return {"reason": reason, "since": (since or datetime.now(UTC)).isoformat()}
 
     def admit_completion(self, sid: str) -> str | None:
         """None to admit a completion; else why the turn's budget, or its after-window,
@@ -257,6 +312,7 @@ class CoderRunner:
         """The model began answering one of the session's completions: charge the turn, or
         the after-window. Counted then, not when the completion ends, so one the sandbox
         abandons mid-stream is charged too."""
+        self.busy.pop(sid, None)
         turn = self.turns.get(sid)
         if turn is not None:
             turn.completions += 1
@@ -302,7 +358,7 @@ class CoderRunner:
         if row is None:
             raise TurnRefused(404, "this chat has no Coder session")
         if row.state != "running" or row.gateway_ip is None:
-            raise TurnRefused(409, f"the Coder session is {row.state}; start it again first")
+            raise TurnRefused(409, _not_running(row.sid, row.state))
         if row.sid in self.opening or any(
             getattr(lt, "session_id", None) == session_id and not lt.done
             for lt in self.live_turns.values()
@@ -686,6 +742,7 @@ class CoderRunner:
         except Exception:  # noqa: BLE001 — a turn not found closes at its deadline
             log.warning("coder.boot_scan_failed", exc_info=True)
         self.pending.update(r.sid for r in found)
+        self.booted_at = datetime.now(UTC)
         self.booted = True
         for row in found:
             task = asyncio.create_task(self._reattach(row))
@@ -791,6 +848,18 @@ class CoderRunner:
                 )
                 closed += 1
         return closed
+
+
+def _not_running(sid: str, state: str) -> str:
+    """A turn's refusal on a session that is not running, naming what the owner can do."""
+    if state == "stopped":
+        return (
+            "the Coder session is stopped; start it again first"
+            f" (Start, or POST /api/coder/sessions/{sid}/start)"
+        )
+    if state in ("creating", "running"):
+        return "the Coder session is still starting; try again once it is running"
+    return f"the Coder session is {state}; it cannot take a turn"
 
 
 class TurnRefused(Exception):

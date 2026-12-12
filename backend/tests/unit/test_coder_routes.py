@@ -6,6 +6,7 @@ budget is never stored. Fakes for the repo, supervisor and stores; no network, n
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -123,6 +124,59 @@ def test_get_stop_and_delete() -> None:
     assert client.delete("/api/coder/sessions/zzzzzzzzzzz").status_code == 404
     deps.repo.rows[sid] = _row("deleted", sid=sid)
     assert client.get(f"/api/coder/sessions/{sid}").json()["live"] is None
+
+
+def test_start_answers_202_and_starts_on_the_disk_in_the_background() -> None:
+    sid = "abcdefghijk"
+    sup = Sup()
+    stopped = replace(_row("stopped", sid=sid), relay_generation=1, stopped_reason="update")
+    client, deps, _ = _app(sup, FakeRepo([stopped]))
+    with client:
+        r = client.post(f"/api/coder/sessions/{sid}/start")
+        assert r.status_code == 202, r.text
+        assert r.json()["state"] == "creating" and "gateway_ip" not in r.json()
+        for _ in range(200):
+            if deps.repo.rows[sid].state == "running":
+                break
+            time.sleep(0.02)
+    assert deps.repo.rows[sid].state == "running"
+    # No clone: nothing after the create (a clone re-pushes the modes once it returns).
+    assert [x.url.path for x in sup.seen][-1] == "/coder/session"
+
+
+@pytest.mark.parametrize("state", ["creating", "running", "deleting", "deleted"])
+def test_start_refuses_a_session_that_is_not_stopped(state: str) -> None:
+    sid = "abcdefghijk"
+    client, deps, _ = _app(repo=FakeRepo([_row(state, sid=sid)]))
+    r = client.post(f"/api/coder/sessions/{sid}/start")
+    assert r.status_code == 409 and state in r.json()["detail"]
+    assert deps.repo.rows[sid].state == state
+    assert client.post("/api/coder/sessions/zzzzzzzzzzz/start").status_code == 404
+    assert client.post("/api/coder/sessions/BAD/start").status_code == 404
+    stranger, _, _ = _app(owner=False)
+    assert stranger.post(f"/api/coder/sessions/{sid}/start").status_code == 403
+
+
+class _Runner:
+    def __init__(self, held: dict[str, dict[str, str]]) -> None:
+        self.held = held
+
+    def hold(self, sid: str) -> dict[str, str] | None:
+        return self.held.get(sid)
+
+
+def test_the_hold_is_on_the_session_and_its_list_row() -> None:
+    sid = "abcdefghijk"
+    client, _, _ = _app(repo=FakeRepo([_row("running", sid=sid)]))
+    # No runner wired (C2 only): no hold.
+    assert client.get(f"/api/coder/sessions/{sid}").json()["hold"] is None
+    assert client.get("/api/coder/sessions").json()[0]["hold"] is None
+    held = {"reason": "busy", "since": "2026-12-12T10:00:00+00:00"}
+    client.app.state.coder_runner = _Runner({sid: held})  # type: ignore[attr-defined]
+    assert client.get(f"/api/coder/sessions/{sid}").json()["hold"] == held
+    assert client.get("/api/coder/sessions").json()[0]["hold"] == held
+    client.app.state.coder_runner = _Runner({})  # type: ignore[attr-defined]
+    assert client.get(f"/api/coder/sessions/{sid}").json()["hold"] is None
 
 
 def test_settings_apply_the_budget_and_limits_before_saving() -> None:

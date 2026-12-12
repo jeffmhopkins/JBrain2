@@ -731,6 +731,10 @@ class _Runner:
         self.admitted: list[str] = []
         self.counted: list[str] = []
         self.usage: list[tuple[str, dict[str, Any]]] = []
+        self.busy: list[str] = []
+
+    def note_busy(self, sid: str) -> None:
+        self.busy.append(sid)
 
     def hold_reason(self, sid: str) -> str | None:
         return self.hold
@@ -785,6 +789,8 @@ def test_a_completion_the_model_server_answers_busy_is_not_charged() -> None:
     r = _client(app).post(URL, json=_body(), headers=SESSION_AUTH)
     assert r.status_code == 503 and r.headers["x-coder-hold"] == "busy"
     assert runner.admitted == ["sessionsid1"] and runner.counted == []
+    # Told to the runner, so the owner's screen can show the turn waiting for the model.
+    assert runner.busy == ["sessionsid1"]
 
 
 async def test_an_abandoned_stream_is_charged_when_it_started() -> None:
