@@ -56,7 +56,8 @@ tables:                    # generic dice tables (draft, aging, injury, events, 
       # A row may carry typed fields beside its words, kept as `TableRow.fields`:
       # `effects` (as a career event's), and a draft row's `career` and `assignment`.
     use: encounter         # optional: what play rolls the table for, `encounter` (a random
-                           # encounter table) or `reaction` (how an NPC reacts); see below
+                           # encounter table), `reaction` (how an NPC reacts), `generator` (a
+                           # quick patron/mission/NPC table) or `distance`; see below
 
 # Each of these is a list of entries with a unique `id`, a `name`, and an optional
 # `summary` (≤ 800) and `pages`. T0 checks only that much; the wave that plays a section
@@ -157,14 +158,26 @@ take the lower"; given either, the screen offers only those), `{lose_benefit: n}
 
 The referee's `encounter` tool rolls on a random encounter table and its `reaction` tool on the
 reaction table (`rpg/traveller/encounters.py`): code finds the table, rolls its `dice` (D66
-included) on the engine's dice, adds the referee's DMs and reads the row; every row's words are
-the pack's. A table marked `use: encounter` is an encounter table; a pack that marks none has
-every unmarked table whose id or name ends "encounters" read as one (so "Starport
-Encounters" is one and "Encounter Distance" is not). The reaction table is the
-one marked `use: reaction`, else an unmarked one with the id `reaction` or named "Reaction",
-"Reactions" or "NPC Reaction(s)" (a trailing "Table" ignored). A total past a closed table's ends
-reads its nearest row. The 2022 Core Rulebook settles reactions with checks, not a table, so a
-pack may carry none: the tool then sends the referee to `call_for_check` with a social skill.
+included) on the engine's dice and reads the row; every row's words are the pack's. Both take
+the referee's DMs; on a D66 table they go on the first die only (p145), so a location DM moves
+the roll by whole tens and reaches rows like "01-06" or "71-96", and a D66 roll past every row
+is nothing met. A row's `must_respond: true` (the book's bold space encounters) comes back with
+the result. `encounter` can first roll the daily 1D for space (`daily_check`, only a 6 goes on,
+p145) and can also roll the Encounter Distance table (p79) with its own DMs. A row that reads
+"Roll on the ... table" is followed onto that table, a few links deep at most.
+
+A table marked `use: encounter` is an encounter table; a pack that marks none has every
+unmarked table whose id or name ends "encounters" read as one (so "Starport Encounters" is one
+and "Encounter Distance" is not). `encounter` also rolls the quick-generation tables (p86-88):
+those marked `use: generator`, else unmarked ones named "Allies and Enemies", "Character
+Quirks", "Random Opposition", "Random Patrons", "Random Mission(s)" or "Random Targets". The
+distance table is the one marked `use: distance`, else one named "Encounter Distance". The
+reaction table is the one marked `use: reaction`, else an unmarked one with the id `reaction`
+or named "Reaction", "Reactions" or "NPC Reaction(s)" (a trailing "Table" ignored). A total
+past a closed 2D or 1D table's ends reads its nearest row. The Core Rulebook gives no roll for
+how a person reacts (only animals have one, p85), so a pack may carry no reaction table: the
+tool then tells the referee it is their call, with `call_for_check` and a social skill when a
+Traveller tries to sway the person.
 
 ### Lookups the engine and referee use
 

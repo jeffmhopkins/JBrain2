@@ -74,10 +74,24 @@ _DICE = re.compile(r"^(?:[1-9]?D(?:3|66)?)(?:[+-](?:\d{1,3}|[A-Z][A-Za-z]{1,19})
 # A table row's roll: "7", "3-4", "12+", "2-" (2 or less), or a negative number after DMs.
 _ROLL = re.compile(r"^(-?\d{1,3})(?:-(-?\d{1,3})|(\+)|(-))?$")
 _SPECIALITY = re.compile(r"\s*\(.*\)\s*$")
-# What the referee rolls a table for in play: a random encounter, or how an NPC reacts.
-TABLE_USES: Final = ("encounter", "reaction")
+# What the referee rolls a table for in play: a random encounter, how an NPC reacts, a quick
+# patron, mission or NPC (a generator, p86-88), or how far off an encounter starts (p79).
+TABLE_USES: Final = ("encounter", "reaction", "generator", "distance")
 # A pack marked before `use` existed still names its tables plainly: these names read as one.
 _REACTION_NAMES: Final = frozenset({"reaction", "reactions", "npc reaction", "npc reactions"})
+# The rulebook's own headings for its p86-88 quick-generation tables.
+_GENERATOR_NAMES: Final = frozenset(
+    {
+        "allies and enemies",
+        "character quirks",
+        "random opposition",
+        "random patrons",
+        "random mission",
+        "random missions",
+        "random targets",
+    }
+)
+_DISTANCE_NAMES: Final = frozenset({"encounter distance"})
 
 
 class RulesPackError(SettingError):
@@ -233,6 +247,27 @@ class RulesPack:
             for t in self.tables
             # "Starport Encounters", not "Encounter Distance": a table of encounters.
             if not t.use and (t.id.endswith("encounters") or _fold(t.name).endswith("encounters"))
+        ]
+
+    def generator_tables(self) -> list[DiceTable]:
+        """The quick patron, mission and NPC tables the referee may roll through `encounter`:
+        those marked `use: generator`, or, in a pack that marks none, those the book's
+        headings name."""
+        return self._marked_or_named("generator", _GENERATOR_NAMES)
+
+    def distance_table(self) -> DiceTable | None:
+        """The Encounter Distance table (p79): marked `use: distance`, or so named."""
+        return next(iter(self._marked_or_named("distance", _DISTANCE_NAMES)), None)
+
+    def _marked_or_named(self, use: str, names: frozenset[str]) -> list[DiceTable]:
+        marked = [t for t in self.tables if t.use == use]
+        if marked:
+            return marked
+        return [
+            t
+            for t in self.tables
+            if not t.use
+            and (t.id.replace("_", " ") in names or _fold(_table_name(t.name)) in names)
         ]
 
     def reaction_table(self) -> DiceTable | None:

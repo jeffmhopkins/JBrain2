@@ -24,7 +24,7 @@ import asyncio
 import contextlib
 import json
 import random
-from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -83,6 +83,7 @@ from jbrain.rpg.table import (
 from jbrain.rpg.traveller import (
     adventure,
     business,
+    encounters,
     facts,
     narration_check,
     referee,
@@ -192,6 +193,20 @@ _SHUTDOWN_WAIT = 5.0
 def _fence_book(text: str) -> str:
     """A book's words for the referee: data in a fence it cannot close, never instructions."""
     return "<book>" + str(text).replace("<", "‹").replace(">", "›") + "</book>"
+
+
+def _encounter_roll(got: Mapping[str, Any], *, fenced: bool = False) -> str:
+    """One table roll of an encounter in words: the table, its dice, the referee's DMs and the
+    row. The row is the pack's own text, so for the referee it is fenced as book data."""
+    dms = got.get("dms") or []
+    where = f" on the {got['dms_on']}" if got.get("dms_on") else ""
+    shift = "".join(f" {int(dm['value']):+d} ({dm['source']})" for dm in dms)
+    row = str(got.get("result") or "no row: nothing is met")
+    name = safe(str(got["table_name"])) if fenced else str(got["table_name"])
+    return (
+        f"{name} (p{got['pages']}), {got['expr']} {got['dice']}{shift}{where}"
+        f" = {got['total']}: {_fence_book(row) if fenced else row}"
+    )
 
 
 def _section_key(name: str) -> str:
@@ -1612,11 +1627,26 @@ class RpgRunner:
     ) -> str:
         """Roll a random encounter and keep it as the referee's own note, so it is there on the
         next turn too; the players meet it only through the story."""
-        got = table.encounter(str(a.get("table") or ""), str(a.get("why", "")))
-        line = (
-            f"Random encounter, {got['table_name']} (p{got['pages']}),"
-            f" {got['expr']} {got['dice']} = {got['total']}: {got['result'] or 'no row'}"
+        got = table.encounter(
+            str(a.get("table") or ""),
+            str(a.get("why", "")),
+            dms=a.get("dms"),
+            daily_check=a.get("daily_check"),
+            distance=a.get("distance"),
+            distance_dms=a.get("distance_dms"),
         )
+        if not got["met"]:
+            return (
+                f"Daily encounter check, 1D = {got['daily_check']}: nothing met today (only a"
+                f" {encounters.DAILY_ENCOUNTER_FACE} meets something, p145)."
+            )
+        line = f"Random encounter, {_encounter_roll(got)}" + "".join(
+            f"; then {_encounter_roll(then)}" for then in got.get("then", [])
+        )
+        if got.get("must_respond"):
+            line += "; it cannot be ignored: the crew must respond"
+        if "distance" in got:
+            line += f"; first seen at {_encounter_roll(got['distance'])}"
         await self._store.add_note(
             ctx,
             info.campaign_id,
@@ -1625,10 +1655,17 @@ class RpgRunner:
             body=_guest_tagged({"text": line[:2000], "from_pack": True}, table.had_guest),
             game=game,
         )
+        daily = f"Daily check 1D = {got['daily_check']}: met. " if "daily_check" in got else ""
+        said = daily + _encounter_roll(got, fenced=True)
+        for then in got.get("then", []):
+            said += f"; then {_encounter_roll(then, fenced=True)}"
+        if got.get("must_respond"):
+            said += ". It cannot be ignored: the crew must respond"
+        if "distance" in got:
+            said += f". First seen at: {_encounter_roll(got['distance'], fenced=True)}"
         return (
-            f"{safe(got['table_name'])} (p{got['pages']}), {got['expr']} {got['dice']} ="
-            f" {got['total']}: {_fence_book(got['result'] or 'no row')}. Kept in your notes;"
-            " only you know it. Bring it in through the story, in the book's terms."
+            f"{said}. Kept in your notes; only you know it. Bring it in through the story, in"
+            " the book's terms."
         )
 
     async def _look_up_rules(self, ctx: SessionContext, info: _Ctx, query: str) -> str:

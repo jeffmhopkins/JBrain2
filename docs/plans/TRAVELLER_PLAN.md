@@ -334,10 +334,13 @@ adventure. Readings taken:
   pack's own tables (`../reference/TRAVELLER_RULES_PACK.md` "Encounter and reaction tables").
   `encounter` rolls one on the engine's dice and keeps the result as the referee's own note,
   never on the table, so the players meet it only through the story; `reaction` rolls a
-  person's reaction in the open, with the referee's DMs, as a transcript card. The 2022 rulebook
-  has no NPC reaction table (it settles attitude with checks; only animals have a reaction
-  rule, p85), and the owner's pack has none; without one in the pack the tool
-  sends the referee to a social `call_for_check`.
+  person's reaction in the open, with the referee's DMs, as a transcript card. The rulebook
+  has no NPC reaction roll (only animals have a reaction rule, p85), and the owner's pack has
+  none; without one in the pack the tool tells the referee the reaction is their call, with a
+  social `call_for_check` when a Traveller tries to sway the person. `encounter` applies a D66
+  table's DMs to the first die, can roll the daily space check and the Encounter Distance
+  table, flags must-respond rows, rolls the p86-88 quick patron and NPC tables and follows
+  their "Roll on the ... table" rows.
 - **Gear as a history, and the outfitting shop** (owner, 2026-12-12; `rpg/traveller/inventory.py`).
   Every item a Traveller gains, buys, sells or loses is an entry on `sheet["inventory"]` with
   when, where (creation, play, shop, or by hand on the sheet), why, and for money the cost and

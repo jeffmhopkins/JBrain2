@@ -1,6 +1,6 @@
 ---
 name: reaction
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -33,5 +33,6 @@ params:
   - why
 ---
 Roll how a person the crew meets first reacts to them, on the rules pack's reaction table, in
-the open. If the pack has none, the rulebook settles it with a check instead (Persuade, Diplomat,
-Carouse or Streetwise): use call_for_check.
+the open. If the pack has none: the rulebook gives no such roll, so how they react is your call
+as referee; when a Traveller tries to sway them, use call_for_check (Persuade, Diplomat, Carouse
+or Streetwise).
