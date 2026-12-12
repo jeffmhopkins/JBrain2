@@ -76,7 +76,14 @@ def test_a_course_is_refused_past_the_top_the_limits_or_without_its_speciality()
         training.plan(full, body(2, 2), "admin", None, specialised=False)
     # A new skill at 0 adds no level, so the limits never block it.
     got = training.plan(full, body(2, 2), "medic", None, specialised=False)
-    assert got == {"skill": "medic", "level": 0, "weeks": 0, "periods": 0, "needed": 1}
+    assert got == {
+        "skill": "medic",
+        "level": 0,
+        "weeks": 0,
+        "periods": 0,
+        "needed": 1,
+        "characteristic": "EDU",
+    }
 
 
 def test_weeks_fill_one_period_at_a_time_and_its_check_comes_before_more() -> None:
@@ -133,6 +140,7 @@ def test_a_finished_traveller_trains_a_skill_to_its_next_level() -> None:
         "weeks": 0,
         "periods": 0,
         "needed": 3,
+        "characteristic": "EDU",
     }
     for period in range(3):
         assert path.study(8) == 8
@@ -152,7 +160,14 @@ def test_a_failed_check_spends_the_period() -> None:
     path.train("Admin")
     path.study(8)
     assert not path.study_check(LOSE)
-    assert path.training == {"skill": "admin", "level": 0, "weeks": 0, "periods": 0, "needed": 1}
+    assert path.training == {
+        "skill": "admin",
+        "level": 0,
+        "weeks": 0,
+        "periods": 0,
+        "needed": 1,
+        "characteristic": "EDU",
+    }
     with pytest.raises(RuleError, match="not over"):
         path.study_check(WIN)
 
@@ -420,3 +435,17 @@ def test_a_study_check_is_never_chained_from() -> None:
     t.study("s1", "a course", skill="Admin", weeks=8)
     with pytest.raises(TableError, match="No check in this scene to chain from"):
         t.call_for_check("s1", "Admin", "INT", "Average", "Next.", chain=True)
+
+
+def test_athletics_checks_a_physical_characteristic_and_jack_of_all_trades_never_trains() -> None:
+    held = Skills(base={"athletics": 0})
+    strong = Characteristics.of({"STR": 11, "DEX": 5, "END": 7, "INT": 7, "EDU": 8, "SOC": 7})
+    got = training.plan(held, strong, "athletics", "endurance", specialised=True)
+    assert got["characteristic"] == "END"
+    fresh = training.plan(Skills(), strong, "athletics", None, specialised=True)
+    assert fresh["characteristic"] == "STR"
+    shown = training.view(got, strong, held)
+    assert shown is not None and shown["characteristic"] == "END" and shown["dm"] == 0
+    assert training.characteristic_of({"characteristic": "PSI"}) == "EDU"
+    with pytest.raises(RuleError, match="never be learned"):
+        training.plan(Skills(), strong, "jack of all trades", None, specialised=False)

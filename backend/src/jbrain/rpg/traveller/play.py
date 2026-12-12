@@ -1027,7 +1027,7 @@ class TravellerTable(Table):
             asked = self.call_for_check(
                 seat,
                 "",
-                training.CHARACTERISTIC,
+                training.characteristic_of(course),
                 training.TARGET,
                 f"End of a study period in {course['skill']}",
                 study=True,

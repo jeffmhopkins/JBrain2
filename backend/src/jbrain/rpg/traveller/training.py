@@ -1,20 +1,20 @@
-"""Training between adventures: raising one skill by weeks of study (Core Rulebook, the
-Training rules; the pack's glossary gives the page).
+"""Training between adventures: raising one skill by weeks of study (Core Rulebook p52).
 
-A Traveller studies one skill at a time in Study Periods of eight weeks. The weeks need not
-run together, but each is given wholly to study, so the referee or the owner says which weeks
-count. At the end of each period the Traveller makes an Average (8+) EDU check: success counts
-the period, failure means nothing was learned and the period is spent. Reaching a level takes as
-many successful periods as that level, and level 0 takes one.
+A Traveller studies one skill at a time in Study Periods of eight weeks. The weeks need not run
+together, but each is given wholly to study (a week interrupted is wasted), so the referee or
+the owner says which weeks count. At the end of each period the Traveller makes an Average (8+)
+EDU check: success counts the period, failure means nothing was learned and the period is
+spent. Reaching a level takes as many successful periods as that level, and level 0 takes one.
+Athletics is checked with the physical characteristic its speciality names (any of them for
+level 0), and Jack-of-all-Trades is never trained. A Traveller holds at most 3 x (INT + EDU)
+skill levels; past that, new skills are learned only to level 0.
 
 Readings taken where the book leaves room:
 
-- The check is EDU alone: no skill applies to learning a new one.
+- The check is the characteristic alone: no skill applies to learning a new one.
 - Choosing another skill drops the one under way, with its weeks and periods. The book's "one
   skill at a time" is read as the study itself, not a ledger kept per skill.
-- A level reached by training is held to the creation limits that apply for life (p16): no more
-  than 3 x (INT + EDU) levels in all. The level-4 cap is creation's alone, so training may
-  reach the engine's highest level.
+- The level-4 cap is creation's alone, so training may reach the engine's highest level.
 - A skill with specialities is trained to 0 without one; past 0 the speciality is named when
   the study starts, as a gain from a table names it.
 
@@ -29,13 +29,17 @@ from typing import Any, Final
 
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.traveller.characteristics import Characteristics
-from jbrain.rpg.traveller.skills import MAX_LEVEL, Skills, label
+from jbrain.rpg.traveller.skills import JOAT, MAX_LEVEL, Skills, label
 
 PERIOD_WEEKS: Final = 8
 CHARACTERISTIC: Final = "EDU"
 TARGET: Final = 8
 # p16: total skill levels at most this many times INT + EDU.
 LIMIT_FACTOR: Final = 3
+# p52: Athletics is learned with the physical characteristic its speciality names, and any of
+# them may gain Athletics 0.
+ATHLETICS: Final = "athletics"
+_ATHLETICS_CHAR: Final = {"strength": "STR", "dexterity": "DEX", "endurance": "END"}
 # One call's worth of weeks: a year covers any stretch between adventures.
 WEEKS_MAX: Final = 52
 
@@ -78,6 +82,8 @@ def plan(
     specialised: bool,
 ) -> dict[str, Any]:
     """A new course of study, refused if the skill can go no higher."""
+    if skill == JOAT:
+        raise RuleError("Jack-of-all-Trades can never be learned or improved by training.")
     level = next_level(skills, skill, spec)
     if specialised and spec is None and level >= 1:
         raise RuleError(f"Choose a speciality of {skill} to train it past level 0.")
@@ -94,7 +100,24 @@ def plan(
         "weeks": 0,
         "periods": 0,
         "needed": periods_needed(level),
+        "characteristic": check_characteristic(chars, skill, spec),
     }
+
+
+def check_characteristic(chars: Characteristics, skill: str, spec: str | None) -> str:
+    """EDU, except Athletics: its speciality's characteristic, or the best physical one for
+    level 0 (p52)."""
+    if skill != ATHLETICS:
+        return CHARACTERISTIC
+    if spec in _ATHLETICS_CHAR:
+        return _ATHLETICS_CHAR[spec]
+    return max(("STR", "DEX", "END"), key=chars.dm)
+
+
+def characteristic_of(state: Any) -> str:
+    """The characteristic a course's check uses; a course saved before it was kept is EDU's."""
+    found = state.get("characteristic") if isinstance(state, Mapping) else None
+    return str(found) if found in ("STR", "DEX", "END", "EDU") else CHARACTERISTIC
 
 
 def current(state: Any) -> dict[str, Any]:
@@ -142,7 +165,8 @@ def view(state: Any, chars: Characteristics | None, skills: Skills) -> dict[str,
     needed, and the check with this Traveller's EDU DM."""
     if not isinstance(state, Mapping) or not state.get("skill"):
         return None
-    dm = chars.dm(CHARACTERISTIC) if chars is not None else 0
+    char = characteristic_of(state)
+    dm = chars.dm(char) if chars is not None else 0
     return {
         "skill": str(state["skill"]),
         "level": int(state.get("level") or 0),
@@ -151,7 +175,7 @@ def view(state: Any, chars: Characteristics | None, skills: Skills) -> dict[str,
         "periods": int(state.get("periods") or 0),
         "needed": int(state.get("needed") or 1),
         "due": due(state),
-        "characteristic": CHARACTERISTIC,
+        "characteristic": char,
         "target": TARGET,
         "dm": dm,
         "room": room(skills, chars) if chars is not None else None,

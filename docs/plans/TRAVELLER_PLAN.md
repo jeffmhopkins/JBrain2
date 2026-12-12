@@ -282,16 +282,18 @@ adventure. Readings taken:
   study carries on with it; weeks past a period's end are said to be uncounted; a period the
   skill limits would leave no room for is not rolled; and a study check is never a step a
   later check chains from. Readings: the
-  check is EDU alone; choosing another skill drops the course under way; training keeps the
-  lifelong 3 x (INT + EDU) limit (p16) but not creation's level-4 cap; a speciality is named to
-  train past 0. The rule's numbers were read from secondary sources, not the book itself, so
-  the owner should check them against his copy.
+  check is the characteristic alone; choosing another skill drops the course under way;
+  training keeps the lifelong 3 x (INT + EDU) limit (past it, new skills reach level 0 only)
+  but not creation's level-4 cap; a speciality is named to train past 0. Checked against the
+  rulebook's p52 in the owner's sources: Athletics is checked with the physical characteristic
+  its speciality names (any for level 0), and Jack-of-all-Trades is never trained.
 - Random encounters and NPC reactions (`rpg/traveller/encounters.py`, 2026-12-12), from the
   pack's own tables (`../reference/TRAVELLER_RULES_PACK.md` "Encounter and reaction tables").
   `encounter` rolls one on the engine's dice and keeps the result as the referee's own note,
   never on the table, so the players meet it only through the story; `reaction` rolls a
   person's reaction in the open, with the referee's DMs, as a transcript card. The 2022 rulebook
-  has no reaction table (it settles attitude with checks), so without one in the pack the tool
+  has no NPC reaction table (it settles attitude with checks; only animals have a reaction
+  rule, p85), and the owner's pack has none; without one in the pack the tool
   sends the referee to a social `call_for_check`.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).

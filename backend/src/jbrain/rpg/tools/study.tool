@@ -28,5 +28,5 @@ params:
 ---
 Training between adventures: a Traveller raises one skill in study periods of eight weeks. Count
 weeks only when they were truly spent studying. When a period's eight weeks are in, the engine
-calls its Average (8+) EDU check; success counts the period, and the skill rises once the
+calls its Average (8+) EDU check (a physical characteristic for Athletics); success counts the period, and the skill rises once the
 Traveller has as many periods as the new level (one for level 0).

@@ -1796,7 +1796,7 @@ class Lifepath:
         if self.limits_block(state):
             raise RuleError("The skill limits leave no room for this level now.")
         body = self._body()
-        char = training.CHARACTERISTIC
+        char = training.characteristic_of(state)
         parts = [DM(f"{char} {body.current(char)}", body.dm(char))]
         result = check(faces, parts, training.TARGET)
         self._note("study check", skill=state["skill"], **result.to_dict())

@@ -66,6 +66,10 @@ def test_marked_tables_win_and_a_plain_pack_reads_them_by_name() -> None:
     assert [t.id for t in marked.encounter_tables()] == ["wilds"]
     assert marked.reaction_table().id == "moods"  # type: ignore[union-attr]
     assert pack().encounter_tables() == [] and pack().reaction_table() is None
+    # A table about encounters is not one of them.
+    distance = {**WILDS, "id": "encounter_distance", "name": "Encounter Distance"}
+    del distance["use"]
+    assert pack(distance).encounter_tables() == []
     # A table another use claims is never read by name.
     claimed = pack({**DOCK, "use": "reaction"})
     assert claimed.encounter_tables() == [] and claimed.reaction_table().id == "dock_encounters"  # type: ignore[union-attr]

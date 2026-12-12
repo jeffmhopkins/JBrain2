@@ -224,14 +224,15 @@ class RulesPack:
 
     def encounter_tables(self) -> list[DiceTable]:
         """The tables a referee rolls random encounters on: those the pack marks `use:
-        encounter`, or, in a pack that marks none, those named for encounters."""
+        encounter`, or, in a pack that marks none, those whose id or name ends "encounters"."""
         marked = [t for t in self.tables if t.use == "encounter"]
         if marked:
             return marked
         return [
             t
             for t in self.tables
-            if not t.use and ("encounter" in t.id or "encounter" in t.name.casefold())
+            # "Starport Encounters", not "Encounter Distance": a table of encounters.
+            if not t.use and (t.id.endswith("encounters") or _fold(t.name).endswith("encounters"))
         ]
 
     def reaction_table(self) -> DiceTable | None:
