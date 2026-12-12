@@ -1,0 +1,138 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { RpgGame, RpgSeat, TravellerSpaceFight, TravellerSpaceShip } from "../../api/client";
+import { ShipCombat, ShipSheet, shipTiles } from "./ShipWorld";
+import { SpaceTracker, shipNow, stationText } from "./SpaceFight";
+import { termsOf } from "./TravellerPlay";
+
+// Invented fixtures: no rulebook text, names or numbers from any book.
+const LASER = { name: "Pulse laser", damage: "2D", range: "short", mount: "turret" };
+
+function ship(over: Partial<TravellerSpaceShip>): TravellerSpaceShip {
+  return {
+    id: "ship",
+    name: "Kettle",
+    side: "crew",
+    initiative: 9,
+    thrust: 2,
+    thrust_left: 2,
+    evade: 0,
+    hull: 80,
+    hull_now: 80,
+    armour: 2,
+    sensors: "civilian",
+    weapons: [],
+    crits: {},
+    locks: [],
+    ...over,
+  };
+}
+
+const FIGHT: TravellerSpaceFight = {
+  round: 2,
+  why: "A corsair.",
+  order: ["corsair", "ship"],
+  ships: [
+    ship({
+      weapons: [
+        { ...LASER, fired: true },
+        { ...LASER, name: "Beam laser", state: "disabled" },
+      ],
+      crits: { "m-drive": 2, sensors: 1 },
+      repaired: ["sensors"],
+      locks: ["corsair"],
+      thrust_lost: 1,
+      thrust_left: 0,
+      evade: 1,
+      hull_now: 60,
+    }),
+    ship({
+      id: "corsair",
+      name: "Corsair",
+      side: "them",
+      initiative: 11,
+      band: "medium",
+      hull: 40,
+      hull_now: 0,
+      out: "destroyed",
+    }),
+  ],
+  stations: { s1: { station: "pilot" }, s2: { station: "gunner", weapon: 0 } },
+};
+
+function game(space: TravellerSpaceFight | null): RpgGame {
+  const seats: RpgSeat[] = [
+    { seat: "gm", kind: "persona", persona: "vesper" },
+    { seat: "s1", kind: "owner", sheet: { name: "Quorra" } as never },
+    { seat: "s2", kind: "persona", persona: "crew", sheet: { name: "Tamsin" } as never },
+  ];
+  return {
+    id: 1,
+    campaign_id: 1,
+    kind: "starter",
+    title: "Drift",
+    status: "playing",
+    sessions: 1,
+    updated_at: "",
+    state: { seats, space } as unknown as RpgGame["state"],
+  } as RpgGame;
+}
+
+describe("the space fight", () => {
+  it("shows each ship in initiative order with its range, hull and damage", () => {
+    render(<SpaceTracker game={game(FIGHT)} personas={[]} terms={termsOf([])} />);
+    expect(screen.getByText("Round 2", { selector: ".rpg-badge" })).toBeInTheDocument();
+    expect(screen.getByText(/Pilots spend Thrust/)).toBeInTheDocument();
+    const rows = document.querySelectorAll(".tv-ship-row");
+    expect(rows[0]).toHaveTextContent("Corsair");
+    expect(rows[0]).toHaveTextContent("Destroyed");
+    expect(rows[0]).toHaveClass("out");
+    expect(screen.getByRole("img", { name: "Medium range" })).toBeInTheDocument();
+    expect(rows[1]).toHaveTextContent("Kettle · your ship");
+    expect(rows[1]).toHaveTextContent("60/80");
+    expect(rows[1]).toHaveTextContent("Thrust 0/1");
+    expect(screen.getByText("Evading 1")).toBeInTheDocument();
+    expect(screen.getByText("Locked on Corsair")).toBeInTheDocument();
+    expect(screen.getByText("M-drive 2")).toBeInTheDocument();
+    expect(screen.getByText("Sensors 1 · jury-rigged")).toHaveClass("dim");
+    expect(screen.getByText("Pulse laser 2D · Short · fired")).toHaveClass("dim");
+    expect(screen.getByText("Beam laser 2D · Short · disabled")).toHaveClass("amber");
+    expect(screen.getByText("Quorra · you")).toBeInTheDocument();
+    expect(screen.getByText("Gunner · Pulse laser")).toBeInTheDocument();
+  });
+
+  it("is not there outside a space fight", () => {
+    const { container } = render(
+      <SpaceTracker game={game(null)} personas={[]} terms={termsOf([])} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("reads a ship's Thrust and armour after its losses, and a station", () => {
+    expect(shipNow(ship({ thrust_lost: 5, armour_lost: 1 }))).toEqual({ thrust: 0, armour: 1 });
+    expect(stationText(FIGHT, "s1")).toBe("Pilot");
+    expect(stationText(FIGHT, "s9")).toBe("");
+  });
+
+  it("puts the ship's combat numbers and damage on the ship sheet", () => {
+    const sheet = {
+      name: "Kettle",
+      armour: 3,
+      sensors: "civilian",
+      weapons: [LASER],
+      crits: { "j-drive": 2 },
+      damage: { armour_lost: 1, thrust_lost: 1, guns: { "Pulse laser": "disabled" } },
+    };
+    expect(shipTiles(sheet)).toEqual([{ key: "armour", value: "2", label: "Armour" }]);
+    render(<ShipSheet ship={sheet} crew={[]} terms={termsOf([])} onClose={vi.fn()} />);
+    expect(screen.getByText("Civilian")).toBeInTheDocument();
+    expect(screen.getByText("2D · short · disabled")).toBeInTheDocument();
+    expect(screen.getByText("−1")).toBeInTheDocument();
+    expect(screen.getByText("j-drive 2")).toBeInTheDocument();
+  });
+
+  it("leaves the combat card off a ship with none of it", () => {
+    const { container } = render(<ShipCombat ship={{ name: "Bare" }} terms={termsOf([])} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});

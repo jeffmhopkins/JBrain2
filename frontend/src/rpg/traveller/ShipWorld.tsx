@@ -71,6 +71,10 @@ export function shipTiles(ship: TravellerShip): { key: string; value: string; la
     out.push({ key: "fuel", value: `${ship.fuel_now ?? ship.fuel}/${ship.fuel}`, label: "Fuel t" });
   if (ship.cargo !== undefined)
     out.push({ key: "cargo", value: `${ship.cargo}`, label: "Cargo t" });
+  if (ship.armour !== undefined) {
+    const lost = ship.damage?.armour_lost ?? 0;
+    out.push({ key: "armour", value: `${Math.max(0, ship.armour - lost)}`, label: "Armour" });
+  }
   return out;
 }
 
@@ -81,6 +85,7 @@ const TILE_TERMS: Record<string, string[]> = {
   hull: ["hull", "hull points"],
   fuel: ["fuel"],
   cargo: ["cargo"],
+  armour: ["armour", "ship armour"],
 };
 
 export function ShipSheet({
@@ -122,6 +127,7 @@ export function ShipSheet({
             <p className="rpg-f">The setting gives this ship no numbers yet.</p>
           )}
         </section>
+        <ShipCombat ship={ship} terms={terms} />
         {crew.length > 0 && (
           <>
             <span className="rpg-label">Crew</span>
@@ -162,6 +168,54 @@ export function ShipSheet({
         </section>
       </div>
     </Sheet>
+  );
+}
+
+/** What the ship fights with and what fights have broken, until it is repaired. */
+export function ShipCombat({ ship, terms }: { ship: TravellerShip; terms: Terms }) {
+  const crits = Object.entries(ship.crits ?? {});
+  const guns = ship.damage?.guns ?? {};
+  const lost = ship.damage?.thrust_lost ?? 0;
+  if (!ship.weapons?.length && !ship.sensors && crits.length === 0 && !lost) return null;
+  return (
+    <>
+      <span className="rpg-label">Combat</span>
+      <section className="rpg-card rpg-pad">
+        {ship.sensors && (
+          <div className="rpg-kv">
+            <span className="rpg-f tv-with-info">
+              Sensors
+              <TermInfo term={terms.find("sensors")} />
+            </span>
+            <b>{ship.sensors[0]?.toUpperCase() + ship.sensors.slice(1)}</b>
+          </div>
+        )}
+        {(ship.weapons ?? []).map((w) => (
+          <div key={w.name} className="rpg-kv">
+            <span className="rpg-f">{w.name}</span>
+            <b className="tv-mono">
+              {w.damage} · {w.range}
+              {guns[w.name] ? ` · ${guns[w.name]}` : ""}
+            </b>
+          </div>
+        ))}
+        {lost > 0 && (
+          <div className="rpg-kv">
+            <span className="rpg-f">Thrust lost</span>
+            <b className="tv-mono">−{lost}</b>
+          </div>
+        )}
+        {crits.length > 0 && (
+          <div className="tv-chips" aria-label="Critical hits">
+            {crits.map(([loc, sev]) => (
+              <span key={loc} className="rpg-badge amber">
+                {loc} {sev}
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+    </>
   );
 }
 

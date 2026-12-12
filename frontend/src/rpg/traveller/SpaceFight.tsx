@@ -1,0 +1,188 @@
+// A space fight on the play screen: each ship in initiative order with its range band from the
+// crew's ship, hull, armour, Thrust and what has been hit; the crew's guns; and who stands at
+// which station. Every number is the engine's (backend traveller/space_play.py).
+
+import type {
+  RpgGame,
+  RpgPersona,
+  TravellerSpaceFight,
+  TravellerSpaceShip,
+} from "../../api/client";
+import { seatName, title } from "../game";
+import { Coach, type Terms } from "./TravellerPlay";
+import { TermInfo } from "./bits";
+
+export const BANDS = ["adjacent", "close", "short", "medium", "long", "very long", "distant"];
+const OURS = "ship";
+
+function share(now: number, full: number): number {
+  return full > 0 ? Math.round((100 * Math.max(0, now)) / full) : 0;
+}
+
+/** The ship's Thrust and armour as they stand, after what criticals took. */
+export function shipNow(s: TravellerSpaceShip): { thrust: number; armour: number } {
+  return {
+    thrust: Math.max(0, s.thrust - (s.thrust_lost ?? 0)),
+    armour: Math.max(0, s.armour - (s.armour_lost ?? 0)),
+  };
+}
+
+/** Where another ship sits: seven bands out from the crew's ship, the one it is at lit. */
+function RangeStrip({ band }: { band: string }) {
+  const at = BANDS.indexOf(band);
+  return (
+    <span className="tv-range" role="img" aria-label={`${title(band)} range`}>
+      {BANDS.map((b, i) => (
+        <span key={b} className={i === at ? "on" : i < at ? "past" : ""} />
+      ))}
+      <span className="tv-range-n">{title(band)}</span>
+    </span>
+  );
+}
+
+/** A crew member's station, with the gun they man. */
+export function stationText(fight: TravellerSpaceFight, seat: string): string {
+  const post = fight.stations[seat];
+  if (!post) return "";
+  const ours = fight.ships.find((s) => s.id === OURS);
+  const gun = post.weapon !== undefined ? ours?.weapons[post.weapon]?.name : undefined;
+  return gun ? `${title(post.station)} · ${gun}` : title(post.station);
+}
+
+function ShipRow({
+  ship,
+  terms,
+  locked,
+}: {
+  ship: TravellerSpaceShip;
+  terms: Terms;
+  locked: string[];
+}) {
+  const now = shipNow(ship);
+  const hull = share(ship.hull_now, ship.hull);
+  const fixed = ship.repaired ?? [];
+  return (
+    <div className={`tv-fighter tv-ship-row${ship.out ? " out" : ""}`}>
+      <span className="tv-init">{ship.initiative}</span>
+      <span className="tv-grow">
+        <span className="tv-fighter-n">
+          {ship.name}
+          {ship.id === OURS ? " · your ship" : ""}
+        </span>
+        {ship.band && <RangeStrip band={ship.band} />}
+        <span className="tv-meters">
+          <span className="tv-meter-k tv-with-info">
+            Hull
+            <span className="rpg-meter">
+              <span
+                className={hull === 0 ? "tv-zero" : hull < 100 ? "tv-hurt" : ""}
+                style={{ width: `${hull}%` }}
+              />
+            </span>
+            {ship.hull_now}/{ship.hull}
+          </span>
+          <span className="tv-with-info">
+            Armour {now.armour}
+            <TermInfo term={terms.find("armour", "ship armour")} />
+          </span>
+          <span className="tv-with-info">
+            Thrust {ship.thrust_left}/{now.thrust}
+            <TermInfo term={terms.find("thrust", "manoeuvre drive", "maneuver drive")} />
+          </span>
+        </span>
+        <span className="tv-chips">
+          {ship.evade > 0 && <span className="rpg-badge steel">Evading {ship.evade}</span>}
+          {locked.length > 0 && (
+            <span className="rpg-badge steel">Locked on {locked.join(", ")}</span>
+          )}
+          {Object.entries(ship.crits ?? {}).map(([loc, sev]) => (
+            <span key={loc} className={`rpg-badge ${fixed.includes(loc) ? "dim" : "amber"}`}>
+              {title(loc)} {sev}
+              {fixed.includes(loc) ? " · jury-rigged" : ""}
+            </span>
+          ))}
+        </span>
+      </span>
+      {ship.out && <span className="rpg-badge dim">{title(ship.out)}</span>}
+    </div>
+  );
+}
+
+/** The space fight: its round, each ship in initiative order, the crew's guns and stations. */
+export function SpaceTracker({
+  game,
+  personas,
+  terms,
+}: {
+  game: RpgGame;
+  personas: RpgPersona[];
+  terms: Terms;
+}) {
+  const fight = game.state.space;
+  if (!fight) return null;
+  const byId = new Map(fight.ships.map((s) => [s.id, s]));
+  const ships = fight.order.map((id) => byId.get(id)).filter((s) => s !== undefined);
+  const ours = byId.get(OURS);
+  const stations = Object.keys(fight.stations).map((seat) => {
+    const found = game.state.seats.find((s) => s.seat === seat);
+    return {
+      seat,
+      name: seatName(found, personas),
+      mine: found?.kind === "owner",
+      post: stationText(fight, seat),
+    };
+  });
+  return (
+    <>
+      <Coach id="space-fight" head={`Space combat · round ${fight.round}`}>
+        Each six-minute round goes in three steps. Pilots spend Thrust to close, to open the range
+        or to evade. Gunners fire each weapon once. Then the crew acts: a sensor lock, or a jury-rig
+        on whatever was hit.
+      </Coach>
+      <section className="rpg-card tv-fight" aria-label="Space combat">
+        <div className="tv-fight-hd">
+          <span className="tv-with-info">
+            Initiative
+            <TermInfo term={terms.find("space combat", "initiative")} />
+          </span>
+          <span className="rpg-badge steel">Round {fight.round}</span>
+        </div>
+        {ships.map((s) => (
+          <ShipRow
+            key={s.id}
+            ship={s}
+            terms={terms}
+            locked={s.locks.map((id) => byId.get(id)?.name ?? id)}
+          />
+        ))}
+        {ours && ours.weapons.length > 0 && (
+          <div className="tv-guns">
+            <span className="rpg-f">Your guns</span>
+            {ours.weapons.map((w) => (
+              <span
+                key={w.name}
+                className={`rpg-badge ${w.state ? "amber" : w.fired ? "dim" : "steel"}`}
+              >
+                {w.name} {w.damage} · {title(w.range)}
+                {w.state ? ` · ${w.state}` : w.fired ? " · fired" : ""}
+              </span>
+            ))}
+          </div>
+        )}
+        {stations.length > 0 && (
+          <div className="tv-stations">
+            {stations.map((s) => (
+              <div key={s.seat} className="rpg-kv">
+                <b>
+                  {s.name}
+                  {s.mine ? " · you" : ""}
+                </b>
+                <span className="rpg-f">{s.post}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
