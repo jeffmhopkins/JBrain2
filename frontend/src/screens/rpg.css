@@ -2196,6 +2196,22 @@ fieldset.tv-pick {
   list-style: none;
 }
 
+.rpg-thought > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* The fold's own cue, since the marker is hidden: a chevron that turns when open. */
+.rpg-thought > summary::before {
+  content: "›";
+  display: inline-block;
+  margin-right: calc(6px * var(--font-scale));
+  transition: transform 0.15s ease-out;
+}
+
+.rpg-thought[open] > summary::before {
+  transform: rotate(90deg);
+}
+
 .rpg-thought .rpg-tx {
   display: block;
   white-space: pre-wrap;

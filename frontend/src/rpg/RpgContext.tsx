@@ -105,7 +105,8 @@ export function RpgContextSheet({
   const voices = [
     { key: "gm", name: speaker("gm", game, personas) },
     ...game.state.seats
-      .filter((s) => s.seat !== "gm" && s.kind !== "empty")
+      // Only seats a model plays make calls: the owner's and a guest's never would.
+      .filter((s) => s.seat !== "gm" && s.kind === "persona")
       .map((s) => ({ key: s.seat, name: seatName(s, personas) })),
   ];
 

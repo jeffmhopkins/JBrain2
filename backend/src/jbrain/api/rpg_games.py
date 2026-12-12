@@ -709,4 +709,5 @@ async def debug_tune_efforts(request: Request, _p: DebugDep, body: EffortsIn) ->
 async def debug_reset_tuning(request: Request, _p: DebugDep) -> TuningOut:
     """Every prompt, cap and effort back to what shipped."""
     request.state.debug_detail = "rpg tuning reset"
-    return await _retune(request, lambda _t: Tuning({}, {}))
+    # Showing thinking is the owner's own switch in the app, not a tuning experiment: kept.
+    return await _retune(request, lambda t: Tuning({}, {}, {}, t.show_thinking))

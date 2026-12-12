@@ -924,7 +924,7 @@ class RpgRunner:
         story = transcript_text(table.state, table.transcript, TRANSCRIPT_CHARS, fence=True)
         sheet += _asides(await self._store.game_notes(ctx, game, "aside", limit=ASIDES_SHOWN))
         ask = self._referee_opening(table, info) if ref else self._opening(table, info)
-        last = table.transcript[-1] if table.transcript else None
+        last = next((e for e in reversed(table.transcript) if e.get("t") != "thought"), None)
         if last is not None and last.get("t") == "retract":
             ask = (
                 "You took back your last words at the player's word, so they are struck from"
@@ -1830,7 +1830,7 @@ class RpgRunner:
         except Exception:  # noqa: BLE001 — the answer stands even if it cannot be kept
             log.warning("rpg.aside_not_kept", game=game, exc_info=True)
         thinking = (turn.reasoning or "").strip() if ask_tuning.show_thinking else ""
-        return Answer(answer, retracted, thinking[:THOUGHT_MAX])
+        return Answer(answer, retracted, thinking[-THOUGHT_MAX:])
 
     async def _take_back(self, ctx: SessionContext, game: int, seen: int, why: str) -> bool:
         """The GM's last words struck at its own word from a side question, and its turn run

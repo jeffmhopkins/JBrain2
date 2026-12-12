@@ -645,6 +645,16 @@ def test_back_to_back_gm_lines_are_one_speech_until_saved() -> None:
     before = len(t.transcript)
     t.narrate("He waits.")
     assert t.transcript[-1]["text"] == "He waits." and len(t.transcript) == before + 1
+    # The model's thinking between two of its lines, when shown, never splits them.
+    t.thought("gm", "gm", "Then the wait.", "medium")
+    t.narrate("He waits.")
+    assert (
+        t.transcript[-2]["text"] == "He waits.\n\nHe waits." and t.transcript[-1]["t"] == "thought"
+    )
+    t.thought("gm", "gm", "x" * 20_000, "medium")
+    assert len(t.transcript[-1]["text"]) == 12_001 and t.transcript[-1]["text"].startswith("…")
+    del t.transcript[-3:]
+    t.narrate("He waits.")
     # Past twice the cap a line starts its own entry, so no entry outgrows a transcript window.
     t.narration_max = 4
     t.narrate("Wait")
@@ -667,8 +677,9 @@ def test_the_gm_takes_back_its_last_words_but_never_the_dice() -> None:
         t.take_back("s2", "skipped the swing")
     with pytest.raises(TableError, match="what was wrong"):
         t.take_back("s1", "  ")
-    # Thinking in between keeps the ask its own line, and both lines come back.
-    words = [i for i, e in enumerate(t.transcript) if e["t"] == "narration"][-2:]
+    # Thinking in between never splits the GM's words: the ask joins them, and both come back.
+    words = [i for i, e in enumerate(t.transcript) if "Vex catches" in str(e.get("text"))]
+    assert "Rook, what now?" in t.transcript[words[0]]["text"]
     assert t.take_back("s1", "I resolved Vex instead of your swing.") == words
     assert t.transcript[-1]["t"] == "retract" and t.transcript[-1]["of"] == words
     assert t.pending is None and t.actor() == ("gm", None) and "s1" in t.state["table"]["round"]

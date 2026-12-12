@@ -43,9 +43,10 @@ NARRATION_MAX: Final = 800
 TALK_TO: Final = ("everyone", "people", "ai", "gm")
 TALK_REPLY_MAX: Final = 600
 SPEECH_MAX: Final = 600
-# One call's thinking as kept for the owner to read: a GM round can think for many thousand
-# tokens, and this bounds one entry, not how much of it is worth reading.
-THOUGHT_MAX: Final = 40_000
+# One call's thinking as kept for the owner to read, its END when longer (where the model
+# settles on what to do): the whole transcript is rewritten on every save, and a GM turn is up
+# to twelve rounds, so this bounds what showing thinking costs a long game.
+THOUGHT_MAX: Final = 12_000
 
 _MARKUP: Final = re.compile(r"\*\*|__|`|^#+\s*", re.MULTILINE)
 # Only a tool name the model set off as a label ("**declare** I run", "declare: I run"), so
@@ -276,11 +277,16 @@ class Table:
             return
         # The same words twice: a tool's narration said again as the turn's own text (a power
         # log read out twice in a row, 2026-12-11).
-        recent = [e for e in self.transcript[-3:] if e.get("t") == "narration"]
+        said = [e for e in self.transcript if e.get("t") != "thought"]
+        recent = [e for e in said[-3:] if e.get("t") == "narration"]
         # A short line (a handoff's "Rook, what now?") may fairly come again.
         if len(text) >= 80 and any(str(e.get("text", "")).endswith(text) for e in recent):
             return
-        last = self.transcript[-1] if len(self.transcript) > self.sealed else None
+        # Past the model's thinking, which sits between a round's words when it is shown.
+        end = len(self.transcript) - 1
+        while end >= self.sealed and self.transcript[end].get("t") == "thought":
+            end -= 1
+        last = self.transcript[end] if end >= self.sealed else None
         # Capped at two lines' worth, so one entry never outgrows a seat's transcript window.
         if (
             last is not None
@@ -835,7 +841,7 @@ class Table:
                     "seat": seat,
                     "kind": kind,
                     "effort": effort,
-                    "text": text[:THOUGHT_MAX],
+                    "text": text if len(text) <= THOUGHT_MAX else f"…{text[-THOUGHT_MAX:]}",
                 }
             )
 
