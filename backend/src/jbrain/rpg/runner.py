@@ -2156,7 +2156,7 @@ class RpgRunner:
             ctx, game, state=table.state, transcript=table.transcript, status="done"
         )
         live = self._folds.get(campaign_id)
-        if live is None or live.done():
+        if not self._stopping and (live is None or live.done()):
             self._folds[campaign_id] = asyncio.create_task(
                 self._fold_story(ctx, service, campaign_id)
             )
@@ -2204,13 +2204,17 @@ class RpgRunner:
         retry_at = int(scene.get("fold_retry_at") or 0)
         if table.ended is not None or len(so_far) <= max(SCENES_FOLD_AT, retry_at):
             return
+        lines = [x for x in so_far.split("\n") if x.strip()]
+        # After a first fold, its one-line account leads the recap and folds as the earlier text.
+        earlier = lines.pop(0) if scene.get("folded") and lines else ""
         try:
-            text = await self._fold("", [x for x in so_far.split("\n") if x.strip()])
+            text = await self._fold(earlier, lines)
         except Exception:  # noqa: BLE001 — the long recap stands until the next try
             log.warning("rpg.scene_fold_failed", exc_info=True)
             text = ""
         if text:
             scene["summary_so_far"] = text[:SCENES_FOLDED_MAX]
+            scene["folded"] = True
             scene.pop("fold_retry_at", None)
         else:
             scene["fold_retry_at"] = len(so_far) + SCENE_GROWTH
@@ -2779,9 +2783,12 @@ class RpgRunner:
             task.cancel()
         # Write-backs are not cancelled: they get the same grace to finish.
         tasks += [t for t in self._writebacks.values() if not t.done()]
-        # A story fold is redone after the next game, so it is not worth the grace.
-        for task in self._folds.values():
+        # A story fold is redone after the next game, so it is not worth the grace; it is
+        # still awaited, so it sees its cancellation before the loop closes.
+        folds = [t for t in self._folds.values() if not t.done()]
+        for task in folds:
             task.cancel()
+        tasks += folds
         if tasks:
             with contextlib.suppress(Exception, asyncio.CancelledError):
                 async with asyncio.timeout(_SHUTDOWN_WAIT):

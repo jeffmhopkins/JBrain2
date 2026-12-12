@@ -326,6 +326,9 @@ class Campaigns:
     async def after_game(self, ctx: SessionContext, campaign: int, game: int) -> None:
         self.after.append(game)
 
+    async def story_to_fold(self, ctx: SessionContext, campaign: int) -> Any:
+        return None
+
 
 def make(llm: FakeLlm, store: FakeStore, *, campaigns: Any = None, busy: Any = None) -> RpgRunner:
     return RpgRunner(
@@ -1784,6 +1787,25 @@ async def test_a_long_scene_recap_folds_past_its_cap_and_a_short_one_stays() -> 
     assert long.state["scene"]["summary_so_far"] == "The crew paid ‹b›the debt‹/b›."
     # Each scene is its own item, as the prompt expects.
     assert llm.calls[0]["messages"][0].text.count("\n- y") == 9
+    # The next fold reads that account as the earlier text, not as one more scene.
+    long.state["scene"]["summary_so_far"] += "\n" + recap
+    await r._fold_scenes(long)  # type: ignore[arg-type]
+    second = llm.calls[1]["messages"][0].text
+    assert "THE ACCOUNT SO FAR\nThe crew paid" in second and second.count("\n- y") == 9
+
+
+async def test_shutdown_cancels_a_story_fold_in_flight() -> None:
+    gate = asyncio.Event()
+
+    class Slow(Campaigns):
+        async def story_to_fold(self, ctx: SessionContext, campaign: int) -> Any:
+            await gate.wait()
+
+    r = make(FakeLlm([]), FakeStore())
+    r._folds[7] = asyncio.create_task(r._fold_story(CTX, Slow(), 7))
+    await asyncio.sleep(0)
+    await r.shutdown()
+    assert r._folds[7].cancelled()
 
 
 async def test_a_failed_scene_fold_keeps_the_recap_and_waits_a_scene_to_retry() -> None:
