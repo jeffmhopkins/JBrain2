@@ -5,17 +5,22 @@ Everything here came out of the sandbox, so it is data: each update is checked f
 field before anything is built from it, strings are cut to bounded lengths, unknown update
 kinds are logged and skipped (never forwarded raw), and a diff or terminal output is cut
 down in translation rather than refused: a diff to its changed hunks (at most 256 KiB),
-computed off the event loop under a time budget and only when each side is under 1 MiB
-(a larger edit says how many lines changed and that it is too large to show); terminal and
-text output to its last 64 KiB. The translated size of a turn is counted here, and past its
-cap (8 MiB) the turn is cut (`TurnCapExceeded`).
+computed only when each side is under 1 MiB, in a child process (`diff_worker`) that is
+killed at its budget (a thread could not be: `difflib` has crafted inputs that run for
+minutes), at most `DIFF_PROCS` at once across the api, `DIFFS_PER_UPDATE` per update and
+`DIFFS_PER_TURN` per turn. Any other edit, and one whose diff is refused or runs out of
+time, says how many lines changed (counted inline, and only when both sides are under the
+same 1 MiB) and that it is too large to show; terminal and text output to its last 64 KiB.
+The translated size of a turn is counted here, and past its cap (8 MiB) the turn is cut
+(`TurnCapExceeded`).
 """
 
 from __future__ import annotations
 
 import asyncio
-import difflib
+import json
 import logging
+import sys
 from collections import Counter
 from typing import Any, Final
 
@@ -31,6 +36,8 @@ from jbrain.agent.contracts import (
     ToolViewEvent,
     ViewPayload,
 )
+from jbrain.coder import diff_worker
+from jbrain.coder.diff_worker import DIFF_CAP
 
 log = logging.getLogger(__name__)
 
@@ -59,9 +66,14 @@ CONSUMED: Final = frozenset(
         "usage_update",
     }
 )
-DIFF_CAP: Final = 256 * 1024
+# The child's script: a path, run with `-I`, so nothing on PYTHONPATH or in the working
+# directory is imported in its place.
+WORKER: Final = diff_worker.__file__
 DIFF_SIDE_CAP: Final = 1024 * 1024
 DIFF_BUDGET_S: Final = 2.0
+DIFF_PROCS: Final = 4
+DIFFS_PER_UPDATE: Final = 8
+DIFFS_PER_TURN: Final = 200
 OUTPUT_TAIL: Final = 64 * 1024
 TRANSLATED_CAP: Final = 8 * 1024 * 1024
 MAX_TITLE: Final = 300
@@ -119,40 +131,79 @@ def changed_lines(old: str, new: str) -> int:
     return sum(((a - b) + (b - a)).values())
 
 
-def unified(path: str, old: str, new: str) -> dict[str, Any]:
-    """The changed hunks of one edit, capped; runs in a worker thread."""
-    lines = list(
-        difflib.unified_diff(
-            old.splitlines(keepends=True),
-            new.splitlines(keepends=True),
-            fromfile=path,
-            tofile=path,
-            n=3,
-        )
+class _Procs:
+    """Diff processes running now, across the api: past `DIFF_PROCS` an edit is not diffed."""
+
+    running = 0
+
+
+def too_large(path: str, old: str, new: str) -> dict[str, Any]:
+    """The note for an edit not diffed: its changed-line count when both sides are small
+    enough to count inline, else only that it is too large."""
+    if len(old) < DIFF_SIDE_CAP and len(new) < DIFF_SIDE_CAP:
+        note = f"{changed_lines(old, new)} lines changed, too large to show"
+    else:
+        note = "too large to show"
+    return {"path": path, "too_large": True, "note": note}
+
+
+def _diff_shape(data: object) -> bool:
+    return (
+        isinstance(data, dict)
+        and isinstance(data.get("diff"), str)
+        and len(data["diff"]) <= DIFF_CAP
+        and all(isinstance(data.get(k), int) for k in ("added", "removed"))
+        and isinstance(data.get("truncated"), bool)
     )
-    added = sum(1 for ln in lines if ln.startswith("+") and not ln.startswith("+++"))
-    removed = sum(1 for ln in lines if ln.startswith("-") and not ln.startswith("---"))
-    text = "".join(lines)
-    truncated = len(text) > DIFF_CAP
-    return {
-        "path": path,
-        "diff": text[:DIFF_CAP],
-        "added": added,
-        "removed": removed,
-        "truncated": truncated,
-    }
+
+
+async def _run_worker(path: str, old: str, new: str, budget_s: float) -> dict[str, Any] | None:
+    """The hunks from a child process, or None when it failed or ran out of time (and was
+    killed)."""
+    request = json.dumps({"path": path, "old": old, "new": new}).encode()
+    _Procs.running += 1
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-I",
+            WORKER,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(request), budget_s)
+        except TimeoutError:
+            log.warning("coder.diff_over_budget path=%s", path[:200])
+            return None
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+    except OSError:
+        log.warning("coder.diff_worker_failed path=%s", path[:200], exc_info=True)
+        return None
+    finally:
+        _Procs.running -= 1
+    try:
+        data = json.loads(out)
+    except ValueError:
+        data = None
+    if proc.returncode != 0 or not isinstance(data, dict) or not _diff_shape(data):
+        log.warning("coder.diff_worker_bad_answer path=%s rc=%s", path[:200], proc.returncode)
+        return None
+    data["path"] = path
+    return data
 
 
 async def diff_payload(path: str, old: str, new: str, budget_s: float = DIFF_BUDGET_S) -> dict:
-    """A diff view's data: the hunks when both sides are small enough and the diff comes
-    back inside its budget, else how many lines changed and that it is too large."""
-    if len(old) < DIFF_SIDE_CAP and len(new) < DIFF_SIDE_CAP:
-        try:
-            return await asyncio.wait_for(asyncio.to_thread(unified, path, old, new), budget_s)
-        except TimeoutError:
-            pass
-    n = await asyncio.to_thread(changed_lines, old, new)
-    return {"path": path, "too_large": True, "note": f"{n} lines changed, too large to show"}
+    """A diff view's data: the hunks when both sides are small enough, a process is free and
+    the diff comes back inside its budget, else the too-large note."""
+    if len(old) < DIFF_SIDE_CAP and len(new) < DIFF_SIDE_CAP and _Procs.running < DIFF_PROCS:
+        data = await _run_worker(path, old, new, budget_s)
+        if data is not None:
+            return data
+    return too_large(path, old, new)
 
 
 class Translator:
@@ -166,6 +217,7 @@ class Translator:
         self.calls: dict[str, tuple[str, dict[str, Any]]] = {}
         self.resulted: set[str] = set()
         self.skipped: Counter[str] = Counter()
+        self.diffs = 0
 
     def _charge(self, events: list[ChatEvent]) -> list[ChatEvent]:
         self.size += sum(len(e.model_dump_json()) for e in events)
@@ -255,6 +307,7 @@ class Translator:
         """The diff views and the result an update carries."""
         events: list[ChatEvent] = []
         texts: list[str] = []
+        diffed = 0
         content = update.get("content")
         for block in content if isinstance(content, list) else []:
             if not isinstance(block, dict):
@@ -266,7 +319,12 @@ class Translator:
                 if not isinstance(new, str) or not (old is None or isinstance(old, str)):
                     self.skipped["diff"] += 1
                     continue
-                data = await diff_payload(path, old or "", new, self.diff_budget_s)
+                if diffed < DIFFS_PER_UPDATE and self.diffs < DIFFS_PER_TURN:
+                    diffed += 1
+                    self.diffs += 1
+                    data = await diff_payload(path, old or "", new, self.diff_budget_s)
+                else:
+                    data = too_large(path, old or "", new)
                 events.append(
                     ToolViewEvent(tool_call_id=call_id, view=ViewPayload(view="diff", data=data))
                 )

@@ -4,7 +4,12 @@ the ACP schema OpenCode speaks (`session/update` kinds, tool call content blocks
 
 from __future__ import annotations
 
+import asyncio
+import io
+import json
+import os
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,6 +24,7 @@ from jbrain.agent.contracts import (
     ToolViewEvent,
 )
 from jbrain.coder import acp_translate as tr
+from jbrain.coder import diff_worker
 from jbrain.coder.acp_translate import Translator, TurnCapExceeded
 
 
@@ -176,26 +182,135 @@ async def test_a_diff_is_cut_to_its_hunks() -> None:
 def test_a_long_diff_is_capped() -> None:
     old = "".join(f"{i}\n" for i in range(60_000))
     new = "".join(f"{i}x\n" for i in range(60_000))
-    out = tr.unified("f", old, new)
+    out = diff_worker.unified("f", old, new)
     assert out["truncated"] is True and len(out["diff"]) == tr.DIFF_CAP
 
 
-async def test_a_side_over_a_mib_is_too_large_to_show() -> None:
+def test_the_worker_reads_a_request_and_writes_its_hunks() -> None:
+    out = io.BytesIO()
+    request = json.dumps({"path": "p", "old": "a\n", "new": "b\n"}).encode()
+    diff_worker.main(io.BytesIO(request), out)
+    answer = json.loads(out.getvalue())
+    assert answer["added"] == 1 and answer["removed"] == 1 and "+b" in answer["diff"]
+
+
+async def test_a_side_over_a_mib_is_too_large_to_show_and_not_counted() -> None:
     big = "a\n" * (tr.DIFF_SIDE_CAP // 2 + 1)
     out = await tr.diff_payload("big", big, big + "b\n")
-    assert out == {"path": "big", "too_large": True, "note": "1 lines changed, too large to show"}
+    assert out == {"path": "big", "too_large": True, "note": "too large to show"}
 
 
-async def test_a_slow_diff_is_cut_at_its_budget(monkeypatch: pytest.MonkeyPatch) -> None:
-    def slow(*_a: object) -> dict[str, Any]:
-        time.sleep(0.5)
-        return {}
+def _worker(tmp_path: Path, body: str) -> str:
+    script = tmp_path / "worker.py"
+    script.write_text(body)
+    return str(script)
 
-    monkeypatch.setattr(tr, "unified", slow)
+
+async def test_a_diff_past_its_budget_is_killed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A thread could only be abandoned; the child is killed, and nothing of it is left.
+    pid_file = tmp_path / "pid"
+    monkeypatch.setattr(
+        tr,
+        "WORKER",
+        _worker(
+            tmp_path,
+            f"import os, time\nopen({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+            "time.sleep(60)\n",
+        ),
+    )
     started = time.monotonic()
-    out = await tr.diff_payload("p", "a\nb\n", "a\nc\n", budget_s=0.05)
-    assert time.monotonic() - started < 0.4
+    out = await tr.diff_payload("p", "a\nb\n", "a\nc\n", budget_s=1.0)
+    assert time.monotonic() - started < 5
     assert out["too_large"] is True and out["note"] == "2 lines changed, too large to show"
+    pid = int(pid_file.read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    assert tr._Procs.running == 0
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "import sys\nsys.exit(3)\n",
+        "print('not json')\n",
+        "import json\nprint(json.dumps({'diff': 'x' * (300 * 1024), 'added': 1, "
+        "'removed': 0, 'truncated': False}))\n",
+        "import json\nprint(json.dumps({'diff': '', 'added': '1', 'removed': 0, "
+        "'truncated': False}))\n",
+    ],
+)
+async def test_a_worker_that_fails_or_answers_badly_is_too_large(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, body: str
+) -> None:
+    monkeypatch.setattr(tr, "WORKER", _worker(tmp_path, body))
+    out = await tr.diff_payload("p", "a\n", "b\n")
+    assert out == {"path": "p", "too_large": True, "note": "2 lines changed, too large to show"}
+
+
+async def test_a_worker_that_cannot_start_is_too_large(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def no_exec(*_a: object, **_k: object) -> None:
+        raise OSError("no fork")
+
+    monkeypatch.setattr(tr.asyncio, "create_subprocess_exec", no_exec)
+    out = await tr.diff_payload("p", "a\n", "b\n")
+    assert out["too_large"] is True and tr._Procs.running == 0
+
+
+async def test_no_diff_starts_past_the_api_wide_process_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def never(*_a: object, **_k: object) -> None:
+        raise AssertionError("spawned past the cap")
+
+    monkeypatch.setattr(tr.asyncio, "create_subprocess_exec", never)
+    monkeypatch.setattr(tr._Procs, "running", tr.DIFF_PROCS)
+    out = await tr.diff_payload("p", "a\n", "b\n")
+    assert out["too_large"] is True
+
+
+async def test_diffs_are_capped_per_update_and_per_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list[str] = []
+
+    async def fake(path: str, *_a: object) -> dict[str, Any]:
+        ran.append(path)
+        return {"path": path, "diff": "", "added": 0, "removed": 0, "truncated": False}
+
+    monkeypatch.setattr(tr, "_run_worker", fake)
+    t = Translator()
+    blocks = [
+        {"type": "diff", "path": f"f{i}", "oldText": "a\n", "newText": "b\n"}
+        for i in range(tr.DIFFS_PER_UPDATE + 2)
+    ]
+    events = await t.feed({"sessionUpdate": "tool_call", "toolCallId": "d1", "content": blocks})
+    views = [e.view.data for e in events if isinstance(e, ToolViewEvent)]
+    assert len(ran) == tr.DIFFS_PER_UPDATE
+    assert [v.get("too_large", False) for v in views][-2:] == [True, True]
+    t.diffs = tr.DIFFS_PER_TURN
+    events = await t.feed({"sessionUpdate": "tool_call", "toolCallId": "d2", "content": blocks[:1]})
+    assert len(ran) == tr.DIFFS_PER_UPDATE
+    assert [e.view.data["too_large"] for e in events if isinstance(e, ToolViewEvent)] == [True]
+
+
+async def test_a_crafted_diff_is_killed_and_never_uses_a_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Swapped neighbouring lines make difflib's matcher quadratic: these ~100 KB sides take
+    # tens of seconds. In a thread that time would be spent whatever the budget said, so no
+    # thread may be used at all, and the child running it is gone by the answer.
+    def no_thread(*_a: object, **_k: object) -> None:
+        raise AssertionError("a diff ran in a thread")
+
+    monkeypatch.setattr(asyncio, "to_thread", no_thread)
+    monkeypatch.setattr(asyncio.get_running_loop(), "run_in_executor", no_thread)
+    old = "".join(f"{i}\n" for i in range(16_000))
+    new = "".join(f"{i ^ 1}\n" for i in range(16_000))
+    started = time.monotonic()
+    out = await tr.diff_payload("p", old, new, budget_s=0.5)
+    assert time.monotonic() - started < 3
+    assert out["too_large"] is True and out["note"] == "0 lines changed, too large to show"
+    assert tr._Procs.running == 0
 
 
 def test_output_is_cut_to_its_tail() -> None:

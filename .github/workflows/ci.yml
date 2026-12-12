@@ -238,8 +238,8 @@ jobs:
       - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
         run: uv run pyright
       # The Coder model route, its request checks, the MCP server and its web tools, the
-      # network modes' checks, and the ACP client and translator face a hostile sandbox:
-      # security paths, held at 100% line coverage by their own unit tests.
+      # network modes' checks, and the ACP client, translator and its diff worker face a
+      # hostile sandbox: security paths, held at 100% line coverage by their own unit tests.
       - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
         run: >-
           uv run pytest -q -m "not integration" tests/unit/test_coder_request_check.py
@@ -251,7 +251,7 @@ jobs:
           --cov=jbrain.coder.mcp_route --cov=jbrain.coder.secrets
           --cov=jbrain.coder.pty_bridge --cov=jbrain.coder.netmode
           --cov=jbrain.coder.web_tools --cov=jbrain.coder.acp_client
-          --cov=jbrain.coder.acp_translate
+          --cov=jbrain.coder.acp_translate --cov=jbrain.coder.diff_worker
           --cov-report=term-missing --cov-fail-under=100
       # The pysandbox sidecar's image, built (not pushed) as a PR gate — the same reasoning
       # the supervisor job records for Dockerfile.sdr. It belongs here rather than in
