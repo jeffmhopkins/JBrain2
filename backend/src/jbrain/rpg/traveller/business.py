@@ -463,12 +463,13 @@ def _quote(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], wh
     m["quotes"] = {
         k: q for k, q in m["quotes"].items() if now - int(q.get("at", 0)) < trade.DEAL_SECONDS
     }
-    key = f"{world.name.casefold()}|{lot['id']}"
+    # Keyed by the good, not the lot: buying it in small lots must not buy extra price rolls.
+    key = f"{world.name.casefold()}|{lot.get('good')}"
     held = m["quotes"].get(key)
     if held is not None:
         raise TableError(
-            f"A buyer here already offered Cr{held['price']:,}/t for that lot; turned down, they"
-            " won't deal again within the month. Sell it, or carry it on."
+            f"A buyer here already offered Cr{held['price']:,}/t for {lot['name']}; turned down,"
+            " they won't deal again within the month. Sell it, or carry it on."
         )
     trade.require_prices(table.rules)
     found = _deal_check(table, seat, "buyer")
@@ -477,7 +478,7 @@ def _quote(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], wh
         return found + " Another search needs another check."
     m["used"] = [*m["used"][-40:], found[0]]
     per_ton, words = trade.price(table.rules, item, world, broker, table.rng, selling=True)
-    m["quotes"][key] = {"price": per_ton, "world": world.name, "lot": lot["id"], "at": now}
+    m["quotes"][key] = {"price": per_ton, "world": world.name, "good": lot.get("good"), "at": now}
     total = per_ton * int(lot["tons"])
     table._change("trade", seat, {"quoted": lot["name"], "price": per_ton, "why": why})
     return (
@@ -492,7 +493,7 @@ def _sell(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], why
     lot = _lot(ship, a.get("lot"))
     m = _market(table)
     # The buyer's price at this world, a week at most old: a price got elsewhere sells nothing.
-    quote = m["quotes"].get(f"{world.name.casefold()}|{lot['id']}")
+    quote = m["quotes"].get(f"{world.name.casefold()}|{lot.get('good')}")
     if quote is None or _clock(table) - int(quote.get("at", 0)) >= trade.MARKET_SECONDS:
         raise TableError(f"Get a buyer's price at {world.name} first: trade quote for that lot.")
     tons = a.get("tons")
@@ -504,7 +505,6 @@ def _sell(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], why
     ship["account"] = int(ship.get("account") or 0) + paid
     if sold == int(lot["tons"]):
         ship["hold"] = [x for x in ship["hold"] if x is not lot]
-        m["quotes"] = {k: q for k, q in m["quotes"].items() if q.get("lot") != lot["id"]}
     else:
         lot["cost"] = int(lot.get("cost") or 0) - cost_share
         lot["tons"] = int(lot["tons"]) - sold

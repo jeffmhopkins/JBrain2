@@ -231,9 +231,9 @@ A field with no entry shows its digit and name only. `GET /api/rpg/rules/{id}/uw
 only the procedure. A table the pack leaves out refuses the step that needs it by name ("The
 rules pack has no passage_and_freight_costs table"), so a partly built pack plays what it can.
 A DM or cost row is read either **as the book words it** (the owner's extraction keeps the
-book's row labels, and the engine reads them: "Starport A", "World Population 6-7", "Tech
-Level 9 or more", "Amber Zone", "Rolling for Major cargo", "Chief Steward", "Freight Traffic DM
--9 to -5", "ship is armed", "Social Standing", "Salary: Pilot", "Cr1000 per stateroom, ...")
+book's row labels, and the engine reads them: "Starport A", "World Population 2-6", "Tech
+Level 10 or more", "Amber Zone", "Rolling for Major cargo", "Chief Steward", "Freight Traffic DM
+-8 to -4", "ship is armed", "Social Standing", "Salary: Pilot", "Cr500 per stateroom, ...")
 or **typed**, which wins where both are given. A row it can read neither way (a Naval or
 Scout rank) is skipped, and the referee folds it into the search check. All values invented:
 
@@ -247,36 +247,36 @@ tables:                                    # dice tables, read by the total roll
 
 reference_tables:
   - id: passage_and_freight_costs          # a row per jump distance, 1 to 6 parsecs
-    rows: [{parsecs: 1, high_cr: 9000, middle_cr: 5000, basic_cr: 2000, low_cr: 500,
-            freight_per_ton_cr: 800}]      # or high, middle, basic, low, freight
+    rows: [{parsecs: 1, high_cr: 7300, middle_cr: 4100, basic_cr: 1700, low_cr: 450,
+            freight_per_ton_cr: 650}]      # or high, middle, basic, low, freight
   - id: passenger_traffic_dms              # every passage class's roll
     rows:
-      - {text: "Rolling for High passengers", dm: -4}      # one class only
-      - {text: "World Population 8 or more", dm: 3}        # the world the ship is at
+      - {text: "Rolling for High passengers", dm: -3}      # one class only
+      - {text: "World Population 7 or more", dm: 2}        # the world the ship is at
       - {text: "Chief Steward", dm: "+highest Steward skill on ship"}
       - {id: festival, applies: [middle, basic], field: population, min: 6, dm: 1}  # typed
   - id: freight_traffic_dms                # every lot size's roll; mail reads their sum
-    rows: [{text: "Starport A", dm: 2}, {text: "Rolling for Major cargo", dm: -4}]
+    rows: [{text: "Starport A", dm: 3}, {text: "Rolling for Major cargo", dm: -3}]
   - id: freight_lot_sizes
-    rows: [{roll: major, tons: 1Dx10}, {roll: minor, tons: 1Dx5}, {roll: incidental, tons: 1D}]
+    rows: [{roll: major, tons: 1Dx7}, {roll: minor, tons: 1Dx3}, {roll: incidental, tons: 1D+1}]
   - id: mail                               # optional: no mail without it
-    target: "12+"
+    target: "9+"
     containers: 1D
-    tons_per_container: 5
-    pay_per_container_cr: 20000
-    rows: [{text: "Freight Traffic DM +5 to +9", dm: 1}, {text: "Travellers' ship is armed", dm: 2}]
+    tons_per_container: 4
+    pay_per_container_cr: 17000
+    rows: [{text: "Freight Traffic DM +3 or more", dm: 1}, {text: "Travellers' ship is armed", dm: 3}]
   - id: running_cost_summary
     rows:
-      - {text: Life Support, monthly_cost: "Cr500 per stateroom, Cr100 per low berth, Cr1000 per person"}
-      - {text: "Salary: Pilot", monthly_cost: Cr6000}
+      - {text: Life Support, monthly_cost: "Cr500 per stateroom, Cr150 per low berth, Cr900 per person"}
+      - {text: "Salary: Pilot", monthly_cost: Cr5300}
 
 trade:                                     # the trade goods; one with no price is skipped
   - id: grain
     name: Grain
     roll: "21"                             # its D66 on the trade goods table
     availability: [Ag]                     # trade codes, or [All] for a common good
-    tons: 1Dx10                            # what one supplier has
-    base_price_cr: 500                     # Cr per ton (`base_price` also read)
+    tons: 1Dx7                             # what one supplier has
+    base_price_cr: 430                     # Cr per ton (`base_price` also read)
     purchase_dm: {Ag: 3}
     sale_dm: {In: 2}
     illegal: false
@@ -297,17 +297,21 @@ find a supplier (Streetwise finds a black market one, the only kind with illegal
 an online one): it has the common goods, those the world's codes make and 1D more rolled on the
 goods' D66, each with tonnage and a price per ton on 3D + the dealer's Broker DM + the world's
 best purchase DM - its best sale DM. `trade quote` finds a buyer the same way at another world
-and rolls the price the other way round. Traffic found stands a week of game time; a supplier,
+and rolls the price the other way round, one price per good and world, whichever lot asks.
+Traffic found stands a week of game time; a supplier,
 or a buyer whose price was turned down, won't deal again for a month; nothing is re-rolled by
 asking again. Each world keeps its own offers, taken only there (`cargo take`, `trade buy`,
-whole lots, all or none, within the hold and the free low berths; staterooms are the referee's
-to judge), and a lot sells only at the price got where it is (`trade sell`). `trade buy` pays
+whole lots, all or none, within the hold, the free low berths and, where the sheet counts them,
+the staterooms left after hired crew and passengers aboard), and a lot sells only at the price got where it is (`trade sell`). `trade buy` pays
 from the ship's account (never past it), `cargo deliver` pays fares, freight and mail on
 arrival, and `upkeep month` bills the payment, maintenance, life support (every stateroom,
 everyone aboard not in a low berth, each occupied low berth) and salaries, once per four weeks
 of game time; the account may go negative. World names, good names and DM labels are kept to
 one line that can't open a prompt tag. The ship's `hold`, `passengers`, `crew_hired` and
-`last_month` go back to the campaign with it; the game's `market` does not.
+`last_month` go back to the campaign with it; the game's `market` does not, so
+a new game's clock starts the week and month guards afresh (a known gap: it needs a
+campaign clock). The world the ship is at is the `world` the referee names; nothing yet checks
+it against the ship's whereabouts.
 
 ## The book corpus (one JSON per book)
 

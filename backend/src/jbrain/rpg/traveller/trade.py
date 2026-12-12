@@ -358,12 +358,17 @@ def _dice_table(pack: RulesPack | None, table_id: str) -> Any:
 
 
 def _clamped_row(table: Any, total: int) -> Any:
-    """The row a total lands on; past either open end of a table that has none, its last row."""
+    """The row a total lands on; past either open end of a table that has none, the end row.
+    A total in a gap between rows is the pack's mistake, not the top row's price."""
     row = table.row(total)
     if row is not None:
         return row
     ends = sorted(table.rows, key=lambda r: r.low if r.low is not None else -(10**6))
-    return ends[0] if total < (ends[0].low or 0) else ends[-1]
+    if total < (ends[0].low or 0):
+        return ends[0]
+    if ends[-1].high is not None and total > ends[-1].high:
+        return ends[-1]
+    raise RuleError(f"The rules pack's {table.id} table has no row for {total}.")
 
 
 @dataclass(frozen=True)
@@ -513,7 +518,11 @@ def _mail(
     count = _expr(rule.get("containers"), "mail containers")
     if target is None or tons is None or pay is None or count is None:
         raise RuleError("The rules pack's mail table needs target, containers, tons and pay.")
-    dms = traffic_dms(pack, "mail", world, freight_dm=freight_dm, armed=armed, soc_dm=soc_dm)
+    dms = (
+        traffic_dms(pack, "mail", world, freight_dm=freight_dm, armed=armed, soc_dm=soc_dm)
+        if isinstance(rows, list) and rows
+        else []
+    )
     got = _roll(2, dms, rng)
     if got.total < target:
         return None, f"mail: {got.words()}, needing {target}+: none"
@@ -722,6 +731,20 @@ def low_berths_free(ship: Mapping[str, Any]) -> int | None:
     return cap - used
 
 
+def staterooms_free(ship: Mapping[str, Any]) -> int | None:
+    """Staterooms left for passengers: the sheet's count less one per hired hand and per
+    passenger already aboard. A generous bound (the Travellers' own cabins and who doubles up
+    are the referee's call), but it stops a ship boarding more fares than it has rooms."""
+    cap = ship.get("staterooms")
+    if not isinstance(cap, int):
+        return None
+    hired = len(ship.get("crew_hired") or [])
+    aboard = sum(
+        int(p.get("count") or 0) for p in ship.get("passengers") or [] if p.get("kind") != "low"
+    )
+    return cap - hired - aboard
+
+
 def _lot_id(ship: Mapping[str, Any]) -> str:
     taken = {str(x.get("id")) for x in (*(ship.get("hold") or []), *(ship.get("passengers") or []))}
     n = 1
@@ -744,6 +767,8 @@ def take(
         count = int(offer["count"])
         if kind == "low" and (berths := low_berths_free(ship)) is not None and count > berths:
             raise RuleError(f"Only {berths} low berth(s) are free.")
+        if kind != "low" and (rooms := staterooms_free(ship)) is not None and count > rooms:
+            raise RuleError(f"Only {max(0, rooms)} stateroom(s) are free for passengers.")
         made = {
             "id": _lot_id(ship),
             "kind": kind,

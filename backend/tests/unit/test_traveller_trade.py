@@ -75,19 +75,19 @@ BUSINESS: dict[str, Any] = {
             "rows": [
                 {
                     "parsecs": 1,
-                    "high_cr": 9000,
-                    "middle_cr": 5000,
-                    "basic_cr": 2000,
-                    "low_cr": 500,
-                    "freight_per_ton_cr": 800,
+                    "high_cr": 7300,
+                    "middle_cr": 4100,
+                    "basic_cr": 1700,
+                    "low_cr": 450,
+                    "freight_per_ton_cr": 650,
                 },
                 {
                     "parsecs": 2,
-                    "high_cr": 14000,
-                    "middle_cr": 8000,
-                    "basic_cr": 3000,
-                    "low_cr": 900,
-                    "freight_per_ton_cr": 1300,
+                    "high_cr": 11900,
+                    "middle_cr": 6300,
+                    "basic_cr": 2600,
+                    "low_cr": 750,
+                    "freight_per_ton_cr": 1150,
                 },
             ],
         },
@@ -97,11 +97,11 @@ BUSINESS: dict[str, Any] = {
             "rows": [
                 {"text": "Effect of the search check", "dm": "+Effect"},
                 {"text": "Chief Steward", "dm": "+highest Steward skill on ship"},
-                {"text": "Rolling for High passengers", "dm": -4},
-                {"text": "World Population 8 or more", "dm": 3},
-                {"text": "World Population 4-6", "dm": 1},
-                {"text": "Starport A", "dm": 2},
-                {"text": "Amber Zone", "dm": 1},
+                {"text": "Rolling for High passengers", "dm": -3},
+                {"text": "World Population 7 or more", "dm": 2},
+                {"text": "World Population 2-6", "dm": 1},
+                {"text": "Starport A", "dm": 3},
+                {"text": "Amber Zone", "dm": 2},
                 {"text": "Something the engine can't read", "dm": 9},
             ],
         },
@@ -109,36 +109,36 @@ BUSINESS: dict[str, Any] = {
             "id": "freight_traffic_dms",
             "name": "Freight DMs",
             "rows": [
-                {"text": "Rolling for Major cargo", "dm": -4},
-                {"text": "Starport A", "dm": 2},
-                {"text": "Tech Level 9 or more", "dm": 2},
-                {"text": "Tech Level 6 or less", "dm": -1},
-                {"id": "small_lots", "applies": ["incidental"], "dm": 2},
+                {"text": "Rolling for Major cargo", "dm": -3},
+                {"text": "Starport A", "dm": 3},
+                {"text": "Tech Level 10 or more", "dm": 1},
+                {"text": "Tech Level 6 or less", "dm": -2},
+                {"id": "small_lots", "applies": ["incidental"], "dm": 3},
             ],
         },
         {
             "id": "freight_lot_sizes",
             "name": "Lots",
             "rows": [
-                {"roll": "major", "tons": "1Dx10"},
-                {"roll": "minor", "tons": "1Dx5"},
-                {"roll": "incidental", "tons": "1D"},
+                {"roll": "major", "tons": "1Dx7"},
+                {"roll": "minor", "tons": "1Dx3"},
+                {"roll": "incidental", "tons": "1D+1"},
             ],
         },
         {
             "id": "mail",
             "name": "Mail",
-            "target": "10+",
+            "target": "9+",
             "containers": "1D",
-            "tons_per_container": 5,
-            "pay_per_container_cr": 20000,
+            "tons_per_container": 4,
+            "pay_per_container_cr": 17000,
             "rows": [
-                {"text": "Freight Traffic DM +4 or more", "dm": 1},
-                {"text": "Freight Traffic DM -9 to -5", "dm": -1},
-                {"text": "Travellers' ship is armed", "dm": 2},
+                {"text": "Freight Traffic DM +3 or more", "dm": 1},
+                {"text": "Freight Traffic DM -8 to -4", "dm": -1},
+                {"text": "Travellers' ship is armed", "dm": 3},
                 {"text": "Travellers' highest Social Standing DM", "dm": "+SOC DM"},
                 {"text": "Travellers' highest Naval or Scout rank", "dm": "+rank"},
-                {"text": "World is TL 5 or less", "dm": -4},
+                {"text": "World is TL 4 or less", "dm": -3},
             ],
         },
         {
@@ -149,10 +149,10 @@ BUSINESS: dict[str, Any] = {
                 {
                     "text": "Life Support",
                     "monthly_cost": "Cr500 per stateroom, Cr1500 for double"
-                    " occupancy, Cr100 per low berth, Cr1000 per person",
+                    " occupancy, Cr150 per low berth, Cr900 per person",
                 },
-                {"text": "Salary: Steward", "monthly_cost": "Cr2000"},
-                {"text": "Salary: Pilot", "monthly_cost": "Cr6,000"},
+                {"text": "Salary: Steward", "monthly_cost": "Cr1800"},
+                {"text": "Salary: Pilot", "monthly_cost": "Cr5,300"},
             ],
         },
     ],
@@ -163,7 +163,7 @@ BUSINESS: dict[str, Any] = {
             "roll": "11",
             "availability": ["All"],
             "tons": "2Dx10",
-            "base_price_cr": 1000,
+            "base_price_cr": 1150,
             "purchase_dm": {"In": 2},
             "sale_dm": {"Ag": 3},
         },
@@ -172,8 +172,8 @@ BUSINESS: dict[str, Any] = {
             "name": "Grain",
             "roll": "21",
             "availability": ["Ag"],
-            "tons": "1Dx10",
-            "base_price_cr": 500,
+            "tons": "1Dx7",
+            "base_price_cr": 430,
             "purchase_dm": {"Ag": 3},
             "sale_dm": {"In": 2},
         },
@@ -183,7 +183,7 @@ BUSINESS: dict[str, Any] = {
             "roll": "61",
             "availability": ["Ag"],
             "tons": "1D",
-            "base_price_cr": 9000,
+            "base_price_cr": 8800,
             "illegal": True,
         },
         {"id": "curios", "name": "Curios", "roll": "66", "availability": [], "tons": "1D"},
@@ -238,7 +238,7 @@ def test_trade_codes_follow_the_uwp() -> None:
 
 
 def test_fares_come_from_the_pack_and_refuse_what_it_lacks() -> None:
-    assert trade.fares(rules(), 2)["high"] == 14000
+    assert trade.fares(rules(), 2)["high"] == 11900
     with pytest.raises(RuleError, match="no row for 3"):
         trade.fares(rules(), 3)
     with pytest.raises(RuleError, match="1 to 6"):
@@ -254,36 +254,36 @@ def test_traffic_dms_read_the_packs_words_and_typed_rows() -> None:
     got = trade.traffic_dms(rules(), "high", port, skill_levels={"steward": 2})
     assert {(x.source, x.value) for x in got} == {
         ("Chief Steward", 2),
-        ("Rolling for High passengers", -4),
-        ("World Population 8 or more", 3),
-        ("Starport A", 2),
+        ("Rolling for High passengers", -3),
+        ("World Population 7 or more", 2),
+        ("Starport A", 3),
     }
     low = {(x.source, x.value) for x in trade.traffic_dms(rules(), "low", farm)}
-    assert low == {("World Population 4-6", 1), ("Amber Zone", 1)}
-    assert trade.traffic_dms(rules(), "minor", farm) == [DM("Tech Level 6 or less", -1)]
+    assert low == {("World Population 2-6", 1), ("Amber Zone", 2)}
+    assert trade.traffic_dms(rules(), "minor", farm) == [DM("Tech Level 6 or less", -2)]
     assert trade.traffic_dms(rules(), "incidental", port) == [
-        DM("Starport A", 2),
-        DM("Tech Level 9 or more", 2),
-        DM("small_lots", 2),
+        DM("Starport A", 3),
+        DM("Tech Level 10 or more", 1),
+        DM("small_lots", 3),
     ]
     major = {x.source for x in trade.traffic_dms(rules(), "major", port)}
-    assert major == {"Rolling for Major cargo", "Starport A", "Tech Level 9 or more"}
+    assert major == {"Rolling for Major cargo", "Starport A", "Tech Level 10 or more"}
     mail = trade.traffic_dms(rules(), "mail", farm, freight_dm=5, armed=True, soc_dm=2)
     assert {(x.source, x.value) for x in mail} == {
-        ("Freight Traffic DM +4 or more", 1),
-        ("Travellers' ship is armed", 2),
+        ("Freight Traffic DM +3 or more", 1),
+        ("Travellers' ship is armed", 3),
         ("Travellers' highest Social Standing DM", 2),
     }
     assert trade.traffic_dms(rules(), "mail", farm, freight_dm=-6) == [
-        DM("Freight Traffic DM -9 to -5", -1)
+        DM("Freight Traffic DM -8 to -4", -1)
     ]
 
 
 def test_running_costs_read_the_packs_words() -> None:
     rates, salaries = trade.running(rules())
-    assert rates == {"stateroom": 500, "low_berth": 100, "person": 1000}
-    assert salaries == {"steward": 2000, "pilot": 6000}
-    assert trade.salary(rules(), " Pilot ") == 6000
+    assert rates == {"stateroom": 500, "low_berth": 150, "person": 900}
+    assert salaries == {"steward": 1800, "pilot": 5300}
+    assert trade.salary(rules(), " Pilot ") == 5300
 
 
 def test_traffic_offers_whole_lots_at_the_packs_rates() -> None:
@@ -302,9 +302,9 @@ def test_traffic_offers_whole_lots_at_the_packs_rates() -> None:
         if o["kind"] in trade.PASSAGES:
             assert o["fare"] == trade.fares(rules(), 1)[o["kind"]] and o["count"] > 0
         elif o["kind"] == "mail":
-            assert o["tons"] == 5 * o["containers"] and o["pay"] == 20000 * o["containers"]
+            assert o["tons"] == 4 * o["containers"] and o["pay"] == 17000 * o["containers"]
         else:
-            assert o["pay"] == o["tons"] * 800
+            assert o["pay"] == o["tons"] * 650
     assert len({o["id"] for o in offers}) == len(offers)
 
 
@@ -318,12 +318,12 @@ def test_goods_and_prices_follow_trade_codes() -> None:
     per_ton, words = trade.price(
         rules(), grain, farm, DM("Broker", 6), random.Random(2), selling=False
     )
-    assert per_ton in (250, 500) and "Ag purchase +3" in words
+    assert per_ton in (215, 430) and "Ag purchase +3" in words
     # Selling it to an industrial world: +2 sale DM.
     per_ton, words = trade.price(
         rules(), grain, port, DM("Broker", 6), random.Random(2), selling=True
     )
-    assert per_ton in (500, 1000) and "In sale +2" in words
+    assert per_ton in (430, 860) and "In sale +2" in words
 
 
 def test_a_saved_ship_keeps_its_business_within_bounds() -> None:
@@ -343,7 +343,7 @@ def test_a_saved_ship_keeps_its_business_within_bounds() -> None:
             {"kind": "bogus", "tons": 5},
             {"id": "c3", "kind": "goods", "tons": 0},
         ],
-        "passengers": [{"id": "c4", "kind": "high", "count": 2, "to": "Forge", "fare": 9000}, "x"],
+        "passengers": [{"id": "c4", "kind": "high", "count": 2, "to": "Forge", "fare": 7300}, "x"],
         "crew_hired": [{"name": "Ola", "role": "Steward", "salary": 2000}, {"role": "nameless"}],
         "last_month": {"payment": 30000, "bad": -5},
     }
@@ -509,7 +509,7 @@ def test_buy_quote_and_sell_goods_through_the_account() -> None:
         business.speculate(
             t, {"action": "quote", "seat": "s1", "world": "Forge", "lot": lot["id"], "why": "x"}
         )
-    price = t.state["market"]["quotes"][f"forge|{lot['id']}"]["price"]
+    price = t.state["market"]["quotes"][f"forge|{lot['good']}"]["price"]
     mid = t.state["ship"]["account"]
     business.speculate(
         t, {"action": "sell", "world": "Forge", "lot": lot["id"], "tons": 2, "why": "some"}
@@ -546,16 +546,16 @@ def test_upkeep_pays_the_month_and_hires_crew() -> None:
         {"id": "c2", "kind": "low", "count": 3, "to": "Forge", "fare": 1},
     ]
     got = business.upkeep(t, {"action": "month", "why": "month's end"})
-    # Two Travellers, two hired, two middle passengers at 1000; three low at 100; 4 rooms at 500.
+    # Two Travellers, two hired, two middle passengers at 900; three low at 150; 4 rooms at 500.
     bill = t.state["ship"]["last_month"]
     assert bill == {
         "payment": 30000,
         "maintenance": 2000,
-        "life support": 6 * 1000 + 3 * 100 + 4 * 500,
-        "crew salaries": 3500,
-        "total": 30000 + 2000 + 8300 + 3500,
+        "life support": 6 * 900 + 3 * 150 + 4 * 500,
+        "crew salaries": 3300,
+        "total": 30000 + 2000 + 7850 + 3300,
     }
-    assert t.state["ship"]["account"] == 200_000 - bill["total"] and "Cr43,800" in got
+    assert t.state["ship"]["account"] == 200_000 - bill["total"] and "Cr43,150" in got
     business.upkeep(t, {"action": "dismiss", "name": "OLA", "why": "gone"})
     assert [c["name"] for c in t.state["ship"]["crew_hired"]] == ["Bram"]
     with pytest.raises(TableError, match="No hired"):
@@ -598,7 +598,7 @@ def test_the_referee_sees_the_hold_the_market_and_world_codes() -> None:
     sheet = ref.referee_sheet(
         t.state, kind="one_off", stage="", sessions=1, notes=[], brief=None, books=[], sections=[]
     )
-    assert "Aboard: hold: [c1]" in sheet and "Ola (Steward, Cr2,000/mo)" in sheet
+    assert "Aboard: hold: [c1]" in sheet and "Ola (Steward, Cr1,800/mo)" in sheet
     assert "Offers: [o" in sheet and " at Haybale" in sheet
     assert "Haybale C566655-6 Ag Ni Ri" in sheet and "Forge A4729A9-C Hi Ht In" in sheet
     assert "cargo" in ref.REFEREE_TOOLS and "trade" in ref.REFEREE_TOOLS
@@ -729,13 +729,14 @@ def test_a_lot_sells_only_at_the_price_got_where_it_is() -> None:
         t, {"action": "buy", "world": "Haybale", "offer": oid, "tons": 2, "why": "x"}
     )
     lot = t.state["ship"]["hold"][0]["id"]
+    good = t.state["ship"]["hold"][0]["good"]
     for w in ("Forge", "Third"):
         check(t)
         business.speculate(t, {"action": "quote", "seat": "s1", "world": w, "lot": lot, "why": "x"})
     quotes = t.state["market"]["quotes"]
     before = t.state["ship"]["account"]
     business.speculate(t, {"action": "sell", "world": "Forge", "lot": lot, "tons": 1, "why": "x"})
-    assert t.state["ship"]["account"] == before + quotes[f"forge|{lot}"]["price"]
+    assert t.state["ship"]["account"] == before + quotes[f"forge|{good}"]["price"]
     with pytest.raises(TableError, match="at Vey first|not on the world card"):
         business.speculate(t, {"action": "sell", "world": "Vey", "lot": lot, "why": "x"})
 
@@ -828,3 +829,77 @@ def test_a_buyer_needs_finding_too() -> None:
     check(t, dm=-8)
     assert "finds no buyer" in business.speculate(t, quote)
     assert t.state["market"]["quotes"] == {}
+
+
+def test_splitting_a_purchase_into_lots_buys_no_extra_price_rolls() -> None:
+    t = table()
+    check(t)
+    business.speculate(t, {"action": "goods", "seat": "s1", "world": "Haybale", "why": "buy"})
+    offer = _offers(t)[0]
+    for _ in range(2):
+        business.speculate(
+            t, {"action": "buy", "world": "Haybale", "offer": offer["id"], "tons": 1, "why": "x"}
+        )
+    first, second = (x["id"] for x in t.state["ship"]["hold"])
+    check(t)
+    business.speculate(
+        t, {"action": "quote", "seat": "s1", "world": "Forge", "lot": first, "why": "x"}
+    )
+    check(t)
+    with pytest.raises(TableError, match="already offered"):
+        business.speculate(
+            t, {"action": "quote", "seat": "s1", "world": "Forge", "lot": second, "why": "x"}
+        )
+    # The one price serves both lots of the good.
+    business.speculate(t, {"action": "sell", "world": "Forge", "lot": first, "why": "x"})
+    business.speculate(t, {"action": "sell", "world": "Forge", "lot": second, "why": "x"})
+    assert t.state["ship"]["hold"] == []
+
+
+def test_passengers_need_staterooms_when_the_sheet_counts_them() -> None:
+    ship = {"staterooms": 3, "crew_hired": [{"name": "Ola", "role": "Steward", "salary": 1}]}
+    offer = {"kind": "middle", "count": 3, "to": "Forge", "fare": 1}
+    with pytest.raises(RuleError, match="Only 2 stateroom"):
+        trade.take(ship, offer, origin="Haybale")
+    trade.take(ship, {**offer, "count": 2}, origin="Haybale")
+    with pytest.raises(RuleError, match="Only 0 stateroom"):
+        trade.take(ship, {**offer, "count": 1}, origin="Haybale")
+    trade.take(ship, {**offer, "kind": "low", "count": 1}, origin="Haybale")
+
+
+def _price_rows() -> tuple[p.TableRow, ...]:
+    found = rules().table("modified_price")
+    assert found is not None
+    return found.rows
+
+
+def test_a_total_in_a_gap_between_rows_is_refused_not_the_top_row() -> None:
+    gappy = p.DiceTable(
+        id="modified_price",
+        name="Price",
+        pages="",
+        dice="3D",
+        rows=tuple(r for r in _price_rows() if r.low != 6),  # the middle row dropped
+    )
+    assert trade._clamped_row(gappy, 2).low is None
+    assert trade._clamped_row(gappy, 20).low == 13
+    with pytest.raises(RuleError, match="no row for 9"):
+        trade._clamped_row(gappy, 9)
+
+
+def test_a_mail_rule_without_dm_rows_still_rolls() -> None:
+    pack = {
+        **BUSINESS,
+        "reference_tables": [
+            {**x, "rows": []} if x["id"] == "mail" else x for x in BUSINESS["reference_tables"]
+        ],
+    }
+    got = trade._mail(
+        p.parse_rules_pack(pack_text(**pack)),
+        trade.World.of(PORT),
+        0,
+        random.Random(1),
+        armed=False,
+        soc_dm=0,
+    )
+    assert got is not None

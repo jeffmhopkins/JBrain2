@@ -35,5 +35,5 @@ Speculative trade with the ship's account. First call_for_check the dealer's Bro
 finds a supplier at that world and lists its goods, each with tons and a price per ton the
 engine rolled; a failed check finds none. buy loads the players' choice and pays for it. At
 another world, the same check then quote finds a buyer and their price for a lot (once a month
-per lot and world), and sell takes it there or the players carry the lot on. Never state a
+per good and world), and sell takes it there or the players carry the lot on. Never state a
 price the engine did not give.

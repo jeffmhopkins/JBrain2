@@ -93,8 +93,8 @@ describe("the ship's business", () => {
       { id: "c1", kind: "goods", name: "Grain", tons: 10, cost: 5000, from: "Orlan" },
       { id: "c2", kind: "major", name: "Major freight lot", tons: 30, to: "Vey", pay: 24000 },
     ],
-    passengers: [{ id: "c3", kind: "high", count: 2, to: "Vey", fare: 9000 }],
-    crew_hired: [{ name: "Ola", role: "Steward", salary: 2000 }],
+    passengers: [{ id: "c3", kind: "high", count: 2, to: "Vey", fare: 7300 }],
+    crew_hired: [{ name: "Ola", role: "Steward", salary: 1800 }],
     last_month: { payment: 48000, "life support": 3000, total: 51000 },
   };
 
@@ -107,9 +107,9 @@ describe("the ship's business", () => {
         market={{
           world: "Orlan",
           offers: [
-            { id: "o1", kind: "low", count: 3, to: "Vey", fare: 500, at: "Orlan" },
-            { id: "o2", kind: "low", count: 9, to: "Orlan", fare: 500, at: "Vey" },
-            { id: "o3", kind: "low", count: 7, to: "Vey", fare: 500, at: "Orlan", found: 0 },
+            { id: "o1", kind: "low", count: 3, to: "Vey", fare: 450, at: "Orlan" },
+            { id: "o2", kind: "low", count: 9, to: "Orlan", fare: 450, at: "Vey" },
+            { id: "o3", kind: "low", count: 7, to: "Vey", fare: 450, at: "Orlan", found: 0 },
           ],
         }}
         now={8 * 86_400}
@@ -120,13 +120,13 @@ describe("the ship's business", () => {
     expect(screen.getByText("Grain · 10 t")).toBeInTheDocument();
     expect(screen.getByText("To Vey, pays Cr24,000 on delivery")).toBeInTheDocument();
     expect(screen.getByText("2 high")).toBeInTheDocument();
-    expect(screen.getByText("Steward, hired at Cr2,000 / mo")).toBeInTheDocument();
+    expect(screen.getByText("Steward, hired at Cr1,800 / mo")).toBeInTheDocument();
     expect(
       screen.getByText("Last month: Payment Cr48,000, Life support Cr3,000"),
     ).toBeInTheDocument();
     expect(screen.getByText("Cr51,000")).toBeInTheDocument();
     expect(screen.getByText("On offer at Orlan")).toBeInTheDocument();
-    expect(screen.getByText("3 low passengers to Vey, Cr500 each")).toBeInTheDocument();
+    expect(screen.getByText("3 low passengers to Vey, Cr450 each")).toBeInTheDocument();
     expect(screen.queryByText(/9 low passengers/)).toBeNull();
     expect(screen.queryByText(/7 low passengers/)).toBeNull();
   });
@@ -139,11 +139,11 @@ describe("the ship's business", () => {
     expect(offerLine({ id: "o3", kind: "minor", tons: 10, to: "Vey", pay: 8000 })).toBe(
       "Minor freight 10 t to Vey, pays Cr8,000",
     );
-    expect(offerLine({ id: "o4", kind: "mail", tons: 5, to: "Vey", pay: 20000 })).toBe(
-      "Mail 5 t to Vey, pays Cr20,000",
+    expect(offerLine({ id: "o4", kind: "mail", tons: 4, to: "Vey", pay: 17000 })).toBe(
+      "Mail 4 t to Vey, pays Cr17,000",
     );
-    expect(offerLine({ id: "o5", kind: "high", count: 1, to: "Vey", fare: 9000 })).toBe(
-      "1 high passenger to Vey, Cr9,000 each",
+    expect(offerLine({ id: "o5", kind: "high", count: 1, to: "Vey", fare: 7300 })).toBe(
+      "1 high passenger to Vey, Cr7,300 each",
     );
   });
 
