@@ -883,7 +883,10 @@ open, and what it does differently:*
 
 - *The turn's budget is two owner settings, `coder_turn_max_completions` (200) and
   `coder_turn_max_minutes` (60, time held for an update not counted); past either the turn is
-  cancelled over ACP and its completions aborted from the api side.*
+  cancelled over ACP and its completions aborted from the api side. A completion counts once
+  it has run, so a `busy` hold the gateway retries costs nothing. `GET
+  /api/coder/llm/inflight` (the update's wait) is a bare count with no credential, like the
+  health probes; Caddy 404s it from outside.*
 - *A turn's prompt request id is `prompt-<turn_start_seq>`, so a reattached runner waits for
   the same answer the first process asked for. The owner's message is stored when the turn
   starts (the process that ends it may be a later one), the answer when it ends.*
