@@ -1267,8 +1267,10 @@ def agent_for_owner_reply(name: str) -> AgentProfile:
 
     This function IS the unattended/on-reply split (D8). It is the only thing that hands
     out `NOTE_INGEST_ON_REPLY_TOOLS` (and the Traveller rules persona's one write), and it is
-    called from exactly one place: `chat()` in `api/agent.py`, where a turn exists precisely
-    because the owner typed into the thread.
+    called from exactly one place that runs tools: `chat()` in `api/agent.py`, where a turn
+    exists precisely because the owner typed into the thread. The warm keeper's prime
+    (`agent/priming.prime_inputs`) reads it too, only for the tool SCHEMAS a new chat opens
+    with: a one-token warmup that runs no tool.
     Every other resolution path — the worker's unattended note pass, the task runner, a
     sub-agent, the session listing — goes through `agent_for` and gets the unattended set.
 

@@ -514,6 +514,7 @@ export function rpgCampaignRoute(
         stage: c.summary.stage,
         characters: c.ids.length,
         archived: c.summary.archived ?? false,
+        ruleset: c.summary.ruleset ?? "fitd",
       })),
     );
   }

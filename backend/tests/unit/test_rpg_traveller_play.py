@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from jbrain.rpg import sheet
 from jbrain.rpg.engine import HiddenRoll
 from jbrain.rpg.table import StalePendingError, TableError, new_state
 from jbrain.rpg.traveller import checks, play
@@ -380,7 +381,7 @@ def test_attack_refuses_nonsense() -> None:
         t.attack("a", "s1", "3D", "Why.")
 
 
-def test_damage_stun_healing_and_rest() -> None:
+def test_damage_and_stun_rest() -> None:
     t = table()
     t.apply_damage("s1", 5, "A fall down the shaft.")
     assert t.body("s1").current("END") == 3
@@ -393,18 +394,20 @@ def test_damage_stun_healing_and_rest() -> None:
         t.apply_damage("nobody", 2, "Why.")
     t.apply_damage("s1", 2, "A stunner.", stun=True)
     assert t.body("s1").stunned == 2
-    said = t.heal("s1", "First aid", points=3, rest=True)
-    assert "UPP now" in said and t.body("s1").current("END") == 8 - 5 + 3
+    said = t.heal("s1", "stun", "A sit-down in the galley.")
+    assert "2 stun" in said and t.body("s1").current("END") == 3 and t.body("s1").stunned == 0
+    assert t.state["time"]["seconds"] == 3600
     heals = [e for e in t.transcript if e.get("kind") == "heal"]
-    assert heals[-1]["detail"]["healed"] == {"END (stun)": 2, "END": 3}
-    with pytest.raises(TableError, match="1 to 60"):
-        t.heal("s1", "Why", points=99)
-    t.heal("s1", "Rest", points=2)
-    with pytest.raises(TableError, match="nothing that heals"):
-        t.heal("s1", "Rest", points=1)
+    assert heals[-1]["detail"]["healed"] == {"END (stun)": 2}
+    with pytest.raises(TableError, match="no stun"):
+        t.heal("s1", "stun", "Again.")
+    with pytest.raises(TableError, match="method is one of"):
+        t.heal("s1", "prayer", "Why.")
+    with pytest.raises(TableError, match="Say what heals"):
+        t.heal("s1", "stun", " ")
     t.seat("s1")["sheet"]["dead"] = True
     with pytest.raises(TableError, match="dead"):
-        t.heal("s1", "Why", points=1)
+        t.heal("s1", "rest", "Why")
 
 
 def test_credits_and_time() -> None:
@@ -651,3 +654,41 @@ def test_a_declared_action_lands_before_anyone_else_acts() -> None:
     t.take_back("s1", "I gave Tolle's search to Ines.")
     with pytest.raises(TableError, match="Resolve Tolle's action first"):
         t.spotlight("s1", "Ines, what now?")
+
+
+def test_a_line_to_a_crewmate_finds_them_by_name_and_their_answer_is_not_a_move() -> None:
+    t = table()
+    assert t.crewmate("s1", "tolle") == "s2" and t.crewmate("s1", " Tolle ") == "s2"
+    assert t.crewmate("s1", "Ines") is None and t.crewmate("s1", "Vey") is None
+    assert t.crewmate("s1", "") is None
+    t.state["scene"]["number"] = 1
+    t.spotlight("s1", "Ines?")
+    t.move("s1", 'I pry the panel. "Tolle, the hatch?"')
+    t.crew_reply("s2", "s1", '"On it."')
+    e = t.transcript[-1]
+    assert e["text"] == "On it." and e["reply_to"] == "s1" and e["said"]
+    live = t.last_live()
+    assert live is not None and live["seat"] == "s1"
+    assert "Tolle (s2) (to Ines (s1)): On it." in sheet.transcript_text(t.state, t.transcript, 9999)
+    with pytest.raises(TableError, match="Resolve Ines's action first"):
+        t.spotlight("s2", "Tolle?")
+    before = len(t.transcript)
+    t.crew_reply("s2", "s1", '  ""  ')
+    assert len(t.transcript) == before
+
+
+def test_a_line_goes_to_one_crewmate_only_when_the_name_is_theirs_alone() -> None:
+    t = table()
+    t.state["seats"][3] = {
+        "seat": "s3",
+        "kind": "persona",
+        "persona": "crew",
+        "character_id": 3,
+        "sheet": traveller("Dr. Tolle Vey"),
+    }
+    assert t.crewmate("s1", "Tolle") == "s2"
+    assert t.crewmate("s1", "vey") == "s3" and t.crewmate("s1", "Dr. Tolle Vey") == "s3"
+    assert t.crewmate("s2", "tolle") == "s3"
+    t.state["seats"][3]["sheet"] = traveller("Tolle Brant")
+    t.state["seats"][2]["sheet"] = traveller("Tolle Ward")
+    assert t.crewmate("s1", "tolle") is None and t.crewmate("s1", "Brant") == "s3"

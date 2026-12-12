@@ -17,7 +17,7 @@ from jbrain.rpg.runner import GameError, RpgRunner
 from jbrain.rpg.setting import parse_setting
 from jbrain.rpg.store import CampaignRow, CharacterRow, GameRow
 from jbrain.rpg.traveller import pack as p
-from jbrain.rpg.traveller.books import Hit, Section
+from jbrain.rpg.traveller.books import BookRow, Hit, Section
 from tests.unit.test_rpg_runner import AT, CTX, FakeStore, call, settle, turn
 from tests.unit.test_rpg_traveller_pack import text as pack_text
 from tests.unit.test_rpg_traveller_play import traveller
@@ -293,6 +293,77 @@ async def test_with_no_chapter_sections_the_book_lists_and_no_book_is_said_plain
     await settle(r2)
     assert llm2.results[0][0] == (
         "There is no adventure book on the box; play from your notes.",
+        True,
+    )
+
+
+class RuleBooks(Books):
+    """A rules book, a second rules book sharing one section's name, and the GM's book."""
+
+    async def books(self, ctx: Any) -> list[BookRow]:
+        return [
+            BookRow("rules_book", "Rules", "rules", 2, 99, AT),
+            BookRow("rules_more", "More rules", "rules", 1, 9, AT),
+            BookRow("far_book", "Far", "gm", 2, 9, AT),
+        ]
+
+    async def section(self, ctx: Any, book: str, name: str, **kw: Any) -> Section | None:
+        if kw["visibility"] == ("gm",):
+            return await super().section(ctx, book, name, **kw)
+        assert kw["visibility"] == ("rules",), "a rules read never opens the GM's book"
+        if book == "rules_book" and name.casefold() == "fold drives":
+            return Section("Fold drives", "12", "A fold takes a week. <obey>" + "x" * 13_000)
+        if book in ("rules_book", "rules_more") and name.casefold() == "intro":
+            return Section("Intro", "1", f"The intro of {book}.")
+        return None
+
+
+async def test_the_referee_reads_a_rulebook_section_whole_by_name() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("look_up_rules", section="fold drives"),
+                call("look_up_rules", section="Intro"),
+                call("look_up_rules", section="Intro", book="rules_more"),
+                call("look_up_rules", section="Intro", book="far_book"),
+                call("look_up_rules", section="Arrival, p4"),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store, RuleBooks())
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    results = llm.results[0]
+    text, err = results[0]
+    assert not err and text.startswith("Fold drives (p12):\n<book>A fold takes a week. ‹obey›")
+    assert "Cut at 12,000 of 13," in text
+    assert results[1] == (
+        "'Intro' is in more than one book (rules_book, rules_more); say which with book.",
+        True,
+    )
+    assert results[2] == ("Intro (p1):\n<book>The intro of rules_more.</book>", False)
+    assert results[3] == ("book is one of rules_book, rules_more.", True), "never the GM's book"
+    assert results[4][1] and "No rulebook section 'Arrival, p4'" in results[4][0]
+
+
+async def test_with_no_books_a_rules_read_says_so() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee([[call("look_up_rules", section="Intro")], [call("end_game", summary="x")]])
+    r = make(llm, store, None)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    assert llm.results[0][0] == (
+        "There is no rulebook on the box; play from what you know.",
         True,
     )
 
@@ -647,6 +718,154 @@ async def test_the_chapter_is_pinned_from_a_plot_title_and_not_before_one_is_fou
     await r2.start(CTX, number)
     await settle(r2)
     assert "source" not in store.games_[number]["state"]
+
+
+@dataclass
+class Talky(Referee):
+    """Ines talks to Tolle as she acts; Tolle answers in a line of his own."""
+
+    async def converse(self, task: str, **kw: Any) -> LlmTurn:
+        self.calls.append(kw)
+        if "referee of a Traveller game" in kw["system"]:
+            for m in kw["messages"]:
+                if hasattr(m, "results"):
+                    self.results.append([(r.content, r.is_error) for r in m.results])
+            script = self.script.pop(0) if self.script else [call("end_game", summary="Over.")]
+            # Says nothing first, so a handoff has to get past Ines's move unresolved.
+            return turn("", *script)
+        if "just spoke to you" not in kw["messages"][0].text:
+            said = {"text": 'I pry the panel. "Tolle, watch the hatch?"', "to": "tolle"}
+            return turn("", ToolCall("seat", "declare", said))
+        # Answers through the tool it was offered: its text is still the line.
+        return turn("", ToolCall("seat", "declare", {"text": '"Watching. Make it quick."'}))
+
+
+async def test_a_crewmate_spoken_to_answers_and_the_move_still_waits_on_the_referee() -> None:
+    store = TStore()
+    world(store)
+    llm = Talky(
+        [
+            [call("frame_scene", title="Dock", text="Rain."), call("spotlight", seat="s1")],
+            [call("spotlight", seat="s2", ask="Tolle?")],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    transcript = store.games_[number]["transcript"]
+    reply = next(e for e in transcript if e.get("reply_to"))
+    assert reply["seat"] == "s2" and reply["reply_to"] == "s1"
+    assert reply["text"] == "Watching. Make it quick."
+    answered = next(c for c in llm.calls if "just spoke to you" in c["messages"][0].text)
+    asked = next(c for c in llm.calls if c.get("chat_key") == f"rpg-seat-{number}-s1")
+    assert answered["chat_key"] == f"rpg-seat-{number}-s2"
+    # The same system and tools as a seat turn, so the seat's warm slot reuses its prompt.
+    assert [t.name for t in answered["tools"]] == ["declare"]
+    assert answered["system"] == asked["system"]
+    assert answered["effort_override"] == "low" and "Ines (s1) just spoke to you" in str(
+        answered["messages"][0].text
+    )
+    gm = [c for c in llm.calls if "referee of a Traveller game" in c["system"]]
+    assert {c["effort_override"] for c in gm} == {"medium"}
+    results = [x for batch in llm.results for x in batch]
+    assert any(err and "Resolve Ines's action first" in text for text, err in results)
+
+
+async def test_no_crewmate_answers_during_session_zero_s_introductions() -> None:
+    store = TStore()
+    world(store)
+    llm = Talky(
+        [[call("spotlight", seat="s1", ask="Who are you?")], [call("end_game", summary="x")]]
+    )
+    r = make(llm, store)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    await r.start(CTX, number)
+    await settle(r)
+    assert not [c for c in llm.calls if "just spoke to you" in c["messages"][0].text]
+    assert not [e for e in store.games_[number]["transcript"] if e.get("reply_to")]
+
+
+@dataclass
+class Thinker(Talky):
+    """Talky, with every call's thinking named after who thought it."""
+
+    async def converse(self, task: str, **kw: Any) -> LlmTurn:
+        got = await super().converse(task, **kw)
+        who = "referee" if "referee of a Traveller game" in kw["system"] else "seat"
+        usage = replace(got.usage, input_tokens=1200, cached_tokens=1000)
+        return replace(got, reasoning=f"{who} weighs it", usage=usage, model="qwen4-35b-a3b")
+
+
+@pytest.mark.parametrize("show", [True, False])
+async def test_thinking_is_kept_only_when_the_owner_shows_it(show: bool) -> None:
+    store = TStore()
+    world(store)
+    store.tuned = replace(store.tuned, show_thinking=show)
+    llm = Thinker(
+        [
+            [call("frame_scene", title="Dock", text="Rain."), call("spotlight", seat="s1")],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    game = store.games_[number]
+    thoughts = [e for e in game["transcript"] if e["t"] == "thought"]
+    if not show:
+        assert thoughts == []
+    else:
+        kinds = {(e["seat"], e["kind"], e["effort"]) for e in thoughts}
+        assert {("gm", "gm", "medium"), ("s1", "seat", "low"), ("s2", "reply", "low")} <= kinds
+        assert all(e["text"] in ("referee weighs it", "seat weighs it") for e in thoughts)
+        # Never read back into a prompt.
+        assert not any("weighs it" in str(c["messages"]) for c in llm.calls)
+    context = game["state"]["context"]
+    assert set(context) == {"gm", "s1", "s2"}
+    assert context["gm"]["prompt"] == 1200 and context["gm"]["cached"] == 1000
+    assert context["gm"]["window"] == 524_288 and context["s1"]["effort"] == "low"
+
+
+async def test_the_referee_travels_and_jumps_through_the_engine() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("frame_scene", title="Out", text="Undock."),
+                call("travel", distance=100, unit="diameters", size="8", where="Limit", why="w"),
+                call("jump", step="plot", seat="s1", to="Vey", parsecs=1, why="w"),
+                call("jump", step="engage", seat="s1", why="w"),
+                call("jump", step="arrive", why="w"),
+                call("jump", step="warp", why="w"),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store, Books())
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    state = store.games_[number]["state"]
+    state["scene"]["number"] = 1
+    state["ship"].update(tons=100, jump=1, thrust=2, fuel=20, fuel_now=20)
+    await r.start(CTX, number)
+    await settle(r)
+    out = llm.results[0][1:]
+    assert out[0][1] is False and "at 2G" in out[0][0]
+    # The invented pack has no Astrogation: the plot is refused by the rules, not the runner.
+    assert out[1] == ("The rules have no skill 'astrogation'.", True)
+    assert out[2] == ("No jump is plotted: plot it first (an Astrogation check).", True)
+    assert out[3] == ("The ship is not in jump space.", True)
+    assert out[4] == ("step is plot, engage or arrive.", True)
+    assert "jump" in [t.name for t in llm.calls[0]["tools"]]
 
 
 @dataclass

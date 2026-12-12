@@ -1,6 +1,6 @@
 # Traveller rules pack and book corpus: the formats
 
-> **Status:** Living · **Last verified:** 2026-12-12 — priced gear stocks the outfitting shop; each appearance draft starts from a random look; a Traveller has a personality an AI seat plays them from; a Traveller shows an uploaded portrait on its sheet and seats; the finished sheet can rewrite the history; a term note's draft knows whether stay-or-leave is still open; an event's automatic promotion can be taken as the commission; a table roll can offer a set row or the lowest of several; every item on a sheet has an ⓘ; a draft can rewrite the owner's own words; a check's result clause is its own step, and failing a check made to avoid injury rolls one
+> **Status:** Living · **Last verified:** 2026-12-12 — priced gear stocks the outfitting shop; a finished Traveller trains a skill in study periods, and a table can be marked as an encounter or reaction table; a ship carries its armour, sensors and weapons for a space fight; the ship runs as a business (running costs, passengers, freight, mail and speculative trade) from the pack's own trade tables; each appearance draft starts from a random look; a Traveller has a personality an AI seat plays them from; a Traveller shows an uploaded portrait on its sheet and seats; the finished sheet can rewrite the history; a term note's draft knows whether stay-or-leave is still open; an event's automatic promotion can be taken as the commission; a table roll can offer a set row or the lowest of several; every item on a sheet has an ⓘ; a draft can rewrite the owner's own words; a check's result clause is its own step, and failing a check made to avoid injury rolls one
 
 How the owner's private Traveller data is shaped and loaded (`../plans/TRAVELLER_PLAN.md` §2,
 wave T0). The data itself is the owner's own extraction from books he bought, so **none of it
@@ -55,6 +55,8 @@ tables:                    # generic dice tables (draft, aging, injury, events, 
       - {roll: "12+", text: "…"}    # 12 or more
       # A row may carry typed fields beside its words, kept as `TableRow.fields`:
       # `effects` (as a career event's), and a draft row's `career` and `assignment`.
+    use: encounter         # optional: what play rolls the table for, `encounter` (a random
+                           # encounter table) or `reaction` (how an NPC reacts); see below
 
 # Each of these is a list of entries with a unique `id`, a `name`, and an optional
 # `summary` (≤ 800) and `pages`. T0 checks only that much; the wave that plays a section
@@ -151,6 +153,19 @@ where the words offer that row instead of rolling, and `lowest_of: n` for "roll 
 take the lower"; given either, the screen offers only those), `{lose_benefit: n}`,
 `{ejected: true}`.
 
+### Encounter and reaction tables
+
+The referee's `encounter` tool rolls on a random encounter table and its `reaction` tool on the
+reaction table (`rpg/traveller/encounters.py`): code finds the table, rolls its `dice` (D66
+included) on the engine's dice, adds the referee's DMs and reads the row; every row's words are
+the pack's. A table marked `use: encounter` is an encounter table; a pack that marks none has
+every unmarked table whose id or name ends "encounters" read as one (so "Starport
+Encounters" is one and "Encounter Distance" is not). The reaction table is the
+one marked `use: reaction`, else an unmarked one with the id `reaction` or named "Reaction",
+"Reactions" or "NPC Reaction(s)" (a trailing "Table" ignored). A total past a closed table's ends
+reads its nearest row. The 2022 Core Rulebook settles reactions with checks, not a table, so a
+pack may carry none: the tool then sends the referee to `call_for_check` with a social skill.
+
 ### Lookups the engine and referee use
 
 `RulesPack.term(name)` finds a glossary entry by id, term or any aka, in any case.
@@ -179,8 +194,15 @@ A re-upload of the same id replaces it.
 A campaign pack is a setting pack (`rpg/setting.py`) with `ruleset: traveller` and
 `rules_pack: <id>`; it has no playbooks. Its `ship` names the ship and may give its numbers,
 each a whole number, and a `class`: a `spacecraft` entry's id in the rules pack, whose own
-`tons`, `jump`, `thrust`, `hull`, `fuel`, `cargo`, `payment` and `maintenance` fill any the
-setting leaves out. A stat neither gives has no tile on the ship sheet. Any other key is refused.
+`tons`, `jump`, `thrust`, `hull`, `fuel`, `cargo`, `payment`, `maintenance` and `armour` fill
+any the setting leaves out. A stat neither gives has no tile on the ship sheet. A space fight
+(`traveller/space.py`) also reads the ship's `sensors` (its suite's grade: basic, civilian,
+military, improved or advanced, also read as a stat block writes it, "Civilian Grade (DM-2)")
+and its `weapons`, each `{name, damage, range, mount, dm}`: damage dice, the longest range band
+(`any` for a missile), the mount (turret by default, which decides the Gunner speciality) and
+an attack DM where it is not a beam laser's +4 or a pulse laser's +2. A spacecraft entry's
+`armour_value` stands in for an `armour` given in words. The setting's are checked strictly; a spacecraft entry's that
+don't read in that shape are passed over. Any other key is refused.
 
 ```yaml
 ship:
@@ -188,6 +210,9 @@ ship:
   class: kettle_hauler      # optional; a spacecraft id in the rules pack
   cargo: 50                 # optional; overrides the spacecraft's
   account: 2000             # optional; the ship's account when the campaign starts (Cr)
+  sensors: civilian         # optional; read by a space fight
+  weapons:                  # optional; read by a space fight
+    - {name: Pulse laser, damage: 2D, range: short}
 ```
 
 Each game reads the stats afresh (a corrected pack corrects the sheet) and carries what play
@@ -220,6 +245,95 @@ uwp:
 ```
 
 A field with no entry shows its digit and name only. `GET /api/rpg/rules/{id}/uwp` serves them.
+
+## Ship business (running costs, passengers, freight, mail, trade)
+
+`rpg/traveller/trade.py` (the rules) and `rpg/traveller/business.py` (the referee's `cargo`,
+`trade` and `upkeep` tools). Every number comes from the pack's own tables below; code holds
+only the procedure. A table the pack leaves out refuses the step that needs it by name ("The
+rules pack has no passage_and_freight_costs table"), so a partly built pack plays what it can.
+A DM or cost row is read either **as the book words it** (the owner's extraction keeps the
+book's row labels, and the engine reads them: "Starport A", "World Population 2-6", "Tech
+Level 10 or more", "Amber Zone", "Rolling for Major cargo", "Chief Steward", "Freight Traffic DM
+-8 to -4", "ship is armed", "Social Standing", "Salary: Pilot", "Cr500 per stateroom, ...")
+or **typed**, which wins where both are given. A row it can read neither way (a Naval or
+Scout rank) is skipped, and the referee folds it into the search check. All values invented:
+
+```yaml
+tables:                                    # dice tables, read by the total rolled
+  - {id: passenger_traffic, name: Passenger Traffic, pages: "90", dice: 2D,
+     rows: [{roll: "1-", text: "0", passengers: "0"}, {roll: "2-6", text: 1D, passengers: 1D}]}
+  - {id: freight_traffic, ..., rows: [{roll: "4+", text: 1D, lots: 1D}]}
+  - {id: modified_price, ..., dice: 3D,            # `purchase` / `sale` also read
+     rows: [{roll: "6-12", text: Fair, purchase_pct: 100, sale_pct: 100}]}
+
+reference_tables:
+  - id: passage_and_freight_costs          # a row per jump distance, 1 to 6 parsecs
+    rows: [{parsecs: 1, high_cr: 7300, middle_cr: 4100, basic_cr: 1700, low_cr: 450,
+            freight_per_ton_cr: 650}]      # or high, middle, basic, low, freight
+  - id: passenger_traffic_dms              # every passage class's roll
+    rows:
+      - {text: "Rolling for High passengers", dm: -3}      # one class only
+      - {text: "World Population 7 or more", dm: 2}        # the world the ship is at
+      - {text: "Chief Steward", dm: "+highest Steward skill on ship"}
+      - {id: festival, applies: [middle, basic], field: population, min: 6, dm: 1}  # typed
+  - id: freight_traffic_dms                # every lot size's roll; mail reads their sum
+    rows: [{text: "Starport A", dm: 3}, {text: "Rolling for Major cargo", dm: -3}]
+  - id: freight_lot_sizes
+    rows: [{roll: major, tons: 1Dx7}, {roll: minor, tons: 1Dx3}, {roll: incidental, tons: 1D+1}]
+  - id: mail                               # optional: no mail without it
+    target: "9+"
+    containers: 1D
+    tons_per_container: 4
+    pay_per_container_cr: 17000
+    rows: [{text: "Freight Traffic DM +3 or more", dm: 1}, {text: "Travellers' ship is armed", dm: 3}]
+  - id: running_cost_summary
+    rows:
+      - {text: Life Support, monthly_cost: "Cr500 per stateroom, Cr150 per low berth, Cr900 per person"}
+      - {text: "Salary: Pilot", monthly_cost: Cr5300}
+
+trade:                                     # the trade goods; one with no price is skipped
+  - id: grain
+    name: Grain
+    roll: "21"                             # its D66 on the trade goods table
+    availability: [Ag]                     # trade codes, or [All] for a common good
+    tons: 1Dx7                             # what one supplier has
+    base_price_cr: 430                     # Cr per ton (`base_price` also read)
+    purchase_dm: {Ag: 3}
+    sale_dm: {In: 2}
+    illegal: false
+```
+
+Typed DM keys: `applies` (passage classes, lot sizes, `mail`, or the groups `passengers` /
+`freight`), `field` with `codes` or `min`/`max` (eHex UWP values), `zone`, `code` (a trade
+code), `skill` (the crew's best level), `freight_dm_min`/`freight_dm_max` (mail), `armed`,
+`soc`. A setting or spacecraft entry's `staterooms` and `low_berths` fill the ship's.
+
+**How play runs it.** The world card's worlds carry `codes` (the book's, given to the `world`
+tool, else derived from the UWP by the core rules' classifications) and `zone`. Every search
+needs the searcher's Average (8+) check in the same scene, whose Effect is its DM; one check
+serves one search, and a search the pack refuses spends none. `cargo look` takes Broker,
+Carouse or Streetwise (Carouse finds passengers only, not freight) and rolls each passage class
+and lot size and, where the pack has it, mail. `trade goods` needs a successful Broker check to
+find a supplier (Streetwise finds a black market one, the only kind with illegal goods; Admin
+an online one): it has the common goods, those the world's codes make and 1D more rolled on the
+goods' D66, each with tonnage and a price per ton on 3D + the dealer's Broker DM + the world's
+best purchase DM - its best sale DM. `trade quote` finds a buyer the same way at another world
+and rolls the price the other way round, one price per good and world, whichever lot asks.
+Traffic found stands a week of game time; a supplier,
+or a buyer whose price was turned down, won't deal again for a month; nothing is re-rolled by
+asking again. Each world keeps its own offers, taken only there (`cargo take`, `trade buy`,
+whole lots, all or none, within the hold, the free low berths and, where the sheet counts them,
+the staterooms left after hired crew and passengers aboard), and a lot sells only at the price got where it is (`trade sell`). `trade buy` pays
+from the ship's account (never past it), `cargo deliver` pays fares, freight and mail on
+arrival, and `upkeep month` bills the payment, maintenance, life support (every stateroom,
+everyone aboard not in a low berth, each occupied low berth) and salaries, once per four weeks
+of game time; the account may go negative. World names, good names and DM labels are kept to
+one line that can't open a prompt tag. The ship's `hold`, `passengers`, `crew_hired` and
+`last_month` go back to the campaign with it; the game's `market` does not, so
+a new game's clock starts the week and month guards afresh (a known gap: it needs a
+campaign clock). The world the ship is at is the `world` the referee names; nothing yet checks
+it against the ship's whereabouts.
 
 ## The book corpus (one JSON per book)
 
@@ -279,6 +393,7 @@ both:
 | `POST ""` `{name, pack}` | Starts a roster character with `ruleset: traveller` on a loaded pack (201; 422 if the pack isn't on the box). |
 | `GET /{n}` | Where it stands: the step, the lifepath so far (UPP, skills, careers, the whole log: each entry's `term` is the term it belongs to, so leaving, mustering out and the choice of what comes next sit with the term they close, and what a finished life adds is numbered past its last term; a life saved before this is regrouped when read), `term_heads` (each term lived in a line, e.g. "Joined the Army (Infantry). Commissioned, promoted."), what the step offers (`options`), the step's glossary boxes (`help`), the sheet's glossary boxes (`glossary`), which steps roll (`rolls`), an open choice with its options (`pending`), the next check's target with every DM that roll applies (`check`, null when no roll will be made), and dice kept from a refused step (`held`). Training options carry each row's options as the engine parses them (`choices`); skill package entries say whether they ask for a speciality and whether they are taken. University's skills come as `choices`, one per speciality where a skill has them. Every view also carries `characteristics` (STR … SOC) and `skills` (by lower-case name): the pack's own box for each, so every one a screen shows opens its ⓘ. On the term step, `guide` explains each career, assignment and education from the pack's summaries, with this Traveller's chance at each roll. An open event carries `hints`: each sentence of the words the pack left untyped, with the actions it names (`event_check` with this Traveller's `chance`, or `adjust` args) and `when` (`success`, `failure` or null) for a step that follows a check; `own_skills` / `any_skills` for a "raise one of your skills" or "any skill" pick; a `convert` pick (`from` / `to` kinds) for "that Ally becomes an Enemy", with the Traveller's `associates` by index for `adjust` kind `convert_associate`; a bare "roll 2D" that the next sentence reads ("If you roll 2, ...") as an `event_check` with only a target, and that next step's `when`; a clause after a semicolon that names a check's result ("Roll EDU 8+ to avoid injury; if you succeed, ...") is its own step with that `when`; a check made "to avoid injury" adds a `failure` step rolling on the Injury table, unless a failure sentence spells out the injury itself (a further penalty such as "gain an Enemy" keeps it); a condition standing alone ("If successful, you become a leading figure.") gives its `when` to the next step that names a change; `rolls`, the tables the event sends the Traveller to, each with its `ways` (`roll`, `result` with that row's `result_text`, or `lowest` of `lowest_of` rolls), taken by `event_roll` `{how}`; worded "roll twice on the X Table and take the lower" gives `adjust` kind `table` with `lowest_of: 2`, and a roll made "for them" (someone else) gives none; `done`, what the typed effects already applied; and `steps` (what each step did: its `check` result with its `total` and `target`, its `injury`, the changes `applied`) with `outcome`, the last check's result. `event_check`, `injury_roll` and `adjust` take that step as `step`: the engine keeps the record on the event and refuses a second roll for one step. A skill roll's options carry each table's `rows`. A pending `item` (a budget benefit) carries its `benefit`, `budget`, `tl`, the pack's `gear` within them (id, name, cost, TL, summary, `stats`), and on a repeat its `repeat_skills`; `pick_item` `{gear}` or `{skill, speciality}` settles it. `unchosen_items` lists items still named only by a budget benefit (a sheet made before the pack priced it); `reopen_item` `{index}` sends one back to the picker. Each skill box carries `speciality_info` (what each speciality covers) for the cards a screen offers instead of dropdowns (`{}` keeps the bare name when the pack lists nothing within it). Each associate carries the player's `about` line once asked (`describe_associate` `{index, about}`, at most 400 characters; null leaves it blank and stops the asking). The player's own account of each term is `lifepath.notes` (by term number as text), set by `term_note` `{term, text}` for any term lived (or the one under way, until the life is done), at most 1,000 characters (empty text removes it); the rules never read it. `item_terms` holds each item's box by the name the sheet shows. Every view carries `history`, the character's saved written history (null until one is saved); the finished sheet edits and redrafts it, as the last creation screen does, until a game seats the Traveller. `portrait_url` is the owner's uploaded portrait (`PUT /api/rpg/characters/{n}/portrait`), null until one is uploaded: nothing is generated for a Traveller. The sheet header and the game's seat strip and seat sheet show it. |
 | `POST /{n}/step` `{action, args, dice}` | Takes a step (one per `Lifepath` method: `qualify` `{career, assignment}`, `skill_roll` `{table}`, `muster_roll` `{column}`, …). `dice: "engine"` rolls on the box; `"mine"` (the default) deals hidden boards bound to this step and its args, and answers `roll`. 422 with the rule that refused it. |
+| Training steps (a finished Traveller) | `train` `{skill, speciality}` starts studying one skill toward its next level (a speciality, from the pack's list, is needed past level 0; another course under way is dropped with its progress), `study` `{weeks}` (1 to 52) counts weeks toward the eight-week study period (weeks past its end don't count until its check is made; naming the skill already under study carries on with it), `study_check` rolls the period's Average (8+) EDU check on two dice (the owner's picks or the box's), and `stop_training` drops the course. A skill the pack doesn't list is refused, as are Jack-of-all-Trades and a level past the lifelong 3 x (INT + EDU) limit; Athletics is checked with the physical characteristic its speciality names (the best one for level 0), and the view's `characteristic` says which. Every view carries `training`: the skill, the level studied for, `weeks` of `period_weeks`, `periods` won of `needed`, `due` (the check is owed), the check's `characteristic`, `target` and this Traveller's `dm`, and the skill levels still open (`room`); null when nothing is studied. The log keeps `training`, `studied`, `study check`, `trained` and `training stopped` entries after the last term. |
 | `POST /{n}/pick` `{section}` | Reveals the next die (0-5) as `face`, with the whole tapped board as `faces`; `done` on the last, which runs the bound step. |
 | `POST /{n}/cancel` | Takes dealt dice back, only before any is picked. |
 | `POST /{n}/history/draft` | Once creation is done, the model drafts the Traveller's history from the lifepath (careers, ranks, skills, associates and their `about`, items, each term's record) and the term notes, which it treats as canon (`rpg/traveller/backstory.py`, `backstory.prompt`, through the LLM adapter). Answers `{draft}` and saves nothing (409 before the end; 503 with no model or when it fails). |

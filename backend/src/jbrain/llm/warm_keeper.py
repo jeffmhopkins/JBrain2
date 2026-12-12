@@ -47,11 +47,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 
 import structlog
 
-from jbrain.agent.priming import DISK_PRIMED_PERSONAS, jerv_prime_inputs, prime_inputs
+from jbrain.agent.priming import (
+    DISK_PRIMED_PERSONAS,
+    RUNTIME_PROMPT_PERSONAS,
+    PersonaPrompt,
+    jerv_prime_inputs,
+    prime_inputs,
+)
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix as kv_prefix_mod
@@ -85,6 +91,8 @@ DISK_RESTORED_ROLES: tuple[SlotRole, ...] = (SlotRole.SCHEDULED,)
 # next chat needs, while this one is a ~minute of background prefill sharing the GPU for a chat
 # that may never come. Ten idle minutes says the owner has stepped away.
 PERSONA_PRIME_QUIET_S = 600.0
+# A persona prime that fails is tried this many times per identity per api start.
+PERSONA_PRIME_TRIES = 3
 
 
 class WarmKeeper:
@@ -98,6 +106,7 @@ class WarmKeeper:
         auto_restore_loader: Callable[[], Awaitable[bool]] | None = None,
         kv_prefix: KvPrefixStore | None = None,
         gate_probe: AutoGateProbe | None = None,
+        persona_prompt: PersonaPrompt | None = None,
         interval_ready: float = 60.0,
         interval_wait: float = 5.0,
     ):
@@ -123,6 +132,9 @@ class WarmKeeper:
         # Runs the restore-gate probe after an update reset the gate (llm/slot_probe.py), so
         # the disk layer does not stay off until someone opens a console. None = never.
         self._gate_probe = gate_probe
+        # A persona whose chat prompt carries runtime text (the Traveller rulebook) is primed
+        # with that text, or its saved prefix would never match a chat. None = profile prompts.
+        self._persona_prompt = persona_prompt
         # What we last successfully primed: (served_model, hidden-tool-set, reasoning effort).
         # None until primed (or after the model is found evicted). Re-prime when this no longer
         # matches the desired.
@@ -163,6 +175,7 @@ class WarmKeeper:
         # for its disk file (`_tend_personas`), whatever came of it: one background prefill
         # per identity per api life, never a retry loop against a save that keeps failing.
         self._persona_tried: set[tuple[str, str]] = set()
+        self._persona_failures: dict[tuple[str, str], int] = {}
         if kv_prefix is not None:
             # A chat claiming jerv's warm slot leaves jerv to re-warm: tick now.
             kv_prefix.add_rewarm_listener(self._on_rewarm_due)
@@ -419,7 +432,13 @@ class WarmKeeper:
                 loop.call_later(quiet + 1.0, self._wake.set)
 
     async def _prime(
-        self, served: str, system: str, tools: list[LlmTool], role: SlotRole, slot: int | None
+        self,
+        served: str,
+        system: str,
+        tools: list[LlmTool],
+        role: SlotRole,
+        slot: int | None,
+        effort: str | None = None,
     ) -> LlmTurn | None:
         """One prime turn as `role` — into exactly `slot` on a pool, which the caller claimed
         (`claim_for_prime`); the router refuses to send it if a call took the slot meanwhile or
@@ -432,6 +451,8 @@ class WarmKeeper:
                 messages=[UserMessage(text="warmup")],
                 tools=tools,
                 max_tokens=1,
+                # Only a learned prefix names one: the effort its turns sent is in its prompt.
+                effort_override=effort,
                 **exact_pin(role, slot),
             )
         except ChatSlotTakenError:
@@ -496,44 +517,62 @@ class WarmKeeper:
             store.release_prime(served, slot)
 
     async def _tend_personas(self, served: str, effort: str | None) -> None:
-        """Prime one other chat persona's prefix (`DISK_PRIMED_PERSONAS`) that has no file yet
-        into a free slot and save it, then hand the slot back — so that persona's next new
-        chat restores its prefix instead of re-reading it (~a minute for the archivist's
-        persona and Gmail tools). Only once jerv is warm, the chat quiet
-        `PERSONA_PRIME_QUIET_S` and no jerv slot busy. At most one per tick, once per
-        identity."""
+        """Prime one prefix that has no file yet into a free slot and save it, then hand the
+        slot back, so the next turn that sends it restores it instead of re-reading it: first
+        the chat personas (`DISK_PRIMED_PERSONAS`), whose new chats would otherwise re-read
+        persona and tools (~a minute for the archivist's), then any prefix agent turns keep
+        reading from cold (`KvPrefixStore.reused_prefixes`: research sub-agents, the RPG table,
+        scheduled tasks, whatever comes next). Only once jerv is warm, the chat quiet
+        `PERSONA_PRIME_QUIET_S` and no jerv slot busy. At most one per tick, once per identity
+        (a failed prime up to `PERSONA_PRIME_TRIES` times)."""
         store = self._kv_prefix
         if store is None or store.warm_slot(served, WARM_ROLE) is None:
             return
         if store.chat_quiet_s(served) < PERSONA_PRIME_QUIET_S:
             return
-        for agent in DISK_PRIMED_PERSONAS:
+        async for label, system, tools, want_effort, override in self._prefixes_to_save(
+            served, effort
+        ):
             try:
-                system, tools, _hidden = await prime_inputs(self._registry, served, agent)
-                fingerprint = store.identity_of(served, system, tools, effort)
-                if fingerprint is None or (served, fingerprint) in self._persona_tried:
+                fingerprint = store.identity_of(served, system, tools, want_effort)
+                if fingerprint is None:
                     continue
-                if await store.has_prefix_file(served, system, tools, effort):
+                if (served, fingerprint) in self._persona_tried:
+                    # Relearned after its one try (a failed save, a pruned file): dropped, or
+                    # a full set of tried ones would evict every new candidate on arrival.
+                    store.forget_prefix(served, fingerprint)
+                    continue
+                if await store.has_prefix_file(served, system, tools, want_effort):
                     self._persona_tried.add((served, fingerprint))
+                    store.forget_prefix(served, fingerprint)
                     continue
             except Exception:  # noqa: BLE001 — the disk layer must never wedge the keeper
-                log.warning("warm_keeper.persona_inputs_failed", model=served, agent=agent)
+                log.warning("warm_keeper.persona_inputs_failed", model=served, agent=label)
                 continue
             if await self._chat_busy(served):
                 return
-            # A known-free slot only: this prime is a convenience for a later chat and must
+            # A known-free slot only: this prime is a convenience for a later turn and must
             # never cost a conversation its slot. None free: the next tick tries again.
             slot = await store.claim_for_prime(served, WARM_ROLE, free_only=True)
             if slot is None:
                 return
             generation = self._generation
             try:
-                turn = await self._prime(served, system, tools, WARM_ROLE, slot)
+                turn = await self._prime(served, system, tools, WARM_ROLE, slot, override)
             except ChatSlotTakenError:
                 return  # a call got there first; the next quiet tick tries again
             finally:
                 store.release_prime(served, slot)
-            self._persona_tried.add((served, fingerprint))
+            # A failed prime is tried again on a later tick, a few times: the rulebook's is a
+            # long prefill, likelier than most to hit the call timeout once.
+            key = (served, fingerprint)
+            if turn is None:
+                self._persona_failures[key] = self._persona_failures.get(key, 0) + 1
+                if self._persona_failures[key] < PERSONA_PRIME_TRIES:
+                    return
+            self._persona_tried.add(key)
+            small = turn is not None and turn.usage.input_tokens < kv_prefix_mod.MIN_PREFIX_TOKENS
+            store.forget_prefix(served, fingerprint, too_small=small)
             if turn is not None and generation == self._generation:
                 try:
                     # Not jerv's warm slot: the slot goes back to free once saved.
@@ -542,15 +581,47 @@ class WarmKeeper:
                         system,
                         tools,
                         turn.usage.input_tokens,
-                        reasoning_effort=effort,
+                        reasoning_effort=want_effort,
                         role=WARM_ROLE,
                         slot=slot,
                         warm=False,
                     )
                 except Exception:  # noqa: BLE001 — a failed save costs a future restore
-                    log.warning("warm_keeper.kv_save_failed", model=served, agent=agent)
-                log.info("warm_keeper.persona_primed", model=served, agent=agent, slot=slot)
+                    log.warning("warm_keeper.kv_save_failed", model=served, agent=label)
+                log.info("warm_keeper.persona_primed", model=served, agent=label, slot=slot)
             return
+
+    async def _prefixes_to_save(
+        self, served: str, effort: str | None
+    ) -> AsyncIterator[tuple[str, str, list[LlmTool], str | None, str | None]]:
+        """(label, system, tools, the effort it is saved under, the effort to prime it at) for
+        each prefix `_tend_personas` may save, personas first. A persona primes at the agent
+        task's own effort, as its chats do. A learned prefix is primed at the effort its turns
+        sent; one sent with none is skipped while the agent task resolves an effort, since the
+        prime would render a prompt its turns never send."""
+        for agent in DISK_PRIMED_PERSONAS:
+            if self._persona_prompt is None and agent in RUNTIME_PROMPT_PERSONAS:
+                continue
+            try:
+                system, tools, _hidden = await prime_inputs(self._registry, served, agent)
+                if self._persona_prompt is not None:
+                    built = await self._persona_prompt(agent, system)
+                    if built is None:
+                        continue
+                    system = built
+            except Exception:  # noqa: BLE001 — the disk layer must never wedge the keeper
+                log.warning("warm_keeper.persona_inputs_failed", model=served, agent=agent)
+                continue
+            yield agent, system, tools, effort, None
+        store = self._kv_prefix
+        if store is None:
+            return
+        for found in store.reused_prefixes(served):
+            if found.reasoning_effort is None and effort is not None:
+                continue
+            label = f"reused:{found.role}:{found.fingerprint[:12]}"
+            tools = list(found.tools)
+            yield label, found.system, tools, found.reasoning_effort, found.reasoning_effort
 
     async def _chat_busy(self, served: str) -> bool:
         """Whether a slot holding jerv's chat is processing or claimed — or `/slots` cannot

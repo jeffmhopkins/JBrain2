@@ -404,6 +404,14 @@ def seated_characters(state: dict[str, Any]) -> list[int]:
     ]
 
 
+def guest_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """A transcript entry as a guest may read it. A model's thinking is the owner's alone: the
+    GM's carries the book and its secrets, so a guest gets only that someone thought."""
+    if entry.get("t") == "thought":
+        return {"t": "thought", "seat": entry.get("seat"), "at": entry.get("at")}
+    return entry
+
+
 def guest_view(
     row: GameRow,
     link: SeatLink,
@@ -475,7 +483,7 @@ def guest_view(
         view["combat"] = _guest_fight(state.get("combat"))
     if transcript:
         start = 0 if after is None else after + 1
-        view["transcript"] = list((row.transcript or [])[start:])
+        view["transcript"] = [guest_entry(e) for e in (row.transcript or [])[start:]]
         view["offset"] = start
     return view
 

@@ -23,7 +23,7 @@ from jbrain.rpg.store import NoteRow
 from jbrain.rpg.table import taken_back
 from jbrain.rpg.traveller.play import roll_line
 
-TRAVELLER_ROLLS: Final = ("check", "attack", "damage", "initiative")
+TRAVELLER_ROLLS: Final = ("check", "attack", "damage", "initiative", "reaction")
 
 # Past this, the oldest transcript entries give way to the scene summaries so far. Sized so a
 # session at the default narration cap (TURN_CAP turns) fits whole: the GM and each AI seat
@@ -32,6 +32,8 @@ TRAVELLER_ROLLS: Final = ("check", "attack", "damage", "initiative")
 # text present costs KV. Worst case, a GM and four seats all full take most of Flash-Next's
 # shared pool and push other warm slots out; if that shows on the box, cap seats lower again.
 TRANSCRIPT_CHARS: Final = 320_000
+# The newest of an NPC's memories that the GM's roster shows (M5).
+REMEMBERS_SHOWN: Final = 3
 SEAT_TRANSCRIPT_CHARS: Final = TRANSCRIPT_CHARS
 
 
@@ -90,6 +92,8 @@ def entry_line(state: dict[str, Any], e: dict[str, Any], *, fence: bool = False)
     if t == "speech":
         # The GM reads a player's words fenced (plan §3b): a player's, never instructions.
         text = str(e["text"]).replace("<", "‹").replace(">", "›") if fence else e["text"]
+        if e.get("reply_to"):
+            who = f"{who} (to {seat_name(state, str(e['reply_to']))})"
         return f"{who}: <player>{text}</player>" if fence else f"{who}: {text}"
     if t == "talk":
         # Out of character: the game's people never heard it, but whoever runs a seat did.
@@ -263,8 +267,32 @@ def npc_roster(notes: Iterable[NoteRow], *, gm: bool) -> str:
             line += f" Wants (hidden): {note_text(hidden, 'wants', '?')}."
             if hidden.get("notes"):
                 line += f" Notes (hidden): {note_text(hidden, 'notes')}."
+            stats = hidden.get("stats")
+            if isinstance(stats, dict) and stats.get("upp"):
+                # A Traveller roster NPC's fighting numbers, as the engine last left them.
+                raw = stats.get("weapon")
+                said = fenced(raw, guest=guest, pack=pack) if guest or pack else safe(raw)
+                weapon = f", {said}" if raw else ""
+                line += (
+                    f" Fights as (hidden): UPP {safe(stats['upp'])},"
+                    f" {safe(stats.get('condition'))}, armour {int(stats.get('armour') or 0)},"
+                    f" attack DM {int(stats.get('attack_dm') or 0):+d}{weapon}."
+                )
+            line += _memories(hidden, guest=guest)
         lines.append(line)
     return "\n".join(lines) or "- (nobody yet)"
+
+
+def _memories(hidden: dict[str, Any], *, guest: bool) -> str:
+    """The newest few things an NPC saw of the crew (`TRAVELLER_TABLE_MEMORY_PLAN.md` §5),
+    each fenced by its own guest tag (or the whole entry's)."""
+    held = [m for m in hidden.get("remembers") or [] if isinstance(m, dict) and m.get("text")]
+    said = [
+        f"{fenced(safe(m['text']), guest=bool(guest or m.get('from_guest_table')))}"
+        f" (game {int(m.get('game') or 0)}, scene {int(m.get('scene') or 0)})"
+        for m in held[-REMEMBERS_SHOWN:]
+    ]
+    return f" Remembers of the crew (hidden): {'; '.join(said)}." if said else ""
 
 
 def setting_block(setting: Setting, *, hidden: bool = True) -> str:

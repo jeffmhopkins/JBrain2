@@ -617,6 +617,45 @@ function body(init: RequestInit | undefined): Record<string, unknown> {
   return JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
 }
 
+const LISTS = new Set([
+  "/api/rpg/games",
+  "/api/rpg/campaigns",
+  "/api/rpg/characters",
+  "/api/rpg/settings",
+]);
+
+/** The RPG home lists only Traveller's rows (owner, 2026-12-12), and this world is the
+ * dice-pool game's. Tests that drive the home's lists tag their rows Traveller here; every
+ * screen behind a row still reads the world as it is. */
+export async function asTravellerLists(path: string, method: string, res: Response) {
+  if (method !== "GET" || !LISTS.has(path) || !res.ok) return res;
+  const rows = (await res.json()) as Record<string, unknown>[];
+  const tagged = rows.map((r) =>
+    path === "/api/rpg/games"
+      ? { ...r, state: { ...(r.state as object), ruleset: "traveller" } }
+      : { ...r, ruleset: "traveller" },
+  );
+  return new Response(JSON.stringify(tagged), {
+    status: res.status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+// The context sheet's switch and levels, as the box ships them.
+const LEVELS = ["none", "low", "medium", "high"] as const;
+const thinking = {
+  show: false,
+  efforts: {
+    gm: { default: "medium", levels: [...LEVELS], override: null },
+    seat: { default: "low", levels: [...LEVELS], override: null },
+    ask: { default: "low", levels: [...LEVELS], override: null },
+    talk: { default: "low", levels: [...LEVELS], override: null },
+  } as Record<
+    "gm" | "seat" | "ask" | "talk",
+    { default: string; levels: string[]; override: string | null }
+  >,
+};
+
 export function rpgRoute(
   path: string,
   method: string,
@@ -625,6 +664,20 @@ export function rpgRoute(
   json: Json,
 ): Response {
   if (path === "/api/rpg/personas") return json(PERSONAS);
+  if (path === "/api/rpg/thinking") {
+    if (method === "PUT") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        show?: boolean;
+        efforts?: Record<string, string | null>;
+      };
+      if (typeof body.show === "boolean") thinking.show = body.show;
+      for (const [name, level] of Object.entries(body.efforts ?? {})) {
+        const e = thinking.efforts[name as keyof typeof thinking.efforts];
+        if (e) e.override = (level as typeof e.override) ?? null;
+      }
+    }
+    return json(thinking);
+  }
   if (path.startsWith("/api/rpg-seat")) return seatRoute(path, method, url, init, json);
   const revoke = path.match(/^\/api\/rpg\/links\/([^/]+)$/);
   if (revoke && method === "DELETE") {

@@ -47,7 +47,13 @@ const TERMS: TravellerTerm[] = [
     summary: "How hard a task is.",
     pages: "1",
   },
-  { id: "dm", term: "DM", kind: "rule", summary: "A dice modifier.", pages: "2" },
+  {
+    id: "dm",
+    term: "DM",
+    kind: "rule",
+    summary: "A dice modifier.",
+    pages: "2",
+  },
   {
     id: "bane",
     term: "Bane",
@@ -55,7 +61,13 @@ const TERMS: TravellerTerm[] = [
     summary: "Three dice, keep the worst two.",
     pages: "3",
   },
-  { id: "hull_welding", term: "Hull Welding", kind: "skill", summary: "Patching.", pages: "4" },
+  {
+    id: "hull_welding",
+    term: "Hull Welding",
+    kind: "skill",
+    summary: "Patching.",
+    pages: "4",
+  },
 ];
 
 function traveller(name: string, lost: Record<string, number> = {}, dead = false) {
@@ -65,7 +77,11 @@ function traveller(name: string, lost: Record<string, number> = {}, dead = false
     dead,
     lifepath: {
       step: "done",
-      chars: { full: { STR: 7, DEX: 9, END: 6, INT: 8, EDU: 7, SOC: 5 }, lost, stunned: 0 },
+      chars: {
+        full: { STR: 7, DEX: 9, END: 6, INT: 8, EDU: 7, SOC: 5 },
+        lost,
+        stunned: 0,
+      },
       skills: { base: { "hull welding": 2, "vacc suit": 0 }, specialities: {} },
       credits: 500,
     },
@@ -88,7 +104,12 @@ function game(over: Partial<RpgGame["state"]> = {}, seats?: RpgSeat[]): RpgGame 
       seats: seats ?? [
         { seat: "gm", kind: "persona", persona: "vesper" },
         { seat: "s1", kind: "owner", sheet: traveller("Quorra") },
-        { seat: "s2", kind: "persona", persona: "crew", sheet: traveller("Tamsin", { END: 6 }) },
+        {
+          seat: "s2",
+          kind: "persona",
+          persona: "crew",
+          sheet: traveller("Tamsin", { END: 6 }),
+        },
       ],
       clocks: [],
       ship: { name: "Kettle" } as RpgGame["state"]["ship"],
@@ -188,6 +209,8 @@ describe("reading a Traveller's dice", () => {
     expect(bodyState({ full, lost: { END: 6, STR: 7, DEX: 9 }, stunned: 2 })).toBe("unconscious");
     expect(bodyState({ full, lost: { END: 6 }, stunned: 6 })).toBe("stunned");
     expect(bodyState({ full }, true)).toBe("dead");
+    // Came round (p79): conscious though STR is still 0.
+    expect(bodyState({ full, lost: { STR: 7 } }, false, true)).toBe("awake, badly hurt");
   });
 
   it("reads the damage dice from the engine, or the points as set without dice", () => {
@@ -220,7 +243,12 @@ describe("a Traveller game's transcript", () => {
   });
 
   it("reads an attack as a hit or a miss on its target", () => {
-    const miss = { ...CHECK, roll: "attack", target_name: "Dock guard", effect: -1 };
+    const miss = {
+      ...CHECK,
+      roll: "attack",
+      target_name: "Dock guard",
+      effect: -1,
+    };
     render(
       <Line
         entry={{ ...miss, outcome: "marginal failure" } as RpgEntry}
@@ -233,7 +261,13 @@ describe("a Traveller game's transcript", () => {
   });
 
   it("names an NPC as the attacker, not the referee whose seat it sits on", () => {
-    const npc = { ...CHECK, seat: "gm", roll: "attack", who: "Dock guard", target_name: "Quorra" };
+    const npc = {
+      ...CHECK,
+      seat: "gm",
+      roll: "attack",
+      who: "Dock guard",
+      target_name: "Quorra",
+    };
     render(<Line entry={npc as RpgEntry} game={game()} personas={[]} />);
     expect(screen.getByText("Dock guard attacks Quorra")).toBeInTheDocument();
   });
@@ -267,6 +301,52 @@ describe("a Traveller game's transcript", () => {
     expect(screen.getByText(/7 off END, then 4 off STR/)).toBeInTheDocument();
   });
 
+  it("shows a reaction: who, to whom, the dice, the DMs and the pack's row", () => {
+    const met: TravellerRollEntry = {
+      t: "roll",
+      seat: "s1",
+      roll: "reaction",
+      npc: "Dock boss",
+      table: "reaction",
+      table_name: "Reaction Table",
+      pages: "132",
+      expr: "2D",
+      dice: [3, 4],
+      natural: 7,
+      dms: [{ source: "a friend's word", value: 2 }],
+      total: 9,
+      row: "9-12",
+      result: "Friendly.",
+      why: "The crew walks in unannounced.",
+      picked_by: "engine",
+      at: "",
+    };
+    render(<Line entry={met} game={game()} personas={[]} terms={termsOf(TERMS)} />);
+    expect(screen.getByText("Dock boss reacts to Quorra")).toBeInTheDocument();
+    expect(screen.getByText("2D = 7")).toBeInTheDocument();
+    expect(screen.getByText("Friendly.")).toBeInTheDocument();
+    expect(screen.getByText("The crew walks in unannounced.")).toBeInTheDocument();
+  });
+
+  it("puts study in words: weeks, a period passed or lost, a level reached", () => {
+    const g = (detail: Record<string, unknown>) =>
+      travellerChangeText({ t: "change", kind: "training", detail, at: "" } as never, "Quorra");
+    const course = { skill: "admin", level: 1, weeks: 3, periods: 0, needed: 1 };
+    expect(g({ ...course, why: "a course" })).toBe("Quorra studies admin: 3 of 8 weeks (a course)");
+    expect(g({ ...course, period: "lost" })).toBe(
+      "Quorra learns nothing this study period in admin",
+    );
+    expect(g({ ...course, level: 2, needed: 2, periods: 1, period: "won" })).toBe(
+      "Quorra passes a study period in admin (1 of 2)",
+    );
+    expect(g({ ...course, periods: 1, period: "won", raised: false })).toBe(
+      "Quorra finishes studying admin, but the skill limits leave no room for it",
+    );
+    expect(g({ ...course, periods: 1, period: "won", raised: true })).toBe(
+      "Quorra reaches admin 1 by study",
+    );
+  });
+
   it("puts credits, healing, the fight and time passing in words", () => {
     const g = (kind: string, detail: Record<string, unknown>) =>
       travellerChangeText({ t: "change", kind, detail, at: "" } as never, "Quorra");
@@ -275,12 +355,89 @@ describe("a Traveller game's transcript", () => {
     );
     expect(g("credits", { credits: 0, by: -500 })).toBe("Quorra spends Cr500; now Cr0");
     expect(g("heal", { healed: { END: 2 } })).toBe("Quorra recovers 2 END");
+    expect(g("heal", { method: "first aid", by: "Tamsin", healed: { STR: 2, END: 1 } })).toBe(
+      "First aid by Tamsin: Quorra recovers 2 STR, 1 END",
+    );
+    expect(g("heal", { method: "surgery", by: "Tamsin", healed: { END: -6 }, dead: true })).toBe(
+      "Surgery by Tamsin: Quorra loses 6 END. Quorra has died",
+    );
+    expect(g("heal", { method: "medical care", by: "the doctor", days: 1, healed: {} })).toBe(
+      "Medical care by the doctor, 1 day: Quorra recovers nothing",
+    );
+    expect(g("heal", { method: "rest", days: 3, healed: { END: 4, STR: -1 } })).toBe(
+      "Rest, 3 days: Quorra recovers 4 END and loses 1 STR",
+    );
+    expect(g("heal", { method: "wake", woke: true, minutes: 1 })).toBe(
+      "Quorra comes round after 1 minute",
+    );
+    expect(g("heal", { method: "wake", woke: false, minutes: 60 })).toBe(
+      "Quorra is still out after 60 minutes",
+    );
     expect(g("combat", { started: true, round: 1 })).toBe("The fight begins: round 1");
     expect(g("combat", { round: 3 })).toBe("Round 3");
     expect(g("combat", { ended: "They ran." })).toBe("The fight is over: They ran.");
     expect(g("time", { passed: "4 hours", why: "the climb" })).toBe("4 hours pass (the climb)");
     expect(g("time", { passed: "1 hours" })).toBe("1 hour passes");
+    expect(g("fact", { key: "lab door", value: "sealed" })).toBe("Now stands: lab door, sealed");
+    expect(g("fact", { key: "lab door", value: "(retired)" })).toBe("No longer stands: lab door");
     expect(g("harm", {})).toBeNull();
+  });
+
+  it("puts a space fight in words", () => {
+    const g = (detail: Record<string, unknown>) =>
+      travellerChangeText({ t: "change", kind: "space", detail, at: "" } as never, "");
+    expect(g({ event: "start", text: "A corsair." })).toBe("Space combat begins: A corsair.");
+    expect(g({ event: "start" })).toBe("Space combat begins");
+    expect(g({ event: "round", round: 2 })).toBe("Space combat: round 2");
+    expect(g({ event: "end", text: "" })).toBe("Space combat is over");
+    expect(g({ event: "evade", ship_name: "Kettle", thrust: 1 })).toBe(
+      "Kettle holds 1 Thrust to evade",
+    );
+    expect(
+      g({
+        event: "move",
+        ship_name: "Kettle",
+        other_name: "Corsair",
+        thrust: 2,
+        band: "short",
+      }),
+    ).toBe("Kettle spends 2 Thrust: Corsair now at short range");
+    expect(
+      g({
+        event: "hit",
+        weapon: "Pulse laser",
+        target_name: "Corsair",
+        points: 5,
+      }),
+    ).toBe("Pulse laser hits Corsair: 5 hull damage");
+    expect(
+      g({
+        event: "critical",
+        ship_name: "Kettle",
+        location: "m-drive",
+        severity: 2,
+        text: "x",
+      }),
+    ).toBe("Critical hit on Kettle, m-drive (Severity 2): x");
+    expect(g({ event: "wrecked", ship: "corsair" })).toBe("corsair is wrecked");
+    expect(g({ event: "lock", ship_name: "Kettle", target_name: "Corsair" })).toBe(
+      "Kettle has a sensor lock on Corsair",
+    );
+    expect(g({ event: "repair", ship_name: "Kettle", location: "sensors" })).toBe(
+      "Kettle jury-rigs its sensors",
+    );
+    expect(g({ event: "odd" })).toBe("Space combat");
+    expect(
+      travellerChangeText(
+        {
+          t: "change",
+          kind: "ship",
+          detail: { repaired: ["cargo"] },
+          at: "",
+        } as never,
+        "",
+      ),
+    ).toBe("The ship repairs its cargo");
   });
 });
 
@@ -342,7 +499,10 @@ describe("the fight", () => {
           {
             id: "guard",
             name: "Dock guard",
-            chars: { full: { STR: 8, DEX: 7, END: 7 }, lost: { END: 7, STR: 8 } },
+            chars: {
+              full: { STR: 8, DEX: 7, END: 7 },
+              lost: { END: 7, STR: 8 },
+            },
             armour: 2,
             attack_dm: 0,
             weapon: "",
@@ -410,6 +570,18 @@ describe("a Traveller campaign's roster", () => {
     );
     expect(screen.getByText("Scene 3 · The dark curve · 4h 20m in play")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Worlds/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Facts/ })).toBeNull();
+    rerender(
+      <TravellerShipStrip
+        game={{ ...played, state: { ...played.state, facts: [{ key: "hatch", value: "open" }] } }}
+        personas={[]}
+        terms={termsOf([])}
+        pack={undefined}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Facts (1)" }));
+    expect(screen.getByText("hatch")).toBeInTheDocument();
+    expect(screen.getByText(/: open/)).toBeInTheDocument();
     expect(playedTime(30)).toBe("");
     expect(playedTime(90_060)).toBe("1d 1h 1m");
   });

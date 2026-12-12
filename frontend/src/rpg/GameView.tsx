@@ -14,6 +14,7 @@ import {
   type RpgSeat,
   type RpgSeatLink,
   type RpgTalkTo,
+  type RpgThinking,
   type TravellerRollEntry,
   api,
 } from "../api/client";
@@ -23,6 +24,7 @@ import { CheckIcon } from "../components/icons";
 import { useForeground } from "../visibility";
 import { DiceSheet } from "./DiceSheet";
 import { MOVE_MODES, RpgComposer } from "./RpgComposer";
+import { RpgContextMeter, RpgContextSheet } from "./RpgContext";
 import { RulesInfo } from "./RulesInfo";
 import { SeatCharacter } from "./SeatCharacter";
 import { ShareSeatSheet } from "./ShareSeatSheet";
@@ -46,6 +48,7 @@ import {
 import { rollReading, stakesReading } from "./rules";
 import { GameShopSheet } from "./traveller/Gear";
 import { ShipSheet, WorldsSheet, travellerShip } from "./traveller/ShipWorld";
+import { SpaceTracker } from "./traveller/SpaceFight";
 import {
   CombatTracker,
   type Terms,
@@ -104,6 +107,23 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   // Questions to the DM and their answers. They are never in the game, so they live only
   // here, for as long as the screen is open, each after the line it was asked under.
   const [asides, setAsides] = useState<Aside[]>([]);
+  // Whether thinking is shown, and each call's level: the context sheet reads and sets them.
+  const [thinkingCfg, setThinkingCfg] = useState<RpgThinking | null>(null);
+  const [ctxOpen, setCtxOpen] = useState(false);
+  useEffect(() => {
+    let stale = false;
+    api
+      .rpgThinking()
+      .then((t) => {
+        if (!stale) setThinkingCfg(t);
+      })
+      .catch(() => {
+        // Unread: thinking stays hidden and the sheet's controls wait on a reopen.
+      });
+    return () => {
+      stale = true;
+    };
+  }, []);
   const [asking, setAsking] = useState(false);
   // Its own error: a move's refusal and a question's must not clear each other.
   const [askError, setAskError] = useState("");
@@ -240,9 +260,11 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
     setAsides((prev) => [...prev, { key, at: entries.length, question, answer: null }]);
     api
       .rpgAsk(id, question)
-      .then(({ answer, retracted }) => {
+      .then(({ answer, retracted, thinking: thought }) => {
         if (!live.current) return;
-        setAsides((prev) => prev.map((a) => (a.key === key ? { ...a, answer } : a)));
+        setAsides((prev) =>
+          prev.map((a) => (a.key === key ? { ...a, answer, thinking: thought || undefined } : a)),
+        );
         // The DM took its last words back and is saying its turn again: the table moved.
         if (retracted) void load();
       })
@@ -377,7 +399,14 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           {entries.map((e, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the transcript is append-only, so an index is a line's identity
             <Fragment key={i}>
-              <Line entry={e} game={game} personas={personas} terms={terms} taken={taken.has(i)} />
+              <Line
+                entry={e}
+                game={game}
+                personas={personas}
+                terms={terms}
+                taken={taken.has(i)}
+                showThinking={thinkingCfg?.show ?? false}
+              />
               {asides
                 .filter((a) => a.at === i + 1)
                 .map((a) => (
@@ -416,6 +445,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           </div>
         ))}
         {isTraveller(game) && <CombatTracker game={game} personas={personas} terms={terms} />}
+        {isTraveller(game) && <SpaceTracker game={game} personas={personas} terms={terms} />}
         {pending && (
           <PendingCard
             key={pending.id}
@@ -442,6 +472,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
       {mine ? (
         <RpgComposer
           modes={MOVE_MODES}
+          foot={<RpgContextMeter game={game} open={ctxOpen} onOpen={() => setCtxOpen(true)} />}
           extra={(mode) =>
             mode === "table" ? <TalkTo to={talkTo} onTo={setTalkTo} dm={dm} /> : null
           }
@@ -477,7 +508,21 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           }
         />
       ) : null}
-      {!mine && <div className="rpg-bar">{controls}</div>}
+      {!mine && (
+        <div className="rpg-bar">
+          <RpgContextMeter game={game} open={ctxOpen} onOpen={() => setCtxOpen(true)} />
+          {controls}
+        </div>
+      )}
+      {ctxOpen && (
+        <RpgContextSheet
+          game={game}
+          personas={personas}
+          thinking={thinkingCfg}
+          onThinking={setThinkingCfg}
+          onClose={() => setCtxOpen(false)}
+        />
+      )}
 
       {peek &&
         (() => {
@@ -487,6 +532,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
               seat={seat}
               portraitUrl={face(seat)}
               skills={terms.skills}
+              campaignId={game.campaign_id}
               onClose={() => setPeek(null)}
             />
           ) : null;
@@ -589,10 +635,11 @@ export function TravellerShipStrip({
   /** A buy on the referee's shopping trip landed: read the game again. */
   onShopped?: () => void;
 }) {
-  const [open, setOpen] = useState<"ship" | "worlds" | "shop" | null>(null);
+  const [open, setOpen] = useState<"ship" | "worlds" | "facts" | "shop" | null>(null);
   const trip = game.state.shop;
   const ship = travellerShip(game.state.ship);
   const worlds = game.state.worlds ?? [];
+  const facts = game.state.facts ?? [];
   const crew = crewSeats(game).map((s) => ({
     key: s.seat,
     name: seatName(s, personas),
@@ -611,7 +658,7 @@ export function TravellerShipStrip({
       ? [`Scene ${scene.number}`, scene.title?.trim() ?? "", played ? `${played} in play` : ""]
       : [played ? `${played} in play` : ""];
   const said = where.filter(Boolean);
-  if (!ship && !trip && worlds.length === 0 && said.length === 0) return null;
+  if (!ship && !trip && worlds.length === 0 && facts.length === 0 && said.length === 0) return null;
   return (
     <section className="rpg-clocks tv-ship-strip" aria-label="Where things stand">
       {said.length > 0 && <span className="rpg-f tv-where">{said.join(" · ")}</span>}
@@ -625,6 +672,22 @@ export function TravellerShipStrip({
         <button type="button" className="rpg-chip" onClick={() => setOpen("worlds")}>
           Worlds ({worlds.length})
         </button>
+      )}
+      {facts.length > 0 && (
+        <button type="button" className="rpg-chip" onClick={() => setOpen("facts")}>
+          Facts ({facts.length})
+        </button>
+      )}
+      {open === "facts" && (
+        <Sheet title="What stands now" onClose={() => setOpen(null)}>
+          <ul className="rpg-form tv-facts">
+            {facts.map((f) => (
+              <li key={f.key} className="rpg-f">
+                <strong>{f.key}</strong>: {f.value}
+              </li>
+            ))}
+          </ul>
+        </Sheet>
       )}
       {trip && (
         <button type="button" className="rpg-chip on" onClick={() => setOpen("shop")}>
@@ -640,7 +703,14 @@ export function TravellerShipStrip({
         />
       )}
       {open === "ship" && ship && (
-        <ShipSheet ship={ship} crew={crew} terms={terms} onClose={() => setOpen(null)} />
+        <ShipSheet
+          ship={ship}
+          crew={crew}
+          terms={terms}
+          market={game.state.market}
+          now={game.state.time?.seconds}
+          onClose={() => setOpen(null)}
+        />
       )}
       {open === "worlds" && (
         <WorldsSheet worlds={worlds} pack={pack} terms={terms} onClose={() => setOpen(null)} />
@@ -707,6 +777,8 @@ interface Aside {
   at: number;
   question: string;
   answer: string | null;
+  /** The DM's thinking behind the answer, when thinking is shown. */
+  thinking?: string | undefined;
 }
 
 /** A question to the DM and its answer: out of character, for the owner's eyes only. */
@@ -715,6 +787,12 @@ function AsideLine({ aside, dm }: { aside: Aside; dm: string }) {
     <div className="rpg-aside">
       <span className="rpg-who">You asked {dm}</span>
       <span className="rpg-aside-q">{aside.question}</span>
+      {aside.thinking && (
+        <details className="rpg-thought">
+          <summary className="rpg-who">{dm} · thinking</summary>
+          <span className="rpg-tx">{aside.thinking}</span>
+        </details>
+      )}
       <span className="rpg-tx">{aside.answer ?? `${dm} is answering…`}</span>
       <span className="rpg-aside-note">Only you see this</span>
     </div>
@@ -734,6 +812,7 @@ export function Line({
   personas,
   terms = termsFallback,
   taken = false,
+  showThinking = false,
 }: {
   entry: RpgEntry;
   game: RpgGame;
@@ -742,8 +821,22 @@ export function Line({
   terms?: Terms;
   /** The DM took these words back (a later retract entry names them). */
   taken?: boolean;
+  /** The owner has thinking shown: a model's thinking is a line of its own. */
+  showThinking?: boolean;
 }) {
   switch (entry.t) {
+    case "thought":
+      return showThinking && entry.text ? (
+        <details className="rpg-thought">
+          <summary className="rpg-who">
+            {speaker(entry.seat, game, personas)} · thinking
+            {entry.kind === "reply" ? " (answering a crewmate)" : ""}
+            {entry.kind === "talk" ? " (table talk)" : ""}
+            {entry.effort ? ` · ${entry.effort}` : ""}
+          </summary>
+          <span className="rpg-tx">{entry.text}</span>
+        </details>
+      ) : null;
     case "scene":
       return (
         <p className="rpg-scene">
@@ -787,7 +880,10 @@ export function Line({
         <div
           className={`rpg-pc${game.state.seats.find((s) => s.seat === entry.seat)?.kind === "owner" ? " me" : ""}`}
         >
-          <span className="rpg-who">{speaker(entry.seat, game, personas)}</span>
+          <span className="rpg-who">
+            {speaker(entry.seat, game, personas)}
+            {entry.reply_to ? ` → ${speaker(entry.reply_to, game, personas)}` : ""}
+          </span>
           <span className="rpg-tx">{entry.text}</span>
         </div>
       );
@@ -812,7 +908,7 @@ export function Line({
 }
 
 function isTravellerRoll(e: RpgEntry & { t: "roll" }): e is TravellerRollEntry {
-  return ["check", "attack", "initiative", "damage"].includes(e.roll);
+  return ["check", "attack", "initiative", "damage", "reaction"].includes(e.roll);
 }
 
 const HARM: Record<number, string> = {

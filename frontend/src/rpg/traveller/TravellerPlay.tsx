@@ -161,7 +161,15 @@ function useCoach(id: string): [boolean, () => void] {
 }
 
 /** What is happening now, in a line or two; the owner can fold it away for good. */
-export function Coach({ id, head, children }: { id: string; head: string; children: string }) {
+export function Coach({
+  id,
+  head,
+  children,
+}: {
+  id: string;
+  head: string;
+  children: string;
+}) {
   const [hidden, toggle] = useCoach(id);
   return (
     <section className={`tv-coach${hidden ? " folded" : ""}`} aria-label={head}>
@@ -256,6 +264,37 @@ export function TravellerRollCard({
   const seat = game.state.seats.find((s) => s.seat === entry.seat);
   const name = seatName(seat, personas);
   if (entry.roll === "damage") return <DamageCard entry={entry} terms={terms} />;
+  if (entry.roll === "reaction") {
+    return (
+      <div className="rpg-roll tv-play-roll">
+        <div className="rpg-roll-hd">
+          <b>
+            {entry.npc} reacts{entry.seat ? ` to ${name}` : ""}
+          </b>
+          <span className="rpg-grow" />
+          <span className="rpg-f tv-with-info">
+            {entry.table_name}
+            <TermInfo term={terms.find("reaction", entry.table_name)} />
+          </span>
+        </div>
+        {entry.why && <span className="rpg-f">{entry.why}</span>}
+        <div className="rpg-roll-row">
+          <Dice dice={entry.dice} kept={entry.dice} />
+          <span className="rpg-f">
+            {entry.expr} = {entry.natural}
+          </span>
+        </div>
+        <dl className="tv-parts">
+          <DmRows dms={entry.dms} terms={terms} />
+          <div className="tv-total">
+            <dt>Total</dt>
+            <dd>{entry.total}</dd>
+          </div>
+        </dl>
+        <p className="tv-log-line">{entry.result ?? "The table has no row for that total."}</p>
+      </div>
+    );
+  }
   if (entry.roll === "initiative") {
     return (
       <p className="rpg-change tv-with-info">
@@ -270,7 +309,9 @@ export function TravellerRollCard({
   const by = entry.who ?? name;
   const what = attack
     ? `${by} attacks ${entry.target_name ?? "a target"}`
-    : `${by} · ${entry.skill ?? entry.characteristic ?? "Check"}`;
+    : entry.treat
+      ? `${by} · ${entry.skill ?? "Medic"}: ${entry.treat} on ${entry.target_name ?? "a patient"}`
+      : `${by} · ${entry.skill ?? entry.characteristic ?? "Check"}`;
   const tone = TRAVELLER_OUTCOME_TONE[entry.outcome] ?? "warn";
   const thrown = entry.kept.reduce((a, b) => a + b, 0);
   return (
@@ -339,7 +380,8 @@ function DamageCard({
     <div className="rpg-roll tv-play-roll">
       <div className="rpg-roll-hd">
         <b>
-          {entry.target_name} takes {entry.points} {entry.stun ? "stun " : ""}damage
+          {entry.target_name} takes {entry.points} {entry.stun ? "stun " : ""}
+          damage
         </b>
         <span className="rpg-grow" />
         {fell && <span className="rpg-badge amber">{title(fell)}</span>}
@@ -430,7 +472,9 @@ export function TravellerPendingCard({
   const three = pending.boon !== pending.bane;
   const what = pending.attack
     ? `${pending.skill ?? "Attack"} on ${pending.attack.target_name}`
-    : (pending.skill ?? pending.characteristic ?? "A check");
+    : pending.treat
+      ? `${pending.skill ?? "Medic"}: ${pending.treat.method} on ${pending.treat.patient_name ?? "your patient"}`
+      : (pending.skill ?? pending.characteristic ?? "A check");
   return (
     <div className="rpg-yours tv-play-roll">
       <Coach id="your-roll" head="Your roll, before you make it">
@@ -544,7 +588,11 @@ export function CombatTracker({
     const seat = game.state.seats.find((s) => s.seat === c.id);
     const npc = fight.npcs.find((n) => n.id === c.id);
     const body = seat ? bodyOf(seat) : (npc?.chars ?? null);
-    const state = bodyState(body, Boolean(npc?.dead || travellerSheet(seat)?.dead));
+    const state = bodyState(
+      body,
+      Boolean(npc?.dead || travellerSheet(seat)?.dead),
+      Boolean(travellerSheet(seat)?.awake),
+    );
     return {
       id: c.id,
       name: seat ? seatName(seat, personas) : c.name,
@@ -611,6 +659,38 @@ export function CombatTracker({
   );
 }
 
+const HEAL_HOW: Record<string, string> = {
+  "first aid": "First aid",
+  surgery: "Surgery",
+  "medical care": "Medical care",
+  rest: "Rest",
+  stun: "An hour's rest",
+};
+
+/** A heal line: how (first aid, days of care), what came back and, after a failed surgery or
+ * untreated rest, what was lost. */
+function healText(d: Record<string, unknown>, who: string, why: string): string {
+  if (d.method === "wake") {
+    const minutes = Number(d.minutes ?? 0);
+    const span = `${minutes} minute${minutes === 1 ? "" : "s"}`;
+    return d.woke ? `${who} comes round after ${span}${why}` : `${who} is still out after ${span}`;
+  }
+  const points = Object.entries((d.healed as Record<string, number>) ?? {});
+  const got = points.filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k}`);
+  const lost = points.filter(([, v]) => v < 0).map(([k, v]) => `${-v} ${k}`);
+  const said = [
+    got.length ? `recovers ${got.join(", ")}` : "",
+    lost.length ? `loses ${lost.join(", ")}` : "",
+  ].filter(Boolean);
+  const days = Number(d.days ?? 0);
+  const how = typeof d.method === "string" ? HEAL_HOW[d.method] : undefined;
+  const by = typeof d.by === "string" && d.by ? ` by ${d.by}` : "";
+  const span = days ? `, ${days} day${days === 1 ? "" : "s"}` : "";
+  const head = how ? `${how}${by}${span}: ` : "";
+  const end = d.dead ? `. ${who} has died` : "";
+  return `${head}${who} ${said.join(" and ") || (how ? "recovers nothing" : "recovers a little")}${why}${end}`;
+}
+
 /** A Traveller change line ("Ines has Cr1,200 (+200)"), or null for one the dice-pool code reads. */
 export function travellerChangeText(
   e: Extract<RpgEntry, { t: "change" }>,
@@ -646,12 +726,8 @@ export function travellerChangeText(
       return d.open
         ? `A shop opens at ${String(d.place ?? "the port")}, up to TL${String(d.tl ?? "?")}`
         : "The shop closes";
-    case "heal": {
-      const healed = Object.entries((d.healed as Record<string, number>) ?? {})
-        .map(([k, v]) => `${v} ${k}`)
-        .join(", ");
-      return `${who} recovers ${healed || "a little"}${why}`;
-    }
+    case "heal":
+      return healText(d, who, why);
     case "combat":
       if (d.started) return "The fight begins: round 1";
       if (typeof d.ended === "string") return `The fight is over${d.ended ? `: ${d.ended}` : ""}`;
@@ -670,8 +746,40 @@ export function travellerChangeText(
             : `banks Cr${account.toLocaleString("en")}`,
         );
       if (typeof d.where === "string") parts.push(d.where ? `now ${d.where}` : "leaves port");
+      if (Array.isArray(d.repaired)) parts.push(`repairs its ${d.repaired.join(", ")}`);
       return `The ship ${parts.join(", ") || "changes"}${why}`;
     }
+    case "cargo": {
+      if (Array.isArray(d.delivered))
+        return `Delivered: ${(d.delivered as string[]).join("; ")}; Cr${Number(
+          d.paid ?? 0,
+        ).toLocaleString("en")} to the ship${why}`;
+      if (Array.isArray(d.took))
+        return `Taken aboard: ${(d.took as string[]).length} offer(s)${why}`;
+      return `${who} looks for passengers and freight to ${String(d.to ?? "?")}: ${Number(
+        d.found ?? 0,
+      )} offer(s)${why}`;
+    }
+    case "trade": {
+      const cr = (n: unknown) => `Cr${Math.abs(Number(n ?? 0)).toLocaleString("en")}`;
+      if (typeof d.bought === "string")
+        return `The ship buys ${String(d.tons)} t of ${d.bought} for ${cr(d.account)}${why}`;
+      if (typeof d.sold === "string")
+        return `The ship sells ${String(d.tons)} t of ${d.sold} for ${cr(d.account)}${why}`;
+      if (typeof d.quoted === "string")
+        return `A buyer offers ${cr(d.price)}/t for ${d.quoted}${why}`;
+      return `${who} finds a supplier at ${String(d.at ?? "?")}: ${Number(d.found ?? 0)} good(s)${why}`;
+    }
+    case "upkeep": {
+      if (typeof d.hired === "string")
+        return `${d.hired} joins the crew as ${String(d.role ?? "crew")}${why}`;
+      if (typeof d.dismissed === "string") return `${d.dismissed} leaves the crew${why}`;
+      return `The ship pays its month: Cr${Math.abs(Number(d.account ?? 0)).toLocaleString(
+        "en",
+      )}${why}`;
+    }
+    case "space":
+      return spaceChangeText(d);
     case "look": {
       const marks = typeof d.marks === "string" ? d.marks : "";
       return marks ? `${who} now: ${marks}` : `${who} looks themselves again`;
@@ -680,6 +788,22 @@ export function travellerChangeText(
       return `${d.new === false ? "World card updated" : "New world on the card"}: ${String(
         d.name ?? "?",
       )} ${String(d.uwp ?? "")}`.trim();
+    case "training": {
+      const skill = String(d.skill ?? "a skill");
+      if (d.raised) return `${who} reaches ${skill} ${String(d.level)} by study`;
+      if (d.period === "lost") return `${who} learns nothing this study period in ${skill}`;
+      if (d.period === "won" && Number(d.periods) >= Number(d.needed))
+        return `${who} finishes studying ${skill}, but the skill limits leave no room for it`;
+      if (d.period === "won")
+        return `${who} passes a study period in ${skill} (${String(d.periods)} of ${String(d.needed)})`;
+      return `${who} studies ${skill}: ${String(d.weeks)} of 8 weeks${why}`;
+    }
+    case "fact": {
+      const value = String(d.value ?? "");
+      return value === "(retired)"
+        ? `No longer stands: ${String(d.key ?? "?")}`
+        : `Now stands: ${String(d.key ?? "?")}, ${value}`;
+    }
     case "time": {
       // The engine always names the unit in the plural: "1 hours" reads "1 hour".
       const passed = String(d.passed ?? "Time").replace(/^1 (\w+)s$/, "1 $1");
@@ -687,5 +811,38 @@ export function travellerChangeText(
     }
     default:
       return null;
+  }
+}
+
+/** A space-fight line: the ships by name, as the box logged them. */
+export function spaceChangeText(d: Record<string, unknown>): string {
+  const ship = String(d.ship_name ?? d.ship ?? "A ship");
+  const target = String(d.target_name ?? d.target ?? "a ship");
+  const text = typeof d.text === "string" ? d.text : "";
+  switch (d.event) {
+    case "start":
+      return `Space combat begins${text ? `: ${text}` : ""}`;
+    case "round":
+      return `Space combat: round ${String(d.round ?? "?")}`;
+    case "end":
+      return `Space combat is over${text ? `: ${text}` : ""}`;
+    case "evade":
+      return `${ship} holds ${String(d.thrust)} Thrust to evade`;
+    case "move":
+      return `${ship} spends ${String(d.thrust)} Thrust: ${String(
+        d.other_name ?? d.other ?? "the other ship",
+      )} now at ${String(d.band)} range`;
+    case "hit":
+      return `${String(d.weapon ?? "A weapon")} hits ${target}: ${String(d.points)} hull damage`;
+    case "critical":
+      return `Critical hit on ${ship}, ${String(d.location)} (Severity ${String(d.severity)}): ${text}`;
+    case "wrecked":
+      return `${ship} is wrecked`;
+    case "lock":
+      return `${ship} has a sensor lock on ${target}`;
+    case "repair":
+      return `${ship} jury-rigs its ${String(d.location)}`;
+    default:
+      return "Space combat";
   }
 }

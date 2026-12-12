@@ -14,7 +14,9 @@ import re
 from collections.abc import Mapping
 from typing import Any, Final
 
+from jbrain.rpg.traveller import space, trade
 from jbrain.rpg.traveller.checks import RuleError
+from jbrain.rpg.traveller.skills import fold
 
 # The sheet's tiles, each a whole number, with the bound a typo can't pass.
 STATS: Final = {
@@ -26,6 +28,10 @@ STATS: Final = {
     "cargo": 1_000_000,
     "payment": 100_000_000,
     "maintenance": 100_000_000,
+    # What life support is billed on, and how many low passengers fit (`trade.py`).
+    "staterooms": 1_000,
+    "low_berths": 1_000,
+    "armour": 100,
 }
 ACCOUNT_MAX: Final = 10_000_000_000
 NAME_MAX: Final = 80
@@ -64,12 +70,48 @@ def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict
     if craft and craft.get("name"):
         out["class_name"] = " ".join(str(craft["name"]).split())[:NAME_MAX]
     for key, top in STATS.items():
-        value = raw.get(key, (craft or {}).get(key))
-        if value is not None:
-            out[key] = _whole(value, key, top)
+        if raw.get(key) is not None:
+            out[key] = _whole(raw[key], key, top)
+        elif craft and _craft_value(craft, key) is not None:
+            try:
+                out[key] = _whole(_craft_value(craft, key), key, top)
+            except RuleError:
+                # Armour is new to the sheet, so a pack written before it may hold it in words
+                # ("4 (crystaliron)"): that tile is left out rather than lose the whole entry.
+                if key != "armour":
+                    raise
     if raw.get("account") is not None:
         out["account"] = _whole(raw["account"], "account", ACCOUNT_MAX)
+    _combat(out, raw, craft or {})
     return out
+
+
+def _craft_value(craft: Mapping[str, Any], key: str) -> Any:
+    # A spacecraft entry gives its armour in words ("Crystaliron, Armour 2") beside the number.
+    if key == "armour" and not isinstance(craft.get("armour"), int):
+        return craft.get("armour_value")
+    return craft.get(key)
+
+
+def _combat(out: dict[str, Any], raw: Mapping[str, Any], craft: Mapping[str, Any]) -> None:
+    """What a space fight reads (traveller/space.py): the sensor suite's grade and the weapons.
+    The setting's are checked strictly; a pack's spacecraft entry is the owner's own extraction,
+    in whatever shape his book gave, so one that doesn't read is passed over, not refused."""
+    for key, read in (("sensors", _grade), ("weapons", space.weapons)):
+        if raw.get(key) is not None:
+            out[key] = read(raw[key])
+        elif craft.get(key) is not None:
+            try:
+                out[key] = read(craft[key])
+            except RuleError:
+                continue
+
+
+def _grade(value: Any) -> str:
+    if not str(value).strip():
+        raise RuleError("sensors is a grade: basic, civilian, military, improved or advanced.")
+    space.sensors_dm(str(value))
+    return space.grade_name(str(value))
 
 
 def new_ship(base: Mapping[str, Any]) -> dict[str, Any]:
@@ -107,6 +149,21 @@ def clean(raw: Any) -> dict[str, Any] | None:
         else 0
     )
     out["where"] = str(raw.get("where") or "")[:WHERE_MAX]
+    trade.clean_business(raw, out)
+    crits = {
+        loc: space.held(raw.get("crits") or {}, loc)
+        for loc in space.EFFECTS
+        if isinstance(raw.get("crits"), Mapping)
+    }
+    if any(crits.values()):
+        out["crits"] = {k: v for k, v in crits.items() if v}
+    for key in ("sensors", "weapons"):
+        # A bad one is dropped rather than refuse the ship: the next game reads the setting's
+        # afresh.
+        _combat(out, {}, {key: raw[key]} if key in raw else {})
+    damage = _damage(raw.get("damage"), out)
+    if damage:
+        out["damage"] = damage
     return out
 
 
@@ -117,6 +174,7 @@ def change(
     hull: int | None = None,
     account: int | None = None,
     where: str | None = None,
+    repair: str | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     """Move the ship's fuel and hull by a signed amount (within 0 and its full measure), its
     account by a signed amount of credits, or set where it is. Every argument is checked before
@@ -136,8 +194,9 @@ def change(
             raise RuleError("account is a whole number of credits to add or take away, not 0.")
         if not -ACCOUNT_MAX <= have + account <= ACCOUNT_MAX:
             raise RuleError("That is more than the ship's account can hold.")
-    if fuel is None and hull is None and account is None and where is None:
-        raise RuleError("Say what changes: fuel, hull, account or where.")
+    fixed = _repairs(ship, repair)
+    if fuel is None and hull is None and account is None and where is None and repair is None:
+        raise RuleError("Say what changes: fuel, hull, account, where or repair.")
     said: list[str] = []
     applied: dict[str, Any] = {}
     for key, by, of in (("fuel_now", fuel, "fuel"), ("hull_now", hull, "hull")):
@@ -159,7 +218,69 @@ def change(
         ship["where"] = text
         applied["where"] = text
         said.append(f"now {text or 'between places'}")
+    if fixed:
+        crits = dict(ship.get("crits") or {})
+        damage = dict(ship.get("damage") or {})
+        for loc in fixed:
+            crits.pop(loc, None)
+            # The one-off losses each location caused go with its repair.
+            for key in _MENDS.get(loc, ()):
+                damage.pop(key, None)
+        ship["crits"] = crits
+        if damage:
+            ship["damage"] = damage
+        else:
+            ship.pop("damage", None)
+        applied["repaired"] = fixed
+        said.append(f"{', '.join(fixed)} repaired")
     return said, applied
+
+
+_MENDS: Final = {
+    "m-drive": ("thrust_lost",),
+    "power plant": ("thrust_lost",),
+    "armour": ("armour_lost",),
+    "weapon": ("guns",),
+}
+
+
+def _damage(raw: Any, ship: Mapping[str, Any]) -> dict[str, Any]:
+    """What fights left broken beyond the criticals' Severity: Thrust and armour lost, and
+    each damaged gun's state, bounded by the ship's own numbers."""
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, Any] = {}
+    for key, of in (("thrust_lost", "thrust"), ("armour_lost", "armour")):
+        v = raw.get(key)
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            out[key] = min(v, int(ship.get(of) or STATS[of]))
+    names = {w["name"] for w in ship.get("weapons") or []}
+    guns = raw.get("guns")
+    if isinstance(guns, Mapping):
+        kept = {
+            str(k): str(v)
+            for k, v in guns.items()
+            if str(k) in names and v in ("bane", "disabled", "destroyed")
+        }
+        if kept:
+            out["guns"] = kept
+    return out
+
+
+def _repairs(ship: Mapping[str, Any], repair: str | None) -> list[str]:
+    """The critical hits a repair mends: one location, or "all"."""
+    if repair is None:
+        return []
+    crits = ship.get("crits") or {}
+    key = space.location_named(str(repair)) or fold(str(repair))
+    if key == "all":
+        if not crits:
+            raise RuleError("The ship has no critical hits to repair.")
+        return sorted(crits)
+    if key not in crits:
+        have = ", ".join(crits) or "none"
+        raise RuleError(f"The ship has no critical hit at {repair!r}; it has {have}.")
+    return [key]
 
 
 def uwp(code: Any) -> str:
@@ -179,22 +300,56 @@ def digits(code: str) -> dict[str, str]:
     return {**dict(zip(UWP_FIELDS[:7], head, strict=True)), "tech": tech}
 
 
+def _derived(code: str) -> list[str]:
+    """The codes a UWP earns; none for one the classifications can't read (a tech level such
+    as "1A"), so a world saved before codes existed never stops a campaign."""
+    try:
+        return trade.trade_codes(code)
+    except RuleError:
+        return []
+
+
 def see_world(
-    worlds: list[dict[str, Any]], name: str, code: Any, note: str, *, at: str
+    worlds: list[dict[str, Any]],
+    name: str,
+    code: Any,
+    note: str,
+    *,
+    at: str,
+    codes: Any = None,
+    zone: Any = None,
 ) -> dict[str, Any]:
-    """Record (or update) a world the table has seen."""
-    clean_name = " ".join(str(name or "").split())[:NAME_MAX]
+    """Record (or update) a world the table has seen. Its trade codes are the ones the book
+    prints when given, else what its UWP earns; its travel zone is green unless said."""
+    # Read back into every later prompt, so kept to a line that can't open or close a tag.
+    clean_name = trade.safe_text(name, NAME_MAX)
     if not clean_name:
         raise RuleError("A world needs a name.")
     read = uwp(code)
+    given = trade.clean_codes(codes)
     key = clean_name.casefold()
     for w in worlds:
         if str(w.get("name", "")).casefold() == key:
-            w.update(uwp=read, note=str(note or w.get("note") or "")[:NOTE_MAX], at=at)
+            # Codes the book gave stand until the world's UWP changes; then the new UWP's.
+            kept = trade.clean_codes(w.get("codes")) if w.get("uwp") == read else []
+            w.update(
+                uwp=read,
+                note=str(note or w.get("note") or "")[:NOTE_MAX],
+                at=at,
+                codes=given or kept or _derived(read),
+                zone=trade.zone_of(zone or w.get("zone")),
+            )
             return w
     if len(worlds) >= WORLDS_MAX:
         raise RuleError(f"The table already knows {WORLDS_MAX} worlds.")
-    made = {"name": clean_name, "uwp": read, "note": str(note or "")[:NOTE_MAX], "at": at}
+    made = {
+        "name": clean_name,
+        "uwp": read,
+        "note": str(note or "")[:NOTE_MAX],
+        "at": at,
+        "codes": given or _derived(read),
+        "zone": trade.zone_of(zone),
+    }
     worlds.append(made)
     # Only for the caller's log line ("a new world" or an update); not stored.
     return {**made, "new": True}
@@ -213,6 +368,8 @@ def clean_worlds(raw: Any) -> list[dict[str, Any]]:
                 w.get("uwp"),
                 str(w.get("note") or ""),
                 at=str(w.get("at") or ""),
+                codes=w.get("codes"),
+                zone=w.get("zone") if w.get("zone") in trade.ZONES else None,
             )
         except RuleError:
             continue
@@ -224,7 +381,9 @@ def merge_worlds(have: Any, new: Any) -> list[dict[str, Any]]:
     out = clean_worlds(have)
     for w in clean_worlds(new):
         try:
-            see_world(out, w["name"], w["uwp"], w["note"], at=w["at"])
+            see_world(
+                out, w["name"], w["uwp"], w["note"], at=w["at"], codes=w["codes"], zone=w["zone"]
+            )
         except RuleError:
             # Full: a new world can't join, but later updates to known ones still land.
             continue

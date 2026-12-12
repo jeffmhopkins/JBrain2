@@ -17,7 +17,17 @@ from typing import Any, Final
 from jbrain.rpg.sheet import note_text, npc_roster, pack_text, safe, seat_name
 from jbrain.rpg.store import NoteRow
 from jbrain.rpg.table import taken_back
-from jbrain.rpg.traveller.play import body_of, combat_text, condition, elapsed, traveller_line
+from jbrain.rpg.traveller.business import business_text, market_text
+from jbrain.rpg.traveller.facts import fact_lines
+from jbrain.rpg.traveller.play import (
+    JUMP_SPACE,
+    body_of,
+    combat_text,
+    condition,
+    elapsed,
+    traveller_line,
+)
+from jbrain.rpg.traveller.space_play import space_text, station_of
 
 REFEREE_TOOLS: Final = (
     "frame_scene",
@@ -28,13 +38,29 @@ REFEREE_TOOLS: Final = (
     "apply_damage",
     "next_round",
     "end_combat",
+    "start_space_combat",
+    "manoeuvre",
+    "ship_attack",
+    "ship_action",
+    "space_round",
+    "end_space_combat",
     "heal",
     "credits",
     "gear",
     "shop",
     "pass_time",
+    "study",
+    "encounter",
+    "reaction",
     "ship",
+    "jump",
+    "travel",
     "world",
+    "cargo",
+    "trade",
+    "upkeep",
+    "fact",
+    "adventure",
     "appearance",
     "look_up_rules",
     "read_book",
@@ -175,7 +201,9 @@ def _plot(brief: dict[str, Any] | None) -> str:
 def _all_down(state: dict[str, Any]) -> bool:
     crew = [s for s in state["seats"] if s["seat"] != "gm" and s["kind"] != "empty"]
     return bool(crew) and all(
-        s["sheet"].get("dead") or condition(body_of(s["sheet"])) in ("unconscious", "dead")
+        s["sheet"].get("dead")
+        or condition(body_of(s["sheet"]), awake=bool(s["sheet"].get("awake")))
+        in ("unconscious", "dead")
         for s in crew
     )
 
@@ -191,6 +219,7 @@ def referee_sheet(
     books: Sequence[str],
     sections: Sequence[str],
     stories: Mapping[str, Mapping[str, Any]] | None = None,
+    adventure: str = "",
 ) -> str:
     hidden = [n for n in notes if n.kind == "note"]
     owed = ", ".join(seat_name(state, s) for s in state["table"].get("round", [])) or "nobody"
@@ -210,18 +239,24 @@ def referee_sheet(
         "THE STATE SHEET (code keeps these numbers; trust them over memory)\n"
         f"Game: {kind} game, campaign stage {stage}, session {sessions or 1}.{_plot(brief)}\n"
         f"{book_line}\n"
-        f"Scene {state['scene'].get('number', 0)}: {safe(state['scene'].get('title'))}\n"
+        + (f"{adventure}\n" if adventure else "")
+        + f"Scene {state['scene'].get('number', 0)}: {safe(state['scene'].get('title'))}\n"
         f"Time since the game began: {elapsed((state.get('time') or {}).get('seconds', 0))}.\n"
         # The book's party size is a guess at the table's: the model read "the four of you"
         # from a pack's opening to a crew of two, so the real count is stated outright.
-        + f"The crew: {_count(len(crew))}, whatever number the book assumes"
+         + f"The crew: {_count(len(crew))}, whatever number the book assumes"
         " (UPP is STR DEX END INT EDU SOC):\n"
         + "\n".join(crew)
         + (f"\nTheir ship: {ship_line(ship)}" if ship.get("name") else "")
+        + (f"\nAboard: {business_text(ship)}" if business_text(ship) else "")
+        + (f"\n{market_text(state)}" if market_text(state) else "")
+        + (f"\nJump: {jump_line(state)}" if state.get("jump") or _adrift(ship) else "")
         + (f"\nWorlds the crew has seen: {worlds_line(state)}" if state.get("worlds") else "")
         + _shop_line(state)
+        + _facts_block(notes, gm=True)
         + f"\nFight: {combat_text(state, gm=True)}\n"
-        f"NPCs:\n{npc_roster(notes, gm=True)}\n"
+        + (f"Space fight: {space_text(state, gm=True)}\n" if state.get("space") else "")
+        + f"NPCs:\n{npc_roster(notes, gm=True)}\n"
         "Your hidden notes:\n"
         + ("\n".join(f"- {note_text(n.body, 'text')}" for n in hidden[-20:]) or "- (none)")
         + f"\nStill owed the spotlight this round: {owed}.\n"
@@ -246,6 +281,16 @@ def _shop_line(state: dict[str, Any]) -> str:
     )
 
 
+def _facts_block(notes: Sequence[NoteRow], *, gm: bool) -> str:
+    """The standing facts (`TRAVELLER_TABLE_MEMORY_PLAN.md` §2), newest first; empty when
+    there are none, so a game that keeps none reads as before."""
+    lines = fact_lines([n for n in notes if n.kind == "fact"], gm=gm)
+    if not lines:
+        return ""
+    head = "Standing facts (true until changed with fact)" if gm else "What stands now"
+    return f"\n{head}:\n{lines}"
+
+
 def traveller_seat_sheet(
     state: dict[str, Any], seat: str, *, story: dict[str, Any], notes: Sequence[NoteRow]
 ) -> str:
@@ -267,8 +312,15 @@ def traveller_seat_sheet(
         )
         + "The rest of the crew:\n"
         + ("\n".join(_crew(state, private=False, skip=seat)) or "- (nobody)")
+        + _facts_block(notes, gm=False)
         + f"\nFight: {combat_text(state, gm=False)}\n"
-        f"People you have met:\n{npc_roster(notes, gm=False)}\n"
+        + (
+            f"Space fight: {space_text(state, gm=False)}\n"
+            f"Your station: {station_of(state, seat) or 'none'}.\n"
+            if state.get("space")
+            else ""
+        )
+        + f"People you have met:\n{npc_roster(notes, gm=False)}\n"
         f"Scene {state['scene'].get('number', 0)}: {safe(state['scene'].get('title'))}\n"
         f"Waiting on: {pending_text(state)}"
     )
@@ -286,8 +338,10 @@ def traveller_table_sheet(
         + (f"The job: {safe(plot.get('pitch'))}\n" if plot.get("pitch") else "")
         + "The Travellers:\n"
         + ("\n".join(_crew(state, private=True)) or "- (nobody)")
+        + _facts_block(notes, gm=False)
         + f"\nFight: {combat_text(state, gm=False)}\n"
-        f"People the crew has met:\n{npc_roster(notes, gm=False)}\n"
+        + (f"Space fight: {space_text(state, gm=False)}\n" if state.get("space") else "")
+        + f"People the crew has met:\n{npc_roster(notes, gm=False)}\n"
         f"Scene {scene.get('number', 0)}: {safe(scene.get('title'))}\n"
         + (
             f"Earlier scenes:\n{safe(scene['summary_so_far'])}\n"
@@ -304,7 +358,8 @@ def opening(state: dict[str, Any], transcript: Sequence[dict[str, Any]], pitch: 
     if state["scene"].get("number", 0) > 0:
         return "It is your turn. Go on with the game."
     crew = [s for s in state["seats"] if s["seat"] not in ("gm",) and s["kind"] != "empty"]
-    spoke = {e.get("seat") for e in transcript if e.get("t") == "speech"}
+    # A crewmate's answer to a line is not their introduction.
+    spoke = {e.get("seat") for e in transcript if e.get("t") == "speech" and not e.get("reply_to")}
     left = [s for s in crew if s["seat"] not in spoke]
     # Struck words never opened the game: a taken-back preamble is said again as one.
     gone = taken_back(transcript)
@@ -366,5 +421,46 @@ def ship_line(ship: dict[str, Any]) -> str:
 
 def worlds_line(state: dict[str, Any]) -> str:
     return "; ".join(
-        f"{safe(w.get('name'))} {safe(w.get('uwp'))}" for w in (state.get("worlds") or [])[-30:]
+        f"{safe(w.get('name'))} {safe(w.get('uwp'))}"
+        + (f" {' '.join(safe(c) for c in w['codes'])}" if w.get("codes") else "")
+        + (f" {safe(w['zone'])} zone" if w.get("zone") not in (None, "green") else "")
+        for w in (state.get("worlds") or [])[-30:]
     )
+
+
+def _adrift(ship: Mapping[str, Any]) -> bool:
+    return ship.get("where") == JUMP_SPACE
+
+
+def jump_line(state: dict[str, Any]) -> str:
+    """The trip in hand, for the referee: a held plot, or the week in jump and how it ends."""
+    trip = state.get("jump") or {}
+    if not trip:
+        return (
+            "the ship began this game in jump space, its trip left in the last one: jump arrive"
+            " with where when the story brings it out."
+        )
+    to = safe(trip.get("to"))
+    if trip.get("stage") == "plotted":
+        return (
+            f"plotted to {to} ({trip.get('parsecs')} parsecs, plot Effect"
+            f" {int(trip.get('plot_effect', 0)):+d}); engage when the engineer fires the drive."
+        )
+    due = int(trip.get("start", 0)) + int(trip.get("hours", 0)) * 3_600
+    left = max(0, due - int((state.get("time") or {}).get("seconds", 0)))
+    head = f"in jump space bound for {to}, breakout in {elapsed(left)}"
+    effect = int(trip.get("effect", 0))
+    if trip.get("kind") == "late":
+        late = trip.get("late_days")
+        head += f". The drive misjumped (Effect {effect:+d}): they come out {late} day(s) late"
+    elif trip.get("kind") == "off":
+        head += (
+            f". The drive misjumped (Effect {effect:+d}): they come out"
+            f" {trip.get('off_diameters')} diameters from the world"
+        )
+    elif trip.get("misjump"):
+        head += (
+            f". The drive misjumped badly (Effect {effect:+d}): look_up_rules misjump, and at"
+            " arrive say where it puts them"
+        )
+    return head + "."

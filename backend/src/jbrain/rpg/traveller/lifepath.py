@@ -20,7 +20,7 @@ from enum import StrEnum
 from typing import Any, Final
 
 from jbrain.rpg.engine import RuleError
-from jbrain.rpg.traveller import aging, dice
+from jbrain.rpg.traveller import aging, dice, training
 from jbrain.rpg.traveller.careers import (
     ASSIGNMENT_TRAINING,
     MAX_RANK,
@@ -223,6 +223,8 @@ class Lifepath:
     # Between the end of a term and the start of the next: leaving, mustering out and the
     # choice of what comes next belong to the term just ended, which the log says.
     between: bool = False
+    # A skill under study between adventures (`training.py`), or None.
+    training: dict[str, Any] | None = None
     _spend: list[str] = field(default_factory=list, repr=False)
     log: list[dict[str, Any]] = field(default_factory=list)
 
@@ -1732,6 +1734,108 @@ class Lifepath:
         self._note("package skill", package=package, skill=text)
         return got
 
+    # ---------- training between adventures (`training.py`) ----------
+
+    def _trainable(self) -> None:
+        if self.step is not Step.DONE:
+            raise RuleError("Training comes once the Traveller is made.")
+        if self.pending:
+            raise RuleError(f"Resolve this first: {self.pending[0]['source']}.")
+
+    def train(self, skill: str, speciality: str | None = None) -> dict[str, Any]:
+        """Start studying a skill. A course already under way is dropped with its progress."""
+        self._trainable()
+        if any(c in f"{skill}{speciality or ''}" for c in "<>"):
+            # The name is saved on the sheet and read into every later prompt.
+            raise RuleError("A skill's name has no angle brackets.")
+        base, spec = _split(skill)
+        key = fold(base)
+        if not key:
+            raise RuleError("Name the skill to train.")
+        if self.rules.skill_names and key not in self.rules.skill_names:
+            raise RuleError(f"The rules have no skill {base!r}.")
+        given = speciality or spec
+        canon = None
+        if given and fold(given) != "any":
+            if not self._takes_speciality(key):
+                raise RuleError(f"{key} has no specialities.")
+            canon = self.rules.speciality(key, fold(given))
+        planned = training.plan(
+            self.skills, self._body(), key, canon, specialised=self._takes_speciality(key)
+        )
+        dropped = self.training
+        if dropped and dropped.get("skill") == planned["skill"]:
+            # Naming the skill already under study carries on with it, never starts over.
+            return dict(dropped)
+        self.training = planned
+        parts: dict[str, Any] = {"skill": planned["skill"], "level": planned["level"]}
+        if dropped:
+            parts["dropped"] = dropped.get("skill")
+        self._note("training", **parts)
+        return planned
+
+    def stop_training(self) -> None:
+        self._trainable()
+        dropped = training.current(self.training)
+        self.training = None
+        self._note("training stopped", skill=dropped["skill"])
+
+    def study(self, weeks: int) -> int:
+        """Weeks given wholly to study; returns how many counted toward the period."""
+        self._trainable()
+        self.training, used = training.add_weeks(self.training, weeks)
+        self._note("studied", skill=self.training["skill"], weeks=used)
+        return used
+
+    def study_check(self, faces: Sequence[int]) -> bool:
+        """The period's Average (8+) EDU check, rolled here."""
+        self._trainable()
+        state = training.current(self.training)
+        if not training.due(state):
+            raise RuleError(f"A study period is {training.PERIOD_WEEKS} weeks; it is not over.")
+        if self.limits_block(state):
+            raise RuleError("The skill limits leave no room for this level now.")
+        body = self._body()
+        char = training.characteristic_of(state)
+        parts = [DM(f"{char} {body.current(char)}", body.dm(char))]
+        result = check(faces, parts, training.TARGET)
+        self._note("study check", skill=state["skill"], **result.to_dict())
+        self.study_result(result.succeeded)
+        return result.succeeded
+
+    def limits_block(self, state: Mapping[str, Any]) -> bool:
+        """Whether one more won period would finish a level the limits have no room for."""
+        last = int(state.get("periods") or 0) + 1 >= int(state.get("needed") or 1)
+        return last and int(state["level"]) > 0 and training.room(self.skills, self._body()) < 1
+
+    def study_result(self, succeeded: bool, rolled: Mapping[str, Any] | None = None) -> bool:
+        """Count a study period's check and raise the skill when enough are won. A check made
+        elsewhere (called at the table) comes with its record, logged here as the sheet's own.
+        Returns whether it rose."""
+        self._trainable()
+        state = training.current(self.training)
+        if rolled is not None:
+            self._note("study check", skill=state["skill"], **rolled)
+        blocked = self.limits_block(state)
+        self.training, finished = training.settle(state, succeeded)
+        if not finished:
+            return False
+        if blocked:
+            # INT or EDU fell since the study began: as with any gain, the limits win (p16).
+            self._note("skill gain lost to the limits", skill=state["skill"])
+            return False
+        base, spec = _split(state["skill"])
+        key = fold(base)
+        self.skills.set(
+            label(key, fold(spec) if spec else None),
+            int(state["level"]),
+            has_specialities=self._takes_speciality(key),
+        )
+        if spec:
+            self.skills.base.setdefault(key, 0)
+        self._note("trained", skill=state["skill"], level=int(state["level"]))
+        return True
+
 
 _PLAIN_FIELDS: Final = (
     "name",
@@ -1763,6 +1867,7 @@ _PLAIN_FIELDS: Final = (
     "last_left",
     "notes",
     "between",
+    "training",
     "log",
 )
 

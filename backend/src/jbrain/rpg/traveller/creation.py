@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from jbrain.rpg.engine import RuleError
-from jbrain.rpg.traveller import dice
+from jbrain.rpg.traveller import dice, training
 from jbrain.rpg.traveller.careers import (
     ASSIGNMENT_TRAINING,
     Associate,
@@ -343,6 +343,11 @@ ACTIONS: Final[Mapping[str, Action]] = {
             _text(a, "package"), _int(a, "index"), _maybe_text(a, "speciality")
         )
     ),
+    # Training between adventures (`training.py`), on a finished Traveller.
+    "train": Action(lambda p, a, f: p.train(_text(a, "skill"), _maybe_text(a, "speciality"))),
+    "stop_training": Action(lambda p, a, f: p.stop_training()),
+    "study": Action(lambda p, a, f: p.study(_int(a, "weeks"))),
+    "study_check": Action(lambda p, a, f: p.study_check(f), _fixed(2)),
 }
 
 
@@ -568,7 +573,7 @@ STEP_TERMS: Final[Mapping[Step, tuple[str, ...]]] = {
     Step.AGEING: ("ageing", "ageing_crisis"),
     Step.TERM_END: ("term", "mustering_out"),
     Step.MUSTER: ("mustering_out", "cash_benefits", "other_benefits", "pensions", "ship_shares"),
-    Step.DONE: ("connections_rule", "skill_package", "medical_debt"),
+    Step.DONE: ("connections_rule", "skill_package", "medical_debt", "training", "study_period"),
     Step.DEAD: ("ageing_crisis",),
 }
 
@@ -1191,6 +1196,8 @@ def view(sheet: Mapping[str, Any], rules: Rules, pack: RulesPack) -> dict[str, A
         "roll": _roll_view(sheet["roll"]) if isinstance(sheet.get("roll"), Mapping) else None,
         # Faces already seen for a step the rules refused: that step reads them again.
         "held": sheet.get("held"),
+        # A skill under study between adventures, with its period's check, or null.
+        "training": training.view(path.training, path.chars, path.skills),
         # Which steps roll, so a screen offers the dice before it sends the step.
         "rolls": sorted(name for name, a in ACTIONS.items() if a.dice is not None),
     }

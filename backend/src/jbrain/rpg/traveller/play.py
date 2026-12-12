@@ -22,20 +22,33 @@ Readings taken where the book leaves room, beside those of the engine modules:
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from jbrain.rpg.engine import HiddenRoll, RuleError
 from jbrain.rpg.table import StalePendingError, Table, TableError
-from jbrain.rpg.traveller import checks, healing, inventory
+from jbrain.rpg.traveller import (
+    checks,
+    encounters,
+    healing,
+    inventory,
+    space_play,
+    training,
+    travel,
+)
 from jbrain.rpg.traveller import combat as fight
 from jbrain.rpg.traveller import dice as d
 from jbrain.rpg.traveller import ship as ship_rules
+from jbrain.rpg.traveller.careers import rules_from_rules_pack
 from jbrain.rpg.traveller.characteristics import NAMES, PHYSICAL, Characteristics
 from jbrain.rpg.traveller.characteristics import name as char_name
 from jbrain.rpg.traveller.checks import DM, Check, Difficulty
+from jbrain.rpg.traveller.lifepath import Lifepath
+from jbrain.rpg.traveller.lifepath import from_dict as path_from_dict
+from jbrain.rpg.traveller.lifepath import to_dict as path_to_dict
 from jbrain.rpg.traveller.pack import RulesPack
 from jbrain.rpg.traveller.skills import Skills, fold, split
 
@@ -64,6 +77,13 @@ _UNITS: Final = {
     "days": 86_400,
     "weeks": 7 * 86_400,
 }
+HEAL_METHODS: Final = ("first aid", "surgery", "medical care", "rest", "stun", "wake")
+MEDIC_SKILL: Final = "Medic"
+# A stay in a sickbay or a long rest is reported a month at a time.
+CARE_DAYS_MAX: Final = 30
+# p79's +1 a failed try wakes anyone within ten minutes; the cap only bounds the loop.
+WAKE_MINUTES_MAX: Final = 60
+JUMP_SPACE: Final = "In jump space"
 _NPC_ID = re.compile(r"[^a-z0-9]+")
 
 
@@ -119,11 +139,12 @@ def skill_list(skills: Skills) -> list[tuple[str, int]]:
     return out
 
 
-def condition(body: Characteristics, *, dead: bool = False) -> str:
+def condition(body: Characteristics, *, dead: bool = False, awake: bool = False) -> str:
+    """`awake`: came round (p79) with STR or DEX still at 0, so conscious though badly hurt."""
     if dead or fight.dead(body):
         return "dead"
     if fight.unconscious(body):
-        return "unconscious"
+        return "awake, badly hurt" if awake else "unconscious"
     if body.stunned and body.current("END") == 0:
         return "stunned"
     return "wounded" if body.damaged() or body.stunned else "fit"
@@ -200,6 +221,9 @@ class TravellerTable(Table):
     when the box has it: a check then names only skills the pack knows."""
 
     rules: RulesPack | None = None
+    # What the last crew check in a space fight did, for the referee's tool result: its hull
+    # damage and criticals are change lines, which `_last_result` does not read.
+    space_said: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -219,12 +243,14 @@ class TravellerTable(Table):
         sheet["lifepath"] = {**sheet["lifepath"], "chars": body.to_dict()}
         if fight.dead(body):
             sheet["dead"] = True
+        if not fight.unconscious(body):
+            sheet.pop("awake", None)
 
     def out(self, seat: str) -> bool:
         sheet = self.seat(seat)["sheet"]
         if sheet.get("dead"):
             return True
-        return fight.unconscious(body_of(sheet))
+        return fight.unconscious(body_of(sheet)) and not sheet.get("awake")
 
     def in_play(self) -> list[dict[str, Any]]:
         return [s for s in self.crew() if not self.out(s["seat"])]
@@ -322,6 +348,10 @@ class TravellerTable(Table):
         bane: Any = False,
         attack: dict[str, Any] | None = None,
         chain: Any = False,
+        space: dict[str, Any] | None = None,
+        study: bool = False,
+        treat: dict[str, Any] | None = None,
+        jump: dict[str, Any] | None = None,
     ) -> str:
         """Ask a Traveller for a check (p57). A persona's is rolled at once; the owner's or a
         guest's waits on their picks. `chain` carries the last check's Effect in as a DM (p60):
@@ -368,10 +398,19 @@ class TravellerTable(Table):
         }
         if attack is not None:
             pending["attack"] = attack
+        if space is not None:
+            pending["space"] = space
+        if study:
+            # The end of a study period: its result counts toward the skill being trained.
+            pending["study"] = True
+        if treat is not None:
+            pending["treat"] = treat
+        if jump is not None:
+            pending["jump"] = jump
         self._wait_on(pending)
         if not self.picks_own_dice(seat):
             self._resolve_check(self.state["pending"], d.throw(pool, self.rng), "engine")
-            return self._last_result()
+            return self.space_said if space is not None else self._last_result()
         need = int(target) - sum(p.value for p in parts)
         return (
             f"{self._name(seat)} ({seat}) is asked for a {target.label} ({int(target)}+) check,"
@@ -387,7 +426,7 @@ class TravellerTable(Table):
         for e in reversed(self.transcript):
             if e.get("t") == "scene":
                 break
-            if e.get("t") != "roll" or e.get("roll") != "check":
+            if e.get("t") != "roll" or e.get("roll") != "check" or e.get("study"):
                 continue
             who = self._name(str(e.get("seat", "")))
             what = e.get("skill") or e.get("characteristic") or "check"
@@ -415,7 +454,7 @@ class TravellerTable(Table):
         entry: dict[str, Any] = {
             "t": "roll",
             "seat": seat,
-            "roll": "attack" if pending.get("attack") else "check",
+            "roll": "attack" if pending.get("attack") or _space_attack(pending) else "check",
             "skill": pending.get("skill"),
             "characteristic": pending.get("characteristic"),
             "difficulty": pending.get("difficulty"),
@@ -423,17 +462,34 @@ class TravellerTable(Table):
             "why": pending.get("why", ""),
             "picked_by": by,
         }
-        attack = pending.get("attack")
+        if pending.get("study"):
+            # A study period's check is no step of a task: nothing chains from it.
+            entry["study"] = True
+        attack = pending.get("attack") or (pending["space"] if _space_attack(pending) else None)
         if attack:
             entry["target_id"] = attack["target"]
             entry["target_name"] = attack["target_name"]
+        treat = pending.get("treat")
+        if treat:
+            entry["treat"] = treat["method"]
+            entry["target_id"] = treat["patient"]
+            entry["target_name"] = self._name(treat["patient"])
         self._add(entry)
         if by == "engine":
             self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
         self.state["pending"] = None
         self._t["open_roll"] = {"seat": seat, "effect": got.effect, "outcome": got.outcome.value}
-        if attack and got.succeeded:
-            self._hit(seat, attack, got)
+        if pending.get("attack") and got.succeeded:
+            self._hit(seat, pending["attack"], got)
+        if pending.get("space"):
+            said = space_play.landed(self, pending, got)
+            self.space_said = " ".join(x for x in (_roll_words(self.state, entry), said) if x)
+        if pending.get("study"):
+            self._studied(seat, got)
+        if treat:
+            self._treated(seat, treat, got)
+        if pending.get("jump"):
+            self._jump_rolled(pending["jump"], got)
 
     def finish_pick(self, picked: HiddenRoll) -> None:
         pending = self.pending
@@ -527,29 +583,32 @@ class TravellerTable(Table):
         name = " ".join(str(raw.get("name", "")).split())[:80]
         if not name:
             raise TableError("Each NPC needs a name.")
-        values = {}
-        for k in NAMES:
-            v = raw.get(k, raw.get(k.lower(), NPC_DEFAULT))
-            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 15:
-                raise TableError(f"{name}'s {k} is a whole number 0 to 15.")
-            values[k] = v
-        armour = raw.get("armour", 0)
-        attack_dm = raw.get("attack_dm", 0)
-        for label, v, lo, hi in (("armour", armour, 0, 30), ("attack_dm", attack_dm, -6, 10)):
-            if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
-                raise TableError(f"{name}'s {label} is a whole number {lo} to {hi}.")
+        # A roster NPC comes with the stats and wounds the runner read from the roster.
+        made = dict(raw["stats"]) if isinstance(raw.get("stats"), Mapping) else npc_stats(raw, name)
         base = _NPC_ID.sub("-", name.lower()).strip("-")[:30] or "npc"
         npc_id, n = base, 2
         while npc_id in taken or npc_id in {s["seat"] for s in self.state["seats"]}:
             npc_id, n = f"{base}-{n}", n + 1
-        return {
+        out = {
             "id": npc_id,
             "name": name,
-            "chars": Characteristics.of(values).to_dict(),
-            "armour": armour,
-            "attack_dm": attack_dm,
-            "weapon": str(raw.get("weapon") or "")[:80],
+            "chars": made["chars"],
+            "armour": made["armour"],
+            "attack_dm": made["attack_dm"],
+            "weapon": made["weapon"],
         }
+        if raw.get("roster"):
+            out["roster"] = str(raw["roster"])
+        return out
+
+    def roster_outcomes(self) -> list[dict[str, Any]]:
+        """The fight's roster NPCs as they stand, for the runner to write back at its end
+        (`TRAVELLER_TABLE_MEMORY_PLAN.md` §1): a wound outlasts the fight."""
+        return [
+            {"roster": n["roster"], "chars": n["chars"], "dead": bool(n.get("dead"))}
+            for n in (self.state.get("combat") or {}).get("npcs") or []
+            if n.get("roster")
+        ]
 
     def _initiative(
         self, cid: str, name: str, body: Characteristics, side: Sequence[DM]
@@ -759,6 +818,13 @@ class TravellerTable(Table):
         except RuleError as exc:
             raise TableError(str(exc)) from None
         if is_seat:
+            # Hurt again, a Traveller who came round goes back under if a characteristic is
+            # still at 0.
+            # Stun is no wound, so it leaves the first aid already given standing.
+            if points:
+                self._sheet(target).pop("awake", None)
+                if not stun:
+                    self._sheet(target).pop("first_aid", None)
             self._put_body(target, body)
         else:
             assert npc is not None
@@ -825,29 +891,311 @@ class TravellerTable(Table):
 
     # ---------- healing, money, time ----------
 
-    def heal(self, seat: str, why: str, *, points: int = 0, rest: Any = False) -> str:
-        """Restore wound points (spread evenly over the hurt physical characteristics, as the
-        book's medical care), or clear stun with an hour's rest (p75, p78-79). A Medic check
-        that decides the points comes first, through call_for_check."""
+    def heal(
+        self,
+        seat: str,
+        method: str,
+        why: str,
+        *,
+        medic: str | None = None,
+        days: Any = 1,
+        doctor: str | None = None,
+        doctor_medic: Any = None,
+        favour: Any = None,
+        dms: Any = None,
+        boon: Any = False,
+        bane: Any = False,
+    ) -> str:
+        """Heal a Traveller the way the book does (p78-79), never by a number the referee picks.
+        First aid and surgery are the medic's Medic check, rolled here (the owner picks his own
+        dice), and its Effect is what heals; medical care and rest run day by day on the
+        engine's dice and move the clock; an hour's rest clears stun; an unconscious Traveller
+        tries to come round once a minute."""
         self._crew_seat(seat)
-        body = self.body(seat)
         if self._sheet(seat).get("dead"):
             raise TableError(f"{self._name(seat)} is dead.")
-        done: dict[str, int] = {}
-        if _flag(rest):
-            back = body.recover_stun()
-            if back:
-                done["END (stun)"] = back
-        if points:
-            if isinstance(points, bool) or not isinstance(points, int) or not 0 < points <= 60:
-                raise TableError("points is a whole number 1 to 60.")
-            for k, v in healing.even(body, healing.healable(body, points)).items():
-                done[k] = body.restore(k, v)
-        if not done:
+        if not str(why).strip():
+            raise TableError("Say what heals them and where.")
+        kind = " ".join(str(method).lower().replace("_", " ").split())
+        if kind not in HEAL_METHODS:
+            raise TableError(f"method is one of {', '.join(HEAL_METHODS)}.")
+        if kind in ("first aid", "surgery"):
+            return self._call_medic(seat, kind, why, medic, favour, dms, boon, bane)
+        if self.pending is not None and self.pending["type"] == "roll":
+            raise TableError("A roll is already waiting; let it land first.")
+        if self.state.get("combat"):
+            raise TableError(f"{kind.capitalize()} takes time; end the fight first.")
+        if kind == "stun":
+            return self._rest_off_stun(seat, why)
+        if kind == "wake":
+            return self._wake(seat, why)
+        if isinstance(days, bool) or not isinstance(days, int) or not 0 < days <= CARE_DAYS_MAX:
+            raise TableError(f"days is a whole number 1 to {CARE_DAYS_MAX}.")
+        if kind == "medical care":
+            return self._medical_care(seat, why, days, self._doctor_dm(seat, doctor, doctor_medic))
+        return self._natural_rest(seat, why, days)
+
+    def _favour(self, raw: Any) -> list[str]:
+        if raw in (None, "", []):
+            return []
+        items = [raw] if isinstance(raw, str) else raw
+        if not isinstance(items, list) or len(items) > len(PHYSICAL):
+            raise TableError("favour lists STR, DEX or END, in the order the patient wants them.")
+        try:
+            order = [char_name(str(k)) for k in items]
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        if any(k not in PHYSICAL for k in order) or len(set(order)) != len(order):
+            raise TableError("favour lists STR, DEX or END, each once.")
+        return order
+
+    def _call_medic(
+        self,
+        patient: str,
+        kind: str,
+        why: str,
+        medic: str | None,
+        favour: Any,
+        dms: Any,
+        boon: Any,
+        bane: Any,
+    ) -> str:
+        body = self.body(patient)
+        if not any(body.wounded(k) > 0 for k in PHYSICAL):
+            raise TableError(f"{self._name(patient)} has no wounds to treat.")
+        if kind == "first aid" and self._sheet(patient).get("first_aid"):
+            raise TableError(
+                f"{self._name(patient)} has had first aid for these wounds; surgery, medical care"
+                " or rest heals them now."
+            )
+        if kind == "surgery" and not healing.needs_surgery(body):
+            raise TableError(
+                "Surgery is for a patient with STR, DEX and END all hurt; first aid or medical"
+                " care treats the rest."
+            )
+        if not medic:
+            raise TableError("Name the medic: the crew seat that makes the Medic check.")
+        treat = {
+            "patient": patient,
+            "patient_name": self._name(patient),
+            "method": kind,
+            "favour": self._favour(favour),
+        }
+        said = self.call_for_check(
+            str(medic),
+            MEDIC_SKILL,
+            "EDU",
+            Difficulty.AVERAGE,
+            why,
+            dms=dms,
+            boon=boon,
+            bane=bane,
+            treat=treat,
+        )
+        if self.pending is not None:
+            return said
+        rolls = [e for e in self.transcript if e.get("t") == "roll"]
+        return f"{_roll_words(self.state, rolls[-1])} {self._treat_words(patient)}"
+
+    def _treat_words(self, patient: str) -> str:
+        detail = next(
+            e["detail"]
+            for e in reversed(self.transcript)
+            if e.get("kind") == "heal" and e.get("seat") == patient
+        )
+        said = f"{self._name(patient)} {_points(detail['healed'])}; UPP now {detail['upp']}."
+        return f"{said} {self._name(patient)} has died." if detail.get("dead") else said
+
+    def _treated(self, medic: str, treat: Mapping[str, Any], got: Check) -> None:
+        """Apply a first aid or surgery check's result to its patient (p78)."""
+        patient = str(treat["patient"])
+        sheet = self._sheet(patient)
+        body = self.body(patient)
+        favour = list(treat.get("favour") or [])
+        if sheet.get("dead"):
+            done: dict[str, int] = {}
+        elif got.succeeded:
+            done = _restore(body, healing.healable(body, got.effect), favour)
+        elif treat["method"] == "surgery":
+            lost = _lose(body, healing.SURGERY_FAILURE_BASE - got.effect)
+            done = {k: -v for k, v in lost.items()}
+            if lost:
+                sheet.pop("awake", None)
+        else:
+            done = {}
+        if treat["method"] == "first aid":
+            sheet["first_aid"] = True
+        self._put_body(patient, body)
+        self._change(
+            "heal",
+            patient,
+            {
+                "method": treat["method"],
+                "healed": done,
+                "by": self._name(medic),
+                "effect": got.effect,
+                "upp": body.upp(),
+                "dead": bool(self._sheet(patient).get("dead")),
+            },
+        )
+        if self.out(patient):
+            self._fell(patient)
+
+    def _doctor_dm(self, patient: str, doctor: str | None, doctor_medic: Any) -> tuple[str, int]:
+        if doctor:
+            self._crew_seat(str(doctor))
+            if str(doctor) == patient:
+                raise TableError("A patient in care cannot be their own doctor.")
+            if self.out(str(doctor)):
+                raise TableError(f"{self._name(str(doctor))} is out of the action.")
+            held = skills_of(self._sheet(str(doctor))).check_dm(MEDIC_SKILL)
+            return self._name(str(doctor)), held
+        if isinstance(doctor_medic, bool) or not isinstance(doctor_medic, int):
+            raise TableError(
+                "Name the doctor: a crew seat, or doctor_medic for a ship's or hospital's doctor"
+                " (their Medic level, -3 for none)."
+            )
+        if not -3 <= doctor_medic <= 6:
+            raise TableError("doctor_medic is the doctor's Medic level, -3 to 6.")
+        return "the doctor", doctor_medic
+
+    def _medical_care(self, seat: str, why: str, days: int, doctor: tuple[str, int]) -> str:
+        body = self.body(seat)
+        if healing.needs_surgery(body):
+            raise TableError(
+                f"{self._name(seat)} has STR, DEX and END all hurt: surgery comes before care."
+            )
+        if not body.damaged():
             raise TableError(f"{self._name(seat)} has nothing that heals that way.")
+        done: dict[str, int] = {}
+        used = 0
+        _add_to(done, {"END (stun)": body.recover_stun()})
+        while used < days and body.damaged():
+            used += 1
+            if healing.can_have_medical_care(body):
+                _add_to(done, healing.medical_care_day(body, doctor[1]))
+            _add_to(done, healing.mental_healing_day(body))
         self._put_body(seat, body)
-        self._change("heal", seat, {"healed": done, "upp": body.upp(), "why": str(why)[:300]})
-        return f"{self._name(seat)} recovers {done}; UPP now {body.upp()}."
+        self._advance(used * _UNITS["days"])
+        self._change(
+            "heal",
+            seat,
+            {
+                "method": "medical care",
+                "healed": done,
+                "days": used,
+                "by": doctor[0],
+                "upp": body.upp(),
+                "why": _one_line(why, 300),
+            },
+        )
+        return (
+            f"{used} day(s) of care under {doctor[0]}: {self._name(seat)} recovers"
+            f" {_points(done)}; UPP now {body.upp()}."
+        )
+
+    def _natural_rest(self, seat: str, why: str, days: int) -> str:
+        body = self.body(seat)
+        if not body.damaged():
+            raise TableError(f"{self._name(seat)} has nothing that heals that way.")
+        done: dict[str, int] = {}
+        faces: list[int] = []
+        used = 0
+        _add_to(done, {"END (stun)": body.recover_stun()})
+        while used < days and body.damaged() and not fight.dead(body):
+            used += 1
+            if any(body.wounded(k) > 0 for k in PHYSICAL):
+                face = None if healing.needs_surgery(body) else d.throw(1, self.rng)[0]
+                if face is not None:
+                    faces.append(face)
+                _add_to(done, healing.natural_healing_day(body, face))
+            _add_to(done, healing.mental_healing_day(body))
+        if any(v < 0 for v in done.values()):
+            self._sheet(seat).pop("awake", None)
+        self._put_body(seat, body)
+        self._advance(used * _UNITS["days"])
+        dead = bool(self._sheet(seat).get("dead"))
+        self._change(
+            "heal",
+            seat,
+            {
+                "method": "rest",
+                "healed": done,
+                "days": used,
+                "dice": faces,
+                "upp": body.upp(),
+                "dead": dead,
+                "why": _one_line(why, 300),
+            },
+        )
+        said = f"{used} day(s) of rest: {self._name(seat)} {_points(done)}; UPP now {body.upp()}."
+        if dead:
+            said += f" Untreated, {self._name(seat)} has died."
+        elif healing.needs_surgery(body):
+            said += " STR, DEX and END are all still hurt: rest does little until surgery."
+        return said
+
+    def _rest_off_stun(self, seat: str, why: str) -> str:
+        body = self.body(seat)
+        back = body.recover_stun()
+        if not back:
+            raise TableError(f"{self._name(seat)} has no stun to rest off.")
+        self._put_body(seat, body)
+        self._advance(_UNITS["hours"])
+        self._change(
+            "heal",
+            seat,
+            {
+                "method": "stun",
+                "healed": {"END (stun)": back},
+                "upp": body.upp(),
+                "why": _one_line(why, 300),
+            },
+        )
+        return f"An hour's rest: {self._name(seat)} shakes off {back} stun; UPP now {body.upp()}."
+
+    def _wake(self, seat: str, why: str) -> str:
+        """An END check a minute, +1 for each that failed before (p79), on the engine's dice:
+        one call covers the wait, as a referee would sum it up."""
+        sheet = self._sheet(seat)
+        body = self.body(seat)
+        if not self.out(seat):
+            raise TableError(f"{self._name(seat)} is not unconscious.")
+        tries: list[int] = []
+        woke = False
+        while len(tries) < WAKE_MINUTES_MAX and not woke:
+            extra = healing.waking_dm(len(tries))
+            parts = [DM(f"END {body.current('END')}", body.dm("END"))]
+            got = checks.check(
+                d.throw(2, self.rng), parts + ([extra] if extra else []), int(Difficulty.AVERAGE)
+            )
+            tries.append(got.total)
+            woke = got.succeeded
+        if woke:
+            sheet["awake"] = True
+        self._advance(len(tries) * _UNITS["minutes"])
+        self._change(
+            "heal",
+            seat,
+            {
+                "method": "wake",
+                "healed": {},
+                "woke": woke,
+                "minutes": len(tries),
+                "upp": body.upp(),
+                "why": _one_line(why, 300),
+            },
+        )
+        if woke:
+            return (
+                f"{self._name(seat)} comes round after {len(tries)} minute(s), still hurt"
+                f" (UPP {body.upp()}); a characteristic at 0 is DM-3 on its checks."
+            )
+        return f"{self._name(seat)} is still out after {len(tries)} minutes."
+
+    def _advance(self, seconds: int) -> None:
+        clock = self.state["time"]
+        clock["seconds"] = int(clock.get("seconds", 0)) + seconds
 
     def credits(self, seat: str, change: str, amount: int, why: str) -> str:
         """A Traveller's own money, in credits (Cr): earned, paid or spent."""
@@ -984,6 +1332,7 @@ class TravellerTable(Table):
         hull: int | None = None,
         account: int | None = None,
         where: str | None = None,
+        repair: str | None = None,
     ) -> str:
         """The crew's ship spends fuel, takes or mends hull damage, pays or earns into its own
         account, or moves: the numbers on the ship sheet are this, never the model's text."""
@@ -994,20 +1343,276 @@ class TravellerTable(Table):
             raise TableError("This game has no ship.")
         try:
             said, applied = ship_rules.change(
-                found, fuel=fuel, hull=hull, account=account, where=where
+                found, fuel=fuel, hull=hull, account=account, where=where, repair=repair
             )
         except RuleError as exc:
             raise TableError(str(exc)) from None
+        space_play.from_sheet(self)
         # What happened, not what was asked: a top-up past full logs only what went in. `why`
         # is the model's and is read back into later prompts, so it is made safe first.
         self._change("ship", None, {**applied, "why": _one_line(why, 300)})
         return f"{_one_line(found['name'], 80)}: {', '.join(said)}."
 
-    def see_world(self, name: str, uwp: str, note: str = "") -> str:
-        """The table has seen a world: its UWP goes on the world card from now on."""
+    # ---------- travel ----------
+
+    def _ship(self) -> dict[str, Any]:
+        found = self.state.get("ship")
+        if not isinstance(found, dict) or not found.get("name"):
+            raise TableError("This game has no ship.")
+        return found
+
+    def _in_space(self) -> dict[str, Any]:
+        """The ship, refused while it is in jump space: on this game's trip, or on one the last
+        game left open, which only `arrive` ends."""
+        ship = self._ship()
+        if self.in_jump_space():
+            raise TableError("The ship is in jump space; jump arrive first.")
+        return ship
+
+    def in_jump_space(self) -> bool:
+        ship = self.state.get("ship")
+        trip = self.state.get("jump")
+        return (isinstance(ship, dict) and ship.get("where") == JUMP_SPACE) or (
+            isinstance(trip, dict) and trip.get("stage") == "in_jump"
+        )
+
+    def _trip(self, stage: str) -> dict[str, Any]:
+        trip = self.state.get("jump")
+        if not isinstance(trip, dict) or trip.get("stage") != stage:
+            raise TableError(
+                {
+                    "plotted": "No jump is plotted: plot it first (an Astrogation check).",
+                    "in_jump": "The ship is not in jump space.",
+                }[stage]
+            )
+        return trip
+
+    def plot_jump(self, seat: str, to: str, parsecs: Any, why: str) -> str:
+        """The astrogator plots a jump: an Easy Astrogation check, DM-1 per parsec. A success
+        holds the plot for the engineer; a failure is plotted again."""
+        ship = self._in_space()
+        if isinstance(parsecs, bool) or not isinstance(parsecs, int) or parsecs < 1:
+            raise TableError("parsecs is a whole number, 1 or more.")
+        rating = ship.get("jump")
+        if not isinstance(rating, int) or rating < 1:
+            raise TableError("This ship's sheet has no jump drive.")
+        if parsecs > rating:
+            raise TableError(f"A jump-{rating} drive reaches at most {rating} parsec(s).")
+        self._jump_fuel(ship, parsecs)
+        dest = _one_line(to, ship_rules.NAME_MAX)
+        if not dest:
+            raise TableError("Say where the jump is to.")
+        return self.call_for_check(
+            seat,
+            travel.PLOT_SKILL,
+            travel.CHARACTERISTIC,
+            int(travel.PLOT_DIFFICULTY),
+            why,
+            dms=travel.plot_dms(parsecs),
+            jump={"step": "plot", "to": dest, "parsecs": parsecs},
+        )
+
+    def engage_jump(
+        self,
+        seat: str,
+        why: str,
+        *,
+        inside_limit: Any = False,
+        unrefined: Any = False,
+        overdue_months: Any = 0,
+    ) -> str:
+        """The engineer fires the drive on the plotted course: an Easy Engineer (j-drive)
+        check with the plot's Effect chained in. Pass or fail, the ship jumps; a failure is a
+        misjump."""
+        trip = self._trip("plotted")
+        ship = self._ship()
+        self._jump_fuel(ship, int(trip["parsecs"]))
+        # A space fight's j-drive critical (Core p159): Severity 1 is DM-2, 2 and up no jump.
+        hurt = space_play.jump_drive_severity(ship)
+        if hurt >= 2:
+            raise TableError("The jump drive is out from a critical hit; repair it first.")
+        if isinstance(overdue_months, bool) or not isinstance(overdue_months, int):
+            raise TableError("maintenance_overdue is a whole number of months.")
+        try:
+            dms = travel.engage_dms(
+                int(trip["plot_effect"]),
+                inside_limit=_flag(inside_limit),
+                unrefined=_flag(unrefined),
+                overdue_months=overdue_months,
+            )
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        if hurt:
+            dms.append(DM("damaged jump drive", -2))
+        said = self.call_for_check(
+            seat,
+            travel.ENGAGE_SKILL,
+            travel.CHARACTERISTIC,
+            int(travel.ENGAGE_DIFFICULTY),
+            why,
+            dms=dms,
+            jump={"step": "engage", "to": trip["to"], "parsecs": trip["parsecs"]},
+        )
+        if self.pending is not None:
+            return said
+        # Rolled at once: the drive has fired, and the ship's change follows the roll in the
+        # transcript, so the roll's words are read from its own entry.
+        rolled = _roll_words(
+            self.state, next(e for e in reversed(self.transcript) if e.get("t") == "roll")
+        )
+        done = self.state["jump"]
+        outcome = "The drive misjumps." if done["misjump"] else "The ship is in jump space."
+        return f"{rolled} {outcome} Breakout in {done['hours']} hours."
+
+    def _jump_fuel(self, ship: dict[str, Any], parsecs: int) -> int:
+        tons = ship.get("tons")
+        if not isinstance(tons, int) or "fuel" not in ship:
+            raise TableError("The ship's sheet needs its tons and fuel to jump.")
+        need = travel.jump_fuel(tons, parsecs)
+        have = int(ship.get("fuel_now", ship["fuel"]))
+        if need > have:
+            raise TableError(
+                f"A {parsecs}-parsec jump burns {need} t of fuel; the tanks hold {have} t."
+            )
+        return need
+
+    def _jump_rolled(self, jump: Mapping[str, Any], got: Check) -> None:
+        """A plot or a firing has landed: hold the plot, or put the ship in jump space with
+        its fuel burned and its week in jump rolled."""
+        if jump.get("step") == "plot":
+            # A failed plot is plotted again: an older plot to elsewhere is not left to fire.
+            self.state["jump"] = None
+            if got.succeeded:
+                self.state["jump"] = {
+                    "stage": "plotted",
+                    "to": jump["to"],
+                    "parsecs": jump["parsecs"],
+                    "plot_effect": got.effect,
+                }
+            return
+        ship = self._ship()
+        need = travel.jump_fuel(int(ship["tons"]), int(jump["parsecs"]))
+        hours = travel.jump_hours(d.throw(travel.JUMP_DICE, self.rng))
+        kind = travel.misjump_kind(got.effect)
+        trip: dict[str, Any] = {
+            "stage": "in_jump",
+            "to": jump["to"],
+            "parsecs": jump["parsecs"],
+            "hours": hours,
+            "start": int(self.state["time"].get("seconds", 0)),
+            "misjump": kind is not None,
+            "kind": kind,
+            "effect": got.effect,
+        }
+        if kind == "late":
+            trip["late_days"] = d.throw(1, self.rng)[0]
+            trip["hours"] = hours + trip["late_days"] * 24
+        elif kind == "off":
+            trip["off_diameters"] = d.throw(1, self.rng)[0] * travel.LIMIT_DIAMETERS
+        if self.state.get("space"):
+            # Jumping out is how a ship leaves a fight for good: no one follows it into jump.
+            space_play.end(self, f"The ship jumps out of the fight, to {jump['to']}.")
+        self.ship_change(f"jump to {jump['to']}", fuel=-need, where=JUMP_SPACE)
+        self.state["jump"] = trip
+
+    def arrive(self, why: str, where: str = "") -> str:
+        """The week in jump ends: the clock runs on to the rolled breakout (time already passed
+        in jump counts toward it) and the ship comes out at its destination, or, after a
+        misjump, where the book's rule puts it: late, wide of the world, or (worse) where the
+        referee says."""
+        place = _one_line(where, ship_rules.WHERE_MAX)
+        reason = _one_line(why, 300) or "out of jump"
+        trip = self.state.get("jump")
+        if not (isinstance(trip, dict) and trip.get("stage") == "in_jump"):
+            # A game that ended mid-jump hands the next one a ship in jump space with no trip:
+            # the referee brings it out where the story says, with no clock to run on.
+            if self._ship().get("where") == JUMP_SPACE:
+                if not place:
+                    raise TableError(
+                        "The ship's trip was left in the last game: say where it comes out."
+                    )
+                self.ship_change(reason, where=place)
+                return f"The ship is now: {place}."
+            trip = self._trip("in_jump")
+        if trip.get("misjump") and trip.get("kind") in (None, "lost") and not place:
+            raise TableError(
+                "The drive misjumped: look_up_rules misjump, then say where the ship comes out."
+            )
+        # The ship moves first: its change checks everything before it applies anything, so a
+        # refusal leaves the clock and the trip as they were.
+        if not place and trip.get("kind") == "off":
+            place = f"Out of jump {trip['off_diameters']} diameters from {trip['to']}"
+        self.ship_change(reason, where=place or f"Out of jump at {trip['to']}")
+        clock = self.state["time"]
+        due = int(trip["start"]) + int(trip["hours"]) * 3_600
+        left = max(0, due - int(clock.get("seconds", 0)))
+        if left:
+            clock["seconds"] = int(clock.get("seconds", 0)) + left
+            self._change(
+                "time", None, {"passed": f"{math.ceil(left / 3_600)} hours", "why": "in jump"}
+            )
+        self.state["jump"] = None
+        return (
+            f"{trip['hours']} hours in jump end. The ship is now: {self._ship()['where']}."
+            f" Time since the game began: {elapsed(clock['seconds'])}."
+        )
+
+    def transit(
+        self,
+        distance: Any,
+        unit: str,
+        where: str,
+        why: str,
+        *,
+        thrust: Any = None,
+        size: Any = None,
+        diameter_km: Any = None,
+    ) -> str:
+        """A burn within a system: accelerate to the midpoint, turn over and brake. The time it
+        takes is passed on the clock and the ship is where it was going."""
+        ship = self._in_space()
+        rated = ship.get("thrust")
+        if not isinstance(rated, int) or rated < 1:
+            raise TableError("This ship's sheet has no thrust; it can't make a transit.")
+        g = rated if thrust in (None, "") else thrust
+        if isinstance(g, bool) or not isinstance(g, int) or not 1 <= g <= rated:
+            raise TableError(f"thrust is a whole number of G, 1 to the ship's {rated}.")
+        place = _one_line(where, ship_rules.WHERE_MAX)
+        if not place:
+            raise TableError("Say where the ship is going.")
+        try:
+            body = None
+            if diameter_km not in (None, ""):
+                if isinstance(diameter_km, bool) or not isinstance(diameter_km, int):
+                    raise RuleError("diameter_km is a whole number of km.")
+                body = diameter_km
+            elif size not in (None, ""):
+                body = travel.size_diameter_km(str(size))
+            km = travel.to_km(distance, unit, diameter_km=body)
+            seconds = travel.transit_seconds(km, g)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        reason = _one_line(why, 300) or f"{g}G transit"
+        self.ship_change(reason, where=place)
+        clock = self.state["time"]
+        clock["seconds"] = int(clock.get("seconds", 0)) + seconds
+        took = elapsed(seconds)
+        self._change("time", None, {"passed": took, "why": reason})
+        return (
+            f"{km:,.0f} km at {g}G takes {took}. The ship is now: {place}."
+            f" Time since the game began: {elapsed(clock['seconds'])}."
+        )
+
+    def see_world(
+        self, name: str, uwp: str, note: str = "", *, codes: Any = None, zone: Any = None
+    ) -> str:
+        """The table has seen a world: its UWP goes on the world card from now on, with its
+        trade codes (the book's, else what the UWP earns) and its travel zone."""
         worlds = self.state.setdefault("worlds", [])
         try:
-            got = ship_rules.see_world(worlds, name, uwp, note, at=self.now().isoformat())
+            got = ship_rules.see_world(
+                worlds, name, uwp, note, at=self.now().isoformat(), codes=codes, zone=zone
+            )
         except RuleError as exc:
             raise TableError(str(exc)) from None
         self._change(
@@ -1015,7 +1620,11 @@ class TravellerTable(Table):
             None,
             {"name": _one_line(got["name"], 80), "uwp": got["uwp"], "new": bool(got.get("new"))},
         )
-        return f"{_one_line(got['name'], 80)} ({got['uwp']}) is on the crew's world list."
+        codes = " ".join(got.get("codes") or []) or "no trade codes"
+        return (
+            f"{_one_line(got['name'], 80)} ({got['uwp']}) is on the crew's world list: {codes},"
+            f" {got.get('zone', 'green')} zone."
+        )
 
     def mark_look(self, seat: str, text: str) -> str:
         """How play has changed a Traveller's look, kept on their sheet so it goes home with
@@ -1030,6 +1639,15 @@ class TravellerTable(Table):
         name = _one_line(found["sheet"].get("name", seat), 80)
         return f"{name} now shows: {marks}." if marks else f"{name}'s marks are cleared."
 
+    def say_fact(self, key: Any, value: str) -> None:
+        """A table fact set or retired, in the transcript as it changes so every player sees
+        it (`TRAVELLER_TABLE_MEMORY_PLAN.md` §2). A GM-only fact never comes here."""
+        self._change(
+            "fact",
+            None,
+            {"key": _one_line(key, 80), "value": _one_line(value, 200) if value else "(retired)"},
+        )
+
     def pass_time(self, amount: int, unit: str, why: str) -> str:
         if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1:
             raise TableError("amount is a whole number above 0.")
@@ -1040,10 +1658,192 @@ class TravellerTable(Table):
         seconds = amount * _UNITS[key]
         if seconds > TIME_MAX_SECONDS:
             raise TableError("Pass at most about three months at a time.")
+        self._advance(seconds)
         clock = self.state["time"]
-        clock["seconds"] = int(clock.get("seconds", 0)) + seconds
         self._change("time", None, {"passed": f"{amount} {key}", "why": str(why).strip()[:300]})
         return f"{amount} {key} pass. Time since the game began: {elapsed(clock['seconds'])}."
+
+    # ---------- training, encounters and reactions ----------
+
+    def _path(self, seat: str) -> Lifepath:
+        if self.rules is None:
+            raise TableError("This game's rules pack is not on the box.")
+        try:
+            return path_from_dict(self._sheet(seat)["lifepath"], rules_from_rules_pack(self.rules))
+        except (RuleError, KeyError, TypeError, ValueError):
+            raise TableError(f"{self._name(seat)}'s lifepath can't be read.") from None
+
+    def _put_path(self, seat: str, path: Lifepath) -> None:
+        # Merged, so a key the lifepath doesn't type (one play or a later wave adds) stays.
+        sheet = self._sheet(seat)
+        sheet["lifepath"] = {**sheet["lifepath"], **path_to_dict(path)}
+
+    def study(self, seat: str, why: str, *, weeks: Any = 0, skill: Any = None) -> str:
+        """Weeks a Traveller gives wholly to study (training, `training.py`): start a skill,
+        count weeks toward the study period, and call its EDU check once eight are in."""
+        self._crew_seat(seat)
+        if self._sheet(seat).get("dead"):
+            raise TableError(f"{self._name(seat)} is dead.")
+        said_why = _one_line(why, 300)
+        if not said_why:
+            raise TableError("Say what the study is: where, how, with what.")
+        waiting = self.pending
+        if waiting is not None and waiting.get("study") and waiting.get("seat") == seat:
+            raise TableError("This Traveller's study check is waiting; let it land first.")
+        path = self._path(seat)
+        said: list[str] = []
+        spare = 0
+        try:
+            if skill:
+                was = (path.training or {}).get("skill")
+                planned = path.train(_one_line(skill, SKILL_MAX))
+                verb = "carries on studying" if was == planned["skill"] else "starts studying"
+                said.append(f"{verb} {planned['skill']} toward level {planned['level']}")
+            if weeks:
+                used = path.study(weeks)
+                spare = int(weeks) - used
+                said.append(f"counts {used} week{'' if used == 1 else 's'} of study")
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        course = path.training
+        if not said and not training.due(course):
+            raise TableError("Name the skill to start studying, or the weeks studied.")
+        name = self._name(seat)
+        if course is None:
+            raise TableError(f"{name} is not studying anything.")
+        due = training.due(course)
+        if due and self.out(seat):
+            # Refused before anything is saved, so the same call works once they are up.
+            raise TableError(f"{name} is out of the action; their study check waits.")
+        if spare:
+            said.append(
+                f"leaves {spare} week{'' if spare == 1 else 's'} uncounted until the period's"
+                " check is made"
+            )
+        if said:
+            self._put_path(seat, path)
+            self._change("training", seat, {**_course(course), "why": said_why})
+        head = f"{name} {', '.join(said)}." if said else ""
+        if due and path.limits_block(course):
+            return (
+                f"{head} The study period is complete, but the skill limits leave no room for"
+                f" {course['skill']} {course['level']}: the player may study another skill."
+            ).strip()
+        if due:
+            if self.pending is not None and self.pending["type"] == "roll":
+                return (
+                    f"{head} The study period is complete; once the waiting roll lands, call"
+                    " study again with no weeks for its EDU check."
+                ).strip()
+            asked = self.call_for_check(
+                seat,
+                "",
+                training.characteristic_of(course),
+                training.TARGET,
+                f"End of a study period in {course['skill']}",
+                study=True,
+            )
+            if self.pending is None:
+                # Rolled on the box: say the check and what it did to the course.
+                roll = next(e for e in reversed(self.transcript) if e.get("t") == "roll")
+                landed = self.transcript[-1]
+                asked = f"{_roll_words(self.state, roll)} {_study_words(name, landed)}"
+            return f"{head} {asked}".strip()
+        return (
+            f"{head} {course['weeks']} of {training.PERIOD_WEEKS} weeks into this study"
+            f" period; {course['periods']} of {course['needed']} periods won toward"
+            f" {course['skill']} {course['level']}."
+        )
+
+    def _studied(self, seat: str, got: Check) -> None:
+        """A study period's check has landed: count it toward the skill, raising it if done."""
+        succeeded = got.succeeded
+        try:
+            path = self._path(seat)
+            course = training.current(path.training)
+            raised = path.study_result(succeeded, got.to_dict())
+        except (TableError, RuleError):
+            return
+        self._put_path(seat, path)
+        won = int(course.get("periods") or 0) + (1 if succeeded else 0)
+        detail = {**_course(course), "weeks": 0, "periods": won}
+        self._change(
+            "training", seat, {**detail, "period": "won" if succeeded else "lost", "raised": raised}
+        )
+
+    def encounter(self, table: str, why: str) -> dict[str, Any]:
+        """The referee's roll on one of the pack's random encounter tables. Its result is the
+        referee's to bring in through the story, so it goes to the run log, not the table."""
+        if self.rules is None:
+            raise TableError("This game's rules pack is not on the box.")
+        try:
+            found = encounters.encounter_table(self.rules, str(table or ""))
+            got = encounters.roll_on(found, encounters.throw(found, self.rng))
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        got["why"] = _one_line(why, 300)
+        self.roll_log.append({"roll": "encounter", **got})
+        return got
+
+    def reaction(self, npc: str, why: str, *, toward: Any = None, dms: Any = None) -> str:
+        """How a non-player character reacts, read from the pack's reaction table: the
+        referee's roll, made openly on the engine's dice with the DMs it names."""
+        if self.rules is None:
+            raise TableError("This game's rules pack is not on the box.")
+        who = _one_line(npc, 80)
+        if not who:
+            raise TableError("Name the person whose reaction is rolled.")
+        said_why = _one_line(why, 300)
+        if not said_why:
+            raise TableError("Say what they are reacting to.")
+        if toward:
+            self._crew_seat(str(toward))
+        extra = _dms(dms)
+        try:
+            found = encounters.reaction_table(self.rules)
+            got = encounters.roll_on(found, encounters.throw(found, self.rng), extra)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        # The pack's words go into every later prompt: one line that can't open or close a tag.
+        got["table_name"] = _one_line(got["table_name"], 120)
+        if got["result"] is not None:
+            got["result"] = _one_line(got["result"], 600)
+        entry: dict[str, Any] = {
+            "t": "roll",
+            "roll": "reaction",
+            "seat": str(toward) if toward else None,
+            "npc": who,
+            **got,
+            "why": said_why,
+            "picked_by": "engine",
+        }
+        self._add(entry)
+        self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
+        return _roll_words(self.state, entry)
+
+
+def _study_words(name: str, change: Mapping[str, Any]) -> str:
+    """What a landed study check did to the course, from its transcript line."""
+    d = change.get("detail") or {}
+    if change.get("kind") != "training" or "period" not in d:
+        return ""
+    if d.get("raised"):
+        return f"{name} now has {d['skill']} {d['level']}."
+    if d["period"] == "lost":
+        return f"Nothing learned this period; {d['periods']} of {d['needed']} won."
+    if int(d["periods"]) >= int(d["needed"]):
+        return "The skill limits leave no room for the level; the study is over."
+    return f"Period won: {d['periods']} of {d['needed']} toward {d['skill']} {d['level']}."
+
+
+def _course(course: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "skill": str(course.get("skill", "")),
+        "level": int(course.get("level") or 0),
+        "weeks": int(course.get("weeks") or 0),
+        "periods": int(course.get("periods") or 0),
+        "needed": int(course.get("needed") or 1),
+    }
 
 
 LOOK_MARK_MAX: Final = 300
@@ -1063,6 +1863,104 @@ def _gear_words(entry: dict[str, Any]) -> str:
     if "cost" in entry:
         money = f" for Cr{entry['cost']:,}, leaving Cr{entry['credits']:,}"
     return f"{verb} {qty}{entry['item']}{money}"
+
+
+def _space_attack(pending: Mapping[str, Any]) -> bool:
+    return bool(pending.get("space")) and pending["space"].get("kind") == "attack"
+
+
+def _add_to(total: dict[str, int], more: Mapping[str, int]) -> None:
+    for k, v in more.items():
+        if v:
+            total[k] = total.get(k, 0) + v
+
+
+def _points(done: Mapping[str, int]) -> str:
+    got = ", ".join(f"{v} {k}" for k, v in done.items() if v > 0)
+    lost = ", ".join(f"{-v} {k}" for k, v in done.items() if v < 0)
+    said = [f"recovers {got}" if got else "", f"loses {lost}" if lost else ""]
+    return " and ".join(p for p in said if p) or "recovers nothing"
+
+
+def _restore(body: Characteristics, points: int, favour: Sequence[str]) -> dict[str, int]:
+    """First aid's points go where the patient asks first (the book leaves the split to the
+    player), then evenly over the rest."""
+    done: dict[str, int] = {}
+    left = points
+    for k in favour:
+        got = body.restore(k, left)
+        if got:
+            done[k] = got
+        left -= got
+    _add_to(done, {k: body.restore(k, v) for k, v in healing.even(body, left).items()})
+    return done
+
+
+def _lose(body: Characteristics, points: int) -> dict[str, int]:
+    """A failed surgery's loss, a point at a time across the physical characteristics that
+    still have points, the highest first: the book leaves where it goes to the referee."""
+    taken: dict[str, int] = {}
+    for _ in range(max(0, points)):
+        standing = [k for k in PHYSICAL if body.current(k) > 0]
+        if not standing:
+            break
+        k = max(standing, key=lambda c: (body.current(c), -PHYSICAL.index(c)))
+        taken[k] = taken.get(k, 0) + body.lose(k, 1)
+    return taken
+
+
+def npc_stats(raw: Mapping[str, Any], name: str) -> dict[str, Any]:
+    """An NPC's fighting numbers from the referee's arguments, checked: the six
+    characteristics (unnamed ones 7), armour, the attack DM (skill and characteristic
+    together) and the weapon. Fresh, unhurt."""
+    values = {}
+    for k in NAMES:
+        v = raw.get(k, raw.get(k.lower(), NPC_DEFAULT))
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 15:
+            raise TableError(f"{name}'s {k} is a whole number 0 to 15.")
+        values[k] = v
+    armour = raw.get("armour", 0)
+    attack_dm = raw.get("attack_dm", 0)
+    for label, v, lo, hi in (("armour", armour, 0, 30), ("attack_dm", attack_dm, -6, 10)):
+        if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+            raise TableError(f"{name}'s {label} is a whole number {lo} to {hi}.")
+    return {
+        "chars": Characteristics.of(values).to_dict(),
+        "armour": armour,
+        "attack_dm": attack_dm,
+        "weapon": str(raw.get("weapon") or "")[:80],
+    }
+
+
+def stats_summary(stats: Mapping[str, Any]) -> dict[str, Any]:
+    """The stored stats with the words the sheet shows (UPP and condition), recomputed on every
+    write so the sheet never reads a stale one."""
+    body = Characteristics.from_dict(stats["chars"])
+    dead = bool(stats.get("dead")) or fight.dead(body)
+    return {**stats, "dead": dead, "upp": body.upp(), "condition": condition(body, dead=dead)}
+
+
+def npc_rest(stats: Mapping[str, Any], days: int, rng: Any) -> tuple[dict[str, Any], str]:
+    """Days of full rest for a roster NPC, by the same rule as a Traveller's (p79): 1D + END DM
+    a day, only the END DM while surgery is needed, INT and EDU a point a day."""
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 90:
+        raise TableError("rest_days is a whole number 1 to 90.")
+    if stats.get("dead"):
+        raise TableError("The dead do not heal.")
+    body = Characteristics.from_dict(stats["chars"])
+    if not body.damaged():
+        raise TableError("They have nothing that heals.")
+    done: dict[str, int] = {}
+    _add_to(done, {"END (stun)": body.recover_stun()})
+    used = 0
+    while used < days and body.damaged() and not fight.dead(body):
+        used += 1
+        if any(body.wounded(k) > 0 for k in PHYSICAL):
+            face = None if healing.needs_surgery(body) else d.throw(1, rng)[0]
+            _add_to(done, healing.natural_healing_day(body, face))
+        _add_to(done, healing.mental_healing_day(body))
+    out = stats_summary({**stats, "chars": body.to_dict()})
+    return out, f"{used} day(s) of rest: {_points(done)}; UPP now {out['upp']}."
 
 
 def _one_line(text: Any, limit: int) -> str:
@@ -1111,6 +2009,13 @@ def _roll_words(state: Mapping[str, Any], e: Mapping[str, Any]) -> str:
         )
     if kind == "initiative":
         return f"[initiative] {e.get('who')}: {int(e.get('effect') or 0):+d}."
+    if kind == "reaction":
+        toward = f" toward {who}" if e.get("seat") else ""
+        return (
+            f"[reaction] {e.get('npc')}{toward}, {e.get('table_name')}: {e.get('expr')}"
+            f" dice {e.get('dice')}, {_dm_text(e.get('dms') or [])}, total {e.get('total')}:"
+            f" {str(e.get('result') or 'no row').rstrip('.')}."
+        )
     return ""
 
 
@@ -1143,7 +2048,8 @@ def traveller_line(sheet: Mapping[str, Any], *, private: bool) -> str:
     dms = " ".join(f"{k} {body.current(k)}({body.dm(k):+d})" for k in NAMES)
     line = (
         f"{sheet.get('name')}, age {path.get('age')}: UPP {body.upp()}{hurt}, {dms};"
-        f" {condition(body, dead=bool(sheet.get('dead')))}. Skills: {skills}."
+        f" {condition(body, dead=bool(sheet.get('dead')), awake=bool(sheet.get('awake')))}."
+        f" Skills: {skills}."
     )
     if private:
         counts: dict[str, int] = {}

@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import signal
 import struct
 import sys
@@ -81,6 +82,7 @@ class Config:
     proxy: str = PROXY
     git: str = "/usr/bin/git"
     shell: tuple[str, ...] = ("bash", "-l")
+    opencode_deps: str = "/opt/coder/opencode-deps"
 
 
 class HttpError(Exception):
@@ -531,7 +533,25 @@ class Relay:
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
+def seed_opencode_deps(config: Config) -> bool:
+    """Copy the image's installed `@opencode-ai/plugin` into OpenCode's global config
+    directory on the session disk, unless it is there: OpenCode installs it from the
+    registry at start otherwise, which a session in network mode Off cannot reach.
+    True when it copied."""
+    target = os.path.join(config.home, ".config", "opencode")
+    installed = os.path.join(target, "node_modules", "@opencode-ai", "plugin")
+    if os.path.isdir(installed) or not os.path.isdir(config.opencode_deps):
+        return False
+    try:
+        shutil.copytree(config.opencode_deps, target, symlinks=True, dirs_exist_ok=True)
+    except OSError as exc:
+        log.warning("could not seed opencode's plugin package: %s", exc)
+        return False
+    return True
+
+
 async def run(config: Config, stop: asyncio.Event | None = None) -> None:
+    seed_opencode_deps(config)
     relay = Relay(config)
     await relay.start()
     log.info("coder-relay on %s:%d", config.host, relay.port)

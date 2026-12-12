@@ -638,6 +638,71 @@ describe("TravellerCreate", () => {
     expect(step).toHaveBeenCalledWith(7, "reopen_item", { index: 0 }, "mine");
   });
 
+  const COURSE = {
+    skill: "admin",
+    level: 1,
+    weeks: 5,
+    period_weeks: 8,
+    periods: 0,
+    needed: 1,
+    due: false,
+    characteristic: "EDU",
+    target: 8,
+    dm: 1,
+    room: 20,
+  };
+  const SKILL_TERM = { kind: "skill", summary: "A skill.", pages: "60" };
+
+  it("starts training a skill, speciality and all, on a finished Traveller", async () => {
+    const done = view({
+      step: "done",
+      skills: {
+        admin: { id: "admin", term: "Admin", ...SKILL_TERM },
+        pilot: { id: "pilot", term: "Pilot", ...SKILL_TERM, specialities: ["Small Craft"] },
+      },
+    });
+    vi.spyOn(api, "traveller").mockResolvedValue(done);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(done);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText(/study one skill, eight weeks at a time/)).toBeInTheDocument();
+    pick("Skill to study", "Pilot");
+    pick("Speciality of Pilot (needed past level 0)", "Small Craft");
+    fireEvent.click(screen.getByRole("button", { name: "Start studying Pilot (Small Craft)" }));
+    expect(step).toHaveBeenCalledWith(
+      7,
+      "train",
+      { skill: "Pilot", speciality: "Small Craft" },
+      "mine",
+    );
+  });
+
+  it("counts weeks of study, tapped, and can stop", async () => {
+    const done = view({ step: "done", training: COURSE });
+    vi.spyOn(api, "traveller").mockResolvedValue(done);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(done);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText(/5 of 8 weeks into this study period/)).toBeInTheDocument();
+    // Three weeks are left in the period: the steps never pass its end.
+    expect(screen.queryByRole("button", { name: "+4 weeks" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "+3 weeks" }));
+    expect(step).toHaveBeenCalledWith(7, "study", { weeks: 3 }, "mine");
+    const stop = screen.getByRole("button", { name: "Stop studying admin" });
+    await waitFor(() => expect(stop).toBeEnabled());
+    fireEvent.click(stop);
+    expect(step).toHaveBeenCalledWith(7, "stop_training", {}, "mine");
+    expect(screen.getByText(/drops this one's weeks and periods/)).toBeInTheDocument();
+  });
+
+  it("rolls a finished study period's EDU check with the owner's dice", async () => {
+    const done = view({ step: "done", training: { ...COURSE, weeks: 8, due: true } });
+    vi.spyOn(api, "traveller").mockResolvedValue(done);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(done);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText(/Roll EDU 8\+ \(DM \+1\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Roll the study check · pick your dice" }));
+    expect(step).toHaveBeenCalledWith(7, "study_check", {}, "mine");
+  });
+
   it("offers medical care for each injury once the lifepath is done", async () => {
     const done = view({ step: "done" });
     done.lifepath.injuries = [{ characteristic: "STR", points: 2, career: "navy", rank: 1 }];
@@ -1295,6 +1360,33 @@ describe("TravellerSheet", () => {
     expect(screen.queryByRole("button", { name: "About Mystery Box" })).toBeNull();
     fireEvent.click(screen.getAllByRole("button", { name: "About Survey Ship" })[0] as HTMLElement);
     expect(await screen.findByText(/A small survey hull/)).toBeInTheDocument();
+  });
+
+  it("says what the Traveller is studying and leads to training", async () => {
+    const made = view({
+      step: "done",
+      training: {
+        skill: "admin",
+        level: 1,
+        weeks: 8,
+        period_weeks: 8,
+        periods: 0,
+        needed: 1,
+        due: true,
+        characteristic: "EDU",
+        target: 8,
+        dm: 0,
+        room: 10,
+      },
+    });
+    vi.spyOn(api, "traveller").mockResolvedValue(made);
+    const go = vi.fn();
+    render(<TravellerSheet id={7} onLifepath={go} onClose={() => {}} />);
+    expect(await screen.findByLabelText("Training")).toHaveTextContent(
+      "Studying admin toward level 1: 8 of 8 weeks, 0 of 1 periods passed; the study check is due.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Training, group steps and history" }));
+    expect(go).toHaveBeenCalled();
   });
 
   it("shows the saved history and each term's notes", async () => {

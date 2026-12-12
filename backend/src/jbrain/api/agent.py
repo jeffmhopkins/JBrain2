@@ -79,7 +79,7 @@ from jbrain.agent.readtools import (
     canvas_hidden_tools,
     compose_hidden_tools,
 )
-from jbrain.agent.rpgtools import chars_tokens, rules_block, tokens_fit
+from jbrain.agent.rpgtools import traveller_rules_prompt
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, is_unnamed, read_context
@@ -134,7 +134,6 @@ from jbrain.models.agent import TURN_WALL_CLOCK
 from jbrain.models.owner_prefs import OwnerPrefsRepo
 from jbrain.models.plan import PlanRepo
 from jbrain.notes.service import NotesRepo
-from jbrain.rpg.traveller.books import PLAYER_VISIBLE
 from jbrain.storage import BlobStore
 from jbrain.web import FaviconFetcher, FaviconResult
 from jbrain.web.favicon import normalize_host
@@ -339,19 +338,11 @@ async def _traveller_rules_block(
 ) -> str:
     """The rules books for the Traveller persona's prompt, or a line pointing at its search
     tools if they can't be read: never a failed turn, since the tools read the same books."""
-    books = getattr(request.app.state, "rpg_books", None)
-    if books is None:
+    rules = getattr(request.app.state, "rpg_rules_prompt", None)
+    if rules is None:
         return TRAVELLER_RULES_FALLBACK
     try:
-        # Sized first from the corpus listing, so a window the book overflows never pulls
-        # its whole text out of Postgres only to drop it.
-        rows = await books.books(owner_ctx)
-        tokens = chars_tokens(sum(r.chars for r in rows if r.visibility in PLAYER_VISIBLE))
-        if tokens_fit(tokens, context_window):
-            return rules_block(await books.whole(owner_ctx), context_window)
-        return rules_block(
-            await books.whole(owner_ctx, bodies=False), context_window, tokens=tokens
-        )
+        return await rules.block(owner_ctx, context_window)
     except Exception as exc:  # noqa: BLE001 — see above: degrade, don't fail the turn
         log.warning("traveller_rules.books_failed", error=repr(exc))
         return TRAVELLER_RULES_FALLBACK
@@ -1377,7 +1368,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # the window just resolved, so a pick of a smaller model gets the contents, not an overflow.
     if session.agent == TRAVELLER_RULES_AGENT:
         block = await _traveller_rules_block(request, owner_ctx, context_window)
-        profile = replace(profile, prompt=f"{profile.prompt}\n\n{block}")
+        profile = replace(profile, prompt=traveller_rules_prompt(profile.prompt, block))
     # A /chat turn is SUPERVISED by definition: the owner just sent it from an open PWA that
     # streams it live and can Stop it any moment. So it earns the lifted per-turn budget — the
     # human is the loop's anchor, and a long web thread shouldn't be cut off with "hit the

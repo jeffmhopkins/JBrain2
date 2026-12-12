@@ -222,7 +222,7 @@ def test_every_route_runs_as_the_owner_and_as_the_debug_console(
 def test_a_side_question_answers_and_says_whether_the_gm_took_back_its_words() -> None:
     client = TestClient(app_with(Runner(), Store()))
     got = client.post("/api/rpg/games/3/ask", json={"text": "Did I swing first?"})
-    assert got.json() == {"answer": "It costs 2 stress.", "retracted": True}
+    assert got.json() == {"answer": "It costs 2 stress.", "retracted": True, "thinking": ""}
 
 
 def test_the_routes_carry_the_owner_s_choices_through() -> None:
@@ -395,6 +395,7 @@ TUNING_ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("PUT", "/tuning/prompts/gm", {"text": "You are the GM. " * 5}),
     ("DELETE", "/tuning/prompts/gm", None),
     ("PUT", "/tuning/caps", {"caps": {"narration_max": 300}}),
+    ("PUT", "/tuning/efforts", {"efforts": {"gm": "low"}}),
     ("DELETE", "/tuning", None),
 ]
 
@@ -449,6 +450,9 @@ def test_a_prompt_override_round_trips_and_resets() -> None:
         ("PUT", "/tuning/caps", {"caps": {"narration_max": 99999}}),
         ("PUT", "/tuning/caps", {"caps": {"turn_cap": 100}}),
         ("PUT", "/tuning/caps", {"caps": {"turn_cap": None}}),
+        ("PUT", "/tuning/efforts", {"efforts": {"gm": "max"}}),
+        ("PUT", "/tuning/efforts", {"efforts": {"intake": "low"}}),
+        ("PUT", "/tuning/efforts", {"efforts": {"intake": None}}),
     ],
 )
 def test_a_bad_override_is_a_422_and_changes_nothing(
@@ -461,6 +465,28 @@ def test_a_bad_override_is_a_422_and_changes_nothing(
     assert "set_tuning" not in [name for name, _ in store.seen]
 
 
+def test_how_hard_each_call_thinks_is_tuned_and_kept_beside_the_prompts() -> None:
+    store = Store()
+    client = TestClient(app_with(Runner(), store))
+    got = client.get("/api/debug/rpg/tuning").json()["efforts"]
+    assert {n: e["default"] for n, e in got.items()} == {
+        "gm": "medium",
+        "seat": "low",
+        "ask": "low",
+        "talk": "low",
+    }
+    assert got["gm"]["levels"] == ["none", "low", "medium", "high"]
+    put = client.put("/api/debug/rpg/tuning/efforts", json={"efforts": {"gm": "high"}}).json()
+    assert put["efforts"]["gm"]["override"] == "high" and store.tuned.effort("gm") == "high"
+    body = "You run the table in short beats. " * 3
+    client.put("/api/debug/rpg/tuning/prompts/gm", json={"text": body})
+    client.put("/api/debug/rpg/tuning/caps", json={"caps": {"narration_max": 300}})
+    client.delete("/api/debug/rpg/tuning/prompts/gm")
+    assert store.tuned.efforts == {"gm": "high"}
+    client.put("/api/debug/rpg/tuning/efforts", json={"efforts": {"gm": None}})
+    assert store.tuned.effort("gm") == "medium" and store.tuned.effort("seat") == "low"
+
+
 def test_table_talk_names_who_answers_and_refuses_anyone_else() -> None:
     runner = Runner()
     client = TestClient(app_with(runner, Store()))
@@ -468,6 +494,27 @@ def test_table_talk_names_who_answers_and_refuses_anyone_else() -> None:
     assert runner.calls[-1][2] == (3, "Plan?", "everyone")
     got = client.post("/api/rpg/games/3/talk", json={"text": "x", "to": "the moon"})
     assert got.status_code == 422
+
+
+@pytest.mark.parametrize("prefix", ["/api/rpg", "/api/debug/rpg"])
+def test_the_owner_shows_thinking_and_sets_each_level_from_the_app(prefix: str) -> None:
+    store = Store()
+    client = TestClient(app_with(Runner(), store))
+    got = client.get(f"{prefix}/thinking").json()
+    assert got["show"] is False and got["efforts"]["gm"]["default"] == "medium"
+    put = client.put(f"{prefix}/thinking", json={"show": True, "efforts": {"seat": "none"}})
+    assert put.json()["show"] is True and put.json()["efforts"]["seat"]["override"] == "none"
+    assert store.tuned.show_thinking and store.tuned.effort("seat") == "none"
+    client.put(f"{prefix}/thinking", json={"efforts": {"seat": None}})
+    assert store.tuned.show_thinking and store.tuned.efforts == {}
+    for bad in ({"efforts": {"seat": "max"}}, {"efforts": {"intake": "low"}}, {"show": "yes"}):
+        assert client.put(f"{prefix}/thinking", json=bad).status_code == 422
+    assert store.tuned.show_thinking and store.tuned.efforts == {}
+
+
+def test_thinking_needs_the_owner_or_a_debug_token() -> None:
+    client = TestClient(app_with(Runner(), Store(), debug=False))
+    assert client.get("/api/debug/rpg/thinking").status_code == 403
 
 
 def test_a_shop_buy_reaches_the_runner_and_a_bad_one_is_refused() -> None:

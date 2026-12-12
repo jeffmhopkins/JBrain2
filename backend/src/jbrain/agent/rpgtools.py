@@ -153,6 +153,43 @@ def rules_block(books: Sequence[Book], context_window: int, *, tokens: int | Non
     return text
 
 
+def traveller_rules_prompt(persona: str, block: str) -> str:
+    """The persona's system prompt with the rulebook block: one spelling for the chat turn and
+    the warm keeper's prime, whose prefix a new chat restores only if the two are identical."""
+    return f"{persona}\n\n{block}"
+
+
+class RulesPrompt:
+    """`rules_block` for the persona's prompt, sized from the corpus listing first so a window
+    the books overflow never pulls their whole text out of Postgres. The block is kept while
+    the listing and the window are unchanged: every turn and every warm-keeper tick asks for
+    it, and the whole text runs to megabytes. The same block for both is what lets a new chat
+    restore the keeper's saved prefix instead of re-reading the book."""
+
+    def __init__(self, books: SqlBooks) -> None:
+        self._books = books
+        self._key: tuple[Any, ...] | None = None
+        self._text = ""
+
+    async def block(self, ctx: Any, context_window: int) -> str:
+        rows = [r for r in await self._books.books(ctx) if r.visibility in PLAYER_VISIBLE]
+        key = (
+            context_window,
+            tuple((r.id, r.title, r.sections, r.chars, r.updated_at) for r in rows),
+        )
+        if key == self._key:
+            return self._text
+        tokens = chars_tokens(sum(r.chars for r in rows))
+        if tokens_fit(tokens, context_window):
+            text = rules_block(await self._books.whole(ctx), context_window)
+        else:
+            text = rules_block(
+                await self._books.whole(ctx, bodies=False), context_window, tokens=tokens
+            )
+        self._key, self._text = key, text
+        return text
+
+
 # ---------- the tools ----------
 
 

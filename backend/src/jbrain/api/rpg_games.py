@@ -21,7 +21,7 @@ from typing import Annotated, Any, Literal, TypeVar, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.api.rpg_seat_links import suspend_seat
@@ -33,11 +33,14 @@ from jbrain.rpg.store import GameRow, SqlRpg, StoreError
 from jbrain.rpg.table import StalePendingError, TableError
 from jbrain.rpg.tuning import (
     CAPS,
+    EFFORT_LEVELS,
+    EFFORTS,
     PROMPT_MAX,
     PROMPTS,
     Tuning,
     TuningError,
     check_cap,
+    check_effort,
     check_prompt,
 )
 
@@ -139,6 +142,8 @@ class AskOut(BaseModel):
     answer: str
     # The GM took back its last words for this question and is saying its turn again.
     retracted: bool = False
+    # The GM's thinking behind the answer, when the owner has thinking shown.
+    thinking: str = ""
 
 
 class HelpIn(BaseModel):
@@ -298,6 +303,28 @@ def _sse(event: dict[str, Any]) -> bytes:
 # The index of the last entry the client holds: a read or stream with it starts one past it.
 After = Annotated[int | None, Query(ge=-1, le=1_000_000)]
 CampaignFilter = Annotated[int | None, Query(ge=1, le=2**63 - 1)]
+
+
+class TunedEffort(BaseModel):
+    default: str
+    levels: list[str]
+    override: str | None
+
+
+EffortName = Literal["gm", "seat", "ask", "talk"]
+EffortLevel = Literal["none", "low", "medium", "high"]
+
+
+class ThinkingIn(BaseModel):
+    """Either half may be left out; an effort set to null goes back to its default."""
+
+    show: StrictBool | None = None
+    efforts: dict[EffortName, EffortLevel | None] | None = None
+
+
+class ThinkingOut(BaseModel):
+    show: bool
+    efforts: dict[str, TunedEffort]
 
 
 def _owner_ctx(owner: OwnerDep) -> SessionContext:
@@ -460,7 +487,7 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
     ) -> AskOut:
         note(request, f"ask {game}")
         got = await _guard(_runner(request).ask(ctx, game, body.text))
-        return AskOut(answer=got.text, retracted=got.retracted)
+        return AskOut(answer=got.text, retracted=got.retracted, thinking=got.thinking)
 
     @r.post("/games/{game}/end")
     async def end_game(
@@ -503,6 +530,33 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         if not await _runner(request).delete(ctx, game):
             raise HTTPException(404, "There is no such game.")
 
+    @r.get("/thinking")
+    async def thinking(
+        request: Request, ctx: Annotated[SessionContext, Depends(who)]
+    ) -> ThinkingOut:
+        note(request, "thinking read")
+        return _thinking_out(await _store(request).tuning(ctx))
+
+    @r.put("/thinking")
+    async def set_thinking(
+        request: Request, ctx: Annotated[SessionContext, Depends(who)], body: ThinkingIn
+    ) -> ThinkingOut:
+        """Whether every game call's thinking is kept for the owner to read, and how hard each
+        kind of call thinks: the owner's own twin of the debug console's efforts (rule 10)."""
+        note(request, f"thinking show={body.show} efforts={body.efforts}")
+        store = _store(request)
+        t = await store.tuning(ctx)
+        efforts = dict(t.efforts)
+        for name, level in (body.efforts or {}).items():
+            if level is None:
+                efforts.pop(name, None)
+            else:
+                efforts[name] = level
+        show = t.show_thinking if body.show is None else body.show
+        tuned = Tuning(t.prompts, t.caps, efforts, show)
+        await store.set_tuning(ctx, tuned)
+        return _thinking_out(tuned)
+
 
 _routes(router, _owner_ctx, debug=False)
 _routes(debug_router, _debug_ctx, debug=True)
@@ -541,6 +595,7 @@ class TunedCap(BaseModel):
 class TuningOut(BaseModel):
     prompts: dict[str, TunedPrompt]
     caps: dict[str, TunedCap]
+    efforts: dict[str, TunedEffort]
 
 
 class PromptIn(BaseModel):
@@ -551,6 +606,17 @@ class CapsIn(BaseModel):
     """Each named cap set; a null clears that one back to its default."""
 
     caps: dict[str, int | None] = Field(max_length=len(CAPS))
+
+
+def _thinking_out(t: Tuning) -> ThinkingOut:
+    return ThinkingOut(show=t.show_thinking, efforts=_tuning_out(t).efforts)
+
+
+class EffortsIn(BaseModel):
+    """Each named effort set; a null clears that one back to its default."""
+
+    # Typed to the levels, so a bad value is refused before it can reach the debug log line.
+    efforts: dict[str, EffortLevel | None] = Field(max_length=len(EFFORTS))
 
 
 def _tuning_out(t: Tuning) -> TuningOut:
@@ -566,6 +632,10 @@ def _tuning_out(t: Tuning) -> TuningOut:
         caps={
             n: TunedCap(default=d, low=lo, high=hi, override=t.caps.get(n))
             for n, (d, lo, hi) in CAPS.items()
+        },
+        efforts={
+            n: TunedEffort(default=d, levels=list(EFFORT_LEVELS), override=t.efforts.get(n))
+            for n, d in EFFORTS.items()
         },
     )
 
@@ -595,7 +665,9 @@ async def debug_tune_prompt(
     request.state.debug_detail = f"rpg tuning prompt {name} set ({len(body.text)} chars, {digest})"
     return await _retune(
         request,
-        lambda t: Tuning({**t.prompts, name: check_prompt(name, body.text)}, t.caps),
+        lambda t: Tuning(
+            {**t.prompts, name: check_prompt(name, body.text)}, t.caps, t.efforts, t.show_thinking
+        ),
     )
 
 
@@ -605,7 +677,10 @@ async def debug_reset_prompt(request: Request, _p: DebugDep, name: PromptName) -
     if name not in PROMPTS:
         raise HTTPException(422, f"No prompt {name!r}; the prompts are {', '.join(PROMPTS)}.")
     return await _retune(
-        request, lambda t: Tuning({k: v for k, v in t.prompts.items() if k != name}, t.caps)
+        request,
+        lambda t: Tuning(
+            {k: v for k, v in t.prompts.items() if k != name}, t.caps, t.efforts, t.show_thinking
+        ),
     )
 
 
@@ -623,13 +698,34 @@ async def debug_tune_caps(request: Request, _p: DebugDep, body: CapsIn) -> Tunin
                 caps.pop(name, None)
             else:
                 caps[name] = check_cap(name, value)
-        return Tuning(t.prompts, caps)
+        return Tuning(t.prompts, caps, t.efforts, t.show_thinking)
+
+    return await _retune(request, change)
+
+
+@debug_router.put("/tuning/efforts")
+async def debug_tune_efforts(request: Request, _p: DebugDep, body: EffortsIn) -> TuningOut:
+    """How hard the GM, the seats, ask-the-GM and table talk think, each none to high."""
+    known = {k: v for k, v in body.efforts.items() if k in EFFORTS}
+    request.state.debug_detail = (
+        f"rpg tuning efforts {known} ({len(body.efforts) - len(known)} unknown)"
+    )
+
+    def change(t: Tuning) -> Tuning:
+        efforts = dict(t.efforts)
+        for name, value in body.efforts.items():
+            if value is None and name in EFFORTS:
+                efforts.pop(name, None)
+            else:
+                efforts[name] = check_effort(name, value)
+        return Tuning(t.prompts, t.caps, efforts, t.show_thinking)
 
     return await _retune(request, change)
 
 
 @debug_router.delete("/tuning")
 async def debug_reset_tuning(request: Request, _p: DebugDep) -> TuningOut:
-    """Every prompt and cap back to what shipped."""
+    """Every prompt, cap and effort back to what shipped."""
     request.state.debug_detail = "rpg tuning reset"
-    return await _retune(request, lambda _t: Tuning({}, {}))
+    # Showing thinking is the owner's own switch in the app, not a tuning experiment: kept.
+    return await _retune(request, lambda t: Tuning({}, {}, {}, t.show_thinking))

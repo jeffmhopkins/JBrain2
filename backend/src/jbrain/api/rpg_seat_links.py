@@ -51,6 +51,7 @@ from jbrain.rpg.seat_links import (
     SeatLink,
     SeatMove,
     SqlSeatLinks,
+    guest_entry,
     guest_view,
     portrait_url,
     seated_characters,
@@ -563,7 +564,7 @@ async def guest_stream(
             start = 0 if after is None else after + 1
             sent = start
             for i, entry in enumerate((row.transcript or [])[start:], start=start):
-                yield _sse({"index": i, "entry": entry})
+                yield _sse({"index": i, "entry": guest_entry(entry)})
                 sent = i + 1
             yield _sse(state_event(row, guest.link))
             current = row
@@ -577,7 +578,7 @@ async def guest_stream(
                 if event is not None and "index" in event:
                     if event["index"] >= sent:
                         sent = event["index"] + 1
-                        yield _sse({"index": event["index"], "entry": event["entry"]})
+                        yield _sse({"index": event["index"], "entry": guest_entry(event["entry"])})
                     continue
                 # A state change, a close, or a quiet spell: is the link still live? An ended
                 # link still resolves for its grace, so the ending below gets through.

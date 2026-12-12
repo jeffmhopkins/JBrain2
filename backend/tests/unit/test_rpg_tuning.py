@@ -9,7 +9,15 @@ import pytest
 
 from jbrain.rpg.runner import DEFAULT_PROMPTS
 from jbrain.rpg.table import NARRATION_MAX, SPEECH_MAX
-from jbrain.rpg.tuning import NONE, Tuning, TuningError, check_cap, check_prompt, parse
+from jbrain.rpg.tuning import (
+    NONE,
+    Tuning,
+    TuningError,
+    check_cap,
+    check_effort,
+    check_prompt,
+    parse,
+)
 
 BODY = "You are the game master. Keep every turn short and concrete."
 
@@ -82,3 +90,14 @@ def test_parse_keeps_the_entries_that_still_pass() -> None:
         "caps": {"narration_max": 300, "speech_max": 5, "turn_cap": 9},
     }
     assert parse(raw) == Tuning({"gm": BODY}, {"narration_max": 300})
+
+
+def test_efforts_default_per_call_and_a_bad_stored_one_reads_as_the_default() -> None:
+    assert NONE.effort("gm") == "medium" and NONE.effort("seat") == "low"
+    t = parse({"efforts": {"gm": "high", "seat": "extreme", "intake": "low"}})
+    assert t.efforts == {"gm": "high"} and t.effort("seat") == "low"
+    assert parse(t.to_dict()) == t
+    assert check_effort("talk", "none") == "none"
+    for name, value in (("gm", "max"), ("intake", "low"), ("seat", 2)):
+        with pytest.raises(TuningError):
+            check_effort(name, value)

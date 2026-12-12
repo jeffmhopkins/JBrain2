@@ -618,3 +618,44 @@ async def test_close_drops_live_terminals(tmp_path: Path) -> None:
     await asyncio.wait_for(r.close(), 5)
     assert await asyncio.wait_for(reader.read(), 5) == b""
     writer.close()
+
+
+# --- OpenCode's plugin package, from the image (C2b) ----------------------------------
+
+
+def _seed(tmp_path: Path) -> Path:
+    seed = tmp_path / "deps"
+    (seed / "node_modules" / "@opencode-ai" / "plugin").mkdir(parents=True)
+    (seed / "node_modules" / "@opencode-ai" / "plugin" / "index.js").write_text("x")
+    (seed / "package.json").write_text('{"dependencies":{"@opencode-ai/plugin":"1"}}')
+    (seed / "package-lock.json").write_text("{}")
+    return seed
+
+
+def test_the_plugin_package_is_seeded_once_onto_the_session_disk(
+    tmp_path: Path,
+) -> None:
+    config = make_config(tmp_path, opencode_deps=str(_seed(tmp_path)))
+    target = Path(config.home) / ".config" / "opencode"
+    target.mkdir(parents=True)
+    (target / "opencode.json").write_text("{}")
+    assert relay.seed_opencode_deps(config) is True
+    assert (target / "node_modules/@opencode-ai/plugin/index.js").read_text() == "x"
+    assert (target / "package-lock.json").exists()
+    # What was there stays; a second start copies nothing.
+    assert (target / "opencode.json").read_text() == "{}"
+    assert relay.seed_opencode_deps(config) is False
+
+
+def test_no_seed_in_the_image_or_a_failed_copy_starts_anyway(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = make_config(tmp_path, opencode_deps=str(tmp_path / "missing"))
+    assert relay.seed_opencode_deps(config) is False
+    config = make_config(tmp_path, opencode_deps=str(_seed(tmp_path)))
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise OSError("read-only")
+
+    monkeypatch.setattr(relay.shutil, "copytree", refuse)
+    assert relay.seed_opencode_deps(config) is False

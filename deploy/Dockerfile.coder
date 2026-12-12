@@ -66,7 +66,7 @@ COPY deploy/coder/fixture /opt/coder/fixture
 RUN chmod 0755 /usr/local/bin/coder-probe /usr/local/bin/coder-smoke /usr/local/bin/coder-relay \
  && coder-relay --check \
  && node /opt/coder/fixture/gen.mjs \
- && install -d -o coder -g coder /opt/coder/npm-cache
+ && install -d -o coder -g coder /opt/coder/npm-cache /opt/coder/opencode-deps
 
 # Populate the npm cache ONLINE, at build time, then throw node_modules away: what ships
 # is the cache, which is all `npm ci --offline` needs. The lockfile pins every package and
@@ -77,6 +77,17 @@ RUN cp -r /opt/coder/fixture /tmp/fixture \
  && cd /tmp/fixture \
  && npm ci --cache /opt/coder/npm-cache --no-audit --no-fund \
  && rm -rf /tmp/fixture /home/coder/.npm
+
+# OpenCode npm-installs `@opencode-ai/plugin` (its own version) into its config directory
+# at every start unless that directory already has it: installed and locked. Installed
+# here, online, so `coder-relay` can seed it onto the session disk at start and a session
+# in network mode Off (C2b), which can reach no registry, starts the same as any other.
+RUN cd /opt/coder/opencode-deps \
+ && npm install --no-audit --no-fund --ignore-scripts --save-exact --cache /tmp/npm-cache \
+      "@opencode-ai/plugin@$(opencode --version)" \
+ && rm -rf /tmp/npm-cache /home/coder/.npm \
+ && test -d node_modules/@opencode-ai/plugin \
+ && grep -q '"@opencode-ai/plugin"' package-lock.json
 
 # The image proves its own probe works before it can be tagged: an offline install and a
 # build from the baked cache. CODER_PROBE_PIDS=0 skips the pids check, which needs the
@@ -89,7 +100,9 @@ RUN CODER_PROBE_PIDS=0 coder-probe | tail -n 1 | grep -q '"ok": true'
 # the gateway and coder-egress are what hold the line. scripts/coder-record-tools.sh reads
 # these ENV lines, so the recorded tool set is the one the sandbox sends. OpenCode still
 # npm-installs `@opencode-ai/plugin` into each config directory at start (no switch
-# turns that off in 1.19.6); it goes out through coder-egress to registry.npmjs.org.
+# turns that off in 1.19.6) unless it is already there, which `coder-relay` sees to for
+# the global one from /opt/coder/opencode-deps above. A repo's own `.opencode` directory
+# still tries, in the background; in Off it fails, which OpenCode only logs.
 ENV OPENCODE_CONFIG=/opt/coder/opencode.json
 ENV OPENCODE_DISABLE_AUTOUPDATE=1
 ENV OPENCODE_DISABLE_MODELS_FETCH=1

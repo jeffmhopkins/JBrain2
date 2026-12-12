@@ -31,6 +31,7 @@ from jbrain.rpg.campaign import (
 )
 from jbrain.rpg.personas import GM_PERSONA
 from jbrain.rpg.setting import MAX_PACK_CHARS
+from jbrain.rpg.store import CHAR_LOG_ENTRY_MAX, CHAR_LOG_MAX
 
 router = APIRouter(prefix="/rpg", tags=["rpg"])
 debug_router = APIRouter(prefix="/debug/rpg")
@@ -39,6 +40,7 @@ _DEBUG_OWNER = SessionContext(principal_id="debug-console", principal_kind="owne
 
 # Ids past bigint would reach Postgres and fail there as a 500.
 Id = Annotated[int, Path(ge=1, le=2**63 - 1)]
+LogIndex = Annotated[int, Path(ge=0, lt=CHAR_LOG_MAX)]
 SettingId = Annotated[str, Path(min_length=2, max_length=40, pattern=r"^[a-z][a-z0-9_]+$")]
 
 
@@ -95,6 +97,17 @@ class DowntimeIn(BaseModel):
 class AdvanceIn(BaseModel):
     action: str | None = Field(default=None, max_length=16)
     ability: str | None = Field(default=None, max_length=80)
+
+
+class LogIn(BaseModel):
+    text: str = Field(min_length=1, max_length=CHAR_LOG_ENTRY_MAX)
+
+
+class LogEdit(BaseModel):
+    # The entry's text as the screen showed it, so an edit never lands on a line a seat added
+    # meanwhile. A null or blank `text` deletes the entry.
+    was: str = Field(max_length=CHAR_LOG_ENTRY_MAX)
+    text: str | None = Field(default=None, max_length=CHAR_LOG_ENTRY_MAX)
 
 
 class GameOut(BaseModel):
@@ -277,6 +290,33 @@ async def advance(request: Request, owner: OwnerDep, number: Id, body: AdvanceIn
     return await _advance(request, _owner(owner), number, body)
 
 
+@router.get("/campaigns/{number}/characters/{character}/log")
+async def character_log(
+    request: Request, owner: OwnerDep, number: Id, character: Id
+) -> list[dict[str, Any]]:
+    return await _call(_campaigns(request).character_log(_owner(owner), number, character))
+
+
+@router.post("/campaigns/{number}/characters/{character}/log")
+async def add_character_log(
+    request: Request, owner: OwnerDep, number: Id, character: Id, body: LogIn
+) -> list[dict[str, Any]]:
+    return await _call(
+        _campaigns(request).add_character_log(_owner(owner), number, character, body.text)
+    )
+
+
+@router.patch("/campaigns/{number}/characters/{character}/log/{index}")
+async def edit_character_log(
+    request: Request, owner: OwnerDep, number: Id, character: Id, index: LogIndex, body: LogEdit
+) -> list[dict[str, Any]]:
+    return await _call(
+        _campaigns(request).edit_character_log(
+            _owner(owner), number, character, index, was=body.was, text=body.text
+        )
+    )
+
+
 # ---------- a debug token ----------
 
 
@@ -376,3 +416,33 @@ async def debug_advance(
 ) -> dict[str, Any]:
     request.state.debug_detail = f"rpg character {number} advance"
     return await _advance(request, _DEBUG_OWNER, number, body)
+
+
+@debug_router.get("/campaigns/{number}/characters/{character}/log")
+async def debug_character_log(
+    request: Request, _p: DebugDep, number: Id, character: Id
+) -> list[dict[str, Any]]:
+    request.state.debug_detail = f"rpg campaign {number} character {character} log"
+    return await _call(_campaigns(request).character_log(_DEBUG_OWNER, number, character))
+
+
+@debug_router.post("/campaigns/{number}/characters/{character}/log")
+async def debug_add_character_log(
+    request: Request, _p: DebugDep, number: Id, character: Id, body: LogIn
+) -> list[dict[str, Any]]:
+    request.state.debug_detail = f"rpg campaign {number} character {character} log add"
+    return await _call(
+        _campaigns(request).add_character_log(_DEBUG_OWNER, number, character, body.text)
+    )
+
+
+@debug_router.patch("/campaigns/{number}/characters/{character}/log/{index}")
+async def debug_edit_character_log(
+    request: Request, _p: DebugDep, number: Id, character: Id, index: LogIndex, body: LogEdit
+) -> list[dict[str, Any]]:
+    request.state.debug_detail = f"rpg campaign {number} character {character} log edit {index}"
+    return await _call(
+        _campaigns(request).edit_character_log(
+            _DEBUG_OWNER, number, character, index, was=body.was, text=body.text
+        )
+    )
