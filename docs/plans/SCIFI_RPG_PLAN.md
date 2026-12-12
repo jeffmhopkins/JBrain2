@@ -136,8 +136,9 @@ the whole character at a moment (`rpg_character_snapshots`, migration 0293): the
 skills, gear log, credits, wounds, training), story, portrait and every campaign log. The game
 takes one for each seated character when a game is made ("Before …") and when its write-back
 lands ("After …"); in play it takes one from the seat's live sheet when a study period ends,
-a treatment or a day of rest heals someone (not a stun wearing off) and, once the outfitting
-shop lands, when a shopping trip closes; moments in one stretch of play share one save point,
+a treatment or a day of rest heals someone (not a stun wearing off) and when the referee
+closes a shopping trip ("After shopping at …"); between games, the outfitting shop takes one
+before a visit's first gear change ("Before outfitting", one per two hours); moments in one stretch of play share one save point,
 and one that changed nothing since the last is skipped. Save points never hold a Traveller's
 pending dice, and none is taken or put back while dice are dealt, so a revert can't
 re-pick the same hidden boards. The owner takes named ones from the sheet's Save points card. Opening one
