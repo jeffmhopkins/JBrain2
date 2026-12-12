@@ -346,6 +346,8 @@ describe("a Traveller game's transcript", () => {
     expect(g("combat", { ended: "They ran." })).toBe("The fight is over: They ran.");
     expect(g("time", { passed: "4 hours", why: "the climb" })).toBe("4 hours pass (the climb)");
     expect(g("time", { passed: "1 hours" })).toBe("1 hour passes");
+    expect(g("fact", { key: "lab door", value: "sealed" })).toBe("Now stands: lab door, sealed");
+    expect(g("fact", { key: "lab door", value: "(retired)" })).toBe("No longer stands: lab door");
     expect(g("harm", {})).toBeNull();
   });
 });
@@ -476,6 +478,18 @@ describe("a Traveller campaign's roster", () => {
     );
     expect(screen.getByText("Scene 3 · The dark curve · 4h 20m in play")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Worlds/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Facts/ })).toBeNull();
+    rerender(
+      <TravellerShipStrip
+        game={{ ...played, state: { ...played.state, facts: [{ key: "hatch", value: "open" }] } }}
+        personas={[]}
+        terms={termsOf([])}
+        pack={undefined}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Facts (1)" }));
+    expect(screen.getByText("hatch")).toBeInTheDocument();
+    expect(screen.getByText(/: open/)).toBeInTheDocument();
     expect(playedTime(30)).toBe("");
     expect(playedTime(90_060)).toBe("1d 1h 1m");
   });

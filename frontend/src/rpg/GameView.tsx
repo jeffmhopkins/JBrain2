@@ -580,9 +580,10 @@ export function TravellerShipStrip({
   terms: Terms;
   pack: string | undefined;
 }) {
-  const [open, setOpen] = useState<"ship" | "worlds" | null>(null);
+  const [open, setOpen] = useState<"ship" | "worlds" | "facts" | null>(null);
   const ship = travellerShip(game.state.ship);
   const worlds = game.state.worlds ?? [];
+  const facts = game.state.facts ?? [];
   const crew = crewSeats(game).map((s) => ({
     key: s.seat,
     name: seatName(s, personas),
@@ -601,7 +602,7 @@ export function TravellerShipStrip({
       ? [`Scene ${scene.number}`, scene.title?.trim() ?? "", played ? `${played} in play` : ""]
       : [played ? `${played} in play` : ""];
   const said = where.filter(Boolean);
-  if (!ship && worlds.length === 0 && said.length === 0) return null;
+  if (!ship && worlds.length === 0 && facts.length === 0 && said.length === 0) return null;
   return (
     <section className="rpg-clocks tv-ship-strip" aria-label="Where things stand">
       {said.length > 0 && <span className="rpg-f tv-where">{said.join(" · ")}</span>}
@@ -615,6 +616,22 @@ export function TravellerShipStrip({
         <button type="button" className="rpg-chip" onClick={() => setOpen("worlds")}>
           Worlds ({worlds.length})
         </button>
+      )}
+      {facts.length > 0 && (
+        <button type="button" className="rpg-chip" onClick={() => setOpen("facts")}>
+          Facts ({facts.length})
+        </button>
+      )}
+      {open === "facts" && (
+        <Sheet title="What stands now" onClose={() => setOpen(null)}>
+          <ul className="rpg-form tv-facts">
+            {facts.map((f) => (
+              <li key={f.key} className="rpg-f">
+                <strong>{f.key}</strong>: {f.value}
+              </li>
+            ))}
+          </ul>
+        </Sheet>
       )}
       {open === "ship" && ship && (
         <ShipSheet ship={ship} crew={crew} terms={terms} onClose={() => setOpen(null)} />

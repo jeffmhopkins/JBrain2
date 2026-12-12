@@ -29,7 +29,7 @@ GAME_KINDS: Final = ("starter", "mid", "end", "one_off")
 GAME_STATUSES: Final = ("setup", "playing", "waiting", "paused", "done")
 STAGES: Final = ("early", "mid", "end")
 # `roll_log` is the audit of the engine-RNG rolls persona seats make (migration 0282).
-NOTE_KINDS: Final = ("note", "npc", "thread", "roll_log", "aside")
+NOTE_KINDS: Final = ("note", "npc", "thread", "roll_log", "aside", "fact")
 VISIBILITIES: Final = ("gm", "table")
 LIST_MAX: Final = 200
 # A character's campaign log: each line short, the oldest dropped past the cap, so the log an
@@ -679,6 +679,28 @@ class SqlRpg:
                     " ORDER BY id DESC LIMIT :limit) n ORDER BY id"
                 ),
                 {"g": game, "kind": kind, "limit": limit},
+            )
+            return [
+                NoteRow(
+                    r["id"], r["campaign_id"], r["game_id"], r["kind"], r["visibility"], r["body"]
+                )
+                for r in got.mappings()
+            ]
+
+    async def facts(self, ctx: SessionContext, campaign: int, game: int) -> list[NoteRow]:
+        """The facts a game reads (`TRAVELLER_TABLE_MEMORY_PLAN.md` §2): its own and the
+        campaign's kept ones, retired ones included so a key set again reuses its row. Read
+        apart from `notes`, whose cap counts the oldest rows first and would drop the newest
+        facts of a long campaign."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT id, campaign_id, game_id, kind, visibility, body FROM ("
+                    " SELECT * FROM app.rpg_gm_notes WHERE campaign_id = :c AND kind = 'fact'"
+                    " AND (game_id = :g OR body->>'keep' = 'true')"
+                    " ORDER BY id DESC LIMIT :limit) n ORDER BY id"
+                ),
+                {"c": campaign, "g": game, "limit": LIST_MAX},
             )
             return [
                 NoteRow(
