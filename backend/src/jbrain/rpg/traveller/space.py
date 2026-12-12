@@ -695,6 +695,8 @@ BOARDING_DMS: Final = {
     "vastly outnumbers": ("vastly superior numbers", 3),
 }
 NO_MARINES_DM: Final = -2
+# Sand thrown at boarders as they cross: each takes this, at personal scale (p160).
+SAND_BOARDERS: Final = "8D"
 COUNTER_BOARDING_DM: Final = 4
 FIGHTING_ON_DM: Final = 2
 
@@ -811,3 +813,43 @@ OVERLOADS: Final = {"overload_drive": "m-drive", "overload_plant": "power plant"
 def overload_dm(tries: int) -> DM | None:
     """Each overload after the first takes a cumulative DM-2 until the system is maintained."""
     return DM("overloaded before", OVERLOAD_REPEAT_DM * tries) if tries > 0 else None
+
+
+# ---------- power (p143-144) ----------
+
+# What each weapon draws (p144's Weapons and Systems): a laser 4, a particle beam 8, a missile
+# rack or sandcaster nothing; each turret 1 more.
+WEAPON_POWER: Final = {"particle beam": 8, "laser": 4}
+TURRET_POWER: Final = 1
+# A power plant critical's lasting cut to the plant's output, by the Severity it stands at.
+# p159's effects are cumulative, as the engine takes Thrust -1 at each step: a tenth at 1,
+# another at 2, half more at 3 (30% left), nothing from 4.
+POWER_LEFT: Final = {0: 1.0, 1: 0.9, 2: 0.8, 3: 0.3}
+OVERLOAD_POWER: Final = 1.1
+
+
+def basic_power(tons: int) -> int:
+    """Life support, gravity, heat and light: 20% of the hull's tonnage."""
+    return -(-tons // 5)
+
+
+def drive_power(tons: int, rating: int) -> int:
+    """A drive's draw: 10% of the hull's tonnage times its rating (Thrust, or jump number)."""
+    return -(-tons * rating // 10)
+
+
+def thrust_power(tons: int) -> int:
+    """The Power each point of Thrust takes."""
+    return max(1, -(-tons // 10))
+
+
+def weapon_power(gun: Mapping[str, Any]) -> int:
+    name = fold(str(gun.get("name") or ""))
+    draw = next((v for k, v in WEAPON_POWER.items() if k in name), 0)
+    return draw + (TURRET_POWER if gun.get("mount", "turret") == "turret" else 0)
+
+
+def power_now(power: int, plant_severity: int, *, overloaded: bool = False) -> int:
+    """The Power a plant gives as its critical stands, and +10% on an overloaded round."""
+    left = POWER_LEFT.get(plant_severity, 0.0)
+    return math.floor(power * left * (OVERLOAD_POWER if overloaded else 1.0))

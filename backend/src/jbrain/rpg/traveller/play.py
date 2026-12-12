@@ -1716,7 +1716,7 @@ class TravellerTable(Table):
             travel.CHARACTERISTIC,
             int(travel.PLOT_DIFFICULTY),
             why,
-            dms=travel.plot_dms(parsecs),
+            dms=[*travel.plot_dms(parsecs), *self._jump_in_combat()],
             jump={"step": "plot", "to": dest, "parsecs": parsecs},
         )
 
@@ -1752,6 +1752,10 @@ class TravellerTable(Table):
             raise TableError(str(exc)) from None
         if hurt:
             dms.append(DM("damaged jump drive", -2))
+        short = space_play.jump_power(self)
+        if short:
+            raise TableError(short)
+        dms += self._jump_in_combat()
         said = self.call_for_check(
             seat,
             travel.ENGAGE_SKILL,
@@ -1771,6 +1775,11 @@ class TravellerTable(Table):
         done = self.state["jump"]
         outcome = "The drive misjumps." if done["misjump"] else "The ship is in jump space."
         return f"{rolled} {outcome} Breakout in {done['hours']} hours."
+
+    def _jump_in_combat(self) -> list[DM]:
+        """Jumping out of a fight (Core p160): the figures done in a hurry, DM-2 on both the
+        Astrogation and the Engineer (j-drive) checks."""
+        return [DM("jumping in combat", -2)] if self.state.get("space") else []
 
     def _jump_fuel(self, ship: dict[str, Any], parsecs: int) -> int:
         tons = ship.get("tons")

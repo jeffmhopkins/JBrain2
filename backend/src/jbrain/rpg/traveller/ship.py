@@ -32,6 +32,8 @@ STATS: Final = {
     "staterooms": 1_000,
     "low_berths": 1_000,
     "armour": 100,
+    # The power plant's Power points (p143), which a space fight spends.
+    "power": 1_000_000,
 }
 ACCOUNT_MAX: Final = 10_000_000_000
 NAME_MAX: Final = 80
@@ -76,9 +78,10 @@ def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict
             try:
                 out[key] = _whole(_craft_value(craft, key), key, top)
             except RuleError:
-                # Armor is new to the sheet, so a pack written before it may hold it in words
-                # ("4 (crystaliron)"): that tile is left out rather than lose the whole entry.
-                if key != "armour":
+                # Armor and Power are new to the sheet, so a pack written before them may hold
+                # them in words ("4 (crystaliron)"): that tile is left out rather than lose the
+                # whole entry.
+                if key not in ("armour", "power"):
                     raise
     if raw.get("account") is not None:
         out["account"] = _whole(raw["account"], "account", ACCOUNT_MAX)

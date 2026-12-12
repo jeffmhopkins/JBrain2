@@ -1,6 +1,6 @@
 ---
 name: ship_action
-version: 3
+version: 4
 permission: read
 params:
   type: object
@@ -12,12 +12,13 @@ params:
       type: string
       description: 'sensor_lock, repair, point_defence, disperse_sand, jam_missiles,
         break_lock, jam_comms, reload, board, dogfight, dock, overload_drive,
-        overload_plant or leadership.'
+        overload_plant, leadership, aid_gunners, offline_system or online_system.'
     target:
       type: string
       description: 'sensor_lock, jam_comms, board, dogfight, dock: the other ship. break_lock: the ship
         holding the lock. point_defence, jam_missiles: the salvo id. disperse_sand,
-        optional: the ship whose laser it meets.'
+        optional: the ship whose laser it meets, or a boarding id to sand the boarders as they
+        cross.'
     weapon:
       type: string
       description: 'point_defence: the turret laser; disperse_sand: the sandcaster; reload:
@@ -26,6 +27,18 @@ params:
       type: integer
       description: 'dogfight only: the Thrust the crew''s ship puts into it (+1 each), whichever
         ship starts it.'
+    systems:
+      type: array
+      description: 'offline_system, online_system: weapon names, or "non-essentials" (halves
+        the basic systems'' draw).'
+      items:
+        type: string
+    party:
+      type: array
+      description: 'board, optional: the crew''s seats who go across; without it the marines
+        go.'
+      items:
+        type: string
     willing:
       type: boolean
       description: 'dock only: true when the other ship wants to be docked with.'
@@ -92,3 +105,10 @@ unwilling; docked ships can board. The engineer: overload_drive (Thrust +1 next 
 overload_plant (+10% power next round, yours to rule on), Engineer, Difficult, DM-2 for each
 time before, a Severity 1 critical on Effect -6 or worse. The captain: leadership, whose
 Effect, even negative, is added to the ship's initiative next round.
+Power, for a ship with a power figure: basic systems first, then the weapons online, then
+Thrust; a power plant critical cuts it, and a weapon the plant can't feed won't fire.
+offline_system / online_system (the engineer, Engineer (power), Average): the systems go off or
+come back at the start of next round. aid_gunners (the pilot, a point of Thrust, once a
+round): Pilot, the Effect a task chain DM on every attack this ship makes this round.
+disperse_sand at a boarding id, from the boarded ship in the round the boarders launch: on a
+hit each boarder takes 8D.

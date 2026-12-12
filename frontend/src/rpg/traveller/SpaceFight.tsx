@@ -36,7 +36,7 @@ export function gunText(w: TravellerShipWeapon): string {
   return `${w.name} ${w.damage || "sand"} · ${title(w.range)}${left}${now}`;
 }
 
-/** A ship's ties to another this round: docked with it, or how a dogfight went. */
+/** A ship's close-in state this round: docked, how a dogfight went, its pilot's aid. */
 export function closeIn(fight: TravellerSpaceFight, s: TravellerSpaceShip): string[] {
   const name = (id: string) => fight.ships.find((x) => x.id === id)?.name ?? id;
   const out: string[] = [];
@@ -51,6 +51,9 @@ export function closeIn(fight: TravellerSpaceFight, s: TravellerSpaceShip): stri
     const other = name(a === s.id ? b : a);
     if (!d.winner) out.push(`Dogfight drawn with ${other}`);
     else out.push(d.winner === s.id ? `Won dogfight vs ${other}` : `Lost dogfight vs ${other}`);
+  }
+  if (s.aid && s.aid.round === fight.round && s.aid.dm !== 0) {
+    out.push(`Pilot aiding gunners ${s.aid.dm > 0 ? "+" : ""}${s.aid.dm}`);
   }
   return out;
 }
@@ -132,6 +135,9 @@ function ShipRow({
             </span>
           )}
           {(ship.boost ?? 0) > 0 && <span className="rpg-badge steel">Drive overloaded</span>}
+          {(ship.offline ?? []).length > 0 && (
+            <span className="rpg-badge amber">Offline: {(ship.offline ?? []).join(", ")}</span>
+          )}
           {extra.map((x, i) => (
             <span key={`${i}-${x}`} className="rpg-badge amber">
               {x}

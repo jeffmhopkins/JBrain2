@@ -521,6 +521,22 @@ describe("a Traveller game's transcript", () => {
     expect(g({ event: "overload", ...pair, location: "m-drive", done: false })).toBe(
       "Kettle's m-drive overload fails",
     );
+    expect(g({ event: "offline", ...pair, systems: ["Beam laser"], done: true })).toBe(
+      "Kettle takes Beam laser offline",
+    );
+    expect(g({ event: "offline", ...pair, systems: [], done: false })).toBe(
+      "Kettle fails to take systems offline",
+    );
+    expect(g({ event: "online", ...pair, systems: ["non-essentials"] })).toBe(
+      "Kettle brings non-essentials back online",
+    );
+    expect(g({ event: "aid", ...pair, dm: 2 })).toBe("Kettle's pilot aids the gunners: DM+2");
+    expect(g({ event: "sand_boarders", ...pair, hit: true })).toBe(
+      "Kettle's sand tears into the boarders",
+    );
+    expect(g({ event: "sand_boarders", ...pair, hit: false })).toBe(
+      "Kettle's sand misses the boarders",
+    );
     expect(g({ event: "leadership", ...pair, effect: -1 })).toBe(
       "Kettle's captain: initiative -1 next round",
     );

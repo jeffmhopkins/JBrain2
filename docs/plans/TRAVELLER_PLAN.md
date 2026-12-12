@@ -439,12 +439,22 @@ keeps both ships' `fixed` mounts off each other. The dogfight's six-second round
 the fight's own rounds: the engine runs one round clock. `dock` (a point of Thrust, Adjacent
 range) is a Pilot check, opposed with a bane on the docker when the other ship is unwilling;
 opening the range undocks. The engineer's `overload_drive` (Thrust +1 next round) and
-`overload_plant` (+10% power next round; power is not kept, so the referee rules what it buys)
+`overload_plant` (+10% Power next round)
 are Engineer checks, Difficult, DM-2 for each try before in the fight, and a Severity 1
 critical to that system on Effect -6 or worse. The captain's `leadership` adds its Effect,
-even a negative one, to the ship's initiative next round, and the order is read again. Still
-left: offline systems (power is not kept), the pilot's Aid Gunners task chain, and sand
-against boarders at personal scale (a boarding is not played man to man).
+even a negative one, to the ship's initiative next round, and the order is read again.
+Power (p143-144, p160) is kept for a ship with a `power` figure (the sheet's, `our_ship`'s or
+a referee ship's): basic systems draw 20% of tonnage, each weapon its own (a laser 4, a particle
+beam 8, +1 a turret) and each point of Thrust 10% of tonnage, fed in that order, so a plant cut
+by criticals (90%, 80%, 30%, none: p159 is cumulative) loses Thrust first and then refuses the weapons it can't
+feed. The engineer's `offline_system` / `online_system` (Engineer (power), Average) take weapons
+or the non-essentials (half the basic draw) off or back at the start of next round. A jump
+needs basic, the weapons online and the J-drive's draw (10% of tonnage per Jump number), and jumping during a
+fight is DM-2. The pilot's `aid_gunners` spends a point of Thrust once a round on a Pilot check
+whose task chain DM goes on every attack the ship makes that round. Sand at boarders
+(`disperse_sand` at a boarding id, from the boarded ship in the launch round) deals 8D to each
+of the crew's boarders on their sheets, or gives the referee the roll for its own (a boarding is
+not played man to man).
 
 **T4 play screens as built (2026-12-10).** A Traveller game uses the same play screen as the
 dice-pool game, with its own pieces (`frontend/src/rpg/traveller/TravellerPlay.tsx`): the seat
