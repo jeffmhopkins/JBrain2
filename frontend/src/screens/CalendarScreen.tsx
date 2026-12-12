@@ -400,7 +400,7 @@ function DayView({
             <button
               key={e.id}
               type="button"
-              className={`cal-ev ${domClass(e)}${e.status === "cancelled" ? " canceled" : ""}`}
+              className={`cal-ev ${domClass(e)}${e.status === "cancelled" ? " cancelled" : ""}`}
               style={{ top: `${Math.max(top, 0)}px`, height: `${h - 4}px` }}
               onClick={() => onOpen(e)}
             >
@@ -475,7 +475,7 @@ function WeekView({
                   <button
                     key={e.id}
                     type="button"
-                    className={`cal-wev ${domClass(e)}${e.status === "cancelled" ? " canceled" : ""}`}
+                    className={`cal-wev ${domClass(e)}${e.status === "cancelled" ? " cancelled" : ""}`}
                     style={{ top: `${Math.max(top, 0)}px`, height: `${ht}px` }}
                     onClick={() => onOpen(e)}
                   >
@@ -599,7 +599,7 @@ function TaskRow({ ev, onOpen }: { ev: Ev; onOpen: (e: Ev) => void }): ReactNode
   return (
     <button
       type="button"
-      className={`cal-trow ${domClass(ev)}${ev.status === "cancelled" ? " canceled" : ""}`}
+      className={`cal-trow ${domClass(ev)}${ev.status === "cancelled" ? " cancelled" : ""}`}
       onClick={() => onOpen(ev)}
     >
       <span className="cal-time">{ev.allDay ? "all day" : fmtT(ev.start)}</span>

@@ -294,7 +294,7 @@ _SHELVES: dict[int, tuple[RulesPack, dict[str, Gear]]] = {}
 
 
 def catalogue(pack: RulesPack) -> dict[str, Gear]:
-    """Every priced, TL-rated thing in the pack's weapons, armour and equipment, by id. A pack
+    """Every priced, TL-rated thing in the pack's weapons, armor and equipment, by id. A pack
     is immutable, so its shelves are kept with it until the library replaces it."""
     found = _SHELVES.get(id(pack))
     if found is not None and found[0] is pack:
@@ -311,7 +311,7 @@ def catalogue(pack: RulesPack) -> dict[str, Gear]:
 
 
 def shelf(pack: RulesPack, tl: int | None = None) -> list[dict[str, Any]]:
-    """The catalogue as a screen lists it: by section, category, TL and price."""
+    """The catalog as a screen lists it: by section, category, TL and price."""
     rows = [g for g in catalogue(pack).values() if tl is None or g.tl <= tl]
     rows.sort(key=lambda g: (g.section, g.category or "", g.tl, g.cost, g.name))
     return [{**g.to_dict(), "pages": _pages(pack, g)} for g in rows]

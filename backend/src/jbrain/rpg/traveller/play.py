@@ -1919,7 +1919,8 @@ def npc_stats(raw: Mapping[str, Any], name: str) -> dict[str, Any]:
         if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 15:
             raise TableError(f"{name}'s {k} is a whole number 0 to 15.")
         values[k] = v
-    armour = raw.get("armour", 0)
+    # The key is `armour`; a model writing American English may send `armor`.
+    armour = raw.get("armour", raw.get("armor", 0))
     attack_dm = raw.get("attack_dm", 0)
     for label, v, lo, hi in (("armour", armour, 0, 30), ("attack_dm", attack_dm, -6, 10)):
         if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:

@@ -834,3 +834,12 @@ def test_jumping_out_ends_the_fight() -> None:
     t.engage_jump("s2", "Jump clear.")
     assert t.state["space"] is None and t.state["jump"]["stage"] == "in_jump"
     assert changes(t, "end")[-1]["text"].startswith("The ship jumps out")
+
+
+def test_our_ship_takes_armor_spelled_the_american_way() -> None:
+    """The key is `armour`, but a model told to spell in American English may send `armor`."""
+    t = table()
+    t.rules = None
+    t.state["ship"] = sh.new_ship(sh.spec({"name": "Kettle"}))
+    fight(t, our_ship={"hull": 60, "thrust": 1, "armor": 3})
+    assert t.state["ship"]["armour"] == 3

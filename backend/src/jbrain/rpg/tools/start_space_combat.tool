@@ -1,16 +1,16 @@
 ---
 name: start_space_combat
-version: 1
+version: 2
 permission: read
 params:
   type: object
   properties:
     ships:
       type: array
-      description: 'Every ship the crew faces, each {name, range, hull, thrust, armor,
+      description: 'Every ship the crew faces, each {name, range, hull, thrust, armour,
         sensors, weapons, pilot, gunner, sensor_op, mechanic}. range is its band from the
         crew''s ship: adjacent, close, short, medium, long, very long or distant. hull,
-        thrust and armor from the rules or the adventure. weapons are each {name, damage,
+        thrust and armour from the rules or the adventure. weapons are each {name, damage,
         range, mount, dm}: damage dice such as "2D", the longest band it reaches ("any" for a
         missile), mount turret (default), barbette, bay or screen, and dm only for a weapon
         whose own attack DM is not a beam laser''s +4 or a pulse laser''s +2. pilot is its pilot''s Pilot
@@ -74,7 +74,7 @@ params:
         type: string
     our_ship:
       type: object
-      description: 'Only if the crew''s ship sheet lacks them: its {hull, thrust, armor,
+      description: 'Only if the crew''s ship sheet lacks them: its {hull, thrust, armour,
         sensors, weapons} from the rules. Kept for the rest of the game.'
   required:
   - ships
@@ -83,6 +83,6 @@ params:
 Start a space fight between the crew's ship and others. The engine rolls each ship's
 initiative (2D plus its pilot's Pilot skill and its Thrust, plus the crew captain's Tactics
 (naval) Effect) and keeps range, hull, armor, Thrust, weapons and critical hits. Each round,
-in initiative order: the maneuver step (maneuver: Thrust to close, open or hold to evade),
+in initiative order: the maneuver step (`manoeuvre`: Thrust to close, open or hold to evade),
 then the attack step (ship_attack, each weapon once), then the actions step (ship_action:
 sensor lock or jury-rig repairs). space_round starts the next round; end_space_combat ends it.

@@ -1,6 +1,6 @@
 ---
 name: manoeuvre
-version: 1
+version: 2
 permission: read
 params:
   type: object

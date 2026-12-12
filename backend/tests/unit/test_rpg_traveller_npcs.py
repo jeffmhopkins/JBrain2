@@ -183,3 +183,9 @@ async def test_a_model_cannot_forge_a_roster_fighter_or_revive_the_dead() -> Non
     assert got[5] == ("The fight is over.", False)
     assert got[6][1] and "is dead" in got[6][0]
     assert _boss(store)["stats"]["dead"] is True
+
+
+def test_npc_armor_spelled_the_american_way_still_counts() -> None:
+    """The key is `armour`, but a model told to spell in American English may send `armor`."""
+    assert play.npc_stats({"armor": 4}, "Guard")["armour"] == 4
+    assert play.npc_stats({"armour": 2, "armor": 4}, "Guard")["armour"] == 2

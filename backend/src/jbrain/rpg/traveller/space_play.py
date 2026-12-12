@@ -127,7 +127,9 @@ def _our_ship(table: TravellerTable, given: Any) -> tuple[dict[str, Any], dict[s
     sheet = table.state.get("ship")
     if not isinstance(sheet, dict) or not sheet.get("name"):
         raise TableError("The crew has no ship in this game, so there is no space fight.")
-    extra = given if isinstance(given, Mapping) else {}
+    extra = dict(given) if isinstance(given, Mapping) else {}
+    # The key is `armour`; a model writing American English may send `armor`.
+    extra.setdefault("armour", extra.get("armor"))
     adds: dict[str, Any] = {}
     for key, top in (("hull", HULL_MAX), ("thrust", THRUST_MAX), ("armour", ARMOUR_MAX)):
         if key not in sheet and extra.get(key) is not None:
@@ -336,8 +338,8 @@ def start(
     )
     return (
         f"The space fight is on, round 1. Initiative, first to last: {listed}. Stations: "
-        f"{posted or 'nobody'}. Each round: maneuver (Thrust to close, open or hold for evasion),"
-        " then attacks, then actions (sensor lock, repairs)."
+        f"{posted or 'nobody'}. Each round: `manoeuvre` (Thrust to close, open or hold for"
+        " evasion), then attacks, then actions (sensor lock, repairs)."
     )
 
 

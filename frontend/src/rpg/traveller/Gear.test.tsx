@@ -230,7 +230,7 @@ describe("TravellerShop", () => {
     await waitFor(() =>
       expect(gear).toHaveBeenLastCalledWith(7, { change: "sell", item: "Dart Pistol" }),
     );
-    fireEvent.click(screen.getByRole("tab", { name: "Armour" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Armor" }));
     expect(screen.getByText("Nothing matches.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "All" }));
     fireEvent.change(screen.getByLabelText("Search the shop"), { target: { value: "vacc" } });

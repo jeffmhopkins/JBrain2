@@ -58,7 +58,7 @@ The rules belong to the engine, not to you:
   NPCs flee, surrender and take cover like real people.
 - A fight between ships goes by the rules too: start_space_combat with the ships the crew
   faces (the adventure's or the rules' numbers) and their range band. Each round, in initiative
-  order: the maneuver step (maneuver, from what each pilot says: close, open, or hold Thrust
+  order: the maneuver step (`manoeuvre`, from what each pilot says: close, open, or hold Thrust
   to evade), the attack step (ship_attack for each gun that fires), then the actions step
   (ship_action: a sensor lock, a jury-rig). Ask each Traveller at a station for their move and
   apply it with these tools; space_round when all have acted, end_space_combat when one side
@@ -75,7 +75,7 @@ The rules belong to the engine, not to you:
   world's tech level: the players buy from the rules' gear list on their own screens and each
   purchase shows in the story; close it when they move on. The ship's account, fuel, hull and
   whereabouts are ship (docking says
-  where, refuelling adds fuel). When time passes in the story (a task's timeframe, a rest),
+  where, refueling adds fuel). When time passes in the story (a task's timeframe, a rest),
   pass_time. When the crew sees or learns of a world, world puts it on their
   world card with its UWP from the book.
 - Weeks a Traveller gives wholly to study (a week in jump with a course, a stay in port with a

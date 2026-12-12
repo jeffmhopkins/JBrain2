@@ -232,7 +232,7 @@ async def gear(
     pack_id: PackId,
     tl: Annotated[int | None, Query(ge=0, le=inventory.TL_MAX)] = None,
 ) -> list[dict[str, Any]]:
-    """The shop's shelves: every priced piece of the pack's weapons, armour and equipment, up
+    """The shop's shelves: every priced piece of the pack's weapons, armor and equipment, up
     to `tl` when a trip sets one."""
     return inventory.shelf(await _pack(request, _owner(owner), pack_id), tl)
 

@@ -340,7 +340,7 @@ adventure. Readings taken:
   untouched. Between games the **outfitting shop** (the hub's *Outfitting shop*, or the
   Traveller sheet's gear card) sells the pack's priced `weapons`, `armour` and `equipment`
   (`GET /rules/{pack}/gear?tl=`), listed by section and category with TL, price, weight and the
-  weapon or armour numbers, at a TL the owner picks; the sheet's gear card adds, removes and
+  weapon or armor numbers, at a TL the owner picks; the sheet's gear card adds, removes and
   comments on anything by hand (`POST /rpg/traveller/characters/{id}/gear`). A seated Traveller
   changes gear only through the game; the dead only lose things. A Traveller carries at most
   100 different things and 400 in all, and a log past 200 entries is condensed (the oldest fold
