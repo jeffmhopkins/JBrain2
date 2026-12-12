@@ -535,7 +535,12 @@ class WarmKeeper:
         ):
             try:
                 fingerprint = store.identity_of(served, system, tools, want_effort)
-                if fingerprint is None or (served, fingerprint) in self._persona_tried:
+                if fingerprint is None:
+                    continue
+                if (served, fingerprint) in self._persona_tried:
+                    # Relearned after its one try (a failed save, a pruned file): dropped, or
+                    # a full set of tried ones would evict every new candidate on arrival.
+                    store.forget_prefix(served, fingerprint)
                     continue
                 if await store.has_prefix_file(served, system, tools, want_effort):
                     self._persona_tried.add((served, fingerprint))

@@ -1071,7 +1071,7 @@ def _candidate(system: str, effort: str | None = "low", cold: int = 2) -> Prefix
 
 async def test_a_prefix_turns_keep_reading_cold_is_primed_at_their_effort_and_saved() -> None:
     # Any prefix, not only a named persona's: the research persona a fan's children send, the
-    # RPG table, a note conversation. Primed with exactly what those turns sent, effort too.
+    # RPG table, a scheduled task. Primed with exactly what those turns sent, effort too.
     keeper, router, store = await _settled_pool()
     _all_saved_but(store)
     store.reused = [_candidate("RESEARCH CHILD PROMPT " * 4, effort="high")]
@@ -1082,8 +1082,11 @@ async def test_a_prefix_turns_keep_reading_cold_is_primed_at_their_effort_and_sa
     assert store.save_kwargs == [{"slot": 4, "warm": False}]
     assert store.forgotten[-1] == store.reused[0].fingerprint, "its prompt leaves memory"
     assert store.too_small == [], "the fake prime's 12345 tokens clear the floor"
+    # Relearned after its one try (a failed save, a pruned file): forgotten, never re-primed.
+    store.forgotten.clear()
     assert await keeper.reconcile_once() is True
     assert len(router.converses) == 1
+    assert store.reused[0].fingerprint in store.forgotten
 
 
 async def test_personas_come_before_learned_prefixes_and_a_saved_one_is_forgotten() -> None:
