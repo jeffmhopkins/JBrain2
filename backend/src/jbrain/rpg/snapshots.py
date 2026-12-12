@@ -5,14 +5,16 @@ The store copies the whole row, so a save point keeps every field a sheet will e
 module only reads them back as a short summary for a list and a diff for "what would change".
 
 The game takes one before and after each game, and in play at the end of a study period, after
-a treatment heals someone, and when a shopping trip closes. Mid-game the roster's sheet is the
-one the game took at its start, so those are taken from the seat's live sheet. A moment that
+a treatment heals someone, and when a shopping trip closes; between games, one before each visit
+to the outfitting shop. Mid-game the roster's sheet is the one the game took at its start, so
+those are taken from the seat's live sheet. A moment that
 changed nothing since the last save point takes none, so a day of resting doesn't fill the list.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import datetime, timedelta
 from typing import Any, Final
 
 import structlog
@@ -34,6 +36,9 @@ KIND_WORDS: Final[dict[str, str]] = {
     "revert": "Before a revert",
 }
 _DIFF_ITEMS_MAX: Final = 6
+# One outfitting visit between games is many buys and sells: the save point before the first
+# covers the visit, and a later one opens another.
+OUTFIT_VISIT: Final = timedelta(hours=2)
 
 
 def summary(sheet: Mapping[str, Any]) -> dict[str, Any]:
@@ -179,6 +184,25 @@ async def take(
 # Heals that mark a moment: a treatment or a day of rest. A stun wearing off or coming round
 # happens every few rounds of a fight, and would push the game's own save points out.
 _HEALS: Final = frozenset({"first aid", "surgery", "medical care", "rest"})
+
+
+async def before_outfitting(
+    store: SqlRpg, ctx: SessionContext, character: int, *, now: datetime
+) -> int | None:
+    """The save point before a gear change between games, once per visit to the shop."""
+    try:
+        latest = await store.latest_snapshot(ctx, character)
+    except Exception:  # noqa: BLE001 — as `take`: never stop the change for a save point
+        log.warning("rpg.snapshot_failed", character=character, kind="shop", exc_info=True)
+        return None
+    if (
+        latest is not None
+        and latest.kind == "shop"
+        and latest.game_id is None
+        and now - latest.created_at < OUTFIT_VISIT
+    ):
+        return None
+    return await take(store, ctx, character, kind="shop", label="Before outfitting")
 
 
 def moments(

@@ -930,3 +930,10 @@ async def test_the_referee_opens_a_shop_and_the_owner_buys_without_taking_the_tu
     assert saved[1]["inventory"][-1]["item"] == "Map"
     with pytest.raises(GameError, match="done"):
         await r.shop(CTX, number, "s2", "buy", "weapons:dart_pistol", 1)
+    # The trip's close took a save point for each Traveller, the purchase in it.
+    shop = [s for s in store.snaps_ if s["kind"] == "shop"]
+    assert [(s["character"], s["label"]) for s in shop] == [
+        (1, "After shopping at Highport"),
+        (2, "After shopping at Highport"),
+    ]
+    assert shop[1]["sheet"]["lifepath"]["items"] == ["Vacc suit", "Dart Pistol"]

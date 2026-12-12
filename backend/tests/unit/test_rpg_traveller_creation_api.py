@@ -5,6 +5,7 @@ other-ruleset character and a missing pack are refused. Invented rules only."""
 from __future__ import annotations
 
 import asyncio
+import copy
 import dataclasses
 import json
 from datetime import UTC, datetime, timedelta
@@ -36,6 +37,26 @@ class Rpg:
         self.rows: dict[int, CharacterRow] = {}
         self.seated: set[int] = set()
         self.writes = 0
+        self.snaps: list[Any] = []
+
+    async def latest_snapshot(self, ctx: SessionContext, character: int) -> Any:
+        mine = [s for s in self.snaps if s.character_id == character]
+        return mine[-1] if mine else None
+
+    async def add_snapshot(
+        self, ctx: SessionContext, character: int, *, kind: str, label: str, **kw: Any
+    ) -> int:
+        self.snaps.append(
+            SimpleNamespace(
+                character_id=character,
+                kind=kind,
+                label=label,
+                game_id=kw.get("game_id"),
+                sheet=copy.deepcopy(self.rows[character].sheet),
+                created_at=datetime.now(UTC),
+            )
+        )
+        return len(self.snaps)
 
     def _now(self) -> datetime:
         self.writes += 1
@@ -440,6 +461,11 @@ def test_gear_is_bought_sold_added_removed_and_noted_between_games(base: str) ->
     assert [h["name"] for h in gone.json()["inventory"]["held"]] == ["Dart Pistol"]
     log = store.rows[number].sheet["inventory"]
     assert [e["change"] for e in log] == ["buy", "sell", "gain", "note", "lose"]
+    # One save point for the whole visit, from before its first change.
+    (before,) = store.snaps
+    assert before.kind == "shop" and before.label == "Before outfitting"
+    assert before.sheet["lifepath"]["credits"] == 1000
+    assert "Dart Pistol" not in before.sheet["lifepath"].get("items", [])
     assert (
         client.post(f"{base}/{number}/gear", json={"change": "steal", "item": "x"}).status_code
         == 422
