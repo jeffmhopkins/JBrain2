@@ -509,8 +509,12 @@ async def test_the_completion_budget_refuses_and_ends_the_turn() -> None:
     runner = await _booted(_runner(agent, limits=CoderSettings(turn_max_completions=2)))
     run_id, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
     await _until(lambda: SID in runner.turns and runner.turns[SID].acp_id is not None)
+    # Asking costs nothing (a held `busy` retry is asked again and again); running does.
+    for _ in range(5):
+        assert runner.admit_completion(SID) is None
+    runner.on_usage(SID, {"small": True})
     assert runner.admit_completion(SID) is None
-    assert runner.admit_completion(SID) is None
+    runner.on_usage(SID, {"prompt_tokens": 1, "completion_tokens": 1})
     assert "budget" in (runner.admit_completion(SID) or "")
     await _finish(live)
     assert _events(live)[-1]["stop_reason"] == "turn_budget"
@@ -814,10 +818,14 @@ async def test_the_sweep_closes_coder_runs_with_no_turn() -> None:
     runner.pending.add("other")
     assert await runner.sweep() == 0
     runner.pending.clear()
+    # A run still being opened is not closed under it.
+    starting = await runlog.start(None, session_id=CHAT, prompt_version="coder-1", kind="coder")
+    runner.starting.add(starting)
     assert await runner.sweep() == 1
     assert runlog.runs[stale]["stop_reason"] == "interrupted"
     assert runlog.runs[live_run]["status"] == "running"
     assert runlog.runs[jerv]["status"] == "running"
+    assert runlog.runs[starting]["status"] == "running"
     live.cancel()
     await _finish(live)
 

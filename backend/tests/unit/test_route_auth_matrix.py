@@ -84,6 +84,9 @@ ALLOWED: dict[tuple[str, str], frozenset[str]] = {
 COOKIE_EXEMPT: dict[tuple[str, str], str] = {
     ("GET", "/api/healthz"): "public liveness probe",
     ("GET", "/api/readyz"): "public readiness probe",
+    ("GET", "/api/coder/llm/inflight"): (
+        "a count of in-flight Coder completions for an update's unload; Caddy 404s it outside"
+    ),
     ("POST", "/api/auth/session"): "login: the owner key in the body is the credential",
     ("POST", "/api/session/mint"): "device key in the body mints the member cookie",
     ("POST", "/api/pairing/redeem"): "pairing code in the body; rate-limited",

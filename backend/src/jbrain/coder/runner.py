@@ -181,6 +181,8 @@ class CoderRunner:
         # sid -> (agent generation, ACP session id) this process initialized.
         self.agents: dict[str, tuple[object, str]] = {}
         self.background: set[asyncio.Task[Any]] = set()
+        # Runs opened but not yet registered as turns, which the sweep must not close.
+        self.starting: set[str] = set()
         # Until `boot` has found the live turns, every completion is held as `reattach`
         # (one only reaches here inside an open turn, so nothing else is held).
         self.booted = False
@@ -197,20 +199,22 @@ class CoderRunner:
 
     def admit_completion(self, sid: str) -> str | None:
         """None to admit a completion; else why the turn's budget refuses it (and the
-        turn is ended)."""
+        turn is ended). A completion is counted once it has run (`on_usage`), never when
+        it is asked for: a `busy` refusal the gateway retries for minutes costs nothing."""
         turn = self.turns.get(sid)
-        if turn is None:
+        if turn is None or turn.completions < turn.max_completions:
             return None
-        turn.completions += 1
-        if turn.completions > turn.max_completions:
-            self._end(turn, "turn_budget")
-            return "this turn has used its completion budget"
-        return None
+        self._end(turn, "turn_budget")
+        return "this turn has used its completion budget"
 
     def on_usage(self, sid: str, usage: dict[str, Any]) -> None:
+        """One completion of the turn ran: count it, and show its fill on the meter."""
         turn = self.turns.get(sid)
+        if turn is None:
+            return
+        turn.completions += 1
         # `coder-small` (titles, summaries) is left off the context meter.
-        if turn is None or usage.get("small"):
+        if usage.get("small"):
             return
         prompt = usage.get("prompt_tokens")
         output = usage.get("completion_tokens")
@@ -255,6 +259,7 @@ class CoderRunner:
         run_id = await self.runlog.start(
             ctx, session_id=session_id, prompt_version=PROMPT_VERSION, kind=RUN_KIND
         )
+        self.starting.add(run_id)
         live = CoderTurn(session_id, row.sid)
         live.question = message
         turn = _Turn(
@@ -279,6 +284,7 @@ class CoderRunner:
     def _register(self, turn: _Turn, driver: Awaitable[None]) -> None:
         live = turn.live
         self.turns[turn.sid] = turn
+        self.starting.discard(turn.run_id)
         live.task = asyncio.ensure_future(driver)
         self.live_turns[turn.run_id] = live
         bus = self.run_bus
@@ -667,7 +673,7 @@ class CoderRunner:
         gone, or its reattach failed. Nothing is closed while a reattach is pending."""
         if self.pending:
             return 0
-        live_runs = {t.run_id for t in self.turns.values()}
+        live_runs = {t.run_id for t in self.turns.values()} | self.starting
         closed = 0
         for owner in {r.owner_id for r in await self.deps.repo.sweep_rows()}:
             ctx = owner_ctx(owner)
