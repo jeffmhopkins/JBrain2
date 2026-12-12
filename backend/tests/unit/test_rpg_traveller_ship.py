@@ -100,6 +100,43 @@ def test_a_ship_back_from_a_game_keeps_only_what_it_should() -> None:
     assert sh.clean({"name": ""}) is None and sh.clean("x") is None
 
 
+def test_a_ship_carries_its_armour_sensors_and_weapons_for_a_fight() -> None:
+    laser = {"name": "Pulse laser", "damage": "2D", "range": "short"}
+    craft = {**CRAFT, "armour": 2, "sensors": "Civilian Grade", "weapons": [laser]}
+    got = sh.spec({"name": "K", "class": "kettle_hauler"}, craft)
+    assert got["armour"] == 2 and got["sensors"] == "civilian"
+    assert got["weapons"] == [{**laser, "mount": "turret"}]
+    # The setting's own win, and are checked strictly.
+    got = sh.spec({"name": "K", "sensors": "military", "weapons": []}, craft)
+    assert got["sensors"] == "military" and got["weapons"] == []
+    with pytest.raises(RuleError):
+        sh.spec({"name": "K", "weapons": [{"name": "x"}]})
+    with pytest.raises(RuleError):
+        sh.spec({"name": "K", "sensors": "psychic"})
+    # A pack's entry in a shape of its own is passed over, the rest of the ship kept.
+    odd = sh.spec({"name": "K"}, {**CRAFT, "weapons": ["double turret"], "sensors": 3})
+    assert "weapons" not in odd and "sensors" not in odd and odd["hull"] == 80
+    kept = sh.clean({**sh.new_ship(got), "weapons": [laser]})
+    assert kept is not None and kept["weapons"][0]["mount"] == "turret"
+    assert "weapons" not in (sh.clean({"name": "K", "weapons": "lots"}) or {})
+
+
+def test_a_setting_may_give_its_ship_weapons_and_sensors() -> None:
+    text = yaml.safe_dump(
+        {
+            **SETTING,
+            "ship": {
+                "name": "K",
+                "armour": 1,
+                "sensors": "civilian",
+                "weapons": [{"name": "Beam laser", "damage": "1D", "range": "medium"}],
+            },
+        }
+    )
+    got = parse_setting(text)
+    assert got.ship_spec["weapons"][0]["range"] == "medium" and got.ship_spec["armour"] == 1
+
+
 # ---------- worlds ----------
 
 
