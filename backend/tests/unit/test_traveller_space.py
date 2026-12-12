@@ -60,6 +60,8 @@ def test_opening_past_distant_escapes() -> None:
 def test_negative_thrust_is_refused() -> None:
     with pytest.raises(RuleError):
         sp.move(sp.Band.SHORT, 0, -1, closer=True)
+    with pytest.raises(RuleError):
+        sp.move(sp.Band.SHORT, 1.5, 1, closer=True)  # type: ignore[arg-type]
 
 
 # ---------- stations and initiative ----------
@@ -81,7 +83,7 @@ def test_the_pilot_speciality_follows_the_hull(tons: int | None, skill: str) -> 
 
 
 def test_sensor_grades() -> None:
-    assert sp.sensors_dm(None) == -2
+    assert sp.sensors_dm(None) == -4
     assert sp.sensors_dm("Military Grade") == 0
     with pytest.raises(RuleError):
         sp.sensors_dm("psychic")
@@ -133,6 +135,7 @@ def test_each_tenth_of_the_hull_lost_counts() -> None:
     assert sp.sustained(80, 80, 60) == 2
     assert sp.sustained(80, 75, 73) == 0
     assert sp.sustained(0, 0, 0) == 0
+    assert sp.sustained(40, 50, 30) == 2
 
 
 # ---------- criticals ----------
@@ -146,11 +149,19 @@ def test_the_location_table() -> None:
         sp.location([3])
 
 
-def test_a_new_critical_lands_at_its_severity_with_each_row_passed() -> None:
+def test_a_new_critical_lands_at_its_severity_with_that_row_only() -> None:
     got = sp.critical({}, "m-drive", 3)
     assert got.severity == 3
-    assert [s.severity for s in got.steps] == [1, 2, 3]
-    assert sum(s.thrust for s in got.steps) == -2
+    assert [s.severity for s in got.steps] == [3]
+    assert got.steps[0].thrust == -1
+
+
+def test_a_saved_severity_that_is_not_one_reads_as_none_or_is_capped() -> None:
+    assert sp.critical({"armour": "x"}, "armour", 1).severity == 1
+    assert sp.critical({"armour": -2}, "armour", 1).severity == 1
+    assert sp.critical({"armour": 9}, "armour", 1).overflow
+    assert sp.pilot_dm({"m-drive": True}) is None
+    assert sp.sensor_reach({"sensors": "3"}) is sp.Band.DISTANT
 
 
 def test_a_lesser_critical_raises_the_severity_by_one() -> None:

@@ -119,6 +119,14 @@ def test_a_ship_carries_its_armour_sensors_and_weapons_for_a_fight() -> None:
     kept = sh.clean({**sh.new_ship(got), "weapons": [laser]})
     assert kept is not None and kept["weapons"][0]["mount"] == "turret"
     assert "weapons" not in (sh.clean({"name": "K", "weapons": "lots"}) or {})
+    # A bad grade back from a game drops only itself.
+    kept = sh.clean({"name": "K", "sensors": "bogus", "weapons": [laser]})
+    assert kept is not None and "sensors" not in kept and kept["weapons"]
+    with pytest.raises(RuleError):
+        sh.spec({"name": "K", "sensors": " "})
+    # Armour in words in a pack written before the sheet had it leaves only that tile out.
+    worded = sh.spec({"name": "K"}, {**CRAFT, "armour": "4 (crystaliron)"})
+    assert "armour" not in worded and worded["hull"] == 80
 
 
 def test_a_setting_may_give_its_ship_weapons_and_sensors() -> None:

@@ -17,7 +17,8 @@ Readings taken where the book leaves room or where this module had to fix a numb
   past 6 it becomes 6D more damage to the hull. Every tenth of the hull lost is a Severity 1
   critical at a random location, as sustained damage.
 - A critical's one-off effects (Thrust lost, armour lost, a weapon destroyed, damage to the
-  hull or the crew) land as the Severity rises past each row; its lasting effects (a DM on the
+  hull or the crew) are those of the row its Severity reaches, landing as it does; its lasting
+  effects (a DM on the
   pilot's or the sensor operator's checks, how far the sensors still see) read the Severity it
   stands at now. A jury-rigged location (a Mechanic check at DM minus its Severity) has no
   lasting effects until the fight ends.
@@ -38,7 +39,6 @@ from jbrain.rpg.traveller.checks import check as read_check
 from jbrain.rpg.traveller.skills import fold
 
 ROUND_MINUTES: Final = 6
-LOCK_DM: Final = 2
 CRITICAL_EFFECT: Final = 6
 SEVERITY_MAX: Final = 6
 # A starship of under 100 tons is a small craft; 5,000 tons or more is a capital ship (p142's
@@ -124,6 +124,7 @@ def move(at: Band, progress: int, thrust: int, *, closer: bool) -> Moved:
     passing 0. A ship can close no nearer than Adjacent, and one that opens past Distant
     escapes."""
     thrust = d.whole(thrust, "Thrust")
+    progress = d.whole(progress, "Progress")
     if thrust < 0 or progress < 0:
         raise RuleError("Thrust spent is never negative.")
     left, crossed = progress + thrust, 0
@@ -174,8 +175,9 @@ SENSORS: Final = {"basic": -4, "civilian": -2, "military": 0, "improved": 1, "ad
 
 
 def sensors_dm(grade: str | None) -> int:
-    if not grade:
-        return SENSORS["civilian"]
+    # Every hull comes with basic sensors; a ship whose sheet names none has those.
+    if grade is None:
+        return SENSORS["basic"]
     key = fold(grade).removesuffix(" grade")
     if key not in SENSORS:
         raise RuleError(f"Sensors are {', '.join(SENSORS)}.")
@@ -239,7 +241,7 @@ def sustained(full: int, before: int, after: int) -> int:
         return 0
 
     def tenths(now: int) -> int:
-        return (full - max(0, now)) * 10 // full
+        return (full - min(full, max(0, now))) * 10 // full
 
     return max(0, tenths(after) - tenths(before))
 
@@ -409,37 +411,46 @@ def _step(loc: str, sev: int) -> Step:
 class Critical:
     location: str
     severity: int
-    steps: tuple[Step, ...]
+    steps: tuple[Step, ...]  # the row reached, or none past 6
     # Past Severity 6 a location can take no more: the blow goes into the hull as 6D.
     overflow: bool = False
 
 
-def critical(crits: Mapping[str, int], loc: str, sev: int) -> Critical:
-    """The Severity `loc` rises to, and each row it passed. A hit no worse than the Severity
-    already there raises it by one."""
+def critical(crits: Mapping[str, Any], loc: str, sev: int) -> Critical:
+    """The Severity `loc` rises to, and its row. A hit no worse than the Severity already there
+    raises it by one."""
     if loc not in EFFECTS:
         raise RuleError(f"{loc!r} is not a critical-hit location.")
     if not 1 <= sev <= SEVERITY_MAX:
         raise RuleError("A critical's Severity is 1 to 6.")
-    have = int(crits.get(loc, 0))
+    have = held(crits, loc)
     new = sev if sev > have else have + 1
     if new > SEVERITY_MAX:
         return Critical(loc, SEVERITY_MAX, (), overflow=True)
-    return Critical(loc, new, tuple(_step(loc, s) for s in range(have + 1, new + 1)))
+    return Critical(loc, new, (_step(loc, new),))
 
 
-def pilot_dm(crits: Mapping[str, int], repaired: Sequence[str] = ()) -> DM | None:
-    sev = 0 if "m-drive" in repaired else min(4, int(crits.get("m-drive", 0)))
+def held(crits: Mapping[str, Any], loc: str) -> int:
+    """A location's Severity as a saved game holds it, kept to 0 to 6."""
+    got = crits.get(loc, 0)
+    if isinstance(got, bool) or not isinstance(got, int):
+        return 0
+    return max(0, min(SEVERITY_MAX, got))
+
+
+def pilot_dm(crits: Mapping[str, Any], repaired: Sequence[str] = ()) -> DM | None:
+    sev = 0 if "m-drive" in repaired else min(4, held(crits, "m-drive"))
     return DM("damaged M-drive", -sev) if sev else None
 
 
-def sensor_dm(crits: Mapping[str, int], repaired: Sequence[str] = ()) -> DM | None:
-    return DM("damaged sensors", -2) if crits.get("sensors") and "sensors" not in repaired else None
+def sensor_dm(crits: Mapping[str, Any], repaired: Sequence[str] = ()) -> DM | None:
+    hurt = held(crits, "sensors") and "sensors" not in repaired
+    return DM("damaged sensors", -2) if hurt else None
 
 
-def sensor_reach(crits: Mapping[str, int], repaired: Sequence[str] = ()) -> Band | None:
+def sensor_reach(crits: Mapping[str, Any], repaired: Sequence[str] = ()) -> Band | None:
     """The furthest band the sensors still see, or None when they are out."""
-    sev = 0 if "sensors" in repaired else int(crits.get("sensors", 0))
+    sev = 0 if "sensors" in repaired else held(crits, "sensors")
     if sev >= SEVERITY_MAX:
         return None
     caps = {2: Band.MEDIUM, 3: Band.SHORT, 4: Band.CLOSE, 5: Band.ADJACENT}
