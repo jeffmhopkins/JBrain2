@@ -5,6 +5,7 @@ in the job; and `coder.read` / `coder.write` advertised in `whoami`."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -141,3 +142,42 @@ def test_a_refused_repo_url_never_reaches_the_activity_feed(
     details = [e["detail"] for e in events if e["path"] == "/api/debug/coder/sessions"]
     assert details == ["coder session create", f"coder session create ({URL})"]
     assert all("hunter2" not in d for d in details)
+
+
+# --- network modes (C2b) -------------------------------------------------------------------
+
+
+def test_create_takes_the_network_mode(wired: tuple[TestClient, str, Sup, Any]) -> None:
+    client, key, _, deps = wired
+    deps.repo.rows.clear()
+    body = {"repo_url": URL, "network_mode": "off", "extra_hosts": [".example.org"]}
+    r = client.post("/api/debug/coder/sessions", json=body, headers=_auth(key))
+    assert r.status_code == 202
+    status = _poll(client, key, r.json()["job_id"])
+    assert status["result"]["network_mode"] == "off"
+    assert status["result"]["extra_hosts"] == [".example.org"]
+    bad = {"repo_url": URL, "extra_hosts": ["10.0.0.1"]}
+    assert client.post("/api/debug/coder/sessions", json=bad, headers=_auth(key)).status_code == 422
+
+
+def test_patch_changes_the_mode_and_cuts_on_a_narrowing(
+    wired: tuple[TestClient, str, Sup, Any],
+) -> None:
+    client, key, sup, deps = wired
+    deps.repo.rows[SID] = replace(deps.repo.rows[SID], gateway_ip="10.230.0.40", network_mode="web")
+    deps.gateway_client = Gateway(httpx.Response(200, json={"cut": 2})).factory
+    url = f"/api/debug/coder/sessions/{SID}"
+    assert client.patch(url, json={"network_mode": "off"}).status_code == 401
+    r = client.patch(url, json={"network_mode": "code"}, headers=_auth(key))
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert (out["action"], out["network_mode"], out["tunnels_cut"]) == ("network", "code", 2)
+    assert sup.calls("POST", "/coder/egress_modes")
+    r = client.patch(url, json={"network_mode": "web"}, headers=_auth(key))
+    assert r.json()["tunnels_cut"] is None
+    bad = client.patch(url, json={"network_mode": "open"}, headers=_auth(key))
+    assert bad.status_code == 422
+    missing = client.patch(
+        "/api/debug/coder/sessions/zzzzzzzzzzz", json={"network_mode": "off"}, headers=_auth(key)
+    )
+    assert missing.status_code == 404

@@ -33,6 +33,7 @@ import httpx
 from sqlalchemy import CursorResult, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.coder import netmode
 from jbrain.coder import supervisor as coder_sup
 from jbrain.coder.public_address import PublicAddress
 from jbrain.coder.registry import SID_RE, CoderRegistry, new_sid, new_token
@@ -163,12 +164,15 @@ class SandboxRow:
     last_owner_activity_at: datetime
     started_at: datetime | None
     stopped_reason: str | None
+    network_mode: str = netmode.DEFAULT_MODE
+    extra_hosts: tuple[str, ...] = ()
 
     def public(self) -> dict[str, Any]:
         """What a route returns: everything but the gateway address and generation."""
         out = asdict(self)
         out.pop("gateway_ip")
         out.pop("relay_generation")
+        out["extra_hosts"] = list(self.extra_hosts)
         for key in ("turn_open_until", "created_at", "last_owner_activity_at", "started_at"):
             value = out[key]
             out[key] = value.isoformat() if isinstance(value, datetime) else None
@@ -182,6 +186,8 @@ class TokenRow:
     model: str
     state: str
     turn_open_until: datetime | None
+    network_mode: str = netmode.DEFAULT_MODE
+    extra_hosts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -193,17 +199,27 @@ class SweepRow:
     created_at: datetime
     started_at: datetime | None
     last_owner_activity_at: datetime
+    network_mode: str = netmode.DEFAULT_MODE
+    extra_hosts: tuple[str, ...] = ()
 
 
 _COLUMNS: Final = (
     "sid, owner_id::text AS owner_id, session_id::text AS session_id, state, repo_url, branch,"
     " model, relay_generation, gateway_ip, turn_open_until, created_at,"
-    " last_owner_activity_at, started_at, stopped_reason"
+    " last_owner_activity_at, started_at, stopped_reason, network_mode, extra_hosts"
 )
 
 
+def _hosts(m: Any) -> dict[str, Any]:
+    """A row mapping with `extra_hosts` as a tuple (the driver returns a list)."""
+    out = dict(m)
+    out["extra_hosts"] = tuple(out.get("extra_hosts") or ())
+    return out
+
+
 def _row(m: Any) -> SandboxRow:
-    return SandboxRow(**{k: m[k] for k in SandboxRow.__dataclass_fields__})
+    found = _hosts(m)
+    return SandboxRow(**{k: found[k] for k in SandboxRow.__dataclass_fields__})
 
 
 def owner_ctx(owner_id: str) -> SessionContext:
@@ -228,6 +244,8 @@ class SandboxRepo:
         model: str,
         model_token_hash: bytes,
         turn_open_until: datetime | None,
+        network_mode: str = netmode.DEFAULT_MODE,
+        extra_hosts: tuple[str, ...] = (),
     ) -> SandboxRow:
         """The chat row and the sandbox row in one transaction, so a refusal strands neither."""
         async with scoped_session(self._maker, ctx) as session:
@@ -247,9 +265,10 @@ class SandboxRepo:
                 await session.execute(
                     text(
                         "INSERT INTO app.coder_sandboxes (sid, owner_id, session_id, repo_url,"
-                        " branch, model, model_token_hash, turn_open_until)"
+                        " branch, model, model_token_hash, turn_open_until, network_mode,"
+                        " extra_hosts)"
                         " VALUES (:sid, cast(:owner AS uuid), cast(:chat AS uuid), :repo,"
-                        " :branch, :model, :hash, :turn)"
+                        " :branch, :model, :hash, :turn, :mode, :hosts)"
                         f" RETURNING {_COLUMNS}"
                     ),
                     {
@@ -261,6 +280,8 @@ class SandboxRepo:
                         "model": model,
                         "hash": model_token_hash,
                         "turn": turn_open_until,
+                        "mode": network_mode,
+                        "hosts": list(extra_hosts),
                     },
                 )
             ).mappings()
@@ -318,6 +339,23 @@ class SandboxRepo:
                 {"sid": sid, "state": state, "reason": reason[:300]},
             )
 
+    async def set_network(
+        self, ctx: SessionContext, sid: str, mode: str, extra_hosts: tuple[str, ...]
+    ) -> SandboxRow | None:
+        async with scoped_session(self._maker, ctx) as session:
+            found = (
+                await session.execute(
+                    text(
+                        "UPDATE app.coder_sandboxes SET network_mode = :mode,"
+                        " extra_hosts = :hosts WHERE sid = :sid"
+                        f" RETURNING {_COLUMNS}"
+                    ),
+                    {"sid": sid, "mode": mode, "hosts": list(extra_hosts)},
+                )
+            ).mappings()
+            m = found.one_or_none()
+        return None if m is None else _row(m)
+
     async def set_state(self, ctx: SessionContext, sid: str, state: str) -> None:
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
@@ -344,14 +382,14 @@ class SandboxRepo:
             found = (
                 await session.execute(
                     text(
-                        "SELECT sid, owner_id::text AS owner_id, model, state, turn_open_until"
-                        " FROM app.coder_session_by_token_hash(:h)"
+                        "SELECT sid, owner_id::text AS owner_id, model, state, turn_open_until,"
+                        " network_mode, extra_hosts FROM app.coder_session_by_token_hash(:h)"
                     ),
                     {"h": digest},
                 )
             ).mappings()
             m = found.one_or_none()
-        return None if m is None else TokenRow(**dict(m))
+        return None if m is None else TokenRow(**_hosts(m))
 
     async def sweep_rows(self) -> list[SweepRow]:
         async with scoped_session(self._maker, _SYSTEM) as session:
@@ -359,14 +397,19 @@ class SandboxRepo:
                 await session.execute(
                     text(
                         "SELECT sid, owner_id::text AS owner_id, state, model, created_at,"
-                        " started_at, last_owner_activity_at FROM app.coder_sweep_rows()"
+                        " started_at, last_owner_activity_at, network_mode, extra_hosts"
+                        " FROM app.coder_sweep_rows()"
                     )
                 )
             ).mappings()
-            return [SweepRow(**dict(m)) for m in found.all()]
+            return [SweepRow(**_hosts(m)) for m in found.all()]
 
 
 # --- the lifecycle ----------------------------------------------------------------------------
+
+
+async def _default_code_hosts() -> tuple[str, ...]:
+    return netmode.DEFAULT_CODE_HOSTS
 
 
 @dataclass
@@ -384,6 +427,11 @@ class CoderDeps:
     gateway_client: Callable[..., httpx.AsyncClient] = httpx.AsyncClient
     # Check-and-insert is one critical section, so two creates cannot both pass the cap.
     create_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # The owner's Code host list (Settings).
+    code_hosts: Callable[[], Awaitable[tuple[str, ...]]] = _default_code_hosts
+    # Reading the rows and pushing coder-egress's lists from them is one critical section,
+    # so an older read never lands after a newer one.
+    egress_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 async def resolve_model(deps: CoderDeps, requested: str | None) -> str:
@@ -408,6 +456,34 @@ async def push_limits(deps: CoderDeps) -> CoderSettings:
     return limits
 
 
+async def _push_modes_locked(deps: CoderDeps) -> None:
+    rows = [r for r in await deps.repo.sweep_rows() if r.state in LIVE_STATES]
+    table = netmode.egress_table(
+        [(r.sid, r.network_mode, r.extra_hosts) for r in rows], await deps.code_hosts()
+    )
+    await coder_sup.egress_modes(deps.supervisor, deps.token, table)
+
+
+async def push_modes(deps: CoderDeps) -> None:
+    """Rebuild coder-egress's per-mode lists from every live row (C2b). Pushed before every
+    create, since the supervisor lists a new gateway from what it last got, and by the
+    sweep. Raises CoderSupervisorError when the supervisor or coder-egress refuses."""
+    async with deps.egress_lock:
+        await _push_modes_locked(deps)
+
+
+def validate_network(mode: object, extra_hosts: object) -> tuple[str, tuple[str, ...]]:
+    """A mode and a session's own hosts as the owner sent them; CoderRefused (422) else."""
+    try:
+        valid = netmode.validate_mode(mode)
+        if not isinstance(extra_hosts, list | tuple):
+            raise netmode.HostsError("extra_hosts must be a list")
+        hosts = netmode.canonical_hosts(extra_hosts, limit=netmode.MAX_EXTRA_HOSTS)
+    except netmode.HostsError as exc:
+        raise CoderRefused(422, str(exc)) from None
+    return valid, hosts
+
+
 @dataclass(frozen=True)
 class Prepared:
     row: SandboxRow
@@ -423,10 +499,13 @@ async def prepare(
     branch: str,
     model: str | None,
     turn_minutes: int = 0,
+    network_mode: str = netmode.DEFAULT_MODE,
+    extra_hosts: list[str] | tuple[str, ...] = (),
 ) -> Prepared:
     """Every fast refusal, then the rows. The long part is `launch`."""
     repo_url = validate_repo_url(repo_url)
     branch = validate_branch(branch)
+    network_mode, hosts = validate_network(network_mode, extra_hosts)
     if not 0 <= turn_minutes <= MAX_TEST_TURN_MIN:
         raise CoderRefused(422, "turn_minutes out of range")
     if deps.public_address is None or not deps.public_address.known:
@@ -455,6 +534,8 @@ async def prepare(
             model=served,
             model_token_hash=token_hash(model_token),
             turn_open_until=turn,
+            network_mode=network_mode,
+            extra_hosts=hosts,
         )
     return Prepared(row=row, model_token=model_token)
 
@@ -479,6 +560,8 @@ async def launch(deps: CoderDeps, ctx: SessionContext, prepared: Prepared) -> di
                     f"coder:{sid}", host_gb=RESERVE_GB, device_gb=RESERVE_GB
                 )
                 await push_limits(deps)
+                # The supervisor lists the new gateway in its mode from this push.
+                await push_modes(deps)
                 secret = deps.relay_key.secret(sid, row.relay_generation)
                 built = True
                 out = await coder_sup.create_session(
@@ -696,3 +779,108 @@ async def finish_delete(deps: CoderDeps, ctx: SessionContext, sid: str) -> bool:
     await deps.repo.set_state(ctx, sid, "deleted")
     await _discharge_sid(deps, sid)
     return deleted
+
+
+# --- network modes (C2b) -----------------------------------------------------------------------
+
+
+async def cut_tunnels(deps: CoderDeps, row: SandboxRow) -> int | None:
+    """Have the session's gateway end its open :3128 connections, which coder-egress's new
+    lists do not reach; how many, or None when the gateway did not answer (coder-egress's
+    tunnel lifetime is then the backstop)."""
+    try:
+        base = gateway_base(row.gateway_ip)
+    except CoderRefused:
+        return None
+    secret = deps.relay_key.secret(row.sid, row.relay_generation)
+    try:
+        async with deps.gateway_client(timeout=httpx.Timeout(10.0, connect=5.0)) as client:
+            resp = await client.post(f"{base}/egress/cut", headers={RELAY_HEADER: secret})
+        cut = resp.json().get("cut") if resp.status_code == 200 else None
+    except (httpx.HTTPError, ValueError, AttributeError):
+        cut = None
+    if not isinstance(cut, int) or isinstance(cut, bool):
+        log.warning("coder: the gateway of %s did not cut its tunnels", row.sid)
+        return None
+    return cut
+
+
+async def set_network(
+    deps: CoderDeps,
+    ctx: SessionContext,
+    sid: str,
+    *,
+    network_mode: object,
+    extra_hosts: object = None,
+) -> tuple[SandboxRow, int | None]:
+    """Change a session's mode (and its own hosts, when given). A live session's lists are
+    pushed at once, and a narrowing cuts its gateway's open tunnels; a stopped one keeps the
+    mode for its next start. A push the supervisor refuses puts the old mode back. The row,
+    and how many tunnels were cut (None when none needed cutting or the cut failed)."""
+    if not SID_RE.fullmatch(sid):
+        raise CoderRefused(404, "no such Coder session")
+    async with deps.egress_lock:
+        row = await deps.repo.get(ctx, sid)
+        if row is None or row.state in ("deleting", "deleted"):
+            raise CoderRefused(404, "no such Coder session")
+        mode, hosts = validate_network(
+            network_mode, row.extra_hosts if extra_hosts is None else extra_hosts
+        )
+        updated = await deps.repo.set_network(ctx, sid, mode, hosts)
+        if updated is None:
+            raise CoderRefused(404, "no such Coder session")
+        if row.state not in LIVE_STATES:
+            return updated, None
+        try:
+            await _push_modes_locked(deps)
+        except coder_sup.CoderSupervisorError as exc:
+            await deps.repo.set_network(ctx, sid, row.network_mode, row.extra_hosts)
+            try:
+                await _push_modes_locked(deps)
+            except coder_sup.CoderSupervisorError:
+                log.warning("coder: re-pushing modes after a failed change failed", exc_info=True)
+            raise CoderRefused(503, f"the network change was not applied ({exc.detail})") from None
+        code_hosts = await deps.code_hosts()
+        narrowed = netmode.is_narrowing(
+            row.network_mode,
+            _whole_hosts(code_hosts, row.extra_hosts),
+            mode,
+            _whole_hosts(code_hosts, hosts),
+        )
+    if not narrowed or updated.state != "running":
+        return updated, None
+    return updated, await cut_tunnels(deps, updated)
+
+
+def _whole_hosts(code_hosts: tuple[str, ...], extra: tuple[str, ...]) -> tuple[str, ...]:
+    try:
+        return netmode.session_hosts(code_hosts, extra)
+    except netmode.HostsError:
+        return ()
+
+
+async def apply_code_hosts(
+    deps: CoderDeps, ctx: SessionContext, old_hosts: tuple[str, ...]
+) -> list[str]:
+    """After the owner's Code list changed: push the lists, then cut the open tunnels of
+    every running Code session the change narrowed. The sids cut."""
+    async with deps.egress_lock:
+        await _push_modes_locked(deps)
+        new_hosts = await deps.code_hosts()
+        rows = [
+            r
+            for r in await deps.repo.list(ctx)
+            if r.state == "running"
+            and r.network_mode == "code"
+            and netmode.is_narrowing(
+                "code",
+                _whole_hosts(old_hosts, r.extra_hosts),
+                "code",
+                _whole_hosts(new_hosts, r.extra_hosts),
+            )
+        ]
+    cut: list[str] = []
+    for row in rows:
+        if await cut_tunnels(deps, row) is not None:
+            cut.append(row.sid)
+    return cut

@@ -687,3 +687,32 @@ def test_the_peer_fence_comes_before_the_session_lookup() -> None:
     app, asked = _session_app()
     r = TestClient(app, client=("10.230.0.1", 1)).get(MODELS, headers=SESSION_AUTH)
     assert r.status_code == 403 and asked == []
+
+
+def test_the_gate_carries_the_row_s_network_mode_onto_the_session() -> None:
+    from jbrain.coder.sessions import TokenRow
+
+    app, _, _ = _app(upstream=Upstream([b'{"choices": []}']))
+    rows = [("code", ("docs.example.org",)), ("off", ())]
+
+    async def lookup(token: str) -> TokenRow | None:
+        mode, hosts = rows[0]
+        return TokenRow(
+            sid="sessionsid1",
+            owner_id="o",
+            model=MODEL,
+            state="running",
+            turn_open_until=None,
+            network_mode=mode,
+            extra_hosts=hosts,
+        )
+
+    app.state.coder_token_lookup = lookup
+    client = _client(app)
+    assert client.get(MODELS, headers=SESSION_AUTH).status_code == 200
+    session = app.state.coder_registry.session_for("sessionsid1", MODEL)
+    assert (session.network_mode, session.extra_hosts) == ("code", ("docs.example.org",))
+    # A change on the row reaches the next call.
+    rows.pop(0)
+    client.get(MODELS, headers=SESSION_AUTH)
+    assert (session.network_mode, session.extra_hosts) == ("off", ())

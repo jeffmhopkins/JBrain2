@@ -785,6 +785,15 @@ label).*
 
 ### C2b — per-session network modes
 
+*In progress (2026-12-12): built as one wave across `coder-egress` (a rendered `modes.conf`
+included inside the gate, written by `coder.egress_acl`'s `modes` list), the supervisor
+(`coder_netmode`: the table the api pushes, re-rendered from docker's live gateways and
+pushed before each gateway starts), the gateway (`POST /egress/cut`), the image (OpenCode's
+plugin installed at build and seeded by the relay), and the api (migration, PATCH and debug
+twin, the Code host list setting, the MCP refusals, the sweep's re-push). Awaiting the
+on-box sign-off; the PWA control is C4. A supervisor that restarts holds no table, so every
+session reads as Off until the api's next push (a create, a PATCH or the sweep).*
+
 The owner asked (2026-12-12) for network allowances he can toggle per session. Today every
 session reaches any public site on 80/443 through `coder-egress`, minus §3's refusals.
 

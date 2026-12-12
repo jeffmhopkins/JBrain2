@@ -37,6 +37,8 @@ from supervisor.coder_host import (
     MAX_LIVE_RANGE,
     MEMORY_GB_RANGE,
 )
+from supervisor.coder_netmode import MAX_ENTRIES as MAX_MODE_ENTRIES
+from supervisor.coder_netmode import MAX_HOST_CHARS, MAX_HOSTS, ModesError, parse_entry
 from supervisor.coder_session import CoderSessions, SessionError
 from supervisor.coder_smoke import (
     CoderSmokes,
@@ -410,6 +412,28 @@ class CoderEgressAclRequest(BaseModel):
 class CoderEgressAclResponse(BaseModel):
     public_ips: list[str]
     open: bool
+
+
+class CoderEgressModeEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sid: str = Field(pattern=r"^[a-z0-9]{11}$")
+    mode: Literal["off", "code", "web"]
+    hosts: list[Annotated[str, Field(max_length=MAX_HOST_CHARS)]] = Field(
+        default_factory=list, max_length=MAX_HOSTS
+    )
+
+
+class CoderEgressModesRequest(BaseModel):
+    """Every session row not stopped, whole: the table replaces the last one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sessions: list[CoderEgressModeEntry] = Field(max_length=MAX_MODE_ENTRIES)
+
+
+class CoderEgressModesResponse(BaseModel):
+    listed: int
 
 
 class CoderProbeStartResponse(BaseModel):
@@ -1220,6 +1244,22 @@ def create_app(
         except EgressAclError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from None
         return CoderEgressAclResponse(public_ips=ips, open=body.open)
+
+    @authed.post("/coder/egress_modes")
+    def coder_egress_modes(body: CoderEgressModesRequest) -> CoderEgressModesResponse:
+        """`coder.egress_modes` (C2b): each session's network mode and Code hosts,
+        rendered into coder-egress's per-mode lists by gateway address."""
+        try:
+            sids = [entry.sid for entry in body.sessions]
+            if len(set(sids)) != len(sids):
+                raise ValueError("a sid is listed twice")
+            table = {e.sid: parse_entry(e.mode, e.hosts) for e in body.sessions}
+            listed = _smokes().modes.set_table(table)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        except ModesError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+        return CoderEgressModesResponse(listed=listed)
 
     @authed.get("/logs/{service}", response_class=PlainTextResponse)
     def logs(

@@ -58,6 +58,7 @@ async def test_a_healthy_running_session_is_left_alone() -> None:
         "/coder/limits",
         "/coder/list",
         "/coder/session/aaaaaaaaaaa",
+        "/coder/egress_modes",
     ]
     assert repo.events == []
 
@@ -317,3 +318,38 @@ async def test_limits_are_pushed_with_the_owner_values() -> None:
     await bookkeeping.sweep_sessions(deps, now=NOW)
     sent = json.loads(sup.calls("POST", "/coder/limits")[0].read())
     assert sent == {"max_live": 4, "disk_gb": 10, "disk_total_gb": 50}
+
+
+async def test_the_sweep_re_pushes_the_network_modes_from_the_rows() -> None:
+    rows = [
+        _sweep_row("aaaaaaaaaaa", "running"),
+        cs.SweepRow(
+            sid="bbbbbbbbbbb",
+            owner_id=OWNER,
+            state="creating",
+            model="m",
+            created_at=NOW,
+            started_at=None,
+            last_owner_activity_at=NOW,
+            network_mode="web",
+        ),
+        _sweep_row("ccccccccccc", "stopped"),
+    ]
+    deps, sup, _ = _setup(rows, [_c("aaaaaaaaaaa")])
+    await bookkeeping.sweep_sessions(deps, now=NOW)
+    (push,) = sup.calls("POST", "/coder/egress_modes")
+    sessions = json.loads(push.content)["sessions"]
+    # Every live row, stopped ones never: a stopped session's gateway is in no list.
+    assert [(e["sid"], e["mode"]) for e in sessions] == [
+        ("aaaaaaaaaaa", "code"),
+        ("bbbbbbbbbbb", "web"),
+    ]
+    assert "github.com" in sessions[0]["hosts"]
+
+
+async def test_a_failed_mode_push_does_not_fail_the_sweep() -> None:
+    deps, sup, _ = _setup([_sweep_row("aaaaaaaaaaa", "running")], [_c("aaaaaaaaaaa")])
+    sup.modes = httpx.Response(503, json={"detail": "coder-egress refused the modes"})
+    done = await bookkeeping.sweep_sessions(deps, now=NOW)
+    assert all(v == [] for v in done.values())
+    assert sup.calls("POST", "/coder/egress_modes")

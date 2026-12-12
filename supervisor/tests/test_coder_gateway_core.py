@@ -9,6 +9,7 @@ socket cap. A security path at 100%, over real loopback sockets against a fake r
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import os
 import time
@@ -82,6 +83,13 @@ def cmd(body: bytes, *extra: str, secret: str | None = RELAY) -> bytes:
     if secret is not None:
         lines.append(f"X-Coder-Relay: {secret}")
     return ("\r\n".join([*lines, *extra]) + "\r\n\r\n").encode() + body
+
+
+def cut(secret: str | None = RELAY) -> bytes:
+    lines = ["POST /egress/cut HTTP/1.1", "Host: gw", "Content-Length: 0"]
+    if secret is not None:
+        lines.append(f"X-Coder-Relay: {secret}")
+    return ("\r\n".join(lines) + "\r\n\r\n").encode()
 
 
 class Relay(Fake):
@@ -243,7 +251,11 @@ def test_half_a_core_config_refuses_to_start(name: str) -> None:
 
 @pytest.mark.parametrize(
     ("method", "target", "expected"),
-    [("POST", "/relay/cmd", "cmd"), ("GET", "/pty", "pty")],
+    [
+        ("POST", "/relay/cmd", "cmd"),
+        ("GET", "/pty", "pty"),
+        ("POST", "/egress/cut", "cut"),
+    ],
 )
 def test_core_routes(method: str, target: str, expected: str) -> None:
     assert gw.core_route(method, target) == expected
@@ -258,6 +270,8 @@ def test_core_routes(method: str, target: str, expected: str) -> None:
         ("GET", "/preview/5173/index.html", 404),
         ("GET", "/relay/cmd", 405),
         ("POST", "/pty", 405),
+        ("GET", "/egress/cut", 405),
+        ("POST", "/egress", 404),
         ("GET", "/pty?cols=80", 400),
         ("GET", "/relay/%2e%2e/cmd", 400),
         ("GET", "/relay/../pty", 400),
@@ -332,11 +346,12 @@ async def test_no_core_listener_without_its_config() -> None:
     [
         lambda s: cmd(b"{}", secret=s),
         lambda s: upgrade(secret=s),
+        lambda s: cut(secret=s),
         lambda s: (
             f"GET /relay HTTP/1.1\r\n{f'X-Coder-Relay: {s}' if s else 'A: b'}\r\n\r\n"
         ).encode(),
     ],
-    ids=["cmd", "pty", "c3-path"],
+    ids=["cmd", "pty", "cut", "c3-path"],
 )
 async def test_a_missing_or_wrong_secret_is_401_and_never_forwarded(
     rig: CoreRig, secret: str | None, request_bytes: Any
@@ -574,3 +589,69 @@ async def test_cmd_relays_the_relays_whole_answer(rig: CoreRig) -> None:
     rig.relay.handler = relay_cmd
     response = await exchange(rig.port, cmd(b'{"argv":[]}'))
     assert response.endswith(answer)
+
+
+# --- /egress/cut: a narrowed network mode ends the open tunnels (C2b) --------------
+
+
+async def _tunnels(
+    rig: CoreRig, count: int
+) -> tuple[Fake, list[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]:
+    """`count` CONNECT tunnels held open through the gateway's :3128 to a fake egress
+    that keeps each until the gateway closes it."""
+    egress = Fake()
+
+    async def hold(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
+        await writer.drain()
+        await reader.read()
+
+    egress.handler = hold
+    port = await egress.start()
+    rig.gateway.config = dataclasses.replace(
+        rig.gateway.config, egress_host="127.0.0.1", egress_port=port
+    )
+    conns = []
+    for _ in range(count):
+        reader, writer = await asyncio.open_connection(
+            "127.0.0.1", rig.gateway.ports[1]
+        )
+        writer.write(b"CONNECT github.com:443 HTTP/1.1\r\n\r\n")
+        await writer.drain()
+        await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+        conns.append((reader, writer))
+    await until(lambda: rig.gateway.proxy_conns == count)
+    return egress, conns
+
+
+async def test_a_cut_ends_every_open_tunnel_and_the_proxy_serves_on(
+    rig: CoreRig,
+) -> None:
+    await rig.start()
+    egress, conns = await _tunnels(rig, 2)
+    response = await exchange(rig.port, cut())
+    assert status(response) == 200
+    assert response.endswith(b'{"cut": 2}')
+    for reader, writer in conns:
+        assert await read_all(reader) == b""
+        writer.close()
+    await until(lambda: rig.gateway.proxy_conns == 0)
+    # Nothing open: nothing to cut, and a new tunnel still works.
+    assert (await exchange(rig.port, cut())).endswith(b'{"cut": 0}')
+    _, more = await _tunnels(rig, 1)
+    more[0][1].close()
+    await egress.stop()
+
+
+async def test_a_cancel_that_is_not_a_cut_still_cancels(rig: CoreRig) -> None:
+    await rig.start()
+    egress, conns = await _tunnels(rig, 1)
+    (task,) = rig.gateway._proxy_tasks
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert task.cancelled()
+    assert rig.gateway.proxy_conns == 0
+    conns[0][1].close()
+    await egress.stop()

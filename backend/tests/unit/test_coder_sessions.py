@@ -164,12 +164,15 @@ class FakeRepo:
         self.events: list[tuple[str, str]] = []
         self.sweep: list[cs.SweepRow] = []
         self.touched: list[str] = []
+        self.vanish_on_set = False
 
     async def insert(self, ctx: SessionContext, **kw: Any) -> cs.SandboxRow:
         row = replace(
             _row(sid=kw["sid"], model=kw["model"], turn=kw["turn_open_until"]),
             repo_url=kw["repo_url"],
             branch=kw["branch"],
+            network_mode=kw.get("network_mode", "code"),
+            extra_hosts=kw.get("extra_hosts", ()),
         )
         self.rows[row.sid] = row
         self.hashes[row.sid] = kw["model_token_hash"]
@@ -213,8 +216,34 @@ class FakeRepo:
     async def touch(self, ctx: SessionContext, sid: str) -> None:
         self.touched.append(sid)
 
+    async def set_network(
+        self, ctx: SessionContext, sid: str, mode: str, extra_hosts: tuple[str, ...]
+    ) -> cs.SandboxRow | None:
+        if sid not in self.rows or self.vanish_on_set:
+            return None
+        self.rows[sid] = replace(self.rows[sid], network_mode=mode, extra_hosts=extra_hosts)
+        self.events.append(("network", sid))
+        return self.rows[sid]
+
     async def sweep_rows(self) -> list[cs.SweepRow]:
-        return list(self.sweep)
+        if self.sweep:
+            return list(self.sweep)
+        # Derived from the rows, as the database's own function is.
+        return [
+            cs.SweepRow(
+                sid=r.sid,
+                owner_id=r.owner_id,
+                state=r.state,
+                model=r.model,
+                created_at=r.created_at,
+                started_at=r.started_at,
+                last_owner_activity_at=r.last_owner_activity_at,
+                network_mode=r.network_mode,
+                extra_hosts=r.extra_hosts,
+            )
+            for r in self.rows.values()
+            if r.state != "deleted"
+        ]
 
 
 class Sup:
@@ -234,6 +263,7 @@ class Sup:
         )
         self.limits: httpx.Response = httpx.Response(200, json={})
         self.budget: httpx.Response = httpx.Response(200, json={})
+        self.modes: httpx.Response | Exception = httpx.Response(200, json={"listed": 1})
         self.seen: list[httpx.Request] = []
 
     def calls(self, method: str, suffix: str = "") -> list[httpx.Request]:
@@ -248,6 +278,8 @@ class Sup:
             reply = self.create
         elif path == "/coder/limits":
             reply = self.limits
+        elif path == "/coder/egress_modes":
+            reply = self.modes
         elif path == "/coder/budget":
             reply = self.budget
         elif path == "/coder/list":
@@ -426,8 +458,11 @@ async def test_launch_reserves_creates_and_clones_in_order() -> None:
     out = await cs.launch(deps, CTX, prepared)
     assert res.reserved == [(f"coder:{sid}", 6.25)]
     paths = [r.url.path for r in sup.seen]
-    assert paths == ["/coder/limits", "/coder/session"]
-    body = json.loads(sup.seen[1].read())
+    # The modes are pushed before the create: the supervisor lists the new gateway from them.
+    assert paths == ["/coder/limits", "/coder/egress_modes", "/coder/session"]
+    modes = json.loads(sup.seen[1].read())["sessions"]
+    assert [(e["sid"], e["mode"]) for e in modes] == [(sid, "code")]
+    body = json.loads(sup.seen[2].read())
     assert body == {
         "sid": sid,
         "model_token": prepared.model_token,
@@ -887,3 +922,235 @@ async def test_status_and_refusal_codes_are_validated() -> None:
         with pytest.raises(coder_sup.CoderSupervisorError) as info:
             await coder_sup.stop_session(_client(reply, seen), "sek", "abcdefghijk")
         assert info.value.code == code and info.value.status == 503
+
+
+# --- network modes (C2b) -------------------------------------------------------------------
+
+
+async def test_prepare_stores_the_network_mode_and_the_session_s_hosts() -> None:
+    repo = FakeRepo()
+    deps = make_deps(repo=repo)
+    prepared = await cs.prepare(
+        deps,
+        CTX,
+        OWNER,
+        repo_url=URL,
+        branch="main",
+        model=None,
+        network_mode="off",
+        extra_hosts=["Docs.Example.org", ".example.org"],
+    )
+    assert prepared.row.network_mode == "off"
+    assert prepared.row.extra_hosts == (".example.org",)
+    assert (await cs.prepare(deps, CTX, OWNER, repo_url=URL, branch="m", model=None)).row
+    assert repo.rows[prepared.row.sid].network_mode == "off"
+
+
+@pytest.mark.parametrize(
+    ("mode", "hosts"),
+    [
+        ("open", []),
+        ("code", ["1.2.3.4"]),
+        ("code", ["*.github.com"]),
+        ("code", ["github.com\nhttp_access allow all"]),
+        ("code", [f"h{i}.example.org" for i in range(17)]),
+        ("code", "github.com"),
+    ],
+)
+async def test_prepare_refuses_a_bad_network(mode: str, hosts: Any) -> None:
+    repo = FakeRepo()
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.prepare(
+            make_deps(repo=repo),
+            CTX,
+            OWNER,
+            repo_url=URL,
+            branch="main",
+            model=None,
+            network_mode=mode,
+            extra_hosts=hosts,
+        )
+    assert info.value.status == 422 and repo.rows == {}
+
+
+async def test_a_refused_mode_push_fails_the_launch_before_the_create() -> None:
+    sup, repo = Sup(), FakeRepo()
+    sup.modes = httpx.Response(503, json={"detail": "coder-egress refused the modes"})
+    deps = make_deps(sup, repo=repo)
+    prepared = await _prepared(deps)
+    with pytest.raises(cs.CoderRefused):
+        await cs.launch(deps, CTX, prepared)
+    assert not sup.calls("POST", "/coder/session")
+    assert repo.rows[prepared.row.sid].state == "stopped"
+
+
+def _live(state: str = "running", mode: str = "web", hosts: tuple[str, ...] = ()) -> cs.SandboxRow:
+    return replace(
+        _row(state),
+        gateway_ip=GW_IP if state == "running" else None,
+        network_mode=mode,
+        extra_hosts=hosts,
+    )
+
+
+async def test_narrowing_a_running_session_pushes_then_cuts_its_tunnels() -> None:
+    sup, gw = Sup(), Gateway(httpx.Response(200, json={"cut": 3}))
+    repo = FakeRepo([_live()])
+    deps = make_deps(sup, repo=repo, gateway=gw)
+    row, cut = await cs.set_network(deps, CTX, "abcdefghijk", network_mode="code")
+    assert (row.network_mode, cut) == ("code", 3)
+    (push,) = sup.calls("POST", "/coder/egress_modes")
+    assert json.loads(push.content)["sessions"][0]["mode"] == "code"
+    (req,) = gw.seen
+    assert str(req.url) == f"http://{GW_IP}:8090/egress/cut"
+    assert req.headers[cs.RELAY_HEADER] == relay_secret(KEY, "abcdefghijk", 0)
+
+
+async def test_widening_pushes_and_cuts_nothing() -> None:
+    sup, gw = Sup(), Gateway(httpx.Response(200, json={"cut": 3}))
+    repo = FakeRepo([_live(mode="code", hosts=("a.io",))])
+    deps = make_deps(sup, repo=repo, gateway=gw)
+    row, cut = await cs.set_network(
+        deps, CTX, "abcdefghijk", network_mode="code", extra_hosts=["a.io", "b.io"]
+    )
+    assert (row.extra_hosts, cut) == (("a.io", "b.io"), None)
+    assert sup.calls("POST", "/coder/egress_modes") and gw.seen == []
+    # Omitting the hosts keeps the session's own.
+    row, _ = await cs.set_network(deps, CTX, "abcdefghijk", network_mode="web")
+    assert row.extra_hosts == ("a.io", "b.io")
+
+
+async def test_removing_a_host_in_code_is_a_narrowing() -> None:
+    gw = Gateway(httpx.Response(200, json={"cut": 1}))
+    repo = FakeRepo([_live(mode="code", hosts=("a.io", "b.io"))])
+    deps = make_deps(repo=repo, gateway=gw)
+    _, cut = await cs.set_network(
+        deps, CTX, "abcdefghijk", network_mode="code", extra_hosts=["a.io"]
+    )
+    assert cut == 1
+
+
+async def test_a_stopped_session_keeps_the_mode_for_its_next_start() -> None:
+    sup = Sup()
+    repo = FakeRepo([_live("stopped")])
+    deps = make_deps(sup, repo=repo)
+    row, cut = await cs.set_network(deps, CTX, "abcdefghijk", network_mode="off")
+    assert (row.network_mode, cut) == ("off", None)
+    assert not sup.calls("POST", "/coder/egress_modes")
+
+
+async def test_a_creating_session_is_pushed_but_has_no_gateway_to_cut() -> None:
+    sup, gw = Sup(), Gateway()
+    deps = make_deps(sup, repo=FakeRepo([_live("creating")]), gateway=gw)
+    _, cut = await cs.set_network(deps, CTX, "abcdefghijk", network_mode="off")
+    assert cut is None and sup.calls("POST", "/coder/egress_modes") and gw.seen == []
+
+
+async def test_a_refused_push_puts_the_old_mode_back() -> None:
+    sup = Sup()
+    sup.modes = httpx.Response(503, json={"detail": "coder-egress refused the modes"})
+    repo = FakeRepo([_live()])
+    deps = make_deps(sup, repo=repo)
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.set_network(deps, CTX, "abcdefghijk", network_mode="off")
+    assert info.value.status == 503 and "not applied" in info.value.detail
+    assert repo.rows["abcdefghijk"].network_mode == "web"
+    # Pushed once with the change, once more to bring coder-egress back in line.
+    assert len(sup.calls("POST", "/coder/egress_modes")) == 2
+
+
+async def test_set_network_refusals() -> None:
+    repo = FakeRepo([_live(), replace(_row("deleting"), sid="ddddddddddd")])
+    deps = make_deps(repo=repo)
+    for sid in ("BAD", "zzzzzzzzzzz", "ddddddddddd"):
+        with pytest.raises(cs.CoderRefused) as info:
+            await cs.set_network(deps, CTX, sid, network_mode="off")
+        assert info.value.status == 404
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.set_network(deps, CTX, "abcdefghijk", network_mode="open")
+    assert info.value.status == 422
+    repo.vanish_on_set = True
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.set_network(deps, CTX, "abcdefghijk", network_mode="off")
+    assert info.value.status == 404
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        httpx.Response(401, json={"detail": "relay secret missing or wrong"}),
+        httpx.Response(200, content=b"not json"),
+        httpx.Response(200, json=["cut"]),
+        httpx.Response(200, json={"cut": True}),
+        httpx.ConnectError("gone"),
+    ],
+)
+async def test_a_cut_the_gateway_does_not_confirm_is_none(reply: Any) -> None:
+    deps = make_deps(repo=FakeRepo([_live()]), gateway=Gateway(reply))
+    _, cut = await cs.set_network(deps, CTX, "abcdefghijk", network_mode="off")
+    assert cut is None
+
+
+async def test_a_cut_never_dials_an_address_off_coder_core() -> None:
+    gw = Gateway()
+    deps = make_deps(gateway=gw)
+    assert await cs.cut_tunnels(deps, replace(_live(), gateway_ip="172.17.0.1")) is None
+    assert gw.seen == []
+
+
+async def test_a_narrowed_code_list_cuts_every_running_code_session_it_narrowed() -> None:
+    rows = [
+        replace(_live(mode="code"), sid="aaaaaaaaaaa"),
+        replace(_live(mode="code", hosts=("pypi.org",)), sid="bbbbbbbbbbb"),
+        replace(_live(mode="web"), sid="ccccccccccc"),
+        replace(_live("stopped", mode="code"), sid="ddddddddddd"),
+    ]
+    sup, gw = Sup(), Gateway(httpx.Response(200, json={"cut": 1}))
+    current = ("github.com",)
+
+    async def hosts() -> tuple[str, ...]:
+        return current
+
+    deps = make_deps(sup, repo=FakeRepo(rows), gateway=gw)
+    deps.code_hosts = hosts
+    cut = await cs.apply_code_hosts(deps, CTX, ("github.com", "pypi.org"))
+    # aaaa lost pypi.org; bbbb keeps it as its own host; web and stopped are untouched.
+    assert cut == ["aaaaaaaaaaa"]
+    assert len(sup.calls("POST", "/coder/egress_modes")) == 1
+    gw.reply = httpx.ConnectError("gone")
+    assert await cs.apply_code_hosts(deps, CTX, ("github.com", "pypi.org")) == []
+
+
+async def test_push_modes_sends_only_live_rows() -> None:
+    sup = Sup()
+    rows = [
+        replace(_live(mode="off"), sid="aaaaaaaaaaa"),
+        replace(_live("lost"), sid="bbbbbbbbbbb"),
+        replace(_live("creating", mode="code", hosts=(".example.org",)), sid="ccccccccccc"),
+    ]
+    await cs.push_modes(make_deps(sup, repo=FakeRepo(rows)))
+    (push,) = sup.calls("POST", "/coder/egress_modes")
+    sessions = json.loads(push.content)["sessions"]
+    assert [(e["sid"], e["mode"]) for e in sessions] == [
+        ("aaaaaaaaaaa", "off"),
+        ("ccccccccccc", "code"),
+    ]
+    assert ".example.org" in sessions[1]["hosts"]
+
+
+def test_whole_hosts_of_a_list_too_long_is_empty() -> None:
+    owner = tuple(f"o{i}.example.com" for i in range(70))
+    extra = tuple(f"h{i}.example.org" for i in range(16))
+    assert cs._whole_hosts(owner, extra) == ()
+
+
+async def test_the_supervisor_client_reads_listed() -> None:
+    sup = Sup()
+    client = sup.client()
+    assert await coder_sup.egress_modes(client, "sek", []) == 1
+    sup.modes = httpx.Response(200, json={"listed": "x"})
+    assert await coder_sup.egress_modes(client, "sek", []) == 0
+    sup.modes = httpx.Response(422, json={"detail": "bad sid"})
+    with pytest.raises(coder_sup.CoderSupervisorError) as info:
+        await coder_sup.egress_modes(client, "sek", [])
+    assert info.value.status == 422

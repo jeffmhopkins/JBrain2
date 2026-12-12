@@ -32,6 +32,7 @@ from supervisor.coder_host import (
     HOST_SCRIPTS,
     SessionNet,
 )
+from supervisor.coder_netmode import CoreGateway
 from supervisor.gateway import CODER_IMAGE
 
 SID = "abc123def45"
@@ -937,3 +938,48 @@ def test_session_sandbox_refuses_bad_values(
     with pytest.raises(ValueError):
         ops.run_session_sandbox(sid, model, NET, "h1")
     assert client.containers.created == []
+
+
+def test_a_smoke_gateway_takes_the_address_its_mode_was_pushed_for(
+    ops: CoderDockerOps, client: FakeClient
+) -> None:
+    client.networks.by_name[CORE] = core = _net(CORE, "10.230.0.0/24")
+    client.containers.next = FakeContainer(f"jbc-{SID}-gw")
+    client.containers.next.on_reload = _gw_attrs(CORE_IP)
+    assert ops.run_gateway(SID, SECRET, NET, core_ip=CORE_IP) == CORE_IP
+    env = client.containers.created[0].kwargs["environment"]
+    # No relay listener for a smoke: only a session's gateway is told its address.
+    assert "CODER_CORE_IP" not in env and "CODER_RELAY_SECRET" not in env
+    assert client.containers.created[0].kwargs["labels"]["jbrain.coder.kind"] == "smoke"
+    assert core.connect_kwargs == {"ipv4_address": CORE_IP}
+    with pytest.raises(ValueError, match="coder_core address"):
+        ops.run_gateway(SID, SECRET, NET, core_ip="10.230.0.3")
+
+
+def test_core_gateways_are_the_labelled_gateways_holding_an_address(
+    ops: CoderDockerOps, client: FakeClient
+) -> None:
+    def gw(sid: str, kind: str, ip: Any, role: str = "gw") -> FakeContainer:
+        labels = {
+            "jbrain.coder": sid,
+            "jbrain.coder.kind": kind,
+            "jbrain.coder.role": role,
+        }
+        return FakeContainer(f"jbc-{sid}-gw", labels, _gw_attrs(ip))
+
+    client.containers.listed = [
+        gw(SID, "session", "10.230.0.33"),
+        gw("zyx987wvu65", "smoke", "10.230.0.34"),
+        gw("qqq111rrr22", "session", ""),
+        gw("ppp111rrr22", "session", None),
+        gw("sss111rrr22", "session", "10.230.0.35", role="sandbox"),
+        FakeContainer("bare", {"jbrain.coder.role": "gw"}, {}),
+    ]
+    assert ops.core_gateways() == [
+        CoreGateway(SID, "session", "10.230.0.33"),
+        CoreGateway("zyx987wvu65", "smoke", "10.230.0.34"),
+    ]
+    assert client.containers.list_calls[-1] == {
+        "all": True,
+        "filters": {"label": "jbrain.coder"},
+    }

@@ -19,6 +19,8 @@ library only, and it trusts nothing the sandbox sends:
   never forwarded; the sandbox never sees it). `POST /relay/cmd` goes to the relay's
   one-shot `/cmd`; `GET /pty` is a WebSocket relayed frame by frame with a frame cap,
   a per-session byte rate and a socket cap, so those hold even if the api's regress.
+  `POST /egress/cut` closes every open `:3128` connection: coder-egress takes a narrowed
+  network mode (C2b) only for new connections, so the api cuts the tunnels already open.
   `/relay` and `/preview/<port>` are C3's.
 """
 
@@ -310,7 +312,11 @@ def route_for(method: str, target: str) -> tuple[str, str]:
     return route
 
 
-CORE_ROUTES = {("POST", "/relay/cmd"): "cmd", ("GET", "/pty"): "pty"}
+CORE_ROUTES = {
+    ("POST", "/relay/cmd"): "cmd",
+    ("GET", "/pty"): "pty",
+    ("POST", "/egress/cut"): "cut",
+}
 
 
 def core_route(method: str, target: str) -> str:
@@ -437,6 +443,9 @@ class Gateway:
         }
         self.http_conns = 0
         self.proxy_conns = 0
+        # The tasks serving open :3128 connections, so a cut can end every one.
+        self._proxy_tasks: set[asyncio.Task[None]] = set()
+        self._cut_tasks: set[asyncio.Task[None]] = set()
         self.upload = Throttle(lim.upload_rate, lim.upload_burst)
         self.core_conns = 0
         self.pty_sockets = 0
@@ -765,11 +774,31 @@ class Gateway:
         # Before routing: without the secret nothing, not even a 404, says what is here.
         if not relay_secret_ok(request.headers, self.config.relay_secret or ""):
             raise HttpError(401, "relay secret missing or wrong")
-        if core_route(request.method, request.target) == "cmd":
+        route = core_route(request.method, request.target)
+        if route == "cmd":
             body = await self._read_body(reader, request, self.limits.cmd_body)
             await self._relay_cmd(request, body, writer)
+        elif route == "cut":
+            cut = self.cut_proxy()
+            body = f'{{"cut": {cut}}}'.encode()
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+                + body
+            )
+            await writer.drain()
         else:
             await self._pty(reader, request, writer)
+
+    def cut_proxy(self) -> int:
+        """End every open :3128 connection; how many. New ones meet coder-egress's
+        current lists."""
+        tasks = list(self._proxy_tasks)
+        for task in tasks:
+            self._cut_tasks.add(task)
+            task.cancel()
+        log.info("cut %d proxy connections", len(tasks))
+        return len(tasks)
 
     async def _open_relay(
         self,
@@ -936,11 +965,21 @@ class Gateway:
             await _close(writer)
             return
         self.proxy_conns += 1
+        task = asyncio.current_task()
+        assert task is not None
+        self._proxy_tasks.add(task)
         try:
             await self._proxy(reader, writer)
         except (ConnectionError, asyncio.IncompleteReadError, TimeoutError):
             pass
+        except asyncio.CancelledError:
+            # A cut ends this connection and nothing else; any other cancel goes on.
+            if task not in self._cut_tasks:
+                raise
+            task.uncancel()
         finally:
+            self._proxy_tasks.discard(task)
+            self._cut_tasks.discard(task)
             self.proxy_conns -= 1
             await _close(writer)
 
@@ -977,13 +1016,15 @@ class Gateway:
                 asyncio.create_task(self._pipe(up_reader, writer)),
             }
             # Half-close is passed on, so one direction ending is not the end; an
-            # error in either is.
-            done, pending = await asyncio.wait(
-                tasks, return_when=asyncio.FIRST_EXCEPTION
-            )
-            for task in pending:
-                task.cancel()
-            await asyncio.gather(*pending, return_exceptions=True)
+            # error in either is. A cut (this task cancelled) ends both pipes too.
+            try:
+                done, _ = await asyncio.wait(
+                    tasks, return_when=asyncio.FIRST_EXCEPTION
+                )
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
             for task in done:
                 task.result()
         finally:

@@ -10,6 +10,8 @@
 # address is refused everything while denied; the api address reaches only the
 # public-address lookup, whatever the state; and once opened, the owner's names, IP
 # literals, an owner SNI and the cache manager are still refused while a public site works.
+# Then the network modes (C2b): a Web gateway reaches any public site, a Code gateway only
+# its own hosts (by name and by SNI), an Off gateway and one in no list nothing.
 # CODER_FENCE_CA, if set, is a CA bundle path on the host for a TLS-intercepting network.
 set -u
 IMAGE="${1:?usage: fence-check.sh <coder-egress image>}"
@@ -20,6 +22,9 @@ OUT="${TAG}_out"
 VOL="${TAG}_acl"
 EGRESS="${TAG}-egress"
 GW_IP=10.230.0.40
+CODE_IP=10.230.0.41
+OFF_IP=10.230.0.42
+NONE_IP=10.230.0.43
 API_IP=10.230.0.3
 fail=0
 
@@ -60,6 +65,12 @@ via() {
 reached() {
   docker exec "$EGRESS" cat /var/log/squid/access.log \
     | grep -F " $1 " | grep -F "$2" | grep -vq -e TCP_DENIED -e NONE_NONE -e 'dst=-'
+}
+
+# How many tunnels/fetches for $1 $2 reached a server, for a client that reached it before.
+reach_count() {
+  docker exec "$EGRESS" cat /var/log/squid/access.log \
+    | grep -F " $1 " | grep -F "$2" | grep -v -e TCP_DENIED -e NONE_NONE -e 'dst=-' | wc -l
 }
 
 acl() { docker exec -i "$EGRESS" coder-acl set "$1"; }
@@ -110,11 +121,18 @@ printf 'example.com\n' | acl owner_suffixes 2>/dev/null
 [ $? = 2 ] && ok "a suffix without a leading dot is refused" || bad "a bare suffix was taken"
 printf 'opened\n' | acl state 2>/dev/null
 [ $? = 2 ] && ok "an unknown state is refused" || bad "an unknown state was taken"
+printf '10.230.0.3 web\n' | acl modes 2>/dev/null
+[ $? = 2 ] && ok "a mode for an address outside the gateways is refused" \
+  || bad "a mode for the api's address was taken"
+printf '10.230.0.41 code github.com\nhttp_access allow all\n' | acl modes 2>/dev/null
+[ $? = 2 ] && ok "a mode line that is Squid syntax is refused" || bad "an injected line was taken"
 
 # --- Open: public reach, owner refusals ------------------------------------------------
 printf '.example.org\n' | acl owner_suffixes || bad "owner_suffixes write failed"
 printf '93.184.215.14\n' | acl public_ips || bad "public_ips write failed"
 printf 'open\n' | acl state || bad "state write failed"
+printf '%s web\n%s code github.com .githubusercontent.com\n%s off\n' \
+  "$GW_IP" "$CODE_IP" "$OFF_IP" | acl modes || bad "modes write failed"
 sleep 1
 
 code=$(via "$GW_IP" https://github.com/)
@@ -144,6 +162,41 @@ case "$line" in
   *) bad "open: cache_object got: ${line:-nothing}" ;;
 esac
 check_api open
+
+# --- Modes ---------------------------------------------------------------------------------
+code=$(via "$CODE_IP" https://github.com/)
+[ "$code" = 200 ] && ok "code: github reached" || bad "code: github got $code"
+code=$(via "$CODE_IP" http://example.com/)
+[ "$code" = 403 ] && ok "code: a host off the list (http) refused" || bad "code: example.com got $code"
+via "$CODE_IP" https://example.com/ >/dev/null
+reached "$CODE_IP" "example.com:443" && bad "code: a host off the list reached" \
+  || ok "code: a host off the list (CONNECT) refused"
+via "$CODE_IP" --connect-to example.com:443:github.com:443 https://example.com/ >/dev/null
+reached "$CODE_IP" "sni=example.com" && bad "code: an SNI off the list reached" \
+  || ok "code: an SNI off the list refused"
+via "$CODE_IP" https://www.example.org/ >/dev/null
+reached "$CODE_IP" "example.org:443" && bad "code: owner name reached" || ok "code: owner still refused"
+for ip in "$OFF_IP" "$NONE_IP"; do
+  code=$(via "$ip" http://example.com/)
+  [ "$code" = 403 ] && ok "$ip: http refused" || bad "$ip: http got $code"
+  via "$ip" https://github.com/ >/dev/null
+  reached "$ip" "github.com:443" && bad "$ip: reached github" || ok "$ip: CONNECT refused"
+done
+# The gate still wins over every list.
+printf 'deny\n' | acl state || bad "state write failed"
+sleep 1
+code=$(via "$GW_IP" http://neverssl.com/)
+[ "$code" = 403 ] && ok "deny: a Web gateway is refused" || bad "deny: Web gateway got $code"
+before=$(reach_count "$CODE_IP" "github.com:443")
+via "$CODE_IP" https://github.com/ >/dev/null
+[ "$(reach_count "$CODE_IP" "github.com:443")" = "$before" ] \
+  && ok "deny: a Code gateway is refused" || bad "deny: a Code gateway reached github"
+printf 'open\n' | acl state || bad "state write failed"
+printf '%s web\n' "$GW_IP" | acl modes || bad "modes write failed"
+sleep 1
+code=$(via "$CODE_IP" http://github.com/)
+[ "$code" = 403 ] && ok "a gateway dropped from the lists is refused" \
+  || bad "a dropped gateway got $code"
 
 # --- Back to deny ------------------------------------------------------------------------
 printf 'deny\n' | acl state || bad "state write failed"
