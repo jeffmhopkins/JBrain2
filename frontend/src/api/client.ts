@@ -5079,6 +5079,16 @@ export interface RpgSeat {
   sheet?: RpgSheet;
 }
 
+/** One line of a character's campaign log: the owner's own, or one its AI seat kept in play. */
+export interface RpgLogEntry {
+  at: string;
+  by: "owner" | "seat";
+  game?: number;
+  text: string;
+  /** Kept by a seat at a table with a guest: shown, but read back to the seat as a guest's words. */
+  from_guest_table?: boolean;
+}
+
 export interface RpgClock {
   id: string;
   name: string;
@@ -5165,6 +5175,8 @@ export interface TravellerCheckPending {
   picks: number | null;
   picked: number;
   attack?: { target: string; target_name: string; damage: string; melee?: boolean };
+  /** First aid or surgery: the Medic check's Effect heals the patient. */
+  treat?: { patient: string; patient_name?: string; method: string };
 }
 
 export type TravellerOutcome =
@@ -5198,6 +5210,8 @@ export type TravellerRollEntry =
       why?: string;
       target_id?: string;
       target_name?: string;
+      /** A Medic check that treats `target_name`: first aid or surgery. */
+      treat?: string;
       picked_by: "owner" | "engine";
       at: string;
     }
@@ -9771,6 +9785,34 @@ export const api = {
 
   async rpgCharacters(): Promise<RpgCharacter[]> {
     return (await (await request("/api/rpg/characters")).json()) as RpgCharacter[];
+  },
+
+  /** A character's notes in one campaign, oldest first; 404 when it isn't enrolled there. */
+  async rpgCampaignLog(campaign: number, character: number): Promise<RpgLogEntry[]> {
+    const url = `/api/rpg/campaigns/${campaign}/characters/${character}/log`;
+    return (await (await request(url)).json()) as RpgLogEntry[];
+  },
+
+  async rpgAddCampaignLog(
+    campaign: number,
+    character: number,
+    text: string,
+  ): Promise<RpgLogEntry[]> {
+    const url = `/api/rpg/campaigns/${campaign}/characters/${character}/log`;
+    return (await (await request(url, jsonInit("POST", { text }))).json()) as RpgLogEntry[];
+  },
+
+  /** Rewrite entry `index`, or delete it with `text` null. `was` is the text the screen showed:
+   *  a 409 means the log changed elsewhere or dropped its oldest line, so reload and retry. */
+  async rpgEditCampaignLog(
+    campaign: number,
+    character: number,
+    index: number,
+    was: string,
+    text: string | null,
+  ): Promise<RpgLogEntry[]> {
+    const url = `/api/rpg/campaigns/${campaign}/characters/${character}/log/${index}`;
+    return (await (await request(url, jsonInit("PATCH", { was, text }))).json()) as RpgLogEntry[];
   },
 
   async rpgCharacter(id: number): Promise<RpgCharacter> {

@@ -153,3 +153,56 @@ def test_every_agent_loop_is_given_a_hidden_tools_provider() -> None:
         "these build an agent turn that hides nothing, so its tool array diverges from the "
         "primed prefix and re-prefills ~21k tokens: " + ", ".join(missing)
     )
+
+
+async def test_the_rules_persona_primes_with_its_chat_tools_and_rulebook() -> None:
+    from jbrain.agent.agents import TRAVELLER_RULES_ON_REPLY_TOOLS
+    from jbrain.agent.priming import DISK_PRIMED_PERSONAS, persona_prompts, prime_inputs
+    from jbrain.agent.rpgtools import traveller_rules_prompt
+
+    assert "traveller_rules" in DISK_PRIMED_PERSONAS
+    # A misspelt entry would quietly prime the default persona: every one must be a real one.
+    assert all(name in AGENTS for name in DISK_PRIMED_PERSONAS)
+    reg = _RecordingRegistry([])
+    system, _tools, _hidden = await prime_inputs(
+        cast(ToolRegistry, reg), "gpt-oss-120b", "traveller_rules"
+    )
+    assert system == AGENTS["traveller_rules"].prompt
+    # The tools of a chat the owner types in, the write included: a new chat opens with those.
+    assert reg.calls[0][1] == TRAVELLER_RULES_ON_REPLY_TOOLS
+
+    class _Router:
+        def __init__(self) -> None:
+            self.asked: list[tuple[str, dict[str, Any]]] = []
+
+        async def context_window(self, task: str, *, slot_role: Any = None) -> int:
+            self.asked.append((task, {"slot_role": slot_role}))
+            return 262_144
+
+    class _Rules:
+        def __init__(self) -> None:
+            self.asked: list[tuple[Any, int]] = []
+
+        async def block(self, ctx: Any, window: int) -> str:
+            self.asked.append((ctx, window))
+            return "## The rulebook, whole"
+
+    async def owner() -> str | None:
+        return "o1"
+
+    router, rules = _Router(), _Rules()
+    prompt = persona_prompts(router=router, rules=cast(Any, rules), owner_id=owner)
+    assert await prompt("archivist", "A") == "A"
+    assert await prompt("traveller_rules", "P") == traveller_rules_prompt(
+        "P", "## The rulebook, whole"
+    )
+    assert router.asked[0][0] == "agent.turn"
+    assert rules.asked[0][0].principal_id == "o1" and rules.asked[0][1] == 262_144
+
+    async def nobody() -> str | None:
+        return None
+
+    unowned = persona_prompts(router=router, rules=cast(Any, rules), owner_id=nobody)
+    assert await unowned("traveller_rules", "P") is None
+    bookless = persona_prompts(router=router, rules=None, owner_id=owner)
+    assert await bookless("traveller_rules", "P") is None

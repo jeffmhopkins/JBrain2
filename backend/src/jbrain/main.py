@@ -59,11 +59,13 @@ from jbrain.agent.moltbookwritetools import build_moltbook_write_handlers
 from jbrain.agent.ocrtools import build_ocr_handlers
 from jbrain.agent.paneltools import build_panel_handlers
 from jbrain.agent.portaltools import build_portal_handlers
+from jbrain.agent.priming import persona_prompts
 from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.publicrecordstools import build_public_records_handlers
 from jbrain.agent.pythontools import build_python_handlers
 from jbrain.agent.readtools import build_registry
 from jbrain.agent.researchtools import build_research_report_handlers
+from jbrain.agent.rpgtools import RulesPrompt
 from jbrain.agent.run_bus import RunBus
 from jbrain.agent.runlog import AgentRunLog, RunLogReader, reap_stranded_loop
 from jbrain.agent.sdrtools import build_sdr_handlers
@@ -1804,6 +1806,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.blob_store.namespace("rpg-rules"), app.state.settings_store
         )
         app.state.rpg_books = SqlBooks(maker)
+        # One rulebook block for the rules persona's chats and the keeper's prime of it.
+        app.state.rpg_rules_prompt = RulesPrompt(app.state.rpg_books)
         app.state.drill_runner = DrillRunner(
             router=app.state.llm_router,
             store=app.state.drill_runs,
@@ -2077,6 +2081,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     store=app.state.kv_prefix,
                     models_dir=settings.local_models_dir,
                 )
+            ),
+            # The Traveller rules persona is primed with its rulebook, as its chats send it.
+            persona_prompt=persona_prompts(
+                router=app.state.llm_router,
+                rules=getattr(app.state, "rpg_rules_prompt", None),
+                owner_id=lambda: owner_principal_id(maker),
             ),
         )
         warm_keeper_task = asyncio.create_task(app.state.warm_keeper.run())

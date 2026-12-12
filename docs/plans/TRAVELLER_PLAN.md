@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, book reading built) T4✅ T5◐(ship sheet, world card, running costs and trade built; travel and space combat left) T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, healing, book reading built) T4✅ T5◐(ship sheet, world card, running costs and trade built; travel and space combat left) T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -235,7 +235,11 @@ adventure. Readings taken:
   outright and drops search hits under a shared name, deciding "shared" by the chapter list's
   own case folding rather than the database's, so it never reaches another book's section of
   the same name. `look_up_rules` reads the glossary and `rules`
-  books only.
+  books only; given a `section` (and a `book` when two rules books share the name) it reads that
+  rulebook section whole, to the same 12,000 characters. That is the referee's way to "ask the
+  rulebook": the owner asked whether Vesper should consult the rules persona, and a persona call
+  would be a second model turn inside every GM turn that used it, where a section read is one
+  tool round (2026-12-12).
 - Each Traveller's past reaches both the referee (a *Their past* line under each crew member)
   and the Traveller's own seat: the history the owner saved, or else what the lifepath made of
   them, their careers, how each ended and what happened in them, in the tables' own words without
@@ -271,6 +275,21 @@ adventure. Readings taken:
   the engine adds the DM from the Effect of the last check in the scene. A crewmate helping
   rolls first, and then the main check chains from theirs. Until then the engine had the chain
   table and nothing called it.
+- Healing by the book (p78-79, 2026-12-12). `heal` takes a method and never a number of
+  points: `first aid` and `surgery` roll the named medic's Medic (EDU) check, Average, as a
+  roll the owner picks when the medic is his, and its Effect heals (a failed surgery costs
+  the patient 3 plus the size of the failure, a point at a time off the highest of STR, DEX
+  and END, the referee's choice the book leaves open). The patient may name the
+  characteristics first aid restores first; the rest is shared evenly. `medical care`
+  (a crew doctor's Medic, or `doctor_medic` for one outside the crew) and `rest` run day by day
+  on the engine's dice, heal INT and EDU a point a day beside them, stop once nothing is left
+  to heal, and move the clock by the days used; rest leaves a patient who needs surgery worse
+  each day, to death. `stun` is the hour's rest. `wake` rolls an unconscious Traveller's END
+  check once a minute, +1 for each failure, and moves the clock. Readings: a Traveller who
+  comes round is `awake` while STR or DEX is still 0 (acting at DM-3 on it), until healed off
+  0, and goes under again if hurt (the referee's sheet, the seat strip and the export read
+  it); first aid is once per injury, until new damage; care, rest and waking wait for a
+  fight to end, and days of care or rest clear stun too.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 
@@ -320,7 +339,9 @@ campaign corpus.
   as the table knows them, never a GM-only note or a `gm` book, and write one thing, a
   character's `look` or `history` (`agent/rpgtools.py`), and that write only on a turn the
   owner typed (`agent_for_owner_reply`), never a task run. The book is sized from the corpus
-  listing before its text is read. No web and no knowledge base, since a
+  listing before its text is read, and kept until the listing or the window changes; the warm
+  keeper primes and saves the persona's prefix with that same block, so a new rules chat
+  restores it instead of re-reading the book (`PROMPT_CACHE.md`). No web and no knowledge base, since a
   game log carries guests' words and model-written narration.
 
 ## 7. Waves
@@ -332,7 +353,7 @@ campaign corpus.
 | **T2** ✅ | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
 | **T3** ◐ | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. Built: all but the term bound's run-log flag (see §5 "T3 as built"). |
 | **T4** ✅ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`), and the play screens (check, attack and damage cards, the owner's roll before he makes it, the combat tracker; see §5 "T4 play screens as built"). The ship sheet and world card shipped with T5's first step. |
-| **T5** ◐ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign) and the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Space combat's rules (`space.py`: range bands and the Thrust to cross them, initiative, evasion, hull damage, critical hits by location and Severity) and the ship's armour, sensors and weapons. The ship's business: monthly running costs and hired crew (`upkeep`), passengers, freight and mail (`cargo`) and speculative trade (`trade`), on typed pack tables (`../reference/TRAVELLER_RULES_PACK.md` "Ship business"). Left: travel (jump, fuel, the 100-diameter limit, time in jump) and space combat in play. |
+| **T5** ◐ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign) and the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Space combat's rules (`space.py`: range bands and the Thrust to cross them, initiative, evasion, hull damage, critical hits by location and Severity) and the ship's armour, sensors and weapons. The ship's business: monthly running costs and hired crew (`upkeep`), passengers, freight and mail (`cargo`) and speculative trade (`trade`), read from the pack's own trade tables (`../reference/TRAVELLER_RULES_PACK.md` "Ship business"). Left: travel (jump, fuel, the 100-diameter limit, time in jump) and space combat in play. |
 | **T6** ◐ | Off-repo: the rules pack, corpora and campaign packs built from the owner's books and loaded on his box, Death Station first, then Singularity; then play, and fix what play finds. Loaded so far: the rules pack, `death_station` and `singularity` (settings and GM-only corpora; Singularity's later chapters are titled only "Act One, part 3" and so on, since the owner's screens list every plot). |
 
 T0–T2 come first and can be played as character creation alone. Psionics is an optional
