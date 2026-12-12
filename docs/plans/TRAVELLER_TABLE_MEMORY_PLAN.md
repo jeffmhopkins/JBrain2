@@ -1,6 +1,6 @@
 # Traveller: a referee that remembers the table
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** M1✅ M2✅ M3✅ M4✅ M5◻️ M6◻️
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** M1✅ M2✅ M3✅ M4✅ M5✅ M6◻️
 
 The owner asked for a comparison of Jerv's Traveller game with open-source tabletops, AI game
 masters and rules engines, to find holes and better paradigms, with one rule above all: **the
@@ -175,6 +175,18 @@ and Streetwise, and on the reaction roll the encounters work adds, each named on
 every DM is (`"remembers the bribe" +1`). No embeddings: a campaign's cast is small, and the
 lines ride with their NPC.
 
+**M5 as built.** `npc_update` takes `remembers`, one line of at most 200 characters, appended
+to the GM row's `remembers` list as `{text, game, scene}`, the newest 12 kept. A line written
+at a table that had a guest carries its own `from_guest_table`; an update that changes only
+the memory leaves the rest of the entry untagged, while one that changes another field beside
+it tags the entry as before. The GM's roster (both rulesets, since every NPC is listed there
+and there is no per-scene cast to narrow by) shows each NPC's newest three, "Remembers of the
+crew (hidden): … (game G, scene S)", each line fenced by its own tag or the entry's. The
+table's row and the players' roster never carry them. The referee prompt (v14) turns them
+into named DMs (`{source, value}`) on that person's reaction roll and on the crew's Persuade,
+Deception, Carouse and Streetwise checks against them; a memory never moves a number outside
+a roll.
+
 ## 6. Checking narration against the state (M6)
 
 **The hole.** "Narration never changes the numbers" is the prompt's alone. A narration can say
@@ -212,7 +224,7 @@ notes, so none is expected.
 | **M2** ✅ | Standing facts (§2): the `fact` tool, the sheets, `keep` to the campaign. |
 | **M3** ✅ | The adventure record (§3): sections read and done, clues found, *In the book* on the referee sheet, carried by the campaign. |
 | **M4** ✅ | Story layers (§4): the campaign's folds and the in-game cap. |
-| **M5** ◻️ | NPC memory (§5): `remembers`, on the sheet for NPCs in the scene, feeding named DMs. After the encounters work's reaction roll lands. |
+| **M5** ✅ | NPC memory (§5): `remembers`, on the sheet for NPCs in the scene, feeding named DMs. After the encounters work's reaction roll lands. |
 | **M6** ◻️ | The post-turn check (§6), beside the term bound's flag. Last, since it reads M1's and M2's state. |
 
 The order is by what the owner's next games hit: M1 the next fight, M2 and M3 the drift and

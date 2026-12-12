@@ -292,9 +292,29 @@ def _guest_tagged(body: dict[str, Any], guest: bool) -> dict[str, Any]:
     return {**body, "from_guest_table": True} if guest else body
 
 
+def _remember(
+    body: dict[str, Any], a: dict[str, Any], guest: bool, game: int, table: Table | None
+) -> bool:
+    """Adds npc_update's `remembers` line to a GM row: what this NPC saw of the crew, stamped
+    with the game and scene (`TRAVELLER_TABLE_MEMORY_PLAN.md` §5), the newest kept."""
+    line = " ".join(str(a.get("remembers") or "").split())[:REMEMBER_CHARS]
+    if not line:
+        return False
+    scene = int(table.state["scene"].get("number") or 0) if table is not None else 0
+    entry: dict[str, Any] = {"text": line, "game": game, "scene": scene}
+    if guest:
+        entry["from_guest_table"] = True
+    held = [m for m in body.get("remembers") or [] if isinstance(m, dict)]
+    body["remembers"] = [*held, entry][-REMEMBERS_MAX:]
+    return True
+
+
 # The newest entries an AI seat reads back each turn: enough to keep a thread going, short
 # enough that the log never crowds out the scene.
 SEAT_LOG_LINES: Final = 20
+# An NPC's memories of the crew (M5): a line each, the newest kept; the sheet shows fewer.
+REMEMBERS_MAX: Final = 12
+REMEMBER_CHARS: Final = 200
 
 
 def _log_block(entries: list[dict[str, Any]]) -> str:
@@ -1746,20 +1766,27 @@ class RpgRunner:
         changed = []
         for n in rows:
             body = dict(n.body)
+            mine: list[str] = []
             if n.visibility == "gm":
                 for field in ("wants", "notes"):
                     if a.get(field):
                         body[field] = str(a[field]).strip()[:1000]
-                        changed.append(field)
+                        mine.append(field)
                 if isinstance(table, TravellerTable):
                     rested = self._npc_numbers(body, a, table)
                     if rested:
-                        changed.append(rested)
+                        mine.append(rested)
+                if _remember(body, a, guest, info.game_id, table):
+                    mine.append("remembers")
             elif a.get("known"):
                 body["known"] = str(a["known"]).strip()[:1000]
-                changed.append("known")
+                mine.append("known")
+            changed += mine
             if body != n.body:
-                body = _guest_tagged(body, guest)
+                # A memory carries its own guest tag (M5), so a guest's line alone leaves the
+                # rest of the entry reading as the GM's own.
+                if any(c != "remembers" for c in mine):
+                    body = _guest_tagged(body, guest)
                 await self._store.save_note(ctx, n.id, body=body)
         hidden = next((n for n in rows if n.visibility == "gm"), None)
         known = str(a.get("known") or "").strip()[:1000]
