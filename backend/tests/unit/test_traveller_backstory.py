@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from jbrain.rpg.engine import RuleError
-from jbrain.rpg.traveller import backstory
+from jbrain.rpg.traveller import backstory, looks
 from jbrain.rpg.traveller import creation as cr
 from jbrain.rpg.traveller.lifepath import NOTE_MAX, Lifepath, Step, from_dict, to_dict
 from tests.unit.test_traveller_creation import RULES as CR_RULES
@@ -307,3 +307,11 @@ def test_each_appearance_draft_starts_from_a_fresh_random_look() -> None:
     assert "drawn at random" in first and "- hair colour: " in first and "- clothes: " in first
     assert first != second  # two Travellers, two looks
     assert "stock look" in first
+
+
+def test_a_look_draws_one_point_from_every_pool_and_repeats_for_a_seed() -> None:
+    drawn = looks.starting_points(random.Random(7))
+    assert drawn == looks.starting_points(random.Random(7))
+    assert [line.split(":")[0] for line in drawn.splitlines()] == [
+        f"- {name}" for name in looks._POOLS
+    ]

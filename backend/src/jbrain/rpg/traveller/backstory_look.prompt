@@ -31,13 +31,13 @@ How to write it:
 - Ground it in the record: age; physical characteristics (STR, DEX, END are the first three
   UPP digits in hexadecimal, 7 is average, higher is better) show in their build and
   movement; careers and rank show in how they carry themselves and what they wear; an injury
-  may leave a visible mark; possessions may be what they carry. Where the record is silent
-  (hair, eyes, clothes), choose details that fit the life.
-- Build the look from the starting points above. Drop or change one only where the record,
-  the notes, the history or the player's own words say otherwise (a scar the record gives,
-  hair the player named). Don't fall back on a stock look: no "close-cropped hair greying at
-  the temples", "weathered face" or "sharp eyes that miss nothing" unless a starting point
-  says so.
+  may leave a visible mark; possessions may be what they carry.
+- Build the look from the starting points above: use most of them, and leave out any that
+  won't fit in {{ cap }} characters or that clash with another point, the physical
+  characteristics, or what the record, the notes, the history or the player's own words say
+  (a scar the record gives, hair the player named). Don't fall back on a stock look: no
+  "close-cropped hair greying at the temples", "weathered face" or "sharp eyes that miss
+  nothing" unless a starting point says so.
 - Agree with the notes and the history: anything they say about the character's looks wins.
 - No numbers, no rule names, nothing that is not visible.
 
