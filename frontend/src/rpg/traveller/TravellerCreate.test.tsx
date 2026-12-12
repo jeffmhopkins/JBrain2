@@ -1371,4 +1371,19 @@ describe("TravellerSheet", () => {
       "Grew up on a dusty world. Flew.",
     );
   });
+  it("has no portrait until one is uploaded, then shows it", async () => {
+    vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
+    const up = vi.spyOn(api, "rpgUploadPortrait").mockResolvedValue("/p/7.webp?v=1");
+    render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Upload a portrait" }));
+    expect(screen.queryByRole("img")).toBeNull();
+    const file = new File(["x"], "face.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Portrait file"), { target: { files: [file] } });
+    await waitFor(() => expect(up).toHaveBeenCalledWith(7, file));
+    expect(await screen.findByRole("img", { name: /portrait/ })).toHaveAttribute(
+      "src",
+      "/p/7.webp?v=1",
+    );
+    expect(screen.getByRole("button", { name: "Change portrait" })).toBeInTheDocument();
+  });
 });

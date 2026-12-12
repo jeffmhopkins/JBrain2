@@ -5,6 +5,7 @@ other-ruleset character and a missing pack are refused. Invented rules only."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -337,3 +338,14 @@ def test_a_term_note_and_appearance_are_drafted_from_the_saved_history(base: str
     assert client.post(f"{base}/{number}/appearance/draft").json() == {"draft": "Drafted."}
     assert "Raised on Tamsin's station." in seen[-1]
     assert "history" in store.rows[number].story and "look" not in store.rows[number].story
+
+
+@pytest.mark.parametrize("base", BASES)
+def test_a_traveller_has_no_portrait_until_one_is_uploaded(base: str) -> None:
+    client, store = _app()
+    number = client.post(base, json={"name": "Ash", "pack": "invented_rules"}).json()["id"]
+    assert client.get(f"{base}/{number}").json()["portrait_url"] is None
+    key = "ab" * 32
+    store.rows[number] = dataclasses.replace(store.rows[number], portrait_key=key)
+    shown = client.get(f"{base}/{number}").json()["portrait_url"]
+    assert shown == f"/api/rpg/characters/{number}/portrait?v={key[:12]}"

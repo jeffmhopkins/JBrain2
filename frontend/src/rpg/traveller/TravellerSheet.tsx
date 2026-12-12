@@ -3,7 +3,7 @@
 // lifepath shows the same sheet under its steps (`TravellerSummary`); once made, the roster
 // opens it here, with a way back into the lifepath for the group steps.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type TravellerLifepath,
   type TravellerTerm,
@@ -12,6 +12,7 @@ import {
 } from "../../api/client";
 import { useBackLayer } from "../../backLayers";
 import { CharacterExport } from "../CharacterExport";
+import { Portrait } from "../CharacterView";
 import { errorText } from "../bits";
 import { DraftButton, TermInfo, characteristicDm, skillTerm, storyLine } from "./bits";
 
@@ -487,6 +488,57 @@ function SheetTermNote({
   );
 }
 
+/** The Traveller's face: blank (the initial) until the owner uploads one; nothing is drawn. */
+function TravellerPortrait({
+  view,
+  onSaved,
+}: {
+  view: TravellerView;
+  onSaved: (url: string) => void;
+}) {
+  const file = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState("");
+  const upload = async (f: File) => {
+    setUploading(true);
+    setError("");
+    try {
+      onSaved(await api.rpgUploadPortrait(view.id, f));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setUploading(false);
+    }
+  };
+  return (
+    <section className="rpg-hero">
+      <Portrait c={{ name: view.name, portrait_url: view.portrait_url ?? null }} size="lg" />
+      <button
+        type="button"
+        className="rpg-btn sm"
+        disabled={uploading}
+        onClick={() => file.current?.click()}
+      >
+        {uploading ? "Uploading…" : view.portrait_url ? "Change portrait" : "Upload a portrait"}
+      </button>
+      <input
+        ref={file}
+        type="file"
+        accept="image/png,image/jpeg,image/gif,image/webp"
+        hidden
+        aria-label="Portrait file"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void upload(f);
+          e.target.value = "";
+        }}
+      />
+      <span className="rpg-hero-name">{view.name}</span>
+      {error && <p className="rpg-msg bad">{error}</p>}
+    </section>
+  );
+}
+
 export function TravellerSheet({
   id,
   onLifepath,
@@ -521,7 +573,10 @@ export function TravellerSheet({
   const made = view.step === "done" || view.step === "dead";
   return (
     <main className="screen-body rpg-screen tv">
-      <span className="rpg-label">{view.name}</span>
+      <TravellerPortrait
+        view={view}
+        onSaved={(url) => setView((v) => (v ? { ...v, portrait_url: url } : v))}
+      />
       <TravellerSummary
         path={view.lifepath}
         terms={terms}
