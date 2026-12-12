@@ -219,3 +219,37 @@ def test_opposed_check_refusals() -> None:
     t.seat("s2")["sheet"]["dead"] = True
     with pytest.raises(TableError, match="out of the action"):
         t.opposed_check("s1", "none", "DEX", "s2", "Why.", opponent_characteristic="DEX")
+
+
+def test_a_refused_call_neither_charges_nor_pays_a_reaction() -> None:
+    t = table()
+    fight(t)
+    with pytest.raises(TableError):
+        t.attack("gaurd", "s1", "3D", "A typo.", reaction="dodge")
+    with pytest.raises(TableError, match="Say why"):
+        t.attack("s1", "guard", "3D", " ", reaction="dodge")
+    assert not t.state["combat"].get("reactions")
+    t.attack("guard", "s1", "3D", "A shot.", reaction="dodge")
+    with pytest.raises(TableError):
+        t.call_for_check("s1", "none", "LUCK", "Average", "A bad characteristic.")
+    assert t.state["combat"]["reactions"] == {"s1": 1}
+    t.call_for_check("s1", "none", "DEX", "Average", "A real one.")
+    assert sources(rolls(t, "check")[-1])["reactions taken"] == -1
+    assert not t.state["combat"]["reactions"]
+
+
+def test_a_dodge_answers_only_the_first_of_full_autos_attacks() -> None:
+    t = table()
+    fight(t, END=15, STR=15, DEX=15)
+    t.attack("s1", "guard", "1D", "Ines sprays.", fire="full auto", auto=3, reaction="dodge")
+    shots = rolls(t, "attack")
+    assert "target dodging" in sources(shots[0])
+    assert all("target dodging" not in sources(s) for s in shots[1:])
+    t2 = table()
+    t2.start_combat([{"name": "Gunner", "attack_dm": -6}], "Fight.")
+    t2.attack(
+        "gunner", "s1", "1D", "The gunner sprays.", fire="full auto", auto=3, reaction="dodge"
+    )
+    shots = rolls(t2, "attack")
+    assert len(shots) == 3 and "target dodging" in sources(shots[0])
+    assert all("target dodging" not in sources(s) for s in shots[1:])

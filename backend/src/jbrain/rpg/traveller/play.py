@@ -386,6 +386,7 @@ class TravellerTable(Table):
         if opposed is not None:
             pending["opposed"] = opposed
         self._wait_on(pending)
+        self._pay_reactions(seat)
         if not self.picks_own_dice(seat):
             self._resolve_check(self.state["pending"], d.throw(pool, self.rng), "engine")
             return self._last_result()
@@ -784,6 +785,7 @@ class TravellerTable(Table):
                 extra.insert(0, band)
         shot = self._fire(fire, auto, aim, melee)
         book, cover_armour = self._attack_dms(target_id, melee, shot, aim, cover, prone, reaction)
+        reacted = target_id if reaction else None
         info = {
             "target": target_id,
             "target_name": target_name,
@@ -798,7 +800,8 @@ class TravellerTable(Table):
         if shot.rounds_used > 1:
             info["fire"] = "burst" if shot.attacks == 1 else "full auto"
         if any(s["seat"] == attacker for s in self.crew()):
-            return self.call_for_check(
+            # Charged once the attack is accepted, so a refused call costs the defender nothing.
+            said = self.call_for_check(
                 attacker,
                 skill,
                 characteristic,
@@ -809,6 +812,8 @@ class TravellerTable(Table):
                 bane=bane,
                 attack=info,
             )
+            self._charge_reaction(reacted)
+            return said
         npc = self._npc(attacker)
         if npc.get("out"):
             raise TableError(f"{npc['name']} is out of the fight.")
@@ -816,6 +821,8 @@ class TravellerTable(Table):
             raise TableError("A roll is already waiting; let it land first.")
         parts = [DM(f"{npc['name']}'s attack", int(npc["attack_dm"]))] if npc["attack_dm"] else []
         parts += [*book, *extra, *self._reaction_cost(attacker)]
+        self._pay_reactions(attacker)
+        self._charge_reaction(reacted)
         pending = {
             "type": "roll",
             "seat": attacker,
@@ -830,10 +837,12 @@ class TravellerTable(Table):
             "why": str(why).strip()[:1000],
             "attack": info,
         }
-        for _ in range(shot.attacks):
+        for n in range(shot.attacks):
             down = self.out(target_id) if self._is_seat(target_id) else self._npc(target_id)["out"]
             if down:
                 break
+            if n == 1:
+                pending["dms"] = _without_reaction(pending["dms"])
             self._resolve_npc_attack(pending, npc)
         return self._last_result()
 
@@ -910,34 +919,43 @@ class TravellerTable(Table):
             got = fight.parry_dm(level)
         else:
             raise TableError("reaction is dodge or parry.")
-        taken = self._combat().setdefault("reactions", {})
-        taken[target] = int(taken.get(target, 0)) + 1
         return got
 
+    def _charge_reaction(self, target: str | None) -> None:
+        if target is None:
+            return
+        taken = self._combat().setdefault("reactions", {})
+        taken[target] = int(taken.get(target, 0)) + 1
+
     def _reaction_cost(self, who: str) -> list[DM]:
-        """A combatant who reacted pays for it on their next action, and only that one."""
+        """A combatant who reacted pays for it on their next action, and only that one: read
+        here, and paid (`_pay_reactions`) once that action is accepted."""
         found = self.state.get("combat")
         if not found:
             return []
-        owed = int(found.get("reactions", {}).pop(who, 0))
-        cost = fight.reactions_dm(owed)
+        cost = fight.reactions_dm(int(found.get("reactions", {}).get(who, 0)))
         return [cost] if cost else []
+
+    def _pay_reactions(self, who: str) -> None:
+        found = self.state.get("combat")
+        if found:
+            found.get("reactions", {}).pop(who, None)
 
     def _is_seat(self, who: str) -> bool:
         return any(s["seat"] == who for s in self.crew())
 
     def _next_auto(self, seat: str, pending: Mapping[str, Any], attack: Mapping[str, Any]) -> None:
         """Full auto is the weapon's Auto score in attacks (p75): the next follows at once, at
-        the same target, on the same DMs, until the target is down or the attacks run out."""
+        the same target, on the same DMs but the target's reaction (which answers one attack),
+        until the target is down or the attacks run out. A reaction the attacker owes stays on
+        all of them: it is the cost of their one action."""
         target = str(attack["target"])
         down = self.out(target) if self._is_seat(target) else self._npc(target).get("out")
         if down or self.out(seat):
             return
         nxt = {**attack, "left": int(attack["left"]) - 1}
         again = {k: v for k, v in pending.items() if k not in ("id", "attack", "dms", "picked")}
-        again["dms"] = [
-            p for p in pending["dms"] if not str(p["source"]).startswith("reactions taken")
-        ]
+        again["dms"] = _without_reaction(pending["dms"])
         self._wait_on({**again, "attack": nxt, "picked": 0})
         if not self.picks_own_dice(seat):
             self._resolve_check(
@@ -1510,6 +1528,13 @@ class TravellerTable(Table):
 
 
 LOOK_MARK_MAX: Final = 300
+
+
+def _without_reaction(dms: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """A dodge or parry answers one attack: full auto's later attacks go in without it."""
+    return [
+        p for p in dms if not str(p["source"]).startswith(("target dodging", "target parrying"))
+    ]
 
 
 def _add_to(total: dict[str, int], more: Mapping[str, int]) -> None:

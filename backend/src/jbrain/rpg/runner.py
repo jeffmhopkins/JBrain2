@@ -1982,12 +1982,14 @@ class RpgRunner:
             pending["picked"] = len(hidden.picked)
             out: dict[str, Any] = {"face": face, "faces": list(board), "done": hidden.done}
             if hidden.done:
+                before = len(table.transcript)
                 table.finish_pick(hidden)
                 await self._store.clear_boards(ctx, game)
-                # The roll just made, not the damage a Traveller's hit rolled after it.
+                # The roll just made: the first after the pick, not the damage a hit rolled
+                # after it or an opponent's check an opposed roll made at once.
                 out["roll"] = next(
                     e
-                    for e in reversed(table.transcript)
+                    for e in table.transcript[before:]
                     if e["t"] == "roll" and e.get("roll") != "damage"
                 )
             return out
