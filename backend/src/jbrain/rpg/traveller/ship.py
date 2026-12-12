@@ -14,7 +14,9 @@ import re
 from collections.abc import Mapping
 from typing import Any, Final
 
+from jbrain.rpg.traveller import space
 from jbrain.rpg.traveller.checks import RuleError
+from jbrain.rpg.traveller.skills import fold
 
 # The sheet's tiles, each a whole number, with the bound a typo can't pass.
 STATS: Final = {
@@ -26,6 +28,7 @@ STATS: Final = {
     "cargo": 1_000_000,
     "payment": 100_000_000,
     "maintenance": 100_000_000,
+    "armour": 100,
 }
 ACCOUNT_MAX: Final = 10_000_000_000
 NAME_MAX: Final = 80
@@ -64,12 +67,41 @@ def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict
     if craft and craft.get("name"):
         out["class_name"] = " ".join(str(craft["name"]).split())[:NAME_MAX]
     for key, top in STATS.items():
-        value = raw.get(key, (craft or {}).get(key))
-        if value is not None:
-            out[key] = _whole(value, key, top)
+        if raw.get(key) is not None:
+            out[key] = _whole(raw[key], key, top)
+        elif craft and craft.get(key) is not None:
+            try:
+                out[key] = _whole(craft[key], key, top)
+            except RuleError:
+                # Armour is new to the sheet, so a pack written before it may hold it in words
+                # ("4 (crystaliron)"): that tile is left out rather than lose the whole entry.
+                if key != "armour":
+                    raise
     if raw.get("account") is not None:
         out["account"] = _whole(raw["account"], "account", ACCOUNT_MAX)
+    _combat(out, raw, craft or {})
     return out
+
+
+def _combat(out: dict[str, Any], raw: Mapping[str, Any], craft: Mapping[str, Any]) -> None:
+    """What a space fight reads (traveller/space.py): the sensor suite's grade and the weapons.
+    The setting's are checked strictly; a pack's spacecraft entry is the owner's own extraction,
+    in whatever shape his book gave, so one that doesn't read is passed over, not refused."""
+    for key, read in (("sensors", _grade), ("weapons", space.weapons)):
+        if raw.get(key) is not None:
+            out[key] = read(raw[key])
+        elif craft.get(key) is not None:
+            try:
+                out[key] = read(craft[key])
+            except RuleError:
+                continue
+
+
+def _grade(value: Any) -> str:
+    if not str(value).strip():
+        raise RuleError("sensors is a grade: basic, civilian, military, improved or advanced.")
+    space.sensors_dm(str(value))
+    return fold(str(value)).removesuffix(" grade")
 
 
 def new_ship(base: Mapping[str, Any]) -> dict[str, Any]:
@@ -107,6 +139,10 @@ def clean(raw: Any) -> dict[str, Any] | None:
         else 0
     )
     out["where"] = str(raw.get("where") or "")[:WHERE_MAX]
+    for key in ("sensors", "weapons"):
+        # A bad one is dropped rather than refuse the ship: the next game reads the setting's
+        # afresh.
+        _combat(out, {}, {key: raw[key]} if key in raw else {})
     return out
 
 
