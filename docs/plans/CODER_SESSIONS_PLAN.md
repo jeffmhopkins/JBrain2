@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** C0✅ C1✅ C2◻️ C2b◻️ C3◻️ C4◻️ C6◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3◻️ C4◻️ C6◻️ C5◻️
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -325,7 +325,7 @@ container.
   C1's smoke sandbox does not set it yet), tmpfs
   `/tmp` · the session disk at `/home/coder` (checkout under `~/work`, OpenCode's state under
   `~/.local/share/opencode`) · environment `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`,
-  `https_proxy` all `http://gw:3128`, `NO_PROXY`/`no_proxy=gw`, `NODE_USE_ENV_PROXY=1` (curl
+  `https_proxy` all `http://gw:3128`, `NO_PROXY`/`no_proxy=gw,localhost,127.0.0.1,::1` (loopback: OpenCode calls its own API over HTTP), `NODE_USE_ENV_PROXY=1` (curl
   and git read only the lowercase forms, Node's fetch none without that flag), **no secrets** · no device, no published port · json-file logs capped at 3 × 10 MiB ·
   label `jbrain.coder=<sid>`. The gateway gets the same labels, log cap and cgroup parent.
 - **Memory budget:** every coder container sits under the host slice `jbrain-coder.slice`

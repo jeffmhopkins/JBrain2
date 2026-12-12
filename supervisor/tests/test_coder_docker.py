@@ -507,7 +507,8 @@ def test_sandbox_shape(ops: CoderDockerOps, client: FakeClient) -> None:
     assert kw["runtime"] == "runsc" and kw["user"] == "coder"
     env = kw["environment"]
     assert env["HTTP_PROXY"] == env["https_proxy"] == "http://gw:3128"
-    assert env["NO_PROXY"] == env["no_proxy"] == "gw"
+    assert env["NO_PROXY"] == env["no_proxy"] == coder_docker.NO_PROXY
+    assert coder_docker.NO_PROXY == "gw,localhost,127.0.0.1,::1"
     assert env["CODER_MODEL"] == "qwen3.8-flash-next"
     assert env["CODER_SMOKE_VARIANT"] == "hostile"
     assert env["CODER_SMOKE_TARGETS"] == '{"version":1}'
@@ -906,8 +907,8 @@ def test_session_sandbox_shape(ops: CoderDockerOps, client: FakeClient) -> None:
         "HTTPS_PROXY": "http://gw:3128",
         "http_proxy": "http://gw:3128",
         "https_proxy": "http://gw:3128",
-        "NO_PROXY": "gw",
-        "no_proxy": "gw",
+        "NO_PROXY": "gw,localhost,127.0.0.1,::1",
+        "no_proxy": "gw,localhost,127.0.0.1,::1",
         "NODE_USE_ENV_PROXY": "1",
         "CODER_MODEL": "qwen3.8-flash-next",
         "HOME": "/home/coder",
