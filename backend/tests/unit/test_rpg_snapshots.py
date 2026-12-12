@@ -218,3 +218,27 @@ async def test_a_take_that_fails_never_raises() -> None:
     store = Store()
     store.fail = True
     assert await snapshots.take(store, OWNER, 7, kind="game_start", label="x") is None  # type: ignore[arg-type]
+
+
+async def test_one_save_point_covers_a_visit_to_the_outfitting_shop() -> None:
+    store = Store()
+    now = datetime(2026, 12, 12, 13, 0, tzinfo=UTC)  # an hour after the fake's `_AT`
+    # Straight after a game: the sheet matches its "After", and the visit still opens now.
+    await store.add_snapshot(OWNER, 7, kind="game_end", label="After", game_id=4)
+    first = await snapshots.before_outfitting(store, OWNER, 7, now=now)  # type: ignore[arg-type]
+    assert first is not None and store.snaps[-1].label == "Before outfitting"
+    store.rows[7] = CharacterRow(7, "Ash", tsheet(credits=1), {}, None, _AT, "traveller")
+    assert await snapshots.before_outfitting(store, OWNER, 7, now=now) is None  # type: ignore[arg-type]
+    later = now + snapshots.OUTFIT_VISIT
+    assert await snapshots.before_outfitting(store, OWNER, 7, now=later)  # type: ignore[arg-type]
+
+
+async def test_a_visit_s_save_point_that_cannot_be_read_never_stops_the_shop() -> None:
+    store = Store()
+
+    async def broken(ctx: SessionContext, character: int) -> None:
+        raise RuntimeError("db down")
+
+    store.latest_snapshot = broken  # type: ignore[method-assign]
+    now = datetime(2026, 12, 12, 13, 0, tzinfo=UTC)
+    assert await snapshots.before_outfitting(store, OWNER, 7, now=now) is None  # type: ignore[arg-type]

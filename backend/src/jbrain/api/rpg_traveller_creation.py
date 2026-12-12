@@ -29,6 +29,7 @@ from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.api.rpg_characters import portrait_url
 from jbrain.db.session import SessionContext
 from jbrain.llm.errors import LlmError
+from jbrain.rpg import snapshots
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.intake import STORY_FIELDS
 from jbrain.rpg.store import CharacterRow, SqlRpg, StoreError
@@ -248,13 +249,19 @@ async def _pick(request: Request, ctx: SessionContext, number: int, body: PickIn
     )
 
 
+def _outfittable(sheet: dict[str, Any]) -> bool:
+    return (sheet.get("lifepath") or {}).get("step") == "done" and not sheet.get("dead")
+
+
 async def _gear(request: Request, ctx: SessionContext, number: int, body: GearIn) -> dict[str, Any]:
-    pack = await _pack(request, ctx, (await _traveller(request, ctx, number)).sheet.get("pack"))
+    found = await _traveller(request, ctx, number)
+    pack = await _pack(request, ctx, found.sheet.get("pack"))
     now = datetime.now(UTC)
+    if _outfittable(found.sheet) and not await _rpg(request).character_seated(ctx, number):
+        await snapshots.before_outfitting(_rpg(request), ctx, number, now=now)
 
     def do(sheet: dict[str, Any], _rules: Rules) -> dict[str, Any]:
-        path = sheet.get("lifepath") or {}
-        if path.get("step") != "done" or sheet.get("dead"):
+        if not _outfittable(sheet):
             raise RuleError("Only a finished, living Traveller can change their gear.")
         if body.change in ("buy", "sell"):
             entry = inventory.trade(
