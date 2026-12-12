@@ -9740,7 +9740,7 @@ export const api = {
   },
 
   /** Rewrite entry `index`, or delete it with `text` null. `was` is the text the screen showed:
-   *  a 409 means the log moved on (a seat added a line), so reload before trying again. */
+   *  a 409 means the log changed elsewhere or dropped its oldest line, so reload and retry. */
   async rpgEditCampaignLog(
     campaign: number,
     character: number,

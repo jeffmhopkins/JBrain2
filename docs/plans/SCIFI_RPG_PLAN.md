@@ -126,7 +126,7 @@ list per character per campaign, on the enrolment row (`rpg_campaign_characters.
 0289; each entry `{at, by: owner|seat, game?, text}`, at most 500 characters, the oldest dropped
 past 200). An AI seat reads its newest 20 lines on each move and may add one with `declare`'s
 optional `log`; a line kept at a table with a guest reads back fenced, as a guest table's note
-does. The owner reads and edits any character's log from the game screen's character peek. A
+does, and at a guest's table the seat reads only its own lines, never the owner's. The owner reads and edits any character's log from the game screen's character peek. A
 seat's line is appended in one statement and an owner's edit only replaces the list it read, so
 neither loses the other's.
 

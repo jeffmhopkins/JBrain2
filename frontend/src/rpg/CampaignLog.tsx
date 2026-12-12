@@ -51,8 +51,8 @@ export function CampaignLog({
       return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        // A seat added a line (or the oldest was dropped) since this was loaded: show the log
-        // as it is now, so the next edit lands on the right entry.
+        // The log was changed elsewhere, or its oldest line was dropped at the cap, since this
+        // was loaded: show it as it is now, so the next edit lands on the right entry.
         setLog(await api.rpgCampaignLog(campaignId, characterId).catch(() => log));
         setEditing(null);
         setError("The log changed while you had it open. Here it is again.");

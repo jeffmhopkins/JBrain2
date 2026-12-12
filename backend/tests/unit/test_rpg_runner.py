@@ -800,6 +800,47 @@ async def test_a_seat_with_nothing_to_note_leaves_the_log_alone() -> None:
     assert "(nothing yet)" in prompt
 
 
+async def test_at_a_guest_table_a_seat_reads_only_its_own_log_lines() -> None:
+    store = FakeStore()
+    world(store)
+    store.logs_[(7, 1)] = [
+        {"at": "t", "by": "owner", "text": "Secret owner note."},
+        {"at": "t", "by": "seat", "text": "Met Ivo."},
+    ]
+    llm = FakeLlm(
+        [[call("spotlight", seat="s1")], [call("end_game", summary="done")]],
+        seat_answers={"declare": {"text": "I wave.", "log": "A stranger sat in."}},
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    store.games_[number]["state"].setdefault("table", {})["had_guest"] = True
+    await r.start(CTX, number)
+    await settle(r)
+    prompt = next(c for c in llm.calls if c["tools"][0].name == "declare")["messages"][0].text
+    assert "Met Ivo." in prompt and "Secret owner note." not in prompt
+    assert store.logs_[(7, 1)][-1]["from_guest_table"] is True
+
+
+async def test_a_seat_log_that_cannot_be_kept_still_makes_the_move() -> None:
+    store = FakeStore()
+    world(store)
+
+    async def down(*_: Any, **__: Any) -> bool:
+        raise RuntimeError("db down")
+
+    store.add_log = down  # type: ignore[method-assign]
+    llm = FakeLlm(
+        [[call("spotlight", seat="s1")], [call("end_game", summary="done")]],
+        seat_answers={"declare": {"text": "I pay Marr.", "log": "Paid."}},
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    t = store.games_[number]["transcript"]
+    assert any(e["t"] == "speech" and "I pay Marr." in e["text"] for e in t)
+
+
 def test_a_log_line_kept_at_a_guest_table_reads_fenced() -> None:
     block = runner_mod._log_block(
         [

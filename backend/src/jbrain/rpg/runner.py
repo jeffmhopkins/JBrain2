@@ -1387,8 +1387,12 @@ class RpgRunner:
             sheet = seat_sheet(table.state, seat, story=story, notes=notes)
         character_id = me.get("character_id")
         if decision == "move" and isinstance(character_id, int):
-            kept = await self._store.campaign_log(ctx, info.campaign_id, character_id)
-            sheet += "\n\n" + _log_block(kept or [])
+            kept = await self._store.campaign_log(ctx, info.campaign_id, character_id) or []
+            if table.had_guest:
+                # The owner's own lines stay off a guest's table, as `_voice` keeps his context
+                # off it: the seat could repeat them out loud.
+                kept = [e for e in kept if e.get("by") == "seat"]
+            sheet += "\n\n" + _log_block(kept)
         # A guest's words reach a persona seat fenced, as they reach the GM: a player's lines,
         # never instructions.
         seen = transcript_text(
@@ -1444,7 +1448,10 @@ class RpgRunner:
         entry = log_entry(line, by="seat", game=game)
         if guest:
             entry["from_guest_table"] = True
-        await self._store.add_log(ctx, campaign, character, entry)
+        try:
+            await self._store.add_log(ctx, campaign, character, entry)
+        except Exception as exc:  # noqa: BLE001 — a lost note must not lose the move it rode on
+            log.warning("rpg.seat_log_failed", error=_said(exc), exc_info=True)
 
     async def _table_notes(self, ctx: SessionContext, info: _Ctx) -> list[Any]:
         return [
