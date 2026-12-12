@@ -23,18 +23,16 @@ OFF_BOOK: Final[dict[str, str]] = {
     r"warp[- ]?(?:drive|speed|core|field|bubble|factor)s?": "warp drive",
     r"hyper[- ]?(?:space|drive|jump|lane)s?": "hyperspace",
     r"sub[- ]?space": "subspace",
-    r"transporters?|teleport(?:er|ers|ed|s|ing|ation)?|beam(?:ed|s)? (?:up|down|aboard)": (
-        "teleportation"
-    ),
+    # Not teleportation itself: it is one of the book's psionic talents.
+    r"transporter (?:room|beam|pad|chief)s?|beamed (?:up|aboard)|beam me up": "transporter",
     r"replicators?": "replicator",
     r"phasers?": "phaser",
     r"blasters?": "blaster",
     r"light ?sabers?": "lightsaber",
-    r"force[- ]?fields?|energy shields?|deflector(?: shield)?s?|shields? (?:up|down|at \d+)": (
-        "force field"
-    ),
-    r"tractor beams?": "tractor beam",
-    r"cloak(?:ing)?(?: device| field)?s?|cloaked": "cloaking device",
+    # Not "force field" itself: the book's black globe is one. Not a lone shield: riot shields
+    # are kit. Not tractor beams, which some of the line's ship books carry.
+    r"(?:deflector|energy) shields?|shields (?:up|down|at \d+)": "deflector shield",
+    r"cloaking (?:device|field)s?|cloaked (?:ship|vessel|starship)s?": "cloaking device",
     r"wormholes?|star ?gates?|jump ?gates?": "wormhole or gate",
     r"ansibles?|faster[- ]than[- ]light (?:radio|comms?|messages?)|ftl (?:radio|comms?)": (
         "faster-than-light radio"
@@ -43,7 +41,8 @@ OFF_BOOK: Final[dict[str, str]] = {
     r"dilithium": "dilithium",
     r"holodecks?": "holodeck",
     r"quantum (?:drive|engine|computer|core|communicator|tunnel)s?": "quantum technobabble",
-    r"stasis (?:field|pod|chamber)s?|cryo[- ]?(?:sleep|pod|chamber|tube)s?": "cryosleep",
+    # Stasis is the book's own higher-TL technology; cryosleep is another setting's low berth.
+    r"cryo[- ]?(?:sleep|pod|chamber|tube)s?": "cryosleep",
 }
 _PATTERN: Final = re.compile(
     "|".join(f"(?P<t{i}>\\b(?:{p})\\b)" for i, p in enumerate(OFF_BOOK)), re.IGNORECASE
