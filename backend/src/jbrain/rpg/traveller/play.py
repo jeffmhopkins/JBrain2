@@ -1235,12 +1235,16 @@ class TravellerTable(Table):
         """The ship, refused while it is in jump space: on this game's trip, or on one the last
         game left open, which only `arrive` ends."""
         ship = self._ship()
-        trip = self.state.get("jump")
-        if ship.get("where") == JUMP_SPACE or (
-            isinstance(trip, dict) and trip.get("stage") == "in_jump"
-        ):
+        if self.in_jump_space():
             raise TableError("The ship is in jump space; jump arrive first.")
         return ship
+
+    def in_jump_space(self) -> bool:
+        ship = self.state.get("ship")
+        trip = self.state.get("jump")
+        return (isinstance(ship, dict) and ship.get("where") == JUMP_SPACE) or (
+            isinstance(trip, dict) and trip.get("stage") == "in_jump"
+        )
 
     def _trip(self, stage: str) -> dict[str, Any]:
         trip = self.state.get("jump")
@@ -1293,6 +1297,10 @@ class TravellerTable(Table):
         trip = self._trip("plotted")
         ship = self._ship()
         self._jump_fuel(ship, int(trip["parsecs"]))
+        # A space fight's j-drive critical (Core p159): Severity 1 is DM-2, 2 and up no jump.
+        hurt = space_play.jump_drive_severity(ship)
+        if hurt >= 2:
+            raise TableError("The jump drive is out from a critical hit; repair it first.")
         if isinstance(overdue_months, bool) or not isinstance(overdue_months, int):
             raise TableError("maintenance_overdue is a whole number of months.")
         try:
@@ -1304,6 +1312,8 @@ class TravellerTable(Table):
             )
         except RuleError as exc:
             raise TableError(str(exc)) from None
+        if hurt:
+            dms.append(DM("damaged jump drive", -2))
         said = self.call_for_check(
             seat,
             travel.ENGAGE_SKILL,
@@ -1369,6 +1379,9 @@ class TravellerTable(Table):
             trip["hours"] = hours + trip["late_days"] * 24
         elif kind == "off":
             trip["off_diameters"] = d.throw(1, self.rng)[0] * travel.LIMIT_DIAMETERS
+        if self.state.get("space"):
+            # Jumping out is how a ship leaves a fight for good: no one follows it into jump.
+            space_play.end(self, f"The ship jumps out of the fight, to {jump['to']}.")
         self.ship_change(f"jump to {jump['to']}", fuel=-need, where=JUMP_SPACE)
         self.state["jump"] = trip
 

@@ -19,6 +19,13 @@ Readings taken where the book leaves room or where this module had to fix a numb
   the sensors still see) read the Severity it stands at now. A jury-rigged location (a Mechanic
   check at DM minus its Severity) has no lasting effects until the fight ends.
 - A ship whose sheet names no sensors has basic ones.
+- The hull's Severity rising past 6 from a +1D stops at 6; only a hull already at 6 turns the
+  rise into 6D more damage, as any location past Severity 6 does.
+- A power plant at Severity 4 or more ("no power") is kept as Thrust 0 alone: the referee
+  rules what else the ship can still do on the power it has left.
+- A j-drive critical carries out of the fight on the ship sheet: Severity 1 is DM-2 on the
+  engineer's jump check, 2 and up keeps the ship from jumping until it is repaired. A ship that
+  jumps mid-fight leaves it.
 """
 
 from __future__ import annotations

@@ -786,3 +786,51 @@ def test_a_start_that_fails_mid_initiative_leaves_no_fight(monkeypatch: pytest.M
     with pytest.raises(TableError):
         fight(t)
     assert t.state.get("space") is None
+
+
+def test_a_power_plant_past_four_raises_the_hull_s_severity() -> None:
+    t = crew_table()
+    fight(t)
+    ours = t.state["space"]["ships"][0]
+    sx._critical_at(t, ours, "power plant", 5)
+    assert ours["crits"]["hull"] == 1 and sx.thrust_now(ours) == 0
+    them = sx._ship(t, "corsair")
+    them["hull_now"] = them["hull"] = 999
+    sx._critical_at(t, them, "power plant", 6)
+    assert 1 <= them["crits"]["hull"] <= 6
+
+
+# ---------- the jump drive and jump space ----------
+
+
+def plotted(t: TravellerTable) -> None:
+    t.state["ship"].update(jump=2, fuel_now=40)
+    t.state["jump"] = {"stage": "plotted", "to": "Vey", "parsecs": 1, "plot_effect": 0}
+
+
+def test_a_ship_in_jump_space_can_t_be_fought() -> None:
+    t = crew_table()
+    t.state["ship"]["where"] = "In jump space"
+    with pytest.raises(TableError, match="jump space"):
+        fight(t)
+
+
+def test_a_jump_drive_critical_slows_then_stops_a_jump() -> None:
+    t = crew_table()
+    plotted(t)
+    t.state["ship"]["crits"] = {"j-drive": 2}
+    with pytest.raises(TableError, match="jump drive is out"):
+        t.engage_jump("s2", "Fire the drive.")
+    t.state["ship"]["crits"] = {"j-drive": 1}
+    t.engage_jump("s2", "Fire the drive.")
+    fired = [e for e in t.transcript if e.get("t") == "roll"][-1]
+    assert {"source": "damaged jump drive", "value": -2} in fired["dms"]
+
+
+def test_jumping_out_ends_the_fight() -> None:
+    t = crew_table()
+    fight(t)
+    plotted(t)
+    t.engage_jump("s2", "Jump clear.")
+    assert t.state["space"] is None and t.state["jump"]["stage"] == "in_jump"
+    assert changes(t, "end")[-1]["text"].startswith("The ship jumps out")

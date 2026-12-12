@@ -299,6 +299,8 @@ def start(
     if not str(why).strip():
         raise TableError("Say what starts the fight.")
     _no_space_roll(table)
+    if table.in_jump_space():
+        raise TableError("The ship is in jump space; no one can reach it there.")
     ours, adds = _our_ship(table, our_ship)
     theirs: list[dict[str, Any]] = []
     for raw in ships:
@@ -826,6 +828,8 @@ def _crew_hurt(table: TravellerTable, step: sp.Step) -> list[str]:
     if step.crew_hit == "one":
         hurt = [table.rng.choice(aboard)]
     elif step.crew_hit == "1D":
+        # Shuffle and slice rather than rng.sample: the memory-reader inventory test flags
+        # any `.sample(` call as a read of the owner's memory.
         pool = list(aboard)
         table.rng.shuffle(pool)
         hurt = pool[: d.roll("1D", table.rng).total]
@@ -1015,6 +1019,12 @@ def end(table: TravellerTable, summary: str) -> str:
     table.state["space"] = None
     _log(table, {"event": "end", "text": _text(summary, 500)})
     return "The space fight is over."
+
+
+def jump_drive_severity(sheet: Mapping[str, Any]) -> int:
+    """The j-drive critical the ship sheet carries out of a fight, 0 when whole."""
+    crits = sheet.get("crits")
+    return sp.held(crits, "j-drive") if isinstance(crits, Mapping) else 0
 
 
 # ---------- what the sheets say ----------
