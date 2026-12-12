@@ -11,7 +11,15 @@ import type {
   TravellerTerm,
 } from "../../api/client";
 import { readyTraveller } from "../CampaignView";
-import { Line, PendingCard, SeatChip, rollNote, rollTitle } from "../GameView";
+import {
+  Line,
+  PendingCard,
+  SeatChip,
+  TravellerShipStrip,
+  playedTime,
+  rollNote,
+  rollTitle,
+} from "../GameView";
 import { seatLine } from "../game";
 import {
   CombatTracker,
@@ -381,5 +389,28 @@ describe("a Traveller campaign's roster", () => {
     rerender(<SeatChip seat={seat} name="Ash" src={null} spot={false} />);
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("A")).toBeInTheDocument();
+  });
+
+  it("shows where the game stands, and no empty Worlds chip", () => {
+    const bare = game({
+      ship: {} as RpgGame["state"]["ship"],
+      scene: { title: "", number: 0, summary_so_far: "" },
+    });
+    const { container, rerender } = render(
+      <TravellerShipStrip game={bare} personas={[]} terms={termsOf([])} pack={undefined} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    const played = game({
+      ship: {} as RpgGame["state"]["ship"],
+      scene: { title: "The dark curve", number: 3, summary_so_far: "" },
+      time: { seconds: 15_600 },
+    });
+    rerender(
+      <TravellerShipStrip game={played} personas={[]} terms={termsOf([])} pack={undefined} />,
+    );
+    expect(screen.getByText("Scene 3 · The dark curve · 4h 20m in play")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Worlds/ })).toBeNull();
+    expect(playedTime(30)).toBe("");
+    expect(playedTime(90_060)).toBe("1d 1h 1m");
   });
 });

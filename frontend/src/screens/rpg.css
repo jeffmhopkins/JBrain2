@@ -2161,7 +2161,11 @@ fieldset.tv-pick {
 .tv-ship-strip {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+}
+.tv-where {
+  flex-basis: 100%;
 }
 .tv-note {
   color: var(--text-2);
