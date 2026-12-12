@@ -54,10 +54,12 @@ _TOOL_ECHO: Final = re.compile(
 # A paragraph the model meant for itself: a placeholder, or its plan to read before it speaks
 # ("I'll read the adventure sections covering the top level before I narrate Nova's move.",
 # said to the table twice in one game, 2026-12-11).
-_NOT_FOR_THE_TABLE: Final = re.compile(
-    r"^(?:placeholder|tbd|todo|\.\.\.|\u2026)\W*$"
-    r"|^(?:I'll|I will|Let me|First,? I'll|I need to|I should)\s+(?:read|check|look up|consult"
-    r"|review|pull up)\b.*\b(?:adventure|section|sections|book|rules|notes?|pages?)\b",
+_PLACEHOLDER: Final = re.compile(r"^(?:placeholder|tbd|todo|\.\.\.|\u2026)\W*$", re.IGNORECASE)
+# Only the planning sentence itself goes: narration after it on the same line stays.
+_PLANNING: Final = re.compile(
+    r"^(?:I'll|I will|Let me|First,? I'll|I need to|I should)\s+(?:read|check|look up|consult"
+    r"|review|pull up)\b[^.!?\n]*\b(?:adventure|section|sections|book|rules|notes?|pages?)\b"
+    r"[^.!?\n]*(?:[.!?]+\s*|$)",
     re.IGNORECASE,
 )
 SIDES: Final = 6
@@ -258,7 +260,11 @@ class Table:
     def narrate(self, text: str) -> None:
         """The GM speaks. Back-to-back lines in one unsent stretch are one speech: a scene's
         framing and the turn's own words read as two GM messages in a row otherwise."""
-        kept = [p for p in str(text).split("\n") if not _NOT_FOR_THE_TABLE.match(p.strip())]
+        kept = [
+            _PLANNING.sub("", p.strip())
+            for p in str(text).split("\n")
+            if not _PLACEHOLDER.match(p.strip())
+        ]
         text = tidy("\n".join(kept), self.narration_max)
         if not text:
             return
@@ -300,7 +306,13 @@ class Table:
         if not title:
             raise TableError("A scene needs a title.")
         scene = self.state["scene"]
-        if title.casefold() == str(scene.get("title") or "").strip().casefold():
+        # Only while that scene is still open: a first scene may share the game's title, and a
+        # scene closed by end_scene may be framed again after a jump in time.
+        if (
+            int(scene.get("number", 0)) > 0
+            and not scene.get("closed")
+            and title.casefold() == str(scene.get("title") or "").strip().casefold()
+        ):
             # "Bay Two" and "The Main Laboratory" were each framed twice, the room the crew stood
             # in described again (2026-12-11).
             raise TableError(
@@ -309,6 +321,7 @@ class Table:
             )
         scene["number"] = int(scene.get("number", 0)) + 1
         scene["title"] = title
+        scene["closed"] = False
         self._add({"t": "scene", "number": scene["number"], "title": title})
         self.narrate(text)
         # Told only "framed", the model opened its next narration by telling the framing again
@@ -737,6 +750,7 @@ class Table:
         scene = self.state["scene"]
         so_far = scene.get("summary_so_far", "")
         scene["summary_so_far"] = (f"{so_far}\n" if so_far else "") + summary[:1500]
+        scene["closed"] = True
         self.state["spotlight"] = None
         self.state["pending"] = None
         self._close_roll()
