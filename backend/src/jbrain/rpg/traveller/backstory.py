@@ -3,8 +3,9 @@
 draft reads the whole life so far (the lifepath the rules made, every term note and any saved
 history), so it agrees with what is already written.
 
-A draft is only offered; nothing is saved until the owner saves it: the history and the look
-as the character's story fields, which a referee reads at the table, a note on the lifepath."""
+A draft is only offered; nothing is saved until the owner saves it: the history, the look and
+the personality as the character's story fields, which the table reads (the personality by the
+AI seat playing them), a note on the lifepath."""
 
 from __future__ import annotations
 
