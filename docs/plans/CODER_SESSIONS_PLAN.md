@@ -1064,6 +1064,25 @@ session with a live turn. `busy` is known because the model route tells the runn
 it answers `503 X-Coder-Hold: busy`; it ends when a completion starts, or 15 s after the
 last one (the gateway retries every 5 s).*
 
+*The screens, first PR (2026-12-12): the owner picked mock A, "Own screen, two tabs"
+(`../mocks/coder-session/a-own-screen.html`), and DESIGN.md "Coder — sessions in a sandbox"
+records what was built. A **Coder** launcher tile (beside jcode's Code tile) opens the list
+(Today / Older, state, network badge, Start again, polling while a row moves) and the
+new-session sheet (https repo, branch, the model read-only, Off / Code / Web, the residual
+line, refusals shown verbatim); a session is its own overlay with the network chip (PATCH),
+⋯ Stop and Delete…, and tabs Chat | Terminal | Preview. Chat is `AgentTranscript` on a
+targeted-only `coder` mode of `useFullBrain` under the one omnibox without its mode row; it
+renders the `plan` card (read-only), `tool_call_patch` in place, the `diff` view in its edit
+step, `coder.<kind>` labels grouped by kind, the hold line from `hold`, the host beside an
+agent-written link, and a stopped session's Start again. Terminal is jcode's xterm glue,
+generalized (URL and resize-frame shape), on `/pty`. C4 still owes: the **Preview** tab and
+all of its hardening above (the tab is drawn disabled); **Download changes** (a disabled
+menu item); **External LLM in Settings**; **chat share links** for a Coder transcript and
+the share renderer for the new events; **storing the plan with the turn** and **every diff
+of an edit** (`TranscriptAccumulator` keeps the plan only in the live snapshot and one
+`view` per step, so a reopened turn shows no plan and only an edit's last diff); starting a
+**lost** session again (the api starts only `stopped`); and the on-box sign-off.*
+
 - Mocks first, under `../mocks/coder-session/`, per `../reference/DESIGN.md`.
 - A **Coder** entry in the new-chat flow: repo URL, branch, model (from the proxy's list;
   the model a live session already holds is preselected and the others disabled, with the

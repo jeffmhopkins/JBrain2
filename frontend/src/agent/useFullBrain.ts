@@ -4,7 +4,7 @@
 // the composer live apart from the conversation it feeds.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type ReasoningEffort, api } from "../api/client";
+import { ApiError, type ReasoningEffort, api } from "../api/client";
 import { freshCoords } from "../location";
 import { isForeground } from "../visibility";
 import { type AskedQuestion, answerList, openAsk, openQuestions, ownerTurnText } from "./asked";
@@ -111,7 +111,7 @@ export class AttachmentUploadError extends Error {
  * picked a different conversation."* A note thread is an Entry conversation; listing it
  * on Full Brain as well would put the same chat behind two tabs and make the Chats panel
  * a second picker for a surface whose picker is the notes list. */
-export type ConvMode = "research" | "fullbrain" | "entry";
+export type ConvMode = "research" | "fullbrain" | "entry" | "coder";
 /** Which agents' sessions a tab LISTS. `note_ingest` is here and not in
  * NEW_AGENT_OPTIONS: an ingested note opens its own thread (backend
  * `analysis/converse.py`, AGENT_INGEST_CONVERSATION_PLAN.md W2) and a person never
@@ -120,6 +120,9 @@ const MODE_AGENTS: Record<ConvMode, readonly string[]> = {
   research: ["jerv", "teacher", "archivist", "jmolt_observer", "minecraft_dave", "traveller_rules"],
   fullbrain: ["curator"],
   entry: ["note_ingest"],
+  // A Coder session's chat (CODER_SESSIONS_PLAN C4). Its picker is the Coder screen's
+  // session list, and the session is made by `POST /api/coder/sessions`, never here.
+  coder: ["coder"],
 };
 /** Tabs that open ONE conversation by id and never pick one themselves. Entry's picker
  * is the notes list: the owner taps a note, the surface resolves that note's session and
@@ -130,12 +133,14 @@ const TARGETED_ONLY: Record<ConvMode, boolean> = {
   research: false,
   fullbrain: false,
   entry: true,
+  coder: true,
 };
 /** The tab that HOSTS a persona. A handoff (a Tasks run, a notes-tab redirect) has a
  * session id and its agent, and must flip to the right tab before opening it — an
  * unknown persona lands in Research, where every non-owner-data agent lives. Derived
- * from MODE_AGENTS so a persona cannot be listed on one tab and opened on another. */
-export function modeForAgent(agent: string): ConvMode {
+ * from MODE_AGENTS so a persona cannot be listed on one tab and opened on another. Never
+ * `coder`: a Coder chat lives on the Coder screen, not behind a home tab. */
+export function modeForAgent(agent: string): Exclude<ConvMode, "coder"> {
   if (MODE_AGENTS.entry.includes(agent)) return "entry";
   return MODE_AGENTS.fullbrain.includes(agent) ? "fullbrain" : "research";
 }
@@ -160,6 +165,7 @@ const NEW_AGENT_OPTIONS: Record<ConvMode, readonly string[]> = {
   fullbrain: ["curator"],
   // Entry's conversations are the ingest engine's; there is nothing to start here.
   entry: [],
+  coder: [],
 };
 /** The agent a re-click / empty-state start spins up for each tab. Entry has none —
  * `startFresh` and the auto-create both refuse it (TARGETED_ONLY). */
@@ -167,6 +173,7 @@ const NEW_AGENT: Record<ConvMode, string> = {
   research: "jerv",
   fullbrain: "curator",
   entry: "",
+  coder: "",
 };
 /** The owner holds every scope, so a fresh Curator reads the whole brain; Jerv
  * (and Teacher) read no owner data, so they start with an empty firewall scope. */
@@ -303,8 +310,13 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
       ...(tool.truncated ? { truncated: true } : {}),
       ...(tool.result_brief ? { result: tool.result_brief } : {}),
       // A step view replays onto its own step; the bubble's list below skips the same set,
-      // so a reopened turn puts the code listing back exactly where it was live.
-      ...(tool.view && STEP_VIEWS.has(tool.view.view) ? { view: tool.view } : {}),
+      // so a reopened turn puts the code listing back exactly where it was live. A Coder
+      // diff goes to the step's diff list, the shape the live reducer builds.
+      ...(tool.view?.view === "diff"
+        ? { diffs: [tool.view] }
+        : tool.view && STEP_VIEWS.has(tool.view.view)
+          ? { view: tool.view }
+          : {}),
       ...(tool.text_offset !== undefined ? { textOffset: tool.text_offset } : {}),
       ...(tool.reasoning_offset !== undefined ? { reasoningOffset: tool.reasoning_offset } : {}),
     })),
@@ -318,6 +330,7 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
     // The owner's attached files (user turns only) replay as bubble chips.
     ...(t.attachments?.length ? { attachments: t.attachments } : {}),
     ...(typeof t.elapsed_ms === "number" ? { elapsedMs: t.elapsed_ms } : {}),
+    ...(t.plan?.length ? { plan: t.plan } : {}),
   };
 }
 
@@ -422,6 +435,10 @@ export interface FullBrain {
    * to take back (the same seam a calendar handoff uses). "" whenever there is none, or
    * when the chat it belongs to is not the open one. */
   restoredText: string;
+  /** Why the server refused the open chat's last send outright (the POST itself answered
+   * an error, so no turn ever ran): a Coder chat's "the session is not running", "a turn is
+   * already running". Null otherwise; cleared by the next send. */
+  refusal: string | null;
   /** The composer took it. */
   consumeRestoredText: () => void;
   /** The active conversation's per-conversation agent-model pick (the omnibox
@@ -592,6 +609,7 @@ export function useFullBrain(
   // a turn that gave up while the owner was reading another chat cannot seed that chat's
   // box with words meant for this one.
   const [handedBack, setHandedBack] = useState<{ session: string; text: string } | null>(null);
+  const [refused, setRefused] = useState<{ session: string; text: string } | null>(null);
   // Stable: the omnibox's seeding effect keys on this identity (`HomeScreen`).
   const consumeRestoredText = useCallback(() => setHandedBack(null), []);
   // Guards a single auto-create per mode entry against a fast double-fire.
@@ -899,6 +917,7 @@ export function useFullBrain(
       deferredOutcome?: boolean;
     },
   ): Promise<boolean> {
+    setRefused(null);
     const text = textRaw.trim();
     const files = opts?.files ?? [];
     // The question block's answers ride THIS send (§3b I7): one send is one turn carrying
@@ -1284,9 +1303,21 @@ export function useFullBrain(
           ms[ms.length - 1]?.streaming ? endStream(ms, "end_turn") : ms,
         );
       }
-    } catch {
+    } catch (err) {
       if (controller.signal.aborted) {
         setSessionMessages(turnSessionId, (ms) => endStream(ms, "stopped"));
+      } else if (
+        mode === "coder" &&
+        err instanceof ApiError &&
+        !resumeRunId &&
+        runIdRef.current === null
+      ) {
+        // A Coder POST answered with an error started no run (the session is stopped, a
+        // turn is still reattaching), so riding the recovery loop would hold the composer
+        // busy for an hour over nothing. Settle now and say why. jerv keeps its recovery:
+        // its 409 means a live turn the loop reattaches to.
+        setSessionMessages(turnSessionId, (ms) => endStream(ms, "refused"));
+        setRefused({ session: turnSessionId, text: err.message });
       } else {
         // The live stream dropped (the PWA backgrounded, a flaky socket, an idle-proxy cut).
         // The turn runs DETACHED server-side, so reconnect and ride it to settlement.
@@ -1612,6 +1643,7 @@ export function useFullBrain(
     answers,
     setAnswer,
     restoredText: handedBack !== null && handedBack.session === activeId ? handedBack.text : "",
+    refusal: refused !== null && refused.session === activeId ? refused.text : null,
     consumeRestoredText,
     modelOverride,
     setModelOverride,

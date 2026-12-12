@@ -27,6 +27,13 @@ import type {
 import type { AprsCommandState, AprsLogState, AprsToggleResult } from "../aprsLog";
 import type { AprsRoster, AprsStationDetail } from "../aprsStations";
 import type {
+  CoderCreate,
+  CoderSession,
+  CoderSessionDetail,
+  CoderSettings,
+  NetworkMode,
+} from "../coder/types";
+import type {
   IntakeConfig,
   IntakeConfigPatch,
   IntakeConfirmOut,
@@ -8881,6 +8888,60 @@ export const api = {
    * already-claimed link (share links are single-use — first browser binds it). */
   async jcodeRedeemShare(token: string): Promise<{ session_id: string }> {
     return (await request("/api/jcode/share/redeem", jsonInit("POST", { token }))).json();
+  },
+
+  // --- Coder sessions (CODER_SESSIONS_PLAN C4). Owner-only; 503 when Coder is not on this
+  // box. A refusal's `detail` (one model at a time, the live cap, …) is the ApiError's
+  // message, which the screen shows as it is.
+
+  async coderSessions(): Promise<CoderSession[]> {
+    return (await request("/api/coder/sessions")).json();
+  },
+
+  async coderSession(sid: string): Promise<CoderSessionDetail> {
+    return (await request(`/api/coder/sessions/${encodeURIComponent(sid)}`)).json();
+  },
+
+  /** 202 with the row in `creating`; the sandbox and the clone follow in the background. */
+  async coderCreate(body: CoderCreate): Promise<CoderSession> {
+    return (await request("/api/coder/sessions", jsonInit("POST", body))).json();
+  },
+
+  /** Start a stopped session again on its disk (202, `creating`). */
+  async coderStart(sid: string): Promise<CoderSession> {
+    return (
+      await request(`/api/coder/sessions/${encodeURIComponent(sid)}/start`, { method: "POST" })
+    ).json();
+  },
+
+  async coderStop(sid: string): Promise<CoderSession> {
+    return (
+      await request(`/api/coder/sessions/${encodeURIComponent(sid)}/stop`, { method: "POST" })
+    ).json();
+  },
+
+  /** Marks the session `deleting`; the sweep erases its disk. */
+  async coderDelete(sid: string): Promise<CoderSession> {
+    return (
+      await request(`/api/coder/sessions/${encodeURIComponent(sid)}`, { method: "DELETE" })
+    ).json();
+  },
+
+  /** The session's network mode; `tunnels_cut` counts the downloads a narrowing ended. */
+  async coderSetNetwork(
+    sid: string,
+    networkMode: NetworkMode,
+  ): Promise<CoderSession & { tunnels_cut: number | null }> {
+    return (
+      await request(
+        `/api/coder/sessions/${encodeURIComponent(sid)}`,
+        jsonInit("PATCH", { network_mode: networkMode }),
+      )
+    ).json();
+  },
+
+  async coderSettings(): Promise<CoderSettings> {
+    return (await request("/api/coder/settings")).json();
   },
 
   // --- Jobs launcher (jlaunch). Owner-only; routes 404 when the launcher isn't enabled. ---

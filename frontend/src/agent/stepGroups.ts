@@ -3,14 +3,40 @@
 // rows as spam (2026-12-06). Pure so it's unit-testable; FullBrainSurface renders the items.
 // Binding mock: docs/mocks/tool-groups/a-grouped-run.html.
 
-import type { ToolStep } from "./toolSummary";
+import {
+  type ToolStep,
+  coderCount,
+  coderInline,
+  coderLabel,
+  diffTotals,
+  isCoderTool,
+} from "./toolSummary";
 
 export type StepItem =
   | { kind: "step"; step: ToolStep }
-  | { kind: "group"; id: string; name: string; label: string; steps: ToolStep[] };
+  | {
+      kind: "group";
+      id: string;
+      name: string;
+      label: string;
+      steps: ToolStep[];
+      /** What the group's row shows in its argument column in place of "N calls". */
+      arg?: string;
+      /** What the row shows on its right in place of "ok", when the run says more. */
+      result?: string;
+    };
 
 // Two in a row still read fine as rows; three is where the label starts repeating at you.
 export const GROUP_MIN = 3;
+// A Coder agent works in runs of one kind (reads, then commands, then edits), and the
+// binding mock folds even two into one counted row: "Read 4 files", "Ran 3 commands".
+export const CODER_GROUP_MIN = 2;
+
+// The group row's argument column for a Coder run: each call's target, the first three.
+function coderRunArg(run: readonly ToolStep[]): string {
+  const names = run.map((s) => coderInline(s.name, s.args)).filter(Boolean);
+  return names.length > 3 ? `${names.slice(0, 3).join(", ")}, …` : names.join(", ");
+}
 
 /** Consecutive steps of one tool, GROUP_MIN or more, become one group; anything else in
  * between ends the run, so the Worked list still reads in the order things happened. */
@@ -22,7 +48,20 @@ export function groupSteps(steps: readonly ToolStep[]): StepItem[] {
     let j = i + 1;
     while (j < steps.length && (steps[j] as ToolStep).name === first.name) j++;
     const run = steps.slice(i, j);
-    if (run.length >= GROUP_MIN) {
+    const coder = isCoderTool(first.name);
+    if (coder && run.length >= CODER_GROUP_MIN) {
+      const count = run.reduce((n, s) => n + coderCount(s.name, s.args), 0);
+      const totals = diffTotals(run.flatMap((s) => s.diffs ?? []));
+      out.push({
+        kind: "group",
+        id: `g:${first.id}`,
+        name: first.name,
+        label: coderLabel(first.name, count),
+        steps: run,
+        arg: coderRunArg(run),
+        ...(totals ? { result: totals } : {}),
+      });
+    } else if (!coder && run.length >= GROUP_MIN) {
       out.push({
         kind: "group",
         id: `g:${first.id}`,

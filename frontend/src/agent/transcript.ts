@@ -9,6 +9,7 @@ import type {
   ChatEvent,
   EntityRef,
   FactWrite,
+  PlanEntry,
   ProposalRef,
   ViewPayload,
   WebSource,
@@ -107,6 +108,9 @@ export interface ToolActivity {
   /** This call's registered view, when it is one that renders inside the STEP rather than
    * in the bubble (`STEP_VIEWS`) — the code listing a `run_python` step expands to. */
   view?: ViewPayload;
+  /** A Coder edit's `diff` views, one per file it changed, in arrival order. A list rather
+   * than `view` because one ACP update can carry several files' diffs for the same call. */
+  diffs?: ViewPayload[];
   /** Live progress for an in-flight tool — image gen's sampler step/total + sharpening
    * preview, or a multi-phase tool's text `label` ("Analyzing frame 12/30"). Set by
    * `tool_progress`, cleared when the result lands (the final view then renders). */
@@ -181,6 +185,8 @@ export interface TranscriptMessage {
   /** This turn's render compacted the chat (`history_compacted`), so its first prompt read is
    * the engine re-reading most of it. Live-only: drives the status line, never persisted. */
   compacted?: boolean;
+  /** A Coder turn's plan as it stands now: each `plan` event replaces the last whole. */
+  plan?: PlanEntry[];
   /** Files the owner attached to this (user) turn — rendered as compact chips
    * inside the bubble, above the text. Empty/absent on assistant turns. */
   attachments?: ChatAttachment[];
@@ -325,6 +331,20 @@ export function applyEvent(
         },
       ];
       break;
+    case "tool_call_patch":
+      // The Coder agent relabels a running call in place (a read that learned its path, a
+      // command that learned its kind); the row keeps its place and its result.
+      next.tools = next.tools.map((t) => {
+        if (t.id !== event.id) return t;
+        const patched: ToolActivity = { ...t };
+        if (event.name !== null) patched.name = event.name;
+        if (event.arguments !== null) patched.args = event.arguments;
+        return patched;
+      });
+      break;
+    case "plan":
+      next.plan = event.entries;
+      break;
     case "tool_progress":
       // Update the in-flight tool's live preview; ignored if its call isn't known
       // yet (the tool_call always precedes its progress on the wire).
@@ -382,7 +402,20 @@ export function applyEvent(
       // every update as its own card (which showed "1 of 1", "2 of 2", "2 of 2" live; the
       // backend accumulator already supersedes, which is why a reopened session shows
       // one). Keyed by tool_call_id so a turn with two separate fans still shows two cards.
-      if (event.view.view === "subagent_synthesis") {
+      if (event.view.view === "diff") {
+        // One file per diff: a later update for the same path replaces that file's diff,
+        // so an edit the agent revises reads once, as it ended.
+        const payload = event.view;
+        const path = payload.data.path;
+        next.tools = next.tools.map((t) =>
+          t.id === event.tool_call_id
+            ? {
+                ...t,
+                diffs: [...(t.diffs ?? []).filter((d) => d.data.path !== path), payload],
+              }
+            : t,
+        );
+      } else if (event.view.view === "subagent_synthesis") {
         const tagged = { ...event.view, tool_call_id: event.tool_call_id };
         const kept = next.views.filter(
           (v) => !(v.view === "subagent_synthesis" && v.tool_call_id === event.tool_call_id),

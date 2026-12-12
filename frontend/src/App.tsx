@@ -17,6 +17,7 @@ import { loadPublicOrigin } from "./publicOrigin";
 import { AutomationsScreen } from "./screens/AutomationsScreen";
 import { CalendarScreen } from "./screens/CalendarScreen";
 import { CastScreen } from "./screens/CastScreen";
+import { CoderScreen } from "./screens/CoderScreen";
 import { ControlScreen } from "./screens/ControlScreen";
 import { DataScreen } from "./screens/DataScreen";
 import { DrillsScreen } from "./screens/DrillsScreen";
@@ -98,6 +99,7 @@ type Card =
   | "rpg"
   | "endpoints"
   | "jcode"
+  | "coder"
   | "jlaunch"
   | "jmolt"
   | "minecraft"
@@ -115,6 +117,7 @@ const SCREEN_TITLES: Record<
     | "image"
     | "radio"
     | "jcode"
+    | "coder"
     | "jlaunch"
     | "petcontrol"
     | "jpanel"
@@ -157,6 +160,7 @@ const OVERLAY_CARDS: ReadonlySet<Card> = new Set<Card>([
   "image",
   "radio",
   "jcode",
+  "coder",
   "jlaunch",
   "petcontrol",
   "jpanel",
@@ -741,6 +745,7 @@ export function App() {
         card !== "jpanel" &&
         card !== "endpoints" &&
         card !== "jcode" &&
+        card !== "coder" &&
         card !== "jlaunch" && (
           <div
             className={`subscreen${cardClosing ? " subscreen-closing" : ""}`}
@@ -885,6 +890,7 @@ export function App() {
       {/* Code mode (jcode) is a self-contained full-screen overlay (its own back
           bar + internal list↔session navigation), like Tasks/Automations. */}
       {card === "jcode" && <JcodeScreen onClose={climbFromCard} />}
+      {card === "coder" && <CoderScreen onClose={climbFromCard} />}
       {card === "jlaunch" && <JlaunchScreen onClose={climbFromCard} />}
       {card === "petcontrol" && <ControlScreen onClose={climbFromCard} />}
       {/* One surface, two doors: the jpanel tile opens it on Messages, the Endpoints tile

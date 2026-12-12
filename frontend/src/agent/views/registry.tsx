@@ -45,6 +45,7 @@ import type { CitationRef, ViewPayload } from "../types";
 import { Lightbox } from "./Lightbox";
 import { BrowseTrace } from "./browseTrace";
 import { CodeRun } from "./codeRun";
+import { DiffView } from "./diffView";
 import {
   type HuGeoPoint,
   type HuMapData,
@@ -4000,6 +4001,7 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   code_run: CodeRun,
   browse_trace: BrowseTrace,
   step_images: StepImages,
+  diff: DiffView,
 };
 
 /** Views that render inside their tool's STEP rather than in the bubble.
@@ -4011,7 +4013,13 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
  * (docs/archive/SHOW_THE_WORKING_PLAN.md D2). `browse_trace` is the same kind of thing: what
  * the browser did on the site, opened from the "Browsed a site" step (binding mock
  * docs/mocks/browse-trace/a-timeline.html). */
-export const STEP_VIEWS: ReadonlySet<string> = new Set(["code_run", "browse_trace", "step_images"]);
+export const STEP_VIEWS: ReadonlySet<string> = new Set([
+  "code_run",
+  "browse_trace",
+  "step_images",
+  // A Coder edit's diff: the change belongs on the "Edited a file" step that made it.
+  "diff",
+]);
 
 export function isKnownView(name: string): boolean {
   return name in REGISTRY;

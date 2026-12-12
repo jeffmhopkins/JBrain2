@@ -44,6 +44,8 @@ export interface ToolStep {
   /** The registered view this step expands to, for the tools whose working belongs in the
    * step rather than the bubble (`STEP_VIEWS`) — `run_python`'s code listing. */
   view: ViewPayload | undefined;
+  /** A Coder edit's per-file diffs (`ToolActivity.diffs`), rendered in the expanded step. */
+  diffs?: ViewPayload[];
 }
 
 const STEP_LABELS: Record<string, string> = {
@@ -253,8 +255,81 @@ const STEP_LABELS: Record<string, string> = {
   rpg_character_describe: "Updated a character's description",
 };
 
+// A Coder session's tools are ACP tool calls the translator names `coder.<kind>`
+// (`acp_translate.KINDS`), not backend `.tool` sidecars — so they live in their own map,
+// outside STEP_LABELS, which the backend roster gate holds to the real tools. Each kind reads
+// once as a single call and once as a count, for a run folded into one row ("Read 4 files").
+const CODER_LABELS: Record<string, readonly [string, (n: number) => string]> = {
+  read: ["Read a file", (n) => `Read ${n} files`],
+  edit: ["Edited a file", (n) => `Edited ${n} files`],
+  delete: ["Deleted a file", (n) => `Deleted ${n} files`],
+  move: ["Moved a file", (n) => `Moved ${n} files`],
+  search: ["Searched the code", (n) => `Ran ${n} searches`],
+  execute: ["Ran a command", (n) => `Ran ${n} commands`],
+  think: ["Thought it through", (n) => `Thought ${n} times`],
+  fetch: ["Fetched a page", (n) => `Fetched ${n} pages`],
+  switch_mode: ["Switched mode", (n) => `Switched mode ${n} times`],
+  other: ["Took a step", (n) => `Took ${n} steps`],
+};
+// The kinds whose count is files (the call's locations), not calls.
+const CODER_FILE_KINDS: ReadonlySet<string> = new Set(["read", "edit", "delete", "move"]);
+
+export function isCoderTool(name: string): boolean {
+  return name.startsWith("coder.");
+}
+
+function coderKind(name: string): string {
+  const kind = name.slice("coder.".length);
+  return kind in CODER_LABELS ? kind : "other";
+}
+
+function coderLocations(args: Record<string, unknown> | undefined): string[] {
+  const locs = args?.locations;
+  return Array.isArray(locs) ? locs.filter((l): l is string => typeof l === "string" && !!l) : [];
+}
+
+const basename = (path: string): string => path.split("/").filter(Boolean).pop() ?? path;
+
+/** How many things one Coder call counts for in its label: the files it touched for the
+ * file kinds (one read can open several), else the call itself. */
+export function coderCount(name: string, args: Record<string, unknown> | undefined): number {
+  return CODER_FILE_KINDS.has(coderKind(name)) ? Math.max(1, coderLocations(args).length) : 1;
+}
+
+/** A Coder call's (or a run of them, `n` things in all) label: "Ran a command",
+ * "Read 4 files". */
+export function coderLabel(name: string, n = 1): string {
+  const [one, many] = CODER_LABELS[coderKind(name)] ?? (CODER_LABELS.other as never);
+  return n > 1 ? many(n) : one;
+}
+
+/** A Coder call's target on its row: the file names for the file kinds, else the agent's
+ * own title for the call (the command it ran, the pattern it searched). */
+export function coderInline(name: string, args: Record<string, unknown> | undefined): string {
+  const title = typeof args?.title === "string" ? args.title.trim() : "";
+  if (CODER_FILE_KINDS.has(coderKind(name))) {
+    const names = coderLocations(args).map(basename);
+    if (names.length > 0)
+      return names.length > 2 ? `${names.slice(0, 2).join(", ")}, …` : names.join(", ");
+  }
+  return title.length > INLINE_PIECE_LEN ? `${title.slice(0, INLINE_PIECE_LEN)}…` : title;
+}
+
+/** An edit's line totals over its diffs ("+29 −2"), or undefined with none to count. */
+export function diffTotals(diffs: readonly ViewPayload[] | undefined): string | undefined {
+  const counted = (diffs ?? []).filter((d) => d.data.too_large !== true);
+  if (counted.length === 0) return undefined;
+  const sum = (key: string) =>
+    counted.reduce(
+      (n, d) => n + (typeof d.data[key] === "number" ? (d.data[key] as number) : 0),
+      0,
+    );
+  return `+${sum("added")} −${sum("removed")}`;
+}
+
 export function stepLabel(name: string): string {
   if (STEP_LABELS[name]) return STEP_LABELS[name];
+  if (isCoderTool(name)) return coderLabel(name);
   if (name.startsWith("lookup_")) return `Checked ${name.slice(7).replace(/_/g, " ")}`;
   return name;
 }
@@ -683,12 +758,13 @@ export function toolStep(t: ToolActivity): ToolStep {
   } else {
     sources = [];
   }
+  const coder = isCoderTool(t.name);
   return {
     id: t.id,
     name: t.name,
     ok: t.ok,
-    label: stepLabel(t.name),
-    inline: inlineArg(t.name, t.args),
+    label: coder ? coderLabel(t.name, coderCount(t.name, t.args)) : stepLabel(t.name),
+    inline: coder ? coderInline(t.name, t.args) || undefined : inlineArg(t.name, t.args),
     sources,
     webSources: t.webSources ?? [],
     entities: uniqueEntities(t.entities),
@@ -696,7 +772,8 @@ export function toolStep(t: ToolActivity): ToolStep {
     truncated: t.truncated === true,
     args: t.args,
     summary: t.summary,
-    result: t.result,
+    result: t.result ?? (coder ? diffTotals(t.diffs) : undefined),
     view: t.view,
+    ...(t.diffs?.length ? { diffs: t.diffs } : {}),
   };
 }

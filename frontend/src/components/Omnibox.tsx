@@ -141,6 +141,10 @@ interface OmniboxProps {
    * strip over the input, and it makes SEND live on an empty box — an answers-only reply
    * is a real turn. Absent/null outside a note thread, which is everywhere else. */
   carry?: { answered: number; total: number } | null | undefined;
+  /** Draw the mode row. Off only on a conversation surface that is not one of the home
+   * modes (the Coder session): the box is the same box, but Entry / Research / Full Brain
+   * would be doors out of a screen they do not belong to. */
+  modeRow?: boolean;
 }
 
 export function Omnibox({
@@ -169,6 +173,7 @@ export function Omnibox({
   planStatus,
   onPlanPillTap,
   carry,
+  modeRow = true,
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -356,58 +361,60 @@ export function Omnibox({
   return (
     <div className="dock">
       <div className="omnibox" style={boxStyle}>
-        <div
-          className="seg-row"
-          role="tablist"
-          onTouchStart={onTouchStart}
-          onTouchMove={onTouchMove}
-          onTouchEnd={onTouchEnd}
-        >
-          {ROWS[seg.row].map((mode) => {
-            const m = MODES[mode];
-            const active = mode === seg.mode;
-            const Ic = MODE_ICON[mode];
-            return (
-              <button
-                key={mode}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`seg${active ? " seg-on" : ""}`}
-                style={
-                  active
-                    ? ({ "--mode": m.color, "--mode-tint": m.tint } as CSSProperties)
-                    : undefined
-                }
-                onClick={() => {
-                  // Swallow the tap that trails a long press (it already opened the sheet).
-                  if (longFired.current) {
-                    longFired.current = false;
-                    return;
+        {modeRow && (
+          <div
+            className="seg-row"
+            role="tablist"
+            onTouchStart={onTouchStart}
+            onTouchMove={onTouchMove}
+            onTouchEnd={onTouchEnd}
+          >
+            {ROWS[seg.row].map((mode) => {
+              const m = MODES[mode];
+              const active = mode === seg.mode;
+              const Ic = MODE_ICON[mode];
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`seg${active ? " seg-on" : ""}`}
+                  style={
+                    active
+                      ? ({ "--mode": m.color, "--mode-tint": m.tint } as CSSProperties)
+                      : undefined
                   }
-                  onSegChange(tapSegment(seg, mode));
-                }}
-                onPointerDown={(e) => startPress(mode, e)}
-                onPointerMove={movePress}
-                onPointerUp={clearPress}
-                onPointerLeave={clearPress}
-                onPointerCancel={clearPress}
-                onContextMenu={(e) => {
-                  // Desktop long-press analog: right-click a conversation tab opens the
-                  // sheet instead of the browser menu.
-                  if (!longPressable(mode)) return;
-                  e.preventDefault();
-                  onLongPressTab?.(mode);
-                }}
-              >
-                <span className="seg-ic">
-                  <Ic size={18} />
-                </span>
-                {labels?.[mode] ?? m.label}
-              </button>
-            );
-          })}
-        </div>
+                  onClick={() => {
+                    // Swallow the tap that trails a long press (it already opened the sheet).
+                    if (longFired.current) {
+                      longFired.current = false;
+                      return;
+                    }
+                    onSegChange(tapSegment(seg, mode));
+                  }}
+                  onPointerDown={(e) => startPress(mode, e)}
+                  onPointerMove={movePress}
+                  onPointerUp={clearPress}
+                  onPointerLeave={clearPress}
+                  onPointerCancel={clearPress}
+                  onContextMenu={(e) => {
+                    // Desktop long-press analog: right-click a conversation tab opens the
+                    // sheet instead of the browser menu.
+                    if (!longPressable(mode)) return;
+                    e.preventDefault();
+                    onLongPressTab?.(mode);
+                  }}
+                >
+                  <span className="seg-ic">
+                    <Ic size={18} />
+                  </span>
+                  {labels?.[mode] ?? m.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className="omnibox-body">
           {meta.dest && (

@@ -19,7 +19,7 @@
 
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { Fragment, type ReactNode, useMemo, useState } from "react";
+import { Fragment, type ReactNode, createContext, useContext, useMemo, useState } from "react";
 import { faviconUrl } from "../api/client";
 import { PlaceIcon } from "../components/icons";
 import { DOMAIN_COLOR } from "../notes/modes";
@@ -367,6 +367,35 @@ interface Ctx {
   streaming: boolean;
   /** The inline tool marks, by the index their sentinel carries (`placeMarks`). */
   marks?: readonly ReactNode[] | undefined;
+  /** Name each link's host beside it (`LinkHostContext`). */
+  linkHosts?: boolean;
+}
+
+/** On a surface where the text was written by something the owner does not trust (a Coder
+ * session's agent, steered by whatever it read in the sandbox), a link's label can say
+ * anything, so the host it really goes to is shown beside it: a convincing https link must
+ * not pass as one to the owner's own box (CODER_SESSIONS_PLAN C4). Off everywhere else. */
+export const LinkHostContext = createContext(false);
+
+function linkHost(href: string): string | null {
+  try {
+    return new URL(href).host || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The host chip after a link, whenever the surface asks for one: even a bare URL gets it,
+ * because userinfo (`https://my-box@evil.example/`) or a lookalike host reads as a box link
+ * until its real host is spelled out. */
+function hostChip(ctx: Ctx, href: string, _label: string, key: string): ReactNode {
+  if (!ctx.linkHosts) return null;
+  const host = linkHost(href);
+  return host ? (
+    <span key={`${key}h`} className="md-link-host">
+      {host}
+    </span>
+  ) : null;
 }
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -710,6 +739,7 @@ function inlineRun(text: string, key: string, ctx: Ctx): ReactNode[] {
           <a key={k} className="md-link" href={href} target="_blank" rel="noreferrer noopener">
             {lm[1]}
           </a>,
+          hostChip(ctx, href, lm[1], k),
         );
       } else {
         // Not a safe link — render the label text rather than a dead/unsafe href.
@@ -1240,6 +1270,7 @@ export function Markdown({
   marks?: readonly { at: number; node: ReactNode }[] | undefined;
 }): ReactNode {
   const index = useMemo(() => buildIndex(entities), [entities]);
+  const linkHosts = useContext(LinkHostContext);
   const markAt = marks?.map((m) => m.at).join(",") ?? "";
   // Fresh per render: `placed` is mutated as the blocks scan, then read below to
   // decide which flags need an end-of-bubble fallback.
@@ -1280,6 +1311,7 @@ export function Markdown({
     flags: flagIndex,
     streaming,
     marks: marks?.map((m) => m.node),
+    linkHosts,
   };
   const rendered = blocks.map((b, i) => renderBlock(b, `b${i}`, ctx));
   // Graceful fallback: any flagged claim the scanner couldn't anchor in the prose

@@ -72,7 +72,24 @@ const TOOL_LABELS: Record<string, { label: string; emphasis?: string }> = {
   prefs_write: { label: "Updating", emphasis: "your standing instructions" },
 };
 
+// A Coder session's ACP tool kinds (`coder.<kind>`), kept apart from TOOL_LABELS because
+// they are not backend tools and the live-phase gate reads that map against the roster.
+const CODER_PHASES: Record<string, { label: string; emphasis: string }> = {
+  "coder.read": { label: "Reading", emphasis: "files" },
+  "coder.edit": { label: "Editing", emphasis: "files" },
+  "coder.delete": { label: "Deleting", emphasis: "files" },
+  "coder.move": { label: "Moving", emphasis: "files" },
+  "coder.search": { label: "Searching", emphasis: "the code" },
+  "coder.execute": { label: "Running", emphasis: "a command" },
+  "coder.think": { label: "Thinking", emphasis: "it through" },
+  "coder.fetch": { label: "Fetching", emphasis: "a page" },
+  "coder.switch_mode": { label: "Switching", emphasis: "mode" },
+  "coder.other": { label: "Working", emphasis: "in the sandbox" },
+};
+
 function toolStatus(name: string): AgentStatus {
+  const coder = CODER_PHASES[name];
+  if (coder) return { kind: "tool", ...coder };
   const mapped = TOOL_LABELS[name];
   if (mapped) {
     return mapped.emphasis
@@ -100,6 +117,7 @@ const STOP_LABELS: Record<string, string> = {
     "This model ran out of context — raise its window in Settings or start a new chat",
   kv_pool_busy: "The model's memory is busy — try again shortly",
   error: "Something went wrong",
+  refused: "Not sent",
 };
 
 /** The status of the live turn's current phase, without its turn identity. */
