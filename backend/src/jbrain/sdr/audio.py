@@ -1,7 +1,7 @@
 """The two things done to a recording's audio: measure it, and cut it.
 
 Both are ffmpeg (already in the api image — `backend/Dockerfile`), run through
-`jbrain.media.run_media_proc` so a wedged decode is bounded and a cancelled request
+`jbrain.media.run_media_proc` so a wedged decode is bounded and a canceled request
 never leaves an orphan behind. Kept apart from `sdr/recordings.py` (rows) and
 `sdr/recorder.py` (the live stream) because this module knows nothing about either: it
 takes a path and gives back numbers, which is also what makes it testable without a

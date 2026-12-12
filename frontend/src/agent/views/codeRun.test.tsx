@@ -1,5 +1,5 @@
 // The `code_run` view. Two things are worth testing and they are both about the boundary:
-// the component decides the colours, and model text reaches the DOM as TEXT.
+// the component decides the colors, and model text reaches the DOM as TEXT.
 
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -30,7 +30,7 @@ describe("code_run", () => {
     expect(screen.getByText("no network · scratch only")).toBeTruthy();
   });
 
-  it("colours the code from a closed token set the COMPONENT owns", async () => {
+  it("colors the code from a closed token set the COMPONENT owns", async () => {
     const { container } = render(
       <ToolView
         payload={view({
@@ -40,8 +40,8 @@ describe("code_run", () => {
       />,
     );
     // `def`/`for`/`in`/`pass` are keywords, `f` a function title, `range` a built-in —
-    // classes, never colours, so the theme owns the palette. The grammars load lazily (the
-    // same highlighter as chat code blocks), so the colour arrives a tick after the text.
+    // classes, never colors, so the theme owns the palette. The grammars load lazily (the
+    // same highlighter as chat code blocks), so the color arrives a tick after the text.
     await waitFor(() => expect(container.querySelector("pre.fb-code span.hl-k")).not.toBeNull());
     const classes = [...container.querySelectorAll("pre.fb-code span")].map((el) => el.className);
     expect(classes).toContain("hl-f");
@@ -68,7 +68,7 @@ describe("code_run", () => {
   });
 
   it("does not highlight a program's own output", () => {
-    // Colouring stdout would let a snippet print something that reads as syntax.
+    // Coloring stdout would let a snippet print something that reads as syntax.
     const { container } = render(
       <ToolView payload={view({ language: "python", code: "", stdout: "for in range def" })} />,
     );

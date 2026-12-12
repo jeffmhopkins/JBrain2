@@ -327,7 +327,7 @@ describe("TravellerCreate", () => {
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={close} />);
     expect(await screen.findByText(/anything up to Cr1,000, TL12 or lower/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /A skill level instead/ }));
-    pick("Speciality", "slug");
+    pick("Specialty", "slug");
     fireEvent.click(screen.getByRole("button", { name: "Raise Gun Combat (slug)" }));
     await waitFor(() =>
       expect(step).toHaveBeenLastCalledWith(
@@ -367,11 +367,11 @@ describe("TravellerCreate", () => {
     expect(save).toBeDisabled();
     const drafted = vi
       .spyOn(api, "travellerAssociateDraft")
-      .mockResolvedValueOnce("Mara Venn, a quartermaster: owes me a favour.")
+      .mockResolvedValueOnce("Mara Venn, a quartermaster: owes me a favor.")
       .mockResolvedValueOnce("Mara Venn, my old CO: she covered for me once.");
     fireEvent.click(screen.getByRole("button", { name: "Write it for me: your Ally" }));
     const box = screen.getByRole("textbox", { name: "About your Ally" });
-    await waitFor(() => expect(box).toHaveValue("Mara Venn, a quartermaster: owes me a favour."));
+    await waitFor(() => expect(box).toHaveValue("Mara Venn, a quartermaster: owes me a favor."));
     expect(drafted).toHaveBeenLastCalledWith(7, 0, "");
     fireEvent.change(box, { target: { value: "my CO" } });
     fireEvent.click(screen.getByRole("button", { name: "Expand my idea: your Ally" }));
@@ -414,7 +414,7 @@ describe("TravellerCreate", () => {
     const close = vi.fn();
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={close} />);
     fireEvent.click(await screen.findByRole("button", { name: /A skill level instead/ }));
-    pick("Speciality", "slug");
+    pick("Specialty", "slug");
     fireEvent.click(screen.getByRole("button", { name: "Raise Gun Combat (slug)" }));
     expect(await screen.findByText("Who is your new Ally?")).toBeInTheDocument();
     // The step's Back is still mounted (hidden), but back leaves the question's screen.
@@ -653,7 +653,7 @@ describe("TravellerCreate", () => {
   };
   const SKILL_TERM = { kind: "skill", summary: "A skill.", pages: "60" };
 
-  it("starts training a skill, speciality and all, on a finished Traveller", async () => {
+  it("starts training a skill, specialty and all, on a finished Traveller", async () => {
     const done = view({
       step: "done",
       skills: {
@@ -666,7 +666,7 @@ describe("TravellerCreate", () => {
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
     expect(await screen.findByText(/study one skill, eight weeks at a time/)).toBeInTheDocument();
     pick("Skill to study", "Pilot");
-    pick("Speciality of Pilot (needed past level 0)", "Small Craft");
+    pick("Specialty of Pilot (needed past level 0)", "Small Craft");
     fireEvent.click(screen.getByRole("button", { name: "Start studying Pilot (Small Craft)" }));
     expect(step).toHaveBeenCalledWith(
       7,
@@ -857,7 +857,7 @@ describe("TravellerCreate", () => {
     expect(fresh).toHaveTextContent("Gained Vacc Suit 1 (service skills table).");
   });
 
-  it("says the ageing roll and what it took once the losses are picked", async () => {
+  it("says the aging roll and what it took once the losses are picked", async () => {
     const roll = {
       term: 4,
       what: "ageing",
@@ -874,8 +874,8 @@ describe("TravellerCreate", () => {
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Roll for me" }));
     const fresh = await screen.findByRole("region", { name: "What just happened" });
-    expect(fresh).toHaveTextContent("Ageing roll: -1 (2+1 −4 terms served).");
-    expect(fresh).toHaveTextContent("Ageing took STR −1.");
+    expect(fresh).toHaveTextContent("Aging roll: -1 (2+1 −4 terms served).");
+    expect(fresh).toHaveTextContent("Aging took STR −1.");
   });
 
   it("asks stay or leave once, and staying starts the next term", async () => {
@@ -1041,7 +1041,7 @@ describe("TravellerCreate", () => {
     const draft = vi.spyOn(api, "travellerAppearanceDraft").mockResolvedValue("Lean, scarred.");
     const save = vi
       .spyOn(api, "travellerSaveAppearance")
-      .mockResolvedValue({ ...done, appearance: "Lean, scarred, grey coat." });
+      .mockResolvedValue({ ...done, appearance: "Lean, scarred, gray coat." });
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
     fireEvent.click(
       await screen.findByRole("button", { name: "Write it for me: current appearance" }),
@@ -1050,9 +1050,9 @@ describe("TravellerCreate", () => {
     const box = card.getByRole("textbox");
     await waitFor(() => expect(box).toHaveValue("Lean, scarred."));
     expect(draft).toHaveBeenCalledWith(7, "");
-    fireEvent.change(box, { target: { value: "Lean, scarred, grey coat." } });
+    fireEvent.change(box, { target: { value: "Lean, scarred, gray coat." } });
     fireEvent.click(card.getByRole("button", { name: "Save appearance" }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith(7, "Lean, scarred, grey coat."));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(7, "Lean, scarred, gray coat."));
   });
 
   it("holds the appearance while a step's dice wait", async () => {
@@ -1275,7 +1275,7 @@ describe("TravellerCreate", () => {
     );
   });
 
-  it("settles a choice with its speciality", async () => {
+  it("settles a choice with its specialty", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(
       view({
         step: "skill roll",
@@ -1296,7 +1296,7 @@ describe("TravellerCreate", () => {
     render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
     const electronics = await screen.findByRole("button", { name: "electronics" });
     expect(electronics).toBeDisabled();
-    pick("Which electronics speciality", "sensors");
+    pick("Which electronics specialty", "sensors");
     fireEvent.click(electronics);
     expect(step).toHaveBeenCalledWith(7, "choose", { option: 0, speciality: "sensors" }, "mine");
   });

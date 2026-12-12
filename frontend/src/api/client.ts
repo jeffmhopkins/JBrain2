@@ -247,7 +247,7 @@ export interface ModelCall {
   label: string;
   model: string;
   local: boolean;
-  /** running | ok | failed | stopped (cancelled, timed out, or cut off by a restart). */
+  /** running | ok | failed | stopped (canceled, timed out, or cut off by a restart). */
   status: string;
   error: string;
   source: string;
@@ -962,7 +962,7 @@ export interface MinecraftSession {
   distance: Partial<Record<MinecraftDim, number>>;
   dims: MinecraftDim[];
   deaths: number;
-  /** Where the session's first sample was, to centre the map on loading it. */
+  /** Where the session's first sample was, to center the map on loading it. */
   first: { dim: MinecraftDim; x: number; z: number } | null;
 }
 
@@ -1868,7 +1868,7 @@ export type EngineSwitchStage =
   | "done"
   | "rolled_back"
   | "failed"
-  /** The owner cancelled while it was still draining — nothing was stopped. */
+  /** The owner canceled while it was still draining — nothing was stopped. */
   | "cancelled";
 
 export interface EngineSmokeResult {
@@ -2948,7 +2948,7 @@ export interface RunStats {
 
 /** The server-side filters the Runs surface drives (GET /api/runs). */
 // ===== The Research Library (docs/archive/RESEARCH_LIBRARY_PLAN.md; DESIGN.md "Research
-// Library") — owner browse over jerv's persisted deep-research reports + analysed videos
+// Library") — owner browse over jerv's persisted deep-research reports + analyzed videos
 // (the external corpus). Reports key on their uuid; videos key on video_id. =====
 
 export interface ReportListItem {
@@ -3024,7 +3024,7 @@ export interface MintedShare {
   target_kind: "report" | "group";
   label: string | null;
   token: string;
-  /** The target is a report synthesised from private notes — warn before sending. */
+  /** The target is a report synthesized from private notes — warn before sending. */
   library_warning: boolean;
 }
 /** A live share link in the owner's list — metadata + usage, never the secret. */
@@ -3490,7 +3490,7 @@ export interface WikiReference {
 export interface WikiArticleOut {
   id: string;
   title: string;
-  /** The grey one-liner under the title (e.g. "Person · pediatrician · …"). */
+  /** The gray one-liner under the title (e.g. "Person · pediatrician · …"). */
   subtitle: string;
   infobox: WikiInfobox;
   /** The opening prose paragraph(s), with inline [n] markers. */
@@ -3606,7 +3606,7 @@ export interface PetState {
   target_z: number;
   facing: number;
   action: string;
-  /** The pet's current colour (a named colour or "rainbow"); null = default palette. */
+  /** The pet's current color (a named color or "rainbow"); null = default palette. */
   color: string | null;
   /** The bounded, ordered action script the wall plays out (v2). */
   script: PetStep[];
@@ -3659,7 +3659,7 @@ export interface PetCommand {
   /** Normalized floor coords in [-1, 1] — only read for `move`. */
   x?: number;
   z?: number;
-  /** What the child said (`say`), or the colour name (`color`). */
+  /** What the child said (`say`), or the color name (`color`). */
   text?: string;
 }
 
@@ -3880,7 +3880,7 @@ async function mockUpload<T>(
 ): Promise<T> {
   for (let i = 1; i <= 10; i++) {
     await new Promise((r) => setTimeout(r, 250));
-    if (signal?.aborted) throw new DOMException("The upload was cancelled.", "AbortError");
+    if (signal?.aborted) throw new DOMException("The upload was canceled.", "AbortError");
     onProgress(Math.round((file.size * i) / 10), file.size);
   }
   const response = await request(path, { method: "POST", body });
@@ -4909,7 +4909,7 @@ export interface PanelAgentAccess {
   agent_access: boolean;
 }
 
-/** The desk panel's alarm sounds: synthesised on the panel, no audio files. */
+/** The desk panel's alarm sounds: synthesized on the panel, no audio files. */
 export type AlarmSound = "chime" | "beeps" | "rise";
 export const ALARM_SOUNDS: AlarmSound[] = ["chime", "beeps", "rise"];
 /** The panel's own limits (`ALARM_MAX`, `ALARM_LABEL_BYTES`); the box enforces both. */
@@ -4945,7 +4945,7 @@ export interface PanelAlarms {
 
 /** The desk panel's settings the PWA may change (firmware-c6 0.0.21), by the box's names. Every
  *  value is a whole number in the panel's own encoding: switches 0/1, minutes of the day,
- *  `night_color` 0 red / 1 amber / 2 grey, `tz` an index into `zones`, percentages 10-100.
+ *  `night_color` 0 red / 1 amber / 2 gray, `tz` an index into `zones`, percentages 10-100.
  *  Microphone gain and the tilt sensor's axes stay in the debug console. */
 export type PanelSettingKey =
   | "night_on"
@@ -5313,7 +5313,7 @@ export interface TravellerShip {
   weapons?: TravellerShipWeapon[];
   /** Critical hits standing on the ship, by location, at their Severity (1 to 6). */
   crits?: Record<string, number>;
-  /** What fights broke beyond the criticals: Thrust and armour lost, each damaged gun. */
+  /** What fights broke beyond the criticals: Thrust and armor lost, each damaged gun. */
   damage?: { thrust_lost?: number; armour_lost?: number; guns?: Record<string, string> };
 }
 
@@ -5577,9 +5577,9 @@ export interface TravellerTerm {
   pages: string;
   aka?: string[];
   see?: string[];
-  /** A skill's specialities, to pick from instead of typing one. */
+  /** A skill's specialties, to pick from instead of typing one. */
   specialities?: string[];
-  /** What each speciality covers, by its name. */
+  /** What each specialty covers, by its name. */
   speciality_info?: Record<string, string>;
 }
 
@@ -5599,7 +5599,7 @@ export interface TravellerLogEntry {
 }
 
 /** One item holding the lifepath; a `choice` carries its options in words. */
-/** A skill package's entry at the end of creation: whether it asks for a speciality and
+/** A skill package's entry at the end of creation: whether it asks for a specialty and
  *  whether this Traveller has already taken it. */
 export interface TravellerPackageEntry {
   label: string;
@@ -5636,7 +5636,7 @@ export interface TravellerPending {
   hints?: TravellerHint[];
   /** For a "raise one of your skills" hint: the skills held and what each becomes. */
   own_skills?: { label: string; skill: string; specialities: string[] | null }[];
-  /** For an "any skill of your choice" hint: every skill, with its specialities if any. */
+  /** For an "any skill of your choice" hint: every skill, with its specialties if any. */
   any_skills?: { skill: string; specialities: string[] | null }[];
   /** For a convert hint: the Traveller's associates, by their place on the sheet. */
   associates?: { index: number; kind: string; note: string; about?: string }[];
@@ -5672,7 +5672,7 @@ export interface TravellerHintAction {
   label: string;
   action?: "adjust" | "event_check";
   args?: Record<string, unknown>;
-  /** A skill whose speciality the words leave open: pick one of these. */
+  /** A skill whose specialty the words leave open: pick one of these. */
   specialities?: string[] | null;
   /** The pick is from a list the event card shows (own_skills or any_skills). */
   pick?: "own_skill" | "any_skill" | "injury_dice" | "convert";
@@ -6457,7 +6457,7 @@ export const api = {
     return (await response.json()) as SdrState;
   },
 
-  // `serial` names WHICH radio, and the api honours it or refuses by name. It comes
+  // `serial` names WHICH radio, and the api honors it or refuses by name. It comes
   // from a screen where the radio is the object; omitted, the server picks a general
   // one exactly as it always did.
   async sdrListen(frequencyMhz: number, mode: string, serial?: string): Promise<SdrListening> {
@@ -7784,7 +7784,7 @@ export const api = {
 
   /** The raw .mcworld goes up as the body. XHR rather than fetch: only XHR reports upload
    *  progress, and a world can be hundreds of MB. It always settles — answered, refused,
-   *  cut off, timed out or cancelled through `signal` — so a caller's upload state can't
+   *  cut off, timed out or canceled through `signal` — so a caller's upload state can't
    *  stick. A cancel rejects with an AbortError. */
   minecraftImportWorld(
     slot: string,
@@ -7840,11 +7840,11 @@ export const api = {
       };
       xhr.onerror = () => fail(new ApiError(0, "the connection dropped during the upload"));
       xhr.ontimeout = () => fail(new ApiError(0, "the upload timed out"));
-      xhr.onabort = () => fail(new DOMException("The upload was cancelled.", "AbortError"));
+      xhr.onabort = () => fail(new DOMException("The upload was canceled.", "AbortError"));
       // Whatever ended it, the promise has settled by now.
       xhr.onloadend = () => fail(new ApiError(0, "the upload ended without an answer"));
       if (signal?.aborted) {
-        fail(new DOMException("The upload was cancelled.", "AbortError"));
+        fail(new DOMException("The upload was canceled.", "AbortError"));
         return;
       }
       signal?.addEventListener("abort", () => xhr.abort());
@@ -7917,10 +7917,10 @@ export const api = {
       };
       xhr.onerror = () => fail(new ApiError(0, "the connection dropped during the upload"));
       xhr.ontimeout = () => fail(new ApiError(0, "the upload timed out"));
-      xhr.onabort = () => fail(new DOMException("The upload was cancelled.", "AbortError"));
+      xhr.onabort = () => fail(new DOMException("The upload was canceled.", "AbortError"));
       xhr.onloadend = () => fail(new ApiError(0, "the upload ended without an answer"));
       if (signal?.aborted) {
-        fail(new DOMException("The upload was cancelled.", "AbortError"));
+        fail(new DOMException("The upload was canceled.", "AbortError"));
         return;
       }
       signal?.addEventListener("abort", () => xhr.abort(), { once: true });
@@ -9573,7 +9573,7 @@ export const api = {
   // above. The owner: *"PWA should also be able to actually send audio, a voice message, that
   // have the option to send text that gets rendered."*
   //
-  // A synthesised voice reading a father's words is not the same object as his voice — the
+  // A synthesized voice reading a father's words is not the same object as his voice — the
   // whole design already turns on that, which is why `DAD_VOICE` exists at all. For a child
   // who cannot read, a real recording is the only version that carries who it is from.
   //

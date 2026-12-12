@@ -3,7 +3,7 @@
 // A station chooses its own icon and transmits it as two characters. There are ~188 of
 // them, and the canonical artwork cannot be used here: `hessu/aprs-symbols` ships no
 // LICENSE, marks 69 entries "Licensing: Unknown", carries vendor logos its own copyright
-// notice says to check for yourself, and is full-colour raster with drop shadows —
+// notice says to check for yourself, and is full-color raster with drop shadows —
 // illegible on this app's background. So these are drawn, in the same idiom as
 // `icons.tsx`: 24x24, no fill, `currentColor` at 1.5. They theme themselves and cost no
 // request.
@@ -601,7 +601,7 @@ export const APRS_GLYPHS: Record<string, GlyphNode[]> = {
     { t: "path", a: { d: "M12 7V3.2" } },
     { t: "path", a: { d: "M9.8 3.8a3.6 3.6 0 0 1 4.4 0" } },
     { t: "path", a: { d: "M9.6 20.5V16h4.8v4.5" } },
-  ], // Emergency operations centre
+  ], // Emergency operations center
   "/p": [
     { t: "path", a: { d: "M6.5 9.6c0-3 2.5-5.2 5.5-5.2s5.5 2.2 5.5 5.2v2.8a5.5 5.5 0 0 1-11 0Z" } },
     { t: "path", a: { d: "M6.6 9.8C4.6 8.8 4 6.2 5 4.6c1.5.4 2.6 1.5 3.2 2.8" } },
@@ -678,18 +678,18 @@ export const APRS_GLYPHS: Record<string, GlyphNode[]> = {
     { t: "path", a: { d: "M12 3.5 21.5 20H2.5Z" } },
     { t: "path", a: { d: "M12 9.8v4.6" } },
     { t: "circle", a: { cx: "12", cy: "17.4", fill: "currentColor", r: "0.85", stroke: "none" } },
-  ], // Emergency   [overlay: centre]
-  "\\#": [{ t: "path", a: { d: "M12 2 16.6 7.4 22 12 16.6 16.6 12 22 7.4 16.6 2 12 7.4 7.4Z" } }], // Digipeater (green star)   [overlay: centre]
+  ], // Emergency   [overlay: center]
+  "\\#": [{ t: "path", a: { d: "M12 2 16.6 7.4 22 12 16.6 16.6 12 22 7.4 16.6 2 12 7.4 7.4Z" } }], // Digipeater (green star)   [overlay: center]
   "\\$": [
     { t: "rect", a: { height: "12", rx: "2", width: "19", x: "2.5", y: "6" } },
     { t: "path", a: { d: "M5.4 9h1.8M16.8 15h1.8" } },
-  ], // Bank or ATM   [overlay: centre]
+  ], // Bank or ATM   [overlay: center]
   "\\%": [
     { t: "path", a: { d: "M2.5 20V11l4.6-2.6V11l4.6-2.6V20Z" } },
     { t: "path", a: { d: "M12 20V4.6h2.9V20" } },
     { t: "path", a: { d: "M5.2 14.4h1.4M9.8 14.4h1.4" } },
   ], // Power plant   [overlay: badge]
-  "\\&": [{ t: "path", a: { d: "M12 2.5 21.5 12 12 21.5 2.5 12Z" } }], // Gateway station   [overlay: centre]
+  "\\&": [{ t: "path", a: { d: "M12 2.5 21.5 12 12 21.5 2.5 12Z" } }], // Gateway station   [overlay: center]
   "\\'": [
     {
       t: "path",
@@ -728,7 +728,7 @@ export const APRS_GLYPHS: Record<string, GlyphNode[]> = {
     { t: "path", a: { d: "M3.5 11 12 4.5l8.5 6.5V20.5h-17Z" } },
     { t: "path", a: { d: "M17.6 7.6V3" } },
     { t: "path", a: { d: "M15.6 4a3 3 0 0 1 4 0" } },
-  ], // House (HF)   [overlay: centre]
+  ], // House (HF)   [overlay: center]
   "\\.": [
     { t: "circle", a: { cx: "12", cy: "12", r: "8.5", strokeDasharray: "2.5 3" } },
     { t: "circle", a: { cx: "12", cy: "12", fill: "currentColor", r: "1.4", stroke: "none" } },
@@ -738,7 +738,7 @@ export const APRS_GLYPHS: Record<string, GlyphNode[]> = {
     { t: "path", a: { d: "M12 2v3.4M12 18.6V22M2 12h3.4M18.6 12H22" } },
     { t: "circle", a: { cx: "12", cy: "12", fill: "currentColor", r: "1.3", stroke: "none" } },
   ], // Waypoint destination
-  "\\0": [{ t: "circle", a: { cx: "12", cy: "12", r: "9" } }], // Circle (IRLP / EchoLink / WIRES)   [overlay: centre]
+  "\\0": [{ t: "circle", a: { cx: "12", cy: "12", r: "9" } }], // Circle (IRLP / EchoLink / WIRES)   [overlay: center]
   "\\8": [
     { t: "rect", a: { height: "7.5", rx: "1.5", width: "17", x: "3.5", y: "13" } },
     { t: "path", a: { d: "M7.6 4.6a6.5 6.5 0 0 1 8.8 0M10.1 7.8a3 3 0 0 1 3.8 0" } },
@@ -789,7 +789,7 @@ export const APRS_GLYPHS: Record<string, GlyphNode[]> = {
     { t: "path", a: { d: "M12 10.2c0-3.6 1.8-6.6 6-6.6-2.8 1.7-4 3.8-4.1 6.6" } },
     { t: "path", a: { d: "M12 13.8c0 3.6-1.8 6.6-6 6.6 2.8-1.7 4-3.8 4.1-6.6" } },
   ], // Hurricane / tropical storm
-  "\\A": [{ t: "rect", a: { height: "17", rx: "2", width: "17", x: "3.5", y: "3.5" } }], // Box   [overlay: centre]
+  "\\A": [{ t: "rect", a: { height: "17", rx: "2", width: "17", x: "3.5", y: "3.5" } }], // Box   [overlay: center]
   "\\B": [
     { t: "path", a: { d: "M3 6.5h9.6a2.4 2.4 0 1 0-2.4-2.4" } },
     { t: "path", a: { d: "M3 11.5h13" } },
@@ -816,7 +816,7 @@ export const APRS_GLYPHS: Record<string, GlyphNode[]> = {
     { t: "path", a: { d: "M5 9.8V17h14V9.8" } },
     { t: "path", a: { d: "M3 17h18" } },
     { t: "path", a: { d: "M4.5 20.5h15" } },
-  ], // Depot   [overlay: centre]
+  ], // Depot   [overlay: center]
   "\\E": [
     { t: "path", a: { d: "M3.5 21h17" } },
     { t: "path", a: { d: "M8 21c0-3.6 3-4.2 3-7.4S8 9.6 8 6.4" } },
@@ -870,7 +870,7 @@ export const APRS_GLYPHS: Record<string, GlyphNode[]> = {
   ], // Lighthouse
   "\\M": [
     { t: "path", a: { d: "M12 2.8 4.5 5.8v6.4c0 4 3 6.8 7.5 8.5 4.5-1.7 7.5-4.5 7.5-8.5V5.8Z" } },
-  ], // MARS   [overlay: centre]
+  ], // MARS   [overlay: center]
   "\\N": [
     { t: "path", a: { d: "M12 20.5V13" } },
     { t: "path", a: { d: "M9 13h6l-1-4h-4Z" } },
@@ -968,7 +968,7 @@ export const APRS_GLYPHS: Record<string, GlyphNode[]> = {
     },
     { t: "path", a: { d: "M8.5 16.6l0.0 3.2M12 16.6l0.0 3.2M15.5 16.6l0.0 3.2" } },
   ], // Rain
-  "\\a": [{ t: "path", a: { d: "M12 2.5 21.5 12 12 21.5 2.5 12Z" } }], // Diamond — organisation / affiliation   [overlay: centre]
+  "\\a": [{ t: "path", a: { d: "M12 2.5 21.5 12 12 21.5 2.5 12Z" } }], // Diamond — organization / affiliation   [overlay: center]
   "\\b": [
     { t: "path", a: { d: "M3 6.5h9.6a2.4 2.4 0 1 0-2.4-2.4" } },
     { t: "path", a: { d: "M3 11.5h11a2.4 2.4 0 1 1-2.4 2.4" } },
@@ -1035,8 +1035,8 @@ export const APRS_GLYPHS: Record<string, GlyphNode[]> = {
   "\\m": [
     { t: "path", a: { d: "M12 21v-6.6" } },
     { t: "rect", a: { height: "10.4", rx: "1.5", width: "18", x: "3", y: "4" } },
-  ], // Value signpost (3-digit)   [overlay: centre]
-  "\\n": [{ t: "path", a: { d: "M12 4 21 19.5H3Z" } }], // Triangle   [overlay: centre]
+  ], // Value signpost (3-digit)   [overlay: center]
+  "\\n": [{ t: "path", a: { d: "M12 4 21 19.5H3Z" } }], // Triangle   [overlay: center]
   "\\o": [{ t: "circle", a: { cx: "12", cy: "12", r: "4.5" } }], // Small circle
   "\\p": [
     { t: "circle", a: { cx: "8", cy: "7.6", r: "3.2" } },
@@ -1094,7 +1094,7 @@ export const APRS_GLYPHS: Record<string, GlyphNode[]> = {
     { t: "path", a: { d: "M2.5 11.5 12 4l9.5 7.5" } },
     { t: "path", a: { d: "M5.5 11.5V20M18.5 11.5V20" } },
     { t: "path", a: { d: "M3.5 20h17" } },
-  ], // Shelter   [overlay: centre]
+  ], // Shelter   [overlay: center]
   "\\{": [
     { t: "path", a: { d: "M3 7.6c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0" } },
     { t: "path", a: { d: "M3 12.6c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0" } },
@@ -1134,7 +1134,7 @@ export const APRS_OVERLAY_SLOT: Record<string, OverlaySlot> = {
   "\\": ["badge"], // \\  GPS / navigation device
   "^": ["badge"], // \^  Aircraft (top view)
   _: ["badge"], // \_  Weather station with digipeater
-  a: ["centre", 15.7, 10.0], // \a  Diamond — organisation / affiliation
+  a: ["centre", 15.7, 10.0], // \a  Diamond — organization / affiliation
   c: ["badge"], // \c  CD triangle (RACES / CERT / SATERN)
   h: ["badge"], // \h  Store / hamfest
   i: ["badge"], // \i  Point of interest

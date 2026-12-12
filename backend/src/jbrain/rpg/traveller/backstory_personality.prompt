@@ -1,6 +1,6 @@
 ---
 name: rpg.traveller.backstory_personality
-version: rpg-traveller-backstory-personality-v1
+version: rpg-traveller-backstory-personality-v2
 description: Describes a Traveller's personality - temperament, what drives them, how they talk and treat people, a habit and a flaw - from their characteristics, careers, events, associates, the player's term notes, any saved history and appearance. The player edits or keeps it; the AI seat that plays the character reads it.
 strength: low
 input: [name, facts, notes, history, look, cap]
@@ -36,3 +36,6 @@ How to write it:
 - No numbers, no rule names, no events the record doesn't hold.
 
 Answer with the description only.
+
+Spell in American English (armor, maneuver, color, defense, center), even where the rulebook
+spells a word the British way; a direct quote from it stays as written.

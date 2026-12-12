@@ -256,7 +256,7 @@ class ConversationSaver:
             return
         if self._task is not None and not self._task.done():
             if self._saving:
-                return  # a cancelled save leaves a file with no sidecar; it re-checks the claim
+                return  # a canceled save leaves a file with no sidecar; it re-checks the claim
             self._task.cancel()
         self._task = asyncio.create_task(self._save(store, model, lock, after_s))
 
@@ -266,7 +266,7 @@ class ConversationSaver:
         await asyncio.sleep(after_s)
         try:
             async with lock if lock is not None else contextlib.nullcontext():
-                # Only now: a save still waiting for a turn to finish is cancelled and waits
+                # Only now: a save still waiting for a turn to finish is canceled and waits
                 # anew, since that turn's claim is too young for this save to take.
                 self._saving = True
                 await store.save_idle_conversation(model)

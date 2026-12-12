@@ -20,8 +20,8 @@ Read from `github.com/britcruise9/GrowBot` (the `app/` folder is a byte-for-byte
 browser code growbot.dev serves, snapshot of private commit `17e8689c`, 2026-10-13) and the
 body kit zip.
 
-- **Licence.** PolyForm Noncommercial 1.0.0 for code, CC BY-NC 4.0 for docs. A personal,
-  noncommercial copy in this repo is permitted; the licence text and any `Required Notice:`
+- **License.** PolyForm Noncommercial 1.0.0 for code, CC BY-NC 4.0 for docs. A personal,
+  noncommercial copy in this repo is permitted; the license text and any `Required Notice:`
   lines travel with it. The GrowBot name and logo are trademarks, so the copy is never
   republished as a product.
 - **The creature** is `app/v3/next.html` (1.5 MB; five inline `<script>` blocks and a few
@@ -126,7 +126,7 @@ needs no new mDNS alias, which would otherwise only be installed by a host updat
 |---|---|
 | `/api/config`, `/api/models` | the box's settings (§2b): model per lane (`fast`/`active`/`dream`), vision, voice |
 | `/api/llm[-stream]?target=openrouter` | a new api router (`api/growbot_llm.py`), residency-aware with its own slot role, authenticated by `growbot.token` — the `jcode_llm.py` shape, not its routes or token. Never the llama-swap gateway directly (compose's "freeze the host" rule) |
-| `/api/llm?target=*-audio` | `tts-stt` whisper `/v1/audio/transcriptions`, its `verbose_json` normalised to the Groq shape upstream reads (`segments[].no_speech_prob`, `avg_logprob`), since whisper.cpp builds differ |
+| `/api/llm?target=*-audio` | `tts-stt` whisper `/v1/audio/transcriptions`, its `verbose_json` normalized to the Groq shape upstream reads (`segments[].no_speech_prob`, `avg_logprob`), since whisper.cpp builds differ |
 | `/api/fish-tts` | `tts-stt` Kokoro `/tts` (WAV). This is the creature's only voice (§2a) |
 | `/api/device`, `/api/redeem`, `/api/transfer` | one owned device, no metering |
 | `/api/journal`, `/api/episodes`, `/api/gallery`, `/api/ev`, `/api/hit`, `/api/feedback` | 204, stored nowhere (a `DELETE` of journal or episodes answers `{"ok":true}`, which the app's erase flow reads). The feedback widget is not served; `analytics.js` is, because the page calls it unguarded, but it only posts to `/api/ev`, which goes nowhere. The creature's memory stays on the phone until G4 |
@@ -214,7 +214,7 @@ change made on one phone is invisible everywhere else.
   growbot/README.md "Leg calibration".
 - **The rest of the creature's keys followed, per persona** (owner, 2026-11-12: *"the cell
   phone should just be a display, not a data storage device"*). Rather than the report-and-queue
-  table above, every localStorage key that is the creature's (coat colour, games guide, volume,
+  table above, every localStorage key that is the creature's (coat color, games guide, volume,
   speech speed, camera, low power, remembered `?flags`; `growbot-box.js` `KEYS`) lives in
   `growbot_personas.prefs` (migration 0263): pulled into the page before it runs, each change
   sent back as a per-key patch, and an owner's `PATCH …/prefs` taken where the creature stands
@@ -331,7 +331,7 @@ through the api into Postgres under RLS with an isolation test (rule 3), and are
 sensitive: they name people the camera saw.
 
 **Call log.** The owner asked (2026-11-12) for every prompt and reply kept, so the creature's
-slowness and its answers can be analysed: `app.growbot_calls` (migration 0260, owner-only RLS,
+slowness and its answers can be analyzed: `app.growbot_calls` (migration 0260, owner-only RLS,
 kept a week). The model lane (`api/growbot_llm.py`) writes an `llm` row per turn after it
 ends: the request as sent to the engine with each picture replaced by its media type and
 base64 size (never the pixels), the reply rebuilt from the stream (words, thinking, tool
@@ -690,8 +690,8 @@ is a security-reviewed change. The sidecar stays on the `internal: true` `panel`
   `app.growbot_policies`, owner-only under RLS), and the Move pane's *Walk with* row picks one.
   A walk move then carries the policy's id; the sidecar hands the creature its JSON
   (`/api/box/policy`, read from the api's internal route), and `gbTrainedWalk` in
-  `growbot-box.js` runs it on the phone: the training's neutral settle, gravity levelled to
-  +z, the heading integrated from the levelled gyro, and each pad key a target heading (ahead,
+  `growbot-box.js` runs it on the phone: the training's neutral settle, gravity leveled to
+  +z, the heading integrated from the leveled gyro, and each pad key a target heading (ahead,
   ±90°, behind or backing away when the walk takes speed), with the stock walks' tip, grab,
   pause and hide stops. No sync PR is needed per walk. ◻️ Bench check: the turn sign on the
   real robot. ✅ Watching it from the phone (owner, 2026-11-14: *"viewed on my phone in real time as

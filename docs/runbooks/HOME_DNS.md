@@ -50,7 +50,7 @@ the router, and the router fell through to the Secondary. So with Spectrum's rou
   box as DNS (a GL.iNet Flint 2 or a Firewalla; see the plan, §4).
 
 The Primary can stay pointed at the box: it costs nothing, and a router firmware that
-starts honouring it will route the house through the box with no further change.
+starts honoring it will route the house through the box with no further change.
 
 ## What it blocks
 

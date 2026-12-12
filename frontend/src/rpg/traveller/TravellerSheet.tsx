@@ -27,7 +27,7 @@ function title(id: string): string {
   return id.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** Skills as rows, specialities spelt out: "Pilot (small craft)". */
+/** Skills as rows, specialties spelled out: "Pilot (small craft)". */
 function skillRows(path: TravellerLifepath): { name: string; level: number }[] {
   const rows: { name: string; level: number }[] = [];
   for (const [skill, level] of Object.entries(path.skills.base)) {

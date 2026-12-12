@@ -10,7 +10,7 @@ params:
       description: 'The Traveller''s seat: s1, s2, s3 or s4.'
     skill:
       type: string
-      description: 'The skill the task uses, as the rules name it, with a speciality where it
+      description: 'The skill the task uses, as the rules name it, with a specialty where it
         matters, such as "Electronics (sensors)" or "Pilot (small craft)". "none" for a plain
         characteristic check. The engine adds the Traveller''s level, or DM-3 untrained.'
     characteristic:
@@ -42,7 +42,7 @@ params:
         - value
     boon:
       type: boolean
-      description: 'Optional: the situation strongly favours them (roll three dice, keep the
+      description: 'Optional: the situation strongly favors them (roll three dice, keep the
         best two).'
     bane:
       type: boolean

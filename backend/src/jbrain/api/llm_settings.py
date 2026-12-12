@@ -397,11 +397,11 @@ class LocalModelInfo(BaseModel):
     id: str
     label: str
     # Provisioned on the box (in LOCAL_MODELS) — the weights are installed and it CAN be
-    # made available. The Catalogue tab's install/uninstall state.
+    # made available. The Catalog tab's install/uninstall state.
     enabled: bool
     # Effective-available to the router: provisioned AND not marked unavailable by the
     # operator. Only these show in the Available/Resident tabs and can be staged/loaded. A
-    # per-owner runtime toggle (the Catalogue's Available switch) that keeps the weights.
+    # per-owner runtime toggle (the Catalog's Available switch) that keeps the weights.
     available: bool
     # Queued for provisioning from the PWA but not yet on the box (in the install
     # queue and not enabled). The next update downloads it and flips it to enabled.
@@ -1163,7 +1163,7 @@ _REGEN_LOCK = asyncio.Lock()
 
 
 async def regen_gateway_config(settings: Settings, store: SqlSettingsStore) -> None:
-    """Re-stamp llama-swap.yaml from the saved overrides, serialised by `_REGEN_LOCK`."""
+    """Re-stamp llama-swap.yaml from the saved overrides, serialized by `_REGEN_LOCK`."""
     async with _REGEN_LOCK:
         await _regen_gateway_config(settings, store)
 
@@ -1686,7 +1686,7 @@ class ImageMinTokensIn(BaseModel):
 
 
 # llama.cpp's own ceiling for this projector family (`set_limit_image_tokens(8, 4096)`), so a
-# floor above it could never be honoured and would only mislead whoever set it.
+# floor above it could never be honored and would only mislead whoever set it.
 IMAGE_TOKENS_MAX = 4096
 
 
@@ -1896,7 +1896,7 @@ async def set_auto_restore(
 ) -> LlmSettingsOut:
     """Turn the end-of-turn restore on or off.
 
-    ON (the default) is the long-standing behaviour: when a displacement (an image render, a
+    ON (the default) is the long-standing behavior: when a displacement (an image render, a
     code session, a big one-off) evicts models, the box puts them back once the turn ends, so
     it drifts to a steady state instead of cold-loading on the next turn. OFF stops that, and
     a model comes back only when a turn actually needs it.
@@ -2742,7 +2742,7 @@ async def kv_prefix_clear(
     running this box remotely does not have. Measured on the box at 94% of the budget with no
     way to act on it.
 
-    Safe at any time. A deleted file costs at most one re-prefill — the behaviour without this
+    Safe at any time. A deleted file costs at most one re-prefill — the behavior without this
     store at all — and the next prime writes it back. It never touches a resident slot, so a
     conversation in flight keeps its KV."""
     if kv_prefix is None:

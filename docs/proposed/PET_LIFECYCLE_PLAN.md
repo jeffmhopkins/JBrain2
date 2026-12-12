@@ -19,7 +19,7 @@ the PWA (`PET_ENDPOINT_PWA_PLAN.md`, `frontend/src/pet/`).
 **Mostly no, and specifically yes for the ostrich.**
 
 A baby is not new artwork; it is **proportion**. Neoteny is a short list — bigger head, bigger
-eyes, shorter limbs, rounder body — and `face.c` is already parameterised for exactly that.
+eyes, shorter limbs, rounder body — and `face.c` is already parameterized for exactly that.
 The figure has per-form constants and a whole-figure transform (`SX()`/`SY()` scale
 coordinates as they are computed rather than resampling a finished bitmap), and the eyes are
 one shared call with a scale argument. So a **single `growth` float, 0..1, threaded through
@@ -39,7 +39,7 @@ So the shape to build is:
   `draw_robot()`/`draw_ostrich()` behind one `face_draw()`. Not a second animation system.
 - **The rig, the emotions and the gags DO NOT FORK.** A baby's wave is the adult's wave with
   shorter arms. A baby that needs its own action table doubles the content budget forever, and
-  `rig.h` already states the governing rule: *a form decides shapes, never behaviour.*
+  `rig.h` already states the governing rule: *a form decides shapes, never behavior.*
 
 Concretely for the ostrich chick, using numbers that exist: the neck is a 7-segment loop
 (drop it to 2-3), `OS_LEG_L 92` → ~34, `OS_HEAD_W 128` → ~112 against a much smaller body, the

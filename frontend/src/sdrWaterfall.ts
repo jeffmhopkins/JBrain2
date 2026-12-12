@@ -1,4 +1,4 @@
-// How a waterfall turns dB into colour, and how many rows a picture of it is worth.
+// How a waterfall turns dB into color, and how many rows a picture of it is worth.
 // The arithmetic only — no canvas, no React.
 //
 // Kept apart from the component because this is the half that can be wrong in a way
@@ -15,7 +15,7 @@
 
 import type { SpectrumRow } from "./sdrSpectrum";
 
-/** How much history the picture holds, and how long the colour scale is taken over.
+/** How much history the picture holds, and how long the color scale is taken over.
  *  Three minutes is long enough that a net or a repeater conversation is visible as a
  *  shape; eight seconds is long enough for a stable percentile and short enough that
  *  the first sight of a band is not painted flat. */
@@ -79,10 +79,10 @@ export function historyRows(fps: number | null, bins: number): number {
   return Math.max(MIN_ROWS, Math.min(wanted, budget));
 }
 
-/** Whether the colour window has been given long enough to be held.
+/** Whether the color window has been given long enough to be held.
  *
  *  **The scale is calibrated once, then held.** Re-taking it every row is the obvious
- *  thing and it is wrong: the picture then renormalises around whatever is on the air,
+ *  thing and it is wrong: the picture then renormalizes around whatever is on the air,
  *  so a strong carrier appearing makes the noise floor go dark and a band that has gone
  *  quiet blooms — exactly the two changes the owner is watching for, erased by the act
  *  of watching.
@@ -117,7 +117,7 @@ function percentile(sorted: number[], fraction: number): number {
   return sorted[at] as number;
 }
 
-/** The colour window for a band, from the rows seen so far. */
+/** The color window for a band, from the rows seen so far. */
 export function calibrate(rows: readonly SpectrumRow[]): Scale {
   const flat: number[] = [];
   for (const row of rows) {
@@ -130,7 +130,7 @@ export function calibrate(rows: readonly SpectrumRow[]): Scale {
   return { lowDb: low, highDb: Math.max(high, low + MIN_SPAN_DB) };
 }
 
-/** One bin's colour: dark blue → steel → amber, as `sweep.waterfall_png` paints it.
+/** One bin's color: dark blue → steel → amber, as `sweep.waterfall_png` paints it.
  *
  *  The app's own accents rather than a rainbow. A perceptually uneven palette invents
  *  edges the data does not have, and on a waterfall those read as signals. */
@@ -149,7 +149,7 @@ export function shade(db: number, scale: Scale): [number, number, number] {
 /** Paint `rows` — newest first — into an RGBA buffer `bins` wide and `height` tall.
  *
  *  **Newest at the BOTTOM, scrolling up**, which is the owner's call (2026-09-04) and
- *  the convention a spectrum analyser uses: the live edge sits against the frequency
+ *  the convention a spectrum analyzer uses: the live edge sits against the frequency
  *  axis it is measured on, and history rises away from it. This was built the other way
  *  round — receivers like SDR# and gqrx default to newest-at-top — and both are real
  *  conventions, so it is a preference rather than a correction.
@@ -299,7 +299,7 @@ export function shadeRow(
   for (let x = 0; x < columns; x += 1) {
     const value = reduced[x] as number;
     // A column no bin reached is a frame that lost a block. Left transparent, because
-    // painting its floor colour would claim a measurement that was not taken.
+    // painting its floor color would claim a measurement that was not taken.
     if (!Number.isFinite(value)) continue;
     const [r, g, b] = shade(value, scale);
     const at = x * 4;
@@ -337,7 +337,7 @@ export function paint(
     }
     for (let x = 0; x < columns; x += 1) {
       // A column no bin reached is a frame that lost a block. Left transparent, because
-      // painting its floor colour would claim a measurement that was not taken.
+      // painting its floor color would claim a measurement that was not taken.
       const value = reduced[x] as number;
       if (!Number.isFinite(value)) continue;
       const [r, g, b] = shade(value, scale);

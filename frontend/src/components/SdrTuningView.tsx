@@ -3,7 +3,7 @@
 // Binding spec: docs/mocks/sdr-tuning-view/. The owner's ask was "a narrow spectrum
 // view that's signal bw*2 but centered — would help with tuning", and the span rule
 // the mock settled on is twice the DEMODULATOR'S PASSBAND, so the shaded band is a
-// fixed fraction of the picture on every band. That makes "am I centred?" a shape
+// fixed fraction of the picture on every band. That makes "am I centered?" a shape
 // question rather than a number one.
 //
 // **The picture and the sound are the same samples.** The sidecar demodulates the I/Q
@@ -37,10 +37,10 @@ import { type Scale as FallScale, paint as fallPaint, reduce, shadeRow } from ".
  *  channel drawn two ways and nothing below either of them moves when you switch. */
 const CHART_H = 78;
 
-/** How far the colour window may drift before the waterfall is repainted from its
- *  numbers rather than scrolled. Scrolling is what makes it cheap — one row of colour
+/** How far the color window may drift before the waterfall is repainted from its
+ *  numbers rather than scrolled. Scrolling is what makes it cheap — one row of color
  *  a frame instead of the whole picture — but the pixels already on the canvas were
- *  coloured against the OLD window, so a window that has really moved leaves the
+ *  colored against the OLD window, so a window that has really moved leaves the
  *  history saying something it did not measure. A decibel is under what the eye can
  *  see in this palette and rare enough that the repaint costs nothing in practice. */
 const REPAINT_DB = 1;
@@ -57,7 +57,7 @@ const HEADROOM_DB = 4;
  *  The picture is drawn from the newest row alone — that is what makes it live — but
  *  the sentence under it is not, and this is why. An FM signal's instantaneous
  *  spectrum is asymmetric because the carrier is swinging, so a single 100 ms frame
- *  puts the signal's apparent centre somewhere it is not: measured on air, a
+ *  puts the signal's apparent center somewhere it is not: measured on air, a
  *  correctly-tuned 104.1 read 39 kHz off. Averaged over eight frames the swing cancels
  *  and what is left is where the carrier actually sits.
  *
@@ -79,7 +79,7 @@ function token(el: Element, name: string, fallback: string): string {
   return value || fallback;
 }
 
-/** Paint one row. Everything that is not text: the passband, the trace, the centre
+/** Paint one row. Everything that is not text: the passband, the trace, the center
  *  line, and the caret on a signal that is off it. */
 function paint(
   canvas: HTMLCanvasElement,
@@ -104,7 +104,7 @@ function paint(
     return h - Math.min(1, Math.max(0, t)) * h;
   };
 
-  // The passband. The ROW is centred on the tuned frequency — which is the row's own
+  // The passband. The ROW is centered on the tuned frequency — which is the row's own
   // middle — but the passband need not be: SSB is one-sided, so `passbandCentreHz`
   // offsets the shading to where the demodulator actually listens (C14). Zero on every
   // symmetric mode, so this is the old arithmetic everywhere else.
@@ -156,7 +156,7 @@ function paint(
     ctx.stroke(line);
   }
 
-  // The centre: where the radio is actually tuned.
+  // The center: where the radio is actually tuned.
   ctx.strokeStyle = text;
   ctx.globalAlpha = 0.8;
   ctx.beginPath();
@@ -165,7 +165,7 @@ function paint(
   ctx.stroke();
   ctx.globalAlpha = 1;
 
-  // The caret, only when there is something to point at that is not already centred.
+  // The caret, only when there is something to point at that is not already centered.
   if (tuning && !tuning.centred) {
     const x = xOf(centre + tuning.offsetHz);
     const y = yOf(tuning.peakDb);
@@ -196,7 +196,7 @@ function paint(
  *  across a thousand device columns — and that is safe where the vertical was not,
  *  because the factor is fixed and the data does not move through it.
  *
- *  Scrolled rather than repainted: only the newest row is coloured each frame. The
+ *  Scrolled rather than repainted: only the newest row is colored each frame. The
  *  history is kept as NUMBERS as well, because a scrolled canvas cannot be recoloured
  *  when the window moves, and `REPAINT_DB` is when that is cashed in. */
 function fall(
@@ -239,7 +239,7 @@ function fall(
     );
   }
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  // Nearest-neighbour on the way up: a bin becomes a block of identical columns rather
+  // Nearest-neighbor on the way up: a bin becomes a block of identical columns rather
   // than a gradient between two measurements that were never taken.
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, 0, 0, canvas.width, canvas.height);
@@ -248,7 +248,7 @@ function fall(
 
 /** The tuning references, drawn over whichever picture is underneath. Both modes need
  *  them and neither owns them: the passband is what the demodulator hears and the
- *  centre is where the radio is pointed, and those are true of a waterfall too. */
+ *  center is where the radio is pointed, and those are true of a waterfall too. */
 function guides(
   canvas: HTMLCanvasElement,
   row: SpectrumRow,
@@ -373,7 +373,7 @@ export function SdrTuningView({
   const confirmedRef = useRef(bandwidthHz);
   // The waterfall's own pixels, kept off-screen at one column per BIN and one row per
   // DEVICE pixel. Off-screen because the visible canvas is scrolled every frame and a
-  // scrolled canvas no longer holds the numbers a resize or a colour-window change has
+  // scrolled canvas no longer holds the numbers a resize or a color-window change has
   // to redraw from — `historyRef` does, which is why both exist.
   const fallRef = useRef<HTMLCanvasElement | null>(null);
   const historyRef = useRef<SpectrumRow[]>([]);
@@ -391,7 +391,7 @@ export function SdrTuningView({
       const canvas = canvasRef.current;
       // Only a CHANNEL row. The same stream carries band rows from a spectrum session
       // on another radio, and one of those drawn here would be a picture of somewhere
-      // else, centred on a frequency it does not contain.
+      // else, centered on a frequency it does not contain.
       if (!canvas || !next || next.passbandHz <= 0) return;
       const finite = next.db.filter((v) => Number.isFinite(v));
       if (finite.length === 0) return;
@@ -677,7 +677,7 @@ export function SdrTuningView({
                 className="tv-nudge"
                 onClick={() => onTune(Math.round(frequencyHz + tuning.errorHz))}
               >
-                Centre it
+                Center it
               </button>
             )}
           </>

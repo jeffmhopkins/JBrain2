@@ -40,7 +40,7 @@ class FakeGateway:
     def oneshot_status(self, kind: str, tail: int) -> UpdateStatus:
         # "update" is NOT a oneshot kind. The real gateway does not complain about
         # it: `_latest("jbrain.oneshot=update")` matches nothing and the status
-        # reads "none". Modelled as that quiet no rather than an exception on
+        # reads "none". Modeled as that quiet no rather than an exception on
         # purpose — raising is swallowed by the fail-closed path, which would make
         # the buggy version look correct. That is how the defect hid the first time.
         if kind == "update":

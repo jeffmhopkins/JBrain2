@@ -7,8 +7,8 @@ params:
   properties:
     npcs:
       type: array
-      description: 'Everyone the Travellers fight, each {name, STR, DEX, END, armour,
-        attack_dm, weapon}. Characteristics 0 to 15 (unnamed ones count as 7); armour is
+      description: 'Everyone the Travellers fight, each {name, STR, DEX, END, armor,
+        attack_dm, weapon}. Characteristics 0 to 15 (unnamed ones count as 7); armor is
         their protection; attack_dm is their weapon skill plus its characteristic DM; weapon
         is its name and damage, such as "autopistol 3D-3". Use the adventure''s numbers when
         it gives them. Someone on the roster with stats comes in by npc instead, still hurt from

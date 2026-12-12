@@ -136,7 +136,7 @@ ASK_OWNER_TOOL = "ask_owner"
 # `sdr_stop` are `web`-gated jerv-only tools (`analyze_stream` reads a video URL — live or VOD —
 # via yt-dlp + ffmpeg, docs/archive/STREAM_ANALYSIS_PLAN.md; the SSRF-guarded second
 # outbound leg after web_fetch). `weather` runs directly over the pinned Open-Meteo upstreams (it
-# sends only a public place name / city centre, never the owner's precise fix — the
+# sends only a public place name / city center, never the owner's precise fix — the
 # location firewall). Image GENERATION/editing is NOT an agent tool: the owner drives
 # ComfyUI through the Images launcher (api/images_render.py); `analyze_image` is the
 # read-only vision sidecar that remains. `transcribe` drives the on-box whisper gateway,
@@ -267,7 +267,7 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Absent from the registry when no browser sidecar is configured.
         "browse",
         # The external-source video library read umbrella (TOOL_CATALOG_PLAN.md):
-        # `external_video(action=search|list|read)` — search the analysed-YouTube corpus,
+        # `external_video(action=search|list|read)` — search the analyzed-YouTube corpus,
         # browse/count the whole library, or read one video's FULL transcript. Sandboxed
         # jerv-only alongside web_search; reads the general-domain corpus via a purpose-built
         # scope, never the owner's notes (EXTERNAL_VIDEO_INGESTION_PLAN.md). show/remove stay
@@ -772,12 +772,12 @@ NOTE_INGEST_ON_REPLY_TOOLS: frozenset[str] = NOTE_INGEST_UNATTENDED_TOOLS | froz
 # The rule it encodes, stated once: **a stranger's words may cause a FACT, and nothing
 # else.** They may resolve and mint entities and state everything the note says, because
 # that is what the owner approved the submission FOR — D10's "unrestricted in *what* it
-# may write" is honoured exactly, the pass's whole write surface present, unnarrowed, at
+# may write" is honored exactly, the pass's whole write surface present, unnarrowed, at
 # the same budgets, through the same `commit_facts`, with the same floor and the same span
 # check. Since R3 that surface is `resolve_entity` + `close_reading`, because it is
 # derived from the unattended set and that set now holds one fact verb. What a third-party
 # reading may NOT do is RETRACT: it commits and the settle refuses to sweep on it
-# (`clarify.PassReading.third_party`), because a reading is a write and not a licence when
+# (`clarify.PassReading.third_party`), because a reading is a write and not a license when
 # the reader is not the owner.
 # They may not open a channel to the owner, escalate past the arbiter, edit a standing
 # instruction, or aim the corpus.

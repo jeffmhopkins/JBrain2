@@ -105,7 +105,7 @@ export function decodeRate(state: AprsLogState, now: number = Date.now()): strin
   return `${Math.round((recent.length / STALE_AFTER_MS) * 3_600_000)} pkt/hr`;
 }
 
-/** One of the owner's radio commands, as the tab summarises it. Read-only here: the
+/** One of the owner's radio commands, as the tab summarizes it. Read-only here: the
  * editor lives in Tasks, and two doors onto one object need care they do not repay. */
 export interface AprsCommand {
   id: string;

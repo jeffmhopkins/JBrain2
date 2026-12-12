@@ -80,7 +80,7 @@ MODES = ("fm", "nfm", "wbfm", "am", "usb", "lsb")
 #: The widest and narrowest filter the sidecar will accept, in Hz. Only a BOUND, not the
 #: ladder: the ladder is per-mode and lives in `deploy/sdr/demod.py`, and duplicating it
 #: here would be a second place to forget a rung. This exists so an absurd value is
-#: refused as a 422 by the schema rather than travelling to the sidecar to come back a
+#: refused as a 422 by the schema rather than traveling to the sidecar to come back a
 #: 400 — the sidecar remains the authority on which exact widths are real.
 MIN_BANDWIDTH_HZ = 1_000
 MAX_BANDWIDTH_HZ = 200_000
@@ -212,7 +212,7 @@ async def _radio_for(
 
     `serial` is the owner pointing at a radio from a screen where the radio is the
     object. It changes the question from "which one" to "may that one" — see
-    `roles.named` — and is honoured rather than treated as a hint."""
+    `roles.named` — and is honored rather than treated as a hint."""
     return await for_purpose(
         request.app.state.supervisor_client,
         settings.supervisor_token,
@@ -244,7 +244,7 @@ async def _tuning_for(request: Request, owner: Any, serial: str | None) -> Radio
     share and widening it to carry hardware settings would make every caller of the
     rule carry the settings too.
 
-    An unknown or unnamed radio answers with the defaults, which is the behaviour of a
+    An unknown or unnamed radio answers with the defaults, which is the behavior of a
     box that never opened the screen: no converter, no pinned gain. That is also the
     right answer when the USB scan could not see (`Choice.serial is None`), because a
     converter nobody can confirm is in front of a radio nobody can name must not be
@@ -272,7 +272,7 @@ async def _session_radio(settings: Any, session_id: str | None) -> str | None:
     """Which radio the session being retuned is on, or None if nothing says.
 
     A retune names a session, not a radio, so the converter offset that has to be
-    honoured belongs to whichever dongle that session opened. Read from the sidecar's
+    honored belongs to whichever dongle that session opened. Read from the sidecar's
     own health rather than guessed from settings: with two radios attached, guessing
     would pick a converter that is in front of the other one."""
     health = await _health(_base(settings))
@@ -746,7 +746,7 @@ class SectionOut(BaseModel):
     """True below 24 MHz, where the tuner is bypassed — and therefore where there is no
     gain control at all, because the tuner is powered down."""
     sample_rate_hz: int
-    """What the radio digitises to draw this section in one hop, and 0 on the tiers
+    """What the radio digitizes to draw this section in one hop, and 0 on the tiers
     rtl_power still serves. The picture is this WIDE, not as wide as the section: the
     frame is the passband."""
     fft_bins: int

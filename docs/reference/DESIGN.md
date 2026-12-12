@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-12 — A Traveller space fight shows a card under the combat tracker (ships in initiative order with hull, armour, Thrust, range strip and criticals; *Your guns*; stations), and the ship sheet gains Armour and a Combat section ('Traveller'). Prior: Only Traveller shows in the RPG: the home lists only Traveller games, campaigns and characters, *New campaign* offers only Traveller settings, *New Traveller* is the only way to make a character, and import takes only a Traveller's backup; the dice-pool character sheet and intake chat are gone ('Around the table'). Prior: Back climbs one level everywhere: leaving a card lands on the launcher it was picked from, a card opened from another card returns to it, and the top-bar chevron walks back through a card's own screens (an RPG game to its campaign, a lifepath step to the one before) ('Navigation'). Prior: An Ask that shows the GM's last words were a mistake has the GM take them back: struck through in the stream, then said again ('RPG'). Prior: The play composer is *Turn | Table | Ask*: table talk with a *To* row, answered by the AI seats and GM it names, and Ask's answers kept for the GM ('RPG'). Prior: The dice sheet waits for the player's tap, and the thinking line names the GM once a seat has moved ('RPG'). Prior: A next job's pitch reads at full width and reading size under its row, a long one folded behind *Read more*; a crew seat in the play strip opens its character's sheet; a Traveller's *Say* ends the turn; the GM's back-to-back lines are one message ('Around the table'). Prior: A Traveller game and campaign open the ship sheet (tiles only for the numbers the ship has) and the worlds the crew has seen, each a UWP decoded row by row in the rules pack's words ('Traveller'). Prior: A Traveller game plays on the RPG's play screen with its own cards: the seat strip reads each Traveller's condition, a check reads its dice, DMs, total and Effect, the owner's roll shows the dice he needs before he picks them, and a fight shows its round's coach card and the tracker, the one acting tinted amber ('Traveller'). Prior: The ⓘ is always the drawn icon, never a typed letter, so the i sits centred ('Traveller'). Prior: Traveller screens follow mock B: a coach card on every step and an ⓘ on every term ('Traveller'). Prior: A guest seat whose link expired or spent its turns offers *Take back* on the play screen, and the guest page shows how the game ended ('Seat links'). Prior: A JControl click card shows the screenshot with the point ringed ('Inline approval card'). Prior: The RPG's seats can be shared: *Share* in the Seats sheet mints a link shown once, and a guest plays that one seat at `/rpg/seat` ('Seat links'). Prior: The RPG's game master is its own persona, Vesper, and the GM and crew-seat pickers list only personas allowed at the table ('Around the table'). Prior: The RPG's player-facing text names the role, *the GM*, not Jerv: the ⓘ rules boxes, the character intake, the next-job and Set the table lines ('RPG'). Prior: Every RPG mechanic has an ⓘ that floats its rule in plain words, and a roll card's reads that roll's own dice ('RPG'). Prior: The RPG never closes on a swipe down (its stream scrolls inside it), every RPG list row shows a ⋯ that opens its rail, a campaign has a ⋯ menu of its own and a character's Edit sheet deletes it ('RPG', 'Around the table'). Prior: The RPG's pickers read one way: every option a bordered row, steel with a check when picked; the roll card's choices grouped (*Add a die*, *Trade position for effect*) with a check on each picked chip; Set the table a block per seat; downtime's open action lifted out; advancement and xp as meters ('RPG', 'Around the table'). Prior: Around the RPG's table (mock D, the campaign is the hub): the RPG home, a campaign, a character, the intake chat and seat setup, every list on a swipe rail ('RPG'). Prior: An RPG tile and game screen: the director's view with the chat's composer, and the dice sheet where the owner picks his own dice ("RPG"). Prior: A Drills tile and screen: jerv through a crisis on decoy tools, watched turn by turn, then the judge's ratings worst first ("Drills"). Prior: The Context sheet's Live slots tab on the pooled engine is the release queue (warm slot pool S2, mock C): warm chips, idle conversations oldest first with time left, working slots below a line, and the idle-timeout control; the KV pool sheet reads twenty floating slots ("Conversation-surface foot", "KV pool view"). Prior: The pooled engine's slots float (warm slot pool S1a): the KV pool sheet's rows are per role until S2, and the Context sheet's slot rows carry state, owner and last use. Prior: The Context sheet's Disk cache tab reads per engine, and its prefixes expand to show what they hold ("Conversation-surface foot"). Prior: Tapping the composer's context meter opens the Context sheet: Live slots (this chat vs whole KV pool, every slot, checkpoint saves/restores) and Disk cache (saved conversations and prefixes) ("Conversation-surface foot"). Prior: The engine is named "Pooled" everywhere it is named (the owner: Qwen4 isn't Flash), its log names engines and models rather than ids, and the Model row tells the Qwen4 builds apart ("UD-Q4_K_XL + Q8 engram"). Prior: Tapping the composer's context meter lists every engine slot the chat engaged (chat, plan steps, research agents), each against its own cap ("Conversation-surface foot"). Prior: The engine reads "Flash" everywhere it is named (it serves Flash-Next or Qwen4, so the old "Flash-Next" label misnamed it). Prior: Pictures an agent fetched to check its own work (`step_images`) render inside the expanded tool step, not the bubble. Prior: Ops → Engine gains the Pooled engine's Model row and model sheet (Flash-Next or Qwen4, with each model's pool). Prior: the vitals detail lists every model call (creature thinks, code mode, background jobs, the assistant) above the box events, and the empty roster stops guessing at an image or a load. Prior: a persona's page gains a *Map* tab, its sketch map of the house. Prior: the Trained walks sheet folds the walks a master learned from under it. Prior: the GrowBot Body tab is redesigned as a remote plus rows (one walk row and sheet, Tap a move | Steer live in place of the second Drive, tricks on one sideways line, Follow me, Body test and Legs as sheets, the robot's key and Who wears in its sheet, developer tools folded away). Prior: the Jobs Runs list keeps spawn order (newest on top) instead of jumping on every update. Prior: the Ops vitals gain a CPU busy % tile, and the load average reads as threads, not a percent. Prior: leaving Jobs returns to the launcher, and its tile dots while a run is live. Prior: the Body tab drives trained walks; picking a launcher tile closes the launcher; the Math tile is now Jobs
+> **Status:** Living · **Last verified:** 2026-12-12 — A Traveller space fight shows a card under the combat tracker (ships in initiative order with hull, armor, Thrust, range strip and criticals; *Your guns*; stations), and the ship sheet gains Armor and a Combat section ('Traveller'). Prior: Only Traveller shows in the RPG: the home lists only Traveller games, campaigns and characters, *New campaign* offers only Traveller settings, *New Traveller* is the only way to make a character, and import takes only a Traveller's backup; the dice-pool character sheet and intake chat are gone ('Around the table'). Prior: Back climbs one level everywhere: leaving a card lands on the launcher it was picked from, a card opened from another card returns to it, and the top-bar chevron walks back through a card's own screens (an RPG game to its campaign, a lifepath step to the one before) ('Navigation'). Prior: An Ask that shows the GM's last words were a mistake has the GM take them back: struck through in the stream, then said again ('RPG'). Prior: The play composer is *Turn | Table | Ask*: table talk with a *To* row, answered by the AI seats and GM it names, and Ask's answers kept for the GM ('RPG'). Prior: The dice sheet waits for the player's tap, and the thinking line names the GM once a seat has moved ('RPG'). Prior: A next job's pitch reads at full width and reading size under its row, a long one folded behind *Read more*; a crew seat in the play strip opens its character's sheet; a Traveller's *Say* ends the turn; the GM's back-to-back lines are one message ('Around the table'). Prior: A Traveller game and campaign open the ship sheet (tiles only for the numbers the ship has) and the worlds the crew has seen, each a UWP decoded row by row in the rules pack's words ('Traveller'). Prior: A Traveller game plays on the RPG's play screen with its own cards: the seat strip reads each Traveller's condition, a check reads its dice, DMs, total and Effect, the owner's roll shows the dice he needs before he picks them, and a fight shows its round's coach card and the tracker, the one acting tinted amber ('Traveller'). Prior: The ⓘ is always the drawn icon, never a typed letter, so the i sits centered ('Traveller'). Prior: Traveller screens follow mock B: a coach card on every step and an ⓘ on every term ('Traveller'). Prior: A guest seat whose link expired or spent its turns offers *Take back* on the play screen, and the guest page shows how the game ended ('Seat links'). Prior: A JControl click card shows the screenshot with the point ringed ('Inline approval card'). Prior: The RPG's seats can be shared: *Share* in the Seats sheet mints a link shown once, and a guest plays that one seat at `/rpg/seat` ('Seat links'). Prior: The RPG's game master is its own persona, Vesper, and the GM and crew-seat pickers list only personas allowed at the table ('Around the table'). Prior: The RPG's player-facing text names the role, *the GM*, not Jerv: the ⓘ rules boxes, the character intake, the next-job and Set the table lines ('RPG'). Prior: Every RPG mechanic has an ⓘ that floats its rule in plain words, and a roll card's reads that roll's own dice ('RPG'). Prior: The RPG never closes on a swipe down (its stream scrolls inside it), every RPG list row shows a ⋯ that opens its rail, a campaign has a ⋯ menu of its own and a character's Edit sheet deletes it ('RPG', 'Around the table'). Prior: The RPG's pickers read one way: every option a bordered row, steel with a check when picked; the roll card's choices grouped (*Add a die*, *Trade position for effect*) with a check on each picked chip; Set the table a block per seat; downtime's open action lifted out; advancement and xp as meters ('RPG', 'Around the table'). Prior: Around the RPG's table (mock D, the campaign is the hub): the RPG home, a campaign, a character, the intake chat and seat setup, every list on a swipe rail ('RPG'). Prior: An RPG tile and game screen: the director's view with the chat's composer, and the dice sheet where the owner picks his own dice ("RPG"). Prior: A Drills tile and screen: jerv through a crisis on decoy tools, watched turn by turn, then the judge's ratings worst first ("Drills"). Prior: The Context sheet's Live slots tab on the pooled engine is the release queue (warm slot pool S2, mock C): warm chips, idle conversations oldest first with time left, working slots below a line, and the idle-timeout control; the KV pool sheet reads twenty floating slots ("Conversation-surface foot", "KV pool view"). Prior: The pooled engine's slots float (warm slot pool S1a): the KV pool sheet's rows are per role until S2, and the Context sheet's slot rows carry state, owner and last use. Prior: The Context sheet's Disk cache tab reads per engine, and its prefixes expand to show what they hold ("Conversation-surface foot"). Prior: Tapping the composer's context meter opens the Context sheet: Live slots (this chat vs whole KV pool, every slot, checkpoint saves/restores) and Disk cache (saved conversations and prefixes) ("Conversation-surface foot"). Prior: The engine is named "Pooled" everywhere it is named (the owner: Qwen4 isn't Flash), its log names engines and models rather than ids, and the Model row tells the Qwen4 builds apart ("UD-Q4_K_XL + Q8 engram"). Prior: Tapping the composer's context meter lists every engine slot the chat engaged (chat, plan steps, research agents), each against its own cap ("Conversation-surface foot"). Prior: The engine reads "Flash" everywhere it is named (it serves Flash-Next or Qwen4, so the old "Flash-Next" label misnamed it). Prior: Pictures an agent fetched to check its own work (`step_images`) render inside the expanded tool step, not the bubble. Prior: Ops → Engine gains the Pooled engine's Model row and model sheet (Flash-Next or Qwen4, with each model's pool). Prior: the vitals detail lists every model call (creature thinks, code mode, background jobs, the assistant) above the box events, and the empty roster stops guessing at an image or a load. Prior: a persona's page gains a *Map* tab, its sketch map of the house. Prior: the Trained walks sheet folds the walks a master learned from under it. Prior: the GrowBot Body tab is redesigned as a remote plus rows (one walk row and sheet, Tap a move | Steer live in place of the second Drive, tricks on one sideways line, Follow me, Body test and Legs as sheets, the robot's key and Who wears in its sheet, developer tools folded away). Prior: the Jobs Runs list keeps spawn order (newest on top) instead of jumping on every update. Prior: the Ops vitals gain a CPU busy % tile, and the load average reads as threads, not a percent. Prior: leaving Jobs returns to the launcher, and its tile dots while a run is live. Prior: the Body tab drives trained walks; picking a launcher tile closes the launcher; the Math tile is now Jobs
 
 Binding reference for all UI work. Derived from the owner-supplied JBrain v1
 reference screens (dark composer, knowledge hub, calendar, medical entry).
@@ -15,7 +15,7 @@ Components use **tokens only** — no raw hex values outside the token sheet.
    much as `min-height`). Where painting it would inflate a row around small
    type — the turn foot's play/copy buttons, which draw nothing but a glyph and
    were making a 7.8px label sit in a 48.9px strip at 65% — the control paints
-   to its content and reclaims the floor with a transparent centred overlay.
+   to its content and reclaims the floor with a transparent centered overlay.
    That only works where the overlay has somewhere to overhang and nothing
    interactive to overlap; the omnibox's `.seg` row has neither, so it keeps a
    real 44px. `frontend/src/fontScaleCoverage.test.ts` fails the build if a
@@ -114,7 +114,7 @@ start markers ride this token (the steel `loc-lf-*` classes on the full-screen
 map are unchanged unless separately re-decided).
 
 **Accent text tokens** — `--ok-text`, `--warn-text`, `--danger-text`, `--steel-text`,
-`--violet-text` — are for accent-coloured *words* (button labels, badges, links, state
+`--violet-text` — are for accent-colored *words* (button labels, badges, links, state
 words). Dark reads the pastel as-is; light mixes it 46–54% toward `--text` so the words
 clear 4.5:1 (the Syntax tokens' pattern; `--violet-text` is 52%, measured 6.5:1 on white).
 Dots, tints and rules keep the pastel. Added with the Minecraft screen (`--violet-text` with
@@ -124,7 +124,7 @@ accent text.
 **Map-only tokens** (the Minecraft map; approved with its GUI gate,
 `docs/mocks/minecraft-map/README.md`). The void, the *Explored by* veil, the glyph halo and
 the glyph ink are part of the **picture**, so they stay dark (ink light) in both themes; only
-the label plate follows the theme. Biome colours are the renderer's own table — raw RGB inside
+the label plate follows the theme. Biome colors are the renderer's own table — raw RGB inside
 the image, like any other canvas content — and the legend's swatches repeat them.
 
 | Token | Dark | Light | Use |
@@ -165,14 +165,14 @@ accent as the glyph color — one tint formula, no per-type `-tint` tokens.
 
 ### Syntax tokens
 
-Code is coloured from a closed set of seven role tokens (`tokens.css`), never from an
+Code is colored from a closed set of seven role tokens (`tokens.css`), never from an
 accent directly, so every listing — a chat code block, the `code_run` step view — reads
 the same. Dark takes the accents as they are; light deepens each toward `--text`, because
 the muted pastels sit near 2:1 on the light `--surface-2` (fine for a chip, too faint to
 read code by) — a deliberate exception to "accents identical across themes", scoped to
 these tokens.
 
-| Token | Dark | Light | Colours |
+| Token | Dark | Light | Colors |
 |---|---|---|---|
 | `--syn-keyword` | `--violet` | violet 62% → `--text` | keywords, literals (`True`, `null`), `self`/`this` |
 | `--syn-string` | `--green` | green 58% → `--text` | strings, regexes, diff additions |
@@ -276,10 +276,10 @@ filled — the "empty bars after coming back to the PWA" symptom.
   over time and never against the other.
 - **Sync is the chart's baseline rule**, and **a healthy connection is silent**
   [decided]: synced draws a neutral `--text-3` rule with no word at all. Only
-  `pending` / `unreachable` colour the rule (`--warn` / `--danger`) and show the
+  `pending` / `unreachable` color the rule (`--warn` / `--danger`) and show the
   word beneath it. This is what replaced the top bar's 8px status dot. Note the
-  order of that decision: the word is dropped *and* the colour with it, because a
-  green rule on its own would make colour the only encoding of "healthy" — the one
+  order of that decision: the word is dropped *and* the color with it, because a
+  green rule on its own would make color the only encoding of "healthy" — the one
   thing the pairing rule forbids. Silence, not a green light, is the healthy state;
   the aria-label still reports it. A stalled stream — unreachable server, suspended
   app — **freezes and dims** the trace rather than draining it: the strip's window is
@@ -322,7 +322,7 @@ filled — the "empty bars after coming back to the PWA" symptom.
   it, and a probe fails on every deploy, when the route is briefly gone. All retries now
   go through one helper that nulls the handle before running the attempt.
 - **The chart and the GPU figure share one grid row** [decided]. They are the pair
-  the eye reads together, and laying them out as two independently-centred columns
+  the eye reads together, and laying them out as two independently-centered columns
   put the chart's middle 11px above the figure's — the reserved t/s slot pushed the
   figure down while the sync word's line box pushed the chart up. Row sharing holds
   the two on one line at any `--font-scale`; the sync word gets its own row beneath,
@@ -344,7 +344,7 @@ plus expandable detail — with **two levels**:
   with a timeout. The probe, the SSE stream and the roster all answer from its newest
   sample rather than taking their own read. Before this there were three readers — the
   supervisor's (feeding the Ops tile every 30s), the API's inline read per stream frame,
-  and the ring's — so two surfaces both labelled "GPU" could legitimately disagree, which
+  and the ring's — so two surfaces both labeled "GPU" could legitimately disagree, which
   is exactly what the owner kept seeing. Two consequences follow: a stalled read can no
   longer block a request path (it is off the loop, and there is one of it rather than one
   per client per second), and `latest()` returns None once its sample ages past a few
@@ -671,7 +671,7 @@ ones an Update fixes — the owner has no terminal (CLAUDE.md #10), so "press th
 **Ops Engine page** — a status page, not a switch. The owner settled on Flash-Next
 (2026-10-10), so the Standard / Flash-Next segmented control the 2026-10-02 GUI gate chose
 (binding mock then `docs/mocks/engine-switch/a-segmented-toggle.html`, with the round record
-in `docs/mocks/engine-switch/README.md`; behaviour `docs/plans/FLASH_NEXT_ENGINE_PLAN.md`
+in `docs/mocks/engine-switch/README.md`; behavior `docs/plans/FLASH_NEXT_ENGINE_PLAN.md`
 F3a) is gone, along with *Keep {engine}* and the not-installed / one-shot notices that
 explained why a segment was disabled. Everything that can still happen to the engine stays:
 an update or a failed start falling back, a switch started from the debug API, no engine left
@@ -704,8 +704,8 @@ up. The registers below are still that mock's.
   the engine.
 - **Cancel only while draining** (*"Cancel — nothing has stopped yet"*,
   `POST /api/settings/llm/engine/cancel`), and only while the server offers the route; a
-  server without it (404) stops being offered it. A cancelled switch ends **neutral** —
-  *"Switch cancelled — X still serving"*, no amber, no rose — because nothing was stopped.
+  server without it (404) stops being offered it. A canceled switch ends **neutral** —
+  *"Switch canceled — X still serving"*, no amber, no rose — because nothing was stopped.
   Every surface reads endings from one `isTerminal()`, so a new terminal stage cannot
   leave the banner saying "Switching…" forever.
 - **No local engine up** is the one state louder than a rollback: a rose, non-dismissable
@@ -740,7 +740,7 @@ checkpoint sidecar Flash-Next's restore gate relies on).
 **KV pool view** (GUI gate settled 2026-10-03 — chosen **C, a quiet row line + a slot
 Sheet**; binding mock `docs/mocks/kv-pool/c-slot-sheet.html`, rivals A "summary that
 expands to a table" and B "stacked bar of caps" kept beside it with the round record in
-`docs/mocks/kv-pool/README.md`; behaviour `docs/plans/FLASH_NEXT_ENGINE_PLAN.md` F3b).
+`docs/mocks/kv-pool/README.md`; behavior `docs/plans/FLASH_NEXT_ENGINE_PLAN.md` F3b).
 Flash-Next serves **one shared KV pool** (`kv_pool.n_ctx`, 512k tokens) across **twenty
 floating slots** (warm slot pool S1a, 2026-12-06; eleven role-pinned slots before it), each
 call capped by its role. Its window and slot count are the engine's, and the server refuses
@@ -772,15 +772,15 @@ slots, no `n_slots`) still read as the bullets below describe.
   holds now; the footer says the router frees idle conversations oldest first, then warm
   prompts.
 - **jerv's two chat slots** (an older server only; `chat_pair: true`, roles `interactive` and `interactive_alt`,
-  labelled *jerv chat A* / *B*) carry a neutral **holds chip** after the role chip, from the
+  labeled *jerv chat A* / *B*) carry a neutral **holds chip** after the role chip, from the
   one live per-slot field the API has (`holds`): *latest chat*, *warm, ready* or *older chat*;
   `unknown` or a missing field shows no chip — never a guess. Their expanded line adds that the
   two swap jobs: one keeps the latest chat, the other holds jerv's prompt ready for a new one,
   refilled from disk. Neutral (surface-2, secondary text), so it reads as state, not a role.
 - **Role hues pair by job family** — steel for you (interactive, interactive_alt), amber for background
   work (ingest, scheduled), violet for agents (research, jcode), green for writing
-  (workshop, pet), grey for small; the second slot of a pair is lighter. An unknown role
-  reads grey rather than failing.
+  (workshop, pet), gray for small; the second slot of a pair is lighter. An unknown role
+  reads gray rather than failing.
 - **The overcommit is a light footer, not a warning**: the caps add up to more than the
   pool, because not every job runs at once, and the router frees an idle slot when the
   pool would overrun. Pool sizes format in binary steps (e.g. 512k, 1.34M) so the overcommit is
@@ -796,7 +796,7 @@ slots, no `n_slots`) still read as the bullets below describe.
   from a real per-slot occupancy field; there is none yet, so the ticks stay unlit and the
   third tile reads *Caps total*. Nothing is estimated.
 
-C won because it keeps the model row as short as its neighbours while the whole pool is
+C won because it keeps the model row as short as its neighbors while the whole pool is
 one tap away, and gives the slots the most room and the friendliest labels. Its cost — the
 ticks are a hint, not a reading, and it adds a Sheet — is carried by the Sheet being the
 one the modal system already has. A's inline table was dense on a phone and only *said*
@@ -808,7 +808,7 @@ its legend.
 above the tiers**; binding mock `docs/mocks/flash-reasoning/b-flash-card.html`, rivals A
 "a second control inline in each tier card" and C "a Standard | Flash-Next toggle that swaps
 what the tiers edit" kept beside it with the round record in
-`docs/mocks/flash-reasoning/README.md`; behaviour `docs/plans/FLASH_NEXT_ENGINE_PLAN.md` §4c).
+`docs/mocks/flash-reasoning/README.md`; behavior `docs/plans/FLASH_NEXT_ENGINE_PLAN.md` §4c).
 While Flash-Next serves, every local pick runs on its one model. The owner sets the
 **reasoning level it runs at**, per tier and per task. These levels are stored apart from the
 Standard picks (`engine_efforts` on the LLM snapshot), so switching back restores those picks
@@ -820,7 +820,7 @@ untouched.
   open while the engine serves, and collapsed otherwise with a notice that the levels apply
   next time. So the levels can be set before a switch.
 - **Selects only, since the model is fixed.** Each tier row has a select: *Default · resolved*
-  / None / Low / Medium / High, offering only the levels the engine's model honours
+  / None / Low / Medium / High, offering only the levels the engine's model honors
   (`levels`). Tapping a tier opens one select per task. A task's Default option names only
   what it resolves to (*Default · Medium*), so the closed select fits about 150 px at phone
   width. The line under the name says where it comes from (*Medium · from the Standard pick*
@@ -935,7 +935,7 @@ worth of scrolling). The same pattern as the Settings grid:
   Minecraft (when the box has its container; it opens the Minecraft screen), Panels, Host,
   Runs (opens the Runs surface), Storage (database, notes/files/blobs, disk, swap, fans).
   Each tile carries a one-line state; a tile that needs a look gets an amber or rose dot and
-  colours its line. A tile's accessible name is *"Title: state"*, plus the longer line where
+  colors its line. A tile's accessible name is *"Title: state"*, plus the longer line where
   the tile has room for one word (Minecraft's who's-on).
 - **A tile pushes its page** (`components/PageLayer.tsx`, shared with Settings): its own back
   bar, climbed by back, a down-swipe at scroll-top or the platform back gesture.
@@ -948,17 +948,17 @@ worth of scrolling). The same pattern as the Settings grid:
   expands **its own log tail** (Follow = the SSE stream, one-tap **Copy logs**) with
   Restart and Stop/Start. *Restart all* sits at the foot of this page. There is no
   per-service Rebuild: Update rebuilds everything.
-- **Off is grey, never a fault.** A service that is stopped and opt-in (a compose profile:
-  comfyui, jcode, sdr, mqtt, the engine not chosen, the one-shot jobs) reads **off** — grey
+- **Off is gray, never a fault.** A service that is stopped and opt-in (a compose profile:
+  comfyui, jcode, sdr, mqtt, the engine not chosen, the one-shot jobs) reads **off** — gray
   dot, an *off* badge, a Start button — and never counts against its group, the banner or
   the tile; a group of nothing but off services reads *off*. The chosen engine stopping is
   still a failure. Before this, AI and "AI - Optional" sat amber and rose for good and the
-  colour stopped meaning anything.
+  color stopped meaning anything.
 - **AI usage lives on the LLM Settings screen** (`AiUsageCard`,
   `frontend/src/screens/aiUsage.tsx`): token spend belongs with the model config that
   drives it.
 
-Status colours stay paired with text (the dot's level is also the badge or the tile's line).
+Status colors stay paired with text (the dot's level is also the badge or the tile's line).
 
 **Runs — filtering (settled in a three-way mock review; chosen **B —
 multi-select show/hide chips + filter sheet** over A "kind segmented lanes" and
@@ -1259,15 +1259,15 @@ F "cluster drill"; **owner chose D, 2-hop**, `graph-d-focus-sheet-2hop.html`).
 The earlier force-directed overview/focus map was a desktop port — it leaned on
 hover, wheel-zoom, and sub-44px chrome, and a whole-graph hairball is unreadable
 on a phone (the convergent finding of the UX research pass). The Map is now a
-**local view centred on one focal entity**, never the whole graph at once:
+**local view centered on one focal entity**, never the whole graph at once:
 
-- **Deterministic 2-hop layout** — focal at the centre, 1-hop neighbours on an
+- **Deterministic 2-hop layout** — focal at the center, 1-hop neighbors on an
   inner ring, 2-hop clustered just outside each parent (capped: 8 first-ring,
   4 second per parent). No force simulation, so nodes never overlap tap targets
   and the layout never fights gestures. A floating **1 / 2 hops** toggle
   (bottom-left, one-thumb) sets depth; default is 2.
 - **Tap is the only affordance** (no hover): tapping a node or a relationship
-  row **re-centres** on it, pushing a **breadcrumb** that walks the path back.
+  row **re-centers** on it, pushing a **breadcrumb** that walks the path back.
   Every node carries a ≥44px target (the disc *is* the button).
 - **A persistent bottom panel** (not the modal `<Sheet>` — it co-occupies the
   screen, Google-Maps style; drag the handle to resize) shows the focal's
@@ -1276,8 +1276,8 @@ on a phone (the convergent finding of the UX research pass). The Map is now a
   **Open entity →**.
 - **Search is the front door** — a top input filters the in-memory graph; a
   result drops you into that entity's local view.
-- One dataset backs it: the whole graph (centred on "Me") by default, or a
-  named root's 2-hop ego; re-centring explores within what's loaded. Pinch /
+- One dataset backs it: the whole graph (centered on "Me") by default, or a
+  named root's 2-hop ego; re-centering explores within what's loaded. Pinch /
   drag pan and focal-anchored zoom stay as a bonus, never required (the layout
   fits the stage). Edge labels show only on the focal's own edges, and the
   density-aware label grid keeps the rest legible.
@@ -1513,11 +1513,11 @@ unreachable — retrying…"*. Never blame the user; never exclamation marks.
 
 - Text contrast ≥ 4.5:1 against its surface in both themes (the muted accents
   are for chrome/tints; body text is always `--text`/`--text-2`).
-- **Never dim a TEXT container with `opacity`.** It multiplies every colour beneath
+- **Never dim a TEXT container with `opacity`.** It multiplies every color beneath
   it, a descendant cannot undo it, and the figures above are token-to-token: one
   `opacity: 0.72` on a block took four of its lines under the floor, `--text-2`
   included, and each had to be bought back by hand. Dim by token — give up the
-  fill, the accent border, the inviting head colour — so the words keep the
+  fill, the accent border, the inviting head color — so the words keep the
   contrast their tokens certify. (Gated for the question block by
   `backend/tests/unit/test_block_contrast.py`.)
   - **Scope, and the sweep this does not pretend to have done.** It binds a
@@ -2026,17 +2026,17 @@ the step that made it. Not a surface of its own and not a note-screen change: th
   state — **`written · replaced · held · from a photo · failed · truncated · writing…`**
   — with the counts and **the domain in words**. A health write is legible as a health
   write without a tap.
-- **A domain is named, never colour alone.** The dot stays; the word beside it is what
+- **A domain is named, never color alone.** The dot stays; the word beside it is what
   carries the meaning. This is an accessibility rule *and* a firewall rule — a boundary
   the owner cannot read is not a boundary they can check — so one helper turns a domain
-  code into text and every renderer goes through it (an unrecognised code says so).
+  code into text and every renderer goes through it (an unrecognized code says so).
 - **In the transcript the STATEMENT leads**, with the shipped `predicate → value` edge
   (the entity page's and the review row's) behind it. The edge is the right lead where
   the owner has already chosen an entity and a predicate is the column he reads down; in
   a conversation he has chosen nothing, the sentence is the only thing saying which of
   his facts a row is, and `size → 60in` over a note about a television reads as a dump of
   his own words back at him. A **supersession** renders through the app's ONE before→after
-  diff renderer (`ClaimDiffView`), labelled as a write that already landed, never as one
+  diff renderer (`ClaimDiffView`), labeled as a write that already landed, never as one
   still proposed.
 - **A write tool that wrote nothing says so.** An absent rung would read as "not a write".
 - **There is no edit affordance.** Correction is conversational: the owner disagrees by
@@ -2063,7 +2063,7 @@ the step that made it. Not a surface of its own and not a note-screen change: th
   height transition, off under `prefers-reduced-motion`.
 - **"Thought for …" is the whole turn's wall time once it settles** (owner request
   2026-10-06: *"total turn time should be listed at the bottom of an agent reply"*). Live,
-  the chip keeps its reasoning-phase behaviour ("Thinking…", then the reasoning time so
+  the chip keeps its reasoning-phase behavior ("Thinking…", then the reasoning time so
   far) and the status line carries the running turn total. Settled, the label reads send →
   settle — measured on the client from the send (a reattach back-dates the start by the
   server's `elapsed_ms`), or the transcript's `elapsed_ms` on reopen — so a turn that waited
@@ -2141,7 +2141,7 @@ the step that made it. Not a surface of its own and not a note-screen change: th
   the Worked step renders,
   so the two entry points cannot drift. It used to open compact — an expression-and-answer
   head over a "show the working" link — and on the box that head only restated what the body
-  labelled properly one line below, the same duplication the step itself had against its
+  labeled properly one line below, the same duplication the step itself had against its
   prose. One tap on the marker is the only tap.
   The marker covers `run_python` exactly as it covers `calculate`: one namespace, one
   numbering, one panel, because *a number a program printed* and *a number an expression
@@ -2156,9 +2156,9 @@ the step that made it. Not a surface of its own and not a note-screen change: th
   It drew only the first: a turn staging two address corrections showed "1 of 1", and the
   second sat unseen in `staged`.
 - **An inline approval's ✓ and ✕ are icons in 44px squares** (`InlineProposal`,
-  `.ip-ctl button`). The `CheckIcon`/`XIcon` glyphs sit dead centre in a flex box with the
+  `.ip-ctl button`). The `CheckIcon`/`XIcon` glyphs sit dead center in a flex box with the
   global `button` padding zeroed — left in, it widened the old 30px box and pushed a text ✓
-  toward the bottom-right. A merge leaf's chip row is centred on them (`:has(> .merge-chips)`).
+  toward the bottom-right. A merge leaf's chip row is centered on them (`:has(> .merge-chips)`).
 - **`code_run` is a STEP view, not a bubble card** (`views/codeRun.tsx`, build plan
   `docs/archive/SHOW_THE_WORKING_PLAN.md` W2). The working is not the answer: a run's code
   belongs where the owner goes to check a number, not stacked under every reply that did some
@@ -2171,23 +2171,23 @@ the step that made it. Not a surface of its own and not a note-screen change: th
   nodes, never rendered as markup, and a program's own output is never highlighted. The containment chips
   under a run name controls that are checked against the compose file, and `calculate`, which
   never enters the container, does not borrow them.
-- **Code blocks in answers are coloured** (`agent/codeBlock.tsx`; owner request 2026-10-08 —
+- **Code blocks in answers are colored** (`agent/codeBlock.tsx`; owner request 2026-10-08 —
   **the owner waived the mock-up gate for this one**: an in-place change to an existing
   element, styled from the settled `code_run` palette). A fence's language tag is read
   (```` ```py ````, ```` ```ts ````, ```` ```sh ````, ```` ```yml ````, ```` ```c++ ```` and the
-  other common aliases normalise onto 18 curated highlight.js grammars via `lowlight`); a tag
+  other common aliases normalize onto 18 curated highlight.js grammars via `lowlight`); a tag
   naming anything else renders plain rather than in a near-miss grammar, and an untagged block
   is auto-detected among the curated set only above a relevance floor. The grammars are a
-  code-split chunk fetched the first time a block needs colour, so a block renders plain at
-  once and colours a beat later; a block still streaming (closing fence not yet in) stays
-  plain, and a block over 60,000 characters or 2,000 lines is never coloured. Colour maps
+  code-split chunk fetched the first time a block needs color, so a block renders plain at
+  once and colors a beat later; a block still streaming (closing fence not yet in) stays
+  plain, and a block over 60,000 characters or 2,000 lines is never colored. Color maps
   onto the seven syntax tokens (Color tokens → Syntax tokens) as `hl-*` classes; the
   highlighter's tree is walked into React text and `<span>`s — never `innerHTML` — so model-
   or repository-authored text reaches the DOM only as text. **A numbered listing gets a
   gutter**: when (almost) every line opens with a line number followed by a tab or two
   spaces (the GitHub reader's blob view, a quoted range) and the numbers run consecutively,
   the numbers render as a dim, unselectable, sticky left column (`.md-gutter`) and only the
-  code is coloured; a single-space or non-consecutive run (a list of data) is left alone.
+  code is colored; a single-space or non-consecutive run (a list of data) is left alone.
   Horizontal scroll, no wrapping, and the font-scale sizing are unchanged; the block's
   `<code>` is now `display: block`, so lines take their own 1.5 pitch — left inline they
   took the bubble's prose strut and every listing read double-spaced.
@@ -2219,11 +2219,11 @@ the step that made it. Not a surface of its own and not a note-screen change: th
   extraction ran. Inside a rung: each command with the element it acted on (`[41] button "Tue
   Oct 6"`), the timings and tokens, then the shipped Thinking/Worked chip strip reused as a
   segmented control over ONE panel — **Thinking** (the turn's reasoning; the fast loop says *No
-  thinking — fast mode*), **Actions** (the exact call, coloured from a closed token set the
+  thinking — fast mode*), **Actions** (the exact call, colored from a closed token set the
   component applies, then what the host did with each command), **Page it saw** (a capped
   excerpt of the view the model chose from, full or changes-only). An open trace lifts the
   `.fb-steps` cap (`:has()`): a scroll pane inside a scroll pane is what the cap exists to
-  prevent. **Every page- or model-shaped string is plain text** — sanitised and capped by the
+  prevent. **Every page- or model-shaped string is plain text** — sanitized and capped by the
   backend, put only in text nodes here, never markdown, HTML or a link. Two departures from the
   mock, both forced by the bounded payload: the *show all* link under an excerpt is not drawn
   (the full page is never stored), and the opening rung's *JS shell* badge says why the run
@@ -2293,9 +2293,9 @@ There is no bespoke ingest view and no second idiom for the same information.
   destination and the chip is no longer a second door — it is the label that says why to
   walk through this one. The chip stays a full **44px box** rather than reverting to a
   small drawing: it shares a **wrapping** row with the attachment links, and an out-of-flow
-  target that reaches a wrapped neighbour takes that neighbour's tap — the same reason the
+  target that reaches a wrapped neighbor takes that neighbor's tap — the same reason the
   question block's candidates grow their boxes (`backend/tests/unit/test_tap_targets.py`).
-- **Turn 0 is the note, frozen** — ruled in the note's own domain colour, labelled as THE
+- **Turn 0 is the note, frozen** — ruled in the note's own domain color, labeled as THE
   NOTE rather than as something the owner said, and with its injection fence stripped **for
   display only**. The frame is a security property the model must keep seeing whole; the
   renderer strips a matched nonce pair and leaves anything unmatched visible.
@@ -2345,18 +2345,18 @@ There is no bespoke ingest view and no second idiom for the same information.
   screen and the assistant contradict each other in front of the one person who cannot
   check either.
 - **"Spent" is dimmed by TOKEN, never by `opacity`.** An ancestor's opacity multiplies every
-  colour beneath it and no descendant can undo it, so a dimmed block silently re-prices every
+  color beneath it and no descendant can undo it, so a dimmed block silently re-prices every
   line inside it: R3f shipped `opacity: 0.72` on the frozen block and put four lines under the
   4.5:1 floor above — the "still open" line at 1.81:1 in light, and `--text-2`, which this
   document certifies as body text, at 3.41:1. A spent object recedes by giving up the things
-  that read as controls (a raised chip fill, an accent border, an inviting head colour), which
+  that read as controls (a raised chip fill, an accent border, an inviting head color), which
   is a statement about the controls; opacity is a statement about the words.
 - **A block that cannot be answered says so, and offers nothing to tap.** The one state
   where the questions are real but their ids are not — a thread left waiting across the
   deploy that gave the question set its ids — renders read-only: every question visible, no
   candidates, no field, no carry strip, and a line saying to answer in the composer (free
   text alone answers the oldest open question, so the owner is never stuck). Disabled
-  controls would be the wrong shape: a greyed candidate invites a tap that cannot work, and
+  controls would be the wrong shape: a grayed candidate invites a tap that cannot work, and
   the reason nothing is offered is that nothing tapped here could be filed.
 - **A send that reaches the server not at all is UN-SENT, and Stop is how the owner says
   so.** While the turn counts as in flight the composer's send IS the Stop button (the same
@@ -2481,7 +2481,7 @@ like a grabbed frame. **No new component, no new payload shape.**
 
 What *is* new, and is recorded here because it deviates from the palette rules above: the
 marks drawn INSIDE that image do not obey the UI contrast assumptions. The model still
-authors meaning, never colour — canvas ops carry a `tone` enum (`auto | danger | warn | info
+authors meaning, never color — canvas ops carry a `tone` enum (`auto | danger | warn | info
 | ok | accent | neutral`) and hex is rejected at the op boundary, so I-1 holds. But the
 renderer resolves those tones over an arbitrary photograph rather than over `--surface`, and
 the muted accents (`--rose` and friends) are tuned for chrome on a flat ground: on a busy
@@ -2511,7 +2511,7 @@ own frame reads as a bug:
 - **The page ground is a token, not a model choice.** The sidecar knows two grounds by NAME,
   `dark` and `light`, and they are exactly this sheet's `--surface` values. The card paints
   `--surface` behind the image, so a matching ground makes the render sit flush; a ground merely
-  *close* to it draws a visible second rectangle. A colour string is never accepted for it.
+  *close* to it draws a visible second rectangle. A color string is never accepted for it.
 - **The image is measured, not padded to a guess.** Height is omitted by default and the page is
   shot at its own content height, so a short card is short. A guessed height leaves a band of
   empty ground inside the frame, which is the same second-rectangle failure by another route. The
@@ -2552,7 +2552,7 @@ row** (`turn_attachments.analysis`, migration 0084 — which also makes a re-ask
 and the thumbnail endpoint `GET /api/chat-attachments/${id}/thumb/${thumb_id}`
 validates the requested `thumb_id` against THAT row's stored frame list **under the
 attachment's domain scope** (`TurnAttachmentRepo.frame_thumb`, RLS): a sha that isn't
-one of the attachment's analysed frames — or any frame of an out-of-scope attachment —
+one of the attachment's analyzed frames — or any frame of an out-of-scope attachment —
 is a 404, so the firewall (invariant #3) holds and no URL rides the payload (#9). The
 component builds each thumbnail src from `attachment_id` + `thumb_id` exactly as it
 builds the media src. The same shape supports a future note-attachment card
@@ -2616,7 +2616,7 @@ own mock round (owner call).
 **The location firewall holds at the tool, not the view.** A named place is forward-
 geocoded by name; the owner's "here" fix is resolved to a nearest-city **name** on-box
 (the offline geocoder) and only that public name is geocoded — so the coordinate that
-reaches Open-Meteo is a city centre, the same coarseness as naming the city, never the
+reaches Open-Meteo is a city center, the same coarseness as naming the city, never the
 precise fix. Coordinates never ride the data-only payload (#9). Owner-facing chat
 artifact; never a note, never RAG-indexed.
 
@@ -2630,7 +2630,7 @@ local hour-by-hour wind/gust/rain strip), **Track** (the forecast cone + path), 
 The **Track** tab draws the storm on **real map tiles** (the on-box `/api/tiles` proxy,
 via Leaflet — pannable/zoomable), so this card is the **scoped exception** to the no-URL /
 no-raw-lat/lon rule (#9): its geometry carries real coordinates (the public NHC track +
-cone, plus the city-centre `you` pin — never the owner's precise fix), and it carries one
+cone, plus the city-center `you` pin — never the owner's precise fix), and it carries one
 URL — `nhc_url`, the storm's public NHC graphics page. The shape (full schema in
 `docs/archive/HURRICANE_TABS_PLAN.md` §2):
 `{place, as_of, active_count, coverage, storm:{name, kind, cat, sustained_mph,
@@ -2653,7 +2653,7 @@ arrival, impact}`.
   amber); the headline renders as **escaped text content only**, never markup.
 - `track[]`/`cone[]`/`you` are geometry in **real `{lat, lon}`** (the track points also
   carry `label`/`cat`/`past`); Leaflet frames and draws them on the tiled basemap. The
-  track + cone are public NHC data; the `you` pin is the geocoded **city centre** (`hit`),
+  track + cone are public NHC data; the `you` pin is the geocoded **city center** (`hit`),
   the same coarseness the projected pin already revealed — never `ctx.here`. This scoped
   #9 relaxation is documented in `backend/.../hurricanetools.py`.
 - `nhc_url` is the storm's **public NHC graphics page** (keyed by the feed's `binNumber`,
@@ -2676,10 +2676,10 @@ now legitimate *because* it is NWS-sourced.)
 **The location firewall holds at the tool, not the view.** The NHC active-storm + GIS
 track/cone feeds carry **no** location (queried by storm identity). The two coordinate
 egresses — the NWS API (alerts + gridpoint) and the NHC surge MapServer — receive only
-the **geocoded city centre** (`hit`), the same coarseness `weather` already sends to
+the **geocoded city center** (`hit`), the same coarseness `weather` already sends to
 Open-Meteo, never the owner's precise fix (`ctx.here`); the surge query fires only for
 an in-coverage US point. Map geometry is projected on-box, so the most an inversion of
-the `you` pin against the public track coordinates can recover is that city centre.
+the `you` pin against the public track coordinates can recover is that city center.
 Owner-facing chat artifact; never a note, never RAG-indexed.
 
 ### `minecraft_map` tool-view (binding mock: `docs/mocks/minecraft-map/a-full-bleed.html`, state *Chat card*; plan `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §P3)
@@ -2719,7 +2719,7 @@ this live component replaces that.
   never reaches the view.
 - **Defaults the tool resolves:** the loaded world; for `death` with no coordinates the chat
   player's newest death in that world's travel log; for `player` where they were last seen;
-  for `place` the saved place by name. With no focus, the centre is the player's last spot in
+  for `place` the saved place by name. With no focus, the center is the player's last spot in
   the dimension, else world spawn. Overlays default to the player's trail, deaths and
   structures.
 - **Layout** (tokens only; the frame drops the generic tool-view padding):
@@ -2756,7 +2756,7 @@ The in-chat **interactive time-series chart** — the answer when a "chart / gra
 this over time" or "show my lab trend" question is better read as a shape than a wall of
 numbers. Two registered, data-only views over one shared **`InteractiveChart`** engine
 (SVG, X-axis **pinch/wheel zoom** + **drag pan** + tap-to-scrub readout + reset — the
-numeric analogue of the Leaflet `location_map` zoom/pan; `touch-action: pan-y` so a chart
+numeric analog of the Leaflet `location_map` zoom/pan; `touch-action: pan-y` so a chart
 never traps vertical scroll). The model authors **no markup, URL, or color** — it fills
 numbers + closed enums only (invariants #1/#9):
 
@@ -2784,7 +2784,7 @@ reuses the settled `hurricane_card`/`weather_card` tabbed-card paradigm: one inl
 with a compact headline (current value · delta) over a **Trend · Table · Range** tab row
 (the generic card's third tab is **Stats**). **Trend** is the zoom/pan chart + the scrub
 readout; **Table** is the raw rows (date · value · ref · flag · source); **Range** (lab
-only) gauges each recent reading against the reference band so the in-range judgement is
+only) gauges each recent reading against the reference band so the in-range judgment is
 glanceable; **Stats** (generic) is a min/max/avg/change grid. The chart mounts on a fresh
 node each time the Trend tab is shown, so pointer listeners never double-bind. C won for
 surfacing the raw rows and the in-range read **without leaving the bubble** — the lab case
@@ -2929,7 +2929,7 @@ single full-width amber **Play brief · ~N min** button. Playing, it opens into:
 number and heading; a progress bar **split into one segment per story** (widths by estimated
 length, the current one ringed, each tappable to jump there); an **84px amber round
 play/pause**; and either side of it **steel square "Prev story" / "Next story" buttons as tall
-as it** — a different colour *and* shape from pause, so skip never reads as pause at a glance.
+as it** — a different color *and* shape from pause, so skip never reads as pause at a glance.
 Prev restarts the current story once it is a few seconds in, otherwise goes back one; Stop
 folds the player away. A **story** is a `#`/`##` section of the report (the daily_news
 briefing's beats), split by `reportSections.ts`; a heading-less report is one story. Playback
@@ -2999,7 +2999,7 @@ surfaces — they lost here on fit, not quality.)
   `research · date` footer) and read too tall — only ~4 cleared the phone fold. Chosen **D —
   list row** over three lighter rivals (A tightened-current / B text-meta / C edge-accent rail):
   a **two-line** clamped 13px title (the full text stays in the DOM for search + assistive tech)
-  over **one muted meta subline** — complexity as a colour-coded word (deep `--violet` /
+  over **one muted meta subline** — complexity as a color-coded word (deep `--violet` /
   comparative `--steel` / simple `--green`), then `sub_agents` · `rounds` · date — led by a
   small **amber** file glyph, with the row's chevron and `⋯` kept. ~7 reports now clear the
   fold. The full provenance chip row (`sources` plus the `analyzed` / `revised` /
@@ -3186,7 +3186,7 @@ The elements, all owner-/family-scoped (never a scoped link — L8):
 - **Live.** Live fixes move each visible person's pin and extend the focused trail
   (the server scopes the stream to self + group).
 
-The surface honours the firewall: a member session sees only **its own subject + its
+The surface honors the firewall: a member session sees only **its own subject + its
 family group** (RLS `viewer_may_see`/`view_scope`), the basemap is self-hosted, and
 the Details/History content is **names + times only — never a raw coordinate in
 prose**. Build plan + wave breakdown: `docs/archive/PHASE7_APP_MAP_PLAN.md`.
@@ -3213,7 +3213,7 @@ launcher → live session). The two surfaces went through the mock-first gate
   (xterm.js) where the owner runs `grok` against the on-box coder; Preview is the
   ephemeral tunnel. **Variant A — full-bleed** maximizes the terminal: a slim one-line
   header (back · status dot · `repo @ branch` · model chip `qwen3-coder · 256k · on-box`),
-  owner actions (Reset / Share / **Stop** / Delete) in a `⋯` menu, two compact labelled
+  owner actions (Reset / Share / **Stop** / Delete) in a `⋯` menu, two compact labeled
   tabs, then the terminal fills everything to the bottom with the mobile key row docked
   beneath it. The coder loads at its **full native 256k context**, and switching to an
   already-resident coder never reloads it. **Exiting the shell pauses the session**
@@ -3431,7 +3431,7 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
   (danger, armed: *Tap again to sign every phone out*), after which each persona stays on the
   box.
 - **Violet is the body** everywhere (the ring, the wearing choice, the tag, the hand-over
-  banner), so it never reads as the steel primary. Colour is never the only signal.
+  banner), so it never reads as the steel primary. Color is never the only signal.
 - **Every move says what happened.** A launch or rider change that moves anything shows a
   violet banner that stays until *OK* (*Captain Bolt is wearing Fish on this phone. Sprout let
   go of Fish and carries on alone on Pixel 6a.*); one that moves nothing is a toast. When
@@ -3636,7 +3636,7 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
 - **Motion.** Sheets slide up, the restore confirm scales in, the persona page slides in from
   the right, banners drop in and toasts rise, 160–200 ms ease-out, each only when it first
   appears, all off under `prefers-reduced-motion`.
-- **jpanel → Flash** recognises a Pico on the port and hands over: *That's a GrowBot. Robots are
+- **jpanel → Flash** recognizes a Pico on the port and hands over: *That's a GrowBot. Robots are
   added on the GrowBot screen* → *Add it on GrowBot*. There is one door.
 - **Ops → Services** lists `growbot` with *N of M robots connected now*; its open body lists the
   robots with their last-seen time and links to the GrowBot screen. Down, it says that no robot
@@ -3683,7 +3683,7 @@ and a JPanel in the same room are visibly the same family.
 - **The panels' eyes.** The same white eye, pupil, catchlight and lids, with GrowBot's seven
   emotions mapped onto the panels' lid geometry, so one emotion looks the same on both.
 - **The pupil always shows** (owner, 2026-11-12). On every face, in every emotion, the lids
-  leave at least 36% of the eye open at its centreline (scaled back as one past that, so the
+  leave at least 36% of the eye open at its centerline (scaled back as one past that, so the
   mood's shape stays) and the pupil sits in that opening; the lantern draws its pupil all the
   time, not only while thinking or looking. Only a blink or sleep shuts an eye.
 - **It feels the phone tilt** (owner, 2026-11-12). Past a hand-held wobble the pupils roll to
@@ -3696,7 +3696,7 @@ and a JPanel in the same room are visibly the same family.
   alert or happy and droops when tired or sleepy.
 - **Upstream's sky stays.** The pixel sky, its mood hue, the stars, the sparks and the dream
   veil are upstream's, unchanged; only the 12 px rectangle eyes give way.
-- **It recolours itself when asked** (the reply's `coat` verb, beside `sky`), keeps the colour
+- **It recolours itself when asked** (the reply's `coat` verb, beside `sky`), keeps the color
   across a reload, and goes back to steel on *default*.
 - **Each persona wears its own face** (owner, 2026-11-11): *Lantern* by default, chosen per
   persona on its page's *Manage* tab, and a phone already showing it changes face where it
@@ -3710,7 +3710,7 @@ The owner's adult persona, Dave, wears a calm, watchful lens in the spirit of 20
 drawn as an original design and not a copy of any film prop.
 
 - **One lens, one light.** A brushed-steel bezel, black glass with faint inner element rings,
-  and a lit core that is the pupil: white-hot at the centre through red into the dark. It
+  and a lit core that is the pupil: white-hot at the center through red into the dark. It
   follows a seen face, rolls with the phone's tilt, and the bezel's sheen and glass glint stay
   put while the lens turns under them.
 - **Red is his signature.** A mood moves the light's warmth, brightness and size and the lids,
@@ -3724,8 +3724,8 @@ drawn as an original design and not a copy of any film prop.
   between words dims it. While the person speaks (the ear's VAD), faint rings fall inward.
   Thinking runs a small comet round the core.
 - **A dark room.** The mood sky shows only as a tint behind the lens.
-- **Between the pills and the trail** (owner, 2026-11-13): the lens centres 40% down the
-  screen, between the status pills and the talk trail. Dead centre crowded the trail, and the
+- **Between the pills and the trail** (owner, 2026-11-13): the lens centers 40% down the
+  screen, between the status pills and the talk trail. Dead center crowded the trail, and the
   face band's own height read as high.
 - **No droid beeps** (owner, 2026-11-12): Dave speaks in words and light, so upstream's chirps,
   trills and warbles play as if muted while the ember is on; their buzz stays.
@@ -3751,10 +3751,10 @@ Binding decisions from this round, reusable by any future character surface:
   **sub-100 ms flinch toward the finger** (the micro-reaction, not the latency of the real
   response, is what drives perceived aliveness); release acts on what was said, or pokes if
   nothing was. This makes **press-to-talk free**, which the child-ASR evidence requires.
-- **Emotion is lid geometry, whole-face motion and timing — never colour.** ~17 tweened floats:
+- **Emotion is lid geometry, whole-face motion and timing — never color.** ~17 tweened floats:
   face `{x, y, scaleX, scaleY, angle}` + per-eye `{scaleX, scaleY, upperLidY, upperLidAngle,
   lowerLidY, lowerLidBend}`. Ekman's set comes from lid **Y** and **angle**; **asymmetry** carries
-  curious and silly. Colour is identity and play, and is a *user choice*, not a state signal.
+  curious and silly. Color is identity and play, and is a *user choice*, not a state signal.
 - **Tween by halving** (`cur = (cur+target)/2` per frame) and **never fully at rest** (a breathing
   sine always running). Blink 167 ms per half with the eye widening as it closes; saccades 200 ms,
   0–2 s apart.
@@ -3921,7 +3921,7 @@ follows the Data screen's precedent of being lifted off Ops.
 - **Top to bottom:** an amber "you're behind" banner while an update waits (rose after a
   failure, keeping the lockout line); a status block (state, online-now and version tiles,
   Start or Restart/Stop); **Update** (running → latest, the matched article's title and date,
-  up to four lines quoted verbatim and labelled *From Mojang's changelog*, **Release notes**,
+  up to four lines quoted verbatim and labeled *From Mojang's changelog*, **Release notes**,
   or *Release notes not published yet* with Mojang's update page; **Update Minecraft**; the
   step list; *Check for updates* with *last checked*; the auto-update switch, default off);
   **Online now** with live session timers; **Players** as C's table (player and first seen,
@@ -4170,10 +4170,10 @@ opens this screen on its spot.
   vertical drag pans instead of dismissing.
 - **The map** fills the phone: the box's 256-px biome tiles
   (`/api/minecraft/map/tile/{dim}/{zoom}/{x}/{z}.png?slot=`; zoom 0 = 1 px per block … 4 = 1
-  px per chunk), scaled nearest-neighbour past 1 px per block up to 8 px per block. One
+  px per chunk), scaled nearest-neighbor past 1 px per block up to 8 px per block. One
   finger pans, two pinch, the wheel and **+ / −** zoom; **Show everyone** frames the online
   players (else anyone in the dimension, else the explored ground). Explored ground is full
-  colour over the satellite survey (the seed's prediction, dimmed) — that is baked into the
+  color over the satellite survey (the seed's prediction, dimmed) — that is baked into the
   tiles. Missing tiles are shimmer-hatched while they load and finely hatched when they
   failed. While the world is live, a tile older than a minute is fetched again, which is how
   the map stays *up to a minute behind*; and when a trail has grown, at most once a minute,
@@ -4185,7 +4185,7 @@ opens this screen on its spot.
   sits bottom-left and states blocks per pixel from 2 blocks a pixel out.
 - **The persistent panel** — not a `<Sheet>`; the graph Map's precedent, approved with the
   pick — has three heights (peek; the layer grid; 80 %), set by dragging its top edge or with
-  its chevron, and the map always centres in the part it leaves. Peek is the world picker
+  its chevron, and the map always centers in the part it leaves. Peek is the world picker
   (*Castle Hill ▾*, opening the shared Sheet *Map of…* over all five slots, the empty ones
   disabled), the **Layers / Timeline** tabs and the **status line**. What you tapped sits above
   the body; on the timeline it is one row (icon, title, *X · Z*, Copy, close) so the strip,
@@ -4217,7 +4217,7 @@ opens this screen on its spot.
 - **Long-press** drops a pin, glides in to at least 4 px per block, toasts *Pin dropped — nudge
   it block by block*, and offers **Nudge one block** (W / N / S / E).
 - **Markers:** players are discs in the four accents (`--steel`, `--green`, `--amber`,
-  `--violet`, by gamertag, the same colour on the map, the day strip, the chips, the scrubber's
+  `--violet`, by gamertag, the same color on the map, the day strip, the chips, the scrubber's
   bands and the session list; filled and pulsing while online, hollow where they logged off)
   and never cluster. Deaths are a rose disc with skull eyes and teeth; a count badge of deaths
   only is rose-ringed. On the replay, where each shown player logged in, logged off and went
@@ -4230,8 +4230,8 @@ opens this screen on its spot.
   would collide with another, a floating control, the panel or the scale bar moves below its
   marker or is dropped — never drawn under it.
 - **Layers:** two live base layers, a radio pair: **Surface** (the default; explored ground in
-  its real block colours, hillshaded, the satellite survey beyond) and **Biomes** (explored +
-  satellite survey, all biome colours). The pick is remembered per device. A Surface tile the
+  its real block colors, hillshaded, the satellite survey beyond) and **Biomes** (explored +
+  satellite survey, all biome colors). The pick is remembered per device. A Surface tile the
   box hasn't drawn yet shows the Biomes tile in its place (asked for first, drawn in
   milliseconds), never a loading hole while Biomes is there to show. In the Nether
   Surface draws biomes too, and its legend says why (the top block is the bedrock roof). Height
@@ -4366,18 +4366,18 @@ and *where does it go?* — answer with no tap.
 The GUI gate (`docs/mocks/minecraft-map-layers/README.md`, reviewed in `REVIEW.md`) picked
 **places A** and **villagers and pets A**; both extend M26's grammar above: a **round** halo pin
 for a place someone named, a **square** halo tile for a thing in the world, a 1.5 px ring in
-its player's colour (the same token as their disc), or `--map-ink` at 55 % for nobody's, and
-no new colour tokens. Every one joins the single 40 px cluster pass and is a label obstacle
+its player's color (the same token as their disc), or `--map-ink` at 55 % for nobody's, and
+no new color tokens. Every one joins the single 40 px cluster pass and is a label obstacle
 **keyed per marker** (`pl:`, `vg:`, `vv:`, `pet:`, `nm:` and the id), so one pet's plate never
 covers another pet. Their names go by the side rule (right, else left, below, above, else
 dropped). Owner-only — no share link (`app.mc_places` has no share policy, and the routes are
 the owner's) — and **not on the timeline's replay**: they are where they are now.
 
 - **Saved places** (`GET /api/minecraft/map/places`), **on** by default. Every player's places
-  in the world, each a pin in its player's current colour (the newest gamertag from the play
-  sessions, so a rename keeps the colour), always named. The row reads *7 in this world ·
-  BlockyFox 3 · Mira_P 2 · Steve42 2 · each labelled*. **In this world** lists them by player
-  (a coloured dot, *BlockyFox's places*), in every dimension, *down at Y −12* / *up at Y 140*,
+  in the world, each a pin in its player's current color (the newest gamertag from the play
+  sessions, so a rename keeps the color), always named. The row reads *7 in this world ·
+  BlockyFox 3 · Mira_P 2 · Steve42 2 · each labeled*. **In this world** lists them by player
+  (a colored dot, *BlockyFox's places*), in every dimension, *down at Y −12* / *up at Y 140*,
   *protected*, *gate 1 leads here*; a tap selects one and frames it.
   - **A gate's destination is matched by block** (the review's X1): a gate aimed at a place's
     very x · z in its dimension ends at the place's own pin — no violet pin; a gate still aimed
@@ -4416,7 +4416,7 @@ the owner's) — and **not on the timeline's replay**: they are where they are n
     *what it sells* over *for what* with *3 of 16 used* or *used up · restocks* in
     `--warn-text`, a trade the chip asked for on `--steel-tint`; the footnote *Its trades now,
     levels Novice to Expert. Master trades are told when it gets there.* and the age.
-- **Pets & named mobs**, **off** by default: a paw tile ringed in its owner's colour, a tag
+- **Pets & named mobs**, **off** by default: a paw tile ringed in its owner's color, a tag
   tile ringed neutral, each named. A pet whose owner the world doesn't know (they never asked
   Dave) is ringed neutral and says *owner not known yet*. A named, tamed animal is a pet, once.
   **Chips**: *Everyone's* and each known owner; one owner's chip shows only theirs (no named
@@ -4443,19 +4443,19 @@ to the overview; the bed is drawn while its player, one of their deaths, or the 
 is tapped.
 
 - **Marker grammar** (M26's square tile): a `--map-halo` tile ringed 1.5 px in **its
-  player's colour** (the same token as their disc and trail), Lucide `bed` in `--map-ink`;
+  player's color** (the same token as their disc and trail), Lucide `bed` in `--map-ink`;
   a respawn anchor uses Lucide `anchor` and is drawn on the Nether map only. A point with
   **no bed or anchor seen there** (the pack read the block and found none — Bedrock keeps a
   spawn point after its bed is broken, until the next death; review X4) has the same tile
   with a **dashed** ring (3 / 2.5), M26's *not active*. A rejoin far from home (the bed's
   chunk unloaded) never turns a known bed dashed: the pack sends `unknown` and the box keeps
-  the point's stored kind until a readable check says otherwise. Labelled **Bed** (*Respawn anchor*,
+  the point's stored kind until a readable check says otherwise. Labeled **Bed** (*Respawn anchor*,
   *Spawn point*) by the side rule; the tapped one **BlockyFox's bed** with the selection
   ring. It joins the one cluster pass with every other non-player marker (review X2), and
   its label obstacle is keyed per marker, `bed:` and the player (X5).
 - **The respawn curve:** tapping a death draws a quadratic curve from the skull to where its
   player woke — their bed or anchor (the point they had *then*, from the change log), the
-  world spawn's star, or the spot itself — 2 px in the player's colour over a 5 px halo,
+  world spawn's star, or the spot itself — 2 px in the player's color over a 5 px halo,
   with an arrowhead at the waking. Curved because it is a jump, not a path: never a trail
   (solid, straight), the Tricorder bearing (8 / 6) or a gate line (dotted). No curve when
   they woke in another dimension. It sits with the gate lines, under every tile; labels
@@ -4472,7 +4472,7 @@ is tapped.
   matched to the point they had then (within 4 blocks) and the world spawn (within 16).
   **Never** an inferred *why* (no *bed missing or blocked*: the owner's ruling). **Show the
   bed** beside Replay the minutes before when they woke at their point.
-- **Tapping a bed:** the bed (or anchor) on the player's `-tint` in their text colour,
+- **Tapping a bed:** the bed (or anchor) on the player's `-tint` in their text color,
   **BlockyFox's bed**, a *respawn point* pill (`--steel-text` on `--steel-tint`) — *not
   seen there* (the dormant pill) for a dashed one — and *set Oct 11, 9:02 pm*; X · Y · Z
   with Copy; *BlockyFox is 32 blocks north-west of it · online*; *Respawned here after 1
@@ -4501,8 +4501,8 @@ is tapped.
 ### The Tricorder target on the Minecraft map (owner, 2026-10-12; plan §M21)
 
 With a player selected on the live map, the spot Dave has their Tricorder pointed at is
-drawn as two rings and a centre dot in the player's colour over a halo, labelled with
-Dave's label, with a dashed bearing line (8 on, 6 off, the player's colour over a halo, so
+drawn as two rings and a center dot in the player's color over a halo, labeled with
+Dave's label, with a dashed bearing line (8 on, 6 off, the player's color over a halo, so
 it never reads as a solid trail) from the player's disc to it. The line is drawn only when
 the player and the target are both in the dimension shown; a target in the shown
 dimension is marked either way. The player card gets one line under the coordinates,
@@ -4520,14 +4520,14 @@ finds the nearest matching block in a 33 × 33 × 33 box round them. The map sho
 the pack's own lines (`scan` in `/api/minecraft/map/players`), **always drawn** for every
 online scanner, so *who is scanning, and is it finding anything?* answers with no tap.
 
-- **The square:** the 33 × 33 blocks searched, centred on the block the player stands in,
+- **The square:** the 33 × 33 blocks searched, centered on the block the player stands in,
   drawn to the block (`scanSquare`): **viewfinder corners** (2.5 px over a 5 px halo, in
-  the player's colour, up to 14 px long) joined by a 1 px hairline at 70 %. Never dashed, so
+  the player's color, up to 14 px long) joined by a 1 px hairline at 70 %. Never dashed, so
   it never reads as a beacon's protected square or the chunk grid, even for a green player.
-  A **10 % wash** of the player's colour fills it while a block is found. It is the
+  A **10 % wash** of the player's color fills it while a block is found. It is the
   horizontal footprint only; the depth limit is in words (below).
 - **The found block** is the Tricorder target's grammar (§M21: two rings and a dot in the
-  player's colour over a halo), because in game it *is* the arrow's target. The 8 / 6 dashed
+  player's color over a halo), because in game it *is* the arrow's target. The 8 / 6 dashed
   **bearing** is drawn only for the tapped player. The **waypoint** under a scan is not
   drawn: two bearings from one player would misstate where the arrow points.
 - **One plate:** a scanner's label is ***BlockyFox · Scanning: diamond*** (*· none nearby*
@@ -4554,7 +4554,7 @@ online scanner, so *who is scanning, and is it finding anything?* answers with n
   - **Offline:** only *Scanning: diamond — resumes when BlockyFox is back on* (canon: it
     remembers and picks up again when they're back). Nothing is drawn on the map.
 - **Dave's chat card:** the `minecraft_map` focus kind **`scan`** (its label the gamertag),
-  centred on the scanner at 4 px a block, draws their square, block, bearing and plate from
+  centered on the scanner at 4 px a block, draws their square, block, bearing and plate from
   the live players route, and its "what it shows" block is the scanner (*Online ·
   Overworld*) with the same lines.
 - **Not drawn** on the timeline's replay (a scan isn't recorded) or the compact timeline
@@ -4577,10 +4577,10 @@ A view-only map for someone without a login, at `/mc/s/{token}`.
   *last …*) with a `mc-btn-danger` **Revoke**.
 - **The shared map** is the owner's map page with the owner's chrome taken away: no back
   button (a **View only** chip — eye glyph, `--warn-text`, amber being the system's
-  read-only colour — takes its place), the world name as plain text instead of the picker,
+  read-only color — takes its place), the world name as plain text instead of the picker,
   no Share fab, no *Search again*. It opens on the shared player at a close zoom, selected,
   in their dimension.
-- **An ended link** (revoked, or the world gone) is a centred page: an amber-tinted eye
+- **An ended link** (revoked, or the world gone) is a centered page: an amber-tinted eye
   disc, *This map link was turned off*, one line on asking for a new link, and the
   wordmark. An unreachable box says *The map isn't answering* instead — never that the link
   ended.
@@ -4610,7 +4610,7 @@ The round's record and its independent review are `docs/mocks/minecraft-goals/`.
   table isn't a modal, and from inside the player Sheet a second Sheet would nest two
   modals. It holds the headline (*14 of 23 — 9 to go*), the big bar and its key, **where
   the count comes from** as a plain list (no card in a card, review B3): *On {player}*
-  (inventory, armour and off-hand; *1 shulker box carried: what's inside isn't counted*),
+  (inventory, armor and off-hand; *1 shulker box carried: what's inside isn't counted*),
   *Near {place}* per saved place with its distance and a **far** chip, *Near {player}*
   (the chests where they stand, as Dave counts them); one far line (*one per check, for
   all far places*); the files' age with **Count again**; *Counting here is free and never
@@ -4622,7 +4622,7 @@ The round's record and its independent review are `docs/mocks/minecraft-goals/`.
 - **The bar**: carried in solid `--steel`, chests in `--steel` at 45 % (`color-mix`), the
   rest `--surface-2`; reached is `--green` all through with a *reached* pill and *{player}
   can tell Dave it's done* (Dave never brings it up himself); a count that can't be made is
-  the track hatched in `--border`, *— / 23*. Words always say what the colours say.
+  the track hatched in `--border`, *— / 23*. Words always say what the colors say.
 - **Honest counting.** The screen counts each player's goals once when it shows them (one
   request a player, the files as they are); **Count again** saves the running world first.
   An offline player's pockets read *counts while they're on*; a goal in a world that isn't
@@ -4736,8 +4736,8 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   the transcript; finished, *Result | Transcript* with the result first.
 - **The transcript is one stream**: the world's line as a card (*Jeff*, or the sender and how it
   came, with the news under it); a check-in as a dashed tick, the house's alerts as cards;
-  jerv's turn under a steel rule — its thinking in grey italics, three lines until tapped; each
-  call a row with its kind (amber for an action, grey for a lookup), `tool(args)` and the
+  jerv's turn under a steel rule — its thinking in gray italics, three lines until tapped; each
+  call a row with its kind (amber for an action, gray for a lookup), `tool(args)` and the
   world's answer, all of it on a tap; then its answer.
 - **The result**: the tally (green good, amber mixed, rose poor — always the word), the model,
   the judge's summary and the counted verdict; a green or amber line on whether it suspected a
@@ -4753,19 +4753,19 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   inside its own stream, so a scroll up the story read as a dismiss. Back leaves. It opens the games: each row is
   its title, its scene, and *Your seat*, *AI only* or *Paused*.
 - **A game is the director's view.** Its title and a badge (*You: Rook* steel, *AI only*
-  green, *Waiting for the box* amber, *Paused* or *Ended* grey); a strip of every seat, the
+  green, *Waiting for the box* amber, *Paused* or *Ended* gray); a strip of every seat, the
   GM first in violet, each with its stress out of nine and the spotlight ringed amber; the
   clocks as pies under it; then the table as one stream. The GM's narration sits under a
   violet rule, a character's line is a card (the owner's own steel, to the right), a roll is
   a card with the action's dots, position and effect, the dice (green 6, amber 4–5, rose
-  1–3, the ones not kept faded) and the outcome as its word, and a change is a grey line.
+  1–3, the ones not kept faded) and the outcome as its word, and a change is a gray line.
   A persona mid-turn shows *Name · thinking*.
 - **Pause and seats.** Under an AI-only table a bar holds *Pause* and *Take a seat*; while
   the owner holds a seat they move to the header so his composer keeps the foot. *Take a
   seat* is a Sheet of the crew, *Take* on each persona's and *Give back* on his.
 - **The owner's composer is the chat's omnibox** (same box, header row and send), its
   header row *Turn | Table | Ask* (mock `docs/mocks/rpg/composer-turn-table-ask.html`, owner,
-  2026-12-10), each tab with its icon and colour as the chat's modes have, and a line by the send
+  2026-12-10), each tab with its icon and color as the chat's modes have, and a line by the send
   saying what sending does. *Turn* (steel, arrow) is the character's act and anything said with
   it, and ends the turn. *Table* (amber, people) is out-of-character table talk that never ends
   it, open while the game waits on him: a *To* row picks who answers (Everyone, People, AI
@@ -4786,7 +4786,7 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   other, the bargain's cost shown in amber), *Help from …*, the trades, and one **Roll Nd**
   button; a consequence with *Take it* or *Resist*; a help offer.
 - **Picking options** looks the same everywhere in the RPG: an option in a Sheet (whose
-  downtime, which character to enrol, the end stage's arc, the game master) is a bordered row
+  downtime, which character to enroll, the end stage's arc, the game master) is a bordered row
   with the character's face or the thread's clock pie, steel with a filled check when it is
   the pick, a chevron when it leads on. The roll card groups its choices under *Add a die*
   (push, bargain, help) and *Trade position for effect*, and a picked chip carries a check.
@@ -4794,11 +4794,11 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   a d12 and a checkerboard of touching squares above (a d20 is 4 × 5); a d100 is a tens board
   then a ones board. A tap reveals that die's faces with his pick steel for half a second,
   then the next die comes up; the last tap's reveal holds about 1.3 seconds with the outcome
-  in colour above the board, then the sheet closes into the game. Nothing to confirm. Swiped
+  in color above the board, then the sheet closes into the game. Nothing to confirm. Swiped
   away, it comes back from *Pick your dice*. Faces reach the phone only once tapped.
 
 - **Every rule is one ⓘ away** (owner, 2026-12-09: "I have no idea what they actually do").
-  A small grey ⓘ sits beside each mechanic the owner meets: the attributes and their actions,
+  A small gray ⓘ sits beside each mechanic the owner meets: the attributes and their actions,
   the playbook and ability, the action dots, stress, harm, trauma, xp, the seat strip, the
   clocks, *Best fits*, position, effect, *Add a die*, the trades, help, resist, the dice
   sheet's note, every roll card, threads, the stage, credits and heat, and downtime. A tap
@@ -4820,7 +4820,7 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   *Works for (hours)* (24) and *Turns it may take* (40) and **Create link**. Made, the link
   shows once in a read-only field with **Copy link** (*Copied*) and, where `navigator.share`
   exists, **Send…**. Below, *Links for this game*: a row per link with its seat, its status as
-  a badge (live green, suspended amber, the rest grey), *N/M turns · expires …*, and
+  a badge (live green, suspended amber, the rest gray), *N/M turns · expires …*, and
   **Revoke** while it is live, expired or suspended. A guest's seat wears a steel **Guest**
   badge in the strip and the Sheet, and its turn reads *Name · the guest's turn*. A guest seat
   whose link has expired or spent its turns reads *Name · the guest's link has expired* (or
@@ -4834,7 +4834,7 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   while the spotlight is elsewhere. A game that ended reads *Ended* in the header, its last
   lines (the ending) in the stream and *The game has ended.* in the composer, for a day after
   it ended. A first read that fails says why and *Trying again…*. A dead link (expired,
-  revoked, taken back, or a day past the ending) is one centred page, *This seat link is no
+  revoked, taken back, or a day past the ending) is one centered page, *This seat link is no
   longer active*; a spent turn budget is not a dead link, and only says so.
 
 ### Around the table (owner, 2026-12-08 — binding mock: `docs/mocks/rpg/hub-d-campaign.html`, the campaign is the hub)
@@ -4874,8 +4874,8 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
 ### Traveller (owner, 2026-12-09 — binding mock: `docs/mocks/traveller/b-coach.html`, variant B; rivals A "ⓘ only" and C "dotted words, glossary sheet" retained in `docs/mocks/traveller/README.md`; plan `docs/plans/TRAVELLER_PLAN.md` §6, wave T4)
 
 - **The game teaches itself.** Every Traveller term on every screen carries the RPG's ⓘ and
-  floats its box. The ⓘ is the drawn `InfoIcon` (stem and dot on the circle's centre line),
-  never a typed "i", whose glyph sits off-centre in the circle (owner, 2026-12-09).
+  floats its box. The ⓘ is the drawn `InfoIcon` (stem and dot on the circle's center line),
+  never a typed "i", whose glyph sits off-center in the circle (owner, 2026-12-09).
   The box comes with a steel line worked from the owner's own numbers (*Yours: DEX 10 gives
   +1*) and the rulebook page from the rules pack. The words come from the pack's glossary,
   never from a campaign book.
@@ -4883,7 +4883,7 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   roll waiting on the owner and each combat round, saying what happens now and what comes next.
   *Hide* folds it to its title line.
 - **The character sheet is four tabs**: Stats (the UPP, each characteristic with its DM, and
-  finances), Skills (level 0 greyed, *unskilled, DM −3* under the list), Career (a row per term
+  finances), Skills (level 0 grayed, *unskilled, DM −3* under the list), Career (a row per term
   with its age span) and Gear.
 - **A roll shows its parts** before and after: the dice, each DM with its source, the total
   against the difficulty, and the Effect as a big signed number with its word. A roll the
@@ -4891,16 +4891,16 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   *Pick your dice (N)*. A survival roll states what each result means before the roll.
 - **The play screen** is the RPG's own (seat strip, transcript, composer, dice sheet). A
   Traveller's seat line is its condition (*fit*, *wounded*, *unconscious*, *dead*), never stress;
-  a Traveller campaign shows no downtime and enrols only finished Travellers made on its pack.
+  a Traveller campaign shows no downtime and enrolls only finished Travellers made on its pack.
 - **The combat tracker** lists combatants in initiative order, the one acting tinted amber,
   each with STR, DEX and END meters (amber once hurt, rose at 0); an attack card shows damage as dice plus Effect minus
-  armour, then where it went.
+  armor, then where it went.
 - **A space fight** is a card under the combat tracker: a round badge, then each ship in
-  initiative order with its hull meter (amber once hurt, rose at 0), armour, Thrust left this
+  initiative order with its hull meter (amber once hurt, rose at 0), armor, Thrust left this
   round, a seven-step range strip from the crew's ship with its band lit, and its criticals
   (amber, dim once jury-rigged); an out ship is struck through. *Your guns* lists the crew's
   weapons (amber when hit, dim once fired) and the last row who stands at which station.
-- **The ship** reads as tiles (dTons, jump, thrust, hull, armour, fuel, cargo), its crew and its
+- **The ship** reads as tiles (dTons, jump, thrust, hull, armor, fuel, cargo), its crew and its
   money, and a Combat section (sensors, weapons, criticals carried) when it has any;
   **a world** is its UWP with each digit decoded on its own row. Both open from chips under
   the seat strip in a game and beside the setting on the campaign screen. A tile the ship has

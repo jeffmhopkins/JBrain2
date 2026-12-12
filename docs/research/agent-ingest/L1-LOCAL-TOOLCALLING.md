@@ -150,7 +150,7 @@ speculation about it.
 
 ## 3. Observed tool-calling reliability of `gpt-oss-120b` in this tree
 
-### 3.1 The failure catalogue, with citations
+### 3.1 The failure catalog, with citations
 
 | # | failure | evidence | mitigation in tree |
 |---|---|---|---|
@@ -250,7 +250,7 @@ enrichment. So the honest statement is **"a captured note has *facts* in 3–13 
 1. **The owner's chat model is the ingest model.** Every ingest round takes the one slot and
    evicts jerv's primed ~33k prefix; the next chat turn pays a cold **~56 s** prefill.
    Longer ingest turns ⇒ more collisions.
-2. **Serialisation is enforced.** `spawn._effective_max_parallel` forces parallelism to **1** on a
+2. **Serialization is enforced.** `spawn._effective_max_parallel` forces parallelism to **1** on a
    local route (`agent/spawn.py:901-910`) — *"A single-GPU local model serializes every call."*
    A backlog of N notes is N × (3–13 min), strictly serial.
 3. **An "ask the owner" turn cannot be synchronous.** A live question parks a 69 GB model and a
@@ -296,7 +296,7 @@ window is not the binding constraint — **prefill time is**. Four facts that sh
   `STRIX_HALO_SETUP.md:370-382`); llama-server routes each request to the slot with the longest
   matching prefix, so chat and ingest stop evicting each other
   (`STRIX_HALO_SETUP.md:526-546`). **If any agentic-ingest design ships, the interactive slot is
-  a prerequisite, not an optimisation.**
+  a prerequisite, not an optimization.**
 
 ---
 
@@ -485,7 +485,7 @@ it is the baseline the new design must beat.
   all five. If any returns `"local: HTTP 500"`, F3 has already bitten and the schema needs
   reshaping before S1 is meaningful. (This endpoint *"was built to bisect gateway segfaults, and it
   found one"* — `TOOL_CATALOG_PLAN.md:228`.)
-- **S2b — grammar-still-honoured check.** `POST /complete` with `task="integrate.note"` and an
+- **S2b — grammar-still-honored check.** `POST /complete` with `task="integrate.note"` and an
   `INTENT_SCHEMA` variant whose `facts.maxItems` is **2**, against a note with ten obvious facts.
   If more than two come back, `[WEB]` issues #20345 / #19051 have reached this build and the
   **constrained** path — the recommendation in §0 — has lost its main guarantee. This is a

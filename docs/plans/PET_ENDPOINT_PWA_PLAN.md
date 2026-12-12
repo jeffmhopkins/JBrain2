@@ -22,7 +22,7 @@ Binding mock (chosen, `../reference/DESIGN.md`): `../mocks/room-endpoint/pet-fac
 3. **It is a product, not scaffolding.** A spare tablet in his room running the pet is worth
    having even if the ESP32 boards never work out. Nothing built here gets thrown away.
 4. **It separates the design from the panel.** 29 × 35 mm is tiny. Running the *same* design at
-   tablet size tells us whether a weakness is the design or the millimetres — which we cannot
+   tablet size tells us whether a weakness is the design or the millimeters — which we cannot
    learn from the hardware alone.
 
 ## 2. How much of this already exists
@@ -31,7 +31,7 @@ More than it looks. This is mostly assembly.
 
 | Piece | Status |
 |---|---|
-| Server-authoritative pet, 19 actions, 12 colours, 7 forms, LLM-free intent router | **shipped** (`jpet/`) |
+| Server-authoritative pet, 19 actions, 12 colors, 7 forms, LLM-free intent router | **shipped** (`jpet/`) |
 | Live fan-out to any number of surfaces | **shipped** (`jpet/broadcast.py`) |
 | `getPet` / `sendPetCommand` / `petStream` (SSE) typed client | **shipped** (`frontend/src/api/client.ts`) |
 | A child-facing play surface, big touch-DOWN buttons, push-to-talk | **shipped** — `ControlScreen.tsx` is already "the mobile remote the kids hold" |
@@ -64,7 +64,7 @@ The owner's instruction was narrower than §3 assumed: **an owner-only surface i
 for troubleshooting interaction and visuals**. That removes the plan's hardest wave from the
 critical path — a screen the owner reaches behind their own session needs **no `pet_endpoint`
 principal at all**. P0's auth work stays in the plan because the moment this runs on a tablet in
-the child's room it is required again; it is descoped from *this* surface, not cancelled.
+the child's room it is required again; it is descoped from *this* surface, not canceled.
 
 Landed (`frontend/src/pet/`, `frontend/src/screens/PetFaceScreen.tsx`):
 
@@ -78,11 +78,11 @@ Landed (`frontend/src/pet/`, `frontend/src/screens/PetFaceScreen.tsx`):
 - **P1a ✅ the script player**, added after the first deploy: commands reached the box and the
   box answered, but the panel played none of it — it read only `script[0].emotion` for the face,
   so typing "dance" changed nothing visible. The box's script is now performed step by step,
-  honouring each step's `duration_ms` and wearing the emotion of the step ACTUALLY playing. A
+  honoring each step's `duration_ms` and wearing the emotion of the step ACTUALLY playing. A
   script arriving on the *stream* plays too, so a command from the phone Control screen or an
   automation is visible here. `jpet/` speaks a room's vocabulary and this endpoint is a face with
   no room, so `rig.ts:actionForServerStep` maps it deliberately and falls back to a visible
-  acknowledgement — never to silence, because on a panel a child is holding, "nothing happened"
+  acknowledgment — never to silence, because on a panel a child is holding, "nothing happened"
   is indistinguishable from "it's broken".
 - **P1b ✅ the pet's voice**, found the same way: "tell me a joke" is not a keyword, so the box
   takes the LLM path and answers with **speech** plus a small emote. The screen rendered neither.
@@ -115,7 +115,7 @@ It speaks only the APIs the hardware will speak: `GET /api/pet`, `GET /api/pet/s
 | **P0** | **The seam.** `pet_endpoint` principal + scoped link mint/revoke in Settings, the four-verb scope, RLS isolation test. **Also fix `GET /pet/stream` to carry ephemeral effects** (form/colour/scale/scene are dropped today, which is why the Wall polls at 1 Hz) so the endpoint can subscribe instead of poll. | A minted link renders the pet and can reach nothing else; the Wall can drop its poll. |
 | **P1 ✅** | **The face.** Port the mock into a React component: the ~17-float procedural face, six emotions as lid geometry, the limb rig, tween-by-halving, blink/saccade/breathing, the gag structure with the bewildered hold. The pure parts — emotion resolution, rig poses, variant selection — are plain functions and get unit tests with no DOM. | The six emotions are distinguishable in a test that asserts on resolved parameters, not pixels. |
 | **P2 🟡** | **Endpoint mode.** A full-screen route with no app chrome, wake lock, no navigation away, and the settled touch model: **one whole-screen target, one gesture, no thresholds** — contact opens the mic and flinches toward the finger inside 100 ms; release acts on speech, or pokes. | A child can use it without leaving it, and cannot reach the rest of the app. |
-| **P3** | **Voice.** Mic → the box's own whisper, replacing the browser Web Speech path (`screens/speech.ts` ships his voice to Google in Chrome). Kokoro out. Repetition-aware fallback, **partial understanding** ("Turn what colour?") rather than "sorry, I didn't get that", and **never end on silence**. | He can say "turn red" and "be a dragon" and it works, or fails in-character. |
+| **P3** | **Voice.** Mic → the box's own whisper, replacing the browser Web Speech path (`screens/speech.ts` ships his voice to Google in Chrome). Kokoro out. Repetition-aware fallback, **partial understanding** ("Turn what color?") rather than "sorry, I didn't get that", and **never end on silence**. | He can say "turn red" and "be a dragon" and it works, or fails in-character. |
 | **P4 ✅** | **The anti-boredom engine.** Weighted-random variant pools, per-variant cooldowns, repetition penalty. **Boundary:** the *action* stays server-authoritative; only the *variant* is chosen client-side, because it is presentation. Recency is suppressed **within** a gag, never the gag itself — preschoolers love repetition. | The tenth rapid poke differs from the first, and the log shows why. |
 | **P5** | **Live trial + safety.** Put it in front of the child. Count wake-word hits and misses, ASR accuracy, and what he actually does for a week. Ship the safety controls with it: volume cap, quiet hours cutting **luminance** not just volume, and an unmistakable recording indicator. | We have a number for the thing nobody has published, and a parent-facing control that enforces it. |
 
@@ -136,7 +136,7 @@ press-to-talk-first before a line of firmware is written.
 - **Never a long-press on a preschool surface** — 4-5 year olds tap for up to 4.2 s.
 - **Text is a debug channel.** Every state must be expressible in animation, non-speech audio or
   speech. He cannot read.
-- **Emotion is lid geometry, motion and timing — never colour.** Colour is his to choose.
+- **Emotion is lid geometry, motion and timing — never color.** Color is his to choose.
 - **Nothing firewalled renders here**, and on a shared-room surface that includes notification
   bodies.
 - **A recording indicator is mandatory** (ICO Children's Code) and must be a whole-panel state,
@@ -163,5 +163,5 @@ press-to-talk-first before a line of firmware is written.
 ## 8. Out of scope
 
 Firmware, I2S audio, OTA, the panel's physical enclosure — all stay in
-`ROOM_ENDPOINT_PLAN.md`. No new pet *behaviour*: this plan renders and routes what
+`ROOM_ENDPOINT_PLAN.md`. No new pet *behavior*: this plan renders and routes what
 `jpet/` already owns, and never invents pet state.

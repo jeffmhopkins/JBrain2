@@ -332,7 +332,7 @@ def test_build_router_marks_pinned_tasks_so_pins_beat_tiers() -> None:
     )
     # The pinned task resolves to its pin even when a strength tier is requested.
     assert router.spec("video.summarize", "high") == ("anthropic", "claude-sonnet-4-6")
-    # An unpinned task still honours the tier.
+    # An unpinned task still honors the tier.
     assert router.spec("vision.ocr", "high") == ("xai", "grok-4.3")
 
 

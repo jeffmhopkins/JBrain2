@@ -13,7 +13,7 @@ Like the forecast weather tool it runs DIRECTLY over one pinned, config-supplied
 upstream (never model-supplied) — the bounded jerv-sandbox exception to invariant #9.
 The location firewall is identical: a named place is forward-geocoded by name (reusing
 the forecast client's geocoder), and the owner's "here" fix is resolved to a nearest-city
-NAME on-box before any coordinate is sent, so only a public city centre reaches the API.
+NAME on-box before any coordinate is sent, so only a public city center reaches the API.
 """
 
 from __future__ import annotations

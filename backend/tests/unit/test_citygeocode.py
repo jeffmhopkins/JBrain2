@@ -8,7 +8,7 @@ _GEO = CityGeocoder()
 
 
 def test_resolves_a_coordinate_to_the_nearest_city() -> None:
-    # Central London → London, United Kingdom, within a kilometre or two.
+    # Central London → London, United Kingdom, within a kilometer or two.
     hit = _GEO.nearest(51.5074, -0.1278)
     assert hit is not None
     assert hit.name == "London"

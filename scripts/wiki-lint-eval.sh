@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Opt-in LLM-in-the-loop calibration for the wiki_lint (Wave B) verifier prompts
 # (docs/archive/WIKI_LINT_PLAN.md §7-8). Drives the real contradiction / stale-claim
-# prompts over labelled cases and scores precision/recall against the false-positive
+# prompts over labeled cases and scores precision/recall against the false-positive
 # guard cases — run BEFORE enabling wiki_lint in prod or after a verifier prompt edit.
 #
 # The model is reached through the owner debug console (/api/debug/complete), so no raw

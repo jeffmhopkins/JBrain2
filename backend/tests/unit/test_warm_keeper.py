@@ -97,7 +97,7 @@ class _FakeRouter:
         # The REAL one loads. `ensure_room` takes the slow path for a non-resident target and
         # calls `gateway.load` itself, so admission and load are one step in production. A fake
         # that only recorded the call hid a double load in the keeper for exactly one review
-        # cycle; model the behaviour, not the signature.
+        # cycle; model the behavior, not the signature.
         self.admitted.append(served_model)
         if self._gateway is not None and not self.admit_without_loading:
             await self._gateway.load(served_model)
@@ -576,7 +576,7 @@ async def test_a_settled_tick_still_probes_for_a_lost_prefix() -> None:
     every tick still asks the store — a cheap /slots read — so a single-slot clobber is
     healed off-turn instead of by the owner's next message."""
     keeper, gateway, router, store = _kept_with_store(running=("gpt-oss-120b",))
-    assert await keeper.reconcile_once() is True  # primes and memoises
+    assert await keeper.reconcile_once() is True  # primes and memoizes
     events_after_prime = list(gateway.events)
     assert await keeper.reconcile_once() is True  # settled — but must still probe
     assert gateway.events == [*events_after_prime, "kv_restore"]

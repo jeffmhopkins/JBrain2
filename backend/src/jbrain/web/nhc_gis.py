@@ -42,7 +42,7 @@ class TrackPoint:
     """One NHC forecast point: absolute position plus the vitals the card shows. Wind
     and gust stay in KNOTS as the feed reports them (the tool converts to mph). `tau`
     is the forecast hour (0/12/24/…); the earliest carries the analysis position and
-    is labelled "Now"."""
+    is labeled "Now"."""
 
     latitude: float
     longitude: float
@@ -129,7 +129,7 @@ class NhcGisClient:
         return bool(self._base)
 
     async def forecast_track(self, storm: object) -> tuple[TrackPoint, ...]:
-        """The storm's forecast points, tau-sorted (earliest first, labelled "Now").
+        """The storm's forecast points, tau-sorted (earliest first, labeled "Now").
         An empty tuple means no Forecast-Points layer is bound to this storm yet (a
         valid state — a storm may have no GIS product), NOT an error. The tool reads
         `track[0].gust_kt` for the hero gust, so the sort matters."""

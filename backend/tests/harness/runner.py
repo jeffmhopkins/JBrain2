@@ -193,7 +193,7 @@ class _LedgerPipeline(AnalysisPipeline):
     A subclass rather than an accumulator inside `NoteGraphWriter`: the writer
     accumulates nothing today, and the durable ledger that will feed production's
     settle is a later task's. Overriding here keeps the harness honest about
-    which half is shipped — every line of write behaviour below this override is
+    which half is shipped — every line of write behavior below this override is
     the shipped one."""
 
     def __init__(self, maker: async_sessionmaker[AsyncSession], router: LlmRouter) -> None:

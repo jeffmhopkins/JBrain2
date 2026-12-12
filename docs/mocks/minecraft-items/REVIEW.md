@@ -12,8 +12,8 @@ Passed everywhere: true 16×16 RGBA, hard alpha (0 semi-transparent px), top-lef
 ## Cross-variant
 Blocking:
 1. F1/F2.
-2. Replicator top draws eight EYES (green squares), not the variant's own Power Pack; in the iso slot view it's the dominant face and reads as a black/green checkerboard at 1×. Draw each variant's pack in the cells; drop cell borders to face colour.
-3. Blank vs programmed Replicator indistinguishable at 1× (front is the half-width left face at .82 brightness). Put the programmed signal on the TOP (centre cell lights, frame dim→lit).
+2. Replicator top draws eight EYES (green squares), not the variant's own Power Pack; in the iso slot view it's the dominant face and reads as a black/green checkerboard at 1×. Draw each variant's pack in the cells; drop cell borders to face color.
+3. Blank vs programmed Replicator indistinguishable at 1× (front is the half-width left face at .82 brightness). Put the programmed signal on the TOP (center cell lights, frame dim→lit).
 Non-blocking:
 - Fixed up-arrow on Tricorder screens fights M9 (texture can't follow bearing) and reads as a plus at 1×; use a non-directional signal glyph or Dave's lens.
 - Tooltips are Java style (purple border, namespaced id line, "(16)"); Bedrock shows neither.

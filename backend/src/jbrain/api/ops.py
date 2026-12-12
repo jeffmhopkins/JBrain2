@@ -1086,7 +1086,7 @@ class ModelCallOut(BaseModel):
     label: str
     model: str
     local: bool
-    # running | ok | failed | stopped (cancelled, timed out, or cut off by a restart).
+    # running | ok | failed | stopped (canceled, timed out, or cut off by a restart).
     status: str
     error: str
     source: str

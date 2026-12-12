@@ -15,7 +15,7 @@
 
 **An in-progress build plan** (per `docs/DOC_LIFECYCLE.md`): shaped, **hardened by a five-focus adversarial
 review**, and **re-sequenced around agent tools + the shipped Tasks feature** (owner decision) rather than
-the workflow engine. **Wave A (Phase A — corpus + analyse + search) is built** (migrations 0133–0134, the
+the workflow engine. **Wave A (Phase A — corpus + analyze + search) is built** (migrations 0133–0134, the
 timeline windower, the `embed_external_source` job, the `analyze_stream` write-through, and the
 `external_video(action=search)` jerv tool). **Wave B (Phase B — the `check_channel` tool) is built** (a yt-dlp
 flat-listing channel lister, the `check_channel` jerv tool with title-filter + corpus-dedup, unit +
@@ -24,7 +24,7 @@ integration tests). Wave C is the owner's runtime step — its runbook is writte
 (§14). The re-sequencing drops the poll/reconcile actions, the window-gate settings row, the seed
 migration, and the `pending_vod` reconciler state machine entirely. It builds on the shipped
 `analyze_stream` capability (yt-dlp resolution, the shared caption→fuse→reduce pipeline, and the
-**captions-first transcript** from #879) to turn any analysed video — ad hoc or scheduled — into a
+**captions-first transcript** from #879) to turn any analyzed video — ad hoc or scheduled — into a
 **durable, embedded, searchable corpus** jerv can query. Migration numbers are placeholders (`00NN`);
 re-derive the head from `backend/migrations/versions/` before building.
 
@@ -32,16 +32,16 @@ re-derive the head from `backend/migrations/versions/` before building.
 
 Three phases, each independently useful and shippable before the next starts:
 
-- **Phase A — Analyse → database → search (prove the core).** The two corpus tables; the timeline
+- **Phase A — Analyze → database → search (prove the core).** The two corpus tables; the timeline
   windower; embedding; the **`analyze_stream` write-through** so a full-mode analysis lands in the corpus;
-  the **`external_video(action=search)`** tool so jerv can find it. Done = "analyse an NSF video in chat, then search it."
+  the **`external_video(action=search)`** tool so jerv can find it. Done = "analyze an NSF video in chat, then search it."
 - **Phase B — `check_channel` tool.** A jerv-callable tool that lists a channel's recent uploads matching a
   title filter and returns the ones **not already in the corpus**. Done = "jerv, any new Starship videos on
   NSF?" returns fresh links.
 - **Phase C — Schedule via a Task.** A recurring **Jerv Task** (shipped Tasks feature) whose prompt checks
   the owner's channels and analyses new matches. Done = it runs itself nightly. **No workflow-engine code.**
 
-The rest of this doc is organised by subsystem; each section flags which phase it lands in.
+The rest of this doc is organized by subsystem; each section flags which phase it lands in.
 
 ---
 
@@ -64,15 +64,15 @@ link), and jerv can search *what was said and shown* across the corpus, cited ba
   timeline + tabs) from stored corpus rows so jerv can SHOW a library video, reusing the frontend
   component verbatim — **full fidelity**: frame thumbnails are re-inlined from the persisted blobs
   (best-effort; a purged blob degrades to a marker), and the word/cue-level transcript is stored
-  (0135) to drive the synced-transcript tab. Only videos analysed *before* 0135 render text-only
-  (no backfill — the fine timing wasn't kept); re-analysing upgrades them. The corpus has its own
+  (0135) to drive the synced-transcript tab. Only videos analyzed *before* 0135 render text-only
+  (no backfill — the fine timing wasn't kept); re-analyzing upgrades them. The corpus has its own
   **`external` domain** (0136) — jerv reaches the video corpus and nothing owner-authored — and
   **`remove_external_video`** lets the owner drop a video: jerv only STAGES a one-leaf removal
   proposal the owner approves inline (`remove-library-video`), and the trusted Proposal executor
   hard-deletes it (chunks cascade). jerv never deletes directly. A follow-on
   **`external_video(action=list)`** (`list_corpus` engine) enumerates/paginates the library and reports
   its **exact total** — so "what's in my library?" / "how many videos do I have?" answers from a real
-  listing (metadata only, newest-analysed first), not a fuzzy `action=search` query; a blank
+  listing (metadata only, newest-analyzed first), not a fuzzy `action=search` query; a blank
   search query now points at it instead of dead-ending.
 - **B:** the **`check_channel`** tool (list uploads via yt-dlp `extract_flat`, filter by title, dedup against
   the corpus, return new video links).
@@ -219,7 +219,7 @@ CREATE INDEX external_sources_description_embedding_idx                         
 ```
 
 A deferred full analysis inserts an `analyzing` row at kick time (`ON CONFLICT (provider, video_id) DO
-NOTHING` — a concurrent `check_channel` then dedups it and the agent won't re-analyse) and updates to
+NOTHING` — a concurrent `check_channel` then dedups it and the agent won't re-analyze) and updates to
 `done` on completion, or `unavailable` on failure with `last_error`. `frames` jsonb keeps only thumbnail
 ids + captions + `t_ms` — **not** the per-word transcript (that text is the chunks; keeping it too is bloat
 on a hot row).
@@ -311,7 +311,7 @@ a chat-initiated analysis, `task` when the Task runs it (both persist identicall
 - **Handler**: yt-dlp `extract_flat` on the channel's uploads feed (bounded to `limit`), filter by
   `title_include` (case-insensitive substring), then **dedup against the corpus** — drop any `video_id`
   already in `external_sources` (read via the same purpose-built external scope as §6.2). Returns the fresh
-  matches as `{video_id, title, url}` list text so the agent can decide what to analyse. Added to
+  matches as `{video_id, title, url}` list text so the agent can decide what to analyze. Added to
   `JERV_TOOLS`. `channel_id` is validated as an id, not an arbitrary URL (§9 egress).
   - **Follow-on shipped (tool v2, `check_channel.tool`).** So the model can judge *style/recency*
     rather than only match a title, the handler now **enriches the NEW uploads** with a cheap
@@ -395,7 +395,7 @@ No new runtime dependency; `dev-setup.sh` unchanged.
 Captions-first removes whisper, but **frame captioning is the dominant per-video cost**: `caption_frames`
 issues **one vision LLM call per frame in a serial loop** (`video.py:225`), 16 (`DEFAULT_FULL_FRAMES`) up to
 500 (`MAX_FULL_FRAMES`) per video, + fuse + reduce. That ceiling is high so an explicit fine density
-(a frame every 2 s of a 15-min video ≈ 448) is honoured rather than coarsened; a dense request is
+(a frame every 2 s of a 15-min video ≈ 448) is honored rather than coarsened; a dense request is
 therefore proportionally more serial vision work, run off-turn. In the Task approach cost is bounded cleanly by the
 **per-run cap N** in the prompt (no window-clipping guesswork): pick N from (frames/video × per-call latency)
 so a run fits your intended nightly budget. Frame density (§16) is the primary lever; a captions-only corpus
@@ -439,15 +439,15 @@ snapshot as of `Last verified`; the source of truth is `backend/migrations/versi
 
 ## 14. Waves (= the Phase 0 sequence)
 
-- **W1 (Phase A) — Corpus + analyse + search. ✅ Built.** Two tables (migrations 0133–0134) + RLS isolation
+- **W1 (Phase A) — Corpus + analyze + search. ✅ Built.** Two tables (migrations 0133–0134) + RLS isolation
   tests; the timeline windower + unit tests; `embed_external_source` (+ `reembed` targets); the
   `analyze_stream` write-through; `ResolvedStream` metadata extension; `MAX_FULL_AUDIO_S` bump; the
   `external_video(action=search)` tool (untrusted-content fence + jerv purpose-built scoped read) + formatting/degraded
-  unit tests + a real-Postgres persist→embed→search round-trip and scope-isolation test. **Done: analyse a
+  unit tests + a real-Postgres persist→embed→search round-trip and scope-isolation test. **Done: analyze a
   video in chat, then search it.**
 - **W2 (Phase B) — `check_channel`. ✅ Built.** The yt-dlp flat-listing channel lister
   (`list_channel_uploads`, id-validated + SSRF-guarded), the `check_channel` jerv tool (title-filter +
-  corpus-dedup so an already-ingested video is never re-analysed), unit tests + a real-Postgres dedup
+  corpus-dedup so an already-ingested video is never re-analyzed), unit tests + a real-Postgres dedup
   test. **Done: jerv lists new matching uploads.**
 - **W3 (Phase C) — Scheduling.** No backend code. The runbook is written
   (`../runbooks/EXTERNAL_VIDEO_WATCH.md`: the recommended Task prompt, cadence, per-run cap, and cost

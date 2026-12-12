@@ -27,7 +27,7 @@ describe("ProposalsPanel", () => {
     expect(onOpen).toHaveBeenCalledWith(PROPOSAL);
   });
 
-  it("singularises a one-operation proposal", () => {
+  it("singularizes a one-operation proposal", () => {
     render(
       <ProposalsPanel
         proposals={[{ ...PROPOSAL, node_count: 1, kind: "correction" }]}

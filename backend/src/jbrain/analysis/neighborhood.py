@@ -52,7 +52,7 @@ class EntityRef:
 
 @dataclass(frozen=True)
 class RefEdge:
-    """A typed relationship-fact edge from a frontier entity to a neighbour.
+    """A typed relationship-fact edge from a frontier entity to a neighbor.
 
     ``direction`` is relative to the frontier entity ``src_id``: "out" means
     the frontier entity is the fact's subject. ``recency`` (the fact's

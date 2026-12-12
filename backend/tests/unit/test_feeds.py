@@ -14,7 +14,7 @@ from jbrain.web.feeds import FeedClient, parse_feed
 from jbrain.web.fetch import WebFetcher
 
 # A body long enough to clear _MIN_BODY_CHARS (400) after extraction, so a content:encoded
-# item is recognised as full-text rather than a thin teaser.
+# item is recognized as full-text rather than a thin teaser.
 _LONG_BODY = "This is a full article body sentence with real substance. " * 20
 
 

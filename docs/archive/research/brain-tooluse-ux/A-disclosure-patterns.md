@@ -127,7 +127,7 @@ Honeycomb agent timeline, Claude.ai's research sidebar).** For *heavy* runs the
 process moves to a **separate lane** so the long internal monologue doesn't shove
 the answer off-screen — a dual-scroll layout with thinking/tool-calls on the left
 and outputs on the right. This is desktop-shaped (two columns), but the mobile
-analogue is the bottom sheet / lateral panel — which JBrain2 **already has** for
+analog is the bottom sheet / lateral panel — which JBrain2 **already has** for
 Sessions/Proposals. Honeycomb's "agent timeline" frames the heavy case as a
 flight recorder: lanes of tool calls with durations, retries, failures — i.e. a
 trace you *navigate*, not read inline.
@@ -170,7 +170,7 @@ trailing caret. Tap anywhere on the 44px line to expand *in place* (caret rotate
 
 - **Layout:** one bubble, vertical flow, no fixed width, no absolute
   positioning. Answer → hairline → Worked line → (expanded) steps/sources.
-- **Affordance:** a visible, labelled, full-width tap target — not a corner
+- **Affordance:** a visible, labeled, full-width tap target — not a corner
   whisper. Reads as status, satisfying §Principles 5. No gesture required;
   optional: tapping is the *only* control, so there's nothing to discover.
 - **States:** *streaming* → the line shows live count ("searched notes…") echoing
@@ -235,7 +235,7 @@ turning the rail into a real flight-recorder à la Honeycomb/Cursor.
 - **Layout:** bubble = answer only. Below it, the persistent rail. Sheet hosts the
   scrollable trace, which has *room to breathe* and its own scroll container —
   decoupled from the chat scroll.
-- **Affordance:** the rail is a labelled ≥28px (44px hit area) row, far more
+- **Affordance:** the rail is a labeled ≥28px (44px hit area) row, far more
   discoverable than `fb-cue`; opening a sheet is the most familiar mobile
   gesture-or-tap there is. Reuses the exact paradigm of Sessions/Proposals, so it
   fits the Full Brain three-pane mental model.
@@ -262,7 +262,7 @@ turning the rail into a real flight-recorder à la Honeycomb/Cursor.
 |---|---|---|---|---|
 | **Answer + work visible together** | No (mutually exclusive faces) | Partial (answer always; work one tap below, then co-visible) | **Yes** (citations live *in* the answer) | No (work in a sheet) but answer stays put |
 | **Cognitive load (resting)** | High (theatrical, two states) | **Low** (one quiet line) | Low–med (inline markers add some texture) | **Lowest** (one ghost rail) |
-| **Discoverability** | Poor (10px corner cue) | **Good** (labelled full-width line = status) | **Good** (citations are self-evident) | **Good** (persistent labelled rail) |
+| **Discoverability** | Poor (10px corner cue) | **Good** (labeled full-width line = status) | **Good** (citations are self-evident) | **Good** (persistent labeled rail) |
 | **Reversibility** | Awkward (swipe back / find "answer") | **Trivial** (tap to collapse) | Trivial (stateless links + toggle) | **Trivial** (3 sanctioned exits) |
 | **1 step** | Overkill | **Great** | Great | Heavy (modal for one row) |
 | **15 steps** | Fragile (3D scroll, clip risk) | Good (inline grow + cap) | Good for sources, weak for step-heavy | **Best** (room to scroll) |
@@ -296,7 +296,7 @@ steps exceed the inline cap), not as the primary model.
    Review-history resolved rows — D1 reuses a settled, proven pattern rather than
    inventing one.
 
-3. **It restores honesty (§Principles 5).** A labelled "Worked · searched notes ·
+3. **It restores honesty (§Principles 5).** A labeled "Worked · searched notes ·
    read 1" line *is visible status*, not work hidden behind a discoverable swipe.
    A first-timer sees the agent did work without doing anything.
 

@@ -34,7 +34,7 @@ creating a new one — a small backend addition flagged for the build phase.
 
 Additional management the variants add: **rename** (label-only edit) and
 **delete** (remove the device + its history, distinct from revoke which only
-suspends the key). Phones are organised by **family member**.
+suspends the key). Phones are organized by **family member**.
 
 ## The three variants
 

@@ -23,7 +23,7 @@ export const TILE = 256;
 /** Server zoom k is one pixel per 2^k blocks; 4 (one pixel per chunk) is the furthest out. */
 export const MAX_ZOOM = 4;
 /** 1 px per chunk … 8 px per block. Past 1 px per block the client scales tiles up itself,
- *  nearest-neighbour, so a block stays a crisp square. */
+ *  nearest-neighbor, so a block stays a crisp square. */
 export const S_MIN = 1 / 16;
 export const S_MAX = 8;
 /** Point markers closer than this on screen merge into a count badge (the 44-px tap floor). */
@@ -62,7 +62,7 @@ export const clampScale = (s: number) => clamp(s, S_MIN, S_MAX);
  *  chunk, -3 eight per block. A chat card's zoom slot is in these terms. */
 export const scaleOfZoom = (zoom: number) => clampScale(2 ** -zoom);
 
-/** The visible map is what the panel leaves; centring aims at its middle, a little below the
+/** The visible map is what the panel leaves; centering aims at its middle, a little below the
  *  floating top row. */
 function middle(f: Frame): [number, number] {
   return [f.w / 2, (f.h - f.bottom) / 2 + f.top / 2];
@@ -135,7 +135,7 @@ export function visibleTiles(v: MapView, f: Frame): TileSpot[] {
   return out.map(({ d: _d, ...t }) => t);
 }
 
-/** The map's base layers the box renders: explored ground in its real block colours, or
+/** The map's base layers the box renders: explored ground in its real block colors, or
  *  the biome atlas. Unexplored ground is the biome survey under either. */
 export type BaseLayer = "surface" | "biomes";
 
@@ -475,9 +475,9 @@ export function playersIn(players: MinecraftMapPlayer[], dim: MinecraftDim): Min
 /** The disc's letter. */
 export const initialOf = (tag: string) => (tag[0] ?? "?").toUpperCase();
 
-// ---- players' colours ----
+// ---- players' colors ----
 
-/** Player colours: the four accents the mock gives its players, in roster order. */
+/** Player colors: the four accents the mock gives its players, in roster order. */
 export const PLAYER_TOKENS = ["--steel", "--green", "--amber", "--violet"];
 
 export interface RosterEntry {
@@ -486,8 +486,8 @@ export interface RosterEntry {
   token: string;
 }
 
-/** Everyone the map knows of, by gamertag, each with a stable colour: the same player is
- *  the same colour on the map, the scrubber, the day strip and the session list. */
+/** Everyone the map knows of, by gamertag, each with a stable color: the same player is
+ *  the same color on the map, the scrubber, the day strip and the session list. */
 export function rosterOf(players: { xuid: string; gamertag: string }[]): RosterEntry[] {
   const seen = new Map<string, string>();
   for (const p of players) if (!seen.has(p.xuid)) seen.set(p.xuid, p.gamertag);
@@ -1156,7 +1156,7 @@ export interface ScanWords {
 }
 
 /** The player card's scan lines, or null with no scan on. The distance is `tricorderLine`'s
- *  (across, to the block's centre), so the card says what the held Tricorder says. */
+ *  (across, to the block's center), so the card says what the held Tricorder says. */
 export function scanWords(p: MinecraftMapPlayer, now: number): ScanWords | null {
   const s = p.scan;
   if (!s) return null;

@@ -621,7 +621,7 @@ async def test_fan_emits_incremental_synthesis_view_as_each_child_settles(
 async def test_cut_short_fan_persists_the_children_that_finished(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Fix #2: a fan cancelled (Stop / error / turn_timeout) AFTER k children settle still
+    """Fix #2: a fan canceled (Stop / error / turn_timeout) AFTER k children settle still
     leaves a partial `subagent_synthesis` roster of those k — so a reopened transcript
     shows the research surface instead of a bare spawn row. We model the parent turn's fold
     exactly: feed the spawn tool_call + the incremental view the fan emitted for the one
@@ -853,7 +853,7 @@ async def test_live_progress_streams_per_child_step(monkeypatch: pytest.MonkeyPa
 
 
 async def test_child_wall_clock_degrades_a_slow_child(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A child past its wall-clock is cancelled and degraded (timeout), so one slow
+    """A child past its wall-clock is canceled and degraded (timeout), so one slow
     child can't stall the fan."""
     import asyncio
 
@@ -882,7 +882,7 @@ async def test_child_wall_clock_degrades_a_slow_child(monkeypatch: pytest.Monkey
 async def test_stop_cascades_cancellation_into_the_fan(monkeypatch: pytest.MonkeyPatch) -> None:
     """The composer Stop cancels the parent turn; that CancelledError propagates into
     spawn_fan's gather and cancels every in-flight child — the whole tree halts and the
-    child's run is marked cancelled, not left running."""
+    child's run is marked canceled, not left running."""
     import asyncio
 
     started = asyncio.Event()
@@ -910,14 +910,14 @@ async def test_stop_cascades_cancellation_into_the_fan(monkeypatch: pytest.Monke
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    # The child didn't keep running — its run was finished as cancelled.
+    # The child didn't keep running — its run was finished as canceled.
     assert any(f["stop_reason"] == "cancelled" for f in runlog.finished)
 
 
 async def test_cancelled_child_runlog_settles_inline_not_detached(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A cancelled fan settles each child's run-log to 'cancelled' (never stranded
+    """A canceled fan settles each child's run-log to 'cancelled' (never stranded
     'running') even when finish is a real DB round-trip that YIELDS mid-cleanup —
     asyncio.gather awaits the children's cancellation cleanup before propagating, so the
     write lands inline. Guards against a regression to fire-and-forget children (e.g. a
@@ -955,7 +955,7 @@ async def test_cancelled_child_runlog_settles_inline_not_detached(
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    # The child's cancelled run-log close completed INLINE (awaited by the fan), not
+    # The child's canceled run-log close completed INLINE (awaited by the fan), not
     # abandoned mid-yield — so the row settles 'cancelled' instead of stranding 'running'.
     assert any(f["stop_reason"] == "cancelled" for f in runlog.finished)
 
@@ -1171,7 +1171,7 @@ async def test_waves_fed_consumer_referencing_unfed_sibling_refused(service: Spa
 
 async def test_waves_guard_ignores_template_scaffolding_words(service: SpawnService) -> None:
     """F2 review fix: the sibling guard scans model-supplied param VALUES, not the fixed
-    template scaffolding — so a producer labelled a common template word ("summary")
+    template scaffolding — so a producer labeled a common template word ("summary")
     must not spuriously refuse an unrelated fed consumer."""
     out = await service.spawn_fan(
         _ctx(),

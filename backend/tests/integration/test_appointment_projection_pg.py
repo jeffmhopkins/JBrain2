@@ -369,7 +369,7 @@ async def test_cancelled_appointment_keeps_its_row_when_the_time_is_gone(
         await s.execute(text("SELECT set_config('app.principal_kind','owner',true)"))
         eid, note_id = await _seed_appointment(s)
         await project_appointments(s, {eid})  # row exists, confirmed
-        # Retract the scheduledTime, add an active cancelled status, re-project.
+        # Retract the scheduledTime, add an active canceled status, re-project.
         await s.execute(
             text("UPDATE app.facts SET status='retracted' WHERE entity_id = :e"),
             {"e": str(eid)},

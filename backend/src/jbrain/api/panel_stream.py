@@ -37,10 +37,10 @@ than MAX_RECORD. A stream that ends without END was cut off. The panel asks for 
 `jt=2`; a panel that does not keeps JT1, and the twins' pets are never offered either.
 
 THE SPEECH IS THE WHOLE ANSWER, sentence by sentence (owner, 2026-10-12: "longer replies have a
-way to read longer than 30 seconds"): each group of sentences is synthesised while the one
+way to read longer than 30 seconds"): each group of sentences is synthesized while the one
 before it is sent, and sent as PCM records as soon as it is ready. The panel plays from a 16 KB
 ring and reads no faster than its speaker drains it, so the box is paced by TCP, never holds
-more than two groups of audio, and stops synthesising the moment the panel goes away. Capped at
+more than two groups of audio, and stops synthesizing the moment the panel goes away. Capped at
 SPEECH_CAP_S of audio. The text on the panel is the whole answer up to TEXT_BYTES.
 
 NOTHING HERE OWNS THE TURN. The agent turn is the PWA's detached `/chat` task; this only follows
@@ -327,7 +327,7 @@ def _event(frame: bytes) -> dict[str, Any] | None:
 
 
 def speech_groups(text: str) -> list[str]:
-    """`text` as the groups it is synthesised in: the first sentence alone (so the voice starts
+    """`text` as the groups it is synthesized in: the first sentence alone (so the voice starts
     soon after the words), then whole sentences up to GROUP_CHARS. A sentence longer than
     SENTENCE_CHARS is split on words, because one synthesis call speaks at most that much."""
     sentences: list[str] = []
@@ -370,7 +370,7 @@ def group_marks(groups: list[str]) -> list[tuple[int, int]]:
 
 
 async def speech(text: str, synth: Synth, stats: dict[str, Any]) -> AsyncGenerator[bytes, None]:
-    """PCM records for all of `text`, one group synthesised ahead of the one being sent; ALIVE
+    """PCM records for all of `text`, one group synthesized ahead of the one being sent; ALIVE
     while a slow group is still coming. Each group's PCM follows a SPOKEN record saying which part
     of the text it says (a panel before 0.0.21 skips it). Stops at SPEECH_CAP_S of audio. A group
     that cannot be spoken ends the speech, not the answer."""
@@ -406,7 +406,7 @@ async def speech(text: str, synth: Synth, stats: dict[str, Any]) -> AsyncGenerat
             for rec in pcm_records(pcm):
                 yield rec
     finally:
-        # The panel went away (or the speech ended early): nothing more is synthesised for it.
+        # The panel went away (or the speech ended early): nothing more is synthesized for it.
         if nxt is not None and not nxt.done():
             nxt.cancel()
             with contextlib.suppress(BaseException):
@@ -577,7 +577,7 @@ async def agent_turn(turn: Turn) -> AsyncGenerator[bytes, None]:
 async def listen(text: str, synth: Synth, stats: dict[str, Any]) -> AsyncGenerator[bytes, None]:
     """A stored answer spoken again (Listen, firmware-c6 0.0.21): the whole of `text`, sentence by
     sentence, as the speech a live turn ends with — SPOKEN marks and PCM, ALIVE while a group is
-    still being synthesised — then END. No HEARD, no ANSWER: the words are already on the glass."""
+    still being synthesized — then END. No HEARD, no ANSWER: the words are already on the glass."""
     t0 = time.monotonic()
     yield MAGIC
     async for rec in speech(text, synth, stats):

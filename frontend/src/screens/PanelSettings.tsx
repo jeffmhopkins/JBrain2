@@ -299,7 +299,7 @@ export function PanelSettings({
         </div>,
         <div className="jp-set-row" key="colour">
           <div className={`jp-set-colours${night ? "" : " dim"}`}>
-            <span className="jp-set-sub">Night colour</span>
+            <span className="jp-set-sub">Night color</span>
             <div className="jp-set-seg">
               {data.night_colors.map((name, i) => (
                 <button

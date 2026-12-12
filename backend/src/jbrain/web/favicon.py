@@ -10,7 +10,7 @@ SSRF guard (`guard_public_host`) so a poisoned host can't become a read primitiv
 into the box's own services or the cloud metadata endpoint.
 
 Resolution mirrors a browser's: parse the homepage for declared `<link rel="…icon…">`
-hrefs, then fall back to the well-known `/favicon.ico`. Only a recognised RASTER
+hrefs, then fall back to the well-known `/favicon.ico`. Only a recognized RASTER
 image (png/jpeg/gif/webp/ico) is accepted — an SVG favicon is refused, since SVG
 can carry script and we serve these bytes back to the PWA. Everything is
 size-capped; any failure yields None and the PWA falls back to a plain initial.
@@ -53,7 +53,7 @@ class FaviconResult:
 
 def _sniff_icon_type(header: bytes) -> str | None:
     """The raster image type implied by leading magic bytes, or None. SVG and any
-    unrecognised body return None and are refused (we never serve script-bearing
+    unrecognized body return None and are refused (we never serve script-bearing
     or unknown bytes back to the client)."""
     if header.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
@@ -145,7 +145,7 @@ class FaviconFetcher:
             return ""
 
     async def _try_icon(self, client: httpx.AsyncClient, url: str) -> FaviconResult | None:
-        """GET one candidate icon URL and return it only if it is a recognised
+        """GET one candidate icon URL and return it only if it is a recognized
         raster image within the size cap; otherwise None (try the next candidate).
         Re-guards the host: a candidate may live on a different (CDN) host."""
         try:

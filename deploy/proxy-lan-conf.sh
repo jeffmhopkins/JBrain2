@@ -5,7 +5,7 @@
 # over HTTPS using Caddy's internal CA, so the Secure session cookie works on
 # the local network even when the Cloudflare tunnel / internet is down. Unset ->
 # no file, so Caddy's `import /etc/caddy/lan/*.caddy` glob matches nothing and
-# only the public site is served (no behaviour change for stock deploys). The same address
+# only the public site is served (no behavior change for stock deploys). The same address
 # also gets the GrowBot site on :8444 (growbot.caddy, below).
 #
 # Split out from the entrypoint so it can be exercised directly in tests against

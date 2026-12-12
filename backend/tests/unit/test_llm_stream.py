@@ -383,7 +383,7 @@ async def test_openai_stream_truncated_mid_tool_call_raises() -> None:
 
 
 async def test_anthropic_stream_truncated_before_stop_reason_raises() -> None:
-    # The SAME failure, on the route that had no guard. `stop` is initialised to
+    # The SAME failure, on the route that had no guard. `stop` is initialized to
     # `"end_turn"` and was yielded unconditionally, so a body that ended at a clean event
     # boundary before `message_delta` handed back a well-formed turn carrying a fragment,
     # `stop_reason="end_turn"` and zero output tokens. Every caller reads that as "the

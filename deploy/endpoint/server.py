@@ -21,7 +21,7 @@ ends either way. There is no state in this process between requests.
 
 Dependencies are pip, unlike `sdr`'s apt-only rule, and the reason that rule does not
 apply here is that its reason does not: there is no compiled extension and no ABI
-contract to honour. `esptool` and `esp-idf-nvs-partition-gen` are Espressif's own pure
+contract to honor. `esptool` and `esp-idf-nvs-partition-gen` are Espressif's own pure
 Python, and vendoring either would mean maintaining a copy of a flasher.
 """
 

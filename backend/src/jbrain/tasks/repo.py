@@ -55,7 +55,7 @@ class TaskInfo:
     # The radio command, when `schedule_kind == "on_command"` (APRS_CONTROL_PLAN.md P4).
     # `command_key` is deliberately ABSENT: the secret has no reader outside the verify
     # path, which reads the table directly, so it never travels through a DTO the API
-    # serialises.
+    # serializes.
     command_word: str | None = None
     command_callsign: str | None = None
     command_days: tuple[int, ...] = ()

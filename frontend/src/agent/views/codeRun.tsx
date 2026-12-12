@@ -8,8 +8,8 @@
 // them to disagree.
 //
 // SYNTAX HIGHLIGHTING IS OWNED BY THE CLIENT, not sent. The model fills data-only slots and
-// authors no markup, colour or URL (DESIGN.md invariant #1/#9) — `language` selects a
-// grammar whose output maps onto a closed set of token classes the stylesheet colours, so a
+// authors no markup, color or URL (DESIGN.md invariant #1/#9) — `language` selects a
+// grammar whose output maps onto a closed set of token classes the stylesheet colors, so a
 // snippet cannot smuggle a span into the transcript by printing one. It is the same
 // highlighter chat code blocks use (../codeBlock.tsx), which walks a token tree into React
 // text and spans: there is no path from tool output to the DOM as markup.
@@ -34,12 +34,12 @@ function Section({
 }: {
   label: string;
   body: string;
-  /** Present on the CODE section only: output is never highlighted, because colouring a
+  /** Present on the CODE section only: output is never highlighted, because coloring a
    * program's own stdout would let a snippet print something that looks like syntax. */
   language?: string;
   out?: boolean;
 }): ReactNode {
-  // Only Python is coloured: `calculate`'s "expression" is arithmetic, not a program.
+  // Only Python is colored: `calculate`'s "expression" is arithmetic, not a program.
   const coloured = useHighlighted(body, language === "python" ? "python" : "text", true);
   if (!body.trim()) return null;
   return (

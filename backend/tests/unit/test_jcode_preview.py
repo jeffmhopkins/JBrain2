@@ -197,7 +197,7 @@ def test_traversal_through_the_test_client_is_404() -> None:
 async def test_final_url_outside_the_session_prefix_is_404(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The segment check is the cheap filter; the normalised-URL prefix check is the guard
+    # The segment check is the cheap filter; the normalized-URL prefix check is the guard
     # that holds even if the filter misses a variant.
     monkeypatch.setattr(jcode_preview, "_path_is_contained", lambda _p: True)
     calls: list[str] = []

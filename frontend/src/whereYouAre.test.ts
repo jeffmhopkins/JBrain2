@@ -39,7 +39,7 @@ describe("range and bearing", () => {
 
 describe("the line as it reads on a row", () => {
   it("keeps a tenth of a mile close in and drops it further out", () => {
-    // "12.3 mi" from a consumer GPS claims a metre of certainty nobody has.
+    // "12.3 mi" from a consumer GPS claims a meter of certainty nobody has.
     expect(rangeLine(HOME, 28.6212, -80.8237)).toBe("1.1 mi NW");
     expect(rangeLine(HOME, 29.61, -80.81)).toBe("69 mi N");
   });

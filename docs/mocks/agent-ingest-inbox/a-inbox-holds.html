@@ -203,7 +203,7 @@
     <div class="caption">
       <span class="tag">A · chosen</span><br />
       <b>Review</b> stays a destination on the launcher and keeps its tile badge; the shipped
-      <code>.review-segs</code> pill track is relabelled from <code>pending · decided</code> to
+      <code>.review-segs</code> pill track is relabeled from <code>pending · decided</code> to
       <b>Notes · Wiki</b>, same markup, same count pills.
       <br /><br />
       The <b>Notes</b> tab lists <b>questions and approvals waiting</b>, and it is a <b>redirect —
@@ -513,13 +513,13 @@
         </div>
         <p class="frame-note">
           Empty segments carry no count pill and the tile carries no badge. There is no zero to
-          clear, no dot, no colour — the absence is the state.
+          clear, no dot, no color — the absence is the state.
           <br /><br />
           Half of that is already the rule: the <b>tile badge</b> gates on
           <span class="mono">reviewCount &gt; 0</span> (<span class="mono">Launcher.tsx:370-371</span>).
           The <b>segment pill</b> is not — <span class="mono">ReviewScreen.tsx:534</span> renders it
           whenever the count is defined, so an empty lane shows a <span class="mono">0</span> today.
-          Gating it is a small deliberate change, not existing behaviour.
+          Gating it is a small deliberate change, not existing behavior.
         </p>
       </div>
     </div>

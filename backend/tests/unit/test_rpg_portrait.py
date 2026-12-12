@@ -58,7 +58,7 @@ async def test_what_is_not_a_picture_is_refused(data: bytes, says: str) -> None:
 
 
 async def test_a_decompression_bomb_is_refused_on_its_header() -> None:
-    # A one-colour PNG compresses to almost nothing however many pixels it claims.
+    # A one-color PNG compresses to almost nothing however many pixels it claims.
     out = io.BytesIO()
     Image.new("1", (8000, 8000)).save(out, format="PNG")
     with pytest.raises(PortraitError, match="too large"):

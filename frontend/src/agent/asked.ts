@@ -289,12 +289,12 @@ export function openAsk(messages: readonly TranscriptMessage[]): TurnAsk {
  * the drop `_pair` makes silently, so the set is empty here and the block says so on
  * screen.
  *
- * **Not the test for whether the reply is SANITISED**, and conflating the two was R3f's
- * fifth review, finding 2. The server sanitises on `reply is not None` —
+ * **Not the test for whether the reply is SANITIZED**, and conflating the two was R3f's
+ * fifth review, finding 2. The server sanitizes on `reply is not None` —
  * `record_owner_reply` claimed a thread that was `waiting_on_owner` — which has nothing to
  * do with whether the PWA could name the questions. On a read-only thread this returns [],
- * so a client mirroring the server off THIS reading sanitised nothing while the server
- * sanitised, and one send was reported two ways: the owner's quoted `Q:`/`A:` stood in the
+ * so a client mirroring the server off THIS reading sanitized nothing while the server
+ * sanitized, and one send was reported two ways: the owner's quoted `Q:`/`A:` stood in the
  * optimistic bubble and was cut on reload. Use `openAsk().questions` for that — a block
  * above the composer, answerable or not, is a thread the reply path files against. */
 export function openQuestions(messages: readonly TranscriptMessage[]): AskedQuestion[] {
@@ -336,8 +336,8 @@ export function answerList(
  *
  * The class is the UNION of both languages' whitespace, measured over every code point
  * rather than reasoned about — thirty characters. Every pair gate on either side uses this
- * and nothing else, the reader included, so "the reader accepts only what the sanitiser
- * neutralises" is true by construction rather than by inspection. The `g` is safe with
+ * and nothing else, the reader included, so "the reader accepts only what the sanitizer
+ * neutralizes" is true by construction rather than by inspection. The `g` is safe with
  * `String.replace`, which resets `lastIndex` itself. */
 const PAIR_TRIM =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: U+001C-U+001F are the point — four of the six characters `str.strip()` and `String.trim()` disagree on.
@@ -372,8 +372,8 @@ function answerText(raw: string | undefined): string {
 }
 
 /** What a chunk has to look like to be read back as a Q/A pair — the one shape
- * `answersFromReply` accepts, and therefore the one shape `stripPairLabels` neutralises.
- * Shared by both so the writer's sanitiser and the reader's parser cannot drift apart, and
+ * `answersFromReply` accepts, and therefore the one shape `stripPairLabels` neutralizes.
+ * Shared by both so the writer's sanitizer and the reader's parser cannot drift apart, and
  * mirrored by `clarify._PAIR_CHUNK`. No `g` flag: it is used with `.test`/`.exec`, which
  * carry `lastIndex` between calls on a global regex. */
 const PAIR_CHUNK = /^Q: ([^\n]+)\nA: ([\s\S]+)$/;
@@ -398,7 +398,7 @@ const PAIR_CHUNK = /^Q: ([^\n]+)\nA: ([\s\S]+)$/;
  * ⟲ **It used to take the labels off EVERY line, which deleted words that were the
  * owner's** (R3f's third review, finding 3b): `Two options:` / `A: the cardiologist` /
  * `B: the paediatrician` came back with his `A:` gone and his `B:` kept, an enumerated
- * reply mangled into nonsense — and the backend now runs this same sanitiser on the way
+ * reply mangled into nonsense — and the backend now runs this same sanitizer on the way
  * to the NOTE, where that is a sentence nobody wrote in his own corpus. So the cut is made
  * only where the forgery is: a chunk that `PAIR_CHUNK` (what `answersFromReply` accepts)
  * would read back as a pair. A chunk that would not is left exactly as typed. A bare `A:`
@@ -406,7 +406,7 @@ const PAIR_CHUNK = /^Q: ([^\n]+)\nA: ([\s\S]+)$/;
  * stripping it bought nothing and cost a word.
  *
  * ⟲ **The line start is spelled `(^|\n)`, not `^` under `/m`, and that is R3f's fourth
- * review, finding 6.** The two sanitisers were documented as byte-identical and were not:
+ * review, finding 6.** The two sanitizers were documented as byte-identical and were not:
  * JS's `m` makes `^` match after a lone `\r`, U+2028 and U+2029, while Python's
  * `re.MULTILINE` knows only `\n`. Pasted text carrying any of the three — a Windows clip,
  * anything through a JS-era rich editor — had a label taken off here that
@@ -417,7 +417,7 @@ const PAIR_CHUNK = /^Q: ([^\n]+)\nA: ([\s\S]+)$/;
  * carried it rather than adding a test for it.
  *
  * ⟲ **"No forgery either way" was the sentence that stood here, and it was wrong** (R3f's
- * fifth review, finding 1). It held only while the reader and both sanitisers agreed on
+ * fifth review, finding 1). It held only while the reader and both sanitizers agreed on
  * where a chunk STARTS, and they did not: this gate trimmed with `String.trim()` and the
  * backend's with `str.strip()`, which differ on six characters. A BOM-prefixed pair
  * therefore passed here, failed there, and reached the note verbatim — where the reader,
@@ -459,7 +459,7 @@ export function ownerTurnText(
     .map((q) => ({ q: q.question, a: (draft[q.id] ?? "").trim() }))
     .filter((p) => p.a !== "");
   const rendered = answered.map((p) => `Q: ${p.q}\nA: ${p.a}`).join("\n\n");
-  // Sanitised HERE, once, so every branch below carries a typed half that cannot forge a
+  // Sanitized HERE, once, so every branch below carries a typed half that cannot forge a
   // pair — including the prose-only one, where the words are the whole turn text.
   const safe = stripPairLabels(message);
   const typed = pairTrim(safe);

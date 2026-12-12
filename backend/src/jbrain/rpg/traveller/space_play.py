@@ -187,7 +187,7 @@ def _their_ship(raw: Any, taken: set[str]) -> dict[str, Any]:
         "thrust": _whole(raw.get("thrust", 0), f"{name}'s thrust", 0, THRUST_MAX),
         "hull": hull,
         "hull_now": hull,
-        "armour": _whole(raw.get("armour", 0), f"{name}'s armour", 0, ARMOUR_MAX),
+        "armour": _whole(raw.get("armour", 0), f"{name}'s armor", 0, ARMOUR_MAX),
         "sensors": "basic",
         "weapons": [{**w, "state": ""} for w in _rule(sp.weapons, raw.get("weapons") or [])],
         "crits": {},
@@ -336,7 +336,7 @@ def start(
     )
     return (
         f"The space fight is on, round 1. Initiative, first to last: {listed}. Stations: "
-        f"{posted or 'nobody'}. Each round: manoeuvre (Thrust to close, open or hold for evasion),"
+        f"{posted or 'nobody'}. Each round: maneuver (Thrust to close, open or hold for evasion),"
         " then attacks, then actions (sensor lock, repairs)."
     )
 
@@ -423,7 +423,7 @@ def _log_roll(table: TravellerTable, seat: str, skill: str, got: Check, *, why: 
     table.roll_log.append({k: v for k, v in entry.items() if k != "t"})
 
 
-# ---------- the manoeuvre step ----------
+# ---------- the maneuver step ----------
 
 
 def manoeuvre(
@@ -514,7 +514,7 @@ def attack(
 ) -> str:
     """One weapon fires once this round: a Gunner check, Average (8+), with the range DM, +2
     on a target the sensors hold locked, and minus the target pilot's skill if it evades. On a
-    hit the weapon's dice plus the Effect, less armour, come off the hull."""
+    hit the weapon's dice plus the Effect, less armor, come off the hull."""
     from jbrain.rpg.traveller.play import _dms
 
     ship = _ship(table, ship_id)
@@ -681,7 +681,7 @@ def _hit(
     found = _rule(sp.hit, str(gun["damage"]), faces, got, armour_now(other))
     said = [
         f"{gun['name']} hits {other['name']} for {found.rolled.total} + Effect {found.effect}"
-        f" − armour {found.armour} = {found.points} hull."
+        f" − armor {found.armour} = {found.points} hull."
     ]
     _log(
         table,
@@ -778,7 +778,7 @@ def _apply(table: TravellerTable, ship: dict[str, Any], step: sp.Step) -> list[s
     )
     if lost:
         ship["armour_lost"] = int(ship.get("armour_lost", 0)) + lost
-        said.append(f"Armour now {armour_now(ship)}.")
+        said.append(f"Armor now {armour_now(ship)}.")
     if step.weapon:
         rank = GUN_STATES.index(step.weapon)
         # A critical only ever makes a gun worse.
@@ -1046,7 +1046,7 @@ def space_text(state: Mapping[str, Any], *, gm: bool) -> str:
         line = f"- {s['name']} [{s['id']}] initiative {s['initiative']}"
         line += "" if s["id"] == OURS else f", at {s['band']} range"
         line += (
-            f": hull {s['hull_now']}/{s['hull']}, armour {armour_now(s)},"
+            f": hull {s['hull_now']}/{s['hull']}, armor {armour_now(s)},"
             f" Thrust {s['thrust_left']}/{thrust_now(s)} left"
         )
         if s.get("evade"):

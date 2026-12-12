@@ -1,7 +1,7 @@
 // The owner's composer at the table: the main agent chat's omnibox (owner, 2026-12-08: "borrow
 // the chat box from the main agent chat"), built from the same markup and classes so it looks
 // and grows the same, with the mode row swapped for the table's own: Turn | Table | Ask, each
-// with an icon and its own colour as the chat's modes have (mock
+// with an icon and its own color as the chat's modes have (mock
 // `docs/mocks/rpg/composer-turn-table-ask.html`, owner, 2026-12-10). The omnibox itself is bound
 // to the home modes, so this reuses its look rather than the component.
 
@@ -17,7 +17,7 @@ export interface ComposerMode<M extends string> {
   /** The server's cap on this tab's text, when it has one. */
   maxLength?: number;
   icon?: (p: { size?: number }) => ReactNode;
-  /** The tab's colour token (steel, amber, violet); steel when unset. */
+  /** The tab's color token (steel, amber, violet); steel when unset. */
   tone?: "steel" | "amber" | "violet";
   /** One line beside the send button: what sending in this tab does. */
   hint?: string;

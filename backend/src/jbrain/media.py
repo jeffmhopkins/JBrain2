@@ -39,9 +39,9 @@ INPUT_PROTOCOLS = ["-protocol_whitelist", "file,pipe"]
 
 async def run_media_proc(cmd: list[str], *, timeout_s: float) -> tuple[int | None, bytes, bytes]:
     """Run one media subprocess (ffmpeg/ffprobe) on the event loop, bounded by `timeout_s`
-    and **cancel-safe**: a timeout OR a cancelled turn/job `kill()`s the child promptly
+    and **cancel-safe**: a timeout OR a canceled turn/job `kill()`s the child promptly
     and reaps it, so no ffmpeg orphan outlives the work. This is the property the old
-    blocking `subprocess.run` in a thread could not offer — a thread can't be cancelled,
+    blocking `subprocess.run` in a thread could not offer — a thread can't be canceled,
     so a Stop left ffmpeg running to its own timeout (DEFERRED_TOOL_CALLS_PLAN.md P1).
     Every command is still an argv-list, never a shell string (the URL/path is data).
     Returns `(returncode, stdout, stderr)`; raises `OSError` on a spawn failure and

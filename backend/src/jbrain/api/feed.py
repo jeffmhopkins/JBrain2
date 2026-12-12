@@ -53,7 +53,7 @@ async def appointments_ics(request: Request, token: str = "") -> Response:
     # Disabled feed or any token mismatch → an opaque 404 (never reveal which).
     if stored is None or not token or not secrets_equal(token, stored):
         return Response(status_code=404)
-    # Recent past + all future, cancelled included (emitted as STATUS:CANCELLED so
+    # Recent past + all future, canceled included (emitted as STATUS:CANCELLED so
     # a subscribed calendar removes them). A lower bound keeps the polled document
     # from growing without limit over years of history.
     since = datetime.now(UTC) - _FEED_HISTORY

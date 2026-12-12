@@ -123,7 +123,7 @@ async def test_list_and_revoke_are_scoped_to_the_session() -> None:
     _, a = await auth_service.mint_jcode_share(repo, "sess-a", "a", ttl_hours=24)
     _, b = await auth_service.mint_jcode_share(repo, "sess-b", "b", ttl_hours=24)
     assert {s.id for s in await repo.list_jcode_shares("sess-a")} == {a.id}
-    # Can't revoke a share by naming the WRONG session (defence in depth).
+    # Can't revoke a share by naming the WRONG session (defense in depth).
     assert await repo.revoke_jcode_share(a.id, "sess-b") is False
     assert await repo.revoke_jcode_share(a.id, "sess-a") is True
     assert await repo.list_jcode_shares("sess-a") == []

@@ -34,7 +34,7 @@ from dataclasses import dataclass
 GENERAL = "general"
 
 #: What to call a job in a refusal. `.get` with the id as its own fallback, because a
-#: stored role this build does not recognise still RESERVES the radio (`_generals`
+#: stored role this build does not recognize still RESERVES the radio (`_generals`
 #: excludes anything that is not GENERAL) — so the sentence has to name it rather than
 #: crash on it or, worse, call it general use.
 JOB_LABEL = {GENERAL: "general use", "aprs": "APRS logging"}
@@ -93,7 +93,7 @@ class Radio:
     #: It shifts the TUNE and nothing else: to hear 7.200 MHz the dongle tunes 132.200,
     #: and every frequency any layer reports back — bin axis, peaks, tuning strip,
     #: recordings, APRS, logs — stays 7.200. One place that forgot to take it off again
-    #: would produce a picture labelled 125 MHz wrong, so exactly one place puts it on:
+    #: would produce a picture labeled 125 MHz wrong, so exactly one place puts it on:
     #: `deploy/sdr/radio.Radio._apply_locked`, at the `setFrequency` call, plus the one
     #: `-f` argv the subprocess engine builds.
     #:
@@ -239,7 +239,7 @@ def named(
 
     `choose` answers "which radio should do this"; this answers "may that one". Both are
     needed and neither is the other. The launcher's chosen shape makes the RADIO the
-    object, so a tap on a radio is a decision the api has to honour or refuse BY NAME —
+    object, so a tap on a radio is a decision the api has to honor or refuse BY NAME —
     quietly running the job on a different one is the same substitution this module
     exists to prevent, reached from the opposite direction. A refusal that named no
     radio would be just as bad: the owner tapped a specific card.

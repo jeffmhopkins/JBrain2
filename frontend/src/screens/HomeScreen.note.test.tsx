@@ -348,7 +348,7 @@ describe("a follow-up", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Dr\. Ray Chen/ }));
     fireEvent.change(screen.getByLabelText("Composer"), {
-      target: { value: "also the dinner is cancelled" },
+      target: { value: "also the dinner is canceled" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
@@ -358,7 +358,7 @@ describe("a follow-up", () => {
       { question_id: "qf2011e6f", answer: "amlodipine" },
       { question_id: "q38035b59", answer: "Dr. Ray Chen" },
     ]);
-    expect(body.message).toBe("also the dinner is cancelled");
+    expect(body.message).toBe("also the dinner is canceled");
   });
 
   it("sends on answers alone, with nothing typed", async () => {

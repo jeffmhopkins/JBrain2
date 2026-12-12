@@ -67,7 +67,7 @@ MAX_FACTORIAL_ARG = 10_000
 DEFAULT_DIGITS = 15
 MAX_DIGITS = 50
 
-# The last line of defence, and an honest one: the caps above bound every shape we know
+# The last line of defense, and an honest one: the caps above bound every shape we know
 # hangs, so this should be unreachable. If it ever fires, the evaluating thread is orphaned
 # rather than killed (Python cannot interrupt one) — it finishes on its own under those same
 # caps while the turn recovers. That trade is why the caps are static and tight.
@@ -431,7 +431,7 @@ def calc_view(expression: str, rendered: Rendered) -> ViewPayload:
     code and the exact/decimal pair in place of stdout. One component, two tools — they are
     the same act, and a second component would be a second place for them to disagree.
 
-    Data-only, like every registered view: no markup, no colour, no URL."""
+    Data-only, like every registered view: no markup, no color, no URL."""
     return ViewPayload(
         view="code_run",
         surface="inline",

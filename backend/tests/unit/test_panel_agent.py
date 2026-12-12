@@ -360,7 +360,7 @@ class TestAgentTurnOnTheRoute:
         calls = self._open(monkeypatch, "Diamonds are deep.")
 
         def no_tts(**kw: Any) -> Any:
-            raise AssertionError("text-only must not synthesise")
+            raise AssertionError("text-only must not synthesize")
 
         monkeypatch.setattr(endpoint_api.httpx, "AsyncClient", no_tts)
         r = self._post(c, key, "/api/endpoint/converse?persona=dave&voice=false")

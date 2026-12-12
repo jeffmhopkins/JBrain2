@@ -25,7 +25,7 @@ import type {
 
 const nowS = () => Date.now() / 1000;
 
-// The renderer's own biome colours (deploy/minecraft/mapping.py BIOME_COLORS): data inside
+// The renderer's own biome colors (deploy/minecraft/mapping.py BIOME_COLORS): data inside
 // the picture, not UI chrome.
 const BIOMES: [string, [number, number, number]][] = [
   ["Ocean", [0, 0, 112]],

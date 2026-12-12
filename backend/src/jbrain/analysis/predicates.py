@@ -1,5 +1,5 @@
 """The canonical-predicate index: descriptor synthesis, registry → seed rows,
-the cosine nearest-neighbour query behind the held-fact predicate-suggestion
+the cosine nearest-neighbor query behind the held-fact predicate-suggestion
 picker, and the one-shot boot sweep that retires the open new_predicate card
 backlog the two-tier cutover orphaned.
 

@@ -1065,7 +1065,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # The note conversation's graph writes (AGENT_INGEST_CONVERSATION_PLAN.md W3).
         # These two descriptions are the model's whole instruction on how to record a
         # note's meaning — the batch shape, the handle discipline, the quote rule — so a
-        # silent edit to either is a behaviour change to every note the box ingests.
+        # silent edit to either is a behavior change to every note the box ingests.
         # v4 is R1b: the model's own `confidence` field is DELETED (§3.3/O3b), and the
         # hold clause is rewritten from advice into the pass's obligation, because the
         # review card that used to be filed beside it is gone.
@@ -1087,7 +1087,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # stores what the thing is called, so a `hasName` fact about the name just
         # resolved records nothing — and it was the whole of what the owner could see the
         # pass do. This is a CALIBRATION change: description text is the lever
-        # (TOOL_SURFACE.md), so the rewrite is the behaviour change.
+        # (TOOL_SURFACE.md), so the rewrite is the behavior change.
         "resolve_entity.tool": (
             "resolve_entity",
             3,
@@ -1109,8 +1109,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # rather than a word that looks like one.
         "close_reading.tool": (
             "close_reading",
-            4,
-            "2df6498746c848e8791c0a04df0f26d6f607d579593fd842c4a3ee7c4694498a",
+            6,
+            "68b0c24e8951b7fa4cb16b900f1c8b57c2a60d1b6a0ae7c47217eecefa0e7e02",
         ),
         # The on-reply half (D8): reachable only from a turn the owner sent, and each
         # force-supersedes or folds, so the wording is the contract for what a reply may
@@ -1127,8 +1127,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "aprs_recent.tool": (
             "aprs_recent",
-            3,
-            "347c601ee30f89e036f14c2e9339b033517d47b73db27045854974ad4afea867",
+            4,
+            "577fac4a370f18732cb7f9cb71a8a4e540ba565f92676c2979cc82622552c50d",
         ),
         "sdr_aprs_logging.tool": (
             "sdr_aprs_logging",
@@ -1172,8 +1172,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "read_entity.tool": (
             "read_entity",
-            4,
-            "53a69c1aa3e21178b43a569fc8cfba56b3b95e5e6e8ee7cd170fef97c6e309fd",
+            5,
+            "6945efaa7e62f9290326119c779ea17f4e7e186e3fc1e3c71b2c4d0be02b03a6",
         ),
         "find_entity.tool": (
             "find_entity",
@@ -1267,8 +1267,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "read_appointments.tool": (
             "read_appointments",
-            1,
-            "8ea83f930e0f6cfe662e5349c786d61a2c11bc98eadfd807928f3640d8a65d8d",
+            2,
+            "64144267313d8eebcd5cb0326965b2c4d8a4b571bfa96882c3616d7aa1022dff",
         ),
         "read_labs.tool": (
             "read_labs",
@@ -1302,8 +1302,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "manage_appointment.tool": (
             "manage_appointment",
-            2,
-            "23c3ad6224f2324edc96c71d9ab64b9345d347f8b086c6db6a14d484b8801bc0",
+            3,
+            "641ceb26c0382a48c0fa20994953fe7e6fd70809abfcc8558641534c55f97911",
         ),
         "read_wiki.tool": (
             "read_wiki",
@@ -1523,8 +1523,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # (GITHUB_FETCH_PLAN.md) — no new params, the schema is unchanged.
         "web_fetch.tool": (
             "web_fetch",
-            13,
-            "918f982088c858f409ae2d5e57c1bd5ab908aeb522d2a1ed61676ee056480804",
+            14,
+            "2bd1caa260255ed3e7cf57c22f81df9293067af887a3b256fa639f81864024e9",
         ),
         "portal_search.tool": (
             "portal_search",
@@ -1558,8 +1558,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "analyze_stream.tool": (
             "analyze_stream",
-            8,
-            "db5f6a0550222dd5ed212398ccf0d6b34a50dadb9a7432e072e28f551b596650",
+            9,
+            "4f904b0825a1fbcd1be7784ff49863374007f5c40a9a3234e20b35a51939fbfe",
         ),
         "grab_frame.tool": (
             "grab_frame",
@@ -1670,8 +1670,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "external_video.tool": (
             "external_video",
-            2,
-            "a85989b8bf4c9989f403db521428162812123fd7356a1dab7c0e5851d36fd0c0",
+            3,
+            "c1833a868baee45ea201f75b712a9321a5f79d05e07f2f815bacadbfe21eb7b2",
         ),
         "show_external_video.tool": (
             "show_external_video",
@@ -1685,18 +1685,18 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "check_channel.tool": (
             "check_channel",
-            4,
-            "6da95ae85f9889fc9a173035007da222aa19d16c492be21c5390a129774c367a",
+            5,
+            "1667c8ab4f7a3f715719722944b9398a5cbeffc95a70bd237399f4ee46ca8c86",
         ),
         "deep_research.tool": (
             "deep_research",
-            12,
-            "5d5d9a14cf695d23fd1b51fe1d6c92ac353ec31658364d7ebf66fb4d4e689e84",
+            13,
+            "9f1a573d104d5be41469fabee7436d7d8c8a204c148c70c7bb86a452acbc0057",
         ),
         "deep_produce.tool": (
             "deep_produce",
-            5,
-            "3a5975756c10ed6ab5704bfd3f2d926b3261f990b204ba6f47f0c5137400ec2d",
+            6,
+            "50f5b8ce52e420a97e2ab6e051b708adac6039ddfbc7143bfe8ddd0b2e2db455",
         ),
         "decompose_research.tool": (
             "decompose_research",
@@ -1705,8 +1705,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "deepest_research.tool": (
             "deepest_research",
-            2,
-            "5262e1eff6b5d5e4d39a1c371d16f0e86c361243e290a0aa0553e0fe4ca0292a",
+            3,
+            "d33b754e680dbe77063bbe541878e967886e160ea1fb084f546a0c2f110070f5",
         ),
         "research_report.tool": (
             "research_report",
@@ -1740,13 +1740,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "render_html.tool": (
             "render_html",
-            2,
-            "6d4d88b64c84c2de3004843d5a624af78b2b18ccc6cb8fcbde4d7de159eba815",
+            3,
+            "3fff85a9c7012b88bf6d02ed79628bef15bdab544da65ec6601e144aa97914a7",
         ),
         "canvas.tool": (
             "canvas",
-            3,
-            "e44b3472666ea7e43f75d56e04098f932c2caeb973a2bc79941aea42f466384f",
+            4,
+            "1fe9aff47b4130e4501e1682a396dc2cc0d3571b9591500c3bd82039813d7376",
         ),
         "crop_regions.tool": (
             "crop_regions",
@@ -1775,8 +1775,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v2 is R1c's batch: the one `question` string becomes a question SET, and the
         # prose is rewritten with it — it said "Record ONE question" and "Ask once",
-        # which is now the opposite of the behaviour. Description text IS the calibration
-        # lever (TOOL_SURFACE.md), so the rewrite is the behaviour change, not a footnote
+        # which is now the opposite of the behavior. Description text IS the calibration
+        # lever (TOOL_SURFACE.md), so the rewrite is the behavior change, not a footnote
         # to it.
         # v3 is the O15 ruling: the bar ("you genuinely cannot settle it") would otherwise
         # have VETOED the ask that ruling requires, because a newest-wins supersession
@@ -1953,8 +1953,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v5: the `bed` focus, a player's respawn point (§M8, beds).
         "mc_show_map.tool": (
             "mc_show_map",
-            5,
-            "c0617ddf740f4be08d7bf684fa96ddf3cdf15adb481a151e09d5028d72afa4cd",
+            6,
+            "54b5cb5585723e5c4d0f1c447a9a8b33fbc1334387dab5a8896145ba5b9dfbb3",
         ),
         "mc_backups.tool": (
             "mc_backups",
@@ -2237,7 +2237,7 @@ def test_the_write_tools_tell_the_model_the_owner_is_an_entity() -> None:
     records the name, so spending a fact on it looked like work.
 
     A digest pin (above) proves a sidecar CHANGED. It cannot prove it still says the
-    thing, and the thing is the behaviour."""
+    thing, and the thing is the behavior."""
     resolve = load_tool(TOOLS_DIR / "resolve_entity.tool")
     body = resolve.description or ""
     assert '"Me"' in body, "the owner must be resolvable, or a note about his dog has no subject"

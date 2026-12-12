@@ -838,7 +838,7 @@ function childState(session: AgentSession, live: boolean): "running" | "failed" 
 // render, independent of the DB depth CHECK (which bounds the value, not cycles).
 const MAX_RAIL_LEVEL = 4;
 
-// One child (or grandchild) node in the rail. Neutral persona tag, never a colour;
+// One child (or grandchild) node in the rail. Neutral persona tag, never a color;
 // grandchildren nest one rail deeper (up to the hard level cap).
 function SubagentNode({
   session,

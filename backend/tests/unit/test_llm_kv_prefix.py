@@ -621,7 +621,7 @@ async def test_a_boot_restore_adopts_the_restored_count_as_the_prime_size(root: 
 async def test_restore_waits_for_an_idle_slot_rather_than_fighting_a_live_request(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Zero the poll interval as both sibling busy-wait tests do: the behaviour under test is
+    # Zero the poll interval as both sibling busy-wait tests do: the behavior under test is
     # "eight polls, still busy, give up", not the wall clock. Without it this one test slept
     # for a real 2 s — 87% of the module's runtime, on every CI run.
     monkeypatch.setattr(kv_prefix, "RESTORE_BUSY_INTERVAL_S", 0.0)

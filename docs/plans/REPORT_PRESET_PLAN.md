@@ -78,7 +78,7 @@ runs the fixed plan; omit it and the run self-orchestrates exactly as before.
   synthesizer then dropped as uncited — so the sections read "could not be confirmed". A tool-level
   nudge — `web_search` (v2) now states in its description AND every result header that a
   title/snippet is an UNVERIFIED LEAD that must be `web_fetch`ed before it is reported or cited —
-  helped but did NOT change the local model's behaviour: a verify run still opened only 4 of 60
+  helped but did NOT change the local model's behavior: a verify run still opened only 4 of 60
   sources and its own `## Sources` list tagged every citation "(search result)", i.e. the whole
   briefing was still snippet-derived. So the fix moved from nudging to STRUCTURE:
 
@@ -148,7 +148,7 @@ runs the fixed plan; omit it and the run self-orchestrates exactly as before.
   each held to the target's length (two-three spoken sentences), and "no X appeared in the sources"
   is banned the moment a finding delivered an X (the delivered-content twin of the existing absence
   rule; gpt-oss "obeys countable output-shape rules"). A recency target orders and picks the lead,
-  it does not licence silently dropping a delivered on-topic item. (Two adjacent contributors seen in
+  it does not license silently dropping a delivered on-topic item. (Two adjacent contributors seen in
   the same logs are left for a follow-up per the owner: the per-angle read cap `ceil(min_reads/angles)`
   truncated accessible recommendations — an AP Fed-rates story, Claude Sonnet 5 — before the read
   stage, and Reuters CAPTCHA-blocked every World/Economy fetch, hollowing those sections at the
@@ -163,7 +163,7 @@ runs the fixed plan; omit it and the run self-orchestrates exactly as before.
   international finding. v15 adds two rules: one number per source with the `## Sources` list a
   one-to-one mirror of the in-body markers (reconcile before finishing — drop uncited entries, no
   duplicate/orphan numbers), and each delivered story belongs to ONE section (a section with no
-  distinct finding is declared, never filled by recycling a neighbour). Freshness — the review's
+  distinct finding is declared, never filled by recycling a neighbor). Freshness — the review's
   "recycled/stale" complaint (a week-old market close, a past-day weather alert written as today's) —
   is fixed at the READER (`agent-research-fetch-v2`): each finding now carries the page's own
   publication date and flags anything dated well before the run day, and a matching v15 synth rule

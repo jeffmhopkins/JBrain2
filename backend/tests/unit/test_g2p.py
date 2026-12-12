@@ -33,7 +33,7 @@ def test_words_are_space_separated() -> None:
 def test_unknown_word_returns_none() -> None:
     # An INVENTED NAME is the normal case for this branch — CMUdict is a dictionary of words.
     # None is the contract that keeps the panel on its own converter instead of registering a
-    # guess, so this is the behaviour a future richer G2P has to preserve or deliberately change.
+    # guess, so this is the behavior a future richer G2P has to preserve or deliberately change.
     assert phonemes_for("quorra") is None
 
 

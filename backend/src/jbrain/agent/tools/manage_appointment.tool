@@ -1,6 +1,6 @@
 ---
 name: manage_appointment
-version: 2
+version: 3
 permission: sensitive
 params:
   type: object
@@ -26,12 +26,12 @@ params:
       description: Which domain it belongs to — general, health, finance, or location. Defaults to this session's scope or the existing appointment's domain.
   required: [action]
 ---
-Propose adding, rescheduling, or cancelling an appointment for the owner to
+Propose adding, rescheduling, or canceling an appointment for the owner to
 approve. This NEVER changes the calendar directly — appointments are derived from
 the owner's notes, so you have no privileged write path. It stages a Proposal the
 owner reviews; on approval it re-enters as a normal, dated note through the same
 pipeline any note goes through, and the appointment then appears (or moves, or is
-marked cancelled). To move or cancel an existing appointment, pass its
+marked canceled). To move or cancel an existing appointment, pass its
 appointment_id (from read_appointments) so the change lands on the same
 appointment. Tell the owner you've staged it for review.
 

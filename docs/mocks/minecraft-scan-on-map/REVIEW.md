@@ -42,7 +42,7 @@ Mostly. These are the places where it isn't:
 - **The distance isn't the one the Tricorder shows.** The mocks compute `d3`, a 3D distance,
   for the card line, C's radar headline and Dave's words: *14 blocks north-east*. Both the
   held Tricorder (`trackerLine`, via `arrowFor`) and the shipped card line (`tricorderLine`)
-  use **horizontal** distance to the block's centre. For the fixture (BlockyFox at 32, −70, the
+  use **horizontal** distance to the block's center. For the fixture (BlockyFox at 32, −70, the
   diamond at 41, −79) that is **13**. So the README's claim that *the app and the held Tricorder
   say the same words* is false by one block in every variant. Depth already has its own words
   (*y −58*, and C's *6 blocks below them*).
@@ -68,18 +68,18 @@ Mostly. These are the places where it isn't:
   new waypoint also ends the scan, and then Tree farm is gone. Dave's clear sends them to spawn.
   The card's line is fine as the common case, but the build shouldn't treat it as always true.
 - **True as stated:** a 33 × 33 × 33 box (`SCAN_REACH = 16`, `scanBox` floors the player's
-  position, ±16, y clamped), nearest by 3D distance to the block's centre (`nearestBlock`),
+  position, ±16, y clamped), nearest by 3D distance to the block's center (`nearestBlock`),
   *Scanning: diamond · none nearby* verbatim (`scanLine`), the scan kept in `jb:scan:<gamertag>`
   and run only for online players (`step()` forgets offline keys), and the waypoint row
   untouched. The M26 pipe (`PACK_EVENTS` in `bds.py`) is the right road. The square drawn
-  centred to the block is the true footprint of the search.
+  centered to the block is the true footprint of the search.
 
 ## Cross-variant findings
 
 ### What holds in all three
 
 - **The found block reuses §M21's grammar**, so a parent reads it as *where the Tricorder
-  points*: two rings and a dot in the player's colour, with the 8 / 6 dashed bearing.
+  points*: two rings and a dot in the player's color, with the 8 / 6 dashed bearing.
 - **The square, not a circle, is right.** It's the box the pack searches, and the viewfinder
   corners keep it apart from a beacon's dashed green square, even for Mira_P's green (the
   overview shows both, `a-3`). Q2's circle would be a nicer shape that lies about the search.

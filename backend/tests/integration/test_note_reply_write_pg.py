@@ -266,7 +266,7 @@ async def test_the_owner_answering_with_a_contested_value_settles_nothing(  # no
     tmp_path,
     owner_ctx,  # noqa: F811
 ) -> None:
-    """O15's crux, pinned as CURRENT behaviour because it is a dead end and the owner is
+    """O15's crux, pinned as CURRENT behavior because it is a dead end and the owner is
     being asked to choose a fix for it (`AGENT_INGEST_REWRITE.md` §8).
 
     Under one channel the agent's obligation on a hold ends at "ask the owner which is
@@ -565,7 +565,7 @@ async def test_a_reply_turn_correction_lands_on_the_ledger_with_the_real_fact_id
     tmp_path,
     owner_ctx,  # noqa: F811
 ) -> None:
-    """W4c/1, off this file's own tool rather than a synthesised chip.
+    """W4c/1, off this file's own tool rather than a synthesized chip.
 
     The reply turn is an ordinary `/chat` turn, so until W4c/1 a `correct_fact` here
     reached `app.facts` and the D3 rung and reached `app.note_conversation_tool_calls`

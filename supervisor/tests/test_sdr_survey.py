@@ -235,7 +235,7 @@ def test_the_reader_on_the_other_side_gets_back_what_was_measured() -> None:
 def test_a_carrier_that_never_goes_quiet_reads_as_steady_and_not_as_idle() -> None:
     """The reduction's own trap, reached through this producer: a bin up the WHOLE
     window becomes its own floor and reads as 0% occupied, so it is found by comparison
-    with its neighbours instead. A survey that reported the strongest thing on the band
+    with its neighbors instead. A survey that reported the strongest thing on the band
     as idle would be the same class of wrong this plan keeps finding."""
     out = _reducer().reduce_csv(_survey(0.0, 1e9), snr_db=8.0)
 

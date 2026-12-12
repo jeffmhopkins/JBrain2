@@ -272,7 +272,7 @@ def test_a_panel_going_away_stops_the_synthesis() -> None:
 
     async def go() -> None:
         gen = panel_stream.speech("One. Two.", synth, {})
-        await gen.__anext__()  # the first group's record, the second already synthesising
+        await gen.__anext__()  # the first group's record, the second already synthesizing
         await asyncio.sleep(0.01)
         await gen.aclose()  # the panel went away
 

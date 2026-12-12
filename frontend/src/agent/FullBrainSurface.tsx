@@ -746,7 +746,7 @@ export function AgentStatusLine({
   const phaseElapsed = live ? Math.max(0, now - phaseStartedAt.current) : null;
   const turnElapsed =
     live && turnKey !== undefined ? Math.max(0, now - turnStartedAt.current) : null;
-  // The parenthesised phase time is only meaningful for a tool call — how long *this*
+  // The parenthesized phase time is only meaningful for a tool call — how long *this*
   // step has run against the turn total. Thinking (and answering) is the turn itself,
   // so it shows a single number: the total. Show the tool's own time next to the total
   // only once the turn has outrun the current phase — before that they'd read
@@ -890,7 +890,7 @@ function Bubble({
   /** Read-aloud control for this settled answer: `playing` = it's speaking now,
    * `autoPlay` = auto-play armed (third icon state); `onToggle` plays/pauses it,
    * `onToggleAuto` (long-press) flips auto-play. Absent = read-aloud off (no control,
-   * labelled copy). */
+   * labeled copy). */
   audio?: AudioControl | undefined;
   /** The raw read-aloud capability (keyed play/pause + story-by-story playback) for a card
    * that speaks its OWN text — the deep-research report's player — under a key distinct
@@ -913,7 +913,7 @@ function Bubble({
         onAnswer: (questionId: string, answer: string) => void;
       }
     | undefined;
-  /** The note's own domain, for the rule down turn 0's left edge. Null = no colour. */
+  /** The note's own domain, for the rule down turn 0's left edge. Null = no color. */
   noteDomainCode?: string | null | undefined;
 }): ReactNode {
   // The open computation popover, if any — one at a time per turn, because it is a glance
@@ -934,7 +934,7 @@ function Bubble({
     // Turn 0 of a note thread is the note itself, fenced as untrusted data for the model
     // (§3b I3). Rendered as the owner's own bubble it showed them ten lines of injection
     // guard attributed to them, above their own sentence. Strip the frame HERE and show
-    // the note as what it is — frozen, labelled, ruled in its own domain's colour — and
+    // the note as what it is — frozen, labeled, ruled in its own domain's color — and
     // never by unfencing the message, which the model must keep seeing whole.
     // A RE-READING of the note, which is an event in the thread rather than something
     // the owner said. It used to persist the whole framed note again, so a corrected
@@ -1015,7 +1015,7 @@ function Bubble({
     (t) => !IMAGE_TOOL_NAMES.has(t.name) && t.ok === undefined && t.progress?.label,
   );
   // A live sub-agent fan attaches to its spawn_subagent call; the bubble must stay up
-  // to host it (computed here so the streaming guard below can honour it too).
+  // to host it (computed here so the streaming guard below can honor it too).
   const hasLiveFan = message.tools.some((t) => t.fan);
   // The rich live accordion shows only WHILE the turn streams. On settle it gives way
   // to the persisted `subagent_synthesis` roster card (the same surface a reopen shows),
@@ -1181,7 +1181,7 @@ function Bubble({
   // bubble, so the roster reads as part of the stage that's spending the budget. Other spawn
   // turns (no deep-research-family tool) keep the fan as its own block under the answer.
   // `deep_produce` is the same engine/pipeline as `deep_research` (DEEP_PRODUCE_PLAN.md), so
-  // it drives the identical streaming timeline — recognise both tool names.
+  // it drives the identical streaming timeline — recognize both tool names.
   const isDeepResearchProgress = (name: string) =>
     name === "deep_research" || name === "deep_produce";
   const nestFanInDr =

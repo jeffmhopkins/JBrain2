@@ -28,7 +28,7 @@ Every wave satisfies the `CLAUDE.md` non-negotiables.
 wireframe robot that walks the floor, turns to face its heading, and reacts
 (click-floor-to-walk, click-to-poke, drag-to-orbit), synthwave palette. The five
 flat 2D sketches (`../mocks/jpet/index.html`, 01–05) are kept only as palette
-references. The 3D mock is the visual + behavioural target for the **Wall** (§6).
+references. The 3D mock is the visual + behavioral target for the **Wall** (§6).
 
 ## 0. The one design decision that de-risks everything: no training, no net
 
@@ -47,7 +47,7 @@ independent things, and neither is a learning problem:
 
 The one historically-famous pet that *did* ship a real neural net — *Creatures*
 (1996) — is a footnote; nobody builds it that way now because an LLM gives richer
-behaviour with zero training data. So the whole feature is a **server-authoritative
+behavior with zero training data. So the whole feature is a **server-authoritative
 state row + a thin LLM route + two thin frontends**, all on substrate we already
 have.
 
@@ -317,7 +317,7 @@ Vitest coverage and are built mock-first.
   *Exit met: the pet acts on its own and remembers recent interactions.*
   *(Deferred, carried to ROADMAP: the idle `pet.thought` LLM daydream and a curated
   time-of-day environment feed — enhancements, not load-bearing; the memory recall is
-  the headline "it remembers you" behaviour.)*
+  the headline "it remembers you" behavior.)*
 - **W6 — Voice + polish.** ✅ **Landed.** Web Speech behind a guarded `screens/speech.ts`
   (jsdom-safe, `vi.mock`-ed in tests): **STT** on the Control screen (a mic button says a
   spoken phrase to the pet) + **TTS** on the Wall (a sound toggle speaks each new line in a

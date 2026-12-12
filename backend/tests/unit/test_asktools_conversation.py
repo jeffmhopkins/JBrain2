@@ -69,7 +69,7 @@ async def test_a_chat_question_is_recorded_on_the_turn_and_ends_it(chat_handler:
 
 async def test_the_turn_ends_even_though_nothing_was_written(chat_handler: Any) -> None:
     """The halt is the mechanism, not a prose obligation: TOOL_SURFACE.md is explicit that
-    gpt-oss does not honour "stop now" stated in a description, so the loop ends the turn.
+    gpt-oss does not honor "stop now" stated in a description, so the loop ends the turn.
     That has to hold on the path that writes no row, or a chat question would be asked and
     then talked straight past."""
     out = await chat_handler({"questions": [{"question": "Which one?"}]}, _ctx())

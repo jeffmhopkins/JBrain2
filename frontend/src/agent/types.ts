@@ -47,7 +47,7 @@ export type WriteStatus = "written" | "replaced" | "held";
 /** One graph write a tool made, carried on its result and persisted onto the turn so
  * the step renders identically live and on reopen. `domain` is per fact, not per call:
  * one note's writes can land in different domains and each must NAME its own (D3 —
- * "never colour alone"). */
+ * "never color alone"). */
 export interface FactWrite {
   fact_id: string;
   /** The whole statement — the fallback when the edge parts below are absent. */

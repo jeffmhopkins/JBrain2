@@ -351,7 +351,7 @@ class PanelSocket:
         except WebSocketDisconnect:
             why = "disconnect"
         finally:
-            # Deregister before the first await: a cancelled run (a client torn down mid-close)
+            # Deregister before the first await: a canceled run (a client torn down mid-close)
             # can be interrupted at any await below and must not leave a dead socket live.
             nudge.detach(self.device, queue)
             if _live.get(self.device) is self:
@@ -500,7 +500,7 @@ class PanelSocket:
         rid, chunk = parsed
         pending = self._pending.get(rid)
         if pending is None:
-            # A late chunk for a request that was cancelled or refused. Dropped, not fatal: the
+            # A late chunk for a request that was canceled or refused. Dropped, not fatal: the
             # panel may have queued it before it read the refusal.
             return True
         if pending.got + len(chunk) > pending.length:

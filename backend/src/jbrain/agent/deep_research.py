@@ -153,8 +153,8 @@ _MODES = ("standard", "deepest")
 _DEFAULT_MODE = "standard"
 
 # The source the run draws from (owner-chosen via the `sources` param, default `web`):
-#   web           — the open web only (the original behaviour, unchanged).
-#   library       — the owner's analysed-video corpus only; NO web on any round.
+#   web           — the open web only (the original behavior, unchanged).
+#   library       — the owner's analyzed-video corpus only; NO web on any round.
 #   library_first — the library is the primary gather pass; the web fills only the
 #                   reflect→refill gap round (primary + supplement).
 #   reports       — the owner's research-report LIBRARY only (the reports deep_research
@@ -165,7 +165,7 @@ _SOURCE_MODES = ("web", "library", "library_first", "reports")
 _DEFAULT_SOURCE_MODE = "web"
 
 # The artifact the run produces (DEEP_PRODUCE_PLAN.md). `report` is the shipped
-# deep_research behaviour and stays the default; the other kinds are the deep_produce verb.
+# deep_research behavior and stays the default; the other kinds are the deep_produce verb.
 _OUTPUT_KINDS = ("report", "plan", "table", "brief", "differential", "timeline")
 _DEFAULT_OUTPUT_KIND = "report"
 
@@ -367,8 +367,8 @@ def _empty_gather_msg(source_mode: str) -> str:
     never reaches this."""
     if source_mode == "library":
         return (
-            "deep research found nothing on this in your video library — no analysed "
-            "video covers it. Try a broader question, analyse a relevant video first, or "
+            "deep research found nothing on this in your video library — no analyzed "
+            "video covers it. Try a broader question, analyze a relevant video first, or "
             "use sources='library_first' to let it fall back to the web."
         )
     if source_mode == "reports":
@@ -1031,7 +1031,7 @@ def _cited_findings_block(entries: list[ScratchEntry], sources: list[WebSource])
     """The findings fed to the SYNTHESIZER (Phase 1.5) — each finding PREFIXED with the exact
     SOURCES numbers its own research pages map to, e.g. `Sources this finding drew on: [^3],
     [^7]`. This is the claim→source binding: instead of re-deriving each citation by
-    title-matching a claim against the whole registry (the mislabelled-citation failure this
+    title-matching a claim against the whole registry (the mislabeled-citation failure this
     targets — the writer is told the children's own `[^n]` are private and to renumber by
     title), the writer cites a finding's claim against the source THAT finding actually drew
     on. Robust to the child's own citation ordering (it uses only each entry's `web_sources`,
@@ -1831,7 +1831,7 @@ class DeepResearchService:
         # A single-source pipeline (extract → answer → fact-check): the planner emits ≥2
         # ordered stages that run SEQUENTIALLY, feeding forward. Fewer than DR_MIN_STAGES is
         # not a pipeline (one stage == a flat one-brief gather), so the flat parallel gather
-        # below stays byte-for-byte the shipped behaviour for every ordinary research question.
+        # below stays byte-for-byte the shipped behavior for every ordinary research question.
         staged = plan["stages"] if len(plan["stages"]) >= DR_MIN_STAGES else []
         # Fetch-first (scout → read): a search-only SCOUT fan surfaces candidate URLs, then a
         # fetch-only READER fan opens them and writes findings ONLY from the page text — so the
@@ -1848,7 +1848,7 @@ class DeepResearchService:
 
         # Reserve the review children's slice — TOKENS (`stage_reserve`) AND TIME
         # (`time_reserve`) — off the pool/deadline BEFORE gather runs. `children_exhausted`
-        # honours `stage_reserve` and the per-child clock honours `time_reserve` (via
+        # honors `stage_reserve` and the per-child clock honors `time_reserve` (via
         # `stage_seconds_left`), so a greedy gather round is stopped AT the reserve on both
         # axes instead of draining them and starving the analyst/critique (the 1918-flu
         # failure on tokens, the 75s/0s failure on time). Both are stepped down as each review
@@ -1936,7 +1936,7 @@ class DeepResearchService:
                     gathered = [*record_children, *gathered]
             # A seeded run (deep_produce with an EMR/KB seed) weaves the owner's records in as a
             # synthetic gather finding — regardless of the staged/fan path above — so gather is
-            # non-empty (an owner with no analysed videos still produces a grounded artifact) and
+            # non-empty (an owner with no analyzed videos still produces a grounded artifact) and
             # the seed flows to the analyst cross-check and the synthesizer. It only ever reaches
             # library-family (no-web) agents — the invariant above pins a seeded run to `library`.
             if source_plan.seed:
@@ -1987,7 +1987,7 @@ class DeepResearchService:
 
             # --- (4/5) REFLECT + REFILL — one round (standard) or an adaptive loop ---
             # Standard mode runs exactly one coverage check + at most one gap round (the
-            # shipped v2 behaviour, unchanged). Deepest mode loops reflect→refill until
+            # shipped v2 behavior, unchanged). Deepest mode loops reflect→refill until
             # the run is covered, the coverage judge calls it `stable` (further rounds
             # would only add marginal detail), a round adds too few NEW sources
             # (diminishing returns), the pool can't seat the next fan, or the structural
@@ -2935,7 +2935,7 @@ class DeepResearchService:
         )
         # Phase 1.5: each finding is prefixed with the SOURCES numbers it actually drew on, so the
         # writer cites a claim against the source that finding reached instead of re-guessing by
-        # title (the mislabelled-citation failure mode). Trimmed to the synthesizer's served context
+        # title (the mislabeled-citation failure mode). Trimmed to the synthesizer's served context
         # window so a run can't overflow it and lose the whole report — the box's active agent.turn
         # model sets the window, and on a mis-provisioned small `-c` this degrades to a shorter
         # report instead of a hard "ran out of context".
@@ -3052,7 +3052,7 @@ class DeepResearchService:
         # and check the claim against — the citation-faithfulness check a fresh search can't
         # do. Skipped when the run reached no source (an uncited report) or the pure-`library`
         # reviewer has no web_fetch; it then falls back to independent corroboration against
-        # the corpus (`_supplement_clause`), its prior behaviour.
+        # the corpus (`_supplement_clause`), its prior behavior.
         verify = _can_open_sources(source_mode) and bool(sources)
         # One bounded, prioritized faithfulness rule (MODEL_PROMPTING.md: gpt-oss burns reasoning
         # on "open the source for EVERY claim" vs "return a short critique", and reads stacked
@@ -3165,7 +3165,7 @@ def _coerce_brief(item: object) -> str:
 
 def _outline_text(sections: list[str]) -> str:
     if not sections:
-        return "- (no outline; use your judgement)"
+        return "- (no outline; use your judgment)"
     return "\n".join(f"- {s}" for s in sections)
 
 

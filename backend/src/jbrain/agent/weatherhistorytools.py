@@ -9,7 +9,7 @@ index is a computation over hourly data, not a published figure).
 
 Geocoding is reused from the forecast weather tool so the location firewall holds
 identically — a named place geocodes by name; the owner's "here" fix is resolved to a
-nearest-city NAME on-box before any coordinate is sent, so only a public city centre
+nearest-city NAME on-box before any coordinate is sent, so only a public city center
 reaches the archive API.
 """
 

@@ -46,9 +46,9 @@ export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   "close_reading",
 ]);
 
-/** The domain of a write, NAMED — D3's "never colour alone" is an accessibility and
+/** The domain of a write, NAMED — D3's "never color alone" is an accessibility and
  * firewall-legibility rule, not a style note, so this is the one place a domain becomes
- * text and every renderer goes through it. An unrecognised code says so rather than
+ * text and every renderer goes through it. An unrecognized code says so rather than
  * silently rendering as a bare dot. */
 export function domainWord(domain: string): string {
   const known: Record<Domain, string> = {
@@ -175,7 +175,7 @@ export function writePhrase(step: ToolStep): string | undefined {
 }
 
 /** What a whole TURN did to the graph, for the collapsed chip — "recorded 2 facts",
- * "updated 1 fact". A turn that changed the owner's database must not be summarised by
+ * "updated 1 fact". A turn that changed the owner's database must not be summarized by
  * a step count: the count is how hard the agent worked, and what he is looking for is
  * whether anything landed. Undefined when the turn wrote nothing at all, so a pure
  * read turn keeps the plain step count it has always had. */

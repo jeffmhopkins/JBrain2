@@ -66,7 +66,7 @@ from a self-serve **Math** launcher — a supervised job with a live terminal th
 publishes a public results page when it finishes.
 
 **Your hardware, your data.** One Docker stack on Ubuntu. Cloud LLMs by default,
-or opt-in **on-box AI** on an AMD Strix Halo box: a catalogue of local LLMs
+or opt-in **on-box AI** on an AMD Strix Halo box: a catalog of local LLMs
 (llama.cpp/Vulkan, loaded and swapped on demand), image generation (ComfyUI /
 Qwen-Image), transcription (whisper), and neural **read-aloud** (Kokoro), so
 nothing leaves the machine. Self-hosted web search, page rendering, and OCR run in
@@ -113,7 +113,7 @@ generation and coding sandboxes enabled by their setup scripts under `scripts/`.
 
 Documentation is a first-class deliverable, not an afterthought. Every PR
 reconciles the docs it affects **in the same PR** — a plan's status flipped or
-archived when its waves land, reference/runbook docs corrected when behaviour
+archived when its waves land, reference/runbook docs corrected when behavior
 changes, and each doc's `Last verified` stamp bumped. New docs are filed by kind
 (`docs/reference/` · `docs/runbooks/` · `docs/plans/`), and volatile counters
 (like a migration head) never get hardcoded in prose.

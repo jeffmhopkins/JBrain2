@@ -25,7 +25,7 @@ Concretely:
 | layer | what it is | why |
 |---|---|---|
 | **entry** | the shipped engine trigger `note.ingested → integrate pipeline` (`backend/migrations/versions/0040_seed_event_triggers.py:49`), with its one action swapped from `integrate_note` to `ingest_converse` | the engine already owns "a note finished ingesting"; nothing new is needed to *start* a conversation, and the Automations screen keeps showing it (`backend/src/jbrain/api/ops.py:190`) |
-| **state** | a new durable `ingest_conversations` row per note: status, turn count, budget spent, model/prompt version, the open question, the owner's answer | modelled on `app.research_run_state` (`backend/src/jbrain/external/research_run_state.py:1-10`) and `app.intake_sessions` (`backend/src/jbrain/intake/repo.py:255`) — both already do "durable background agent run, resumable after restart, one in-flight turn claimed atomically" |
+| **state** | a new durable `ingest_conversations` row per note: status, turn count, budget spent, model/prompt version, the open question, the owner's answer | modeled on `app.research_run_state` (`backend/src/jbrain/external/research_run_state.py:1-10`) and `app.intake_sessions` (`backend/src/jbrain/intake/repo.py:255`) — both already do "durable background agent run, resumable after restart, one in-flight turn claimed atomically" |
 | **execution** | one `app.jobs` row = **one bounded agent turn**, not the whole conversation | keeps `STALE_LOCK`'s "no handler runs anywhere near 10 minutes" assumption true (`backend/src/jbrain/queue.py:28-30`); a turn that runs out of budget re-enqueues a continuation, exactly as plan continuations already chunk long work (`backend/src/jbrain/agent/continuation.py:1-24`) |
 | **turn engine** | `AgentLoop.run_stream` via a `LoopTurnExecutor`-shaped adapter (`backend/src/jbrain/tasks/runner.py:98-181`) | the guardrails, tool dispatch, error-as-observation and usage accounting already exist (`backend/src/jbrain/agent/loop.py:1-8`) |
 | **transcript** | `agent_sessions` + `agent_turns` (`backend/src/jbrain/models/agent.py:26,160`), one session per note | reopening the conversation in the PWA is then the *existing* chat surface, not a new one |
@@ -39,7 +39,7 @@ existing `queue.enqueue` exactly as a hardcoded trigger would"*
 (`backend/src/jbrain/workflow/scheduler.py:6-9`). Four properties make it a bad fit
 for an interactive, resumable, human-in-the-loop conversation:
 
-1. **Pipelines are linear, statically-parameterised action lists.** A step is
+1. **Pipelines are linear, statically-parameterized action lists.** A step is
    `{action, action_version, params}` with params *"bound at definition time"* and
    *"a DAG is deferred"* (`backend/src/jbrain/workflow/contracts.py:81-92`). A
    conversation's next step is chosen by the model at run time. You would be
@@ -89,7 +89,7 @@ What it does **not** give, and what this design must add:
   (`has_active`, `backend/src/jbrain/queue.py:190-219`).
 - **A 10-minute liveness assumption.** `STALE_LOCK` is justified by *"no handler
   runs anywhere near 10 minutes"* (`backend/src/jbrain/queue.py:28-30`). One
-  bounded turn honours that; a whole conversation would not.
+  bounded turn honors that; a whole conversation would not.
 
 ---
 
@@ -143,7 +143,7 @@ This is the hard part, and it is mostly a **vision** problem, not a text problem
 | cross-process eviction lock | `backend/src/jbrain/llm/residency.py:85-101`, key at `backend/src/jbrain/llm/admission.py:31` | a Postgres transaction advisory lock around the **eviction decision only** — deliberately *not* held across the load (`residency.py:60-67`: holding it across a load self-deadlocked the box on 2026-08-23) |
 | declaration-based admission | `backend/src/jbrain/llm/admission.py:1-19`, ledger at `backend/src/jbrain/llm/ledger.py` | admits against declared rows, never live measurement; `DRAINING` keeps its full charge |
 | device guard | `backend/src/jbrain/llm/gpu_guard.py`, raised at `backend/src/jbrain/worker.py:217-266` | `GpuBudgetError`; `permanent=True` (infeasible) fails the job, otherwise it **defers with no attempt burned** |
-| box hold | `backend/src/jbrain/settings_store.py:1049-1053`, honoured at `backend/src/jbrain/worker.py:472-478` and `backend/src/jbrain/worker.py:663` | code mode OR a jmolt night pauses *all* background work and refuses *any* background load |
+| box hold | `backend/src/jbrain/settings_store.py:1049-1053`, honored at `backend/src/jbrain/worker.py:472-478` and `backend/src/jbrain/worker.py:663` | code mode OR a jmolt night pauses *all* background work and refuses *any* background load |
 | "don't force a swap" precondition | `backend/src/jbrain/workflow/preconditions.py:46-73`, wired at `backend/src/jbrain/worker.py:920-922` | `model_already_loaded` — the job runs only if the model it will resolve to is already in `gateway.running()`; unmet → `queue.defer` (`worker.py:317`), fixed 5-minute retry (`preconditions.py:30`), no attempt burned. **Used by exactly one action today** (`triage.classify`) |
 | interactive concurrency caps | `backend/src/jbrain/api/agent.py:123,725,727` | 4 concurrent detached turns box-wide; 409 on a second turn for the same session |
 | primed interactive prefix | `backend/src/jbrain/llm/warm_keeper.py:1-30`, `backend/src/jbrain/llm/kv_prefix.py:1-10` | the keeper keeps `agent.turn`'s ~29k-token persona+tools prefix hot **and** saves it to disk for a ~2 s restore instead of a ~60 s re-prefill |
@@ -206,7 +206,7 @@ once is up to forty swap pairs. Two-part fix, both reusing shipped primitives:
   marker holds, the precondition is met for every other vision job and they claim
   in a row (G1's priority band `50` puts them ahead of fresh ingest conversations).
   The window closes on an empty vision queue, a deadline, or an interactive
-  preempt. This is the piece with **no existing analogue** — `model_already_loaded`
+  preempt. This is the piece with **no existing analog** — `model_already_loaded`
   gives the "don't force it" half only.
 
 **G4 — background text turns can evict the primed interactive KV prefix.**
@@ -275,11 +275,11 @@ For an ingest turn, **do not** use the supervised ceilings
 (`SUPERVISED_MAX_STEPS = 500`, `loop.py:162-163`) — those exist because a human is
 watching and can press Stop, which is exactly what an ingest turn lacks. Use the
 ordinary effort-sized budget, and add two conversation-level caps that have no
-existing analogue:
+existing analog:
 
-- `max_turns_per_conversation` — the ceiling on *continuations*, modelled on
+- `max_turns_per_conversation` — the ceiling on *continuations*, modeled on
   `MAX_CONTINUATIONS = 20` (`backend/src/jbrain/agent/continuation.py:64`).
-- `max_cost_tokens_per_conversation` — modelled on the intake session's cumulative
+- `max_cost_tokens_per_conversation` — modeled on the intake session's cumulative
   cap, which is enforced **in the same conditional UPDATE that claims the turn**
   (`backend/src/jbrain/intake/repo.py:255-284`). That is the right shape: one
   statement is simultaneously the concurrency cap, the turn cap and the cost cap,
@@ -295,7 +295,7 @@ bound is `STALE_LOCK = 10 minutes` (`backend/src/jbrain/queue.py:30`).
 
 **Set the ingest-turn wall clock below `STALE_LOCK`** — 5 minutes is the natural
 number, matching `RETRY_AFTER` (`backend/src/jbrain/workflow/preconditions.py:30`).
-A turn that overruns is cancelled by its own watchdog and re-enqueued as a
+A turn that overruns is canceled by its own watchdog and re-enqueued as a
 continuation, so the stale reaper never sees it and never burns a reclaim attempt
 (`backend/src/jbrain/queue.py:139-143`).
 
@@ -547,8 +547,8 @@ Sequence, with what actually happens today plus what changes:
 | integration | 40 `integrate_note` jobs, drained one at a time by the single-threaded worker | 40 `ingest_converse` jobs at priority 100; each runs **one turn**, then either finishes, asks, or re-enqueues a continuation |
 | backlog bound | `backfill_pending_integration` is bounded at 100 per call, oldest-first, owner-notes-ahead (`backend/src/jbrain/queue.py:562-643`) | keep exactly this shape for the conversation backfill |
 | owner opens chat | api turn runs detached, never queued | precondition `no_interactive_turn` defers the next ingest turn ≤5 min; the in-flight one finishes (bounded by §3.2's 5-minute wall clock) |
-| box refuses memory | transient → defer, no attempt burned; infeasible → permanent fail + a `job_refused_no_room` box event (`backend/src/jbrain/worker.py:217-266`) | unchanged, and now the right behaviour by construction |
-| code mode / jmolt night | whole background loop pauses (`backend/src/jbrain/worker.py:472-478,549`); `cancel_running` terminally fails in-flight jobs so they can't requeue (`backend/src/jbrain/queue.py:274-305`) | **needs care**: `cancel_running` forces `attempts = max_attempts`, and its docstring notes *"a cancelled report does not resurrect"*. An ingest conversation must resurrect — it is not a report. Give the conversation row its own reconcile sweep (the `reconcile_*` pattern, `backend/src/jbrain/workflow/scheduler.py`, live at 300 s per §E) so a cancelled turn re-enqueues from durable state |
+| box refuses memory | transient → defer, no attempt burned; infeasible → permanent fail + a `job_refused_no_room` box event (`backend/src/jbrain/worker.py:217-266`) | unchanged, and now the right behavior by construction |
+| code mode / jmolt night | whole background loop pauses (`backend/src/jbrain/worker.py:472-478,549`); `cancel_running` terminally fails in-flight jobs so they can't requeue (`backend/src/jbrain/queue.py:274-305`) | **needs care**: `cancel_running` forces `attempts = max_attempts`, and its docstring notes *"a canceled report does not resurrect"*. An ingest conversation must resurrect — it is not a report. Give the conversation row its own reconcile sweep (the `reconcile_*` pattern, `backend/src/jbrain/workflow/scheduler.py`, live at 300 s per §E) so a canceled turn re-enqueues from durable state |
 
 **The genuinely new failure mode:** 40 conversations that each ask a question
 produce 40 review items in one burst. That is the silent queue working as designed

@@ -195,7 +195,7 @@ describe("the tuner controls", () => {
     fireEvent.change(field, { target: { value: "162.55" } });
     fireEvent.keyDown(field, { key: "Enter" });
 
-    // Stepping reaches a neighbour; typing is how you leave the band entirely.
+    // Stepping reaches a neighbor; typing is how you leave the band entirely.
     await waitFor(() => expect(tune).toHaveBeenCalledWith(162.55, undefined, "abc123"));
   });
 
@@ -331,8 +331,8 @@ describe("the tuner controls", () => {
 
     // It rendered "▶"/"❚❚" as characters once. Wherever the platform substituted a font
     // whose side-bearings were not symmetric — iOS did — the triangle sat visibly left
-    // of its circle, and no amount of text centring could correct it: the glyph is
-    // centred inside its own advance width, and the padding belongs to the font.
+    // of its circle, and no amount of text centering could correct it: the glyph is
+    // centered inside its own advance width, and the padding belongs to the font.
     // DESIGN.md "Iconography" bars emoji in chrome for the same reason.
     expect(transport.querySelector("svg")).not.toBeNull();
     expect(transport.textContent).toBe("");
@@ -346,7 +346,7 @@ describe("the tuner controls", () => {
     // The meter reported `peak`, which is the loudest sample of the DEMODULATED AUDIO,
     // not reception strength: on an empty FM channel rtl_fm emits loud hiss, so it read
     // high on nothing at all. The tape shows that same quantity honestly and with
-    // history, so the meter is gone rather than relabelled.
+    // history, so the meter is gone rather than relabeled.
     expect(screen.queryByText("Signal")).not.toBeInTheDocument();
     expect(screen.queryByText("42%")).not.toBeInTheDocument();
   });
@@ -441,7 +441,7 @@ describe("live captions in the tuner", () => {
       vi.advanceTimersByTime(300);
     });
 
-    // A confident word and a shaky one must not render the same: the colour is the
+    // A confident word and a shaky one must not render the same: the color is the
     // whole reason the words carry confidence at all.
     const sure = screen.getByText("winds", { exact: false });
     const shaky = screen.getByText("southeast", { exact: false });
@@ -657,7 +657,7 @@ describe("counting in channels", () => {
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
-  it("re-centres when the RADIO moves to another channel", async () => {
+  it("re-centers when the RADIO moves to another channel", async () => {
     // The other half of the same rule: a poll must not scroll, but retuning must — the
     // list is showing where the radio is, so it follows the radio.
     const scrollIntoView = vi.fn();

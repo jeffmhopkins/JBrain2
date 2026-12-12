@@ -233,7 +233,7 @@ CORRECT_CALL_BUDGET = 6
 # The kinds a surface may be declared as, mapped onto the resolver's `kind_hint`
 # vocabulary. In the DESCRIPTION, never a JSON-Schema `enum`: an enum in a sidecar
 # segfaults gpt-oss's harmony grammar (plan constraint 8), so the closed set is
-# validated HERE and an unrecognised word degrades to the resolver's own default
+# validated HERE and an unrecognized word degrades to the resolver's own default
 # rather than failing the element.
 _KIND_HINTS: dict[str, str] = {
     "person": "Person",
@@ -301,13 +301,13 @@ _KIND_HINTS: dict[str, str] = {
 # kind up in the registry, finds nothing, and returns `attribute` — the most cautious
 # kind, whose collisions go to review instead of overwriting. That is the right landing
 # place for a surface nobody could type, but it is a FALLBACK, not a classification, and
-# it is why an undeclared predicate on an unrecognised subject can never be a
+# it is why an undeclared predicate on an unrecognized subject can never be a
 # `measurement`, a `state` or a `preference`. `test_every_kind_hint_is_a_registry_type`
 # pins the rest of the table against the registry so the next `Drug` is caught there.
 _DEFAULT_KIND = "Thing"
 
 # A literal value shaped like a measurement ("178 lb", "5.4 %", "120/80 mmHg" is left to
-# the statement). Recognised so the stored `value_json` is `{value, unit}` — the shape
+# the statement). Recognized so the stored `value_json` is `{value, unit}` — the shape
 # `supersession.values_equal` can compare ACROSS units, which is what makes a re-read of
 # the same reading land as "already recorded" instead of a fact_conflict.
 #
@@ -410,7 +410,7 @@ _APPOINTMENT_EDGE = re.compile(r"^(has)?(appointment|appt|booking)s?(with|on|at)
 
 
 def _quantity_value(literal: str) -> dict[str, Any]:
-    """`value_json` for a literal object. A recognised quantity keeps its number and
+    """`value_json` for a literal object. A recognized quantity keeps its number and
     unit apart so cross-unit equality works; anything else is stored verbatim under
     `value`, the one key every renderer already understands (`display._structured_label`)
     and the shape `_shape_check` validates against the predicate's declared shape."""
@@ -1729,7 +1729,7 @@ class NoteGraphWriter:
         # recovered. This is where D18's bounded model-chosen domain actually lands:
         # `domain_floor` is keyed on the predicate, so normalizing first is what stops a
         # sensitive predicate being written into a general note under a spelling the
-        # floor does not recognise.
+        # floor does not recognize.
         registry = get_registry()
         # `qualifier` is only ever supplied by `correct_fact`, whose identity key is
         # (entity, predicate, qualifier) — `assert_fact`'s schema has no such field and
@@ -2102,7 +2102,7 @@ def _write_line(
     an unsettled hold this pass leaves alone stays inert until some later note happens to
     restate it. So the line states the obligation, and it states what the write did to
     rows the model never named — a head an owner correction parked, and a reciprocal edge
-    refused in favour of a primary head.
+    refused in favor of a primary head.
 
     It is also the only channel a RESOLVED disagreement has, which is the second half of
     the O15 ruling: an attribute collision no longer holds, it supersedes, so the row that
@@ -2118,7 +2118,7 @@ def _write_line(
         if write.hold_reason == ATTRIBUTE_COLLISION and own_collision:
             # Both values came from THIS reading, so nothing on file disagreed: the note
             # states two things and they were written to one slot. Asking the owner which
-            # is right puts the modelling error to him — measured, as four rounds of
+            # is right puts the modeling error to him — measured, as four rounds of
             # "which appointment should we keep?" over a note that listed two.
             tail.insert(
                 1,
@@ -2242,7 +2242,7 @@ def _takes_entity_object(registry: Any, entity_kind: str, predicate: str) -> boo
     The registry already knows: a predicate declares `value_shape: ref` when its object
     is another entity, and `text`/`quantity`/`enum`/… when it is a value. So a DECLARED
     non-ref predicate takes its object literally, whatever it happens to spell. An
-    undeclared (tier-2) predicate keeps the permissive behaviour: the registry has no
+    undeclared (tier-2) predicate keeps the permissive behavior: the registry has no
     opinion, and refusing to link there would break far more edges than it fixed.
 
     An explicit handle still wins in every case (`lookup` checks it first). The model

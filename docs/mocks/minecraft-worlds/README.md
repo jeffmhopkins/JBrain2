@@ -25,10 +25,10 @@ Open each `.html` in a browser. Each file:
 - is phone-framed: 390 px, 560 px on desktop, full-bleed under 430 px, and it holds at 320 px;
 - copies screen B's tokens and component styles verbatim, in dark and light, with tokens only;
 - uses the accent text tokens (`--ok-text`, `--warn-text`, `--danger-text`, `--steel-text`) for
-  accent-coloured words;
+  accent-colored words;
 - uses Lucide-style outline icons;
 - keeps a 44 px tap floor on every control, text links included;
-- honours `prefers-reduced-motion`.
+- honors `prefers-reduced-motion`.
 
 A dashed **Mock controls** strip above the phone is reviewer chrome, not design. It flips
 between every state, picks what the mock's *Choose file* returns, and switches the theme. B
@@ -80,7 +80,7 @@ The good files bring their own settings: Survival · Easy, no cheats, seed
 | Refused · update started | The API refused a Load because auto-update began first. A rose line says nothing changed and Castle Hill is still loaded. |
 | At 20 backups | Castle Hill at 20 of 20. The retention line and the Back-up-now sheet both name the backup the next one removes. |
 
-## Behaviour common to all three
+## Behavior common to all three
 
 - **One world is loaded at a time.** It is marked *loaded* with a green disc or chip dot, and a
   full-width **world loaded** tile heads the status block above the online and version tiles. The
@@ -112,7 +112,7 @@ The good files bring their own settings: Survival · Easy, no cheats, seed
     under the sticky world strip).
   - Reset all has room beneath it, so a toast never covers it. This is measured in all three
     variants at 390 and 320 px.
-- **Load** confirms in the centre Dialog, in one sentence:
+- **Load** confirms in the center Dialog, in one sentence:
   - With players on, it is the destructive variant: *"BlockyFox and Mira_P get a 10-second
     warning in chat and are disconnected; Castle Hill is backed up first, then Creative test
     starts."*
@@ -298,7 +298,7 @@ The audit script was first proven to catch an injected 1.9:1 text and a 20 px bu
   the hero's world tile, the difficulty segments (2×2 at ≤ 360 px) and C's tabs, plus the long
   file names and the seed box, which now wrap.
 - **Toast vs. Reset all:** measured in all three variants at both widths, with no overlap.
-- **Behaviour spot-checks:**
+- **Behavior spot-checks:**
   - four stepper taps produce one save and one toast;
   - Load while stopped has no backup clause;
   - C's sticky rules note sits flush under the world strip (both at 124 px).
@@ -319,7 +319,7 @@ Screenshots of the key states were taken and inspected in both themes.
 If the owner prefers fewer taps, choose **C** over A. A is the cheapest, but it makes the screen
 about 1.8× as long as B's main screen and splits a world from its backups.
 
-## Verified facts (backend behaviour these mocks are built to)
+## Verified facts (backend behavior these mocks are built to)
 
 1. **Import**: the hard limit is 1 GB. Over 100 MB it only uploads at home on the Wi-Fi (the
    Cloudflare tunnel refuses it). The check requires only a `level.dat`.

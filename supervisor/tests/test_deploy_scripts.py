@@ -690,7 +690,7 @@ def test_nothing_restarts_the_gateway_mid_update() -> None:
     assert "JBRAIN_SKIP_GATEWAY_START=1" in update
     assert "export JBRAIN_SKIP_GATEWAY_START" in update
     assert 'if [ -n "${JBRAIN_SKIP_GATEWAY_START:-}" ]; then' in sync, (
-        "the sync must honour the flag, not start the gateway during an update"
+        "the sync must honor the flag, not start the gateway during an update"
     )
 
 
@@ -861,7 +861,7 @@ def _use_idx(lines: list[str], name: str) -> int | None:
 def test_the_page_cache_is_dropped_before_the_model_load() -> None:
     """MemAvailable counts reclaimable page cache as free, and reclaiming it under
     pressure is exactly what livelocks this hardware. After a build that just wrote tens
-    of GB of layers, the number reads fine and cannot be realised in time — so the gate
+    of GB of layers, the number reads fine and cannot be realized in time — so the gate
     would be measuring optimism. Dropping first makes the reading honest."""
     lines = _update_lines()
 
@@ -962,7 +962,7 @@ def test_a_signal_trap_exits_instead_of_resuming() -> None:
     the stack would therefore un-quiesce and then carry straight on into the build and
     the ~60 GB load with everything resident — the pre-fix condition, and with QUIESCED
     now empty it could never re-quiesce. It would also exit 0, so the PWA would report a
-    signalled update as a success."""
+    signaled update as a success."""
     text = (DEPLOY / "update-inner.sh").read_text()
 
     assert "trap on_signal INT TERM" in text, "signals need a handler that exits"
@@ -977,7 +977,7 @@ def test_the_quiesce_stops_services_one_at_a_time() -> None:
     labels, so a container left by a renamed service (server-brain, whisper) puts an
     unknown name in the list — the batch fails, `|| true` swallows it, and the log still
     says "quiesced" over a stack that never stopped. That silently restores the exact
-    pre-fix behaviour, on the class of update most likely to be big."""
+    pre-fix behavior, on the class of update most likely to be big."""
     text = (DEPLOY / "update-inner.sh").read_text()
 
     quiesce = text[text.index("quiesce_stack() {") : text.index("unquiesce_stack() {")]
@@ -1456,7 +1456,7 @@ def test_the_proxy_publishes_its_ca_root_where_the_api_can_read_it() -> None:
     key, so it is not world-traversable — correctly. The api runs as uid 1000 and gets
     `[Errno 13] Permission denied`, which `_lan_ca` collapses to "" — the same answer a
     box with no LAN site gives. So every panel was handed the PUBLIC hostname and routed
-    its traffic out through Cloudflare and back from three metres away, with nothing
+    its traffic out through Cloudflare and back from three meters away, with nothing
     anywhere saying so.
 
     Three things have to hold together and none of them fails loudly on its own: the
@@ -1637,7 +1637,7 @@ def test_the_refresh_rebuilds_only_the_service_it_was_given() -> None:
     """PARTIAL by design. Refreshing the host helper files or a second service would
     make this a slow update wearing a fast update's name."""
     # Code only: the header comment names what it deliberately does NOT do, and a
-    # substring search over prose would match the promise instead of the behaviour.
+    # substring search over prose would match the promise instead of the behavior.
     code = "\n".join(
         line for line in _refresh_lines() if not line.lstrip().startswith("#")
     )
@@ -1847,7 +1847,7 @@ def test_debug_connect_help_is_not_executable() -> None:
     THE FIRST VERSION OF THIS TEST PASSED WITH THE BUG PUT BACK. It asserted
     the help block was "long enough" rather than that nothing in it runs, which
     the offending line satisfied. So this one runs the script and requires it to
-    terminate — a recursion is perfectly valid bash, and only behaviour catches
+    terminate — a recursion is perfectly valid bash, and only behavior catches
     it — with a lexical check beside it to name the cause rather than just time
     out.
     """
@@ -2501,7 +2501,7 @@ def test_the_first_enable_script_starts_one_engine() -> None:
 
 
 def test_no_helper_up_can_build_an_image() -> None:
-    """Pinned on the text as well as the behaviour: a later `up` added without
+    """Pinned on the text as well as the behavior: a later `up` added without
     --no-build would reintroduce the unbounded compile on the install path."""
     text = LOCAL_ENGINE.read_text()
     ups = [

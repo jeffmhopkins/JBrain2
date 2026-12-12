@@ -89,7 +89,7 @@ diff/log panels. Slim 1-line header + `⋯` menu (Reset · Share · Stop · Dele
 PTY/socket close that corresponds to a shell exit, show the **stopped** overlay with
 **Restart**; Restart calls `jcodeRestartSession` then remounts the terminal.
 
-**T2.3 — `JcodeScreen.tsx` (manager).** Render `stopped` status (grey dot); a stopped
+**T2.3 — `JcodeScreen.tsx` (manager).** Render `stopped` status (gray dot); a stopped
 row's tap restarts then opens; the swipe rail offers Restart. External-LLM section
 unchanged.
 

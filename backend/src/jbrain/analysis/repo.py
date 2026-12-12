@@ -450,7 +450,7 @@ class SqlAnalysisRepo:
         """The graph view's ego subgraph: the focal entity plus everything
         within `depth` relationship hops in either direction, as nodes plus
         directed edges. Active asserted relationship facts only; merged
-        tombstones are skipped. Every query is RLS-scoped, so a neighbour (or
+        tombstones are skipped. Every query is RLS-scoped, so a neighbor (or
         the edge to it) behind a firewall this session can't see never comes
         back — never a cross-domain leak. Node rows mirror `list_entities`
         (id/kind/canonical_name/status/domain) so the UI reuses one render path.

@@ -54,7 +54,7 @@ def _requested_timeout(raw: object) -> float:
 def format_run(ran: Ran) -> str:
     """Render one execution for the model.
 
-    Labelled sections rather than JSON: the model reads this as prose and copies numbers out
+    Labeled sections rather than JSON: the model reads this as prose and copies numbers out
     of it, and an empty section is omitted so a successful one-line computation comes back as
     one line. A failure leads with the error, because that is the only part the model needs
     in order to write the next version."""
@@ -96,7 +96,7 @@ def run_brief(ran: Ran) -> str:
     `format_run` built from them.
 
     A trailing bare expression is the answer when there is one — the notebook convention the
-    sandbox already honours. Otherwise the LAST line printed is: a snippet that computes and
+    sandbox already honors. Otherwise the LAST line printed is: a snippet that computes and
     prints ends on its conclusion, and the lines above it are working. A run that said
     nothing says so, because a row with a blank right-hand side is a row you cannot check,
     and "it printed nothing" is itself the thing worth seeing."""
@@ -117,7 +117,7 @@ def _last_line(stdout: str) -> str:
 def run_view(ran: Ran, code: str, timeout: float) -> ViewPayload:
     """The `code_run` view: data-only slots the registered component renders.
 
-    No markup, no colour and no URL cross this boundary (DESIGN.md invariant #1/#9) — the
+    No markup, no color and no URL cross this boundary (DESIGN.md invariant #1/#9) — the
     component owns the syntax highlighting, applied from `language`, so a snippet can never
     smuggle a span into the transcript. The same view serves `calculate`, with the code
     section replaced by the expression: one component, two tools, because they are the

@@ -25,7 +25,7 @@ MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 
 def sniff_image_type(header: bytes) -> str | None:
-    """The image media type implied by the leading magic bytes, or None when unrecognised."""
+    """The image media type implied by the leading magic bytes, or None when unrecognized."""
     if header.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     if header.startswith(b"\xff\xd8\xff"):

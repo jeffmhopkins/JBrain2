@@ -230,7 +230,7 @@ from primitives already shipped:
   entity that the builder marked built with **zero sections** (empty `plan.sections`
   → `_mark_built`, no article — `builder.py:444-453`, deliberate for entities
   "notable only via mentions" or whose facts were all dropped by the
-  same-domain-chunk skip) is **permanent, intended** behaviour, not drift. Check 3
+  same-domain-chunk skip) is **permanent, intended** behavior, not drift. Check 3
   is scoped around it (see §2) so the sweep never re-dirties an entity that
   provably re-derives zero sections — the exact non-converging expensive-rebuild
   loop this plan must not create.
@@ -243,7 +243,7 @@ from primitives already shipped:
   `domain_optional=True`, `mutating=True`, `dedup_key_expr=None`,
   `precondition=None`, `description=` set for the Ops Catalog) plus a
   `wiki_lint_handler(maker, ...deps)` factory returning a payload-only async
-  `run(_payload)` — modelled on `analysis/hygiene.py:28-48`
+  `run(_payload)` — modeled on `analysis/hygiene.py:28-48`
   (`ENTITY_HYGIENE_SPEC` + `entity_hygiene_handler`). **Not** ridden onto the
   `WIKI_SPECS` tuple / `wiki_handlers()` dict: keeping the linter decoupled from
   `WikiBuilder`'s constructor keeps `test_wiki_builder_pg.py:500`
@@ -328,7 +328,7 @@ non-convergent weak signal that must go to Talk instead. Wave placement is in §
   holds only because the **current builder** always sets `fact_id=f.id`; a future
   chunk-only citation path would be CASCADE-deleted via `chunk_id` (ON DELETE
   CASCADE) on a chunk purge with **no** fact-DELETE to re-dirty, silently re-opening
-  the dropped dangling-`[n]` class. **Defence (Wave A, T-A3):** a cheap guard test
+  the dropped dangling-`[n]` class. **Defense (Wave A, T-A3):** a cheap guard test
   asserts **no builder path writes a null-`fact_id` citation** (walk every
   `PlannedCitation` a `_source`/`_assemble` build produces on a seeded corpus;
   assert `fact_id IS NOT NULL` for all). If that test ever goes red (a chunk-only
@@ -407,7 +407,7 @@ non-convergent weak signal that must go to Talk instead. Wave placement is in §
 - **Suppress the deliberate sectionless population by DEFAULT.** The dominant
   population of "notable but no active article" is the **deliberate, permanent**
   notable-but-sectionless class; counting it run after run is owner-visible noise
-  that counts intended behaviour as "drift." So the count **by default requires ≥1
+  that counts intended behavior as "drift." So the count **by default requires ≥1
   published, non-excluded fact that survives sourcing** (i.e. the entity would yield
   ≥1 citable section) before an entity is counted a *real* gap. Only if faithfully
   mirroring the sourcing proves fragile does the plan fall back to a **single
@@ -630,7 +630,7 @@ plan reproduces:
 | Finding | Channel | Weight / mechanism |
 |---|---|---|
 | Index staleness (optional §9-6a), scoped to reappearing sections | **Re-dirty** `entities.wiki_built=false` (subject entity) | Self-heal on next `wiki_refresh`; convergent because the index row is re-derived deterministically for sections the plan reproduces; orphaned-section residue excluded; no note, no card |
-| Red-link-became-notable (check 5a), coverage gap (check 3), fact-backed missing-xref (check 4a), bare co-mention (check 4b), stale missing-inbound (check 5b), reciprocal asymmetry, cross-firewall exclusion count | **Talk-log count only** | Owner-visible weak signal; **never re-dirtied** (non-convergent against the LLM rewriter, section may be restructured away, or intended behaviour); no card |
+| Red-link-became-notable (check 5a), coverage gap (check 3), fact-backed missing-xref (check 4a), bare co-mention (check 4b), stale missing-inbound (check 5b), reciprocal asymmetry, cross-firewall exclusion count | **Talk-log count only** | Owner-visible weak signal; **never re-dirtied** (non-convergent against the LLM rewriter, section may be restructured away, or intended behavior); no card |
 | Owner-approved single-article fix (from a card or from Talk) | `request_rebuild` (agent tool `wikiwritetools.py:63`) → `wiki_rebuild {target: article_id}` | Article rebuild only, no new facts |
 | Stale-claim "framed as current" / contradiction where **the article is wrong** | **ELEVATED `owner_correction`** — review-card `correct` verb → `POST /api/wiki/{id}/corrections`, **or** agent `file_correction` in Talk | Mints `owner_correction` note; force-supersedes + pins the head (implemented today: `arbiter.py:104-105`, `pipeline.py:302`, `extraction.py:94`, `supersession.py:251`) |
 | Contradiction where **the graph is already right** | Re-dirty / `request_rebuild` | No correction note |
@@ -727,7 +727,7 @@ transitive-leak fix in §2, check 1):
   otherwise leaks `C` into `A`'s neighborhood). The pair-formation endpoint filter
   reproduces the `graph_context` star-filter's transitive closure and is the
   mandatory guarantee; `traverse` is additionally pinned to `depth=1` for check-1
-  generation (library default is 2) as defence-in-depth.
+  generation (library default is 2) as defense-in-depth.
 - Inside the **co-mention self-join** (`entity_mentions` self-join), each arm joined
   to its `entities` row, as a WHERE clause on the two arms' `entities.domain_code` — a
   direct 2-arm join with no transitivity to leak through.
@@ -880,7 +880,7 @@ the `W0` header glyph flip must land in a merged PR, so it **rides in the Wave A
 Conventional Commit:
 `feat(wiki): wiki_lint corpus health sweep — deterministic no-LLM checks`
 
-Behaviour after this wave: a fifth Ops-fireable/scheduled sweep runs the cheap
+Behavior after this wave: a fifth Ops-fireable/scheduled sweep runs the cheap
 deterministic audits, writes a domain-neutral Talk build-log summary (the
 **non-convergent weak-signal counts** — red-link-became-notable (5a), coverage gaps
 (3), fact-backed missing-xref (4a), bare co-mentions (4b), stale missing-inbound
@@ -1021,7 +1021,7 @@ independently shippable.
 Conventional Commit:
 `feat(wiki): wiki_lint LLM verifier — cross-article contradiction + stale-claim review cards`
 
-Behaviour after this wave: the sweep additionally runs the batched LLM verifier over
+Behavior after this wave: the sweep additionally runs the batched LLM verifier over
 deterministically pre-filtered, **firewall-compatible** candidate pairs (two-distinct-
 restricted pairs are never generated — via the two-seam filter, §5) and files
 **human-judgment review cards** for genuine cross-article contradictions and

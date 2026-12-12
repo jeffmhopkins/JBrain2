@@ -12,13 +12,13 @@ The session's EXISTENCE is what the omnibox icon reads, so "is a session running
 play that. We could pipe rtl_fm straight into the encoder, but then nothing can see
 the samples — and the level meter is the one honest signal that separates a working
 capture from a dead antenna (whisper will confabulate words over noise, so the
-transcript cannot be trusted for that judgement). So the PCM comes through Python:
+transcript cannot be trusted for that judgment). So the PCM comes through Python:
 we measure it, then write it on to ffmpeg, which encodes MP3 that an ordinary
 `<audio>` element plays from a chunked response.
 
 **Why MP3 and not Opus-in-WebM.** Listeners join LATE and REPEATEDLY: one session
 outlives many openings of the tuner sheet, and a retune relaunches the encoder under
-whoever is already listening. A container with an initialisation header — WebM — only
+whoever is already listening. A container with an initialization header — WebM — only
 decodes for a listener who was there to receive that header, so everyone who attached
 later got a headerless stream their browser could not start, and a retune spliced a
 SECOND header into connections already in progress. MP3 has no header: it is a
@@ -232,7 +232,7 @@ LISTEN_CAPTURE_HZ = 2_400_000
 #: sit the RTL2832U's own DC/LO-leakage spike exactly on the carrier — a birdie in the
 #: middle of the thing you are listening to, and a spike in the middle of the tuning
 #: view drawn from the same samples. BELOW, because `_Mixer` shifts the spectrum DOWN,
-#: so what reaches DC is what sat above the centre (`demod.Demodulator.offset_hz`).
+#: so what reaches DC is what sat above the center (`demod.Demodulator.offset_hz`).
 #:
 #: **Moving the spike off the carrier is not enough; the decimation has to not fold it
 #: back.** 240 000 is exactly five times the 48 kHz narrowband IF and one times the
@@ -362,7 +362,7 @@ def held_row(history: "Sequence[np.ndarray]") -> "np.ndarray":
 #: survive at every window — so a longer window is not on its own the fix. And the guard
 #: margin needs about two seconds before it works at all, which is why it shipped
 #: written-but-not-called: at the 1.8 s the picture's own window would have given it, it
-#: cost five real stations to remove fifteen artefacts.
+#: cost five real stations to remove fifteen artifacts.
 #:
 #: Sixteen sweeps is ~7 s at the dial's measured 2.25 rows a second. **The cost is that
 #: the SIGNAL LIST reacts over seven seconds** — the waterfall still draws every row as
@@ -444,7 +444,7 @@ TRUSTED_FILL = (5, 6)
 def hop_usable_bins(bins: int) -> int:
     """The trusted middle of one hop, in bins, and always EVEN.
 
-    Even, because the hop's centre sits on the boundary between its two middle bins and
+    Even, because the hop's center sits on the boundary between its two middle bins and
     a half-bin error accumulates across a dozen hops."""
     numerator, denominator = TRUSTED_FILL
     return (bins * numerator // denominator) // 2 * 2
@@ -779,12 +779,12 @@ def validate_serial(serial: object) -> str | None:
 
     Here as well as in the api, for the reason `validate_purpose` gives: a bound that
     lives only in the caller is not a bound once there is a second caller — and this
-    process has its own HTTP surface. Every neighbouring field is cast and checked
+    process has its own HTTP surface. Every neighboring field is cast and checked
     (`mode` through `validate`, `purpose` through `validate_purpose`, `frequency_hz`
     through an int and a range); `serial` was taken raw off the JSON, so a dict body
     value became the argv token `serial={'a': 1}` and a dict in `/healthz`.
 
-    None means "no radio named", which is the historical one-dongle behaviour and stays
+    None means "no radio named", which is the historical one-dongle behavior and stays
     legal. Anything present but unusable is refused rather than silently dropped: a
     caller that asked for a specific radio and got an arbitrary one is the exact failure
     this whole path exists to prevent."""
@@ -839,7 +839,7 @@ def demod_args(
     sounds unlike the live audio of the same station.
 
     `-F 9` on every mode. rtl_fm's default decimator is a BOXCAR — an unweighted sum,
-    whose first sidelobe is only ~13 dB down — so a strong neighbour a few channels away
+    whose first sidelobe is only ~13 dB down — so a strong neighbor a few channels away
     leaks into whatever you are tuned to. `-F 9` swaps it for cascaded half-band stages
     with droop correction: real adjacent-channel rejection at the SAME bandwidth, which
     makes it the one filter improvement that costs nothing. It forces the decimation to
@@ -848,7 +848,7 @@ def demod_args(
 
     `-E dc` on AM only. An AM carrier is a DC pedestal after envelope detection; left in,
     it eats headroom and reaches whisper as an offset on every sample. FM does not have
-    one — a discriminator's output is already centred — so this would only add a filter
+    one — a discriminator's output is already centered — so this would only add a filter
     with nothing to remove."""
     args = ["-F", "9"]
     tuned_hz = frequency_hz + max(0, upconverter_hz)
@@ -1140,7 +1140,7 @@ def spectrum_engine_refusal(sweep: "Sweep | None") -> str | None:
 
     **Since B1 there is no second engine at all, so a range with no capture named is
     refused rather than served differently.** Both engines landed on the same
-    `Frame.db`, the same colour map and the same `peaks.find`, whose output reaches the
+    `Frame.db`, the same color map and the same `peaks.find`, whose output reaches the
     agent's tools as a MEASUREMENT — and `iq.py` emits true dBFS where `rtl_power`
     emitted its own uncalibrated scale. The api chooses the capture (`bands.hop_plan`)
     and refuses in words what no plan covers; this is the same rule stated where the
@@ -1214,8 +1214,8 @@ class Frame:
     #: draws exactly what it drew before (C14).
     #:
     #: SSB is one-sided: `usb` hears +300..+3400 and `lsb` hears -3400..-300, so a strip
-    #: shading `passband_hz` centred on the dial covers half the rejected sideband and
-    #: leaves out the top of the real one. Someone centring a signal in that box put half
+    #: shading `passband_hz` centered on the dial covers half the rejected sideband and
+    #: leaves out the top of the real one. Someone centering a signal in that box put half
     #: of it where nothing can hear it.
     passband_centre_hz: float = 0.0
     #: How far apart the stations on this band are — the raster from `bands.py`, 200 kHz
@@ -1428,7 +1428,7 @@ class Session:
         #: frequency the owner asked for (`radio.Radio.upconverter_hz`).
         self.upconverter_hz = max(0, int(upconverter_hz or 0))
         # WHICH radio this session opened. None means "whichever librtlsdr enumerates
-        # first", which is the historical behaviour and is fine with one dongle plugged
+        # first", which is the historical behavior and is fine with one dongle plugged
         # in; with two it is how APRS silently ends up on the wrong antenna, so the api
         # resolves a serial from the owner's settings and names it here.
         self.serial = serial
@@ -1451,7 +1451,7 @@ class Session:
                 f"(want one of {sorted(APRS_MODES)})"
             )
         if self.sweep is not None:
-            # A range has no ONE frequency, and its centre is what the omnibox draws and
+            # A range has no ONE frequency, and its center is what the omnibox draws and
             # what a refusal names. Set here rather than trusted from the caller: three
             # of them build a sweeping session and only one was doing this, so a
             # waterfall started from the api reported the low edge as its tuning.
@@ -1664,7 +1664,7 @@ class Session:
         fallback justified by CLAUDE.md #10 — an owner with no terminal must not need a
         revert and a rebuild to get a picture back. **That trade was the wrong way
         round** (`docs/archive/SDR_RECEIVER_CONVERGENCE_PLAN.md` B1): both engines land on
-        the same `Frame.db`, the same colour map and the same `peaks.find`, whose output
+        the same `Frame.db`, the same color map and the same `peaks.find`, whose output
         reaches the agent's tools as a MEASUREMENT — and `iq.py` emits true dBFS while
         `rtl_power` emits its own uncalibrated scale. A silent engine swap that changes
         what a number MEANS, feeding a model that reads it as fact, is a correctness bug
@@ -1721,7 +1721,7 @@ class Session:
                 rate_hz=LISTEN_CAPTURE_HZ,
                 # The radio sits `offset_hz` BELOW the station and the mixer takes it
                 # back out by shifting the spectrum DOWN — so what lands at DC is what
-                # was above the centre. This read `+` for as long as the I/Q listen
+                # was above the center. This read `+` for as long as the I/Q listen
                 # path existed, which put the station at -offset and the mixer then
                 # moved it to -2*offset: 480 kHz out, past every filter, and the
                 # demodulator spent its life on the empty spectrum 480 kHz above the
@@ -1730,7 +1730,7 @@ class Session:
                 # reported a working radio (`demod.Demodulator.offset_hz`).
                 #
                 # `chain.offset_hz` is what was SNAPPED to, not what was asked for —
-                # using the request here would leave the station a few kHz off centre,
+                # using the request here would leave the station a few kHz off center,
                 # which on a narrowband channel is silence.
                 center_hz=self.frequency_hz - int(chain.offset_hz),
                 serial=self.serial,
@@ -1822,8 +1822,8 @@ class Session:
             finish=lambda: _close_stdin(enc),
         )
         self._band = capture.BandSink(
-            # `excise_dc`: this row is centred on the LO, so bin zero is the receiver
-            # looking at itself. The channel view is centred on the STATION and must not.
+            # `excise_dc`: this row is centered on the LO, so bin zero is the receiver
+            # looking at itself. The channel view is centered on the STATION and must not.
             iq.Spectrometer(LISTEN_BAND_BINS, LISTEN_CAPTURE_HZ, excise_dc=True),
             row=self._publish_band,
             # ONLY WHILE SOMEONE IS WATCHING. The band row is ~11% of one core
@@ -1904,13 +1904,13 @@ class Session:
 
         Twice the passband is the span the mock settled on
         (docs/mocks/sdr-tuning-view/), and cropping to it is what makes the shaded band
-        a fixed fraction of the picture — the property that turns "am I centred?" into
+        a fixed fraction of the picture — the property that turns "am I centered?" into
         a shape rather than a number. It is not always achievable: wide FM's 180 kHz
         passband is three quarters of its 240 kHz IF, so the crop is a no-op there and
         the frame carries the passband rather than a promise about the fraction.
 
-        The crop stays CENTRED on the tuned frequency even where the passband is not
-        (SSB), because "am I centred?" is a question about the dial: it reaches four
+        The crop stays CENTERED on the tuned frequency even where the passband is not
+        (SSB), because "am I centered?" is a question about the dial: it reaches four
         the span it is given, which is what every symmetric mode had before C14 and
         now also holds all of SSB's.
 
@@ -1998,7 +1998,7 @@ class Session:
         # the cause. The field is a documented part of the PWA contract and drives a
         # banner, so an unset one is a lie the owner reads.
         self.engine = "iq"
-        # `excise_dc`: a wideband row is centred on the LO, so bin zero is the
+        # `excise_dc`: a wideband row is centered on the LO, so bin zero is the
         # receiver looking at itself. The tuning view does the opposite and must not.
         self._spectrometer = iq.Spectrometer(bins, rate_hz, excise_dc=True)
         self._threads = [threading.Thread(target=self._pump_iq_spectrum, daemon=True)]
@@ -2066,7 +2066,7 @@ class Session:
         Each hop contributes only the TRUSTED MIDDLE of its capture, because a
         capture's edges sit in the tuner's IF rolloff and drawing them puts a dip at
         every hop seam — the picture then shows the receiver's own filter shape as if
-        it were the band. The centres are derived from the same arithmetic as the
+        it were the band. The centers are derived from the same arithmetic as the
         placement, so a hop cannot own bins it was not tuned for."""
         assert sweep.capture is not None
         rate_hz, bins = sweep.capture
@@ -2079,7 +2079,7 @@ class Session:
         # arbitrary span exactly, so the plan overshoots: the FM dial is 88–108, and
         # eleven hops of 1.9875 MHz reach 109.8625. Publishing the overshoot presented
         # 1.86 MHz of out-of-band noise as part of the dial, and `peaks.find` — which
-        # judges every bin against its neighbours and cannot know the band ended —
+        # judges every bin against its neighbors and cannot know the band ended —
         # duly reported stations at 108.3, 108.7, 109.1, 109.4 and 109.7, where by law
         # there are none. The capture still covers whole hops; only the row is trimmed.
         wanted = max(
@@ -2365,7 +2365,7 @@ class Session:
     def _direwolf_cmd(self) -> list[str]:
         """Direwolf reading raw PCM on stdin at the tuner's rate, KISS on a local port.
 
-        `-t 0` kills the ANSI colour it otherwise writes into the container log.
+        `-t 0` kills the ANSI color it otherwise writes into the container log.
 
         `-q d`, NOT `-q hd`. `h` means precisely "suppress the heard line with the audio
         level", and that line is the ONLY place direwolf reports how strong a
@@ -2957,7 +2957,7 @@ KISSPORT {self.kiss_port}
         a wider `tune` because the two carry different things: a tuner is told one
         frequency and a mode, a waterfall is told a span and a bin width, and there is
         no reading of "frequency_hz" that means both. `frequency_hz` follows the new
-        centre so the omnibox keeps naming something true.
+        center so the omnibox keeps naming something true.
 
         Viewers stay attached across it and are told nothing: every frame says which
         band it covers, so the picture simply starts describing the new one.

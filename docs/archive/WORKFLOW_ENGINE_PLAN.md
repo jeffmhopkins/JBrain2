@@ -177,7 +177,7 @@ parallel work that also de-risks the schema:
   `agent/contracts.py` but is never emitted; and **confirm every registered `.tool`
   has its `(name, version, digest)` pinned** like `note_extract` — the digest-pin
   mechanism already exists (`toolfile.py` + the read-tool tests), so this closes any
-  unpinned-tool gap, **not** a new CI step (the `.prompt` analogue is itself a pytest
+  unpinned-tool gap, **not** a new CI step (the `.prompt` analog is itself a pytest
   digest pin, not CI YAML). Each is an isolated PR with its own test.
 
   > **Reflexion de-scoped to its own slice (owner decision, Wave 0).** Reflexion

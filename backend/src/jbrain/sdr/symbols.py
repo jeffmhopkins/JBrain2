@@ -102,7 +102,7 @@ PRIMARY = {
     "l": "Laptop",  # added Jan 03
     "m": "Mic-E repeater",
     "n": "Node",
-    "o": "Emergency operations centre",
+    "o": "Emergency operations center",
     "p": "Dog / rover",
     "q": "Grid square (above 128 m)",
     "r": "Repeater",  # S1 said "Antenna"; renamed Feb 07
@@ -126,7 +126,7 @@ ALTERNATE = {
     "#": "Digipeater (green star)",
     "$": "Bank or ATM",
     "%": "Power plant",
-    "&": "Gateway station",  # S1 said "HF Gateway (diamond)"; generalised 29 Jan 04
+    "&": "Gateway station",  # S1 said "HF Gateway (diamond)"; generalized 29 Jan 04
     "'": "Crash / incident site",
     "(": "Cloudy",
     ")": "Firenet MEO / MODIS Earth observation",
@@ -185,14 +185,14 @@ ALTERNATE = {
     "^": "Aircraft (top view)",
     "_": "Weather station with digipeater",
     "`": "Rain",
-    "a": "Organisation",  # drawn as a diamond; the label names the thing, not the shape
+    "a": "Organization",  # drawn as a diamond; the label names the thing, not the shape
     "b": "Blowing dust / sand",
     "c": "CD triangle (RACES / CERT / SATERN)",
     "d": "DX spot",
     "e": "Sleet",
     "f": "Funnel cloud",
     "g": "Gale (two red flags)",
-    "h": "Store / hamfest",  # S1 said "Ham Store"; generalised
+    "h": "Store / hamfest",  # S1 said "Ham Store"; generalized
     "i": "Point of interest",
     "j": "Work zone",
     "k": "Special vehicle (SUV / ATV / 4x4)",  # was blank in S1
@@ -285,7 +285,7 @@ OVERLAY = {
     "T>": "Tesla",
     "V>": "Chevy Volt",
     "X>": "Tesla Model X",
-    # Civil defence triangle (\c)
+    # Civil defense triangle (\c)
     "Dc": "Decontamination",
     "Rc": "RACES",
     "Sc": "SATERN mobile canteen",

@@ -86,7 +86,7 @@ def read_page_cache_gb(path: str = "/proc/meminfo") -> float | None:
 
     Reported SEPARATELY from `read_memory_gb`'s used figure, which counts this as used (see
     above) and must keep doing so. This exists because the settings meter drew `used` minus the
-    catalog's estimate for each resident model and labelled the whole remainder "System + other
+    catalog's estimate for each resident model and labeled the whole remainder "System + other
     containers (OS, database, on-box services)". Page cache is neither the OS nor a container,
     and with `--no-mmap` a single model load puts TENS of GB there — measured 39.4 GiB during
     one gpt-oss-120b load. So the segment that named the OS was in fact mostly a second copy of

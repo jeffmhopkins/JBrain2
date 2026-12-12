@@ -137,7 +137,7 @@ KOKORO_BLENDS: dict[str, tuple[tuple[str, float], ...]] = {
 # resolved speaker, bytes and elapsed ms. Failures ALWAYS log; this adds the success trace.
 _tts_debug = [False]
 
-# A lock serialising synthesis (onnxruntime is not safe to Run concurrently on one session —
+# A lock serializing synthesis (onnxruntime is not safe to Run concurrently on one session —
 # renders are fast, so a single global lock is simplest and cheap).
 _synth_lock = threading.Lock()
 
@@ -372,7 +372,7 @@ def _kokoro_wav(
     tts_wav to a valid id, so an unknown name never reaches the engine). None (→ device native)
     when Kokoro isn't baked or synth fails — every None path logs. The model LOAD runs outside
     _synth_lock (a
-    multi-second one-time cost); only the synth call is serialised (onnxruntime isn't safe to
+    multi-second one-time cost); only the synth call is serialized (onnxruntime isn't safe to
     Run concurrently on one session). `speed`/`trail_ms` default to the KOKORO_SPEED/TRAIL_MS env
     (audiobook pacing); `speed` is clamped here, `trail_ms` is bounded by the /tts handler / env.
     `pitch` (semitones, default KOKORO_PITCH) and `chorus` (default KOKORO_CHORUS) are post-render

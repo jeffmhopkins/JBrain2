@@ -19,7 +19,7 @@ export function DaveSection({
    *  same handoff a Tasks run uses). Absent → no Ask row, as there is nowhere to go. */
   onOpenSession?: ((sessionId: string, agent: string) => void) | undefined;
 }) {
-  // Held as typed; the server normalises spacing and refuses anything that can't be a
+  // Held as typed; the server normalizes spacing and refuses anything that can't be a
   // gamertag, so its 422 reason is shown rather than a guess made here.
   const [tag, setTag] = useState("");
   const [saved, setSaved] = useState<string | null>(null);

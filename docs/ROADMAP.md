@@ -281,7 +281,7 @@ The location + family + intake slices shipped; build records are under
   rig, the renderer and the anti-boredom engine landed as an owner-only troubleshooting screen) — a full-screen
   pet surface on any phone or spare tablet: the same server-authoritative `jpet/`, rendered as a
   procedural face with the six `EMOTIONS` finally visible (today the Wall draws each as a chest
-  colour plus one mouth-bar width, and none at all in animal form). One whole-screen touch target,
+  color plus one mouth-bar width, and none at all in animal form). One whole-screen touch target,
   press-to-talk into the box's own whisper, and a non-owner `pet_endpoint` principal so a child's
   tablet never holds an owner session. Built ahead of, and gating, the ESP32-S3 panels in
   `plans/ROOM_ENDPOINT_PLAN.md`; binding mock `mocks/room-endpoint/pet-face.html`.
@@ -325,15 +325,15 @@ The location + family + intake slices shipped; build records are under
   firewall (never health/finance/location). Migrations 0123–0125. **v3 shipped**
   (`archive/JPET_V3_PLAN.md`): the wall became the pet's continuous real-time brain. **W1**
   (migration 0126) — an autonomy engine so it's *constantly, fluidly* alive on its own (constrained-
-  randomness behaviour + damped-spring motion + always-on idle micro-motion), the drive meters
-  **ripped out** (mood reads from behaviour), **solid-wireframe** rendering, and a **2×** room.
+  randomness behavior + damped-spring motion + always-on idle micro-motion), the drive meters
+  **ripped out** (mood reads from behavior), **solid-wireframe** rendering, and a **2×** room.
   **W2** — the living, interactive world: **ball physics** + **mouse click-to-play**, the
-  **block-builder** (small coloured solid bricks → big varied statues, knocked down by the ball +
+  **block-builder** (small colored solid bricks → big varied statues, knocked down by the ball +
   rebuilt), **detailed furniture** + **TV** + **window**, **circadian** day/night (sleepy at night),
   and a **vacuum** tool. **W3** — reliable **hybrid talk→action** router (keyword-first, LLM never
-  500s), **colour-on-command** (rainbow cycling), and two activities: a **jump rope** and a
+  500s), **color-on-command** (rainbow cycling), and two activities: a **jump rope** and a
   **playable synth** (clickable pentatonic keys, WebAudio, the pet plays it), plus the phone
-  Control colour palette + activity buttons (migration 0127).
+  Control color palette + activity buttons (migration 0127).
 
 **In progress:** EMR / medical-record import (build plan: `docs/plans/EMR_IMPORT_PLAN.md`) —
 multi-system EMR PDF exports (Epic / OneContent / athena / scanned-OCR), fed as one note with an
@@ -369,7 +369,7 @@ T1.1–T1.5) landed (#944); V2 through V5 (cutover + Lever C + docs reconciliati
 rationale) when it builds.
 
 **In progress:** External video ingestion (build plan: `docs/plans/EXTERNAL_VIDEO_INGESTION_PLAN.md`)
-— any analysed YouTube video (ad hoc or scheduled) lands in an isolated, embedded, searchable corpus
+— any analyzed YouTube video (ad hoc or scheduled) lands in an isolated, embedded, searchable corpus
 (`external_sources`/`external_source_chunks`), deliberately kept out of the knowledge graph/wiki since
 third-party content is not a source of truth. Built on the shipped `analyze_stream` + captions-first
 (#879). Waves W1–W2 shipped (the corpus tables, a timeline windower, the `analyze_stream` write-through,
@@ -652,7 +652,7 @@ notification store the plan depends on moved out as box-wide work of its own.
 take Cloudflare out of the owner's trust path. Cloudflare terminates TLS and serves the PWA's
 JavaScript, so today it could read or alter the owner app and its updates. The Android owner app
 enrolls by scanning a one-time QR on the box's own screen, then reaches Caddy over its own TLS
-tunnelled inside the Cloudflare tunnel; Cloudflare carries only ciphertext. Sideloaded beside the
+tunneled inside the Cloudflare tunnel; Cloudflare carries only ciphertext. Sideloaded beside the
 public PWA first; debug access moves into the tunnel (E) before public owner access is retired (F).
 S0 ✅: the spike APK (`android/spike/`) passed on the owner's phone, so the box's CA is the
 WebView's only trust anchor for the owner host (hardware-backed client key, service workers work).

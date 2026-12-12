@@ -30,7 +30,7 @@ def _request(usb: dict[str, Any] | None = None) -> Request:
 
     Unreachable by DEFAULT: these tests predate radio roles and are about what a sweep
     reports, not about which radio it opens. An unreachable scan names no radio, which
-    is the one-dongle behaviour they were written against — so they keep proving what
+    is the one-dongle behavior they were written against — so they keep proving what
     they were written to prove."""
 
     class _Client:
@@ -287,11 +287,11 @@ async def test_the_channel_width_reaches_the_detector_not_just_the_folding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`channel_khz` answers one question — how wide is a signal here — and two things
-    need the answer. Folding was wired to it; the neighbourhood `steady` judges against
+    need the answer. Folding was wired to it; the neighborhood `steady` judges against
     was not, so off the narrowband bands the route measured a wide carrier against a
     window sitting inside it."""
     # A carrier 9 bins wide in a sweep whose bins are 200 kHz: 1.8 MHz of signal against
-    # a default neighbourhood of 11 bins, so the carrier is most of its own window and
+    # a default neighborhood of 11 bins, so the carrier is most of its own window and
     # the median it is judged against is itself.
     values = ["-98.0"] * 40
     for b in range(20, 29):

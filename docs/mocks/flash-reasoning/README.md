@@ -25,7 +25,7 @@ with a provider select and N/L/M/H on each row), then Code mode and AI usage.
 - **Levels:** Default · None · Low · Medium · High, settable **per tier** and **per task**.
   The precedence is: the task's own Flash-Next level, then its tier's Flash-Next level, then
   Default.
-- **Default is today's behaviour**, and every variant shows what it resolves to:
+- **Default is today's behavior**, and every variant shows what it resolves to:
   - the Standard pick's effort, when the Standard model takes a reasoning level
     (*from the Standard pick*);
   - otherwise the task's reasoning bucket, when its Standard model takes no level
@@ -47,7 +47,7 @@ with a provider select and N/L/M/H on each row), then Code mode and AI usage.
 |---|---|
 | Flash-Next serving (steel global banner, remap markers) | default, or **Engine → Flash-Next serving** |
 | Standard serving: the Flash-Next levels are **hidden (A)**, in a **collapsed card (B)** or **one toggle away (C)** | **Engine → Standard serving** |
-| Every task on Default (today's behaviour), each showing what Default resolves to | **Levels → All default** |
+| Every task on Default (today's behavior), each showing what Default resolves to | **Levels → All default** |
 | Task overrides: **Vision OCR → None** (default would be Medium), **Agent turn → High** (default Medium) | **Levels → Task overrides** |
 | Tier override: **High reasoning → Med**, **Low reasoning → None**, with **Wiki grounding** still overriding its tier at High | **Levels → Tier override** |
 | A tier with a cloud task (Medium: Intake materialize on Grok) and a mixed tier (Vision, Other) | open those tiers |
@@ -56,7 +56,7 @@ with a provider select and N/L/M/H on each row), then Code mode and AI usage.
 
 ### A — `a-inline-rows.html` — a second control inline, only while Flash-Next serves
 Each tier card keeps its Provider select and remap marker. Its **Reasoning** field is
-relabelled *when Standard serves*. Under it is a new **Reasoning on Flash-Next** segmented
+relabeled *when Standard serves*. Under it is a new **Reasoning on Flash-Next** segmented
 row (Default · None · Low · Med · High) and a one-line reading: *Default keeps each task's
 own level: High (from the Standard picks)*, or *Every task runs at Med on Flash-Next · 1
 task set individually · Reset to tier*. In Per-task overrides, each row gets a second

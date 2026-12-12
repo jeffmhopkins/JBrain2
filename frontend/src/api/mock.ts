@@ -617,7 +617,7 @@ const mockGbP: { personas: MockGbPersona[]; phones: GrowbotPhone[] } = {
           "A drawing of a boat with a red sail.",
           2,
         ),
-        mockGbVm("object", "the cat", 6 * GB_DAY, "A grey cat asleep on the windowsill.", 3),
+        mockGbVm("object", "the cat", 6 * GB_DAY, "A gray cat asleep on the windowsill.", 3),
         mockGbVm("object", "blue mug", 20 * GB_DAY, "The blue mug by the kettle. Often warm."),
         mockGbVm("scene", "", 25 * GB_DAY, "The desk by the window in the morning."),
         mockGbVm("person", "my person", 30 * GB_DAY, "The one who picks it up when it falls.", 3),
@@ -2448,7 +2448,7 @@ const NOTE_TRANSCRIPT = [
               id: "q5e6f7a8b",
               question: "Which Sarah drove you?",
               blocks: 'resolve_entity("Sarah")',
-              candidates: "Sarah Chen (sister, 12 notes), Sarah Doyle (neighbour, 2 notes)",
+              candidates: "Sarah Chen (sister, 12 notes), Sarah Doyle (neighbor, 2 notes)",
             },
           ],
         },
@@ -4777,7 +4777,7 @@ function mockTrail(): {
       accuracy_m: 8,
       battery_pct: 80 - Math.floor(i / 4),
       // A speed hump (0 → fast → 0) on the way, then near-still at the dwell, so the
-      // trail shows the full speed-colour ramp in the mock.
+      // trail shows the full speed-color ramp in the mock.
       velocity_mps: vel,
       course_deg: Math.round((40 + i * 6) % 360), // a gentle curve for the heading wheel
       acceleration_mps2: Math.round(Math.abs(Math.sin(i / 3)) * 25) / 10, // 0..2.5 m/s²
@@ -5051,7 +5051,7 @@ const mockPet: PetState = {
   objects: { ...MOCK_OBJECTS },
 };
 
-// Colour names the mock accepts (mirror of the backend `PET_COLORS`), for the palette.
+// Color names the mock accepts (mirror of the backend `PET_COLORS`), for the palette.
 const MOCK_COLORS = [
   "cyan",
   "magenta",
@@ -5116,7 +5116,7 @@ function applyMockPetCommand(command: PetCommand): void {
   }
   if (command.action === "say") {
     const said = (command.text ?? "").trim().toLowerCase();
-    // Mirror the backend's fast classifier: a colour word in the message recolours.
+    // Mirror the backend's fast classifier: a color word in the message recolours.
     const spoken = MOCK_COLORS.find((c) => said.includes(c));
     if (spoken) {
       mockPet.color = spoken;
@@ -5141,7 +5141,7 @@ function applyMockPetCommand(command: PetCommand): void {
       "Hee-hee! Boop boop!",
       "Beeble-beeble-boop! That tickles my circuits!",
       "Ooh ooh, tell me more! Boop!",
-      "Dah-boo! You're my favourite!",
+      "Dah-boo! You're my favorite!",
       "Bzzt-bloop! Robots love chatting!",
       "Beep? Beep beep! (that means yay!)",
     ];
@@ -5401,7 +5401,7 @@ function mockCaptions(
         start_ms: i * perWordMs,
         end_ms: (i + 1) * perWordMs,
         // A spread rather than a constant: the gradient is the point of the viewer, and
-        // a column of one colour would not show whether it still works.
+        // a column of one color would not show whether it still works.
         confidence: Number((0.45 + ((i * 7) % 11) / 20).toFixed(2)),
       })),
       duration_ms: ranS * 1000,
@@ -6129,7 +6129,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
   if (path.startsWith("/api/research-library/videos/") && method === "GET") {
     const vid = decodeURIComponent(path.slice("/api/research-library/videos/".length));
     const v = MOCK_VIDEOS.find((x) => x.video_id === vid);
-    return v ? json(v) : json({ detail: "no analysed video with that id" }, 404);
+    return v ? json(v) : json({ detail: "no analyzed video with that id" }, 404);
   }
   if (path.startsWith("/api/research-library/videos/") && method === "DELETE") {
     const vid = decodeURIComponent(path.slice("/api/research-library/videos/".length));
@@ -7426,7 +7426,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
           elapsed_ms: 252_000,
           step_count: 9,
           cost_tokens: 38_200,
-          progress_note: "synthesising 6 sources",
+          progress_note: "synthesizing 6 sources",
           parent_run_id: null,
           session_id: "sess_4b1e",
           domain_code: null,

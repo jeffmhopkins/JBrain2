@@ -48,7 +48,7 @@ async def regen_gateway_config(request: Request, settings: SettingsDep) -> Regen
     """Re-stamp the active engine's llama-swap config from the saved overrides, for a load the
     WORKER is about to run (it cannot write the config itself — jbrain.llm.gateway_regen).
     Returns only after llama-swap's reload has settled, so the caller's load cannot start
-    inside it. Serialised with the api's own re-stamps by `llm_settings._REGEN_LOCK`.
+    inside it. Serialized with the api's own re-stamps by `llm_settings._REGEN_LOCK`.
 
     Takes no body: there is nothing a caller may choose — the re-stamp renders the saved
     settings, nothing else."""

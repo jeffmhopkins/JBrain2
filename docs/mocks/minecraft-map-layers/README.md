@@ -14,7 +14,7 @@
 
 ## Decided (owner, 2026-10-13)
 
-1. **Saved places: variant A** — pins in the player's current colour, always named, merging
+1. **Saved places: variant A** — pins in the player's current color, always named, merging
    into a count under 40 px, with an *In this world* list by player in Layers. The card says
    whose and when it was saved (`updated_at`), the coordinates, how far its player is, *Protected
    by …'s No-Spawn Beacon* (`covered_by`), *Wormhole gate N leads here*, and the goal chests
@@ -40,7 +40,7 @@ answered by the above; the beds questions (10-12) are their own.
 
 **Where the build departs from these mocks** (checked in headless Chromium at 390 × 844 and
 320 × 568, dark and light, against `png/places-a-*` and `png/mobs-a-*`):
-- The place pin is the map's shipped Lucide `map-pin` (no centre dot), as M26's destination
+- The place pin is the map's shipped Lucide `map-pin` (no center dot), as M26's destination
   pin already was; the card and list icons use the same glyph.
 - The goal line names each open counted goal with any count here (*· 9 of the 23 iron blocks
   are in chests here*), *none here yet*, *counting…* or *can't count right now*, and a
@@ -86,8 +86,8 @@ one map.
 Open each `.html` in a browser:
 
 - Each one is self-contained and works offline.
-- The terrain is drawn procedurally on a canvas. Explored ground is in full colour and the
-  satellite survey is dimmed. Terrain colours are raw RGB inside the picture.
+- The terrain is drawn procedurally on a canvas. Explored ground is in full color and the
+  satellite survey is dimmed. Terrain colors are raw RGB inside the picture.
 - It is phone-framed and follows the system theme. The halo, ink and void stay dark in both
   themes, and only the label plates follow the theme (DESIGN "Map-only tokens").
 - **Mock controls** (dashed) are reviewer chrome. States open by hash, for example
@@ -126,11 +126,11 @@ Open each `.html` in a browser:
 - A *place someone named* is a **round halo pin**: the disc and pin that M26 already draws
   where a gate leads.
 - Every marker has a 46 px hit circle.
-- **Ring colour says whose.** A player's thing is ringed in their colour (`--steel`,
-  `--green`, `--amber`, `--violet`), the same colour as their disc, chips and trail.
+- **Ring color says whose.** A player's thing is ringed in their color (`--steel`,
+  `--green`, `--amber`, `--violet`), the same color as their disc, chips and trail.
   Something nobody owns takes a neutral ring, `--map-ink` at 55 %: a villager, a named mob,
   or a village with no located structure.
-- No new colour tokens.
+- No new color tokens.
 
 **Draw order:**
 1. beacon squares, gate lines, and this round's lines: the goal-chest circle round a tapped
@@ -187,19 +187,19 @@ count chests within 48 blocks of them (§M24).
 
 | Variant | File | Thesis |
 |---|---|---|
-| **A** | `places-a-colour-pins.html` | *Pins in the player's colour, always named.* Every pin is ringed in its player's colour and labelled with its name. Pins closer than 40 px merge into an ink-ringed count. The Layers tab gains an **In this world** list of every place, by player, each row saying *protected* or *gate 1 leads here*. |
-| **B** | `places-b-one-pin.html` | *One quiet pin; whose by a dot.* Every pin has the same neutral ring, with a small dot in its player's colour. Names show from 2 px a block, or on a tap. Only one player's pins merge, into a badge ringed in their colour. There is no list. |
+| **A** | `places-a-colour-pins.html` | *Pins in the player's color, always named.* Every pin is ringed in its player's color and labeled with its name. Pins closer than 40 px merge into an ink-ringed count. The Layers tab gains an **In this world** list of every place, by player, each row saying *protected* or *gate 1 leads here*. |
+| **B** | `places-b-one-pin.html` | *One quiet pin; whose by a dot.* Every pin has the same neutral ring, with a small dot in its player's color. Names show from 2 px a block, or on a tap. Only one player's pins merge, into a badge ringed in their color. There is no list. |
 | **C** | `places-c-whose-pill.html` | *Pick whose, then named.* Pins are drawn as A's, but unnamed. A **whose places** pill on the map (*Everyone's places ▾*) picks one player: only their pins show, all named. The same chips sit under the Layers row, and the list is A's. |
 
 - **A — for:**
   - It answers *where's Mira's bakery?* with no tap.
-  - A place's colour is its player's colour everywhere else on the map.
+  - A place's color is its player's color everywhere else on the map.
   - The merge rule handles a busy base (`png/places-a-colour-pins-4-many-*`).
   - Names are what places are for.
 
   **Against:**
   - The busiest overview.
-  - Green, amber and violet players' pins share their ring colours with beacons, structures
+  - Green, amber and violet players' pins share their ring colors with beacons, structures
     and gates. The round shape against a square tile carries the difference, at 24 px.
 - **B — for:**
   - The calmest overview.
@@ -252,7 +252,7 @@ live. In the app the owner sees everything: Dave's in-game rules (own pets first
     - hammer: the three smiths;
     - map: cartographer;
     - person: everyone else, unemployed and nitwit included.
-  - A **pet** is a paw tile ringed in its owner's colour. A **named mob** is a neutral tag
+  - A **pet** is a paw tile ringed in its owner's color. A **named mob** is a neutral tag
     tile. Both are labelled with their names.
 - **A villager card** gives:
   - the job glyph, ***Librarian · Expert***, a *job locked in* pill (it has been traded
@@ -274,7 +274,7 @@ live. In the app the owner sees everything: Dave's in-game rules (own pets first
 |---|---|---|
 | **A** | `mobs-a-village-tiles.html` | *A village is one tile.* Zoomed out, a village's villagers fold into one tile with a count on its corner: *Village · 23 villagers*. A village the server's `locate` already found keeps its amber structure tile and gains the count, rather than a second tile beside it. A group with no located village gets a neutral house tile (*8 villagers*). From 3 px a block they split into job discs, merged under 22 px. Pets and named mobs are always drawn. **Filter chips** live under the rows: *All jobs · Librarians · Sells Mending · Clerics …* and *Everyone's · BlockyFox's …*. A filter retitles the tile, as in *Village · 4 librarians*. |
 | **B** | `mobs-b-job-glyphs.html` | *Every villager by its job.* Each villager is its own job disc at every zoom, merged by the map's 40 px rule into ink count badges. The located village's tile merges into the count too, as any point marker does. One row of **chips floats on the map** under the dimension switch: *All · Librarians · Sells Mending · Pets · Named · Clerics*. A chip shows only that kind. |
-| **C** | `mobs-c-find-first.html` | *Nothing until you ask.* The layer draws nothing by itself. The panel holds a **find** row of chips: *Librarians · Sells Mending · Clerics · Pets · Named · More…*. Its matches are drawn as **numbered** discs, nearest to BlockyFox first, labelled (*1 · Mending · Expert*), and listed in the panel with distance and price. The map frames the matches. This is what Dave's `mc_find_villager` / `mc_find_pet` already answer, in map form. |
+| **C** | `mobs-c-find-first.html` | *Nothing until you ask.* The layer draws nothing by itself. The panel holds a **find** row of chips: *Librarians · Sells Mending · Clerics · Pets · Named · More…*. Its matches are drawn as **numbered** discs, nearest to BlockyFox first, labeled (*1 · Mending · Expert*), and listed in the panel with distance and price. The map frames the matches. This is what Dave's `mc_find_villager` / `mc_find_pet` already answer, in map form. |
 
 - **A — for:**
   - A village of dozens is one readable thing at the zoom you see the world at.
@@ -284,7 +284,7 @@ live. In the app the owner sees everything: Dave's in-game rules (own pets first
   - Pets, the things people name and look for, stay visible.
 
   **Against:**
-  - Grouping is our own judgement: a village is the villagers within 48 blocks of each
+  - Grouping is our own judgment: a village is the villagers within 48 blocks of each
     other, or BDS's own village records (see *Data path*).
   - A lone villager far from a village gets a tile of its own.
 - **B — for:**
@@ -328,7 +328,7 @@ answers to questions 4 and 10–13, which override the shared text below where t
   change check of everyone online (`getSpawnPoint()`), sent only on a change.
 - **Q12:** the death card says **only where they woke** — *Respawned at their bed*, *…at
   their respawn anchor · in the Nether*, *Respawned at the world spawn* — and **never**
-  *their bed was missing or blocked*. The warn-coloured line drawn in `5-death2` is
+  *their bed was missing or blocked*. The warn-colored line drawn in `5-death2` is
   superseded.
 - **Q4 (beds):** owner-only, not on share links and not on the timeline's replay. Per review
   X3 the points live in their own owner-only table, `app.mc_spawn_points` (a row per change,
@@ -351,12 +351,12 @@ Each player has **one** respawn point: their bed, or a charged respawn anchor in
 Without one they wake at the world spawn.
 
 **The same in both:**
-- **A bed** is a square tile ringed in its player's colour, with the Lucide `bed` glyph. A
+- **A bed** is a square tile ringed in its player's color, with the Lucide `bed` glyph. A
   **respawn anchor** uses Lucide `anchor` and is drawn on the Nether map. In the Overworld
   it is listed *in the Nether*.
 - **The respawn curve.** Tapping a death draws a curved line from the skull to where its
   player woke: their bed, their anchor (no line; it's in the Nether), or the star. It is
-  2 px in the player's colour over a halo, with an arrowhead. It is **curved** because it
+  2 px in the player's color over a halo, with an arrowhead. It is **curved** because it
   is a jump, not a path, so it never reads as a trail (solid, straight segments), the
   Tricorder bearing (8 / 6 dashed) or a gate line (dotted).
 - **The death card gains one line:**
@@ -380,8 +380,8 @@ Without one they wake at the world spawn.
 
 | Variant | File | Thesis |
 |---|---|---|
-| **A** | `beds-a-always-drawn.html` | *Every respawn point, always.* Each player's bed is on the map whenever the row is on, labelled *BlockyFox's bed*. Tapping a death or a bed draws the curve. |
-| **B** | `beds-b-with-the-player.html` | *A bed shows with its player.* Beds stay off the overview. Tapping a player draws their bed, labelled *Bed*, and adds **Show the bed** to their card. Tapping a death draws the bed and the curve. |
+| **A** | `beds-a-always-drawn.html` | *Every respawn point, always.* Each player's bed is on the map whenever the row is on, labeled *BlockyFox's bed*. Tapping a death or a bed draws the curve. |
+| **B** | `beds-b-with-the-player.html` | *A bed shows with its player.* Beds stay off the overview. Tapping a player draws their bed, labeled *Bed*, and adds **Show the bed** to their card. Tapping a death draws the bed and the curve. |
 
 - **A — for:**
   - One tile per player, so a handful at most.
@@ -458,7 +458,7 @@ For each file prefix `p` (the eight files' names without `.html`):
   dry run also steers the M26 tiles clear where it can.
 
 The canvas labels were checked by eye against the drop rule. The PNGs are palette PNGs that
-keep every frequent exact colour, as in the markers set.
+keep every frequent exact color, as in the markers set.
 
 ## Data path
 
@@ -588,7 +588,7 @@ keep every frequent exact colour, as in the markers set.
 
 ## Open questions for the owner (each answerable on its own)
 
-1. **Saved places: which marker?** A (pins in the player's colour, always named, with a
+1. **Saved places: which marker?** A (pins in the player's color, always named, with a
    list), B (one quiet pin with a whose-dot, names zoomed in) or C (pick whose, then named).
 2. **"Point BlockyFox's Tricorder here" on a place's card** changes a player's game from
    the app. Should it be a button (as drawn; only while the world is live), **Ask Dave…**

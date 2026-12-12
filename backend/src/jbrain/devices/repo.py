@@ -181,7 +181,7 @@ class SqlDeviceRepo:
 
         A PANEL IS THE SUBJECT; THE KEY IS ONLY ITS CREDENTIAL. This is what `rotate` has always
         done for a phone, and what the flash could not do for a panel because it had no way to
-        recognise the unit in front of it — so every flash minted a whole new identity, and a
+        recognize the unit in front of it — so every flash minted a whole new identity, and a
         panel flashed thirteen times was thirteen subjects and thirteen live keys under one name.
 
         Name AND role is that recognition, and it is narrow on purpose: it will not let a display

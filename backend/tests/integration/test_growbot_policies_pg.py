@@ -113,7 +113,7 @@ async def test_two_picks_at_once_both_land_cleanly(maker: async_sessionmaker) ->
 
 
 async def test_a_listing_reads_the_weights_only_as_present(maker: async_sessionmaker) -> None:
-    """list() summarises a stand-in for the weights, which must still tell a row with empty
+    """list() summarizes a stand-in for the weights, which must still tell a row with empty
     ones apart: that row is left out, as summary() refuses it."""
     repo = SqlPolicyRepo(maker)
     good = await repo.add(OWNER, "good", POLICY, 1, "", "")

@@ -137,7 +137,7 @@ def test_the_schemas_the_model_must_never_be_offered_a_domain_or_an_enum() -> No
 
 
 def test_the_kinds_are_described_not_enumerated_in_the_schema() -> None:
-    """The closed set is real — it is just enforced in the handler. An unrecognised word
+    """The closed set is real — it is just enforced in the handler. An unrecognized word
     degrades to the resolver's own default rather than failing the element, because a
     dropped surface is a dropped fact."""
     described = load_tool(_TOOLS / "resolve_entity.tool").spec.params["properties"]["entities"][
@@ -179,7 +179,7 @@ def test_the_registrys_route_to_a_measurement_is_nameable() -> None:
     assert gw._KIND_HINTS["observation"] == "Observation"
     assert gw._fact_kind(registry, "Observation", "wibble", object_present=False) == "measurement"
     # Every type the registry declares is nameable by at least one hint word, so no
-    # declared behaviour is unreachable purely because nothing spells it.
+    # declared behavior is unreachable purely because nothing spells it.
     named = set(gw._KIND_HINTS.values())
     missing = {k for k in registry.by_kind if k[:1].isupper()} - named
     assert not missing, f"registry types no word reaches: {sorted(missing)}"
@@ -536,7 +536,7 @@ def test_a_missing_statement_still_reads_as_a_sentence() -> None:
 def test_a_result_line_names_what_the_server_did_unasked() -> None:
     """The result shape IS the interface. `decide()` is deterministic and never
     model-facing, so these lines are the model's only window into it: a replaced value, a
-    duplicate recognised, a clash parked."""
+    duplicate recognized, a clash parked."""
     replaced = FactWrite(
         gw.uuid.uuid4(),
         REPLACED,
@@ -765,7 +765,7 @@ def test_a_reciprocal_refused_in_favour_of_a_primary_is_reported_on_its_source()
 
 
 def test_a_write_that_left_the_notes_domain_says_where_it_landed() -> None:
-    """D3 wants each write's domain named IN WORDS, never colour alone — and this is
+    """D3 wants each write's domain named IN WORDS, never color alone — and this is
     also the model's only sight of the floor having fired."""
     floored = FactWrite(gw.uuid.uuid4(), WRITTEN, "health", "Dana is allergic to shellfish")
     assert "filed under health" in gw._write_line(0, "Dana", "allergy", "shellfish", floored, [])

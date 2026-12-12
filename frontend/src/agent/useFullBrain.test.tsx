@@ -354,7 +354,7 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     expect(listSessions.mock.calls.length - before).toBeGreaterThanOrEqual(2);
   });
 
-  it("recovers a dropped turn from the transcript WITHOUT cancelling the detached run", async () => {
+  it("recovers a dropped turn from the transcript WITHOUT canceling the detached run", async () => {
     // A flaky network drops both the stream and the reconnect, but the turn runs detached
     // server-side and finishes on its own. We must NOT force-cancel it: an implicit cancel
     // once orphaned a healthy long sub-agent fan — it killed the parent (persisting a blank
@@ -382,7 +382,7 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     await act(async () => {
       await result.current.send("go");
     });
-    // The completed turn is recovered and rendered; the healthy run is never cancelled.
+    // The completed turn is recovered and rendered; the healthy run is never canceled.
     await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("the full answer"));
     expect(cancelChatRun).not.toHaveBeenCalled();
   });

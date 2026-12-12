@@ -41,7 +41,7 @@
 > cutting up* an image. The two share `generated_images`, the `provenance` column
 > (migration 0139), and `chat_images.resolve_source`; neither duplicates the other.
 
-Give jerv a **canvas it draws on by tool call** — to put a labelled box around a
+Give jerv a **canvas it draws on by tool call** — to put a labeled box around a
 thing in the owner's photo, to cut individual regions out of it as their own
 images, and (experimentally) to sketch a figure on a blank sheet.
 
@@ -61,7 +61,7 @@ about the split rather than pretending they're one feature:
 |---|---|---|---|
 | **L1 Annotate** | box + callout on an uploaded photo | Qwen3.8-27B: OSWorld-Verified **84.3** (up from 63.9 on 3.6), AndroidWorld **81.9**, CharXiv **90.2** | **The load-bearing lane.** Ship first, ship well. |
 | **L3 Crop/export** | "export individual images of each face" | VLM multi-instance recall collapses on small objects (≤7.1% recall on small; 32.2%/39.7% medium/large); counting fails at the symbolic-mapping stage and **undercounts silently** | **Works for few/large regions. Needs a real detector for faces.** |
-| **L2 Blank canvas** | draw a character, sketch a diagram | SketchAgent (on Claude 3.5): figures come out *"too abstract and unrecognizable"*; the one public head-to-head scored a 32B open model **0.25/5** on fine-grained draw tools | **Experimental by explicit owner decision.** Built, boxed, not optimised. |
+| **L2 Blank canvas** | draw a character, sketch a diagram | SketchAgent (on Claude 3.5): figures come out *"too abstract and unrecognizable"*; the one public head-to-head scored a 32B open model **0.25/5** on fine-grained draw tools | **Experimental by explicit owner decision.** Built, boxed, not optimized. |
 
 The reason L1 is now worth building — and this is what changed the assessment —
 is `qwen3.8-27b` (`llm/local_catalog.py:336`, dense 27B, `mmproj-F16.gguf`,
@@ -150,7 +150,7 @@ model's headline gains are coding gains (Terminal-Bench 73.0, DeepSWE 42.2, Visi
 meets for the first time in a sidecar.
 
 **Rendering to pixels is the security argument, not a workaround for it.** `DESIGN.md`
-keeps a closed view registry and bars model-authored markup, URLs and colour from
+keeps a closed view registry and bars model-authored markup, URLs and color from
 reaching the DOM. A server-side raster satisfies that completely: the model gets full
 CSS, and the PWA receives an image. An image cannot execute. This is why the service
 is worth building beyond the canvas — any later tool wanting a flowchart or a report
@@ -174,7 +174,7 @@ pinned client (base URL from config, never model-supplied), mirroring
    stays small.
 
 **Rejected alternative: PyMuPDF `Story`.** Zero dependencies and it does render an
-HTML subset — verified working for background colour, font sizing, bold, lists, tables,
+HTML subset — verified working for background color, font sizing, bold, lists, tables,
 em-dash and CJK. But it is a flow-layout engine, not a browser: flexbox is ignored and
 content overlaps, `border-radius` and `letter-spacing` are dropped, `position:absolute`
 lands wrong. A model writing ordinary CSS gets a *silently* mangled result, which is
@@ -222,7 +222,7 @@ same capability *and* would still have to keep the list.
 a re-render at a different DPI, and they are one division away from the model's native
 grounding output. Pixels appear only inside the renderer.
 
-**4.3 Semantic `tone`, never colour.** `DESIGN.md:1204` is binding: components
+**4.3 Semantic `tone`, never color.** `DESIGN.md:1204` is binding: components
 *"express `tone`/`flag`/`kind` enums, **never colors or hex**"*. So "put a **red** box"
 records as `tone: "danger"` and the renderer resolves it to `--rose #CF8A8F`.
 
@@ -248,7 +248,7 @@ the docs site says `0–1` relative. The `Qwen/Qwen3.8-27B` model card documents
 **no** grounding format at all: no bbox section, no RefCOCO, no ScreenSpot.
 
 Therefore: **W0 measures it on the box and pins it.** All conversion lives in one
-pure module, `agent/grounding.py` (modelled on `agent/chartscale.py` — dependency-free,
+pure module, `agent/grounding.py` (modeled on `agent/chartscale.py` — dependency-free,
 unit-testable with no Postgres and no LLM):
 
 ```python
@@ -465,7 +465,7 @@ VLM grounding, and the failure is silent: you get 6 crops from a 14-person photo
 error. Evidence: recall on small objects does not exceed **7.1%**, with the strongest
 tested model reaching only 32.2%/39.7% on medium/large; dense-detection localization is
 loose (**76.9 F1@0.5 but 5.3 F1@0.95** — fine for pointing, fatal for cropping, where a
-loose box takes half a neighbour's face); and the counting bottleneck sits at the
+loose box takes half a neighbor's face); and the counting bottleneck sits at the
 symbolic-mapping stage, so "a box for *each* of the 14" degrades to 6, or to 14 with 4
 duplicates.
 
@@ -474,7 +474,7 @@ already pins the full classical CV stack — `deploy/Dockerfile.rapidocr:18-25` 
 `opencv-python-headless==4.11.0.86`, `onnxruntime`, `numpy`. OpenCV ships **YuNet**
 (a ~340KB ONNX face detector) as `cv2.FaceDetectorYN`. Adding a `/detect/faces` route
 to `deploy/rapidocr/server.py` reuses the existing lazy-load/idle-unload sidecar: no
-new container, no new backend dep, and it honours `PROCESS.md`'s zero-new-dep goal far
+new container, no new backend dep, and it honors `PROCESS.md`'s zero-new-dep goal far
 better than adding insightface to the backend.
 
 **Detector split, therefore:**
@@ -519,7 +519,7 @@ block that unions `CANVAS_TOOL_NAMES` when the resolved served model isn't allow
 alone. A bare vision gate would expose the tools to cloud multimodal models whose
 coordinate convention differs — which is precisely how boxes land silently skewed. An
 allowlist extended deliberately as each model is qualified makes "which models can
-draw" a readable list rather than emergent behaviour.
+draw" a readable list rather than emergent behavior.
 
 **The one gotcha:** `priming.py:44-65` builds the warm-up prefix from the same
 allowlist + hidden set and asserts no drift. It must receive the same composed
@@ -642,20 +642,20 @@ per wave, exactly one PR per wave, CI green before merge.
   the content box. The cost is that `vh` resolves against a fixed probe viewport, a poor unit
   for a content-sized card. Content past the cap sets `clipped`, which the tool reports.
 - Two properties make the output readable by a VISION model, not just by the owner: it renders
-  **opaque** (a transparent PNG flattens onto an unknown colour downstream and light text
+  **opaque** (a transparent PNG flattens onto an unknown color downstream and light text
   disappears) and at **2x** (every vision path downscales to a 2048px long side first).
 - Both size caps moved onto the OUTPUT image (after `scale`), and the response now reports the
   PNG's own dimensions from its header — the card sets its frame's aspect-ratio from those, so a
   disagreement would crop the picture.
-- Grounds are named (`dark`/`light`) and are the PWA's own `--surface` tokens, never a colour
+- Grounds are named (`dark`/`light`) and are the PWA's own `--surface` tokens, never a color
   string from a caller. See DESIGN.md "`render_html` renders — one frame, not two" for why that
   and the measured height are the same requirement wearing two hats.
 - The canvas path is untouched: it passes an explicit height and `transparent=True`, and both
-  the text colour and the margin-collapse fix are confined to the measured branch.
+  the text color and the margin-collapse fix are confined to the measured branch.
 
 ### W6 — On-box validation and tuning
 - L1 end-to-end on real owner photos; L2 (blank canvas) exercised and honestly
-  characterised — this is the **experiment lane**, and "it draws poor characters" is a
+  characterized — this is the **experiment lane**, and "it draws poor characters" is a
   valid, recorded outcome, not a defect to fix.
 - Budget tuning (looks, calls, crop cap); the grid-overlay A/B (§6.3) **only if** aiming
   proves to be the bottleneck.
@@ -679,7 +679,7 @@ per wave, exactly one PR per wave, CI green before merge.
   hold them — and `schemas_for`/`allowed_names` share one `_admits`, so holding means
   showing. There is no "allowed but not shown" state. Children also return text only.
 - `ellipse`, `restyle`, polygons, bezier/freehand, gradients, opacity, layers/z-order,
-  groups, rotation; more than one font family; any hex colour.
+  groups, rotation; more than one font family; any hex color.
 - An interactive canvas view in the PWA (pan/zoom/edit); SVG/PDF export; a save/share
   button (none exists anywhere in the app today — "save" is a native long-press).
 - Canvas on `curator` — jerv only, matching every other media tool.
@@ -728,14 +728,14 @@ the model cannot predict its own output and needs room for aim → draw → chec
 check. See §6.2 for why the ceiling still sits where repair rounds saturate.
 
 **10.5 — no interim fallback for the crop lane.** Single-region `crop_region` (N calls
-→ N durable cards, shippable today with zero frontend change) was declined in favour of
+→ N durable cards, shippable today with zero frontend change) was declined in favor of
 waiting for the one-call `image_set` gallery. **Consequence: W4 is hard-blocked on the
 three-mock GUI gate, and W5 is blocked behind W4.** Mitigation in §11.4.
 
 **10.7 — the crop gallery is variant B** (`docs/mocks/image-set-b-filmstrip.html`, the
 binding spec; A and C retained as the record). The source photo stays visible with each
 crop's region boxed on it, above a horizontally scrolling filmstrip. Chosen over the
-denser grid (A) and the provenance-labelled list (C) because it answers *"where in the
+denser grid (A) and the provenance-labeled list (C) because it answers *"where in the
 photo did this come from?"* without a tap — which matters precisely because VLM
 grounding mis-boxes and undercounts silently, and a wrong crop is only obvious next to
 the region it claims to be. Accepted costs: the tallest card of the three, and the
@@ -758,7 +758,7 @@ though the block's *rect* still moves by id, which is why `html` is an op.
 ## 10b. What the first live annotation taught us (2026-08-17)
 
 The lane works end to end on real hardware: two water bottles on a 4080×3072 phone
-photo, each boxed accurately and labelled. Two defects only a real run could surface,
+photo, each boxed accurately and labeled. Two defects only a real run could surface,
 both fixed:
 
 **The `look` answered in the wrong units.** The vision model replies in its own
@@ -838,7 +838,7 @@ deferred-tool work, and it belongs in W6's tuning rather than here.
    owner-style photos, not just clean test images.
 3. **The blank-canvas lane disappoints.** Expected, accepted, and explicitly the
    owner's call to build anyway. The risk to manage is scope creep *in response* to
-   disappointment — W6 records the outcome rather than opening an optimisation project.
+   disappointment — W6 records the outcome rather than opening an optimization project.
 4. **W4's mock gate stalls the crop lane — and by decision §10.5 there is no fallback,
    so the lane simply waits.** W5 (faces) sits behind W4, so a stalled gate stalls both,
    and "export individual images of faces" is one of the three original asks. The

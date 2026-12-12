@@ -1,7 +1,7 @@
 """Guards on the producer key the whole-note settle scopes by
 (`jbrain.analysis.settle_owner`).
 
-Neither is about a behaviour — they are about a mistake a future writer can make.
+Neither is about a behavior — they are about a mistake a future writer can make.
 `settle_owners` decides who may retract a row, so a producer that never records its
 claim is either silently swept by a job that never wrote it (the shipped bug this key
 closes) or never swept at all.

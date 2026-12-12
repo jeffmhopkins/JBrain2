@@ -77,7 +77,7 @@ class _FakeService:
     """Stands in for DeepResearchService: records the research call, drives the per-round
     hook, and (optionally) fails — so the driver's composition is observable without an LLM.
     `boom` models a research/persist failure (with require_persist, a lost write surfaces here
-    as a raise); `cancel` models the lane's watchdog cancelling the run mid-flight."""
+    as a raise); `cancel` models the lane's watchdog canceling the run mid-flight."""
 
     def __init__(
         self, *, rounds=((1, 3), (2, 5)), boom: bool = False, cancel: bool = False
@@ -204,7 +204,7 @@ async def test_driver_fails_closed_on_a_research_error() -> None:
 async def test_driver_records_a_terminal_status_and_notice_on_watchdog_cancel() -> None:
     """The lane's wall-clock watchdog cancels the run (CancelledError). The driver must still
     mark the run-state terminal ('cancelled') and post a notice — else the row is stranded
-    'running' forever — and then re-raise so the lane settles the task as cancelled."""
+    'running' forever — and then re-raise so the lane settles the task as canceled."""
     svc, rs, prog = _FakeService(cancel=True), _FakeRunState(), _FakeProgress()
     with pytest.raises(asyncio.CancelledError):
         await run_deepest(

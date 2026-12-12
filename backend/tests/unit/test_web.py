@@ -877,7 +877,7 @@ async def test_search_retries_without_a_window_that_blanked_it() -> None:
 
 
 async def test_search_keeps_a_window_that_found_something() -> None:
-    """A window that answered is never widened — recency was asked for and honoured."""
+    """A window that answered is never widened — recency was asked for and honored."""
     calls: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -2572,7 +2572,7 @@ async def test_the_web_fetch_tool_flags_a_shell_that_leaked_a_few_words() -> Non
     )
     out = str(await handlers["web_fetch"]({"url": "https://qwen.example/blog"}, _fresh_ctx()))
     assert "UNREAD page" in out
-    assert "Accept cookies" in out  # the shell text is still shown, just labelled
+    assert "Accept cookies" in out  # the shell text is still shown, just labeled
 
 
 # --- solver-first domains (a known hard-wall origin skips the doomed direct+reader legs) ---
@@ -4155,7 +4155,7 @@ async def test_tavily_that_returns_a_paywall_is_a_miss() -> None:
 
 
 async def test_tavily_tier_is_off_when_unwired() -> None:
-    # No tavily_url / no provider ⇒ the tier is a no-op and the three-tier behaviour is unchanged:
+    # No tavily_url / no provider ⇒ the tier is a no-op and the three-tier behavior is unchanged:
     # tavily_wired is False and _fetch_via_tavily returns None even with a walled page available.
     fetcher = WebFetcher(
         transport=httpx.MockTransport(

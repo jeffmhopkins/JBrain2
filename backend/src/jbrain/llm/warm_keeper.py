@@ -127,7 +127,7 @@ class WarmKeeper:
         self._auto_restore_loader = auto_restore_loader
         # The disk layer under the prime (jbrain.llm.kv_prefix): restore before priming so
         # the prime is a ~1 s cache hit instead of a ~60 s prefill, save after priming so
-        # the next boot can do the same. Optional — unwired keeps the prior behaviour.
+        # the next boot can do the same. Optional — unwired keeps the prior behavior.
         self._kv_prefix = kv_prefix
         # Runs the restore-gate probe after an update reset the gate (llm/slot_probe.py), so
         # the disk layer does not stay off until someone opens a console. None = never.
@@ -302,7 +302,7 @@ class WarmKeeper:
         # prefill happens here — that is the point, since prefilling would spend the cost the
         # restore exists to avoid.
         #
-        # Best-effort: on failure fall through to the prime, which is exactly the old behaviour.
+        # Best-effort: on failure fall through to the prime, which is exactly the old behavior.
         if cold:
             try:
                 # Load what residency ADMITTED: an engine switch between the two reads remaps it.
@@ -313,7 +313,7 @@ class WarmKeeper:
                 log.info("warm_keeper.preload_failed", model=served, error=str(exc))
         # The disk layer's moment: with the weights up but the prefix cold, a valid saved
         # slot turns the prime below into a ~1 s cache hit. Best-effort — a miss just
-        # means the prime pays the prefill, which is exactly the old behaviour. (This is
+        # means the prime pays the prefill, which is exactly the old behavior. (This is
         # v2 of a removed idea; the module docstring of `kv_prefix` carries the post-mortem
         # of v1 and the verification rules that answer it.)
         # On a pool the prime goes to a slot the store hands over — jerv's own warm slot when
@@ -638,7 +638,7 @@ class WarmKeeper:
     async def run(self) -> None:
         """The reconcile loop: settle, then sleep — short while still trying to reach a wanted
         model (boot / gateway restart / hidden-set flip), long once primed, and backing off
-        while it keeps failing. A dropped prefix cuts the sleep short. Runs until cancelled."""
+        while it keeps failing. A dropped prefix cuts the sleep short. Runs until canceled."""
         while True:
             settled = True
             try:

@@ -1,6 +1,6 @@
 ---
 name: deep_produce
-version: 5
+version: 6
 permission: read
 cost_class: expensive
 params:
@@ -39,12 +39,12 @@ params:
       enum: [web, library, library_first]
       description: >-
         Optional. Where the research draws from. `web` (default) researches the open web.
-        `library` researches ONLY the owner's analysed-video library — no web at all.
+        `library` researches ONLY the owner's analyzed-video library — no web at all.
         `library_first` makes the library the primary pass and lets the web fill only what it is
         missing. Omit for `web`. IMPORTANT: to produce something FROM a specific video the owner
-        has analysed (e.g. a table of every question in an interview, the claims in a talk), you
+        has analyzed (e.g. a table of every question in an interview, the claims in a talk), you
         MUST use `library_first` (or `library`) — that video's transcript lives only in the
-        library, so `web` cannot read it. Never pass `web` for a task about a specific analysed
+        library, so `web` cannot read it. Never pass `web` for a task about a specific analyzed
         video, even when part of it (fact-checking) needs the web: `library_first` extracts from
         the video and still lets the later steps reach the web.
     mode:
@@ -93,7 +93,7 @@ and wait for the finished artifact rather than steering it mid-run. The finished
 as a card the owner already sees — lead with a one-line takeaway; do NOT re-paste or re-narrate
 it (read it back later with `research_report(action=read)` if you need to build on it).
 
-By default it researches the open web. Set `sources` to draw on the owner's analysed-video
+By default it researches the open web. Set `sources` to draw on the owner's analyzed-video
 library instead (`library` for library-only, `library_first` to prefer the library and let the
 web fill gaps), for a topic the owner wants answered against their videos.
 

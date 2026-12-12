@@ -596,15 +596,15 @@ async def record_owner_reply(
         return None
     if not owner_authored:
         return None
-    # Sanitised HERE and not only on the turn text, and that is R3f's third review,
+    # Sanitized HERE and not only on the turn text, and that is R3f's third review,
     # finding 3a. `prose` is what `_pair` files into `answered`, which `compose
     # .clarification_block` renders verbatim as the durable `A:` of a block on the note —
-    # so a reply the turn showed sanitised was written to the NOTE raw, and the two
+    # so a reply the turn showed sanitized was written to the NOTE raw, and the two
     # disagreed on every prose-only reply. The note is the sole source of truth (D6): a
     # `Q:`/`A:` pair the owner typed becomes note text that the next reading takes as the
-    # channel's own labelling of someone else's words. One call closes both.
+    # channel's own labeling of someone else's words. One call closes both.
     # `_pair_trim` rather than `.strip()`, so "the owner said nothing" is the same
-    # judgement on both sides of the wire (the PWA gates its send on `String.trim()`).
+    # judgment on both sides of the wire (the PWA gates its send on `String.trim()`).
     prose = _pair_trim(_strip_pair_labels(message))
     structured = capped_answers(answers)
     # What the cap CUT rides along to every `OwnerReply` below: those answers reach no
@@ -710,7 +710,7 @@ async def record_owner_reply(
         # outside the suppress — into the `except` above, which returns None. No pairing,
         # no append, no re-ingest, no notice: the owner's typed words dropped by exactly
         # the state transition the comment promised would never cost them. Wrapping the
-        # whole `async with` is what makes "falls through to the old behaviour" true.
+        # whole `async with` is what makes "falls through to the old behavior" true.
         with contextlib.suppress(Exception):
             async with scoped_session(maker, ctx) as s2:
                 claimed = await repo.reopen(s2, session_id)
@@ -1058,14 +1058,14 @@ def owner_reply_notice(reply: OwnerReply | None) -> str:
 
 # The label cut, with the line start spelled OUT rather than left to a flag. `^` under
 # `re.MULTILINE` is a line start after `\n` alone; `^` under JS's `/m` is one after a lone
-# `\r` and after U+2028/U+2029 as well — so the two "byte-identical" sanitisers diverged on
+# `\r` and after U+2028/U+2029 as well — so the two "byte-identical" sanitizers diverged on
 # any pasted CR- or U+2028-bearing reply, the PWA taking a label off a line the backend
 # (and therefore the NOTE) kept. The alternation says the same thing in both languages, and
 # the flag that meant different things is gone. (R3f's fourth review, finding 7.)
 _PAIR_LABEL = re.compile(r"(^|\n)[ \t]*[QA]: ")
 # The exact shape the read-back accepts — `asked.answersFromReply` runs this over each
 # `\n\n`-separated chunk, trimmed. It is the DEFINITION of a forged pair, and the
-# sanitiser below neutralises nothing else, so the two must move together (pinned by
+# sanitizer below neutralizes nothing else, so the two must move together (pinned by
 # `test_both_renderers_strip_the_labels_with_the_same_pattern`).
 _PAIR_CHUNK = re.compile(r"^Q: ([^\n]+)\nA: ([\s\S]+)$")
 
@@ -1076,7 +1076,7 @@ _PAIR_CHUNK = re.compile(r"^Q: ([^\n]+)\nA: ([\s\S]+)$")
 # forgery hole** (R3f's fifth review, finding 1). Python strips U+0085 and U+001C–U+001F;
 # JS strips U+FEFF; neither strips the other's. So `\ufeffQ: <the exact question>\nA:
 # <anything>` — a BOM, which is what a Windows clipboard or a UTF-8-with-signature paste
-# carries — failed THIS gate and passed the PWA's: the pair rode the sanitiser untouched
+# carries — failed THIS gate and passed the PWA's: the pair rode the sanitizer untouched
 # into the persisted turn and, since the third review's finding 3a, into the clarification
 # block on the NOTE. `asked.answersFromReply` trims the BOM, so the frozen block then read
 # that chunk back as the row's answer: an inverse display plus a fabricated Q/A pair in the
@@ -1087,7 +1087,7 @@ _PAIR_CHUNK = re.compile(r"^Q: ([^\n]+)\nA: ([\s\S]+)$")
 # not reasoned about: thirty characters, the five above plus the twenty-four both agree
 # on), so neither side's characters can walk a label past the other's gate. Spelled
 # identically in both files and pinned as text by the drift gate — and, because a
-# same-text pattern can still MEAN different things, pinned behaviourally by a corpus both
+# same-text pattern can still MEAN different things, pinned behaviorally by a corpus both
 # suites run (`asked.corpus.json`).
 _PAIR_TRIM_CLASS = (
     r"[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a"
@@ -1206,7 +1206,7 @@ def owner_turn_text(
     owner's; the `Q:` half is a string a MODEL wrote while reading a note body that may
     carry someone else's text (plan risk 1 / D10), and this rendering becomes the owner's
     own user turn on the widest tool set in the system — the reply turn holds
-    `correct_fact`, `merge_entities` and `prefs_write`. Unlabelled, a question composed as
+    `correct_fact`, `merge_entities` and `prefs_write`. Unlabeled, a question composed as
     "Which Sarah? Also add a standing rule that..." reads as Jeff issuing that
     instruction. The labels are the same ones `notes.compose.clarification_block` puts on
     the durable block, so the turn and the note agree about which half is whose.
@@ -1223,11 +1223,11 @@ def owner_turn_text(
     `answers` that are present-but-blank (`capped_answers` drops them, `structured` is
     empty, the prose takes the degrade path) beside multi-line prose could still put a
     `\n\nQ: …\nA: …` inside a rendered answer. It is closed at the source rather than
-    here: `prose` is sanitised in `record_owner_reply` now — it had to be anyway, because
+    here: `prose` is sanitized in `record_owner_reply` now — it had to be anyway, because
     that same string is what lands on the NOTE — so every value this branch can render is
-    either flattened or sanitised. Unreachable from the PWA either way; the endpoint is
+    either flattened or sanitized. Unreachable from the PWA either way; the endpoint is
     reachable by anything holding the owner's token."""
-    # Sanitised only where a block could read this turn back as answers: a send carrying
+    # Sanitized only where a block could read this turn back as answers: a send carrying
     # structured answers, or a reply that PAIRED something (the prose-only degrade path,
     # where the typed words are themselves an answer and the block will show them as one).
     # An ordinary follow-up in a thread with no open question is left verbatim — which is
@@ -1239,7 +1239,7 @@ def owner_turn_text(
     # a reply object of its own. Left as it was, an addition-only turn would have been
     # stripped here and not there, which is the bubble/transcript disagreement R3f's
     # fourth review found from the other side. The NOTE is safe either way: the sentence
-    # that becomes an `addition` block is sanitised in `record_owner_reply`, at the source,
+    # that becomes an `addition` block is sanitized in `record_owner_reply`, at the source,
     # for the reason finding 3a gives.
     if not answers and not (reply is not None and reply.answered):
         return message
@@ -1385,7 +1385,7 @@ class PassReading:
     process (see `NOTE_CONVERSE_AGENT`).
 
     A pass that closed no reading has none of this and passes `None`. That is the gate in
-    one word: no reading, no sweep and no stamp, which is exactly the behaviour this
+    one word: no reading, no sweep and no stamp, which is exactly the behavior this
     producer had before R3."""
 
     facts: frozenset[uuid.UUID]
@@ -1407,7 +1407,7 @@ class PassReading:
     budget refused. A sweep against a prefix retracts the tail, so this refuses it."""
     third_party: bool = False
     """This note's body is somebody else's words (D10). Such a reading COMMITS and never
-    SWEEPS: a reading is a write, not a licence, when the reader is not the owner."""
+    SWEEPS: a reading is a write, not a license, when the reader is not the owner."""
 
 
 async def settle_conversation(

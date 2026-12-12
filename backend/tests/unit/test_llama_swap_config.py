@@ -96,7 +96,7 @@ def test_a_slot_request_drops_speculation_rather_than_being_ignored(tmp_path: Pa
     manifest[0]["extra_server_args"] = ("--spec-type", "draft-mtp", "--spec-draft-n-max", "3")
     text = llama_swap_config.render(manifest, str(tmp_path), slots={"qwen3-vl-30b": 2})
     block = text.split("  gpt-oss-120b:")[0]
-    assert "-np 2" in block  # the request is honoured...
+    assert "-np 2" in block  # the request is honored...
     assert "--spec-type" not in block and "--spec-draft-n-max" not in block  # ...at this cost
     assert "-c 65536" in block  # and `-c` scales with the slots actually served
 
@@ -753,7 +753,7 @@ def test_context_checkpoints_are_pinned_low_as_a_memory_trade(tmp_path: Path) ->
 
 
 def test_an_operator_override_of_a_shared_flag_appears_exactly_once(tmp_path: Path) -> None:
-    """The single-occurrence invariant, generalised past `--image-min-tokens`.
+    """The single-occurrence invariant, generalized past `--image-min-tokens`.
 
     `-ub` and `--slot-save-path` are hardcoded in the shared command AND settable through
     `EXTRA_ARG_FLAGS`, so before this an override emitted the flag twice and the served value

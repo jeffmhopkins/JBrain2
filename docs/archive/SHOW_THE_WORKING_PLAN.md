@@ -301,11 +301,11 @@ could think what its answer was.
   place of the code and its exact/decimal pair in place of the output. They are the same act,
   and a second component would be a second place for them to disagree.
 - **The component owns the highlighting.** `language` selects a closed set of token classes
-  the stylesheet colours — the model fills data-only slots and authors no span, colour or URL
+  the stylesheet colors — the model fills data-only slots and authors no span, color or URL
   (DESIGN.md #1/#9). The code is TOKENIZED into React nodes rather than rendered as HTML, so
   there is no path from tool output to the DOM as markup. A test feeds the view a snippet
   containing `<span class="k">` and an `<img onerror>` and asserts both arrive as text.
-  **Output is never highlighted**, because colouring a program's own stdout would let it
+  **Output is never highlighted**, because coloring a program's own stdout would let it
   print something that reads as syntax.
 - **`ok` is whether the code RAN, not whether it was right**, so the chip says *ran clean* or
   *raised* and never *correct*.
@@ -346,7 +346,7 @@ could think what its answer was.
 - **Prompt guidance** in the three prompts that carry the arithmetic block (`system` v10,
   `jerv` v50, `archivist` v9), including the clutter rule the gate flagged: mark the FIRST
   computed figure in a sentence and leave the rest, because three markers in one clause reads
-  as clutter rather than rigour. That was the live-use risk G could not settle on a mock, and
+  as clutter rather than rigor. That was the live-use risk G could not settle on a mock, and
   it is cheap to reverse — a prompt change, not a rebuild.
 
 ### W4 ✅ — the question reaches the conversation
@@ -383,7 +383,7 @@ is appended as source and re-ingested — an unreviewed inbound message channel 
 stranger at its source.
 
 **D6, the written escape, is now a rule.** `QuestionRow` already appended *"Something else"*;
-what it lacked was a test saying that is a rule rather than behaviour that happens to be
+what it lacked was a test saying that is a rule rather than behavior that happens to be
 there. Two now pin it: the escape appears on EVERY candidate row whatever the model supplied,
 and a candidate the model LABELS "Something else" does not stand in for it. Verified by
 making the escape conditional on candidate count and watching both fail. Without them, a
@@ -392,7 +392,7 @@ choices is a new way to get a wrong answer, which is the failure this tool exist
 
 ## Binding constraints
 
-1. **Model output never authors markup, URL or colour.** DESIGN.md invariant #1/#9. Applies to
+1. **Model output never authors markup, URL or color.** DESIGN.md invariant #1/#9. Applies to
    `code_run`'s slots, to G's popover, and to a question's candidate labels.
 2. **An unresolvable reference renders as nothing** — an unknown view name, a marker with no
    call. Never a placeholder, never an error the owner has to interpret.

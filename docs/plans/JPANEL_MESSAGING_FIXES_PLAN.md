@@ -52,7 +52,7 @@ mid-message, holding the pet while a message waits, talking over a TV, and a USB
 
 1. **Bounds.** Every deadline is enforced where it is waited on. The UI never adds durations
    together (§7.5).
-2. **Preserved behaviour.** Appendices A and B list every existing test and owner decision with
+2. **Preserved behavior.** Appendices A and B list every existing test and owner decision with
    its disposition.
 3. **Cues.** They are render-owned slots acknowledged by sequence number. There is no queue
    (§7.4).
@@ -81,7 +81,7 @@ Each item is testable and is cited in §3 and in the tests.
 - **E1.2** After the tick or the hush auto-send, she hears exactly one send outcome: sent, nobody
   to send to, dropped (the box trimmed it to nothing), or didn't go.
   - It arrives within the send's published deadline.
-  - A send is never cancelled by a stop, standby or calibration (§7.3).
+  - A send is never canceled by a stop, standby or calibration (§7.3).
   - An outcome that arrives after the UI's backstop is logged and never sounded.
 - **E1.3** An upload in flight is shown on the glass (F4). A message that arrives during the
   upload is announced after the send ends; the serial engine cannot poll mid-send.
@@ -90,7 +90,7 @@ Each item is testable and is cited in §3 and in the tests.
 - **E1.5** A deliberate recording that times out with nobody speaking ends with "dropped". The
   tick pressed into silence keeps today's "didn't go". Every refusal plays the busy sound; one
   refused during a pet reply sounds after the reply ends.
-- **E1.6** A hold that began on the pet centre opens the "who?" menu when nothing is up, when a
+- **E1.6** A hold that began on the pet center opens the "who?" menu when nothing is up, when a
   badge is up, or when the again/reply pair has stood for 10 s. A finger still down from a press
   on another control (the exit, the face, a notice press that was ignored) never becomes a hold.
   - Today's rim, maintenance-tap and swipe guards stay.
@@ -111,7 +111,7 @@ Each item is testable and is cited in §3 and in the tests.
 
 - **E2.1** Pressing the notice plays the message whose sender the notice shows.
 - **E2.2** A stop — the exit (after its grace, E2.12), the button, a face press or a swipe — is
-  honoured at any engine phase.
+  honored at any engine phase.
   - The speaker is silent within 40 ms plus about 90 ms of DMA: the message, and any cue or pet
     reply already sounding, as `audio_stop()` does today. The stop's own cue then sounds. A send
     outcome still pending is not lost (E1.2).
@@ -131,16 +131,16 @@ Each item is testable and is cited in §3 and in the tests.
   - a shorter stop hands the message back, refunded idempotently and within a cap — except a
     REPLY, which counts as heard (§4).
 
-  Otherwise, and in every earlier wave, a stop acknowledges as it does today. A fetch cancelled
+  Otherwise, and in every earlier wave, a stop acknowledges as it does today. A fetch canceled
   before its head may burn one attempt; that is bounded by the cap of 5 and retryable (C3).
 - **E2.5** A heard message is acknowledged at most once.
-  - A lost acknowledgement is retried for up to 10 minutes.
+  - A lost acknowledgment is retried for up to 10 minutes.
   - After that, or after a reboot (the slot lives in RAM), the box may offer it again, bounded
     by its cap.
   - It never replays or skips within a run.
 - **E2.6** Every playback ends by the engine's published deadline. A failure says "didn't go" and
   restores the notice.
-  - If an acknowledgement fails mid-run, the run ends without a cue and the notice returns.
+  - If an acknowledgment fails mid-run, the run ends without a cue and the notice returns.
     Nothing the child pressed went unanswered.
 - **E2.7** Reply is live only while the message is audible (ON).
   - It opens a recording to the drawn face, with the tick and cross live after a press grace.
@@ -215,7 +215,7 @@ Each item is testable and is cited in §3 and in the tests.
 - **E5.2** A 4xx answer (except 408 and 429) is terminal. Everything else retries with backoff
   for up to 10 minutes.
 - **E5.3** A failed send says so and is not kept for a resend (§5).
-- **E5.4** Mixed releases keep every journey working, at worst with today's behaviour (§6).
+- **E5.4** Mixed releases keep every journey working, at worst with today's behavior (§6).
 
 ## 3. Traceability
 
@@ -246,7 +246,7 @@ the table.
 | B9 | = A6 | — | — | — |
 | B10 | ✓\* | Pending longer than the reply cap; follow-up yields; `due()`; "stop stop" kept | F2, F3 | `test_press_behind_pet_reply_is_served`, `test_deadlines_survive_u32_wrap` |
 | B-UX | ✓ | §9 | F3, F4 | per row |
-| C1 | ✓ | `readdress_orphans` (serialised); subject grouping; explicit merge (§11) | W2 | §11.2 |
+| C1 | ✓ | `readdress_orphans` (serialized); subject grouping; explicit merge (§11) | W2 | §11.2 |
 | C2 | ✓ | Validation; subject-grouped picker | W1, W2 | `test_send_text_unknown_panel_404_before_tts` |
 | C3 | ✓ | Retry gave-up rows; discard any unplayed row (owner act) | W2, W3, P1 | `test_unheard_to_retired_panel_is_discardable`, `test_debug_discard_route` |
 | C4 | ✓ | `heard_ms`, `offered_at` | W3, F3, P1 | `test_played_records_heard_ms` |
@@ -290,7 +290,7 @@ changes it.
 | Exit during playback | **One press.** It stops and leaves, and clears the offer. A message that ends by itself still produces the pair. |
 | Refusal sound | **A new, distinct `CUE_BUSY`** for every refusal. `CUE_STOP` stays cancel/dropped. F4 designs it; F3 ships a placeholder (`test_cue_busy_distinct`). |
 
-**Changed because the old behaviour is itself the finding**
+**Changed because the old behavior is itself the finding**
 
 - **Ack-on-stop.** From F3 only, and only when the fetch carried the delivery header, a stop
   below `HEARD_MIN_MS` hands the message back (C4/A6).
@@ -374,9 +374,9 @@ is missing.
 |---|---|---|
 | `/send` ceiling = cap + 0.5 s | A3 fixed for every panel in the field | 413 → `FAILED("too-long")` |
 | `/waiting` `queue[].id` | ignored. `test_waiting_body_fits_0_3_39_buffer` (W3) pins the worst case against 0.3.39's 1,023-byte cap: 8 entries with ids, `from_owner=false`, names at **31 bytes**, a 4-digit `count`, and a sibling — about 1,021 B. The bound is real because W2 gives the flash name the rename rule (`MAX_PANEL_NAME` = 14 and `_panel_name`'s charset, none of which grows under JSON escaping, §11.1 item 8) **and** W1's `/waiting` cuts every name so that even its `ensure_ascii=True` escaping is at most 31 bytes, on a character boundary. The body itself goes out as UTF-8 (`JSONResponse`, relayed unchanged by `panel_ws`), which is never longer, so the escaped length is a safe upper bound and a name stored before the rule, quotes, control or non-ASCII characters included, cannot overflow it. The worst case leaves 2 bytes of headroom, so the pin test is load-bearing. The sibling comparison uses the **uncut** label and cuts afterwards, so a legacy name over 31 bytes still finds its sibling. `/next`'s `X-Jpanel-From` gets the same cut and is made printable ASCII (anything else becomes `?`; Starlette refuses a header it cannot encode), and `test_next_head_fits_link_head_max` assumes both. | positional `?at=`; "new" means a count rise |
-| `/next?id=` (still `recipient_device = :me AND played_at IS NULL AND deliveries < cap`) + `X-Jpanel-Duration-Ms` / `X-Jpanel-Delivery` (`UPDATE … RETURNING`) | not sent | the firmware also sends `at`, which a rolled-back box honours; with no delivery header a stop acks as today. The head frame stays ≤ 0.3.39's `LINK_HEAD_MAX` (1024 B), pinned by `test_next_head_fits_link_head_max`. |
+| `/next?id=` (still `recipient_device = :me AND played_at IS NULL AND deliveries < cap`) + `X-Jpanel-Duration-Ms` / `X-Jpanel-Delivery` (`UPDATE … RETURNING`) | not sent | the firmware also sends `at`, which a rolled-back box honors; with no delivery header a stop acks as today. The head frame stays ≤ 0.3.39's `LINK_HEAD_MAX` (1024 B), pinned by `test_next_head_fits_link_head_max`. |
 | `/played {id, heard_ms}` | `heard_ms` NULL | extra field ignored |
-| `/returned` (tunnelled through `_ALLOWED`) | never called | F3 with no delivery header never calls it. If it is called, the tunnel answers 404 for a path it does not allow: counted `no_refund`, slot cleared. |
+| `/returned` (tunneled through `_ALLOWED`) | never called | F3 with no delivery header never calls it. If it is called, the tunnel answers 404 for a path it does not allow: counted `no_refund`, slot cleared. |
 | Re-address, owner grouping, `offered_at` | box-side | the data stays principal-keyed |
 
 **PWA skew.** The box serves the PWA, but a service-worker-cached copy can lag one release.
@@ -417,7 +417,7 @@ version, so the panels install it: `main.c` installs any version that differs).
 - `link.c` starts in its existing HTTPS fallback (`s_fallback`, `http_request`): one TLS session
   at a time under its one-lock invariant. Push falls back to the existing nudge-and-poll path.
 - That removes the ~48 KB socket that caused the loop, and keeps `link.c`, `wsproto.c`, the
-  backend tests that read them, and §7.5–§7.6 valid. F1's characterisation tests pin this build.
+  backend tests that read them, and §7.5–§7.6 valid. F1's characterization tests pin this build.
 - It does **not** reintroduce 0.3.38's failure (`link.h`: "after about two talk turns every
   request failed with 'connect'"): that came from two sessions in flight, which the one lock
   forbids.
@@ -496,7 +496,7 @@ cmd { kind PLAY|REPLAY|SEND, seq (never 0), gen, expires_at, id[48], at, to,
     after its head, since cancellation is checked only between steps; a PLAY behind it can expire
     before claim, audibly (§13). A PLAY never queues behind a SEND (lease 1, §7.7).
   - SEND expires 60 s after posting.
-- **A SEND carries no gen and is never cancelled by STOP.** Only expiry before claim ends it.
+- **A SEND carries no gen and is never canceled by STOP.** Only expiry before claim ends it.
 - **Claim margin.** The engine never claims a command once `due(now, expires_at −
   UI_MARGIN_MS)`; it ends it as expired instead. So the UI's unclaimed backstop at `expires_at +
   UI_MARGIN_MS` cannot fire on a command the engine claimed in time (§7.5c).
@@ -588,7 +588,7 @@ copy. All large structs are static: the stacks are 8 KB (face) and 6 KB (engine)
 - A REPLAY never continues a run.
 
 **2. Acknowledge.** One slot: `{id, kind PLAYED|RETURNED, heard_ms, delivery, first_at}`.
-- The request has a 10 s deadline and is never cancelled.
+- The request has a 10 s deadline and is never canceled.
 - 204 → clear. 409 or 404 → clear; a 404 also counts `no_refund`. The tunnel answers 404 for a
   path it does not allow.
 - Any other 4xx except 408 or 429 → terminal: clear and log.
@@ -742,7 +742,7 @@ is about to cut.
   arbiter loads `w` with acquire ordering, then reads the word.
 - Stale-stream discard runs on **every** tick: `r = w`, and pause is ignored. So `stream_begin`
   waits at most one tick, 40 ms, after a stop.
-- `pause_req {stream_id8, on}` is one word, honoured only by its own stream.
+- `pause_req {stream_id8, on}` is one word, honored only by its own stream.
 - The sink checks gen on every chunk.
 
 **The ring**
@@ -855,7 +855,7 @@ On firing:
   deadline. So it can never pre-empt a published deadline, including
   the 75 s head wait inside `esp_http_client_fetch_headers`, which does not tick.
 - **The arbiter is wedged** when `arb_hb` has not moved for 10 s. The audio task is also the
-  capture and recogniser clock, so a dead arbiter means a deaf, mute panel.
+  capture and recognizer clock, so a dead arbiter means a deaf, mute panel.
   - **Armed only if the audio task exists.** `audio_start()` returns false before
     `xTaskCreate` when the ES8311 does not answer, and `display.c` carries on as a silent pet
     (`sound = audio_start()`). Arming on that path would turn one I2C glitch at boot into a
@@ -953,7 +953,7 @@ On firing:
 
 *Superseded by §15: 0.4.0 has no wrapper layer. The table is kept as the map of every old call and what replaces it.*
 
-**F2 changes no intended behaviour.** The old `display.c` and `talk.c` calls become wrappers:
+**F2 changes no intended behavior.** The old `display.c` and `talk.c` calls become wrappers:
 
 | Old call | F2 wrapper |
 |---|---|
@@ -1054,7 +1054,7 @@ sm_t {
 
 **The pet turn is a sub-state, processed on every frame whatever the mode.** Today the turn and a
 pending replay coexist (`ui.c` sets `pending` during THINKING and `ui_frame` still reads `net`).
-The machine keeps that behaviour:
+The machine keeps that behavior:
 
 - **SPOKE** → `TALK_CLEAR`, nod, arm the follow-up.
 - **FAILED, or `TALK_TIMEOUT_MS`** → dash (`dash_why`, counted) and `CUE_OOPS` to the `fail` slot.
@@ -1389,7 +1389,7 @@ with a snapshot that still lists `cur.id`; `test_old_box_single_message_face_dea
   deliberate.
 - **A swipe in the press that opened the recording** → drop it silently, then apply the swipe.
 
-**LISTEN / the pet turn** — today's behaviour, with one change. The follow-up opens on the
+**LISTEN / the pet turn** — today's behavior, with one change. The follow-up opens on the
 reply-end edge (`reply_busy` falling) only in PET, and only through the mic gate. If the mode is anything else (PLAY,
 GRID, RECORD), a chime is owed, or the gate refuses, it is **disarmed**, not deferred: the
 child's attention has moved.
@@ -1437,7 +1437,7 @@ is dead code in 0.3.39 and is not ported.
     entered PLAY, at a clamped end → nothing.
 - **A swipe whose down edge is the press that entered PLAY** (`down.at == play.since`) → the stop
   pattern with `CUE_HEARD`, PET — whatever the selection does. Touch queues the press on the down
-  edge and a swipe is recognised only after 60 px of travel, so that press has already become
+  edge and a swipe is recognized only after 60 px of travel, so that press has already become
   the notice press; this is RECORD's "swipe in the opening press" rule, and it keeps *"a lone
   message must not be losable to a smear"* (`ui.h`) true: a smear across a lone message, or
   toward an end, never plays it (`test_smear_from_notice_never_plays`).
@@ -1757,14 +1757,14 @@ applies it through Ops → Update, and the panels OTA on the differing version.
 | Renames rewrite the past | Not fixed: renames are corrections | — |
 | Two clears | Kept; confirm names what remains | P1 |
 
-The W1/W2 PWA changes — a kept draft, hidden retired chips — change behaviour only, not a surface,
+The W1/W2 PWA changes — a kept draft, hidden retired chips — change behavior only, not a surface,
 so they are exempt from the GUI gate.
 
 ---
 
-## 10. Host foundations (F1, behaviour-preserving)
+## 10. Host foundations (F1, behavior-preserving)
 
-*In 0.4.0 (§15) these foundations are built as part of the rewrite, not as a behaviour-preserving wave; the retargets below land in 0.4.0.*
+*In 0.4.0 (§15) these foundations are built as part of the rewrite, not as a behavior-preserving wave; the retargets below land in 0.4.0.*
 
 1. `link_types.h`, `jpanel_types.h`, and `wsp_wait_step`/`link_left` in `wsproto.c`.
 2. `stream.c` with `stream_tick`, extracted **as is** (including today's 64,000-sample ring). `audio.c` keeps only I/O, and
@@ -1779,7 +1779,7 @@ so they are exempt from the GUI gate.
    - a fake clock;
    - a test-only SHA-256, so `dev-setup.sh` is unchanged;
    - yield hooks.
-5. Characterisation tests assert the F0 baseline's behaviour (§6a) — bugs included, each named by finding. F2
+5. Characterization tests assert the F0 baseline's behavior (§6a) — bugs included, each named by finding. F2
    inverts them.
 6. The hooks reach engine-side code and the render-side slot writer in `stream.c` (needed by
    `test_slot_seqlock_never_pairs_seq_with_other_samples`); cross-core ordering is otherwise
@@ -1872,7 +1872,7 @@ repo carries no jpanel SQL and the re-address still runs inside the same locked 
     revoked-key rows show "waiting for re-flash" until they age out, and each pass logs
     `jpanel.readdress.ambiguous_subject`, visible through the debug API.
 
-**2. Serialisation and lock order.**
+**2. Serialization and lock order.**
 
 - `reflash` and `rotate` take `LOCK TABLE app.jpanel_message IN SHARE ROW EXCLUSIVE MODE`
   **first**, then lock the subject's `principals` rows `FOR UPDATE`. They live in the generic
@@ -1892,14 +1892,14 @@ repo carries no jpanel SQL and the re-address still runs inside the same locked 
 **Why this lock order holds:**
 
 - `jpanel_message` has no foreign key to `principals`, so an INSERT takes no key-share lock there.
-- `SHARE ROW EXCLUSIVE` conflicts with itself, so reflash, rotate and merge serialise.
+- `SHARE ROW EXCLUSIVE` conflicts with itself, so reflash, rotate and merge serialize.
 
 **3. `reflash` picks a subject** in this order (W2 rewrites the "oldest wins" comment and
 docstring in `repo.py` to match):
 
 1. the one owning the most recent key (live or revoked) among subjects whose
    **`subjects.display_name`** matches this name, with this role — compared **case-insensitively
-   on the normalised name**, as the rename duplicate check already is; the subject's stored name is
+   on the normalized name**, as the rename duplicate check already is; the subject's stored name is
    reused. Not `principals.label`: jpanel's `rename_panel` relabels only live keys (the generic
    `SqlDeviceRepo.rename` relabels revoked ones too), so a revoked key can keep an old label and
    would steer a flash under an old name onto a renamed subject;
@@ -1980,7 +1980,7 @@ dead key behind. The debug `PanelFlashIn` gets it too (today `/flash` accepts an
 lands in W2 because its copy points at merge, which W2 builds:
 
 - **Empty** stays valid: an unnamed unit.
-- **Whitespace and case** are normalised as `_panel_name` does, and an existing subject of this
+- **Whitespace and case** are normalized as `_panel_name` does, and an existing subject of this
   role is matched on `lower(regexp_replace(trim(name), '\s+', ' ', 'g'))` (item 3), reusing its
   stored name — so a pre-rule label with a doubled space or other capitals still matches and the
   identity does not split. **Re-flash's revoke uses the same predicate** (today it compares
@@ -2095,7 +2095,7 @@ F3 also updates JP's text on exit, the pair, and refusals.
 | **W2** identity | §11 (one-statement `readdress_orphans` with its 14-day window and lock order, grouping, keyless rows cleared by a thread clear (waiting-for-re-flash rows kept), `discard_message` + debug discard, owner and debug merge, listing, tombstones hidden in `SqlDeviceRepo.list`, `whoami` scopes, inline-SQL migration with a pre-merge count, the flash-name rule of item 8); retired chips hidden; JP §3b, §5 and Part B "### Data" updated for the retention change. **Escalation + red-team review.** | W1 | backend, frontend, docs |
 | **W3** contract | `/waiting` ids + `offered_at`; `/next?id=` + headers; `/played {heard_ms}`; `/returned` + `_ALLOWED` + tunnel test; C3 owner routes; uuid guards; columns `heard_ms`, `offered_at`, `returns NOT NULL DEFAULT 0`; `readdress_orphans` also resets `returns` and `offered_at`; head and buffer pins. **Red-team review**: it adds panel-reachable writes (`/returned`, the `offered_at` stamp, an `_ALLOWED` row). | W2 | backend, docs |
 | **F0** booting baseline | §6a: 0.3.39's code with the persistent WebSocket disabled, as 0.3.40 — a minimal diff from HEAD, so the placeholder names stay; measurements on hardware; a `speech_ok` report flag with `TelemetryIn`; `SPEECH_MIN_INTERNAL = S + T + P`; the `idf.py size` step and DRAM baseline | — | firmware, backend, supervisor, docs |
-| **F1** host foundations | §10, no behaviour change against F0's baseline | F0 | firmware, backend, supervisor, docs |
+| **F1** host foundations | §10, no behavior change against F0's baseline | F0 | firmware, backend, supervisor, docs |
 | **F2** engine | §7; defects only; wrappers | F1, W3 | firmware, backend, supervisor, docs |
 | **F3** state machine | §8; Appendix A; Q1–Q3; hand-back | F2 | firmware, backend, supervisor, docs |
 | **F4** panel visuals | Overlay, pips, pulse, glyphs, hush ring; `CUE_NOBODY` / `CUE_SENT` / `CUE_BUSY` contours. **GUI gate:** interactive mocks first, run on the bench (`docs/mocks/jpanel-s3/`, the firmware's own UI in WebAssembly, with its own cues). | F3 | firmware, backend, supervisor, docs |
@@ -2162,7 +2162,7 @@ can run in parallel with the W waves, and F2 needs both W3 and F1.
 1. `HEARD_MIN_MS = 2 s`.
 2. The 600-character text cap stays.
 3. Web push stays deferred.
-4. PLAY waits for a free speaker, not for a pet turn in flight (today's behaviour). A late pet
+4. PLAY waits for a free speaker, not for a pet turn in flight (today's behavior). A late pet
    reply preempts the stream, which then resumes.
 
 ## 14. Review log
@@ -2227,7 +2227,7 @@ None was rejected. The per-round counts are in the intro.
 | Item | Evidence checked | Resolution |
 |---|---|---|
 | BE-1: the flash-name 422 sent the owner down a path that splits identity and needs a merge the plan refuses | re-flash matches by `display_name` and revokes only same-name keys (`repo.py`); rename moves `display_name` on a live key; merge needs no live key on the source | The 422 says rename first, then flash; merge only for an already-revoked panel; 409 and whitespace handling stated (§11.1 item 8); `test_flash_after_rename_keeps_subject` |
-| FW-1: F2's `jpanel_replay()` took its id from the last *heard* outcome | 0.3.39 leaves `s_in_id` set after a stop or a short stream and replays it | F2 takes `{id, from, from_dad}` from `cur`; two characterisation tests |
+| FW-1: F2's `jpanel_replay()` took its id from the last *heard* outcome | 0.3.39 leaves `s_in_id` set after a stop or a short stream and replays it | F2 takes `{id, from, from_dad}` from `cur`; two characterization tests |
 | UX-1: the press grace covered PAUSE and REPLY | `ui.c:482-485` and JP 0.3.36 record a clock on the pause as tried and rejected; it breaks #45 | Rule 2 covers EXIT, FACE, NOTICE, TICK, CROSS and grid cells; PAUSE, REPLY and swipes are exempt |
 | UX-2: the selection hold had a gap during the `/returned` round trip | §7.3 re-inserted the id only at step 3, after the ack | The engine re-inserts a RETURNED id into `waiting` in the same snapshot write as the outcome |
 
@@ -2249,11 +2249,11 @@ None was rejected. The per-round counts are in the intro.
 | F0 as 0.3.38's code deletes what F1–F3 build on | 0.3.38 has no `link.c`/`wsproto.*`; the backend reads them (`test_panel_ws.py`, `test_jpanel_api.py`); `link.h:9-14` records 0.3.38's two-session "connect" failure | F0 = 0.3.39 with the persistent WebSocket disabled: `link.c`'s HTTPS fallback under its one lock; the socket is not planned to return (§6a) |
 | RAM floors rested on misread figures | the ~100 KB was the AGC-on cost (`ROOM_ENDPOINT_PLAN.md` §10.4ba); `link.h`'s ~75 KB is free heap at failure; speech started at 70.5 KB in the incident | F0 measures `S`, `T`, `P` on hardware and sets `SPEECH_MIN_INTERNAL = S + T + P` below the measured pre-speech free; `speech_ok` added; a deaf panel cannot send, so the floor only prevents a crash loop |
 | The DRAM gate had no CI step | `firmware.yml` has no size step | F0 adds `idf.py size` with a recorded baseline; each wave states its delta |
-| A swipe from the notice played a message | touch queues the press on the down edge; a swipe is recognised after 60 px | A swipe whose down edge entered PLAY unwinds to PET with the stop pattern; `test_smear_from_notice_never_plays` |
+| A swipe from the notice played a message | touch queues the press on the down edge; a swipe is recognized after 60 px | A swipe whose down edge entered PLAY unwinds to PET with the stop pattern; `test_smear_from_notice_never_plays` |
 | A notice press during a stop's hold targeted an acked id | the held id is in neither `waiting` nor `S` | Posting waits for `done_seq ≥ stopped_seq`; the target is resolved at the post; the held sender is drawn; a test |
 
 **Round-13 non-blocking items, all taken** (39): backend — the revoke uses the flash match's
-normalised, case-insensitive predicate, and the reused name goes to NVS; "panel-addressed"
+normalized, case-insensitive predicate, and the reused name goes to NVS; "panel-addressed"
 unheard rows in E3.6 and C5; `readdress_orphans`' subject scope and its callback seam;
 row-ordered locking; the revision step's wording, `--no-renames` and `fetch-depth`; the
 F0-to-F2 send-timeout gap in §13; the merge body; the `whoami` scope list; the `offered_at`
@@ -2268,7 +2268,7 @@ order; one writer for standby.
 
 **Round-12 non-blocking items, all taken** (43): backend — the name rule before
 `provision_or_reflash`, with no key revoked on refusal; case-insensitive matching on the
-normalised name; the rule moved to W2 with merge; the `ensure_ascii` wording and the 2-byte
+normalized name; the rule moved to W2 with merge; the `ensure_ascii` wording and the 2-byte
 headroom; the sibling compared before the cut; `/next?id=`'s full predicate; the revision check
 folded into the backend job; trims logged; the sweep's re-address independent of its early
 return and the 6 h repair; item 3's rename wording; older same-name subjects need a merge; the
@@ -2314,7 +2314,7 @@ while another message remains. UX — E1.6's exit quadrant on a standing pair; F
 `sm_face` none with no notice; today's poke kept in THINK; Appendix B relabels; `speaker_busy`
 counts unconsumed seqs; the selection held while a stop's outcome is pending; scroll-in ids
 beyond 8 are not arrivals; the old box keeps today's count rule; Appendix A #1, #7, #15, #40
-relabelled; I1 on the committed capture; `mode_press_at`; calibration leaves the turn; the
+relabeled; I1 on the committed capture; `mode_press_at`; calibration leaves the turn; the
 follow-up edge is `reply_busy` falling.
 
 **Round-9 non-blocking items, all taken:**
@@ -2417,7 +2417,7 @@ pre-merge count; a clear releases blobs; merge applies the window.
 **Owner decision.** No stopgap: F0–F4 ship as one firmware release, **0.4.0**, an almost complete
 rewrite of the panel's interaction and voice-post code. The twins stay on their S3 panels. This
 section supersedes the firmware sequencing of §6a (F0 as a release), §10 (F1 as a
-behaviour-preserving wave), §12 (the F rows and their order) and §7.7's F2 wrapper table: there is
+behavior-preserving wave), §12 (the F rows and their order) and §7.7's F2 wrapper table: there is
 no wrapper layer, because `panel_sm.c` replaces `ui.c` and `display.c`'s duplicated logic
 directly. Every design rule in §6a–§10 still holds.
 
@@ -2476,7 +2476,7 @@ test`) and with the ESP32-S3 toolchain:
   (into the core);
 - `audio.c`'s `s_play`, ring and cue mixing (into `stream.c`);
 - `host/iface_check.c`;
-- the F2 characterisation tests (`test_f2_*`), which only guarded the wrapper layer.
+- the F2 characterization tests (`test_f2_*`), which only guarded the wrapper layer.
 
 ### Status (2026-10-12, integration)
 
@@ -2520,7 +2520,7 @@ E (integration):
 reported `speech_ok`, every `jp` counter zero, and an internal low-water of 18,208 B with a request
 in flight. Two faults the owner saw within the hour:
 
-- *Messages paused when the room was noisy.* A word the recogniser thought it heard sounded its cue
+- *Messages paused when the room was noisy.* A word the recognizer thought it heard sounded its cue
   in the press slot, and a message stream yields the speaker to a cue. 0.3.39 had refused the cue.
   The machine now mutes commands in PLAY and while a stream is live
   (`test_commands_are_deaf_while_a_message_plays`).
@@ -2579,7 +2579,7 @@ render path then found the loop pacing by a fixed sleep after the work (about 12
 talking mouth drawn at 5 fps by a dead `dirty`, and the build at -Og and 160 MHz. All three are
 fixed, and the report's `note` now carries frame timings (`firmware/README.md`).
 
-**Landed in 0.4.1 (no behaviour change): the bench.** The overlays moved from `display.c` into a
+**Landed in 0.4.1 (no behavior change): the bench.** The overlays moved from `display.c` into a
 pure `overlay.c` (`overlay_draw(fb, view, ctx)`), so the host and the browser draw the panel's
 own pixels. `firmware/mock/` compiles the machine, the engine, the arbiter, the cues, the pet and
 the overlays to WebAssembly against the scripted box. `docs/mocks/jpanel-s3/` is the interactive
@@ -2599,7 +2599,7 @@ the test protects. No test is deleted.
 | # | Test | Disp. | Note / new assertion (property protected) |
 |---|---|---|---|
 | 1 | `test_the_order_is_a_list_and_ends_with_the_pet` | R | Each mode's target table asserted literally; each ends in PET, a swallow, or LISTEN/RECORD's *ignored* miss (*every press reaches something or is logged*). |
-| 2 | `test_the_grid_is_modal_and_outranks_everything` | R | In GRID, every point (quadrants and centre) resolves to a cell or swallow, with a notice waiting and an offer standing. A run cannot coexist with GRID, so that part becomes "a hold during PLAY is swallowed" (*the menu is modal*). |
+| 2 | `test_the_grid_is_modal_and_outranks_everything` | R | In GRID, every point (quadrants and center) resolves to a cell or swallow, with a notice waiting and an offer standing. A run cannot coexist with GRID, so that part becomes "a hold during PLAY is swallowed" (*the menu is modal*). |
 | 3 | `test_the_notice_is_tappable_only_in_one_quadrant_today` | R | Geometry and the "standing offer does not swallow a notice press" checks as before (offer hidden, still kept). The last step drives a real press into PLAY and, after grace, the top right → EXIT (*the exit returns once a message actually runs*). |
 | 4 | `test_a_cue_no_longer_decides_what_a_press_means` | R | With `speaker_busy` from a cue, PET/GRID targets equal the quiet ones, and PLAY's targets do not change while a cue sounds (*a cue does not take the table away*). The table-length literal is dropped. |
 | 5 | `test_the_exit_ends_a_message_while_it_is_audible` | R | Press into PLAY, run past grace, top right → EXIT ends the run with STOP (*the corner is the exit while a message is audible*). The `UI_TAP_ORDER*` literals become PLAY-table literals. |
@@ -2630,14 +2630,14 @@ the test protects. No test is deleted.
 | 30 | `test_a_short_button_press_darkens_blanks_and_mutes` | U | Effects: `SILENCE`, then `CUE_STOP`, `STOP`, standby, `BLANK`. Extended to every mode; no `CAPTURE_OPEN` after standby, including a follow-up; a send continues. Modes are entered without a touch edge, as in the harness. The audible order is proved in `stream_tests`. |
 | 31 | `test_a_five_second_hold_requests_deep_sleep_exactly_once` | U | |
 | 32 | `test_a_hold_on_the_pet_opens_the_grid_at_every_free_tap_count` | U | |
-| 33 | `test_the_grid_reaches_all_four_people` | R | It taps each cell ~200 ms after the hold opened the grid; the cell centres lie well outside the 40 px of the hold point that the hold grace covers (§8.2), so every tap acts. Every cell still reaches its person, with `CUE_LISTEN` and the right `rec_to`. The pet cell's `!w.muted` pinned a harness-only rule (`w.muted = ui_recording \|\| standby`); the device mutes commands in LISTEN too (`display.c:3212`, Appendix B). Rewritten: `cmds_muted` is true in LISTEN and in RECORD (*a cell opens a conversation or a message; an open microphone is deaf to commands*). |
+| 33 | `test_the_grid_reaches_all_four_people` | R | It taps each cell ~200 ms after the hold opened the grid; the cell centers lie well outside the 40 px of the hold point that the hold grace covers (§8.2), so every tap acts. Every cell still reaches its person, with `CUE_LISTEN` and the right `rec_to`. The pet cell's `!w.muted` pinned a harness-only rule (`w.muted = ui_recording \|\| standby`); the device mutes commands in LISTEN too (`display.c:3212`, Appendix B). Rewritten: `cmds_muted` is true in LISTEN and in RECORD (*a cell opens a conversation or a message; an open microphone is deaf to commands*). |
 | 34 | `test_the_grid_closes_itself_but_a_stray_finger_does_not` | U | |
 | 35 | `test_a_tick_pressed_into_silence_refuses_to_send` | U | `CUE_OOPS`. As #28: RECORD is opened without a touch edge, so the tick is not graced. |
 | 36 | `test_the_cross_discards_and_the_pet_is_not_poked` | U | The top-half miss in LISTEN stays *ignored*: no flinch, `tap_missed` logged, and the turn survives (I4's exception; no recovery). |
 | 37 | `test_a_named_turn_with_nobody_speaking_costs_nothing` | U | |
 | 38 | `test_a_failed_turn_says_so_rather_than_going_quiet` | R | The harness sets `net = BUSY` in `perform()` after the step; the port keeps `CHECK(turn == THINKING)` on the entry frame because of frame-boundary rule 1 (§8.2), then the same failure, dash and OOPS assertions (*a failed turn says so*). |
 | 39 | `test_every_dash_is_counted_and_its_two_causes_told_apart` | U | |
-| 40 | `test_a_reply_arms_a_follow_up_and_the_cap_ends_it` | R | The harness modelled the reply as a stream; the port drives `reply_busy` and its falling edge. Same assertions on arming and the cap of 6 (*a reply arms a follow-up, and the cap ends it*). |
+| 40 | `test_a_reply_arms_a_follow_up_and_the_cap_ends_it` | R | The harness modeled the reply as a stream; the port drives `reply_busy` and its falling edge. Same assertions on arming and the cap of 6 (*a reply arms a follow-up, and the cap ends it*). |
 | 41 | `test_stop_said_out_loud_leaves_every_state` | U | Today's handler, including the RECORD drop. |
 | 42 | `test_pressing_the_face_cycles_through_the_waiting_messages` | R | Face presses are spaced past the press grace of the notice press that started the playback (§8.2); then, as before, the face moves the selection → stop → PET (menu down) (*the face cycles*). |
 | 43 | `test_the_face_is_not_a_control_with_one_message` | U | The assertion holds whichever way it is reached: the harness's fetch never lands, and its face press falls inside FACE's press grace, so it is ignored. On the counting side, the harness leaves `waiting = 1` before the claim (1 + 0) and 0 after (0 + 1). With one message playing **and** one waiting, the face is live — a deliberate rule change, covered by `test_face_cycles_without_skipping`. |
@@ -2662,7 +2662,7 @@ the test protects. No test is deleted.
 
 ## Appendix B — owner decisions the machine touches
 
-**K** = kept. **C** = changed, either by a §4 owner decision (★) or because the old behaviour is
+**K** = kept. **C** = changed, either by a §4 owner decision (★) or because the old behavior is
 the finding (†).
 
 | Source | Decision | Disp. |

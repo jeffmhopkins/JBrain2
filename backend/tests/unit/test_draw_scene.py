@@ -1,6 +1,6 @@
 """The canvas scene fold (jbrain.draw.scene) — AGENT_CANVAS_PLAN §4.
 
-The behaviour under test is mostly about FAILURE: a batch with one bad op must still
+The behavior under test is mostly about FAILURE: a batch with one bad op must still
 land the other nineteen, a clamp must be reported rather than silently applied, and an
 edit by id must refuse an id that isn't there instead of silently doing nothing. Those
 are the things a model running at ~7 t/s cannot afford to get wrong twice.
@@ -166,7 +166,7 @@ def test_non_finite_coordinate_is_refused(bad: float) -> None:
 
 
 def test_unknown_tone_degrades_to_auto_with_a_note() -> None:
-    # Degrade rather than skip: the mark is what matters, the colour is advisory.
+    # Degrade rather than skip: the mark is what matters, the color is advisory.
     scene, report = _apply([{"op": "rect", "x": 1, "y": 1, "w": 9, "h": 9, "tone": "chartreuse"}])
     assert scene.elements[0].tone == "auto"
     assert any("unknown tone" in n for n in report.notes)

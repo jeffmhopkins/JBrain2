@@ -706,7 +706,7 @@ class SqlLocationRepo:
         `place_share` join (a row = the owner shared this place); `place_geofence`'s
         own RLS additionally limits a device to subject-less / own-subject fences, so
         an un-shared or owner-private fence never reaches a member. Names come from
-        `place_geofence`, never `entities`: a device's location scope is honoured only
+        `place_geofence`, never `entities`: a device's location scope is honored only
         by the explicit device arms (migration 0247), and `entities` has none, so no
         fence the owner did not share is ever named to a member."""
         async with scoped_session(self._maker, ctx) as session:

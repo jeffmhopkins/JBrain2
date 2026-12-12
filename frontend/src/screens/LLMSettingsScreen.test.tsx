@@ -400,7 +400,7 @@ describe("LLMSettingsScreen", () => {
 
   it("draws page cache as its own segment instead of calling it system", async () => {
     // The bug this pins: `system` was `used - resident`, so page cache landed in a segment
-    // labelled "OS, database, on-box services". The gateway serves --no-mmap, so every model
+    // labeled "OS, database, on-box services". The gateway serves --no-mmap, so every model
     // load leaves a second copy of its weights in page cache — 39.4 GiB measured on one
     // gpt-oss-120b load — and an operator watching that segment bloat had no way to see why.
     const s = initialSettings();
@@ -429,7 +429,7 @@ describe("LLMSettingsScreen", () => {
 
   it("keeps the old undifferentiated system segment when cache is unavailable", async () => {
     // An older backend (or an unreadable /proc/meminfo) sends no `cache_gb`. The meter must
-    // degrade to the previous behaviour rather than showing a 0 GB cache segment.
+    // degrade to the previous behavior rather than showing a 0 GB cache segment.
     const s = initialSettings();
     s.local_hosting_enabled = true;
     s.host_memory = { total_gb: 121, used_gb: 76 };
@@ -722,9 +722,9 @@ describe("LLMSettingsScreen", () => {
     expect(toggle).toHaveTextContent("1 available");
 
     // The provisioned model is in the Available roster (default tab); the
-    // un-provisioned one shows under the Catalogue tab with an Install button.
+    // un-provisioned one shows under the Catalog tab with an Install button.
     expect(await screen.findByText("Qwen3-VL 30B")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: /Catalogue/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Catalog/i }));
     const gpt = (await screen.findByText("GPT-OSS 120B")).closest(".llm-local-row") as HTMLElement;
     expect(within(gpt).getByRole("button", { name: "Install" })).toBeInTheDocument();
   });
@@ -1563,16 +1563,16 @@ describe("LLMSettingsScreen", () => {
     expect(screen.getByRole("button", { name: /Image models/i })).toBeInTheDocument();
     expect(screen.getByText("34 GB used")).toBeInTheDocument();
 
-    // The LLM section (open by default) carries Resident / Available / Catalogue tabs
+    // The LLM section (open by default) carries Resident / Available / Catalog tabs
     // (reversed order); Available is the active segment.
     expect(screen.getByRole("tab", { name: /Resident/i })).toBeInTheDocument();
     const available = screen.getByRole("tab", { name: /Available/i });
     expect(available).toBeInTheDocument();
     expect(available.className).toContain("seg-on");
-    expect(screen.getByRole("tab", { name: /Catalogue/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Catalog/i })).toBeInTheDocument();
   });
 
-  it("filters by tab: Available / Resident (empty hint) / Catalogue", async () => {
+  it("filters by tab: Available / Resident (empty hint) / Catalog", async () => {
     const s = initialSettings();
     s.local_hosting_enabled = true;
     s.host_memory = { total_gb: 128, used_gb: 0 };
@@ -1595,8 +1595,8 @@ describe("LLMSettingsScreen", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Resident/i }));
     expect(await screen.findByText(/Stage an available model to load one/i)).toBeInTheDocument();
 
-    // Catalogue: the full catalogue (both models).
-    fireEvent.click(screen.getByRole("tab", { name: /Catalogue/i }));
+    // Catalog: the full catalog (both models).
+    fireEvent.click(screen.getByRole("tab", { name: /Catalog/i }));
     expect(await screen.findByText("GPT-OSS 120B")).toBeInTheDocument();
     expect(screen.getByText("Qwen3-VL 30B")).toBeInTheDocument();
   });
@@ -1709,7 +1709,7 @@ describe("LLMSettingsScreen", () => {
     expect(await screen.findByText("uninstalling")).toBeInTheDocument();
   });
 
-  it("does not offer Uninstall in the Available tab — Catalogue only", async () => {
+  it("does not offer Uninstall in the Available tab — Catalog only", async () => {
     const s = initialSettings();
     s.local_hosting_enabled = true;
     s.host_memory = { total_gb: 128, used_gb: 0 };
@@ -1725,12 +1725,12 @@ describe("LLMSettingsScreen", () => {
     const row = (await screen.findByText("Qwen3-VL 30B")).closest(".llm-local-row") as HTMLElement;
     expect(within(row).queryByRole("button", { name: "Uninstall" })).not.toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Stage" })).toBeInTheDocument();
-    // Uninstall lives in the Catalogue tab.
-    fireEvent.click(screen.getByRole("tab", { name: /Catalogue/i }));
+    // Uninstall lives in the Catalog tab.
+    fireEvent.click(screen.getByRole("tab", { name: /Catalog/i }));
     expect(await screen.findByRole("button", { name: "Uninstall" })).toBeInTheDocument();
   });
 
-  it("toggles a model available / unavailable from the Catalogue tab", async () => {
+  it("toggles a model available / unavailable from the Catalog tab", async () => {
     const s = initialSettings();
     s.local_hosting_enabled = true;
     s.host_memory = { total_gb: 128, used_gb: 0 };
@@ -1767,15 +1767,15 @@ describe("LLMSettingsScreen", () => {
     // Available tab (default): the model is in the roster.
     expect(await screen.findByText("Qwen3-VL 30B")).toBeInTheDocument();
 
-    // Catalogue tab → make it unavailable.
-    fireEvent.click(screen.getByRole("tab", { name: /Catalogue/i }));
+    // Catalog tab → make it unavailable.
+    fireEvent.click(screen.getByRole("tab", { name: /Catalog/i }));
     fireEvent.click(await screen.findByRole("button", { name: "Make unavailable" }));
     await waitFor(() => expect(calls).toHaveLength(1));
 
-    // It drops out of the Available tab; the Catalogue row now offers "Make available".
+    // It drops out of the Available tab; the Catalog row now offers "Make available".
     fireEvent.click(screen.getByRole("tab", { name: /Available/i }));
     expect(screen.queryByText("Qwen3-VL 30B")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: /Catalogue/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Catalog/i }));
     expect(await screen.findByRole("button", { name: "Make available" })).toBeInTheDocument();
   });
 

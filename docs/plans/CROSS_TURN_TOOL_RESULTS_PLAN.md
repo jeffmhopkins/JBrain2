@@ -69,8 +69,8 @@ Pure steering edits. No storage, no migration, no cross-turn state.
   provide here.
 - **`read_external_video.tool`** (v2→3) & **`search_external_video.tool`** (v1→2) — both
   since folded into the `external_video.tool` umbrella (PR #1030), which carries the same
-  boundary line — add a hard boundary line: reads/searches **only** videos already analysed into the owner's
-  library, not an arbitrary URL the owner just gave you (that returns "no analysed video
+  boundary line — add a hard boundary line: reads/searches **only** videos already analyzed into the owner's
+  library, not an arbitrary URL the owner just gave you (that returns "no analyzed video
   matches"); for a fresh YouTube/web URL's transcript, `web_fetch` the URL instead.
 - **`jerv.prompt`** (v30→v31; update the version asserts in
   `backend/tests/unit/test_agent_api.py:1890` and `backend/tests/unit/test_agents.py:323`)

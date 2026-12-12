@@ -6,5 +6,5 @@ params:
   type: object
   properties: {}
 ---
-Start the next six-minute round of the space fight once every ship has manoeuvred, fired and
+Start the next six-minute round of the space fight once every ship has maneuvered, fired and
 acted. Thrust and guns are fresh; Thrust held to evade is gone. Initiative holds.

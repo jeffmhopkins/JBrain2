@@ -118,7 +118,7 @@ async def test_renders_and_shows_in_one_call(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_renders_opaque_at_2x_for_a_vision_model(monkeypatch) -> None:
     # The two properties that decide whether a vision model can read this at all: a
-    # transparent PNG gets flattened onto an unknown colour downstream (light text then
+    # transparent PNG gets flattened onto an unknown color downstream (light text then
     # vanishes), and every vision path downscales, so 1x type arrives soft.
     render, renderer, _p = _build(monkeypatch)
     await render({"html": "<p>x</p>"}, _ctx())

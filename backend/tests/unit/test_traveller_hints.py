@@ -95,7 +95,7 @@ def test_an_open_skill_pick_lists_the_travellers_own_skills_or_every_skill() -> 
     assert [p["label"] for p in picks["own_skills"]] == [
         "Admin 1 → 2",
         "Pilot (Spacecraft) 1 → 2",
-        "Pilot: a new speciality at 1",
+        "Pilot: a new specialty at 1",
     ]
     assert picks["own_skills"][2]["specialities"] == ["capital ships", "small craft"]
     assert "any_skills" not in picks
@@ -211,7 +211,7 @@ def test_a_change_by_1d_is_not_read_as_by_1() -> None:
 
 def test_a_reward_after_a_lone_condition_follows_that_result() -> None:
     hints = event_hints(
-        "A friend asks a favour. Roll INT 8+. If successful, they owe you. Gain an Ally and an "
+        "A friend asks a favor. Roll INT 8+. If successful, they owe you. Gain an Ally and an "
         "Enemy. If you fail, they shrug. Gain a Contact.",
         RULES,
         SKILLS,

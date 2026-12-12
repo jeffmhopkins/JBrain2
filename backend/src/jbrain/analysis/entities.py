@@ -375,7 +375,7 @@ async def _relationship_hop(
 
 # Cosine-similarity bands. One candidate at/above STRONG with no other
 # candidate in range auto-links; anything in [WEAK, STRONG) — or several
-# candidates — is layer 3's call. Below WEAK a neighbour is noise, not a
+# candidates — is layer 3's call. Below WEAK a neighbor is noise, not a
 # candidate. Bands chosen for short name-vs-name text on bge-small; they err
 # toward review, never toward a wrong link.
 _EMBED_STRONG = 0.90
@@ -771,7 +771,7 @@ async def alias_owner(session: AsyncSession, name: str, *, exclude: uuid.UUID) -
 
 async def are_distinct(session: AsyncSession, a: uuid.UUID, b: uuid.UUID) -> bool:
     """A permanent distinct_from edge (a rejected merge) forbids re-proposing
-    the same merge — the negative knowledge the disambiguator must honour."""
+    the same merge — the negative knowledge the disambiguator must honor."""
     lo, hi = sorted((a, b))
     return (
         await session.execute(

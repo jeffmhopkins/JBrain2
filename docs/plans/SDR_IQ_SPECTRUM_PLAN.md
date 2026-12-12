@@ -148,7 +148,7 @@ all good:
 
 - **Zoom stays live.** A rate change becomes `setSampleRate` alone, with no `setupStream`
   argument to change and so no stream rebuild. The third draft's "honest asterisk" —
-  pan live, zoom rebuilds — was an artefact of assuming `bufflen` had to scale.
+  pan live, zoom rebuilds — was an artifact of assuming `bufflen` had to scale.
 - **`bufflen_bytes` never enters `bands.py`**, removing one of the two three-layer
   contract changes F4 was carrying.
 - ⚠ **But it must be validated, because librtlsdr fails silently.**
@@ -179,7 +179,7 @@ all good:
   `resetBuffer` — `setFrequency` and `writeSetting("direct_samp")` do not. So after a
   retune, `readStream` keeps handing back up to `numBuffers × bufflen` = **1.97 M samples
   of the OLD band** (0.82 s at 2.4 MS/s, 7.9 s at 250 kS/s), which `iq.py` would stamp
-  with the NEW `start_hz`. A frame labelled 7.20–7.45 MHz containing 14.15–14.35 MHz is
+  with the NEW `start_hz`. A frame labeled 7.20–7.45 MHz containing 14.15–14.35 MHz is
   the same class of lie `duty` and `uncovered` exist to prevent, and it is worse across a
   `direct_samp` change, where the ADC branch itself moved. **F3 owns a retune barrier.**
   ⟲⟲⟲ The third draft specified it as "discard `rate × settle` samples", which cannot
@@ -197,7 +197,7 @@ all good:
   silently. The mitigation the first draft called "not optional" was built on a signal
   that does not exist.
 - **HF and VHF in one uninterrupted session**, because `direct_samp` is a register write.
-- **The achieved sample rate is readable.** librtlsdr quantises to the 28.8 MHz divider,
+- **The achieved sample rate is readable.** librtlsdr quantizes to the 28.8 MHz divider,
   so requested ≠ actual; `bin_hz = rate/N` is only exact if you know which. `rtl_sdr`
   never tells you.
 - ⟲⟲ **It changes the Dockerfile's rule honestly, rather than restoring it.** The second
@@ -251,7 +251,7 @@ F3 has to keep that true.
 **The orphan story is worse in-process, not better.** `1a64ad0` fixed three defects, not
 the one §6.12 named: the `_restart` release race, `_kill` dropping handles it could not
 confirm dead (hence `_survivors`), and `capture` SIGKILLing rtl_fm on every run. The
-second of those is the one with the bad analogue here — a leaked child is reaped on the
+second of those is the one with the bad analog here — a leaked child is reaped on the
 next sweep; **a leaked device handle lives for the container's lifetime with no reap
 path at all.**
 
@@ -283,12 +283,12 @@ rejects the rest, identically in direct sampling). At 2.4 MS/s the honest window
 1.2–13.2 MHz, and exactly two of the ten HF sections fall outside it — the review checked
 all ten and found no others:
 
-- **`mw`** (0.53–1.70, centre 1.115): passband −0.085…+2.315 MHz. Everything below 0 Hz
+- **`mw`** (0.53–1.70, center 1.115): passband −0.085…+2.315 MHz. Everything below 0 Hz
   is a mirror of just above it, and the ADC's DC offset lands in-band under the same
   condition. **1.5 MS/s** rather than the first draft's 1.2 — ⟲ 1.2 fills 97.5% of its
   own passband, and this project's own honesty standard elsewhere is `LIVE_FAST_MAX_HZ`,
   which trusts only 83%. 1.5 still satisfies `R/2 ≤ fc` and leaves real margin.
-- **`20m`** (14.15–14.35, centre 14.25): runs to 15.45 MHz, past Nyquist, folding
+- **`20m`** (14.15–14.35, center 14.25): runs to 15.45 MHz, past Nyquist, folding
   14.4–15.45 onto 13.35–14.4 *within the same picture*. **250 kS/s** → 14.125–14.375.
   ⟲ At 250 kS/s, 4096 bins is 61 Hz — below `MIN_SWEEP_BIN_HZ = 100`, so the headline
   "4096 bins" is unreachable for this one section. Bin count must be derived from the
@@ -296,7 +296,7 @@ all ten and found no others:
 
 ⟲⟲ **The 300–900 kHz legal gap forces a choice on several sections.** `sw-49m` is a
 300 kHz span, so 300 kS/s fills 100% of its passband with zero margin — against this
-project's own 83% standard — and ⟲⟲⟲ **900 kS/s does not exist** — `rtlsdr_set_sample_rate` rejects `(rate > 300000 && rate <= 900000)`, so 900,000 is inside the excluded band and throws. The third draft stated the legal ranges correctly and then used an illegal rate twice. The usable neighbour is **1.024 MS/s**, which is also exactly achievable.
+project's own 83% standard — and ⟲⟲⟲ **900 kS/s does not exist** — `rtlsdr_set_sample_rate` rejects `(rate > 300000 && rate <= 900000)`, so 900,000 is inside the excluded band and throws. The third draft stated the legal ranges correctly and then used an illegal rate twice. The usable neighbor is **1.024 MS/s**, which is also exactly achievable.
 Every HF section needs that decided, not just `mw` and `20m`. ⟲⟲ And the plan must say
 whether a frame is the **passband** or the **section**: at 1.5 MS/s `mw`'s capture reaches
 1.865 MHz, so the whole CB image is inside the frame even though it is outside the
@@ -363,7 +363,7 @@ main thread.
 the settling window after a retune: freeze a bad scale there and the whole session is
 painted wrong, silently, which is exactly what that file exists to prevent.
 
-**The wire.** A 4096-bin frame serialises to **28,750 bytes**. ⟲⟲ The second draft
+**The wire.** A 4096-bin frame serializes to **28,750 bytes**. ⟲⟲ The second draft
 turned that into "2.30 Mbit/s per viewer" and proposed a compact binary encoding to fix
 it. Both are wrong, because neither draft read the proxy: `deploy/Caddyfile:13` is
 `encode zstd gzip`, in the same snippet as the `flush_interval -1` that makes SSE work at
@@ -409,20 +409,20 @@ None of that is optional work, and none of it is fixed by changing the sample so
 5. **`stdbuf -oL` must not survive the engine swap** — on binary output it means a flush
    per `0x0A` byte. (Moot under Soapy, which has no pipe at all; noted so it is deleted
    rather than inherited.)
-6. **`Frame.db` from numpy will not serialise.** `round(np.float32)` returns `np.float32`,
+6. **`Frame.db` from numpy will not serialize.** `round(np.float32)` returns `np.float32`,
    which `json.dumps` rejects; `iq.py` must `.tolist()`.
 7. **`validate()` does branch on `live`, twice** — and one rule ("an HF section may not be
    `slow`") is load-bearing for exactly this change, so redefining `surveyable` silently
    changes what it asserts.
 8. **`sameBand` is fragile to a jittering `start_hz`.** `sdrSpectrum.ts`'s `sameBand` gates a reset of the
-   history *and the frozen colour scale* (`SdrWaterfall.tsx:99`) whenever `startHz`/`binHz`/`db.length` changes.
+   history *and the frozen color scale* (`SdrWaterfall.tsx:99`) whenever `startHz`/`binHz`/`db.length` changes.
    ⚠ This gets **more** dangerous under Soapy, not less: reading back the *achieved*
    sample rate is a feature, and a ±1 Hz flap in a derived `start_hz` would re-blank the
    waterfall every frame. `start_hz` must be computed from the requested integers.
 9. **The survey path is safe, and the plan must say so.** `sweep.py` is entirely relative
    — per-bin percentile floors, `p20/p99.5` for the ramp, the same figures
    `sdrWaterfall.ts` uses — so live dBFS alongside `rtl_power`'s dB breaks neither the
-   reducer nor the shared colour scale. But F8 would otherwise put two different
+   reducer nor the shared color scale. But F8 would otherwise put two different
    quantities called "dB" in one UI with nothing distinguishing them.
 10. **`_drain_tuner_log` prints `[rtl_fm]`** whatever tool ran.
 11. **The Dockerfile rule is duplicated** verbatim in `listen.py:790`. Rule 9 means both.
@@ -588,7 +588,7 @@ exactly on the tuned bin at exactly **+3.0 dBFS**, `floor_db` at **-200.0** — 
 floor". That is a DC delta with no noise floor at all, three times at three
 frequencies. A receiver with no noise floor is not receiving.
 
-Two things follow. The probe is fixed: the centre bin is excluded from the peak (every
+Two things follow. The probe is fixed: the center bin is excluded from the peak (every
 direct-conversion receiver has a DC offset spike exactly at the tuned frequency, so a
 peak there is the receiver looking at itself), `dc_db` is reported separately, and a
 frame whose median has fallen to `DB_FLOOR` is a **finding**, not a pass. And the
@@ -917,7 +917,7 @@ rolloff and drawing them puts the receiver's own filter shape on screen as a dip
 seam. On the FM dial that lands at **9,375 Hz bins where `rtl_power` gave 19,531** —
 finer AND faster, which is the argument for owning the samples in one line.
 
-Only the tuner side. Below 24 MHz every hop's centre would have to satisfy the Nyquist
+Only the tuner side. Below 24 MHz every hop's center would have to satisfy the Nyquist
 window on its own (§4), and a plan that ignored that would draw a picture made of folded
 images that looked perfectly plausible.
 
@@ -1018,7 +1018,7 @@ Asked on the path the sweep actually uses — `--mhz 100.1 --rate 2400000` — i
 `SETTLE_SPAN_S × 1000`.** The block was 80 ms long, so 80.0 did not mean "the radio took
 80 ms"; it meant the level had still not gone quiet when the samples ran out. A stopwatch
 shorter than the event cannot time it, and a reading equal to its own window is an
-artefact of the method rather than a measurement of the radio.
+artifact of the method rather than a measurement of the radio.
 
 Two changes make it answerable. The span is now **0.4 s**, five times the settle it is
 checking. And "settled" is no longer *one past the last slice outside tolerance* — over a
@@ -1046,7 +1046,7 @@ Measured with the widened stopwatch on the box, 2026-09-05, at 100.1 MHz and 2.4
 samples — 1024 on the FM dial, which is 0.43 ms of signal. If ~11 ms of stale data
 typically remains after a 50 ms discard (61.2 − 50), then the whole of that 0.43 ms read
 is stale: **every hop is drawing the previous hop's spectrum.** The wide-band waterfall
-is systematically showing each hop's neighbour, and being fast about it.
+is systematically showing each hop's neighbor, and being fast about it.
 
 `spectrum-probe --section fm-broadcast` on the same deploy: `engine: iq`, `bin_hz: 9375`,
 2332 bins — F11's hop planning is doing exactly what it was built to do — **and 1.0 fps**,
@@ -1152,7 +1152,7 @@ ms typically — *after* `setFrequency` has already spent 32 ms returning.
 
 **50 ms was never enough.** A hop keeps 1024 samples — 0.43 ms of signal — so a hop that
 discarded 50 ms of a 60 ms transient was reading the previous hop's frequency almost
-entirely. The wide-band waterfall has been drawing each hop's neighbour.
+entirely. The wide-band waterfall has been drawing each hop's neighbor.
 
 **And it sets an honest floor on a hopping sweep.** FM broadcast is 20 MHz; a hop sees
 2.0 MHz (`TRUSTED_FILL`); so a row is ~11 looks, each costing ~32 ms of `setFrequency`
@@ -1339,15 +1339,15 @@ from the 10.7 MHz it delivers.
 
 ## B — the filter is the owner's to set (2026-09-09)
 
-The owner reported a station at 5 MHz picking up a neighbouring AM broadcaster. Not a
+The owner reported a station at 5 MHz picking up a neighboring AM broadcaster. Not a
 tuning error, not the antenna: the channel filter, which was not adjustable and was
 twice as wide as AM's own audio path can use.
 
 **Measured on the real chain**, two equal AM carriers 5 kHz apart — the shortwave
-broadcast raster — reading how far the neighbour's tone lands below the wanted one in
+broadcast raster — reading how far the neighbor's tone lands below the wanted one in
 the audio:
 
-| Channel filter | Neighbour at +5 kHz |
+| Channel filter | Neighbor at +5 kHz |
 | --- | --- |
 | 16 kHz (what shipped) | **0.0 dB — as loud as the station that was tuned** |
 | 8 kHz | 14.8 dB down |
@@ -1395,7 +1395,7 @@ grid — finer than a fingertip on a 32 kHz picture can mean, but the reason it 
 kilohertz. Each range's ceiling is its widest preset, deliberately: on AM that keeps the
 8 kHz limit this wave measured, rather than reopening the interference intake it closed.
 
-*The grips were furniture.* 12×28 px of accent colour sat over the trace beside them; now
+*The grips were furniture.* 12×28 px of accent color sat over the trace beside them; now
 6×18, growing only while held. The touch target is unchanged at 28 px — a 6 px one would
 be a miss most tries.
 

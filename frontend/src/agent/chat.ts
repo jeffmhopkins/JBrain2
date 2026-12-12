@@ -35,7 +35,7 @@ export async function* parseChatStream(
     // origin, so the least important stream on the page — the 1 Hz vitals meter — is the
     // one that stops being able to reconnect.
     //
-    // Cancelling an already-finished body is a no-op, and a cancel that rejects (the body
+    // Canceling an already-finished body is a no-op, and a cancel that rejects (the body
     // is already errored) must not mask the real reason we are unwinding.
     try {
       await reader.cancel();

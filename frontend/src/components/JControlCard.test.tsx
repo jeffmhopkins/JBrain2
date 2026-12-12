@@ -196,7 +196,7 @@ describe("jcontrol notes", () => {
     );
   });
 
-  it("only lets a bare colour word become a CSS colour", () => {
+  it("only lets a bare color word become a CSS color", () => {
     expect(swatch("Blue")).toBe("blue");
     expect(swatch("url(x)")).toBeUndefined();
     expect(swatch("red;background:red")).toBeUndefined();

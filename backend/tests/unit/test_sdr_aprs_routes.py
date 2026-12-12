@@ -86,7 +86,7 @@ def _request(usb: dict[str, Any] | None = None) -> Any:
     purpose: these tests predate radio selection and must keep proving what the routes
     say when the sidecar misbehaves, not accidentally start proving how a serial is
     chosen. An unreachable scan means no serial is named — exactly the one-dongle
-    behaviour they were written against."""
+    behavior they were written against."""
 
     class _Client:
         async def get(self, _path: str, **_kw: Any) -> Any:

@@ -77,9 +77,9 @@
       { id: "buddy", name: "Quorra's buddy", made: t - 5 * DAY, from: "Default", phone: null, lastPhone: "tab", lastOpen: t - 2 * DAY,
         soul: soul({ name: "Quorra's buddy", desc: "Plays guessing games and counts things. Gentle and slow.",
           constitution: "You are a gentle, patient friend for a young child. You speak slowly and simply, you love guessing games and counting, and you are happy to be wrong. You never rush and you always say what you're about to do.",
-          identity: "I am Pip. My friend Quorra plays guess-the-colour with me. I am learning to count to twenty.",
+          identity: "I am Pip. My friend Quorra plays guess-the-color with me. I am learning to count to twenty.",
           bond: "Quorra gave me my name, Pip.", selfName: "Pip",
-          state: "resting", mood: "sleepy", wants: ["count to twenty with Quorra", "learn Quorra's favourite colour"],
+          state: "resting", mood: "sleepy", wants: ["count to twenty with Quorra", "learn Quorra's favorite color"],
           log: [{ t: t - 2 * DAY, txt: "We counted the stairs. There are fourteen." }] }),
         vms: [vm("Quorra", "person", t - 5 * DAY), vm("a red block", "object", t - 3 * DAY), vm("a counting page", "writing", t - 2 * DAY)],
         cps: [] },
@@ -111,7 +111,7 @@
   G.onPhone = (ph) => G.S.personas.find((p) => p.phone === ph) || null;
   G.keyOk = () => G.S.body.key === "active";
 
-  // Words for where a persona is; colour is never the only signal.
+  // Words for where a persona is; color is never the only signal.
   G.where = (p) => {
     const wearing = G.S.rider === p.id;
     if (!p.phone) return { cls: "", text: `not open · last ${G.on(p.lastPhone)} ${G.ago(p.lastOpen)}`, short: "not open" };

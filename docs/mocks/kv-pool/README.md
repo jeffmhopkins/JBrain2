@@ -48,7 +48,7 @@ engine*. Nothing in the view is editable.
 
 Roles are colored in **paired hues by job family**: steel for you (interactive), amber
 for background work (ingest, scheduled), violet for agents (research, jcode), green for
-writing (workshop, pet) and grey for small. The second slot of a pair is lighter.
+writing (workshop, pet) and gray for small. The second slot of a pair is lighter.
 
 ## The three variants
 

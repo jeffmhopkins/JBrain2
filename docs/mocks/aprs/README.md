@@ -222,7 +222,7 @@ The harness had one global `idle | listening | logging` switch, so:
 - **Armed-but-deaf asserted deafness at two dongles + listening**, the exact state the
   second dongle exists to abolish — reading as "the second dongle doesn't fix this",
   the opposite of the plan's P0b argument.
-- **Three pieces of prose promised two-dongle behaviour that was never rendered**,
+- **Three pieces of prose promised two-dongle behavior that was never rendered**,
   including B's whole argument (a per-device selector) and A's ("both tabs work at
   once").
 - C's handoff dialog **could not be declined** — "Keep listening" re-rendered it — and
@@ -242,7 +242,7 @@ the second dongle buys*. The difference is now demonstrated by the control rathe
 asserted in a hint. Also fixed: the per-device selector B argues for is rendered, A's
 Tuner tab is drawn and reads "in use by APRS logging", C's dialog can be declined (and
 by Escape), the duplicate CTA is gone, the deaf row is undimmed and outlined, warnings
-carry `role="alert"`, switches are labelled, dead CSS is deleted, and both this mock and
+carry `role="alert"`, switches are labeled, dead CSS is deleted, and both this mock and
 `b-trigger-editor.html` now say 144.390.
 
 The mock depicts a bespoke dialog for layout only; the real build uses the shared
@@ -255,7 +255,7 @@ combination renders, **no two states of the same shape are byte-identical**, tas
 live and unflagged in the two-dongle simultaneous state, the contention offers exactly
 one call-to-action, the Tuner tab reads "in use by APRS logging" and its handoff returns
 to listening, the dialog declines, the deaf row renders at full opacity, warnings carry
-alert roles and every switch is labelled. No console errors, no horizontal scroll.
+alert roles and every switch is labeled. No console errors, no horizontal scroll.
 
 The first cut also taught its own lesson twice over: it shipped with `function top()`
 colliding with `window.top`, a read-only browser global, which killed the whole script at

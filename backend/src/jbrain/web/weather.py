@@ -12,7 +12,7 @@ The location firewall holds: the weather tool never sends the owner's *precise*
 position off-box. A named place is forward-geocoded by name; the owner's "here"
 fix is first resolved to a nearest-city NAME on-box (the offline geocoder), and
 only that public city name is geocoded — so the coordinate that reaches the
-forecast API is a city centre, the same coarseness as naming the city.
+forecast API is a city center, the same coarseness as naming the city.
 """
 
 from __future__ import annotations
@@ -90,7 +90,7 @@ def describe_code(code: int) -> tuple[str, str]:
 
 @dataclass(frozen=True)
 class GeoHit:
-    """A geocoded place: a display name plus the centre coordinate to forecast for.
+    """A geocoded place: a display name plus the center coordinate to forecast for.
     `name` is built from the populated place + region/country the geocoder returned."""
 
     name: str
@@ -382,7 +382,7 @@ class WeatherClient:
         return bool(self._forecast_url and self._geocode_url)
 
     async def geocode(self, name: str) -> GeoHit | None:
-        """Resolve a place name to its centre coordinate, or None if not found.
+        """Resolve a place name to its center coordinate, or None if not found.
 
         Open-Meteo's geocoder matches a BARE place name — it does not parse
         "City, State", so passing "Cocoa, FL" or "Cocoa, Florida" straight

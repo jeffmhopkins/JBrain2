@@ -22,7 +22,7 @@ Three usability researchers each took one lens. Their full reports:
    surface's Sessions/Proposals swipes on the same axis. No shipping AI product
    (ChatGPT, Claude.ai, Perplexity, Cursor) uses a flip — they all keep the answer
    visible and disclose work inline or in a panel.
-2. **Disclose in place, by tap, with a real affordance.** A labelled ≥44px
+2. **Disclose in place, by tap, with a real affordance.** A labeled ≥44px
    "Worked" control under the answer is honest status (DESIGN.md Principle 5), the
    sanctioned "inline expansion for row detail" paradigm, and frees the swipe axis.
 3. **Make every step its own pulldown** (the verbose ask). A four-rung ladder:

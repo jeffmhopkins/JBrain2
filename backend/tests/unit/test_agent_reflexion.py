@@ -117,7 +117,7 @@ class TestHasSubstantiveClaim:
 
     def test_a_greeting_is_not_substantive(self) -> None:
         # Pure social tokens carry no checkable claim — the label must never fire on
-        # "hi" → "hello!" or a bare acknowledgement.
+        # "hi" → "hello!" or a bare acknowledgment.
         assert not has_substantive_claim("hello there!")
         assert not has_substantive_claim("ok, sure")
         assert not has_substantive_claim("Hi! Thanks.")

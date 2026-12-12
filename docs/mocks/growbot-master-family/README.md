@@ -15,7 +15,7 @@ master to open it.
 
 - **A — open in place.** Masters get their own section and each opens to show its teachers;
   the single walks list is unchanged, with a note of which masters use each.
-- **B — teachers fold under the master.** **Picked.** The sheet is organised by master: a
+- **B — teachers fold under the master.** **Picked.** The sheet is organized by master: a
   walk that taught a master is listed only inside it (under each, when several share it), and
   *Other walks* holds what no master names. Fewer rows; a teacher is one tap deeper but keeps
   all its controls there.

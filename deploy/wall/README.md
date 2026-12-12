@@ -6,12 +6,12 @@
 
 
 A dark, glowing neural-network animation of the JBrain2 host's live status, for
-the otherwise-blank terminal/monitor on the box. The brain fires in travelling
+the otherwise-blank terminal/monitor on the box. The brain fires in traveling
 flood-ping cascades driven by real host vitals:
 
 | Visual | Signal | Source |
 | --- | --- | --- |
-| **Neural activity** (cascade rate/brightness) | GPU utilisation | amdgpu `gpu_busy_percent` |
+| **Neural activity** (cascade rate/brightness) | GPU utilization | amdgpu `gpu_busy_percent` |
 | **Density** (how full/present the web looks) | RAM in use | `/proc/meminfo` |
 | **Bloom / heat** (white-hot glow, gold tint) | APU power draw | amdgpu `power1_average` |
 | global mood tint (ok/warn/crit) | health | derived from GPU/RAM/temp/load |
@@ -49,7 +49,7 @@ stands idle (and it heads to bed on its own at night; see the interactive room b
 Motion is **damped-spring** (eased accel/decel, speed-scaled turning) with always-on idle
 micro-motion, so nothing snaps or freezes. The pet is drawn in **solid wireframe** (dark
 occluding faces behind the neon edges — not X-ray). There are **no meters** — mood reads
-from behaviour, the way a real pet does. A server **command** (a phone button, or talking
+from behavior, the way a real pet does. A server **command** (a phone button, or talking
 to it) arrives via `/pet/state` as a bounded action `script` and plays as a brief
 *interrupt*; when it finishes the pet resumes its own life. It renders the props (ball, bed,
 toy box, food bowl, ball pit, light switch) from `objects`.
@@ -110,7 +110,7 @@ Open the box's monitor (or any LAN browser) full-screen / kiosk at
 | Var | Default | Meaning |
 | --- | --- | --- |
 | `BRAIN_HOST_BIND` | `0.0.0.0` | Host bind for the published port. Set `127.0.0.1` to serve only the box's own monitor. |
-| `BRAIN_POWER_MAX_W` | `90` | APU TDP ceiling, used to normalise power → heat. |
+| `BRAIN_POWER_MAX_W` | `90` | APU TDP ceiling, used to normalize power → heat. |
 | `BRAIN_NET_MAX_BPS` | `12500000` | Network throughput ceiling (bytes/s, ~100 Mbit) for the net-in/out rim aura. |
 | `BRAIN_DISK_MAX_BPS` | `500000000` | Disk-read throughput ceiling (bytes/s, ~500 MB) for the disk-read rim aura. |
 | `BRAIN_EVENTS_FILE` | unset | Path to a JSONL file the agent appends web-tool events to (see below) → reach-out tendrils. |
@@ -183,7 +183,7 @@ badge, so the display is never a dead black screen.
 | `BRAIN_ENROLL_TOKEN_FILE` | `/run/jbrain-enroll/wall-enroll.token` | The enrollment screen's api token, from the `enroll_secrets` volume |
 | `BRAIN_ENROLL_PORT` | `8802` | The enrollment screen's port (published to the box's loopback only) |
 | `BRAIN_ENROLL_HOST` | `0.0.0.0` | Its bind inside the container; set `127.0.0.1` when running `serve.py` on the host |
-| `BRAIN_POWER_MAX_W` | `90` | APU TDP ceiling, used to normalise power → heat |
+| `BRAIN_POWER_MAX_W` | `90` | APU TDP ceiling, used to normalize power → heat |
 | `BRAIN_DEMO` | unset | `1` = synthetic values (no amdgpu needed) |
 
 The `python3 serve.py` commands above are for **local dev / preview**; on the

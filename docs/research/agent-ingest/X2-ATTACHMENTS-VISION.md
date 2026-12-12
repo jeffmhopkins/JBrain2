@@ -173,7 +173,7 @@ pressure from a blurry photo and auto-supersede a real reading.
   truncate-and-log rather than refuse (`imageprep.py:43-44`, `:64-81`).
 - Audio is skipped above `DEFAULT_TRANSCRIBE_MAX_BYTES = 100 MiB` (`transcribe_job.py:84`).
 - A chat turn's inline attachments are capped at 10 attachments / 20 images / 10 PDF pages
-  (`agent/attachment_content.py:37-43`) — the closest existing analogue to "attachments in a
+  (`agent/attachment_content.py:37-43`) — the closest existing analog to "attachments in a
   conversation", and a reasonable starting bound for turn 0.
 
 ---
@@ -310,7 +310,7 @@ Measured figures from the tree:
 
 That is the number that settles the design. An agent that calls `look_at_image` three times in one
 note costs a quarter of an hour of box time and evicts the interactive persona the owner is
-chatting on, three times. It also fights the residency coordinator's *restore* behaviour
+chatting on, three times. It also fights the residency coordinator's *restore* behavior
 (`llm/residency.py:21-30`) — every eviction is recorded as a transient displacement to be reloaded
 at end of turn, and `RESTORE_RETRY_S = 240.0` exists because "whatever held the box has finished a
 model load (measured at 100-200 s here)" (`llm/residency.py:79-82`).
@@ -369,7 +369,7 @@ cheap path must be exhausted first: the cache, then RapidOCR, then the owner, th
 - **Re-entry must be additive.** Pass 2 appends; it must not re-derive pass 1's facts from scratch
   or the owner sees duplicates. The structural-identity upsert (`ANALYSIS.md` "Reprocessing") is
   the existing answer and should be kept.
-- **The batched job needs its own admission behaviour.** `video.py` already imports `ResidencyError`
+- **The batched job needs its own admission behavior.** `video.py` already imports `ResidencyError`
   (`video.py:53`) and unloads the whisper model when done (`transcribe_job.py:198-208`, with
   `box_events.because("transcription is done with it")`). The followup job should mirror that:
   narrate the swap into `box_events` so the Ops screen tells the owner why their chat model went

@@ -767,7 +767,7 @@ function WordsSheet({
 
 /** A gesture in progress on one layer: one finger moving it, or two fingers (or one on the
  *  corner handle) resizing and turning it from where it started. `dist` and `angle` are the
- *  fingers' spread and slant (or the handle's reach from the centre) at the start; `from` and
+ *  fingers' spread and slant (or the handle's reach from the center) at the start; `from` and
  *  `fromTurn` the layer's size and turn then. */
 type Gesture =
   | { kind: "move"; id: number }
@@ -845,7 +845,7 @@ function FrameCanvas({
     return { dist: Math.hypot(b.x - a.x, b.y - a.y), angle: Math.atan2(b.y - a.y, b.x - a.x) };
   }
 
-  /** The handle's reach and slant from the layer's centre. */
+  /** The handle's reach and slant from the layer's center. */
   function fromCentre(p: Point, centre: Point): { dist: number; angle: number } {
     return {
       dist: Math.hypot(p.x - centre.x, p.y - centre.y),

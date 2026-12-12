@@ -108,7 +108,7 @@ describe("the space fight", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("reads a ship's Thrust and armour after its losses, and a station", () => {
+  it("reads a ship's Thrust and armor after its losses, and a station", () => {
     expect(shipNow(ship({ thrust_lost: 5, armour_lost: 1 }))).toEqual({ thrust: 0, armour: 1 });
     expect(stationText(FIGHT, "s1")).toBe("Pilot");
     expect(stationText(FIGHT, "s9")).toBe("");
@@ -123,7 +123,7 @@ describe("the space fight", () => {
       crits: { "j-drive": 2 },
       damage: { armour_lost: 1, thrust_lost: 1, guns: { "Pulse laser": "disabled" } },
     };
-    expect(shipTiles(sheet)).toEqual([{ key: "armour", value: "2", label: "Armour" }]);
+    expect(shipTiles(sheet)).toEqual([{ key: "armour", value: "2", label: "Armor" }]);
     render(<ShipSheet ship={sheet} crew={[]} terms={termsOf([])} onClose={vi.fn()} />);
     expect(screen.getByText("Civilian")).toBeInTheDocument();
     expect(screen.getByText("2D · Short · disabled")).toBeInTheDocument();

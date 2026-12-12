@@ -13,7 +13,7 @@
 // Nether and End: Bedrock seeds their noise differently from Java (a Mersenne Twister on
 // the seed's low 32 bits, not java.util.Random), so cubiomes' Java answers are wrong
 // there. The seeding below is ported from Reed A. Cartwright's Bedrock fork of cubiomes
-// (github.com/reedacartwright/cubiomes, branch `bedrock`, MIT, the same licence text as
+// (github.com/reedacartwright/cubiomes, branch `bedrock`, MIT, the same license text as
 // cubiomes), driving upstream cubiomes' own noise, voronoi and End terrain code. Both emit
 // Bedrock ids directly:
 // - Nether: biome only; the height is the bedrock roof (128), which is what a real map of
@@ -147,7 +147,7 @@ static void mt_perlin(Mt *m, PerlinNoise *p) {
     p->t2 = d2 * d2 * d2 * (d2 * (d2 * 6 - 15) + 10);
 }
 
-// Unlike Java, Bedrock initialises only the octaves it uses: no skipping ahead for the
+// Unlike Java, Bedrock initializes only the octaves it uses: no skipping ahead for the
 // absent ones.
 static void mt_octaves(Mt *m, OctaveNoise *o, PerlinNoise *oct, int omin, int len) {
     double amp = 1.0 / ((1LL << len) - 1.0), lac = pow(2.0, omin + len - 1);
@@ -285,7 +285,7 @@ static void end_seed(End *e, uint64_t seed) {
     e->sn.yFactor = 160.0;
 }
 
-// cubiomes' getEndHeightNoise evaluates 625 simplex samples per column, but neighbouring
+// cubiomes' getEndHeightNoise evaluates 625 simplex samples per column, but neighboring
 // columns share almost all of them; a tile's columns read them from one grid instead.
 static int end_isle_grid(End *e) {
     int range = 12;

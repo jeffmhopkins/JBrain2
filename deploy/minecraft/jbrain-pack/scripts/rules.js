@@ -5,7 +5,7 @@
 // Dave's words, copied verbatim from the canon: Bleepbloop_City `notes/lore.md`, "Dave's
 // lines". The lore page is the source: a line changes there first, then here.
 // - Signed off by the owner: every line here (2026-10-11; powerPackLore 2026-10-12, the
-//   item's lore: the technology that fuelled the Old Makers' ships, made now, not
+//   item's lore: the technology that fueled the Old Makers' ships, made now, not
 //   salvaged). A rewording is one line: older lore is rewritten on the next look.
 export const LINES = {
   powerPackLore: "The same fuel the Old Makers' ships ran on.",
@@ -361,7 +361,7 @@ export const parseCarry = (message) => {
   return { player: q.player, types: types.map((t) => (t.includes(":") ? t : `minecraft:${t}`)) };
 };
 
-// Every shulker box colour's id ends so; "minecraft:shulker_box" is the undyed one.
+// Every shulker box color's id ends so; "minecraft:shulker_box" is the undyed one.
 export const isShulkerBox = (typeId) => typeId.endsWith("shulker_box");
 
 // The console line answering a carry count: where they stand (so the backend can look
@@ -434,7 +434,7 @@ export const scanBox = (at, height, reach = SCAN_REACH) => {
 export const inScanBox = (at, loc, reach = SCAN_REACH) =>
   ["x", "y", "z"].every((k) => Math.abs(loc[k] - Math.floor(at[k])) <= reach);
 
-// The nearest block to the player by 3D distance to its centre; undefined for none.
+// The nearest block to the player by 3D distance to its center; undefined for none.
 export const nearestBlock = (at, locations) => {
   let best;
   let bestD = Infinity;
@@ -483,6 +483,6 @@ export const scanLine = (scan, target, here, view) => {
   const label = `Scanning: ${scan.label}`;
   if (!target) return `${label} · none nearby`;
   const dim = Object.keys(DIMS).find((k) => DIMS[k] === here.dim) ?? here.dim;
-  // Aimed at the block's centre, so standing on it reads as here.
+  // Aimed at the block's center, so standing on it reads as here.
   return trackerLine({ x: target.x + 0.5, y: target.y, z: target.z + 0.5, dim, label }, here, view, undefined);
 };

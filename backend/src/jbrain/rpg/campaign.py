@@ -391,7 +391,7 @@ class Campaigns:
             "setting": found.setting,
             "setting_name": setting.name,
             "ruleset": found.ruleset,
-            # A Traveller campaign enrols the Travellers made on this pack.
+            # A Traveller campaign enrolls the Travellers made on this pack.
             "rules_pack": setting.rules_pack,
             "stage": found.stage,
             "archived": bool(state.get("archived")),
@@ -484,7 +484,8 @@ class Campaigns:
             raise NotFoundError("There is no such character.")
         if char.ruleset != found.ruleset:
             raise CampaignError(
-                f"{char.name} plays by other rules; a campaign enrols its own ruleset's characters."
+                f"{char.name} plays by other rules; a campaign enrolls its own ruleset's"
+                " characters."
             )
         if found.ruleset == "traveller":
             # A Traveller is made on a rules pack, not for one setting, and is kept from one
@@ -502,7 +503,7 @@ class Campaigns:
                 raise CampaignError(f"{char.name} is dead.")
         elif char.sheet.get("setting") != found.setting:
             raise CampaignError(
-                f"{char.name} was made for another setting; a campaign enrols its own setting's"
+                f"{char.name} was made for another setting; a campaign enrolls its own setting's"
                 " characters."
             )
         elif char.sheet.get("dead") or len(char.sheet.get("trauma") or []) >= engine.TRAUMA_MAX:

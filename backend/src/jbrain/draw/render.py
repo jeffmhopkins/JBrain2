@@ -158,7 +158,7 @@ def _colour(element: Element, on_photo: bool) -> tuple[float, float, float]:
     """Resolve a semantic tone to ink.
 
     "auto" means high contrast against what is underneath: rose over a photograph
-    (the conventional annotation colour, and the one that reads as *danger* here),
+    (the conventional annotation color, and the one that reads as *danger* here),
     near-black on a blank sheet."""
     if element.tone == "auto":
         return _PALETTE["danger"] if on_photo else _PALETTE["neutral"]

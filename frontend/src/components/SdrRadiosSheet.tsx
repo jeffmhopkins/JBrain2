@@ -80,7 +80,7 @@ export function SdrRadiosSheet({ openOn, onOpenAprs, onClose }: Props) {
             const job = session ? jobOf(session) : "idle";
             return (
               // Pressed buttons, not a `tablist`: the mock's shape, and honest ARIA —
-              // a real tablist owes arrow-key navigation and a labelled tabpanel, and
+              // a real tablist owes arrow-key navigation and a labeled tabpanel, and
               // half of one reads worse to a screen reader than a plain toggle.
               <button
                 key={radio.serial}

@@ -67,7 +67,7 @@ def test_split_puts_the_picture_on_the_left_cropped_to_fill() -> None:
 
 def test_picture_alone_is_shown_whole_with_bars() -> None:
     img = _open(F.render("", "", _jpeg(1000, 1000, (30, 200, 30))))
-    # A square on a wide screen: centre is the picture, the edges are the sheet.
+    # A square on a wide screen: center is the picture, the edges are the sheet.
     assert _px(img, F.W // 2, F.H // 2)[1] > 150
     assert _px(img, 10, F.H // 2) == pytest.approx((12, 13, 16), abs=2)
 

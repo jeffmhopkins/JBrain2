@@ -257,7 +257,7 @@ async def test_starting_names_the_radio_and_the_purpose(
     assert body["purpose"] == "spectrum"
     assert body["serial"] == "77192819"
     assert body["start_hz"] == 88_000_000
-    # No `frequency_hz` is sent at all: a span's centre is the only frequency it has,
+    # No `frequency_hz` is sent at all: a span's center is the only frequency it has,
     # and the sidecar is the one place that derives it.
     assert "frequency_hz" not in body
 
@@ -517,7 +517,7 @@ def test_a_span_one_capture_covers_is_never_hopped() -> None:
 
 
 def test_wide_shortwave_is_still_refused_rather_than_folded() -> None:
-    """Below 24 MHz the ADC is fed directly and each hop's centre would have to satisfy
+    """Below 24 MHz the ADC is fed directly and each hop's center would have to satisfy
     the Nyquist window on its own; a plan that ignored that would draw a picture made
     of folded images and look perfectly plausible."""
     assert bands.hop_plan(3_000_000, 8_000_000) is None

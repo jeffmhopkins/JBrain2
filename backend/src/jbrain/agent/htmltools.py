@@ -142,7 +142,7 @@ def build_html_handlers(
             _clamp(arguments.get("pad"), DEFAULT_PAD, 0, MAX_PAD),
             max(0, (width - MIN_CONTENT_WIDTH) // 2),
         )
-        # An explicit height is honoured but clamped; omitting it is the good path — the
+        # An explicit height is honored but clamped; omitting it is the good path — the
         # page is measured and shot at its own content height, so a short card is not
         # padded out to a guessed one.
         height = _optional_dim(arguments.get("height"), 1, max_css_height(width, RENDER_SCALE))

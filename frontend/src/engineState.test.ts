@@ -39,7 +39,7 @@ describe("engine state helpers", () => {
     // Another process's switch: not our lock, but a non-terminal stage.
     expect(switchInFlight(engineState({ switch: switchStatus({ stage: "loading" }) }))).toBe(true);
     expect(switchInFlight(engineState({ switch: switchStatus({ stage: "done" }) }))).toBe(false);
-    // A cancelled switch is over: no 2 s beat, no "switching" forever.
+    // A canceled switch is over: no 2 s beat, no "switching" forever.
     expect(switchInFlight(engineState({ switch: switchStatus({ stage: "cancelled" }) }))).toBe(
       false,
     );
@@ -138,7 +138,7 @@ describe("engine client", () => {
 
   it("cancel surfaces a past-draining 409 rather than falling through", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
-      json({ detail: "only a draining switch can be cancelled" }, 409),
+      json({ detail: "only a draining switch can be canceled" }, 409),
     );
     vi.stubGlobal("fetch", fetchMock);
     const err = await api.cancelEngineSwitch().catch((e: unknown) => e);

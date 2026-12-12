@@ -36,9 +36,9 @@ brain.
   | 40/140 (0.87 rad) | 28° up | 9° below level | about 0.6 m out |
   | Past about 1 rad | 27° up (the body bottoms out) | 11° below level | about 0.5 m out |
 
-  The common "find where the floor ends" approach cannot see the half metre that matters. What
+  The common "find where the floor ends" approach cannot see the half meter that matters. What
   can work is each pixel's place in the room: from its depth, the camera's pitch and the lens
-  height, how far it is across the floor, which way and how high. Anything under half a metre is
+  height, how far it is across the floor, which way and how high. Anything under half a meter is
   something his legs would walk into. The 10 cm lens height is the body model's, not measured
   on the robot.
 - **Candidate models:**
@@ -57,7 +57,7 @@ brain.
  sim:   MuJoCo depth + geom ids (+ phone-like noise) ┘
 ```
 
-**Maps** are the seam. A source hands `gbVision.feed()` one camera frame's depth map (metres
+**Maps** are the seam. A source hands `gbVision.feed()` one camera frame's depth map (meters
 along the camera's axis, per pixel) and label map (an index into the page's `VOCAB`, per pixel),
 with the camera's pitch and lens height. Each source maps its own classes onto the vocabulary:
 ADE20K's on the phone, geom names in the sim. Everything after the maps is one file,
@@ -68,14 +68,14 @@ blank walls stop mattering.
 - Nine directions across his view, each with how far the nearest thing at his height is, what
   it is, or how far the picture can tell it is clear.
 - The openings among them: a run of directions much further than what flanks it.
-- The labelled things in view, with bearing and distance.
+- The labeled things in view, with bearing and distance.
 
 Bearings are degrees, positive to his left, as everywhere on the page.
 
 **Uses**, each live only while a source has fed a fresh frame:
 1. One line in each turn on legs: left, ahead and right, the open ways and the things in view.
 2. Pushing: a forward walk with something under 0.7 m ahead that gets no closer in six seconds
-   (or touching it) stops the walk, beside the grey-thumbnail check that the blank walls defeat.
+   (or touching it) stops the walk, beside the gray-thumbnail check that the blank walls defeat.
 3. A way (`explore:{go}`) or a round of the walls does not start a walk into something seen
    within 0.3 m. A round turns away from it as if it had bumped.
 4. The view strip's text says how far each of the eight ways is clear, from the directions he
@@ -97,7 +97,7 @@ wired into `growbot-pano.js` and `growbot-map.js`. `growbot/sim/dave_sim/vision.
 maps at 48x64 about three times a second, and `--vision` picks the source.
 
 Against rays cast in the sim house from eight poses, the per-direction distances came within a
-few centimetres of the truth. The labels came out right too: sofa, shelf, counter, plant, person
+few centimeters of the truth. The labels came out right too: sofa, shelf, counter, plant, person
 and the cat.
 
 V1 also brought in a more upright rest (owner, 2026-11-18: "maybe default standing stance should
@@ -147,7 +147,7 @@ in `house.py`, or the blank walls the depth sense was meant to get past come bac
 - A round of the walls keeps the wall at a set distance by the side directions, instead of
   probing into it and bumping.
 - A doorway the depth sense sees goes on his map by itself.
-- "Am I stuck" no longer needs the grey-thumbnail check.
+- "Am I stuck" no longer needs the gray-thumbnail check.
 
 ## Risks
 

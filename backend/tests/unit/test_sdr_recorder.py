@@ -53,7 +53,7 @@ class _Response:
         self.closed = False
         #: Set once every scripted chunk has been handed over. Tests that assert on the
         #: WHOLE clip wait for it first: `stop()` racing the reader is the recorder's
-        #: correct behaviour, so a test that stopped mid-script would be asserting on a
+        #: correct behavior, so a test that stopped mid-script would be asserting on a
         #: coin toss.
         self.drained = asyncio.Event()
 

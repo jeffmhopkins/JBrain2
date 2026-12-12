@@ -5,7 +5,7 @@ it has to re-stamp the active engine's llama-swap config first, exactly as the a
 It must not write that file itself: the worker processes untrusted content (mail, web pages,
 uploads), and a writable models directory would let a compromised worker write a llama-swap
 `cmd:` that the gateway executes, or swap a GGUF. So its models mount stays read-only and it
-asks the api, which owns the write, serialises it with its own loads' re-stamps, and keeps
+asks the api, which owns the write, serializes it with its own loads' re-stamps, and keeps
 any failure where the settings screen reads it (`llm_settings.gateway_config_error`).
 
 The bearer is DERIVED from the supervisor token both processes already hold, rather than a new

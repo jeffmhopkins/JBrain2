@@ -4,7 +4,7 @@
 List the open proposals, open a tree, approve/reject a node (cascading by
 containment), and enact — which runs every approved leaf whose prerequisites are
 satisfied through the agent-note executor, holding the rest. The agent's authority
-never changes: each approval authorises one bounded operation, run by the trusted
+never changes: each approval authorizes one bounded operation, run by the trusted
 executor under the owner's hand.
 """
 
@@ -97,7 +97,7 @@ class EnactOut(BaseModel):
     enacted: list[str]
     held: list[str]
     # A server-authored summary of what this enact did (INLINE_APPROVALS_PLAN §3.1) —
-    # the honest, DB-derived artefact the PWA sends back to the assistant so it follows
+    # the honest, DB-derived artifact the PWA sends back to the assistant so it follows
     # up. "" when nothing ran.
     outcome: str = ""
 

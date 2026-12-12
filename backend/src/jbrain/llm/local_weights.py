@@ -132,7 +132,7 @@ def drop_weights_page_cache(models_dir: str, model_id: str) -> float | None:
     `POSIX_FADV_DONTNEED` only drops CLEAN pages, and weights are read-only, so this can
     never lose a write. It is advisory: the kernel may decline, and pages another process
     still has mapped stay. Best-effort throughout — a failure here costs memory, never
-    correctness, so it degrades to the prior behaviour rather than failing a load.
+    correctness, so it degrades to the prior behavior rather than failing a load.
 
     Deliberately targeted rather than the global `drop_caches` the update path uses
     (deploy/update-inner.sh): this touches only the weights just read, so Postgres's

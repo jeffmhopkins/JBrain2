@@ -4,7 +4,7 @@ surfaces build on.
 - `GET /pet` — the current authoritative state (creating the pet on first read).
 - `POST /pet/command` — a play command: a kid button (dance/chase/hide/…) that expands to
   a bounded action script, `say` (freeform → the hybrid keyword→LLM router → a script or
-  colour), `color` (the phone palette), or a parent `move`. Applies it, broadcasts the new
+  color), `color` (the phone palette), or a parent `move`. Applies it, broadcasts the new
   state, and returns it.
 - `GET /pet/stream` — a Server-Sent-Events stream (matching the repo's SSE-not-WS
   choice): an initial snapshot, then every subsequent state change, so the Wall and
@@ -67,7 +67,7 @@ def _router(request: Request) -> LlmRouter:
     return cast(LlmRouter, request.app.state.llm_router)
 
 
-# Ephemeral wall effects (never persisted): the "turn X <colour>" / "make X bigger" overrides.
+# Ephemeral wall effects (never persisted): the "turn X <color>" / "make X bigger" overrides.
 # Bounds keep a kid from making a thing vanish or fill the room.
 _SCALE_MIN, _SCALE_MAX = 0.4, 2.5
 _GROW_STEP, _SHRINK_STEP = 1.25, 0.8
@@ -115,7 +115,7 @@ def _resized(cur: float, value: str) -> float:
 
 
 def _apply_effect(fx: dict[str, Any], *, kind: str, target: str, value: str) -> None:
-    """Fold a recolor/resize/form intent into the ephemeral store. Colour 'default' / a size
+    """Fold a recolor/resize/form intent into the ephemeral store. Color 'default' / a size
     'reset' drop the override (back to the object's built-in look/size)."""
     if kind == "form":
         fx["pet_form"] = value
@@ -162,8 +162,8 @@ class PetOut(BaseModel):
     carrying: str | None
     lights_on: bool
     objects: dict[str, list[float]]
-    # Ephemeral "turn X <colour>" / "make X bigger" wall effects (docs — talk-box commands):
-    # a per-object colour override, a per-object scale, and the robot's own scale. NEVER
+    # Ephemeral "turn X <color>" / "make X bigger" wall effects (docs — talk-box commands):
+    # a per-object color override, a per-object scale, and the robot's own scale. NEVER
     # persisted — held only in memory (`app.state.pet_effects`), overlaid here for the wall's
     # poll, and cleared when the wall reloads, so a fresh display starts back at the defaults.
     object_colors: dict[str, str] = {}
@@ -238,7 +238,7 @@ CommandAction = Literal[
 
 class CommandIn(BaseModel):
     """A command from a surface. `x`/`z` (normalized floor coords in [-1, 1]) are read only
-    for `move`; `text` is the child's message for `say`, or the colour name for `color`."""
+    for `move`; `text` is the child's message for `say`, or the color name for `color`."""
 
     action: CommandAction
     x: float | None = None
@@ -302,7 +302,7 @@ async def _say(
     if intent is not None and intent.kind == "color":
         info = await repo.set_color(ctx, domain=domain, color=intent.value, speech=intent.speech)
     elif intent is not None and intent.kind == "reset_all":
-        # "Reset everything" — wipe every ephemeral effect AND the pet's own colour, in one go.
+        # "Reset everything" — wipe every ephemeral effect AND the pet's own color, in one go.
         request.app.state.pet_effects = _fresh_effects()
         info = await repo.set_color(ctx, domain=domain, color="default", speech=intent.speech)
     elif intent is not None and intent.kind in ("recolor", "resize", "form", "scene", "statue"):
@@ -316,7 +316,7 @@ async def _say(
         emote = "wiggle" if intent.kind == "resize" else "spin"  # a twirl sells a form/scene change
         script = canned_script(emote, objects=state.objects)
         info = await repo.run_script(ctx, domain=domain, script=script, speech=intent.speech)
-    elif intent is not None:  # a recognised command action or a bit of small talk — no LLM
+    elif intent is not None:  # a recognized command action or a bit of small talk — no LLM
         script = canned_script(intent.value, objects=state.objects)
         info = await repo.run_script(ctx, domain=domain, script=script, speech=intent.speech)
     else:  # open-ended → the LLM, but it must never break the interaction
@@ -387,7 +387,7 @@ async def internal_say(request: Request, body: SayIn) -> PetOut:
     """Drive the pet from the on-box wall's voice listener (deploy/wall). Internal-only (Caddy
     never routes /internal off-box) and wall-token-gated, so it is reached solely through the
     wall's same-origin proxy and the exposure equals the wall itself: LAN-only, and the owner
-    authorised that by deploying the wall. Kept safe by construction — the pet lives in the
+    authorized that by deploying the wall. Kept safe by construction — the pet lives in the
     non-sensitive 'general' domain (no health/finance/location), the talk brain's persona is
     built only from in-scope pet state, and:
     it is RATE-LIMITED (a LAN client of the wall can't flood the local LLM) and does NOT write

@@ -70,7 +70,7 @@ def test_children_stop_at_the_pool_but_the_root_reserve_survives() -> None:
 
 
 def test_children_stop_early_when_a_stage_reserve_is_carved() -> None:
-    """The spend-time stop honours `stage_reserve`, so a greedy producer fan is halted
+    """The spend-time stop honors `stage_reserve`, so a greedy producer fan is halted
     at the reserve — never allowed to eat the slice a later stage (deep_research's
     analyst/critique, or a staged final wave) was promised. Matches the admission gate:
     `children_exhausted` is exactly `children_remaining() == 0`."""

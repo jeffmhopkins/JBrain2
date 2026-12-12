@@ -216,7 +216,7 @@ describe("the recordings library", () => {
 
   it("shows the box's own refusal when the first read fails", async () => {
     // Not "Reading the library…" for ever: a first load that failed used to be the
-    // DEFAULT experience on a box with no radio, on the neighbouring APRS tab.
+    // DEFAULT experience on a box with no radio, on the neighboring APRS tab.
     vi.spyOn(api, "getSdrRecordings").mockRejectedValue(
       new ApiError(500, "the recordings table is unreadable"),
     );

@@ -351,7 +351,7 @@ async def test_cancelling_the_caller_still_propagates() -> None:
 @pytest.mark.asyncio
 async def test_stop_after_the_turn_finished_reports_false_and_the_run_stays_done() -> None:
     """The window between the turn returning and the run being recorded: the turn is still
-    tracked but can no longer be cancelled, so a Stop must not claim it stopped anything."""
+    tracked but can no longer be canceled, so a Stop must not claim it stopped anything."""
     gate, writing = asyncio.Event(), asyncio.Event()
 
     class SlowTranscript(FakeTranscript):

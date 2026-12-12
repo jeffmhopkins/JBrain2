@@ -254,7 +254,7 @@ async def test_an_attachment_read_by_a_model_is_not_also_read_from_its_chunks() 
     """The text-layer half is consulted per attachment and ONLY where the vision cache
     said nothing. Today the two halves cannot collide — `list_text_layer` filters to
     `source_kind='text-layer'` chunks and OCR text is chunked as `'ocr'` — so this is
-    defence in depth, not a live overlap: the filter and the per-attachment gate are two
+    defense in depth, not a live overlap: the filter and the per-attachment gate are two
     independent reasons an attachment is read once, and either one surviving alone is
     enough. What it buys is worth keeping cheap: reading the same page twice would double
     the words, double the budget they spend, and offer the model a second copy to
@@ -498,7 +498,7 @@ def test_the_third_party_banner_says_whose_words_these_are() -> None:
 
 def test_only_an_owner_provenance_counts_as_the_owner_s_own_words() -> None:
     """The predicate is `notes.provenance`, and it fails closed on anything it does not
-    recognise: a provenance added after this code is a provenance this code cannot vouch
+    recognize: a provenance added after this code is a provenance this code cannot vouch
     for, and the safe reading of an unknown origin is that it is not Jeff's."""
     from jbrain.analysis.thirdparty import THIRD_PARTY_PROVENANCE, is_third_party
 

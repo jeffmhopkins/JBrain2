@@ -244,7 +244,7 @@ async def watch(
     try:
         yield arrived.set
     finally:
-        # Cancelled rather than awaited: this runs on the turn's way out, including when the
+        # Canceled rather than awaited: this runs on the turn's way out, including when the
         # consumer abandons the stream mid-answer, and a diagnostic must not hold that up.
         arrived.set()
         task.cancel()

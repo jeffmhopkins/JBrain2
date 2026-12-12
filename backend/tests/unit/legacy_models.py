@@ -248,13 +248,13 @@ LEGACY: tuple[LocalModel, ...] = (
             "--spec-draft-n-max",
             "3",
             # q8_0 KV. `-fa` is served unconditionally, which llama.cpp requires for a
-            # quantised cache. MEASURED 2026-08-21: this family's served KV is the single
+            # quantized cache. MEASURED 2026-08-21: this family's served KV is the single
             # largest window-scaling cost on the box — 8.0 GiB per 128k at f16, more than
             # half the weights again at the full window — and q8_0 halves the cache proper
             # (MODEL_PROMPTING.md derives 4.25 from 2 x 4 x 256 x 1.0625 x 16 layers).
             #
             # `_QWEN38_KV_GB_PER_128K` MOVES WITH THIS and the two may never be changed
-            # apart: serving a quantised cache while budgeting f16 over-reserves every one
+            # apart: serving a quantized cache while budgeting f16 over-reserves every one
             # of these models by ~4 GiB, which evicts models that fit — and the inverse,
             # budgeting q8 while serving f16, under-reserves on the box's freeze path.
             "-ctk",
@@ -332,13 +332,13 @@ LEGACY: tuple[LocalModel, ...] = (
             "--spec-draft-n-max",
             "3",
             # q8_0 KV. `-fa` is served unconditionally, which llama.cpp requires for a
-            # quantised cache. MEASURED 2026-08-21: this family's served KV is the single
+            # quantized cache. MEASURED 2026-08-21: this family's served KV is the single
             # largest window-scaling cost on the box — 8.0 GiB per 128k at f16, more than
             # half the weights again at the full window — and q8_0 halves the cache proper
             # (MODEL_PROMPTING.md derives 4.25 from 2 x 4 x 256 x 1.0625 x 16 layers).
             #
             # `_QWEN38_KV_GB_PER_128K` MOVES WITH THIS and the two may never be changed
-            # apart: serving a quantised cache while budgeting f16 over-reserves every one
+            # apart: serving a quantized cache while budgeting f16 over-reserves every one
             # of these models by ~4 GiB, which evicts models that fit — and the inverse,
             # budgeting q8 while serving f16, under-reserves on the box's freeze path.
             "-ctk",
@@ -405,13 +405,13 @@ LEGACY: tuple[LocalModel, ...] = (
             "--spec-draft-n-max",
             "3",
             # q8_0 KV. `-fa` is served unconditionally, which llama.cpp requires for a
-            # quantised cache. MEASURED 2026-08-21: this family's served KV is the single
+            # quantized cache. MEASURED 2026-08-21: this family's served KV is the single
             # largest window-scaling cost on the box — 8.0 GiB per 128k at f16, more than
             # half the weights again at the full window — and q8_0 halves the cache proper
             # (MODEL_PROMPTING.md derives 4.25 from 2 x 4 x 256 x 1.0625 x 16 layers).
             #
             # `_QWEN38_KV_GB_PER_128K` MOVES WITH THIS and the two may never be changed
-            # apart: serving a quantised cache while budgeting f16 over-reserves every one
+            # apart: serving a quantized cache while budgeting f16 over-reserves every one
             # of these models by ~4 GiB, which evicts models that fit — and the inverse,
             # budgeting q8 while serving f16, under-reserves on the box's freeze path.
             "-ctk",
@@ -433,7 +433,7 @@ LEGACY: tuple[LocalModel, ...] = (
         "a 'task-execution machine / never refuse, no pushback' system prompt that is emitted "
         "ABOVE the caller's own system message on every turn, with no way to switch it off from "
         "the API — so it displaces JBrain's prompts and is itself part of what the refusal score "
-        "measures; (2) it is vendor-labelled EXPERIMENTAL. Same base as the qwen3.8-27b twins "
+        "measures; (2) it is vendor-labeled EXPERIMENTAL. Same base as the qwen3.8-27b twins "
         "(dense 27B, text + vision, hybrid thinking, ~16.5 GiB at Q4_K_M), so it co-resides "
         "beside gpt-oss-120b and behaves identically on everything except refusal.",
         supports_reasoning=True,

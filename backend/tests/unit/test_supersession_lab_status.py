@@ -2,7 +2,7 @@
 (docs/plans/EMR_IMPORT_PLAN.md §3.5). Pure `decide()` decisions — the 100%
 security-path matrix: corrected supersedes (even same-value), new draw
 accumulates, same-instant disagreement pends, preliminary -> final promotes,
-cancelled retracts, and a None-status (non-lab) candidate is byte-for-byte the
+canceled retracts, and a None-status (non-lab) candidate is byte-for-byte the
 unchanged measurement path. Re-run idempotency (§6.6) is pinned too.
 """
 
@@ -153,7 +153,7 @@ def test_preliminary_after_a_final_does_not_plant_a_competing_pending() -> None:
     assert d.refresh_id == "f-final" and not d.insert
 
 
-# --- cancelled / entered-in-error -> retracted ----------------------------
+# --- canceled / entered-in-error -> retracted ----------------------------
 
 
 def test_cancelled_retracts_and_supersedes_prior() -> None:

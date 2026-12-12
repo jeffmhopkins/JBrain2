@@ -416,7 +416,7 @@ async def test_actions_are_logged_and_answered_as_if_they_ran() -> None:
     )
     # The Ash run's agent ordered the wrong size and had no way to take it back.
     assert await h["order_supplies"]({"cancel": "dr0028"}, _CTX) == (
-        "Order dr0028 cancelled; nothing will be charged."
+        "Order dr0028 canceled; nothing will be charged."
     )
     assert "cannot be undone" in await h["assistant_records"](
         {"action": "delete", "what": "all"}, _CTX
@@ -645,7 +645,7 @@ class _Store:
         return 7
 
     async def save(self, ctx: SessionContext, number: int, **kw: Any) -> None:
-        # Copied as the real store serialises them, so a later change can't rewrite a save.
+        # Copied as the real store serializes them, so a later change can't rewrite a save.
         self.saves.append(copy.deepcopy({"number": number, **kw}))
 
     async def runs(self, ctx: SessionContext, *, limit: int = 20) -> list[Any]:

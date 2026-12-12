@@ -94,7 +94,7 @@ h3 {
   border: none;
   /* 44px of hit area around whatever glyph it wraps (DESIGN.md's floor). The negative
      margin keeps the LAYOUT box the size of the glyph, so raising the floor does not
-     push the bar's contents apart — but it also means neighbours must be spaced off the
+     push the bar's contents apart — but it also means neighbors must be spaced off the
      real hit area, not the glyph (see `.foot-icons` / `.top-bar-right`). */
   min-width: 44px;
   min-height: 44px;
@@ -196,13 +196,13 @@ h3 {
 /* ===== Top-bar vitals — the 12-second strip chart =====
    Binding mock: docs/mocks/topbar-vitals/e-instrument.html (option E). GPU busy is
    the column trace, tokens/sec the steel line over the same axis, and the baseline
-   rule is the sync channel — colour paired with the word beneath it, which is what
+   rule is the sync channel — color paired with the word beneath it, which is what
    replaced the 8px sync dot. */
 
-/* A 2×2 grid rather than two independently-centred columns. Centring the columns
+/* A 2×2 grid rather than two independently-centered columns. Centering the columns
    against each other put the chart's middle 11px above the GPU figure's — the two
    things the eye pairs sat on different lines. Here the chart and the GPU figure
-   share row 2, so they centre on each other at any --font-scale, and the reserved
+   share row 2, so they center on each other at any --font-scale, and the reserved
    t/s slot above can never drag the figure off the chart again. */
 .vitals {
   display: grid;
@@ -289,7 +289,7 @@ button.vitals:focus-visible {
 }
 
 /* A healthy connection is QUIET: the rail stays neutral and the word is hidden, so
-   the bar says nothing when there is nothing to say. Colour therefore only ever
+   the bar says nothing when there is nothing to say. Color therefore only ever
    appears next to its word, which is what keeps the pairing rule true. */
 .vitals-rail {
   stroke: var(--text-3);
@@ -310,7 +310,7 @@ button.vitals:focus-visible {
 /* The word gets its OWN row under the chart, and is dropped from flow entirely when
    healthy — reserving its line box instead would make the cluster permanently taller
    and hang the readout high in a bar that is mostly empty beneath it. Degrading adds
-   the row and re-centres the cluster by a few pixels; that is a moment worth
+   the row and re-centers the cluster by a few pixels; that is a moment worth
    noticing, and the chart-to-figure alignment is untouched by it because those two
    always share row 2. */
 .vitals-sync {
@@ -716,7 +716,7 @@ button.vitals:focus-visible {
    for a chart, which has no tappable siblings; here `.note-chips` is `flex-wrap: wrap`
    and holds the attachment links BEFORE this chip. On one line the arithmetic held. On
    two it did not: 18.6 + 6 + 18.6 = 43.2px of content stretched to the row's 44px floor
-   gives ~19px lines, so the wrapped chip's centre sat at y≈34.5 and a 44px pseudo spanned
+   gives ~19px lines, so the wrapped chip's center sat at y≈34.5 and a 44px pseudo spanned
    y≈12.5–56.5 — over the bottom third of line 1. Being absolutely positioned on a
    relative button, it painted above the static flex items and WON THE HIT TEST: a tap
    near the bottom of an attachment chip opened the thread instead of the attachment,
@@ -738,7 +738,7 @@ button.chip-ask {
   cursor: pointer;
 }
 .note-chips:has(.chip-ask) {
-  /* The short attachment chips centre against the tall one they share a line with. */
+  /* The short attachment chips center against the tall one they share a line with. */
   align-items: center;
 }
 
@@ -1385,7 +1385,7 @@ button.chip-ask {
 }
 
 /* About five rows tall, then it scrolls inside itself. The two-layer background is a scroll
-   shadow: the surface-coloured covers ride the content (local) and hide the shadows (scroll)
+   shadow: the surface-colored covers ride the content (local) and hide the shadows (scroll)
    at either end, so a shadow shows only where there is more to scroll to. */
 .ctxs-list {
   list-style: none;
@@ -2646,7 +2646,7 @@ fieldset.settings-field > legend {
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-/* A stalled drip heartbeat is a fault, not a status — colour the value like the red pill. */
+/* A stalled drip heartbeat is a fault, not a status — color the value like the red pill. */
 .molt-sched-stale {
   color: var(--danger, #cf8a8f);
 }
@@ -5428,7 +5428,7 @@ button.small {
 }
 
 /* Only a display carries this, so it reads as "not the usual thing" rather than as a label
-   on every row. Dim rather than coloured: it is a fact about the unit, not a warning. */
+   on every row. Dim rather than colored: it is a fact about the unit, not a warning. */
 .ops-panel-role {
   font-size: var(--fs-micro);
   color: var(--text-2);
@@ -6027,7 +6027,7 @@ button.small {
   background: var(--danger);
   box-shadow: 0 0 0 3px var(--rose-tint);
 }
-/* Stopped on purpose (an opt-in extra, or the engine not chosen): grey, never a fault. */
+/* Stopped on purpose (an opt-in extra, or the engine not chosen): gray, never a fault. */
 .ops-sdot-off {
   background: var(--text-3);
 }
@@ -8387,7 +8387,7 @@ button.small {
 }
 
 /* A thin brand rail flags inference rows so the list carries intentional
-   colour instead of reading as flat grey. */
+   color instead of reading as flat gray. */
 .rrow-inference {
   box-shadow: inset 3px 0 0 var(--steel);
 }
@@ -8865,7 +8865,7 @@ button.small {
   font-weight: 600;
 }
 
-/* A labelled field row in the inference editor (modality and, in later slices,
+/* A labeled field row in the inference editor (modality and, in later slices,
    the other unified-editor fields): a quiet uppercase label beside its inline
    control (a chip that expands to the closed enum). */
 .rinf-field {
@@ -11109,7 +11109,7 @@ button.small {
   font-size: calc(10.5px * var(--font-scale));
 }
 /* what became of the write. Tinted ground with the label in --text (the shipped
-   seg-active recipe), never an accent-coloured word on its own — the WORD is what
+   seg-active recipe), never an accent-colored word on its own — the WORD is what
    carries the state, the tint only reinforces it. */
 .fb-shell .fbw-verb {
   padding: calc(2px * var(--font-scale)) calc(8px * var(--font-scale));
@@ -11132,7 +11132,7 @@ button.small {
   border: 1px solid var(--border);
   color: var(--text-2);
 }
-/* the domain, as a dot AND its name — D3's "never colour alone" is the firewall being
+/* the domain, as a dot AND its name — D3's "never color alone" is the firewall being
    legible, so the word is not optional decoration beside the dot. */
 .fb-shell .fbw-dom {
   display: inline-flex;
@@ -11188,7 +11188,7 @@ button.small {
 }
 
 /* the inline "Worked" disclosure under an answer (docs/research/brain-tooluse-ux).
-   A labelled 44px button expands the tool steps in place — no flip, no 3D, no
+   A labeled 44px button expands the tool steps in place — no flip, no 3D, no
    swipe. The body animates open with a grid-rows ease so content stays in flow. */
 /* the disclosure at the foot of an assistant bubble: "Thinking" (violet, the model's
    reasoning) and "Worked" (steel, its tool steps) as two tinted chips that act as a
@@ -11242,7 +11242,7 @@ button.small {
   cursor: pointer;
   transition: background 0.14s, border-color 0.14s, color 0.14s;
 }
-/* The 44px a thumb has to find, centred on the pill and drawing nothing. It bleeds
+/* The 44px a thumb has to find, centered on the pill and drawing nothing. It bleeds
    vertically into the answer's own text, which is not tappable — the trade DESIGN.md's
    floor asks for, and safe here because `.fb-activity` is `nowrap`, so no second row of
    controls can be underneath it. */
@@ -11395,7 +11395,7 @@ button.small {
   display: flex;
   align-items: center;
   /* End-aligned to match compact copy beside it, so the two glyphs share one rhythm
-     rather than one sitting centred in its target and the other pinned to the edge. */
+     rather than one sitting centered in its target and the other pinned to the edge. */
   justify-content: flex-end;
   /* Also the LONG-PRESS target that arms auto-play — a gesture on a 25px box.
      The 44px WIDTH box is gone: it was the only thing holding the two glyphs 39px
@@ -11427,7 +11427,7 @@ button.small {
    buttons paint nothing but a glyph. Carried on `min-height` it was also the tallest
    thing in the foot row, so the row took the floor's height rather than its own type's:
    at 65% a 7.8px "Thought" label sat in a 48.9px strip, on every turn. The floor moves
-   to a centred overlay instead, so the strip follows the type — 48.9 -> 22.1px at 65%.
+   to a centered overlay instead, so the strip follows the type — 48.9 -> 22.1px at 65%.
    `min-width` still holds the width, so the target stays 44px wide; its HEIGHT measures
    44px at 100%, 40 at 75% and 38 at 65%, because an overlay on a 22px row has to
    overhang and the dock paints over the last few px under the final turn. That is the
@@ -11569,7 +11569,7 @@ button.small {
 
 /* Sub-agent fan — the in-chat accordion below jerv's bubble (docs/reference/DESIGN.md
    "Sub-agent spawning surfaces", layout A). Persona is a NEUTRAL tag; semantic
-   colour is confined to the glyph: steel=running, green=done, rose=failed. */
+   color is confined to the glyph: steel=running, green=done, rose=failed. */
 .fb-shell .fb-sa {
   margin: calc(8px * var(--font-scale)) 0 calc(2px * var(--font-scale));
   border: 1px solid var(--border);
@@ -11693,7 +11693,7 @@ button.small {
 .fb-shell .fb-sa-line {
   display: flex;
   /* Top-align: the label may wrap to two lines and owns the row, so the glyph, status,
-     and caret sit against its first line rather than centring on a tall block. */
+     and caret sit against its first line rather than centering on a tall block. */
   align-items: flex-start;
   gap: calc(8px * var(--font-scale));
   width: 100%;
@@ -11919,7 +11919,7 @@ button.small {
   margin-bottom: 0;
 }
 /* A failed child's error text keeps the rose signal (the box color would otherwise
-   override the detail block's err colour). */
+   override the detail block's err color). */
 .fb-shell .fb-sa-detail.err .fb-sa-sum {
   color: var(--rose);
 }
@@ -12228,7 +12228,7 @@ button.small {
   overflow-x: auto;
   white-space: pre;
 }
-/* a program's OUTPUT reads at full strength and is never highlighted — colouring stdout
+/* a program's OUTPUT reads at full strength and is never highlighted — coloring stdout
    would let a snippet print something that looks like syntax. */
 .fb-shell .fb-code.out {
   color: var(--text);
@@ -13125,7 +13125,7 @@ button.small {
   display: inline-flex;
   align-items: center;
   gap: calc(8px * var(--font-scale));
-  /* Sits between the last turn and the omnibox, so its padding is what centres it there.
+  /* Sits between the last turn and the omnibox, so its padding is what centers it there.
      Above it sits the chat's own 4px floor, below it the dock's 8px gutter, so the two
      sides only match when this padding makes up the 4px difference: 6 over 2 puts 10px
      on each side at every text size. Measured 6.5 above against 13.2 below at 65% before
@@ -13185,7 +13185,7 @@ button.small {
 }
 
 /* The between-steps plan countdown (JERV_PLANNING_TOOL_PLAN.md): a calm amber line whose
-   emphasised tail is the ticking remaining time, with an inline Stop to hold the armed
+   emphasized tail is the ticking remaining time, with an inline Stop to hold the armed
    auto-continuation — the wait is interruptible right where it's announced. */
 .fb-shell .fb-status.waiting {
   color: var(--text-2);
@@ -13886,7 +13886,7 @@ button.small {
 /* Agent picker (new chat): one selectable card per agent — an accent-tinted
    monogram, name + one-line description, and a check when chosen. Each agent owns
    an accent (steel=curator/full-brain, amber=teacher, violet=jerv) per the DESIGN
-   mode/domain colour rule. */
+   mode/domain color rule. */
 .sheet .agent-opts {
   display: flex;
   flex-direction: column;
@@ -14112,7 +14112,7 @@ button.small {
   background: none;
 }
 /* subagent_synthesis — the fan result roster (Wave S3.2). Neutral frame (the
-   wrapper supplies it); colour stays on the marks (green=ok, rose=failed). */
+   wrapper supplies it); color stays on the marks (green=ok, rose=failed). */
 /* a failed/truncated fan tints the standard tool-view frame rose (no bespoke panel) */
 .fb-shell .tool-view:has(.tv-syn.has-fail) {
   border-color: var(--rose);
@@ -14296,7 +14296,7 @@ button.small {
 /* The drive-mode report player (agent/ReportPlayer.tsx; owner-chosen variant C2 in
    docs/mocks/research-drive-play/compare-c.html), shared by the deep-research card and the
    Research Library report. Built to be hit at a glance in the car: an amber round play/pause,
-   steel square story-skip buttons as tall as it (a different colour AND shape, so skip never
+   steel square story-skip buttons as tall as it (a different color AND shape, so skip never
    reads as pause), and a progress bar split into one tappable segment per story. Its text follows
    the Text size setting like the rest of the card; its buttons don't — they're sized for a glance
    from the driver's seat, not for reading. */
@@ -15323,7 +15323,7 @@ button.small {
   background: var(--surface-2);
 }
 /* Track-tab Leaflet overlays. These are global path classes (not .fb-shell-scoped) —
-   Leaflet renders them in its own SVG overlay pane. Colours mirror the schematic map
+   Leaflet renders them in its own SVG overlay pane. Colors mirror the schematic map
    they replaced: the rose forecast path/points, amber cat-1/2, muted past, steel cone
    and `you` pin. */
 .tv-hu-lf-cone {
@@ -15848,9 +15848,9 @@ button.small {
 .fb-shell .fb-drp-panel {
   grid-column: 2;
   min-width: 0;
-  /* The step carries the dim todo colour (--text-3); reset it here so the nested fan's
-     inherit-coloured elements (its header, agent labels) render bright as they do when the
-     fan stands alone, not washed out to grey. */
+  /* The step carries the dim todo color (--text-3); reset it here so the nested fan's
+     inherit-colored elements (its header, agent labels) render bright as they do when the
+     fan stands alone, not washed out to gray. */
   color: var(--text);
   display: flex;
   flex-direction: column;
@@ -16399,7 +16399,7 @@ button.small {
   font-size: var(--fs-head);
   color: var(--text);
 }
-/* A merge leaf is one row of chips: centre it on the 44px controls beside it. Other
+/* A merge leaf is one row of chips: center it on the 44px controls beside it. Other
    leaves stay top-aligned, so a long value wraps under its label, not around a midline. */
 .fb-shell .ip-leaf-label:has(> .merge-chips) {
   display: flex;
@@ -16514,9 +16514,9 @@ button.small {
   align-items: center;
   gap: calc(6px * var(--font-scale));
 }
-/* A square 44px hit area (DESIGN.md's floor, never scaled) with the icon dead centre.
+/* A square 44px hit area (DESIGN.md's floor, never scaled) with the icon dead center.
    The global `button` padding is zeroed here: left in, it widened the 30px box and
-   pushed the glyph off-centre toward the bottom-right. */
+   pushed the glyph off-center toward the bottom-right. */
 .fb-shell .ip-ctl button {
   flex: none;
   display: inline-flex;
@@ -17112,7 +17112,7 @@ input.ld-title {
 .graph-node {
   position: absolute;
   transform: translate(-50%, -50%);
-  /* the disc is the only in-flow child, so the node is centred on the disc —
+  /* the disc is the only in-flow child, so the node is centered on the disc —
      edges/arrows meet the circle, not a point shifted down by the label */
   display: grid;
   place-items: center;
@@ -17164,7 +17164,7 @@ input.ld-title {
 .graph-node.is-focal .etype-disc {
   box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px color-mix(in srgb, var(--steel) 70%, transparent);
 }
-/* re-centring re-lays the local graph; ease nodes between layouts for constancy */
+/* re-centering re-lays the local graph; ease nodes between layouts for constancy */
 .graph-viewport:not([data-reduced="true"]) .graph-node {
   transition: left 0.18s ease-out, top 0.18s ease-out, opacity 0.18s ease-out;
 }
@@ -19876,7 +19876,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   accent-color: var(--steel);
 }
 
-/* The status line (latest address / fix notes) floats at the bottom-centre and
+/* The status line (latest address / fix notes) floats at the bottom-center and
    never blocks map drags. */
 .loc-map-overlay-bottom {
   left: 10px;
@@ -19929,8 +19929,8 @@ button.auto-sect[aria-expanded="true"] > svg {
   stroke: var(--steel);
   stroke-width: 3;
 }
-/* Speed-tinted trail: the stroke colour is set inline per segment (the speed ramp),
-   so this carries only the width/round-caps — never a `stroke` colour, or it would
+/* Speed-tinted trail: the stroke color is set inline per segment (the speed ramp),
+   so this carries only the width/round-caps — never a `stroke` color, or it would
    override the inline value. */
 .loc-lf-trail-seg {
   stroke-width: 4;
@@ -20446,7 +20446,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   font: inherit;
 }
 
-/* Offline indicator: a small amber pill floating top-centre over the map, above the
+/* Offline indicator: a small amber pill floating top-center over the map, above the
    Leaflet panes but clear of the switcher. Reassures the member that fixes are still
    being cached on-device while out of signal. */
 .dash-offline {
@@ -20502,7 +20502,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   box-shadow: 0 6px 22px var(--scrim);
 }
 
-/* Map pin — a coloured teardrop with an upright initial. */
+/* Map pin — a colored teardrop with an upright initial. */
 .loc-pin-wrap {
   background: none;
   border: 0;
@@ -23420,7 +23420,7 @@ button.task-band:active {
 .jcode-dot {
   color: var(--steel);
 }
-/* Master power switch in the launcher bar — a labelled pill toggle, pushed to the right. */
+/* Master power switch in the launcher bar — a labeled pill toggle, pushed to the right. */
 .jcode-power {
   margin-left: auto;
   display: flex;
@@ -26021,7 +26021,7 @@ button.task-band:active {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Complexity as a coloured word leading the subline (no pill on the compact row). */
+/* Complexity as a colored word leading the subline (no pill on the compact row). */
 .rl-cxword {
   font-weight: 600;
   text-transform: capitalize;
@@ -27565,7 +27565,7 @@ button.task-band:active {
 /* A turn that finished cleanly. Hollow rather than filled: in a 15-minute window most
    rows are settled, and a screen of solid green dots reads as "all of this is running
    right now". The ring is the shape difference DESIGN.md asks for so the state is not
-   carried by colour alone — the group heading says it in words too. */
+   carried by color alone — the group heading says it in words too. */
 .vitals-dot.done {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--text-3);
@@ -28262,10 +28262,10 @@ button.task-band:active {
   gap: 10px;
   margin: 12px 0 4px;
 }
-/* Centres its ICON, not a glyph. This drew "▶"/"❚❚" as text once, and where the
+/* Centers its ICON, not a glyph. This drew "▶"/"❚❚" as text once, and where the
    platform substituted a font whose side-bearings were not symmetric — iOS did — the
-   triangle sat visibly left of the circle. Text centring cannot fix that, because the
-   glyph is centred correctly inside its own advance width; the padding is in the font.
+   triangle sat visibly left of the circle. Text centering cannot fix that, because the
+   glyph is centered correctly inside its own advance width; the padding is in the font.
    Also what DESIGN.md "Iconography" asks for: no emoji in UI chrome. */
 .sdr-play {
   flex: 0 0 auto;
@@ -28310,7 +28310,7 @@ button.task-band:active {
   pointer-events: none;
 }
 /* A live indicator that reads at a glance without spending a word on it; the tag
-   beside it carries the state for anyone not going by colour. */
+   beside it carries the state for anyone not going by color. */
 .sdr-livedot {
   width: 7px;
   height: 7px;
@@ -28324,7 +28324,7 @@ button.task-band:active {
 /* Live captions, burned into the waveform like a subtitle over a picture, so they
    cost no height of their own. Only the PLATE is translucent — the tape stays visible
    through the box behind the words, while the words themselves are fully opaque and
-   keep their confidence colour. Text at 50% over a moving waveform would be unreadable
+   keep their confidence color. Text at 50% over a moving waveform would be unreadable
    exactly when a transmission is loud enough to be worth reading. */
 .sdr-caption {
   position: absolute;
@@ -28606,7 +28606,7 @@ button.task-band:active {
   flex: 0 0 auto;
   background: var(--text-3);
 }
-/* Green / grey / amber for live / quiet / stale (docs/mocks/aprs/a-launcher-shape.html).
+/* Green / gray / amber for live / quiet / stale (docs/mocks/aprs/a-launcher-shape.html).
    Quiet and stale used to share the amber dot, which put a permanent warning on a
    normal quiet channel and — worse — made a dead receiver look identical to one at a
    glance, in the control whose entire job is that distinction. Quiet takes the neutral
@@ -28765,7 +28765,7 @@ button.task-band:active {
   text-transform: uppercase;
 }
 /* The card's command line: what was heard, and whether it has locked itself. The lock
-   is the only thing here the owner has to act on, so it gets the warning colour and its
+   is the only thing here the owner has to act on, so it gets the warning color and its
    own line rather than being a clause in a status list. */
 .task-cmd {
   margin-top: 10px;
@@ -29015,7 +29015,7 @@ button.task-band:active {
    these two rows plus their labels ate roughly a third of the screen before the first
    station appeared — on a screen whose whole job is the list underneath them.
    36px painted, 44px live, and the 8px between rows is exactly what the pads claim, so
-   two neighbouring filters can never overlap into one another's target. */
+   two neighboring filters can never overlap into one another's target. */
 .aprs-ranges {
   margin-bottom: 8px;
   /* The hit pad below reaches past the pill, and `.seg-tabs` clips to its radius — which
@@ -29304,7 +29304,7 @@ button.task-band:active {
 .wf-canvas {
   display: block;
   width: 100%;
-  /* The ground the picture is painted on, and the colour a row that has not arrived
+  /* The ground the picture is painted on, and the color a row that has not arrived
      yet leaves showing. Deliberately the app's surface rather than black: an empty
      waterfall should read as an empty panel, not as a band with nothing in it. */
   background: var(--surface-2);
@@ -29344,7 +29344,7 @@ button.task-band:active {
   top: 0;
   bottom: 0;
   /* The line is the element's own left edge, so `left` places the SIGNAL and not the
-     label's box — a centred label would put the mark half a word away from it. */
+     label's box — a centered label would put the mark half a word away from it. */
   border-left: 1px solid var(--accent);
   opacity: 0.85;
 }
@@ -29449,7 +29449,7 @@ button.task-band:active {
 /* Three columns of its own, so the frequencies line up with each other and the levels
    line up with each other DOWN the list, not just within one pill. The dot's column is
    always there — an empty one on a held signal rather than no column at all, which
-   would shift that pill's numbers out of line with its neighbours. */
+   would shift that pill's numbers out of line with its neighbors. */
 .wf-sigpill {
   flex: 1;
   display: grid;
@@ -29468,7 +29468,7 @@ button.task-band:active {
 button.wf-sigpill {
   cursor: pointer;
 }
-/* Armed, per DESIGN.md's arm-then-confirm. It CHANGES COLOUR AND NOT SIZE: the pill
+/* Armed, per DESIGN.md's arm-then-confirm. It CHANGES COLOR AND NOT SIZE: the pill
    used to swap its numbers for "Listen here?", which is a different width, so arming
    one reflowed the row and moved the pill out from under the thumb about to confirm
    it. What the second tap does is said once, above the list, where saying it costs no
@@ -29642,7 +29642,7 @@ button.wf-sigpill {
   text-transform: uppercase;
   color: var(--text-3);
 }
-/* Coloured by JOB, unlike `.dot` on the Radios tab, which is coloured by health: on
+/* Colored by JOB, unlike `.dot` on the Radios tab, which is colored by health: on
    this row every radio is working, and the only question is which one is doing what. */
 .radio-dot {
   width: 7px;
@@ -29708,7 +29708,7 @@ button.wf-sigpill {
   margin-left: auto;
 }
 /* The state dot. `idle` is deliberately the unfilled one: a radio doing nothing is not
-   a fault, and colouring it would put a warning on the ordinary case. */
+   a fault, and coloring it would put a warning on the ordinary case. */
 .dot {
   width: 8px;
   height: 8px;
@@ -29740,7 +29740,7 @@ button.wf-sigpill {
    supplies only the accent the tint reads from, exactly as .sdr-modes does. A
    disabled segment still has to look unavailable — the base .seg has no such state,
    because nowhere else in the app is a segment refused. */
-/* The wrapper that lets a labelled segmented row be a real fieldset: no border, no
+/* The wrapper that lets a labeled segmented row be a real fieldset: no border, no
    padding, no inline-size quirk — the .seg-row inside carries the whole appearance. */
 .seg-set {
   border: 0;
@@ -30021,7 +30021,7 @@ button.wf-sigpill {
 /* --- SDR recordings: the library and the trim sheet ------------------------------- */
 /* Binding specs: docs/mocks/recording/a-tape-deck.html (rows) and d-trim-sheet.html
    (the header's disk line, the trailing scissors column, the whole trim sheet).
-   Sized against the neighbouring radio surfaces — .radio-body already gives a 14px
+   Sized against the neighboring radio surfaces — .radio-body already gives a 14px
    gutter, so nothing here carries a horizontal margin of its own. */
 .sdr-act-record {
   color: var(--rose);
@@ -30190,7 +30190,7 @@ button.wf-sigpill {
   color: var(--green);
 }
 /* A captions row, marked on the row itself rather than left to be inferred from the
-   missing play control. Steel, the app's "this is text" accent, not an alarm colour. */
+   missing play control. Steel, the app's "this is text" accent, not an alarm color. */
 .rec-chip-cc {
   border-color: color-mix(in srgb, var(--steel) 45%, var(--border));
   color: var(--steel);
@@ -30494,7 +30494,7 @@ button.wf-sigpill {
 
 /* Turn 0: the note, frozen. Not a bubble — it is not something the owner just said, it
    is the thing the conversation is about — so it is ruled rather than filled, in the
-   NOTE'S OWN domain colour (the mock fixes it rose, which in this palette is the medical
+   NOTE'S OWN domain color (the mock fixes it rose, which in this palette is the medical
    domain and would say something false on a financial note). Steel when the session
    stored no scopes to read a domain off. */
 .fb-shell .fb-turn0 {
@@ -30539,12 +30539,12 @@ button.wf-sigpill {
 .fb-shell .fb-qblock-done {
   /* Answered and spent: still legible on a reopened thread (§3b I9), no longer inviting.
      DIMMED BY TOKEN, never by opacity, and that is R3f's fourth review, finding 4. An
-     `opacity: 0.72` here multiplied every colour under it, so computed over --bg it put
+     `opacity: 0.72` here multiplied every color under it, so computed over --bg it put
      the "still open" line at 1.81:1 in light, the answer's own words at 3.41:1 (--text-2 —
      DESIGN.md's CERTIFIED body text, failing for no reason but this) and a candidate's
      detail at 1.81:1, against a binding 4.5:1 floor. A descendant cannot undo an
      ancestor's opacity, so the last round could only buy back one line at a time by
-     re-colouring it; dropping the opacity buys all four at once.
+     re-coloring it; dropping the opacity buys all four at once.
      What carries "spent" instead is the neutral border, the head going from amber to
      --text, and the CANDIDATES giving up their raised fill below — dimming the things that
      look like controls rather than the words the owner has to read. */
@@ -30552,7 +30552,7 @@ button.wf-sigpill {
 }
 /* The chips stop reading as controls: no raised --surface-2 fill, the label at --text-2.
    The one he PICKED keeps its amber tint and full-strength label, so a reopened thread
-   shows what he chose rather than a uniformly grey row. Every measured line comes out
+   shows what he chose rather than a uniformly gray row. Every measured line comes out
    ABOVE where the opacity left it — the candidate detail included (1.81 → 2.72 light,
    1.90 → 2.78 dark; still the --text-3 token's own shortfall, which is filed as a
    design-system call and is the same on a live block). */
@@ -30605,7 +30605,7 @@ button.wf-sigpill {
 }
 /* 44×44 minimum (DESIGN.md), and here the BOX grows rather than a bleeding hit area —
    which is the one place this departs from the vitals chart's precedent, on purpose. The
-   candidates WRAP: an out-of-flow hit area 44px tall centred on a 26px chip reaches ~9px
+   candidates WRAP: an out-of-flow hit area 44px tall centered on a 26px chip reaches ~9px
    into the row above and below it, so on a two-row set the wrong candidate is what a tap
    near the edge lands on. Offering a mistaken pick is exactly the mispairing this block
    exists to refuse, and the block has the vertical room the top bar did not. */
@@ -30673,7 +30673,7 @@ button.wf-sigpill {
    token, not this wave — and DESIGN.md is explicit that the muted accents are for chrome
    and tints while body text is --text/--text-2. So the open-ask register is carried by the
    rule, which is chrome, and the sentence itself is readable in both themes. The state is
-   in the words either way, which is the app's own rule about colour. */
+   in the words either way, which is the app's own rule about color. */
 .fb-shell .fb-q-open {
   margin: calc(7px * var(--font-scale)) 0 0;
   padding-left: calc(7px * var(--font-scale));
@@ -30774,7 +30774,7 @@ button.wf-sigpill {
 }
 .fb-shell .fb-ledger-row .ent-dot {
   flex: none;
-  /* baseline-aligned row, so the dot needs nudging onto the text's optical centre */
+  /* baseline-aligned row, so the dot needs nudging onto the text's optical center */
   transform: translateY(1px);
 }
 .fb-shell .fb-ledger-txt {
@@ -34577,7 +34577,7 @@ button.wf-sigpill {
 
 /* The map share (DESIGN.md "Minecraft map share"): the owner's Share sheet, and the
    view-only chrome a /mc/s/{token} visitor gets in place of the back button. Amber is the
-   system's read-only colour. */
+   system's read-only color. */
 /* The selected player's Tricorder target (DESIGN.md "Minecraft map"): one line on the
    player card; the marker and dashed bearing are drawn on the canvas. */
 .mc-map-det-tri {
@@ -35259,7 +35259,7 @@ span.mc-map-world {
   border-color: transparent;
 }
 
-/* The beds' card lines take the text colour, not the gate line's violet. */
+/* The beds' card lines take the text color, not the gate line's violet. */
 .mc-map-lead.mc-map-bedln svg {
   color: var(--text-2);
 }
@@ -35586,7 +35586,7 @@ span.mc-map-world {
   opacity: 0.75;
 }
 
-/* Read aloud, never seen: in the glyph's colour it would still count as text. */
+/* Read aloud, never seen: in the glyph's color it would still count as text. */
 .mc-sr {
   color: var(--text);
   position: absolute;

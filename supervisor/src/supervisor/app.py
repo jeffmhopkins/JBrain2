@@ -575,7 +575,7 @@ def create_app(
 
     # Guard + start is check-then-act: two concurrent starts of the two engines could
     # each see the other down and both start (§4d's freeze). FastAPI runs these sync
-    # routes on a threadpool, so a plain lock serialises every engine start/restart.
+    # routes on a threadpool, so a plain lock serializes every engine start/restart.
     engine_lock = threading.Lock()
 
     # The api's engine switch (FLASH_NEXT_ENGINE_PLAN F3a) holds this for its whole

@@ -43,7 +43,7 @@ export function loadPicks(): BandPicks {
 /** Record that a section was chosen, and hand back the new map.
  *
  *  Returned as well as written because the sheet redraws from it immediately: reading
- *  it back would be a second parse of what we just serialised, and a write that failed
+ *  it back would be a second parse of what we just serialized, and a write that failed
  *  would silently undo the reorder the owner just watched happen. */
 export function notePick(id: string, now: Date = new Date()): BandPicks {
   const next = { ...loadPicks(), [id]: now.toISOString() };

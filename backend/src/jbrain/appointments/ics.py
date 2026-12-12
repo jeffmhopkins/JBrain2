@@ -4,8 +4,8 @@ calendar can subscribe to read-only.
 
 Scope (owner decision): one feed across ALL domains with full titles. The
 subscribe URL therefore carries health/finance appointment titles off-box into
-whatever calendar subscribes — it is revocable and labelled as such in Settings.
-A cancelled appointment is emitted with STATUS:CANCELLED (not dropped) so a
+whatever calendar subscribes — it is revocable and labeled as such in Settings.
+A canceled appointment is emitted with STATUS:CANCELLED (not dropped) so a
 subscribed calendar removes it on the next refresh.
 """
 

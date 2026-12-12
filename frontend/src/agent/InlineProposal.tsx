@@ -20,9 +20,9 @@ export const INLINE_KINDS = new Set([
   "merge",
   "egress",
   // A one-leaf library-video removal jerv staged; the owner approves it here and the executor
-  // hard-deletes. Renders as a plain labelled leaf ("Remove … from your library").
+  // hard-deletes. Renders as a plain labeled leaf ("Remove … from your library").
   "remove-library-video",
-  // A Minecraft_Dave server change (a console command or a server action): one labelled
+  // A Minecraft_Dave server change (a console command or a server action): one labeled
   // leaf naming exactly what runs on approval.
   "minecraft",
   // Something Jerv wants to type or press on the owner's PC through JControl: one leaf, and

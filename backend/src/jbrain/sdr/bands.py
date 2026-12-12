@@ -13,7 +13,7 @@ KiwiSDR DX labels — because the alternative does not work.
 small enough to be looked at, named the way an operator would name it. That split is
 forced by three separate facts, and only the first is about screens:
 
-1. The receiver digitises ~2.4 MHz at once, so a live view of 2 m (4 MHz) cannot exist.
+1. The receiver digitizes ~2.4 MHz at once, so a live view of 2 m (4 MHz) cannot exist.
 2. `rtl_power` refuses a span over `MAX_SWEEP_SPAN_HZ`.
 3. **The one nobody predicts:** the moment a span needs a second retune hop, the
    per-bin duty cycle collapses — 100% at one hop, 20% at two, 1.6% at twenty-two.
@@ -68,11 +68,11 @@ NYQUIST_HZ = ADC_RATE_HZ // 2
 #: The honest span for a single-hop live view AT 2.4 MS/s. Not the full sample rate: the
 #: R820T2's IF filter rolls off across the outer ~15%, which reads on a waterfall as
 #: "that side of the band is dead" — a lie of exactly the kind `uncovered` exists to
-#: prevent in the sweep path. `TRUSTED_FILL` generalises it to the other rates.
+#: prevent in the sweep path. `TRUSTED_FILL` generalizes it to the other rates.
 LIVE_FAST_MAX_HZ = 2_000_000
 
 #: How much of a capture is worth drawing, as (numerator, denominator) of its sample
-#: rate. 5/6 of 2.4 MS/s is exactly `LIVE_FAST_MAX_HZ`, so this generalises that number
+#: rate. 5/6 of 2.4 MS/s is exactly `LIVE_FAST_MAX_HZ`, so this generalizes that number
 #: rather than competing with it — and it is the standard every other rate here is held
 #: to, which is why `mw` is not sampled at a rate that fills 97% of its own passband.
 TRUSTED_FILL = (5, 6)
@@ -80,7 +80,7 @@ TRUSTED_FILL = (5, 6)
 #: What `rtlsdr_set_sample_rate` accepts, inclusive. Everything else returns -EINVAL:
 #: `rate <= 225000`, `rate > 3200000`, and the whole band `300000 < rate <= 900000`.
 #: **900 kS/s therefore does not exist** — it is inside the excluded band — and the
-#: usable neighbour above the gap is 1.024 MS/s.
+#: usable neighbor above the gap is 1.024 MS/s.
 LEGAL_RATE_RANGES: tuple[tuple[int, int], ...] = (
     (225_001, 300_000),
     (900_001, 3_200_000),
@@ -144,7 +144,7 @@ def achieved_rate_hz(rate_hz: int) -> float:
     the resampler register is laid out. Ask for 1.5 MS/s and the hardware runs at
     1,500,000.0149; ask for 250 kS/s and it runs at 250,000.0004. A `bin_hz = rate / N`
     derived from THAT flaps in its last place, and a flapping `bin_hz` re-blanks the
-    PWA's waterfall and re-freezes its colour scale on every frame (§6.8). So the rates
+    PWA's waterfall and re-freezes its color scale on every frame (§6.8). So the rates
     in this table have to come back unchanged, and this is what proves they do."""
     if rate_hz <= 0:
         raise ValueError("a sample rate must be positive")
@@ -174,7 +174,7 @@ def bin_width_hz(rate_hz: int, bins: int) -> int | float:
 
     The same convention as the sidecar's `iq.bin_width_hz`, deliberately: never rounded,
     because `Frame.bin_hz` goes on the wire and the PWA compares it exactly, so a
-    rounded 585.9375 -> 586 is both a mislabelled frame and a value that flaps against
+    rounded 585.9375 -> 586 is both a mislabeled frame and a value that flaps against
     the one the next component computes. Duplicated rather than shared for the reason
     the tuner range is — `deploy/sdr/` ships in its own container and imports nothing
     from here — and returning a float rather than rounding is what makes an inexact
@@ -188,7 +188,7 @@ def bin_width_hz(rate_hz: int, bins: int) -> int | float:
 def window_holds(rate_hz: int, centre_hz: int) -> bool:
     """Whether a DIRECT-path capture here is non-redundant: `R/2 <= fc <= 14.4 - R/2`.
 
-    Direct sampling digitises a real signal, so a capture that reaches below 0 Hz sees
+    Direct sampling digitizes a real signal, so a capture that reaches below 0 Hz sees
     a mirror of what is just above it (with the ADC's own DC offset sitting in the
     middle of the picture), and one that reaches past 14.4 MHz folds the next Nyquist
     zone onto itself INSIDE THE SAME FRAME. Neither is separable afterwards: the two
@@ -272,7 +272,7 @@ def hop_plan(
     not a property of hopping: it is `if (interval < 1) interval = 1;` in its own C,
     and this engine has no such clamp.
 
-    Only the tuner side. Below 24 MHz the ADC is fed directly and each hop's centre
+    Only the tuner side. Below 24 MHz the ADC is fed directly and each hop's center
     would have to satisfy the Nyquist window separately (`window_holds`); a wide
     shortwave span stays refused rather than being drawn from hops that fold. Above it,
     every hop is the same tuner doing what it already does.
@@ -303,7 +303,7 @@ def hop_plan(
 def hop_usable_bins(bins: int) -> int:
     """The trusted middle of one hop's capture, in bins, and always EVEN.
 
-    Even because the hop's centre sits on the boundary between its two middle bins, so
+    Even because the hop's center sits on the boundary between its two middle bins, so
     an odd count cannot be placed symmetrically around it — and a half-bin offset that
     accumulates across a dozen hops is a picture whose axis drifts from its own label."""
     numerator, denominator = TRUSTED_FILL
@@ -342,7 +342,7 @@ class Section:
     Every field here is something the sidecar, the API or the sweep reducer would
     otherwise have to guess — and each guess is a bug the owner would have to diagnose
     from a symptom. `channel_hz` is the sharpest example: it both folds adjacent bins
-    into one signal AND sizes the neighbourhood the steady-carrier detector judges a bin
+    into one signal AND sizes the neighborhood the steady-carrier detector judges a bin
     against. Measured on this box: FM broadcast reports 11 stations at the default and
     13 with `channel_hz` set correctly, and the two it hides are the weak ones."""
 
@@ -439,7 +439,7 @@ class Section:
 
     @property
     def capture_start_hz(self) -> int:
-        """The low edge of what the radio actually DIGITISES for this section.
+        """The low edge of what the radio actually DIGITIZES for this section.
 
         Wider than the section itself, always: the trusted fill leaves the IF rolloff
         outside the band, and on the narrow rows the nearest legal rate is wider still.
@@ -462,7 +462,7 @@ class Section:
         everything at `28.8 MHz − f` folds onto `f` and is SUMMED into the same bins.
         Reversed, so the top of the frame maps to the bottom of the image.
 
-        Off the PASSBAND, not the section edges: a frame is what the radio digitises
+        Off the PASSBAND, not the section edges: a frame is what the radio digitizes
         (`capture_start_hz`), and it is wider — `mw` is captured 0.091-2.139 MHz under
         a button that says 0.530-1.700, so a caveat derived from the edges would leave
         ~440 kHz of folded band unmentioned at each end, and the two loudest sources of
@@ -531,7 +531,7 @@ def _numbered(
 
     Kept in channel order rather than sorted by frequency, because that is the order the
     ± walks and the order the grid draws — and on CB the two differ: channel 23 sits at
-    27.255, above both 24 and 25, an artefact of the 1977 expansion from 23 channels."""
+    27.255, above both 24 and 25, an artifact of the 1977 expansion from 23 channels."""
     notes = note or {}
     return tuple(Channel(hz, f"Ch {n}", notes.get(n, "")) for n, hz in plan)
 
@@ -664,7 +664,7 @@ SECTIONS: tuple[Section, ...] = (
         mode="am",
         step_hz=25_000,
         channel_hz=25_000,
-        note="High-altitude centre sectors. Quiet on the ground unless you are under a "
+        note="High-altitude center sectors. Quiet on the ground unless you are under a "
         "airway, and worth a survey before a listen.",
         live=LIVE_FAST,
         sample_rate_hz=2_400_000,
@@ -745,7 +745,7 @@ SECTIONS: tuple[Section, ...] = (
         mode="fm",
         step_hz=0,
         channel_hz=12_500,
-        note="Five licence-free VHF channels, often used by shops and site crews.",
+        note="Five license-free VHF channels, often used by shops and site crews.",
         live=LIVE_NONE,
         sweep_bin_hz=5_000,
         sweep_seconds=300,
@@ -1076,7 +1076,7 @@ SECTIONS: tuple[Section, ...] = (
         mode="fm",
         step_hz=25_000,
         channel_hz=0,
-        note="Weather stations, tyre sensors, doorbells and remotes. Short bursts all "
+        note="Weather stations, tire sensors, doorbells and remotes. Short bursts all "
         "day. We can see them here but cannot decode them yet.",
         live=LIVE_FAST,
         sample_rate_hz=2_400_000,
@@ -1113,7 +1113,7 @@ SECTIONS: tuple[Section, ...] = (
         mode="am",
         step_hz=10_000,
         channel_hz=10_000,
-        note="Forty channels, AM, and licence-free. Local traffic any time; when the "
+        note="Forty channels, AM, and license-free. Local traffic any time; when the "
         "band opens it fills with stations a thousand miles off on the same channels.",
         live=LIVE_FAST,
         sample_rate_hz=1_024_000,
@@ -1327,7 +1327,7 @@ SECTIONS: tuple[Section, ...] = (
         live=LIVE_FAST,
         # 300 kHz of band, and 300 kS/s would fill 100% of its own passband. The
         # next legal rate up is not 900 kS/s — that is inside the excluded band —
-        # so the neighbour is 1.024 MS/s, and the fill is low rather than dishonest.
+        # so the neighbor is 1.024 MS/s, and the fill is low rather than dishonest.
         sample_rate_hz=1_024_000,
         sweep_bin_hz=1_000,
         sweep_seconds=120,
@@ -1773,7 +1773,7 @@ def ladder_problems(captures: tuple[tuple[int, int], ...] = LIVE_CAPTURES) -> li
     """Everything that can be wrong with a `(rate, N)` pairing, checked once.
 
     Here rather than per row because these are facts about the LADDER, not about any
-    band: a rate the driver quantises, or an N that does not divide it, is wrong for
+    band: a rate the driver quantizes, or an N that does not divide it, is wrong for
     every section that names it. And none of it raises at runtime — the divider is
     silent, and `Sweep.of` clamps the bin width instead of refusing — so the only place
     it can be caught is a test over the checked-in numbers."""
@@ -1793,7 +1793,7 @@ def ladder_problems(captures: tuple[tuple[int, int], ...] = LIVE_CAPTURES) -> li
             problems.append(
                 f"{where} the divider would give {achieved_rate_hz(rate):.4f} Hz — a "
                 f"bin width off that flaps in its last place, which re-blanks the "
-                f"waterfall and re-freezes its colour scale on every frame"
+                f"waterfall and re-freezes its color scale on every frame"
             )
         if bins > LIVE_MAX_BINS:
             problems.append(f"{where} {bins} bins is wider than one row carries")
@@ -1802,7 +1802,7 @@ def ladder_problems(captures: tuple[tuple[int, int], ...] = LIVE_CAPTURES) -> li
         if rate % bins:
             problems.append(
                 f"{where} over {bins} bins is {rate / bins:.4f} Hz, which is not exact "
-                f"— the top of the frame would be mislabelled"
+                f"— the top of the frame would be mislabeled"
             )
         elif rate // bins < MIN_LIVE_BIN_HZ:
             problems.append(
@@ -1848,7 +1848,7 @@ def _capture_problems(s: Section) -> list[str]:
         )
     if s.direct_sampling and not window_holds(rate, s.centre_hz):
         found.append(
-            f"{where} centres at {s.centre_hz / 1e6:.3f} MHz, where a {rate / 1e6:.3f} "
+            f"{where} centers at {s.centre_hz / 1e6:.3f} MHz, where a {rate / 1e6:.3f} "
             f"MS/s direct capture runs outside {NYQUIST_HZ / 1e6:.1f} MHz or below "
             f"0 Hz — the picture would carry a fold of itself"
         )
@@ -1865,7 +1865,7 @@ def validate(sections: tuple[Section, ...] = SECTIONS) -> list[str]:
 
     A wrong row is a lie nothing else contradicts: a section whose `live` says `fast`
     but whose span needs two hops silently hands the owner a fifth of the sensitivity
-    in the same colours, and a `channel_hz` that is wrong unfolds one signal into forty
+    in the same colors, and a `channel_hz` that is wrong unfolds one signal into forty
     stations. None of that raises. So the arithmetic runs in CI over the checked-in
     rows, which is the difference between a table that encodes the physics and one that
     encodes somebody's memory of it."""

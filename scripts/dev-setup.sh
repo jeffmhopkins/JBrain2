@@ -185,7 +185,7 @@ sync_python jlaunch
 
 # --- Frontend (React/Vite, vitest, biome) ---
 # npm deps of note: katex (math), leaflet (maps), xterm (jcode), lowlight + highlight.js
-# (chat code-block syntax colour — a lazy chunk, curated grammars only).
+# (chat code-block syntax color — a lazy chunk, curated grammars only).
 if [ -f frontend/package.json ]; then
   if fresh node frontend/package-lock.json; then
     log "frontend dependencies already current"
@@ -376,7 +376,7 @@ fi
 # LVGL release at configure time. Both already exist in this container, so nothing is
 # installed here for them.
 #
-# Its colour emoji (0.0.23) are generated C, committed: `firmware-c6/tools/gen_emoji.py` is plain
+# Its color emoji (0.0.23) are generated C, committed: `firmware-c6/tools/gen_emoji.py` is plain
 # Python with no dependencies, and fetches the Noto Color Emoji PNGs that
 # `components/ui_kit/emoji/emoji_set.txt` names (sha256-pinned, tag v2.051) into
 # ~/.cache/jbrain-emoji on first run. Nothing is installed here for it, and neither the IDF build

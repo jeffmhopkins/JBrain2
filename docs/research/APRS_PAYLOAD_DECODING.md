@@ -257,9 +257,9 @@ FTM-400DR. 'On D-Star K1XC, W4AES, W4PLB & KJ4OVA DMR'."*
 
 #### Mic-E altitude and telemetry in the status text
 
-* **Altitude**: `xxx}` where `xxx` is base-91, metres relative to −10 000 m
+* **Altitude**: `xxx}` where `xxx` is base-91, meters relative to −10 000 m
   (`(c1−33)·91² + (c2−33)·91 + (c3−33) − 10000`). Real: `W1LBR-9` sends `]"4"}=` →
-  `"`=1, `4`=19, `"`=1 → 1·8281 + 19·91 + 1 − 10000 = **11 m**. Its neighbours decode to 6–13 m —
+  `"`=1, `4`=19, `"`=1 → 1·8281 + 19·91 + 1 − 10000 = **11 m**. Its neighbors decode to 6–13 m —
   correct for coastal Brevard County.
 * **Mic-E telemetry** (ch.10 p.54): if the byte *after* the symbol table is `` ` ``, `'` or `0x1D`,
   what follows is telemetry, not text (2 or 5 hex channels, or 5 binary). **Ambiguity warning**: the
@@ -378,10 +378,10 @@ MDHM**, not 7-character DHM; and wind direction/speed are the **tagged `c`/`s` f
 parameters may be in a different order (or may not even exist)"). Parse by tag, not by position.
 
 `U2k` = **Ultimeter 500/2000** (ch.12 p.63 unit table). The software code `t` is *not* one of the six
-aprs101 defines (`d M P S W X`) — report it as "unrecognised software code 't'", do not guess.
+aprs101 defines (`d M P S W X`) — report it as "unrecognized software code 't'", do not guess.
 
 There is **no position in this packet.** A card must say "this station's position comes from a
-separate beacon" and must not borrow a position from a different frame without labelling it.
+separate beacon" and must not borrow a position from a different frame without labeling it.
 
 ### 1.7 `Object` / `;` — object reports (192 pkts, 4 stations — the biggest bucket)
 
@@ -406,7 +406,7 @@ Every object in the capture and what a card should say:
 | Name (9 bytes) | Symbol | Sender | Rendering |
 |---|---|---|---|
 | `FLMesh-0/1/2` | `` /` `` Dish Antenna | KD4WLE | mesh-network link, comment gives azimuth + channel |
-| `442.850  ` | `/r` Antenna | KD4WLE | name is a **frequency**: 442.850 MHz repeater; comment gives DMR colour code and talkgroups |
+| `442.850  ` | `/r` Antenna | KD4WLE | name is a **frequency**: 442.850 MHz repeater; comment gives DMR color code and talkgroups |
 | `N4TDX-2  ` | `/z` | KD4WLE | `/z` is **undefined in APRS101 Appendix 2**; `aprs.org/symbols/symbols-new.txt` later assigns the `z` row to *shelters* (`Cz` clinic, `Ez` emergency power, `Mz` morgue, `Tz` triage) — comment "Mims Auxcom" fits, but the card should say "symbol `/z` (not in the standard table)" rather than assert |
 | `KM4OSL C` / `N1MPR  C` | `D` over `\a` | KM4OSL-S / N1MPR-S | D-Star repeater module C. Note the **interior spaces are part of the name** — trim trailing only |
 | `N4TDX-8  ` / `N4TDX-10` | `W` over `\a` | WINLINK | Winlink gateway, and the **position-ambiguity example** below |
@@ -445,7 +445,7 @@ transmitting the same name — objects are **not** owned and are trivially spoof
 
 `classify.py` already reads the addressee at the fixed offset rather than splitting on `:` — keep
 that. General message features a card should support even though the capture has none of them:
-a trailing `{nnnnn` message number (an ack is expected), a text of `ack…`/`rej…` (acknowledgement),
+a trailing `{nnnnn` message number (an ack is expected), a text of `ack…`/`rej…` (acknowledgment),
 addressee `BLNn…` = **bulletin** (broadcast, no ack), addressee = the receiver's own call = directed
 message, `?APRS…` = a query (ch.14, ch.15).
 
@@ -467,7 +467,7 @@ T#110,190,088,011,068,000,00000000
 └ DTI 'T'
 ```
 
-Raw analogue values are 8-bit unsigned, 000–255 (ch.13 p.68). **They mean nothing on their own.**
+Raw analog values are 8-bit unsigned, 000–255 (ch.13 p.68). **They mean nothing on their own.**
 
 #### The companion messages — all four are in the capture, from N1KSC-1 to itself
 
@@ -481,7 +481,7 @@ Raw analogue values are 8-bit unsigned, 000–255 (ch.13 p.68). **They mean noth
 * `PARM.` — names: A1..A5 then B1..B8. Here A1=`Vin`, A2=`Rx1h`, A3=`Dg1h`, A4=`Eff1h`, A5=`A5`,
   B1..B4 = `O1..O4`, B5..B8 = `I1..I4`. The list may stop at any field (ch.13 p.69).
 * `UNIT.` — units for A1..A5, labels for B1..B8. `Volt, Pkt, Pkt, Pcnt, None` + `On×4, Hi×4`.
-* `EQNS.` — three coefficients `a,b,c` per analogue channel, applied as **`a·v² + b·v + c`**
+* `EQNS.` — three coefficients `a,b,c` per analog channel, applied as **`a·v² + b·v + c`**
   (ch.13 p.70). Here: A1 `(0, 0.075, 0)`, A2 `(0, 10, 0)`, A3 `(0, 10, 0)`, A4 `(0, 1, 0)`,
   A5 `(0, 0, 0)`.
 * `BITS.` — the *sense* of each digital channel (which state matches the `UNIT.` label) plus a
@@ -569,7 +569,7 @@ text happens to be two concatenated fields (node description + location). The ho
 
 Do **not** try to decode it as type `B` — no such APRS type exists. This is the general case for
 everything in the `Other` bucket that is not `T`/`>`/`<`: show the text, name the type as
-unrecognised, and stop.
+unrecognized, and stop.
 
 ---
 
@@ -607,7 +607,7 @@ that character overlaid on the icon* (ch.20 p.91).
 **Where the full table comes from.** The normative list is **APRS101 Appendix 2** (both tables,
 codes `!`–`~`, pp.104–106; local copy `scratchpad/spec.txt` lines 6427–6568). Overlay semantics are
 ch.20. The living, community-maintained versions are `aprs.org/symbols/symbols-new.txt` (Bruninga's
-later assignments, which fill in blanks like `/z` and standardise overlay conventions such as
+later assignments, which fill in blanks like `/z` and standardize overlay conventions such as
 `I#` = IGate) and the **`hessu/aprs-symbols`** repository (SVG/PNG icons + descriptions, CC BY-SA),
 which is what aprs.fi renders. Recommendation: **embed a static 2×94 table lifted from Appendix 2**
 (it has not changed in 25 years, and an on-box table means no network dependency), plus a small
@@ -661,7 +661,7 @@ Implement it anyway — it is 20 lines and one unheard station away from matteri
    The `(EL98OP)` in N4TDX's comment *is* a Maidenhead grid, but it is in free text where the spec
    defines no meaning — pattern-matching grid squares out of comments will fire on false positives.
 2. **Vendor extensions in comments.** `U=14.2V` (Microsat), `PL107.2 RX/TX`, `439.41250MHz
-   +0.0000MHz`, DMR colour codes and talkgroups. There is a semi-standard frequency-object
+   +0.0000MHz`, DMR color codes and talkgroups. There is a semi-standard frequency-object
    convention (`aprs.org/localinfo.html`) but it is not in aprs101 and is inconsistently followed.
    At most: note "the object name looks like a frequency (442.850 MHz)". Do not parse tone/offset.
 3. **Anything needing state the box does not keep**, and how to be honest about each:
@@ -732,13 +732,13 @@ def explain(heard: Heard, *, defs: TelemetryDefs | None = None) -> Explained: ..
 
 `TelemetryDefs` is a small frozen struct (`names`, `units`, `eqns`, `bit_sense`, `project`) supplied
 by the caller — `explain()` never looks anything up itself, keeping it pure and testable. A separate,
-equally pure `parse_telemetry_defs(heard) -> TelemetryDefs | None` recognises PARM./UNIT./EQNS./BITS
+equally pure `parse_telemetry_defs(heard) -> TelemetryDefs | None` recognizes PARM./UNIT./EQNS./BITS
 messages so the *caller* can decide whether to store them (with the self-definition rule from §1.9).
 
-**Why "a list of labelled fields plus a one-line summary" is the right shape:** the phone card shows
+**Why "a list of labeled fields plus a one-line summary" is the right shape:** the phone card shows
 `summary` collapsed, `fields` expanded; every field carries its own `raw`, so the reader can always
 see the bytes behind the English; unmapped things land in `undecoded`/`warnings` instead of being
-dropped or invented; and the whole struct is JSON-serialisable for the PWA with no bespoke encoder.
+dropped or invented; and the whole struct is JSON-serializable for the PWA with no bespoke encoder.
 
 ### 5.3 Totality and hostility
 
@@ -764,7 +764,7 @@ from anyone with a transmitter**:
 6. **Never authenticate, never gate.** Same rule `classify.py` already states: the output narrows
    and labels. Nothing — no alert, no automation, no notification, no workflow trigger — may fire on
    a decoded field, and an Emergency Mic-E is displayed, not acted upon. Telemetry definitions are
-   attacker-supplied and must be labelled as the station's own claim.
+   attacker-supplied and must be labeled as the station's own claim.
 7. **Escape on the way out.** Object names and comments are arbitrary printable bytes chosen by the
    sender: strip control characters, do not auto-linkify URLs, do not render as markup, and never
    let an object name be mistaken for a callsign in the roster (`classify.looks_like_station()`

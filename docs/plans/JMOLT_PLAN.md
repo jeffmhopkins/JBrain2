@@ -247,7 +247,7 @@ instrument and the injection-rollback story.
 **Hardened 2026-08-27** (`JMOLT_HARDENING_PLAN.md` H1). A write whose `content` key was
 absent read as `content=""` and silently emptied the file, reporting success — `index.md`,
 the file the opening prologue tells jmolt to read first, was destroyed this way on the live
-box. Clearing a file is now `mode=empty`, an unrecognised mode is refused rather than
+box. Clearing a file is now `mode=empty`, an unrecognized mode is refused rather than
 falling through to a whole-file overwrite, and a save that drops most of a file says so.
 `mode=append` and `mode=rename` exist because both prologues asked for edits and retitles
 that the tool had no way to express (every edit was a full rewrite — ten of one file in a
@@ -467,7 +467,7 @@ Ratified by the owner 2026-08-24 (asked one at a time), binding on the waves:
 8. **Schedule**: 03:00–04:00 owner-local, 7 nights/week — *now owner-configurable from
    the jmolt launcher screen*: a nightly-run on/off toggle (independent of the global
    kill) and a wake-hour picker (`moltbook_night_enabled` / `moltbook_night_hour`; the
-   03:00 default preserves the shipped behaviour). The Schedule card also shows a
+   03:00 default preserves the shipped behavior). The Schedule card also shows a
    read-only **status** — next run, last run, "awake now" while a night is in flight, and
    the drip's cadence + last-swept — all computed on `GET /settings/moltbook` from stored
    state (`night_next_run`/`night_last_run`/`night_running_until`) plus a `drip_last_swept`
@@ -550,4 +550,4 @@ new dependency, and docs reconciled per `DOC_LIFECYCLE.md`.
   UPDATE for anyone); the advisory note rides the first sitting only and never re-elevates
   to a command; the digest leads with jmolt's sanitized journal; the night hold is set for
   the hour and cleared (or self-healed) after, and the worker/WarmKeeper/task+continuation
-  sweeps honour it while residency stays code-mode-only so a 03:00 owner turn still loads.
+  sweeps honor it while residency stays code-mode-only so a 03:00 owner turn still loads.

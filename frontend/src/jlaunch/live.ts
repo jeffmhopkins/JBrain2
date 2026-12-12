@@ -1,5 +1,5 @@
 // URLs into a jlaunch job's live folder and its finished result. Plain same-origin links:
-// the owner cookie authorises them, so a new tab or a download needs no fetch dance.
+// the owner cookie authorizes them, so a new tab or a download needs no fetch dance.
 
 /** A live file: opened in a tab (the api serves it sandboxed) or, with `download`, saved. */
 export function jlaunchLiveUrl(id: string, name: string, download = false): string {

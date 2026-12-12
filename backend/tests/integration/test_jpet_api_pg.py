@@ -51,7 +51,7 @@ PET_FIELDS = {
     "carrying",
     "lights_on",
     "objects",
-    # Ephemeral wall effects (talk-box "turn X <colour>" / "make X bigger" / "be a dragon"),
+    # Ephemeral wall effects (talk-box "turn X <color>" / "make X bigger" / "be a dragon"),
     # overlaid onto the wire shape for the wall's poll — never persisted.
     "object_colors",
     "object_scales",
@@ -104,9 +104,9 @@ async def test_pet_api_round_trip(
         said = client.post(
             "/api/pet/command", json={"action": "say", "text": "dance for me!"}
         ).json()
-        assert said["script"], "a recognised say should produce a script without the LLM"
+        assert said["script"], "a recognized say should produce a script without the LLM"
 
-        # Colour-on-command (both via `say` and the palette action).
+        # Color-on-command (both via `say` and the palette action).
         red = client.post("/api/pet/command", json={"action": "say", "text": "turn red"}).json()
         assert red["color"] == "red"
         blue = client.post("/api/pet/command", json={"action": "color", "text": "blue"}).json()
@@ -127,7 +127,7 @@ async def test_internal_say_drives_the_pet_and_rate_limits(
     database_url: str,  # noqa: F811
     maker: async_sessionmaker[AsyncSession],
 ) -> None:
-    # The wall's voice listener posts recognised speech here (wall token, LAN-facing). A known
+    # The wall's voice listener posts recognized speech here (wall token, LAN-facing). A known
     # command acts with NO LLM (the keyword router), and the path is rate-limited so a LAN
     # client of the wall can't flood the local model.
     await service.rotate_owner_key(SqlAuthRepo(maker))
@@ -136,7 +136,7 @@ async def test_internal_say_drives_the_pet_and_rate_limits(
         client.headers.update(wall_headers(app))
         said = client.post("/internal/pet/say", json={"text": "dance for me!"})
         assert said.status_code == 200
-        assert said.json()["script"], "a recognised say should act without the LLM"
+        assert said.json()["script"], "a recognized say should act without the LLM"
         assert set(said.json()) == PET_FIELDS
 
         # Blank text is rejected.

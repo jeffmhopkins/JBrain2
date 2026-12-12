@@ -2,7 +2,7 @@
 
 > **Status:** Shipped 2026-07 · migration 0130 · **Waves:** W1✅ W2✅ W3✅ · **Superseded-by:** —
 
-**Shipped** (per `docs/DOC_LIFECYCLE.md`) — the living behaviour is documented in
+**Shipped** (per `docs/DOC_LIFECYCLE.md`) — the living behavior is documented in
 `docs/reference/ASSISTANT.md` ("Acting on a Proposal inline") and `docs/reference/DESIGN.md`
 ("Inline approval card"); this plan is kept for the audit trail. It moved Proposal approval
 **out of the side panel and into the conversation** — an interactive inline component
@@ -38,13 +38,13 @@ per-leaf approve/decline/edit, one Enact that returns a single consolidated mess
 **Goal.** When the agent stages a Proposal mid-conversation, the owner acts on it
 **in the transcript** and the agent **learns the outcome** in the same chat, closing the
 loop the panel never had — without weakening the Proposal privilege model (each approval
-still authorises one bounded operation, run by the trusted executor under the owner's
+still authorizes one bounded operation, run by the trusted executor under the owner's
 hand; `docs/reference/ASSISTANT.md` "Staging & approval").
 
 **In scope:**
 - The **enact→agent feedback loop**: enact returns a **server-authored** outcome summary;
   the assistant receives it as a **data-framed turn** and follows up.
-- **Correct-in-place**: edit a leaf's proposed value before enact (generalises
+- **Correct-in-place**: edit a leaf's proposed value before enact (generalizes
   `patch_intake_config` to `add_note` / `manage_appointment` bodies); the edit flows
   through `agent_note_executor` (it reads `preview.body` at enact time).
 - **Decline-with-reason**: a per-node reason captured at decline, persisted, and folded
@@ -69,7 +69,7 @@ hand; `docs/reference/ASSISTANT.md` "Staging & approval").
 
 ---
 
-## 2. Binding behaviour (from `d-one-tree.html`)
+## 2. Binding behavior (from `d-one-tree.html`)
 
 One Proposal renders as one inline card in the answer bubble. Every operation is a leaf:
 
@@ -97,7 +97,7 @@ One Proposal renders as one inline card in the answer bubble. Every operation is
    server-authored outcome summary** from the enacted/held leaves + their labels and
    returns it: `EnactOut{ enacted: [...], held: [...], outcome: str }`. The string is
    built from DB truth (which leaves actually enacted), never model text — honest by
-   construction, and it is the artefact the agent will see.
+   construction, and it is the artifact the agent will see.
 2. The frontend, after a successful enact, calls `fb.send(outcome, { proposalOutcome:
    true })`. Enact runs while `busy` is false (the staging turn already settled), so
    `send` is the correct hook (it early-returns only when busy).
@@ -118,7 +118,7 @@ it needs.)
 
 ### 3.2 Correct-in-place
 
-Generalise `ProposalRepo.patch_intake_config` (`proposals.py:360-387`) to
+Generalize `ProposalRepo.patch_intake_config` (`proposals.py:360-387`) to
 `patch_node_body(node_id, body)` guarded to `op IN ('add_note','manage_appointment')` and
 `p.status = 'staged'`. New endpoint `POST /proposals/{id}/nodes/{node_id}/edit
 { body: str }`. `agent_note_executor` already reads `preview.body` at enact time and is

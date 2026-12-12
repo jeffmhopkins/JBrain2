@@ -26,8 +26,8 @@ GL = {
     "skill": ("Skill level", "Level 0 means you know enough to avoid the unskilled penalty. Each level above "
               "that adds +1 to checks with the skill."),
     "unskilled": ("Unskilled", "A check with no level at all in the skill takes DM −3."),
-    "spec": ("Speciality", "Some skills split into specialities, such as Pilot (small craft). Level 0 covers "
-             "every speciality; level 1 and up is per speciality."),
+    "spec": ("Speciality", "Some skills split into specialties, such as Pilot (small craft). Level 0 covers "
+             "every specialty; level 1 and up is per specialty."),
     "career": ("Career", "A job you live four years at a time. The careers, their assignments and their "
                "tables come from the rules pack; the names in this mock are placeholders."),
     "term": ("Term", "Four years in a career. Each term: survive, maybe an event, a skill roll, maybe "
@@ -66,17 +66,17 @@ GL = {
     "round": ("Combat round", "About six seconds. You get one significant action and one minor one, or "
               "three minor ones."),
     "range": ("Range", "Each weapon has a range. Close in can help; past it is long range and costs a DM, and far past it is extreme."),
-    "damage": ("Damage", "The weapon's dice plus the attack's Effect, minus the target's armour."),
+    "damage": ("Damage", "The weapon's dice plus the attack's Effect, minus the target's armor."),
     "dmgorder": ("Where damage goes", "Damage comes off END first. Once END is 0, the rest comes off STR or "
                  "DEX. Two of the three at 0 knocks you out; all three at 0 is death."),
     "armour": ("Armour", "Takes its rating off every hit's damage."),
     "referee": ("The Referee", "Traveller's name for the game master. Here, Vesper runs it."),
-    "dton": ("Displacement ton", "A ship's size, in dTons: one dTon is 14 cubic metres, the room a ton of "
+    "dton": ("Displacement ton", "A ship's size, in dTons: one dTon is 14 cubic meters, the room a ton of "
              "liquid hydrogen takes up."),
     "jump": ("Jump drive", "Jump-N carries the ship up to N parsecs in one jump. Every jump takes about a "
              "week, however far. It burns fuel equal to 10% of the hull per parsec, and the ship must be "
              "100 diameters out from any world before it jumps."),
-    "thrust": ("Thrust", "The manoeuvre drive's acceleration in normal space, in G. Thrust 1 is 1G."),
+    "thrust": ("Thrust", "The maneuver drive's acceleration in normal space, in G. Thrust 1 is 1G."),
     "hull": ("Hull points", "How much damage the hull takes before it fails."),
     "fuel": ("Fuel", "Hydrogen in tons, for the jump drive and the power plant. Refined fuel is safe; "
              "unrefined can make a jump go wrong."),
@@ -96,7 +96,7 @@ GL = {
 }
 
 # The app's InfoIcon (frontend/src/components/icons.tsx), not a text "i": a font's glyph sits
-# off-centre in the circle, the drawn one does not.
+# off-center in the circle, the drawn one does not.
 INFO_SVG = ('<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" aria-hidden="true" '
             'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>')
 
@@ -341,7 +341,7 @@ SCREENS = [("Sheet", sheet1), ("Sheet, further down", sheet2), ("Lifepath · cha
 
 DIRS = {
     "a": ("A — The ⓘ beside every term",
-          "The RPG's own pattern: a small grey ⓘ next to each Traveller term, a tap floats a short box under it with a "
+          "The RPG's own pattern: a small gray ⓘ next to each Traveller term, a tap floats a short box under it with a "
           "line worked from your own numbers. The sheet is one long scroll. Tap any ⓘ; one is open on each phone."),
     "b": ("B — A coach card on every step, ⓘ on the terms",
           "As A, plus a violet coach card at the top of each step that says what is happening now and what comes "

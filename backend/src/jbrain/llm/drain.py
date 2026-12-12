@@ -5,7 +5,7 @@ call that is still generating, nor let a new call load a model into the engine i
 stop. `admission.py` is load arithmetic and the ledger tracks load charges, so neither can say
 "nothing new may start". This is that gate: one settings-store row both processes read (the
 api and the worker each run their own router and residency coordinator), so a closure written
-by the api is honoured by a background job in the worker within `GATE_TTL_S`.
+by the api is honored by a background job in the worker within `GATE_TTL_S`.
 
 The row carries a wall-clock deadline. A switch that dies mid-flight (an api restart, a crash)
 can therefore never leave local inference closed for longer than the deadline, and the api

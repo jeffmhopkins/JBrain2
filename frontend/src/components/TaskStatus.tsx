@@ -274,7 +274,7 @@ export function TaskStatus({
           {gone && status === "running"
             ? "Lost contact with the analysis — it's still running on the server; reopen this chat to see the result."
             : status === "canceled"
-              ? "Stopped — the analysis was cancelled."
+              ? "Stopped — the analysis was canceled."
               : (data?.error ?? "That analysis couldn't be completed.")}
         </p>
       )}

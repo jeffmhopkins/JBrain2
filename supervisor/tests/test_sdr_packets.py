@@ -268,7 +268,7 @@ def test_an_unclosed_frame_cannot_grow_the_buffer_without_bound() -> None:
 
 
 def test_a_frame_arriving_after_a_truncated_one_still_decodes() -> None:
-    # The cap must drop the junk, not the parser's ability to resynchronise.
+    # The cap must drop the junk, not the parser's ability to resynchronize.
     stream = packets.KissStream()
     stream.feed(bytes([packets.FEND]) + b"x" * 9000)
 

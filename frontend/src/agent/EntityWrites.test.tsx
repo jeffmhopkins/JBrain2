@@ -77,7 +77,7 @@ describe("the entity-modified rung", () => {
     expect(screen.getByText("Me lives_in Marina District")).toBeInTheDocument();
   });
 
-  it("names the domain in words beside its dot, never colour alone", () => {
+  it("names the domain in words beside its dot, never color alone", () => {
     render(<EntityWrites facts={[fact({ domain: "health" })]} truncated={false} />);
     expect(screen.getByText("health")).toBeInTheDocument();
   });

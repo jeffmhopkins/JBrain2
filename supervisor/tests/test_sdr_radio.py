@@ -61,7 +61,7 @@ RATE = 256_000
 
 
 #: About -57 dBFS against the fake's unit tone — a floor a real dongle would
-#: recognise, far enough under the carrier to leave every SNR assertion intact.
+#: recognize, far enough under the carrier to leave every SNR assertion intact.
 NOISE_AMPLITUDE = 1e-3
 #: What a relocking tuner does to the output level while it settles. Well outside
 #: the noise, because a transient this measurement could not see would make the
@@ -98,8 +98,8 @@ class _FakeRange:
 class _FakeDevice:
     """A radio that remembers what it was asked, in order, and hands back a tone.
 
-    Deliberately models the two librtlsdr behaviours that make this file necessary:
-    `bufflen` is honoured only if it is a positive multiple of 512 (and silently
+    Deliberately models the two librtlsdr behaviors that make this file necessary:
+    `bufflen` is honored only if it is a positive multiple of 512 (and silently
     replaced otherwise), and one `readStream` returns at most what is left of the USB
     buffer it is draining."""
 
@@ -129,7 +129,7 @@ class _FakeDevice:
         self.buffers = 15
         self._last_read = time.monotonic()
         self._overflow_due = 0
-        # Gain, modelled because nothing in the engine ever set it and the probe now
+        # Gain, modeled because nothing in the engine ever set it and the probe now
         # says so. Automatic is librtlsdr's own default, which is the whole point.
         self.gain_auto = driver.gain_auto
         # Not 0.0: the bottom of the range is now a finding, and this fake stands in
@@ -179,7 +179,7 @@ class _FakeDevice:
         self.settings[key] = value
         if key == radio.DIRECT_SAMP:
             # `rtlsdr_set_direct_sampling` ends by re-applying the PREVIOUS mode's
-            # centre. Modelled, because it is the entire reason for the ordering rule:
+            # center. Modeled, because it is the entire reason for the ordering rule:
             # a frequency written before this one is thrown away.
             self.center = self.driver.stale_center_hz
 
@@ -314,13 +314,13 @@ class _FakeDriver:
         # direct-sampling branch on real hardware does this, and a probe that judged
         # one frame called a live radio deaf because of it.
         self.silent_reads = silent_reads
-        # How long this radio's output is disturbed after a retune. Modelled
+        # How long this radio's output is disturbed after a retune. Modeled
         # because it is the number a hopping sweep is made of, and the probe now
         # measures it: a fake with no transient at all would make the measurement
         # untestable in the one direction that matters.
         self.retune_settle_s = retune_settle_s
         # librtlsdr's own default is automatic, which is exactly the fault the probe
-        # now reports — so a fake modelling a CORRECTLY configured radio must say so.
+        # now reports — so a fake modeling a CORRECTLY configured radio must say so.
         self.gain_auto = gain_auto
         # Whether the retune transient is a STEP (wrong but steady) rather than a decay.
         # The hard case for a discard that stops when the level stops moving.
@@ -428,9 +428,9 @@ def test_a_caller_that_names_a_ring_depth_gets_it() -> None:
 
 
 def test_the_branch_is_set_before_the_frequency() -> None:
-    """`rtlsdr_set_direct_sampling` ends by re-applying the PREVIOUS mode's centre
+    """`rtlsdr_set_direct_sampling` ends by re-applying the PREVIOUS mode's center
     (§6.15), so a frequency written first is thrown away by the branch change — and the
-    radio then reports a centre it is not on."""
+    radio then reports a center it is not on."""
     driver = _FakeDriver()
     with radio.Radio.open(
         driver=driver, rate_hz=RATE, center_hz=CENTER, direct=True
@@ -453,7 +453,7 @@ def test_the_frequency_uses_the_named_overload() -> None:
 
 def test_changing_the_branch_rewrites_the_frequency_that_was_not_asked_for() -> None:
     """A caller that moves only the branch still gets a frequency write, because the
-    driver just restored the old mode's centre underneath it."""
+    driver just restored the old mode's center underneath it."""
     driver = _FakeDriver(stale_center_hz=99_000_000.0)
     with radio.Radio.open(
         driver=driver, rate_hz=RATE, center_hz=CENTER, direct=False
@@ -468,7 +468,7 @@ def test_changing_the_branch_rewrites_the_frequency_that_was_not_asked_for() -> 
 def test_a_retune_flushes_the_ring_and_then_discards_the_settle() -> None:
     """The barrier is TWO steps and neither is optional. `setFrequency` does not set
     `resetBuffer` — only `setSampleRate` does — so up to `numBuffers * bufflen` samples
-    of the OLD band survive a retune and would be stamped with the NEW centre. Calling
+    of the OLD band survive a retune and would be stamped with the NEW center. Calling
     `activateStream` on a running stream is a pure FIFO flush; the settle after it is
     for the hardware pipeline `resetBuffer` cannot reach."""
     driver = _FakeDriver()
@@ -495,7 +495,7 @@ def test_a_rate_change_does_not_rebuild_the_stream() -> None:
 
 
 def test_the_achieved_rate_is_read_back_but_never_labels_a_frame() -> None:
-    """librtlsdr quantises to the 28.8 MHz divider, so requested != achieved. The
+    """librtlsdr quantizes to the 28.8 MHz divider, so requested != achieved. The
     achieved figure is for reporting and validation; `rate_hz` — what `start_hz` and
     `bin_hz` are derived from — stays the requested integer, because a +-1 Hz flap in a
     derived `start_hz` re-blanks the PWA's waterfall on every frame (§6.8)."""
@@ -533,7 +533,7 @@ def test_an_overflow_is_a_count_on_the_frame_not_an_exception() -> None:
 
 
 def test_a_reading_says_where_it_was_taken(monkeypatch) -> None:
-    """The samples carry their own centre, so a sink labels a row with where the buffer
+    """The samples carry their own center, so a sink labels a row with where the buffer
     came from rather than with wherever the radio has since been sent. On a hopping
     stream — eleven retunes a second — those are different answers."""
     driver = _FakeDriver()
@@ -685,7 +685,7 @@ def test_a_handle_that_will_not_close_keeps_blocking_the_reset() -> None:
 def test_the_probe_answers_every_f0_question(monkeypatch) -> None:
     """One run, seven claims, and a verdict rather than a dump. The tone the fake hands
     back sits a quarter of the way up the passband, so the capture also proves the frame
-    is stamped with the centre the radio is on NOW rather than the one it started at."""
+    is stamped with the center the radio is on NOW rather than the one it started at."""
     monkeypatch.setattr(radio, "PROBE_BACKPRESSURE_S", 0.02)
     monkeypatch.setattr(radio, "PROBE_CALLBACK_READS", 4)
     # Gain fixed, because this test asserts NO findings and an automatic gain is now
@@ -707,7 +707,7 @@ def test_the_probe_answers_every_f0_question(monkeypatch) -> None:
     assert out["live_retune"]["stream_rebuilt"] is False
     assert all(row["works"] for row in out["rates"])
     assert out["overflow"]["reported"] is True
-    # The tone is at rate/8 above centre, and the retune moved the centre first.
+    # The tone is at rate/8 above center, and the retune moved the center first.
     moved = CENTER + 2_400_000
     assert out["live_retune"]["capture"]["peak_hz"] == pytest.approx(
         moved + 2_400_000 / 8, abs=600
@@ -1402,7 +1402,7 @@ def test_a_settle_longer_than_the_span_is_reported_as_unknown_not_as_the_span() 
     """MEASURED on the box, 2026-09-05: an 80 ms span reported "80.0 ms at worst" on the
     tuner path, and 80.0 was the span. A stopwatch shorter than the event it times
     cannot time it, and a reading equal to its own window is not a measurement — saying
-    so is the difference between a number and an artefact of the method."""
+    so is the difference between a number and an artifact of the method."""
     findings = radio._settle_findings(
         {
             "settle_ms": 80.0,

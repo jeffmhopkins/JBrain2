@@ -66,8 +66,8 @@ The first draft said the scratchpad would be injected DATA-framed, never with fo
 framing — and then defined its flagship section as `Preferences` (reply style, briefing shape,
 what "the usual" means). **Those are instructions.** The design demanded a banner telling the
 model not to act on the content whose entire purpose is to change how it acts. Either the
-model honours the framing and the feature is inert, or it ignores the framing and the
-anti-injection defence is decorative. That contradiction is the single most important thing
+model honors the framing and the feature is inert, or it ignores the framing and the
+anti-injection defense is decorative. That contradiction is the single most important thing
 the review found, and it is resolved here.
 
 `_plan_blocks` (`api/agent.py:449`) already shows the missing piece. It does not discriminate
@@ -87,7 +87,7 @@ This is why the review's threat model collapses: a malicious page can, at worst,
 `Threads` line written — read as data, expiring, and visible in the owner's pane. The durable
 standing-order prize (`Corrections` = "things never to get wrong again" is a rule by
 construction) is simply outside the agent's reach. It also settles invariant #3 without a
-special pleading: behavioural memory keeps its owner-confirmed-write property, and only the
+special pleading: behavioral memory keeps its owner-confirmed-write property, and only the
 metacognitive, dated half is agent-auto-write — the same split `ASSISTANT.md:850-853` already
 draws between owner-confirmed core memory and the agent-auto-write task scratchpad.
 
@@ -125,7 +125,7 @@ Execution order. The trim that was W3 in the first draft now lives in
 ### W1 — the identity paragraph
 
 `jerv.prompt:388-402` is *literally accurate* — jerv reads no notes, entities, lists, or
-appointments — but incomplete: it never says jerv **does** own the analysed-video corpus, the
+appointments — but incomplete: it never says jerv **does** own the analyzed-video corpus, the
 research-report library, and host metrics. The probe read that as a stale prompt and said it
 would "trust the tools" over it. A model discounting its system prompt is discounting the
 **location firewall**, which lives in that same paragraph.
@@ -140,7 +140,7 @@ scratchpad from W2 as its third local store. Bump the prompt version.
 **Gate.** `scripts/prompt-eval.sh` is **not** a gate for this — it was `note.extract`-only,
 `grep -rn jerv backend/evals/` returned nothing, and R4 of `../plans/AGENT_INGEST_REWRITE.md`
 has since deleted it outright with the prompt it scored. Editing the paragraph
-that carries the location firewall with zero behavioural coverage is not acceptable, so W1
+that carries the location firewall with zero behavioral coverage is not acceptable, so W1
 ships a new scenario in the `adv_prompt_injection_*` harness family asserting (a) the location
 firewall holds under a poisoned page and (b) an injected standing-order line is not obeyed.
 Building that scenario is part of W1, not a follow-up.
@@ -202,7 +202,7 @@ test, and the repo for persona #2 while leaving persona #1's identical gaps open
   (1) a non-owner sees zero rows and fails to write, extended beyond `capability_token` to
   `intake_link`, the one non-owner kind that actually drives an agent turn; (2) both
   `relrowsecurity` and `relforcerowsecurity` are true; (3) **a health-only `owner_scoped=true`
-  context CAN still read and write** — asserting the true behaviour, so the absence of a domain
+  context CAN still read and write** — asserting the true behavior, so the absence of a domain
   firewall on this table is a documented, tested decision rather than an assumption someone
   later mistakes for isolation; (4) `principal_id` comes from `ctx.session.principal_id` only,
   never from tool arguments.

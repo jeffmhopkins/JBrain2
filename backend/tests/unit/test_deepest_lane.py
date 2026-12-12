@@ -81,7 +81,7 @@ async def test_duplicate_run_id_refused() -> None:
 
 
 async def test_watchdog_cancels_a_run_past_its_wall_clock() -> None:
-    """A run that outlives its ceiling is cancelled by the watchdog and its slot freed —
+    """A run that outlives its ceiling is canceled by the watchdog and its slot freed —
     the backstop for a run that runs outside the /chat and worker timeouts entirely."""
     lane = DeepestRunLane()
     cancelled = asyncio.Event()

@@ -128,7 +128,7 @@ def test_a_model_supplied_truncated_flag_does_not_survive() -> None:
 
 def test_unknown_domain_codes_are_refused() -> None:
     """A docstring contract is not a contract. The handler fills `domains` from what the
-    write path reported, so an unrecognised code is a bug here, not untrusted input."""
+    write path reported, so an unrecognized code is a bug here, not untrusted input."""
     assert validate_domains(["general", "health"]) == ["general", "health"]
     assert validate_domains([]) == []
     with pytest.raises(ValueError, match="unknown domain code"):

@@ -62,7 +62,7 @@ DIMENSIONS = {"overworld": 0, "nether": 1, "the_end": 2}
 LAYERS = ("surface", "biomes")
 _FLOOR = {0: -64, 1: 0, 2: 0}
 
-# Bedrock biome ids → map colours: the familiar atlas palette (greens for forests, tan
+# Bedrock biome ids → map colors: the familiar atlas palette (greens for forests, tan
 # deserts, blue water deepening offshore), so a family member reads it without a legend.
 BIOME_COLORS: dict[int, tuple[int, int, int]] = {
     0: (0, 0, 112), 1: (141, 179, 96), 2: (250, 148, 24), 3: (96, 96, 96),
@@ -224,8 +224,8 @@ class Column:
         self.height, self.biome = height, biome  # both indexed z * 16 + x
 
 
-# A chunk in true colour, column index (z * 16 + x) → (height, colour): the height of the
-# block seen from above in `Column`'s terms (one above it, from the floor), its colour
+# A chunk in true color, column index (z * 16 + x) → (height, color): the height of the
+# block seen from above in `Column`'s terms (one above it, from the floor), its color
 # with water already deepened. Only the columns a zoom draws are worked out.
 Surface = dict[int, tuple[int, blockcolors.RGB]]
 
@@ -270,7 +270,7 @@ def _section_reader(values: dict[int, bytes]):
 def surface_of(
     columns: dict[int, tuple[int, int]], values: dict[int, bytes], floor: int
 ) -> Surface:
-    """The true-colour surface of some of a chunk's columns, from each one's (height,
+    """The true-color surface of some of a chunk's columns, from each one's (height,
     biome) and the chunk's block sections."""
     name_at = _section_reader(values)
     out: Surface = {}
@@ -353,7 +353,7 @@ class WorldIndex:
         self._read_at: float | None = None
         self._raw: dict[tuple[int, int, int], bytes] = {}
         self._legacy: set[tuple[int, int, int]] = set()  # chunks whose record is Data2D
-        # True-colour surfaces worked out so far, by (dim, cx, cz, step), kept until the
+        # True-color surfaces worked out so far, by (dim, cx, cz, step), kept until the
         # next re-read. A whole chunk (step 1) serves every zoom.
         self._surface: dict[tuple[int, int, int, int], Surface] = {}
 
@@ -389,9 +389,9 @@ class WorldIndex:
     def surfaces(
         self, dim: int, cx0: int, cz0: int, n: int, step: int = 1
     ) -> dict[tuple[int, int], Surface]:
-        """The true-colour surface of every explored chunk in an n×n square, the columns
+        """The true-color surface of every explored chunk in an n×n square, the columns
         a zoom of `step` draws, reading block sections only for chunks not yet known."""
-        # One consistent view of the index: the sidecar draws true colour outside its map
+        # One consistent view of the index: the sidecar draws true color outside its map
         # lock, so a re-read can swap these mid-draw. This tile then finishes from the old
         # world and its surfaces land in the old cache, never the new one.
         raw, legacy, cache = self._raw, self._legacy, self._surface
@@ -433,8 +433,8 @@ class WorldIndex:
     def surface_samples(
         self, dim: int, cx0: int, cz0: int, n: int, step: int
     ) -> dict[tuple[int, int], tuple[int, blockcolors.RGB]]:
-        """(height, colour) at every `step`-th column of an n×n chunk square in true
-        colour, keyed by block position, like `samples`."""
+        """(height, color) at every `step`-th column of an n×n chunk square in true
+        color, keyed by block position, like `samples`."""
         offsets = _offsets(step)
         out: dict[tuple[int, int], tuple[int, blockcolors.RGB]] = {}
         for (cx, cz), surface in self.surfaces(dim, cx0, cz0, n, step).items():
@@ -540,7 +540,7 @@ def _is_surface(key: bytes) -> bool:
 
 
 def render_biome(columns: dict[tuple[int, int], Column], cx0: int, cz0: int, n: int) -> list[bytearray]:
-    """RGBA rows for an n×n chunk square: biome colour, hillshaded from the NW, with
+    """RGBA rows for an n×n chunk square: biome color, hillshaded from the NW, with
     water darkened by depth. Missing chunks stay transparent."""
     painted: dict[tuple[int, int], Surface] = {}
     for cell, col in columns.items():
@@ -558,7 +558,7 @@ def render_biome(columns: dict[tuple[int, int], Column], cx0: int, cz0: int, n: 
 def render_surface(
     surfaces: dict[tuple[int, int], Surface], cx0: int, cz0: int, n: int
 ) -> list[bytearray]:
-    """RGBA rows for an n×n chunk square of coloured columns, hillshaded from the NW.
+    """RGBA rows for an n×n chunk square of colored columns, hillshaded from the NW.
     Missing chunks stay transparent."""
     size = n * 16
     heights: dict[tuple[int, int], int] = {}
@@ -605,7 +605,7 @@ def render_sampled(
     step: int,
 ) -> list[bytearray]:
     """A size×size tile, one pixel per `step` blocks: each pixel's sampled biome (or, from
-    `surface_samples`, its colour), shaded against the samples to its west and north.
+    `surface_samples`, its color), shaded against the samples to its west and north.
     Unsampled ground stays transparent."""
     rows = [bytearray(size * 4) for _ in range(size)]
     gain = 0.06 / step  # the same slope reads about the same at every zoom
@@ -644,7 +644,7 @@ class Predictor:
     def __init__(self, binary: Path = PREDICT_BIN, keep: int = 256) -> None:
         self.binary, self.keep = binary, keep
         self._cache: OrderedDict[tuple, bytes] = OrderedDict()
-        # True-colour and biome tiles are drawn on different threads; both predict.
+        # True-color and biome tiles are drawn on different threads; both predict.
         self._lock = threading.Lock()
 
     def available(self, dim: int) -> bool:
@@ -695,7 +695,7 @@ class Predictor:
 
 # Predicted ground reads as the satellite's survey, explored ground as the real thing
 # (owner: show explored vs unexplored, but keep the unexplored panable): the prediction
-# is drawn half-desaturated and dimmed, the real chunks in full colour over it.
+# is drawn half-desaturated and dimmed, the real chunks in full color over it.
 SURVEY_SATURATION = 0.5
 SURVEY_BRIGHTNESS = 0.65
 
@@ -781,8 +781,8 @@ def tile(
 ) -> bytes:
     """One 256×256 PNG tile. Zoom 0 is one pixel per block; zoom k is one pixel per 2^k
     blocks, down to one pixel per chunk. Tile (0, 0) at any zoom starts at block (0, 0).
-    The `surface` layer draws explored ground in its real block colours, the `biomes`
-    layer in biome colours; the Nether is biomes either way. With a predictor and the
+    The `surface` layer draws explored ground in its real block colors, the `biomes`
+    layer in biome colors; the Nether is biomes either way. With a predictor and the
     world's seed, ground nobody has been to is drawn too, as the survey (dimmed, always
     biomes: the seed predicts no blocks) beneath the explored ground.
 

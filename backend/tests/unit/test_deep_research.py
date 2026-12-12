@@ -1107,11 +1107,11 @@ def test_synthesize_prompt_carries_its_behavioral_core() -> None:
     enforces the zero-citation case deterministically, so the prompt no longer stacks it.)"""
     from jbrain.agent.deep_research import _SYNTH
 
-    assert _SYNTH.version == "dr-synth-v16"  # pin the version bump (parity with the plan test)
+    assert _SYNTH.version == "dr-synth-v17"  # pin the version bump (parity with the plan test)
     synth = " ".join(_SYNTH.body.lower().split())
     assert "mandatory" in synth  # a non-empty SOURCES list forces inline citation
     assert "sources this finding drew on" in synth  # v12/P1.5: the per-finding claim→source binding
-    assert "not licence to drop all citations" in synth  # the give-up path stays closed
+    assert "not license to drop all citations" in synth  # the give-up path stays closed
     assert "a fabricated citation is worse than an honest gap" in synth  # all-noise escape valve
     assert "report the current" in synth  # v11: multi-row records → current state, no cherry-pick
     # v13 (MODEL_PROMPTING.md): the shared SYSTEM prompt is length-NEUTRAL — the per-run target
@@ -1123,7 +1123,7 @@ def test_synthesize_prompt_carries_its_behavioral_core() -> None:
     assert "earn brevity by keeping each item tight" in synth
     assert "no x appeared in the sources" in synth  # the false-empty claim the rule bans
     # v15 (no cross-section recycling): a section with no distinct finding is declared, never
-    # padded by recycling a neighbour.
+    # padded by recycling a neighbor.
     assert "belongs to one section" in synth  # no cross-section restatement to fill a section
     # v16 (citation hygiene moved to CODE): the writer keeps the one-number-per-source body
     # discipline, but the `## Sources` list is now machine-appended (_finalize_sources), so the
@@ -1486,7 +1486,7 @@ def _fan_personas(spawn: _FakeSpawn) -> list[str]:
 
 
 async def test_default_sources_is_web() -> None:
-    """Omitting `sources` runs every fan on the web personas — the original behaviour is
+    """Omitting `sources` runs every fan on the web personas — the original behavior is
     byte-for-byte the default."""
     router, spawn = _FakeRouter(covered=False, gaps=("g",)), _FakeSpawn()
     await _svc(router, spawn).research(_ctx(), {"question": "how does X work?"})
@@ -1920,7 +1920,7 @@ async def test_prefetch_feed_bodies_is_a_noop_without_a_client_or_categories() -
 
 
 async def test_feed_prepull_does_not_rescue_an_empty_open_web_gather(news_pipeline: str) -> None:
-    """SearXNG-down analogue: the scout→read open-web gather returns nothing (every reader comes
+    """SearXNG-down analog: the scout→read open-web gather returns nothing (every reader comes
     back empty), but the direct RSS feeds fetch fine and inject full-text findings. The run must
     still REFUSE — feed children are additive coverage, not a fallback that would ship a hollow
     briefing whose non-fed sections are all empty (NEWS_FEED_PLAN.md Wave B, review finding 1)."""
@@ -2094,7 +2094,7 @@ async def test_candidate_v2_injects_a_deterministic_public_records_finding() -> 
 
 async def test_candidate_v1_does_not_run_the_records_pregather() -> None:
     """v1 candidate_profile declares no records_subject, so even with the clients wired the engine
-    runs no deterministic pre-gather — v1 behaviour is byte-unchanged."""
+    runs no deterministic pre-gather — v1 behavior is byte-unchanged."""
     ent = _WdEntity(
         qid="Q1",
         label="Jane Q. Doe",

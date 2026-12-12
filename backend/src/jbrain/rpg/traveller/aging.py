@@ -1,6 +1,6 @@
-"""Ageing and pensions. Core Rulebook p46 for pensions and p47 for ageing.
+"""Aging and pensions. Core Rulebook p46 for pensions and p47 for aging.
 
-Ageing starts at the end of the fourth term (age 34) and repeats each term; in play, every four
+Aging starts at the end of the fourth term (age 34) and repeats each term; in play, every four
 years. The roll is 2D minus the Traveller's total terms (plus the terms on anagathics), and the
 Traveller chooses which characteristics take each reduction.
 """
@@ -59,7 +59,7 @@ def ageing(result: int) -> Ageing:
 
 
 def ages(term: int) -> bool:
-    """Whether ageing is rolled at the end of this (1-based) term."""
+    """Whether aging is rolled at the end of this (1-based) term."""
     return term >= FIRST_AGEING_TERM
 
 
@@ -71,7 +71,7 @@ def apply_ageing(
     by_one: Sequence[str] = (),
     mental: Sequence[str] = (),
 ) -> bool:
-    """Apply the Traveller's picks; returns True on an ageing crisis (any characteristic at 0)."""
+    """Apply the Traveller's picks; returns True on an aging crisis (any characteristic at 0)."""
     if (len(by_two), len(by_one), len(mental)) != (
         effect.physical_2,
         effect.physical_1,
@@ -91,7 +91,7 @@ def apply_ageing(
         body.reduce(k, 2)
     for k in [*one, *mind]:
         body.reduce(k, 1)
-    # Only what this roll lowered can cause the crisis; a SOC of 0 is not ageing.
+    # Only what this roll lowered can cause the crisis; a SOC of 0 is not aging.
     return any(body.full[k] == 0 for k in [*physical, *mind])
 
 

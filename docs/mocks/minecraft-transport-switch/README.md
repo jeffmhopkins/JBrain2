@@ -22,7 +22,7 @@ page and the New world form.
 
 Open each `.html` in a browser. Each one is self-contained and works offline. It is
 phone-framed (390 px; full-bleed under 430 px), tokens only, dark and light, follows the
-system theme, keeps a 44 px tap floor and honours `prefers-reduced-motion`. A dashed **Mock
+system theme, keeps a 44 px tap floor and honors `prefers-reduced-motion`. A dashed **Mock
 controls** strip is reviewer chrome. Every state opens by hash, for example
 `b-settings-switch.html#scr=world&tp=off&where=other&fb=toast&theme=light`.
 
@@ -45,7 +45,7 @@ controls** strip is reviewer chrome. Every state opens by hash, for example
 - **Create.** When this gate ran the New world route didn't take the field. It does now:
   `power_pack_transport` in the create body, on when left out.
 
-## Shared words and behaviour (identical in all three)
+## Shared words and behavior (identical in all three)
 
 | | Copy |
 |---|---|

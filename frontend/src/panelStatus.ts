@@ -6,7 +6,7 @@
  * which is what "just your update only has 0.2.88" cost, on a panel that had in fact updated
  * forty minutes earlier.
  *
- * Pure, and its own file, because the rules below are judgements rather than rendering: how
+ * Pure, and its own file, because the rules below are judgments rather than rendering: how
  * long a silence has to be before it means something, and which of two dozen reported numbers
  * are worth a line on a phone. Those are the parts worth holding to a test.
  */
@@ -50,12 +50,12 @@ export function agoLabel(ageS: number): string {
   return `${Math.round(ageS / 86400)} days ago`;
 }
 
-/** THE STATE IN WORDS, because on this screen the colour cannot be the only carrier.
+/** THE STATE IN WORDS, because on this screen the color cannot be the only carrier.
  *
  * The Panels tab used to say it by fading the whole card to 75% opacity, which is what a panel
  * that reported a minute ago looks like too, only greyer — and the fleet card beside it in Ops
- * tints the timestamp, which is a second colour saying a thing neither of them ever spells out.
- * `docs/reference/DESIGN.md` is binding on this: colour never carries a meaning alone.
+ * tints the timestamp, which is a second color saying a thing neither of them ever spells out.
+ * `docs/reference/DESIGN.md` is binding on this: color never carries a meaning alone.
  *
  * Empty for a healthy panel ON PURPOSE. "Reporting" on every row is a word that answers a
  * question nobody asked, and it would make the two rows that DO need reading look like the
@@ -103,8 +103,8 @@ export interface PanelReport {
   panel_reset?: boolean;
 }
 
-/** A line of plain words for what the panel is doing right now. Facts, not judgements — the
- *  judgements are `panelConcerns`. */
+/** A line of plain words for what the panel is doing right now. Facts, not judgments — the
+ *  judgments are `panelConcerns`. */
 export function panelFacts(report: PanelReport): string[] {
   const out: string[] = [];
   // FIRST, BECAUSE IT IS THE ONE THAT PREVENTS A WRONG DIAGNOSIS. A sleeping screen stops

@@ -5,7 +5,7 @@
 A leaner, more reliable variant of the `candidate_profile` report preset, offered **side-by-side**
 with the shipped preset for a risk-free A/B (the `daily_news_v2` pattern — see
 `DAILY_NEWS_V2_PLAN.md`). Two preset policies (`records_subject`, `lean_tail`) route `_run` through
-new engine behaviour; the shipped `candidate_profile` sets neither and is byte-unchanged, so the two
+new engine behavior; the shipped `candidate_profile` sets neither and is byte-unchanged, so the two
 can be run on the same candidate and compared in the box before either is promoted.
 
 Peer to `REPORT_PRESET_PLAN.md` (the preset engine this extends) and `DEEP_PRODUCE_PLAN.md` (the
@@ -43,7 +43,7 @@ Two things, found by comparing `candidate_profile` against the redone daily-news
    alias/maiden/former name + occupations), then concurrently searches CourtListener, NPPES, and the
    Federal Register under the ballot name AND every harvested alias, bounded (≤5 names, ≤6 hits per
    source per name). The result is wrapped as ONE synthetic gather finding — the alias set,
-   labelled by which name each record was found under, with each URL a `read=True` citable
+   labeled by which name each record was found under, with each URL a `read=True` citable
    `WebSource` — and prepended to the gather list, so it takes the low `[^n]` slots and flows into
    the analyst cross-check and the writer exactly like any finding. Best-effort: any absent client
    or dry lookup yields nothing and the fan gather stands alone (the run is unaffected). This
@@ -127,7 +127,7 @@ those too.
 ## Not doing (yet)
 
 - **The global `public_records`/`grokipedia` allowlist fix.** Adding them to `RESEARCH_TOOLS` would
-  fix the tool gap for *all* research, but it also changes v1's live behaviour — muddying the A/B.
+  fix the tool gap for *all* research, but it also changes v1's live behavior — muddying the A/B.
   v2 delivers the records for this preset deterministically instead; the allowlist fix is a separate,
   small change to greenlight after the A/B (or alongside, the owner's call).
 - **Deterministic FEC pre-gather.** There is no FEC client (FEC is reached via `web_search` on

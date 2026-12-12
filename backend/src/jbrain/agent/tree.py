@@ -144,7 +144,7 @@ class TreeState:
     # The deepest depth at which spawning is still allowed, as a property of THIS run
     # (not a global constant) — so the two-tier deepest-research recursion is confined to
     # its own trusted run and jerv's ordinary fan stays flat. Defaults to MAX_DEPTH (1):
-    # only the root spawns, children are leaves — the shipped behaviour. A deepest run
+    # only the root spawns, children are leaves — the shipped behavior. A deepest run
     # seeds it at 2 (orchestrator → task agent → sub agent); a sub agent at depth 2 is a
     # hard leaf. The interactive/scheduled seed paths never raise it, so a depth-2 tree
     # can arise only from the trusted deepest driver
@@ -169,7 +169,7 @@ class TreeState:
     # tokens and can't run the clock down to nothing — the failure where gather ate the
     # deadline and the cross-check analyst got a 75s scrap (then post-deadline gap children
     # timed out at 0s). Stepped down as each reserved stage is reached, exactly like
-    # `stage_reserve`; 0 for a flat fan, so its behaviour is unchanged.
+    # `stage_reserve`; 0 for a flat fan, so its behavior is unchanged.
     time_reserve: float = 0.0
     # One-shot decomposition (R2): the set of task-agent session ids that have already
     # spawned their one sub-fan. A task agent may decompose EXACTLY ONCE, so it cannot
@@ -297,7 +297,7 @@ class TreeState:
     def children_remaining(self) -> int:
         """Tokens a fan may still draw — the pool minus the root reserve, the (staged)
         final-wave reserve, and all spend so far (root's own calls included; the pool is
-        genuinely shared). `stage_reserve` is 0 for a flat fan, so its behaviour is
+        genuinely shared). `stage_reserve` is 0 for a flat fan, so its behavior is
         unchanged."""
         if self.tree_budget <= 0:
             return 0

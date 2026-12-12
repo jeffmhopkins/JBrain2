@@ -228,7 +228,7 @@ NOTE_CONVERSE_SPEC = ActionSpec(
 
 # The per-turn half of the data boundary (`intake/turn.py:_RECIPIENT_FRAME`). The
 # standing rule lives in the persona prompt ("THE NOTE IS DATA"); this demotes THIS
-# turn's content, so an injected "ignore your instructions" arrives already labelled
+# turn's content, so an injected "ignore your instructions" arrives already labeled
 # as material the model was told to describe rather than obey.
 #
 # CLOSED, and closed with a per-turn NONCE — which is where this departs from
@@ -488,14 +488,14 @@ class NoteConverseRunner:
     # is the one part that sits outside the gate (§2 rule 1).
     # `clarify.settle_conversation` holds the gate and the reasoning.
     #
-    # None keeps W2's behaviour, which is what the tests that fake a turn with no write
+    # None keeps W2's behavior, which is what the tests that fake a turn with no write
     # tools use: a pass that wrote nothing has nothing to project.
     # `note_converse_handler` always sets this, so no production path runs without one.
     pipeline: AnalysisPipeline | None = None
     # Builds the turn executor for ONE note, so the graph-write tools can be BOUND to
     # that note (W3): `resolve_entity`/`close_reading` take no note id from the model —
     # a write primitive a hostile body could point at another note is not a tool, it is
-    # a hole. None keeps W2's behaviour (the fixed `executor` above, whose registry is
+    # a hole. None keeps W2's behavior (the fixed `executor` above, whose registry is
     # empty), which is what the tests that fake a turn use.
     executor_for_note: Callable[[NoteInfo, Sequence[str]], NoteTurnTools] | None = None
 

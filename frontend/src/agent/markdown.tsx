@@ -63,7 +63,7 @@ const DATE = new RegExp(
 // fullwidth form a browsing model (gpt-oss) emits instead — recognized here (digits
 // only, so CJK content like 【重要】 is untouched) so a disobedient turn's citation
 // still becomes a tappable chip rather than leaking the raw token as prose.
-// `<br>` (and `<br/>`/`<br />`, any case) is the one raw-HTML tag we honour: a GFM
+// `<br>` (and `<br/>`/`<br />`, any case) is the one raw-HTML tag we honor: a GFM
 // table cell can't hold a literal newline, so models emit `<br>` to break lines
 // inside a cell — without this it leaks as the literal text "<br>". It renders to a
 // real `<br>` node in every inline context (cells, list items, headings, prose).
@@ -620,7 +620,7 @@ function inlineRun(text: string, key: string, ctx: Ctx): ReactNode[] {
         </code>,
       );
     } else if (tok[0] === "<") {
-      // A `<br>` line break — the only raw HTML tag we honour (models emit it to
+      // A `<br>` line break — the only raw HTML tag we honor (models emit it to
       // break lines inside a table cell, where a literal newline is impossible).
       out.push(<br key={k} />);
     } else if (tok.startsWith("$$")) {
@@ -938,7 +938,7 @@ function parseRanges(src: string): { blocks: Block[]; ranges: [number, number][]
       continue;
     }
     if (OL_ITEM.test(line)) {
-      // Honour the first marker's number as the list's start; a model that (correctly)
+      // Honor the first marker's number as the list's start; a model that (correctly)
       // opens at "1." lands start=1, so the rendered <ol> auto-numbers from there.
       const start = Number(OL_ITEM.exec(line)?.[1] ?? 1);
       const { items, next } = collectList(lines, i, OL_ITEM);
@@ -1247,7 +1247,7 @@ export function Markdown({
   // The model numbers `[=n]` across the CONVERSATION while the surface builds `calcs` per
   // MESSAGE, so a second turn's only computation arrives as `[=2]` and resolves to nothing.
   // Observed on the box: "0.5705128205 [=1]" then "22.46 inches [=2]", the second rendering
-  // as raw text. The prompt already says "this turn" and the model does not honour it, so
+  // as raw text. The prompt already says "this turn" and the model does not honor it, so
   // the renderer forgives the digit — but ONLY where it cannot be wrong: one computation and
   // one marker leaves nothing for the number to disambiguate. Two of either and the digit is
   // load-bearing again, and a marker that still resolves to nothing is dropped rather than

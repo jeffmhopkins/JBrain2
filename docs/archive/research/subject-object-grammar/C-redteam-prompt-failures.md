@@ -114,7 +114,7 @@ Beyond the prompt gaps, there are salience and cognitive-bias reasons:
 | **Salience competition / cap starvation** | Note has many facts; the 12-fact cap is reached before mutual/inverse edges are emitted | Inverse edges are the tail items cut by the `facts[:MAX_FACTS]` slice in `extraction.py` line 385 |
 | **value_json folding** | "Extract less, not more" pressure causes model to represent the object person as a string inside `value_json` rather than as a `relationship` kind | `kind` is set to `state` or `attribute` instead of `relationship`; `object_entity_ref` is null; object person has no mention |
 | **Chained entity drop** | Multiple people connected by relationships in one sentence ("Jeff's sister married Celine's brother") | Two or more of the four parties are not minted as mentions; edges between non-subject pairs are silently absent |
-| **Distractor salience theft** | A more concrete or dramatic fact in the same note (a medical reading, a job change) dominates salience under the cap | The relationship fact is emitted but the object person mention is dropped because the model prioritises the "important" entity |
+| **Distractor salience theft** | A more concrete or dramatic fact in the same note (a medical reading, a job change) dominates salience under the cap | The relationship fact is emitted but the object person mention is dropped because the model prioritizes the "important" entity |
 | **Mutual-status blindness** | "is married to" implies a symmetric state but the model treats it as a one-way attribute of the subject | Only one direction is emitted; the object's symmetric state is not captured |
 
 ---

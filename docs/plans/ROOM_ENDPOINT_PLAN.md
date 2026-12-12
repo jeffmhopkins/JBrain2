@@ -8,7 +8,7 @@ port is available **for the first flash only** — every update after that must 
 Wi-Fi. So this promoted out of `proposed/`: W1 is designed (§10) rather than sketched, and the
 plan is against a device on the bench rather than a listing. Supersedes `../archive/DITOO_PLAN.md`,
 which chased the same goal through Bluetooth and paid for it; **the Ditoo itself is out of the
-picture** — cancelled, not retained as a speaker — and that doc is archived for its findings,
+picture** — canceled, not retained as a speaker — and that doc is archived for its findings,
 not its design.
 
 > **Split, 2026-09-13.** The device-independent half — the face, the touch model, the voice
@@ -23,7 +23,7 @@ not its design.
 
 | | |
 |---|---|
-| Display | 1.8″ **AMOLED**, **368×448**, 16.7 M colours, SH8601 driver, FT3168 capacitive touch |
+| Display | 1.8″ **AMOLED**, **368×448**, 16.7 M colors, SH8601 driver, FT3168 capacitive touch |
 | SoC | ESP32-S3, Xtensa LX7 dual-core @ 240 MHz, 512 KB SRAM |
 | Memory | **8 MB PSRAM**, **16 MB flash** |
 | Radio | 2.4 GHz Wi-Fi (b/g/n) + BLE 5 |
@@ -38,7 +38,7 @@ Three properties of this specific board carry the design:
    LED-matrix look that started this whole thread, and it was a lucky pick.
 2. **368 ÷ 16 = 23 exactly.** A 16×16 canvas renders at 23 px per cell with **no scaling and
    no fractional pixels**, filling 368×368 and leaving a **368×80** strip beneath for a
-   caption, clock or status line. (32×32 → 11 px cells centred with 8 px margins; 64×64 →
+   caption, clock or status line. (32×32 → 11 px cells centered with 8 px margins; 64×64 →
    5 px cells.) Pixel art was the requirement; the grid maths is exact.
 3. **8 MB PSRAM.** Framebuffers, audio buffers and an on-device wake-word model all fit
    without the contortions a 4 MB, no-PSRAM board would have forced.
@@ -46,7 +46,7 @@ Three properties of this specific board carry the design:
 ## 2. Why this deletes most of the Ditoo plan
 
 The entire §4 of `../archive/DITOO_PLAN.md` — the BT-radio presence gate, the network-namespace
-constraint, a containerised BlueZ, host module loads, a D-Bus pairing UI — existed because
+constraint, a containerized BlueZ, host module loads, a D-Bus pairing UI — existed because
 the *box* had to speak Bluetooth. **There is no Bluetooth anywhere in this design.** The
 endpoint is the endpoint; it talks Wi-Fi to the api like any other client.
 
@@ -185,7 +185,7 @@ it; 1 h screen-on is not a product), and music playback.
 - **Wi-Fi audio latency** determines whether the thing feels alive or laggy. Measure in W1.
 - **1.8″ is a desk-distance display**, not a read-across-the-room one. Placement matters, and
   it argues for the caption strip carrying few, large glyphs.
-- **A no-name listing risk that did not materialise:** this is Waveshare, with a wiki,
+- **A no-name listing risk that did not materialize:** this is Waveshare, with a wiki,
   schematics and sample code. Keep it that way — do not substitute an unbranded clone for
   unit three.
 
@@ -220,13 +220,13 @@ the host, a guest, or a resident.
 ## 9. Round 2 — the pet is for a four-year-old (2026-09-13)
 
 The owner narrowed the brief: no needs or hunger system, just a robot pet that has clear
-emotions, changes colour and animal form on request, does funny things, and answers his
+emotions, changes color and animal form on request, does funny things, and answers his
 four-year-old. Three research passes (JPet contract, preschool interaction, character-expression
 prior art) settled most of it. Mock: `../mocks/room-endpoint/pet-face.html`; the round's findings
 and the one open question are in `../mocks/room-endpoint/README.md`.
 
 **Nothing needs simplifying — JPet v3 already deleted the drive meters** for exactly the owner's
-reason, and already ships 19 keyword-routed actions, 24 canned scripts, 12 colours plus a
+reason, and already ships 19 keyword-routed actions, 24 canned scripts, 12 colors plus a
 rainbow, 7 creature forms, and an LLM-free intent router with canned replies and a babble
 fallback. What the concept actually asks for is **one thing that does not exist**:
 
@@ -270,7 +270,7 @@ W6 must treat "robot" as the convenience layer over the deterministic one, never
 1. `fire`, `lay`, `cleanup`, `cleanup_bed` are in `CANNED_SCRIPTS` but missing from
    `CommandAction`, so `POST /pet/command {"action":"fire"}` is a 422 — they are reachable only
    through `say`. A dragon-fire button cannot be built today.
-2. `GET /pet/stream` frames omit every ephemeral effect (form, colour overrides, scale, scene),
+2. `GET /pet/stream` frames omit every ephemeral effect (form, color overrides, scale, scene),
    which is why the Wall polls at 1 Hz instead of subscribing. An endpoint must poll too, or the
    SSE payload needs fixing — **fix it rather than inherit the workaround**.
 3. `hide` renders identically to `sit` — it walks to a corner and squats, with nothing occluding
@@ -301,12 +301,12 @@ constraint this section is built around. It also makes the box — not a laptop,
 the flashing seat, which turns out to be a better one: **the box can bake its own secrets in at
 flash time**, which a generic web flasher cannot.
 
-### 10.1 Generic firmware, personalised on the box
+### 10.1 Generic firmware, personalized on the box
 
 | Stage | Where | Holds |
 |---|---|---|
 | Build | GitHub Actions, `espressif/idf` image | `firmware.bin` — **no credentials, no token, no certificate**. Identical for both units, so it is committed to `firmware/dist/` and travels with the repo (§10.4b). |
-| Personalise | the box, at flash time | an **NVS blob** (`nvs_partition_gen.py`): Wi-Fi SSID + password, `https://jbrain.local`, this unit's device token, and **the box's own Caddy root certificate**. |
+| Personalize | the box, at flash time | an **NVS blob** (`nvs_partition_gen.py`): Wi-Fi SSID + password, `https://jbrain.local`, this unit's device token, and **the box's own Caddy root certificate**. |
 | Flash | the box, over USB | `esptool` writes bootloader + partition table + factory + app + NVS. |
 | Update | the box, over Wi-Fi | `esp_https_ota` pulls the next `firmware.bin`, validating against the root already in NVS. OTA writes only the app slot, so the credentials survive. |
 
@@ -435,7 +435,7 @@ not exist until a panel is plugged in. So: a `/dev` mount plus `device_cgroup_ru
 the tty character majors (166 CDC-ACM, 188 USB-serial) — narrower than `privileged`, and
 able to admit a hotplugged device. **Whether it works is still proven on the box, not here.**
 
-**Generic image, personalised at flash time**, as §10.1 designed. The owner uploads the CI
+**Generic image, personalized at flash time**, as §10.1 designed. The owner uploads the CI
 artifact once; the api stores the images in `BlobStore` and the version in `app.settings`
 (owner-only RLS, and a new key there is a constant rather than a migration — so no new
 table and no new isolation test). At flash time it mints a **fresh `device_key`** on the
@@ -548,7 +548,7 @@ datasheet had:
    **transparent** rather than black: on an AMOLED black and off are identical, so a black
    corner would say "this part of the display is dark" when the truth is "there is no
    display here". Verified in a real browser by sampling the rendered canvas — all four
-   corners `alpha 0`, edges and centre opaque.
+   corners `alpha 0`, edges and center opaque.
 3. **Portrait, with USB-C on the right.** Which the enclosure work will care about, and
    which decides how a unit sits on a shelf.
 
@@ -639,7 +639,7 @@ remediation and exactly what re-flashing already did.
 
 `_public_base` now returns https **unconditionally**.
 
-The first fix honoured a declared `X-Forwarded-Proto`, on the reasoning that a proxy which
+The first fix honored a declared `X-Forwarded-Proto`, on the reasoning that a proxy which
 says so is telling the truth about itself. It is — **about its own hop.** In tunnel mode
 Caddy takes the request from `cloudflared` over plain HTTP and accurately declares `http`,
 while the panel's connection to Cloudflare's edge was TLS the whole time. So the header
@@ -694,7 +694,7 @@ old one, so the remediation and the fix are the same action.
 
 #### 10.4j The panel was on the wrong side of the house (2026-09-20)
 
-A panel three metres from the box was routing every request out to Cloudflare and back.
+A panel three meters from the box was routing every request out to Cloudflare and back.
 `_panel_base` exists to prevent exactly that, and its LAN branch needs two things: an
 address, and Caddy's internal root to pin. Nothing said which was missing, so a diagnostic
 was added first (`GET /api/debug/endpoint/address`). It answered in one call:
@@ -791,7 +791,7 @@ not "it booted" — is what says this worked.**
 
 #### 10.4m The display, and four things guessing would have got wrong (2026-09-20)
 
-W3's first milestone: the panel draws. Colour bars, nothing else — same discipline as PSRAM,
+W3's first milestone: the panel draws. Color bars, nothing else — same discipline as PSRAM,
 so that a failure has one variable.
 
 The product documentation publishes neither the pin map nor the init sequence, so the source
@@ -828,7 +828,7 @@ building the same tree at two different paths for identical SHA-256s, as with 0.
 
 #### 10.4n The panel drew, and then went dark (2026-09-20)
 
-0.2.4 worked: eight colour bars, correct order, and the V2 gap offset right — the runtime
+0.2.4 worked: eight color bars, correct order, and the V2 gap offset right — the runtime
 revision probe earned itself immediately, because **this board is V2 (CO5300/CST820)** and
 §1's hardware table says V1. That table records what was *ordered*; the units arrived later.
 Hardcoding V1 from it would have produced a 16-pixel column shift — an image that looks
@@ -869,7 +869,7 @@ stays lit. The exact mechanism inside the CO5300 is not pinned.
 
 **That is deliberately left unpinned**, and the reason is worth stating rather than
 discovering later as a silence: the thing this panel is for is an animated face, which
-redraws continuously by construction. Chasing the controller's idle behaviour buys nothing
+redraws continuously by construction. Chasing the controller's idle behavior buys nothing
 the product will ever notice, and the cost of being wrong is a repaint that was already
 going to happen.
 
@@ -891,7 +891,7 @@ it could not be mistaken for the fix, and that reason has now expired.
 #### 10.4p The robot, and a tap that changes it (2026-09-20)
 
 The rest pose, on the glass: head, eyes with pupils and catchlights, antenna, smile, torso,
-chest plate, arms and legs. A tap cycles the eleven shipped colours.
+chest plate, arms and legs. A tap cycles the eleven shipped colors.
 
 **Every number came from the mock, not from taste.** `pet-face.html`'s canvas is 368×448 —
 the panel exactly — so its coordinates need no mapping at all. That is what building the mock
@@ -913,12 +913,12 @@ Three decisions worth recording:
   a component dependency and a rotation convention to get wrong, in service of a distinction
   this design does not make.
 - **It reports the EDGE, never the hold.** 4–5 year olds produce ordinary taps lasting up to
-  4.2 seconds; a level-triggered read would change colour eleven times while he looked at it.
+  4.2 seconds; a level-triggered read would change color eleven times while he looked at it.
 - **The face runs in its own task.** A frame rate must never be able to delay an OTA check —
   the update path outranks the picture, always.
 
 The render loop has a **500 ms floor** rather than drawing once, which is §10.4o's rule
-honoured rather than worked around: nothing moves yet, so the floor is the product
+honored rather than worked around: nothing moves yet, so the floor is the product
 requirement, and W4's animation simply raises it.
 
 Still absent and deliberately so: the emotions, the tweening, the gags. This is the thing the
@@ -1012,7 +1012,7 @@ than the confidence it was delivered with — and it was delivered with a great 
 
 #### 10.4t The panel blanks with nobody on its console (2026-09-20)
 
-§10.4s retracted the content-change finding in favour of the owner's hypothesis: that the
+§10.4s retracted the content-change finding in favor of the owner's hypothesis: that the
 blackouts were **my own console reads** leaving the chip in the ROM bootloader. That
 hypothesis had a real mechanism and a real symptom match, and the tool was genuinely broken,
 so it was the right call on the evidence available.
@@ -1106,7 +1106,7 @@ was running were to ask the box what it last *served* — which is not the same 
 which resets it. Neither is available to someone standing in the room looking at the thing.
 
 The corner is not arbitrary and was not guessed: the head spans x 76..292 and starts at y 60,
-and the antenna ball is centred, so the top-left is the one region the robot never occupies.
+and the antenna ball is centered, so the top-left is the one region the robot never occupies.
 Checked by compositing the label over the real `face_draw` on the host rather than by reading
 coordinates, because reading coordinates is how the limbs went missing in §10.4p.
 
@@ -1208,7 +1208,7 @@ I (955) i2c: i2c devices: 0x15 0x18 0x20 0x34 0x51 0x6b
 spoken to by this firmware.
 
 §10.4n named the AXP2101 as one of exactly two candidates at 0.2.4, said plainly that the two
-**need opposite fixes**, and then ruled it out by watching colour bars flip. It exists. It is
+**need opposite fixes**, and then ruled it out by watching color bars flip. It exists. It is
 the last candidate standing, and it is precisely the class of part that holds state across
 `esp_restart()` and is cleared by removing power — which is the signature the owner produced
 with the five-second hold: reboot leaves the screen black, pulling the plug does not.
@@ -1350,7 +1350,7 @@ it means the capture path is dead.
 422s on a field older firmware does not send would silence exactly the panel that needs
 attention.
 
-Gain stays at 30 dB — the ES8311 quantises to 6 dB steps up to 42 — and `METER_FULL` is 12000
+Gain stays at 30 dB — the ES8311 quantizes to 6 dB steps up to 42 — and `METER_FULL` is 12000
 rather than full scale, because a child at arm's length lands nowhere near 32767. Both are
 first guesses, and now both are measurable: the reported peaks are what will move them,
 exactly as the owner's ear moved the volume.
@@ -1523,7 +1523,7 @@ Only the accelerometer's sign actually flips.
 
 The owner found it in one sentence: *"tilt is backwards when right side up, correct when upside
 down and flipped"* — which is precisely the signature of one uncompensated negation rather than
-two cancelling ones. 0.2.22 takes the tilt in viewer terms explicitly: the chip turns over with
+two canceling ones. 0.2.22 takes the tilt in viewer terms explicitly: the chip turns over with
 the panel, the rendered image does not.
 
 The mistake was reasoning about a rotation without asking where the observer was standing. It
@@ -1567,7 +1567,7 @@ and nothing else.
 **The flip is a reversal of the framebuffer**, which is exactly what a 180° rotation of a
 row-major buffer is — one pass, no resampling, and it takes the version label and the meter
 with it, which is what "facing up" has to mean. The meter's own partial blit mirrors both its
-content and its window, so the bar stays on the viewer's left rather than travelling to the
+content and its window, so the bar stays on the viewer's left rather than traveling to the
 other side of the screen. The two agree to the pixel: the full frame's x ∈ [4,16) maps to
 [352,364), which is exactly the window the strip blit uses.
 
@@ -1647,7 +1647,7 @@ like the honest "cold boot, nothing survived" case it was designed to report. Cl
 happens after the history has left the box.
 
 **The suspect for the panic is the render task's stack.** It was created with 4096 bytes when it
-drew a static colour pattern and nothing else. It now runs, every frame: an I2S capture, an
+drew a static color pattern and nothing else. It now runs, every frame: an I2S capture, an
 accelerometer read, font rendering, PMU sampling, float tweening, a full-frame composition and
 two LCD blits. A fault that arrives as the work grows is the signature of a stack running out.
 
@@ -1670,7 +1670,7 @@ pmu_history: 8 × "20 15 4a 0f ff 01"
 
 **The PMU is exonerated.** Eight samples spanning the blackout, byte-identical: `DCDC_EN=0x0f`,
 `LDO_EN=0xff/0x01`, every rail up and unchanging. `chip_id = 0x4a` confirms it really is an
-AXP2101. §10.4n's second candidate is closed by measurement rather than by watching colour bars,
+AXP2101. §10.4n's second candidate is closed by measurement rather than by watching color bars,
 which is what should have happened at 0.2.4.
 
 **The stack is exonerated too, and the number that proves it is the one added to test the
@@ -1835,7 +1835,7 @@ if (ota_report(cfg, body) == ESP_OK && n > 0) pmu_history_clear();
 loop was closed by §10.4ai's own fix: removing the clear from `pmu_report_history()` cured a
 real bug (the history was being erased before telemetry could send it) and silently removed
 the one unconditional call that armed the ring. It survived on inertia — the magic was already
-set from before — until the panel was power-cycled at 12:00 on 2026-09-21, which randomised
+set from before — until the panel was power-cycled at 12:00 on 2026-09-21, which randomized
 RTC memory and made the ring permanently unreadable.
 
 **That is the fourth instrument in this investigation to fail by answering a different question
@@ -1893,7 +1893,7 @@ runs under even the idle pose — is coordinate arithmetic the renderer was alre
 
 **The eye needed real work.** The web version clips the pupil to the eye and fills a quadratic
 cheek-arc; both have closed forms. The upper lid is a half-plane in a frame rotated about the
-eye's top centre, so a point test is two multiplies. The lower lid's Bezier has
+eye's top center, so a point test is two multiplies. The lower lid's Bezier has
 `x(t) = bw(2t - 1)`, which is **linear in t** — so `t` comes straight from `x` and the curve is
 `y = ly - 2t(1-t)·bend` with no root-finding. The lids cost one pass over two 60x70 boxes.
 
@@ -1908,7 +1908,7 @@ for the ESP32:
    the headers that define them. ESP-IDF supplied both transitively; a different include order
    would have broken the build with no change to this code.
 2. **A transcription bug the reference could not have.** `variants.ts` gets "never played" free
-   from `lastPlayed[key] ?? -Infinity`. Zero-initialised C does not: a variant that had never
+   from `lastPlayed[key] ?? -Infinity`. Zero-initialized C does not: a variant that had never
    been chosen looked like one chosen at boot, so early on the WHOLE pool read as still cooling,
    the picker fell through to its "everything is cooling" branch — which is allowed to
    repeat — and the first pokes of the day would repeat themselves. That is precisely the
@@ -1920,7 +1920,7 @@ for the ESP32:
 
 **And one wrong test, twice, which is its own lesson.** The blink case first asserted that a shut
 eye lights fewer pixels. It lights MORE: lids are drawn black inside the eye — as the web
-renderer's `#000` fills are — and black is the field colour, so a happy face's cheek-raise
+renderer's `#000` fills are — and black is the field color, so a happy face's cheek-raise
 punches "unlit" pixels into the head and a shut eye covers them. Counting lit pixels says a blink
 makes the robot bigger. The bounding box says what was actually meant: the figure's extent must
 not move. Four instruments in this investigation have now failed by measuring something adjacent
@@ -2223,7 +2223,7 @@ nothing in this firmware overrode it. It is a compute pipeline reading a ring bu
 80 MHz feeds it fine. One line: `memory_alloc_mode = AFE_MEMORY_ALLOC_MORE_PSRAM`.
 
 **2. The ordering was a race nobody chose.** `speech_start()` ran inside the render task at
-~1.5 s while `net_connect` ran from `app_main` at ~3.0 s, so the recogniser always won. It now
+~1.5 s while `net_connect` ran from `app_main` at ~3.0 s, so the recognizer always won. It now
 starts from `main.c` **after** the radio, after the manifest fetch over TLS, and after any
 pending update has rebooted the panel. Listening is the last thing the panel earns, because
 being updatable is the first — and the repo already said so in those words.
@@ -2235,7 +2235,7 @@ and it aborted. It now returns, logs the free internal heap, and the panel carri
 and answering taps while the OTA loop retries.
 
 Plus the guard that makes the class of bug impossible rather than fixed: **`speech_start()`
-refuses to start below 48 KB of free internal heap**, saying why. The recogniser is never
+refuses to start below 48 KB of free internal heap**, saying why. The recognizer is never
 allowed to cost the panel its radio, because a panel that cannot be reached is the one state
 this design calls unrecoverable.
 
@@ -2260,7 +2260,7 @@ E (1854) net: wifi init failed (ESP_ERR_NO_MEM) — free internal heap 18095 B.
 W (1874) speech: only 18095 B of internal heap free — not starting the recogniser
 ```
 
-**But 18 KB was free BEFORE the recogniser tried anything**, so §10.4aw's diagnosis was
+**But 18 KB was free BEFORE the recognizer tried anything**, so §10.4aw's diagnosis was
 incomplete. Runtime allocation was never the whole story. `idf.py size-components`:
 
 | | |
@@ -2276,7 +2276,7 @@ unconditionally (its `CMakeLists.txt` adds it whenever it exists for the target,
 model that is switched off.
 
 It cannot be dropped by patching the component — the next dependency fetch would undo it — but
-it does not need to be. It is **`.bss`**: zero-initialised scratch, no image cost, no start-up
+it does not need to be. It is **`.bss`**: zero-initialized scratch, no image cost, no start-up
 copy, and it does not care where it lives. `main/linker.lf` maps that one archive to
 `extram_bss` and `CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y` allows it;
 `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y` lets the radio take its non-DMA buffers from PSRAM too.
@@ -2302,7 +2302,7 @@ hundredth, with the heap attached, and says when it recovered.
 
 0.2.39 came up on the network, reached the box, and logged
 `speech: listening: mn7_en, 512 samples per feed`. The owner talked to it and **nothing was
-ever recognised.** Every line said the feature was working.
+ever recognized.** Every line said the feature was working.
 
 The suspect is the one Espressif's own examples guard with an assert rather than handle:
 `multinet->detect()` reads **`get_samp_chunksize()`** samples from the pointer it is given and
@@ -2379,7 +2379,7 @@ E display: blit: ESP_ERR_NO_MEM (failure 201)
 
 Switching AGC on cost ~103 KB of internal RAM and — the part that actually mattered —
 **collapsed the largest contiguous block from 81,920 bytes to 9,728**, which is smaller than
-the buffer the SPI driver needs to push a frame. Every blit after the recogniser started
+the buffer the SPI driver needs to push a frame. Every blit after the recognizer started
 failed, so nothing reached the glass. This is exactly the free-versus-largest distinction
 §10.4ax added the logging for, and it is the second time that distinction has been the answer.
 
@@ -2395,17 +2395,17 @@ noise floor, and the peak is logged so the next move is a reading.
 
 The AGC was the trigger; the fragility was ours. `spi_bus_initialize` sizes its DMA descriptor
 chain ONCE from `max_transfer_sz`, and that was set to `sizeof(stripe)` — **11,776 bytes**, the
-colour-bar buffer — while the render loop pushes a full **329,728 byte** frame, 28 times
+color-bar buffer — while the render loop pushes a full **329,728 byte** frame, 28 times
 larger. Every transfer past the reservation makes the SPI driver allocate descriptors **at
 transfer time, out of internal RAM, twenty-five times a second, forever.**
 
 So the display was competing for memory with everything that starts after it, every frame, and
-had no defence. It is now reserved for a whole frame at bus init — before Wi-Fi, before TLS,
+had no defense. It is now reserved for a whole frame at bus init — before Wi-Fi, before TLS,
 before ESP-SR, when 257 KB of internal RAM is free and the largest block is 163 KB.
 
 This also retires a symptom that was **dismissed** in §10.4ax: the "one dropped frame per box
 check-in", waved through as acceptable because it coincided with the TLS handshake. Same bug,
-smaller amplitude. One instance of it was rationalised and the other was a black screen — which
+smaller amplitude. One instance of it was rationalized and the other was a black screen — which
 is the argument for chasing the small version of a fault while it is still small.
 
 **What this leaves open:** it was never confirmed that the empty decode was a level problem at
@@ -2420,7 +2420,7 @@ someone is speaking, and no further gain change is made before that.
 | | 0.2.41 | 0.2.42 |
 |---|---|---|
 | blit failures | 200+ | **3** |
-| largest free block after the recogniser starts | 9,728 | 16,384 |
+| largest free block after the recognizer starts | 9,728 | 16,384 |
 
 **The reservation works**, and the owner's photo of 0.2.41 had already confirmed the mechanism
 better than the logs did: the panel was drawing the top of the frame and leaving the bottom
@@ -2431,7 +2431,7 @@ first chunk failing too.
 
 **It is not free.** Reserving a whole frame costs ~138 KB of internal RAM at bus init and takes
 the largest block from 163,840 to 31,744 before anything else starts. That is a real price and
-it is why the recogniser now begins with 87 KB rather than 154 KB. Recorded because the next
+it is why the recognizer now begins with 87 KB rather than 154 KB. Recorded because the next
 person to add a feature needs to know the budget shrank, not discover it.
 
 ##### And the gain was a claim, not a reading
@@ -2479,11 +2479,11 @@ through internal RAM on its way to a bus that could have read it where it lay.
 | 11,776 (0.2.41 and earlier) | 28 small internal allocs per frame | top of the frame new, bottom stale — **the owner's photo** |
 | 329,728 (0.2.42–0.2.43) | ONE alloc of 329,728 B from a 341 KB pool | black, whenever anything else is running |
 
-The owner's 0.2.43 photo settled it: the pet drawn across the top third and **the boot colour
+The owner's 0.2.43 photo settled it: the pet drawn across the top third and **the boot color
 bars still showing underneath**. Those bars are written once at startup (`display.c`), so the
 lower two-thirds of that panel had not been written since boot.
 
-**0.2.42's number was a measurement artefact and it was reported here as an improvement.**
+**0.2.42's number was a measurement artifact and it was reported here as an improvement.**
 "Blit failures fell from 200+ to 3 over 70 s" was counted without its denominator: the idle
 loop redraws rarely, so there were only a handful of attempts in that window and nearly all of
 them failed. A rate needs both terms. §10.4bb is left standing with this correction attached
@@ -2547,7 +2547,7 @@ broken renderer:
 
 1. *"no empty row between body and head"* — there never is one. A 128 px head overlaps a 34 px
    neck at any tilt this rig produces. Nothing is lost; it moves.
-2. *"the neck's centre tracks the head's centre"* — sampled at dy −75, which is **inside the
+2. *"the neck's center tracks the head's center"* — sampled at dy −75, which is **inside the
    head**. It was comparing the head with itself and reporting agreement.
 
 The head reaches down to about dy −70. At dy −60, which is neck:
@@ -2595,7 +2595,7 @@ frame and where the copy should live, and every answer that let the *driver* dec
 | **0.2.46** | **us, into one static internal buffer** | — |
 
 `blit_frame()` memcpys each stripe into `stripe` — already static, already `DMA_ATTR`, and
-idle after the boot colour bars — and hands the driver a pointer that is *already* internal
+idle after the boot color bars — and hands the driver a pointer that is *already* internal
 and DMA-capable, so `setup_dma_priv_buffer()` allocates nothing and reads no PSRAM. The buffer
 wants to be internal so the DMA never waits on PSRAM, and it wants to already exist so a blit
 can never depend on the heap. One object satisfies both. The cost is 28 memcpys of 11,776
@@ -2628,7 +2628,7 @@ on the hardware can leave" is a property worth removing on its own: this panel l
 child's bedroom and its owner has no terminal (`CLAUDE.md` rule 10).
 
 250 consecutive failed blits — ten seconds at 25 fps — and the panel restarts itself. A reboot
-costs about four seconds of colour bars and is recoverable; a black screen is not. The 60 s
+costs about four seconds of color bars and is recoverable; a black screen is not. The 60 s
 uptime guard is what keeps that trade honest: a fault present from boot would otherwise cycle
 forever, and a reboot loop is no better than a freeze. Past the guard, a panel that cannot draw
 for ten seconds has nothing to lose by starting over.
@@ -2640,7 +2640,7 @@ across 68 s, and the owner's photograph shows a whole ostrich. The underflow is 
 `INVALID_STATE` is gone, and the largest free internal block sits at 31,744 with everything
 running.
 
-**And the recogniser decoded a phrase for the first time in this feature.**
+**And the recognizer decoded a phrase for the first time in this feature.**
 
 ```
 I (16874) speech: heard 'jump up' p=0.19
@@ -2698,7 +2698,7 @@ Two things in the same reading contradict it:
   near −20 dBFS, which is about where MultiNet wants it. Nine dB down would have put
   room-distance speech at −29 to fix a case that only happens at arm's length;
 - and **both successful decodes happened while it was clipping.** "pick a new color" changed
-  the colour and "jump up" fired, at −2.0 dBFS. The premise that clipping was preventing
+  the color and "jump up" fired, at −2.0 dBFS. The premise that clipping was preventing
   recognition is contradicted by the only evidence there is for it.
 
 So 36 dB stays, and `MIC_GAIN_FALLBACK_DB` stays at 30 — the two move together or not at all,
@@ -2717,19 +2717,19 @@ first thing to re-measure.
 
 `clipped` now rides in the 3 s report, to measure that trade rather than argue about it. A
 peak of 32,768 says the loudest sample hit the rail; it does not say whether one sample did or
-ten thousand, and those are a healthy transient and an unrecognisable phrase.
+ten thousand, and those are a healthy transient and an unrecognizable phrase.
 
 ##### The confidence floor is deliberately NOT in this version
 
-The owner said **"turn red"** — which is not in the vocabulary at all, the colour phrases being
-"change your color" and "pick a new color" — and the recogniser published `jump up` at
+The owner said **"turn red"** — which is not in the vocabulary at all, the color phrases being
+"change your color" and "pick a new color" — and the recognizer published `jump up` at
 p=0.19. There is no confidence floor in the detect path: `publish()` runs on any
 `ESP_MN_STATE_DETECTED` regardless of probability.
 
 A floor obviously belongs there, and it is **not added here**, because nothing in this feature
 yet records what a CORRECT decode scores on this hardware. A number picked to reject 0.19
 would be picked to reject the only two data points that exist, both of them false accepts, and
-if a genuine command also scores low the result is a recogniser that silently stops working
+if a genuine command also scores low the result is a recognizer that silently stops working
 and looks exactly like the microphone being broken again — which is the failure mode this
 whole sequence has been made of. So this version logs `p`, the raw decode and the runners-up,
 and the floor lands in the next one, from a capture of phrases that are actually in the
@@ -2788,7 +2788,7 @@ and `spin` are not.
 
 **`eat` is the clearest case for the bird channels (§10.4bd).** The robot eats with a hand —
 three trips to the mouth, because one reads as a mistake and three read as a meal. The ostrich
-**pecks the ground**, which is the single most recognisable thing an ostrich does and costs
+**pecks the ground**, which is the single most recognizable thing an ostrich does and costs
 nothing this rig did not already have: `bob` down 78 px, `neck` forward, `tail` up as the head
 goes down. One action, two anatomies, which is exactly what those channels are for.
 
@@ -2822,21 +2822,21 @@ squashing a whole figure does.
 
 ##### The palette had no red and no blue
 
-`turn [color]` needs colours that can be NAMED, and this palette was designed as a set of
+`turn [color]` needs colors that can be NAMED, and this palette was designed as a set of
 pleasant tints rather than a set of names. Its nearest to red was `0xFF477E`, which a
-four-year-old calls pink; its nearest to blue was `0x6A7BFF`, a periwinkle. **A named colour
-command that produces a colour the child would give a different name to is worse than no
+four-year-old calls pink; its nearest to blue was `0x6A7BFF`, a periwinkle. **A named color
+command that produces a color the child would give a different name to is worse than no
 command** — and it would be debugged in the microphone, because it presents as mishearing.
 
 So `0xFF3B30` and `0x3B82F6` are **appended**, at indices 11 and 12. Appended is the point:
-every index above them is a colour the tap cycle already visits in an approved order, and
+every index above them is a color the tap cycle already visits in an approved order, and
 inserting would renumber them. The other six map onto entries that were already there and
 already look like their name.
 
-`VOCAB_COLOUR` now reads `arg`: below zero steps to the next colour, as "pick a new color"
+`VOCAB_COLOUR` now reads `arg`: below zero steps to the next color, as "pick a new color"
 always did; at or above zero it lands on that palette index. The host suite checks every named
-colour is inside the palette, because `turn red` resolving past the end would wrap to some
-other colour and look, again, exactly like the recogniser mishearing.
+color is inside the palette, because `turn red` resolving past the end would wrap to some
+other color and look, again, exactly like the recognizer mishearing.
 
 The whole table is now 38 phrases and **84 command words against MultiNet's limit of 200** —
 measured from the compiled table rather than counted by eye, after a text scan of `face.c`
@@ -2977,7 +2977,7 @@ nobody chose is indistinguishable from a decision until someone reads the regist
 
 Separately and regardless of which it is: **the panel now stops listening to itself.** Six
 chunks of deafness after the speaker runs, covering the 90 ms beep and a tail. Feeding our own
-tone to the recogniser is not merely noise, it is a false trigger with a loudspeaker behind it.
+tone to the recognizer is not merely noise, it is a false trigger with a loudspeaker behind it.
 
 #### 10.4bj A quarter turn is not a rotation (0.2.51, 2026-09-21)
 
@@ -2998,7 +2998,7 @@ A quarter turn maps a **square** onto itself. So the figure renders into a 368x3
 the 368x448 frame and the rotated blit is source-square to destination-square: no second
 framebuffer, no reallocation, the same two 11,776-byte stripe buffers. The 40 px above and
 below are never written, and on an AMOLED an unwritten pixel is an unlit one, so the bars are
-invisible rather than grey.
+invisible rather than gray.
 
 **And the direction of the scan is the whole performance story.** The obvious loop reads the
 source across a row and writes down a column, which on a framebuffer in PSRAM is 368 cache
@@ -3085,7 +3085,7 @@ while a tap run is live belongs to them (`gest.taps == 0` is checked after `gest
 |---|---|
 | listening | **a beep**, a pulsing red dot, and the pet wears `FACE_CURIOUS` |
 | thinking | the bubble, three dots filling in turn |
-| failed | the bubble in grey with a flat red dash, and `FACE_BEWILDERED` |
+| failed | the bubble in gray with a flat red dash, and `FACE_BEWILDERED` |
 | idle | the pet, as before |
 
 **The beep is the affordance.** Nothing else tells a child holding a 29 mm screen that the
@@ -3095,7 +3095,7 @@ thing is now listening rather than merely being held.
 than returning quietly to idle, because on a device whose owner has no terminal *"it didn't
 hear you"* and *"it is broken"* must not look identical — which is the exact failure mode
 §10.4bc was written about. The dash is a different SHAPE from the dots, not merely a different
-colour, so the two read apart at a glance on a screen this small.
+color, so the two read apart at a glance on a screen this small.
 
 The face follows the conversation: attentive while listening, bewildered on failure. A pet
 that keeps grinning through a failure is a pet that looks like it did not notice.
@@ -3148,7 +3148,7 @@ wrong reason, which is the same failure this feature has produced four times now
 `test_every_action_moves`, and the two neck-shear tests in §10.4bd).
 
 The one that ships **runs the script** and requires it to terminate, because a recursion is
-perfectly valid bash and only behaviour catches it, with a lexical check beside it so the
+perfectly valid bash and only behavior catches it, with a lexical check beside it so the
 failure names the cause instead of just timing out. Confirmed to fail on the real defect and
 pass once fixed, in that order.
 
@@ -3168,7 +3168,7 @@ day.
 
 So the legibility moves from the background to the glyphs, the way subtitles have always done
 it: the text is drawn four times in unlit black, offset two pixels each way, then once in its
-own colour on top. Every pixel *between* the letters is untouched, so the pet shows through
+own color on top. Every pixel *between* the letters is untouched, so the pet shows through
 and the words stay readable over legs, wings or nothing. Five draws rather than one, on a
 short string, at the five frames a second the face actually redraws.
 
@@ -3232,7 +3232,7 @@ prompt."*
 ##### Why the jpet's flow is the right one to copy
 
 `api/pet.py:_say` already solved the part that is not the model. A fast keyword classifier
-runs FIRST, so colours and actions never reach an LLM at all; only open-ended input does, and
+runs FIRST, so colors and actions never reach an LLM at all; only open-ended input does, and
 that leg is wrapped so that a slow, unconfigured or broken model **degrades to a canned line
 rather than a 500**. That is the property a pet in a child's bedroom needs: a toy that goes
 quiet while a container restarts is indistinguishable from a toy that is broken.
@@ -3331,9 +3331,9 @@ long hold, and what a child said is at the start.
 
 **The recording opens AFTER the beep, deliberately.** `audio.c` goes deaf for six chunks once
 the speaker runs (§10.4bi), so opening it here keeps the panel's own tone out of the front of
-every message — the same fault that would otherwise have the recogniser transcribing a beep.
+every message — the same fault that would otherwise have the recognizer transcribing a beep.
 
-**And it reads the chunk the recogniser already gets.** One microphone, one owner, one read.
+**And it reads the chunk the recognizer already gets.** One microphone, one owner, one read.
 A second reader would be the two-owners fault that panicked a panel earlier today (§10.4al),
 and the capture is a `memcpy` inside the task that already owns the codec.
 
@@ -3371,12 +3371,12 @@ Pinned off the render core, because it sits on a socket for seconds at a time.
 ##### One chunk per pass, not the whole reply
 
 `esp_codec_dev_write` blocks. Handing it two seconds of audio would stop the audio task — and
-that task's read is the clock for the level meter, the recogniser *and* the capture. A chunk
+that task's read is the clock for the level meter, the recognizer *and* the capture. A chunk
 at a time keeps the loop turning, and lets a reboot or an OTA interrupt a reply rather than
 wedging the panel until it finishes talking.
 
 The panel also goes deaf while it speaks. The codec routes the DAC into the ADC by design
-(§10.4bi), so **everything the pet says, it also hears** — and feeding that to the recogniser
+(§10.4bi), so **everything the pet says, it also hears** — and feeding that to the recognizer
 would have it answering itself.
 
 ##### Three states the renderer can leave THINKING through, and only one is a failure
@@ -3494,7 +3494,7 @@ reading the wrong one, and the table fixes both at once.
 
 ##### Two reports in the same photo that were not new bugs
 
-The owner also saw the microphone meter still drawn, and a column of banded artefacts down the
+The owner also saw the microphone meter still drawn, and a column of banded artifacts down the
 left edge. The panel was on 0.2.53; the meter's second draw site was fixed in 0.2.56
 (§10.4bp), which had not reached it. And the banding **is** that same fault: `draw_meter`
 paints the bar into the frame at 5 fps while `blit_meter` pushes its own strip at 25, so
@@ -3505,7 +3505,7 @@ flight, for what looked like two problems and a tearing bug.
 
 A code researcher was sent over `face.c` after the ostrich landed. Rather than take the report,
 I built a harness that **renders frames and counts changed pixels**, and checked each claim
-against it. Two of the report's headline numbers were wrong in my favour and one in the other
+against it. Two of the report's headline numbers were wrong in my favor and one in the other
 direction; the measurement is what this section records, not the report.
 
 | Action | Measured before | What was wrong |
@@ -3524,7 +3524,7 @@ So the suite now renders. `test_every_action_changes_the_picture` requires ≥90
 for every action on every form; `test_peekaboo_covers_the_eyes` requires **zero** eye-white
 mid-hide on both forms; `test_the_blush_lands_on_the_face` requires the pink to survive the
 frame *and* to sit within the eyes' band; `test_the_gag_puff_shows_on_both_forms` counts the
-cloud's unique colour. Each was confirmed to fail against the pre-fix renderer before being
+cloud's unique color. Each was confirmed to fail against the pre-fix renderer before being
 kept — the delta test and the peekaboo test name the exact symptom.
 
 The fixes are mostly **ordering**, which is the tell: the puff belongs behind the figure and
@@ -3579,7 +3579,7 @@ a panel look for me" with something better than "wherever you happened to be".
 
 Cost: the CA bundle grows the image from 894 K to 985 K, still 37% free in the factory slot.
 Firmware is **0.2.0**; three backend tests pin the pairing and were confirmed to fail
-against the shipped behaviour. Adding the bundle also needed `mbedtls` in the component's
+against the shipped behavior. Adding the bundle also needed `mbedtls` in the component's
 `REQUIRES` — the third defect in this wave that only compiling would find.
 
 #### 10.4bv One buffer, two frames, and a corner that never got the message (0.2.62, 2026-09-22)
@@ -3755,7 +3755,7 @@ curvature while vertical?"*
 
 Two lights. The large top-right one is `draw_listening`, as they said in §10.4bw. The small
 always-on bottom-left one is the **caption's microphone-open indicator** — `caption.c`, drawn
-whenever `c->live`, which is whenever the wake-word recogniser has the microphone open, which
+whenever `c->live`, which is whenever the wake-word recognizer has the microphone open, which
 is always. It is the one mark on this panel that is a promise to a room rather than a
 decoration: the ICO Children's Code requires it while the microphone is open.
 
@@ -3764,13 +3764,13 @@ first photograph of the hardware: *"the enclosure hides its corners — anything
 invisible to whoever is holding it."* `frontend/src/pet/scale.ts` acted on it the same day
 (`CASE_CORNER_FRACTION = 0.13`, so 48 px of a 368 px width) and has clipped the PWA preview to
 the case shape ever since. **The firmware never did.** The pip sat at x=10 on the caption row,
-about 50 px from the bottom-left corner's centre of curvature against a radius of 48 — just
+about 50 px from the bottom-left corner's center of curvature against a radius of 48 — just
 outside. So the compliance indicator has been drawn correctly and hidden by the enclosure for
 the whole life of the device, and it took a quarter turn to reveal it, because a rotation maps
 a corner of the SQUARE onto the middle of an EDGE of the glass.
 
 The version label had the same fault more mildly: at (8, 6) its glyph box started ~58 px from
-the same centre, so the leading `v` was chewed on every panel. Readable enough that nobody
+the same center, so the leading `v` was chewed on every panel. Readable enough that nobody
 filed it, which is exactly how it survived.
 
 ##### The thing worth keeping
@@ -3886,7 +3886,7 @@ the build is the only static check.
 
 The real verification is the next update, and it is self-announcing: if the panel comes up lit
 without anyone touching it, this was it. If it comes up dark, the parking is not sufficient and
-the next suspect is resynchronising the controller at init — sending enough `0x00` NOPs to
+the next suspect is resynchronizing the controller at init — sending enough `0x00` NOPs to
 flush a half-consumed command before the reset, since a controller mid-parameter cannot be
 talked to any other way.
 
@@ -3929,7 +3929,7 @@ argue with a citation to remove a dot from their own toy.
 
 ##### What is true, and now unmarked
 
-The microphone IS always open — the wake-word recogniser needs it to be — and after this there
+The microphone IS always open — the wake-word recognizer needs it to be — and after this there
 is no always-on sign of that on the glass. What remains is `draw_listening`, which marks the
 press-and-hold recordings, and those are the ones that **leave the panel** for whisper and the
 LLM. Continuous wake-word audio never leaves the device; it is matched on-chip against a fixed
@@ -3963,7 +3963,7 @@ reply:  "Aardvarks are funny! Do you like mushrooms or bananas more?"
 ```
 
 Real speech from a bedroom, transcribed correctly — including a sentence chosen to be hard —
-answered on persona with a question back, synthesised, and returned. Every piece of the design
+answered on persona with a question back, synthesized, and returned. Every piece of the design
 in `../proposed/PANEL_CONVERSATION_PLAN.md` holds.
 
 ##### The numbers nobody had
@@ -4029,7 +4029,7 @@ Three requests that are one rule. A reply is the only sustained thing this panel
 a beep over it is a toy talking over a person. `speaking` (`audio_playing()`) is now decided
 once a frame and every branch defers to it.
 
-- **No beep, no colour change, no new action** while the reply plays. The flinch stays — a pet
+- **No beep, no color change, no new action** while the reply plays. The flinch stays — a pet
   that ignores a finger entirely reads as frozen — but the stage is not taken over.
 - **The mouth moves.** A `talk` channel on `face_state_t` rather than an `action_t`, because a
   reply can arrive mid-wave and a pet that stops waving to talk reads as two pets. The ostrich
@@ -4089,7 +4089,7 @@ is a timed oscillation gated on "is he moving" and it is wrong in two ways a scr
 show. It keeps stepping for a frame or two after he stops, and it takes the **same number of
 steps to cross the panel slowly as quickly** — which is exactly what a walk is not.
 
-Driving the phase off pixels travelled makes the relationship the real one: a step per 20 px of
+Driving the phase off pixels traveled makes the relationship the real one: a step per 20 px of
 ground, so he takes more steps when he goes further and **none at all when he is still, with no
 gate to get wrong**. Amplitude is separate and eased, and follows speed rather than distance —
 a slow drift is a shuffle, a fast slide is a scramble — with a fast attack and a slow release so
@@ -4125,7 +4125,7 @@ stop it."* The twins named this one **fish**.
 
 ##### It needed no wake-word engine, and that was the surprise
 
-WakeNet only recognises models Espressif has trained; "fish" is not one and cannot be added.
+WakeNet only recognizes models Espressif has trained; "fish" is not one and cannot be added.
 But §10.4ar's configuration already solved this by accident: **WakeNet is disabled** and
 MultiNet runs continuously over a command list, registered from **plain English text** at
 runtime (`esp_mn_commands_add(i, "change into merc")`). So the panel's name is one more row in
@@ -4194,9 +4194,9 @@ The owner: *"can we have the beep down to say volume 20, and the [speech] to vol
 Two changes, and only one of them is comfortable.
 
 **The beep and the voice have shared a single codec output for the whole life of this
-project.** So the acknowledgement tone has always been *exactly* as loud as the pet's speech —
+project.** So the acknowledgment tone has always been *exactly* as loud as the pet's speech —
 and the beep is the part fired on every poke, the part with a hard transient in it, and the part
-held closest to an ear. Splitting them costs nothing, because the tone is synthesised here:
+held closest to an ear. Splitting them costs nothing, because the tone is synthesized here:
 scaling its amplitude by `BEEP_VOLUME / VOLUME` lets the voice get louder while the beep gets
 quieter. Done as an amplitude ratio rather than a second codec call, because `esp_codec_dev` has
 no locking and one task owns the codec — changing the output level around every beep is exactly
@@ -4215,7 +4215,7 @@ measurement."* This raises it to 90, and **there is still no measurement.**
 What there is instead is a parent who has listened to the thing in the room it lives in — which
 is the only instrument this project has ever had for this number, and is why 70 was a guess too.
 90 is also the vendor's own figure for this hardware. So the change is reasonable and it is
-still a limit crossed on judgement rather than on data.
+still a limit crossed on judgment rather than on data.
 
 It is written into the header rather than left in a commit message so the next person to read
 that paragraph knows the limit was crossed deliberately and by whom. **A sound level meter
@@ -4293,9 +4293,9 @@ Worth recording as a shape rather than a bug: there **was** a constant named for
 comment that is accurate about the wrong quantity is harder to see past than no comment.
 
 The quarter now comes from the **angle** of gravity in the plane, and the current quarter keeps
-it until the angle is more than 45 + `ORIENT_HYST_DEG` from that quarter's own centre. Turning
+it until the angle is more than 45 + `ORIENT_HYST_DEG` from that quarter's own center. Turning
 from upright toward landscape the flip lands at 65 degrees; coming back, 65 degrees from the
-landscape centre is 25 degrees from upright. A 40 degree band either side of the boundary,
+landscape center is 25 degrees from upright. A 40 degree band either side of the boundary,
 which is what was asked for.
 
 **In `orient.c`, so it can be tested.** `display.c` cannot be linked by the host harness, and an
@@ -4303,7 +4303,7 @@ orientation rule that is only reasoned about is exactly how the first flip shipp
 0.2.19. The suite holds it at 45 from both sides and shows it does not move, jitters it 400
 times across the boundary and counts **zero** flips, and checks each quarter is reachable from
 the one opposite — a panel set down and picked up the other way should land where it *is*,
-rather than stepping round through a neighbour.
+rather than stepping round through a neighbor.
 
 ##### And the buttons: measured, not assumed
 
@@ -4376,7 +4376,7 @@ means.
 
 Every reply reopens the microphone. A television talking in the room can therefore hold a
 conversation with the panel **indefinitely**, each turn costing a whisper pass, a model call and
-a synthesised voice — and §10.4cd's wake phrase means it need not even be started by a person.
+a synthesized voice — and §10.4cd's wake phrase means it need not even be started by a person.
 
 Six consecutive follow-ups is far more than a four-year-old's exchange and bounds the runaway.
 After that it wants a deliberate start — the name or a finger — either of which resets the
@@ -4402,11 +4402,11 @@ to zero, with no pop and no second shape.
 ##### The corners are the property, and the threshold is measured
 
 A real mouth closes where the lips meet. A box is full height right out to its edge. So the
-test walks the per-column height of the opening and compares the centre against nine tenths of
+test walks the per-column height of the opening and compares the center against nine tenths of
 the way out, **on both sides** — a taper on one side is a shape that slid rather than a mouth
 that opened.
 
-Nine tenths is measured, not picked: the lens runs 23 px at the centre and 8 px at 90%, while a
+Nine tenths is measured, not picked: the lens runs 23 px at the center and 8 px at 90%, while a
 rounded box of the same width is still near full height there because its corner radius only
 bites in the last fifth. Confirmed by putting the old `fill_round_rect` back and watching the
 check fail.
@@ -4511,7 +4511,7 @@ point.
 
 **And the build falls back.** A Vulkan configure that fails — missing headers, no `glslc`, an
 SDK the base image moved — would otherwise abort the image, and this image is *also* Kokoro:
-the box would lose read-aloud as well as transcription to a speed optimisation. A failed Vulkan
+the box would lose read-aloud as well as transcription to a speed optimization. A failed Vulkan
 build reconfigures for CPU and says so, which is where `--no-gpu` would have left it anyway.
 
 ##### Not yet done
@@ -4549,10 +4549,10 @@ That is a hypothesis, not a finding. Confirming it needs the schematic, and **pr
 is the one thing not worth doing** — an unknown expander output could be a power rail or the
 touch controller, and that is a guess that damages hardware rather than wasting a cycle.
 
-##### The workaround, labelled as one
+##### The workaround, labeled as one
 
 After an update, boot once more. Exactly once: the flag lives in RTC memory, is cleared before
-the restart so nothing can loop, and a power cycle randomises the word into something the magic
+the restart so nothing can loop, and a power cycle randomizes the word into something the magic
 rejects.
 
 **Placed after `ota_confirm_health`, and that ordering is the entire safety argument.** A new
@@ -4707,7 +4707,7 @@ can reason about.
 Half the sampled replies did not follow from what the child said — *"it had jam on it"* was
 answered with *"was it on your tummy or a yummy cookie?"*. Every turn was being sent with no
 history at all, so the model was answering a fragment. `_panel_memory` now carries **5 turns
-with a 240 s TTL**, keyed per panel. Babbles are deliberately NOT remembered: a recogniser
+with a 240 s TTL**, keyed per panel. Babbles are deliberately NOT remembered: a recognizer
 false-positive should not become context the next three turns are conditioned on.
 `PANEL_CONVERSATION_PROMPT` rewritten to name subjects a small child has (what they ate, what
 they did today, their toys) and to stop offering games it cannot play.
@@ -4805,7 +4805,7 @@ all unique and appropriate."*
 **The panel was already varied; the sound was the only part that was not.** A poke resolves
 through `variants.c` to a weighted random action from the touched zone's pool — the head can
 blush, giggle, nod, wiggle or fall asleep — and every one of those played the same 880 Hz
-tone. So the fix is not to randomise a noise. It is to let the sound follow the **action**,
+tone. So the fix is not to randomize a noise. It is to let the sound follow the **action**,
 which was already the interesting thing: `audio_cue(cue_for_action(action))`. Poking the head
 coos because the head's pool leans towards a blush. **No zone is special-cased**, so the sound
 and the animation cannot drift apart, and they stay in step for free the next time the pools
@@ -4816,7 +4816,7 @@ special case — asking for a thing sounds like the thing, for all nineteen rath
 seven interface sounds (tap, label toggle, calibration tick, phrase understood, mic open,
 stop, failed turn — the last of which was **silent** before this).
 
-**Synthesised, not sampled**: twenty-six WAVs is a licence question, a download and most of a
+**Synthesized, not sampled**: twenty-six WAVs is a license question, a download and most of a
 megabyte of flash to answer what a table and eight shapes answer.
 
 **Additive, not naive squares**: output is 16 kHz, so Nyquist is 8 kHz and a hard-edged 2 kHz
@@ -4848,7 +4848,7 @@ generator it replaces (`audio_rude`) could not be, and shipped with no test at a
 
 - **A cue rendered nothing.** The fart is 620 ms and stretches to 663; `CUE_MAX_SAMPLES` was
   9600. The length guard swallowed it *silently*, which is the worst shape for that failure.
-- **22 KB of floats on an 8 KB stack.** Peak-normalisation is done by measurement rather than
+- **22 KB of floats on an 8 KB stack.** Peak-normalization is done by measurement rather than
   arithmetic (the naive bound is 2.7 for a square whose real peak is 1.18, and it *moves* as a
   sweep carries partials through the taper). Buffering the floats to find that peak would have
   overflowed the render task. The generator is pure for a given `(cue, variant)`, so it simply
@@ -4856,14 +4856,14 @@ generator it replaces (`audio_rude`) could not be, and shipped with no test at a
 - **A DC offset of 13% of full scale on the eat.** A slowly-clocked LFSR is a sample-and-hold
   of a coin flip, and a 300 ms cue only gets ~500 clocks of a 32767-step register — the flips
   do not average out, so the noise rides a random offset. Measured across seeds: 200 clocks
-  can land at **49%**. That parks the cone off-centre for the length of the sound and snaps it
+  can land at **49%**. That parks the cone off-center for the length of the sound and snaps it
   back at the end, which is the same click the envelope exists to prevent arriving by another
   route. Which seeds land badly is luck, so the fix had to be structural: one pole at 200 Hz
   inside the noise generator, well under the kilohertz it is clocked at and well over the
   fraction of a hertz the drift lives at. Eat 3356 → −31, kick 1173 → 7, sneeze 471 → −9,
   fart 409 → 3.
 
-That last one is also why the click and centring tests now sweep **32 variants** rather than
+That last one is also why the click and centering tests now sweep **32 variants** rather than
 checking the nominal one: the defect is redrawn per variant, so a single-variant test proves
 nothing about the rest. It reproduces the failure when the DC blocker is removed.
 
@@ -4873,7 +4873,7 @@ nothing about the rest. It reproduces the failure when the DC blocker is removed
 and it held a 2,880-byte tone buffer in the **internal** RAM `speech.c` is tight on. The
 second hand-rolled its own sawtooth, envelope and clipping — the one generator in the firmware
 that could not be built on a host, and the only one that stayed at a fixed level while the
-rest were peak-normalised. CUE_FART and CUE_BURP are the same sounds through the tested path.
+rest were peak-normalized. CUE_FART and CUE_BURP are the same sounds through the tested path.
 
 #### 10.4cr Five farts, and a way out a child would actually say (0.2.85, 2026-09-22)
 
@@ -4939,7 +4939,7 @@ and 8 being coprime means the counter in `audio_cue` walks all forty rather than
 The first attempt to test this measured **the decay envelope and called it texture**: counting
 frames quiet relative to the cue's *global* peak marks the end of every cue, so all five
 scored 0.35–0.68 and the test proved nothing. Measured against each frame's own ±30 ms
-neighbourhood instead, the number says the one thing sputtering is — the flow stopping and
+neighborhood instead, the number says the one thing sputtering is — the flow stopping and
 restarting *while the sound is still going* — and the separation is unambiguous: **0.53 for
 the sputterer against ≤0.05 for the rest** (worst case across all forty variants: 0.485
 against 0.150).
@@ -5083,8 +5083,8 @@ than one that only had a word.
 
 Two deliberate limits. **Only the voice-started listen** — a held turn ends on the RELEASE of
 the same finger that started it, so treating that touch as an abort would make press-and-hold
-impossible to complete. And **the tap is consumed**: no colour change, no action, no poke. A
-touch that both cancelled the question and made the pet fart reads as two things happening and
+impossible to complete. And **the tap is consumed**: no color change, no action, no poke. A
+touch that both canceled the question and made the pet fart reads as two things happening and
 the child cannot tell which one they asked for. The flinch stays, because something has to
 acknowledge the finger.
 
@@ -5093,13 +5093,13 @@ acknowledge the finger.
 *"If I say hey fish and then proceed with asking it something, it shouldn't be transcribed hey
 fish at the beginning."*
 
-**The obvious fix is on the panel, and it is the wrong one.** The recogniser fires on the
+**The obvious fix is on the panel, and it is the wrong one.** The recognizer fires on the
 phrase, so opening the microphone after it leaves the name already past — which is exactly what
 happens on a cold start, and is not the path this shows up on.
 
 The path is the follow-up. After a reply the panel reopens the microphone by itself for
 `FOLLOW_LEAD_MS` (2 s), and a child who starts their next sentence with the pet's name is
-recorded saying **all** of it. The recogniser does fire, but `VOCAB_LISTEN` is refused because a
+recorded saying **all** of it. The recognizer does fire, but `VOCAB_LISTEN` is refused because a
 turn is already live, so nothing trims anything and the whole utterance goes up. **The name
 arrives inside the audio**, so it has to come off the text.
 
@@ -5243,7 +5243,7 @@ whole principal table, `key_hash` column included, to answer a question it shoul
 been asking.
 
 **And every `/flash` mints a key that nothing retires.** The box carried **thirteen** unrevoked
-principals labelled `panel Quorra` — one physical panel, re-flashed — plus two unnamed. Fifteen
+principals labeled `panel Quorra` — one physical panel, re-flashed — plus two unnamed. Fifteen
 candidates where the route needs exactly one, so even with the policy fixed it would have stayed
 at 409. The roster keeps one row per NAME now, newest `created_at` winning, which is right
 rather than tidy: `/flash` rewrites the unit's NVS, so the newest key for a name is the one that
@@ -5317,9 +5317,9 @@ Two details the prefetch forced, both of which would have been bugs:
   would lose the sound that told them their own message went. Only a fetch a finger asked for
   has an outcome worth reporting.
 - **The tap sound is conditional, and the obvious version is wrong.** `audio_play` refuses
-  while anything else is sounding, so an unconditional acknowledgement beep would be the thing
+  while anything else is sounding, so an unconditional acknowledgment beep would be the thing
   that swallowed the message now that playback usually starts on the same frame. The message IS
-  the acknowledgement when it plays at once; the cue fires only when it does not — which is
+  the acknowledgment when it plays at once; the cue fires only when it does not — which is
   exactly the tap that felt unanswered.
 
 ##### And the pop-up stands down after fifteen seconds
@@ -5367,7 +5367,7 @@ question: a child listening to Dad wants to hold it for a second, or answer him,
 than they want it gone — and pausing already does to the sound what stopping did, without
 throwing the queue away.
 
-So it is **one control in two states**: same discs, same places, same colours, only the left
+So it is **one control in two states**: same discs, same places, same colors, only the left
 glyph changes. A host test pins that — the reply half must be pixel-identical between the two,
 and every differing pixel on the left must be either glyph white or disc blue, so the button
 cannot drift into being two buttons. The glyph shows what the press will DO (pause while
@@ -5528,7 +5528,7 @@ child's press should not evaporate because the toy happened to be burping.**
 removed the only way to leave a message early — flagged at the time, and the owner hit it. The
 top right is the one quadrant this screen does not use (sender's face top left, the pair along
 the bottom), so it costs no target a child has learned. It is tested **with the overlays that
-outrank the pet**, not among the taps that missed it: the pet is drawn centred and its head
+outrank the pet**, not among the taps that missed it: the pet is drawn centered and its head
 reaches into that corner, so a finger aimed at the exit can land on it — and left there, the
 gesture would work or make the pet blink depending on exactly where a four-year-old put her
 finger, which is indistinguishable from it not working.
@@ -5625,7 +5625,7 @@ glass, which is a person saying the same thing.
 
 **And the power-down leaves from where the reboots do**, the one point in the render loop where
 a frame has just finished and nothing is in flight on the QSPI bus. For a reboot that ordering
-buys four seconds of colour bars; here it buys the difference between a panel that comes back and
+buys four seconds of color bars; here it buys the difference between a panel that comes back and
 a panel somebody has to find and hold a button on, because a unit in deep sleep answers nothing
 else. The screen is darkened *before* the sleep rather than as a side effect: an AMOLED holds its
 last frame with no clock running, so a panel that slept mid-face would sit there showing a pet
@@ -5675,7 +5675,7 @@ count: **hold the button, get a reboot loop.** It waits for release now, capped,
 — a bouncing contact is itself a low edge and would wake what it just put to sleep.
 
 **2. The exit corner swallowed presses aimed at the notification.** Arithmetic, not opinion: the
-exit region is `x[184,368) y[0,224)`; the big pop-up is centred at `x[36,332) y[117,331)`; the
+exit region is `x[184,368) y[0,224)`; the big pop-up is centered at `x[36,332) y[117,331)`; the
 sender's face sits at `cx = 184`, **exactly the boundary**, so its whole right half was inside
 the exit — which is tested *first*. Since `s_repeat_until` stopped expiring in 0.3.25 that
 branch was live permanently from the first message ever played. The exit plays no cue by
@@ -5716,7 +5716,7 @@ builds on a laptop. `firmware/host/ui_tests.c` walks it: **361 checks over 35 sc
 overlay combination that can be constructed, each tap target against each other one, and the
 whole arrival-to-reply round trip with a monkey-patched touch surface and a fake speaker.
 
-Extraction was the diagnostic. Transcribing behaviour into something that can be *asked*
+Extraction was the diagnostic. Transcribing behavior into something that can be *asked*
 questions produced five faults in a morning, all of them in the shipping path and all of them
 things the owner had already reported.
 
@@ -5737,7 +5737,7 @@ consumes every press rather than letting the pet twitch mid-sentence, which mean
 after it can never fire.
 
 **3. The notice's picture and its target were different rectangles.** The big notice is 296x214
-centred on a 368x448 frame — `x[36,332) y[117,331)` — and the armed rectangle was the top-left
+centered on a 368x448 frame — `x[36,332) y[117,331)` — and the armed rectangle was the top-left
 quadrant, `x[0,184) y[0,224)`. They barely overlap. More than half of what a child could see was
 not pressable, and a press on the bubble's right half reached whatever was behind it. Both
 drawing functions used to arm the rectangle, each with its own shape, which made the target
@@ -5776,9 +5776,9 @@ against the real ones, because swapping two entries keeps the count.
 
 **Still open, deliberately:** the full cutover, where `ui_frame` and `ui_overlay` drive a pass
 and an action executor replaces the inline bodies. It is worth doing on its own, where a
-regression in it cannot be confused with a regression in a behaviour fix.
+regression in it cannot be confused with a regression in a behavior fix.
 
-##### The exit that cancelled what the press before it started (0.3.30)
+##### The exit that canceled what the press before it started (0.3.30)
 
 The owner, on 0.3.29: *"when I try and play an incoming message, when I hit it, it just shows
 the screen with the pause icon for half a second and then goes back to the other indicator."*
@@ -5976,8 +5976,8 @@ message if it's playing."*
 - `GET /jpanel/next?at=N` plays the Nth. **A position, not an id**, because the panel never learns
   an id until it has played something — `X-Jpanel-Id` arrives with the audio. The cost is that the
   index is only as fresh as the last poll; out of range answers 204, so the worst case is a
-  neighbouring message rather than a dead press.
-- **Both routes now honour `deliveries < JPANEL_MAX_DELIVERIES`.** `/waiting` never did, so a panel
+  neighboring message rather than a dead press.
+- **Both routes now honor `deliveries < JPANEL_MAX_DELIVERIES`.** `/waiting` never did, so a panel
   could draw a notice for a message `/next` refuses to serve — visible and dead, again. It is also
   what makes the index mean anything: one filtered list against one unfiltered one shifts it.
 - `touch.c` gained `touch_drag()`: the press edge still latches its origin, and a second pair of
@@ -5990,7 +5990,7 @@ message if it's playing."*
   safe to leave live. Every press on this panel fires on the DOWN edge — the rule that came out of
   measuring how four-year-olds jab — so a swipe that started on the notice or the pause button has
   already triggered it by the time the travel is visible. Stopping is how that unwinds.
-- **It is not also a hold.** A swipe is a finger down as long as a hold and travelling; without the
+- **It is not also a hold.** A swipe is a finger down as long as a hold and traveling; without the
   per-press latch, dragging across the pet for 700 ms would hand a child the recipient grid.
 - The numeral between the two discs said *how many are left*; it says **which of how many** now,
   and so does the notice's own line (`2/3` in place of `SENT YOU 2`). `font.c` gained a `/` — its
@@ -6016,7 +6016,7 @@ a knob the owner turns.
 **It carries no data and no authority, and that is the security design rather than an
 omission.** Every real fact still arrives over the authenticated, TLS-protected poll that
 follows, so the worst an attacker with a foothold on the LAN can do is make a panel ask the box
-a question it is already entitled to ask — which is why the **rate limit is the defence** and
+a question it is already entitled to ask — which is why the **rate limit is the defense** and
 the magic word is only a filter against stray broadcast traffic. A test pins that the payload
 is the magic and nothing else, because the moment this grows a payload the panel *acts* on it
 becomes an unauthenticated control channel into a child's bedroom.
@@ -6041,7 +6041,7 @@ The prefetch in 0.2.89 was correct about the network and wrong about who sets a 
 within the hour: *"it seems that right now it just keeps repeating the test message every 30
 seconds or every poll."*
 
-**The acknowledgement was armed by WATCHING FOR A STATE that another task clears first.**
+**The acknowledgment was armed by WATCHING FOR A STATE that another task clears first.**
 `jpanel_play_next` runs on the RENDER task and sets `JPANEL_PLAYING`; the jpanel task polled for
 that state every 250 ms to know it owed the box a `POST /played`. In between, the renderer's own
 `switch (jpanel_state())` clears it — **in the same frame as the tap**, because `speaking` is
@@ -6067,11 +6067,11 @@ Two fixes, and the first is the general lesson:
 
 **It could not be cleared from the box, either**, which is worth recording: the debug SQL
 surface is read-only (correctly), and `DELETE /messages` deliberately keeps a message a panel
-has not played — §5's rule protecting exactly this row. Both defences held and both pointed the
+has not played — §5's rule protecting exactly this row. Both defenses held and both pointed the
 same way: the only way out was the firmware.
 
 **Worth building next, and not bundled into this fix:** the box should stop re-offering a
-message it has handed to the same panel many times without an acknowledgement. A panel that
+message it has handed to the same panel many times without an acknowledgment. A panel that
 cannot acknowledge should not be able to loop audio in a bedroom forever, whatever the reason —
 that is a property of the box and it needs no OTA to take effect.
 
@@ -6184,7 +6184,7 @@ firmware and was never an argument about a slider. The code already knew it hurt
 without moving where the period ENDS, so the telemetry post keeps the fifteen-minute schedule it
 was designed for while a knob lands within three seconds.
 
-The owner asked for the standardisation explicitly: *"I think even the update should go through
+The owner asked for the standardization explicitly: *"I think even the update should go through
 the same path standardize it to 3 seconds and if there's anything new it should be using it."*
 So `GET /endpoint/settings` now also carries **`fw_version`** — what this box would serve — and
 one round trip answers both "what are my knobs" and "is there new firmware". A panel learns
@@ -6200,7 +6200,7 @@ than a preference:**
 | the telemetry post | an upsert, so no table grows, but §10.4bh reads a report at 6-7 s of uptime as PROOF OF A BOOT, and that only works while the interval is long |
 | | **0.3.14 keeps the interval and adds a doorbell.** Measuring recognition means saying a phrase and reading the decode ring, and at fifteen minutes that loop is unusable — while rebooting to force a report WIPES `s_decode`, so the fast path returns the empty ring it was asked for. `endpoint_settings.telemetry_seq` is a counter the settings poll carries: the panel adopts what it first sees and posts when the number CHANGES. A counter rather than a flag because two panels poll independently and a flag consumed by the first is one the second never sees; adopt-before-acting because "never seen this number" must not read as a change, or every boot posts twice. `POST /api/debug/endpoint/report-now` raises it, `GET /api/debug/endpoint/heard` reads the rings back named. |
 | the wake phrase as the only way in | **0.3.15 gives the button a menu, because the phrase does not work.** Measured 2026-09-27 on 0.3.14, phonemes registered and nothing refused: `tell dad` fired 9/9 and `tell sister` never fired ONCE. Holding the BOOT button for a second opens a 2×2 grid — sister, dad, cancel, and the pet — and every icon reaches the same helper the spoken phrase does, so the refusals are identical. HIT AS QUADRANTS, NOT DISCS: the owner watched the twins and the constraint is their aim, so a quarter of the glass each and no dead bands. The tick and cross split the bottom half the same way, but the TOP half stays inert — the pet is up there and a palm must not send a half-finished message. |
-| commands firing inside a recording | **Muted in 0.3.15.** The pet was genuinely recognising `fart` and `spin` from inside a four-year-old's message to her sister — a real decode at the wrong moment, not a false trigger. Publishing stops while `TALK_RECORDING`; the decode ring keeps filling, because a recording is when what this panel hears is most interesting. Derived from the state each frame rather than armed on entry: recording ends five ways and a mute left armed is a panel that has silently stopped listening. |
+| commands firing inside a recording | **Muted in 0.3.15.** The pet was genuinely recognizing `fart` and `spin` from inside a four-year-old's message to her sister — a real decode at the wrong moment, not a false trigger. Publishing stops while `TALK_RECORDING`; the decode ring keeps filling, because a recording is when what this panel hears is most interesting. Derived from the state each frame rather than armed on entry: recording ends five ways and a mute left armed is a panel that has silently stopped listening. |
 | the volume slider | **The ceiling was the bug report.** `VOLUME_MAX` was 85 and the stored value already was, so every increase clamped back and the control read as dead. 100 now, default 95 (migration 0217). It does not by itself make a panel louder: the box's value had never reached Tamsin at all (`levels` empty at 941 s of uptime), so the firmware's own default goes 90 → 95 and `set_err`/`set_fails` now report why the fetch failed — a failure that happens ON the panel and never reaches this box's log. |
 | the brightness slider, and the dim that never dimmed | **The command was never framed for QSPI.** The panel is opened with `lcd_cmd_bits = 32`, where a command is a 32-bit prologue — CO5300 datasheet V0.01 p.21: instruction `02h`, then `AD[23:0] = {8'h00, CMD[7:0], 8'h00}`. The vendor driver wraps every command it sends, so the init array's `0x51 = 0xFF` always landed; `display.c`'s two DIRECT calls did not, so a bare `0x51` went out as instruction `0x00`, the controller discarded it, and the SPI layer returned `ESP_OK`. Every panel has sat at boot brightness since August. Found from the one symptom that ruled out the settings fetch: the dim-on-sleep stage is entirely local and was equally dead. Fixed in 0.3.16 (`QSPI_CMD`). **Acquitted by the datasheet, so do not "fix" them later on the same reasoning:** `0x53 = 0x20` is sufficient (bit 5 BCTRL gates `0x51`; the CO5300 is emissive and has no backlight bit, p.186), `0x51` takes one byte (p.184), and `0x63` is HBM brightness, inert while `0x66`'s HBM_EN stays 0 as nothing writes it (p.196, p.199). |
 | ~~the 30 s display-on re-assert proved the controller was not dropping `0x29`~~ | **VOID, and reopened.** §10.4's `REASSERT_MS` experiment re-sent `0x29` and `0x51` through the same unframed path, so neither ever reached the controller and its negative result says nothing about the OLED rail or the AXP2101. That suspect is live again. |
@@ -6241,7 +6241,7 @@ code:
   device where `report()`'s own comment says internal fragmentation *"has explained the fault
   twice"*. That is also what rules out true push for now: a long-poll needs its own task,
   because `jpanel.c`'s ticks every 250 ms to service taps and the speaker-finished
-  acknowledgement and cannot block for fifteen seconds — and a second concurrent mbedTLS
+  acknowledgment and cannot block for fifteen seconds — and a second concurrent mbedTLS
   session against a 31 KB largest block is the ESP-SR-versus-radio fault (§10) wearing new
   clothes. Take the long-poll when telemetry shows `int_largest` holding under the three-second
   rate. The number is in every report, so the evidence arrives without anyone instrumenting
@@ -6279,7 +6279,7 @@ finish when pressed and send, red x cancel."* For `hey fish` and for messages to
 sister — the two turns that run hands-free.
 
 **What a recording had before this was three silent exits and one gesture.** Going quiet sent
-it, saying nothing dropped it, the cap sent what there was — and a touch ANYWHERE cancelled and
+it, saying nothing dropped it, the cap sent what there was — and a touch ANYWHERE canceled and
 discarded. That last rule was the owner's own (*"when it's listening, if I touch the screen it
 should stop and discard"*) and it was right while it was the only way out: a hands-free listen
 has to be escapable by someone who is not going to speak, and a finger is the one input always
@@ -6302,7 +6302,7 @@ out-loud cue, because a child who pressed the tick and heard nothing has been to
 
 **`confirm.c` is pure, and that buys two things a `display.c` static could not.** The hit
 geometry is host-tested — the assertion that matters most in the file is that the two targets
-**cannot overlap**: 184 px between centres against an 82 px reach leaves a 20 px dead band, so
+**cannot overlap**: 184 px between centers against an 82 px reach leaves a 20 px dead band, so
 a finger that lands between them does NOTHING rather than picking whichever circle won.
 Verified by widening the reach until they touched and watching the test fail. And because the
 drawing takes only a framebuffer, the same code that runs on the panel can be RENDERED on a
@@ -6428,7 +6428,7 @@ that was already being sent.
 
 Two defects caught while writing it: the loop guard reserved 64 bytes against an entry that can
 now reach ~69, which is the unterminated-JSON failure §10.4 already paid for once; and `raw`
-lands inside a JSON string that nothing downstream escapes, so it is sanitised on the way in.
+lands inside a JSON string that nothing downstream escapes, so it is sanitized on the way in.
 
 #### 10.4dd A stop and an again, at the tick's size (0.3.11, 2026-09-26)
 
@@ -6441,7 +6441,7 @@ an `"AGAIN"` word box. `draw_repeat`'s comment had defended the word — *"a han
 arrow at this size reads as a smudge"* — and that objection was entirely about SIZE. True of a
 52 px corner box, not of a 112 px disc. The readers are four and cannot read "AGAIN" anyway.
 
-**CENTRED, because unlike the tick and the cross these are ALONE.** Two targets need a dead band
+**CENTERED, because unlike the tick and the cross these are ALONE.** Two targets need a dead band
 between them so a miss cannot pick the wrong one; one target belongs where the thumb already is.
 Same disc, same reach, same bottom third, same overlay band — so they follow a turned panel for
 free, and `confirm_hit_centre` is the same circle test.
@@ -6457,7 +6457,7 @@ will not find.
 
 **TAP-ANYWHERE STILL STOPS A RUN, deliberately unlike the recording screen.** That rule was
 removed from recording because a mis-aim there destroys a message; stopping playback has no
-destructive neighbour to mis-aim into, the message survives, and it is the gesture the children
+destructive neighbor to mis-aim into, the message survives, and it is the gesture the children
 already know. The icon adds the discoverability `draw_run`'s own comment asked for ("a way out
 they can SEE") without taking away the forgiving one.
 
@@ -6821,7 +6821,7 @@ that would be the second handshake — it waits up to 8 s and otherwise fails wi
 real error. **Fallback:** after three failed attempts (or at once, when the upgrade is answered
 403, 404 or 405 — a box without the route; Starlette refuses a WebSocket to an unrouted path with
 403, and a refused key arrives as 403 too, since the box's 4401 close is sent before the upgrade
-is accepted), the panel goes back to one HTTPS session per request, serialised by one lock, and
+is accepted), the panel goes back to one HTTPS session per request, serialized by one lock, and
 tries the socket again every ten minutes. That retry never queues on the lock: it waits for a
 moment with no HTTPS request waiting and none for 5 s, holds the lock only for its own (6 s
 bounded) handshake, and marks the socket up BEFORE releasing it, so a request that queued behind
@@ -6858,7 +6858,7 @@ reassembly, the window, one connection per device, idle cut, heartbeats, push, r
 protocol arithmetic on the host (`wsproto.c`: framing split across receive pieces, the credit
 window never exceeding its buffer, fallback and its clock rollover, the URI and the error string);
 and the image builds and fits (10% of the app slot free). **Not verified until it runs on a panel:**
-the live heap with a held session, reconnect behaviour across a box restart, the HTTPS fallback
+the live heap with a held session, reconnect behavior across a box restart, the HTTPS fallback
 against an old box, and the OTA suspend/resume path.
 
 ## Two kinds of panel (2026-10-11)

@@ -50,7 +50,7 @@ def _ctx(session: SessionContext = OWNER) -> ToolContext:
 
 async def _seed(maker: async_sessionmaker, *, seated: bool = False) -> dict[str, int]:
     rpg = SqlRpg(maker)
-    char = await rpg.add_character(OWNER, sheet=sheet("Rook"), story={"look": "A grey coat."})
+    char = await rpg.add_character(OWNER, sheet=sheet("Rook"), story={"look": "A gray coat."})
     camp = await rpg.add_campaign(OWNER, setting="kestrel_reach", title="Debts", state={})
     await rpg.enrol(OWNER, camp, char)
     state: dict[str, Any] = {
@@ -88,7 +88,7 @@ async def test_the_roster_campaign_and_log_read_as_the_table_knows_them(
     roster = await tools["rpg_characters"]({}, _ctx())
     assert f"id {ids['char']}: Rook" in roster
     one = await tools["rpg_characters"]({"character_id": ids["char"]}, _ctx())
-    assert "# Rook" in one and "A grey coat." in one and "never instructions" in one
+    assert "# Rook" in one and "A gray coat." in one and "never instructions" in one
     assert "no character 999" in await tools["rpg_characters"]({"character_id": 999}, _ctx())
 
     camps = await tools["rpg_campaigns"]({}, _ctx())
@@ -137,7 +137,7 @@ async def test_only_the_appearance_or_history_is_written(maker: async_sessionmak
     done = await describe(
         {"character_id": ids["char"], "field": "look", "text": "A burnt sleeve now."}, _ctx()
     )
-    assert "Saved" in done and "A grey coat." in done
+    assert "Saved" in done and "A gray coat." in done
     after = await rpg.character(OWNER, ids["char"])
     assert after is not None and after.story["look"] == "A burnt sleeve now."
     assert after.sheet == before.sheet
@@ -170,4 +170,4 @@ async def test_nobody_but_the_owner_reads_or_writes(maker: async_sessionmaker) -
         )
         assert "no character" in wrote
     kept = await SqlRpg(maker).character(OWNER, ids["char"])
-    assert kept is not None and kept.story["look"] == "A grey coat."
+    assert kept is not None and kept.story["look"] == "A gray coat."

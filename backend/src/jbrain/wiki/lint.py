@@ -285,7 +285,7 @@ class WikiLinter:
         """Notable entities (≥3 published facts OR ≥2 distinct source notes, computed exactly as
         `builder.is_notable`) with no active article AND ≥1 citable fact (the default filter that
         suppresses the deliberate notable-but-sectionless class). Report-only: re-dirtying a
-        coverage gap is forbidden — a rebuild honours notability then non-empty sections, so a
+        coverage gap is forbidden — a rebuild honors notability then non-empty sections, so a
         sectionless entity would re-derive nothing and loop."""
         rows = (
             await session.execute(

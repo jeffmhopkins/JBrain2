@@ -20,7 +20,7 @@ params:
       description: One sentence the player sees, such as "Ines fires at the guard by the door."
     skill:
       type: string
-      description: 'A crew attacker''s weapon skill with its speciality, such as "Gun Combat
+      description: 'A crew attacker''s weapon skill with its specialty, such as "Gun Combat
         (slug)" or "Melee (blade)". Default "Gun Combat".'
     characteristic:
       type: string
@@ -46,11 +46,11 @@ params:
         - value
     armour:
       type: integer
-      description: 'Optional: the target''s armour. An NPC''s comes from the fight list; give a
+      description: 'Optional: the target''s armor. An NPC''s comes from the fight list; give a
         Traveller''s from what they wear.'
     ap:
       type: integer
-      description: 'Optional: the weapon''s AP trait, which ignores that much armour.'
+      description: 'Optional: the weapon''s AP trait, which ignores that much armor.'
     melee:
       type: boolean
       description: 'Optional: a blow in close combat, which adds the attacker''s STR DM to
@@ -62,7 +62,7 @@ params:
   - why
 ---
 One attack in a fight: an Average (8+) check with the attacker's weapon skill and
-characteristic, then on a hit the weapon's damage plus the Effect, less armour. Damage comes off
+characteristic, then on a hit the weapon's damage plus the Effect, less armor. Damage comes off
 END first, then STR or DEX; one of STR or DEX at 0 is unconscious, all three at 0 is dead. The
 engine does all of it. A crew member who picks their own dice is asked to roll; this ends your
 turn.

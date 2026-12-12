@@ -1,4 +1,4 @@
-"""A space fight at the table (traveller/space_play.py): stations, initiative, manoeuvre,
+"""A space fight at the table (traveller/space_play.py): stations, initiative, maneuver,
 attacks with every DM, hull damage, criticals, sensor locks, jury-rigs, rounds and the ship
 sheet carried after. Every ship, weapon and name is invented."""
 
@@ -194,7 +194,7 @@ def test_spare_crew_take_captain_then_engineer() -> None:
     assert got == ["captain", "engineer", "pilot", "sensors"]
 
 
-# ---------- manoeuvre ----------
+# ---------- maneuver ----------
 
 
 def test_closing_spends_thrust_and_carries_progress() -> None:

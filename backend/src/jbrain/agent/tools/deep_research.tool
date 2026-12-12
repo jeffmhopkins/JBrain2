@@ -1,6 +1,6 @@
 ---
 name: deep_research
-version: 12
+version: 13
 permission: web
 cost_class: expensive
 params:
@@ -25,11 +25,11 @@ params:
       enum: [web, library, library_first]
       description: >-
         Optional. Where the research draws from. `web` (default) researches the open
-        web. `library` researches ONLY the owner's analysed-video library (the corpus
-        of videos they've analysed) — no web at all; use it for "what do my videos say
+        web. `library` researches ONLY the owner's analyzed-video library (the corpus
+        of videos they've analyzed) — no web at all; use it for "what do my videos say
         about X". `library_first` makes the library the primary pass and lets the web
         fill only what the library is missing. Omit for `web`. To research a question
-        ABOUT a specific analysed video (its transcript lives only in the library, not on
+        ABOUT a specific analyzed video (its transcript lives only in the library, not on
         the web), use `library_first` (or `library`) — never `web`, which cannot read it.
     mode:
       type: string
@@ -77,7 +77,7 @@ re-paste or re-narrate the report itself. It is a single bounded run: it plans a
 itself, so you call it once and wait for the report rather than steering it mid-run.
 
 By default it researches the open web (no owner knowledge base). Set `sources` to point
-it at the owner's analysed-video library instead: `library` for a library-only run
+it at the owner's analyzed-video library instead: `library` for a library-only run
 (nothing from the web — the answer is what their videos say, cited to video +
 timestamp), or `library_first` to research the library first and let the web fill only
 what the library is missing. Reach for these when the owner asks about their videos or

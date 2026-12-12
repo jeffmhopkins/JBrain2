@@ -106,9 +106,7 @@ async def test_a_roster_npc_fights_with_its_stats_and_keeps_its_wounds() -> None
     sheet = next(
         c["messages"][0].text for c in llm.calls if "referee of a Traveller game" in c["system"]
     )
-    assert (
-        "Fights as (hidden): UPP" in sheet and "wounded, armour 2, attack DM +1, club 2D" in sheet
-    )
+    assert "Fights as (hidden): UPP" in sheet and "wounded, armor 2, attack DM +1, club 2D" in sheet
 
 
 async def test_the_dead_stay_dead_and_rest_heals_by_the_rules() -> None:

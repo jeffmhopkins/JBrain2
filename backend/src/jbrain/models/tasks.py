@@ -59,7 +59,7 @@ class Task(Base):
     # The persona the run executes as — its data access is the firewall, not a label
     # (a non-KB agent runs with empty read scopes). Constrained by a DB CHECK.
     agent: Mapped[str] = mapped_column(Text, default="jerv", server_default="jerv")
-    # Selected read scope; only honoured for a knowledge-base agent (curator).
+    # Selected read scope; only honored for a knowledge-base agent (curator).
     domain_scopes: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
     # Schedule spec: kind ∈ on_demand|once|repeat; for repeat, freq ∈
     # daily|weekdays|weekly with `days` (Sun=0..Sat=6) for weekly + `time` "HH:MM";

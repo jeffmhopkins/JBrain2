@@ -1,6 +1,6 @@
 ---
 name: render_html
-version: 2
+version: 3
 permission: web
 side_effecting: true
 cost_class: standard
@@ -26,7 +26,7 @@ params:
       description: Fixed height in CSS pixels. OMIT THIS unless you need a specific shape — left out, the page is measured and the image comes back exactly as tall as the content, with no empty space.
     theme:
       type: string
-      description: "Page background: dark (the default — light text on the app's own dark surface, so the image sits flush in the card) or light (dark text on white, for a document/print look). Set colours inside your own markup as usual; this is just the ground they sit on."
+      description: "Page background: dark (the default — light text on the app's own dark surface, so the image sits flush in the card) or light (dark text on white, for a document/print look). Set colors inside your own markup as usual; this is just the ground they sit on."
     pad:
       type: integer
       description: Inner margin around the whole page in pixels (default 28, max 120). Use 0 only for artwork that should run edge to edge.
@@ -42,7 +42,7 @@ Write a page in HTML + CSS, render it to an image, and show it to the owner as a
 One call does both — render and show — so the owner sees it as soon as this returns.
 
 Reach for it when the shape of the answer matters and prose fights you: a comparison table, a
-step-by-step card, a spec sheet, a receipt-style breakdown, a labelled diagram in CSS boxes, a
+step-by-step card, a spec sheet, a receipt-style breakdown, a labeled diagram in CSS boxes, a
 summary with headings and rules. You are fluent in HTML and the browser does the layout, so this
 is the general "show it, don't just say it" tool.
 
@@ -50,7 +50,7 @@ is the general "show it, don't just say it" tool.
 panel with a caption underneath. So no outer border, no background panel, no rounded corner and
 no drop shadow around the whole page, and no outer margin or padding — `pad` handles the gutter.
 A frame inside a frame looks like a bug. Style the CONTENT: headings, table rules, chips, dividers,
-colour on the parts that carry meaning.
+color on the parts that carry meaning.
 
 Leave `height` out. The image is measured to fit what you wrote, so a short card comes back short;
 setting a height you guessed leaves a band of empty background that reads as a second frame.

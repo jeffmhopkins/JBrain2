@@ -54,7 +54,7 @@ export function whyNotTunable(mhzValue: number): string | null {
  *     two perfectly legal edges and a middle drawn from a mirror of somewhere else, with
  *     nothing on screen to say which part is which.
  *
- *  A centre-only check misses all three in one direction or another; an edges-only check
+ *  A center-only check misses all three in one direction or another; an edges-only check
  *  misses the third. */
 export function whyNotSpannable(startMhz: number, stopMhz: number): string | null {
   if (!Number.isFinite(startMhz) || !Number.isFinite(stopMhz) || stopMhz <= startMhz) {

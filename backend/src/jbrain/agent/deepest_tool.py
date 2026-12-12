@@ -3,7 +3,7 @@
 Unlike `deep_research` (which runs inline and returns the report), `deepest_research`
 **enqueues and returns**: it mints a run id, launches the background run on the
 `DeepestRunLane` (which drives the run detached and concurrent), and hands the owner's turn
-straight back with a "run started" acknowledgement. Progress and the finished report arrive
+straight back with a "run started" acknowledgment. Progress and the finished report arrive
 asynchronously in this same chat session (R6). A run already in flight is reported, not
 queued (the lane's single-slot default). jerv-only, owner-turn-only, depth-0-only — a
 sub-agent can't kick a deepest run, and neither can a non-interactive turn (no seeded tree).

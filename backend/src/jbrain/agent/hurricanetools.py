@@ -11,13 +11,13 @@ territories); a non-US point degrades to the storm hero + track only.
 Geocoding is reused from the weather tool so the location firewall holds identically.
 The NHC active-storm + GIS feeds carry no location (queried by storm identity); the
 two new coordinate egresses — NWS (alerts + gridpoint) and the NHC surge MapServer —
-receive only the geocoded **city centre** (`hit`), never the owner's precise fix
+receive only the geocoded **city center** (`hit`), never the owner's precise fix
 (`ctx.here`), the same coarseness the weather tool already exposes.
 
 The Track tab renders on real map tiles (the on-box `/api/tiles` proxy), so the card
 carries real coordinates — a scoped relaxation of the no-lat/lon rule (#9) for THIS
 view. The storm's track + cone are public NHC data; the only owner-derived coordinate
-is the `you` pin, and it is the geocoded **city centre** (`hit`), never `ctx.here` —
+is the `you` pin, and it is the geocoded **city center** (`hit`), never `ctx.here` —
 the same coarseness the projected pin already revealed (it was recoverable by
 inverting it against the public track), so nothing new about the owner egresses. The
 card also carries the storm's public NHC graphics-page URL for a "see the official
@@ -64,7 +64,7 @@ _NEAR_MI = 300
 _REGIONAL_MI = 700
 _KT_TO_MPH = 1.15078
 # Coordinate precision on the payload: ~4 decimals (~11 m) is ample for a storm-scale
-# map and trims float noise; the `you` pin is already the city centre, so this rounding
+# map and trims float noise; the `you` pin is already the city center, so this rounding
 # is cosmetic, not a coarsening step.
 _COORD_DP = 4
 
@@ -138,7 +138,7 @@ async def _resolve(
     """Turn the request into a place to measure from — the same firewall the weather
     tool uses: a named place geocodes directly; an empty location uses the owner's fix,
     resolved to a city NAME on-box first so only a public place name (never the precise
-    fix) is geocoded, and every off-box measurement uses the resulting city centre."""
+    fix) is geocoded, and every off-box measurement uses the resulting city center."""
     if name:
         return await client.geocode(name)
     if ctx.here is None:
@@ -169,7 +169,7 @@ async def _gather_detail(
     hit: GeoHit,
 ) -> StormDetail:
     """Fetch track/cone (by storm identity, no location) and alerts/timeline (the city
-    centre) concurrently — every source best-effort, so a failure yields an empty slot
+    center) concurrently — every source best-effort, so a failure yields an empty slot
     and the hero + vitals always render. NWS coverage is read from a definitive 404
     (out of coverage → "global") vs a transient failure (stays "us", empty). The surge
     point-query — a coordinate egress — fires ONLY for an in-coverage US point."""
@@ -409,7 +409,7 @@ def _geo(
 ) -> tuple[list[dict], list[dict], dict]:
     """Shape the storm geometry + the place into `{lat, lon}` slots the Track tab draws
     on real tiles. The track/cone are public NHC coordinates; the `you` pin is the
-    geocoded city centre (`hit`), NEVER the owner's precise fix — the scoped #9
+    geocoded city center (`hit`), NEVER the owner's precise fix — the scoped #9
     relaxation for this on-tile view (see the module docstring). Leaflet frames the map
     from these bounds, so no on-box projection is needed. Cone vertices arrive as
     `(lon, lat)` pairs (GeoJSON order) and are reordered to `{lat, lon}` here."""

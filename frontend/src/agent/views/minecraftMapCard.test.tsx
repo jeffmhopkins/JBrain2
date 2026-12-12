@@ -259,7 +259,7 @@ describe("the minecraft_map chat card", () => {
     for (const name of ["Beacons", "Gates"]) {
       expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
     }
-    // The gate's line ends at its place, labelled on the canvas.
+    // The gate's line ends at its place, labeled on the canvas.
     await waitFor(() => expect(texts).toContain("Tree farm"));
   });
 
@@ -473,7 +473,7 @@ describe("parseMinecraftMap", () => {
     });
   });
 
-  it("defaults the overlays and centres on the focus", () => {
+  it("defaults the overlays and centers on the focus", () => {
     const card = parseMinecraftMap({
       slot: "slot1",
       focus: { kind: "spot", label: 42, x: 10.6, z: -3.2, y: "high" },

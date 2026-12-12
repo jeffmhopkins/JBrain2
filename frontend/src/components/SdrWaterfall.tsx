@@ -1,15 +1,15 @@
 // The live waterfall: newest row at the bottom, history rising.
 //
-// The rows come off `sdrSpectrum.ts` and the colours off `sdrWaterfall.ts`; this draws
+// The rows come off `sdrSpectrum.ts` and the colors off `sdrWaterfall.ts`; this draws
 // them and nothing else. Deliberately thin, because the two halves that can be silently
-// wrong — the colour window and the bin-to-pixel mapping — are both testable arithmetic
+// wrong — the color window and the bin-to-pixel mapping — are both testable arithmetic
 // and neither of them needs a canvas to be checked.
 //
 // **The row rate is the stream's, not this file's**, and the picture says which it is.
 // `rtl_power` measures a whole span by retuning within each one-second interval, so a
 // span needing several hops watches any given frequency for a fraction of that second
 // (bands.py, `duty`); the I/Q engine holds one hop at ~10 fps. Nothing here is written
-// in rows — how much history is kept and how long the colour scale is taken over are
+// in rows — how much history is kept and how long the color scale is taken over are
 // both seconds, converted at the rate the rows themselves report.
 //
 // **A ring buffer, not a repaint.** This was drawn by re-painting the whole history
@@ -19,14 +19,14 @@
 // does not follow, because the choice was never either/or: at 4096 bins and three
 // minutes of a 10 fps stream a full repaint is 7.4 M `shade()` calls and 29 MB of
 // garbage EVERY row, on a phone's main thread. So the picture is kept BOTH ways — the
-// numbers in `history` for the redraws that need re-colouring, the pixels in an
+// numbers in `history` for the redraws that need re-coloring, the pixels in an
 // offscreen ring for the ones that do not:
 //
 //   a new row          one row of `shade()` into the ring slot the oldest row occupied
 //   a resize           no repaint at all; the ring is blitted to the new canvas size
 //   a theme change     no repaint at all; unpainted pixels are transparent and the CSS
 //                      background shows through (`.wf-canvas`)
-//   a new colour scale full repaint from `history`, which only happens while calibrating
+//   a new color scale full repaint from `history`, which only happens while calibrating
 //   a retune           the picture is blanked and starts again, as it always did
 //
 // And painting is decoupled from arrival: rows land in the ring as they come, but the
@@ -58,7 +58,7 @@ import {
   stackFor,
 } from "../sdrWaterfall";
 
-/** Whether a provisional colour window is worth re-taking at this history length.
+/** Whether a provisional color window is worth re-taking at this history length.
  *
  *  Powers of two, so the window is re-taken on a DOUBLING of the sample rather than on
  *  every row. It converges as the sample grows — the eightieth row of a 10 fps stream
@@ -119,7 +119,7 @@ export function SdrWaterfall({
 
     // The picture at its NATURAL size — one pixel per bin, one per row — then scaled up
     // by `drawImage`. Building the ImageData at display size instead would mean
-    // recomputing every colour on a resize, for a picture whose numbers did not change.
+    // recomputing every color on a resize, for a picture whose numbers did not change.
     const off = document.createElement("canvas");
     const offCtx = off.getContext("2d");
     if (!offCtx) return;
@@ -254,7 +254,7 @@ export function SdrWaterfall({
       holdInto(pending, row.db, bins, extent);
       pendingCount += 1;
       // Held back until the group is full, so a pixel row is always the same number of
-      // measurements. Writing early and overwriting would make the newest row's colour
+      // measurements. Writing early and overwriting would make the newest row's color
       // change under the viewer as its group filled — a twinkle of its own.
       if (pendingCount < stack) return;
       offCtx.putImageData(new ImageData(shadeRow(pending, bins, scale), bins, 1), 0, head);
@@ -286,7 +286,7 @@ export function SdrWaterfall({
       if (!row || row.view !== "band") return;
       // A retune arrives with no message of its own — the row simply describes another
       // band. Everything about the old picture is then wrong: its history is a
-      // different frequency and its colour window is a different noise floor.
+      // different frequency and its color window is a different noise floor.
       if (!sameBand(history[0] ?? null, row)) {
         history = [];
         extent = 0;
@@ -552,7 +552,7 @@ export function SdrWaterfall({
           // readable: how wide a column is, and how often a row lands. The rate is left
           // off until the rows have shown one rather than guessed at, because which
           // engine is behind the stream is exactly what it would be guessing.
-          // ...and WHAT THE COLOURS MEAN, which is the third term of the same
+          // ...and WHAT THE COLORS MEAN, which is the third term of the same
           // sentence: a dBFS reading is comparable only against the same bin width and
           // the same gain, and the width was being stated while the gain was not. On
           // this radio that is the difference between one station and the seven a

@@ -1,7 +1,7 @@
 """The RPG's store (migrations 0281-0282 and 0286): the character roster, campaigns, games and
 GM notes, each character, campaign and game on a `ruleset` (`setting.RULESETS`).
 
-Characters are the owner's and outlive any game (plan §3a); a campaign enrols them and a game
+Characters are the owner's and outlive any game (plan §3a); a campaign enrolls them and a game
 borrows them. A game's state and shared transcript are rewritten as it runs and are never
 pruned: deleting a game, a campaign or a character is the owner's act. The engine's objects
 are stored as the dicts their `to_dict` writes. Owner-only, like every other owner record.

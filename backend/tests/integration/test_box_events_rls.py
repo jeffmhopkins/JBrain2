@@ -1,7 +1,7 @@
 """Migration 0167 against real Postgres: `box_events` is owner-only (CLAUDE.md rule 3),
 and the recorder's round trip holds.
 
-The mandatory per-new-table RLS isolation test, plus the two behaviours the vitals surface
+The mandatory per-new-table RLS isolation test, plus the two behaviors the vitals surface
 depends on and cannot get from a unit test: an event opened but not yet ended is READ BACK
 as still running (that is what puts "loading gpt-oss-120b…" on screen during the spike),
 and a still-open event started before the window still shows up in it — a load that began

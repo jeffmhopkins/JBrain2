@@ -2,7 +2,7 @@
 
 A wrong row here is a lie nothing else contradicts. A section whose `live` claims one
 hop but spans three silently hands the owner a fifth of the sensitivity in the same
-colours; a wrong `channel_hz` unfolds one signal into forty stations, or computes the
+colors; a wrong `channel_hz` unfolds one signal into forty stations, or computes the
 steady-carrier baseline from inside a carrier so the carrier hides. None of that raises
 an error, and none of it is visible on the screen it damages — so the arithmetic runs
 here instead, over the rows we actually ship.
@@ -95,7 +95,7 @@ class TestTheValidatorActuallyCatchesThings:
 
     def test_a_live_view_wider_than_one_hop_is_refused(self) -> None:
         """The load-bearing rule. Above ~2 MHz the receiver must retune to cover the
-        span, which drops the duty cycle from 100% to 20% — same band, same colours,
+        span, which drops the duty cycle from 100% to 20% — same band, same colors,
         five times less likely to catch a short transmission."""
         bad = self._row(stop_hz=148_000_000, live=LIVE_FAST, sweep_seconds=300)
 
@@ -164,7 +164,7 @@ class TestTheValidatorActuallyCatchesThings:
 
     def test_landmark_channels_may_repeat_a_frequency(self) -> None:
         """The rule is about a PLAN, not about the table. Landmark rows name notable
-        spots and two names for one spot is a labelling choice, not a broken dial."""
+        spots and two names for one spot is a labeling choice, not a broken dial."""
         ok = self._row(
             channels=(
                 Channel(144_500_000, "Calling"),
@@ -342,7 +342,7 @@ class TestWhatTheHardwareCanReach:
 class TestTheCaptureBehindALiveRow:
     """The rate and the bin count, which are now this table's to choose.
 
-    Every rule here fails SILENTLY on the box. librtlsdr quantises a sample rate to a
+    Every rule here fails SILENTLY on the box. librtlsdr quantizes a sample rate to a
     22-bit divider and tells nobody; `Sweep.of` clamps a bin width that is too fine
     rather than refusing it; and a direct capture that reaches past 14.4 MHz folds the
     band onto itself inside one frame. All three produce a picture that is wrong rather
@@ -380,7 +380,7 @@ class TestTheCaptureBehindALiveRow:
     def test_900_kilosamples_does_not_exist(self) -> None:
         """The trap the third draft fell into twice: `rtlsdr_set_sample_rate` rejects
         `rate > 300000 && rate <= 900000`, so 900 kS/s is inside the excluded band. The
-        usable neighbour is 1.024 MS/s."""
+        usable neighbor is 1.024 MS/s."""
         assert not bands.rate_is_legal(900_000)
         assert bands.rate_is_legal(900_001) and bands.rate_is_legal(1_024_000)
         assert not bands.rate_is_legal(225_000) and bands.rate_is_legal(225_001)
@@ -449,7 +449,7 @@ class TestTheCaptureBehindALiveRow:
         assert any("capture ladder" in p for p in bad)
 
     def test_a_band_wider_than_the_trusted_fill_is_refused(self) -> None:
-        """The rolloff rule, generalised off `LIVE_FAST_MAX_HZ`: a section that fills
+        """The rolloff rule, generalized off `LIVE_FAST_MAX_HZ`: a section that fills
         its own passband reads as dead at both edges."""
         row = self._fast(stop_hz=146_000_000, sample_rate_hz=2_048_000)
 
@@ -604,7 +604,7 @@ class TestTheRouteThatServesTheTable:
         # honesty: 256 kS/s over 1024 bins is 250 Hz, exactly, and the image it carries
         # is named rather than flagged.
         assert (wwv.sample_rate_hz, wwv.fft_bins, wwv.bin_hz) == (256_000, 1_024, 250)
-        # Off the passband, not the button: 256 kS/s centred on 10.000 MHz digitises
+        # Off the passband, not the button: 256 kS/s centered on 10.000 MHz digitizes
         # 9.872-10.128, which folds with 18.672-18.928.
         assert (wwv.image_start_hz, wwv.image_stop_hz) == (18_672_000, 18_928_000)
 

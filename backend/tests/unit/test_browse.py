@@ -1189,7 +1189,7 @@ def test_injected_page_text_cannot_forge_the_hosts_lines() -> None:
 )
 def test_lookalike_split_and_nested_markers_are_taken_out(marker: str) -> None:
     """Regression for the double quarantine and the strip-until-clean loop: each is the line
-    of defence against one of these, so neither is redundant."""
+    of defense against one of these, so neither is redundant."""
     run = BrowseRun(
         goal="g",
         outcome="timeout",

@@ -28,7 +28,7 @@ def shape(text: str, start: int, end: int, granularity: str = "paragraph") -> Ch
 
 def shapes_for(body: str) -> list[ChunkShape]:
     """The shapes ingest would build for one note body — the real chunker, so the
-    merge-forward and re-window behaviour under test is the shipped one."""
+    merge-forward and re-window behavior under test is the shipped one."""
     return [shape(c.text, c.char_start, c.char_end, c.granularity) for c in chunk_text(body)]
 
 

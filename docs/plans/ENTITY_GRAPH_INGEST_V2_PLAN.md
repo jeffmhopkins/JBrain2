@@ -375,7 +375,7 @@ One PR per wave; per-task + per-wave adversarial review; **security red-team on 
 7. Wiki machine-written; humans correct via correction notes — **preserved for prose.**
    Lever C narrows the *structured* case, sanctioned by `ANALYSIS.md:359-362` (§11.6). ✓
 8. `dev-setup.sh` — no new dep expected. ✓
-9. Docs travel with code — **reconciled in the V5 PR** (the behaviour-change wave), not
+9. Docs travel with code — **reconciled in the V5 PR** (the behavior-change wave), not
    deferred (§8). ✓
 
 ## 11. Open decisions for the owner (recommended default first)
@@ -391,7 +391,7 @@ One PR per wave; per-task + per-wave adversarial review; **security red-team on 
 2. **Lever B breadth / `ANALYSIS.md` change.** **RATIFIED 2026-07-24 (default):** silent
    supersede-with-history for `state` + functional `relationship` only; `attribute` stays
    review (I6, the hidden-two-people-merge signal). The per-kind policy edit to
-   `ANALYSIS.md:110-111` lands in the behaviour-change wave (V5). Rejected: including
+   `ANALYSIS.md:110-111` lands in the behavior-change wave (V5). Rejected: including
    `attribute` (would reopen the hidden-merge risk).
 3. **Sensitive net threshold (I5).** **RATIFIED 2026-07-24 (default):** an `inferred` fact on
    a health/finance/location predicate-or-domain not already floored → escalate; directly
@@ -566,7 +566,7 @@ still backstops via the `domain` flag.
 - **Add `expected`** to the assertion enum (future starts must not supersede now — the
   flag I7/Lever-B key on).
 - **Lock the safety-critical flags in the prompt:** a mood/symptom/condition read from
-  behaviour is `inferred:true` even about the owner; a future start is `expected`. These
+  behavior is `inferred:true` even about the owner; a future start is `expected`. These
   are the flags the deterministic nets key on.
 - **Assertion discipline:** `reported` is third-party-relayed ONLY; the owner's own hedged
   statement is `asserted`+`inferred` (uncertainty rides `inferred`/`self_confidence`, never
@@ -713,7 +713,7 @@ a `general` note commits in `general`, caught only by the inferred-ceiling→rev
 removes. So the ratified I5 "inferred on sensitive predicate **OR domain** → escalate" splits:
 - **predicate half** — trivial (`domain_floor(predicate)` is not None) — implementable now.
 - **domain half** — catching the non-floored sensitive case — needs the model's per-fact
-  domain, which the pipeline drops. Closing it is a **firewall-behaviour change**, not a
+  domain, which the pipeline drops. Closing it is a **firewall-behavior change**, not a
   contained thread.
 
 **Owner/architectural firewall decision (escalated per PROCESS.md) before T1.2 lands:**
@@ -777,7 +777,7 @@ updated off `assess` (trace fixtures replicate the historical threshold locally;
 date-grounding test asserts commit via `plan_intent`). 342 analysis-unit tests green.
 **Follow-up:** the process trace (`trace.py`) still renders the ceiling-vs-threshold arithmetic
 as if it gates — a Lever-A trace-accuracy pass (show weight is stored, not a gate; review = flags
-+ I5) is a small display fix, not core behaviour, deferred within V1.
++ I5) is a small display fix, not core behavior, deferred within V1.
 
 ### T1.5 done + trace-accuracy follow-up landed (2026-07-26)
 

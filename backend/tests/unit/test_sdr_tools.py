@@ -426,7 +426,7 @@ _LISTEN_PY = Path(__file__).resolve().parents[3] / "deploy" / "sdr" / "listen.py
 #: them all, because the lease is per radio and the box may have several.
 #:
 #: **Positive on purpose.** This replaced a regex that BLACKLISTED "one tuner" and its
-#: neighbours, which is the wrong shape of guard twice over. It missed every rewrite
+#: neighbors, which is the wrong shape of guard twice over. It missed every rewrite
 #: that drops the number — "APRS logging reserves the tuner, so while it is logging
 #: nothing else can be listened to" says something MORE wrong and matches nothing —
 #: while failing correct sentences like "if the box has one radio this takes it; with
@@ -556,7 +556,7 @@ async def test_a_complete_plan_says_it_is_the_only_legal_set(tools) -> None:
 
     assert "only legal on these" in out
     # The irregularity is the information: no arithmetic on 10 kHz produces this, so
-    # the forty are spelled out rather than summarised.
+    # the forty are spelled out rather than summarized.
     assert "27.255 MHz Ch 23" in out
     assert "27.235 MHz Ch 24" in out
 

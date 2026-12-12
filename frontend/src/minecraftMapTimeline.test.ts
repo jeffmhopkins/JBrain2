@@ -169,7 +169,7 @@ describe("days and ranges", () => {
     expect(sessionAt(SESSIONS, "b", NOW, NOW)?.id).toBe("4");
   });
 
-  it("gives each player one colour everywhere, by gamertag", () => {
+  it("gives each player one color everywhere, by gamertag", () => {
     const r = rosterOf([
       { xuid: "s", gamertag: "Steve42" },
       { xuid: "b", gamertag: "BlockyFox" },

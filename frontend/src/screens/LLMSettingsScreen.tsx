@@ -186,7 +186,7 @@ export function LLMSettingsScreen() {
   // Remembered per device once toggled; storage can be missing or throw (private mode).
   const [llmOpen, setLlmOpen] = useState(readLlmOpen);
   const [imgOpen, setImgOpen] = useState(false);
-  // Reversed order (live first, broadest last): Resident · Available · Catalogue. The
+  // Reversed order (live first, broadest last): Resident · Available · Catalog. The
   // Available tab is the default — it's where staging (the load preview) lives.
   const [llmTab, setLlmTab] = useState<LlmTab>("available");
   const [imgTab, setImgTab] = useState<ImgTab>("installed");
@@ -1720,7 +1720,7 @@ const barName = (m: LocalModelInfo) => m.label.split(" ")[0];
 const weightsGbOf = (m: LocalModelInfo) => m.resident_weights_gb ?? m.disk_gb ?? m.size_gb;
 const residentGbOf = (m: LocalModelInfo) => weightsGbOf(m) + m.kv_gb;
 
-// The On-box LLM section's omnibox tabs (reversed order: Resident · Available · Catalogue)
+// The On-box LLM section's omnibox tabs (reversed order: Resident · Available · Catalog)
 // and the image section's; both reuse the shared `.seg-row` segmented control, accented per
 // section (steel / violet).
 type LlmTab = "resident" | "available" | "catalogue";
@@ -1901,7 +1901,7 @@ function FreeRamControl({
 }
 
 // The end-of-turn restore switch, shown beside the free-RAM floor (hosting on only). ON is
-// the long-standing behaviour: after a displacement (an image render, a code session) the box
+// the long-standing behavior: after a displacement (an image render, a code session) the box
 // puts the displaced models back when the turn ends, so it settles at a steady state instead
 // of cold-loading next turn. OFF stops that — nothing loads until a turn needs it, which is
 // what you want while diagnosing the box. It is a SURPRISE control, not a safety one: every
@@ -2031,7 +2031,7 @@ function OnBoxModelsCard({
   onStopImageService: () => void;
 }) {
   // "Available" is the router's swap roster (effective-available, m.available); "resident"
-  // is loaded now. `enabled` (provisioned-on-box) still drives the Catalogue install rows.
+  // is loaded now. `enabled` (provisioned-on-box) still drives the Catalog install rows.
   const available = models.filter((m) => m.available);
   const loaded = models.filter((m) => m.loaded);
   // The transient stage preview: the model whose load we're previewing (projected onto the
@@ -2073,7 +2073,7 @@ function OnBoxModelsCard({
   // system segment because it is neither the OS nor a container: the gateway serves `--no-mmap`,
   // so every model load leaves a second copy of the weights here (39.4 GiB measured on one
   // gpt-oss-120b load). Before this it was drawn inside "System + other containers", so the
-  // segment labelled OS/database/services grew by tens of GB whenever a model loaded and the
+  // segment labeled OS/database/services grew by tens of GB whenever a model loaded and the
   // operator had no way to see why from the meter.
   const cacheGb = Math.min(hostMemory?.cache_gb ?? 0, usedGb ?? 0);
   const systemGb = usedGb !== null ? Math.max(usedGb - residentGb - imgUsedGb - cacheGb, 0) : 0;
@@ -2117,7 +2117,7 @@ function OnBoxModelsCard({
       ? "stopped"
       : "off";
 
-  // LLM tab filtering (reversed order): resident (loaded) · available (roster) · catalogue (all).
+  // LLM tab filtering (reversed order): resident (loaded) · available (roster) · catalog (all).
   const llmRows = llmTab === "resident" ? loaded : llmTab === "available" ? available : models;
 
   return (
@@ -2304,7 +2304,7 @@ function OnBoxModelsCard({
             tabs={[
               { id: "resident", label: "Resident", icon: "resident" },
               { id: "available", label: "Available", icon: "available" },
-              { id: "catalogue", label: "Catalogue", icon: "catalog" },
+              { id: "catalogue", label: "Catalog", icon: "catalog" },
             ]}
           />
           <div className="onbox-list">
@@ -2330,13 +2330,13 @@ function OnBoxModelsCard({
             )}
             {hostingEnabled && llmTab === "available" && available.length === 0 && (
               <p className="llm-local-hint">
-                No models available yet — install one, or switch one on, from the Catalogue tab.
+                No models available yet — install one, or switch one on, from the Catalog tab.
               </p>
             )}
             {hostingEnabled && llmTab === "catalogue" && (
               <p className="onbox-tab-hint">
-                Every catalogue model. Install pulls the weights; make an installed model available
-                to let the router swap it in.
+                Every catalog model. Install pulls the weights; make an installed model available to
+                let the router swap it in.
               </p>
             )}
             {hostingEnabled &&
@@ -2825,7 +2825,7 @@ function ConfirmButton({
   );
 }
 
-// A provisioned model in the Catalogue tab: an Available switch (make it routable / take it
+// A provisioned model in the Catalog tab: an Available switch (make it routable / take it
 // out of the roster without deleting weights), its state chip, and a tap-to-confirm
 // "Uninstall" (queues the removal + kicks the sync one-shot; "Keep" backs out while queued).
 function UninstallRow({

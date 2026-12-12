@@ -75,7 +75,7 @@ async def _panel(maker: async_sessionmaker[AsyncSession], label: str, age_days: 
     THE SUBJECT IS NOT OPTIONAL SCENERY. Since migration 0211 the roster reads
     `subjects.device_role = 'jpet'`, so a key with no subject is not a panel at all — which is
     exactly the property that keeps the owner's desk box out of two children's addressing, and
-    it means a fixture that mints a bare principal is no longer modelling a flashed unit."""
+    it means a fixture that mints a bare principal is no longer modeling a flashed unit."""
     pid, sid = str(uuid.uuid4()), str(uuid.uuid4())
     # OWNER, not `_BOOTSTRAP`, now that there is a subject to write: `subjects_access` is
     # `WITH CHECK (app.is_owner())` and refuses the bootstrap context outright. That refusal is
@@ -108,7 +108,7 @@ async def _phone(maker: async_sessionmaker[AsyncSession], label: str) -> str:
 
     That is now the entire difference between the owner's phone and a panel on a child's wall,
     and it is the difference this route must respect — writing a panel name onto a phone key
-    would enrol it into the twins' post."""
+    would enroll it into the twins' post."""
     pid, sid = str(uuid.uuid4()), str(uuid.uuid4())
     async with scoped_session(maker, OWNER) as s:
         await s.execute(
@@ -290,10 +290,10 @@ async def test_only_a_panel_can_be_renamed_through_this_route(
     maker: async_sessionmaker[AsyncSession],
 ) -> None:
     """The owner's phone is a `device_key` too. This route writes the name a panel is addressed
-    by, so pointing it at an OwnTracks key would enrol that phone into the twins' post — which is
+    by, so pointing it at an OwnTracks key would enroll that phone into the twins' post — which is
     why the lookup checks what the device IS (`device_role IS NOT NULL`) rather than trusting the
     id in the path. It used to check the label prefix, which was the same guard made of string
-    matching; a phone labelled `panel something` would have passed it."""
+    matching; a phone labeled `panel something` would have passed it."""
     key = await service.rotate_owner_key(SqlAuthRepo(maker))
     phone = await _phone(maker, "owntracks phone")
 
@@ -330,9 +330,9 @@ async def _plant(
 ) -> tuple[str, bytes]:
     """A message from the owner to `panel_id`, with real audio in the store.
 
-    Built directly rather than through `POST /messages`, because that route synthesises Dad's
+    Built directly rather than through `POST /messages`, because that route synthesizes Dad's
     voice and there is no TTS in this environment — and what is under test here is the replay,
-    not the synthesiser."""
+    not the synthesizer."""
     pcm = words * 400  # a second or so of something, so the round trip has bytes to compare
     sha = await FsBlobStore(blob_dir).put(_wav(pcm))
     mid = str(uuid.uuid4())

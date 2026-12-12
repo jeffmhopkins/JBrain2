@@ -434,7 +434,7 @@ export function Omnibox({
             </div>
           )}
 
-          {/* The carry strip: what rides the next send. Modelled on the calendar handoff's
+          {/* The carry strip: what rides the next send. Modeled on the calendar handoff's
               appointment pill — a piece of state that sits in the composer and goes with
               the turn — and it is also what says "you are replying in a thread", which is
               why the MODE ROW still renders above it (the mock hides it; the mock is

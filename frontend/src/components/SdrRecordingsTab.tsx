@@ -56,7 +56,7 @@ import { ClipIcon, FileIcon, PauseIcon, PlayIcon, ScissorsIcon, TrashIcon } from
 /** How long an armed Delete stays armed, matching the Record control's own window. */
 const ARM_MS = 2600;
 
-/** A filename the owner will recognise a year later: what it was, and when.
+/** A filename the owner will recognize a year later: what it was, and when.
  *
  *  The row's own identity, not the blob's digest — a content-addressed name in a
  *  downloads folder is unreadable, and the sha never reaches the client anyway. */

@@ -43,7 +43,7 @@ real predicted tiles. The tests use a fake instead, so they don't need it.
 **The cubiomes commit is pinned in two places**, the Dockerfile and `dev-setup.sh`, and
 they must match.
 
-## Licence
+## License
 
 cubiomes is MIT (Cubitect). The Bedrock fork's LICENSE is identical to it, byte for byte,
 so the image's `licenses/cubiomes.LICENSE` covers both.

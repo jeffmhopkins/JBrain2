@@ -3,7 +3,7 @@ GUI gate docs/mocks/minecraft-map/, DESIGN.md "`minecraft_map` tool-view").
 
 The tool answers with the `minecraft_map` view: a live, pannable piece of the box's biome
 map inline in the chat. The model fills only data slots — the world slot, the dimension,
-the centre, the zoom, which overlays are on, and the one thing the card is about — and
+the center, the zoom, which overlays are on, and the one thing the card is about — and
 never a URL: the app builds every tile request itself from the on-box tile route. That is
 the carve-out the owner approved with the map's GUI gate, and why nothing here returns a
 link, an image or markup.
@@ -161,7 +161,7 @@ def map_view(
     trail: dict[str, Any] | None,
 ) -> ViewPayload:
     """The data-only `minecraft_map` payload (DESIGN.md "`minecraft_map` tool-view"). No
-    URL, no markup, no colour: the card builds its tile requests from `slot`, `dim` and
+    URL, no markup, no color: the card builds its tile requests from `slot`, `dim` and
     the view, and maps `focus.kind` to its own glyph."""
     on_nether = focus is not None and dim == "nether"
     ox, oz = overworld_side(focus["x"], focus["z"]) if on_nether and focus else (0, 0)
@@ -184,7 +184,7 @@ def map_view(
 
 
 def map_summary(view: ViewPayload) -> str:
-    """What the model is told: the card is showing, what it is centred on, and the
+    """What the model is told: the card is showing, what it is centered on, and the
     numbers to answer with — the coordinates are said in prose, the card is the picture.
     World names, labels and the death's cause are player- or game-authored, so fenced."""
     d = view.data
@@ -204,7 +204,7 @@ def map_summary(view: ViewPayload) -> str:
             killer = f" (by {focus['killer']})" if focus.get("killer") else ""
             facts.append(f"Cause: {focus['cause']}{killer}")
     else:
-        facts.append(f"Centred on: {where}")
+        facts.append(f"Centered on: {where}")
     if d["overworld"]:
         facts.append(f"Overworld side: X {d['overworld']['x']}, Z {d['overworld']['z']}")
     if not d["loaded"]:
@@ -459,7 +459,7 @@ def build_minecraft_map_handlers(
         ctx: ToolContext,
     ) -> str | ToolOutput:
         """The `scan` card: whose scan is the label's gamertag, else this chat's player.
-        Centred on where they are; the card draws the square, the block and the words from
+        Centered on where they are; the card draws the square, the block and the words from
         the live route, so it stays true after the answer."""
         async with scoped_session(maker, ctx.session) as s:
             chat = await chat_player_for(s, settings_store, ctx.session, ctx.agent_session_id)
@@ -484,7 +484,7 @@ def build_minecraft_map_handlers(
         )
         if where is None:
             return ToolOutput(
-                f"{fence(name)} hasn't been seen in this world, so there's nowhere to centre"
+                f"{fence(name)} hasn't been seen in this world, so there's nowhere to center"
                 " their scan.",
                 result_brief="not seen",
             )

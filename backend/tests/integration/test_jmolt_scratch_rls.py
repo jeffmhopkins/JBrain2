@@ -412,7 +412,7 @@ async def test_a_write_imitating_the_owner_channel_is_refused(
     maker: async_sessionmaker,
 ) -> None:
     """H1/B1. jmolt's files reload UNFENCED — they are its own voice, and fencing them would
-    train out the behaviour the persona is built on. The boundary is enforced on the way in
+    train out the behavior the persona is built on. The boundary is enforced on the way in
     instead: a note cannot carry the frame the night puts around the owner's real note, or
     an invisible-character payload that would survive every later read verbatim."""
     pid = await _owner_pid(maker)

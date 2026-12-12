@@ -45,7 +45,7 @@ export interface BandSection {
   /** True below 24 MHz, where the tuner is bypassed — and so where there is no gain
    *  control at all, because the tuner is powered down. */
   direct_sampling: boolean;
-  /** What the radio digitises to draw this section in one hop, and 0 on the tiers
+  /** What the radio digitizes to draw this section in one hop, and 0 on the tiers
    *  rtl_power still serves. The picture is this WIDE, not as wide as the section. */
   sample_rate_hz: number;
   /** Bins in one live row — derived from the rate so `bin_hz` divides exactly, and
@@ -53,7 +53,7 @@ export interface BandSection {
   fft_bins: number;
   /** `sample_rate_hz / fft_bins`, and 0 on the rtl_power tiers. Never rounded: the
    *  server refuses a pairing that does not divide, so a fraction arriving here would
-   *  mean a frame mislabelled at its top edge. */
+   *  mean a frame mislabeled at its top edge. */
   bin_hz: number;
   /** The band that folds onto this one, reversed, and 0 where none does. The ADC
    *  samples at 28.8 MHz, so everything at `28.8 MHz − f` is SUMMED into the same bins;
@@ -105,7 +105,7 @@ export function byBand(sections: readonly BandSection[]): Array<[string, BandSec
 /** The curated section a live range came from, or null for a hand-entered one.
  *
  *  Matched on the EDGES, not on containment: a manual range that happens to sit inside
- *  a section is not that section, and labelling it so would put a band name over a
+ *  a section is not that section, and labeling it so would put a band name over a
  *  picture of something else. */
 export function sectionAt(
   sections: readonly BandSection[],
@@ -125,10 +125,10 @@ export function sectionAt(
  *
  *  **It does not ask `surveyable`.** That flag was `rtl_power`'s answer to a different
  *  question — whether the band could be SURVEYED — and asking it here kept ten shortwave
- *  rows greyed out for a reason about the wrong tool. The tool is gone from both the
+ *  rows grayed out for a reason about the wrong tool. The tool is gone from both the
  *  picture and the survey now, and the flag is true everywhere. */
 export function whyNotLive(section: BandSection): string | null {
-  // The transitional line that greyed out every HF row is GONE, with the guard it
+  // The transitional line that grayed out every HF row is GONE, with the guard it
   // mirrored: `listen.spectrum_engine_refusal` refused everything below 24 MHz while
   // `rtl_power` was the engine down there, because the tool hardcodes the ADC branch
   // this board does not wire. B1 deleted the tool, and the I/Q engine sets the branch

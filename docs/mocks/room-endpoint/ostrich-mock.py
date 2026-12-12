@@ -12,7 +12,7 @@ lacks, which is what makes the port a transcription rather than a redesign. Chan
 first, look at it, then move the numbers across.
 
 ONE HUE, SHADED, like the robot: the tap-to-recolour cycle has to work on this form too, so
-every part is `shade(hex, f)` of a single palette entry and never a second colour.
+every part is `shade(hex, f)` of a single palette entry and never a second color.
 
 THE EYES ARE THE ROBOT'S EYES, UNCHANGED. Six emotions already work as lid geometry
 (`firmware/main/emotion.c`); a form that moved or redrew the eyes would have to re-implement

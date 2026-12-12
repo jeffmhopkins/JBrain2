@@ -60,7 +60,7 @@ mount `/sys`, and the supervisor is this deployment's single owner of host acces
 is the seam rather than a new bind mount.
 
 Best-effort by contract, with ONE deliberate exception: a probe that cannot read the device
-pool degrades to today's behaviour (system-RAM budget only, no watchdog) rather than
+pool degrades to today's behavior (system-RAM budget only, no watchdog) rather than
 blocking loads on a box with no amdgpu — but a probe that CAN read it and sees the ceiling
 crossed aborts the load and raises. Silence is the fallback for "we don't know"; it is
 never the response to "we know this is going wrong."
@@ -140,7 +140,7 @@ class GpuMem:
 class GpuMemProbe(Protocol):
     """Reads the current device-memory sample, or None when it can't be determined (no
     amdgpu, supervisor unreachable, a build that stops exposing the counters). None is a
-    'we don't know' signal and must degrade to the prior behaviour, never to a refusal."""
+    'we don't know' signal and must degrade to the prior behavior, never to a refusal."""
 
     async def sample(self) -> GpuMem | None: ...
 
@@ -256,11 +256,11 @@ class GpuBudgetError(Exception):
     they actually read; neither infers it from a shortfall.
 
     KNOWN GAP: the runaway-watchdog abort (`_watch_load`) is reported transient, and for a
-    mis-catalogued model — one that reliably allocates far past its declaration — it is not.
+    mis-cataloged model — one that reliably allocates far past its declaration — it is not.
     That aborts identically every attempt, so the worker retries it every 5 minutes, reading
     the weights off disk each time. Marking it permanent is NOT obviously right (a genuine
     one-off runaway would then kill the job for good), and the real repair is correcting the
-    catalogue entry the abort already measures."""
+    catalog entry the abort already measures."""
 
     def __init__(self, message: str, *, permanent: bool = False) -> None:
         super().__init__(message)
@@ -370,7 +370,7 @@ async def guarded_load(
 ) -> None:
     """Run `load()` while watching device memory, and abort it if GTT runs away.
 
-    The load is cancelled and `abort()` is called (which unloads the half-loaded model) when
+    The load is canceled and `abort()` is called (which unloads the half-loaded model) when
     either the climb exceeds `RUNAWAY_MULTIPLE` × its predicted footprint, or free GTT falls
     below `MIN_FREE_GTT_GB`. Then it raises `GpuBudgetError`.
 
@@ -455,7 +455,7 @@ async def guarded_load(
                 # the check below trips. `refuse_if_no_device_room` was given the host term
                 # after the 2026-08-19 livelock, where the device ceiling reported 50.4 GB of
                 # headroom on a box with 8.0 GB of free pages; the WATCHDOG never was, so the
-                # guard that is supposed to protect the first load of an uncharacterised model
+                # guard that is supposed to protect the first load of an uncharacterized model
                 # was watching the one number that cannot move.
                 breach = (
                     f"free host memory fell to {host_free:.1f} GB while loading {target} "

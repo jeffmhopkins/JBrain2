@@ -98,7 +98,7 @@ better than narrated code, and stale comments are worse than none.
   the `main` protection rule alongside the required `backend` / `frontend` /
   `docs` checks.
 - **Docs reconciled in the same PR** (per `docs/DOC_LIFECYCLE.md`): plan status
-  flipped or archived when its waves land, Living docs corrected when behaviour
+  flipped or archived when its waves land, Living docs corrected when behavior
   changes, and `Last verified` bumped. Run `scripts/docs-freshness.sh` first.
 
 ## Documentation
@@ -264,7 +264,7 @@ place, several mutations stayed live in the file, and the "clean" backup was the
   headroom, not from a round number. `backend/tests/unit/test_ci_budgets.py`
   fails the build if a job ships without one, or with one loose enough to be
   meaningless.
-- **Superseded pull-request runs are cancelled** (`concurrency` + a `github.ref`
+- **Superseded pull-request runs are canceled** (`concurrency` + a `github.ref`
   group). Pushes to `main` and tags are exempt — that run publishes images and
   must be allowed to finish.
 - **Network installs are capped and cached, never left to a mirror.** ffmpeg

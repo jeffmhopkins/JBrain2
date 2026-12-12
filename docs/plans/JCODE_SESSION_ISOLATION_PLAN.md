@@ -51,7 +51,7 @@ first step of the larger goal: making the sandbox an actual sandbox, closing the
 
 The current model hands each session a distinct port from a pool (`5173–5199`,
 `host_preview.py`) because they share one loopback — there's only one `5173` to go
-around. Servers that honour `$PORT` (Next/CRA/Astro, `terminal.py:preview_env`) already
+around. Servers that honor `$PORT` (Next/CRA/Astro, `terminal.py:preview_env`) already
 bind their own port and work concurrently; the gap is dev servers that **ignore `$PORT`
 and hardcode `5173`** (Vite), which collide across concurrent sessions.
 
@@ -150,7 +150,7 @@ control server (preview proxy) ───────────┘──> 127.0
 
 ## Wave split
 
-- **Wave P0 — seccomp profile + enablement flag (no behaviour change).** Ship the
+- **Wave P0 — seccomp profile + enablement flag (no behavior change).** Ship the
   tailored profile under `deploy/`, wire `security_opt` on the jcode service behind an
   **off-by-default** flag, and confirm on-box that `unshare -Urn` now succeeds inside
   jcode. Nothing uses it yet. *Red-team: the profile is a true superset of the default

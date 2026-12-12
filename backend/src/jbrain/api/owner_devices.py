@@ -204,7 +204,7 @@ async def _home_subnet(request: Request) -> str:
 async def _from_home_network(request: Request) -> bool:
     """The LAN site, not by way of the tunnel, and inside the home subnet when one is set.
     Never "a private address": the docker networks are private too, and sandboxes run
-    arbitrary code on them. Defence in depth only; the QR is the proof."""
+    arbitrary code on them. Defense in depth only; the QR is the proof."""
     if client_ip.ingress(request) != "lan" or client_ip.via_tunnel(request):
         return False
     subnet = await _home_subnet(request)

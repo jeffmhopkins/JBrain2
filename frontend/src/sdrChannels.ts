@@ -6,7 +6,7 @@
 // the tuner's ± and its pill — which channel is this, and what is the next one — and the
 // picture above them is untouched.
 //
-// **Why a table rather than a step size.** On a channelised band the regulator has
+// **Why a table rather than a step size.** On a channelized band the regulator has
 // already listed every frequency a signal may legally occupy, and the list is not
 // arithmetic: CB's 10 kHz raster has five gaps where the radio-control channels sit, and
 // channel 23 sits at 27.255, ABOVE 24 and 25, because the 1977 expansion added three
@@ -71,7 +71,7 @@ export function channelLabel(plan: BandSection, hz: number): string {
 }
 
 /**
- * Where to land when a whole channelised band is chosen: the channel nearest its centre.
+ * Where to land when a whole channelized band is chosen: the channel nearest its center.
  *
  * The picker tunes to `centre_hz`, which is arithmetic on the section's edges and is
  * only a legal frequency by luck. On the FM dial it is 98.000, which cannot carry a

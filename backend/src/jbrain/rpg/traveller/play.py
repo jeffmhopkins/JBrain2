@@ -662,7 +662,7 @@ class TravellerTable(Table):
         bane: Any = False,
     ) -> str:
         """An attack (p71): a check with the weapon's skill, then on a hit its damage dice plus
-        the Effect, less the target's armour, off END first (p74)."""
+        the Effect, less the target's armor, off END first (p74)."""
         self._combat()
         _damage_dice(damage)
         target_id, target_name = self._target(target)
@@ -1772,7 +1772,7 @@ def _lose(body: Characteristics, points: int) -> dict[str, int]:
 
 def npc_stats(raw: Mapping[str, Any], name: str) -> dict[str, Any]:
     """An NPC's fighting numbers from the referee's arguments, checked: the six
-    characteristics (unnamed ones 7), armour, the attack DM (skill and characteristic
+    characteristics (unnamed ones 7), armor, the attack DM (skill and characteristic
     together) and the weapon. Fresh, unhurt."""
     values = {}
     for k in NAMES:
@@ -1864,7 +1864,7 @@ def _roll_words(state: Mapping[str, Any], e: Mapping[str, Any]) -> str:
         return (
             f"[damage] {e.get('target_name')} takes {e.get('points')}"
             f"{' stun' if e.get('stun') else ''} ({e.get('expr') or 'set'}"
-            f" {e.get('dice') or ''} = {e.get('raw')}, armour {e.get('armour')}), lost"
+            f" {e.get('dice') or ''} = {e.get('raw')}, armor {e.get('armour')}), lost"
             f" {e.get('taken')}, UPP now {e.get('upp')}"
             + (f", {state_word}." if state_word else ".")
         )
@@ -1932,7 +1932,7 @@ def combat_text(state: Mapping[str, Any], *, gm: bool) -> str:
             phys = " ".join(f"{k} {body.current(k)}" for k in PHYSICAL)
             line += f": {phys}" + (", out" if n.get("out") else "")
             if gm:
-                line += f", armour {n.get('armour', 0)}, attack DM {n.get('attack_dm', 0):+d}"
+                line += f", armor {n.get('armour', 0)}, attack DM {n.get('attack_dm', 0):+d}"
                 if n.get("weapon"):
                     line += f", {n['weapon']}"
         rows.append(line)

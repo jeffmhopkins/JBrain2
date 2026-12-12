@@ -46,11 +46,11 @@ from datetime import datetime
 DEFAULT_SNR_DB = 8.0
 # Which percentile of a bin's own history counts as its noise floor.
 FLOOR_PERCENTILE = 0.25
-# How far a bin's own floor must sit above ITS NEIGHBOURS' before it counts as never
+# How far a bin's own floor must sit above ITS NEIGHBORS' before it counts as never
 # having gone quiet. Small, because the comparison is local: 6 dB over the couple of
 # hundred kHz either side is a lot, where 6 dB over a whole band is nothing.
 STEADY_DB = 6.0
-# How much neighbouring spectrum makes up a bin's local floor when the caller names no
+# How much neighboring spectrum makes up a bin's local floor when the caller names no
 # channel width. In Hz rather than bins because a bin is 7812 Hz on one sweep and 1000 Hz
 # on the next, and what this wants is "enough band that no one channel moves the median"
 # — a fact about band plans, not FFTs. 400 kHz is a NARROWBAND VHF/UHF figure: 2m at
@@ -157,7 +157,7 @@ def _percentile(values: list[float], fraction: float) -> float:
 
 
 def _local_floors(floors: list[float], bin_hz: int, channel_hz: int = 0) -> list[float]:
-    """Each bin's neighbourhood floor: the median of the floors around it.
+    """Each bin's neighborhood floor: the median of the floors around it.
 
     The whole point of `steady` is "higher than it has any business being", and that
     question only has an answer relative to somewhere. A sweep-wide median is the wrong
@@ -328,7 +328,7 @@ def reduce_csv(csv_text: str, *, snr_db: float = DEFAULT_SNR_DB, channel_hz: int
             )
     busy.sort(key=lambda b: (-b.occupancy, -b.peak_db))
 
-    # A bin whose own floor sits well above its neighbours' never went quiet.
+    # A bin whose own floor sits well above its neighbors' never went quiet.
     local = _local_floors(floors, step, channel_hz)
     steady = [
         Bin(
@@ -406,7 +406,7 @@ def _group(entries: list[Bin], spacing_hz: int) -> list[Bin]:
 def _strongest(cluster: list[Bin]) -> Bin:
     """One signal, standing at its peak bin.
 
-    A transmission's peak is at its centre and the skirts are the same signal seen
+    A transmission's peak is at its center and the skirts are the same signal seen
     worse, so the loudest bin names it — but occupancy is the MAXIMUM across the
     cluster, because a signal drifting a bin between intervals is present the whole
     time even though no single bin was."""

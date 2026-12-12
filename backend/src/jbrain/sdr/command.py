@@ -22,7 +22,7 @@ anyone within range hears the command in clear.
 **Look-ahead is mandatory, not a nicety.** A transmission that never decodes advances
 the SENDER's counter and not the box's. Without a window the two drift apart on the
 first missed packet and the system wedges permanently. So the box tries the next `K`
-counters and resynchronises to whichever matched.
+counters and resynchronizes to whichever matched.
 
 **Consume is atomic and forward-only.** On a match the counter moves PAST the matched
 value, so the same code can never be accepted twice — including by someone who heard it.
@@ -52,7 +52,7 @@ _ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 LOOKAHEAD = 20
 # Failed attempts before the command stops accepting anything until the owner resets it.
 MAX_FAILURES = 5
-# How far BACK a spent code is still recognised as a spent code rather than a guess.
+# How far BACK a spent code is still recognized as a spent code rather than a guess.
 #
 # This is not permissiveness — a code in this window is refused either way. It decides
 # whether the refusal counts toward the lockout, and getting it wrong locks the owner out

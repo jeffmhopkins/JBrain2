@@ -355,7 +355,7 @@ async def test_an_enforced_refusal_reaches_the_owner_not_just_the_log(
 async def test_a_shadow_refusal_still_records_as_a_shadow_refusal(
     maker: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The companion: hoisting the record above the return must not have relabelled shadow."""
+    """The companion: hoisting the record above the return must not have relabeled shadow."""
     recorded: list[str] = []
 
     async def _spy(kind: str, subject: str, *, detail: str | None = None, **kw: object) -> None:

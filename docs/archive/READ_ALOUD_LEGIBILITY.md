@@ -142,7 +142,7 @@ The structural wave; do it **first** so features land on the clean layout.
 - Lazy-load on first use; optional idle-evict (mirrors whisper's TTL) only if
   resident RAM (~60–78 MB/voice) becomes a concern.
 - Keep the failure logging + tunable timeout (now a synth-call guard, not a
-  subprocess timeout) and the `PIPER_LEAD_MS` behaviour.
+  subprocess timeout) and the `PIPER_LEAD_MS` behavior.
 
 **whisper default-on provisioning**
 - Fold `scripts/whisper-setup.sh`'s work (download the GGML model, write the
@@ -226,7 +226,7 @@ slow box).
 
 **Tests.** Chunker: ramp schedule, no mid-sentence split, caps, decimal rule.
 Pump: prefetch depth, no underrun, stop/replace mid-stream, box-failure →
-native fallback (existing behaviour preserved). Fake `brainTts`/`Audio`.
+native fallback (existing behavior preserved). Fake `brainTts`/`Audio`.
 
 ## 6. Test plan (summary)
 

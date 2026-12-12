@@ -118,7 +118,7 @@ and makes the write legible, and disagreement is a reply, not a queue.
 | --- | --- |
 | D1 | **One agent, one conversation type.** A note conversation is the same agent, loop and memory as chat — but **its own closed tool allowlist**, never the curator wildcard (D16). |
 | D2 | **Clear facts commit; the agent asks only when it cannot proceed.** No confidence threshold, server-side or model-side. `ask_owner` is for genuine ambiguity, not caution. |
-| D3 | **Every tool call is visible as a custom tool component inside the conversation**, expandable to what changed — not a note-screen surface. It must render `written · replaced · held · from a photo · failed · truncated · writing…`, with each write's domain named **in words, never colour alone**. Correction is conversational. |
+| D3 | **Every tool call is visible as a custom tool component inside the conversation**, expandable to what changed — not a note-screen surface. It must render `written · replaced · held · from a photo · failed · truncated · writing…`, with each write's domain named **in words, never color alone**. Correction is conversational. |
 | D4 | **The inbox becomes two tabs, and it only redirects.** A **notes** tab lists ingestion questions *and pending approvals* waiting on you; tapping opens the conversation — since 2026-09-14 that means loading the note's thread into Entry's main view. **Nothing is answerable from the inbox** — the conversation is the only place ingestion is decided, or the inbox becomes a second surface where that happens. A **wiki** tab holds findings that never start from a note. |
 | D5 | **Questions live in their note's conversation** — findable from the notes tab, which is the discoverability answer the original "no queue at all" lacked. Still no push and no nagging badge. |
 | D6 | **A note keeps its original body frozen** and gains appended, timestamped clarification blocks as you answer. This is a **storage** decision with no bespoke rendering: the note view renders appended text as text, and D6 adds no surface. (D6 is unchanged by the 2026-09-14 reversals of *where* the conversation lives — the blocks still render as prose on the note screen's `Note` tab, with the eraser beneath.) *Shipped as `app.note_clarifications` (0193) composed onto the note's text at read time — never into `notes.body`, which a `PATCH` would overwrite whole.* |
@@ -271,7 +271,7 @@ conversation is W2/W3 work. Incremental mentions upsert (constraint 7).
 
 Also here, because they are cheap and independent: **the rebuild sweep** — it composes
 `purge_note_artifacts` + `backfill_pending_integration`, both shipped and already
-resumable, and it is the only corpus-scale proof this refactor preserved behaviour. It
+resumable, and it is the only corpus-scale proof this refactor preserved behavior. It
 must preserve pinned facts (`purge.py:96` has no such filter today) and resolved review
 history (no status filter today), and **chain into a wiki rebuild**, since
 `wiki_citations.fact_id` is `ON DELETE SET NULL` and `wiki_articles.entity_ref` is a soft
@@ -567,7 +567,7 @@ verbatim". The implementation calls the two handlers directly instead. Neither h
 `expect{}` did not survive verbatim (see the README's two tables), and the loop itself —
 `max_steps`, the per-conversation budgets, the tool sidecars' schemas and the harmony
 grammar they compile to — is now **outside** the harness. The 75 scenarios are
-behaviour-preservation evidence for the WRITE PATH only. W5a's ~940-line deletion rests on
+behavior-preservation evidence for the WRITE PATH only. W5a's ~940-line deletion rests on
 that narrower claim.
 
 *Landed (T1): `owner_prefs`.* `app.owner_prefs` (migration 0195, owner-only RLS, ENABLE
@@ -581,7 +581,7 @@ call moves one numbered rule (add / replace / remove), addressed by `rule_number
 the rule's own text, with no full-rewrite verb in the surface at all — a full-replace
 verb reachable from a note-driven turn is a standing-instruction overwrite primitive,
 which is why the archivist's upsert shape was copied for the read half only. A rule is
-one LINE, numbered at render time, so no edit renumbers its neighbours; a
+one LINE, numbered at render time, so no edit renumbers its neighbors; a
 replace/remove staged against one numbering refuses at enact if the rule it named has
 changed underneath it. Caps are 50 rules / 1k chars per rule / 8k chars of document
 (well under `archivist_memory`'s 20k, because this one is paid on every note turn), and
@@ -613,7 +613,7 @@ inbox** (D4/D5), both as extensions of shipped components rather than new surfac
   step's seven states and their wording are pure (`agent/entityWrites.ts`); a
   supersession renders through `ClaimDiffView`, extracted from `ClaimDiff.tsx` so the
   review inbox and the transcript share the app's one diff renderer. The domain is
-  **named** everywhere it is shown, through a single helper, and an unrecognised code
+  **named** everywhere it is shown, through a single helper, and an unrecognized code
   says so instead of degrading to a bare dot. No edit affordance: correction is a reply.
 - **The rung renders from the PERSISTED TURN, not from the 0191 ledger** — deliberately.
   The ledger stores `fact_ids` with no per-fact status and no statement, so it can say
@@ -662,10 +662,10 @@ worst lived where two halves were each tested alone.**
   outcome word reads as `held`, because the two errors are not symmetric; D12's evidence
   is the provenance of the chunk the quote is attested against; `truncated` comes from the
   clamp the tool already reported to the model. `testdata/fact_write_contract.json` is now
-  the shared artefact — real `model_dump(mode="json")` output, asserted by the backend and
+  the shared artifact — real `model_dump(mode="json")` output, asserted by the backend and
   folded through `applyEvent` by the frontend, because every green test on both sides had
   been building its own input.
-- **`ToolOutput.halt` was honoured on two of three dispatch loops.** `_produce_buffered`
+- **`ToolOutput.halt` was honored on two of three dispatch loops.** `_produce_buffered`
   never read it, and `/chat` picks that producer whenever reflexion buffer-retry is on —
   so after `ask_owner` flipped the thread to `waiting_on_owner` the loop ran on for up to
   19 more steps of `correct_fact`, `merge_entities` and `prefs_write`. It halts now, a
@@ -694,9 +694,9 @@ worst lived where two halves were each tested alone.**
   to edit a numbered list it had never seen. `api/agent._standing_instructions` is the
   other half, and fails the turn rather than running without them — the direction
   `converse._rules` already chose, and this is the turn that force-supersedes and pins.
-- **The notes-tab row identified a domain by colour alone** — a `DomainDot` whose `title`
+- **The notes-tab row identified a domain by color alone** — a `DomainDot` whose `title`
   does not exist on touch. `domainWord` was one import away.
-- **Comments and docs claiming behaviour the code did not have**, corrected in place; and
+- **Comments and docs claiming behavior the code did not have**, corrected in place; and
   `prefstools`' "every failure is TEXT" is now enforced by wrapping both handlers rather
   than asserted, following `asktools._guarded`.
 
@@ -837,13 +837,13 @@ Three things that answer questions the plan had left open:
 
 *Landed (T2b): `ask_owner`, and the owner-reply path W2 built the storage for.* The
 question and the `waiting_on_owner` state land in ONE transaction, written by the
-HANDLER — the first piece of the recorder move W2 left open, and not an optimisation: the
+HANDLER — the first piece of the recorder move W2 left open, and not an optimization: the
 owner can reply before the runner's post-turn `_record` runs, and the reply path reads
 that ledger row to know what the answer answers, so a question recorded later is a
 question nothing can pair. `converse.ledger_rows` skips what the handler already wrote.
 **"And stop" is the LOOP's**, not the prompt's: the handler returns `ToolOutput(halt=…)`
 and `AgentLoop` finishes the turn on `stop_reason="awaiting_owner"` without another model
-call — the bare twin of the `deferred` contract, honoured on both `run_stream` and `run`
+call — the bare twin of the `deferred` contract, honored on both `run_stream` and `run`
 so it is a property of the loop rather than of which entry point a caller picked. That
 stop reason is the only producer of `waiting_on_owner` (`models.note_conversation.
 state_for_stop`, which now owns the whole ending→state mapping), so constraint 6 holds by
@@ -944,7 +944,7 @@ tombstone (the shape `analysis/repo.resolve_review`'s merge-accept arm still rea
 is filed, and its shape was deliberately not copied). A `distinct_from` refuses at staging
 rather than handing the owner a card whose only outcome is a refusal.
 
-**`read_note` was NOT inherited unchanged, and that is this task's judgement call.** Plan
+**`read_note` was NOT inherited unchanged, and that is this task's judgment call.** Plan
 risk 1 says note bodies reach the model unframed and that this is safe only because the
 persona reading them holds no tools — and the on-reply set is precisely the wave that
 falsifies it: a fetched body is another person's text arriving in a turn that can now
@@ -984,7 +984,7 @@ measured. `negated` ("the note says this is over"): **80/80 legal, `true` 0 time
 including on every "I finally sold the Civic last week so it is gone" — inert. `reading`
 ("a number off an instrument"): **96/96 legal, `true` 88 times**, including on "Dana still
 works at Everlane" — it would make nearly every fact a `measurement`, which accumulates
-and never supersedes. The type is filled perfectly and the JUDGEMENT is not there; one
+and never supersedes. The type is filled perfectly and the JUDGMENT is not there; one
 collapses to the majority class, the other to the other one.
 
 - **Gap 4 — one `when`, no interval end. CLOSED.** `when_end`, a seventh flat scalar,
@@ -996,7 +996,7 @@ collapses to the majority class, the other to the other one.
   refuses an end that is not a date, has no `when` to close, or does not pass the START'S
   OWN PERIOD; that last comparison is period-against-period, and an instant-against-instant
   test would have admitted every "today on a fact dated today" and closed the owner's
-  current address at the end of today. The measurement that says the discipline is enough: on the SHIPPING eight-field schema the model produced 45 spurious ends in 56 items and the handler admitted **0 of 45**, while admitting 4 of the 7 that named the real interval - the other three arrived with a blank `when`, which is the conservative direction and equals the behaviour before the field existed. Those eight fields also cost nothing: 8.0 facts a turn and the same well-formedness as the six-field control on the same note. Flips
+  current address at the end of today. The measurement that says the discipline is enough: on the SHIPPING eight-field schema the model produced 45 spurious ends in 56 items and the handler admitted **0 of 45**, while admitting 4 of the 7 that named the real interval - the other three arrived with a blank `when`, which is the conservative direction and equals the behavior before the field existed. Those eight fields also cost nothing: 8.0 facts a turn and the same well-formedness as the six-field control on the same note. Flips
   `hist_retrospective_closes_open_interval` and `hist_idempotent_retrospective_refresh`.
 - **Gap 6 — no channel for the model's own confidence. CLOSED, and it is the SAFETY one.**
   A JSON **`number`**: the string spelling of this field came back "high"/"low" every time
@@ -1092,7 +1092,7 @@ So what W4 owed was the DIFFERENCE, and it is a **third frozenset**, not a flag
 (constraint 9): `NOTE_INGEST_THIRD_PARTY_TOOLS` — the unattended six minus `ask_owner` —
 serving **both** turns. The rule it encodes is *a stranger's words may cause a FACT and
 nothing else*. Both graph writes stay, unnarrowed, at the same budgets, through the same
-`commit_facts` — D10's "unrestricted in *what* it may write" is honoured exactly. What
+`commit_facts` — D10's "unrestricted in *what* it may write" is honored exactly. What
 goes is `ask_owner`: its question is model-authored out of stranger-controlled text and
 lands in the owner's notes tab in his own agent's voice, AFTER the materialize → approve
 step that is the whole trust boundary of the intake feature, and the answer he types is
@@ -1162,7 +1162,7 @@ conversation over an EMR note holds **no graph-write verb at all**.
   `touched`/`projected`/`mention_ids` and the extractions, and calls `settle_note`
   **once**.
 
-  **The split was written as behaviour-preserving and was not, and the correction is
+  **The split was written as behavior-preserving and was not, and the correction is
   where the seam now stands** (found by an adversarial review of W4, 2026-09-09, on the
   ORDINARY note path — nothing EMR about it). Putting the held-fact cards inside
   `commit_intent` moved them from AFTER the whole-note settle to BEFORE it, and the two
@@ -1219,7 +1219,7 @@ conversation over an EMR note holds **no graph-write verb at all**.
   honest answer.** The parse is deterministic and total; there is no meaning for a model
   to supply. What the conversation is for on an EMR note is being a place the import can
   be explained and questioned — and that half is NOT built here: the deterministic run
-  still reports only through `review_items` (firewall / parked-read / unrecognised-source
+  still reports only through `review_items` (firewall / parked-read / unrecognized-source
   cards), and `emr_parse` and `note_converse` are still two jobs off one event with no
   ordering between them. Publishing the import into the thread's ledger and its D3 chip is
   the next task, and it needs the ordering decided rather than raced.
@@ -1331,7 +1331,7 @@ no note, a soft-deleted note or any exception all narrow, for each predicate
 independently.
 
 *W5a attempted, and the gate is NOT met — the wave is blocked, not skipped.* The
-six-gap half of the gate holds and was honoured: every one of the 23 `xfail` strings
+six-gap half of the gate holds and was honored: every one of the 23 `xfail` strings
 and the README's eight-row table were read against the code, and nothing on the "may
 not delete" list was touched. What blocks the wave is the OTHER half, D13's per-PR
 rule, and it fails on two independent counts the plan's own line numbers hid:

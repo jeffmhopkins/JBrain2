@@ -74,7 +74,7 @@ export function shipTiles(ship: TravellerShip): { key: string; value: string; la
     out.push({ key: "cargo", value: `${ship.cargo}`, label: "Cargo t" });
   if (ship.armour !== undefined) {
     const lost = ship.damage?.armour_lost ?? 0;
-    out.push({ key: "armour", value: `${Math.max(0, ship.armour - lost)}`, label: "Armour" });
+    out.push({ key: "armour", value: `${Math.max(0, ship.armour - lost)}`, label: "Armor" });
   }
   return out;
 }

@@ -120,7 +120,7 @@ export function labelFor(radio: SdrRadio): string {
 /**
  * What the "Used for" control should say.
  *
- * An unrecognised role reads as dedicated to that id rather than as general use, because
+ * An unrecognized role reads as dedicated to that id rather than as general use, because
  * that is what the backend does with it: an unknown role keeps the radio reserved. A UI
  * that displayed it as "general" would be describing a radio the tuner cannot actually
  * have.

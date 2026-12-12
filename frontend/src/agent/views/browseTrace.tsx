@@ -11,7 +11,7 @@
 // EVERY STRING HERE IS PLAIN TEXT. Titles, element names, excerpts, the model's reasoning and
 // its call all came from a web page or a model reading one; the backend quarantines them
 // (`browse_trace.py`) and this component only ever puts them in text nodes — no markdown, no
-// HTML, no links. The call's colouring is a closed token set the component applies, the same
+// HTML, no links. The call's coloring is a closed token set the component applies, the same
 // rule as `code_run`.
 
 import { type ReactNode, useState } from "react";
@@ -41,7 +41,7 @@ function count(n: number): string {
   return n.toLocaleString("en-US");
 }
 
-/** A host summary with its quoted names set as `<q>`, so the name reads in the text colour
+/** A host summary with its quoted names set as `<q>`, so the name reads in the text color
  * the mock gives it — split on the host's own “…” quotes, still text nodes throughout. */
 function quoted(text: string): ReactNode[] {
   return text.split(/“([^”]*)”/).map((part, i) =>
@@ -54,7 +54,7 @@ function quoted(text: string): ReactNode[] {
   );
 }
 
-/** The call, coloured from a closed set: a JSON key, a string, a number. */
+/** The call, colored from a closed set: a JSON key, a string, a number. */
 export function highlightCall(call: string): ReactNode[] {
   const out: ReactNode[] = [];
   const re = /("(?:\\.|[^"\\\n])*")(\s*:)?|(-?\b\d+(?:\.\d+)?\b)/g;

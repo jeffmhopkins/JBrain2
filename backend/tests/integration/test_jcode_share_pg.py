@@ -1,8 +1,8 @@
 """jcode share-link auth against real Postgres (migration 0099).
 
 Proves the SQL filtering the in-memory fake stands in for: a minted share resolves
-kind-isolated and session-scoped, honours expiry + revocation, and — critically — the
-session cookie it's redeemed into ALSO honours the principal's expiry, so a redeemed
+kind-isolated and session-scoped, honors expiry + revocation, and — critically — the
+session cookie it's redeemed into ALSO honors the principal's expiry, so a redeemed
 cookie can't outlive the share. List/revoke are session-scoped.
 """
 
@@ -112,7 +112,7 @@ async def test_list_and_revoke_are_session_scoped(maker: async_sessionmaker) -> 
     _, b = await auth_service.mint_jcode_share(repo, "scope-b", "b", ttl_hours=24)
     ids_a = {s.id for s in await repo.list_jcode_shares("scope-a")}
     assert a.id in ids_a and b.id not in ids_a  # the list never crosses sessions
-    # Revoking with the wrong session id is a no-op (defence in depth).
+    # Revoking with the wrong session id is a no-op (defense in depth).
     assert await repo.revoke_jcode_share(a.id, "scope-b") is False
     assert await repo.revoke_jcode_share(a.id, "scope-a") is True
     assert a.id not in {s.id for s in await repo.list_jcode_shares("scope-a")}

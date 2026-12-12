@@ -1,10 +1,10 @@
-"""Skill levels and specialities, and the modifier a skill gives a check.
+"""Skill levels and specialties, and the modifier a skill gives a check.
 
 Core Rulebook p56: no level is untrained (DM-3), level 0 avoids that penalty, each level above
-is DM+1, and a speciality is chosen on reaching level 1 in a skill that has them; a Traveller
-with one speciality uses the skill's level 0 for the others. p66: Jack-of-all-Trades cuts the
+is DM+1, and a specialty is chosen on reaching level 1 in a skill that has them; a Traveller
+with one specialty uses the skill's level 0 for the others. p66: Jack-of-all-Trades cuts the
 unskilled penalty by its level, so level 3 removes it and more gives nothing further.
-p94: armour that needs a skill costs DM-1 per missing level, or the unskilled DM-3 with none.
+p94: armor that needs a skill costs DM-1 per missing level, or the unskilled DM-3 with none.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from jbrain.rpg.traveller.dice import whole
 UNSKILLED_DM: Final = -3
 JOAT: Final = "jack of all trades"
 MAX_LEVEL: Final = 6
-# The skills that split into specialities (p56-57's list). Names only: the specialities
+# The skills that split into specialties (p56-57's list). Names only: the specialties
 # themselves come from the rules pack. A caller with the pack passes `has_specialities`.
 WITH_SPECIALITIES: Final = frozenset(
     {
@@ -57,7 +57,7 @@ def split(text: str) -> tuple[str, str | None]:
     if not m or not m[1].strip():
         raise RuleError(f"{text!r} is not a skill like 'Pilot' or 'Engineer (jump drive)'.")
     spec = fold(m[2]) if m[2] else None
-    # "(any)" in a career table means the Traveller picks; it is never a held speciality.
+    # "(any)" in a career table means the Traveller picks; it is never a held specialty.
     return fold(m[1]), None if spec == "any" else spec
 
 
@@ -71,7 +71,7 @@ def _specialised(skill: str, given: bool | None) -> bool:
 
 @dataclass
 class Skills:
-    """Each held skill's base level, and each speciality's level, keyed in lower case."""
+    """Each held skill's base level, and each specialty's level, keyed in lower case."""
 
     base: dict[str, int] = field(default_factory=dict)
     specialities: dict[str, dict[str, int]] = field(default_factory=dict)
@@ -92,13 +92,13 @@ class Skills:
         return UNSKILLED_DM + min(3, max(0, self.base.get(JOAT, 0)))
 
     def set(self, text: str, level: int, *, has_specialities: bool | None = None) -> None:
-        """Hold `text` at exactly `level`; a skill with specialities needs one from level 1."""
+        """Hold `text` at exactly `level`; a skill with specialties needs one from level 1."""
         skill, spec = split(text)
         if not 0 <= whole(level, "A skill level") <= MAX_LEVEL:
             raise RuleError(f"A skill level is 0 to {MAX_LEVEL}, not {level}.")
         if spec is None:
             if _specialised(skill, has_specialities) and level > 0:
-                raise RuleError(f"Choose a speciality for {skill} at level 1 or above.")
+                raise RuleError(f"Choose a specialty for {skill} at level 1 or above.")
             self.base[skill] = level
             return
         if level == 0:
@@ -114,7 +114,7 @@ class Skills:
         """A skill gained from a table: level 1 if untrained, otherwise one level higher."""
         skill, spec = split(text)
         if _specialised(skill, has_specialities) and spec is None:
-            raise RuleError(f"Choose a speciality of {skill} to raise it.")
+            raise RuleError(f"Choose a specialty of {skill} to raise it.")
         current = self.specialities.get(skill, {}).get(spec) if spec else self.base.get(skill)
         new = 1 if current is None else current + 1
         self.set(text, new, has_specialities=has_specialities)
@@ -135,14 +135,14 @@ class Skills:
             made.set(str(k), whole(v, "A skill level"), has_specialities=False)
         for k, specs in specialities.items():
             if not isinstance(specs, Mapping):
-                raise RuleError(f"{k}'s specialities must be a mapping.")
+                raise RuleError(f"{k}'s specialties must be a mapping.")
             for spec, v in specs.items():
                 made.set(label(str(k), str(spec)), whole(v, "A skill level"))
         return made
 
 
 def armour_skill_dm(required: int, skills: Skills, skill: str) -> int:
-    """The DM for every check made while wearing armour that needs `skill` at `required`."""
+    """The DM for every check made while wearing armor that needs `skill` at `required`."""
     held = skills.level(skill)
     if held is None:
         return UNSKILLED_DM

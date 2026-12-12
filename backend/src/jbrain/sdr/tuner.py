@@ -107,7 +107,7 @@ def aliased(mhz: float, upconverter_mhz: float = 0.0) -> str | None:
 
     The hole between the two signal paths, and the reason it is a refusal rather than a
     caveat. `listen.demod_args` applies `-E direct2` to everything below `MIN_MHZ`, and
-    direct sampling digitises a real signal at 28.8 MS/s — so its honest range stops at
+    direct sampling digitizes a real signal at 28.8 MS/s — so its honest range stops at
     `NYQUIST_MHZ`, and 14.4-24 MHz is sampled into the SECOND zone and folds back onto
     `28.8 MHz − f`. Ask for 18.1 MHz and the radio delivers 10.7 MHz: not a quiet band,
     not an error, a confident picture and clean audio OF SOMETHING ELSE. The 31 m
@@ -116,7 +116,7 @@ def aliased(mhz: float, upconverter_mhz: float = 0.0) -> str | None:
 
     Refused rather than served with a note, because the failure is silent by
     construction: nothing downstream — not the level meter, not whisper, not the
-    waterfall's colour scale — can tell the two apart.
+    waterfall's color scale — can tell the two apart.
 
     A converter takes the hole away rather than narrowing it: with one inline the dongle
     tunes above `MIN_MHZ`, the R820T2 is back in circuit and mixes properly, and there
@@ -223,7 +223,7 @@ def viewable(start_mhz: float, stop_mhz: float, upconverter_mhz: float = 0.0) ->
     owner's edges, since those are the numbers they typed.
 
     **A span the converter blocks part of is refused WHOLE, never trimmed.** Trimming
-    would hand back a picture of 60-65 MHz labelled with the 60-70 that was asked for —
+    would hand back a picture of 60-65 MHz labeled with the 60-70 that was asked for —
     and every edge this function returns goes on to caption a waterfall, size a sweep's
     occupancy window and anchor `peaks.find`. A quiet stripe where the converter stops
     is indistinguishable from a quiet band, which is this module's whole reason for
@@ -296,7 +296,7 @@ def viewable(start_mhz: float, stop_mhz: float, upconverter_mhz: float = 0.0) ->
         # THE ENGINE'S OWN LIMIT, said rather than served by a different engine. Until
         # B1 this fell through to `rtl_power`, which draws the range on its own
         # uncalibrated scale — and both engines land on the same `Frame.db`, the same
-        # colour map and the same `peaks.find`, whose output reaches the agent's tools
+        # color map and the same `peaks.find`, whose output reaches the agent's tools
         # as a MEASUREMENT. A silent engine swap that changes what a number means is a
         # correctness bug wearing a robustness costume
         # (`docs/archive/SDR_RECEIVER_CONVERGENCE_PLAN.md` B1).

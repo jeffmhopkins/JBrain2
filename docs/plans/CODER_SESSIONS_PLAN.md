@@ -360,7 +360,7 @@ container.
   not list, so C1's migration adds an explicit **reservation kind** column (`model`, the
   default, or `coder`) that the reconcile and the time-based expiry both skip; the
   bookkeeping sweep reconciles them **both ways**: it re-creates a missing `coder` row for
-  a running sandbox, and deletes any `coder:<sid>` row with no running labelled container
+  a running sandbox, and deletes any `coder:<sid>` row with no running labeled container
   (lost after a reboot, stopped, a failed create after the reserve, or no session row).
   A coder row is written **PLANNED** before `coder.create` (or the smoke's start) and moved to
   **RESIDENT** once the sandbox and gateway are running (when create returns, or when the
@@ -460,12 +460,12 @@ container.
 - **Bookkeeping:** the api owns it, as a background task **in the api process** (the
   worker is on `internal` only, cannot reach `coder-egress`, and is stopped by the update's
   quiesce, while the api stays up through it). The sweep (every 10 minutes, and once at api start)
-  asks the supervisor for every `jbrain.coder` labelled container, network and disk
+  asks the supervisor for every `jbrain.coder` labeled container, network and disk
   (`coder.list`). It removes containers and networks only for sessions whose row says
   stopped or deleting, removes a disk **only** when its row exists in state `deleting`
   (never because a row is missing), caps removals at 5 per sweep, and marks a session lost
   when its container has exited. Smoke containers carry `jbrain.coder.kind=smoke` and are left to the smoke job, which
-  removes its own, unless no smoke job is live. A labelled container whose `sid` has **no row** at all
+  removes its own, unless no smoke job is live. A labeled container whose `sid` has **no row** at all
   (an Ops Import or Reset wiped the table under a running sandbox) has its container and
   network stopped and removed, but its disk is never deleted automatically: such disks are
   listed in Ops as orphaned, with an owner-confirmed delete through a fixed
@@ -510,7 +510,7 @@ cannot: **C0's sign-off needs two Ops → Updates**, the first landing the new
    `/usr/local/bin/runsc` (nothing is fetched twice). It then runs `runsc install` through
    `nsenter` into PID 1, which merges the `runsc` runtime into `/etc/docker/daemon.json`
    after a dated backup. When `docker info` reports the systemd cgroup driver it runs
-   `runsc install -- --systemd-cgroup`, which runsc needs to honour `--cgroup-parent` there.
+   `runsc install -- --systemd-cgroup`, which runsc needs to honor `--cgroup-parent` there.
 3. `systemctl reload docker` through `nsenter`. `runtimes` is a live-reloadable daemon option
    (gVisor's own install docs use this), so **no container restarts**, which matters because
    the update runs in one. Never `restart`.
@@ -579,7 +579,7 @@ builds?) before anything else is built. No model, no egress, no gateway.
   one-shot, detached like the perplexity job: it runs the fixture build in a
   `--network none` container under `runsc` in `jbrain-coder.slice`, then the same under
   `runc`, and reports both wall times, that gVisor is named in `dmesg`, the nested cgroup
-  path, and that `pids_limit` holds inside. Labelled `jbrain.coder.kind=probe`; it removes
+  path, and that `pids_limit` holds inside. Labeled `jbrain.coder.kind=probe`; it removes
   its own containers. The helper image is pinned by digest here.
 - Debug API: `POST /api/debug/coder/probe` (debug scope `coder.probe`, a job: 202, then
   poll) and `GET /api/debug/coder/runtime`, documented in `DEBUG_ACCESS.md`. (The Ops "Sandbox
@@ -623,7 +623,7 @@ builds?) before anything else is built. No model, no egress, no gateway.
   gateway, network and disk shape of §3, behind a fixed `coder.smoke` command that
   removes everything when the smoke ends). The smoke outlives the api's 30 s supervisor
   timeout, so it is a **detached supervisor one-shot** like the perplexity job
-  (`gateway.py`'s labelled container plus reaper): a start call that returns once the
+  (`gateway.py`'s labeled container plus reaper): a start call that returns once the
   gateway and sandbox are running, and a status/result poll the api's job reads, the gateway with its sandbox-side allowlist, and
   `/api/coder/llm/v1` with token auth, the field allowlist, the one-model rule, the body
   caps and the **tool allowlist** (open-turn gating, holds and usage come in C3), plus a
@@ -647,7 +647,7 @@ builds?) before anything else is built. No model, no egress, no gateway.
   for a declared non-model size (§3 Memory budget), so the smoke route reserves 6.25 GB
   before `coder.smoke` and releases it after, and refuses to run if the charge is deferred;
   the orphan-delete half of the bookkeeping sweep (any `coder:<sid>` row with no running
-  labelled container, at api start and every 10 minutes) also lands in C1, with a minimal
+  labeled container, at api start and every 10 minutes) also lands in C1, with a minimal
   read-only `coder.list` for it, so a smoke cut
   short by an api restart or an update cannot leave 6.25 GB charged forever;
   a 6 GB sandbox running `npm ci` beside Flash-Next must never be invisible to admission.
@@ -754,7 +754,7 @@ label).*
   `coder.set_budget`, `coder.set_limits` and `coder.delete_disk` (`coder.egress_acl`
   landed in C1), with security-path tests at 100%: malformed sid, secret, model or
   budget; a sid whose container label does not match; any extra field refused; nothing
-  unlabelled is ever touched; a container is never started on a path that is not its
+  unlabeled is ever touched; a container is never started on a path that is not its
   image's mountpoint.
 - Migration: `coder_sandboxes` (`sid` unique, `session_id` FK to the chat session, `state`,
   `repo_url`, `branch`, `model`, `model_token_hash`, `relay_generation`, `acp_session_id`,
@@ -846,7 +846,7 @@ session reaches any public site on 80/443 through `coder-egress`, minus §3's re
   the shared driver, so sandbox-steered text never reaches the wall or the speech sidecar;
   C3 tests that a Coder turn with `brain_llm_stream` on emits no brain events.
 - **Runner refactor first:** extract the turn driver behind an interface from the `/chat`
-  handler, with jerv's behaviour unchanged and its existing tests green, then add the Coder
+  handler, with jerv's behavior unchanged and its existing tests green, then add the Coder
   runner on it with its own turn budget.
 - The ACP client: the capabilities and refusals of §3 step 7 (security-path tests at 100%);
   every frame schema-validated and refused above 8 MiB; diff and terminal content **cut down
@@ -854,7 +854,7 @@ session reaches any public site on 80/443 through `coder-egress`, minus §3's re
   last 64 KiB), never rejected for size. Hunks are computed off the event loop with a time
   budget, and only when each side is under 1 MiB; a larger edit shows "N lines changed, too
   large to show", so a crafted diff cannot stall the api; **per-turn caps** of 20,000 frames, 48 MiB raw and
-  8 MiB translated, after which the turn is cancelled and marked truncated; unknown update
+  8 MiB translated, after which the turn is canceled and marked truncated; unknown update
   kinds logged and skipped, never forwarded raw.
 - **Survives an api restart:** each turn records the relay sequence it started at
   (`turn_start_seq`), taken **after** any load or resume response, so a history replay is
@@ -863,7 +863,7 @@ session reaches any public site on 80/443 through `coder-egress`, minus §3's re
   more than twice the per-turn raw cap, so the whole turn is there), and continues under a
   new run id that the PWA's existing `live-run` lookup finds; the old run is closed as
   "resumed". If the sandbox died meanwhile, the turn is closed as "interrupted" with what
-  was replayed. Two existing behaviours would defeat this and change for Coder turns:
+  was replayed. Two existing behaviors would defeat this and change for Coder turns:
   - the api's shutdown cancels every entry in `live_turns`; a Coder turn gets its own
     shutdown path that stops only the local task (no ACP `session/cancel`, no run close, no
     change to `turn_open_until`), with a test that a lifespan shutdown leaves the ACP turn

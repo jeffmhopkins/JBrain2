@@ -13,7 +13,7 @@ nothing about this box or this owner.
 the band list by which band we've picked in the past?"
 
 Three shapes were built and are interactive — tap rows and the list rearranges, so the
-behaviour can be felt rather than imagined. Open them side by side:
+behavior can be felt rather than imagined. Open them side by side:
 
 | | shape | what it costs |
 |---|---|---|
@@ -33,7 +33,7 @@ deliberate rather than tolerated: the groups are how someone browses when they d
 already know what they want, and a band that vanished from its group when it became
 recent would be worse than seeing it twice.
 
-**Not built, deliberately:** manual favourites. It is another thing to maintain, and the
+**Not built, deliberately:** manual favorites. It is another thing to maintain, and the
 history is already the answer to the same question without anyone curating it.
 
 **What every shape needed underneath**, and what shipped: `frontend/src/sdrBandPicks.ts`,

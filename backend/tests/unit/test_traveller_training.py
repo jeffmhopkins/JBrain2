@@ -65,7 +65,7 @@ def test_study_aims_one_level_up_and_a_speciality_waits_for_level_0() -> None:
 
 
 def test_a_course_is_refused_past_the_top_the_limits_or_without_its_speciality() -> None:
-    with pytest.raises(RuleError, match="Choose a speciality"):
+    with pytest.raises(RuleError, match="Choose a specialty"):
         training.plan(Skills(base={"pilot": 0}), body(), "pilot", None, specialised=True)
     top = Skills(base={"star reading": 6})
     with pytest.raises(RuleError, match="highest level"):
@@ -178,15 +178,15 @@ def test_a_speciality_is_named_from_the_pack_and_trained_past_0() -> None:
     path.study(8)
     path.study_check(WIN)
     assert path.skills.base["hull welding"] == 0
-    with pytest.raises(RuleError, match="Choose a speciality"):
+    with pytest.raises(RuleError, match="Choose a specialty"):
         path.train("Hull Welding")
-    with pytest.raises(RuleError, match="specialities are"):
+    with pytest.raises(RuleError, match="specialties are"):
         path.train("Hull Welding", "laser")
     path.train("Hull Welding (cold)")
     path.study(8)
     path.study_check(WIN)
     assert path.skills.specialities["hull welding"] == {"cold": 1}
-    with pytest.raises(RuleError, match="no specialities"):
+    with pytest.raises(RuleError, match="no specialties"):
         path.train("Star Reading", "deep")
 
 

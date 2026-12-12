@@ -165,7 +165,7 @@ def _compose_body(action: str, title: str, when: str, location: str) -> str:
     SAME entity (a reschedule supersedes its time; it never forks a new one)."""
     at = f" at {location}" if location else ""
     if action == "cancel":
-        return f"The {title} has been cancelled."
+        return f"The {title} has been canceled."
     if action == "reschedule":
         return f"The {title} has been rescheduled to {when}{at}."
     return f"{title} is scheduled for {when}{at}."

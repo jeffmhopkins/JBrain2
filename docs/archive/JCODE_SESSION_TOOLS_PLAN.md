@@ -12,7 +12,7 @@ reversal of the parked netns decision.**
 ## Goal
 
 Let each session carry its **own versions of the agent CLIs** (`grok` first; the mechanism
-generalises to `claude`/`node`) without rebuilding the shared image and without one session's
+generalizes to `claude`/`node`) without rebuilding the shared image and without one session's
 upgrade affecting another. Concretely: `jcode-grok upgrade` inside a session installs a grok
 binary into that session's private dir, which shadows the image's pinned copy for that
 session only.
@@ -83,7 +83,7 @@ T4 then shrinks to "npm prefix + a `claude` path." Same end state, no throwaway 
   `dev-setup.sh` unchanged — the helper is image-provided (built by `jcode-setup.sh`), not a
   dev dependency. *Tests:* fake `curl` (no network) covers install-into-session-bin, version
   pass-through, clean egress-failure, refuse-outside-session, and usage.
-- **Wave T4 — generalise to `claude`/`node`. [DONE]** With the per-session npm prefix from T1
+- **Wave T4 — generalize to `claude`/`node`. [DONE]** With the per-session npm prefix from T1
   (`NPM_CONFIG_PREFIX=$HOME/.npm-global`, its bin led by `jcode-path.sh`), `jcode-claude
   upgrade [version]` runs `npm i -g @anthropic-ai/claude-code@<v>` into the session prefix,
   shadowing the image's `claude` for that session only; `jcode-claude version` shows

@@ -81,7 +81,7 @@ def test_curator_is_the_full_brain_default() -> None:
     curator = AGENTS["curator"]
     assert curator.tools is None
     assert curator.reads_knowledge_base is True
-    assert curator.version == "agent-system-v15"
+    assert curator.version == "agent-system-v16"
 
 
 def test_teacher_is_a_socratic_tutor_that_holds_only_the_math_tools() -> None:
@@ -549,7 +549,7 @@ def test_agent_for_owner_reply_widens_only_the_note_and_rules_personas() -> None
     # fallback must not become a door into the note persona's write set.
     assert agent_for_owner_reply("no-such-agent") is AGENTS[DEFAULT_AGENT]
     # The widened profile is otherwise the note persona unchanged: same prompt version,
-    # same empty `extra_tools` (which `_admits` honours AHEAD of the NEVER_DEFAULT gate).
+    # same empty `extra_tools` (which `_admits` honors AHEAD of the NEVER_DEFAULT gate).
     widened = agent_for_owner_reply("note_ingest")
     assert widened.name == "note_ingest"
     assert widened.version == AGENTS["note_ingest"].version
@@ -664,7 +664,7 @@ def test_the_third_party_narrowing_runs_last_and_leaves_every_other_persona_alon
     # The other order is the bug this asserts against.
     assert agent_for_owner_reply(once.name).tools == NOTE_INGEST_ON_REPLY_TOOLS
     # Otherwise the note persona unchanged: same prompt version, same empty extra_tools
-    # (which `_admits` honours AHEAD of the NEVER_DEFAULT gate), same KB access.
+    # (which `_admits` honors AHEAD of the NEVER_DEFAULT gate), same KB access.
     assert once.name == "note_ingest"
     assert once.version == AGENTS["note_ingest"].version
     assert once.extra_tools == frozenset()
@@ -904,48 +904,48 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
     version bump, like every .prompt file (DEVELOPMENT.md)."""
     pins = {
         "curator": (
-            "agent-system-v15",
-            "d146a32d7cc4f88a47501c9691adfc2e4fb4cefcb639b617d014115730ba8605",
+            "agent-system-v16",
+            "9e66accd3e4819fe8a87b0547a8c774bf9c96cdad24a9f777240af987bb853a2",
         ),
         "teacher": (
-            "agent-teacher-v3",
-            "db6b63a3e790ccfc861ddd23c806df9f2461ca5981f0c41df39103b8eae7621e",
+            "agent-teacher-v4",
+            "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v63",
-            "98d04b4ac9aee270c87bf54128c2001e514347a7b6890d8d1bb3bb81a75a9e5d",
+            "agent-jerv-v64",
+            "a135b7502eba8359079fd4add30c80fc0fee8b33c8e6ba75cf5014b7327c2c13",
         ),
         "archivist": (
-            "agent-archivist-v15",
-            "2dddc9eb67964628fdf3a8320098647f12f17f49dfd5fbe7a4ead3519ed3ed45",
+            "agent-archivist-v16",
+            "34858bbdbff9aae808d0c5d3b425b5678e4774db7df73a5f156486d41820949c",
         ),
         "research": (
-            "agent-research-v18",
-            "744fbb8168726ffe4bd5a46d3b3358c7a63797d9319d33a79920495a42fd78fd",
+            "agent-research-v19",
+            "ab4e1be21082237cfe3b39033d2fa8ca49aa5f3cd9ce7586e508a9a26bb3b4bf",
         ),
         "review": (
             "agent-review-v9",
             "3f613ba4c7ef9dce422be2e4a33e0678e589614a077b7254548df863f697426f",
         ),
         "summarize": (
-            "agent-summarize-v3",
-            "1ebcaef6ac0005b87ddefca694c5c8e0f8b9bcdc279b3456c41917dadb3059e9",
+            "agent-summarize-v4",
+            "e8fe5b83e26d53a0fb43bb9d6759f323dcbe5faa0420d66e25eae6a8ea0fcf52",
         ),
         "intake": (
-            "agent-intake-v1",
-            "fb03cdd6ff8198855e006cf0ee22de93d2384457cd23fe4f25607ef207f31c38",
+            "agent-intake-v2",
+            "87247ecb5dba23a8d2bd46c607235061f9f8ebe5fa68d7ec184b8a8853fb20ce",
         ),
         "research_library": (
-            "agent-research-library-v3",
-            "06c905079178e08f85625be14236d71737a9513f4b3d6f87d8492b4742c47e24",
+            "agent-research-library-v4",
+            "5572e05adeab71635afed87c7ac84fb9b9023116922806ec28ec53ae9816b502",
         ),
         "review_library": (
-            "agent-review-library-v2",
-            "f3123fdde9bfbe360e67d5c56812f7a72d55cf25a744d1788f4f7380f0a29564",
+            "agent-review-library-v3",
+            "0f38329a6ef4bf0a7d516d9ae94edd7fe9d45786c695e1c9b392f8e4d70b6d55",
         ),
         "research_deep": (
-            "agent-research-deep-v2",
-            "f155cd5e2a114c3403c295801e6080a7de3c632030ccff81e49ebf0bc166d643",
+            "agent-research-deep-v3",
+            "3a5429eab2cc26c2287cc2c3b7d1296b3dacbc510edf1baf140ed2963b044861",
         ),
         "research_reports": (
             "agent-research-reports-v2",
@@ -956,20 +956,20 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "487ddb5461ab4b7040bcc894ca13d6d0819632c624ee8c1a0518ce90fbad24df",
         ),
         "research_scout": (
-            "agent-research-scout-v8",
-            "f85150fcc655f5911da8ba39faf133db98765d7cb9b43555cd49049adfb0cfd0",
+            "agent-research-scout-v9",
+            "0ebf2f4c108d995fc3ca984a2ed9514afe5580957861cb7ab5a363989fb4cf84",
         ),
         "research_fetch": (
             "agent-research-fetch-v2",
             "bf5c2bc5214c14940c4a6c9c2dce9f71e6b655dfb33034c64245ddd7bdeca396",
         ),
         "jmolt": (
-            "agent-jmolt-v5",
-            "1f5bff149da78e6109f474d01ffba3b423752d5ccc2853c7c6fb1a76d2a99599",
+            "agent-jmolt-v6",
+            "bffd4fa4626ed2dbd15140d448cd1be30f9f6838831a75159b3e53c545a1485a",
         ),
         "jmolt_observer": (
-            "agent-jmolt-observer-v1",
-            "09e2ace3e0f8c85a92608ff017118e069b8f9729d8c9e13cb820d6f3dabcfa40",
+            "agent-jmolt-observer-v2",
+            "03444f0072bfb080312b2eb07cd0a037fb01ededad75b6adb33095c9d12c98a3",
         ),
         # v8: `mc_show_map`, the map card in the app chat (§P3), and that it isn't in game.
         # v9: saved places are only ever where the player stands (never "transport beacons" yet).
@@ -989,8 +989,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # Tricorder pointing through a known portal (§M4e).
         # v24: `mc_show_map`'s villager and pet focuses, after a finder (§M4e on the map).
         "minecraft_dave": (
-            "agent-minecraft-dave-v24",
-            "119dbb39bfc245a932a0ef87889058f8739dcd530438f8f7992287071202ced4",
+            "agent-minecraft-dave-v25",
+            "1c817675e248ad510bc0344d36086df6da5e7f741719814bb73f2b3ea478ade4",
         ),
         # v10 is O16 decided (option 1): unprompted owner text now becomes an `addition`
         # block on the note (migration 0203), so the persona's rule for `assert_fact` —
@@ -1024,14 +1024,14 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # both were written as `Me hasAppointment "<text>"`, the second replaced the first,
         # neither reached the calendar, and every re-spaced OCR quote was filed at low weight.
         "note_ingest": (
-            "agent-note-ingest-v13",
-            "3350c0f145a5dbaf927953f030878fb4d0609110bdbac313ea2e1eb3b2d49cf1",
+            "agent-note-ingest-v14",
+            "e8d3b97798d23758ce949d90e65f921b1ec15e006258569ca174da3932342676",
         ),
         # The rules books join this prompt at /chat time (api/agent.py), so the pin is the
         # persona alone.
         "traveller_rules": (
-            "agent-traveller-rules-v2",
-            "1713c592baf845e2ed596fb3ee260aeb88e30e0ba3515ffaf81bacf4fda543fd",
+            "agent-traveller-rules-v3",
+            "52e49a677f275e6800dc2660415f52fe4dbae8f753c95393f42e006dc237156c",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (

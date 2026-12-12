@@ -87,7 +87,7 @@ restore:
   nothing becomes unreadable, but anything *keyed* by principal id addresses the old
   row after a rotation and reads as if it were empty. Two rules follow, and both were
   learned the hard way when the archivist reported a cleared memory and the hourly
-  triage sweep silently stopped honouring the owner's corrections: resolving "the
+  triage sweep silently stopped honoring the owner's corrections: resolving "the
   owner principal" means `WHERE kind = 'owner' AND revoked_at IS NULL`, and a store
   keyed by principal id carries its document forward when the current principal has
   none (`ArchivistMemoryRepo.read`). Rotation is still not data loss — but only

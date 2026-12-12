@@ -2,7 +2,7 @@
 // can be tested (docs/plans/JPANEL_CAST_PLAN.md K2; mock docs/mocks/jpanel-cast/).
 //
 // The box draws the frame and decides, at the instant of casting, whether each TV takes it.
-// The phone only says what the box said, in words, and never colours a state without them.
+// The phone only says what the box said, in words, and never colors a state without them.
 
 import type { CastNotice, CastOutcome, CastTv } from "./api/client";
 import {
@@ -195,10 +195,10 @@ const WORDS_MARGIN = 60;
 
 interface LayerBase {
   id: number;
-  /** Its centre, in TV pixels. */
+  /** Its center, in TV pixels. */
   x: number;
   y: number;
-  /** Its turn about its centre, in radians, clockwise. */
+  /** Its turn about its center, in radians, clockwise. */
   turn: number;
 }
 
@@ -259,7 +259,7 @@ export function layerById(d: CastDraft, id: number | null): Layer | null {
   return d.layers.find((l) => l.id === id) ?? null;
 }
 
-/** New words, centred, or a step below the last words so two don't land on each other. */
+/** New words, centered, or a step below the last words so two don't land on each other. */
 export function addWords(d: CastDraft, text: string, style: TextStyle = "outline"): CastDraft {
   if (!canAdd(d)) return d;
   const others = d.layers.filter((l) => l.kind === "words").length;
@@ -341,7 +341,7 @@ export interface Rect {
   y: number;
   w: number;
   h: number;
-  /** Its turn about its centre, in radians; none when absent. */
+  /** Its turn about its center, in radians; none when absent. */
   turn?: number;
 }
 
@@ -373,7 +373,7 @@ export function fitWords(ctx: CanvasRenderingContext2D, text: string, size: numb
   return best;
 }
 
-/** The words' box about their centre, at the size they fit at. */
+/** The words' box about their center, at the size they fit at. */
 function wordsBox(ctx: CanvasRenderingContext2D, l: WordsLayer, fit: WordsFit) {
   const at = { x: 0, y: 0 };
   const b = textBox(
@@ -500,7 +500,7 @@ export function handleAt(r: Rect): Point {
   return turnPoint(corner, { x: r.x + r.w / 2, y: r.y + r.h / 2 }, r.turn ?? 0);
 }
 
-/** A drag of (dx, dy) TV pixels: the layer's centre moves, kept on the screen so nothing can
+/** A drag of (dx, dy) TV pixels: the layer's center moves, kept on the screen so nothing can
  *  be lost off its edge. */
 export function moveLayer(d: CastDraft, id: number, dx: number, dy: number): CastDraft {
   return updateLayer(d, id, (l) => ({

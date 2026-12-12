@@ -2707,7 +2707,7 @@ class RpgRunner:
         tasks = [t for t in (*self._tasks.values(), *self._talks.values()) if not t.done()]
         for task in tasks:
             task.cancel()
-        # Write-backs are not cancelled: they get the same grace to finish.
+        # Write-backs are not canceled: they get the same grace to finish.
         tasks += [t for t in self._writebacks.values() if not t.done()]
         if tasks:
             with contextlib.suppress(Exception, asyncio.CancelledError):

@@ -246,7 +246,7 @@ export function figureFor(
  * this endpoint is a face with no room. So the mapping is deliberate rather than mechanical: a
  * step that cannot be drawn here still has to produce something, because on a panel a child is
  * holding, "nothing happened" is indistinguishable from "it's broken". Unmapped steps fall back
- * to a visible acknowledgement (`nod`), never to silence.
+ * to a visible acknowledgment (`nod`), never to silence.
  */
 const SERVER_ACTIONS: Record<string, string> = {
   // Drawn as themselves.
@@ -291,7 +291,7 @@ const SERVER_ACTIONS: Record<string, string> = {
   sit: "",
 };
 
-/** What to play for one step of a server script. `""` means "rest"; anything unrecognised
+/** What to play for one step of a server script. `""` means "rest"; anything unrecognized
  *  acknowledges rather than stalling. */
 export function actionForServerStep(action: string): string {
   const mapped = SERVER_ACTIONS[action];

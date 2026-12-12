@@ -1,7 +1,7 @@
 // Leaflet glue for the location Map, isolated from React so the screen stays
 // testable (tests mock this module). Tiles come only from the server-side proxy
 // (/api/tiles), so the phone never talks to a tile host. Markers are
-// circle/polyline/circleMarker — no default icon images to 404 — and their colours
+// circle/polyline/circleMarker — no default icon images to 404 — and their colors
 // live in CSS (the `loc-lf-*` classes) to keep tokens-only styling.
 
 import L from "leaflet";
@@ -13,7 +13,7 @@ import { heatTrailPoints } from "./heatTrail";
 import { withinAccuracy } from "./locationFilter";
 import { type TrailMetric, bucketColor, computeDwell, metricBucket } from "./trailMetric";
 
-// Quantizing the colour metric into a handful of buckets lets contiguous same-colour
+// Quantizing the color metric into a handful of buckets lets contiguous same-color
 // stretches draw as ONE polyline, so a long window stays a few runs instead of one
 // segment per fix — which keeps the redraws the slider triggers cheap.
 const TRAIL_BUCKETS = 12;
@@ -26,7 +26,7 @@ export type MapMode = "live" | "trail" | "heat";
 export { type TileScheme, readTileScheme, writeTileScheme } from "./tileScheme";
 import { type TileScheme, readTileScheme, tileUrl } from "./tileScheme";
 
-/** A person's current-location pin (the member map's switcher targets). Colour is a
+/** A person's current-location pin (the member map's switcher targets). Color is a
  * palette class (`loc-pin-c*`) so it stays tokens-only; the initial is drawn in the
  * teardrop. */
 export interface MapPin {
@@ -83,7 +83,7 @@ function escapeHtml(s: string): string {
 
 /** Draw the trail as metric-tinted polylines: each segment's bucket is the average of
  * its endpoints' metric buckets, and contiguous same-bucket segments merge into one
- * polyline so a long window stays a few coloured runs. The colour is set inline
+ * polyline so a long window stays a few colored runs. The color is set inline
  * (per-segment data, not a static token) over the `loc-lf-trail-seg` class, which
  * carries only the width/caps. `dwell` (per-fix minutes) is used only by "timeplace". */
 function drawMetricTrail(
@@ -154,7 +154,7 @@ export function createLocationMap(
 
   // The map fills a flex container; Leaflet only re-measures on window resize, so
   // a tab switch or rotation that resizes the container would otherwise leave it
-  // mis-sized (grey gutters). Re-measure whenever the container's box changes.
+  // mis-sized (gray gutters). Re-measure whenever the container's box changes.
   const resize = new ResizeObserver(() => map.invalidateSize());
   resize.observe(container);
 
@@ -182,7 +182,7 @@ export function createLocationMap(
       }
     }
 
-    // Current-location pins (member map): a coloured teardrop per visible person.
+    // Current-location pins (member map): a colored teardrop per visible person.
     for (const pin of state.pins ?? []) {
       const c = L.latLng(pin.lat, pin.lon);
       const cls = [
@@ -214,7 +214,7 @@ export function createLocationMap(
       L.circleMarker(first, { radius: 5, className: "loc-lf-start" }).addTo(overlay);
       L.circleMarker(last, { radius: 5, className: "loc-lf-end" }).addTo(overlay);
       // An invisible fat hit-line so a tap anywhere on the path selects the nearest
-      // fix (the colour ramp's narrow segments are hard to hit directly).
+      // fix (the color ramp's narrow segments are hard to hit directly).
       if (onPointSelect && track.length > 1) {
         const hit = L.polyline(track, {
           className: "loc-lf-hit",
@@ -247,7 +247,7 @@ export function createLocationMap(
       // A real gradient heat layer: dwell density reads as the blue→red ramp; the
       // per-point radius and weight are owner-tunable from the Heat control. A modest
       // default weight so transit reads cool and only repeated dwell builds to hot.
-      // Movement shapes it: travelled segments are filled point-to-point into a ribbon,
+      // Movement shapes it: traveled segments are filled point-to-point into a ribbon,
       // while parked spots stay round (see heatTrailPoints).
       const weight = state.heatWeight ?? 0.4;
       // The spot radius is in screen pixels; convert to meters at the current zoom so the
@@ -321,7 +321,7 @@ export function createLocationMap(
       lastFit = null; // a manual recenter; a later autoFit (Everyone) should re-fit
     },
     follow: (lat, lon) => {
-      // Pan at the current zoom; skip the work when they're already ~centred so GPS
+      // Pan at the current zoom; skip the work when they're already ~centered so GPS
       // jitter doesn't nudge the view every fix.
       const c = map.getCenter();
       if (Math.abs(c.lat - lat) < 1e-5 && Math.abs(c.lng - lon) < 1e-5) return;

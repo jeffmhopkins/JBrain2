@@ -1,6 +1,6 @@
 /* Send to panel — the composer over the jpanel surface (PanelNoticeComposer.tsx; mocks 45-56 in
    docs/mocks/jpanel-c6). Steel, like the rest of jpanel. The glass itself is drawn in the
-   panel's own colours, not the theme's: it is a picture of a dark screen in both themes. */
+   panel's own colors, not the theme's: it is a picture of a dark screen in both themes. */
 
 .pn-wrap {
   position: fixed;

@@ -144,7 +144,7 @@ CHAT_TEMPLATE_DIR = "/opt/jbrain/chat-templates"
 # replacement for the deprecated `--mmap`/`--no-mmap`/`--mlock` family, and it warns when both
 # appear ("only the last flag on the command line will take effect"). Resting on argv order is
 # exactly what #1152 refused to do for `--image-min-tokens`, so setting the new flag removes the
-# old ones instead. Same reasoning generalised: a command line carrying two flags that contradict
+# old ones instead. Same reasoning generalized: a command line carrying two flags that contradict
 # each other is unreadable as a record of what is actually served.
 _SUPERSEDES: dict[str, tuple[str, ...]] = {
     "-lm": ("--mmap", "--no-mmap", "--mlock"),
@@ -217,7 +217,7 @@ def _drop_operator_overridden(args: Sequence[str], operator_args: Sequence[str])
     `--no-mmap`, not sit beside it relying on argv order. No standard entry's flags overlap
     the shared command, so for them this is a no-op and their lines are unchanged.
 
-    The invariant is #1152's, generalised: a command line carrying the same flag twice is
+    The invariant is #1152's, generalized: a command line carrying the same flag twice is
     unreadable as a record of what is actually served, on a box whose only window into the
     engine is that string. #1152 established that for `--image-min-tokens` alone, by making it
     a field. But `-ub` and `-cram` are BOTH hardcoded in the shared command and on
@@ -357,7 +357,7 @@ def render(
         # A pooled entry's shape is the pool, whatever window or slot count is saved for it:
         # an override from before the pool (F2 stored some for Flash-Next) would otherwise
         # re-split the cells and break the role-to-slot pinning the router relies on. The one
-        # saved value it honours is a pool size from the entry's own choices (`KvPool.resized`).
+        # saved value it honors is a pool size from the entry's own choices (`KvPool.resized`).
         pool = slot_roles.pool_shape(m, windows.get(model_id), slots.get(model_id))
         window = windows.get(model_id, int(cast(int, m["context_window"])))
         catalog_args = tuple(
@@ -415,7 +415,7 @@ def render(
             str(port),
             # Total KV cells: llama-server splits `-c` evenly across `-np` slots, so
             # `window * n_slots` keeps each slot at `window` — the value the router reports
-            # to the meter. n_slots==1 leaves this exactly `window` (unchanged behaviour). A
+            # to the meter. n_slots==1 leaves this exactly `window` (unchanged behavior). A
             # pooled entry serves its pool's cells, shared by every slot (`--kv-unified` below).
             "-c",
             str(cells),
@@ -679,7 +679,7 @@ def write(
     half-written file. Returns the path.
 
     NO-OPS WHEN THE RENDERED CONFIG IS UNCHANGED, and that is the whole point of the
-    comparison rather than a micro-optimisation: rewriting this file KILLS EVERY RESIDENT
+    comparison rather than a micro-optimization: rewriting this file KILLS EVERY RESIDENT
     MODEL.
 
     DIAGNOSED on the box 2026-08-20, after the owner reported — repeatedly, and was
@@ -802,7 +802,7 @@ def served_shape_from_config(
     `-c` is total KV cells across all slots (llama-server divides it evenly by `-np`), so
     the per-slot window this returns is `-c // -np`, matching what the router reports to
     the meter. Best-effort: an unreadable or unparseable config returns an empty map and
-    the caller falls back to catalog defaults, which is the prior behaviour. Reads `engine`'s
+    the caller falls back to catalog defaults, which is the prior behavior. Reads `engine`'s
     config file."""
     shapes: dict[str, tuple[int, int]] = {}
     for name, flags in _served_commands(root, engine).items():
@@ -905,7 +905,7 @@ def _saved_overrides() -> tuple[
     displayed ~25%. `up -d` doesn't restart the api on a model-only sync, so the boot reconcile
     (the backstop) may not fire; applying the overrides here fixes the config at write time.
 
-    Best-effort: a DB hiccup returns empty maps (catalog defaults, the prior behaviour) rather than
+    Best-effort: a DB hiccup returns empty maps (catalog defaults, the prior behavior) rather than
     failing config generation and wedging the gateway."""
     try:
         import asyncio

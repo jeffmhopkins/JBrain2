@@ -38,7 +38,7 @@ Open each `.html` in a browser. Each file:
   only, and follows the system theme by default. Its segments are the shipped `Seg`, its radio
   rows the Worlds mock's `.opt`, its tags the rules editor's *pending* and *changed* tags;
 - renders the editor's real 39 rules from `frontend/src/minecraftWorlds.ts`;
-- keeps a 44 px tap floor on every control and honours `prefers-reduced-motion`.
+- keeps a 44 px tap floor on every control and honors `prefers-reduced-motion`.
 
 A dashed **Mock controls** strip above the phone is reviewer chrome, not design. It sets which
 world you're looking at, where keep inventory starts, what the next save does, the screen and

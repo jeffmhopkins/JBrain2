@@ -39,7 +39,7 @@ def _open(png: bytes) -> Image.Image:
 def _counted(img: Image.Image) -> list[tuple[int, tuple[int, int, int]]]:
     """(count, rgb) pairs. `getcolors` returns None past `maxcolors`; the cap here is
     2^24, i.e. every possible RGB, so None means the call itself failed — assert rather
-    than silently treating it as "no colours"."""
+    than silently treating it as "no colors"."""
     counts = img.convert("RGB").getcolors(maxcolors=1 << 24)
     assert counts is not None
     return [(n, cast("tuple[int, int, int]", c)) for n, c in counts]
@@ -214,7 +214,7 @@ def test_all_draw_ops_render() -> None:
 
 def test_a_label_box_at_the_top_edge_keeps_its_caption_on_canvas() -> None:
     # Caption normally sits above the box; at y=0 that would render off-canvas, which
-    # is a silent failure — the model would believe it labelled the box.
+    # is a silent failure — the model would believe it labeled the box.
     scene, _ = apply_ops(
         _blank(300, 200), [{"op": "label_box", "x": 20, "y": 0, "w": 120, "h": 80, "text": "top"}]
     )

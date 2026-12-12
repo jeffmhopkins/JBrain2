@@ -129,10 +129,10 @@ Composition of existing machinery, not a new loop (`agent/continuation.py`):
   "no unbounded autonomous loop" invariant.
 
 Owner controls (`/api/plans/{id}/stop|continue`) halt the loop or fire the next step now.
-**Stop truly halts (P9):** the continuation runs its turn as a cancellable task published on
+**Stop truly halts (P9):** the continuation runs its turn as a cancelable task published on
 `live.task`, so the composer's Stop (`POST /chat/runs/{run_id}/cancel` → `live.cancel()`) —
 which was a silent no-op while `live.task` stayed None — now cancels the running step; a
-cancelled step marks the plan `awaiting_owner` so the sweep can't re-claim it and the settle
+canceled step marks the plan `awaiting_owner` so the sweep can't re-claim it and the settle
 helper can't re-arm. `/api/plans/{id}/stop` likewise sets `awaiting_owner` (the durable halt)
 and cancels any in-flight step for the conversation, rather than `cancel_and_reset` (which
 left `awaiting_owner=False`, so a settling turn re-armed and the loop "kept going"). The owner
@@ -397,7 +397,7 @@ Tests: unit (`test_loop_turn_executor`: run_turn passes the resolved window into
 returns the fullest step's fill); continuation integration (a continuation persists
 `context_tokens`/`context_window` onto the AgentSession row).
 
-## 13. Per-step turn acknowledgement (P8)
+## 13. Per-step turn acknowledgment (P8)
 
 Live testing showed a non-final continuation step rendering an EMPTY agent turn: the step's
 synthesis went into the `write_plan_result` tool call, and the continuation seed told jerv to

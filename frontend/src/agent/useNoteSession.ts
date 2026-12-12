@@ -9,7 +9,7 @@
 // used to drop on the floor. Dropping it is why the surface told the owner "No
 // conversation yet — the box reads a note once it has indexed it" for the whole of the
 // first pass: the box was reading the note at that moment, and the one word that said so
-// arrived over the wire and was discarded. He reported it as "when first analysing the
+// arrived over the wire and was discarded. He reported it as "when first analyzing the
 // note, I can't see the thinking trace" — there was nothing to see because the screen
 // denied the pass was happening.
 

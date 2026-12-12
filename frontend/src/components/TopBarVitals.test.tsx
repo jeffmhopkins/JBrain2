@@ -170,7 +170,7 @@ describe("TopBarVitals", () => {
   });
 
   it("names the trouble when sync degrades", () => {
-    // The rail's colour and the word are driven off data-sync together, so a coloured
+    // The rail's color and the word are driven off data-sync together, so a colored
     // rule can never appear without the word that explains it.
     for (const [status, word] of [
       ["pending", "pending"],
@@ -193,7 +193,7 @@ describe("TopBarVitals", () => {
   });
 
   it("keeps the markup the grid places its rows from", () => {
-    // The chart and the GPU figure must land on one grid row — centring them as two
+    // The chart and the GPU figure must land on one grid row — centering them as two
     // separate columns instead put the chart's middle 11px above the figure's. That
     // placement is CSS (so the real check is a browser measurement, not jsdom), but
     // it addresses these exact nodes through the two `display: contents` wrappers.

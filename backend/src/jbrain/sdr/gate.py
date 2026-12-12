@@ -342,7 +342,7 @@ class CommandGate:
             Notification(
                 kind="radio_command",
                 title=(f"Radio command: {name}" if attempt.accepted else f"Refused: {name}"),
-                # The source callsign is shown because it is what the owner recognises,
+                # The source callsign is shown because it is what the owner recognizes,
                 # framed as heard-not-verified everywhere it appears.
                 body=f"{heard.source} — {attempt.reason}",
                 ref=attempt.task_id or "",

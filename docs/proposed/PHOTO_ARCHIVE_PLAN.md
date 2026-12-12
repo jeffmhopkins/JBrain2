@@ -30,7 +30,7 @@ Apple Photos, Google Photos, Immich, PhotoPrism and digiKam all use one pipeline
 close together across lighting, angle and years → **name** a group once → **match** every
 new face by cosine similarity against the named people → **feed corrections back**.
 
-Handing a vision model labelled reference photos and asking "who is this?" is the
+Handing a vision model labeled reference photos and asking "who is this?" is the
 tempting shortcut, and it is the wrong one. VLMs are not trained for identity: they name
 confidently and wrongly, and often refuse. It is also expensive — a reference image costs
 ~2,048 tokens on Flash-Next, so three references for twelve people is ~72k tokens on every
@@ -103,7 +103,7 @@ only on the local sidecar.
   rides in as text beside the image. `canvas` can then label each box with the name.
 - **A tool.** `identify_people(source_attachment_id)` for jerv to call explicitly, and for
   video frames later.
-- **Enrolment from chat.** "Number the faces" → canvas draws 1..n → "2 is Emma" → a
+- **Enrollment from chat.** "Number the faces" → canvas draws 1..n → "2 is Emma" → a
   `face_refs` row. The owner confirms before anything is stored.
 
 ### Identical twins
@@ -111,7 +111,7 @@ only on the local sidecar.
 The family includes identical twin girls, and a generic face model cannot tell them apart.
 ArcFace is trained to separate *different people* by facial structure, and identical twins
 share almost all of it. Their twin-to-twin similarity lands in the same range as two photos
-of one girl, so no threshold splits them without also failing to recognise each as
+of one girl, so no threshold splits them without also failing to recognize each as
 herself. Published twin evaluations of commercial matchers found the same: identical twins
 routinely score as one person. Children make it harder still — less developed faces that
 change quickly. What does tell these two apart is small and real: **one has a facial mole
@@ -133,7 +133,7 @@ the answer is right when it can be and honest when it can't.
      same sidecar) with a small two-class head trained on the family's own labelled photos
      of the twins. Expression is kept, not normalised away, so the smile difference is
      learnable; smiling and neutral photos are both needed in training.
-   - **Data:** labels come from enrolment and from every correction in chat ("that's
+   - **Data:** labels come from enrollment and from every correction in chat ("that's
      Twin B"). It does not run until each twin has a minimum labelled set (~30 photos,
      both expressions), and retrains as labels arrive, weighting recent photos — their
      faces will keep changing.
@@ -169,10 +169,10 @@ A launcher app, like Images: the family, and nothing else.
   the person and all their data.
 - **Twin pair** — mark two people as identical twins; **mark a distinguishing feature**
   (the mole) on a reference face; see the tiebreaker's held-out accuracy and how many
-  labelled photos each twin still needs.
+  labeled photos each twin still needs.
 - **Quality hints** — warn when a person has fewer than three references, or none from
   the last few years (children).
-- **Test a photo** — drop a photo, see who it would recognise, at what band. This is how
+- **Test a photo** — drop a photo, see who it would recognize, at what band. This is how
   thresholds are checked without a terminal.
 
 GUI gate: three mocks, owner picks, before any of it is built (`docs/reference/DESIGN.md`).
@@ -266,7 +266,7 @@ notes ("we moved to the blue house in 2019") and who is in it. A pixel-only pipe
 - **People filter** — tap a family member → every photo of them (from `faces.person_id`).
 - **Search** — free text through CLIP ("beach sunset 2016"), combinable with people/date.
 - **Similar** — "more like this", which doubles as near-duplicate review.
-- **Asset detail** — the photo, its faces labelled, caption, OCR text, metadata, and the
+- **Asset detail** — the photo, its faces labeled, caption, OCR text, metadata, and the
   inferred-date rationale when there is one.
 - **Queues** — duplicates to resolve, inferred dates below the confidence bar.
 
@@ -282,7 +282,7 @@ Browsing reads the database directly and never waits on a model. Its own GUI gat
 4. **Inferred ≠ known.** A guessed date carries its source, confidence and rationale.
 5. **Immutable inbox.** Originals are read-only; derived data goes to the DB and the
    storage abstraction.
-6. **No terminal.** Enrolment, thresholds, the archive's progress and its failures are all
+6. **No terminal.** Enrollment, thresholds, the archive's progress and its failures are all
    visible and operable from the PWA (`CLAUDE.md` #10).
 
 ---
@@ -306,11 +306,11 @@ Browsing reads the database directly and never waits on a model. Its own GUI gat
    the weights volume, lazy load and idle free. Debug route to run it on an attachment.
 2. **P2 — store and match.** `people` + `face_refs` with RLS tests; matching with the three
    bands; `identify_people`; the chat hook so every photo jerv sees carries its names.
-3. **P3 — People launcher** (GUI gate first): enrol by upload, remove, rename, link, delete,
-   test a photo. Enrolment from chat.
+3. **P3 — People launcher** (GUI gate first): enroll by upload, remove, rename, link, delete,
+   test a photo. Enrollment from chat.
 4. **P4 — the twins.** Pair rule and both-in-one-photo assignment (cheap, ship with P2's
    matching if possible); then the mole check and the two-class tiebreaker once enough
-   labelled photos exist, each shown with its measured accuracy before it is trusted.
+   labeled photos exist, each shown with its measured accuracy before it is trusted.
 5. **A1 — archive spine.** `assets` / `asset_paths`, ingest + dedup, EXIF + filename dates.
 6. **A2 — model passes.** classify, caption, OCR, CLIP, faces across the archive.
 7. **A3 — Photos launcher** (GUI gate first): timeline, people filter, search, similar,
@@ -326,7 +326,7 @@ old=s[s.index("- `PHOTO_ARCHIVE_PLAN.md`"):s.index("- `MUSIC_GEN_PLAN.md`")]
 new="""- `PHOTO_ARCHIVE_PLAN.md` — photos and people: family-first face recognition (InsightFace
   `buffalo_l` on the `rapidocr` sidecar, ~a dozen enrolled people, identity from embeddings
   and never from the VLM, face data never off the box) surfaced to jerv as names beside each
-  photo, a **People** launcher to enrol the family, then the archive — hash-keyed dedup,
+  photo, a **People** launcher to enroll the family, then the archive — hash-keyed dedup,
   deterministic dating, Flash-Next captions, CLIP search, notes-backed date inference — and a
   **Photos** launcher to browse it.
 """

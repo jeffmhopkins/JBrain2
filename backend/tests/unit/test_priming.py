@@ -100,7 +100,7 @@ async def test_jerv_prime_spec_hides_the_canvas_pair_on_an_unqualified_model() -
 # unrestorable from disk until an eviction or a restart.
 #
 # `tasks/runner.py` was exactly that caller — every scheduled task and plan continuation.
-# A behavioural test would have covered only the caller it was written against, so this is an
+# A behavioral test would have covered only the caller it was written against, so this is an
 # AST scan: the next one fails here until it is wired deliberately.
 
 _SRC = pathlib.Path(__file__).resolve().parents[2] / "src" / "jbrain"

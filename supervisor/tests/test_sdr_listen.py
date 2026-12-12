@@ -423,7 +423,7 @@ def recording_tuner(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_a_logging_session_runs_direwolf_and_never_the_encoder(recording_tuner) -> None:
-    # THE defining behaviour of the wave, and it was asserted nowhere: a mutant that ran
+    # THE defining behavior of the wave, and it was asserted nowhere: a mutant that ran
     # ffmpeg for an APRS session passed the whole suite.
     recording_tuner.start(144_390_000, "fm", None, purpose=listen.PURPOSE_APRS)
 
@@ -769,7 +769,7 @@ class TestAddressingOneRadioOfSeveral:
         assert arg == "09022796"
 
     def test_naming_no_radio_stays_byte_identical_to_before(self, monkeypatch) -> None:
-        """A one-dongle box must not change behaviour. `-d` absent means librtlsdr's
+        """A one-dongle box must not change behavior. `-d` absent means librtlsdr's
         own choice, which is exactly right when there is only one thing to choose."""
         listening = self._session(monkeypatch)
         try:
@@ -779,7 +779,7 @@ class TestAddressingOneRadioOfSeveral:
 
     def test_a_serial_that_is_not_one_is_refused_rather_than_passed_along(self) -> None:
         """`serial` is the only field in a start body that becomes a subprocess argv
-        token, and it was the only one taken raw off the JSON while its neighbours were
+        token, and it was the only one taken raw off the JSON while its neighbors were
         each cast and validated. A dict here became the argv token `serial={'a': 1}`
         and a dict in the `/healthz` payload typed `str | None`."""
         for bad in ({"a": 1}, "has space", "semi;colon", "x" * 65, 12345):
@@ -1202,7 +1202,7 @@ class TestHowASignalIsDemodulated:
         assert "-E" in self._args("am") and "dc" in self._args("am")
 
     def test_FM_does_NOT_get_the_DC_filter(self) -> None:
-        """A discriminator's output is already centred, so this would be a filter with
+        """A discriminator's output is already centered, so this would be a filter with
         nothing to remove — and `-E dc` is not free: it is a one-pole high-pass that
         would eat the low end of voice."""
         for mode in ("fm", "nfm", "wbfm"):
@@ -1210,7 +1210,7 @@ class TestHowASignalIsDemodulated:
 
     def test_every_mode_gets_the_real_decimation_filter(self) -> None:
         """rtl_fm's default is a BOXCAR — an unweighted sum whose first sidelobe is only
-        ~13 dB down — so a strong neighbour a few channels away leaks into whatever you
+        ~13 dB down — so a strong neighbor a few channels away leaks into whatever you
         are tuned to. `-F 9` is cascaded half-bands at the SAME bandwidth, which makes
         it the one filter improvement that costs no selectivity to buy."""
         for mode in sorted(listen.MODES):
@@ -1501,7 +1501,7 @@ class TestTheLiveSpectrum:
         is a gap at the top of the band — and wrong for the row.
 
         Publishing the overshoot presented 1.86 MHz of out-of-band noise as part of the
-        FM dial, and `peaks.find` judges each bin against its neighbours and cannot
+        FM dial, and `peaks.find` judges each bin against its neighbors and cannot
         know the band ended: it reported stations at 108.3, 108.7, 109.1, 109.4 and
         109.7, where by law there are none. MEASURED on the box: a row requested as
         88-108 came back stopping at 109.8625.
@@ -1611,7 +1611,7 @@ class TestTheLiveSpectrum:
 
         assert session.id == was
         assert session.info().as_dict()["sweep"]["start_hz"] == 440_000_000
-        # The omnibox names the new centre, not the old one.
+        # The omnibox names the new center, not the old one.
         assert session.frequency_hz == 440_100_000
         # And the viewer was never told anything — no sentinel, no reconnect. The next
         # row simply describes the new band, which is what every frame carrying its own
@@ -2135,7 +2135,7 @@ class TestIQSpectrumEngine:
         It used to assert that VHF fell back to `rtl_power` when the radio would not
         open, on CLAUDE.md #10's grounds: an owner with no terminal must not need a
         revert and a rebuild to get a picture back. **The trade was the wrong way
-        round.** Both engines landed on the same `Frame.db`, the same colour map and the
+        round.** Both engines landed on the same `Frame.db`, the same color map and the
         same `peaks.find`, whose output reaches the agent's tools as a MEASUREMENT — and
         `iq.py` emits true dBFS where `rtl_power` emitted its own uncalibrated scale.
         What #10 requires is that the owner is never left guessing, and a refusal naming
@@ -2331,7 +2331,7 @@ def test_hops_tile_their_trusted_middles_with_no_gap_and_no_overlap() -> None:
 
 
 def test_the_usable_middle_is_always_even() -> None:
-    """The hop's centre sits on the boundary between its two middle bins, so an odd
+    """The hop's center sits on the boundary between its two middle bins, so an odd
     count cannot be placed symmetrically — and half a bin per hop accumulates into an
     axis that drifts from its own label."""
     for bins in (64, 128, 256, 512, 1024, 2048, 4096):
@@ -2357,7 +2357,7 @@ def test_a_sweep_carries_its_hop_count_on_the_wire() -> None:
 # against their own fakes and synthetic signals; what is left for these — and what
 # nothing else can catch — is the WIRING: that the radio is opened above the station by
 # the offset the demodulator snapped to, that the audio reaches the encoder, that the
-# tuning row is centred on the station rather than on the radio, and that a box where
+# tuning row is centered on the station rather than on the radio, and that a box where
 # the I/Q engine will not start still gets sound.
 
 
@@ -2386,7 +2386,7 @@ class _FakeRadio:
         #: The `settle_s` each retune was asked for, so a caller paying a settle this
         #: radio does not need is visible rather than merely slow (C29).
         self.settles: list[float | None] = []
-        # The station sits `center - station` BELOW the radio's centre, which is what
+        # The station sits `center - station` BELOW the radio's center, which is what
         # the demodulator's mixer has to take back out.
         self._offset = station_hz - center_hz
         self._phase = 0.0
@@ -2429,7 +2429,7 @@ class _FakeRadio:
 
         The fake follows the real one in the property that matters: the STREAM is not
         rebuilt, so `closed` stays false and the carrier simply arrives at a new offset
-        from the centre."""
+        from the center."""
         self.retunes += 1
         self.settles.append(kwargs.get("settle_s"))
         if center_hz is not None:
@@ -2486,7 +2486,7 @@ def test_the_radio_is_tuned_below_the_station_by_the_snapped_offset(iq_tuner) ->
     were wrong together and the pair looked like a check.
 
     The mixer shifts the spectrum DOWN by `offset_hz`, so what reaches DC is what sat
-    ABOVE the tuned centre. Tuning above the station instead put it at `-offset`, which
+    ABOVE the tuned center. Tuning above the station instead put it at `-offset`, which
     the mixer moved to `-2 * offset`: 480 kHz from DC, past every filter in the chain.
     MEASURED ON AIR 2026-09-06 — asking to hear 99.3 read 3.7 dB over the noise, and
     asking for 99.3 minus 480 kHz read 21.8 dB with four times the audio.
@@ -2494,7 +2494,7 @@ def test_the_radio_is_tuned_below_the_station_by_the_snapped_offset(iq_tuner) ->
     The offset asserted is the one the MIXER settled on, not the one requested:
     `_Mixer` rounds to a whole division of the sample rate so its tone is a short
     repeating table, and opening the radio at the requested offset while mixing by the
-    snapped one leaves the station a few kHz off centre — which on a narrowband channel
+    snapped one leaves the station a few kHz off center — which on a narrowband channel
     is silence, from code that looks right in both places."""
     iq_tuner.start(146_940_000, "fm", None)
     try:
@@ -2659,7 +2659,7 @@ def test_the_level_meter_hears_the_carrier(iq_tuner) -> None:
 
 
 def test_the_tuning_row_is_centred_on_the_station(iq_tuner) -> None:
-    """Centred on what is being LISTENED to, not on where the radio is pointed.
+    """Centered on what is being LISTENED to, not on where the radio is pointed.
 
     The radio sits 240 kHz above the station; the mixer takes that back out, so the
     baseband — and every row measured from it — is about the station."""
@@ -2782,7 +2782,7 @@ def test_a_retune_never_reopens_the_radio(iq_tuner) -> None:
 
 def test_a_retune_moves_the_radio_by_the_offset_it_snapped_to(iq_tuner) -> None:
     """The same subtraction `_start_iq_listen` makes, and it has to be the same one:
-    the mixer shifts the spectrum DOWN, so the station has to sit ABOVE the centre. Any
+    the mixer shifts the spectrum DOWN, so the station has to sit ABOVE the center. Any
     other sign here and a retune is silence from code that reads correctly."""
     info = iq_tuner.start(146_940_000, "fm", None)
     try:
@@ -2898,7 +2898,7 @@ def test_a_listening_session_draws_the_band_it_is_sitting_in(iq_tuner) -> None:
 
         assert set(seen) == {listen.VIEW_BAND, listen.VIEW_CHANNEL}
         band, channel = seen[listen.VIEW_BAND], seen[listen.VIEW_CHANNEL]
-        # The band row is the WHOLE capture, centred where the radio is pointed — which
+        # The band row is the WHOLE capture, centered where the radio is pointed — which
         # is `LISTEN_OFFSET_HZ` below the station, and the row says so rather than
         # pretending to be symmetric about the tuning.
         assert len(band.db) == listen.LISTEN_BAND_BINS
@@ -3245,10 +3245,10 @@ def test_an_SSB_row_shades_the_sideband_it_can_actually_HEAR(iq_tuner) -> None:
     """C14. `usb` hears +300..+3400 Hz and `lsb` hears -3400..-300, but the strip drew
     `2 * channel_half_hz` — symmetric ±3400 — so half the shaded box was the sideband
     the back end rejects and the top 300 Hz of the real one fell outside it. Someone
-    centring a signal in that box put half of it where nothing can hear it.
+    centering a signal in that box put half of it where nothing can hear it.
 
-    The CROP stays centred on the dial, because "am I centred?" is a question about the
-    dial. Only the shading moves."""
+    The CROP stays centered on the dial, because "am I centered?" is a question about
+    the dial. Only the shading moves."""
     for mode, want_centre in (("usb", 1_850.0), ("lsb", -1_850.0)):
         info = iq_tuner.start(14_250_000, mode, None)
         try:
@@ -3270,7 +3270,7 @@ def test_an_SSB_row_shades_the_sideband_it_can_actually_HEAR(iq_tuner) -> None:
 
 def test_a_symmetric_mode_shades_exactly_where_it_always_did(iq_tuner) -> None:
     """The other half of C14, and what makes it safe: every mode but SSB reports a zero
-    centre, so a strip that adds the field draws the same picture it drew before — and a
+    center, so a strip that adds the field draws the same picture it drew before — and a
     PWA that has not been updated yet reads no field and does the same."""
     info = iq_tuner.start(146_940_000, "fm", None)
     try:
@@ -3311,7 +3311,7 @@ class TestTheWireFormIsBuiltOnce:
 
     def test_a_frame_derived_from_another_does_not_inherit_its_cache(self) -> None:
         """`_publish_frame` uses `dataclasses.replace` to add peaks to a frame that has
-        often already been serialised. Carrying the cache across would publish the
+        often already been serialized. Carrying the cache across would publish the
         PRE-PEAKS answer with the peaks silently missing — a row that says a quiet band,
         which is a real answer and so unfalsifiable from outside."""
         before = self._frame()
@@ -3714,7 +3714,7 @@ def test_a_view_span_the_mode_does_not_offer_is_refused(
 # THE ONE PROPERTY WORTH PROTECTING: the offset reaches the hardware and nothing else.
 # A Ham It Up mixes the band up by its crystal, so to hear 7.200 MHz the dongle tunes
 # 132.200 — and a layer that reported the second number would produce a picture, a
-# recording and a heard log all labelled 125 MHz wrong, with nothing in any of them
+# recording and a heard log all labeled 125 MHz wrong, with nothing in any of them
 # looking unusual. These tests are written so that a regression fails LOUDLY here rather
 # than quietly on the air.
 
@@ -3778,7 +3778,7 @@ class TestTheConverterShiftsTheTuneAndNothingElse:
         self, iq_tuner, monkeypatch
     ) -> None:
         """On the I/Q engine the shift belongs to `radio.Radio`, which applies it at
-        `setFrequency` and reports the dial back. Handing a shifted centre in here
+        `setFrequency` and reports the dial back. Handing a shifted center in here
         instead would put it on `Buffer.center_hz`, and from there on every frame's
         `start_hz`, every peak, and the waterfall's axis."""
         seen: list[dict[str, Any]] = []
@@ -3822,7 +3822,7 @@ class TestWhatAStoredGainDoes:
     def test_unset_is_exactly_what_the_box_did_before_the_setting_existed(self) -> None:
         """Bit for bit: the tuner's own loop while listening or logging APRS, and
         `MEASURING_GAIN_DB` while drawing or surveying. A radio nobody has configured
-        must not change behaviour because a field was added to it."""
+        must not change behavior because a field was added to it."""
         for purpose in (listen.PURPOSE_LISTEN, listen.PURPOSE_APRS):
             session = listen.Session.__new__(listen.Session)
             session.purpose, session.gain = purpose, None

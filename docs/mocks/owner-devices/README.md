@@ -18,5 +18,5 @@ in the URL opens straight on a phone waiting for the owner.
 | `b-devices-page.html` | A Devices tile and page: a banner for a waiting phone, an Add a phone card with a countdown, your phones, then a card each for the link address and the home network. |
 | `c-guided-sheet.html` | A plain list; Add a phone opens a three-step sheet that ends with comparing the words. |
 
-Shared behaviour: arming shows the code on the box's screen for two minutes; a new phone is
+Shared behavior: arming shows the code on the box's screen for two minutes; a new phone is
 pending until the owner taps Confirm (Not mine revokes it); a phone works only once confirmed.

@@ -21,11 +21,11 @@ function row(over: Partial<NotesInboxRow> = {}): NotesInboxRow {
 }
 
 describe("the notes tab row", () => {
-  it("names each domain in words, not by colour alone", () => {
-    // `DomainDot` is a coloured span with a `title` tooltip, and a tooltip does not
+  it("names each domain in words, not by color alone", () => {
+    // `DomainDot` is a colored span with a `title` tooltip, and a tooltip does not
     // exist on touch — so this list told a HEALTH note apart from a finance one by hue.
-    // D3 calls "never colour alone" a rule for the write rung; it is the same rule here
-    // for the same reason, and `EntityWrites` already honours it.
+    // D3 calls "never color alone" a rule for the write rung; it is the same rule here
+    // for the same reason, and `EntityWrites` already honors it.
     render(
       <NotesTab
         rows={[

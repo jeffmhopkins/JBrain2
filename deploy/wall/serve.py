@@ -152,11 +152,11 @@ def tts_forward(path_qs: str) -> tuple[int, bytes, str]:
         return 503, b"tts unavailable", "text/plain"
 
 
-# Strix Halo APU configurable TDP ceiling (package watts) — used to normalise the
+# Strix Halo APU configurable TDP ceiling (package watts) — used to normalize the
 # power reading into the 0..1 "heat" the visual expects. Override per box.
 POWER_MAX_W = float(os.environ.get("BRAIN_POWER_MAX_W", "90"))
 DEMO = os.environ.get("BRAIN_DEMO") == "1"
-# Throughput ceilings used to normalise byte-rates into the 0..1 the visual wants.
+# Throughput ceilings used to normalize byte-rates into the 0..1 the visual wants.
 NET_MAX_BPS = float(os.environ.get("BRAIN_NET_MAX_BPS", str(12_500_000)))    # ~100 Mbit/s
 DISK_MAX_BPS = float(os.environ.get("BRAIN_DISK_MAX_BPS", str(500_000_000)))  # ~500 MB/s
 # Optional JSONL file the JBrain2 agent/tool layer appends web-tool events to —

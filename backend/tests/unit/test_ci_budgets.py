@@ -64,7 +64,7 @@ def test_superseded_runs_are_cancelled_on_pull_requests() -> None:
         assert "github.ref" in concurrency["group"], concurrency["group"]
         cancel = str(concurrency["cancel-in-progress"])
         assert "pull_request" in cancel, (
-            f"{name} cancels on {cancel!r}; cancelling a main/tag run can abort an "
+            f"{name} cancels on {cancel!r}; canceling a main/tag run can abort an "
             "image publish midway"
         )
 

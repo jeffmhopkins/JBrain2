@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 3
+version: 4
 permission: web
 cost_class: standard
 # NOTE: no JSON-Schema `enum` anywhere below, and an op is ONE FLAT object rather than a
@@ -61,7 +61,7 @@ params:
             description: "For op=html: real HTML with inline CSS, rendered by a browser inside the box. Use it for anything the shape ops are clumsy at — wrapped paragraphs, lists, small tables, a styled card. Flexbox, border-radius, box-shadow and rgba all work. It has NO network: no external images, fonts, scripts or stylesheets — inline everything."
           tone:
             type: string
-            description: "One of: auto | danger | warn | info | ok | accent | neutral. Meaning, not colour — the app owns the palette. auto (default) is high contrast against what is underneath. Do NOT send hex."
+            description: "One of: auto | danger | warn | info | ok | accent | neutral. Meaning, not color — the app owns the palette. auto (default) is high contrast against what is underneath. Do NOT send hex."
           size:
             type: number
             description: "Text size in pixels (default 28; 44 for a title, 20 for a small note)."

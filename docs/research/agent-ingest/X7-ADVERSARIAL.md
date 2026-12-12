@@ -38,7 +38,7 @@ that is not "features". It is scar tissue. Each row below is a real failure that
 was found and fixed; the fourth column is my honest read of what the
 agent-conversation model does to it.
 
-| # | Hardened behaviour | Where it lives | The failure it exists to prevent | Under agent-writes |
+| # | Hardened behavior | Where it lives | The failure it exists to prevent | Under agent-writes |
 |---|---|---|---|---|
 | 1 | **Supersession by validity time, never capture time** | `supersession.py:526` `decide()`; the module docstring states the rule at `:3-6` | A retrospective note about a 2010 address silently becoming the current address | **Reintroduced as a bug.** A model asked "is this newer?" answers from the note's recency, not from `valid_from`. §14 of the V2 plan shows gpt-oss-120b got this right on *one* probe — the plan still kept it deterministic and said why: "one good probe is not a guarantee across phrasings". |
 | 2 | **Attribute collisions hold BOTH sides, never auto-supersede** | `supersession.py:605-624` | Two birthdays on one entity is the primary signal that **two real people were wrongly merged**, not news | **Ignored, and it is the worst one.** The V2 plan states the reason the LLM cannot own this: *"the LLM is the component that produced the bad merge, so it cannot be trusted to escalate it"* (§5, I6). An agent that both merges and adjudicates its own merges has no split-detection signal at all. |
@@ -89,7 +89,7 @@ and where the A/B that fixed **8 of 10 genuine model errors and both safety
 flag-strips** becomes production. The measured before/after exists. It has not
 shipped.
 
-Judging the current pipeline by its pre-V1 behaviour, then proposing to delete it,
+Judging the current pipeline by its pre-V1 behavior, then proposing to delete it,
 is judging a patient by their chart from before the surgery.
 
 ---
@@ -261,7 +261,7 @@ include.
    once when a genuinely new axis appears — is a *better* mechanism than either
    embeddings or a hand-curated YAML.
 4. **"The DB is disposable" is a legitimate posture** for a personal system with
-   notes as the sole source of truth. It is not a licence to skip coherence, but
+   notes as the sole source of truth. It is not a license to skip coherence, but
    it does mean a bad graph is a rebuild, not a catastrophe. I weighted the
    supersession/chain-repair losses *down* because of this.
 5. **Questions are strictly better than cards for genuinely ambiguous cases.**

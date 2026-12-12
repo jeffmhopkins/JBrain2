@@ -2,7 +2,7 @@
 // rendered as a bordered accordion below its answer bubble (docs/reference/DESIGN.md "Sub-agent
 // spawning surfaces", chosen layout A; docs/archive/SUBAGENT_SPAWNING_PLAN.md Wave S3). Folded
 // from the parent turn's `subagent_*` events (transcript.ts). Persona is a NEUTRAL tag;
-// the only semantic colours are the glyph's steel=running / green=done / rose=failed.
+// the only semantic colors are the glyph's steel=running / green=done / rose=failed.
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";

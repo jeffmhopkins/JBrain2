@@ -8,7 +8,7 @@
 // It opens on the WORKING, not on a summary of it. The collapsed head that used to come
 // first (the expression on one line, its answer on the right, and a "show the working"
 // link under them) is gone: the panel was already open, so the first thing in it restated
-// the expression and the result that the body then labelled properly underneath — the same
+// the expression and the result that the body then labeled properly underneath — the same
 // duplication the `code_run` STEP had against its own prose. One tap on the marker is the
 // only tap; the body is capped at 46% of the frame and scrolls, so a long program is still
 // a glance rather than a mode.

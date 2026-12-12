@@ -176,7 +176,7 @@ class LoopTurnExecutor:
         # and the fan-out tools (deep_research/deep_produce/deepest_research/spawn_subagent) all
         # refuse with "only available in an interactive owner turn" — which broke a plan whose
         # steps ARE deep-research runs. A plan continuation IS an owner-approved turn, so it opts
-        # in; a headless scheduled task leaves it False and keeps the no-fan-out behaviour.
+        # in; a headless scheduled task leaves it False and keeps the no-fan-out behavior.
         tree = TreeState.rooted(guardrails.max_cost_tokens) if root_tree else None
         # A caller that wants to STREAM the turn (a plan continuation) passes its own
         # accumulator — the one it exposes as the reattach snapshot — plus an `on_event`
@@ -269,7 +269,7 @@ class TaskRunner:
         False when nothing of that task is running in this process."""
         stopped = False
         for turn in self._active.get(task_id, []):
-            # A turn that already finished (its run not yet recorded) can't be cancelled, and
+            # A turn that already finished (its run not yet recorded) can't be canceled, and
             # saying "stopped" for it would contradict the `done` run it records.
             if turn.cancel():
                 self._stopping.add(turn)

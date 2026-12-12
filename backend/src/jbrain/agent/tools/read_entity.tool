@@ -1,6 +1,6 @@
 ---
 name: read_entity
-version: 4
+version: 5
 permission: read
 params:
   type: object
@@ -17,7 +17,7 @@ this for the structured view of who or what something is — and, when the quest
 needs more than the edges (context, history, "tell me about…"), chain read_note on
 the listed source notes: the graph is the spine, the notes hold the prose.
 
-To read the OWNER'S OWN entity ("Me" — the centre of the graph, where their own
+To read the OWNER'S OWN entity ("Me" — the center of the graph, where their own
 birthday, name, age, email, and the like live), pass entity_id "me". That is the
 one-call way to answer a first-person attribute question; you don't need to look
 its id up first.

@@ -276,7 +276,7 @@ class CoderDockerOps:
         return out
 
     def used_subnets(self) -> list[str]:
-        """Every subnet any docker network holds, labelled or not."""
+        """Every subnet any docker network holds, labeled or not."""
         subnets: list[str] = []
         for net in self._client.networks.list():
             for config in ((net.attrs or {}).get("IPAM") or {}).get("Config") or []:

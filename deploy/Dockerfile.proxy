@@ -7,7 +7,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # Pinned to the version the tests run the Caddyfile against (.github/actions/setup-caddy):
-# the owner site's gate leans on Caddy's TLS behaviour, so bump the two together.
+# the owner site's gate leans on Caddy's TLS behavior, so bump the two together.
 FROM caddy:2.10.2
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 # Entrypoint renders the optional LAN site (JBRAIN_LAN_ADDR), host-preview wildcard

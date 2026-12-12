@@ -211,7 +211,7 @@ const SHARE_TTL_OPTIONS: { hours: number; label: string }[] = [
   { hours: 24 * 30, label: "30d" },
 ];
 
-// The owner's share-link manager (a modal over the session), modelled on the debug-token
+// The owner's share-link manager (a modal over the session), modeled on the debug-token
 // minting UX: create a single-use, time-boxed link, copy the secret once, and see / revoke
 // the live links. "Single-use" = the link binds to the FIRST browser that opens it; the
 // list flags each as opened or still unused so a stale link is easy to spot and revoke.

@@ -48,8 +48,8 @@ async def _fresh(monkeypatch, keep: set[str]):
 
 
 def _prior(monkeypatch, value: tuple[str, datetime] | None = None):
-    """Stub the corpus lookup check_channel uses to name the last-analysed video when it has
-    nothing new. Defaults to None (channel never analysed) so the base message stands alone."""
+    """Stub the corpus lookup check_channel uses to name the last-analyzed video when it has
+    nothing new. Defaults to None (channel never analyzed) so the base message stands alone."""
 
     async def fake_latest(maker, provider, video_ids, *, principal_id=""):
         return value
@@ -186,7 +186,7 @@ async def test_within_days_none_left(monkeypatch) -> None:
 
 
 async def test_no_new_names_last_analysed_video(monkeypatch) -> None:
-    """A "no new videos" answer names the channel's most recently analysed upload and how long
+    """A "no new videos" answer names the channel's most recently analyzed upload and how long
     ago — so the owner sees it's caught up, not that discovery silently failed."""
     await _fresh(monkeypatch, set())  # nothing fresh — everything's in the library
     _prior(monkeypatch, ("Starship Might Be Catch Ready", datetime.now(UTC) - timedelta(hours=10)))
@@ -196,7 +196,7 @@ async def test_no_new_names_last_analysed_video(monkeypatch) -> None:
 
 
 async def test_no_new_within_window_names_last_analysed_video(monkeypatch) -> None:
-    """The recency-window empty branch carries the same last-analysed pointer."""
+    """The recency-window empty branch carries the same last-analyzed pointer."""
     await _fresh(monkeypatch, {"v1"})
     _prior(monkeypatch, ("This Week in Spaceflight", datetime.now(UTC) - timedelta(days=2)))
     old = VideoMeta(published_at=datetime.now(UTC) - timedelta(days=60))

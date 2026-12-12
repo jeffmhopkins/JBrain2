@@ -148,7 +148,7 @@ describe("speakable", () => {
       "a high near ninety four degrees Fahrenheit today.",
     );
     expect(speakable("40 mi south of here")).toBe("forty miles south of here.");
-    // A bare degree with no unit still reads "degrees" (the existing behaviour, unchanged).
+    // A bare degree with no unit still reads "degrees" (the existing behavior, unchanged).
     expect(speakable("tilt it 45° back")).toBe("tilt it forty five degrees back.");
   });
 
@@ -164,8 +164,8 @@ describe("speakable", () => {
   });
 
   it("brackets a parenthetical with commas so piper pauses around it", () => {
-    expect(speakable("defence spending (target 5% by 2035) and reaffirm")).toBe(
-      "defence spending, target five percent by two thousand thirty five, and reaffirm.",
+    expect(speakable("defense spending (target 5% by 2035) and reaffirm")).toBe(
+      "defense spending, target five percent by two thousand thirty five, and reaffirm.",
     );
     // A parenthetical at a sentence end folds into the period — no ",." / ".," stutter.
     expect(speakable("raise it (a lot).")).toBe("raise it, a lot.");

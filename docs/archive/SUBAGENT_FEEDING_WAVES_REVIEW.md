@@ -17,7 +17,7 @@ gate.
 | 4 | Mint-up-front orphans skipped sessions/run-logs; `admit` has no release → cap double-count | | ● | | Per-wave mint/admit |
 | 5 | Skip predicate unpinned; an ERROR summary (attacker text) can be fed forward | ● | ● | | `ok`-based skip; failed summaries never fed |
 | 6 | Bounded DAG engine — crosses the lean litmus; cheap guard alone fixes the bug | | ● | ● | De-scoped to single hop; guard is the primary fix |
-| 7 | Behavioural fix is a soft prompt nudge + brittle regex guard | | | ● | Guard structural + measurable acceptance bar |
+| 7 | Behavioral fix is a soft prompt nudge + brittle regex guard | | | ● | Guard structural + measurable acceptance bar |
 | 8 | No live surface for 4 nested waves + feed edges on a 352px phone | | | ● | `MAX_WAVES=2`, no nesting, scoped mocks, text feed affordance |
 | 9 | Budget re-check coarser than serial exec; final (deliverable) wave starved | ● | ● | ● | Per-child re-admission + reserved final-wave floor |
 | 10 | Skip vocab blur (cascade vs budget vs deadline vs truncated) | ● | | ● | Explicit `skip_reason` enum, distinct copy |

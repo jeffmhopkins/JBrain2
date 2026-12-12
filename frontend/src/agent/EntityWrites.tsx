@@ -16,7 +16,7 @@ import { ClaimDiffView } from "../review/blocks/ClaimDiff";
 import { domainWord, writeVerb, writeWord } from "./entityWrites";
 import type { FactWrite } from "./types";
 
-/** The domain of a write, as a dot AND its name. The word is not decoration: colour
+/** The domain of a write, as a dot AND its name. The word is not decoration: color
  * alone cannot say "health", and a firewall boundary the owner cannot read is not a
  * boundary they can check. */
 function DomainTag({ domain }: { domain: string }): ReactNode {

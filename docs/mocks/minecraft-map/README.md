@@ -27,10 +27,10 @@ Open each `.html` in a browser. Each file:
 - follows the system theme on load, like the app does, with the mock controls to override it;
 - copies the Minecraft screen's tokens and component styles in dark and light, with tokens only
   for chrome, and type on the token scale;
-- uses the accent text tokens for accent-coloured words, and Lucide-style outline icons;
+- uses the accent text tokens for accent-colored words, and Lucide-style outline icons;
 - keeps a 44 px tap floor on every control, map markers included (a 46 px hit circle; markers
   closer than that cluster);
-- honours `prefers-reduced-motion`.
+- honors `prefers-reduced-motion`.
 
 A dashed **Mock controls** strip above the phone is reviewer chrome, not design. It switches
 between the states, triggers taps (*a death*, *a spot*, *a player*, *a survey spot*,
@@ -62,7 +62,7 @@ six ways:
    the scrubber happens to be.
 3. **No sense of when.** The line gives a date but no time of day and no position, such as
    *2 of 6*. It can't show that Mira_P was on from 5:00 to 6:15 during BlockyFox's Oct 9
-   session. That shows only as a faint band of a similar colour on the same 6 px rail, and the
+   session. That shows only as a faint band of a similar color on the same 6 px rail, and the
    log-in and log-out glyphs don't say whose they are.
 4. **The current session is derived from the scrub time.** Scrub past a session's end and **‹ ›**
    step from a different session than the one the line names.
@@ -76,7 +76,7 @@ six ways:
 
 All three move **Follow** into the transport row, beside the clock. Follow now follows the loaded
 session's player, so player choice is no longer a separate control. Loading a session sets the
-range to that session plus 2 minutes either side, puts the scrubber at its start, and centres the
+range to that session plus 2 minutes either side, puts the scrubber at its start, and centers the
 map there.
 
 - **1 · List.** A full-width **session button** replaces the stepper. It shows the player's
@@ -96,7 +96,7 @@ map there.
   - **Against:** choosing is modal, and the sheet covers the map. Outside the sheet, *when*
     relative to everything else is still invisible, as it was in rev 2.
 - **2 · Lanes.** The scrubber becomes **one lane per shown player** over the range, with each
-  session as a bar in the player's colour and death ticks on the bars.
+  session as a bar in the player's color and death ticks on the bars.
   - The loaded session's lane expands to 44 px. When the range is a day or less, its deaths and
     portal trips become the tappable glyphs from the old marker row.
   - A playhead runs through every lane down to the thumb. A tick row gives days, or hours.
@@ -115,7 +115,7 @@ map there.
     - Zooming back out needs the range control (one drag down at 320 × 568) or a pinch.
     - It grows with the number of players.
 - **3 · Days.** A strip of the days since the first session (**Sun 4 … Today 10**) replaces the
-  stepper. It is edge to edge, with a coloured dot for each player who played that day. Under it
+  stepper. It is edge to edge, with a colored dot for each player who played that day. Under it
   is **that day's sessions as chips**: player disc, start time, and duration or *on now*.
   - Tap a day: the range becomes that day's activity, the scrubber shows its bands, and no chip
     is pressed.
@@ -161,11 +161,11 @@ round.
 
 | Review finding | Revision 2 |
 |---|---|
-| F1 Surface was the default layer | **Biomes** (the hillshaded biome atlas) is the only live layer and the default everywhere, chat card included. Surface and Height are listed, tagged *later*. Colours are the renderer's `BIOME_COLORS`. |
+| F1 Surface was the default layer | **Biomes** (the hillshaded biome atlas) is the only live layer and the default everywhere, chat card included. Surface and Height are listed, tagged *later*. Colors are the renderer's `BIOME_COLORS`. |
 | F2 snapshots, the *Rendering* state | Gone. The status says the map is **live, up to a minute behind**. The Rendering state is replaced by **Zoomed out · 1 px/chunk**. |
 | F3 zoom floor 1/8 | **1 px per chunk** (zoom 4) is the floor; up to 8 px/block client-side. The scale bar reads *1,024 blocks · 1 px = 1 chunk* there. |
 | F4 tile URL | Corrected below (Facts). |
-| F5 dark means unexplored | Replaced by the **satellite survey**: nothing is dark. Explored ground is full colour, the rest is the seed's prediction, dimmed. Fog of war is an optional overlay. |
+| F5 dark means unexplored | Replaced by the **satellite survey**: nothing is dark. Explored ground is full color, the rest is the seed's prediction, dimmed. Fog of war is an optional overlay. |
 | F6 four slots, *last played playing now* | Five slots, the empty one disabled. *Slot 2 · loaded · being played now*. |
 | X1 / A1 / B3 status says Live while replaying | In time mode the line is **Not live · yesterday 4:48 pm**, in `--warn-text`, with **Back to live**. The audit checks it in every time-mode view. |
 | X2 / A2 / B1 map and timeline at 320 × 568 | A: one panel whose working height is stepper, transport and scrubber; the map keeps 188–216 px; floating controls hide below 230 px of map. B: bars collapse to one row, the dock is capped at 50 %. C: the tray is capped at 52 %. |
@@ -178,7 +178,7 @@ round.
 | C3 time mode drops the tapped thing | The crosshair's world point is held when the tray resizes the map; the time-mode readout shows the snapped marker's title; a snapped marker gets the selection ring and the crosshair steps aside. |
 
 The review's non-blocking notes are also done: theme follows the system; type is on the
-token scale (`--fs-chat` is 20 px); raw colours are tokens (two map-only additions, below);
+token scale (`--fs-chat` is 20 px); raw colors are tokens (two map-only additions, below);
 stepper values use non-breaking spaces; the live view fits the online players; loading tiles are
 shimmer-hatched, with their words drawn above the overlays; login and logout marks on the scrubber
 are glyphs, not hairlines; A keeps the time state when you switch to Layers.
@@ -192,7 +192,7 @@ round's assumptions.
   satellite in orbit. Ground nobody has explored is not dark. It is drawn from the seed's
   prediction (`jbrain-predict`) **half-desaturated at 65 % brightness**: the survey
   (`SURVEY_SATURATION`, `SURVEY_BRIGHTNESS`). That holds in **all three dimensions**. Explored
-  ground, meaning chunks the server has generated, is drawn in full colour on top. In the owner's
+  ground, meaning chunks the server has generated, is drawn in full color on top. In the owner's
   words: *"I still want to show explored vs unexplored, but I want generated areas to still be
   pannable"*. So the whole world pans, and the legend reads **Explored · Satellite survey**.
   - The End's void is transparent. The mock shows `--map-void` with a faint starfield.
@@ -204,14 +204,14 @@ round's assumptions.
   base tiles always show today's terrain, so the time-mode status says *terrain as of now*.
 - **Tiles** are 256 × 256 px. Zoom 0 is 1 px per block; zoom *k* is 1 px per 2^*k* blocks, and
   pixels are point samples. Zoom 4, **1 px per chunk**, is the furthest out, at the owner's
-  explicit ask. Zooming in past 1 px/block is client-side nearest-neighbour. Tile (0, 0) starts at
+  explicit ask. Zooming in past 1 px/block is client-side nearest-neighbor. Tile (0, 0) starts at
   block (0, 0) at every zoom.
   - Route: `GET /api/minecraft/map/tile/{dim}/{zoom}/{tx}/{tz}.png?slot=slotN`, with `dim` one of
     `overworld | nether | the_end`.
   - `GET /api/minecraft/map/info` gives `extent`, `tile_blocks`, `max_zoom`, `layers`
     (`surface`, `biomes`) and `predicted`. A tile takes `?layer=surface|biomes` (default
     `surface`).
-- **The base layers** are **Surface** (default: explored ground in its top block's colour,
+- **The base layers** are **Surface** (default: explored ground in its top block's color,
   `render_surface` with `blockcolors.py`) and the hillshaded biome atlas (`render_biome` /
   `render_sampled`). Unexplored ground is the biome survey under both. Height comes later.
 - **No snapshots.** The renderer reads the live LevelDB at most every 60 s, and the tile route
@@ -255,7 +255,7 @@ outer islands from about 1,000 blocks out.
 
 **Now:** Sat Oct 10, 2:40 pm. The map is live, up to a minute behind.
 
-| Player | Colour (token) | On now | Bed | Deaths in the log |
+| Player | Color (token) | On now | Bed | Deaths in the log |
 |---|---|---|---|---|
 | BlockyFox | `--steel` | yes, since 1:58 pm, heading north | in the castle | fell from a high place (Oct 6, the mountains); killed by a Zombie (Oct 7); burned in lava (Oct 9, the Nether) |
 | Mira_P | `--green` | yes, since 2:33 pm, exploring north-east | in the village | killed by a Creeper (Oct 8) |
@@ -280,7 +280,7 @@ outer islands from about 1,000 blocks out.
 | State (mock controls) | What it shows |
 |---|---|
 | Entry | The Minecraft screen with the way in: a **Map** row in A and B, the **map card** in C. |
-| Live · default | Fitted to the online players. Explored ground in colour over the survey; players (live dots pulse, offline ones hollow), trails, deaths, beds and spawn, saved places, structures. |
+| Live · default | Fitted to the online players. Explored ground in color over the survey; players (live dots pulse, offline ones hollow), trails, deaths, beds and spawn, saved places, structures. |
 | Loading tiles | Tiles arrive nearest-first. Missing ones are shimmer-hatched squares marked *loading…*, drawn above the overlays. Status: *Loading map tiles · N of M*. Overlays still draw, because they come from the API. |
 | Zoomed out · 1 px/chunk | The furthest zoom: about 6,000 blocks across the phone, the explored world a small bright patch, structures clustered into count badges. |
 | Unplayed world | **World**: a small explored patch at spawn in a world of survey you can pan. *Hardly played*. |
@@ -290,13 +290,13 @@ outer islands from about 1,000 blocks out.
 | Long session replay | BlockyFox's 3h 42m session at **600×** with **Follow** on. The view jumps into the Nether and back. A toast says *BlockyFox went to the Nether*, then *…died and respawned in the Overworld*. |
 | Chat card | The P3 tool-view in a Minecraft_Dave reply: Biomes, legend and scale bar. One finger scrolls the chat; a tap on the map expands it. |
 
-## Behaviour common to all three
+## Behavior common to all three
 
 - **One map component.** A canvas that pans with one finger, pinch-zooms with two, and zooms with
   the wheel or + / −, from 8 px per block out to 1 px per chunk. `touch-action: none` on the full
   map only. A scale bar with **N↑** is always drawn, north (−Z) up, and states blocks per pixel
   once a pixel is two blocks or more.
-- **Base layer:** **Surface** (true colour where explored, the default) or **Biomes** (explored
+- **Base layer:** **Surface** (true color where explored, the default) or **Biomes** (explored
   + satellite survey), remembered per device. **Height** is listed, disabled, *later*.
 - **Overlays**, each a switch:
   - Players;
@@ -343,7 +343,7 @@ outer islands from about 1,000 blocks out.
     revision 2's **stepper** *‹ BlockyFox · Oct 9 · 3h 42m · 2.6 km ›* with **Follow**;
   - then **play/pause**, **speed** (1× / 10× / 60× / 600×, one tap cycles), the time and
     **Now/Live**;
-  - then the **scrubber**: a 28 px thumb on a 44 px track, coloured session bands, and event
+  - then the **scrubber**: a 28 px thumb on a 44 px track, colored session bands, and event
     glyphs (skull, portal, log-in, log-out) that cluster below 44 px apart;
   - then the range presets **Session · Today · Week · All** and the player chips, one drag
     further.
@@ -382,7 +382,7 @@ outer islands from about 1,000 blocks out.
   - **mid**: the layer grid, or the stepper, transport and scrubber;
   - **open**: 80 %, adding the overlays, legend, presets and chips.
 
-  The map always re-centres in the part the panel leaves.
+  The map always re-centers in the part the panel leaves.
 - **Time mode survives the tabs.** Open Layers mid-replay to switch on *Explored by* and watch
   the veil lift; the status line keeps saying *Not live* and offers **Back to live**.
 - **What you tapped** sits above the tabs. In time mode it is a single row (icon, title,
@@ -410,7 +410,7 @@ outer islands from about 1,000 blocks out.
   scrolls inside: stepper and transport first.
 - **For:** nothing covers the map uninvited; the most predictable layout.
 - **Against:** about 140 px of permanent chrome when idle. In time mode the dock's cap means the
-  presets and chips are a scroll away. Callouts in the live view still hide neighbours.
+  presets and chips are a scroll away. Callouts in the live view still hide neighbors.
 
 ### C — map card, crosshair readout, shared sheet
 
@@ -419,7 +419,7 @@ outer islands from about 1,000 blocks out.
 - **Full screen:**
   - a top bar with back, *Castle Hill / Overworld · Biomes* (opens the sheet), **Timeline** and
     **Layers**;
-  - a **fixed centre crosshair**;
+  - a **fixed center crosshair**;
   - a readout under the map. It starts with the status line, then describes what the crosshair
     is on. A marker within 24 px snaps it, gets the selection ring, and the crosshair steps aside.
 - **World, dimension, layers and who's shown** live in the shared bottom **Sheet**. The
@@ -458,7 +458,7 @@ the list's screen-reader *Nether* text had inherited the glyph's violet, at 2.5 
 Revision 2's check follows.
 
 Headless Chromium (Playwright, `/opt/pw-browsers`) ran every variant at **390 × 844,
-320 × 844 and 320 × 568**, in **dark and light**, with the page's colour scheme set so the
+320 × 844 and 320 × 568**, in **dark and light**, with the page's color scheme set so the
 system-theme default was checked too. It covered:
 
 - all 10 states;
@@ -515,7 +515,7 @@ These need the owner's sign-off, and a DESIGN extension in the implementing PR:
 1. **`minecraft_map` tool-view carve-out.** DESIGN refuses map tiles in tool-views except the
    location domain's on-box proxy, and says *no other domain gets a tile view without its own
    decision*. Proposal: the P3 card is a registered `minecraft_map` view. The model fills only
-   data slots (`slot`, `dim`, centre, zoom, overlay toggles, the item it is about) and authors
+   data slots (`slot`, `dim`, center, zoom, overlay toggles, the item it is about) and authors
    **no URL**. The component builds tile sources itself from the on-box
    `/api/minecraft/map/tile` route. The plan's catalog had `minecraft_map` returning an image
    artifact; this replaces that with the live component.
@@ -527,7 +527,7 @@ These need the owner's sign-off, and a DESIGN extension in the implementing PR:
    - `--map-ink` and `--map-ink-on` (glyph ink and the dark initial on a player disc).
 
    The void, veil, halo and ink stay dark-on-light in both themes because they are part of the
-   picture; only the plate follows the theme. Biome colours are the renderer's table, raw RGB
+   picture; only the plate follows the theme. Biome colors are the renderer's table, raw RGB
    inside the image, like other canvas content.
 3. **Absolute-size exemption.** Add the map component's class prefix (`.mc-map*`) to DESIGN's
    list of canvas-drawing views whose sizes do not scale with the text-size setting. This covers
@@ -549,7 +549,7 @@ These need the owner's sign-off, and a DESIGN extension in the implementing PR:
 - **The offline cache** is per device: the tiles last viewed. How much to keep is open.
 - **Copy X Z** copies `X Z` as two numbers. Markers know Y (structures don't), so *Copy X Y Z*
   for markers is a cheap later addition for `/tp`.
-- **Not covered:** the true-colour Surface and Height layers' legends, `changes` and `slice@Y`
+- **Not covered:** the true-color Surface and Height layers' legends, `changes` and `slice@Y`
   (fair play), share links for players, and real gate data (M12).
 
 ## Known issues in this round

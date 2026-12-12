@@ -127,7 +127,7 @@ async def test_a_panel_cannot_post_as_its_sibling(maker: async_sessionmaker) -> 
             )
             await s.commit()
     # A WITH CHECK violation raises rather than silently dropping the row, which is the
-    # behaviour we want: a refused send must not look like a delivered one.
+    # behavior we want: a refused send must not look like a delivered one.
     assert "policy" in str(caught.value).lower()
 
 
@@ -371,7 +371,7 @@ async def test_the_roster_collapses_the_keys_a_reflash_leaves_behind(
     """ONE ROW PER NAME, NEWEST KEY WINS.
 
     Every `/flash` mints a fresh device key and nothing retires the old one. The live box had
-    thirteen unrevoked principals labelled "panel Quorra" — one physical panel, re-flashed — and
+    thirteen unrevoked principals labeled "panel Quorra" — one physical panel, re-flashed — and
     two more unnamed, so `send(to="panel")` saw fifteen candidates where it needs exactly one.
     Even with the RLS fix above, that alone would have kept the feature at 409 forever.
 
@@ -427,7 +427,7 @@ async def test_dads_recording_reaches_the_panel_it_was_addressed_to(
     `JPANEL_PLAN.md` §3b made the asymmetry binding — the PWA composed text and nothing else.
     The owner amended it: *"PWA should also be able to actually send audio, a voice message,
     that have the option to send text that gets rendered."* The reason is the one `DAD_VOICE`
-    already exists for: a synthesised voice reading a father's words is not his voice, and for
+    already exists for: a synthesized voice reading a father's words is not his voice, and for
     a child who cannot read it is the only thing that carries who the message is from.
 
     What has to hold in Postgres is that an owner-composed VOICE row is a first-class message:

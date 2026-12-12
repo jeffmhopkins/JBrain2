@@ -10,13 +10,13 @@ params:
       description: A crew seat, or in a fight an NPC's id.
     points:
       type: integer
-      description: The damage before armour, such as a fall's or a fire's, as the rules give it.
+      description: The damage before armor, such as a fall's or a fire's, as the rules give it.
     why:
       type: string
       description: What caused it, in a few words.
     armour:
       type: integer
-      description: 'Optional: armour that stops part of it.'
+      description: 'Optional: armor that stops part of it.'
     stun:
       type: boolean
       description: 'Optional: stun damage, from a stunner or a blow meant to knock out. It only

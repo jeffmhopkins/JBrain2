@@ -23,7 +23,7 @@ invented for the machinery:
   indented `.sub` sub-agent rows);
 - the **`deep_research_report` card** for the finished state — `tv-dr` head + provenance
   chips + roster rows (`tv-syn-*`) with per-child session deep-links;
-- favicon `[^n]` citations (`md-webcite`), and the **complexity colours** (deep `--violet`,
+- favicon `[^n]` citations (`md-webcite`), and the **complexity colors** (deep `--violet`,
   comparative `--steel`, simple `--green`).
 
 The only additions are an **amber "deepest" identity badge** (amber = the research accent,
@@ -38,13 +38,13 @@ once`), and the roster nests sub-agents under their task agent.
 | **B — Run banner + reopen** | A slim amber-edged banner (question · steel progress bar · `round · sources · coverage · elapsed`) holds the chat; **"View progress" expands** the full timeline on tap. | Keeps an hour-long run from dominating the thread and reads well when the owner moves on to other messages; the detail is one tap away, not always-open. |
 | **C — Two-tier emphasis** | Same timeline, but the active stage foregrounds what deepest **adds** over deep_research: the orchestrator → task-agent → sub-agent recursion, with a tier legend + nested (dashed) sub-agent rows. | Most distinct; teaches why the run is "deeper". Slightly busier; leans on the recursion being the interesting story. |
 
-**Recommendation (author):** **A** best honours the "heavy reliance on deep_research
+**Recommendation (author):** **A** best honors the "heavy reliance on deep_research
 commonality" ask — it *is* the deep_research card, backgrounded — with B's collapse as a
 strong hedge if a persistent hour-long card proves too heavy in the thread. C's two-tier
 emphasis can be folded into whichever wins (the nested sub-rows are the same `.fb-sa-row.sub`
 primitive) rather than shipped as its own layout.
 
-**Chosen: A — Backgrounded card** (owner, 2026-07-22). It best honours the "heavy reliance
+**Chosen: A — Backgrounded card** (owner, 2026-07-22). It best honors the "heavy reliance
 on deep_research commonality" ask — it *is* the deep_research card, backgrounded. Folded
 into `../../reference/DESIGN.md` §"Deepest research — the in-flight surface"; implemented as
 `DeepestRunCard` in `frontend/src/agent/FullBrainSurface.tsx` + the `.fb-deepest-*` styles,

@@ -488,7 +488,7 @@ def test_even_sharing_and_mental_healing_and_waking() -> None:
     assert healing.waking_dm(2) == DM("earlier tries to wake", 2) and healing.waking_dm(0) is None
 
 
-# ---------- ageing and pensions ----------
+# ---------- aging and pensions ----------
 
 
 @pytest.mark.parametrize(

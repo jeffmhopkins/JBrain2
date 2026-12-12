@@ -107,7 +107,7 @@ def _turn_disrupted_by_coder(
     is running AND a non-coder model is resident in the gateway — the model that handler is
     mid-call on, which warming the coder unloads. A job on the separate embed/TEI service
     leaves nothing reasoning-resident, so it isn't flagged: activating code mode wouldn't
-    disrupt it (and it must not be cancelled). The launcher gates its power-on toggle on this,
+    disrupt it (and it must not be canceled). The launcher gates its power-on toggle on this,
     and `set_power` cancels exactly this turn once the owner confirms."""
     return bool(running_kinds) and any(r != coder_served for r in resident)
 
@@ -600,7 +600,7 @@ async def set_power(body: PowerBody, owner: OwnerDep, request: Request) -> dict[
             resident = cast("Sequence[str]", model["resident"])
             if _turn_disrupted_by_coder(running, resident, cast(str, model["served"])):
                 await queue.cancel_running(
-                    _maker(request), _owner_ctx(owner.id), reason="cancelled: code mode activated"
+                    _maker(request), _owner_ctx(owner.id), reason="canceled: code mode activated"
                 )
     else:
         # Release the box FIRST, so `_free_coder_and_restore` can reload the general hot set

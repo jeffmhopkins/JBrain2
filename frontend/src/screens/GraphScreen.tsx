@@ -1,13 +1,13 @@
 // The entity graph "Map" — a mobile-first local view (mock
-// docs/mocks/entity-graph/graph-n1-labeled-zoom.html). The screen centres on one
-// focal entity and lays its capped 1–2 hop neighbourhood out with a small force
-// pass — focal pinned at the middle, neighbours settled organically (charge +
+// docs/mocks/entity-graph/graph-n1-labeled-zoom.html). The screen centers on one
+// focal entity and lays its capped 1–2 hop neighborhood out with a small force
+// pass — focal pinned at the middle, neighbors settled organically (charge +
 // collide + link springs), pre-settled synchronously with no perpetual
 // animation — so it never becomes an unreadable hairball on a phone and never
 // overlaps tap targets. Every connection renders identically and carries its
 // predicate label; a type-filter chip rail drops whole entity types from the
 // map. A persistent bottom panel lists the focal's relationships as fat tappable
-// rows; tapping a node or a row re-centres (the breadcrumb tracks the walk).
+// rows; tapping a node or a row re-centers (the breadcrumb tracks the walk).
 // Search is the front door. Tap-only: hover is never the affordance.
 
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -22,7 +22,7 @@ import {
 
 interface GraphScreenProps {
   onOpenEntity: (entityId: string) => void;
-  /** Entity to centre on at open; when absent, the whole graph loads (root = "Me"). */
+  /** Entity to center on at open; when absent, the whole graph loads (root = "Me"). */
   rootId?: string;
   load?: (entityId: string, depth: number) => Promise<EgoGraph>;
   loadFull?: () => Promise<EgoGraph>;
@@ -183,8 +183,8 @@ const REDUCED = (): boolean =>
 // drive where edges meet the circle.
 const DISC = { 0: 60, 1: 44, 2: 32 } as const;
 const radiusOf = (hop: number) => (hop === 0 ? 30 : hop === 1 ? 22 : 16);
-// The inner ring shows every direct neighbour (all the focal's connections);
-// the outer ring brings a few of each neighbour's own links for context.
+// The inner ring shows every direct neighbor (all the focal's connections);
+// the outer ring brings a few of each neighbor's own links for context.
 const SECOND_CAP = 4;
 
 interface Pos {
@@ -215,7 +215,7 @@ function hashStr(s: string): number {
 }
 
 /**
- * Settle the local neighbourhood with a small force pass — charge repulsion,
+ * Settle the local neighborhood with a small force pass — charge repulsion,
  * collide (so type discs never overlap) and link springs — pinning the focal at
  * the origin. Runs to a fixed iteration count synchronously, so the map reads
  * organically (not as fixed rings) without any perpetual animation. Positions
@@ -294,7 +294,7 @@ export function settleLocal(
         p.vy = 0;
         continue;
       }
-      p.vx += -p.x * 0.006; // gentle centring keeps the set framed
+      p.vx += -p.x * 0.006; // gentle centering keeps the set framed
       p.vy += -p.y * 0.006;
       p.vx *= 0.84;
       p.vy *= 0.84;
@@ -335,12 +335,12 @@ export function GraphScreen({
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [panelH, setPanelH] = useState(300);
-  // Entity types excluded from the on-graph neighbourhood (the focal is always
+  // Entity types excluded from the on-graph neighborhood (the focal is always
   // shown). The panel still lists every relationship; only the map is filtered.
   const [typeOff, setTypeOff] = useState<Set<EntityTypeKey>>(() => new Set());
 
   // The dataset both the map and the panel read: a named root's 2-hop ego when
-  // given, else the whole graph (centred on "Me"). Re-centring explores within it.
+  // given, else the whole graph (centered on "Me"). Re-centering explores within it.
   useEffect(() => {
     let stale = false;
     setPhase("loading");
@@ -371,7 +371,7 @@ export function GraphScreen({
     return m;
   }, [graph]);
 
-  // Adjacency (ordered, deduped) + the representative edge per neighbour pair,
+  // Adjacency (ordered, deduped) + the representative edge per neighbor pair,
   // used for the ring layout and the panel's relationship rows.
   const { adjacency, relOf, degree } = useMemo(() => {
     const adj = new Map<string, string[]>();
@@ -475,7 +475,7 @@ export function GraphScreen({
         label: pl?.label ?? edgeLabelText(e.predicate),
         arrowStart: pl?.arrowStart ?? false,
         arrowEnd: pl?.arrowEnd ?? true,
-        // every connection is labelled the same way — show wherever the segment
+        // every connection is labeled the same way — show wherever the segment
         // has room, so labels don't pile up on very short edges.
         showLabel: len > 46,
       });
@@ -483,7 +483,7 @@ export function GraphScreen({
     return out;
   }, [graph, layout]);
 
-  // The focal's direct relationships, for the panel rows (unique neighbours).
+  // The focal's direct relationships, for the panel rows (unique neighbors).
   const rels = useMemo<Rel[]>(() => {
     if (!focal) return [];
     const out: Rel[] = [];
@@ -556,9 +556,9 @@ export function GraphScreen({
     updateLabels();
   }, [updateLabels]);
 
-  // Centre the fresh local layout whenever the focal or panel size changes —
+  // Center the fresh local layout whenever the focal or panel size changes —
   // the focal (world origin) sits at the middle of the stage.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: panelH is read via the stage size at apply time; it must retrigger centring.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: panelH is read via the stage size at apply time; it must retrigger centering.
   useEffect(() => {
     const stage = stageRef.current;
     view.current = {
@@ -801,7 +801,7 @@ export function GraphScreen({
         className="graph-stage"
         ref={stageRef}
         role="application"
-        aria-label="Entity graph — tap a node to re-centre, pinch to zoom"
+        aria-label="Entity graph — tap a node to re-center, pinch to zoom"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

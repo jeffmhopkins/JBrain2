@@ -1,6 +1,6 @@
 ---
 name: external_video
-version: 2
+version: 3
 permission: web
 params:
   type: object
@@ -14,7 +14,7 @@ params:
         transcript of one library video by url/id.
     query:
       type: string
-      description: For action=search — what to look for across the analysed-video library.
+      description: For action=search — what to look for across the analyzed-video library.
     url:
       type: string
       description: For action=read — the URL (or id) of a video already in the library (e.g. a search result's link).
@@ -35,7 +35,7 @@ examples:
   - {action: list}
   - {action: read, url: "https://www.youtube.com/watch?v=abc123"}
 ---
-Read the owner's library of analysed YouTube videos — the transcripts, spoken content, and
+Read the owner's library of analyzed YouTube videos — the transcripts, spoken content, and
 on-screen descriptions of videos that have been ingested. ONE tool, three read actions — set
 `action`:
 
@@ -48,7 +48,7 @@ on-screen descriptions of videos that have been ingested. ONE tool, three read a
 - read — the FULL transcript of one library video by `url` (or id); page a long one with `from_ms`.
   Use after search when a single excerpt isn't enough.
 
-This reads ONLY videos ALREADY analysed into the library — NOT an arbitrary URL the owner just
+This reads ONLY videos ALREADY analyzed into the library — NOT an arbitrary URL the owner just
 handed you (for a fresh YouTube/web URL, web_fetch it instead — it returns the caption transcript
 directly). To SHOW a video's analysis card to the owner use show_external_video; to REMOVE one use
 remove_external_video (those stay separate — this umbrella is read-only). Quoted third-party video

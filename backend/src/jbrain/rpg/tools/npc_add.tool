@@ -21,7 +21,7 @@ params:
       type: object
       description: 'Traveller games only, optional: their fighting numbers, kept on the
         roster so they fight the same next time and carry their wounds: STR, DEX, END, INT,
-        EDU, SOC (0 to 15, unnamed ones 7), armour, attack_dm (weapon skill plus its
+        EDU, SOC (0 to 15, unnamed ones 7), armor, attack_dm (weapon skill plus its
         characteristic DM) and weapon (name and damage). Use the adventure''s numbers.'
   required:
   - name

@@ -59,7 +59,7 @@ def test_cancel_live_turn_cancels_only_the_running_turn_for_this_session() -> No
     # Stop reaches the in-flight continuation for THIS conversation…
     mine = _FakeLive("sess-1")
     other = _FakeLive("sess-2")  # a different chat's turn is untouched
-    done = _FakeLive("sess-1", done=True)  # an already-finished turn isn't re-cancelled
+    done = _FakeLive("sess-1", done=True)  # an already-finished turn isn't re-canceled
     _cancel_live_turn(_req({"a": mine, "b": other, "c": done}), "sess-1")
     assert mine.cancelled is True
     assert other.cancelled is False

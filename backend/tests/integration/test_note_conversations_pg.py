@@ -1,6 +1,6 @@
 """`NoteConversationRepo` against real Postgres (migration 0191).
 
-The behaviour that lives in SQL rather than in Python: the one-live-conversation partial
+The behavior that lives in SQL rather than in Python: the one-live-conversation partial
 unique index and which states it treats as live, the ledger's `seq` ordering and its
 late `turn_id` binding, and the whole-conversation `touched`/`projected` union that
 constraint 6's settle sweep reads back.

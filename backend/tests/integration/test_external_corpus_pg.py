@@ -405,7 +405,7 @@ async def test_filter_new_video_ids_skips_ingested(maker) -> None:  # noqa: F811
 
 
 async def test_latest_channel_analysis_by_channel(maker) -> None:  # noqa: F811
-    # check_channel names the channel's most-recently-analysed video when it finds nothing new.
+    # check_channel names the channel's most-recently-analyzed video when it finds nothing new.
     await _clear_sources(maker)
     async with scoped_session(maker, OWNER) as s:
         for vid, title, cid, day in (
@@ -421,7 +421,7 @@ async def test_latest_channel_analysis_by_channel(maker) -> None:  # noqa: F811
                 ),
                 {"vid": vid, "title": title, "cid": cid, "ts": datetime(2026, 7, day, tzinfo=UTC)},
             )
-        # A same-channel row still mid-analysis must not be picked as "last analysed".
+        # A same-channel row still mid-analysis must not be picked as "last analyzed".
         await s.execute(
             text(
                 "INSERT INTO app.external_sources"
@@ -437,7 +437,7 @@ async def test_latest_channel_analysis_by_channel(maker) -> None:  # noqa: F811
     title, analyzed_at = prior
     assert title == "Newest Episode" and analyzed_at == datetime(2026, 7, 20, tzinfo=UTC)
 
-    # None when no listed id is in the library (channel never analysed) or the list is empty.
+    # None when no listed id is in the library (channel never analyzed) or the list is empty.
     assert await latest_channel_analysis(maker, "youtube", ["totally-unknown"]) is None
     assert await latest_channel_analysis(maker, "youtube", []) is None
 

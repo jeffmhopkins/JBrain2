@@ -90,7 +90,7 @@ Inline approvals is the parallel in-conversation surface
   **stack**, which shows *which twelve* and lets them flick out exceptions (mock C).
 - **Every leaf starts approved; you decline the exceptions**
   (`InlineProposal.tsx:78-84`). This default-in inversion is the single most thumb-efficient
-  idea in the shipped code. It becomes the stack's chip behaviour.
+  idea in the shipped code. It becomes the stack's chip behavior.
 - **Trace / evidence blocks** (`blocks/Trace.tsx`, `Evidence.tsx`). Keep evidence — the cited
   snippet with `<mark>` (`display.py:1-5`) is what makes a question answerable without opening
   the note. The pipeline-stage **trace** dies with the pipeline; its replacement is the
@@ -213,7 +213,7 @@ what "commit what you're confident about" means.
 
 | Class | Window | Default at expiry |
 |---|---|---|
-| Low-regret tier-2 leaf (a car's colour) | **7 days** | commit the guess, mark `assumed` |
+| Low-regret tier-2 leaf (a car's color) | **7 days** | commit the guess, mark `assumed` |
 | Ordinary tier-1 fact (an employer) | **30 days** | commit the guess, mark `assumed` |
 | Destructive / irreversible (an entity **merge**) | **60 days** | the conservative branch — **do not merge**, record `declined by default`, stop asking |
 | Firewall domain (health · finance · location) | **never** | stays open — see the open question in §12 |
@@ -369,7 +369,7 @@ every question answered in that window.
   (`agent/proposals.py:192-233`). Reuse verbatim in spirit, and copy the consolidation shape:
   *"Enacted 3 of 4 — 2 approved, 1 corrected (HCTZ → 25 mg) · declined 1 …"* becomes *"You
   answered 7 of the things I asked: 5 as I'd guessed, 1 corrected (employer → Ozone Labs),
-  1 dropped — I'll stop asking about vehicle colours."*
+  1 dropped — I'll stop asking about vehicle colors."*
 - The **framing** is the shipped data-not-instruction wrapper (`api/agent.py:605-620`), with a
   third variant beside `proposal_outcome` / `deferred_outcome`. It carries the same two
   obligations: it is data for the agent to acknowledge and continue from, and the agent **must
@@ -444,7 +444,7 @@ serving nothing.
    and whether it can reliably produce a `default_action` per question, is another dossier's
    territory. This design *depends* on it: the filing gate in §6(a) is only enforceable if the
    agent can be made to always have a position.
-2. **Volume.** "≤3 per note", "40 open", "top band 0–5" are engineering judgements, not
+2. **Volume.** "≤3 per note", "40 open", "top band 0–5" are engineering judgments, not
    measurements. They should be tunable settings on first build, and the caps are the thing to
    instrument first.
 3. **Regret weights.** The four factors are all computable, but their relative weighting is

@@ -37,7 +37,7 @@ CODER_INPUT_UNIT="jbrain-coder-input.service"
 # The slice's memory cap until the owner sets a Coder budget (the supervisor applies that
 # with `systemctl set-property`, whose drop-in outranks this file): two sessions at 6.25 GB.
 CODER_MEMORY_MAX=16G
-# runsc needs this or newer to honour `--cgroup-parent` with the systemd cgroup driver.
+# runsc needs this or newer to honor `--cgroup-parent` with the systemd cgroup driver.
 MIN_SYSTEMD=244
 
 # Overridable so the tests can point every host path at a temporary tree, the same

@@ -400,7 +400,7 @@ def _resume_message(title: str, url: str) -> str:
     """The short, server-authored NOTICE a finished analysis resumes the chat with — it just
     tells jerv the analysis is done and in the library and to carry on with the owner's
     original request, reading the content on demand. Deliberately NOT the summary or
-    transcript: the old behaviour pasted a wall of text that rendered as a pseudo-owner
+    transcript: the old behavior pasted a wall of text that rendered as a pseudo-owner
     bubble ("guest blurb"); now the content is fetched by tool (`read_external_video`) only
     when the request needs it, so the resume never dumps text into the conversation. Framed
     as a system event, not owner input, by the /chat handler."""
@@ -459,14 +459,14 @@ class StreamAnalysisPipeline:
         result_id = str(payload["result_id"])
         row = await media_results.get(self._maker, SYSTEM_CTX, result_id)
         if row is None or row.status != "running":
-            return  # reaped or already cancelled before we started
+            return  # reaped or already canceled before we started
 
         analysis: asyncio.Task[None] = asyncio.ensure_future(self._run(payload, result_id))
         watch = asyncio.ensure_future(self._watch_cancel(result_id, analysis))
         try:
             await analysis
         except asyncio.CancelledError:
-            # The watcher cancelled us on a Stop: the row is already 'canceled'. Swallow
+            # The watcher canceled us on a Stop: the row is already 'canceled'. Swallow
             # (do NOT re-raise to the worker, which would fail+retry the job) and leave
             # the row as-is — the ffmpeg/whisper legs were terminated by the cancel (P1).
             log.info("stream.analysis_cancelled", result_id=result_id)
@@ -516,7 +516,7 @@ class StreamAnalysisPipeline:
             return
         result, frames, source = out
         # Write a full-mode analysis through to the durable external-source corpus so it's
-        # searchable later (the "any video analysed goes in the library" intent). Reuses the
+        # searchable later (the "any video analyzed goes in the library" intent). Reuses the
         # analysis just produced — zero extra model cost. Best-effort: a corpus-write failure
         # must never fail the chat-facing analysis, so it's swallowed here.
         if mode == "full":

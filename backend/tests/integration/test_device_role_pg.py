@@ -198,7 +198,7 @@ async def test_retirement_does_not_reach_across_roles(maker: async_sessionmaker)
     """A display named `Jeff` must not retire a pet named `Jeff`.
 
     The narrowness is the point: identity across a re-flash is the NAME, because the physical
-    unit carries nothing else the box can recognise. Matching on name alone would let the owner's
+    unit carries nothing else the box can recognize. Matching on name alone would let the owner's
     desk box silently kill a panel on a child's wall.
     """
     devices = SqlDeviceRepo(maker)

@@ -1,6 +1,6 @@
 ---
 name: rpg.traveller.backstory_term
-version: rpg-traveller-backstory-term-v2
+version: rpg-traveller-backstory-term-v3
 description: Writes the player's note on one term of a Traveller's lifepath from that term's record, consistent with the life so far, the other terms' notes and any saved history. The player edits or keeps it.
 strength: low
 input: [name, term, status, facts, notes, history, cap]
@@ -38,3 +38,6 @@ How to write it:
   connecting detail: never a new major event, person or possession.
 
 Answer with the note only.
+
+Spell in American English (armor, maneuver, color, defense, center), even where the rulebook
+spells a word the British way; a direct quote from it stays as written.

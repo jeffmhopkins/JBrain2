@@ -172,7 +172,7 @@ Q8 vision model hot beside gpt-oss-120b) at a thinner margin; raise it for more 
 The Settings → On-box models screen exposes the same rule: **Staging** an available model is a
 transient *preview* — it dry-runs the eviction (`plan-load`) so you can see what loading it
 would evict before you commit, and **Load** applies exactly that. (There is no persisted
-keep-hot pin: models you use stay warm on their own via the restore above.) The **Catalogue**
+keep-hot pin: models you use stay warm on their own via the restore above.) The **Catalog**
 tab also carries an **Available** switch per installed model: making one *unavailable* takes it
 out of the router's swap roster (and unloads it) without deleting the weights, so it flips back
 instantly — distinct from **Uninstall**, which prunes the weights. A model that
@@ -580,7 +580,7 @@ and isn't flagged). When it's set, toggling code mode **on** holds at a confirm 
 `<kind>` turn is running … activating code mode ends it") before starting anything. On confirm,
 `set_power` **cancels** that turn — `queue.cancel_running` marks it terminally failed with
 `attempts` forced to the ceiling, so the worker's own mid-call failure handling can't requeue it
-(`queue.fail` has no `status='running'` guard). A cancelled report does **not** resurrect (matching
+(`queue.fail` has no `status='running'` guard). A canceled report does **not** resurrect (matching
 the deliberate "end it" choice); self-healing kinds (ingest/embed/integration) are re-enqueued by
 their reconcile sweeps regardless. Cancel is scoped to the disruptive turn only, so a background
 embed/ingest job on the TEI service is left to finish.
@@ -658,7 +658,7 @@ Two things to know before you point anything at it:
   weights file. So (a) selecting this model for a real task silently displaces JBrain's own
   prompting, and (b) the vendor's 2.4% residual-refusal figure is measured *with* that prompt in
   place, not for the weights alone. Read any result you get as "model + jailbreak prompt".
-- **Vendor-labelled experimental.** Same serving shape as `qwen3.8-27b-q4` (dense 27B, text +
+- **Vendor-labeled experimental.** Same serving shape as `qwen3.8-27b-q4` (dense 27B, text +
   vision, MTP self-speculation, hybrid thinking, 262k native window), so it co-resides beside
   gpt-oss-120b — but it is a modified research checkpoint, not a released model. If a load
   misbehaves, fall back to `qwen3.8-27b-q4` and compare.
@@ -794,7 +794,7 @@ That last one is the trap worth remembering: **`gpu_guard` reads GTT device-wide
 per-process**, so anything loading concurrently lands in the reading and is attributed to the
 model being loaded. A measurement taken while the box is not exclusively yours is not a
 measurement of your model. None of the earlier attempts ever had the box to themselves, and
-holding it empty only became possible once the warm keeper started honouring the auto-reload
+holding it empty only became possible once the warm keeper started honoring the auto-reload
 switch.
 
 ### Two things auto-load models, and the switch governs both
@@ -872,7 +872,7 @@ these are hybrid-thinking models: a caption that comes back EMPTY usually means 
 was spent on the reasoning block, not that vision failed — check `reasoning_chars` in the
 `llm.complete` log line before concluding anything, and give it 600 tokens rather than 150.
 
-### What the speculation numbers mean, and what to optimise
+### What the speculation numbers mean, and what to optimize
 
 This build of llama-server exposes **no draft/accept counters at all** — the metric set is
 prompt/predict/decode totals and nothing else. The acceptance rate cannot be read directly, so
@@ -885,7 +885,7 @@ speculation is doing nothing.
 Both figures are **process-lifetime totals**. For one request, read before and after and divide
 the deltas — otherwise warm-up and every earlier request are folded in.
 
-**Optimise `tokens_per_second`, never `tokens_per_step`.** They disagree, and following the
+**Optimize `tokens_per_second`, never `tokens_per_step`.** They disagree, and following the
 wrong one leads the wrong way. Measured on an uncontended box, 400 output tokens, `pet.thought`:
 
 | `--spec-draft-n-max` | tok/step @ ~30 tok ctx | t/s | tok/step @ ~8.6k ctx | t/s |
@@ -1129,7 +1129,7 @@ runs `ensure_room`, which evicts the model the operator just deliberately loaded
 churn behind the long-standing "I stage a model and gpt-oss-120b comes back" report — operator
 intent versus keeper intent, not reload collateral.
 
-**Generalisable:** moving a side effect off the writer and onto the reader does not remove it,
+**Generalizable:** moving a side effect off the writer and onto the reader does not remove it,
 it re-times it. Ask what else is in flight at the new moment — here, the load the caller is
 about to start.
 
@@ -1270,7 +1270,7 @@ built without the loaders (the tests). Both under-reserve rather than over-reser
 **watchdog** measures real growth mid-flight and aborts, which is what makes that survivable.
 
 **Where the vision cost really is.** The large allocation behind #27146 is the CLIP/mtmd
-encoder's attention matrix — F32 `[n_patches, n_patches, n_head]`, materialised when flash
+encoder's attention matrix — F32 `[n_patches, n_patches, n_head]`, materialized when flash
 attention is off in the CLIP graph. Two properties decide where it belongs in the budget:
 
 - **It is not a load-time cost.** llama.cpp warms the projector at a capped 46×46 = 2116 image
@@ -1324,7 +1324,7 @@ some cost to grounding accuracy on small text.
 ### Stopping the box loading models on its own
 
 **Settings → LLM → Auto-restore models** (under the memory meter). ON — the default and the
-long-standing behaviour — means that after a displacement (an image render, a code session, a
+long-standing behavior — means that after a displacement (an image render, a code session, a
 big one-off) the box puts the displaced models back once the turn ends, so it settles at its
 steady state rather than cold-loading next turn. OFF means it stops: a model comes back only
 when a turn actually needs one.
@@ -1360,7 +1360,7 @@ of drafting.
 
 Readings come from the supervisor's `/metrics` → `gpu_mem`, which reads
 `/sys/class/drm/card*/device/mem_info_*`. A box that can't read them (no amdgpu, supervisor
-down) degrades to the old unguarded behaviour rather than refusing to serve.
+down) degrades to the old unguarded behavior rather than refusing to serve.
 
 Two things deliberately have no remote path. The **`-np` slot count** is owner-authenticated
 (PWA only) — but a speculative model is clamped to one slot in the config generator regardless,
@@ -1395,7 +1395,7 @@ standard gateway, never beside it — both up at once would not fit in 128 GB
    walks *draining* (local calls pause, in-flight ones get up to 60 s to finish) → *stopping*
    → *starting* → *loading* → *smoke* (a text reply, a tool call, an image read) → *done*. Any
    failure stops Flash-Next and puts Standard back (*rolled_back*, with the reason); the
-   switch is a box event either way. While it is still *draining* it can be cancelled
+   switch is a box event either way. While it is still *draining* it can be canceled
    (`POST /api/settings/llm/engine/cancel`) at no cost; after that it runs to the end. If an
    engine cannot be confirmed stopped or started, the switch reports what is actually up — and
    says **NO local engine is up** when nothing is; switch again, or Ops → Update brings the
@@ -1703,7 +1703,7 @@ rather than merely stopping it, then waits for it to actually be gone. Stopping 
 leaves the kernel reclaiming tens of gigabytes exactly as the build starts allocating —
 the race that drove a reclaim livelock and hard-locked the host, keyboard included — and a
 merely-stopped container is one stray `up -d` away from reloading the weights mid-update.
-`local-models-sync.sh` honours `JBRAIN_SKIP_GATEWAY_START` for the same reason: its own
+`local-models-sync.sh` honors `JBRAIN_SKIP_GATEWAY_START` for the same reason: its own
 restart used to land squarely in that window. The gateway comes back once, deliberately,
 after the rebuild.
 
@@ -1768,7 +1768,7 @@ nothing would ever bring them back.
 Two details matter more than they look. The **page-cache drop** comes immediately before
 the load because `MemAvailable` counts reclaimable cache as free — and reclaiming it under
 pressure is the very thing that livelocks this box, so after a build that just wrote tens
-of GB of layers the number reads fine and cannot be realised in time. Dropping first turns
+of GB of layers the number reads fine and cannot be realized in time. Dropping first turns
 the reading into real free pages; if the drop doesn't move the number, the update log says
 so rather than letting the check quietly measure cache. And the smoke test then **refuses a
 load it cannot afford**: it checks `MemAvailable` against the model's resident cost (weights

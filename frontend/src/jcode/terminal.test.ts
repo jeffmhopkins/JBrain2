@@ -189,7 +189,7 @@ describe("isReplacementInput", () => {
   it("flags OS text-substitution edits and passes normal input through", () => {
     // The double-space→". " shortcut, autocorrect, and smart quotes all fire as replacements.
     expect(isReplacementInput("insertReplacementText")).toBe(true);
-    // Plain typing, composition, and deletion must not be cancelled.
+    // Plain typing, composition, and deletion must not be canceled.
     expect(isReplacementInput("insertText")).toBe(false);
     expect(isReplacementInput("insertCompositionText")).toBe(false);
     expect(isReplacementInput("deleteContentBackward")).toBe(false);

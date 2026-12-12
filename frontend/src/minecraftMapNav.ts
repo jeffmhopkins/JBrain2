@@ -4,8 +4,8 @@
 
 import type { MinecraftDim } from "./api/client";
 
-/** Where the full map opens: the card's world slot, dimension, centre and zoom, and
- *  whether to mark the centre (the thing the card was about). */
+/** Where the full map opens: the card's world slot, dimension, center and zoom, and
+ *  whether to mark the center (the thing the card was about). */
 export interface MapIntent {
   slot: string;
   dim: MinecraftDim;

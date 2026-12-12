@@ -96,7 +96,7 @@ describe("CalendarScreen", () => {
     await waitFor(() => screen.getByText("Dentist"));
     fireEvent.click(screen.getByText("Dentist"));
     expect(screen.getByText(/projected from your notes/i)).toBeInTheDocument();
-    // Status renders as a flag, not a colour the model chose.
+    // Status renders as a flag, not a color the model chose.
     expect(screen.getAllByText("tentative").length).toBeGreaterThan(0);
   });
 

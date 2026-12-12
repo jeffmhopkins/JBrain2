@@ -16,9 +16,9 @@ import type { ToolStep } from "./toolSummary";
 
 export interface Ledger {
   text: string;
-  /** The class the phrase reads in — a name, never a colour (DESIGN.md): the stylesheet
+  /** The class the phrase reads in — a name, never a color (DESIGN.md): the stylesheet
    * owns the palette. The write and resolve phrases keep the `fbw-*` classes they already
-   * shipped with, so their held/failed/already colouring is unchanged. */
+   * shipped with, so their held/failed/already coloring is unchanged. */
   cls: string;
 }
 

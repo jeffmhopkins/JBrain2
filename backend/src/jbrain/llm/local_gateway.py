@@ -55,7 +55,7 @@ log = structlog.get_logger()
 
 
 def _solid_png(size: int, rgb: tuple[int, int, int]) -> bytes:
-    """A size×size single-colour RGB PNG, built from the spec with stdlib only — the image
+    """A size×size single-color RGB PNG, built from the spec with stdlib only — the image
     probe's fixture, so the engine switch can smoke-test vision without an attachment."""
 
     def chunk(kind: bytes, data: bytes) -> bytes:
@@ -188,7 +188,7 @@ class LocalGatewayClient:
         # check a caller can decline is not a safety check.
         self._gpu_probe = gpu_probe
         # The reservation ledger (jbrain.llm.ledger), or None on a box without a database.
-        # IN SHADOW while it is being characterised: it charges and releases against the real
+        # IN SHADOW while it is being characterized: it charges and releases against the real
         # load lifecycle and records what it WOULD have decided, and decides nothing. See
         # `_reservation`.
         self._reservations = reservations
@@ -219,7 +219,7 @@ class LocalGatewayClient:
         # weights it had already read in the page cache, which `read_memory_gb` counts as used
         # — so the next load sees less headroom and is likelier to abort in turn.
         #
-        # Serialising is the honest fix rather than widening the multiple: the ceiling's job is
+        # Serializing is the honest fix rather than widening the multiple: the ceiling's job is
         # to catch an order-of-magnitude balloon, and loosening it to absorb a second model's
         # allocation would blind it to exactly what it exists for. It also halves the transient
         # page cache, since only one model is reading weights at a time. Loads are the box's
@@ -270,7 +270,7 @@ class LocalGatewayClient:
         # GTT, once in the cache the read filled — and the copy that is invisible to
         # `MemAvailable` is the one that killed this host (jbrain.llm.local_weights
         # .drop_weights_page_cache). Unset (a container without the weights mount, the tests)
-        # skips the drop and keeps the prior behaviour.
+        # skips the drop and keeps the prior behavior.
         self._models_dir = models_dir
         # Resident set as of the last `running()` poll, and the models THIS client loaded.
         # Together they say which arrivals came from llama-swap serving a request rather than
@@ -327,7 +327,7 @@ class LocalGatewayClient:
         """Record — and narrate once per transition — any model /running lists in a state
         that is not `ready`.
 
-        MEASUREMENT, not yet a behaviour change. `_parse_running_states` explains why a
+        MEASUREMENT, not yet a behavior change. `_parse_running_states` explains why a
         non-ready model in this list is a hole; what nobody has measured is how often the
         window is actually open on this box, and for which state. Landing the counter first
         is deliberate: the fix removes the thing being measured, so shipping both together
@@ -872,7 +872,7 @@ class LocalGatewayClient:
         which the clamp bounds at "arrived". It is also read at 0.1 GiB resolution
         (`host_metrics.read_page_cache_gb`), which is fine against ~0.4 GiB of growth per poll.
 
-        Best-effort throughout, and cancelled by the caller when the load returns: a failure
+        Best-effort throughout, and canceled by the caller when the load returns: a failure
         here costs memory, never correctness."""
         if model is None or not self._models_dir:
             return
@@ -1101,7 +1101,7 @@ class LocalGatewayClient:
 
         Raises LocalGatewayError if the model can't load; the warm-up itself is best-effort
         (the model is resident regardless — a failed warm-up just leaves that cost on first
-        use, the prior behaviour). Generous timeout: a cold 80B reads tens of GB of weights.
+        use, the prior behavior). Generous timeout: a cold 80B reads tens of GB of weights.
 
         Narrated to the vitals surface for the WHOLE duration — probe, weights, warm-up —
         because that whole duration is what the owner sees as a pinned GPU with nothing in
@@ -1308,7 +1308,7 @@ class LocalGatewayClient:
         if settled is not None:
             resident = settled
 
-        if self._gpu_probe is None:  # no probe wired: the prior, unguarded behaviour
+        if self._gpu_probe is None:  # no probe wired: the prior, unguarded behavior
             async with self._reservation(served_model, model, window, slots):
                 try:
                     await _do_load()
@@ -1623,9 +1623,9 @@ class LocalGatewayClient:
         """`text_probe` with a synthesized image (a solid red square, built in memory — no
         attachment, no DB), so a vision model's projector is exercised end to end. Passing
         means the engine encoded the image and answered; WHAT it answered is reported, not
-        judged, because a one-word colour is a smoke check, not an eval."""
+        judged, because a one-word color is a smoke check, not an eval."""
         content = [
-            {"type": "text", "text": "What colour is this image? Answer in one word."},
+            {"type": "text", "text": "What color is this image? Answer in one word."},
             {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_PROBE_PNG}"}},
         ]
         return await self._probe(
@@ -1880,7 +1880,7 @@ def parse_spec_counters(metrics_text: str) -> dict[str, float]:
 
     CAUTION: both are process-lifetime totals. To measure one request, read before and after
     and divide the deltas — a lifetime figure includes warm-up and every prior request.
-    Optimise on `tokens_per_second`, NOT `tokens_per_step`: deeper drafts raise tokens/step
+    Optimize on `tokens_per_second`, NOT `tokens_per_step`: deeper drafts raise tokens/step
     while lowering throughput, because verifying a longer draft costs more per pass. Measured
     here, --spec-draft-n-max 7 reached 2.381 tokens/step and only 8.38 t/s, against 2.454 and
     20.86 t/s at the default of 3.

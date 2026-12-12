@@ -12,7 +12,7 @@ Managed with raw SQL over an RLS-scoped session, exactly like `jbrain.queue` /
 and the poll endpoint use the owner session; the worker writes progress/result under its
 own `SYSTEM_CTX` (an owner-kind context). Writes that advance the work are guarded on
 `status='running'`, so a `cancel` mid-flight is sticky — a later `complete`/`fail`/
-progress from the (now cancelled) job is a no-op and never resurrects the row.
+progress from the (now canceled) job is a no-op and never resurrects the row.
 """
 
 import json
@@ -157,7 +157,7 @@ async def cancel(
 ) -> bool:
     """Request cancellation (the card's Stop): flip a still-running row to 'canceled' so
     the worker's watcher terminates the job and no late write resurrects it. Returns True
-    if a running row was cancelled, False if it had already finished."""
+    if a running row was canceled, False if it had already finished."""
     async with scoped_session(maker, ctx) as session:
         res = await session.execute(
             text(

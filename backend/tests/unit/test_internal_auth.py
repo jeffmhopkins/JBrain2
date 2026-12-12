@@ -311,7 +311,7 @@ def test_a_non_ascii_header_is_refused_not_a_crash(
 
 
 def test_no_token_on_disk_fails_closed_then_opens_once_minted(tmp_path: Path) -> None:
-    """A token minted after start-up is honoured without a restart, and none at all opens
+    """A token minted after start-up is honored without a restart, and none at all opens
     nothing (an empty presented value never matches a missing one)."""
     missing = tmp_path / "not-yet"
     app = create_app(

@@ -274,7 +274,7 @@ its files are deleted, a clear bumps an epoch every earlier claim carries, and e
 both under the same lock the deletion takes — including a claim made by a turn that was still
 streaming when the chat was deleted. A restore's pool cells are reserved in the pool guard's own
 locked decision and held while the file streams, so no placement can count them free. One window stays open: a save interrupted after llama-server wrote the slot file but before
-the store wrote its claim (the api cancelled or killed mid-save) leaves a conversation file with
+the store wrote its claim (the api canceled or killed mid-save) leaves a conversation file with
 no `.meta`. It can never be restored — a file without a readable claim is never trusted — and
 it is the first thing the budget evicts; any forget or clear also deletes it, since a claimless
 conversation file cannot say whose it is.
@@ -454,7 +454,7 @@ a `reprocessed` near `input_tokens` is a divergence. The same two figures ride e
 | Full prefill, for comparison | 118 s measured; 204 s contended; ~220 s at a 262k window |
 | Slot file | ~1.1 GB plus a `.ckpt` sidecar |
 
-The often-repeated "~60 s prefill" is the low end of that range, not its centre.
+The often-repeated "~60 s prefill" is the low end of that range, not its center.
 
 ## Operating it, with no terminal
 

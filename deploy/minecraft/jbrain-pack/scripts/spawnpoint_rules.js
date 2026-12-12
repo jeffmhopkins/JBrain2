@@ -11,7 +11,7 @@
 // point keeps its kind, a new one is `other`. Never `other` here — a rejoin far from home
 // would report a good bed as gone.
 export const KINDS = ["bed", "anchor", "other", "none", "unknown"];
-// Bedrock has one bed block whatever its colour; the coloured ids are Java's, which a
+// Bedrock has one bed block whatever its color; the colored ids are Java's, which a
 // later Bedrock could take up.
 const COLOURS = ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
   "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"];

@@ -23,7 +23,7 @@ export const ACTION_INFO: Record<string, string> = {
   wreck: "Break things on purpose: smash, blast, tear down, overpower.",
   sense: "Notice what others miss: danger coming, a lie, something wrong in the dark.",
   lead: "Give orders and be followed: rally the crew, command, intimidate.",
-  bargain: "Make deals: trade, haggle, bribe, call in a favour.",
+  bargain: "Make deals: trade, haggle, bribe, call in a favor.",
   charm: "Win people over: persuade, deceive, put someone at ease.",
 };
 
@@ -281,7 +281,7 @@ const RULES = {
         "Long-term project",
         "Name a goal on an 8-segment clock; each go rolls an action and ticks it.",
       ],
-      ["Acquire an asset", "Spend credits on gear, a contact or a favour."],
+      ["Acquire an asset", "Spend credits on gear, a contact or a favor."],
       [
         "Reduce heat",
         "Lie low and roll an action: a 1 to 3 takes 1 off the heat, a 4 or 5 takes 2, a 6 takes 3, a critical 5.",

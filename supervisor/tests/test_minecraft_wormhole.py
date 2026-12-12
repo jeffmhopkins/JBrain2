@@ -24,14 +24,14 @@ def _json(path: Path) -> dict:
 
 
 def _png(path: Path) -> tuple[int, int, int]:
-    """Width, height and colour type (6 is RGBA) from a PNG's header."""
+    """Width, height and color type (6 is RGBA) from a PNG's header."""
     head = path.read_bytes()[:26]
     assert head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR"
     return int.from_bytes(head[16:20]), int.from_bytes(head[20:24]), head[25]
 
 
 def test_the_seed_is_crafted_from_a_power_pack_chorus_fruit_and_pearls() -> None:
-    """The chorus seed (owner, 2026-10-11): a Power Pack in the centre, popped chorus
+    """The chorus seed (owner, 2026-10-11): a Power Pack in the center, popped chorus
     fruit on the sides, Ender Pearls in the corners; one to a stack."""
     item = _json(PACK / "items" / "wormhole_seed.json")["minecraft:item"]
     assert item["description"]["identifier"] == "jbrain:wormhole_seed"

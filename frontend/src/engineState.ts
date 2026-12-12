@@ -121,7 +121,7 @@ export function switchInFlight(state: EngineState | null): boolean {
 }
 
 // A 403 means this principal has no engine surface; polling it would only fill the log. It
-// is latched until the next foreground signal, not forever — a session can be re-authorised
+// is latched until the next foreground signal, not forever — a session can be re-authorized
 // underneath a running app. A 404 is NOT latched: during an update the api is briefly an
 // older or half-started build, and treating that as "no such feature" would silence the
 // banner for good on exactly the occasion it matters.

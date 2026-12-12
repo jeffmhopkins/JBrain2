@@ -215,7 +215,7 @@ describe("LocalEngineSection", () => {
     expect(await screen.findByRole("button", { name: "Retry now" })).toBeDisabled();
   });
 
-  it("behind a guard, force needs a separate acknowledgement", async () => {
+  it("behind a guard, force needs a separate acknowledgment", async () => {
     const ctl = stubEngine(fellBack({ guard: "inside the nightly window (02:00–05:00)" }));
     render(<LocalEngineSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
@@ -241,12 +241,12 @@ describe("LocalEngineSection", () => {
     );
     // The next poll brings a guard while the finger is on its way to the button.
     act(() => setEngineState(fellBack({ guard: "a workflow run is executing" })));
-    // Same element, now disabled and relabelled — a tap lands on nothing.
+    // Same element, now disabled and relabeled — a tap lands on nothing.
     expect(button).toBeDisabled();
     expect(button).toHaveTextContent("Start Pooled anyway");
     fireEvent.click(button);
     expect(ctl.posts).toEqual([]);
-    // An acknowledgement belongs to one guard text: a new reason needs a new tick.
+    // An acknowledgment belongs to one guard text: a new reason needs a new tick.
     fireEvent.click(screen.getByRole("checkbox", { name: /I understand/ }));
     expect(button).toBeEnabled();
     act(() => setEngineState(fellBack({ guard: "inside the nightly window" })));
@@ -324,7 +324,7 @@ describe("LocalEngineSection", () => {
     const cancelled = switchStatus({
       id: "sw-c",
       stage: "cancelled",
-      reason: "cancelled while draining — nothing was stopped; standard serves",
+      reason: "canceled while draining — nothing was stopped; standard serves",
       ended_at: "2026-10-02T09:41:20Z",
     });
     const cancel = vi.fn(async () => {
@@ -340,9 +340,7 @@ describe("LocalEngineSection", () => {
     render(<LocalEngineSection />);
     fireEvent.click(await screen.findByRole("button", { name: /nothing has stopped yet/ }));
     await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
-    expect(
-      await screen.findByText(/Switch cancelled — Standard still serving/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Switch canceled — Standard still serving/)).toBeInTheDocument();
     // Neutral: no alert, no progress.
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(/Step \d of 5/)).toBeNull();
@@ -357,13 +355,13 @@ describe("LocalEngineSection", () => {
       "fetch",
       vi.fn<typeof fetch>(async (input, init) =>
         String(input).endsWith("/engine/cancel")
-          ? json({ detail: "only a switch that is still draining can be cancelled" }, 409)
+          ? json({ detail: "only a switch that is still draining can be canceled" }, 409)
           : base(input, init),
       ),
     );
     render(<LocalEngineSection />);
     fireEvent.click(await screen.findByRole("button", { name: /nothing has stopped yet/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/still draining can be cancelled/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/still draining can be canceled/);
     // A 409 is not "unsupported": the button stays on offer while it is draining.
     expect(screen.getByRole("button", { name: /nothing has stopped yet/ })).toBeInTheDocument();
   });

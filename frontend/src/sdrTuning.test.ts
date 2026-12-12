@@ -16,7 +16,7 @@ const BINS = Math.round(SPAN_HZ / BIN_HZ);
 
 /** A row with one flat-topped signal on a noise floor, offset from the tuned
  *  frequency by `offsetHz`. Flat-topped because that is what an FM carrier is, and
- *  the flat top is exactly what makes the argmax a bad centre estimate. */
+ *  the flat top is exactly what makes the argmax a bad center estimate. */
 function row(
   offsetHz: number,
   { widthHz = 14_000, peakDb = -34, floorDb = -78, passbandHz = 16_000, passbandCentreHz = 0 } = {},
@@ -77,7 +77,7 @@ function wideRow(offsetHz: number, { widthHz = 160_000, peakDb = -30, floorDb = 
 }
 
 describe("tuningOf", () => {
-  it("finds a centred signal", () => {
+  it("finds a centered signal", () => {
     const found = tuningOf(row(0), TUNED_HZ);
     expect(found).not.toBeNull();
     expect(found?.centred).toBe(true);
@@ -98,14 +98,14 @@ describe("tuningOf", () => {
 
   it("says nothing about an empty channel", () => {
     // No signal at all: the loudest bin is wherever the noise happened to peak, and a
-    // centre derived from that is a number with no content behind it.
+    // center derived from that is a number with no content behind it.
     const quiet = row(0, { peakDb: -78 });
     expect(tuningOf(quiet, TUNED_HZ)).toBeNull();
   });
 
   it("ignores a row that is not a tuning view", () => {
     // The same stream carries band rows from a spectrum session. `passbandHz` is what
-    // tells them apart, and a band row drawn as a channel would be centred on nothing.
+    // tells them apart, and a band row drawn as a channel would be centered on nothing.
     expect(tuningOf(row(0, { passbandHz: 0 }), TUNED_HZ)).toBeNull();
   });
 
@@ -121,7 +121,7 @@ describe("tuningOf", () => {
 
   it("reports how much of the signal is outside the passband", () => {
     expect(tuningOf(row(0), TUNED_HZ)?.spilled).toBeCloseTo(0, 2);
-    // 14 kHz wide, centred 6.2 kHz high, against a +/-8 kHz passband: the part above
+    // 14 kHz wide, centered 6.2 kHz high, against a +/-8 kHz passband: the part above
     // 8 kHz is outside, which is a bit over a third of it.
     const spilled = tuningOf(row(6_200), TUNED_HZ)?.spilled ?? 0;
     expect(spilled).toBeGreaterThan(0.25);
@@ -149,16 +149,16 @@ describe("tuningOf", () => {
     expect(found?.centred).toBe(true);
   });
 
-  it("scales the centred tolerance to the passband", () => {
+  it("scales the centered tolerance to the passband", () => {
     // MEASURED ON AIR: an FM signal's instantaneous spectrum is asymmetric because the
     // carrier is swinging, so on a 180 kHz broadcast station the loudest part of one
     // frame wanders tens of kHz. Tuned exactly, 104.1 read 39 kHz "high". One bin of
-    // tolerance would have put a "Centre it" prompt on a station that is exactly right.
+    // tolerance would have put a "Center it" prompt on a station that is exactly right.
     expect(tuningOf(wideRow(6_000), TUNED_HZ)?.centred).toBe(true);
     expect(CENTRED_SHARE * 180_000).toBeGreaterThan(CENTRED_BINS * BIN_HZ);
   });
 
-  it("still calls a real narrowband error off centre", () => {
+  it("still calls a real narrowband error off center", () => {
     // The tolerance must not swallow what it exists to report: 5% of a 16 kHz
     // passband is 800 Hz, and 6.2 kHz off a 25 kHz channel is the case the strip was
     // built for.
@@ -166,15 +166,15 @@ describe("tuningOf", () => {
     expect(tuningOf(row(900), TUNED_HZ)?.centred).toBe(false);
   });
 
-  it("calls anything inside one bin centred", () => {
+  it("calls anything inside one bin centered", () => {
     const barely = tuningOf(row(BIN_HZ * CENTRED_BINS * 0.5), TUNED_HZ);
     expect(barely?.centred).toBe(true);
   });
 });
 
 describe("labels", () => {
-  it("says on centre without a number", () => {
-    expect(offsetLabel({ centred: true } as never)).toBe("On centre");
+  it("says on center without a number", () => {
+    expect(offsetLabel({ centred: true } as never)).toBe("On center");
   });
 
   it("gives a tenth of a kHz up close and none far out", () => {
@@ -192,7 +192,7 @@ describe("labels", () => {
 describe("a one-sided passband (C14)", () => {
   // `usb` hears +300..+3400 Hz of the dial and `lsb` hears -3400..-300, so the passband
   // is 3100 Hz wide with its middle 1850 Hz off the dial. Everything here reads the same
-  // for a symmetric mode, where the centre is zero.
+  // for a symmetric mode, where the center is zero.
   const USB = { passbandHz: 3_100, passbandCentreHz: 1_850, widthHz: 2_600 };
   const LSB = { passbandHz: 3_100, passbandCentreHz: -1_850, widthHz: 2_600 };
 
@@ -203,7 +203,7 @@ describe("a one-sided passband (C14)", () => {
     expect(passbandEdges(row(0))).toEqual({ lowHz: -8_000, highHz: 8_000 });
   });
 
-  it("calls a signal sitting in the passband CENTRED, though it is off the dial", () => {
+  it("calls a signal sitting in the passband CENTERED, though it is off the dial", () => {
     // The bug in one line. A correctly tuned USB signal sits at +1850 Hz from the dial,
     // and the strip told the owner to move a radio that was already right.
     const tuning = tuningOf(row(1_850, USB), TUNED_HZ);
@@ -213,7 +213,7 @@ describe("a one-sided passband (C14)", () => {
     expect(tuning?.errorHz).toBeCloseTo(0, -2);
     // ...while `offsetHz` still says where it IS, which is what the marker points at.
     expect(tuning?.offsetHz).toBeCloseTo(1_850, -2);
-    expect(offsetLabel(tuning as never)).toBe("On centre");
+    expect(offsetLabel(tuning as never)).toBe("On center");
   });
 
   it("measures the error toward the passband, so the tune button lands the signal", () => {
@@ -241,12 +241,12 @@ describe("a one-sided passband (C14)", () => {
 });
 
 describe("the bin-to-hertz convention (C20)", () => {
-  // `startHz` is bin 0's CENTRE. The sidecar's `iq.Spectrometer.start_hz` is
+  // `startHz` is bin 0's CENTER. The sidecar's `iq.Spectrometer.start_hz` is
   // `center_hz - (n // 2) * bin_hz`, and `fftshift` puts DC in bin `n / 2` — so
   // `startHz + i * binHz` addresses bin `i` exactly, which is what `Spectrum.stop_hz`'s
   // own comment says and what `peaks.py` does. This file added half a bin, so the
   // readout and the box's own peak frequencies sat on grids 46.9 Hz apart.
-  it("puts a signal centred on the dial at zero offset, not half a bin off", () => {
+  it("puts a signal centered on the dial at zero offset, not half a bin off", () => {
     const centred = tuningOf(row(0), TUNED_HZ);
 
     expect(centred?.offsetHz).toBe(0);
@@ -261,7 +261,7 @@ describe("the bin-to-hertz convention (C20)", () => {
   });
 });
 
-describe("a neighbour on the raster (C21)", () => {
+describe("a neighbor on the raster (C21)", () => {
   /** An FM channel row: the tuned station, plus one 200 kHz away whose skirt reaches
    *  into the outer third of the picture. `row()` above is narrowband, so this builds a
    *  broadcast-shaped one directly. */
@@ -273,7 +273,7 @@ describe("a neighbour on the raster (C21)", () => {
     for (let i = 0; i < bins; i += 1) {
       const hz = (i + 0.5 - bins / 2) * binHz;
       const inTuned = Math.abs(hz) <= 60_000;
-      // The neighbour is centred 200 kHz up — outside the row — but 180 kHz wide, so
+      // The neighbor is centered 200 kHz up — outside the row — but 180 kHz wide, so
       // its lower skirt lands from +110 kHz to the row's edge.
       const inNeighbour = hz >= 110_000;
       db.push(inTuned ? tuned : inNeighbour ? neighbour : -80 + Math.sin(i) * 0.5);
@@ -296,25 +296,25 @@ describe("a neighbour on the raster (C21)", () => {
 
   it("reads the station being demodulated, not the louder one next door", () => {
     // MEASURED ON AIR beside a carrier at 96.494 MHz: tuning 96.3 put the row's
-    // strongest bin at +157,969 Hz and 96.7 at -161,250 Hz — the same neighbour both
+    // strongest bin at +157,969 Hz and 96.7 at -161,250 Hz — the same neighbor both
     // times, 158 kHz outside a 90 kHz passband.
     const tuning = tuningOf(dial(), TUNED_HZ);
 
     expect(tuning).not.toBeNull();
-    // Centred on the dial, not 130 kHz up where the neighbour is.
+    // Centered on the dial, not 130 kHz up where the neighbor is.
     expect(Math.abs(tuning?.offsetHz ?? 1e9)).toBeLessThan(5_000);
     expect(tuning?.centred).toBe(true);
   });
 
-  it("takes the noise floor from noise, not from the neighbour's skirt", () => {
-    // The neighbour fills part of the ring the floor is measured in. A median can be
+  it("takes the noise floor from noise, not from the neighbor's skirt", () => {
+    // The neighbor fills part of the ring the floor is measured in. A median can be
     // dragged onto it; a low quartile stays in the noise below.
     const crowded = tuningOf(dial(), TUNED_HZ);
     const empty = tuningOf(dial({ neighbour: -80 }), TUNED_HZ);
 
     expect(crowded).not.toBeNull();
     expect(empty).not.toBeNull();
-    // Within a decibel of each other: the neighbour must not move the reading.
+    // Within a decibel of each other: the neighbor must not move the reading.
     expect(Math.abs((crowded?.overDb ?? 0) - (empty?.overDb ?? 0))).toBeLessThan(1);
   });
 });

@@ -487,7 +487,7 @@ export const PauseIcon = (p: IconProps) => (
 
 // The record dot, from the tuner's binding spec (docs/mocks/sdr-tuner/a-tuner-sheet.html):
 // an outline circle, so the button reads the same whether it is idle, armed or running
-// and only its colour changes.
+// and only its color changes.
 export const RecordIcon = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="12" cy="12" r="7" />
@@ -721,7 +721,7 @@ export const ExpandIcon = (p: IconProps) => (
   </Icon>
 );
 
-// "Show everyone": a target, the map's re-centre.
+// "Show everyone": a target, the map's re-center.
 export const LocateIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />

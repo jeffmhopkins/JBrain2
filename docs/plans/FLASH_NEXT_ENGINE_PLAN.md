@@ -587,11 +587,11 @@ per-task marker follow the owner's choice of mock (the GUI gate).
   itself, jcode power-on, debug update/refresh/perplexity) while it runs; one-shots are
   re-checked before every start. Whatever cannot be
   confirmed, the switch ends on what is actually up and records that as effective — "NO local
-  engine is up" when nothing is. It can be cancelled while still draining. The engine read
+  engine is up" when nothing is. It can be canceled while still draining. The engine read
   carries `effective_since`, the recorded `fallback_reason` (also from deploy/local-engine.sh)
   and llama-server's own `decode_tps` gauge.
 - **Smoke**: a thinking-off text completion, a tool-carrying probe, and an image probe on a
-  vision model — a solid-colour PNG synthesized in memory, so no attachment or DB lookup.
+  vision model — a solid-color PNG synthesized in memory, so no attachment or DB lookup.
 - **Remap** (§4c) at every entry point: the router's `_resolve_live` (stored pick, env pin,
   tier and per-call `spec_override`, then the effort re-gated on the model that runs), the warm
   keeper's target (`primary_local_served_model`), `context_window_for_spec` and
@@ -785,7 +785,7 @@ Begins with the check moved out of F2, and gated on it:
   restored over (§4a, the chat pair). A restored-unused
   slot is not restored again until a request uses it, the model reloads or the guard erases it.
   Each role's effort is in its fingerprint as before; the standard engine keeps its single-memo
-  behaviour.
+  behavior.
 - **Roles primed.** Deviation from the list above, deliberate: jerv's prime is saved from slot
   0, and the keeper RESTORES that same file into the scheduled slot (2) when it is empty — the
   scheduled prefix is jerv's — but primes nothing else. Ingest and pet prefixes are ~400–500
@@ -880,7 +880,7 @@ engine is a `cmd` swap in its llama-swap config plus an image change.
 - **Upstream churn** — qwen4exp is a month old; each pin move re-runs F2.
 - **The standard engine must stay healthy** — its image and flags do not change; F1's
   engine-awareness must leave a box that never provisions Flash-Next byte-identical in
-  behaviour (covered by the existing test suite plus the new update-inner branch tests).
+  behavior (covered by the existing test suite plus the new update-inner branch tests).
 
 ## 8. Obligations
 
@@ -914,7 +914,7 @@ engine is a `cmd` swap in its llama-swap config plus an image change.
 - Added §4d: four unconditional `local-llm` start paths and the update's pre-build release.
 - Memory: QSA indexer corrected from ~0.8 to 3.2 GiB; checkpoints cut to 8 per slot;
   page-cache accounting and the page-cache drop identified as conflicts.
-- Evidence relabelled with its measurement conditions; #29028 and mainline-Vulkan vision
+- Evidence relabeled with its measurement conditions; #29028 and mainline-Vulkan vision
   added as explicit F2 checks; speed restated by context depth.
 - Slot save/restore found to serialize all model state but clear checkpoints — the sidecar
   patch is mandatory; restore comparison switched to logits within tolerance.

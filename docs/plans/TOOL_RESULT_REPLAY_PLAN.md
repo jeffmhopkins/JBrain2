@@ -39,7 +39,7 @@ artifact store for a few tools (W0/W1); its W2/W3 are folded into this one (§5)
   `reasoning_offset` marking where in the turn's prose the call was made. RLS-scoped to the
   session's domain, like the turn text.
 - **The adapter already speaks it.** `AssistantMessage(tool_calls=…)` + `ToolResultMessage` are
-  how the loop feeds results back within a turn; every adapter serialises them.
+  how the loop feeds results back within a turn; every adapter serializes them.
 - **The anchors.** Images (and short clips, V3) are re-inserted at their own turn so the
   engine's prefix cache holds them; matching is by the client's history text
   (`_claim` in `api/agent.py`), the fragile part this plan replaces.

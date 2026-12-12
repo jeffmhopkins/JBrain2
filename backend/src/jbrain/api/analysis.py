@@ -97,7 +97,7 @@ async def entity_neighbors(
     depth: Annotated[int, Query(ge=1, le=2)] = 1,
 ) -> dict[str, Any]:
     """Ego subgraph for the graph view (nodes + directed edges to `depth`
-    hops). RLS-scoped, so firewalled neighbours and their edges never leak."""
+    hops). RLS-scoped, so firewalled neighbors and their edges never leak."""
     view = await get_analysis_repo(request).ego_graph(ctx_for(principal), entity_id, depth=depth)
     if view is None:
         raise HTTPException(status_code=404, detail="entity not found")
@@ -318,7 +318,7 @@ async def file_review_correction(
     An owner correction "out-argues the graph": its surface-attested facts extract at
     full weight and force-supersede + pin the current head (supersession.decide), so a
     fix APPLIES instead of colliding with what it corrects. Filing it as a plain `human`
-    note — the prior behaviour — routed it back through normal extraction, where a
+    note — the prior behavior — routed it back through normal extraction, where a
     same-value restatement of a prose-valued attribute (value_json null) reads as a fresh
     conflict and files another attribute_collision card: the correction spawned reviews
     instead of resolving one. EXPLICITLY owner-gated like the wiki correction path: minting

@@ -60,13 +60,13 @@ export interface Point {
 export interface Draft {
   photo: Photo | null;
   zoom: number;
-  /** Offset of the photo from centred, in panel pixels. */
+  /** Offset of the photo from centered, in panel pixels. */
   panX: number;
   panY: number;
   words: string;
   size: number;
   style: TextStyle;
-  /** Where the words sit (their centre), per picture shape: a strip and a square differ. */
+  /** Where the words sit (their center), per picture shape: a strip and a square differ. */
   pos: { full: Point; banner: Point };
   ask: boolean;
   question: string;
@@ -141,7 +141,7 @@ export function draftProblem(d: Draft): string | null {
 }
 
 /** The photo's scale and top-left in a `w` x `h` picture: it always covers the picture, zoom
- *  enlarges it about the centre, and the pan is held so no edge of the photo shows. */
+ *  enlarges it about the center, and the pan is held so no edge of the photo shows. */
 export function photoPlacement(
   photo: { w: number; h: number },
   d: Pick<Draft, "zoom" | "panX" | "panY">,
@@ -188,7 +188,7 @@ export function wrapWords(text: string, maxW: number, measure: (s: string) => nu
   return out.slice(0, TEXT_LINES_MAX);
 }
 
-/** The words' box in picture pixels, centred on `at` and kept inside the picture. */
+/** The words' box in picture pixels, centered on `at` and kept inside the picture. */
 export function textBox(
   lines: string[],
   size: number,
@@ -408,7 +408,7 @@ export function refusalCopy(r: {
     case "image_too_complex":
       return {
         title: "the picture is too detailed for the panel",
-        body: "Even with fewer colours it would not fit. Zoom in, or choose a simpler photo.",
+        body: "Even with fewer colors it would not fit. Zoom in, or choose a simpler photo.",
         settings: false,
       };
     case "image_too_big":

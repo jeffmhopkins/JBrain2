@@ -283,7 +283,7 @@ params:
   required: [mentions]
 ```
 
-Server behaviour, per element:
+Server behavior, per element:
 
 1. First person / `"Me"` → `get_or_create_me` (`entities.py:606`).
 2. `resolve_entity` (`entities.py:865`) unchanged: exact alias → relationship hop
@@ -838,7 +838,7 @@ The fact is written `pending_review` (inert, linked to its card,
 > October."
 
 Two live `Chris` entities exist (Chris Alvarez, a colleague; Chris Boone, a
-neighbour).
+neighbor).
 
 ```
 → resolve_entity {mentions: [
@@ -865,7 +865,7 @@ The agent's options now:
   … 4 more
 ```
 
-That is corroborating evidence, but it is **not** a licence to resolve: the
+That is corroborating evidence, but it is **not** a license to resolve: the
 handle was never minted, so `assert_fact` has nothing to point at. The right move
 is to add the evidence to the question rather than route around it:
 

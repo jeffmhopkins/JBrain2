@@ -263,7 +263,7 @@ export function CampaignView({
       </section>
       {canEnrol.length > 0 && (
         <button type="button" className="rpg-btn" onClick={() => setEnrolling(true)}>
-          Enrol a character
+          Enroll a character
         </button>
       )}
 
@@ -389,7 +389,7 @@ export function CampaignView({
         />
       )}
       {enrolling && (
-        <Sheet title="Enrol a character" onClose={() => setEnrolling(false)}>
+        <Sheet title="Enroll a character" onClose={() => setEnrolling(false)}>
           <p className="rpg-f rpg-sheet-note">
             {traveller
               ? "Finished Travellers made with this adventure's rules, not on this crew."
@@ -552,7 +552,7 @@ function ManageSheet({
   );
 }
 
-/** A Traveller a Traveller campaign can enrol: finished, alive, made on the campaign's pack. */
+/** A Traveller a Traveller campaign can enroll: finished, alive, made on the campaign's pack. */
 export function readyTraveller(r: RpgCharacter, c: RpgCampaign): boolean {
   if (r.ruleset !== "traveller") return false;
   const sheet = r.sheet as unknown as {

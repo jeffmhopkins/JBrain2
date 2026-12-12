@@ -331,7 +331,7 @@
 
   // ---------------------------------------------------------------- C: lantern eyes
   // No head: the whole phone is the face, as today, but at full resolution. Two big glowing
-  // eyes in the mood's own colour carry every emotion by SHAPE (lids cut from black, the cheek
+  // eyes in the mood's own color carry every emotion by SHAPE (lids cut from black, the cheek
   // raise, the squint); the pupil appears only when it has a job (thinking, looking, a glance
   // at a touch). A thin light under them is the voice: it moves only while it speaks.
   let _layer = null;

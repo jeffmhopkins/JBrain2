@@ -175,7 +175,7 @@ class AprsLog:
                 rows = (
                     await s.execute(text(BACKFILL_CLAIM_SQL), {"batch": max(1, int(batch))})
                 ).mappings()
-                # A row the classifier cannot read is LEFT NULL rather than labelled
+                # A row the classifier cannot read is LEFT NULL rather than labeled
                 # wrong, which means a genuine classifier bug leaves that row for the
                 # next sweep. That is the intended failure: the batch shrinks to just
                 # the unreadable rows, they cost one bounded query per interval, and

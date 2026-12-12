@@ -52,7 +52,7 @@ Nine state buttons, and all three shapes redraw from the same store: both radios
 one radio only, a dedicated radio unplugged, a sweep running, a receiver gone deaf, gain
 changed by hand, tuned to shortwave, the USB scan unreachable, nothing plugged in.
 
-Three behaviours are drawn from measurement, not decoration:
+Three behaviors are drawn from measurement, not decoration:
 
 - **Shortwave has no gain control** — the tuner is powered down below 24 MHz — and
   **cannot be swept**, because `rtl_power` hardcodes the ADC branch this hardware does
@@ -71,8 +71,8 @@ Everything else listed here as undecided has since been settled, in
 
 - **The live spectrum's own surface** shipped 2026-09-04 as a 1 fps waterfall from
   streamed `rtl_power`. It arrived as an interim tab and is now a **job inside a radio**,
-  where this shape puts it: S4d taught the api to honour a named radio (`roles.named`),
+  where this shape puts it: S4d taught the api to honor a named radio (`roles.named`),
   which is what the tab was waiting on.
-- **The waterfall's colour ramp** needed no new DESIGN.md token after all: it is
+- **The waterfall's color ramp** needed no new DESIGN.md token after all: it is
   `sweep.waterfall_png`'s ramp and percentiles, so a still image of a sweep and the live
   picture of the same band are the same picture.

@@ -290,7 +290,7 @@ short section added to this doc.
    the parse takes.
 
 7. **Map and biome inputs** (for M8):
-   - Where does a block→colour table come from? Does BDS ship a vanilla pack with usable
+   - Where does a block→color table come from? Does BDS ship a vanilla pack with usable
      textures or map colours, or do we keep our own table?
    - Do `cubiomes` biome answers (Java 1.18+ generation) match `locate biome` on the
      known-seed world at ~10 sample points?
@@ -358,7 +358,7 @@ also reachable over the debug router (§3a).
 
 - **Lifecycle**: the state (`installing` / `running` / `stopped` / `install_failed` with its
   error), uptime, and **Start / Stop / Restart**. Restart is stop-then-start, so the 60 s
-  save grace is honoured.
+  save grace is honored.
 - **Server updates**:
   - **The version check.** The wrapper reads Mojang's download index (`install.py`
     `latest_url`) on demand and on a slow timer, and the card shows *running X / latest Y*.
@@ -373,7 +373,7 @@ also reachable over the debug router (§3a).
     If the article isn't posted yet, the card says "release notes not published yet" and
     links to Mojang's general update page (`aka.ms/MinecraftUpdate`). The update still
     works without it.
-  - **Update server**: one button. It takes a snapshot (the M0a hot snapshot, labelled
+  - **Update server**: one button. It takes a snapshot (the M0a hot snapshot, labeled
     `pre-update-<old version>`), installs the new BDS into the volume (the wrapper's
     preserve-on-update rules apply), and restarts.
 
@@ -481,7 +481,7 @@ is any text up to 64 characters, as in Bedrock's own seed box.
 - **On demand only (owner decision, 2026-10-10).** Backups happen when the owner presses
   **Back up now**, with an optional label such as "before the castle". There is no schedule.
   The only automatic snapshots are safety nets: one runs before a BDS update, a world import,
-  load or reset, and a restore. Those are labelled as automatic.
+  load or reset, and a restore. Those are labeled as automatic.
 - Retention is by count: keep the newest 20, with automatic ones expiring first. The owner can
   **pin** a backup to keep it forever and can delete any backup. A small world makes each
   snapshot a few MB, so the count is generous. Scheduled backups through the workflow
@@ -585,7 +585,7 @@ Inbound reachability is set up by a **reachability helper** in the wrapper. It i
    address an outside echo reports, then a forward can't work and it goes straight to the
    relay. UPnP discovery is multicast on the LAN, so it needs the same host-network reach as
    LAN discovery (M0 item 3).
-   - **Address**: the box keeps a **DNS-only** (grey-cloud) record such as `mc.hopkinsbrain.com`
+   - **Address**: the box keeps a **DNS-only** (gray-cloud) record such as `mc.hopkinsbrain.com`
      pointed at the home IP, through the Cloudflare API, with a scoped token entered in the
      PWA. The record is updated whenever the IP changes. The brothers type
      `mc.hopkinsbrain.com`, port `19132`.
@@ -722,7 +722,7 @@ with our own `leveldb.py`/`nbt.py`).**
   send the asker's `player.id`. `mc_find_mob` stays as it is, for "nearest cow".
 
 **Design.**
-- **Sidecar `entities.py`: `EntityIndex`**, modelled on `ContainerIndex`.
+- **Sidecar `entities.py`: `EntityIndex`**, modeled on `ContainerIndex`.
   - **Refresh:** the same 60 s re-read when the db files change.
   - **One `leveldb.entries` sweep** keeps `actorprefix`, `digp`, and legacy tag 50.
     Newest sequence wins.
@@ -1094,7 +1094,7 @@ the log starts as soon as it's cheap to (right after M2/M3). M8 draws it.
     colour), *trail* (a session's path, or a day's), and *heat* (where time was spent).
   - **Dave and the agent:** "where was I an hour ago?", "how did I get to that village?",
     "has anyone been east of the river?" (the M6 `my_track` and `explored_by` tools).
-  - **PWA:** each player's lifetime stats gain distance travelled per dimension.
+  - **PWA:** each player's lifetime stats gain distance traveled per dimension.
 - **A world reset or a restore:** a world's track and fog follow its **folder**. A reset
   or "new seed" clears them, because they describe terrain that no longer exists. A
   restore keeps them, since some of the trail may now be "in the future" of the restored
@@ -1125,14 +1125,14 @@ under §M8, *Viewer, wave 2*. The session stepper below was replaced at the GUI 
 Days navigation (`docs/mocks/minecraft-map/README.md`, *Session navigation*).
 
 **What the owner sees.** The PWA map gets a **time scrubber** along its bottom edge:
-- **Scrub or play** at 1×, 10×, 60× or 600×. Each player is a coloured dot that moves
+- **Scrub or play** at 1×, 10×, 60× or 600×. Each player is a colored dot that moves
   along their trail, with a fading tail of the last few minutes behind it.
   - Positions between 10-second samples are interpolated.
   - A dimension change jumps the view to that dimension's map, with a note.
 - **Events** are marked on the scrubber and pinned on the map at their spot: deaths as a
   skull, with the cause on tap ("fell from a high place", "killed by a Creeper"), plus
   log-ins, log-outs and dimension changes. Tapping a marker on the scrubber jumps there.
-- **Player chips** choose who's shown. **Follow** keeps the map centred on one player.
+- **Player chips** choose who's shown. **Follow** keeps the map centered on one player.
 - **Sessions:** with a player chosen, **‹ previous session · next session ›** steps
   through their play sessions. Each shows its date, length and distance. Jumping lands on
   the session's start, and the scrubber zooms to fit it.
@@ -1160,7 +1160,7 @@ Days navigation (`docs/mocks/minecraft-map/README.md`, *Session navigation*).
 
 **The viewer's design is settled (owner, 2026-10-11): `docs/mocks/minecraft-map/` variant
 A** — the map full-bleed under one persistent bottom panel (world, status, Layers /
-Timeline), explored ground in full colour over the dimmed satellite survey in all three
+Timeline), explored ground in full color over the dimmed satellite survey in all three
 dimensions, zoom from 1 px per chunk to 8 px per block, a status line that never says
 Live while replaying, clustered structure markers, tap-a-spot (biome, y, explored or
 survey, Copy X Z), a long-press pin, and the same component as the inline card in
@@ -1174,7 +1174,7 @@ both since built: waves 1 and 2 below.
 timeline (DESIGN.md "The Minecraft map"):
 - **The screen** (`frontend/src/screens/MinecraftMap.tsx`, its geometry and words pure in
   `frontend/src/minecraftMap.ts`) is a page pushed from the Minecraft screen's **Map** row or a
-  world's page: the full-bleed tile map (zoom 0–4 from the box, then nearest-neighbour up to
+  world's page: the full-bleed tile map (zoom 0–4 from the box, then nearest-neighbor up to
   8 px per block), pan, pinch, wheel, + / −, show everyone, the dimension switch, the scale
   bar, and the persistent panel with the world picker, the honest status line and Layers.
   Tiles are re-fetched after a minute while the world is live, and the ones round a trail's
@@ -1190,7 +1190,7 @@ timeline (DESIGN.md "The Minecraft map"):
 - **Structures, the saved sweep** (the build gap the GUI gate named). The sidecar's
   `deploy/minecraft/structure_sweep.py` plans a grid of points 512 blocks apart over the explored
   extent of each dimension (spawn first) plus 1,024 blocks of margin, capped at 4,096 blocks
-  from its centre, asks `locate structure` for every kind from each, keeps each answer once
+  from its center, asks `locate structure` for every kind from each, keeps each answer once
   and **saves it per world folder** as `/data/structures/<folder>.json` in the sidecar's
   volume. A JSON file there rather than a backend table: the sweep is the world's own derived
   data, read by the same process that makes it and the tiles, it must answer while the api's
@@ -1237,7 +1237,7 @@ session navigation *3 · Days* (DESIGN.md "The Minecraft map"):
   as chips, the transport (play/pause, 1× / 10× / 60× / 600×, the clock, Follow, Now/Live),
   the scrubber with session bands and merged event glyphs, and the presets *Session · Today ·
   Week · All* and *Who's shown* one drag further. A day sets the range to its activity, a
-  chip loads its session with 2 minutes either side and centres the map on its start, and
+  chip loads its session with 2 minutes either side and centers the map on its start, and
   the shared Sheet *Sessions* lists every session (a player's **Sessions** opens it filtered).
   Playback is a local redraw: dots interpolated between samples with a 5-minute tail, Follow
   switches dimension with a toast, deaths pinned with their cause and **Replay the minutes
@@ -1267,7 +1267,7 @@ session navigation *3 · Days* (DESIGN.md "The Minecraft map"):
     place) and `moved`, the beacons that cover it (`markers.covers`), the gates aimed at its
     block (`gates`) and the gates still named for it but aimed where it was (`gates_moved`).
     Matching by block, not by name, is the review's X1: a gate keeps its own target copy.
-  - The map draws them on by default, in the player's colour, always named; a gate aimed at a
+  - The map draws them on by default, in the player's color, always named; a gate aimed at a
     place's block ends at the place's pin. The card shows protection, where the player is, the
     gates, and this place's share of each open counted goal (`/goals/progress`, read once per
     player while the map is open) with the 48-block circle; no Tricorder button (owner).
@@ -1331,7 +1331,7 @@ tool-view (DESIGN.md "`minecraft_map` tool-view"), the GUI gate's *Chat card*:
   map with the trail, deaths, structures, the focus and the scale bar, the honest status
   line, the focus with Copy X Z, overlay chips and a legend. One finger scrolls the chat and
   two pinch. A tap opens the full map on the card's spot: `MapLayer`'s new `at` (slot,
-  dimension, centre, zoom, marked spot), reached through `minecraftMapNav.ts`.
+  dimension, center, zoom, marked spot), reached through `minecraftMapNav.ts`.
 - **Not done:** jerv's own map tool (§3b, "show me the map of the Minecraft world"). jerv
   reads the owner's notes, and the persona firewall keeps player-authored world text
   (gamertags, world and place names) away from a KB-reading agent, so it needs its own
@@ -1345,19 +1345,19 @@ tool-view (DESIGN.md "`minecraft_map` tool-view"), the GUI gate's *Chat card*:
 - **Biome layer:** `mapping.py` renders the **biome atlas** from each chunk's `Data3D`
   record (heights and biomes, no block parsing), hillshaded, with ungenerated ground
   transparent (fog).
-- **Surface layer (true colour, shipped 2026-10-11; owner: "the colours of the real blocks,
-  instead of just biome").** Explored ground is drawn in its top block's colour: the
+- **Surface layer (true color, shipped 2026-10-11; owner: "the colors of the real blocks,
+  instead of just biome").** Explored ground is drawn in its top block's color: the
   height map says where to look, the chunk's `SubChunkPrefix` sections (the same palettes
-  the block search reads) say what is there, and `blockcolors.py` colours it — rows for
+  the block search reads) say what is there, and `blockcolors.py` colors it — rows for
   common blocks, rules for dye and wood families, glass and air looked through, water
-  darkened by depth, an unknown block drawn in its biome colour. Each zoom works out only
+  darkened by depth, an unknown block drawn in its biome color. Each zoom works out only
   the columns it draws, cached per chunk until the next re-read, so a cold tile of a
   fully explored area costs about a second on the sidecar, not milliseconds; the tile cache
   hides it after that. The satellite survey under it stays biomes (the seed predicts no
   blocks), and the Nether stays biomes (its top block is the bedrock roof). The PWA picks
   **Surface** (default) or **Biomes** per device; tiles take `?layer=`. While a Surface
   tile is still being drawn, the PWA shows that spot's Biomes tile (owner, same day). The
-  sidecar draws true colour outside its map lock, one at a time, so a Biomes tile is never
+  sidecar draws true color outside its map lock, one at a time, so a Biomes tile is never
   queued behind one.
 - **Tiles:** 256×256 px. Zoom 0 is 1 px per block; zoom k is 1 px per 2^k blocks, up
   to zoom 4 = **1 px per chunk** (owner, 2026-10-10), a 4096-block tile. Zoomed-out
@@ -1368,7 +1368,7 @@ tool-view (DESIGN.md "`minecraft_map` tool-view"), the GUI gate's *Chat card*:
 - **No holes where players have been** (owner, 2026-10-10: "darker pixels are fine,
   missing is not"). Transparent means never generated, nothing else. A chunk last saved
   before 1.18 has only the older `Data2D` record (heights from y=0, one-byte biomes), so
-  the renderer reads that too, lifted onto the 1.18 floor so it meets its neighbours
+  the renderer reads that too, lifted onto the 1.18 floor so it meets its neighbors
   without a seam; a re-saved chunk's `Data3D` wins. Not yet checked against a real
   pre-1.18 world: the layout is the documented one, which `Data3D` shares.
 - **Satellite layer: ground nobody has visited** (owner, 2026-10-11: "like a satellite
@@ -1378,7 +1378,7 @@ tool-view (DESIGN.md "`minecraft_map` tool-view"), the GUI gate's *Chat card*:
   the Overworld's surface from the seed in `level.dat`, and the real chunks are drawn
   over it. **Explored vs unexplored stays visible** (owner, same day): predicted ground
   is drawn as the satellite's *survey* — half-desaturated, at 65% brightness — and
-  explored ground in full colour, so the whole world pans but what anyone has actually
+  explored ground in full color, so the whole world pans but what anyone has actually
   seen stands out. **Lore:** the server's AI connection comes from an AI satellite in
   orbit; the survey is its view. Minecraft_Dave can speak from that later.
 
@@ -1392,7 +1392,7 @@ tool-view (DESIGN.md "`minecraft_map` tool-view"), the GUI gate's *Chat card*:
   fog of war for that tile (`backend/src/jbrain/minecraft/visited.py`: every player's
   `mc_player_explored` chunks, a zlib'd bitmap), and the sidecar draws the prediction
   there at **full strength** instead of as the survey (`mapping.tile`, `visited`). Saved
-  chunks still win. It is biome colours and predicted heights, not blocks, so in the
+  chunks still win. It is biome colors and predicted heights, not blocks, so in the
   Surface layer crossed desert reads orange beside the pale sand of saved chunks. The
   tile routes bound `tx`/`tz` to the sidecar's ±200,000 before that read (past it the
   chunk numbers overflow), and `(world, dim, cx, cz)` is indexed for it.
@@ -1482,7 +1482,7 @@ tool-view (DESIGN.md "`minecraft_map` tool-view"), the GUI gate's *Chat card*:
     0.53 against 3.84 for the transpose;
   - heights are measured above the floor (−64);
   - biome stores are bottom-up, one per 16-high section, in x,z,y order.
-- **Next:** the true-colour surface layer (top block from `SubChunk` records), the
+- **Next:** the true-color surface layer (top block from `SubChunk` records), the
   overlays from the travel log, and the viewer itself (GUI gate:
   `docs/mocks/minecraft-map/`).
 
@@ -1491,10 +1491,10 @@ biomes.**
 
 - **Renderer**: Python (numpy + Pillow) in the sidecar, next to the parser. It works from the
   snapshot, never the live world. Per chunk, it takes the **top block** of each column from
-  the heightmap and the subchunk palettes. That block is coloured by a block→colour table
+  the heightmap and the subchunk palettes. That block is colored by a block→color table
   shaped like the in-game map palette, and shaded by height so hills read. M0's parser probe
   checks where the table comes from: BDS's bundled vanilla pack, or a hand-kept table for the
-  ~300 common blocks with an "unknown" colour for the rest. A rendered chunk is **cached per
+  ~300 common blocks with an "unknown" color for the rest. A rendered chunk is **cached per
   snapshot** and reused while that chunk is unchanged, so most of a small world re-renders in
   seconds.
 - **Layers**:
@@ -1640,10 +1640,10 @@ pack that downloads automatically on join is fine, §3c rule 2).
   crafted by players.
 - The game's own `minecraft:display_name` is "Tricorder". Each copy's name tag is set to
   **"<Player>'s Tricorder"** when Dave gives it.
-- It's never confused with a real item, because the script recognises the item type.
+- It's never confused with a real item, because the script recognizes the item type.
   Name and lore are not needed for that.
 - **Fallback if the join download fails on a client in M0b:** a spyglass renamed
-  "<Player>'s Tricorder" with lore, recognised by its lore. It has the same behaviour
+  "<Player>'s Tricorder" with lore, recognized by its lore. It has the same behavior
   without its own icon.
 
 **Later, maybe:** Bedrock's **locator bar** (the `locatorbar` rule already exists on this
@@ -1696,7 +1696,7 @@ Ender stay the End-portal key and nothing else.
   Xbox and on Windows, after the automatic download on join.
 - **Fallback, only if that download fails on a client:** Dave "forges" a pack instead of
   the crafting table. "Dave, make me a Power Pack" takes 8 pearls and a Blaze Powder and gives an Ender
-  Pearl named "Power Pack" with lore. The script recognises it by its lore (an anvil can
+  Pearl named "Power Pack" with lore. The script recognizes it by its lore (an anvil can
   rename an item but can't add lore, so it can't be faked).
 
 #### Keep your inventory, once per Power Pack
@@ -1924,7 +1924,7 @@ has it off. DESIGN.md "Power Pack teleport" has the rest.
 stays as written for when the owner picks it up again.
 
 **The idea.** An expanded ender chest. A **trans-dimensional chest** can be **dyed a
-colour**, and all of one player's chests of the same colour share **one inventory**, in
+color**, and all of one player's chests of the same color share **one inventory**, in
 any dimension. So a red chest at the base and a red chest in the Nether hold the same
 things, and a blue pair is a separate store. This is late-game ("End") content: crafted,
 not handed out.
@@ -1936,7 +1936,7 @@ not handed out.
 | Whose store | **The opener's**: like a vanilla ender chest, everyone sees their own red store in any red chest | **The placer's**: a red cargo chest moves items to the placer's other red cargo chests |
 | Hoppers | **No**, like a vanilla ender chest. A hopper under it would drain someone's private store | **Yes**, hoppers feed in and pull out on both ends |
 | What it's for | Carrying your own things between bases and dimensions | Automation: a farm in one place feeding storage at the base, across dimensions |
-| How it works | The travelling vault (below) | An item pipe (below) |
+| How it works | The traveling vault (below) | An item pipe (below) |
 
 The private chest is the design below. The cargo chest follows it.
 
@@ -1945,20 +1945,20 @@ The private chest is the design below. The cargo chest follows it.
   names, durability, shulker contents) into storage and back. Syncing a "shared"
   inventory between several chests risks losing items or duplicating them, especially
   when two are open at once.
-- **The answer: one vault per channel, which travels.** Each channel (player + colour)
+- **The answer: one vault per channel, which travels.** Each channel (player + color)
   is a single invisible **vault entity** with a `minecraft:inventory` component. Entities
   with inventories keep their items through any teleport, including across dimensions.
   - At rest it waits in a fixed **vault room**, a small area kept loaded with a
     `tickingarea`, out of reach of players.
-  - Opening any chest of that colour **moves the vault entity into that chest**, and the
+  - Opening any chest of that color **moves the vault entity into that chest**, and the
     player opens its inventory as they would a chest minecart's.
   - When the player walks away or closes it, the vault returns to the vault room.
   - **Items are never copied, only the vault moves**, so nothing can be duplicated or
     lost. A chest of a channel whose vault is out (open somewhere else) says "In use at
     the other red chest".
 - **The private chest itself** is a custom block, `jbrain:td_chest`, with a `color` state. Its
-  model and colours come in the join-download resource pack (§3c rule 2).
-  - **Dyeing:** use a dye on it (`playerInteractWithBlock`) to set the colour, which
+  model and colors come in the join-download resource pack (§3c rule 2).
+  - **Dyeing:** use a dye on it (`playerInteractWithBlock`) to set the color, which
     switches the chest to that colour's channel. A channel's items stay in its vault, so
     re-dyeing a chest never moves or loses anything.
   - Breaking the chest drops only the chest; the contents stay in the vault.
@@ -1969,21 +1969,21 @@ The private chest is the design below. The cargo chest follows it.
   - the tickingarea vault room survives a server restart;
   - the interaction events this needs are on stable.
 
-**The cargo chest: an item pipe between chests of one colour.**
+**The cargo chest: an item pipe between chests of one color.**
 - **Why it can't share one inventory:** hoppers act on real containers, in many places
-  at once, while a travelling vault can be in only one place. So a cargo chest is a real
-  container, and its colour makes a **pipe**.
-- **One receiver per colour (owner, 2026-10-10):** the **first** red cargo chest a player
+  at once, while a traveling vault can be in only one place. So a cargo chest is a real
+  container, and its color makes a **pipe**.
+- **One receiver per color (owner, 2026-10-10):** the **first** red cargo chest a player
   places is their red **receiver**. Every red cargo chest they place after it is a
   **sender**. Items arriving in a sender, by hopper or by hand, are moved to that one
   receiver, and a hopper under the receiver pulls them onward.
   - There's no switch to flip. Each chest shows an in or out mark, and its name says
     which it is ("Steve42's red cargo receiver").
-  - **Receiver broken:** that colour has no receiver, and its senders hold their items
+  - **Receiver broken:** that color has no receiver, and its senders hold their items
     until one exists. The **next red cargo chest that player places** becomes the
     receiver. An existing sender is never silently promoted, so items never start
     piling up somewhere unexpected.
-  - **Re-dyeing follows the same rule:** a cargo chest dyed to a new colour becomes that
+  - **Re-dyeing follows the same rule:** a cargo chest dyed to a new color becomes that
     colour's receiver only if the colour has none, and otherwise it's a sender. Its
     contents stay in it either way.
 - **Moves are real `Container.moveItem` calls**, stable, run inside one script tick.
@@ -1992,16 +1992,16 @@ The private chest is the design below. The cargo chest follows it.
   like a full hopper chain. Nothing is dropped or destroyed.
 - **Loading:** the sender is loaded because its hopper is working. A receiver in an
   unloaded area (another dimension, a far base) is kept loaded with a `tickingarea`.
-  - There's one receiver per player per colour, so one ticking area each. BDS limits how
+  - There's one receiver per player per color, so one ticking area each. BDS limits how
     many ticking areas there are, so each player gets a small number of **active
     colours** (for example 4).
   - That limit is also a natural cost lever.
 - **The container:** a custom block with an inventory, if the M11 spike shows custom
   blocks can hold one on stable and hoppers see it. Otherwise it's a vanilla barrel the
-  script registers by position, marked with a coloured particle and a name, which
+  script registers by position, marked with a colored particle and a name, which
   hoppers already handle.
 - **Who can use it:** anyone can put items into a sender, which makes it a public drop
-  box. Only the placer can re-colour it, and breaking it drops its contents like
+  box. Only the placer can re-color it, and breaking it drops its contents like
   a normal chest.
 - **Spike additions:** hopper interaction with the chosen container; `moveItem` keeping
   enchanted, named and shulker items across dimensions; how many ticking areas BDS
@@ -2012,9 +2012,9 @@ The private chest is the design below. The cargo chest follows it.
    feeds Josh's receiver), or is it only ever the placer's? Routing is decided: one
    receiver, the first one placed.
 2. **Cost.** For example, crafting one chest needs an ender chest plus a Power Pack
-   (8 pearls and a Blaze Powder), and the dye is free. Or the chest is cheap but each **new colour channel**
+   (8 pearls and a Blaze Powder), and the dye is free. Or the chest is cheap but each **new color channel**
    costs a Power Pack the first time it's used.
-3. **How many colours:** the 16 dye colours.
+3. **How many colors:** the 16 dye colors.
 4. **What happens to a vault if its owner is removed from the allowlist:** it's kept, and
    the owner can see its contents from the PWA.
 
@@ -2058,7 +2058,7 @@ What the build settled:
 - **Messages are plain status**, not Dave's lines, until the lore page has his words for
   planting and opening (below).
 - **Still to check on the box:** that using the seed on a diamond block fires
-  `playerInteractWithBlock` on Bedrock (a custom item with no use behaviour), the flipbook
+  `playerInteractWithBlock` on Bedrock (a custom item with no use behavior), the flipbook
   and blend render of the surface, the particle and sound ids, and `tryTeleport` into an
   unloaded chunk or another dimension.
 
@@ -2078,7 +2078,7 @@ saved places.
 
 **How a gate comes to be:**
 1. **Craft a Wormhole Seed** (`jbrain:wormhole_seed`, stack 1): the **chorus seed** (owner,
-   2026-10-11), a Power Pack in the centre, 4 popped chorus fruit on the sides and 4 Ender
+   2026-10-11), a Power Pack in the center, 4 popped chorus fruit on the sides and 4 Ender
    Pearls in the corners. Chorus grows only on the outer End islands, so wormholes come
    after the Ender Dragon: the No-Spawn Beacon is mid game, wormholes are late, the
    Replicator is endgame.
@@ -2192,7 +2192,7 @@ piece is worn.
 | Helmet | Night Vision, and water breathing |
 | Chestplate | Resistance I |
 | Leggings | Speed I |
-| Boots | No fall damage (cancelled from `entityHurt`), and Jump Boost I |
+| Boots | No fall damage (canceled from `entityHurt`), and Jump Boost I |
 | **Full set bonus** | **Fire Resistance**, and a faint glow on the HUD: "Powered armor: online" |
 
 **Open (owner):**
@@ -2220,7 +2220,7 @@ jbrain2 builds it. It needs M10's Power Pack item, and it's endgame.
 
 **How it's built** (stable `@minecraft/server` only, in the `jbrain` pack):
 - **The item.** `jbrain:replicator` is a custom item (stack 1, its icon in the `jbrain`
-  resource pack). A shaped recipe in the behavior pack takes a furnace in the centre and
+  resource pack). A shaped recipe in the behavior pack takes a furnace in the center and
   `jbrain:power_pack` in the other 8 slots. Each slot takes one, so a normal recipe works.
   The programmed target is an **item dynamic property** (`target`, an item id). A
   programmed one is named "<Target> Replicator", for example "Iron Replicator".
@@ -2236,10 +2236,10 @@ jbrain2 builds it. It needs M10's Power Pack item, and it's endgame.
 - **Placing.** On `playerInteractWithBlock` with a Replicator, or its placement, the pack
   puts a **vanilla furnace** at the target spot. It records `{x, y, z, dim, target}` in a
   world dynamic property, a list of replicators, and consumes the item.
-  - A vanilla furnace keeps the furnace UI and hopper behaviour for free.
+  - A vanilla furnace keeps the furnace UI and hopper behavior for free.
 - **Running.** A `system.runInterval`, with its timing on the clock as the wreck's waits
   are, visits each recorded replicator whose chunk is loaded, and every ~10 s:
-  - takes one item from the input slot and one fuel item, honouring the fuel's burn time
+  - takes one item from the input slot and one fuel item, honoring the fuel's burn time
     so coal lasts its 8 items;
   - adds one `target` to the output slot when there's room.
   - Vanilla smelting may race it for smeltable inputs; the pack drains the input first,
@@ -2250,7 +2250,7 @@ jbrain2 builds it. It needs M10's Power Pack item, and it's endgame.
   Otherwise, a missing furnace found on the visit pass forgets the record.
 
 **Open (owner):** none in the canon. To check on the box: the furnace container's slot
-order, cancelling a furnace's drop, and the pace at which an empty server runs the
+order, canceling a furnace's drop, and the pace at which an empty server runs the
 interval.
 
 **Tests.** Node tests against the fake server cover the recipe's shape, programming
@@ -2287,7 +2287,7 @@ build wins and the reasons are here.
     Its wording is a draft until signed off on the lore page.
 - **Working look (owner request, 2026-10-11).** A `jbrain:working` state beside
   `jbrain:programmed` gives three looks: blank, programmed-idle and programmed-working.
-  Working swaps the front window and top centre for 8-frame flipbooks (an amethyst pulse
+  Working swaps the front window and top center for 8-frame flipbooks (an amethyst pulse
   and an ember glow, `make_replicator_working.py`) and gives light 10. It turns on on a
   tick that makes something and off on the first that doesn't; unloaded, it keeps its
   last look. Each item made puts a flame and an amethyst sparkle at the front and plays a
@@ -2337,7 +2337,7 @@ clear without a global rule change (Bedrock's only switch, `doMobSpawning`, is
 world-wide).
 
 **Decided (owner, 2026-10-11):**
-- **Reach:** the **3×3 block of chunks** centred on the beacon's own chunk, the full
+- **Reach:** the **3×3 block of chunks** centered on the beacon's own chunk, the full
   column from the world's floor to its ceiling. That is 48×48 blocks, so a base across a
   chunk border is covered. Overlapping beacons are fine.
 - **No Dave to switch it on:** crafted and placed, it works at once. Breaking it switches it
@@ -2742,7 +2742,7 @@ the player reaches it, and a map share link shows it too.
   set_at`, or null). RLS: owner-only, plus a SELECT for a share link pinned to the row's
   world (as 0230).
 - **The map.** With a player selected on the live view, their target is drawn as two rings
-  in their colour with Dave's label, and a dashed bearing line from where they stand when
+  in their color with Dave's label, and a dashed bearing line from where they stand when
   both are in the dimension shown. Their card adds *Tricorder · Diamonds · 330 blocks
   north-east · y -58*, or *· in the Nether* across a portal. Not drawn on the replay: the
   target is where it points now.
@@ -2806,7 +2806,7 @@ them. The story is canon on the lore page ("The Tricorder's short-range scan", 2
 **What's built.**
 - **Sidecar** (`deploy/minecraft/`): `nbt.py`, a full little-endian NBT reader (all 12 tag
   types, depth and size caps, every length checked against the bytes left, back-to-back
-  compounds). `containers.py`'s `ContainerIndex`, modelled on `BlockIndex` (same 60 s
+  compounds). `containers.py`'s `ContainerIndex`, modeled on `BlockIndex` (same 60 s
   refresh by the db files' sizes and mtimes), reads every `BlockEntity` record (key tag 49,
   with or without the dimension int): chests (trapped too, which share the `Chest` id),
   barrels, shulker boxes, hoppers, dispensers, droppers, furnaces, blast furnaces, smokers,
@@ -2823,7 +2823,7 @@ them. The story is canon on the lore page ("The Tricorder's short-range scan", 2
   own counts (`records`, `unreadable_records`, `unopened_loot`, `containers_indexed`);
   and `as_of` / `age_s` (the newest db file's mtime). `/map/find` carries `as_of` /
   `age_s` too, and its `chest` now also searches `trapped_chest`, `barrel` and every
-  shulker box colour.
+  shulker box color.
 - **Flush.** With `flush=1` the sidecar runs the snapshot's `save hold` → `save query` →
   `save resume` dance with nothing copied (`Bds.flush`, under the console lock, resume
   always sent), at most every 30 s and waiting at most 10 s, only for the loaded world
@@ -2843,7 +2843,7 @@ them. The story is canon on the lore page ("The Tricorder's short-range scan", 2
 - **`mc_find_item`** (both Dave tiers): `items` (1–8, spaces become underscores), `x`/`z`,
   `radius`, `limit`, `dimension`, and `gamertag` (the app only). In game, a radius of 48
   or less around the asker is free and also looks on the ground around them; wider,
-  omitted, or centred more than 48 blocks away is a deep scan (an id in no container at
+  omitted, or centered more than 48 blocks away is a deep scan (an id in no container at
   all is refunded, as `mc_find_block`'s unexplored names are). In the app it's unlimited
   and files-only, unless a `gamertag` is named, when the ground around that online player
   is looked at too. Each hit is a line in `first_hit`'s shape (`- 12 diamond in a chest at
@@ -2997,7 +2997,7 @@ and dig, with no deep scan spent. Chests and containers stay on `mc_find_item`'s
   never touched, so a stop simply drops the scan.
 - **The scan.** `dimension.getBlocks(new BlockVolume(…), { includeTypes }, true)` over a
   33×33×33 box around the player (y clamped to the dimension), nearest by 3D distance to
-  the block's centre. One call, not sliced with `system.runJob`: it's 35,937 blocks with
+  the block's center. One call, not sliced with `system.runJob`: it's 35,937 blocks with
   the type filter applied natively, and only the matches reach the script. The first
   scan after a start, and any taking 10 ms or more, prints `scan took N ms for <player>
   (<label>)` on the console, so the real cost shows in the server log.
@@ -3134,7 +3134,7 @@ drawing, shared by the full map and the chat card):
 - A beacon is a shield on a green-ringed halo tile, its 48 × 48 square a green dash over a
   halo, the tapped one filled. A gate is the portal on a violet-ringed tile, filled while
   open; dormant, the same portal unfilled in a dashed ring. An open gate draws a dotted
-  violet line (1 on, 6 off) with an arrowhead to a violet-ringed pin labelled with the
+  violet line (1 on, 6 off) with an arrowhead to a violet-ringed pin labeled with the
   place; into another dimension it gets a label (*to Nether base · in the Nether*) instead.
 - **Draw order:** squares, lines, pins, tiles, the selection ring, then **players on top**.
 - **Labels:** a gate's label goes right, left, below or above its marker, else is dropped;
@@ -3304,7 +3304,7 @@ token can make **test worlds**, and the owner's worlds stay read-only to it.
 - its canopy is on the ground.
 
 **Box-only checks** (can't be proven off the box):
-- BDS honours a pack pre-written into an ungenerated world's folder. **Confirmed
+- BDS honors a pack pre-written into an ungenerated world's folder. **Confirmed
   2026-10-11:** the first test world loaded both packs and the build reported in.
 - Every palette entry places as intended on the running version. **Confirmed
   2026-10-11:** every pod step's writes read back as written in all 15 biomes, and the
@@ -3381,7 +3381,7 @@ token can make **test worlds**, and the owner's worlds stay read-only to it.
   plains, forest, jungle, desert, snowy plains, badlands, savanna, taiga, meadow,
   dark forest, mushroom, ocean and deep ocean, the hull (16/16), its supports, the open
   and walkable hatch, the dry interior and the mothership (8/8) all checked out, and
-  every pod step wrote every block. (Several seeds spawn in a neighbouring biome: dark
+  every pod step wrote every block. (Several seeds spawn in a neighboring biome: dark
   forest's in a pale garden, mushroom's in old-growth taiga, ocean's in plains and deep
   ocean's in a forest.) Two biomes taught something:
   - **Swamp:** the hatch opened onto water, and 5 of the 20 interior samples were water.
@@ -3963,7 +3963,7 @@ never in the prompt:
 | `waypoint_save(name)` / `list` / `delete` / `share` — **shipped as `mc_place_save` / `mc_places` / `mc_place_remove`** (2026-10-11, §M9; sharing not yet) | "remember this as *home*"; "where's Josh's mine?" | `app.mc_places` (per world folder, per player) | Player |
 | `whats_new(since?)` | "what happened while I was gone?": joins, deaths, achievements, big build changes | event log + snapshot diff | Player |
 | `build_changes(area, since)` | "did anything change at the base since Tuesday?" A blocks-changed count plus a `changes` map (spots griefing too) | snapshot diff + M8 | Player |
-| `playtime / leaderboard` | play time, deaths, distance travelled, per player | event log | Player |
+| `playtime / leaderboard` | play time, deaths, distance traveled, per player | event log | Player |
 | `remind_me(text, when)` | "remind me at nightfall to go home" (game time or real time), delivered in chat | scheduler + live | Player |
 
 **Game knowledge** (looked up, not recalled from the model's memory):

@@ -80,7 +80,7 @@ _MEASURE = """(() => {
   return Math.ceil(Math.max(b.scrollHeight, r.height, overflowed));
 })()"""
 
-# Opaque page grounds, keyed by a NAME rather than taking a colour string: nothing a caller
+# Opaque page grounds, keyed by a NAME rather than taking a color string: nothing a caller
 # sends is interpolated into our stylesheet, and each ground comes paired with an ink that
 # has real contrast against it (the render is read by a VISION MODEL as well as by the
 # owner). The values are the PWA's own `--surface` / `--text` tokens
@@ -105,12 +105,12 @@ class RenderRequest(BaseModel):
     html: str = Field(min_length=1)
     width: int = Field(ge=1, le=MAX_SIDE)
     # None means MEASURE: lay the page out, take its content height, and shoot that.
-    # An explicit height is honoured exactly (the canvas composites into a known rect).
+    # An explicit height is honored exactly (the canvas composites into a known rect).
     height: int | None = Field(default=None, ge=1, le=MAX_SIDE)
     # Transparent is the default because the primary caller composites over a photo
     # it must not send here.
     transparent: bool = True
-    # Page ground + default text colour for an opaque render. Ignored when transparent.
+    # Page ground + default text color for an opaque render. Ignored when transparent.
     theme: str = DEFAULT_THEME
     # A gutter the PAGE owns, in CSS px. Given to the wrapper rather than left to the
     # caller's markup so a card does not need an outer padded <div> — that wrapper is
@@ -300,7 +300,7 @@ def _document(body: RenderRequest) -> str:
     # out through body (which would clip the top off the shot), and confining it to this
     # branch leaves the canvas's fixed-size blocks laying out exactly as they always have.
     box = f"height: {body.height}px;" if body.height is not None else "display: flow-root;"
-    # Only an opaque render pins a text colour. A transparent overlay keeps the browser
+    # Only an opaque render pins a text color. A transparent overlay keeps the browser
     # default, so the canvas's html blocks composite exactly as they always have.
     colour = f"color: {ink};" if not body.transparent else ""
     # `connect-src 'none'` is the lock on what `context.route` never sees on its own: a WebSocket

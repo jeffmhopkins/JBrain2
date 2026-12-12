@@ -27,9 +27,9 @@ worked from three independent copies and cross-checked them against each other:
 | S1 | **APRS 1.0.1 Appendix 2** (pp. 104–106, "THE APRS SYMBOL TABLES", 29 Aug 2000) | Normative. Both tables, codes `!`–`~`, 94 each. | Local text extraction of the spec already in this box's scratchpad (`spec.txt` lines 6427–6520); the same appendix is mirrored publicly at `https://www.radiomakers.net/sites/default/files/u12/the_aprs_symbol_tables.pdf` |
 | S2 | **`symbolsX.txt`, 25 Nov 2015** — Bruninga's *master* one-line-per-symbol index | Supersedes S1 where they differ (25 years of amendments, chronology included in the file) | `https://raw.githubusercontent.com/wb2osz/direwolf/master/data/symbolsX.txt` (Direwolf ships a verbatim copy of `aprs.org/symbols/symbolsX.txt`) — 20 863 bytes |
 | S3 | **`symbols-new.txt`, 17 Mar 2021** — "APRS SYMBOL OVERLAY and EXTENSION TABLES in APRS 1.2" | The overlay/extension list: which `<char><code>` combinations mean what | `https://raw.githubusercontent.com/wb2osz/direwolf/master/data/symbols-new.txt` — 18 828 bytes |
-| S4 | **`hessu/aprs-symbol-index`** `symbols.csv` | aprs.fi's cleaned, application-ready description list (185 rows). Used **only as a cross-check**, not copied — see the licence note in §3. | `https://raw.githubusercontent.com/hessu/aprs-symbol-index/master/symbols.csv` |
+| S4 | **`hessu/aprs-symbol-index`** `symbols.csv` | aprs.fi's cleaned, application-ready description list (185 rows). Used **only as a cross-check**, not copied — see the license note in §3. | `https://raw.githubusercontent.com/hessu/aprs-symbol-index/master/symbols.csv` |
 | S5 | **`g4klx/ircDDBGateway`** `Common/APRSWriter.cpp` | The actual C++ that *emits* the `Da` / `D&` packets measured on this box | `https://raw.githubusercontent.com/g4klx/ircDDBGateway/master/Common/APRSWriter.cpp` |
-| S6 | **`Xastir/Xastir`** `COPYING`, `symbols/symbols.dat` | Licence + symbol data of the classic X client | `https://raw.githubusercontent.com/Xastir/Xastir/master/…` |
+| S6 | **`Xastir/Xastir`** `COPYING`, `symbols/symbols.dat` | License + symbol data of the classic X client | `https://raw.githubusercontent.com/Xastir/Xastir/master/…` |
 
 **Cross-check method.** I parsed S1 and S2 mechanically into `{code: description}` dicts (94 + 94
 each, no gaps) and diffed all three of S1/S2/S4 code-by-code. They agree on **170 of 188** codes.
@@ -499,7 +499,7 @@ The constraints that decide this, from `docs/reference/DESIGN.md`:
 
 ### Option A — embed a third-party sprite sheet (hessu/aprs-symbols, aprs.fi's set)
 
-**Licence — the decisive finding.** The repo has no `LICENSE` file; it has `COPYRIGHT.md`, and the
+**License — the decisive finding.** The repo has no `LICENSE` file; it has `COPYRIGHT.md`, and the
 set is **not uniformly licensed**. It defines two shorthands:
 
 > `*VEC-OH7LZB*` - Vectorized by OH7LZB, based on original APRS symbol set
@@ -536,20 +536,20 @@ job, and the README warns the file uses Illustrator effects (blur, shadow) that 
 | | |
 |---|---|
 | **Size** | 1× 24px sheets: 53 735 + 43 979 + 11 744 = **~107 KB**; @2× (48px, needed for retina): **~228 KB**. Already-compressed PNG, so no gzip win. |
-| **Dark theme** | Bad. The set is full-colour raster with drop shadows and white fills tuned for a light map background. On `--bg #0E0F11` the white-cored digi star and the blue WX station glow; nothing can be recoloured, and it collides head-on with the "muted, desaturated pastels — never saturated/neon" rule. |
+| **Dark theme** | Bad. The set is full-color raster with drop shadows and white fills tuned for a light map background. On `--bg #0E0F11` the white-cored digi star and the blue WX station glow; nothing can be recoloured, and it collides head-on with the "muted, desaturated pastels — never saturated/neon" rule. |
 | **Overlays** | Supported in principle — sheet `-2` is the overlay characters — but as a *third* composited raster layer, and the README admits *"The aprs.fi symbol graphics set does not contain additional symbols for overlays yet."* |
 | **Accessibility** | Sprite via `background-position` on a `<span>`; needs an explicit `aria-label` either way. No worse, no better. |
-| **Verdict** | **Reject.** Unclear licence on the majority of the artwork, brand logos inside it, wrong visual register for a dark-first desaturated system, 107–228 KB of raster in an offline bundle, and vector work required to use it properly anyway. |
+| **Verdict** | **Reject.** Unclear license on the majority of the artwork, brand logos inside it, wrong visual register for a dark-first desaturated system, 107–228 KB of raster in an offline bundle, and vector work required to use it properly anyway. |
 
 *(Xastir's set, `symbols/symbols.dat`, 97 601 bytes, is the same lineage: Xastir is **GPL v2**
 (`COPYING`), which is copyleft, and the underlying artwork is the same unattributed WA8LMF/UI-View
-material. Same objections plus a licence that propagates.)*
+material. Same objections plus a license that propagates.)*
 
 ### Option B — draw our own inline SVG glyph set
 
 | | |
 |---|---|
-| **Licence** | Ours. No attribution, no share-alike, no trademark exposure. The 100+ codes we do *not* draw cost nothing (§5 fallback). |
+| **License** | Ours. No attribution, no share-alike, no trademark exposure. The 100+ codes we do *not* draw cost nothing (§5 fallback). |
 | **Size** | ~200–320 bytes of path data per glyph. The 15 measured symbols ≈ **4 KB**; a generous 40-glyph set covering everything plausible on this box ≈ 11 KB raw, ~3 KB gzipped; all 188 would be ~47 KB raw / ~12 KB gzipped. It is a JS/TSX module, so it tree-shakes and is in the service-worker precache automatically. |
 | **Dark theme** | Perfect by construction — `stroke="currentColor"`, no fills, so the glyph is whatever `--text` / accent token the row gives it, and it flips with the theme for free. |
 | **Overlays** | Native. The overlay character is an SVG `<text>` node placed inside the shape, which is exactly what APRS does. Font size, weight and position are ours to tune, so it stays legible at 20 px instead of being a 24×24 raster stamped on a 24×24 raster. |
@@ -571,7 +571,7 @@ here, and no smaller once B is gzipped.
 
 **Rejected by the design system before any other argument**: `DESIGN.md` §Iconography says
 *"No emoji in UI chrome"*, and `CLAUDE.md` operating guidance forbids emoji in output generally.
-Beyond the rule: emoji render as full-colour vendor art (saturated, platform-specific, different on
+Beyond the rule: emoji render as full-color vendor art (saturated, platform-specific, different on
 Android/iOS/desktop, unaffected by `currentColor`), there is no emoji for "digipeater with an IGate
 overlay" or "value signpost", the overlay character cannot be composited onto one, and the
 screen-reader name is the *emoji's* name (🛰 "satellite") not the *symbol's* meaning, so the text
@@ -601,8 +601,8 @@ Three supporting points:
    ISC-licensed if a path is ever lifted from it, but nothing in §4 needs to be.) Several of the 62
    are already close enough to reuse outright — `PersonIcon` for `/[`, `RadioIcon` for `/r`,
    `GlobeIcon` for a generic gateway.
-3. **Colour carries the axis that monochrome loses.** Two of the 15 (`\&` and `\a`) are *the same
-   diamond* in the standard set, distinguished in the original artwork only by colour. Rendering
+3. **Color carries the axis that monochrome loses.** Two of the 15 (`\&` and `\a`) are *the same
+   diamond* in the standard set, distinguished in the original artwork only by color. Rendering
    them in the entity-disc pattern — `background: color-mix(in srgb, var(--accent) 16%, transparent)`,
    glyph in `var(--accent)` — recovers that: `--steel` for infrastructure (gateway, digi, IGate),
    `--green` for stations/people/vehicles, `--amber` for weather, `--slate` for unknown. Paired,
@@ -624,7 +624,7 @@ produces the visible label, so the accessible name and the on-screen text can ne
 **Cost to add a symbol later:** one line in the label dict (`"\\y": "Skywarn"`) — and that alone is
 enough to ship, because the glyph falls back. If it deserves art, one ~250-byte SVG entry in the
 glyph map, or one Lucide import. No sprite sheet to regenerate, no font to rebuild, no asset
-pipeline, no licence review.
+pipeline, no license review.
 
 ---
 
@@ -638,7 +638,7 @@ Conventions for all of them: `viewBox="0 0 24 24"`, rendered at **20 px** (24 px
 uses the tile scale), `fill="none"`, `stroke="currentColor"`, `stroke-width="1.5"`,
 `stroke-linecap="round"`, `stroke-linejoin="round"`, `role="img"` with a `<title>` that is the label
 from §1. Overlay characters are `<text>` nodes with `stroke="none" fill="currentColor"` (the parent
-stroke must be cancelled or the letter renders outlined and muddy at this size).
+stroke must be canceled or the letter renders outlined and muddy at this size).
 
 ```jsx
 // 1. /`  Dish antenna  (43 pkt — KD4WLE)
@@ -796,11 +796,11 @@ put anything there. Render it through the framework's text node (JSX `{overlay}`
 `dangerouslySetInnerHTML`, and clamp to a single character.
 
 **`D&` and `Da` are the same diamond, and that is correct.** In every deployed set `\&` and `\a` are
-both diamonds, separated only by colour. Rather than invent a shape difference (which would make
+both diamonds, separated only by color. Rather than invent a shape difference (which would make
 our icons wrong relative to every other client on the air), separate them with the disc tint —
-`--steel` for `\&` (infrastructure: gateway, digi, IGate) and `--violet` for `\a` (organisation /
+`--steel` for `\&` (infrastructure: gateway, digi, IGate) and `--violet` for `\a` (organization /
 affiliation) — and with the label. `DESIGN.md` §Accessibility requires the text pairing anyway, so
-the colour is a second channel, never the only one.
+the color is a second channel, never the only one.
 
 ---
 
@@ -824,7 +824,7 @@ That is the honest render, and it is the one other APRS clients were told to use
 ```
 
 Rendered in the **`--slate` `#9AA0A8`** disc (the `Thing` tint from §Entity-type accents — the
-"we don't know what kind of thing this is" colour the design system already has).
+"we don't know what kind of thing this is" color the design system already has).
 
 The rule has four cases, in this order:
 
@@ -840,7 +840,7 @@ Three rules that make it honest rather than blank or wrong:
 1. **Always show the two raw characters** next to or beneath the fallback icon, in the mono/tabular
    face. `/D` is a fact; "unknown" alone throws away the only information the packet carried, and it
    is what lets the owner look the code up when a new one appears on the air.
-2. **Never guess from neighbours or from the station's callsign/SSID.** `APRS_PAYLOAD_DECODING.md`
+2. **Never guess from neighbors or from the station's callsign/SSID.** `APRS_PAYLOAD_DECODING.md`
    already makes this call for the general case — *"the symbol means what the sender chose, and the
    card should say what the table says, not guess"*. `/k` on W1LBR-**9** is the live proof: SSID −9
    is the *car* convention, the symbol says truck. Report the symbol.
@@ -904,9 +904,9 @@ stale on 18 of 188 codes including two of the 15 on the air.
   <https://raw.githubusercontent.com/g4klx/ircDDBGateway/master/Common/APRSWriter.cpp>
 - `Xastir/Xastir` — `COPYING` (GPL v2), `symbols/symbols.dat`: <https://github.com/Xastir/Xastir>
 - WA8LMF "Updated APRS Symbol Set (Rev H)" — <http://wa8lmf.net/aprs/APRS_symbols.htm>
-  (the origin of most deployed bitmaps; no licence statement)
+  (the origin of most deployed bitmaps; no license statement)
 - Lucide — the *style* reference named by `DESIGN.md` §Iconography (not an npm dependency here;
-  `frontend/src/components/icons.tsx` inlines the house set). ISC licence, if a path is ever lifted:
+  `frontend/src/components/icons.tsx` inlines the house set). ISC license, if a path is ever lifted:
   <https://github.com/lucide-icons/lucide/blob/main/LICENSE>
 - Creative Commons BY-SA 4.0: <https://creativecommons.org/licenses/by-sa/4.0/> · BY-SA 2.0:
   <https://creativecommons.org/licenses/by-sa/2.0/>

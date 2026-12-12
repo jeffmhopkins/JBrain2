@@ -17,7 +17,7 @@ minutes-long pipeline **inside the turn**:
    ceiling is generous (`_MAX_TURN_WALL_CLOCK_S = 3600`) and chunked transcription keeps
    the 10-min idle watchdog (`_TURN_IDLE_S = 600`) fed. Close to the edge, not inside it.
 2. **Stop can't kill the work.** ffmpeg/whisper run via `subprocess.run` in
-   `asyncio.to_thread`; a thread can't be cancelled, so `POST /chat/runs/{id}/cancel`
+   `asyncio.to_thread`; a thread can't be canceled, so `POST /chat/runs/{id}/cancel`
    leaves orphaned subprocesses running to their own timeouts.
 3. **A multi-minute blocking turn is the wrong shape** — `ASSISTANT.md` already says
    long/expensive tools should *"defer to the Postgres job queue: the tool enqueues a
@@ -46,7 +46,7 @@ datastore, no new dependency — a general primitive expressed on existing parts
    in-turn subprocess. It streams progress (step/total + label) and writes a final result
    to a **run-scoped result row** (a URL has no attachment to cache against).
 3. **A reusable `task_status` view component** renders the running process: a title, a
-   progress bar + phase label, a state (running / done / failed / cancelled), and a
+   progress bar + phase label, a state (running / done / failed / canceled), and a
    **Stop**. It **live-updates** from the job's progress and, on completion, **swaps to
    the final result view** (for media, the existing `video_analysis` card). Data-only, no
    model-authored markup (#1/#9), like every tool view.
@@ -111,7 +111,7 @@ returns a `deferred` result to end the turn behind a `task_status` card — with
 - **P2** — the `deferred` tool-result kind (`DeferredRef` on `ToolOutput`) ends the turn
   (`stop_reason="deferred"`); the `analyze_stream_url` worker job (`StreamAnalysisPipeline`)
   runs the shared `ingest/stream_analysis` pipeline, streams progress onto the result row,
-  and is cancelled promptly by an in-handler watcher (no worker surgery); the run-scoped
+  and is canceled promptly by an in-handler watcher (no worker surgery); the run-scoped
   result store (migration 0132) + poll/cancel endpoints.
 - **P3** — the reusable `task_status` view (`components/TaskStatus.tsx`): polls, shows a
   determinate bar + phase checklist + Stop, swaps to the `video_analysis` card on

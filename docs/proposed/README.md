@@ -56,7 +56,7 @@ given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
 - `PHOTO_ARCHIVE_PLAN.md` — photos and people: family-first face recognition (InsightFace
   `buffalo_l` on the `rapidocr` sidecar, ~a dozen enrolled people, identity from embeddings
   and never from the VLM, face data never off the box) surfaced to jerv as names beside each
-  photo, a **People** launcher to enrol the family, then the archive — hash-keyed dedup,
+  photo, a **People** launcher to enroll the family, then the archive — hash-keyed dedup,
   deterministic dating, Flash-Next captions, CLIP search, notes-backed date inference — and a
   **Photos** launcher to browse it.
 - `MUSIC_GEN_PLAN.md` — music generation on the existing opt-in `comfyui` service
@@ -92,7 +92,7 @@ given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
 - `DEEP_RESEARCH_MODULE_SPLIT_PLAN.md` — break the ~2,300-line `deep_research.py`
   orchestrator monolith into topic modules (`research_sources.py`, `research_directives.py`,
   `research_report_view.py`, `research_backstops.py`), leaving `DeepResearchService` in
-  `deep_research.py`. A pure mechanical move with NO behaviour change; the one gotcha is
+  `deep_research.py`. A pure mechanical move with NO behavior change; the one gotcha is
   re-exporting the moved private helpers from `deep_research` so the tests' imports still
   resolve. Its own PR, done in a git-push-capable session. Follows from the scratchpad work
   (PR #1049).

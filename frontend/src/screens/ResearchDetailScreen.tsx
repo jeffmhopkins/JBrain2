@@ -117,7 +117,7 @@ export function ResearchDetailScreen({ kind, id, syncStatus, onClose }: Research
 /** Distinct `[^n]` citation markers actually placed in the report body (ASCII `[^n]` or the
  * fullwidth 【^n】/【n】 a browsing model emits), counting only markers that resolve to a stored
  * source. The `sources` registry is every page the run REACHED; this is how many it CITED —
- * so the provenance can be honest instead of labelling the whole registry "N sources". */
+ * so the provenance can be honest instead of labeling the whole registry "N sources". */
 export function citedSourceCount(reportMd: string, reached: number): number {
   const nums = new Set<number>();
   for (const m of reportMd.matchAll(/\[\^(\d+)\]|【\^?(\d+)】/g)) {
@@ -195,7 +195,7 @@ export function ReportDetailBody({
 
 function VideoDetailBody({ video }: { video: VideoDetail }) {
   // Reuse the shared word mapper so the transcript tints on real per-word confidence (the
-  // rose→amber→green gradient), the same as jerv's in-chat analyze card — not a flat colour.
+  // rose→amber→green gradient), the same as jerv's in-chat analyze card — not a flat color.
   const words = transcriptWords(video.cued_transcript?.words);
   // Build the transcript text from the ordered windows when there's no word-level cue data;
   // the card renders the plain reader in that case. YouTube sources embed by video_id.

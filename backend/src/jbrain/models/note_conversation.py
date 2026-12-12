@@ -86,7 +86,7 @@ NOTE_TURN_WALL_CLOCK = timedelta(minutes=30)
 #
 # ⟲ **The other candidate fix — skip a conversation with a live `agent_runs` row — stays
 # rejected, and the argument here used to be the WRONG ONE** (R3's fourth review). It said a
-# SIGKILL strands that row `running` too, so the reclaim would honour a dead pass forever.
+# SIGKILL strands that row `running` too, so the reclaim would honor a dead pass forever.
 # It does not: `analysis/converse.py` opens the run with `kind` at its `"agent"` default,
 # which is inside the reaper's `kind IN ('agent','subagent')` filter, so the periodic sweep
 # closes it at `runlog.STRANDED_AFTER_SECONDS`; and `main.py`'s BOOT reaper closes every
@@ -216,7 +216,7 @@ TRUNCATED_KEY = "_truncated"
 # Validated here rather than by a trigger: a trigger would abort the transaction
 # carrying the graph write the call already made, which is the same trade the size cap
 # makes. Unknown codes are REFUSED rather than stored, because the handler fills this
-# from what the write path reported — an unrecognised code is a bug in this repo, not
+# from what the write path reported — an unrecognized code is a bug in this repo, not
 # untrusted input, and storing it would make the ledger lie about where a write landed.
 KNOWLEDGE_DOMAINS = frozenset({"general", "health", "finance", "location"})
 
@@ -383,7 +383,7 @@ class NoteConversationToolCall(Base):
 
 
 # How much of a note the inbox row quotes. The row is a REDIRECT (D4) — enough to
-# recognise which note raised the question, never enough to answer it here.
+# recognize which note raised the question, never enough to answer it here.
 NOTE_EXCERPT_CHARS = 160
 
 

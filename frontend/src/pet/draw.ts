@@ -17,7 +17,7 @@ import { cornerRadius } from "./scale";
 export const PANEL_W = 368;
 export const PANEL_H = 448;
 
-/** The 12 shipped colours (`jpet/intents.py:PET_COLORS` → `deploy/wall/pet.html:NAMED`). */
+/** The 12 shipped colors (`jpet/intents.py:PET_COLORS` → `deploy/wall/pet.html:NAMED`). */
 export const NAMED: Record<string, string> = {
   cyan: "#3bf0ff",
   magenta: "#ff4fd8",
@@ -38,7 +38,7 @@ export const COLOR_NAMES = [...Object.keys(NAMED), "rainbow", "default"];
 export const FORMS = ["robot", "dog", "cat", "dragon", "cow", "pig", "chicken"] as const;
 export type Form = (typeof FORMS)[number];
 
-/** The form's own colour when the pet has no override. `ROBOT_BLUE` is the last-resort
+/** The form's own color when the pet has no override. `ROBOT_BLUE` is the last-resort
  *  fallback so an unknown form from a newer server still draws something. */
 const ROBOT_BLUE = "#7FA7C9";
 const FORM_DEFAULT: Record<string, string> = {
@@ -67,7 +67,7 @@ export interface Scene {
   rig: RigPose;
   figure: FigurePose;
   form: string;
-  /** A named colour, "rainbow", or null for the form's own default. */
+  /** A named color, "rainbow", or null for the form's own default. */
   color: string | null;
   blink: boolean;
   gaze: { x: number; y: number };
@@ -88,7 +88,7 @@ export function bodyColor(color: string | null, form: string, t: number): string
   return NAMED[color] ?? FORM_DEFAULT[form] ?? ROBOT_BLUE;
 }
 
-/** Darken a hex colour. `hsl(...)` (rainbow) passes through — it is already a live value and
+/** Darken a hex color. `hsl(...)` (rainbow) passes through — it is already a live value and
  *  shading it per-frame would strobe. */
 export function shade(hex: string, f: number): string {
   if (!hex.startsWith("#")) return hex;

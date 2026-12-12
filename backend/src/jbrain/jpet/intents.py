@@ -13,7 +13,7 @@ Pure and deterministic: it unit-tests with no DB and no model.
 import re
 from dataclasses import dataclass
 
-# The named colours the wall knows how to recolour to (mirrored in pet.html). `rainbow`
+# The named colors the wall knows how to recolour to (mirrored in pet.html). `rainbow`
 # cycles. Aliases fold onto these.
 PET_COLORS = (
     "cyan",
@@ -27,7 +27,7 @@ PET_COLORS = (
     "purple",
     "white",
     "rainbow",
-    "default",  # the original synthwave look (no override) — the wall renders null-colour
+    "default",  # the original synthwave look (no override) — the wall renders null-color
 )
 _COLOR_ALIASES = {
     "aqua": "cyan",
@@ -49,10 +49,10 @@ _COLOR_ALIASES = {
     "robot": "default",
 }
 
-# Room things a "turn X <colour>" / "make X bigger" command can point at, plus the robot
+# Room things a "turn X <color>" / "make X bigger" command can point at, plus the robot
 # itself. Ordered phrase → canonical target key the WALL renders under (mirrored in pet.html).
 # Multi-word phrases come first so "ball pit"/"toy box" win over a bare "ball"/"toy". These are
-# EPHEMERAL wall effects (never persisted): a reload resets them. `robot` maps colour to the
+# EPHEMERAL wall effects (never persisted): a reload resets them. `robot` maps color to the
 # pet's own recolour path and size to the pet's scale.
 TARGETS: tuple[tuple[str, str], ...] = (
     ("ball pit", "ball_pit"),
@@ -176,8 +176,8 @@ _FORM_TRIGGERS = (
     "into an",
 )
 
-# "reset everything" — one command that clears EVERY ephemeral effect (colours, sizes, form)
-# and restores the pet's own colour too. Checked first, since "reset" alone folds to a colour.
+# "reset everything" — one command that clears EVERY ephemeral effect (colors, sizes, form)
+# and restores the pet's own color too. Checked first, since "reset" alone folds to a color.
 _RESET_ALL = (
     "reset everything",
     "reset it all",
@@ -227,7 +227,7 @@ _BEDTIME = (
     "off to bed",
 )
 
-# Scenes — the whole area the pet plays in swaps between the cosy "room" and an open "field".
+# Scenes — the whole area the pet plays in swaps between the cozy "room" and an open "field".
 # An EPHEMERAL wall effect (a reload restores the room). Explicit phrases only, so a bare "room"
 # in chit-chat (or "clean up your room") never teleports the pet.
 _SCENE_FIELD = (
@@ -358,7 +358,7 @@ _CHAT: tuple[tuple[tuple[str, ...], str, str], ...] = (
         "dance",
         "No sad allowed — let's dance the sad away! Wheee!",
     ),
-    (("favorite", "favourite", "favrite"), "wiggle", "My favourite thing is YOU! And boops."),
+    (("favorite", "favourite", "favrite"), "wiggle", "My favorite thing is YOU! And boops."),
     (
         ("talk to me", "say something", "can you talk", "can you speak"),
         "beep",
@@ -379,7 +379,7 @@ CHAT_BABBLE = (
     "Hee-hee! Boop boop!",
     "Beeble-beeble-boop! That tickles my circuits!",
     "Ooh ooh, tell me more! Boop!",
-    "Dah-boo! You're my favourite!",
+    "Dah-boo! You're my favorite!",
     "Wiggle wiggle — I'm listening!",
     "Bzzt-bloop! Robots love chatting!",
     "Hee-hee, you're silly! I like silly!",
@@ -395,7 +395,7 @@ class Intent:
     emote + a funny conversational reply), 'color' (recolour the robot), 'recolor' (recolour a
     room object named by `target`), or 'resize' (grow/shrink/reset `target`'s size — the robot
     or a room object). 'chat' and 'action' both run `value`'s canned script; only the speech
-    differs. For 'recolor' `value` is the colour; for 'resize' `value` is 'grow'|'shrink'|
+    differs. For 'recolor' `value` is the color; for 'resize' `value` is 'grow'|'shrink'|
     'reset'; `target` names the object (a `TARGETS` key, 'robot' for the pet itself)."""
 
     kind: str
@@ -430,7 +430,7 @@ def _target_in(t: str) -> str | None:
 
 def _size_dir(t: str) -> str | None:
     """The size change asked for — 'huge'/'tiny' (jump to max/min) or 'grow'/'shrink' (a step) —
-    else None (the reset words are handled separately, since "normal" is also a colour reset)."""
+    else None (the reset words are handled separately, since "normal" is also a color reset)."""
     if _match(t, _HUGE):
         return "huge"
     if _match(t, _TINY):
@@ -455,7 +455,7 @@ def _form_in(t: str) -> str | None:
 
 def classify(text: str) -> Intent | None:
     """Match a child's message to a COMMAND only — a resize ("make the bed bigger", "make me
-    smaller"), a colour (the robot: "turn red"; a room thing: "turn the floor blue"), or a play
+    smaller"), a color (the robot: "turn red"; a room thing: "turn the floor blue"), or a play
     action ("dance", "chase the ball", "do a fart"). Returns None for everything else —
     greetings, questions, chit-chat — so it flows to the LLM for a *real* conversation (with
     `chat_reply` as the no-LLM fallback). Commands act instantly; talk actually talks back."""
@@ -475,8 +475,8 @@ def classify(text: str) -> Intent | None:
     if _match(t, _SCENE_FIELD):
         return Intent(kind="scene", value="field", speech="Whoosh! Off to the big field!")
     if _match(t, _SCENE_ROOM):
-        return Intent(kind="scene", value="room", speech="Back to my cosy room! Beep-boop!")
-    # "Reset everything" FIRST — a full wipe of every ephemeral effect + the pet's own colour.
+        return Intent(kind="scene", value="room", speech="Back to my cozy room! Beep-boop!")
+    # "Reset everything" FIRST — a full wipe of every ephemeral effect + the pet's own color.
     if _match(t, _RESET_ALL):
         return Intent(
             kind="reset_all", value="all", speech="Poof! Everything's back to normal! Beep-boop!"
@@ -495,8 +495,8 @@ def classify(text: str) -> Intent | None:
     if size is not None:
         tgt = target or "robot"
         return Intent(kind="resize", value=size, target=tgt, speech=resize_speech(tgt, size))
-    # Colour next. A named room thing → recolour that object; otherwise the robot itself (the
-    # original behaviour). "turn the floor normal" resets that object's colour (colour "default").
+    # Color next. A named room thing → recolour that object; otherwise the robot itself (the
+    # original behavior). "turn the floor normal" resets that object's color (color "default").
     color = _color_in(t.replace("!", " ").replace(".", " ").split())
     if color is not None:
         if target is not None and target != "robot":
@@ -533,7 +533,7 @@ def chat_reply(text: str) -> tuple[str, str] | None:
 
 
 def color_speech(color: str) -> str:
-    """A friendly line for a colour change (shared by the classifier and the palette action)."""
+    """A friendly line for a color change (shared by the classifier and the palette action)."""
     if color == "rainbow":
         return "Rainbow time!"
     if color == "default":
@@ -587,7 +587,7 @@ def form_speech(form: str) -> str:
 
 
 def canonical_color(name: str) -> str | None:
-    """Fold a colour name/alias onto a known `PET_COLORS` value, or None if unknown."""
+    """Fold a color name/alias onto a known `PET_COLORS` value, or None if unknown."""
     n = name.strip().lower()
     if n in PET_COLORS:
         return n

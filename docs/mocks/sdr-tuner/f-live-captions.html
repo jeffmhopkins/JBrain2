@@ -256,7 +256,7 @@
           <dt>Reuse</dt>
           <dd><code>transcribe_audio_chunked</code> already splits, time-shifts and merges whisper output for the video path; the same merge is what stitches these segments. <code>confidenceColor()</code> and <code>transcriptWords()</code> are already exported for the tinting, so captions inherit the scale instead of forking it.</dd>
           <dt>Where confidence comes from</dt>
-          <dd>The client already asks whisper for <code>verbose_json</code>, which carries per-token probability — the same field the karaoke transcript colours by. No extra request, no extra model.</dd>
+          <dd>The client already asks whisper for <code>verbose_json</code>, which carries per-token probability — the same field the karaoke transcript colors by. No extra request, no extra model.</dd>
         </dl>
 
         <div class="warn">

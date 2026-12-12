@@ -190,7 +190,7 @@ class TaskBody(BaseModel):
                 raise ValueError("a window needs both a from and an until")
             # Firewalled scopes are WARNED, not refused (the decided mock,
             # docs/mocks/aprs/b-trigger-editor.html: "the scopes are the cap here").
-            # Blocking them read like defence in depth and is not: location is precisely
+            # Blocking them read like defense in depth and is not: location is precisely
             # the domain a radio command wants — "where am I due next" from the truck —
             # and the box never transmits, so a fired task cannot answer over the air.
             # The cap that matters is that only a VERIFIED command fires anything.

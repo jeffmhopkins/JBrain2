@@ -88,7 +88,7 @@ describe("PetFaceScreen", () => {
     const { deps } = makeDeps(petState({ emotion: "sleepy", color: "red" }));
     render(<PetFaceScreen onClose={vi.fn()} deps={deps} />);
     await waitFor(() => expect(screen.getByText(/emotion sleepy/)).toBeTruthy());
-    expect(screen.getByText(/colour red/)).toBeTruthy();
+    expect(screen.getByText(/color red/)).toBeTruthy();
   });
 
   // The settled interaction model: one whole-screen target, one gesture, no thresholds. A
@@ -158,7 +158,7 @@ describe("PetFaceScreen", () => {
     expect(panel().style.width).toBe("368px");
   });
 
-  it("sizes the panel to the measured millimetres once calibrated", () => {
+  it("sizes the panel to the measured millimeters once calibrated", () => {
     const { deps } = makeDeps();
     render(<PetFaceScreen onClose={vi.fn()} deps={deps} />);
     // A dense phone: a bank card (85.6 mm) measured at 520 CSS px is ~154 CSS ppi.

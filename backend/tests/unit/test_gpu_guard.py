@@ -75,7 +75,7 @@ def test_parse_reads_the_supervisors_gpu_mem_block() -> None:
 
 def test_parse_returns_none_rather_than_guessing() -> None:
     # A non-AMD box, an older supervisor, or a moved field must read as "unknown" — which
-    # degrades to the prior behaviour. It must never look like "zero used", which would
+    # degrades to the prior behavior. It must never look like "zero used", which would
     # make the guard cheerfully approve everything.
     assert gpu_guard.parse_gpu_mem({}) is None
     assert gpu_guard.parse_gpu_mem({"gpu_mem": None}) is None
@@ -156,7 +156,7 @@ def test_preflight_holds_a_floor_back_for_the_host() -> None:
 
 def test_preflight_is_inert_without_a_reading() -> None:
     # A box with no amdgpu (or an unreachable supervisor) must still be able to serve. An
-    # unmeasurable pool degrades to today's behaviour, never to a refusal.
+    # unmeasurable pool degrades to today's behavior, never to a refusal.
     gpu_guard.refuse_if_no_device_room(None, projected_gb=999.0, target="m")
 
 
@@ -166,7 +166,7 @@ def test_preflight_is_inert_without_a_reading() -> None:
 async def test_watchdog_aborts_the_runaway_that_froze_the_box() -> None:
     # The regression this module exists for, in miniature: a model predicted at 21 GB whose
     # device allocation climbs without bound. Before this guard the load ran to completion
-    # and took the HOST with it — a power cycle, twice. Now it is cancelled, the half-loaded
+    # and took the HOST with it — a power cycle, twice. Now it is canceled, the half-loaded
     # model is unloaded, and the caller is told.
     probe = _ScriptedProbe([_sample(1.0), _sample(20.0), _sample(45.0), _sample(90.0)])
     aborted: list[str] = []
@@ -191,7 +191,7 @@ async def test_watchdog_aborts_the_runaway_that_froze_the_box() -> None:
         )
     assert "ran away" in str(exc.value)
     assert aborted == ["unloaded"], "the half-loaded model must be released"
-    assert not finished, "the load must be cancelled, not merely reported on"
+    assert not finished, "the load must be canceled, not merely reported on"
 
 
 async def test_watchdog_aborts_when_free_device_memory_hits_the_floor() -> None:
@@ -246,7 +246,7 @@ async def test_watchdog_lets_a_healthy_load_finish_untouched() -> None:
 
 async def test_watchdog_runs_the_load_unwatched_when_it_cannot_measure() -> None:
     # No amdgpu, or a supervisor that can't answer: the box must still serve. Degrading to
-    # today's (unwatched) behaviour is correct; refusing to load would make an unmeasurable
+    # today's (unwatched) behavior is correct; refusing to load would make an unmeasurable
     # box useless.
     probe = _ScriptedProbe([None])
     finished = False
@@ -418,7 +418,7 @@ async def test_the_watchdog_aborts_when_HOST_pages_run_out_even_with_GTT_calm(
     would have to pass ~118 GiB, which the pre-flight already refuses. The pre-flight was given
     a host term after the 2026-08-19 livelock — where the device ceiling reported 50.4 GB of
     headroom on a box with 8.0 GB of free pages — and the WATCHDOG never was. So the guard whose
-    whole job is protecting the first load of an uncharacterised model was watching the one
+    whole job is protecting the first load of an uncharacterized model was watching the one
     number that cannot move before the machine stops answering."""
     probe = _ScriptedProbe([_sample(1.0), _sample(2.0), _sample(3.0)])  # GTT perfectly calm
     free = [100.0]
@@ -445,9 +445,9 @@ async def test_the_watchdog_aborts_when_HOST_pages_run_out_even_with_GTT_calm(
 
 
 async def test_a_cancelled_caller_does_not_leave_the_load_running_unwatched() -> None:
-    """Cancelling the caller must take the load with it.
+    """Canceling the caller must take the load with it.
 
-    `guarded_load` only ever cancelled its task on a breach, so an outer cancellation — a
+    `guarded_load` only ever canceled its task on a breach, so an outer cancellation — a
     shutdown, a jcode swap, an enclosing timeout — left the load running with NO sampling at
     all (the watchdog loop is gone with the canceller) while `load()`'s own `finally` had
     already released the per-process load lock, so a second load could start beside it. That

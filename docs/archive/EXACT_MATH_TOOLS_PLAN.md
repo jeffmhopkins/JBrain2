@@ -160,10 +160,10 @@ bug a sandbox produces: a control that works, and silently breaks the channel th
 
 ## Residual / open
 
-- **`teacher` and `summarize` gaining tools is a behaviour change worth watching** in live
+- **`teacher` and `summarize` gaining tools is a behavior change worth watching** in live
   use: both prompts now carry restraint instructions that were previously enforced by an
   empty allowlist, which is a weaker guarantee.
-- **`MAX_RESULT_DIGITS = 4,000` is a judgement, not a measurement.** It is where refusal
+- **`MAX_RESULT_DIGITS = 4,000` is a judgment, not a measurement.** It is where refusal
   starts being more honest than truncation; if a real question ever needs a bigger exact
   integer, the number moves and the CPython ceiling has to be handled explicitly.
 

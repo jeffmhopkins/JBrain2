@@ -93,7 +93,7 @@ export function wreckState(s: MinecraftSlot, running: boolean): WreckState {
   return s.wreck_phase in WRECK_PHASE ? "building" : "armed";
 }
 
-/** The state's colour class: amber while building, rose when a try failed. */
+/** The state's color class: amber while building, rose when a try failed. */
 export function wreckTone(s: MinecraftSlot, running: boolean): string | undefined {
   const k = wreckState(s, running);
   return k === "building" ? "mc-pend-t" : k === "failed" ? "mc-danger-t" : undefined;
@@ -622,7 +622,7 @@ export const RULE_GROUPS: { id: string; title: string; rules: RuleDef[] }[] = GR
   }),
 );
 
-/** The catalogue's defaults: what a new world starts with. */
+/** The catalog's defaults: what a new world starts with. */
 export const DEFAULT_RULES: Record<string, MinecraftRuleValue> = Object.fromEntries(
   Object.values(RULES).map((r) => [r.id, r.def]),
 );

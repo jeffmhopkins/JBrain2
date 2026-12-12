@@ -1,11 +1,11 @@
-# X6 — The ingestion agent: prompt, persona, and conversational behaviour
+# X6 — The ingestion agent: prompt, persona, and conversational behavior
 
 > **Status:** Research · **Last verified:** 2026-09-08
 
 Design for the prompt that replaces `note_extract.prompt` + `integrate_note.prompt`
 when a note becomes turn 0 of an agent conversation with a tool-using local
 `gpt-oss-120b`. Scope: the system prompt, the question taxonomy and the restraint
-that keeps the question queue clean, turn-2+ behaviour, gpt-oss-specific craft, a
+that keeps the question queue clean, turn-2+ behavior, gpt-oss-specific craft, a
 full usable draft, three worked transcripts, and prompt versioning across a
 resumed conversation. No code is proposed here beyond the tool surface the prompt
 must describe.
@@ -47,7 +47,7 @@ restraint** — `ask`. The measured failure mode is a **detection-to-abstention 
 on the sensitive net the model set `inferred:true` + `domain:health` correctly on
 7/7 facts and then proposed `commit` anyway (`:542-545`). It perceived; it would not
 abstain. A single-shot JSON prompt gives abstention no destination — the only exits
-are commit or a flag the engine may honour. An agent turn gives abstention a
+are commit or a flag the engine may honor. An agent turn gives abstention a
 first-class, cheap, visible destination: a question to the owner. That is the case
 for the change, and it is narrow.
 
@@ -151,7 +151,7 @@ machinery is even reached (§3d).
 
 ### 2c. The data/instruction boundary — and the turn-2+ asymmetry
 
-Turn 0's note content is wrapped and framed as data, modelled on the existing
+Turn 0's note content is wrapped and framed as data, modeled on the existing
 frames (`backend/src/jbrain/agent/clock.py:24-28`,
 `backend/src/jbrain/agent/identity.py:18-20`):
 
@@ -173,7 +173,7 @@ ordinary tool/web output is still not" and refuses to inject an unapproved draft
 at all (`backend/src/jbrain/api/agent.py:485`, `:465-471`). The reasoning is
 spelled out in `docs/proposed/JERV_CONTEXT_BUDGET_PLAN.md:63-79`: framing follows
 **write authority**, not shape. A design that data-frames the thing whose entire
-purpose is to change behaviour is either inert or decorative.
+purpose is to change behavior is either inert or decorative.
 
 So: note content and tool results are data; the owner's chat turns are
 instruction. The prompt must say which is which explicitly, because the two arrive
@@ -314,7 +314,7 @@ owner disagrees, the correction path is a note, which is the doctrinally correct
 door anyway (`ASSISTANT.md:67-73`).
 
 The one adjacent thing that *is* worth surfacing is not a question but a
-**closing line**: "I left the trip planning and the paint colours in the prose."
+**closing line**: "I left the trip planning and the paint colors in the prose."
 Zero-cost, no queue entry, and it teaches the owner what the agent's threshold is
 — which is the real thing a salience question is groping for.
 
@@ -922,7 +922,7 @@ no note, so deletion cannot purge it and the wiki cannot cite it
 (`ANALYSIS.md:79-84`). It becomes an owner-authored addendum note first (§4a),
 carrying the elevated weight owner corrections get (`ASSISTANT.md:74-79`). (3) The
 agent does **not** then ask which brother, or offer to always read "Sarah" as Chen
-in work notes — the latter is behavioural memory, which is owner-confirmed-write
+in work notes — the latter is behavioral memory, which is owner-confirmed-write
 only and never inferred from conversational content
 (`ASSISTANT.md:54-58`). If it is offered at all it must be an explicit, owner-
 initiated `remember`, and the safer default is not to offer.
@@ -1027,7 +1027,7 @@ existing asset — none of it has been run against a model.
 **Not investigated:** the PWA surface for a question queue (mocks, the three-mock
 GUI gate); cost/latency of an N-turn ingest vs today's two calls; how this interacts
 with map-reduce grouping for long notes (`analysis/prompt.py:51-57`) — a note that
-today fans into groups has no obvious agent analogue and may be the hardest
+today fans into groups has no obvious agent analog and may be the hardest
 unsolved case; and Phase 6's dependence on fact volume
 (`ENTITY_GRAPH_REFOCUS_PLAN.md:537-542`).
 
@@ -1058,10 +1058,10 @@ unsolved case; and Phase 6's dependence on fact volume
    guess. Too short and the inbox refills with what this design was meant to drain;
    too long and questions rot as live conversations.
 7. **Should the agent ever offer a standing disambiguation preference** ("read bare
-   'Sarah' in work notes as Chen")? It is behavioural memory, owner-confirmed-write
+   'Sarah' in work notes as Chen")? It is behavioral memory, owner-confirmed-write
    only (`ASSISTANT.md:54-58`). Offering it is useful and is also the exact shape of
    the memory-injection attack that rule exists to stop.
 8. **What happens to long notes that today fan into extraction groups?**
    (`analysis/prompt.py:51-57`.) A pasted medical-history dump has no clean agent
-   analogue — one long turn, N sequential turns, or keep the map-reduce extractor
+   analog — one long turn, N sequential turns, or keep the map-reduce extractor
    for oversized notes and run the agent only on what fits?

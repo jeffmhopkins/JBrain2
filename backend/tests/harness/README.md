@@ -23,9 +23,9 @@ What is **not** run is the model itself, the `AgentLoop`,
 It tests the **deterministic engine given good model output**. It does *not*
 test the prompt, the loop, or the tool schemas — only a live model exercises
 those. So a scenario stays valid across prompt versions, and it pins exactly the
-behaviour the prompt is being tuned to produce.
+behavior the prompt is being tuned to produce.
 
-**The synthesiser is never tuned to the engine.** `_tool_calls` and
+**The synthesizer is never tuned to the engine.** `_tool_calls` and
 `_object_literal` stand in for a *perfect* model, and that is the whole contract:
 if a scenario fails, the ENGINE changed. A branch shaped so the engine's dedup
 would compare equal (there was one — it re-spelled `{"kg": 80.0}` as `"80.0 kg"`
@@ -41,7 +41,7 @@ uv run pytest -m integration tests/integration/test_harness_scenarios.py
 ```
 
 Every `scenarios/*.json` becomes one parametrized case. A scenario with an
-`xfail` reason encodes behaviour a known-open gap doesn't satisfy yet; it's
+`xfail` reason encodes behavior a known-open gap doesn't satisfy yet; it's
 `xfail(strict)`, so when the fix lands the case **xpasses and fails the
 suite** until someone deletes the `xfail` key — a built-in reminder.
 
@@ -105,7 +105,7 @@ Notes on authoring:
 - `reanalyze_step: <index>` re-runs the pipeline against the note an earlier
   step seeded (0-based) instead of seeding a new one — same note row, same
   `reported_at`, only the scripted extraction differs. That's how you pin
-  re-extraction behaviour: dropped keys retract, identical output refreshes
+  re-extraction behavior: dropped keys retract, identical output refreshes
   in place with no review noise, and retraction-triggered chain repair
   restores facts the dropped one had superseded. The step's `body`/`domain`/
   `created_at` are ignored on a re-run.
@@ -125,7 +125,7 @@ Notes on authoring:
   **The schema that validated it is gone** — R4 deleted `note.extract`, its prompt and
   its JSON schema — and what still reads the shape is
   `extraction.parse_extraction`, which the runner calls directly to lower a step into an
-  `Extraction` (dedup, the fact cap, drop-invalid) before `_tool_calls` synthesises the
+  `Extraction` (dedup, the fact cap, drop-invalid) before `_tool_calls` synthesizes the
   reading from it. **Re-cutting this format onto the reading's own shape is owed**
   (`AGENT_INGEST_REWRITE.md` §5 item 2, and §4's ⟲ (3)): it is what finally retires the
   parse, and it is the reason the five dropped fields below still have to be authored.
@@ -143,7 +143,7 @@ Notes on authoring:
   `resolved_end` still reaches. The dropped fields are still required by the
   parse and still shape it, which is why they stay — but an `expect` block must not
   assume they survive. See the gap table below.
-- `tool_calls` overrides the synthesiser for one step, `{"entities": [...],
+- `tool_calls` overrides the synthesizer for one step, `{"entities": [...],
   "reading": {"title": …, "tags": […], "facts": [...]}}` — the two tools' own
   argument shapes, addressed per tool, with `title`/`tags` defaulting to the
   step's scripted extraction. Author it only when the
@@ -184,7 +184,7 @@ And a boolean is not a way around it, only a different failure. Both were tried:
 | `negated` ("the note says this is over") | 80/80 | `true` **0** of 80, including every "I finally sold the Civic" | never fires — inert |
 | `reading` ("a number off an instrument") | 96/96 | `true` **88** of 96, including "Dana still works at Everlane" | always fires — would make every fact a measurement |
 
-The type is filled perfectly and the JUDGEMENT is not there. One collapses to the
+The type is filled perfectly and the JUDGMENT is not there. One collapses to the
 majority class; the other to the other one.
 
 | # | Gap | State | What it costs, and what was measured |
@@ -296,7 +296,7 @@ share an identity key at all. Declaring `medicationRegimen` closes both.
 
 The last two rows of the table predate the tool re-point.
 
-## Behaviour the re-point changed that no scenario xfails
+## Behavior the re-point changed that no scenario xfails
 
 Recorded here rather than left to be rediscovered. Each is a real difference
 from the `integrate_note` path, judged not worth an xfail because the scenario's
@@ -320,7 +320,7 @@ Recorded on the same terms as the table above.
 |---|---|---|
 | `hist_idempotent_retrospective_refresh` | now GREEN | `when_end` carries the interval's end, so restating closed history refreshes in place instead of reading as a re-open. |
 | `hist_retrospective_closes_open_interval` | now GREEN, on a new column | The close is asserted on the snapshot's `closed` (`valid_to IS NOT NULL`) rather than on the word "ended" in a `value_json` an edge never stores. That is the two-axis model's own definition of current, and what the old assertion was reaching for. |
-| `name_legal_reprojects_canonical` | now GREEN, asserting the REGISTRY's kind | Two v3 behaviours: `name.nickname`'s audience rides the dotted path, and a declared value predicate takes its object literally so the nickname "Sammy" stays a value instead of becoming an edge back to the entity it names. Its `kind` assertions now name what the registry declares (`name.full` a state, `name.nickname` an attribute) rather than what the extraction scripted — the same class of tightening as the entity-kind canonicalization row above. |
+| `name_legal_reprojects_canonical` | now GREEN, asserting the REGISTRY's kind | Two v3 behaviors: `name.nickname`'s audience rides the dotted path, and a declared value predicate takes its object literally so the nickname "Sammy" stays a value instead of becoming an edge back to the entity it names. Its `kind` assertions now name what the registry declares (`name.full` a state, `name.nickname` an attribute) rather than what the extraction scripted — the same class of tightening as the entity-kind canonicalization row above. |
 
 ## Two things W3 planned here and did not do
 

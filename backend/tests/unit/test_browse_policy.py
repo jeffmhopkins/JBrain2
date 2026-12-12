@@ -205,7 +205,7 @@ def test_a_link_with_a_commit_word_is_still_navigation() -> None:
 
 def test_typing_into_a_search_box_is_allowed() -> None:
     page = _page()
-    for ref in ("e4", "e9"):  # a searchbox; an unlabelled field inside the search landmark
+    for ref in ("e4", "e9"):  # a searchbox; an unlabeled field inside the search landmark
         element, problem = policy.check_type(page, ref, "Dune")
         assert problem is None and element is page.elements[ref]
 
@@ -296,7 +296,7 @@ def test_select_refuses_other_dropdowns_and_bad_values() -> None:
         assert "option labels" in (policy.check_select(page, "e5", bad)[1] or "")
     assert "email" in (policy.check_select(page, "e5", ["me@x.example"])[1] or "")
     unlabelled = policy.PageView(elements={"s": policy.Element("s", "combobox", "")})
-    assert "unlabelled dropdown" in (policy.check_select(unlabelled, "s", ["a"])[1] or "")
+    assert "unlabeled dropdown" in (policy.check_select(unlabelled, "s", ["a"])[1] or "")
 
 
 def test_only_navigation_keys_may_be_pressed() -> None:

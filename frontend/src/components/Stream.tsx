@@ -42,7 +42,7 @@ export function IngestChip({ item }: { item: LifecycleSource }) {
  * Amber, not the mock's rose: rose is the MEDICAL domain in this palette (it is the hue
  * of this very row's own dot), so a rose chip says the same thing twice on a medical note
  * and something false on a financial one. Amber is the open-ask register the pending
- * lifecycle chips and the inbox's ask chip already use — and the colour is not the only
+ * lifecycle chips and the inbox's ask chip already use — and the color is not the only
  * carrier, the words are.
  *
  * ⟲ **It opens the NOTE SCREEN, the same place the row's own tap goes** — not home's
@@ -52,7 +52,7 @@ export function IngestChip({ item }: { item: LifecycleSource }) {
  * conversation, so there is exactly one destination and the chip's job is no longer to be
  * a second door — it is the label that says why to walk through this one. It stays a
  * 44px button rather than reverting to a `<span>`: it shares a WRAPPING row with the
- * attachment links, where an out-of-flow hit area takes a neighbour's tap
+ * attachment links, where an out-of-flow hit area takes a neighbor's tap
  * (`backend/tests/unit/test_tap_targets.py`), and a generous target on a dense day is
  * worth more than the height it costs. */
 function AskChip({ thread, onOpen }: { thread: NoteThread; onOpen: () => void }) {

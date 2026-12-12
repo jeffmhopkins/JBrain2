@@ -225,7 +225,7 @@ def test_paying_for_an_ageing_crisis_rolls_and_refusing_does_not() -> None:
     held = copy.deepcopy(sheet)
     for s in (sheet, held):
         s["lifepath"].update(
-            pending=[{"kind": "crisis", "source": "ageing crisis", "aged": []}],
+            pending=[{"kind": "crisis", "source": "aging crisis", "aged": []}],
             careers=[{"career": "navy", "assignment": "long_haul", "terms": 3}],
             current=0,
             terms=3,
@@ -613,7 +613,7 @@ def test_the_view_explains_each_characteristic_and_skill() -> None:
     assert shown["characteristics"]["STR"]["summary"] == "Lifting and hitting."
     assert set(shown["characteristics"]) == {"STR"}  # only what the pack explains
     pilot = shown["skills"]["pilot"]
-    assert pilot["term"] == "Pilot" and "Specialities:" in pilot["summary"]
+    assert pilot["term"] == "Pilot" and "Specialties:" in pilot["summary"]
     assert pilot["speciality_info"]["Small Craft"] == "Flying Small Craft."
 
 
