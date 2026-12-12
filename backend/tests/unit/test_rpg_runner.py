@@ -158,6 +158,15 @@ class FakeStore:
     ) -> list[NoteRow]:
         return [n for n in self.notes_ if n.game_id == game and n.kind == kind][-limit:]
 
+    async def facts(self, ctx: SessionContext, campaign: int, game: int) -> list[NoteRow]:
+        return [
+            n
+            for n in self.notes_
+            if n.campaign_id == campaign
+            and n.kind == "fact"
+            and (n.game_id == game or n.body.get("keep") is True)
+        ]
+
     async def save_note(self, ctx: SessionContext, number: int, **kw: Any) -> bool:
         for i, n in enumerate(self.notes_):
             if n.id == number:

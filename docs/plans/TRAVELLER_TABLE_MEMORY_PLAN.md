@@ -1,6 +1,6 @@
 # Traveller: a referee that remembers the table
 
-> **Status:** Scheduled · **Last verified:** 2026-12-12 · **Waves:** M1◻️ M2◻️ M3◻️ M4◻️ M5◻️ M6◻️
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** M1◻️ M2✅ M3◻️ M4◻️ M5◻️ M6◻️
 
 The owner asked for a comparison of Jerv's Traveller game with open-source tabletops, AI game
 masters and rules engines, to find holes and better paradigms, with one rule above all: **the
@@ -66,6 +66,20 @@ changes when a person in the story changes it" becomes a fact the referee record
 said. Facts are per game; a fact the referee marks `keep` carries to the campaign with the
 game's write-back, as the ship and the worlds do. A fact written at a table with a guest
 carries `from_guest_table` and reads fenced wherever it is read back, as roster writes do.
+
+**M2 as built.** The referee's `fact` tool (key, value, `visibility`, `keep`) writes a
+campaign note of kind `fact` (migration 0289) on the game. `traveller/facts.py` decides what
+stands: the game's own facts and the campaign's kept ones, newest change first, at most 40 at
+once, read through `SqlRpg.facts` so a long campaign's newest facts are never cut by the notes
+list's cap. Keys fold case and spacing. A key set again updates its row; a fact moving between
+`table` and `gm`, or a kept fact set again in a later game, retires the old row and writes a new
+one on this game, so nothing is left behind or duplicated. An unspecified `keep` keeps what the
+fact had. The referee's sheet shows *Standing facts* with GM-only and kept ones marked; a seat's
+sheet and the owner's side questions show the table's as *What stands now*. A table fact's
+change is a transcript line ("Now stands: lab door, sealed"), and `state.facts` carries only
+the table's for the play screen's **Facts** chip, since the owner's client holds the whole game
+state. A GM-only fact never reaches the transcript, the state or a player's sheet. A fact
+written at a table that ever had a guest carries `from_guest_table` and reads fenced.
 
 ## 3. Where we are in the adventure (M3)
 
@@ -151,7 +165,7 @@ notes, so none is expected.
 | Wave | Scope |
 |---|---|
 | **M1** ◻️ | Persistent NPCs (§1): the roster's stat block, `start_combat` by key, `end_combat`'s write-back, NPC healing by the rules. After healing by the book lands, which it builds on. |
-| **M2** ◻️ | Standing facts (§2): the `fact` tool, the sheets, `keep` to the campaign. |
+| **M2** ✅ | Standing facts (§2): the `fact` tool, the sheets, `keep` to the campaign. |
 | **M3** ◻️ | The adventure record (§3): sections read and done, clues found, *In the book* on the referee sheet, carried by the campaign. |
 | **M4** ◻️ | Story layers (§4): the campaign's folds and the in-game cap. |
 | **M5** ◻️ | NPC memory (§5): `remembers`, on the sheet for NPCs in the scene, feeding named DMs. After the encounters work's reaction roll lands. |
