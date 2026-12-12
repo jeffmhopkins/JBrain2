@@ -251,16 +251,17 @@ def test_the_owner_deletes_a_save_point() -> None:
     assert client.delete(f"{BASE}/{first}").status_code == 404
 
 
-@pytest.mark.parametrize(
-    "pending", [{"roll": {"boards": [[1, 2, 3, 4, 5, 6]]}}, {"held": {"x": 1}}]
-)
-def test_no_save_point_or_revert_while_dice_are_dealt(pending: dict[str, Any]) -> None:
+def test_no_save_point_or_revert_while_dice_are_dealt() -> None:
+    pending = {"roll": {"boards": [[1, 2, 3, 4, 5, 6]]}}
     client, rpg = _app()
     first = client.post(BASE, json={}).json()["id"]
     rpg.rows[7] = CharacterRow(7, "Ash", {**tsheet(), **pending}, {}, None, _AT, "traveller")
     for got in (client.post(BASE, json={}), client.post(f"{BASE}/{first}/revert")):
         assert got.status_code == 409 and "dice" in got.json()["detail"]
     assert len(rpg.snaps) == 1
+    # Held dice are seen already, and never stop a save point.
+    rpg.rows[7] = CharacterRow(7, "Ash", {**tsheet(), "held": {"faces": [3]}}, {}, None, _AT, "x")
+    assert client.post(BASE, json={}).status_code == 201
 
 
 def test_mid_game_a_save_point_is_compared_with_the_seat_s_sheet() -> None:

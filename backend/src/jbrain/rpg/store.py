@@ -361,12 +361,12 @@ class SqlRpg:
             return [_character(r) for r in got.mappings()]
 
     async def character_seated(self, ctx: SessionContext, number: int) -> bool:
-        """Whether a game that is not done seats this character: its sheet is the game's
-        until the game ends and writes it back, so an edit now would be lost or fight it."""
+        """Whether a game holds this character (`_holds`): its sheet is the game's until the
+        game ends and writes it back, so an edit now would be lost or fight it."""
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
-                    "SELECT EXISTS (SELECT 1 FROM app.rpg_games WHERE status <> 'done'"
+                    f"SELECT EXISTS (SELECT 1 FROM app.rpg_games WHERE {_holds()}"
                     " AND state->'seats' @> jsonb_build_array("
                     "jsonb_build_object('character_id', CAST(:id AS bigint))))"
                 ),

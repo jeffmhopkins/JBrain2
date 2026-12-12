@@ -119,9 +119,10 @@ async def _logs(request: Request, ctx: SessionContext, row: CharacterRow) -> dic
 
 
 def _dice_out(sheet: dict[str, Any]) -> None:
-    """A Traveller with dice dealt or held is mid-step: saved or put back there, the same dice
-    could be picked again once their faces are known."""
-    if sheet.get("roll") or sheet.get("held"):
+    """A Traveller with dice dealt is mid-step: saved or put back there, the same hidden boards
+    could be picked again once their faces are known. Held dice are already seen and bound to
+    their step, so they stay as they are."""
+    if sheet.get("roll"):
         raise HTTPException(409, "Finish the dice already dealt first.")
 
 

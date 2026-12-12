@@ -139,7 +139,7 @@ lands ("After …"); in play it takes one from the seat's live sheet when a stud
 a treatment or a day of rest heals someone (not a stun wearing off) and, once the outfitting
 shop lands, when a shopping trip closes; moments in one stretch of play share one save point,
 and one that changed nothing since the last is skipped. Save points never hold a Traveller's
-pending dice, and none is taken or put back while dice are dealt or held, so a revert can't
+pending dice, and none is taken or put back while dice are dealt, so a revert can't
 re-pick the same hidden boards. The owner takes named ones from the sheet's Save points card. Opening one
 lists what going back would change and shows the sheet then; going back first saves the state
 it replaces (a `revert` save point), so a revert is undone from the same list, and is refused
