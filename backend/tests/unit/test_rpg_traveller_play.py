@@ -673,3 +673,20 @@ def test_a_line_to_a_crewmate_finds_them_by_name_and_their_answer_is_not_a_move(
     before = len(t.transcript)
     t.crew_reply("s2", "s1", '  ""  ')
     assert len(t.transcript) == before
+
+
+def test_a_line_goes_to_one_crewmate_only_when_the_name_is_theirs_alone() -> None:
+    t = table()
+    t.state["seats"][3] = {
+        "seat": "s3",
+        "kind": "persona",
+        "persona": "crew",
+        "character_id": 3,
+        "sheet": traveller("Dr. Tolle Vey"),
+    }
+    assert t.crewmate("s1", "Tolle") == "s2"
+    assert t.crewmate("s1", "vey") == "s3" and t.crewmate("s1", "Dr. Tolle Vey") == "s3"
+    assert t.crewmate("s2", "tolle") == "s3"
+    t.state["seats"][3]["sheet"] = traveller("Tolle Brant")
+    t.state["seats"][2]["sheet"] = traveller("Tolle Ward")
+    assert t.crewmate("s1", "tolle") is None and t.crewmate("s1", "Brant") == "s3"

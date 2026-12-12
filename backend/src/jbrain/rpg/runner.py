@@ -811,7 +811,12 @@ class RpgRunner:
         # world, then each player describes their own character): the owner's first live game
         # jumped straight to "how do you get past them?" and he never learned who anyone was.
         crew = table.in_play()
-        spoke = {e.get("seat") for e in table.transcript if e.get("t") == "speech"}
+        # A crewmate's answer to a line is not their introduction.
+        spoke = {
+            e.get("seat")
+            for e in table.transcript
+            if e.get("t") == "speech" and not e.get("reply_to")
+        }
         left = [s for s in crew if s["seat"] not in spoke]
         # Struck words never opened the game: a taken-back preamble is said again as one.
         gone = taken_back(table.transcript)
@@ -1410,10 +1415,18 @@ class RpgRunner:
                     args = call.arguments
                     break
         self._apply_seat(table, seat, decision, args, text, tuning.cap("speech_max"))
-        if decision == "move" and isinstance(args.get("to"), str):
-            other = table.crewmate(seat, args["to"])
-            if other is not None and table.seat(other)["kind"] == "persona":
-                await self._crew_reply(ctx, game, table, other, seat, info, tuning)
+        # Only a line actually said, outside session zero's introductions and a fight's
+        # rounds, where each turn is someone's move and an extra call per move adds up.
+        talks = (
+            decision == "move"
+            and isinstance(args.get("to"), str)
+            and str(args.get("text") or "").strip()
+            and table.state["scene"].get("number", 0) > 0
+            and not table.state.get("combat")
+        )
+        other = table.crewmate(seat, str(args["to"])) if talks else None
+        if other is not None and table.seat(other)["kind"] == "persona":
+            await self._crew_reply(ctx, game, table, other, seat, info, tuning)
 
     async def _crew_reply(
         self,
@@ -1444,7 +1457,7 @@ class RpgRunner:
             f"{seat_name(table.state, to)} just spoke to you. Answer them out loud, in"
             " character, with one or two short spoken lines: agree, push back, add an idea or"
             " a joke. Words only: your character does nothing yet, and you say nothing of what"
-            " is there or how anything turns out. Plain text, no quotation marks."
+            " is there or how anything turns out. Plain text, no quotation marks, no tool."
         )
         try:
             turn = await self._llm.converse(
@@ -1456,7 +1469,9 @@ class RpgRunner:
                 )
                 + _voice(me.get("persona"), guest=table.had_guest),
                 messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{ask}")],
-                tools=[],
+                # The seat turn's own tools, so the prompt matches that turn's up to the ask
+                # and the seat's warm slot reuses it instead of reading the game again.
+                tools=[_TOOLS["declare"]],
                 max_tokens=REPLY_MAX_TOKENS,
                 slot_role=SlotRole.RESEARCH,
                 chat_key=f"rpg-seat-{game}-{seat}",
@@ -1465,7 +1480,18 @@ class RpgRunner:
         except Exception as exc:  # noqa: BLE001 — an unanswered line costs the game nothing
             log.warning("rpg.crew_reply_failed", seat=seat, error=_said(exc), exc_info=True)
             return
-        table.crew_reply(seat, to, turn.text or "", tuning.cap("speech_max"))
+        said = (turn.text or "").strip()
+        if not said:
+            # Offered declare, a model may answer through it: its text is the line.
+            said = next(
+                (
+                    str(c.arguments.get("text") or "")
+                    for c in turn.tool_calls or ()
+                    if c.name == "declare" and isinstance(c.arguments, dict)
+                ),
+                "",
+            )
+        table.crew_reply(seat, to, said, tuning.cap("speech_max"))
 
     async def _table_notes(self, ctx: SessionContext, info: _Ctx) -> list[Any]:
         return [

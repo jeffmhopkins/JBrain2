@@ -548,7 +548,10 @@ class CapsIn(BaseModel):
 class EffortsIn(BaseModel):
     """Each named effort set; a null clears that one back to its default."""
 
-    efforts: dict[str, str | None] = Field(max_length=len(EFFORTS))
+    # Typed to the levels, so a bad value is refused before it can reach the debug log line.
+    efforts: dict[str, Literal["none", "low", "medium", "high"] | None] = Field(
+        max_length=len(EFFORTS)
+    )
 
 
 def _tuning_out(t: Tuning) -> TuningOut:

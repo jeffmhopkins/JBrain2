@@ -821,14 +821,24 @@ class Table:
         self._add({"t": "speech", "seat": seat, "text": text[:TEXT_MAX], "said": True})
 
     def crewmate(self, seat: str, name: str) -> str | None:
-        """The crewmate in play a spoken line is for, by name or first name; never the speaker."""
+        """The crewmate in play a spoken line is for: by full name, else by any one word of it
+        ("Vey" for "Dr. Vey"), and only when that names one crewmate; never the speaker."""
         want = " ".join(str(name).split()).casefold()
         if not want:
             return None
-        for s in self.in_play():
-            full = str(s["sheet"].get("name", "")).casefold()
-            if s["seat"] != seat and full and want in (full, full.split()[0], s["seat"]):
-                return str(s["seat"])
+        crew = [
+            (str(s["seat"]), str(s["sheet"].get("name", "")).casefold())
+            for s in self.in_play()
+            if s["seat"] != seat
+        ]
+        for match in (
+            [k for k, full in crew if full == want],
+            [k for k, full in crew if want in re.findall(r"[^\W_]+", full)],
+        ):
+            if len(match) == 1:
+                return match[0]
+            if match:
+                return None
         return None
 
     def crew_reply(self, seat: str, to: str, text: str, limit: int = SPEECH_MAX) -> None:
