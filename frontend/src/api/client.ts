@@ -5308,6 +5308,55 @@ export interface TravellerShip {
   maintenance?: number;
   account?: number;
   where?: string;
+  armour?: number;
+  sensors?: string;
+  weapons?: TravellerShipWeapon[];
+  /** Critical hits standing on the ship, by location, at their Severity (1 to 6). */
+  crits?: Record<string, number>;
+  /** What fights broke beyond the criticals: Thrust and armour lost, each damaged gun. */
+  damage?: { thrust_lost?: number; armour_lost?: number; guns?: Record<string, string> };
+}
+
+/** A ship's weapon: its damage dice, longest range band ("any" for a missile) and mount. */
+export interface TravellerShipWeapon {
+  name: string;
+  damage: string;
+  range: string;
+  mount: string;
+  /** "", "bane", "disabled" or "destroyed". */
+  state?: string;
+  fired?: boolean;
+}
+
+/** One ship in a space fight; range is kept from the crew's ship ("ship"). */
+export interface TravellerSpaceShip {
+  id: string;
+  name: string;
+  side: "crew" | "them";
+  initiative: number;
+  thrust: number;
+  thrust_lost?: number;
+  thrust_left: number;
+  evade: number;
+  hull: number;
+  hull_now: number;
+  armour: number;
+  armour_lost?: number;
+  sensors: string;
+  weapons: TravellerShipWeapon[];
+  crits: Record<string, number>;
+  repaired?: string[];
+  locks: string[];
+  band?: string;
+  out?: string;
+}
+
+export interface TravellerSpaceFight {
+  round: number;
+  why: string;
+  ships: TravellerSpaceShip[];
+  order: string[];
+  stations: Record<string, { station: string; weapon?: number }>;
 }
 
 /** A world the table has seen, by its UWP ("B564745-8"). */
@@ -5338,6 +5387,7 @@ export interface RpgGameState {
   /** Set on a Traveller game, which also carries its fight and the time played. */
   ruleset?: "traveller";
   combat?: TravellerCombat | null;
+  space?: TravellerSpaceFight | null;
   time?: { seconds: number };
   worlds?: TravellerWorld[];
   /** What the referee has recorded as true right now, newest first: the table's facts only. */

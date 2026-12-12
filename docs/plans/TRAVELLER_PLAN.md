@@ -343,7 +343,12 @@ A hit is dice + Effect − armour off the hull; Effect 6+ and every tenth of the
 critical by location and Severity, whose effects the engine applies (Thrust, armour, a weapon,
 fuel, more hull, injuries to the crew). The crew's ship's hull and criticals mirror to the ship
 sheet and carry with the campaign until the referee's `ship` tool mends them (`repair`). An AI
-seat reads its station on its sheet and acts from it. Left for later: missiles in flight over
+seat reads its station on its sheet and acts from it. On the play screen a space-fight card
+(`frontend/src/rpg/traveller/SpaceFight.tsx`) sits under the combat tracker: the round, each
+ship in initiative order with its hull bar, armour, Thrust left, range strip, guns and
+criticals, and who stands at which station; the ship sheet shows armour, sensors, weapons and
+the criticals it carries. A jump out ends the fight, and a j-drive critical slows or stops the
+next jump. Left for later: missiles in flight over
 several rounds, point defence and sandcasters, electronic warfare, boarding.
 
 **T4 play screens as built (2026-12-10).** A Traveller game uses the same play screen as the
@@ -436,7 +441,7 @@ campaign corpus.
 | **T2** ✅ | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
 | **T3** ◐ | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. Built: all but the term bound's run-log flag (see §5 "T3 as built"). |
 | **T4** ✅ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`), and the play screens (check, attack and damage cards, the owner's roll before he makes it, the combat tracker; see §5 "T4 play screens as built"). The ship sheet and world card shipped with T5's first step. |
-| **T5** ◐ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign), the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit), and travel (the `jump` and `travel` tools: the jump's two checks, its fuel, the 100-diameter limit, the week in jump, misjumps, and in-system transit times; §5 "Travel as built"). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Space combat (§5 "T5 space combat as built") and the ship's armour, sensors and weapons. Left: the space-combat screen, ship upkeep, and trade, passengers and freight. |
+| **T5** ◐ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign), the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit), and travel (the `jump` and `travel` tools: the jump's two checks, its fuel, the 100-diameter limit, the week in jump, misjumps, and in-system transit times; §5 "Travel as built"). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Space combat (§5 "T5 space combat as built") and the ship's armour, sensors and weapons. Left: ship upkeep, and trade, passengers and freight. |
 | **T6** ◐ | Off-repo: the rules pack, corpora and campaign packs built from the owner's books and loaded on his box, Death Station first, then Singularity; then play, and fix what play finds. Loaded so far: the rules pack, `death_station` and `singularity` (settings and GM-only corpora; Singularity's later chapters are titled only "Act One, part 3" and so on, since the owner's screens list every plot). |
 
 T0–T2 come first and can be played as character creation alone. Psionics is an optional
