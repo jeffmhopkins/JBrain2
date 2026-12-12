@@ -317,3 +317,17 @@ async def set_limits(
 async def delete_disk(client: httpx.AsyncClient, token: str, sid: str) -> None:
     """An orphan disk image (no row, no container); 409 while a container has that sid."""
     _json(await _call(client, "DELETE", f"/coder/disk/{_sid(sid)}", token), 200)
+
+
+# --- C2b: per-session network modes ---------------------------------------------------------
+
+
+async def egress_modes(
+    client: httpx.AsyncClient, token: str, sessions: list[dict[str, object]]
+) -> int:
+    """Every live session's network mode (and a Code session's whole host list), which the
+    supervisor renders into coder-egress's per-mode lists by gateway address; how many
+    gateways the lists name. 422 for a malformed table, 503 when coder-egress refused."""
+    resp = await _call(client, "POST", "/coder/egress_modes", token, json={"sessions": sessions})
+    listed = _json(resp, 200).get("listed")
+    return listed if isinstance(listed, int) else 0

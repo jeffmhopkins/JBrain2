@@ -47,6 +47,7 @@ from supervisor.coder_host import (
     sandbox_name,
     valid_sid,
 )
+from supervisor.coder_netmode import EgressModes
 from supervisor.coder_smoke import (
     DISK_TIMEOUT_S,
     HELPER_TIMEOUT_S,
@@ -75,20 +76,7 @@ class SessionDocker(SmokeDocker, Protocol):
 
     def image_label(self, ref: str, key: str) -> str | None: ...
 
-    def core_used_ips(self) -> list[str]: ...
-
     def create_network(self, sid: str, net: SessionNet, kind: str = ...) -> None: ...
-
-    def run_gateway(
-        self,
-        sid: str,
-        model_token: str,
-        net: SessionNet,
-        *,
-        relay_secret: str | None = ...,
-        core_ip: str | None = ...,
-        build: str | None = ...,
-    ) -> str: ...
 
     def run_session_sandbox(
         self, sid: str, model: str, net: SessionNet, build: str
@@ -128,8 +116,10 @@ class CoderSessions:
         *,
         lock_timeout_s: float = LOCK_TIMEOUT_S,
         clock: Callable[[], float] = time.monotonic,
+        modes: EgressModes | None = None,
     ) -> None:
         self._docker = docker
+        self._modes = modes or EgressModes(docker)
         self._lock = lock or threading.Lock()
         self._lock_timeout_s = lock_timeout_s
         self._limits: SessionLimits | None = None
@@ -285,14 +275,17 @@ class CoderSessions:
             core_ip = pick_core_ip(self._docker.core_used_ips())
             if core_ip is None:
                 raise RuntimeError("no free gateway address on coder_core")
-            gw_ip = self._docker.run_gateway(
-                sid,
-                model_token,
-                net,
-                relay_secret=relay_secret,
-                core_ip=core_ip,
-                build=build["gw"],
-            )
+            # Its mode is listed for this address before the gateway can dial out: the
+            # address may be one a stopped session's stale line still names.
+            with self._modes.starting(sid, CODER_SESSION_KIND, core_ip):
+                gw_ip = self._docker.run_gateway(
+                    sid,
+                    model_token,
+                    net,
+                    relay_secret=relay_secret,
+                    core_ip=core_ip,
+                    build=build["gw"],
+                )
             self._docker.run_session_sandbox(sid, model, net, build["sandbox"])
         except Exception as exc:
             detail = f"create failed ({_short(exc)})"

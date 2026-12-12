@@ -5079,6 +5079,37 @@ export interface RpgSeat {
   sheet?: RpgSheet;
 }
 
+/** A character's save point (`/api/rpg/characters/{id}/snapshots`): their whole state at a
+ *  moment, taken by the game or by the owner. */
+export interface RpgSnapshot {
+  id: number;
+  kind: "manual" | "game_start" | "game_end" | "training" | "healing" | "shop" | "revert";
+  kind_words: string;
+  label: string;
+  /** The owner's own: kept until deleted, never dropped at the cap. */
+  pinned: boolean;
+  campaign_id: number | null;
+  game_id: number | null;
+  created_at: string;
+  summary: {
+    name: string;
+    age?: number;
+    credits?: number;
+    upp?: string;
+    condition?: string;
+    skills?: Record<string, number>;
+    items?: string[];
+    training?: string;
+  };
+}
+
+export interface RpgSnapshotDetail extends RpgSnapshot {
+  /** What reverting would change about the character now, in words. */
+  changes: string[];
+  /** The save point as the readable Markdown sheet. */
+  sheet_md: string;
+}
+
 /** One line of a character's campaign log: the owner's own, or one its AI seat kept in play. */
 export interface RpgLogEntry {
   at: string;
@@ -5315,6 +5346,58 @@ export interface TravellerShip {
   crits?: Record<string, number>;
   /** What fights broke beyond the criticals: Thrust and armor lost, each damaged gun. */
   damage?: { thrust_lost?: number; armour_lost?: number; guns?: Record<string, string> };
+  staterooms?: number;
+  low_berths?: number;
+  /** Freight, mail and speculative goods aboard. */
+  hold?: TravellerLot[];
+  passengers?: TravellerPassengers[];
+  /** Crew hired for pay, beside the Travellers. */
+  crew_hired?: { name: string; role: string; salary: number }[];
+  /** The last month's running costs, by item, with their `total`. */
+  last_month?: Record<string, number>;
+}
+
+/** A lot in the ship's hold: goods bought on speculation, or freight or mail to deliver. */
+export interface TravellerLot {
+  id: string;
+  kind: "goods" | "mail" | "major" | "minor" | "incidental";
+  name: string;
+  tons: number;
+  from?: string;
+  /** Goods: what the crew paid for the lot. */
+  cost?: number;
+  /** Freight and mail: where it goes and what it pays on delivery. */
+  to?: string;
+  pay?: number;
+}
+
+export interface TravellerPassengers {
+  id: string;
+  kind: "high" | "middle" | "basic" | "low";
+  count: number;
+  to: string;
+  fare: number;
+}
+
+/** What is on offer at the world the crew is at: passage, freight, mail and goods. */
+export interface TravellerMarket {
+  world: string;
+  offers: {
+    id: string;
+    kind: string;
+    count?: number;
+    tons?: number;
+    to?: string;
+    fare?: number;
+    pay?: number;
+    name?: string;
+    price?: number;
+    illegal?: boolean;
+    /** The world the offer stands at; each world keeps its own. */
+    at?: string;
+    /** Game seconds when it was found; it stands a week. */
+    found?: number;
+  }[];
 }
 
 /** A ship's weapon: its damage dice, longest range band ("any" for a missile) and mount. */
@@ -5365,6 +5448,9 @@ export interface TravellerWorld {
   uwp: string;
   note: string;
   at: string;
+  /** Its trade codes: the book's, or what its UWP earns. */
+  codes?: string[];
+  zone?: "green" | "amber" | "red";
 }
 
 export interface TravellerCombat {
@@ -5390,6 +5476,7 @@ export interface RpgGameState {
   space?: TravellerSpaceFight | null;
   time?: { seconds: number };
   worlds?: TravellerWorld[];
+  market?: TravellerMarket;
   /** What the referee has recorded as true right now, newest first: the table's facts only. */
   facts?: { key: string; value: string }[];
   /** The runner's own bookkeeping; the PWA does not read it. */
@@ -5478,6 +5565,9 @@ export type RpgEntry =
         | "time"
         | "training"
         | "world"
+        | "cargo"
+        | "trade"
+        | "upkeep"
         | "fact";
       seat?: string;
       detail: Record<string, unknown>;
@@ -9909,6 +9999,38 @@ export const api = {
   ): Promise<RpgLogEntry[]> {
     const url = `/api/rpg/campaigns/${campaign}/characters/${character}/log/${index}`;
     return (await (await request(url, jsonInit("PATCH", { was, text }))).json()) as RpgLogEntry[];
+  },
+
+  /** A character's save points, newest first. */
+  async rpgSnapshots(character: number): Promise<RpgSnapshot[]> {
+    const url = `/api/rpg/characters/${character}/snapshots`;
+    return (await (await request(url)).json()) as RpgSnapshot[];
+  },
+
+  async rpgTakeSnapshot(character: number, label: string): Promise<RpgSnapshot> {
+    const url = `/api/rpg/characters/${character}/snapshots`;
+    return (await (await request(url, jsonInit("POST", { label }))).json()) as RpgSnapshot;
+  },
+
+  async rpgSnapshot(character: number, snapshot: number): Promise<RpgSnapshotDetail> {
+    const url = `/api/rpg/characters/${character}/snapshots/${snapshot}`;
+    return (await (await request(url)).json()) as RpgSnapshotDetail;
+  },
+
+  /** Put the character back as the save point left them; 409 while a game holds them. The
+   *  state replaced is saved first, as `saved_as`. */
+  async rpgRevertSnapshot(
+    character: number,
+    snapshot: number,
+  ): Promise<{ character: RpgCharacter; saved_as: number }> {
+    const url = `/api/rpg/characters/${character}/snapshots/${snapshot}/revert`;
+    const response = await request(url, { method: "POST" });
+    return (await response.json()) as { character: RpgCharacter; saved_as: number };
+  },
+
+  async rpgDeleteSnapshot(character: number, snapshot: number): Promise<void> {
+    const url = `/api/rpg/characters/${character}/snapshots/${snapshot}`;
+    await request(url, { method: "DELETE" });
   },
 
   async travellerPacks(): Promise<TravellerPack[]> {

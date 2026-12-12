@@ -13,6 +13,7 @@ import {
 import { useBackLayer } from "../../backLayers";
 import { CharacterExport } from "../CharacterExport";
 import { Portrait } from "../CharacterView";
+import { SavePoints } from "../SavePoints";
 import { errorText } from "../bits";
 import { DraftButton, TermInfo, characteristicDm, skillTerm, storyLine } from "./bits";
 
@@ -706,6 +707,7 @@ export function TravellerSheet({
           )}
         </section>
       ))}
+      <SavePoints characterId={view.id} name={view.name} onReverted={() => void load()} />
       <CharacterExport id={view.id} name={view.name} />
     </main>
   );

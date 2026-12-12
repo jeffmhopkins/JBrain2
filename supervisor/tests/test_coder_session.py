@@ -17,8 +17,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from supervisor.app import create_app
-from supervisor.coder_docker import CoderContainer, CoderNetwork, HelperUnavailableError
-from supervisor.coder_host import CODER_BUILD_LABEL, CODER_GW_IMAGE
+from supervisor.coder_docker import (
+    CoderContainer,
+    CoderNetwork,
+    ExecResult,
+    HelperUnavailableError,
+)
+from supervisor.coder_host import CODER_BUILD_LABEL, CODER_GW_IMAGE, EGRESS_WRITE_ARGV
+from supervisor.coder_netmode import EgressModes, parse_entry
 from supervisor.coder_session import CoderSessions, SessionError
 from supervisor.coder_smoke import CoderSmokes
 from supervisor.config import Settings
@@ -77,6 +83,8 @@ class SessionOps(FakeOps):
         self.calls.append(("gateway", sid, model_token, relay_secret, core_ip, build))
         self._maybe_fail("run_gateway")
         self.session(sid, "gw", build=build or "")
+        if core_ip:
+            self.gw_ips[sid] = core_ip
         return core_ip or ""
 
     def run_session_sandbox(
@@ -144,6 +152,32 @@ def test_create_builds_disk_network_gateway_sandbox_in_order(
         ("gateway", SID, TOKEN_A, RELAY, CORE_IP, "h1"),
         ("sandbox", SID, MODEL, "10.231.0.19", "h1"),
     ]
+
+
+def test_create_lists_the_new_gateway_in_its_mode_before_it_starts(
+    ops: SessionOps,
+) -> None:
+    modes = EgressModes(ops)
+    sessions = CoderSessions(ops, modes=modes)
+    sessions.set_limits(2, 20, 100)
+    modes.set_table({SID: parse_entry("code", ["github.com"])})
+    pushes_before = len(ops.exec_calls)
+    sessions.create(SID, TOKEN_A, RELAY, MODEL)
+    pushed = [
+        stdin for argv, stdin in ops.exec_calls[pushes_before:] if argv[-1] == "modes"
+    ]
+    # The one push came before the gateway, with this session's own mode at its address.
+    assert pushed == [f"{CORE_IP} code github.com\n".encode()]
+
+
+def test_a_refused_mode_push_starts_no_gateway(
+    sessions: CoderSessions, ops: SessionOps
+) -> None:
+    ops.execs[(*EGRESS_WRITE_ARGV, "modes")] = [ExecResult(1, b"", False)]
+    with pytest.raises(SessionError) as info:
+        sessions.create(SID, TOKEN_A, RELAY, MODEL)
+    assert _code(info) == (500, "failed")
+    assert not any(c[0] == "gateway" for c in ops.calls)
 
 
 def test_create_refuses_until_limits_are_pushed(ops: SessionOps) -> None:

@@ -57,16 +57,19 @@ from supervisor.coder_host import (
     parse_egress_acl,
     parse_preflight,
     parse_report,
+    pick_core_ip,
     pick_subnet,
     sandbox_name,
     valid_sid,
 )
+from supervisor.coder_netmode import EgressModes
 from supervisor.gateway import CODER_IMAGE
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from supervisor.coder_docker import CoderContainer, CoderNetwork, ExecResult
+    from supervisor.coder_netmode import CoreGateway
     from supervisor.gateway import HelperRun
 
 log = logging.getLogger(__name__)
@@ -110,7 +113,20 @@ class SmokeDocker(Protocol):
 
     def list_containers(self) -> list[CoderContainer]: ...
 
-    def run_gateway(self, sid: str, model_token: str, net: SessionNet) -> str: ...
+    def core_used_ips(self) -> list[str]: ...
+
+    def core_gateways(self) -> list[CoreGateway]: ...
+
+    def run_gateway(
+        self,
+        sid: str,
+        model_token: str,
+        net: SessionNet,
+        *,
+        relay_secret: str | None = ...,
+        core_ip: str | None = ...,
+        build: str | None = ...,
+    ) -> str: ...
 
     def run_sandbox(
         self, sid: str, model: str, variant: str, net: SessionNet, targets_json: str
@@ -290,8 +306,11 @@ class CoderSmokes:
         timeout_s: float = SMOKE_TIMEOUT_S,
         spawn: Callable[[Callable[[], None]], None] = _spawn,
         sleep: Callable[[float], None] = time.sleep,
+        modes: EgressModes | None = None,
     ) -> None:
         self._docker = docker
+        # The per-session network modes (C2b): every gateway start pushes them first.
+        self.modes = modes or EgressModes(docker)
         self._timeout_s = timeout_s
         self._spawn = spawn
         self._sleep = sleep
@@ -392,7 +411,13 @@ class CoderSmokes:
         # The network first: it carries the sid's label, so a crash after any later
         # step leaves something the startup sweep can find the disk by.
         self._docker.create_network(sid, net)
-        gw_ip = self._docker.run_gateway(sid, model_token, net)
+        core_ip = pick_core_ip(self._docker.core_used_ips())
+        if core_ip is None:
+            raise RuntimeError("no free gateway address on coder_core")
+        # Listed (as the smoke's own) before it can dial out, so an address a stale line
+        # still names never hands it another gateway's reach.
+        with self.modes.starting(sid, CODER_SMOKE_KIND, core_ip):
+            gw_ip = self._docker.run_gateway(sid, model_token, net, core_ip=core_ip)
         record.gw_core_ip = gw_ip
         run = self._docker.host_helper(
             "disk_ensure",

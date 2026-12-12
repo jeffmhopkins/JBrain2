@@ -169,7 +169,16 @@ def test_worlds_update_by_name_and_merge_into_the_campaign() -> None:
     worlds: list[dict[str, Any]] = []
     sh.see_world(worlds, "Orlan", "B564745-8", "Highport", at="t1")
     sh.see_world(worlds, "orlan", "C564745-8", "", at="t2")
-    assert worlds == [{"name": "Orlan", "uwp": "C564745-8", "note": "Highport", "at": "t2"}]
+    assert worlds == [
+        {
+            "name": "Orlan",
+            "uwp": "C564745-8",
+            "note": "Highport",
+            "at": "t2",
+            "codes": ["Ag", "Ri"],
+            "zone": "green",
+        }
+    ]
     merged = sh.merge_worlds(worlds, [{"name": "Vey", "uwp": "X000000-0"}, {"name": "?"}])
     assert [w["name"] for w in merged] == ["Orlan", "Vey"]
     assert sh.clean_worlds("nope") == []
@@ -191,7 +200,14 @@ def test_the_referee_moves_the_ship_and_records_a_world() -> None:
         t.ship_change("x", fuel=0)
     assert "Vey (X000000-0)" in t.see_world("Vey", "x000000-0", "A dead rock.")
     assert t.state["worlds"] == [
-        {"name": "Vey", "uwp": "X000000-0", "note": "A dead rock.", "at": t.now().isoformat()}
+        {
+            "name": "Vey",
+            "uwp": "X000000-0",
+            "note": "A dead rock.",
+            "at": t.now().isoformat(),
+            "codes": ["As", "Ba", "Va"],
+            "zone": "green",
+        }
     ]
     t.see_world("vey", "X000000-1")
     worlds = [e["detail"] for e in t.transcript if e.get("kind") == "world"]
@@ -220,7 +236,14 @@ async def test_a_game_reads_its_ship_from_the_pack_and_carries_what_play_spent()
     store.campaigns_[7] = replace(
         camp,
         state={
-            "ship": {"name": "Old", "fuel": 41, "fuel_now": 10, "account": 900, "where": "Orlan"},
+            "ship": {
+                "name": "Old",
+                "fuel": 41,
+                "fuel_now": 10,
+                "account": 900,
+                "where": "Orlan",
+                "crew_hired": [{"name": "Ola", "role": "Pilot", "salary": 5000}],
+            },
             "worlds": [{"name": "Orlan", "uwp": "B564745-8"}],
         },
     )
@@ -231,6 +254,9 @@ async def test_a_game_reads_its_ship_from_the_pack_and_carries_what_play_spent()
                 call("ship", fuel=-5, account=100, why="A short burn; a fare."),
                 call("world", name="Vey", uwp="X000000-0"),
                 call("ship", why="Nothing."),
+                call("upkeep", action="hire", name="Bram", role="Gunner", salary=900, why="x"),
+                call("cargo", action="fly", why="x"),
+                call("trade", action="goods", seat="s1", world="Vey", why="x"),
             ],
             [call("end_game", summary="x")],
         ]
@@ -243,6 +269,7 @@ async def test_a_game_reads_its_ship_from_the_pack_and_carries_what_play_spent()
     assert ship["name"] == "The Kettle" and ship["class_name"] == "Kettle-class hauler"
     assert ship["tons"] == 200 and ship["fuel_now"] == 10 and ship["hull_now"] == 80
     assert ship["account"] == 900 and ship["where"] == "Orlan"
+    assert ship["crew_hired"] == [{"name": "Ola", "role": "Pilot", "salary": 5000}]
     assert state["worlds"][0]["uwp"] == "B564745-8"
     state["scene"]["number"] = 1
     await r.start(CTX, number)
@@ -251,6 +278,11 @@ async def test_a_game_reads_its_ship_from_the_pack_and_carries_what_play_spent()
     assert results[0] == ("The Kettle: fuel 5/41, account Cr1,000.", False)
     assert results[1][0].startswith("Vey (X000000-0)")
     assert results[2] == ("Say what changes: fuel, hull, account, where or repair.", True)
+    assert results[3] == ("Bram joins the crew as Gunner at Cr900 a month.", False)
+    assert results[4] == ("action is look, take or deliver.", True)
+    assert "no trade goods" in results[5][0] and results[5][1]
+    hired = store.games_[number]["state"]["ship"]["crew_hired"]
+    assert [c["name"] for c in hired] == ["Ola", "Bram"]
     sheet = llm.calls[1]["system"] + str(llm.calls[1]["messages"])
     assert "Kettle-class hauler" in sheet and "Orlan B564745-8" in sheet
 

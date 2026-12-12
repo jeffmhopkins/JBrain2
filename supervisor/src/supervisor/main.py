@@ -32,6 +32,7 @@ app = create_app(
     cleanup=cleanup,
     coder=CoderProbes(gateway),
     smokes=smokes,
-    # One create lock for both: subnet and address picks must never race.
-    sessions=CoderSessions(coder_ops, smokes.create_lock),
+    # One create lock for both: subnet and address picks must never race. One mode
+    # table too: every gateway start pushes the lists from what the api last sent.
+    sessions=CoderSessions(coder_ops, smokes.create_lock, modes=smokes.modes),
 )

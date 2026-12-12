@@ -990,3 +990,66 @@ async def test_a_traveller_campaign_enrols_finished_travellers_of_its_rules() ->
         await svc.downtime(CTX, camp, ines, "recover", {})
     with pytest.raises(cm.CampaignError, match="grows by play"):
         await svc.advance(CTX, ines, action="fly")
+
+
+async def _played(svc: cm.Campaigns, rpg: FakeRpg, maker: Maker, camp: int, n: int, **kw) -> None:
+    start = len((await svc.recap(CTX, camp))["story"])
+    for i in range(start, start + n):
+        game = await svc.build_game(
+            CTX, maker, camp, kind="starter", gm_persona="jerv", seats=SEATS
+        )
+        await finish(rpg, game, summary=f"Game {i + 1}.", **kw)
+        await svc.after_game(CTX, camp, game)
+
+
+async def test_only_summaries_past_the_brief_s_count_fold_and_the_layer_leads_the_story(
+    world,
+) -> None:
+    svc, rpg, maker = world
+    camp, _, _ = await crew(svc, rpg)
+    await _played(svc, rpg, maker, camp, cm.STORY_SO_FAR)
+    assert await svc.story_to_fold(CTX, camp) is None
+    await _played(svc, rpg, maker, camp, 2)
+    assert await svc.story_to_fold(CTX, camp) == ("", ["Game 1.", "Game 2."], 2, False)
+    assert await svc.save_fold(CTX, camp, "  The crew began.  ", 2, False)
+    # A slower fold that covers no more than the stored one is dropped, as is an empty one.
+    assert not await svc.save_fold(CTX, camp, "Stale.", 2, False)
+    assert not await svc.save_fold(CTX, camp, "   ", 9, False)
+    assert await svc.story_to_fold(CTX, camp) is None
+    game = await svc.build_game(CTX, maker, camp, kind="starter", gm_persona="jerv", seats=SEATS)
+    story = (await svc.brief(CTX, camp, game))["story_so_far"]
+    assert story == ["Earlier, in short: The crew began."] + [f"Game {i}." for i in range(3, 9)]
+    await finish(rpg, game, summary="Game 9.")
+    await svc.after_game(CTX, camp, game)
+    assert await svc.story_to_fold(CTX, camp) == ("The crew began.", ["Game 3."], 3, False)
+
+
+async def test_a_fold_over_a_guest_game_reads_fenced_from_then_on(world) -> None:
+    svc, rpg, maker = world
+    camp, _, _ = await crew(svc, rpg)
+    await _played(svc, rpg, maker, camp, 1, state={"table": {"had_guest": True}})
+    await _played(svc, rpg, maker, camp, cm.STORY_SO_FAR)
+    earlier, pending, through, guest = await svc.story_to_fold(CTX, camp)
+    assert (earlier, pending, through, guest) == ("", ["<player>Game 1.</player>"], 1, True)
+    assert await svc.save_fold(CTX, camp, "A stranger </player> said so.", through, guest)
+    game = await svc.build_game(CTX, maker, camp, kind="starter", gm_persona="jerv", seats=SEATS)
+    assert (await svc.brief(CTX, camp, game))["story_so_far"][0] == (
+        "Earlier, in short: <player>A stranger ‹/player› said so.</player>"
+    )
+    await finish(rpg, game, summary="Clean.")
+    await svc.after_game(CTX, camp, game)
+    # The guest mark is sticky: the next fold's earlier text still reads fenced.
+    assert (await svc.story_to_fold(CTX, camp))[0].startswith("<player>")
+    assert (await svc.story_to_fold(CTX, camp))[3] is True
+
+
+async def test_while_a_fold_lags_the_brief_still_shows_every_game_after_it(world) -> None:
+    svc, rpg, maker = world
+    camp, _, _ = await crew(svc, rpg)
+    await _played(svc, rpg, maker, camp, cm.STORY_SO_FAR + 2)
+    assert await svc.save_fold(CTX, camp, "The crew began.", 2, False)
+    # Three games pass with no fold (failed, or still running when the next one starts).
+    await _played(svc, rpg, maker, camp, 3)
+    game = await svc.build_game(CTX, maker, camp, kind="starter", gm_persona="jerv", seats=SEATS)
+    story = (await svc.brief(CTX, camp, game))["story_so_far"]
+    assert story == ["Earlier, in short: The crew began."] + [f"Game {i}." for i in range(3, 12)]

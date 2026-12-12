@@ -844,8 +844,8 @@ class FakeSettingsStore:
         return self.values.get("local_llm_patch_restore_checkpoint", False) is True
 
     async def llm_kv_prefix_budget_gb(self, ctx: object) -> int:
-        stored = self.values.get("llm_kv_prefix_budget_gb", 40)
-        return stored if isinstance(stored, int) and 1 <= stored <= 500 else 40
+        stored = self.values.get("llm_kv_prefix_budget_gb", 100)
+        return stored if isinstance(stored, int) and 1 <= stored <= 500 else 100
 
     async def set_llm_kv_prefix_budget_gb(self, ctx: object, gb: int) -> int:
         self.values["llm_kv_prefix_budget_gb"] = gb

@@ -279,9 +279,10 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # `GET /coder/sandboxes` listing what is running. Listed for the same reason.
             "coder.smoke",
             # Coder sessions (`POST /coder/sessions`, `POST /coder/sessions/{sid}/stop`,
-            # `DELETE /coder/sessions/{sid}`, each a job): a sandbox's lifecycle, signed off on
-            # the box before the PWA has screens for it. `coder.read` is the read-only
-            # `GET /coder/sandboxes`. Listed for the same reason as the rest.
+            # `DELETE /coder/sessions/{sid}`, each a job, and `PATCH /coder/sessions/{sid}`,
+            # the network mode): a sandbox's lifecycle, signed off on the box before the PWA
+            # has screens for it. `coder.read` is the read-only `GET /coder/sandboxes`.
+            # Listed for the same reason as the rest.
             "coder.read",
             "coder.write",
             # Crisis drills (`/drills/*`): the scenarios, starting one (409 while one runs),
@@ -1475,12 +1476,15 @@ class CoderSmokeOut(BaseModel):
 
 
 class CoderSessionJobOut(BaseModel):
-    action: str  # "create" | "stop" | "delete"
+    action: str  # "create" | "stop" | "delete" | "network"
     sid: str
     session_id: str | None = None
     model: str | None = None
     state: str | None = None
     stopped_reason: str | None = None
+    # The session's network mode (C2b) and its own Code hosts.
+    network_mode: str | None = None
+    extra_hosts: list[str] | None = None
     # The clone's result: exit code and output tails (UNTRUSTED text from the sandbox).
     clone: dict[str, Any] | None = None
 
@@ -3522,6 +3526,26 @@ class CoderSessionCreate(BaseModel):
     model: str | None = Field(default=None, max_length=200)
     # C2 has no turns: a test window during which the session's model token may complete.
     turn_minutes: int = Field(default=0, ge=0, le=coder_sessions.MAX_TEST_TURN_MIN)
+    # C2b: what the sandbox may reach (`off`, `code` with the owner's list plus these, `web`).
+    network_mode: Literal["off", "code", "web"] = "code"
+    extra_hosts: list[Annotated[str, Field(max_length=253)]] = Field(
+        default_factory=list, max_length=16
+    )
+
+
+class CoderSessionNetwork(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    network_mode: Literal["off", "code", "web"]
+    extra_hosts: list[Annotated[str, Field(max_length=253)]] | None = Field(
+        default=None, max_length=16
+    )
+
+
+class CoderSessionNetworkOut(CoderSessionJobOut):
+    # How many open tunnels the gateway cut for a narrowing; null when none needed cutting
+    # or the gateway did not answer (coder-egress's one-hour tunnel cap is the backstop).
+    tunnels_cut: int | None = None
 
 
 class CoderSessionSubmitOut(BaseModel):
@@ -3551,6 +3575,8 @@ def _session_job_out(action: str, row: coder_sessions.SandboxRow) -> CoderSessio
         model=row.model,
         state=row.state,
         stopped_reason=row.stopped_reason,
+        network_mode=row.network_mode,
+        extra_hosts=list(row.extra_hosts),
     )
 
 
@@ -3566,7 +3592,9 @@ async def coder_session_create(
     different model, the live cap, an unknown public address. The job then reserves 6.25 GB
     (evicting idle models), has the supervisor build the sandbox and clones the repo; its
     result carries the clone's exit code and output (untrusted sandbox text). `turn_minutes`
-    opens a test turn window so the session's model token may complete (C2 has no turns)."""
+    opens a test turn window so the session's model token may complete (C2 has no turns).
+    `network_mode` (`off` | `code` | `web`, default `code`) and `extra_hosts` (the session's
+    own Code hosts: plain names or `.suffix`es, at most 16) set what the sandbox may reach."""
     # The activity feed is shown on the console: a URL is named there only once it has
     # validated, so a credential in a refused one never lands in it.
     request.state.debug_detail = "coder session create"
@@ -3587,6 +3615,8 @@ async def coder_session_create(
             branch=body.branch,
             model=body.model,
             turn_minutes=body.turn_minutes,
+            network_mode=body.network_mode,
+            extra_hosts=body.extra_hosts,
         )
     except coder_sessions.CoderRefused as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from None
@@ -3602,6 +3632,29 @@ async def coder_session_create(
 
     job = _submit_job(request, _run)
     return CoderSessionSubmitOut(job_id=job.job_id, sid=prepared.row.sid)
+
+
+@router.patch("/coder/sessions/{sid}")
+async def coder_session_network(
+    body: CoderSessionNetwork, request: Request, sid: str, _p: DebugDep
+) -> CoderSessionNetworkOut:
+    """**Change a Coder session's network mode** (`coder.write`; C2b), answered at once (no
+    job). A live session's coder-egress lists change before this answers, and a narrowing
+    (web → code → off, or Code hosts removed) has its gateway end the tunnels already open
+    (`tunnels_cut`). A stopped session keeps the mode for its next start. `extra_hosts`
+    omitted keeps the session's own hosts. 503 when the supervisor refused the push (the
+    old mode stays)."""
+    request.state.debug_detail = f"coder session network {sid} ({body.network_mode})"
+    deps = _coder_deps(request)
+    ctx = coder_sessions.owner_ctx(await _coder_owner(request))
+    try:
+        row, cut = await coder_sessions.set_network(
+            deps, ctx, sid, network_mode=body.network_mode, extra_hosts=body.extra_hosts
+        )
+    except coder_sessions.CoderRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+    out = _session_job_out("network", row)
+    return CoderSessionNetworkOut(**out.model_dump(), tunnels_cut=cut)
 
 
 @router.post("/coder/sessions/{sid}/stop", status_code=202)

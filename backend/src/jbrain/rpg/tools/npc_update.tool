@@ -17,6 +17,11 @@ params:
     notes:
       type: string
       description: 'Optional hidden notes: what they did, what they hold against the crew.'
+    remembers:
+      type: string
+      description: 'Optional hidden memory, one short line: something this person saw the
+        crew do or say to them (who lied, who paid, who drew a gun). It adds to what they
+        remember; it never replaces it.'
     stats:
       type: object
       description: 'Traveller games only, optional: set their fighting numbers fresh and

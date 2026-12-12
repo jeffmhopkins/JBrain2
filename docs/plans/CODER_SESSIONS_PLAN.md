@@ -785,6 +785,20 @@ label).*
 
 ### C2b — per-session network modes
 
+*In progress (2026-12-12): built as one wave across `coder-egress` (a rendered `modes.conf`
+included inside the gate, written by `coder.egress_acl`'s `modes` list), the supervisor
+(`coder_netmode`: the table the api pushes, re-rendered from docker's live gateways and
+pushed before each gateway starts), the gateway (`POST /egress/cut`), the image (OpenCode's
+plugin installed at build and seeded by the relay), and the api (migration, PATCH and debug
+twin, the Code host list setting, the MCP refusals, the sweep's re-push). Awaiting the
+on-box sign-off; the PWA control is C4. A supervisor that restarts holds no table, but
+`coder-egress` keeps the last `modes.conf` it took on the `coder_egress_acl` volume (`init`
+keeps it), so each session keeps its last mode until the next push. That is the api's (a
+create pushes first, as do a PATCH and every sweep, whether or not the sweep's supervisor
+list succeeded), unless a smoke's gateway starts first: its push renders every session from
+the empty table, so Off, until the api's. The supervisor keeps a table only once
+`coder-egress` took it.*
+
 The owner asked (2026-12-12) for network allowances he can toggle per session. Today every
 session reaches any public site on 80/443 through `coder-egress`, minus §3's refusals.
 
@@ -798,6 +812,14 @@ session reaches any public site on 80/443 through `coder-egress`, minus §3's re
   - **Code**: a fixed, owner-editable host list (Settings, default: GitHub's git, codeload
     and object hosts, PyPI, npm, crates.io, the Go proxy), plus per-session `extra_hosts`.
     No OS mirrors: the sandbox is non-root on a read-only root and cannot `apt install`.
+    A Code session's list always carries its repo URL's host too, so a later `git fetch`
+    or `pull` works (and `web_fetch` may read it), whatever the owner's list says.
+  - **The clone**: the create's `git clone` leaves through `coder-egress` like everything
+    else, so while it runs a session also reaches its repo URL's host in every mode; an
+    **Off** session is rendered as Code with that one host (no mode word of its own in the
+    supervisor or `coder-acl`). When the clone returns, success or failure, the lists are
+    pushed without it and, since that narrows an Off session, its gateway's tunnels are cut
+    (a push that fails there stops the session rather than leave the allowance listed).
   - **Web**: any public site, as today. §3's refusals hold in every mode; a mode only ever
     narrows what `coder-egress` already allows.
 - **Two enforcement points, because two paths leave the box for a session:**
@@ -819,7 +841,15 @@ session reaches any public site on 80/443 through `coder-egress`, minus §3's re
   alone, so the gateway drops its open `:3128` connections (a fixed core-side route behind
   the relay secret). That relies on the gateway, which is our code outside the sandbox; as a
   backstop that does not, `coder-egress` caps a tunnel's life (`client_lifetime`, an hour by default), so even a gateway that ignored the cut
-  holds a wider reach for at most that long.
+  holds a wider reach for at most that long. A narrowing also races Squid's reload: `squid -k
+  reconfigure` returns before the new lists are live, so a `CONNECT` checked in between passes
+  under the old ones. The cut therefore also has the gateway refuse new `:3128` connections
+  for 5 s, and the api cuts again about 6 s later (in the background, logged). The residual is
+  a reload slower than that window (about 11 s, the first hold, the second cut and its hold):
+  a tunnel opened under the old lists after that lives until `client_lifetime`. Every
+  narrowing cuts, whether the session is running or still creating, once its gateway has an
+  address (before that there is nothing open to cut, and the pushed lists already narrow).
+  Narrowing a session while its clone runs can end the clone, which then stops the session.
 - **What Code mode is not**: a fence against data leaving. GitHub serves arbitrary content,
   and the registries sit on shared CDNs where an SNI check can be fronted, so Code narrows
   reach; only **Off** contains data. §6's residuals say so per mode.
@@ -828,8 +858,9 @@ session reaches any public site on 80/443 through `coder-egress`, minus §3's re
 - Tests: per-mode ACL rendering, the src lists rebuilt from rows (stale address dropped,
   smoke listed), the gate still winning, the MCP refusals per mode (100% on the renderer and
   the MCP route), the narrowing cut, the CHECK and RLS on the new columns.
-- **On-box sign-off**: in **Off** a cold start works, a clone fails, `web_fetch` is refused and
-  the model still answers; in **Code** a clone works and `https://example.com` is refused by
+- **On-box sign-off**: in **Off** a cold start works, the create's clone works (through its
+  repo's host alone) but a later `git fetch` and `https://example.com` fail, `web_fetch` is
+  refused and the model still answers; in **Code** a clone works and `https://example.com` is refused by
   both paths; in **Web** both work; a narrowing change ends a download already in progress;
   two sessions in different modes each get only their own; a new session on a reused gateway
   address gets only its own mode.
