@@ -30,10 +30,44 @@ params:
       type: string
       description: 'Optional: close combat, short, normal, long or extreme. The engine adds
         the range DM.'
+    reaction:
+      type: string
+      description: 'Optional: dodge or parry, when the target reacts (their player says so,
+        or an NPC who would). The engine takes the target''s DEX or skill off the attack, and
+        the target pays DM-1 on their own next action for each reaction, and dodges each
+        full-auto attack separately. Only an attack in close combat can be parried.'
+    aim:
+      type: integer
+      description: 'Optional: Minor Actions the attacker spent aiming first, 1 to 6, +1 each.
+        Lost with burst or full auto.'
+    cover:
+      type: string
+      description: 'Optional, shots only: the target fights from cover (DM-2). For a target
+        hiding wholly behind it, also name the cover (vegetation, tree trunk, stone wall,
+        civilian vehicle, armoured vehicle, fortifications) and set hiding.'
+    hiding:
+      type: boolean
+      description: 'Optional: the target is hiding wholly behind the named cover and not
+        attacking, so the cover adds its armour (p74).'
+    prone:
+      type: boolean
+      description: 'Optional, shots only: the target is lying prone (DM-1).'
+    fire:
+      type: string
+      description: 'Optional: single (default), burst or full auto, for a weapon with the Auto
+        trait. A burst adds Auto to damage; full auto makes Auto attacks at the target, rolled
+        one after another.'
+    auto:
+      type: integer
+      description: 'With burst or full auto: the weapon''s Auto score.'
+    boon:
+      type: boolean
+    bane:
+      type: boolean
     dms:
       type: array
-      description: 'Optional, up to four more DMs, each {source, value}: aiming, cover (-2),
-        the target dodging, and so on.'
+      description: 'Optional, up to four more DMs the book leaves to you, each {source,
+        value}. Aiming, cover, prone and reactions have their own fields.'
       items:
         type: object
         properties:
