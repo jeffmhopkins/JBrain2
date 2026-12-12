@@ -278,7 +278,7 @@ DISK_EXIT_REASONS = {
 # `gate_open` reads from `state`, and reloads Squid. Writing the files directly would
 # leave the gate where it was. The file is the last argv item, from EGRESS_ACL_FILES.
 EGRESS_WRITE_ARGV = ("coder-acl", "set")
-EGRESS_ACL_FILES = ("public_ips", "state")
+EGRESS_ACL_FILES = ("public_ips", "state", "modes")
 EGRESS_READ_ARGV = (
     "sh",
     "-c",

@@ -37,6 +37,7 @@ from supervisor.coder_host import (
     EGRESS_WRITE_ARGV,
     SessionNet,
 )
+from supervisor.coder_netmode import CoreGateway
 from supervisor.coder_smoke import (
     MAX_KEPT_SMOKES,
     CoderSmokes,
@@ -112,6 +113,8 @@ class FakeOps:
         self.execs: dict[tuple[str, ...], list[ExecResult | Exception]] = {}
         self.exec_calls: list[tuple[tuple[str, ...], bytes | None]] = []
         self.on_wait: Callable[[], None] | None = None
+        self.core_ips = ["10.230.0.2/24", "10.230.0.3/24", "10.230.0.32/24"]
+        self.gw_ips: dict[str, str] = {}
 
     def _maybe_fail(self, name: str) -> None:
         if name in self.fail:
@@ -174,11 +177,33 @@ class FakeOps:
             CoderContainer(name, sid, "smoke", role, "running", "2026-12-07T00:00:00Z")
         )
 
-    def run_gateway(self, sid: str, model_token: str, net: SessionNet) -> str:
-        self.calls.append(("gateway", sid, model_token, net.gateway))
+    def core_used_ips(self) -> list[str]:
+        self._maybe_fail("core_used_ips")
+        return list(self.core_ips)
+
+    def core_gateways(self) -> list[CoreGateway]:
+        self._maybe_fail("core_gateways")
+        return [
+            CoreGateway(c.sid, c.kind, self.gw_ips[c.sid])
+            for c in self.containers
+            if c.role == "gw" and c.sid in self.gw_ips
+        ]
+
+    def run_gateway(
+        self,
+        sid: str,
+        model_token: str,
+        net: SessionNet,
+        *,
+        relay_secret: str | None = None,
+        core_ip: str | None = None,
+        build: str | None = None,
+    ) -> str:
+        self.calls.append(("gateway", sid, model_token, net.gateway, core_ip))
         self._maybe_fail("run_gateway")
         self._add(f"jbc-{sid}-gw", sid, "gw")
-        return GW_IP
+        self.gw_ips[sid] = core_ip or GW_IP
+        return core_ip or GW_IP
 
     def run_sandbox(
         self, sid: str, model: str, variant: str, net: SessionNet, targets_json: str
@@ -294,7 +319,10 @@ def test_a_smoke_builds_network_gateway_disk_sandbox_then_reports_and_cleans(
         "sandbox",
     ]
     assert ops.calls[2] == ("network", SID, "10.231.0.16/28")
-    assert ops.calls[3] == ("gateway", SID, SECRET, "10.231.0.18")
+    # The lowest free gateway address, listed as the smoke's before the gateway starts.
+    assert ops.calls[3] == ("gateway", SID, SECRET, "10.231.0.18", GW_IP)
+    modes = [stdin for argv, stdin in ops.exec_calls if argv[-1] == "modes"]
+    assert modes == [f"{GW_IP} smoke\n".encode()]
     assert ops.calls[4] == (
         "helper",
         "disk_ensure",
@@ -675,6 +703,12 @@ def test_a_sid_already_on_the_box_is_busy(
         (lambda o: o.fail.update(create_network=RuntimeError("dup")), "dup"),
         (lambda o: o.fail.update(run_gateway=RuntimeError("no gw")), "no gw"),
         (
+            lambda o: o.execs.update(
+                {(*EGRESS_WRITE_ARGV, "modes"): [ExecResult(1, b"", False)]}
+            ),
+            "refused the modes",
+        ),
+        (
             lambda o: o.helpers.update(disk_ensure=HelperRun(4, "", "")),
             "not enough free host disk",
         ),
@@ -711,9 +745,20 @@ def test_a_failed_start_removes_what_it_built(
     assert spawn.pending == []
     # A failed start does not block the next.
     ops.fail.clear()
+    ops.execs.clear()
     ops.subnets = []
     ops.helpers["disk_ensure"] = HelperRun(0, "ok\n", "")
     _start(smokes, SID2)
+
+
+def test_no_free_gateway_address_starts_nothing(
+    smokes: CoderSmokes, ops: FakeOps
+) -> None:
+    ops.core_ips = [f"10.230.0.{i}/24" for i in range(32, 64)]
+    with pytest.raises(SmokeFailedError, match="no free gateway address"):
+        _start(smokes)
+    assert not any(c[0] == "gateway" for c in ops.calls)
+    assert ops.containers == [] and ops.networks == []
 
 
 def test_a_failed_start_reports_a_failed_cleanup(

@@ -194,10 +194,8 @@ def test_the_rule_order_fails_closed() -> None:
     rules = _http_access()
     assert rules[-1] == ("deny", "all")
     allows = [i for i, (verb, _) in enumerate(rules) if verb == "allow"]
-    assert [rules[i] for i in allows] == [
-        ("allow", "coder_api CONNECT lookup_host"),
-        ("allow", "coder_core"),
-    ]
+    # The gateways' allows are the per-session mode lists, all in modes.conf (C2b).
+    assert [rules[i] for i in allows] == [("allow", "coder_api CONNECT lookup_host")]
     first_allow = allows[0]
     denied_before = {target for verb, target in rules[:first_allow] if verb == "deny"}
     assert {
@@ -217,6 +215,25 @@ def test_the_rule_order_fails_closed() -> None:
     # The api gets its lookup and nothing else; the gateways only through the gate.
     assert rules[first_allow + 1] == ("deny", "coder_api")
     assert rules[first_allow + 2] == ("deny", "!gate_open")
+
+
+def test_the_mode_lists_sit_inside_every_refusal_and_the_gate() -> None:
+    lines = _SQUID.splitlines()
+    include = lines.index("include /etc/squid/coder-acl/modes.conf")
+    assert lines.count("include /etc/squid/coder-acl/modes.conf") == 1
+    assert not [ln for ln in lines if ln.startswith("include") and "modes.conf" not in ln]
+    http = [i for i, ln in enumerate(lines) if ln.startswith("http_access ")]
+    bump = [i for i, ln in enumerate(lines) if ln.startswith("ssl_bump ")]
+    # After every http_access refusal and the gate, before only the final deny; after
+    # every static SNI refusal, before only the final splice.
+    assert [lines[i] for i in http if i > include] == ["http_access deny all"]
+    assert lines[max(i for i in http if i < include)] == "http_access deny !gate_open"
+    assert [lines[i] for i in bump if i > include] == ["ssl_bump splice all"]
+    assert "ssl_bump terminate owner_sni" in [lines[i] for i in bump if i < include]
+
+
+def test_a_tunnel_s_life_is_capped() -> None:
+    assert "client_lifetime 1 hour" in _SQUID.splitlines()
 
 
 def test_the_sources_match_compose() -> None:
@@ -381,6 +398,7 @@ def test_a_fresh_volume_starts_in_deny(acl: _Acl) -> None:
     assert acl.read("state") == "deny\n"
     assert acl.read("public_ips.txt") == ""
     assert acl.read("owner_suffixes.txt") == ""
+    assert acl.read("modes.conf") == ""
     assert acl.gate.read_text() == "255.255.255.255/32\n"
 
 
@@ -495,3 +513,101 @@ def test_a_failed_reload_is_reported(acl: _Acl) -> None:
     result = acl.run("set", "state", stdin="open\n", FAKE_RECONF_RC="1")
     assert result.returncode == 1
     assert "reconfigure failed" in result.stderr
+
+
+# --- coder-acl set modes (C2b) -----------------------------------------------------------
+
+_MODES = (
+    "10.230.0.33 web\n"
+    "10.230.0.40 code github.com .githubusercontent.com\n"
+    "10.230.0.35 off\n"
+    "10.230.0.63 smoke\n"
+)
+
+
+def test_modes_are_rendered_into_per_mode_lists(acl: _Acl) -> None:
+    acl.pid.write_text("1\n")
+    assert acl.run("set", "modes", stdin=_MODES).returncode == 0
+    assert acl.read("modes.conf").splitlines()[1:] == [
+        "acl coder_mode_web src 10.230.0.33/32",
+        "acl coder_code_40 src 10.230.0.40/32",
+        "acl coder_code_40_dst dstdomain github.com",
+        "acl coder_code_40_sni ssl::server_name github.com",
+        "acl coder_code_40_dst dstdomain .githubusercontent.com",
+        "acl coder_code_40_sni ssl::server_name .githubusercontent.com",
+        "acl coder_mode_off src 10.230.0.35/32",
+        "acl coder_mode_smoke src 10.230.0.63/32",
+        "http_access deny coder_mode_off",
+        "http_access allow coder_mode_web",
+        "http_access allow coder_mode_smoke",
+        "http_access allow coder_code_40 coder_code_40_dst",
+        "ssl_bump terminate coder_code_40 !coder_code_40_sni",
+    ]
+    assert acl.log.read_text().splitlines() == ["-k parse", "-k reconfigure"]
+    # The same lines again change nothing and reload nothing.
+    assert acl.run("set", "modes", stdin=_MODES).returncode == 0
+    assert len(acl.log.read_text().splitlines()) == 2
+    # No gateways: no rules at all, so every gateway is refused.
+    assert acl.run("set", "modes", stdin="").returncode == 0
+    assert acl.read("modes.conf").splitlines()[1:] == []
+
+
+def test_init_keeps_the_modes(acl: _Acl) -> None:
+    assert acl.run("set", "modes", stdin="10.230.0.33 web\n").returncode == 0
+    rendered = acl.read("modes.conf")
+    assert acl.run("init").returncode == 0
+    assert acl.read("modes.conf") == rendered
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "10.230.0.3 web\n",
+        "10.230.0.2 web\n",
+        "10.230.0.31 web\n",
+        "10.230.0.64 web\n",
+        "10.230.1.33 web\n",
+        "10.230.0.033 web\n",
+        "10.230.0.33 open\n",
+        "10.230.0.33 WEB\n",
+        "10.230.0.33 web \n",
+        "10.230.0.33  web\n",
+        "10.230.0.33 web github.com\n",
+        "10.230.0.33 code\n",
+        "10.230.0.33 code 1.2.3.4\n",
+        "10.230.0.33 code *.github.com\n",
+        "10.230.0.33 code GitHub.com\n",
+        "10.230.0.33 code com\n",
+        "10.230.0.33 code .com\n",
+        "10.230.0.33 code github.com:443\n",
+        '10.230.0.33 code "/etc/passwd"\n',
+        "10.230.0.33 code github.com\nhttp_access allow all\n",
+        "10.230.0.33 code github.com\thttp_access\n",
+        "10.230.0.33 web\n10.230.0.33 off\n",
+        "10.230.0.33 code " + " ".join(f"h{i}.io" for i in range(97)) + "\n",
+        "10.230.0.33 code " + ".".join(["a" * 60] * 300) + ".com\n",
+        "".join(f"10.230.0.{32 + i} web\n" for i in range(32)) + "10.230.0.33 web\n",
+    ],
+)
+def test_bad_modes_are_refused_and_change_nothing(acl: _Acl, body: str) -> None:
+    before = acl.read("modes.conf")
+    result = acl.run("set", "modes", stdin=body)
+    assert result.returncode == 2, result.stderr
+    assert acl.read("modes.conf") == before
+    assert not list(acl.dir.glob("*.new")) and not list(acl.dir.glob("*.in"))
+    assert acl.log.read_text() == ""
+
+
+def test_modes_squid_rejects_are_rolled_back(acl: _Acl) -> None:
+    assert acl.run("set", "modes", stdin="10.230.0.33 web\n").returncode == 0
+    rendered = acl.read("modes.conf")
+    result = acl.run("set", "modes", stdin="10.230.0.33 off\n", FAKE_PARSE_RC="1")
+    assert result.returncode == 1
+    assert acl.read("modes.conf") == rendered
+    assert not list(acl.dir.glob("*.old")) and not list(acl.dir.glob("*.in"))
+
+
+def test_a_full_set_of_gateways_is_taken(acl: _Acl) -> None:
+    body = "".join(f"10.230.0.{32 + i} web\n" for i in range(32))
+    assert acl.run("set", "modes", stdin=body).returncode == 0
+    assert acl.read("modes.conf").count("acl coder_mode_web src") == 32

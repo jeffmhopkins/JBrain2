@@ -464,13 +464,13 @@ jobs:
         run: uv run ruff format --check .
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
         run: uv run pyright
-      # The Coder runtime and probe handling, and the per-session gateway's request handling
-      # (deploy/coder/gateway, loaded by path like deploy/sdr), are security paths: held at
-      # 100% line coverage.
+      # The Coder runtime and probe handling, the per-session network modes' rendering, and
+      # the per-session gateway's request handling (deploy/coder/gateway, loaded by path like
+      # deploy/sdr), are security paths: held at 100% line coverage.
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
         run: >-
           uv run pytest --cov=supervisor.coder --cov=supervisor.coder_smoke
-          --cov=supervisor.coder_session
+          --cov=supervisor.coder_session --cov=supervisor.coder_netmode
           --cov=supervisor.coder_host --cov=supervisor.coder_docker --cov=../deploy/coder/gateway
           --cov=../deploy/coder/relay
           --cov-report=term-missing --cov-fail-under=100
