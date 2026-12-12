@@ -305,7 +305,9 @@ through two tools, `jump` (one step a call: `plot`, `engage`, `arrive`) and `tra
 - The week in jump is play: scenes aboard, `pass_time` for quiet days. `arrive` runs the clock on to
   the rolled breakout (time already passed counts) and puts the ship *Out of jump at* its
   destination. A failed `engage` is a misjump; its outcome is the book's, so the referee
-  `look_up_rules misjump` and gives `where` at `arrive`, which refuses a misjump without one.
+  `look_up_rules misjump` and gives `where` at `arrive`, which refuses a misjump without one. A
+  game that ends mid-jump hands the next a ship *In jump space* with no trip; the state sheet
+  says so and `arrive` with `where` brings it out, with no clock to run.
 - `travel` is a transit within a system: accelerate to the midpoint, turn over, brake, so time is
   2 × √(distance ÷ acceleration) with 1G as 10 m/s² (about 2.8 days for 1 AU at 1G, as the
   book's table reads). Distance is km, AU, or a world's diameters (its UWP size digit × 1,600

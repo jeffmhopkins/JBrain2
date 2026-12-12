@@ -110,8 +110,9 @@ def test_a_jump_plots_engages_and_arrives_on_the_clock() -> None:
     t.state["jump"] = {"stage": "plotted", "to": "Vey", "parsecs": 2, "plot_effect": 3}
     assert "plotted to Vey" in ref.jump_line(t.state)
 
-    t.engage_jump("s1", "Fire the drive.", inside_limit=True)
+    said = t.engage_jump("s1", "Fire the drive.", inside_limit=True)
     fired = last(t, "check")
+    assert "Engineer" in said and "Breakout in" in said
     assert fired["skill"] == "Engineer (j drive)"
     assert {"source": "inside the 100-diameter limit", "value": -4} in fired["dms"]
     assert {"source": "plot, Effect +3", "value": 1} in fired["dms"]
@@ -237,3 +238,35 @@ def test_the_check_chain_dm_matches_the_book() -> None:
     assert travel.engage_dms(6, inside_limit=False, unrefined=False, overdue_months=0) == [
         DM("plot, Effect +6", checks.task_chain_dm(6))
     ]
+
+
+def test_a_blank_why_is_filled_not_left_half_done() -> None:
+    t = owner_jump([6, 6])
+    t.engage_jump("s2", "Fire.")
+    t.finish_pick(HiddenRoll(t.deal().boards, zero_pool=False, picked=[6, 6]))
+    t.arrive("   ")
+    assert t.state["ship"]["where"] == "Out of jump at Vey" and t.state.get("jump") is None
+    before = t.state["time"]["seconds"]
+    t.transit(1, "AU", "Inbound", "  ")
+    assert t.state["time"]["seconds"] > before and t.state["ship"]["where"] == "Inbound"
+
+
+def test_a_failed_replot_drops_the_old_plot() -> None:
+    t = owner_jump([6, 6])
+    t.plot_jump("s2", "Elsewhere", 1, "Change course.")
+    t.finish_pick(HiddenRoll(t.deal().boards, zero_pool=False, picked=[1, 1]))
+    assert t.state.get("jump") is None
+
+
+def test_a_ship_left_in_jump_by_the_last_game_comes_out_where_told() -> None:
+    t = crew(where="In jump space")
+    assert "began this game in jump space" in ref.jump_line(t.state)
+    with pytest.raises(TableError, match="not in jump space"):
+        t.arrive("Breakout.")
+    assert t.arrive("Breakout.", "Vey highport") == "The ship is now: Vey highport."
+    assert t.state["time"]["seconds"] == 0
+
+
+def test_an_absurd_distance_is_refused_not_a_crash() -> None:
+    with pytest.raises(RuleError, match="at most"):
+        travel.to_km(10**400, "km")

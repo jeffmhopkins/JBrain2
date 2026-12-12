@@ -124,6 +124,9 @@ def to_km(distance: float, unit: str, *, diameter_km: int | None = None) -> floa
     """A distance the referee gives in km, AU, or a body's diameters, in km."""
     if isinstance(distance, bool) or not isinstance(distance, int | float) or distance <= 0:
         raise RuleError("distance is a number above 0.")
+    if not distance <= DISTANCE_KM_MAX:
+        # A bound before float(): an integer past a float's range raises OverflowError.
+        raise RuleError(f"distance is at most {DISTANCE_KM_MAX:,}.")
     key = str(unit).strip().lower().rstrip("s")
     if key in ("km", "kilometre", "kilometer"):
         return float(distance)

@@ -17,7 +17,14 @@ from typing import Any, Final
 from jbrain.rpg.sheet import note_text, npc_roster, pack_text, safe, seat_name
 from jbrain.rpg.store import NoteRow
 from jbrain.rpg.table import taken_back
-from jbrain.rpg.traveller.play import body_of, combat_text, condition, elapsed, traveller_line
+from jbrain.rpg.traveller.play import (
+    JUMP_SPACE,
+    body_of,
+    combat_text,
+    condition,
+    elapsed,
+    traveller_line,
+)
 
 REFEREE_TOOLS: Final = (
     "frame_scene",
@@ -218,7 +225,7 @@ def referee_sheet(
         " (UPP is STR DEX END INT EDU SOC):\n"
         + "\n".join(crew)
         + (f"\nTheir ship: {ship_line(ship)}" if ship.get("name") else "")
-        + (f"\nJump: {jump_line(state)}" if state.get("jump") else "")
+        + (f"\nJump: {jump_line(state)}" if state.get("jump") or _adrift(ship) else "")
         + (f"\nWorlds the crew has seen: {worlds_line(state)}" if state.get("worlds") else "")
         + f"\nFight: {combat_text(state, gm=True)}\n"
         f"NPCs:\n{npc_roster(notes, gm=True)}\n"
@@ -360,9 +367,18 @@ def worlds_line(state: dict[str, Any]) -> str:
     )
 
 
+def _adrift(ship: Mapping[str, Any]) -> bool:
+    return ship.get("where") == JUMP_SPACE
+
+
 def jump_line(state: dict[str, Any]) -> str:
     """The trip in hand, for the referee: a held plot, or the week in jump and how it ends."""
     trip = state.get("jump") or {}
+    if not trip:
+        return (
+            "the ship began this game in jump space, its trip left in the last one: jump arrive"
+            " with where when the story brings it out."
+        )
     to = safe(trip.get("to"))
     if trip.get("stage") == "plotted":
         return (

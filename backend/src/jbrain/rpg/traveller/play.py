@@ -65,6 +65,7 @@ _UNITS: Final = {
     "days": 86_400,
     "weeks": 7 * 86_400,
 }
+JUMP_SPACE: Final = "In jump space"
 _NPC_ID = re.compile(r"[^a-z0-9]+")
 
 
@@ -976,7 +977,7 @@ class TravellerTable(Table):
             )
         except RuleError as exc:
             raise TableError(str(exc)) from None
-        return self.call_for_check(
+        said = self.call_for_check(
             seat,
             travel.ENGAGE_SKILL,
             travel.CHARACTERISTIC,
@@ -985,6 +986,16 @@ class TravellerTable(Table):
             dms=dms,
             jump={"step": "engage", "to": trip["to"], "parsecs": trip["parsecs"]},
         )
+        if self.pending is not None:
+            return said
+        # Rolled at once: the drive has fired, and the ship's change follows the roll in the
+        # transcript, so the roll's words are read from its own entry.
+        rolled = _roll_words(
+            self.state, next(e for e in reversed(self.transcript) if e.get("t") == "roll")
+        )
+        done = self.state["jump"]
+        outcome = "The drive misjumps." if done["misjump"] else "The ship is in jump space."
+        return f"{rolled} {outcome} Breakout in {done['hours']} hours."
 
     def _jump_fuel(self, ship: dict[str, Any], parsecs: int) -> int:
         tons = ship.get("tons")
@@ -1002,6 +1013,8 @@ class TravellerTable(Table):
         """A plot or a firing has landed: hold the plot, or put the ship in jump space with
         its fuel burned and its week in jump rolled."""
         if jump.get("step") == "plot":
+            # A failed plot is plotted again: an older plot to elsewhere is not left to fire.
+            self.state["jump"] = None
             if got.succeeded:
                 self.state["jump"] = {
                     "stage": "plotted",
@@ -1013,7 +1026,7 @@ class TravellerTable(Table):
         ship = self._ship()
         need = travel.jump_fuel(int(ship["tons"]), int(jump["parsecs"]))
         hours = travel.jump_hours(d.throw(travel.JUMP_DICE, self.rng))
-        self.ship_change(f"jump to {jump['to']}", fuel=-need, where="In jump space")
+        self.ship_change(f"jump to {jump['to']}", fuel=-need, where=JUMP_SPACE)
         self.state["jump"] = {
             "stage": "in_jump",
             "to": jump["to"],
@@ -1028,12 +1041,23 @@ class TravellerTable(Table):
         """The week in jump ends: the clock runs on to the rolled breakout (time already passed
         in jump counts toward it) and the ship comes out at its destination, or, after a
         misjump, where the referee says the book's misjump rule puts it."""
-        trip = self._trip("in_jump")
         place = _one_line(where, ship_rules.WHERE_MAX)
+        reason = _one_line(why, 300) or "out of jump"
+        trip = self.state.get("jump")
+        if not (isinstance(trip, dict) and trip.get("stage") == "in_jump"):
+            # A game that ended mid-jump hands the next one a ship in jump space with no trip:
+            # the referee brings it out where the story says, with no clock to run on.
+            if self._ship().get("where") == JUMP_SPACE and place:
+                self.ship_change(reason, where=place)
+                return f"The ship is now: {place}."
+            trip = self._trip("in_jump")
         if trip.get("misjump") and not place:
             raise TableError(
                 "The drive misjumped: look_up_rules misjump, then say where the ship comes out."
             )
+        # The ship moves first: its change checks everything before it applies anything, so a
+        # refusal leaves the clock and the trip as they were.
+        self.ship_change(reason, where=place or f"Out of jump at {trip['to']}")
         clock = self.state["time"]
         due = int(trip["start"]) + int(trip["hours"]) * 3_600
         left = max(0, due - int(clock.get("seconds", 0)))
@@ -1043,7 +1067,6 @@ class TravellerTable(Table):
                 "time", None, {"passed": f"{math.ceil(left / 3_600)} hours", "why": "in jump"}
             )
         self.state["jump"] = None
-        self.ship_change(why or "out of jump", where=place or f"Out of jump at {trip['to']}")
         return (
             f"{trip['hours']} hours in jump end. The ship is now: {self._ship()['where']}."
             f" Time since the game began: {elapsed(clock['seconds'])}."
@@ -1087,11 +1110,12 @@ class TravellerTable(Table):
             seconds = travel.transit_seconds(km, g)
         except RuleError as exc:
             raise TableError(str(exc)) from None
+        reason = _one_line(why, 300) or f"{g}G transit"
+        self.ship_change(reason, where=place)
         clock = self.state["time"]
         clock["seconds"] = int(clock.get("seconds", 0)) + seconds
         took = elapsed(seconds)
-        self._change("time", None, {"passed": took, "why": _one_line(why or place, 300)})
-        self.ship_change(why or f"{g}G transit", where=place)
+        self._change("time", None, {"passed": took, "why": reason})
         return (
             f"{km:,.0f} km at {g}G takes {took}. The ship is now: {place}."
             f" Time since the game began: {elapsed(clock['seconds'])}."
