@@ -5400,6 +5400,32 @@ export interface RpgGameState {
   facts?: { key: string; value: string }[];
   /** The runner's own bookkeeping; the PWA does not read it. */
   table?: unknown;
+  /** How full each voice's context was on its last call ("gm", or a crew seat). */
+  context?: Record<string, RpgVoiceContext>;
+}
+
+/** One voice's last call: its prompt (`cached` of it from the prompt cache), what it wrote,
+ *  the window it had (0 when unknown) and how hard it thought. */
+export interface RpgVoiceContext {
+  prompt: number;
+  cached: number;
+  out: number;
+  window: number;
+  effort: string;
+  model: string;
+  at: string;
+}
+
+export type RpgEffortName = "gm" | "seat" | "ask" | "talk";
+export type RpgEffortLevel = "none" | "low" | "medium" | "high";
+
+/** Whether every game call's thinking is kept for the owner, and each kind of call's level. */
+export interface RpgThinking {
+  show: boolean;
+  efforts: Record<
+    RpgEffortName,
+    { default: RpgEffortLevel; levels: RpgEffortLevel[]; override: RpgEffortLevel | null }
+  >;
 }
 
 export interface RpgRollEntry {
@@ -5424,7 +5450,18 @@ export interface RpgRollEntry {
 export type RpgTalkTo = "everyone" | "people" | "ai" | "gm";
 
 export type RpgEntry =
-  | { t: "narration" | "speech"; seat: string; text: string; at: string }
+  | { t: "narration"; seat: string; text: string; at: string }
+  /** `reply_to`: a crewmate's spoken answer to that seat's line, not a move. */
+  | { t: "speech"; seat: string; text: string; reply_to?: string; at: string }
+  /** A model's thinking, kept while the owner shows it. A guest's copy carries no text. */
+  | {
+      t: "thought";
+      seat: string;
+      kind?: "gm" | "seat" | "reply" | "talk";
+      effort?: string;
+      text?: string;
+      at: string;
+    }
   /** Out-of-character table talk: a person's (`to` set) or an AI seat's or the GM's reply. */
   | { t: "talk"; seat: string; text: string; to?: RpgTalkTo; reply?: boolean; at: string }
   | RpgRollEntry
@@ -5442,6 +5479,7 @@ export type RpgEntry =
         | "xp"
         | "heal"
         | "combat"
+        | "space"
         | "look"
         | "time"
         | "training"
@@ -9789,9 +9827,27 @@ export const api = {
   /** Ask the DM out of character; the answer is never a turn. `retracted`: the question showed
    *  the DM's last words were a mistake, so it took them back and is saying its turn again.
    *  409 while an earlier question is still being answered. */
-  async rpgAsk(id: number, text: string): Promise<{ answer: string; retracted: boolean }> {
+  async rpgAsk(
+    id: number,
+    text: string,
+  ): Promise<{ answer: string; retracted: boolean; thinking?: string }> {
     const response = await request(`/api/rpg/games/${id}/ask`, jsonInit("POST", { text }));
-    return (await response.json()) as { answer: string; retracted: boolean };
+    return (await response.json()) as { answer: string; retracted: boolean; thinking?: string };
+  },
+
+  /** Whether every game call's thinking is kept for the owner, and each call's level. */
+  async rpgThinking(): Promise<RpgThinking> {
+    const response = await request("/api/rpg/thinking");
+    return (await response.json()) as RpgThinking;
+  },
+
+  /** Sets either half; an effort of null goes back to its default. */
+  async rpgSetThinking(body: {
+    show?: boolean;
+    efforts?: Partial<Record<RpgEffortName, RpgEffortLevel | null>>;
+  }): Promise<RpgThinking> {
+    const response = await request("/api/rpg/thinking", jsonInit("PUT", body));
+    return (await response.json()) as RpgThinking;
   },
 
   async rpgTakeSeat(id: number, seat: string): Promise<void> {

@@ -33,6 +33,7 @@ import structlog
 
 from jbrain.agent.toolfile import load_tool
 from jbrain.db.session import SessionContext
+from jbrain.llm import local_catalog
 from jbrain.llm.errors import LlmToolArgumentsError
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import SlotRole
@@ -70,6 +71,7 @@ from jbrain.rpg.table import (
     SPEECH_MAX,
     TALK_TO,
     TEXT_MAX,
+    THOUGHT_MAX,
     StalePendingError,
     Table,
     TableError,
@@ -77,7 +79,7 @@ from jbrain.rpg.table import (
     taken_back,
     tidy,
 )
-from jbrain.rpg.traveller import adventure, business, facts, referee
+from jbrain.rpg.traveller import adventure, business, facts, referee, space_play
 from jbrain.rpg.traveller import play as traveller
 from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.books import PLAYER_VISIBLE, BookError
@@ -187,6 +189,8 @@ class Answer:
 
     text: str
     retracted: bool = False
+    # The GM's thinking behind the answer, when the owner has thinking shown.
+    thinking: str = ""
 
 
 class Conversant(Protocol):
@@ -213,6 +217,33 @@ def _nudged(messages: Sequence[LlmMessage]) -> list[LlmMessage]:
     else:
         out.append(UserMessage(_RETRY_NUDGE))
     return out
+
+
+def _window(model: str, role: SlotRole) -> int:
+    """The context window a call of `role` had on `model`: its slot's cap in the shared pool,
+    0 where there is no pool to read it from (a cloud model, a fake)."""
+    pool = local_catalog.pool_of(model) if model else None
+    if pool is None:
+        return 0
+    return next((r.cap_tokens for r in pool.reservations if r.role is role), pool.n_ctx)
+
+
+def _note_context(table: Table, voice: str, turn: Any, effort: str) -> None:
+    """How full this voice's context was on its last call, for the game screen's meter (owner,
+    2026-12-12: like the agent chat's). Kept in the game's state, whose read is the owner's."""
+    usage = getattr(turn, "usage", None)
+    if usage is None:
+        return
+    model = str(getattr(turn, "model", "") or "")
+    table.state.setdefault("context", {})[voice] = {
+        "prompt": int(usage.input_tokens),
+        "cached": int(getattr(usage, "cached_tokens", 0) or 0),
+        "out": int(usage.output_tokens),
+        "window": _window(model, SlotRole.RESEARCH),
+        "effort": effort,
+        "model": model,
+        "at": table.now().isoformat(),
+    }
 
 
 def _said(exc: BaseException) -> str:
@@ -700,8 +731,8 @@ class RpgRunner:
                 if key in held and key in ship:
                     ship[key] = min(held[key], ship[key.removesuffix("_now")])
             ship["account"], ship["where"] = held["account"], held["where"]
-            for key in ("hold", "passengers", "crew_hired", "last_month"):
-                if key in held:
+            for key in ("crits", "damage", "hold", "passengers", "crew_hired", "last_month"):
+                if held.get(key):
                     ship[key] = held[key]
         return ship
 
@@ -969,7 +1000,7 @@ class RpgRunner:
         story = transcript_text(table.state, table.transcript, TRANSCRIPT_CHARS, fence=True)
         sheet += _asides(await self._store.game_notes(ctx, game, "aside", limit=ASIDES_SHOWN))
         ask = self._referee_opening(table, info) if ref else self._opening(table, info)
-        last = table.transcript[-1] if table.transcript else None
+        last = next((e for e in reversed(table.transcript) if e.get("t") != "thought"), None)
         if last is not None and last.get("t") == "retract":
             ask = (
                 "You took back your last words at the player's word, so they are struck from"
@@ -1016,6 +1047,10 @@ class RpgRunner:
                 if retries < GM_RETRIES:
                     retries, cut = retries + 1, True
                     continue
+            effort = RETRY_EFFORT if cut else tuning.effort("gm")
+            _note_context(table, "gm", turn, effort)
+            if tuning.show_thinking:
+                table.thought("gm", "gm", turn.reasoning, effort)
             # Back on track: the rounds after it think as usual, untold.
             cut = False
             table.narrate(turn.text or "")
@@ -1114,9 +1149,11 @@ class RpgRunner:
                 case "engagement_roll":
                     return table.engagement(int(a.get("modifier", 0)), str(a.get("why", ""))), False
                 case "npc_add":
-                    return await self._npc_add(ctx, game, info, a, table.had_guest), False
+                    return await self._npc_add(
+                        ctx, game, info, a, table.had_guest, table=table
+                    ), False
                 case "npc_update":
-                    return await self._npc_update(ctx, info, a, table.had_guest), False
+                    return await self._npc_update(ctx, info, a, table.had_guest, table=table), False
                 case "gm_note":
                     text = str(a.get("text", "")).strip()[:2000]
                     if not text:
@@ -1167,7 +1204,7 @@ class RpgRunner:
                     ), False
                 case "start_combat":
                     return table.start_combat(
-                        a.get("npcs"),
+                        await self._roster_fighters(ctx, info, a.get("npcs")),
                         str(a.get("why", "")),
                         ambush=str(a["ambush"]) if a.get("ambush") else None,
                         seats=a.get("seats"),
@@ -1194,10 +1231,54 @@ class RpgRunner:
                         armour=a.get("armour"),
                         stun=a.get("stun") is True,
                     ), False
+                case "start_space_combat":
+                    return space_play.start(
+                        table,
+                        a.get("ships"),
+                        str(a.get("why", "")),
+                        stations=a.get("stations"),
+                        our_ship=a.get("our_ship"),
+                    ), False
+                case "manoeuvre":
+                    return space_play.manoeuvre(
+                        table,
+                        str(a.get("ship", "")),
+                        a.get("thrust"),
+                        str(a.get("direction", "")),
+                        str(a.get("why", "")),
+                        target=str(a["target"]) if a.get("target") else None,
+                    ), False
+                case "ship_attack":
+                    return space_play.attack(
+                        table,
+                        str(a.get("ship", "")),
+                        a.get("weapon", ""),
+                        str(a.get("target", "")),
+                        str(a.get("why", "")),
+                        gunner=str(a["gunner"]) if a.get("gunner") else None,
+                        dms=a.get("dms"),
+                    ), False
+                case "ship_action":
+                    return space_play.action(
+                        table,
+                        str(a.get("ship", "")),
+                        str(a.get("action", "")),
+                        str(a.get("why", "")),
+                        target=str(a["target"]) if a.get("target") else None,
+                        location=str(a["location"]) if a.get("location") else None,
+                        seat=str(a["seat"]) if a.get("seat") else None,
+                        dms=a.get("dms"),
+                    ), False
+                case "space_round":
+                    return space_play.next_round(table), False
+                case "end_space_combat":
+                    return space_play.end(table, str(a.get("summary", ""))), False
                 case "next_round":
                     return table.next_round(), False
                 case "end_combat":
-                    return table.end_combat(str(a.get("summary", ""))), False
+                    outcomes = table.roster_outcomes() if table.state.get("combat") else []
+                    said = table.end_combat(str(a.get("summary", "")))
+                    return said + await self._write_back_fighters(ctx, info, outcomes), False
                 case "heal":
                     return table.heal(
                         str(a.get("seat", "")),
@@ -1232,6 +1313,7 @@ class RpgRunner:
                         hull=a.get("hull"),
                         account=a.get("account"),
                         where=None if a.get("where") is None else str(a.get("where")),
+                        repair=str(a["repair"]) if a.get("repair") else None,
                     ), False
                 case "jump":
                     return _jump_call(table, a), False
@@ -1604,7 +1686,14 @@ class RpgRunner:
         return f"[{key}] stands: {value}.", False
 
     async def _npc_add(
-        self, ctx: SessionContext, game: int, info: _Ctx, a: dict[str, Any], guest: bool
+        self,
+        ctx: SessionContext,
+        game: int,
+        info: _Ctx,
+        a: dict[str, Any],
+        guest: bool,
+        *,
+        table: Table | None = None,
     ) -> str:
         name = str(a.get("name", "")).strip()[:120]
         if not name:
@@ -1616,11 +1705,14 @@ class RpgRunner:
             raise TableError(f"{name} is already on the roster as [{key}]; use npc_update.")
         faction = str(a.get("faction") or "").strip()[:120]
         common = _guest_tagged({"npc": key, "name": name, "faction": faction}, guest)
+        hidden: dict[str, Any] = {**common, "wants": str(a.get("wants", "")).strip()[:1000]}
+        if isinstance(table, TravellerTable) and isinstance(a.get("stats"), dict):
+            hidden["stats"] = traveller.stats_summary(traveller.npc_stats(a["stats"], name))
         await self._store.add_note(
             ctx,
             info.campaign_id,
             kind="npc",
-            body={**common, "wants": str(a.get("wants", "")).strip()[:1000]},
+            body=hidden,
             game=game,
         )
         await self._store.add_note(
@@ -1634,7 +1726,13 @@ class RpgRunner:
         return f"{name} is on the roster as [{key}]."
 
     async def _npc_update(
-        self, ctx: SessionContext, info: _Ctx, a: dict[str, Any], guest: bool
+        self,
+        ctx: SessionContext,
+        info: _Ctx,
+        a: dict[str, Any],
+        guest: bool,
+        *,
+        table: Table | None = None,
     ) -> str:
         key = str(a.get("npc", "")).strip()
         rows = [
@@ -1652,6 +1750,10 @@ class RpgRunner:
                     if a.get(field):
                         body[field] = str(a[field]).strip()[:1000]
                         changed.append(field)
+                if isinstance(table, TravellerTable):
+                    rested = self._npc_numbers(body, a, table)
+                    if rested:
+                        changed.append(rested)
             elif a.get("known"):
                 body["known"] = str(a["known"]).strip()[:1000]
                 changed.append("known")
@@ -1677,6 +1779,93 @@ class RpgRunner:
         return f"Updated [{key}]: {', '.join(changed) or 'nothing'}."
 
     # ---------- a persona seat ----------
+
+    async def _gm_npc_rows(self, ctx: SessionContext, info: _Ctx) -> dict[str, Any]:
+        return {
+            str(n.body.get("npc")): n
+            for n in await self._store.notes(ctx, info.campaign_id, "npc")
+            if n.visibility == "gm"
+        }
+
+    async def _roster_fighters(self, ctx: SessionContext, info: _Ctx, npcs: Any) -> Any:
+        """A fight's entries that name a roster NPC (`npc`) come in with that NPC's stats and
+        wounds as the roster holds them (`TRAVELLER_TABLE_MEMORY_PLAN.md` §1)."""
+        if not isinstance(npcs, list):
+            return npcs
+        # Only the runner sets `stats` and `roster`: a model's entry carrying them would forge a
+        # roster fighter whose write-back revives the dead or heals by fiat.
+        npcs = [
+            {k: v for k, v in n.items() if k not in ("stats", "roster")}
+            if isinstance(n, dict)
+            else n
+            for n in npcs
+        ]
+        if not any(isinstance(n, dict) and n.get("npc") for n in npcs):
+            return npcs
+        rows = await self._gm_npc_rows(ctx, info)
+        out = []
+        keys = [str(n.get("npc")) for n in npcs if isinstance(n, dict) and n.get("npc")]
+        if len(keys) != len(set(keys)):
+            raise TableError("Each roster NPC fights once; name them once.")
+        for raw in npcs:
+            key = str(raw.get("npc") or "") if isinstance(raw, dict) else ""
+            if not key:
+                out.append(raw)
+                continue
+            row = rows.get(key)
+            if row is None:
+                raise TableError(f"There is no NPC [{key}] on the roster.")
+            stats = row.body.get("stats")
+            name = str(row.body.get("name") or key)
+            if not isinstance(stats, dict):
+                raise TableError(
+                    f"{name} [{key}] has no stats yet: npc_update with stats, or give them inline."
+                )
+            if stats.get("dead"):
+                raise TableError(f"{name} [{key}] is dead.")
+            out.append({"name": name, "stats": stats, "roster": key})
+        return out
+
+    async def _write_back_fighters(
+        self, ctx: SessionContext, info: _Ctx, outcomes: list[dict[str, Any]]
+    ) -> str:
+        """A roster NPC's wounds and death go home to the roster when the fight ends."""
+        if not outcomes:
+            return ""
+        rows = await self._gm_npc_rows(ctx, info)
+        said = []
+        for o in outcomes:
+            row = rows.get(o["roster"])
+            if row is None or not isinstance(row.body.get("stats"), dict):
+                continue
+            stats = traveller.stats_summary(
+                {**row.body["stats"], "chars": o["chars"], "dead": o["dead"]}
+            )
+            await self._store.save_note(ctx, row.id, body={**row.body, "stats": stats})
+            said.append(f"{row.body.get('name')} {stats['condition']}")
+        return f" On the roster: {', '.join(said)}." if said else ""
+
+    def _npc_numbers(self, body: dict[str, Any], a: dict[str, Any], table: TravellerTable) -> str:
+        """A roster NPC's fighting numbers (`TRAVELLER_TABLE_MEMORY_PLAN.md` §1): `stats` sets
+        them fresh and unhurt, `rest_days` heals them by the book's natural healing on the
+        engine's dice. Either changes `body` in place; returns what changed, if anything."""
+        said = ""
+        name = str(body.get("name") or body.get("npc") or "")
+        if isinstance(a.get("stats"), dict):
+            held = body.get("stats")
+            if isinstance(held, dict) and (held.get("dead") or held.get("condition") != "fit"):
+                # Fresh numbers are for a new or book-given block, never a cure or a revival.
+                raise TableError(
+                    f"{name} is {held.get('condition') or 'hurt'}; heal them with rest_days."
+                )
+            body["stats"] = traveller.stats_summary(traveller.npc_stats(a["stats"], name))
+            said = "stats"
+        if a.get("rest_days") is not None:
+            if not isinstance(body.get("stats"), dict):
+                raise TableError(f"{name} has no stats to heal; set stats first.")
+            body["stats"], healed = traveller.npc_rest(body["stats"], a["rest_days"], table.rng)
+            said = f"rest ({healed})"
+        return said
 
     async def _seat_turn(
         self, ctx: SessionContext, game: int, table: Table, seat: str, info: _Ctx
@@ -1743,6 +1932,9 @@ class RpgRunner:
         args: dict[str, Any] = {}
         text = ""
         if turn is not None:
+            _note_context(table, seat, turn, tuning.effort("seat"))
+            if tuning.show_thinking:
+                table.thought(seat, "seat", turn.reasoning, tuning.effort("seat"))
             text = (turn.text or "").strip()
             for call in turn.tool_calls or ():
                 if call.name == tool and isinstance(call.arguments, dict):
@@ -1817,6 +2009,9 @@ class RpgRunner:
         except Exception as exc:  # noqa: BLE001 — an unanswered line costs the game nothing
             log.warning("rpg.crew_reply_failed", seat=seat, error=_said(exc), exc_info=True)
             return
+        _note_context(table, seat, turn, tuning.effort("seat"))
+        if tuning.show_thinking:
+            table.thought(seat, "reply", turn.reasoning, tuning.effort("seat"))
         said = (turn.text or "").strip()
         if not said:
             # Offered declare, a model may answer through it: its text is the line.
@@ -2131,7 +2326,8 @@ class RpgRunner:
             )
         except Exception:  # noqa: BLE001 — the answer stands even if it cannot be kept
             log.warning("rpg.aside_not_kept", game=game, exc_info=True)
-        return Answer(answer, retracted)
+        thinking = (turn.reasoning or "").strip() if ask_tuning.show_thinking else ""
+        return Answer(answer, retracted, thinking[-THOUGHT_MAX:])
 
     async def _take_back(self, ctx: SessionContext, game: int, seen: int, why: str) -> bool:
         """The GM's last words struck at its own word from a side question, and its turn run
@@ -2308,6 +2504,8 @@ class RpgRunner:
                         if row.status != "waiting" or not pending or pending["id"] != waiting_on:
                             return
                         sent = len(table.transcript)
+                        if talk_tuning.show_thinking:
+                            table.thought(seat, "talk", turn.reasoning, talk_tuning.effort("talk"))
                         table.talk_reply(seat, turn.text or "")
                         await self._save(
                             ctx, game, table, row.status, sent=sent, campaign_id=row.campaign_id

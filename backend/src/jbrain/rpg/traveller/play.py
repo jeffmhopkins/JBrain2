@@ -25,12 +25,12 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from jbrain.rpg.engine import HiddenRoll, RuleError
 from jbrain.rpg.table import StalePendingError, Table, TableError
-from jbrain.rpg.traveller import checks, encounters, healing, training, travel
+from jbrain.rpg.traveller import checks, encounters, healing, space_play, training, travel
 from jbrain.rpg.traveller import combat as fight
 from jbrain.rpg.traveller import dice as d
 from jbrain.rpg.traveller import ship as ship_rules
@@ -213,6 +213,9 @@ class TravellerTable(Table):
     when the box has it: a check then names only skills the pack knows."""
 
     rules: RulesPack | None = None
+    # What the last crew check in a space fight did, for the referee's tool result: its hull
+    # damage and criticals are change lines, which `_last_result` does not read.
+    space_said: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -337,6 +340,7 @@ class TravellerTable(Table):
         bane: Any = False,
         attack: dict[str, Any] | None = None,
         chain: Any = False,
+        space: dict[str, Any] | None = None,
         study: bool = False,
         treat: dict[str, Any] | None = None,
         jump: dict[str, Any] | None = None,
@@ -386,6 +390,8 @@ class TravellerTable(Table):
         }
         if attack is not None:
             pending["attack"] = attack
+        if space is not None:
+            pending["space"] = space
         if study:
             # The end of a study period: its result counts toward the skill being trained.
             pending["study"] = True
@@ -396,7 +402,7 @@ class TravellerTable(Table):
         self._wait_on(pending)
         if not self.picks_own_dice(seat):
             self._resolve_check(self.state["pending"], d.throw(pool, self.rng), "engine")
-            return self._last_result()
+            return self.space_said if space is not None else self._last_result()
         need = int(target) - sum(p.value for p in parts)
         return (
             f"{self._name(seat)} ({seat}) is asked for a {target.label} ({int(target)}+) check,"
@@ -440,7 +446,7 @@ class TravellerTable(Table):
         entry: dict[str, Any] = {
             "t": "roll",
             "seat": seat,
-            "roll": "attack" if pending.get("attack") else "check",
+            "roll": "attack" if pending.get("attack") or _space_attack(pending) else "check",
             "skill": pending.get("skill"),
             "characteristic": pending.get("characteristic"),
             "difficulty": pending.get("difficulty"),
@@ -451,7 +457,7 @@ class TravellerTable(Table):
         if pending.get("study"):
             # A study period's check is no step of a task: nothing chains from it.
             entry["study"] = True
-        attack = pending.get("attack")
+        attack = pending.get("attack") or (pending["space"] if _space_attack(pending) else None)
         if attack:
             entry["target_id"] = attack["target"]
             entry["target_name"] = attack["target_name"]
@@ -465,8 +471,11 @@ class TravellerTable(Table):
             self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
         self.state["pending"] = None
         self._t["open_roll"] = {"seat": seat, "effect": got.effect, "outcome": got.outcome.value}
-        if attack and got.succeeded:
-            self._hit(seat, attack, got)
+        if pending.get("attack") and got.succeeded:
+            self._hit(seat, pending["attack"], got)
+        if pending.get("space"):
+            said = space_play.landed(self, pending, got)
+            self.space_said = " ".join(x for x in (_roll_words(self.state, entry), said) if x)
         if pending.get("study"):
             self._studied(seat, got)
         if treat:
@@ -566,29 +575,32 @@ class TravellerTable(Table):
         name = " ".join(str(raw.get("name", "")).split())[:80]
         if not name:
             raise TableError("Each NPC needs a name.")
-        values = {}
-        for k in NAMES:
-            v = raw.get(k, raw.get(k.lower(), NPC_DEFAULT))
-            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 15:
-                raise TableError(f"{name}'s {k} is a whole number 0 to 15.")
-            values[k] = v
-        armour = raw.get("armour", 0)
-        attack_dm = raw.get("attack_dm", 0)
-        for label, v, lo, hi in (("armour", armour, 0, 30), ("attack_dm", attack_dm, -6, 10)):
-            if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
-                raise TableError(f"{name}'s {label} is a whole number {lo} to {hi}.")
+        # A roster NPC comes with the stats and wounds the runner read from the roster.
+        made = dict(raw["stats"]) if isinstance(raw.get("stats"), Mapping) else npc_stats(raw, name)
         base = _NPC_ID.sub("-", name.lower()).strip("-")[:30] or "npc"
         npc_id, n = base, 2
         while npc_id in taken or npc_id in {s["seat"] for s in self.state["seats"]}:
             npc_id, n = f"{base}-{n}", n + 1
-        return {
+        out = {
             "id": npc_id,
             "name": name,
-            "chars": Characteristics.of(values).to_dict(),
-            "armour": armour,
-            "attack_dm": attack_dm,
-            "weapon": str(raw.get("weapon") or "")[:80],
+            "chars": made["chars"],
+            "armour": made["armour"],
+            "attack_dm": made["attack_dm"],
+            "weapon": made["weapon"],
         }
+        if raw.get("roster"):
+            out["roster"] = str(raw["roster"])
+        return out
+
+    def roster_outcomes(self) -> list[dict[str, Any]]:
+        """The fight's roster NPCs as they stand, for the runner to write back at its end
+        (`TRAVELLER_TABLE_MEMORY_PLAN.md` §1): a wound outlasts the fight."""
+        return [
+            {"roster": n["roster"], "chars": n["chars"], "dead": bool(n.get("dead"))}
+            for n in (self.state.get("combat") or {}).get("npcs") or []
+            if n.get("roster")
+        ]
 
     def _initiative(
         self, cid: str, name: str, body: Characteristics, side: Sequence[DM]
@@ -1206,6 +1218,7 @@ class TravellerTable(Table):
         hull: int | None = None,
         account: int | None = None,
         where: str | None = None,
+        repair: str | None = None,
     ) -> str:
         """The crew's ship spends fuel, takes or mends hull damage, pays or earns into its own
         account, or moves: the numbers on the ship sheet are this, never the model's text."""
@@ -1216,10 +1229,11 @@ class TravellerTable(Table):
             raise TableError("This game has no ship.")
         try:
             said, applied = ship_rules.change(
-                found, fuel=fuel, hull=hull, account=account, where=where
+                found, fuel=fuel, hull=hull, account=account, where=where, repair=repair
             )
         except RuleError as exc:
             raise TableError(str(exc)) from None
+        space_play.from_sheet(self)
         # What happened, not what was asked: a top-up past full logs only what went in. `why`
         # is the model's and is read back into later prompts, so it is made safe first.
         self._change("ship", None, {**applied, "why": _one_line(why, 300)})
@@ -1237,12 +1251,16 @@ class TravellerTable(Table):
         """The ship, refused while it is in jump space: on this game's trip, or on one the last
         game left open, which only `arrive` ends."""
         ship = self._ship()
-        trip = self.state.get("jump")
-        if ship.get("where") == JUMP_SPACE or (
-            isinstance(trip, dict) and trip.get("stage") == "in_jump"
-        ):
+        if self.in_jump_space():
             raise TableError("The ship is in jump space; jump arrive first.")
         return ship
+
+    def in_jump_space(self) -> bool:
+        ship = self.state.get("ship")
+        trip = self.state.get("jump")
+        return (isinstance(ship, dict) and ship.get("where") == JUMP_SPACE) or (
+            isinstance(trip, dict) and trip.get("stage") == "in_jump"
+        )
 
     def _trip(self, stage: str) -> dict[str, Any]:
         trip = self.state.get("jump")
@@ -1295,6 +1313,10 @@ class TravellerTable(Table):
         trip = self._trip("plotted")
         ship = self._ship()
         self._jump_fuel(ship, int(trip["parsecs"]))
+        # A space fight's j-drive critical (Core p159): Severity 1 is DM-2, 2 and up no jump.
+        hurt = space_play.jump_drive_severity(ship)
+        if hurt >= 2:
+            raise TableError("The jump drive is out from a critical hit; repair it first.")
         if isinstance(overdue_months, bool) or not isinstance(overdue_months, int):
             raise TableError("maintenance_overdue is a whole number of months.")
         try:
@@ -1306,6 +1328,8 @@ class TravellerTable(Table):
             )
         except RuleError as exc:
             raise TableError(str(exc)) from None
+        if hurt:
+            dms.append(DM("damaged jump drive", -2))
         said = self.call_for_check(
             seat,
             travel.ENGAGE_SKILL,
@@ -1371,6 +1395,9 @@ class TravellerTable(Table):
             trip["hours"] = hours + trip["late_days"] * 24
         elif kind == "off":
             trip["off_diameters"] = d.throw(1, self.rng)[0] * travel.LIMIT_DIAMETERS
+        if self.state.get("space"):
+            # Jumping out is how a ship leaves a fight for good: no one follows it into jump.
+            space_play.end(self, f"The ship jumps out of the fight, to {jump['to']}.")
         self.ship_change(f"jump to {jump['to']}", fuel=-need, where=JUMP_SPACE)
         self.state["jump"] = trip
 
@@ -1708,6 +1735,10 @@ def _course(course: Mapping[str, Any]) -> dict[str, Any]:
 LOOK_MARK_MAX: Final = 300
 
 
+def _space_attack(pending: Mapping[str, Any]) -> bool:
+    return bool(pending.get("space")) and pending["space"].get("kind") == "attack"
+
+
 def _add_to(total: dict[str, int], more: Mapping[str, int]) -> None:
     for k, v in more.items():
         if v:
@@ -1746,6 +1777,60 @@ def _lose(body: Characteristics, points: int) -> dict[str, int]:
         k = max(standing, key=lambda c: (body.current(c), -PHYSICAL.index(c)))
         taken[k] = taken.get(k, 0) + body.lose(k, 1)
     return taken
+
+
+def npc_stats(raw: Mapping[str, Any], name: str) -> dict[str, Any]:
+    """An NPC's fighting numbers from the referee's arguments, checked: the six
+    characteristics (unnamed ones 7), armour, the attack DM (skill and characteristic
+    together) and the weapon. Fresh, unhurt."""
+    values = {}
+    for k in NAMES:
+        v = raw.get(k, raw.get(k.lower(), NPC_DEFAULT))
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 15:
+            raise TableError(f"{name}'s {k} is a whole number 0 to 15.")
+        values[k] = v
+    armour = raw.get("armour", 0)
+    attack_dm = raw.get("attack_dm", 0)
+    for label, v, lo, hi in (("armour", armour, 0, 30), ("attack_dm", attack_dm, -6, 10)):
+        if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+            raise TableError(f"{name}'s {label} is a whole number {lo} to {hi}.")
+    return {
+        "chars": Characteristics.of(values).to_dict(),
+        "armour": armour,
+        "attack_dm": attack_dm,
+        "weapon": str(raw.get("weapon") or "")[:80],
+    }
+
+
+def stats_summary(stats: Mapping[str, Any]) -> dict[str, Any]:
+    """The stored stats with the words the sheet shows (UPP and condition), recomputed on every
+    write so the sheet never reads a stale one."""
+    body = Characteristics.from_dict(stats["chars"])
+    dead = bool(stats.get("dead")) or fight.dead(body)
+    return {**stats, "dead": dead, "upp": body.upp(), "condition": condition(body, dead=dead)}
+
+
+def npc_rest(stats: Mapping[str, Any], days: int, rng: Any) -> tuple[dict[str, Any], str]:
+    """Days of full rest for a roster NPC, by the same rule as a Traveller's (p79): 1D + END DM
+    a day, only the END DM while surgery is needed, INT and EDU a point a day."""
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 90:
+        raise TableError("rest_days is a whole number 1 to 90.")
+    if stats.get("dead"):
+        raise TableError("The dead do not heal.")
+    body = Characteristics.from_dict(stats["chars"])
+    if not body.damaged():
+        raise TableError("They have nothing that heals.")
+    done: dict[str, int] = {}
+    _add_to(done, {"END (stun)": body.recover_stun()})
+    used = 0
+    while used < days and body.damaged() and not fight.dead(body):
+        used += 1
+        if any(body.wounded(k) > 0 for k in PHYSICAL):
+            face = None if healing.needs_surgery(body) else d.throw(1, rng)[0]
+            _add_to(done, healing.natural_healing_day(body, face))
+        _add_to(done, healing.mental_healing_day(body))
+    out = stats_summary({**stats, "chars": body.to_dict()})
+    return out, f"{used} day(s) of rest: {_points(done)}; UPP now {out['upp']}."
 
 
 def _one_line(text: Any, limit: int) -> str:

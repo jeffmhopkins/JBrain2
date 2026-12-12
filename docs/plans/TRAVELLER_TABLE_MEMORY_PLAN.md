@@ -1,6 +1,6 @@
 # Traveller: a referee that remembers the table
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** M1◻️ M2✅ M3✅ M4◻️ M5◻️ M6◻️
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** M1✅ M2✅ M3✅ M4◻️ M5◻️ M6◻️
 
 The owner asked for a comparison of Jerv's Traveller game with open-source tabletops, AI game
 masters and rules engines, to find holes and better paradigms, with one rule above all: **the
@@ -47,6 +47,19 @@ named NPC's damage and condition (unconscious, dead, fled) back to the roster. A
 same p78–79 rules a Traveller does, through `pass_time` and `heal`, so a wounded NPC is still
 wounded a day later and mended a fortnight on. An inline NPC with no key stays throwaway, as now.
 The table never sees the stat block; it sees what it sees today, in the rolls.
+
+**M1 as built.** `npc_add` and `npc_update` take a `stats` object in a Traveller game (the six
+characteristics, unnamed ones 7, armour, attack DM and weapon, checked as `start_combat`'s
+inline NPCs are), kept on the NPC's GM-only roster row with the UPP and condition the engine
+last worked out. A `start_combat` entry with `npc` brings that roster NPC in with the stats and
+wounds the roster holds; one without stats, a dead one, or one named twice is refused.
+`end_combat` writes each roster NPC's characteristics and death back to the roster and says how
+each went home. `npc_update`'s `rest_days` heals a wounded roster NPC by the book's natural
+healing (p79) on the engine's dice; setting `stats` again is for a new or book-given block, and
+it is refused on a hurt or dead NPC, so it can never heal or revive. Only the runner sets a
+fighter's roster stats, so a model cannot forge a roster fighter. The referee's roster line shows *Fights as (hidden)*;
+no player sheet does. A game that ends mid-fight, without `end_combat`, leaves the roster as it
+was before the fight.
 
 ## 2. Standing facts (M2)
 
@@ -179,7 +192,7 @@ notes, so none is expected.
 
 | Wave | Scope |
 |---|---|
-| **M1** ◻️ | Persistent NPCs (§1): the roster's stat block, `start_combat` by key, `end_combat`'s write-back, NPC healing by the rules. After healing by the book lands, which it builds on. |
+| **M1** ✅ | Persistent NPCs (§1): the roster's stat block, `start_combat` by key, `end_combat`'s write-back, NPC healing by the rules. After healing by the book lands, which it builds on. |
 | **M2** ✅ | Standing facts (§2): the `fact` tool, the sheets, `keep` to the campaign. |
 | **M3** ✅ | The adventure record (§3): sections read and done, clues found, *In the book* on the referee sheet, carried by the campaign. |
 | **M4** ◻️ | Story layers (§4): the campaign's folds and the in-game cap. |

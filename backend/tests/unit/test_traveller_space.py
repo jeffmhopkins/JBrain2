@@ -141,6 +141,12 @@ def test_each_tenth_of_the_hull_lost_counts() -> None:
 # ---------- criticals ----------
 
 
+def test_a_location_is_read_in_any_spelling() -> None:
+    assert sp.location_named("M Drive") == "m-drive"
+    assert sp.location_named("Power_Plant") == "power plant"
+    assert sp.location_named("galley") is None
+
+
 def test_the_location_table() -> None:
     assert sp.location([1, 1]) == "sensors"
     assert sp.location([3, 4]) == "hull"
@@ -189,7 +195,10 @@ def test_each_location_s_one_off_effects() -> None:
     assert at("armour", 1).armour_lost == 1
     assert at("armour", 5).hull_critical
     assert at("power plant", 2).thrust == -1
-    assert at("power plant", 5).thrust == 0
+    assert at("power plant", 4).thrust == sp.THRUST_ZERO
+    assert at("power plant", 6).hull_critical == "1D"
+    assert at("fuel", 6).hull_critical == "1D"
+    assert at("armour", 5).hull_critical == "1"
     assert at("m-drive", 5).thrust == sp.THRUST_ZERO
     assert at("weapon", 1).weapon == "bane"
     assert at("weapon", 2).weapon == "disabled"
@@ -249,3 +258,20 @@ def test_a_weapon_list_is_bounded() -> None:
         sp.weapons([one] * 13)
     with pytest.raises(RuleError):
         sp.weapons(one)
+
+
+def test_a_laser_s_own_dm_and_a_weapon_s_given_one() -> None:
+    assert sp.weapon_dm({"name": "Beam Laser"}) == sp.DM("Beam Laser", 4)
+    assert sp.weapon_dm({"name": "Triple pulse laser turret"}) == sp.DM(
+        "Triple pulse laser turret", 2
+    )
+    assert sp.weapon_dm({"name": "Missile rack"}) is None
+    got = sp.weapon({"name": "Odd gun", "damage": "2D", "range": "long", "dm": -1})
+    assert got["dm"] == -1 and sp.weapon_dm(got) == sp.DM("Odd gun", -1)
+    with pytest.raises(RuleError):
+        sp.weapon({"name": "x", "damage": "2D", "range": "long", "dm": 9})
+
+
+def test_a_grade_as_a_spacecraft_entry_writes_it() -> None:
+    assert sp.grade_name("Civilian Grade (DM-2)") == "civilian"
+    assert sp.sensors_dm("Military Grade (DM+0)") == 0
